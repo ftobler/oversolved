@@ -12,7 +12,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
-import { installDrawingWasm } from '@/drawing/engine'
+import { installDrawingWasm, type DrawingAnchorResult } from '@/drawing/engine'
 import { newDrawingSession } from '@/drawing/session'
 import { drawingYamlToJson, saveDrawingYaml } from '@/drawing/persist'
 import type { DrawingDoc } from '@/types/generated/drawing'
@@ -34,6 +34,29 @@ import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 
 vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 
+const anchorStub = vi.hoisted(() => ({
+  reply: null as ((pick: string, sheetX: number, sheetY: number) => DrawingAnchorResult | null) | null,
+  calls: 0,
+}))
+
+vi.mock('@/drawing/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/drawing/session')>()
+  return {
+    ...actual,
+    openDrawingSession: (...args: Parameters<typeof actual.openDrawingSession>) => {
+      const opened = actual.openDrawingSession(...args)
+      if (opened.ok && anchorStub.reply !== null) {
+        const reply = anchorStub.reply
+        opened.session.handle.anchorAt = (pick, sheetX, sheetY) => {
+          anchorStub.calls += 1
+          return reply(pick, sheetX, sheetY)
+        }
+      }
+      return opened
+    },
+  }
+})
+
 const backend = vi.hoisted(() => ({
   content: '',
   name: 'Sheet',
@@ -50,10 +73,6 @@ const anchorSolver = vi.hoisted(() => ({
   })),
 }))
 
-const drawingAnchorStub = vi.hoisted(() => ({
-  override: null as null | ((pick: string, sheetX: number, sheetY: number) => unknown),
-}))
-
 vi.mock('@/adapters/backend', () => ({
   backendBundle: {
     documents: {
@@ -64,22 +83,6 @@ vi.mock('@/adapters/backend', () => ({
     },
   },
 }))
-
-vi.mock('@/drawing/session', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/drawing/session')>()
-  return {
-    ...actual,
-    openDrawingSession: (...args: Parameters<typeof actual.openDrawingSession>) => {
-      const opened = actual.openDrawingSession(...args)
-      if (opened.ok && drawingAnchorStub.override !== null) {
-        const override = drawingAnchorStub.override
-        opened.session.handle.anchorAt = (pick, sheetX, sheetY) =>
-          override(pick, sheetX, sheetY) as ReturnType<typeof opened.session.handle.anchorAt>
-      }
-      return opened
-    },
-  }
-})
 
 // The assembly arm of the host solves through the anchor Worker; a fake empty
 // solve keeps the editor test in-process.
@@ -429,6 +432,13 @@ function clickEdge(edge: Element, clientX = 100, clientY = 100, mods: MouseEvent
   fireEvent(edge, mouse('pointerup', { clientX, clientY, ...mods }))
 }
 
+// A gesture state change rewrites the group innerHTML, so edges are looked up
+// fresh before each click rather than kept across a render.
+function visibleEdges(container: HTMLElement, viewId?: string): SVGElement[] {
+  const group = viewId === undefined ? '' : `[data-group-id="view:${viewId}"] `
+  return [...container.querySelectorAll<SVGElement>(`.drawing-visible ${group}[data-pick^="e:"]`)]
+}
+
 function rowFor(label: string): HTMLElement {
   const span = [...document.querySelectorAll('.drawing-tree-panel .feature-name')]
     .find(node => node.textContent === label)
@@ -472,7 +482,8 @@ beforeEach(() => {
   backend.content = defaultValue
   backend.name = 'Sheet'
   approximateProjections = false
-  drawingAnchorStub.override = null
+  anchorStub.reply = null
+  anchorStub.calls = 0
 })
 
 describe('drawing editor page', () => {
@@ -1058,7 +1069,7 @@ describe('drawing editor page', () => {
     expect(screen.getByLabelText('Projected View')).not.toBeDisabled()
     fireEvent.click(rowFor('Projected view 1'), { ctrlKey: true })
     expect(screen.getByLabelText('Projected View')).toBeDisabled()
-    expect(screen.getByLabelText('Dimension')).toBeDisabled()
+    expect(screen.getByLabelText('Dimension')).not.toBeDisabled()
   })
 
   it('drags two selected views and a selected sheet note by one exact delta and one undo step', async () => {
@@ -1263,12 +1274,12 @@ describe('drawing dimension tool and card', () => {
 
     await waitForEdges(container)
     fireEvent.keyDown(window, { key: 'd' })
-    expect(screen.getByText('Pick an edge or point in the view')).toBeInTheDocument()
-    const edges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
+    expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
+    const edges = visibleEdges(container)
     expect(edges.length).toBeGreaterThan(1)
     clickEdge(edges[0]!, 100, 100)
-    expect(screen.getByText('Pick an edge or point in the view')).toBeInTheDocument()
-    clickEdge(edges[1]!, 200, 100)
+    expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
+    clickEdge(visibleEdges(container)[1]!, 200, 100)
     expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
@@ -1281,17 +1292,98 @@ describe('drawing dimension tool and card', () => {
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
-  it('tells the user to select a view first when D is pressed with no selection', async () => {
+  it('arms the dimension tool with nothing selected, enables its toolbar button and shows no toast', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
     await waitForEdges(container)
+    await waitFor(() => expect(screen.getByLabelText('Dimension')).not.toBeDisabled())
     fireEvent.keyDown(window, { key: 'd' })
 
-    expect(await screen.findByText('Select a view first')).toBeInTheDocument()
-    expect(screen.queryByText('Pick an edge or point in the view')).toBeNull()
+    expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText('Select a view first')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
     expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('disables the Dimension toolbar button and does not arm on a sheet with no view', async () => {
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+    await waitFor(() => expect(screen.getByLabelText('Dimension')).toBeDisabled())
+    fireEvent.keyDown(window, { key: 'd' })
+
+    expect(await screen.findByText('add a view to dimension')).toBeInTheDocument()
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
+    expect(screen.queryByText('Pick an edge or point in a view')).toBeNull()
+  })
+
+  it('refuses a second anchor from another view with the first view label and keeps the first pick', async () => {
+    backend.content = drawingYaml(true)
+    anchorStub.reply = () => {
+      const call = anchorStub.calls
+      const view = call === 2 ? 'v2' : 'v1'
+      const edge = call === 1 ? 5 : call === 2 ? 8 : 6
+      return {
+        anchor: { ref: fixtureEdge(edge), role: 'mid' },
+        view,
+        source: 'part-1',
+        generation: 'generation',
+        shape: 'line',
+        point: [100, 100],
+        origin: [100, 100],
+      }
+    }
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+    expect(visibleEdges(container).length).toBeGreaterThan(2)
+
+    const otherViewEdge = container.querySelector<SVGElement>('[data-group-id="view:v2"] [data-pick^="e:"]')!
+    fireEvent.pointerMove(otherViewEdge)
+    expect(container.querySelector('svg style')?.textContent ?? '').toContain('[data-group="view:v2"] [data-pick]')
+
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
+    const otherEdgeAfterPick = container.querySelector<SVGElement>('[data-group-id="view:v2"] [data-pick^="e:"]')!
+    clickEdge(otherEdgeAfterPick, 200, 100)
+
+    expect(await screen.findByText('A dimension stays in one view: pick in Base view 1.')).toBeInTheDocument()
+    expect(dimensionPick(container)).toBeNull()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+    expect(anchorStub.calls).toBe(2)
+
+    clickEdge(visibleEdges(container)[1]!, 300, 100)
+    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(anchorStub.calls).toBe(3)
+  })
+
+  it('leaves the selection unchanged while arming and selects the new dimension on commit', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const row = rowFor('Base view 1')
+    fireEvent.click(row)
+    expect(row.classList.contains('selected')).toBe(true)
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+    expect(row.classList.contains('selected')).toBe(true)
+    expect(visibleEdges(container, 'v1').length).toBeGreaterThan(1)
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    expect(row.classList.contains('selected')).toBe(true)
+    clickEdge(visibleEdges(container, 'v1')[1]!, 200, 100)
+    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
+
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    expect(row.classList.contains('selected')).toBe(false)
+    expect(row.classList.contains('related')).toBe(true)
   })
 
   it('cancels the dimension gesture on Escape without creating a dimension', async () => {
@@ -1304,19 +1396,18 @@ describe('drawing dimension tool and card', () => {
     canvasRect(svg)
 
     fireEvent.keyDown(window, { key: 'd' })
-    expect(screen.getByText('Pick an edge or point in the view')).toBeInTheDocument()
-    const edges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
-    clickEdge(edges[0]!, 100, 100)
+    expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByText('Pick an edge or point in the view')).toBeNull()
+    expect(screen.queryByText('Pick a second element in the same view, or click empty paper for its length')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
     expect(screen.getByLabelText('Undo')).toBeDisabled()
 
     // Escape during text placement also drops the preview transaction.
     fireEvent.keyDown(window, { key: 'd' })
-    const freshEdges = container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')
-    clickEdge(freshEdges[0]!, 100, 100)
-    clickEdge(freshEdges[1]!, 200, 100)
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    clickEdge(visibleEdges(container)[1]!, 200, 100)
     expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent.keyDown(window, { key: 'Escape' })
@@ -1337,9 +1428,8 @@ describe('drawing dimension tool and card', () => {
     const svg = screen.getByRole('application')
     canvasRect(svg)
     fireEvent.keyDown(window, { key: 'd' })
-    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
-    clickEdge(edges[0]!, 100, 100)
-    clickEdge(edges[1]!, 200, 100)
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    clickEdge(visibleEdges(container)[1]!, 200, 100)
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
 
@@ -1509,9 +1599,8 @@ describe('drawing dimension tool and card', () => {
     const svg = screen.getByRole('application')
     canvasRect(svg)
     fireEvent.keyDown(window, { key: 'd' })
-    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
-    clickEdge(edges[0]!, 100, 100)
-    clickEdge(edges[1]!, 200, 100)
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    clickEdge(visibleEdges(container)[1]!, 200, 100)
     fireEvent(svg, mouse('pointermove', { clientX: 400, clientY: 220 }))
     await waitFor(() => {
       expect(dimensionPick(container)).not.toBeNull()
@@ -1540,11 +1629,12 @@ describe('drawing dimension tool and card', () => {
     // Query the edges after arming: the gesture re-renders the groups, so a
     // node captured before it is detached from the delegated event root.
     fireEvent.keyDown(window, { key: 'd' })
-    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
+    const edges = visibleEdges(container)
     const left = edges.find(edge => (edge.getAttribute('data-pick') ?? '').includes('/left@'))
-    const right = edges.find(edge => (edge.getAttribute('data-pick') ?? '').includes('/right@'))
-    if (left === undefined || right === undefined) throw new Error('the plate edges are not drawn')
+    if (left === undefined) throw new Error('the plate edges are not drawn')
     clickEdge(left, 100, 100)
+    const right = visibleEdges(container).find(edge => (edge.getAttribute('data-pick') ?? '').includes('/right@'))
+    if (right === undefined) throw new Error('the plate edges are not drawn')
     clickEdge(right, 200, 100)
     // A diagonal interim point would read aligned; the perpendicular final
     // point must win.
@@ -1572,7 +1662,7 @@ describe('drawing dimension tool and card', () => {
     // The editor opens its session as it mounts, so the stub is installed
     // before the first render and answers the two picks in click order.
     let calls = 0
-    drawingAnchorStub.override = () => {
+    anchorStub.reply = () => {
       const index = calls++
       return {
         anchor: {
@@ -1584,7 +1674,7 @@ describe('drawing dimension tool and card', () => {
         generation: 'g1',
         ...resultFor(index),
         origin: [160, 180],
-      }
+      } as DrawingAnchorResult
     }
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -1595,7 +1685,9 @@ describe('drawing dimension tool and card', () => {
     fireEvent.keyDown(window, { key: 'd' })
     const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
     clickEdge(edges[0]!, 100, 100)
-    clickEdge(edges[1]!, 200, 100)
+    // The first pick rewrites the canvas groups, so re-query before the second.
+    const edgesAfterPick = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
+    clickEdge(edgesAfterPick[1]!, 200, 100)
     return { container, svg }
   }
 

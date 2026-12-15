@@ -20,7 +20,7 @@ import { useToast } from '@/contexts/ToastContext'
 import { subscribeWorkspaceStore, workspaceStoreRevision } from '@/workspace/storeEvents'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import { cryptoGenerationSeed } from '@/drive/seededIds'
-import { CommandRegistryProvider, useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
+import { CommandRegistryProvider, useCommandRegistryWithContext, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { executeCommand } from '@/hooks/commandRegistry'
 import type {
   DrawingAnchorResult,
@@ -65,6 +65,7 @@ import {
   type SelectRegion,
 } from '@/drawing/selection'
 import {
+  hasViewOnSheet,
   projectedFromForSheetSide,
   sheetSideOfOffset,
   type DrawingCommandContext,
@@ -213,6 +214,9 @@ export default function DrawingEditor({
   const [refreshing, setRefreshing] = useState(false)
   const [dimensionMode, setDimensionMode] = useState(false)
   const [dimensionPlacing, setDimensionPlacing] = useState(false)
+  // The hint advances once one line anchor is collected, before the second
+  // pick tells the user the one-view rule.
+  const [dimensionPicked, setDimensionPicked] = useState(false)
   const [repick, setRepick] = useState<{ dimension: string; view: string; which: 'a' | 'b' } | null>(null)
   // The phone drawer's open flag, the part and assembly editors' twin: below
   // the breakpoint Part.css hides the left card until the toolbar toggle
@@ -572,6 +576,7 @@ export default function DrawingEditor({
     dimensionTxnRef.current = null
     dimensionArmedRef.current = null
     dimensionPicksRef.current = []
+    setDimensionPicked(false)
     setDimensionPlacing(false)
     setDimensionMode(false)
     setRepick(null)
@@ -581,8 +586,8 @@ export default function DrawingEditor({
     // One entry point: any preview, anchor collection or re-pick in flight is
     // dropped first.
     cancelDimension()
-    if (selectedView === null) {
-      toast.reject('Select a view first')
+    if (!hasViewOnSheet(doc, sheetId)) {
+      toast.reject('add a view to dimension')
       return
     }
     closeEdit(true)
@@ -590,13 +595,15 @@ export default function DrawingEditor({
     setRepick(null)
     dimensionPicksRef.current = []
     dimensionArmedRef.current = null
+    setDimensionPicked(false)
     setDimensionPlacing(false)
     setDimensionMode(true)
-  }, [selectedView, closeEdit, cancelDimension, toast])
+  }, [doc, sheetId, closeEdit, cancelDimension, toast])
 
   const armDimension = useCallback((armed: ArmedDimension) => {
     dimensionArmedRef.current = armed
     dimensionPicksRef.current = []
+    setDimensionPicked(false)
     setDimensionMode(false)
     setDimensionPlacing(true)
   }, [])
@@ -721,6 +728,7 @@ export default function DrawingEditor({
         })
       } else {
         dimensionPicksRef.current = []
+        setDimensionPicked(false)
         setDimensionMode(false)
       }
       return
@@ -751,11 +759,12 @@ export default function DrawingEditor({
         ...(result.shape !== undefined && { shape: result.shape }),
         origin: result.origin,
       }]
+      setDimensionPicked(true)
       return
     }
     const first = picks[0]
     if (result.view !== first.view) {
-      toast.reject('Both anchors of a dimension must be in one view.')
+      toast.reject(`A dimension stays in one view: pick in ${labelOf(first.view)}.`)
       return
     }
     hostRef.current?.seedAnchors(result.view, [{
@@ -770,7 +779,7 @@ export default function DrawingEditor({
       ...(result.point !== undefined && { bPoint: result.point }),
       origin: first.origin ?? result.origin,
     })
-  }, [session, repick, armDimension, toast])
+  }, [session, repick, armDimension, toast, labelOf])
 
   const onDimensionDragStart = useCallback((id: string, at: [number, number]) => {
     if (!session || !doc) return
@@ -1031,6 +1040,7 @@ export default function DrawingEditor({
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
+  useCommandRevision(commandRegistry)
 
   const pickPart = useCallback((mode: PickerState) => {
     // Opening any picker leaves the dimension gesture: a preview must never be
@@ -1299,7 +1309,7 @@ export default function DrawingEditor({
               onFit={() => canvasRef.current?.fit()}
               canProject={selectedView !== null}
               canNote={sheetId !== null}
-              canDimension={selectedView !== null}
+              canDimension={commandRegistry.enabled('start_dimension') === true}
             />
             <div className="viewport-stage">
               <DrawingCanvas
@@ -1343,7 +1353,11 @@ export default function DrawingEditor({
               />
               {(dimensionMode || dimensionPlacing) && (
                 <div className="drawing-tool-hint" role="status">
-                  {dimensionPlacing ? 'Place the dimension text' : 'Pick an edge or point in the view'}
+                  {dimensionPlacing
+                    ? 'Place the dimension text'
+                    : dimensionPicked
+                      ? 'Pick a second element in the same view, or click empty paper for its length'
+                      : 'Pick an edge or point in a view'}
                 </div>
               )}
               {/* Both overlay columns are positioning-only and click-through,

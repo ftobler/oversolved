@@ -4,15 +4,15 @@
 // execute, never preview.
 //
 // The `enabled` verdicts read only the live context: whether a drawing session
-// and a part exist, whether a view is selected, and which sides a parent
-// already uses. Dialog-driven parameters (a part pick, a note text) are page
-// front ends over the same specs.
+// and a part exist, whether the active sheet has a view, whether a view is
+// selected, and which sides a parent already uses. Dialog-driven parameters
+// (a part pick, a note text) are page front ends over the same specs.
 
 import type { DrawingDoc, ProjectionAngle, Side, SourceRef, TitleBlockField } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
-import { resolveActiveSheet } from '@/drawing/viewModel'
+import { resolveActiveSheet, sheetOfView, viewFeatures } from '@/drawing/viewModel'
 import type { CommandName } from '@/utils/core/commandNames'
 import { DRAWING_KEYBINDINGS } from '@/utils/core/keymaps'
 import {
@@ -281,6 +281,16 @@ function sessionOf(ctx: DrawingCommandContext): DrawingSession | null {
   return ctx.session
 }
 
+/** Whether the active sheet has a base, projected, section or detail view. */
+export function hasViewOnSheet(doc: DrawingDoc | null, sheetId: string | null): boolean {
+  if (doc === null || sheetId === null) return false
+  return viewFeatures(doc).some(view => sheetOfView(doc, view.id) === sheetId)
+}
+
+function activeSheetHasView(ctx: DrawingCommandContext): boolean {
+  return hasViewOnSheet(ctx.doc, ctx.sheetId)
+}
+
 /** A document reference spelling, whichever way the caller supplied it. */
 function documentRef(id: string): string {
   return `@${id.replace(/^@/, '')}`
@@ -450,8 +460,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     params: noParams(),
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
-      if (ctx.selection.length > 1) return 'select exactly one view to dimension'
-      if (ctx.selectedView === null) return 'select a view to dimension'
+      if (!activeSheetHasView(ctx)) return 'add a view to dimension'
       return true
     },
     undoable: false,

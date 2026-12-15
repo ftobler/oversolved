@@ -262,13 +262,30 @@ describe('drawing command table', () => {
     expect(ctx.deleteSelected).toHaveBeenCalled()
   })
 
-  it('refuses projected view and dimension with more than one feature selected', () => {
+  it('refuses projected view with more than one feature selected', () => {
     expect(spec('start_projected_view').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
       .toBe('select exactly one view to project from')
     expect(spec('add_projected_view').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
       .toBe('select exactly one view to project from')
-    expect(spec('start_dimension').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
-      .toBe('select exactly one view to dimension')
+  })
+
+  it('enables start_dimension with an empty or multi-view selection when the sheet has a view', () => {
+    expect(spec('start_dimension').enabled(context({ selection: [], selectedView: null }))).toBe(true)
+    expect(spec('start_dimension').enabled(context({ selection: ['v1', 'v2'], selectedView: null }))).toBe(true)
+  })
+
+  it('disables start_dimension when the active sheet has no view', () => {
+    const sheet = DOC.features[0]
+    if (sheet?.kind !== 'sheet') throw new Error('fixture sheet missing')
+    const doc: DrawingDoc = {
+      ...DOC,
+      features: [
+        ...DOC.features,
+        { ...sheet, id: 's2', sheet: { ...sheet.sheet, size: 'A4' } },
+      ],
+    }
+    expect(spec('start_dimension').enabled(context({ doc, sheetId: 's2' })))
+      .toBe('add a view to dimension')
   })
 
   it('reports why undo and delete are unavailable', () => {
