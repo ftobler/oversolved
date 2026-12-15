@@ -65,7 +65,6 @@ describe('drawing canvas dimension tip', () => {
         groups={GROUPS}
         paper={[420, 297]}
         hovered={null}
-        selected={null}
         selection={[]}
         pickInfo={() => null}
         viewAt={() => null}
