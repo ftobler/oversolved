@@ -846,16 +846,16 @@ fn an_outline_click_names_the_side_it_landed_on() {
         face: face.clone(),
         index: 0,
         bbox: crate::layout::Bbox {
-            min: [170.0, 140.0],
-            max: [190.0, 160.0],
+            min: [195.0, 140.0],
+            max: [205.0, 160.0],
         },
         instance: None,
     };
     let cases = [
-        ([175.0, 150.0], Extreme::XMin),
-        ([185.0, 150.0], Extreme::XMax),
-        ([180.0, 145.0], Extreme::YMin),
-        ([180.0, 155.0], Extreme::YMax),
+        ([195.0, 150.0], Extreme::XMin),
+        ([205.0, 150.0], Extreme::XMax),
+        ([200.0, 145.0], Extreme::YMin),
+        ([200.0, 155.0], Extreme::YMax),
     ];
     for (click, extreme) in cases {
         let anchor =

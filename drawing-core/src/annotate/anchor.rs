@@ -285,7 +285,7 @@ fn circle_geometry(
     })
 }
 
-fn outline(
+pub(super) fn outline(
     projection: &Projection,
     frame: ViewFrame,
     minted: &str,

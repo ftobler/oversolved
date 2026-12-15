@@ -50,6 +50,10 @@ const anchorSolver = vi.hoisted(() => ({
   })),
 }))
 
+const drawingAnchorStub = vi.hoisted(() => ({
+  override: null as null | ((pick: string, sheetX: number, sheetY: number) => unknown),
+}))
+
 vi.mock('@/adapters/backend', () => ({
   backendBundle: {
     documents: {
@@ -60,6 +64,22 @@ vi.mock('@/adapters/backend', () => ({
     },
   },
 }))
+
+vi.mock('@/drawing/session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/drawing/session')>()
+  return {
+    ...actual,
+    openDrawingSession: (...args: Parameters<typeof actual.openDrawingSession>) => {
+      const opened = actual.openDrawingSession(...args)
+      if (opened.ok && drawingAnchorStub.override !== null) {
+        const override = drawingAnchorStub.override
+        opened.session.handle.anchorAt = (pick, sheetX, sheetY) =>
+          override(pick, sheetX, sheetY) as ReturnType<typeof opened.session.handle.anchorAt>
+      }
+      return opened
+    },
+  }
+})
 
 // The assembly arm of the host solves through the anchor Worker; a fake empty
 // solve keeps the editor test in-process.
@@ -374,6 +394,14 @@ function viewBoxOf(svg: Element): { x: number; y: number; w: number; h: number }
   return { x: parts[0]!, y: parts[1]!, w: parts[2]!, h: parts[3]! }
 }
 
+function clientForSheet(svg: Element, x: number, y: number, paperHeight = 297): [number, number] {
+  const vb = viewBoxOf(svg)
+  return [
+    ((x - vb.x) / vb.w) * 800,
+    ((paperHeight - y - vb.y) / vb.h) * 600,
+  ]
+}
+
 async function waitForEdges(container: HTMLElement): Promise<SVGElement> {
   await waitFor(() => {
     expect(container.querySelectorAll('.drawing-visible [data-pick^="e:"]').length).toBeGreaterThan(0)
@@ -444,6 +472,7 @@ beforeEach(() => {
   backend.content = defaultValue
   backend.name = 'Sheet'
   approximateProjections = false
+  drawingAnchorStub.override = null
 })
 
 describe('drawing editor page', () => {
@@ -1534,7 +1563,81 @@ describe('drawing dimension tool and card', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
-  })})
+  })
+
+  async function pickTwoOutlineElements(
+    resultFor: (index: number) => Record<string, unknown>,
+  ): Promise<{ container: HTMLElement; svg: Element }> {
+    backend.content = drawingYaml(true)
+    // The editor opens its session as it mounts, so the stub is installed
+    // before the first render and answers the two picks in click order.
+    let calls = 0
+    drawingAnchorStub.override = () => {
+      const index = calls++
+      return {
+        anchor: {
+          ref: `outline-${index}`,
+          role: { outline: { extreme: index === 0 ? 'x_min' : 'x_max' } },
+        },
+        view: 'v1',
+        source: 'part-1',
+        generation: 'g1',
+        ...resultFor(index),
+        origin: [160, 180],
+      }
+    }
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(screen.getByText('Base view 1'))
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+    const edges = [...container.querySelectorAll<SVGElement>('.drawing-visible [data-pick^="e:"]')]
+    clickEdge(edges[0]!, 100, 100)
+    clickEdge(edges[1]!, 200, 100)
+    return { container, svg }
+  }
+
+  async function previewAtTextThenPlace(
+    container: HTMLElement,
+    svg: Element,
+  ): Promise<void> {
+    const [x, y] = clientForSheet(svg, 170, 175)
+    fireEvent(svg, mouse('pointermove', { clientX: x, clientY: y }))
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+  }
+
+  async function editPanelKind(): Promise<HTMLElement> {
+    return waitFor(() => {
+      const found = document.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+  }
+
+  it('arms two outline picks and previews linear_h from the text drag', async () => {
+    const { container, svg } = await pickTwoOutlineElements(index => ({
+      shape: 'outline',
+      point: index === 0 ? [150, 150] : [190, 150],
+    }))
+    await previewAtTextThenPlace(container, svg)
+    clickDimension(container)
+    const panel = await editPanelKind()
+    expect(within(panel).getByText('linear h')).toBeTruthy()
+  })
+
+  it('previews aligned without throwing when an outline answer has no point', async () => {
+    const { container, svg } = await pickTwoOutlineElements(() => ({
+      shape: 'outline',
+    }))
+    await previewAtTextThenPlace(container, svg)
+    clickDimension(container)
+    const panel = await editPanelKind()
+    expect(within(panel).getByText('aligned')).toBeTruthy()
+  })
+})
 
 describe('drawing editor layout', () => {
   it('keeps the header to the shell and puts the drawing tools in the second toolbar row', async () => {
