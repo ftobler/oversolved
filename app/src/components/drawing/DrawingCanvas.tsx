@@ -85,6 +85,11 @@ export interface DrawingCanvasProps {
   onDimensionDragStart?: (dimensionId: string, at: [number, number]) => void
   onDimensionDragMove?: (at: [number, number]) => void
   onDimensionDragEnd?: (moved: boolean) => void
+  // A note drag. The move reports the sheet-space delta from the press, so the
+  // page adds it to the note's own start point in whichever frame it lives.
+  onNoteDragStart?: (noteId: string) => void
+  onNoteDragMove?: (delta: [number, number]) => void
+  onNoteDragEnd?: (moved: boolean) => void
   // Dimensions whose value is red (error) or grey (pending), keyed by id.
   dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
   // The status sentence a broken dimension's placeholder carries as its hover
@@ -97,7 +102,8 @@ export interface DrawingCanvasProps {
 }
 
 interface DragState {
-  kind: 'view' | 'dimension'
+  kind: 'view' | 'dimension' | 'note'
+  // The dragged feature's id: a view, a dimension or a note by kind.
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
@@ -284,6 +290,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onDimensionDragStart,
     onDimensionDragMove,
     onDimensionDragEnd,
+    onNoteDragStart,
+    onNoteDragMove,
+    onNoteDragEnd,
     dimensionMarks,
     dimensionTips,
     fitInsets,
@@ -575,6 +584,23 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         }
         return
       }
+      if (info?.kind === 'note') {
+        // A note press never becomes a view drag: it drags the note or selects.
+        if (info.feature && onNoteDragStart) {
+          dragRef.current = {
+            kind: 'note',
+            viewId: info.feature,
+            startClient: [event.clientX, event.clientY],
+            startSheet: clientToSheet(event.clientX, event.clientY),
+            viewAt: [0, 0],
+            active: false,
+            pointerId: event.pointerId,
+          }
+        } else {
+          emitPick(pick, info, event)
+        }
+        return
+      }
       const view = info?.view
       if (!view || (!onViewDragStart && !onViewDragMove)) {
         emitPick(pick, info, event)
@@ -597,7 +623,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     } else if (pointers.current.size === 2) {
       // A second finger turns the gesture into a pinch; a view drag or lasso in
       // progress is abandoned, never committed.
-      if (dragRef.current?.active) onViewDragEnd?.(false)
+      abandonDrag()
       dragRef.current = null
       if (lassoRef.current) {
         lassoRef.current = null
@@ -619,6 +645,19 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
     }
   }
+
+  // Ends the gesture in progress without banking it, by the kind it started as.
+  const endDrag = (drag: DragState, moved: boolean) => {
+    if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
+    else if (drag.kind === 'note') onNoteDragEnd?.(moved)
+    else onViewDragEnd?.(moved)
+  }
+  const abandonDrag = () => {
+    const drag = dragRef.current
+    if (drag?.active) endDrag(drag, false)
+  }
+  const abandonDragRef = useRef(abandonDrag)
+  useEffect(() => { abandonDragRef.current = abandonDrag })
 
   const viewCenterOf = (viewId: string): [number, number] | null => {
     const svg = svgRef.current
@@ -690,6 +729,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
+        else if (drag.kind === 'note') onNoteDragStart?.(drag.viewId)
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
@@ -698,6 +738,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       const sheet = clientToSheet(event.clientX, event.clientY)
       if (drag.kind === 'dimension') {
         onDimensionDragMove?.(sheet)
+        return
+      }
+      if (drag.kind === 'note') {
+        onNoteDragMove?.([sheet[0] - drag.startSheet[0], sheet[1] - drag.startSheet[1]])
         return
       }
       onViewDragMove?.([
@@ -739,8 +783,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (drag && drag.pointerId === event.pointerId) {
       dragRef.current = null
       if (drag.active) {
-        if (drag.kind === 'dimension') onDimensionDragEnd?.(true)
-        else onViewDragEnd?.(true)
+        endDrag(drag, true)
         return
       }
       const pick = pointerPick(event)
@@ -761,10 +804,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const drag = dragRef.current
     if (drag && drag.pointerId === event.pointerId) {
       dragRef.current = null
-      if (drag.active) {
-        if (drag.kind === 'dimension') onDimensionDragEnd?.(false)
-        else onViewDragEnd?.(false)
-      }
+      if (drag.active) endDrag(drag, false)
     }
   }
 
@@ -776,6 +816,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         event.preventDefault()
         // Escape belongs to the in-progress lasso: do not let the shared
         // cancel command also clear the selection behind it.
+        event.stopImmediatePropagation()
+        return
+      }
+      if (dragRef.current?.active) {
+        // Escape abandons the drag in progress: nothing is recorded, and the
+        // release that follows finds no gesture to commit.
+        abandonDragRef.current()
+        dragRef.current = null
+        event.preventDefault()
         event.stopImmediatePropagation()
         return
       }
