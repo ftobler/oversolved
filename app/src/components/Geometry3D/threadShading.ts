@@ -1,65 +1,22 @@
-// The cosmetic thread's shading data: which body faces are tapped bores, and
-// the per-vertex frame the thread program needs to draw helical ridges on them.
+// The cosmetic thread's shading data: the per-vertex frame the thread program
+// needs to draw helical ridges on the tapped bore faces.
 //
-// A cosmetic thread changes no geometry. The hole solve reports each tapped
-// bore (where the run starts, its axis, how far it goes) together with the UUID
-// it minted for that bore face, and the viewport shades the faces whose query
-// carries that UUID. The match is by identity only, never by comparing radii or
-// axes: a cylinder that merely looks like the bore is not threaded.
+// Which faces are tapped (the site index, `tappedFaces`) lives in
+// kernel/threadSites.ts so the bundle builder shares it; this file holds the
+// memo-key helpers and the attribute writer both viewports use.
 //
 // Pure: no three.js, no React, so the data path tests without a canvas. The
 // shader that consumes the attributes is ThreadProgram (partAnalysisMaterial.ts).
 
-import type { LengthUnit, Mesh3D, SketchData } from '@/types/cad'
-import { parseAncestry, partitionAncestryIds } from '@/kernel/queryWire'
-import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
+import type { Mesh3D } from '@/types/cad'
+import type { BundleThreadFace } from '@/kernel/partBundle'
+import { tappedFaces, type ShadedThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
 import { buildPartGeometry } from './partGeometry'
 
 type Vec3 = [number, number, number]
 
-/** One tapped bore as the shading reads it, in document length units. */
-export interface ShadedThreadSite {
-  center: Vec3
-  axis: Vec3
-  length: number
-  // The thread pitch in document units: the table's millimetres divided by the
-  // unit, so an inch document's ridges are not 25.4x too coarse.
-  pitch: number
-}
-
-/** Tapped bores keyed by the bore face's UUID. */
-export type ThreadSiteIndex = ReadonlyMap<string, ShadedThreadSite>
-
-/**
- * The tapped bores of the given (already visibility-filtered) features, or null
- * when none carries one. Null rather than an empty map so a part with no
- * threads hands every body the same value and no geometry memo re-runs.
- */
-export function collectThreadSites(
-  features: readonly { id: string; kind?: string }[],
-  solveResults: Readonly<Record<string, SketchData>> | undefined,
-  lengthUnit: LengthUnit,
-): ThreadSiteIndex | null {
-  if (!solveResults) return null
-  const out = new Map<string, ShadedThreadSite>()
-  for (const feature of features) {
-    // Any result with a thread block shades, not just a hole's: a pattern that
-    // repeated a threaded bore carries its own block for the copies.
-    const thread = solveResults[feature.id]?.thread
-    // A result cached before the sites existed has no array: draw nothing for
-    // it rather than throw over a display-only payload.
-    if (!thread || !Array.isArray(thread.sites)) continue
-    const pitch = thread.pitch / MM_PER_LENGTH_UNIT[lengthUnit]
-    if (!(pitch > 0)) continue
-    for (const site of thread.sites) {
-      if (!(site.length > 0) || !Array.isArray(site.bore_uuids)) continue
-      // One shared record per site: the pieces of a split bore are one thread.
-      const shaded: ShadedThreadSite = { center: site.center, axis: site.axis, length: site.length, pitch }
-      for (const uuid of site.bore_uuids) out.set(uuid, shaded)
-    }
-  }
-  return out.size > 0 ? out : null
-}
+export { collectThreadSites, tappedFaces } from '@/kernel/threadSites'
+export type { ShadedThreadSite, ThreadSiteIndex } from '@/kernel/threadSites'
 
 /**
  * A content key for a site index, '' for none. Every solve hands the viewport a
@@ -75,45 +32,6 @@ export function threadSitesKey(index: ThreadSiteIndex | null): string {
 /** The index a `threadSitesKey` names. */
 export function threadSitesFromKey(key: string): ThreadSiteIndex | null {
   return key === '' ? null : new Map(JSON.parse(key) as [string, ShadedThreadSite][])
-}
-
-/** The construction UUIDs a face query carries, [] for an unnamed face. */
-function queryUuids(query: string | undefined): string[] {
-  if (!query?.startsWith('?')) return []
-  try {
-    return partitionAncestryIds(parseAncestry(query)[0]).uuids
-  } catch {
-    // A malformed query is an unnamed face for display purposes: the shading
-    // is cosmetic, so it degrades to plain rather than failing the body.
-    return []
-  }
-}
-
-/**
- * Per B-rep face index, the tapped site it shows, or null when no face of the
- * mesh is a tapped bore. Only cylinder faces are considered, which is both the
- * cheap filter (no query parsing for planes) and the right one: a bore that a
- * later feature turned into something else is no longer a threaded wall.
- */
-export function tappedFaces(mesh: Mesh3D, sites: ThreadSiteIndex | null): (ShadedThreadSite | null)[] | null {
-  if (sites === null) return null
-  const queries = mesh.face_queries
-  const data = mesh.face_data
-  if (!queries || !data) return null
-  let any = false
-  const out: (ShadedThreadSite | null)[] = new Array(queries.length).fill(null)
-  for (let face = 0; face < queries.length; face++) {
-    if (data[face]?.surface_type !== 'cylinderface') continue
-    for (const uuid of queryUuids(queries[face])) {
-      const site = sites.get(uuid)
-      if (site !== undefined) {
-        out[face] = site
-        any = true
-        break
-      }
-    }
-  }
-  return any ? out : null
 }
 
 /** The two vertex attributes the thread program reads. */
@@ -161,6 +79,38 @@ export function buildThreadAttributes(mesh: Mesh3D, sites: ThreadSiteIndex | nul
   const triToFace = mesh.triangle_to_face
   if (perFace === null || !triToFace) return null
   const { positions, indices } = buildPartGeometry(mesh)
+  return writeThreadAttributes(positions, indices, triToFace, perFace)
+}
+
+/**
+ * The bundle's sparse tapped-face list as the per-face table the writer reads.
+ * One record per entry, so the frame cache stays per site; two entries naming
+ * the same face keep the later one.
+ */
+export function perFaceFromBundle(
+  faceCount: number,
+  threads: readonly BundleThreadFace[],
+): (ShadedThreadSite | null)[] {
+  const out: (ShadedThreadSite | null)[] = new Array(faceCount).fill(null)
+  for (const t of threads) {
+    if (t.face < 0 || t.face >= faceCount) continue
+    out[t.face] = { center: t.center, axis: t.axis, length: t.length, pitch: t.pitch }
+  }
+  return out
+}
+
+/**
+ * The attribute writer both viewports share: the part path builds `perFace`
+ * from `tappedFaces`, the assembly path from the posed bundle list.
+ * `triToFace` is the per-triangle B-rep face index; positions and indices are
+ * the indexed body geometry.
+ */
+export function writeThreadAttributes(
+  positions: Float32Array,
+  indices: Uint32Array,
+  triToFace: ArrayLike<number>,
+  perFace: readonly (ShadedThreadSite | null)[],
+): ThreadAttributes | null {
   const vertexCount = positions.length / 3
   const coord = new Float32Array(vertexCount * 4)
   const axisOut = new Float32Array(vertexCount * 3)

@@ -397,6 +397,9 @@ function addPartLoad(b: WarmupBuilder): void {
 
 function addAssemblyLoad(b: WarmupBuilder): void {
   b.mesh(b.hold(assemblySurfaceMaterial(partSurfaceLook({}), BASE_ANALYSIS_PARAMS, false)))
+  // A tapped bore runs the thread program, so the first threaded instance does
+  // not hitch on its compile.
+  b.mesh(b.hold(assemblySurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, threaded: true }, false)))
   b.lineSegments(b.hold(new THREE.LineBasicMaterial({ color: COLOR_PART_EDGE })))
 }
 

@@ -5,7 +5,7 @@ import type { HistoryEntry } from '@/session/History'
 import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef, MateRef, MateRefField, MateAnchorDescriptor, Transform3D, PartResult } from '@/types/cad'
 import type { BundleSheet, EdgeCurve } from '@/kernel/partBundle'
 import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
-import type { AssemblyEntityFacts } from '@/utils/assemblyBodies'
+import type { AssemblyEntityFacts, AssemblyThreadFaces } from '@/utils/assemblyBodies'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { cycleIndex, resolveCandidates, sameCandidateSet, type EntityMateRefs } from '@/utils/anchorCandidates'
 import { hoverScopeEntity, lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
@@ -104,6 +104,9 @@ export interface AssemblyEditorData {
   // by the same body id. Optional only so older test payloads and a legacy
   // solve reply still type; the current solve always sets it.
   shapeFacts?: Record<string, AssemblyEntityFacts>
+  // The tapped bore faces (cosmetic thread shading) of the solved bodies, keyed
+  // by the same body id, in the solved pose. Absent for a body with none.
+  threadFaces?: Record<string, AssemblyThreadFaces>
   // Entity pick id -> the mate refs it offers. The Stage 7 pick lookup.
   entityMateRefs: EntityMateRefs
   // Solved-pose anchor geometry, by part handle plus the assembly's own frame.
@@ -259,7 +262,7 @@ export const DEFAULT_ASSEMBLY_EDITOR_DATA: AssemblyEditorData =
  *  pick geometry) cannot be added to the solve and forgotten at the store. */
 export type AssemblySolveResult = Pick<
   AssemblyEditorData,
-  'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'sheets' | 'shapeFacts' | 'entityMateRefs' | 'anchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
+  'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'sheets' | 'shapeFacts' | 'threadFaces' | 'entityMateRefs' | 'anchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
 >
 
 /**
@@ -435,7 +438,7 @@ interface AssemblyEditorState extends AssemblyEditorData {
    * drag has none) and does not clear the grabbed part's own entries, which the
    * caller drops so it keeps rendering from its drag offset.
    */
-  setDragSolveResult: (result: Pick<AssemblyEditorData, 'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'shapeFacts' | 'solveStatus'>) => void
+  setDragSolveResult: (result: Pick<AssemblyEditorData, 'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'shapeFacts' | 'threadFaces' | 'solveStatus'>) => void
   // Resolve an ordered hit list into the candidate set, aiming its first entry.
   setPickFromHits: (hits: readonly EntityHit[]) => void
   // A Ctrl+click: re-aim, or advance the cycle when it lands on the same set.
@@ -760,6 +763,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     parts: { ...prev.parts, ...result.parts },
     edgeCurves: { ...prev.edgeCurves, ...result.edgeCurves },
     shapeFacts: { ...prev.shapeFacts, ...result.shapeFacts },
+    threadFaces: { ...prev.threadFaces, ...result.threadFaces },
     solveStatus: result.solveStatus,
     // The parts this tick re-posed are re-baked with it; only a part it left
     // alone (the grabbed one) still owes its offset.

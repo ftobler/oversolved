@@ -332,7 +332,7 @@ export interface PartAnalysisParams {
   curvatureKind: CurvatureKind
   curvatureRange: [number, number]
   // The geometry carries thread attributes (a tapped bore). Optional so a
-  // caller with no threads (the assembly) never has to say so.
+  // caller with none to shade need not say so.
   threaded?: boolean
   // Ambient occlusion on this body, already resolved by the caller through
   // isAoActive. The flag is the whole decision; the patch only needs the answer.

@@ -160,7 +160,9 @@ describe('shader warm-up manifest', () => {
 
   it('keeps the assembly load free of part-only programs', () => {
     const set = buildWarmupSet('assembly', 'load')
-    expect(materialsOf(set, m => m instanceof THREE.MeshStandardMaterial)).toHaveLength(1)
+    // The plain body and the thread program of a tapped bore.
+    const surfaces = materialsOf(set, m => m instanceof THREE.MeshStandardMaterial)
+    expect(surfaces.map(m => m.customProgramCacheKey()).sort()).toEqual(['', 'thread'])
     expect(materialsOf(set, m => m instanceof THREE.MeshPhysicalMaterial)).toHaveLength(0)
     expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial)).toHaveLength(0)
   })

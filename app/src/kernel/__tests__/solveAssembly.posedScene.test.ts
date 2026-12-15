@@ -278,3 +278,50 @@ describe('solveAssembly', () => {
     expect(result.anchors['p2'].a1.point[0]).toBeCloseTo(-100)
   })
 })
+
+describe('solveAssembly thread faces', () => {
+  it('poses a tapped bore with its instance: centre moves, axis turns, run and pitch stay', async () => {
+    const { relay, partDocs } = makeRelay()
+    partDocs.set('doc-a', { kind: 'part', features: [] })
+    await bundleCachePut(makeBundle('doc-a', '1', {
+      bodies: [{
+        mesh: {
+          vertices: new Float32Array([0, 0, 0]),
+          indices: new Uint32Array([]),
+          faceIdsPerTriangle: new Uint32Array([]),
+        },
+        edges: [],
+        threads: [{ face: 3, center: [1, 0, 0], axis: [1, 0, 0], length: 6, pitch: 0.5 }],
+        entityAnchors: { faces: [], edges: [], vertices: [] },
+      }],
+    }))
+
+    // 90 degrees about +Z, then lifted 3 in z.
+    const s = Math.SQRT1_2
+    const parts = [
+      { handle: 'p1', doc_id: 'doc-a', transform: { tx: 0, ty: 0, tz: 3, qx: 0, qy: 0, qz: s, qw: s } },
+    ]
+    const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
+
+    const [thread] = result.bodies['p1'][0].threads!
+    expect(thread.face).toBe(3)
+    expect(thread.center[0]).toBeCloseTo(0)
+    expect(thread.center[1]).toBeCloseTo(1)
+    expect(thread.center[2]).toBeCloseTo(3)
+    // +X turns to +Y, with no translation on a direction.
+    expect(thread.axis[0]).toBeCloseTo(0)
+    expect(thread.axis[1]).toBeCloseTo(1)
+    expect(thread.axis[2]).toBeCloseTo(0)
+    expect(thread.length).toBe(6)
+    expect(thread.pitch).toBe(0.5)
+  })
+
+  it('leaves a body without threads without a threads key', async () => {
+    const { relay, partDocs } = makeRelay()
+    partDocs.set('doc-a', { kind: 'part', features: [] })
+    await bundleCachePut(makeBundle('doc-a', '1'))
+    const parts = [{ handle: 'p1', doc_id: 'doc-a', transform: identityTransform() }]
+    const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
+    expect(result.bodies['p1'][0]).not.toHaveProperty('threads')
+  })
+})

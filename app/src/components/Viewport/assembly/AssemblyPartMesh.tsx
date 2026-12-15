@@ -12,7 +12,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { ThreeEvent } from '@react-three/fiber'
 import type { PartRenderItem } from '@/components/Viewport/partUtils'
-import { buildPartSurfaceGeometry } from '@/components/Geometry3D/partGeometry'
+import { buildPartGeometry, buildPartSurfaceGeometry } from '@/components/Geometry3D/partGeometry'
+import { perFaceFromBundle, writeThreadAttributes } from '@/components/Geometry3D/threadShading'
+import type { AssemblyThreadFaces } from '@/utils/assemblyBodies'
 import { analysisMaterialName, usePartAnalysisMaterial } from '@/components/Geometry3D/partAnalysisMaterial'
 import { curvatureForMesh, effectiveCurvatureRange } from '@/components/Geometry3D/curvature'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
@@ -45,22 +47,39 @@ interface AssemblyPartMeshProps {
   // Stable position across the whole assembly render list; owns this body's
   // section cap render-order band.
   capBand?: number
+  // The body's tapped bore faces in its solved pose, for the thread shading.
+  // Stable identity per solve, like `curves`.
+  threads?: AssemblyThreadFaces
 }
 
-export default function AssemblyPartMesh({ item, curves, selected, aiming, onGrab, showFaces = true, showEdges = true, capBand = 0 }: AssemblyPartMeshProps) {
+export default function AssemblyPartMesh({ item, curves, selected, aiming, onGrab, showFaces = true, showEdges = true, capBand = 0, threads }: AssemblyPartMeshProps) {
   const curvature = useViewOptionsStore(s => s.curvature)
   const curvatureKind = useViewOptionsStore(s => s.curvature_kind)
   const curvatureManualRange = useViewOptionsStore(s => s.curvature_range)
   const curvatureAutoRange = useViewOptionsStore(s => s.curvatureAutoRange)
   const curvatureActive = showFaces && curvature
 
+  // Null for a body with no tapped bore (the common case). Written once per
+  // mesh or thread change, from the posed bundle list: the faces were matched by
+  // UUID when the bundle was built, never by looking at the geometry here.
+  const threadAttributes = useMemo(() => {
+    if (!threads || threads.threads.length === 0) return null
+    const { positions, indices } = buildPartGeometry(item.mesh)
+    const faceCount = threads.threads.reduce((n, t) => Math.max(n, t.face + 1), 0)
+    return writeThreadAttributes(positions, indices, threads.faceIds, perFaceFromBundle(faceCount, threads.threads))
+  }, [item.mesh, threads])
+
   const geometry = useMemo(() => {
     const g = buildPartSurfaceGeometry(item.mesh)
     if (curvatureActive) {
       g.setAttribute('aCurvature', new THREE.BufferAttribute(curvatureForMesh(item.mesh).values, 2))
     }
+    if (threadAttributes !== null) {
+      g.setAttribute('aThreadCoord', new THREE.BufferAttribute(threadAttributes.coord, 4))
+      g.setAttribute('aThreadAxis', new THREE.BufferAttribute(threadAttributes.axis, 3))
+    }
     return g
-  }, [item.mesh, curvatureActive])
+  }, [item.mesh, curvatureActive, threadAttributes])
 
   useEffect(() => () => geometry.dispose(), [geometry])
 
@@ -92,6 +111,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
     zebraStripes,
     curvatureKind,
     curvatureRange: effectiveCurvatureRange(curvatureManualRange, curvatureAutoRange),
+    threaded: threadAttributes !== null,
   })
 
   return (

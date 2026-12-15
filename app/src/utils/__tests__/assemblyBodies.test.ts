@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { EdgeCurve, EntityAnchorIndex } from '@/kernel/partBundle'
 import type { MateAnchorDescriptor } from '@/types/cad'
-import { toPartResults, toEdgeCurves, toEntityFacts, assemblyPartId, buildEntityMateRefs } from '@/utils/assemblyBodies'
+import { toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces, assemblyPartId, buildEntityMateRefs } from '@/utils/assemblyBodies'
 import { assemblyBuiltinEntityKey, assemblyEntityKey } from '@/utils/anchorCandidates'
 import { ASSEMBLY_HANDLE, ASSEMBLY_ORIGIN_ID, ASSEMBLY_TOP_ID } from '@/utils/assemblyBuiltins'
 import { getPartsToRender } from '@/components/Viewport/partUtils'
@@ -54,6 +54,24 @@ describe('toBodyResults', () => {
     const items = getPartsToRender(parts, undefined, undefined, undefined)
     expect(items).toHaveLength(2)
     expect(items.map(i => i.partId).sort()).toEqual(Object.keys(parts).sort())
+  })
+})
+
+describe('toThreadFaces', () => {
+  const threads = [{ face: 1, center: [0, 0, 1] as [number, number, number], axis: [0, 0, -1] as [number, number, number], length: 4, pitch: 1 }]
+
+  it('keys the tapped bodies by the body id toPartResults mints and omits the plain ones', () => {
+    const payload = { h1: [{ ...mesh(0), threads }, mesh(3)], h2: [mesh(10)] }
+    const out = toThreadFaces(payload)
+    expect(Object.keys(out)).toEqual([assemblyPartId('h1', 0)])
+    expect(out[assemblyPartId('h1', 0)].threads).toBe(threads)
+    // The face indices name the payload's own triangle map.
+    expect(out[assemblyPartId('h1', 0)].faceIds).toBe(payload.h1[0].faceIdsPerTriangle)
+    for (const id of Object.keys(out)) expect(toPartResults(payload)[id]).toBeDefined()
+  })
+
+  it('treats an empty list as no threads', () => {
+    expect(toThreadFaces({ h1: [{ ...mesh(0), threads: [] }] })).toEqual({})
   })
 })
 

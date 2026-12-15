@@ -4,7 +4,10 @@
 // assembly worker never touches OCC or runs solveLocally. The bundle is cached
 // in IndexedDb keyed by (doc_id, content_hash); a miss triggers a cold rebuild.
 
-import type { EdgeData, PartResult, PartStyleEntry, FaceData, MateAnchorDescriptor, Mesh3D } from '../types/cad'
+import type {
+  EdgeData, PartResult, PartStyleEntry, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
+} from '../types/cad'
+import { collectThreadSites, tappedFaces, type ThreadSiteIndex } from './threadSites'
 import type { BendTableRow, FlatCurve, FlatLoop, FlatPattern } from './sheet/sheetTypes'
 import type { SheetResult } from './sheet/sheetState'
 import { sha256Hex } from './sha256'
@@ -114,6 +117,18 @@ export interface BundleSheet {
   k: number
 }
 
+/** One tapped bore face of a body: the face index (as `faceIdsPerTriangle`
+ *  names it) and its run. Center, length and pitch share the bundle's length
+ *  unit (millimetres once `scaleBundleToMillimetres` has run); the axis is a
+ *  unit vector. */
+export interface BundleThreadFace {
+  face: number
+  center: [number, number, number]
+  axis: [number, number, number]
+  length: number
+  pitch: number
+}
+
 export interface PartMesh {
   mesh: {
     vertices: Float32Array
@@ -149,6 +164,9 @@ export interface PartMesh {
   // body has no flat at build time and carries none; the assembly flatten asks
   // the OCC worker for one explicitly.
   sheet?: BundleSheet
+  // The body's tapped bore faces (cosmetic thread shading). Absent when the body
+  // has none, and for a bundle cached before schema 9.
+  threads?: BundleThreadFace[]
 }
 
 export interface PartBundle {
@@ -180,9 +198,11 @@ export interface PartBundle {
  * blanking every face pick's readout. Schema 7 adds the per-body `color`, so a
  * cached schema-6 bundle would keep every instance in the default grey. Schema
  * 8 adds the per-body `sheet` flat payload, so a cached schema-7 bundle would
- * keep every sheet instance folded. See `bundleCache.bundleCacheGet`.
+ * keep every sheet instance folded. Schema 9 adds the per-body `threads`, so a
+ * cached schema-8 bundle would keep every tapped bore plain. See
+ * `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 8
+export const BUNDLE_SCHEMA = 9
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The
@@ -582,8 +602,19 @@ export function toPartBundle(
   partResults: Record<string, PartResult>,
   partStyle?: Readonly<Record<string, PartStyleEntry>>,
   sheets?: Readonly<Record<string, SheetResult>>,
+  featureResults?: Readonly<Record<string, SketchData>>,
+  lengthUnit: LengthUnit = 'mm',
 ): PartBundle {
   const parts: PartMesh[] = []
+  // Feature visibility does not filter this: a feature-level flag only hides a
+  // reference overlay, and the assembly shows the part as built.
+  const threadSites = featureResults === undefined
+    ? null
+    : collectThreadSites(
+      Object.keys(featureResults).map(id => ({ id })),
+      featureResults,
+      lengthUnit,
+    )
   // Anchor ids are deterministic from the element's stable geom_hash + kind, so
   // a persisted mate ref survives any rebuild with no cache at all. The old
   // minter drew a random prefix per build, which stranded every ref on a cache
@@ -602,11 +633,13 @@ export function toPartBundle(
     const { anchors, entityAnchors } = extractPartAnchors(part, mintAnchorId)
     const color = bundlePartColor(partId, part, partStyle)
     const sheet = bundleSheetOf(sheets?.[partId])
+    const threads = bundleThreadFaces(part, threadSites)
     parts.push({
       ...toPartMesh(part),
       entityAnchors,
       ...(color !== undefined && { color }),
       ...(sheet !== undefined && { sheet }),
+      ...(threads !== undefined && { threads }),
     })
     Object.assign(allAnchors, anchors)
   }
@@ -623,6 +656,29 @@ export function toPartBundle(
     }
   }
   return { doc_id, content_hash, schema: BUNDLE_SCHEMA, bodies: parts, anchors: allAnchors }
+}
+
+/**
+ * The body's tapped faces as a sparse list, matched once here by construction
+ * UUID where the face queries still exist. Copied, so the bundle owns them.
+ */
+function bundleThreadFaces(part: PartResult, sites: ThreadSiteIndex | null): BundleThreadFace[] | undefined {
+  const mesh = part.mesh
+  if (!mesh) return undefined
+  const perFace = tappedFaces(mesh, sites)
+  if (perFace === null) return undefined
+  const out: BundleThreadFace[] = []
+  perFace.forEach((site, face) => {
+    if (site === null) return
+    out.push({
+      face,
+      center: [...site.center] as Vec3,
+      axis: [...site.axis] as Vec3,
+      length: site.length,
+      pitch: site.pitch,
+    })
+  })
+  return out
 }
 
 /** The flat a sheet body contributes: only a tracked or frozen body has one at
@@ -680,6 +736,12 @@ export function scaleBundleToMillimetres(bundle: PartBundle, factor: number): Pa
   }
   for (const part of bundle.bodies) {
     if (part.sheet !== undefined) part.sheet = scaleBundleSheet(part.sheet, factor)
+    // Centre, run length and pitch are lengths; the axis is a unit vector.
+    for (const thread of part.threads ?? []) {
+      thread.center = scaleVec(thread.center, factor)
+      thread.length *= factor
+      thread.pitch *= factor
+    }
   }
   for (const anchor of Object.values(bundle.anchors)) {
     anchor.point = scaleVec(anchor.point, factor)

@@ -73,6 +73,15 @@ describe('buildAssemblyBundle', () => {
     expect(bundle.bodies[1]).not.toHaveProperty('color')
   })
 
+  it('keeps a leaf body\'s thread faces untransformed: they are already in the composite frame', () => {
+    const payload = childPayload()
+    const threads = [{ face: 2, center: [10, 0, 4] as [number, number, number], axis: [0, 0, -1] as [number, number, number], length: 6, pitch: 1 }]
+    payload.bodies.left = [{ ...mesh(10), threads }]
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies[0].threads).toEqual(threads)
+    expect(bundle.bodies[1]).not.toHaveProperty('threads')
+  })
+
   it('mints the sub-assembly frame anchors like a part', () => {
     const bundle = buildAssemblyBundle('ch', instances, childPayload())
     for (const name of ['Origin', 'Front', 'Top', 'Right']) {
