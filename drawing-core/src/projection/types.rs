@@ -9,9 +9,10 @@
 pub type Vec3 = [f64; 3];
 
 /// The wire's version this build writes. Version 2 adds the section region
-/// table; a version 1 buffer still decodes with no regions. Any layout or
-/// meaning change bumps it again (architecture R12).
-pub const DVP_VERSION: u8 = 2;
+/// table and version 3 the cosmetic thread table; an older buffer still decodes
+/// with the missing tables empty. Any layout or meaning change bumps it again
+/// (architecture R12).
+pub const DVP_VERSION: u8 = 3;
 
 /// Magic bytes at offset 0.
 pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
@@ -189,6 +190,25 @@ pub struct Region {
     pub loops: Vec<RegionLoop>,
 }
 
+/// One tapped bore (a cosmetic thread), in the frame the HLR ran in. The drawing
+/// derives the thread representation from it: hidden-line removal draws only the
+/// bore (the minor diameter), never the thread's major diameter or its end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadRow {
+    /// The face row of the bore wall (its first piece when a gap split it).
+    pub face: u32,
+    /// Where the tapped run starts, on the bore axis.
+    pub center: Vec3,
+    /// The drill direction the run follows.
+    pub axis: Vec3,
+    /// The tapped length from `center` along `axis`.
+    pub length: f64,
+    /// The bore radius.
+    pub minor: f64,
+    /// The thread's nominal radius.
+    pub major: f64,
+}
+
 /// One decoded `DVP1` buffer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projection {
@@ -204,6 +224,8 @@ pub struct Projection {
     pub segments: Vec<Segment>,
     /// Section cut regions; empty for a normal view and for version 1.
     pub regions: Vec<Region>,
+    /// Cosmetic threads; empty for a view with none and for versions 1 and 2.
+    pub threads: Vec<ThreadRow>,
     pub hlr_ms: f64,
 }
 

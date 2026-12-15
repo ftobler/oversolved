@@ -13,6 +13,7 @@
 
 pub(crate) mod anchor;
 mod draw;
+pub(crate) mod thread;
 mod tool;
 mod value;
 

@@ -24,7 +24,7 @@ import { runEphemeralBuild } from '@/kernel/solveLocally'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { projectViews } from '../projectViews'
 import { decodeDvp, encodeDvp, type DvpProjection, type DvpRegion } from '../dvpCodec'
-import type { ViewFrame } from '../types'
+import { DVP_VERSION, type ViewFrame } from '../types'
 import {
   FRAMES,
   installProjectionKernel,
@@ -184,14 +184,14 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     expect(names.some(name => name.includes('cylinderface')), names.join('\n')).toBe(true)
 
     // The checked-in fixture is the same real cut, so the Rust golden reads a
-    // version 2 buffer with the region table.
+    // current buffer with the region table.
     const stem = 'box-hole-section'
     const dvp = `${FIXTURE_DIR}${stem}.dvp`
     const json = `${FIXTURE_DIR}${stem}.json`
     const normalised: DvpProjection = { ...decoded, hlrMs: 0 }
     const bytes = encodeDvp(normalised)
     const twin = `${JSON.stringify({
-      version: 2,
+      version: DVP_VERSION,
       unit_to_mm: normalised.unitToMm,
       frame: normalised.frame,
       strings: normalised.strings ?? [],
@@ -207,6 +207,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
         curve: segment.curve, params: segment.params,
       })),
       regions: normalised.regions ?? [],
+      threads: normalised.threads ?? [],
       hlr_ms: normalised.hlrMs,
     }, null, 2)}\n`
     if (UPDATE) {

@@ -20,6 +20,7 @@ pub(super) fn geometry(
     placement: &Placement,
     projection: Option<&Projection>,
     used_fallback: bool,
+    standard: Standard,
 ) -> super::DerivedGeometry {
     let Some(projection) = projection else {
         return placeholder(placement);
@@ -92,6 +93,12 @@ pub(super) fn geometry(
             }
         }
     }
+    // A cosmetic thread is no geometry, so HLR never draws its major diameter
+    // or its end. It is derived last: over the hatch and the outlines, and
+    // clipped with them when a detail view takes this geometry.
+    primitives.extend(annotate::thread::thread_marks(
+        placement, projection, standard,
+    ));
     picks.insert(
         format!("v:{}", placement.id),
         super::PickTarget::View {
@@ -835,6 +842,7 @@ mod tests {
             faces,
             segments,
             regions: Vec::new(),
+            threads: Vec::new(),
             hlr_ms: 0.0,
         }
     }
@@ -878,6 +886,15 @@ mod tests {
             hidden_lines: true,
             tangent_edges: crate::doc::features::TangentEdges::Hidden,
         }
+    }
+
+    /// These tests are about segments, not the standard, so they derive as ISO.
+    fn geometry(
+        placement: &Placement,
+        projection: Option<&Projection>,
+        used_fallback: bool,
+    ) -> crate::render::DerivedGeometry {
+        super::geometry(placement, projection, used_fallback, Standard::Iso)
     }
 
     #[test]

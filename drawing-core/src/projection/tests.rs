@@ -547,7 +547,9 @@ impl TestProjection {
                 out.extend_from_slice(&value.to_le_bytes());
             }
         }
-        // Version 2's region table: this encoder writes a section-less view.
+        // Version 2's region table and version 3's thread table: this encoder
+        // writes a section-less view with no threads.
+        out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&0.0f64.to_le_bytes());
         out
@@ -683,9 +685,10 @@ fn a_version_two_region_table_decodes() {
         params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
     });
     let mut bytes = wire.encode();
-    // Replace the empty region table and the trailing hlr_ms with one region.
-    let tail = bytes.split_off(bytes.len() - 12);
-    let hlr = &tail[4..];
+    // Replace the empty region and thread tables and the trailing hlr_ms with
+    // one region and no threads.
+    let tail = bytes.split_off(bytes.len() - 16);
+    let hlr = &tail[8..];
     bytes.extend_from_slice(&1u32.to_le_bytes()); // one region
     bytes.extend_from_slice(&0u32.to_le_bytes()); // body 0
     bytes.extend_from_slice(&1u32.to_le_bytes()); // one loop
@@ -697,9 +700,10 @@ fn a_version_two_region_table_decodes() {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&0u32.to_le_bytes()); // face row 0
+    bytes.extend_from_slice(&0u32.to_le_bytes()); // no threads
     bytes.extend_from_slice(hlr);
-    let decoded = decode(&bytes).expect("a version 2 buffer decodes");
-    assert_eq!(decoded.version, 2);
+    let decoded = decode(&bytes).expect("a region table decodes");
+    assert_eq!(decoded.version, super::types::DVP_VERSION);
     assert_eq!(decoded.regions.len(), 1);
     assert_eq!(decoded.regions[0].body, 0);
     assert!(decoded.regions[0].loops[0].outer);
@@ -715,17 +719,78 @@ fn a_version_two_region_table_decodes() {
 
 #[test]
 fn a_version_one_buffer_still_decodes_without_regions() {
-    // The checked-in fixtures move with the wire version, so take a version 2
-    // buffer whose region table is empty and strip the table: that is exactly
-    // the version 1 layout, and it must keep decoding.
+    // The checked-in fixtures move with the wire version, so take a current
+    // buffer whose region and thread tables are empty and strip them: that is
+    // exactly the version 1 layout, and it must keep decoding.
     let bytes = std::fs::read(fixture_dir().join("box-front.dvp")).expect("the fixture reads");
     assert_eq!(bytes[4], super::types::DVP_VERSION);
-    let mut v1 = bytes[..bytes.len() - 12].to_vec();
+    let mut v1 = bytes[..bytes.len() - 16].to_vec();
     v1[4] = 1;
     v1.extend_from_slice(&bytes[bytes.len() - 8..]);
     let decoded = decode(&v1).expect("a version 1 buffer decodes");
     assert_eq!(decoded.version, 1);
     assert!(decoded.regions.is_empty());
+    assert!(decoded.threads.is_empty());
+}
+
+#[test]
+fn a_version_two_buffer_still_decodes_without_threads() {
+    // Strip only the (empty) thread table: the version 2 layout.
+    let bytes = std::fs::read(fixture_dir().join("box-front.dvp")).expect("the fixture reads");
+    let mut v2 = bytes[..bytes.len() - 12].to_vec();
+    v2[4] = 2;
+    v2.extend_from_slice(&bytes[bytes.len() - 8..]);
+    let decoded = decode(&v2).expect("a version 2 buffer decodes");
+    assert_eq!(decoded.version, 2);
+    assert!(decoded.threads.is_empty());
+}
+
+/// The current-version bytes of a thread-free test projection with one thread
+/// row spliced in before `hlr_ms`.
+fn bytes_with_thread(face: u32) -> Vec<u8> {
+    let mut wire = TestProjection::default();
+    wire.faces.push(TestFace {
+        body: 0,
+        query: 0,
+        surface: 1,
+        params: vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.5],
+    });
+    let mut bytes = wire.encode();
+    let tail = bytes.split_off(bytes.len() - 8);
+    let regions = bytes.split_off(bytes.len() - 8);
+    bytes.extend_from_slice(&regions[..4]);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&face.to_le_bytes());
+    for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 2.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(&tail);
+    bytes
+}
+
+#[test]
+fn a_version_three_thread_table_decodes() {
+    let decoded = decode(&bytes_with_thread(0)).expect("a thread table decodes");
+    assert_eq!(decoded.threads.len(), 1);
+    assert_eq!(
+        decoded.threads[0],
+        crate::projection::ThreadRow {
+            face: 0,
+            center: [1.0, 2.0, 3.0],
+            axis: [0.0, 0.0, 1.0],
+            length: 8.0,
+            minor: 1.5,
+            major: 2.0,
+        }
+    );
+}
+
+#[test]
+fn a_thread_row_naming_a_missing_face_refuses_by_name() {
+    match decode(&bytes_with_thread(7)) {
+        Err(DecodeError::BadRowRef { index: 7, .. }) => {}
+        other => panic!("expected BadRowRef(7), got {other:?}"),
+    }
 }
 
 #[test]
@@ -733,7 +798,7 @@ fn the_section_fixture_carries_two_regions() {
     let bytes = std::fs::read(fixture_dir().join("box-hole-section.dvp"))
         .expect("the section fixture reads");
     let decoded = decode(&bytes).expect("the section fixture decodes");
-    assert_eq!(decoded.version, 2);
+    assert_eq!(decoded.version, super::types::DVP_VERSION);
     assert_eq!(decoded.regions.len(), 2, "the hole gap splits the material");
     for region in &decoded.regions {
         assert!(!region.loops.is_empty());

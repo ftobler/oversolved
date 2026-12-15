@@ -236,6 +236,47 @@ export function plateWithHole(distance = 10): Record<string, unknown> {
   }
 }
 
+/**
+ * A 40 x 30 x 20 plate with an M6x1 blind tapped hole at (20, 15): drilled 5 mm,
+ * 12 deep, tapped 8 (shorter than the bore, so the thread end lies inside it).
+ * The plate fills z -20..0 and the hole opens on its z = 0 face, the one a front
+ * view looks at, so the bore is open to that viewer. `slot` adds a cut that
+ * splits the bore wall into two pieces; `inch` restates the same part in inches.
+ */
+export function threadedPlate(opts: { slot?: boolean; inch?: boolean } = {}): Record<string, unknown> {
+  const k = opts.inch ? 1 / 25.4 : 1
+  const features: Record<string, unknown>[] = [
+    rectSketch('sk1', 40 * k, 30 * k),
+    {
+      id: 'ex1', kind: 'extrude',
+      extrude: { sketch: '$sk1', distance: 20 * k, direction: 'reverse', operation: 'new' },
+    },
+  ]
+  if (opts.slot) {
+    // A 2 thick layer cut into the plate at z -6..-4 from the x = 0 side up to
+    // x = 30 (a top-plane sketch's v is -z), so a spine keeps the plate in one
+    // piece. The hole is drilled across the gap, so its wall comes out in two.
+    features.push(rectSketch('skSlot', 31 * k, 2 * k, '@builtin_plane_top', { offsetX: -1 * k, offsetY: 4 * k }))
+    features.push(extrude('skSlot', 'ex2', 30 * k, 'cut'))
+  }
+  features.push(
+    {
+      id: 'skHole', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'hole', kind: 'point' }],
+      initial: { hole: [20 * k, 15 * k] },
+      constraints: [],
+    },
+    {
+      id: 'h1', kind: 'hole',
+      hole: {
+        sketch: '@skHole', diameter: 5 * k, depth_mode: 'blind', depth: 12 * k, direction: 'reverse',
+        target: '@body_ex1', thread: { designation: 'M6x1', nominal: 6, pitch: 1 }, thread_depth: 8 * k,
+      },
+    },
+  )
+  return opts.inch ? { length_unit: 'inch', features } : { features }
+}
+
 export function boxDoc(w = 10, h = 20, d = 30): Record<string, unknown> {
   return { features: [rectSketch('sk1', w, h), extrude('sk1', 'ex1', d)] }
 }
@@ -315,5 +356,6 @@ export async function fixtureSpecs(): Promise<Record<string, { spec: Record<stri
       unitToMm: 1,
     },
     'cut-spheres': { spec: cutSpheresSpec(), unitToMm: 1 },
+    'threaded-plate': { spec: threadedPlate(), unitToMm: 1 },
   }
 }

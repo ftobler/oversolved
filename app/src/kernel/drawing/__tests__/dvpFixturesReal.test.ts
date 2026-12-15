@@ -52,6 +52,10 @@ function twinJson(projection: DvpProjection): string {
       class: segment.cls, source_kind: segment.sourceKind, source: segment.source,
       curve: segment.curve, params: segment.params,
     })),
+    threads: (projection.threads ?? []).map((thread) => ({
+      face: thread.face, center: thread.center, axis: thread.axis,
+      length: thread.length, minor: thread.minor, major: thread.major,
+    })),
     hlr_ms: projection.hlrMs,
   }
   return `${JSON.stringify(view, null, 2)}\n`
