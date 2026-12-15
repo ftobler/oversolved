@@ -108,6 +108,7 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
   } as unknown as DrawingSession
   const onPickPart = vi.fn()
   const onRepick = vi.fn()
+  const onRepickNote = vi.fn()
   const utils = render(
     <DrawingEditPanel
       doc={docWith(feature)}
@@ -121,10 +122,11 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
       onCommit={vi.fn()}
       onCancel={vi.fn()}
       onRepick={onRepick}
+      onRepickNote={onRepickNote}
     />,
   )
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
-  return { ...utils, panel, execute, onPickPart, onRepick }
+  return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote }
 }
 
 // The shared row invariant the restyle is for.
@@ -291,6 +293,30 @@ describe('DrawingEditPanel property rows', () => {
     })
     const attached = within(panel).getByText('Attached to').closest('.feature-field-row')!
     expect(attached.querySelector('.feature-field-value')).toHaveTextContent('Sheet')
+  })
+
+  it('shows a note leader label and dispatches re-pick and remove', () => {
+    const LEADER_NOTE: DrawingFeature = {
+      kind: 'note',
+      id: 'n1',
+      note: {
+        attach: { view: '@v1' },
+        at: [10, 10],
+        text: 'NOTE',
+        leader: { anchor: { ref: 'q1', role: 'whole' }, at: [2, 3] },
+      },
+    }
+    const { panel, execute, onRepickNote } = renderPanel(LEADER_NOTE)
+    expectSharedRows(panel)
+    const leaderRow = within(panel).getByText('Leader').closest('.feature-field-row') as HTMLElement
+    expect(leaderRow.textContent).toContain('Edge')
+    expect(leaderRow.textContent).not.toContain('q1')
+    fireEvent.click(within(leaderRow).getByText('Re-pick'))
+    expect(onRepickNote).toHaveBeenCalledWith('n1')
+    fireEvent.click(within(leaderRow).getByText('Remove'))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_note_field', target: '@n1', field: 'leader', value: null,
+    })
   })
 
   it('draws the dimension fields and re-pick anchors as PickChip slots', () => {

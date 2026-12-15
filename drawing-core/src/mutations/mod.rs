@@ -133,7 +133,8 @@ pub enum DrawingMutation {
         field: ViewField,
         value: ViewFieldValue,
     },
-    /// Add a note attached to a sheet or a view.
+    /// Add a note attached to a sheet or a view, with an optional leader on a
+    /// view note.
     AddNote {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -145,8 +146,12 @@ pub enum DrawingMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         height: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "crate::doc::features::NoteLeader"))]
+        leader: Option<crate::doc::features::NoteLeader>,
     },
-    /// Set one note field: its text, position or text height.
+    /// Set one note field: its text, position, text height or leader.
     SetNoteField {
         target: String,
         field: NoteField,
@@ -179,7 +184,8 @@ pub enum DrawingMutation {
         field: DimensionField,
         value: DimensionFieldValue,
     },
-    /// Replace one anchor of a dimension, the repair path for a red dimension.
+    /// Replace one anchor of a dimension or the leader anchor of a note, the
+    /// repair path for a lost reference.
     ReattachAnchor {
         target: String,
         which: AnchorSlot,
@@ -242,6 +248,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 NoteField::Text => "set note text".to_string(),
                 NoteField::At => "move note".to_string(),
                 NoteField::Height => "set note height".to_string(),
+                NoteField::Leader => "set note leader".to_string(),
             },
             Self::AddDimension { .. } => "add dimension".to_string(),
             Self::MoveDimensionText { .. } => "move dimension text".to_string(),
@@ -250,7 +257,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 DimensionField::Precision => "set dimension precision".to_string(),
                 DimensionField::Tolerance => "set dimension tolerance".to_string(),
             },
-            Self::ReattachAnchor { .. } => "re-pick dimension anchor".to_string(),
+            Self::ReattachAnchor { .. } => "re-pick anchor".to_string(),
             Self::RenameFeature { .. } => "rename feature".to_string(),
             Self::SetFeatureVisible { visible, .. } => {
                 if *visible {
@@ -403,7 +410,17 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 at,
                 text,
                 height,
-            } => notes::add_note(doc, ids, id.as_deref(), attach.clone(), *at, text, *height),
+                leader,
+            } => notes::add_note(
+                doc,
+                ids,
+                id.as_deref(),
+                attach.clone(),
+                *at,
+                text,
+                *height,
+                leader.clone(),
+            ),
             Self::SetNoteField {
                 target,
                 field,

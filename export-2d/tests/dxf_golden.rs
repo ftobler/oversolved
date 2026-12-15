@@ -319,6 +319,32 @@ fn a_filled_triangle_is_a_solid_and_a_plain_polyline_is_not() {
 }
 
 #[test]
+fn a_filled_circle_is_a_solid_fan_not_a_stroked_circle() {
+    let drawing = Drawing::with_layers(
+        Unit::Millimetre,
+        vec![Primitive::Circle {
+            centre: [20.0, 30.0],
+            radius: 0.5,
+            style: Style::new(6, "DIM"),
+        }],
+        ["DIM"],
+    )
+    .with_styles(drawing_styles());
+    let text = write_dxf(&drawing);
+    let all = pairs(&text);
+    let entities = records(section(&all, "ENTITIES"));
+    let solids: Vec<_> = entities
+        .iter()
+        .filter(|(kind, _)| kind == "SOLID")
+        .collect();
+    assert_eq!(solids.len(), 16);
+    assert!(solids
+        .iter()
+        .all(|(_, groups)| value(groups, 8) == Some("DIM")));
+    assert!(!entities.iter().any(|(kind, _)| kind == "CIRCLE"));
+}
+
+#[test]
 fn a_dashed_layer_and_a_solid_override_both_reach_the_file() {
     let text = write_dxf(&dashed());
     assert!(text.contains("2\nDASHED\n"));

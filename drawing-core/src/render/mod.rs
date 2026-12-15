@@ -9,6 +9,7 @@
 
 mod derive;
 mod detail;
+mod note;
 
 pub use derive::DimensionReport;
 pub use export_2d::pdf::PdfExport;
@@ -260,28 +261,41 @@ fn section_request(
     })
 }
 
-/// The opaque anchor queries a view's dimensions name, deduped in order. The
-/// host resolves exactly these against the source build.
+/// The opaque anchor queries a view's dimensions and note leaders name, deduped
+/// in order. The host resolves exactly these against the source build.
 pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
     let mut anchors: Vec<RequestAnchor> = Vec::new();
-    for feature in &doc.features {
-        let DrawingFeature::Dimension {
-            visible, dimension, ..
-        } = feature
-        else {
-            continue;
+    let mut push = |anchor: &crate::doc::features::Anchor| {
+        let wanted = RequestAnchor {
+            query: anchor.r#ref.clone(),
+            instance: anchor.instance.clone(),
         };
-        if dimension.view.target() != view || *visible == Some(false) {
-            continue;
+        if !anchors.contains(&wanted) {
+            anchors.push(wanted);
         }
-        for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
-            let wanted = RequestAnchor {
-                query: anchor.r#ref.clone(),
-                instance: anchor.instance.clone(),
-            };
-            if !anchors.contains(&wanted) {
-                anchors.push(wanted);
+    };
+    for feature in &doc.features {
+        match feature {
+            DrawingFeature::Dimension {
+                visible, dimension, ..
+            } => {
+                if dimension.view.target() != view || *visible == Some(false) {
+                    continue;
+                }
+                for anchor in std::iter::once(&dimension.a).chain(dimension.b.iter()) {
+                    push(anchor);
+                }
             }
+            DrawingFeature::Note { visible, note, .. }
+                if !matches!(visible, Some(false))
+                    && !note.attach.is_sheet()
+                    && note.attach.target().target() == view =>
+            {
+                if let Some(leader) = &note.leader {
+                    push(&leader.anchor);
+                }
+            }
+            _ => {}
         }
     }
     anchors
@@ -545,10 +559,23 @@ impl RenderDrops {
     }
 }
 
+/// One note's derived status: a plain note is ok, a leader note reports a
+/// pending or lost target the way a dimension row does.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct NoteReport {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DerivedNotes {
     pub primitives: Vec<Primitive>,
     pub picks: Vec<(String, PickTarget)>,
+    pub reports: Vec<NoteReport>,
 }
 
 #[derive(Clone, Debug)]
@@ -594,6 +621,8 @@ pub struct DrawingModel {
     pub statuses: Vec<FeatureStatus>,
     /// Every view's dimensions in document order, the MCP measure rows.
     pub dimension_reports: Vec<DimensionReport>,
+    /// Every note's leader status in document order, the MCP measure rows.
+    pub note_reports: Vec<NoteReport>,
 }
 
 impl DrawingModel {
@@ -826,14 +855,21 @@ struct NotesInput<'a> {
     id: &'a str,
     origin: [f64; 2],
     paper_height: f64,
+    projection_rev: Option<u64>,
+    generation: Option<&'a str>,
+    used_fallback: bool,
+    at: [f64; 2],
+    scale: f64,
     notes: Vec<(&'a str, &'a crate::doc::features::NoteDef)>,
     /// The section lines and detail circles this view's children draw on it.
     marks: Vec<derive::MarkInput>,
     /// The view's own label text (`A-A`, `B (5:1)`), when it has one.
     label: Option<String>,
     box_size: [f64; 2],
-    scale: f64,
     standard: &'static str,
+    /// The resolution answers the note leaders read, so an answer that changes
+    /// a tip or status moves the group's revision.
+    answers: Vec<(String, Option<&'a crate::resolutions::ResolutionRow>)>,
 }
 
 #[derive(Serialize)]
@@ -982,6 +1018,11 @@ impl Deriver {
                 .unwrap_or_default();
             let slot = store.for_view(&placement.projection_view, &key);
             let used_fallback = slot.map(|s| s.key != key).unwrap_or(false);
+            let generation = if used_fallback {
+                None
+            } else {
+                slot.map(|slot| slot.generation.as_str())
+            };
             let paper_height = sheet_paper_height(doc, &placement.sheet).unwrap_or(0.0);
             let is_detail = doc
                 .feature(&placement.id)
@@ -1079,23 +1120,49 @@ impl Deriver {
                 resolutions,
             );
             let label = crate::section::view_label(doc, placement);
+            let mut note_answers: Vec<(String, Option<&crate::resolutions::ResolutionRow>)> =
+                Vec::new();
+            if let Some(generation) = generation {
+                if let Some(table) = resolutions.table(&placement.source.doc_id, generation) {
+                    for (_, note) in &attached {
+                        if let Some(leader) = &note.leader {
+                            note_answers.push((
+                                leader.anchor.r#ref.clone(),
+                                table.row(&leader.anchor.r#ref, leader.anchor.instance.as_deref()),
+                            ));
+                        }
+                    }
+                }
+            }
             let notes_input = NotesInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
                 origin: placement.origin_on_sheet,
                 paper_height,
+                projection_rev: slot.map(|s| s.content_rev),
+                generation,
+                used_fallback,
+                at: placement.at,
+                scale: placement.scale,
                 notes: attached.clone(),
                 marks: marks.clone(),
                 label: crate::section::view_label_text(doc, &placement.id),
                 box_size: placement.box_size,
-                scale: placement.scale,
                 standard: standard_str(standard),
+                answers: note_answers,
             };
             let notes_rev = rev_of(&notes_input);
             let notes = match self.notes.get(&placement.id) {
                 Some(cached) if cached.rev == notes_rev => cached.value.clone(),
                 _ => {
-                    let mut derived = derive::view_notes(placement, &attached);
+                    let mut derived = derive::view_notes(
+                        placement,
+                        &attached,
+                        slot.map(|s| &s.projection),
+                        generation,
+                        resolutions,
+                        standard,
+                    );
                     derived.primitives.extend(mark_primitives);
                     derived.picks.extend(mark_picks);
                     if let Some(label) = label {
@@ -1114,11 +1181,6 @@ impl Deriver {
             };
 
             let attached_dimensions = view_dimension_inputs(doc, &placement.id);
-            let generation = if used_fallback {
-                None
-            } else {
-                slot.map(|slot| slot.generation.as_str())
-            };
             let mut answers: Vec<(String, Option<&crate::resolutions::ResolutionRow>)> = Vec::new();
             if let Some(generation) = generation {
                 if let Some(table) = resolutions.table(&placement.source.doc_id, generation) {
@@ -1322,6 +1384,36 @@ impl Deriver {
             .iter()
             .flat_map(|view| view.dimensions.reports.iter().cloned())
             .collect();
+        let derived_note_reports: HashMap<&str, NoteReport> = views
+            .iter()
+            .flat_map(|view| view.notes.reports.iter())
+            .map(|report| (report.id.as_str(), report.clone()))
+            .collect();
+        // A sheet note has no leader and is simply ok; view notes take the
+        // derived report so the measure rows stay in document order.
+        let note_reports: Vec<NoteReport> = doc
+            .features
+            .iter()
+            .filter_map(|feature| match feature {
+                DrawingFeature::Note { id, note, .. } => Some(
+                    derived_note_reports
+                        .get(id.as_str())
+                        .cloned()
+                        .unwrap_or(NoteReport {
+                            id: id.clone(),
+                            view: match &note.attach {
+                                crate::doc::features::NoteAttach::View(view) => {
+                                    Some(view.target().to_string())
+                                }
+                                crate::doc::features::NoteAttach::Sheet(_) => None,
+                            },
+                            status: "ok",
+                            message: None,
+                        }),
+                ),
+                _ => None,
+            })
+            .collect();
 
         let mut statuses = Vec::new();
         for feature in &doc.features {
@@ -1361,12 +1453,15 @@ impl Deriver {
                         message,
                     }
                 }
-                DrawingFeature::Note { id, .. } => FeatureStatus {
-                    id: id.clone(),
-                    kind: "note",
-                    status: "ok",
-                    message: None,
-                },
+                DrawingFeature::Note { id, .. } => {
+                    let report = note_reports.iter().find(|report| report.id == *id);
+                    FeatureStatus {
+                        id: id.clone(),
+                        kind: "note",
+                        status: report.map(|report| report.status).unwrap_or("ok"),
+                        message: report.and_then(|report| report.message.clone()),
+                    }
+                }
                 DrawingFeature::Dimension { id, .. } => {
                     let report = dimension_reports.iter().find(|report| report.id == *id);
                     FeatureStatus {
@@ -1388,6 +1483,7 @@ impl Deriver {
             picks,
             statuses,
             dimension_reports,
+            note_reports,
         };
     }
 
@@ -1485,6 +1581,11 @@ impl Deriver {
     /// Every dimension row: value, text and status, in document order.
     pub fn dimension_json(&self) -> String {
         serde_json::to_string(&self.last.dimension_reports).expect("the dimension rows serialise")
+    }
+
+    /// Every note's leader status, in document order.
+    pub fn note_json(&self) -> String {
+        serde_json::to_string(&self.last.note_reports).expect("the note rows serialise")
     }
 
     /// One sheet as a complete standalone SVG.

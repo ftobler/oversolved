@@ -11,7 +11,8 @@
 //! only addition to the plan's list is an entity-level code 6 when a style's
 //! dash differs from its layer's linetype: a solid centre mark shares the
 //! CENTER layer, which is dashed, so without the override it would print
-//! dashed. Filled triangles are written as SOLID, as the plan asks.
+//! dashed. Filled triangles and a filled circle's fan are written as SOLID, as
+//! the plan asks.
 //!
 //! One drawing is one file. A drawing sheet is model geometry at 1:1 paper
 //! millimetres; the sheet metal flat passes its own document unit.
@@ -437,9 +438,16 @@ impl<'a> Writer<'a> {
                 pair(out, 51, &degrees(end));
             }
             Primitive::Circle { centre, radius, .. } => {
-                self.entity_start(out, "CIRCLE", &style, &def, "AcDbCircle");
-                point(out, 10, *centre);
-                pair(out, 40, &number(*radius));
+                if !radius.is_finite() || *radius <= 0.0 {
+                    return;
+                }
+                if filled {
+                    self.write_filled_circle(out, &style, &def, *centre, *radius);
+                } else {
+                    self.entity_start(out, "CIRCLE", &style, &def, "AcDbCircle");
+                    point(out, 10, *centre);
+                    pair(out, 40, &number(*radius));
+                }
             }
             Primitive::EllipseArc {
                 centre,
@@ -530,6 +538,30 @@ impl<'a> Writer<'a> {
                 point(out, 11, *at);
                 pair(out, 73, "0");
             }
+        }
+    }
+
+    /// A filled circle is a fan of SOLID triangles; DXF has no filled circle
+    /// entity and a plain CIRCLE would print as an outline. Sixteen wedges
+    /// keep the dot's edge visually round at drawing sizes.
+    fn write_filled_circle(
+        &mut self,
+        out: &mut String,
+        style: &Style,
+        def: &StyleDef,
+        centre: P2,
+        radius: f64,
+    ) {
+        const SEGMENTS: usize = 16;
+        let mut previous = [centre[0] + radius, centre[1]];
+        for step in 1..=SEGMENTS {
+            let angle = step as f64 / SEGMENTS as f64 * std::f64::consts::TAU;
+            let next = [
+                centre[0] + radius * angle.cos(),
+                centre[1] + radius * angle.sin(),
+            ];
+            self.write_solid(out, style, def, &[centre, previous, next]);
+            previous = next;
         }
     }
 

@@ -95,6 +95,9 @@ export interface DrawingCanvasProps {
   // The status sentence a broken dimension's placeholder carries as its hover
   // tip, keyed by dimension id.
   dimensionTips?: ReadonlyMap<string, string>
+  // The status sentence a note with a lost leader target carries as its hover
+  // tip, keyed by note id.
+  noteTips?: ReadonlyMap<string, string>
   // Client-pixel insets the floating cards cover at fit time, measured fresh
   // against the stage element so the paper centres in the free strip without
   // resizing the stage.
@@ -295,6 +298,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onNoteDragEnd,
     dimensionMarks,
     dimensionTips,
+    noteTips,
     fitInsets,
   },
   ref,
@@ -335,15 +339,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   useEffect(() => { textMoveRef.current = onTextMove }, [onTextMove])
 
   // The Rust group SVG carries no status text: stamp each broken dimension's
-  // placeholder with its status sentence so the hover tip explains the "?".
-  // Runs after every commit because React rewrites dangerouslySetInnerHTML
-  // (its object is fresh each render), which drops attributes stamped before.
+  // placeholder or lost-leader note with its status sentence so the hover tip
+  // explains it. Runs after every commit because React rewrites
+  // dangerouslySetInnerHTML (its object is fresh each render), which drops
+  // attributes stamped before.
   useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
-    for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"]')) {
-      const id = node.getAttribute('data-pick')?.slice(2) ?? ''
-      const tip = dimensionTips?.get(id)
+    for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"], [data-pick^="n:"]')) {
+      const pick = node.getAttribute('data-pick') ?? ''
+      const id = pick.slice(2)
+      const tip = pick.startsWith('d:') ? dimensionTips?.get(id) : noteTips?.get(id)
       if (tip !== undefined) node.setAttribute('title', tip)
       else node.removeAttribute('title')
     }

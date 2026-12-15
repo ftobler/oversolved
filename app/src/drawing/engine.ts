@@ -116,6 +116,20 @@ export interface DrawingDimensionRow {
   text?: string
 }
 
+/** One note's derived row: its view (absent on a sheet note) and leader status. */
+export interface DrawingNoteRow {
+  id: string
+  view?: string
+  status: 'ok' | 'pending' | 'error'
+  message?: string
+}
+
+/** A view under a sheet point: the view id and its annotation origin. */
+export interface DrawingViewAt {
+  view: string
+  origin: [number, number]
+}
+
 /** A fresh pick's answer: where it anchors, in which view, and the source build
  *  it resolves against (the host seeds its table from these). */
 /** The three distinct `selectAnchors` answers: a match (possibly empty), no
@@ -221,8 +235,13 @@ export interface DrawingHandle {
   pickInfo(pick: string): DrawingPickInfo | null
   // Every dimension's value, text and status, in document order.
   dimensions(): DrawingDimensionRow[]
-  // What a canvas click anchors to, or null when the pick names no anchor.
+  // Every note's leader status, in document order.
+  notes(): DrawingNoteRow[]
+  // What a canvas click on a view element anchors to, or null when the pick
+  // names no anchor.
   anchorAt(pick: string, sheetX: number, sheetY: number): DrawingAnchorResult | null
+  // The topmost placed view on the sheet whose box contains the point, or null.
+  viewAt(sheet: string, sheetX: number, sheetY: number): DrawingViewAt | null
   // The anchors a predicate matches in one view, ready for add_dimension.
   // Null when the view is not placed or has no current projection; an error
   // object when the predicate itself cannot be read.
@@ -454,8 +473,11 @@ function wrap(
     },
     pickInfo: pick => JSON.parse(engine.pick_info(pick)) as DrawingPickInfo | null,
     dimensions: () => JSON.parse(engine.dimensions()) as DrawingDimensionRow[],
+    notes: () => JSON.parse(engine.notes()) as DrawingNoteRow[],
     anchorAt: (pick, sheetX, sheetY) =>
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
+    viewAt: (sheet, sheetX, sheetY) =>
+      JSON.parse(engine.view_at(sheet, sheetX, sheetY)) as DrawingViewAt | null,
     selectAnchors: (view, predicate) =>
       JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as DrawingAnchorSelection,
     viewOrigin: view => JSON.parse(engine.view_origin(view)) as [number, number] | null,

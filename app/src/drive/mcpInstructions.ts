@@ -42,7 +42,7 @@ export const SERVER_INSTRUCTIONS = 'Drive the CAD document headlessly: commands 
   + 'export take kind: "drawing"; export writes format "svg", "pdf" (every sheet, one page each) or "dxf" '
   + '(one sheet, optional sheet, default the first) in sheet millimetres. The '
   + 'drawing JSON Schema is the resource ' + DRAWING_DOC_SCHEMA_URI + ' and its mutation catalog is '
-  + DRAWING_MUTATION_CATALOG_URI + '. select on a drawing (kind "drawing") names a view and an anchor predicate and answers anchors ready for add_dimension; a drawing measure also lists each dimension\'s value, text and status. '
+  + DRAWING_MUTATION_CATALOG_URI + '. select on a drawing (kind "drawing") names a view and an anchor predicate and answers anchors ready for add_dimension or a note leader; a view note takes an optional leader { anchor, at } (add_note or set_note_field field "leader") whose anchor resolves like a dimension anchor and draws an arrow or dot, and reattach_anchor also accepts a note target; a drawing measure also lists each dimension\'s value, text and status and each note\'s leader status. '
   + 'Plane names are case-sensitive: use '
   + '@builtin_plane_front, @builtin_plane_top, @builtin_plane_right, a bare seeded name (Front, Top, '
   + 'Right) or @<planeId>; an unmatched plane is an error naming the valid planes. '

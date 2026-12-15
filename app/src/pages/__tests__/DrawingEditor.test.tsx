@@ -305,6 +305,25 @@ function drawingYamlWithSheetFamily(): string {
   return text
 }
 
+function drawingYamlWithLeaderNote(anchorRef: string): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [160, 180],
+  })
+  session.execute({
+    type: 'add_note', id: 'n1', attach: { view: '@v1' },
+    at: [20, 20], text: 'NOTE', height: 3.5,
+    leader: { anchor: { ref: anchorRef, role: 'whole' }, at: [0, 0] },
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function drawingYamlWithOneAnchorDimension(): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -498,6 +517,36 @@ describe('drawing editor page', () => {
     expect(container.querySelector('.drawing-visible [data-pick]')?.getAttribute('stroke')).toBe('currentColor')
   })
 
+  it('places a leader note from an edge click and a second click, and opens the card with its leader row', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'n' })
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    clickEdge(edge, 100, 100)
+    expect(screen.getByText('Click to place the note')).toBeInTheDocument()
+    fireEvent(svg, mouse('pointermove', { clientX: 200, clientY: 180 }))
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick^="n:"]')).not.toBeNull())
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 220, clientY: 190 }))
+
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    await waitFor(() => expect(within(panel).getByText('Leader')).toBeInTheDocument())
+    expect(within(panel).getByText('Edge')).toBeInTheDocument()
+    // The leader primitives are drawn on the DIM layer with the note pick.
+    await waitFor(() => {
+      const group = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')
+      expect(group?.querySelector('polygon[data-pick^="n:"]')).not.toBeNull()
+    })
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+  })
+
   it('still exports an SVG with black ink and a white page', async () => {
     renderEditor()
     await screen.findByText('Sheet 1')
@@ -610,7 +659,7 @@ describe('drawing editor page', () => {
     expect(within(reopened).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
   })
 
-  it('runs the p and n shortcuts: a projected ghost and a note card', async () => {
+  it('runs the p and n shortcuts: a projected ghost and the Note tool prompt and card', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -624,12 +673,15 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(false))
 
     fireEvent.keyDown(window, { key: 'n' })
+    expect(screen.getByText('Click an edge to point at, or empty paper for a plain note.')).toBeInTheDocument()
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
     expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('NOTE')
+    expect(screen.queryByText('Click an edge to point at, or empty paper for a plain note.')).toBeNull()
   })
 
   it('yields one undo entry for a view drag and restores the geometry with Ctrl+Z', async () => {
@@ -1547,6 +1599,45 @@ describe('drawing dimension tool and card', () => {
     })
     expect(within(panel).queryByText('Re-pick A')).toBeNull()
     expect(container.querySelector('.drawing-status-panel')).toBeNull()
+  })
+
+  it('gives a lost note leader a tree badge, a hover tip and a re-pick repair', async () => {
+    backend.content = drawingYamlWithLeaderNote('missing-query')
+    const { container } = renderEditor()
+    const viewRow = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
+    await waitFor(() => {
+      expect(viewRow.querySelector('.row-badge--error')).not.toBeNull()
+      const title = viewRow.querySelector('.feature-name')?.getAttribute('title') ?? ''
+      expect(title).toContain('Note 1')
+      expect(title).toContain('Leader target lost')
+    })
+    await waitFor(() => {
+      const note = container.querySelector('.drawing-visible [data-pick="n:n1"]')
+      expect(note?.getAttribute('title')).toBe('Leader target lost')
+    })
+
+    fireEvent.doubleClick(screen.getByText('Note 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    await waitFor(() => expect(within(panel).getByText('Re-pick')).toBeInTheDocument())
+    fireEvent.click(within(panel).getByText('Re-pick'))
+
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    clickEdge(edge, 100, 100)
+
+    await waitFor(() => {
+      expect(viewRow.querySelector('.row-badge--error')).toBeNull()
+      expect(container.querySelector('.feature-status-panel--error')).toBeNull()
+    })
+    await waitFor(() => {
+      const group = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')
+      expect(group?.querySelector('polygon[data-pick="n:n1"]')).not.toBeNull()
+    })
   })
 
   it('offers only Re-pick A on a one-anchor dimension', async () => {

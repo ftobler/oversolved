@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
   CentreMarks,
   DrawingDoc,
@@ -11,8 +11,8 @@ import type {
 } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
-import { dimensionStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
-import { featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
+import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
+import { anchorElementLabel, featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
 import '@/components/layout/Glass.css'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -45,6 +45,10 @@ export interface DrawingEditPanelProps {
   onCancel: () => void
   // The red dimension's repair path: start collecting an anchor for slot a/b.
   onRepick: (dimensionId: string, which: 'a' | 'b') => void
+  // Re-pick a note leader's target through the same reattach flow.
+  onRepickNote: (noteId: string) => void
+  // A freshly placed note opens with its text selected for typing.
+  selectText?: boolean
 }
 
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
@@ -180,6 +184,28 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
+function NoteTextarea({ value, onChange, selectOnOpen }: {
+  value: string
+  onChange: (value: string) => void
+  selectOnOpen: boolean
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!selectOnOpen || !ref.current) return
+    ref.current.focus()
+    ref.current.select()
+  }, [selectOnOpen])
+  return (
+    <textarea
+      ref={ref}
+      rows={3}
+      className="feature-field-input feature-field-textarea"
+      value={value}
+      onChange={event => onChange(event.target.value)}
+    />
+  )
+}
+
 function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
   const [text, setText] = useState(String(value))
   useEffect(() => { setText(String(value)) }, [value])
@@ -257,6 +283,8 @@ export function DrawingEditPanel({
   onCommit,
   onCancel,
   onRepick,
+  onRepickNote,
+  selectText,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -264,7 +292,7 @@ export function DrawingEditPanel({
   const name = featureLabel(doc, feature)
   // The same row source the tree reads, so the card and the row mark cannot
   // disagree; pending and note rows carry no mark in the card either.
-  const mark = statusMark(rollUpViewStatus(statuses, feature.id, dimensionStatusRefs(doc)))
+  const mark = statusMark(rollUpViewStatus(statuses, feature.id, annotationStatusRefs(doc)))
   const execute = (mutation: unknown) => { session.execute(mutation) }
   const target = `@${feature.id}`
 
@@ -624,11 +652,10 @@ export function DrawingEditPanel({
     <div className="plane-editor">
       <label className="feature-field-row feature-field-row--stacked">
         <span className="feature-field-label">Text</span>
-        <textarea
-          rows={3}
-          className="feature-field-input feature-field-textarea"
+        <NoteTextarea
           value={note.text}
-          onChange={event => execute({ type: 'set_note_field', target, field: 'text', value: event.target.value })}
+          selectOnOpen={selectText === true}
+          onChange={value => execute({ type: 'set_note_field', target, field: 'text', value })}
         />
       </label>
       <NumberField
@@ -640,6 +667,28 @@ export function DrawingEditPanel({
         label="Attached to"
         value={noteTargetIsSheet(feature) ? 'Sheet' : featureKindNameById(doc, noteTarget(feature))}
       />
+      {note.leader !== undefined && (
+        <div className="feature-field-row feature-field-row--stacked">
+          <span className="feature-field-label">Leader</span>
+          <div className="feature-field-row">
+            <span className="feature-field-value">{anchorElementLabel(note.leader.anchor)}</span>
+            <PickChip
+              values={['Re-pick']}
+              isPicking={false}
+              removable={false}
+              onActivate={() => onRepickNote(feature.id)}
+              onRemove={noRemove}
+            />
+            <PickChip
+              values={['Remove']}
+              isPicking={false}
+              removable={false}
+              onActivate={() => execute({ type: 'set_note_field', target, field: 'leader', value: null })}
+              onRemove={noRemove}
+            />
+          </div>
+        </div>
+      )}
     </div>,
   )
 }

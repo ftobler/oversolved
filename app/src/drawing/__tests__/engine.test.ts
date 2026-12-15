@@ -115,6 +115,18 @@ describeWasm('drawing engine boundary', () => {
     handle.dispose()
   })
 
+  it('viewAt only answers a view on the requested sheet', () => {
+    const handle = openDefault()
+    expect(handle.execute({ type: 'add_sheet', id: 's2', size: 'A4', orientation: 'portrait', scale: [1, 1] }).ok).toBe(true)
+    expect(handle.execute(ADD_VIEW).ok).toBe(true)
+    expect(handle.execute({ ...ADD_VIEW, id: 'v2', sheet: '@s2', at: [300, 100] }).ok).toBe(true)
+    expect(handle.viewAt('s1', 100, 100)?.view).toBe('v1')
+    expect(handle.viewAt('s2', 100, 100)).toBeNull()
+    expect(handle.viewAt('s2', 300, 100)?.view).toBe('v2')
+    expect(handle.viewAt('s1', 300, 100)).toBeNull()
+    handle.dispose()
+  })
+
   it('reports a refused transaction start instead of throwing', () => {
     const handle = openDefault()
     begin(handle, 'preview')

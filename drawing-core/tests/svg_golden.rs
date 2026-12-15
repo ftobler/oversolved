@@ -163,6 +163,7 @@ fn note(id: &str, attach: NoteAttach, at: [f64; 2], text: &str) -> DrawingFeatur
             at,
             text: text.to_string(),
             height: None,
+            leader: None,
         },
     }
 }

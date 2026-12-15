@@ -392,6 +392,46 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a text height that is not greater than zero"),
                     ));
                 }
+                if let Some(leader) = &note.leader {
+                    if note.attach.is_sheet() {
+                        diagnostics.push(Diagnostic::new(
+                            "leader-on-sheet",
+                            format!("{label} has a leader but is attached to a sheet"),
+                        ));
+                    }
+                    if !point_is_finite(leader.at) {
+                        diagnostics.push(Diagnostic::new(
+                            "not-finite",
+                            format!("{label} has a leader position that is not finite"),
+                        ));
+                    }
+                    if leader.anchor.r#ref.is_empty() {
+                        diagnostics.push(Diagnostic::new(
+                            "empty-anchor",
+                            format!("{label} has a leader anchor with no reference"),
+                        ));
+                    }
+                    let assembly_view = matches!(
+                        doc.root_base_view(note.attach.target().target()),
+                        Some(DrawingFeature::BaseView { base_view, .. })
+                            if base_view.source.kind == SourceKind::Assembly
+                    );
+                    match &leader.anchor.instance {
+                        None if assembly_view => diagnostics.push(Diagnostic::new(
+                            "missing-instance",
+                            format!(
+                                "{label} has a leader anchor without an instance in an assembly view"
+                            ),
+                        )),
+                        Some(instance) if instance.is_empty() => {
+                            diagnostics.push(Diagnostic::new(
+                                "empty-instance",
+                                format!("{label} has a leader anchor with an empty instance"),
+                            ))
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
     }

@@ -8,7 +8,7 @@
 // selected, and which sides a parent already uses. Dialog-driven parameters
 // (a part pick, a note text) are page front ends over the same specs.
 
-import type { DrawingDoc, ProjectionAngle, Side, SourceRef, TitleBlockField } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc, ProjectionAngle, Side, SourceRef, TitleBlockField } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
@@ -119,6 +119,27 @@ function ratioOf(raw: unknown): [number, number] | null {
     : null
 }
 
+function anchorOf(raw: unknown): Anchor | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const record = raw as Dict
+  if (typeof record.ref !== 'string' || record.ref === '') return null
+  if (record.role === undefined) return null
+  if (record.instance !== undefined && (typeof record.instance !== 'string' || record.instance === '')) return null
+  return {
+    ref: record.ref,
+    role: record.role as Anchor['role'],
+    ...(record.instance !== undefined ? { instance: record.instance as string } : {}),
+  }
+}
+
+function noteLeaderOf(raw: unknown): { anchor: Anchor; at: [number, number] } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const record = raw as Dict
+  const anchor = anchorOf(record.anchor)
+  const at = finitePoint(record.at)
+  return anchor === null || at === null ? null : { anchor, at }
+}
+
 function sourceOf(raw: unknown): SourceRef | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
   const record = raw as Dict
@@ -197,6 +218,7 @@ export interface AddNoteParams {
   at: [number, number]
   text: string
   height?: number
+  leader?: { anchor: Anchor; at: [number, number] }
 }
 
 const noteParams: ParamsSpec<AddNoteParams> = {
@@ -205,6 +227,7 @@ const noteParams: ParamsSpec<AddNoteParams> = {
     { name: 'at', type: '[number, number]' },
     { name: 'text', type: 'string' },
     { name: 'height', type: 'number?' },
+    { name: 'leader', type: '{anchor, at}?' },
   ],
   parse(raw: unknown): ParseOutcome<AddNoteParams> {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
@@ -231,7 +254,20 @@ const noteParams: ParamsSpec<AddNoteParams> = {
     if (height !== undefined && (typeof height !== 'number' || !Number.isFinite(height))) {
       return { ok: false, error: 'field "height": expected a number' }
     }
-    return { ok: true, value: { attach: ref, at, text: record.text, ...(height !== undefined ? { height } : {}) } }
+    const leader = record.leader === undefined ? undefined : noteLeaderOf(record.leader)
+    if (record.leader !== undefined && leader === null) {
+      return { ok: false, error: 'field "leader": expected {anchor, at}' }
+    }
+    return {
+      ok: true,
+      value: {
+        attach: ref,
+        at,
+        text: record.text,
+        ...(height !== undefined ? { height } : {}),
+        ...(leader !== null && leader !== undefined ? { leader } : {}),
+      },
+    }
   },
 }
 
@@ -504,6 +540,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
       at: params.at,
       text: params.text,
       ...(params.height !== undefined ? { height: params.height } : {}),
+      ...(params.leader !== undefined ? { leader: params.leader } : {}),
     }),
   }),
   spec({

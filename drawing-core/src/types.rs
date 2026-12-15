@@ -97,6 +97,7 @@ mod tests {
             SectionViewDef,
             DetailViewDef,
             NoteAttach,
+            NoteLeader,
             NoteDef,
             DimKind,
             Extreme,
@@ -274,7 +275,8 @@ mod tests {
                     "id": "n1",
                     "attach": {"view": "@v1"},
                     "at": [0, -25],
-                    "text": "All dimensions in millimetres."
+                    "text": "All dimensions in millimetres.",
+                    "leader": {"anchor": {"ref": "q1", "role": "whole"}, "at": [10, 0]}
                 }),
             ),
             (

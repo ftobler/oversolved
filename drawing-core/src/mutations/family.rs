@@ -6,8 +6,8 @@ use doc_core::document::Applied;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    CentreMarks, DrawingFeature, HlrAlgo, LengthUnit, Orientation, ProjectionAngle, Ratio,
-    SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
+    CentreMarks, DrawingFeature, HlrAlgo, LengthUnit, NoteLeader, Orientation, ProjectionAngle,
+    Ratio, SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -164,6 +164,7 @@ pub enum NoteField {
     Text,
     At,
     Height,
+    Leader,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -174,6 +175,7 @@ pub enum NoteFieldValue {
     Text(String),
     At([f64; 2]),
     Height(f64),
+    Leader(NoteLeader),
     Clear(Clear),
 }
 

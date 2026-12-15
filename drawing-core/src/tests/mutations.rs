@@ -790,6 +790,151 @@ fn set_note_field_sets_text_height_and_clears_the_height() {
     assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
 }
 
+fn view_with_note(leader: Value) -> super::DrawingSession {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"view": "@v1"},
+            "at": [10, 10], "text": "NOTE", "leader": leader
+        }),
+    );
+    session
+}
+
+#[test]
+fn add_note_round_trips_a_leader() {
+    let session = view_with_note(json!({
+        "anchor": {"ref": "q1", "role": "whole"},
+        "at": [2.5, 4.0]
+    }));
+    let expected = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        json!({
+            "kind": "note",
+            "id": "n1",
+            "note": {
+                "attach": {"view": "@v1"},
+                "at": [10.0, 10.0],
+                "text": "NOTE",
+                "leader": {
+                    "anchor": {"ref": "q1", "role": "whole"},
+                    "at": [2.5, 4.0]
+                }
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn add_note_refuses_a_leader_on_a_sheet_note() {
+    let mut session = session();
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
+                "at": [20, 20], "text": "NOTE",
+                "leader": {
+                    "anchor": {"ref": "q1", "role": "whole"},
+                    "at": [2.0, 3.0]
+                }
+            }),
+        ),
+        "a sheet note cannot have a leader"
+    );
+}
+
+#[test]
+fn set_note_field_sets_and_clears_the_leader() {
+    let mut session = view_with_note(json!(null));
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_note_field", "target": "@n1", "field": "leader",
+            "value": {
+                "anchor": {"ref": "q1", "role": "whole"},
+                "at": [2.0, 3.0]
+            }
+        }),
+    );
+    let mut expected = note_feature("n1", json!({"view": "@v1"}));
+    expected["note"]["at"] = json!([10.0, 10.0]);
+    expected["note"]["text"] = json!("NOTE");
+    expected["note"]["leader"] = json!({
+        "anchor": {"ref": "q1", "role": "whole"},
+        "at": [2.0, 3.0]
+    });
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            expected.clone(),
+        ]),
+    );
+
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_note_field", "target": "@n1", "field": "leader",
+            "value": null
+        }),
+    );
+    expected["note"]
+        .as_object_mut()
+        .expect("the note is an object")
+        .remove("leader");
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            expected,
+        ]),
+    );
+}
+
+#[test]
+fn reattach_anchor_on_a_note_replaces_the_anchor_and_keeps_at() {
+    let mut session = view_with_note(json!({
+        "anchor": {"ref": "q1", "role": "whole"},
+        "at": [2.5, 4.0]
+    }));
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "reattach_anchor", "target": "@n1", "which": "a",
+            "anchor": {"ref": "q2", "role": "end"}
+        }),
+    );
+    let mut expected = note_feature("n1", json!({"view": "@v1"}));
+    expected["note"]["at"] = json!([10.0, 10.0]);
+    expected["note"]["text"] = json!("NOTE");
+    expected["note"]["leader"] = json!({
+        "anchor": {"ref": "q2", "role": "end"},
+        "at": [2.5, 4.0]
+    });
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            expected,
+        ]),
+    );
+}
+
 #[test]
 fn set_note_field_refusals() {
     let mut session = session();
