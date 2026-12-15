@@ -167,8 +167,10 @@ export function partFailure(handle: string, status: AssemblySolveStatus | null):
  * The overall solve verdict as one mark for the assembly root row and banner.
  *
  * Overconstrained, failed and unavailable are hard errors. Underconstrained is
- * informational -- the assembly is valid, it just still has freedom -- so it is
- * a warning with the remaining DOF count. A trivial or absent solve is no mark.
+ * informational: the assembly is valid, it just still has freedom, which is
+ * normal for a moving assembly. It carries no mark (`level: null`) but keeps
+ * the verdict and the DOF count for the viewport readout. A trivial or absent
+ * solve is no mark.
  *
  * `nameFor`, when given, turns a mate id into its display label so the
  * overconstrained message names the mates the user sees.
@@ -222,9 +224,11 @@ export function assemblyVerdict(
   }
   if (verdict === 'underconstrained') {
     const dof = status?.dof ?? 0
+    // No level: a moving assembly is normally underconstrained, so it is no
+    // mark. The viewport's quiet DOF readout shows the count.
     return {
       failed: false,
-      level: 'warning',
+      level: null,
       message: `Underconstrained: ${dof} degree${dof === 1 ? '' : 's'} of freedom.`,
       verdict,
     }

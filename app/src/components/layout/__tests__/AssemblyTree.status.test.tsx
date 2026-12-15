@@ -179,7 +179,7 @@ describe('AssemblyTree solve-status marks', () => {
     expect(screen.getByRole('menuitem', { name: 'Rebind part' })).toBeInTheDocument()
   })
 
-  it('badges the assembly root row for overconstrained and underconstrained', () => {
+  it('badges the assembly root row for overconstrained, not for underconstrained', () => {
     const over = renderTree(status({ verdict: 'overconstrained', mates: { m1: { stale: false } } }))
     const overRow = over.container.querySelector('.assembly-verdict')
     expect(overRow).not.toBeNull()
@@ -191,12 +191,9 @@ describe('AssemblyTree solve-status marks', () => {
     over.unmount()
 
     const under = renderTree(status({ verdict: 'underconstrained', dof: 3 }))
-    const underRow = under.container.querySelector('.assembly-verdict')
-    expect(underRow).not.toBeNull()
-    expect(underRow!.className).toContain('assembly-verdict-warning')
-    expect(underRow!.getAttribute('data-verdict')).toBe('underconstrained')
-    // Informational: the row says how much freedom is left.
-    expect(underRow!.textContent).toContain('3')
+    // Informational: the viewport's DOF readout says how much freedom is left,
+    // the tree carries no banner for it.
+    expect(under.container.querySelector('.assembly-verdict')).toBeNull()
   })
 
   it('shows no assembly root row for a fully constrained or trivial verdict', () => {
