@@ -11,16 +11,20 @@
 // shader that consumes the attributes is ThreadProgram (partAnalysisMaterial.ts).
 
 import type { Mesh3D } from '@/types/cad'
-import { collectThreadSites, queryUuids, type ThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
+import type { BundleThreadFace } from '@/kernel/partBundle'
+import { collectThreadSites, tappedFaces, type ThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
 import { buildPartGeometry } from './partGeometry'
 
 type Vec3 = [number, number, number]
 
-// The site records live in the kernel (the drawing projection reads the same
-// ones); the shading keeps its names for them.
-export { collectThreadSites }
+// The site records live in the kernel (the drawing projection and the bundle
+// builder read the same ones); the shading keeps its names for them.
+export { collectThreadSites, tappedFaces }
 export type { ThreadSiteIndex }
 export type ShadedThreadSite = ThreadSite
+// The part of a site the shader reads. The assembly bundle carries only this
+// run (no radii), so the writer asks for no more.
+export type ThreadRun = Pick<ThreadSite, 'center' | 'axis' | 'length' | 'pitch'>
 
 /**
  * A content key for a site index, '' for none. Every solve hands the viewport a
@@ -36,33 +40,6 @@ export function threadSitesKey(index: ThreadSiteIndex | null): string {
 /** The index a `threadSitesKey` names. */
 export function threadSitesFromKey(key: string): ThreadSiteIndex | null {
   return key === '' ? null : new Map(JSON.parse(key) as [string, ShadedThreadSite][])
-}
-
-/**
- * Per B-rep face index, the tapped site it shows, or null when no face of the
- * mesh is a tapped bore. Only cylinder faces are considered, which is both the
- * cheap filter (no query parsing for planes) and the right one: a bore that a
- * later feature turned into something else is no longer a threaded wall.
- */
-export function tappedFaces(mesh: Mesh3D, sites: ThreadSiteIndex | null): (ShadedThreadSite | null)[] | null {
-  if (sites === null) return null
-  const queries = mesh.face_queries
-  const data = mesh.face_data
-  if (!queries || !data) return null
-  let any = false
-  const out: (ShadedThreadSite | null)[] = new Array(queries.length).fill(null)
-  for (let face = 0; face < queries.length; face++) {
-    if (data[face]?.surface_type !== 'cylinderface') continue
-    for (const uuid of queryUuids(queries[face])) {
-      const site = sites.get(uuid)
-      if (site !== undefined) {
-        out[face] = site
-        any = true
-        break
-      }
-    }
-  }
-  return any ? out : null
 }
 
 /** The two vertex attributes the thread program reads. */
@@ -110,11 +87,43 @@ export function buildThreadAttributes(mesh: Mesh3D, sites: ThreadSiteIndex | nul
   const triToFace = mesh.triangle_to_face
   if (perFace === null || !triToFace) return null
   const { positions, indices } = buildPartGeometry(mesh)
+  return writeThreadAttributes(positions, indices, triToFace, perFace)
+}
+
+/**
+ * The bundle's sparse tapped-face list as the per-face table the writer reads.
+ * One record per entry, so the frame cache stays per site; two entries naming
+ * the same face keep the later one.
+ */
+export function perFaceFromBundle(
+  faceCount: number,
+  threads: readonly BundleThreadFace[],
+): (ThreadRun | null)[] {
+  const out: (ThreadRun | null)[] = new Array(faceCount).fill(null)
+  for (const t of threads) {
+    if (t.face < 0 || t.face >= faceCount) continue
+    out[t.face] = { center: t.center, axis: t.axis, length: t.length, pitch: t.pitch }
+  }
+  return out
+}
+
+/**
+ * The attribute writer both viewports share: the part path builds `perFace`
+ * from `tappedFaces`, the assembly path from the posed bundle list.
+ * `triToFace` is the per-triangle B-rep face index; positions and indices are
+ * the indexed body geometry.
+ */
+export function writeThreadAttributes(
+  positions: Float32Array,
+  indices: Uint32Array,
+  triToFace: ArrayLike<number>,
+  perFace: readonly (ThreadRun | null)[],
+): ThreadAttributes | null {
   const vertexCount = positions.length / 3
   const coord = new Float32Array(vertexCount * 4)
   const axisOut = new Float32Array(vertexCount * 3)
   for (let i = 0; i < vertexCount; i++) coord[i * 4 + 3] = -1
-  const frames = new Map<ShadedThreadSite, [Vec3, Vec3]>()
+  const frames = new Map<ThreadRun, [Vec3, Vec3]>()
   const triangles = indices.length / 3
   for (let tri = 0; tri < triangles; tri++) {
     const site = perFace[triToFace[tri]] ?? null

@@ -12,7 +12,7 @@
 // operation still bakes the LAST solve's transforms, exactly as the editor
 // does, because that is the operation's contract.
 
-import type { AssemblyDoc, PartResult, PartDoc, Transform3D } from '@/types/cad'
+import type { AssemblyDoc, PartResult, PartDoc, SketchData, Transform3D } from '@/types/cad'
 import { AssemblySession } from '@/session/assemblySession'
 import { okResult } from '@/session/result'
 import { CommandRegistry } from '@/utils/core/commandSpec'
@@ -29,7 +29,7 @@ import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembl
 import { solveLocally, splitStepLocally } from '@/kernel/solveLocally'
 import { KernelFault } from '@/kernel/errors'
 import { scaleBundleToMillimetres, toPartBundle, type Anchor, type PartBundle } from '@/kernel/partBundle'
-import { partToAssemblyScale } from '@/utils/lengthUnit'
+import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import { markFeatureStart } from '@/kernel/featureProgress'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
@@ -323,6 +323,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
         toPartBundle(
           docId, docHashOf(partDoc), response.bodies as Record<string, PartResult>,
           partDoc.part_style, response.sheets,
+          response.result as Record<string, SketchData>, lengthUnitOf(partDoc.length_unit),
         ),
         partToAssemblyScale(partDoc),
       )

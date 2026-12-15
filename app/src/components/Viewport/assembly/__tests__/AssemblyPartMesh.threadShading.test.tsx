@@ -1,0 +1,85 @@
+// An assembly instance shades a tapped bore from the bundle's posed face list:
+// the geometry gets the thread attributes and the material runs the thread
+// program. A body without threads keeps both plain, and an analysis mode wins.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import * as THREE from 'three'
+import { render } from '@testing-library/react'
+import type { PartRenderItem } from '@/components/Viewport/partUtils'
+import type { AssemblyThreadFaces } from '@/utils/assemblyBodies'
+import { useViewOptionsStore } from '@/stores/viewOptionsStore'
+import AssemblyPartMesh from '../AssemblyPartMesh'
+
+vi.mock('@/utils/edgeSampling', () => ({ buildCurveSegments: () => new Float32Array(0) }))
+
+const { surfaces } = vi.hoisted(() => ({ surfaces: [] as THREE.BufferGeometry[] }))
+
+vi.mock('@/components/Geometry3D/partGeometry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/Geometry3D/partGeometry')>()
+  return {
+    ...actual,
+    buildPartSurfaceGeometry: (mesh: Parameters<typeof actual.buildPartSurfaceGeometry>[0]) => {
+      const geometry = actual.buildPartSurfaceGeometry(mesh)
+      surfaces.push(geometry)
+      return geometry
+    },
+  }
+})
+
+// Face 0 is the bore triangle, face 1 a floor triangle.
+const item: PartRenderItem = {
+  key: 'p1:body_0', featureId: 'p1', partId: 'p1:body_0',
+  mesh: {
+    vertices: new Float32Array([2.5, -0.5, 10, 2.5, 0.5, 10, 2.5, 0, 7, 5, 5, 10, 6, 5, 10, 5, 6, 10]),
+    faces: new Uint32Array([0, 1, 2, 3, 4, 5]),
+  },
+  edges: [], visible: true,
+}
+
+const threads: AssemblyThreadFaces = {
+  threads: [{ face: 0, center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1 }],
+  faceIds: new Uint32Array([0, 1]),
+}
+
+beforeEach(() => {
+  surfaces.length = 0
+  useViewOptionsStore.setState({ shading: true, edges: true, zebra: false, curvature: false, curvature_range: null, curvatureAutoRange: null })
+})
+
+function renderMesh(withThreads: AssemblyThreadFaces | undefined) {
+  return render(
+    <AssemblyPartMesh
+      item={item}
+      curves={[]}
+      selected={false}
+      aiming={false}
+      onGrab={() => {}}
+      threads={withThreads}
+    />,
+  )
+}
+
+const programKey = (container: HTMLElement): string =>
+  (container.querySelector('meshstandardmaterial') as unknown as { customProgramCacheKey?: () => string })
+    .customProgramCacheKey?.() ?? ''
+
+describe('AssemblyPartMesh thread shading', () => {
+  it('puts both thread attributes on a body with a tapped bore and runs the thread program', () => {
+    const { container } = renderMesh(threads)
+    const surface = surfaces.at(-1)!
+    expect((surface.getAttribute('aThreadCoord') as THREE.BufferAttribute).itemSize).toBe(4)
+    expect((surface.getAttribute('aThreadAxis') as THREE.BufferAttribute).itemSize).toBe(3)
+    expect(programKey(container)).toBe('thread')
+  })
+
+  it('leaves a body without threads plain', () => {
+    const { container } = renderMesh(undefined)
+    expect(surfaces.at(-1)!.getAttribute('aThreadCoord')).toBeUndefined()
+    expect(programKey(container)).toBe('')
+  })
+
+  it('lets the curvature program replace the thread patch', () => {
+    useViewOptionsStore.setState({ curvature: true })
+    const { container } = renderMesh(threads)
+    expect(programKey(container)).toBe('curvature-plain')
+  })
+})

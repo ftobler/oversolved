@@ -154,6 +154,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const editingSubject = useAssemblyStore(s => s.editingSubject)
   const parts = useAssemblyStore(s => s.parts)
   const edgeCurves = useAssemblyStore(s => s.edgeCurves)
+  const threadFaces = useAssemblyStore(s => s.threadFaces)
   const flatInstances = useAssemblyStore(s => s.flatInstances)
   const flatSheets = useAssemblyStore(s => s.sheets ?? {})
   const instances = useAssemblyStore(s => s.instances)
@@ -977,6 +978,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
                 key={item.key}
                 item={item}
                 curves={edgeCurves[item.partId] ?? EMPTY_CURVES}
+                // A flat display swaps the mesh, so its face indices no longer
+                // name the bundle's faces: a flat instance is drawn plain.
+                threads={flatInstances?.has(g.handle) ? undefined : threadFaces?.[item.partId]}
                 selected={g.selected && (g.selectedLeaf === undefined || item.leafPath === g.selectedLeaf)}
                 aiming={aiming}
                 onGrab={(point, event) => handleGrabPart(g.handle, point, pointerOf(event))}

@@ -8,7 +8,7 @@
 
 import { bundleCacheGet, bundleCachePut } from './bundleCache'
 import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis } from './partBundle'
-import type { PartBundle, PartMesh, BundleSheet, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
+import type { PartBundle, PartMesh, BundleSheet, BundleThreadFace, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
 import type { Transform3D, MateKind, MateOffset, NumberOrExpr, MateAnchorDescriptor } from '../types/cad'
 import type { RelayService } from './worker/solverProtocol'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '../utils/assemblyBuiltins'
@@ -205,6 +205,9 @@ export interface MeshPayload {
   // Carried on the solved body so a sub-assembly composite and an instance's
   // flatten request read one payload; the anchor worker never loads OCC.
   sheet?: BundleSheet
+  // The body's tapped bore faces, posed like the vertices (centre and axis
+  // follow the instance; run length and pitch are rigid-invariant).
+  threads?: BundleThreadFace[]
   // The body's sparse display-only seam indices (BodyMesh.hiddenEdges /
   // hiddenVertices), carried through the solve untransformed: they index the
   // curve and anchor-slot arrays, not positions.
@@ -1148,6 +1151,13 @@ export async function solveAssembly(
       leafPath: m.leafPath,
       ...(m.color !== undefined && { color: m.color }),
       ...(m.sheet !== undefined && { sheet: m.sheet }),
+      // Posed with the mesh; the run's length and pitch are unchanged by a
+      // rigid transform.
+      ...(m.threads !== undefined && {
+        threads: m.threads.map(th => ({
+          ...th, center: transformPoint(th.center, t), axis: rotateVec(th.axis, t),
+        })),
+      }),
       entityAnchors: m.entityAnchors,
     }))
     transformedParts[part.handle] = transformed

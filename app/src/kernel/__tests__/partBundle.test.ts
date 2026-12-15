@@ -400,11 +400,11 @@ describe('toPartBundle', () => {
     expect(toPartBundle('doc', 'h', parts).bodies.map(b => b.color)).toEqual(['#808080', '#cc3333', undefined])
   })
 
-  it('moved to schema 8 with the sheet payload, so a schema-7 bundle reads as a miss', () => {
+  it('moved to schema 9 with the thread faces, so a schema-8 bundle reads as a miss', () => {
     // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
-    // cached schema-7 bundle has no flat payload and would keep every sheet
-    // instance unflattenable.
-    expect(BUNDLE_SCHEMA).toBe(8)
+    // cached schema-8 bundle has no `threads` and would keep every tapped bore
+    // plain until its part's rev moved.
+    expect(BUNDLE_SCHEMA).toBe(9)
   })
 
   it('adds exactly the four part-frame anchors to a two-body bundle, with stable ids', () => {

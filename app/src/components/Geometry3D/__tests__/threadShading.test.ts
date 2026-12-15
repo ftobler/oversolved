@@ -5,8 +5,10 @@ import { describe, it, expect } from 'vitest'
 import type { FaceData, Mesh3D, SketchData } from '@/types/cad'
 import { constructionUuidToken, makeAncestryQuery } from '@/kernel/queryWire'
 import {
-  buildThreadAttributes, collectThreadSites, tappedFaces, threadSitesFromKey, threadSitesKey, type ThreadSiteIndex,
+  buildThreadAttributes, collectThreadSites, perFaceFromBundle, tappedFaces, threadSitesFromKey, threadSitesKey,
+  writeThreadAttributes, type ThreadSiteIndex,
 } from '../threadShading'
+import { buildPartGeometry } from '../partGeometry'
 
 const solved = { solved: true } as unknown as SketchData
 const holeResult = (sites: unknown[], pitch = 1): SketchData =>
@@ -177,6 +179,23 @@ describe('buildThreadAttributes', () => {
   it('marks the untapped vertices plain', () => {
     const attrs = buildThreadAttributes(mesh, sites)!
     for (const v of [3, 4, 5]) expect(attrs.coord[v * 4 + 3]).toBe(-1)
+  })
+
+  it('writes the same attributes from the part path and from the assembly bundle list', () => {
+    // The parity guard: the part path derives its per-face table from the site
+    // index, the assembly path from the sparse bundle list. Same mesh, same
+    // frames, so the two must never drift apart.
+    const fromPart = buildThreadAttributes(mesh, sites)!
+    const { positions, indices } = buildPartGeometry(mesh)
+    const site = sites.get('u_bore')!
+    const perFace = perFaceFromBundle(2, [{ face: 0, ...site }])
+    const fromBundle = writeThreadAttributes(positions, indices, Uint32Array.from(mesh.triangle_to_face!), perFace)!
+    expect([...fromBundle.coord]).toEqual([...fromPart.coord])
+    expect([...fromBundle.axis]).toEqual([...fromPart.axis])
+  })
+
+  it('ignores a bundle face index past the mesh', () => {
+    expect(perFaceFromBundle(2, [{ face: 5, center: [0, 0, 0], axis: [0, 0, 1], length: 1, pitch: 1 }])).toEqual([null, null])
   })
 
   it('is null for a body with no tapped face', () => {

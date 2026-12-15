@@ -45,8 +45,8 @@ import type {
 import { onFeatureStart } from '../featureProgress'
 import { MEASURE_SUPERSEDED, PROJECTION_SUPERSEDED, SUPERSEDED_ERROR } from './solverProtocol'
 import { scaleBundleToMillimetres, toPartBundle } from '../partBundle'
-import { partToAssemblyScale } from '@/utils/lengthUnit'
-import type { PartResult, PartStyleEntry } from '../../types/cad'
+import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
+import type { PartResult, PartStyleEntry, SketchData } from '../../types/cad'
 
 // The worker's per-generation import byte cache. The client sends each id's
 // bytes once (fileDelta in solverClient); every request this generation then
@@ -332,6 +332,8 @@ export async function handleBundleRequest(
         // The spec is the whole part document, so its body colours ride along.
         (req.spec as { part_style?: Record<string, PartStyleEntry> }).part_style,
         response.sheets,
+        response.result as Record<string, SketchData>,
+        lengthUnitOf((req.spec as { length_unit?: unknown }).length_unit),
       ),
       partToAssemblyScale(req.spec),
     )

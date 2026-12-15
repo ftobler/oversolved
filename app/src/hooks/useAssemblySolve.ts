@@ -13,7 +13,7 @@ import type { AssemblyDoc } from '@/types/cad'
 import { docLoadErrorMessage, loadAssemblyDocText, loadPartDocText } from '@/persistence/docSchema'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
-import { buildEntityMateRefs, toPartResults, toEdgeCurves, toEntityFacts } from '@/utils/assemblyBodies'
+import { buildEntityMateRefs, toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
 import { buildPickParts } from '@/utils/assemblyPick'
 import { setRelayHandlers, clearRelayHandlers, solveAssemblyViaWorker, cancelAssemblySolver } from '@/kernel/worker/anchorSolverClient'
@@ -460,6 +460,7 @@ export function useAssemblySolve(
           parts,
           edgeCurves,
           shapeFacts: toEntityFacts(payloadParts),
+          threadFaces: toThreadFaces(payloadParts),
           solveStatus: liveStatus(res.payload.status),
         })
         return
@@ -474,6 +475,7 @@ export function useAssemblySolve(
         leaves: res.payload.leaves ?? {},
         sheets: res.payload.sheets ?? {},
         shapeFacts: toEntityFacts(res.payload.bodies),
+        threadFaces: toThreadFaces(res.payload.bodies),
         entityMateRefs: buildEntityMateRefs(res.payload.bodies, res.payload.anchorDescriptors),
         anchors,
         anchorDescriptors: res.payload.anchorDescriptors ?? {},

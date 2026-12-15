@@ -4,7 +4,7 @@
 // so this is a relabelling, not geometry work.
 
 import type { PartResult, MateAnchorDescriptor } from '@/types/cad'
-import type { BundleFaceFact, EdgeCurve, EntityAnchorIndex } from '@/kernel/partBundle'
+import type { BundleFaceFact, BundleThreadFace, EdgeCurve, EntityAnchorIndex } from '@/kernel/partBundle'
 import type { MeshPayload } from '@/kernel/solveAssembly'
 import {
   assemblyBuiltinEntityKey,
@@ -61,6 +61,32 @@ export function toEdgeCurves(parts: Record<string, MeshPayload[]>): Record<strin
       out[assemblyPartId(handle, i)] = hidden && hidden.length > 0
         ? edges.filter((_edge, index) => !hidden.includes(index))
         : edges
+    })
+  }
+  return out
+}
+
+/**
+ * One body's tapped bore faces in the solved pose, with the per-triangle face
+ * index their `face` numbers name (the render mesh carries no
+ * `triangle_to_face`, so it rides here).
+ */
+export interface AssemblyThreadFaces {
+  threads: BundleThreadFace[]
+  faceIds: Uint32Array
+}
+
+/**
+ * The tapped bores of every solved body, under the same body ids
+ * `toPartResults` mints. Like `toEdgeCurves` it sits beside the `BodyResult`
+ * dict, not inside it. A body with no tapped face has no entry.
+ */
+export function toThreadFaces(parts: Record<string, MeshPayload[]>): Record<string, AssemblyThreadFaces> {
+  const out: Record<string, AssemblyThreadFaces> = {}
+  for (const [handle, meshes] of Object.entries(parts)) {
+    meshes.forEach((m, i) => {
+      if (!m.threads || m.threads.length === 0) return
+      out[assemblyPartId(handle, i)] = { threads: m.threads, faceIds: m.faceIdsPerTriangle }
     })
   }
   return out

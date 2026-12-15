@@ -9,7 +9,7 @@
 //
 // Pure and worker-safe: no three.js, no React.
 
-import type { LengthUnit, SketchData } from '../types/cad'
+import type { LengthUnit, Mesh3D, SketchData } from '../types/cad'
 import { MM_PER_LENGTH_UNIT } from '../utils/lengthUnit'
 import { parseAncestry, partitionAncestryIds } from './queryWire'
 
@@ -82,4 +82,34 @@ export function queryUuids(query: string | undefined): string[] {
     // thread degrades to plain rather than failing the body.
     return []
   }
+}
+
+/**
+ * Per B-rep face index, the tapped site it shows, or null when no face of the
+ * mesh is a tapped bore. Only cylinder faces are considered, which is both the
+ * cheap filter (no query parsing for planes) and the right one: a bore that a
+ * later feature turned into something else is no longer a threaded wall.
+ */
+export function tappedFaces(
+  mesh: Pick<Mesh3D, 'face_queries' | 'face_data'>,
+  sites: ThreadSiteIndex | null,
+): (ThreadSite | null)[] | null {
+  if (sites === null) return null
+  const queries = mesh.face_queries
+  const data = mesh.face_data
+  if (!queries || !data) return null
+  let any = false
+  const out: (ThreadSite | null)[] = new Array(queries.length).fill(null)
+  for (let face = 0; face < queries.length; face++) {
+    if (data[face]?.surface_type !== 'cylinderface') continue
+    for (const uuid of queryUuids(queries[face])) {
+      const site = sites.get(uuid)
+      if (site !== undefined) {
+        out[face] = site
+        any = true
+        break
+      }
+    }
+  }
+  return any ? out : null
 }
