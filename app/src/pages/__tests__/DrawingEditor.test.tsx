@@ -1075,6 +1075,88 @@ describe('drawing editor page', () => {
     expect(container.querySelector('[data-group-id="view:v2"]')!.innerHTML).toBe(before.v2)
   })
 
+  describe('note drag', () => {
+    const noteX = (container: HTMLElement) => Number(
+      /translate\(([-\d.]+)/.exec(container.querySelector('[data-pick="n:n1"]')?.getAttribute('transform') ?? '')?.[1],
+    )
+    const noteY = (container: HTMLElement) => Number(
+      /translate\([-\d.]+[ ,]+([-\d.]+)/.exec(container.querySelector('[data-pick="n:n1"]')?.getAttribute('transform') ?? '')?.[1],
+    )
+    const firstLineX = (container: HTMLElement) => Number(
+      container.querySelector('[data-group-id="view:v1"] line')!.getAttribute('x1'),
+    )
+
+    async function setup(yaml: string) {
+      backend.content = yaml
+      const rendered = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitForEdges(rendered.container)
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      const vb = viewBoxOf(svg)
+      return { container: rendered.container, svg, pxPerMm: 800 / vb.w, pyPerMm: 600 / vb.h }
+    }
+
+    it('moves a sheet note by the exact delta as one undo entry', async () => {
+      const { container, svg, pxPerMm, pyPerMm } = await setup(drawingYamlWithTwoViewsAndNote())
+      const x0 = noteX(container)
+      const y0 = noteY(container)
+      const note = container.querySelector<SVGElement>('[data-pick="n:n1"]')!
+      fireEvent(note, mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 300 + 10 * pxPerMm, clientY: 300 + 5 * pyPerMm, buttons: 1 }))
+      fireEvent(svg, mouse('pointerup', { clientX: 300 + 10 * pxPerMm, clientY: 300 + 5 * pyPerMm }))
+
+      await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+      expect(noteX(container) - x0).toBeCloseTo(10, 6)
+      expect(Math.abs(noteY(container) - y0)).toBeCloseTo(5, 6)
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+      expect(noteX(container)).toBeCloseTo(x0, 6)
+      expect(noteY(container)).toBeCloseTo(y0, 6)
+    })
+
+    it('moves a view note and leaves its view in place', async () => {
+      const { container, svg, pxPerMm } = await setup(drawingYamlWithViewAndNote())
+      const x0 = noteX(container)
+      const viewX0 = firstLineX(container)
+      const note = container.querySelector<SVGElement>('[data-pick="n:n1"]')!
+      fireEvent(note, mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 300 + 10 * pxPerMm, clientY: 300, buttons: 1 }))
+      fireEvent(svg, mouse('pointerup', { clientX: 300 + 10 * pxPerMm, clientY: 300 }))
+
+      await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+      expect(noteX(container) - x0).toBeCloseTo(10, 6)
+      expect(firstLineX(container)).toBeCloseTo(viewX0, 6)
+    })
+
+    it('selects without history when the press never travels', async () => {
+      const { container } = await setup(drawingYamlWithTwoViewsAndNote())
+      const note = container.querySelector<SVGElement>('[data-pick="n:n1"]')!
+      fireEvent(note, mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
+      fireEvent(note, mouse('pointerup', { clientX: 300, clientY: 300 }))
+      await waitFor(() => expect(rowFor('Note 1').classList.contains('selected')).toBe(true))
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+    })
+
+    it('records nothing when Escape or a cancel interrupts the drag', async () => {
+      const { container, svg, pxPerMm } = await setup(drawingYamlWithTwoViewsAndNote())
+      const x0 = noteX(container)
+      const note = () => container.querySelector<SVGElement>('[data-pick="n:n1"]')!
+      fireEvent(note(), mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 300 + 10 * pxPerMm, clientY: 300, buttons: 1 }))
+      fireEvent.keyDown(window, { key: 'Escape' })
+      fireEvent(svg, mouse('pointerup', { clientX: 300 + 10 * pxPerMm, clientY: 300 }))
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+      await waitFor(() => expect(noteX(container)).toBeCloseTo(x0, 6))
+
+      fireEvent(note(), mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 300 + 10 * pxPerMm, clientY: 300, buttons: 1 }))
+      fireEvent(svg, mouse('pointercancel', { clientX: 300, clientY: 300 }))
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+      await waitFor(() => expect(noteX(container)).toBeCloseTo(x0, 6))
+    })
+  })
+
   it('drags a selected grandchild once with its selected ancestor across an unselected parent', async () => {
     backend.content = drawingYamlWithChainAndDetail()
     const { container } = renderEditor()

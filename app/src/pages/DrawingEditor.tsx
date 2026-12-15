@@ -237,6 +237,7 @@ export default function DrawingEditor({
     origin: [number, number]
     grab: [number, number]
   } | null>(null)
+  const noteDragRef = useRef<{ txn: string; id: string; at: [number, number] } | null>(null)
   const placementRef = useRef<Placement | null>(null)
   placementRef.current = placement
   selectionRef.current = selection
@@ -821,6 +822,48 @@ export default function DrawingEditor({
     }
   }, [session, toast])
 
+  // A note drag moves only the note's own `at`. A view note's `at` is relative
+  // to its view's annotation origin, which does not move during the gesture, so
+  // the sheet delta applies unchanged in either frame.
+  const onNoteDragStart = useCallback((id: string) => {
+    if (!session || !doc) return
+    const feature = featureById(doc, id)
+    if (feature === undefined || feature.kind !== 'note') return
+    closeEdit(true)
+    const started = session.beginPreview()
+    if (!started.ok || started.id === undefined) {
+      toast.reject(started.ok ? 'The note could not be moved.' : started.message)
+      return
+    }
+    noteDragRef.current = { txn: started.id, id, at: [feature.note.at[0], feature.note.at[1]] }
+    setSelection(replace(id))
+  }, [session, doc, closeEdit, toast])
+
+  const onNoteDragMove = useCallback((delta: [number, number]) => {
+    if (!session) return
+    const drag = noteDragRef.current
+    if (drag === null) return
+    session.preview({
+      type: 'set_note_field',
+      target: `@${drag.id}`,
+      field: 'at',
+      value: [drag.at[0] + delta[0], drag.at[1] + delta[1]],
+    })
+  }, [session])
+
+  const onNoteDragEnd = useCallback((moved: boolean) => {
+    if (!session) return
+    const drag = noteDragRef.current
+    noteDragRef.current = null
+    if (drag === null) return
+    if (moved) {
+      const result = session.commitPreview(drag.txn, 'move note')
+      if (!result.ok) toast.reject(result.message)
+    } else {
+      session.cancelPreview(drag.txn)
+    }
+  }, [session, toast])
+
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
     const tips = new Map<string, string>()
@@ -1279,6 +1322,9 @@ export default function DrawingEditor({
                 onDimensionDragStart={onDimensionDragStart}
                 onDimensionDragMove={onDimensionDragMove}
                 onDimensionDragEnd={onDimensionDragEnd}
+                onNoteDragStart={onNoteDragStart}
+                onNoteDragMove={onNoteDragMove}
+                onNoteDragEnd={onNoteDragEnd}
                 dimensionMarks={dimensionMarks.marks}
                 dimensionTips={dimensionMarks.tips}
                 onAnchorPick={dimensionMode || repick !== null ? handleAnchorPick : undefined}
