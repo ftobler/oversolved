@@ -58,10 +58,11 @@ describe('assemblyVerdict', () => {
     })
   })
 
-  it('is informational, not a failure, for underconstrained', () => {
+  it('is informational, not a failure or a mark, for underconstrained', () => {
     const mark = assemblyVerdict(stub({ verdict: 'underconstrained', dof: 3 }))
     expect(mark.failed).toBe(false)
-    expect(mark.level).toBe('warning')
+    expect(mark.level).toBeNull()
+    expect(mark.verdict).toBe('underconstrained')
     expect(mark.message).toContain('3')
   })
 

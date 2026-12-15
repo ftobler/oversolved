@@ -1032,13 +1032,18 @@ impl Deriver {
                                         parent_placement,
                                         &parent_geometry.value,
                                     ),
-                                    None => derive::geometry(placement, None, false),
+                                    None => derive::geometry(placement, None, false, standard),
                                 }
                             }
-                            None => derive::geometry(placement, None, false),
+                            None => derive::geometry(placement, None, false, standard),
                         }
                     } else {
-                        derive::geometry(placement, slot.map(|s| &s.projection), used_fallback)
+                        derive::geometry(
+                            placement,
+                            slot.map(|s| &s.projection),
+                            used_fallback,
+                            standard,
+                        )
                     });
                     self.geometry.insert(
                         placement.id.clone(),
@@ -1657,6 +1662,7 @@ mod tests {
                 },
             ],
             regions: Vec::new(),
+            threads: Vec::new(),
             hlr_ms: 0.0,
         }
     }

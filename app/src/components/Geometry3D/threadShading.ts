@@ -1,22 +1,30 @@
-// The cosmetic thread's shading data: the per-vertex frame the thread program
-// needs to draw helical ridges on the tapped bore faces.
+// The cosmetic thread's shading data: which body faces are tapped bores, and
+// the per-vertex frame the thread program needs to draw helical ridges on them.
 //
-// Which faces are tapped (the site index, `tappedFaces`) lives in
-// kernel/threadSites.ts so the bundle builder shares it; this file holds the
-// memo-key helpers and the attribute writer both viewports use.
+// A cosmetic thread changes no geometry. The hole solve reports each tapped
+// bore (where the run starts, its axis, how far it goes) together with the UUID
+// it minted for that bore face, and the viewport shades the faces whose query
+// carries that UUID. The match is by identity only, never by comparing radii or
+// axes: a cylinder that merely looks like the bore is not threaded.
 //
 // Pure: no three.js, no React, so the data path tests without a canvas. The
 // shader that consumes the attributes is ThreadProgram (partAnalysisMaterial.ts).
 
 import type { Mesh3D } from '@/types/cad'
 import type { BundleThreadFace } from '@/kernel/partBundle'
-import { tappedFaces, type ShadedThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
+import { collectThreadSites, tappedFaces, type ThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
 import { buildPartGeometry } from './partGeometry'
 
 type Vec3 = [number, number, number]
 
-export { collectThreadSites, tappedFaces } from '@/kernel/threadSites'
-export type { ShadedThreadSite, ThreadSiteIndex } from '@/kernel/threadSites'
+// The site records live in the kernel (the drawing projection and the bundle
+// builder read the same ones); the shading keeps its names for them.
+export { collectThreadSites, tappedFaces }
+export type { ThreadSiteIndex }
+export type ShadedThreadSite = ThreadSite
+// The part of a site the shader reads. The assembly bundle carries only this
+// run (no radii), so the writer asks for no more.
+export type ThreadRun = Pick<ThreadSite, 'center' | 'axis' | 'length' | 'pitch'>
 
 /**
  * A content key for a site index, '' for none. Every solve hands the viewport a
@@ -90,8 +98,8 @@ export function buildThreadAttributes(mesh: Mesh3D, sites: ThreadSiteIndex | nul
 export function perFaceFromBundle(
   faceCount: number,
   threads: readonly BundleThreadFace[],
-): (ShadedThreadSite | null)[] {
-  const out: (ShadedThreadSite | null)[] = new Array(faceCount).fill(null)
+): (ThreadRun | null)[] {
+  const out: (ThreadRun | null)[] = new Array(faceCount).fill(null)
   for (const t of threads) {
     if (t.face < 0 || t.face >= faceCount) continue
     out[t.face] = { center: t.center, axis: t.axis, length: t.length, pitch: t.pitch }
@@ -109,13 +117,13 @@ export function writeThreadAttributes(
   positions: Float32Array,
   indices: Uint32Array,
   triToFace: ArrayLike<number>,
-  perFace: readonly (ShadedThreadSite | null)[],
+  perFace: readonly (ThreadRun | null)[],
 ): ThreadAttributes | null {
   const vertexCount = positions.length / 3
   const coord = new Float32Array(vertexCount * 4)
   const axisOut = new Float32Array(vertexCount * 3)
   for (let i = 0; i < vertexCount; i++) coord[i * 4 + 3] = -1
-  const frames = new Map<ShadedThreadSite, [Vec3, Vec3]>()
+  const frames = new Map<ThreadRun, [Vec3, Vec3]>()
   const triangles = indices.length / 3
   for (let tri = 0; tri < triangles; tri++) {
     const site = perFace[triToFace[tri]] ?? null

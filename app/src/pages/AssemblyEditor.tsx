@@ -67,6 +67,7 @@ import { MATE_KINDS, MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { instanceLabel } from '@/utils/instanceLabel'
 import AssemblyToolbar from '@/pages/AssemblyToolbar'
 import AssemblyMeasurementDisplay from '@/components/layout/AssemblyMeasurementDisplay'
+import AssemblyDofReadout from '@/components/layout/AssemblyDofReadout'
 import type { AssemblyDoc, MateKind, MateFeatureDef, MateRef, PartInstance, Transform3D } from '@/types/cad'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import measurementIcon from '@/assets/icons/measurement.svg'
@@ -1186,7 +1187,12 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
             <EditorErrorBoundary scope="viewport">
               <AssemblyViewport
                 ref={viewportRef}
-                readout={<AssemblyMeasurementDisplay measurementIcon={measurementIcon} />}
+                readout={(
+                  <>
+                    <AssemblyMeasurementDisplay measurementIcon={measurementIcon} />
+                    <AssemblyDofReadout />
+                  </>
+                )}
                 // No Show group: an assembly has no feature tree, so the part
                 // editor alone supplies the document-visibility rows.
                 viewOptions={<ViewOptionsButton allowAmbientOcclusion={false} />}

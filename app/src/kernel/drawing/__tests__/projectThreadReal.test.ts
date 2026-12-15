@@ -1,0 +1,104 @@
+// @vitest-environment node
+//
+// The drawing projection's cosmetic thread table (real OCC): a tapped hole's
+// bore is found by the UUID its face query carries, and the row hands the
+// drawing where the run starts, its axis and both radii. HLR itself draws only
+// the bore, so this table is the whole source of the thread representation.
+
+import { beforeAll, describe, expect, it } from 'vitest'
+import { projectViews } from '../projectViews'
+import { decodeDvp, type DvpProjection } from '../dvpCodec'
+import { FOUR_VIEWS, FRAMES, installProjectionKernel, oc, solveBytes, threadedPlate } from './projectTestUtils'
+import { queryUuids } from '../../threadSites'
+import { makeTransform, rotateVector, quatFromAxisAngle } from '@/utils/transform3d'
+import { runEphemeralBuild } from '../../solveLocally'
+import type { SketchData } from '@/types/cad'
+
+async function project(spec: Record<string, unknown>, unitToMm = 1): Promise<DvpProjection[]> {
+  const result = await projectViews(spec, undefined, FOUR_VIEWS, [], unitToMm)
+  expect(result, 'OCC unavailable').not.toBeNull()
+  return result!.projections.map(bytes => decodeDvp(bytes))
+}
+
+describe.skipIf(!oc || !solveBytes)('cosmetic thread rows in the projection (real OCC)', () => {
+  beforeAll(() => {
+    installProjectionKernel()
+  })
+
+  it('emits one row on the bore face for every view, with the major radius and tapped depth', async () => {
+    const spec = threadedPlate()
+    const boreUuids = await runEphemeralBuild(spec, undefined, (built) => {
+      const results = built.response.result as Record<string, SketchData>
+      return results.h1.thread!.sites[0].bore_uuids
+    })
+    expect(boreUuids).toHaveLength(1)
+    const views = await project(spec)
+    for (const [index, dvp] of views.entries()) {
+      expect(dvp.threads, `view ${index}`).toHaveLength(1)
+      const row = dvp.threads![0]
+      const face = dvp.faces[row.face]
+      expect(face.surface).toBe('cylinderface')
+      expect(queryUuids(face.query)).toContain(boreUuids![0])
+      expect(row.major).toBeCloseTo(3, 9)
+      expect(row.minor).toBeCloseTo(2.5, 9)
+      expect(row.length).toBeCloseTo(8, 9)
+      expect(row.center[0]).toBeCloseTo(20, 9)
+      expect(row.center[1]).toBeCloseTo(15, 9)
+      expect(Math.abs(row.axis[2])).toBeCloseTo(1, 9)
+    }
+  })
+
+  it('gives the radii and length in inches for an inch document', async () => {
+    const [front] = await project(threadedPlate({ inch: true }), 25.4)
+    expect(front.threads).toHaveLength(1)
+    const row = front.threads![0]
+    // The table's nominal is metric: 6 mm is 3 / 25.4 in as a radius.
+    expect(row.major).toBeCloseTo(3 / 25.4, 9)
+    expect(row.minor).toBeCloseTo(2.5 / 25.4, 9)
+    expect(row.length).toBeCloseTo(8 / 25.4, 9)
+  })
+
+  it('emits one row for a bore a slot split into two pieces', async () => {
+    const spec = threadedPlate({ slot: true })
+    const pieces = await runEphemeralBuild(spec, undefined, (built) => {
+      const results = built.response.result as Record<string, SketchData>
+      return results.h1.thread!.sites[0].bore_uuids.length
+    })
+    expect(pieces, 'the slot must split the bore for this test to mean anything').toBeGreaterThan(1)
+    const [front] = await project(spec)
+    expect(front.threads).toHaveLength(1)
+    // Both pieces are bore faces of the view, yet only the first is a row.
+    const bore = front.faces.filter(face => face.surface === 'cylinderface' && queryUuids(face.query).length > 0)
+    expect(bore.length).toBeGreaterThan(1)
+  })
+
+  it('emits nothing for a part with no thread', async () => {
+    const plain = threadedPlate()
+    const hole = (plain.features as Record<string, Record<string, unknown>>[])[3].hole
+    delete hole.thread
+    delete hole.thread_depth
+    const [front] = await project(plain)
+    expect(front.threads).toEqual([])
+  })
+
+  it('poses an assembly instance thread with its transform', async () => {
+    const spec = { ...threadedPlate(), id: 'part-threaded' }
+    const rotation = quatFromAxisAngle([1, 0, 0], Math.PI / 2)
+    const transform = makeTransform([100, 0, 0], rotation)
+    const result = await projectViews({}, undefined, [FRAMES.front], [], 1, {
+      kind: 'assembly',
+      parts: [{ path: 'inst', spec: spec as never, transform }],
+    })
+    expect(result).not.toBeNull()
+    const dvp = decodeDvp(result!.projections[0])
+    expect(dvp.threads).toHaveLength(1)
+    const row = dvp.threads![0]
+    const turned = rotateVector(rotation, [20, 15, 0])
+    expect(row.center[0]).toBeCloseTo(turned[0] + 100, 9)
+    expect(row.center[1]).toBeCloseTo(turned[1], 9)
+    expect(row.center[2]).toBeCloseTo(turned[2], 9)
+    const axis = rotateVector(rotation, [0, 0, 1])
+    for (let i = 0; i < 3; i++) expect(Math.abs(row.axis[i])).toBeCloseTo(Math.abs(axis[i]), 9)
+    expect(row.length).toBeCloseTo(8, 9)
+  })
+})

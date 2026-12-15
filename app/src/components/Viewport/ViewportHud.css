@@ -52,6 +52,8 @@
   bottom: 12px;
   display: flex;
   justify-content: flex-start;
+  align-items: center;
+  gap: 12px;  /* the measurement text, then the assembly's DOF text */
   min-height: 16px;
   pointer-events: none;
 }
@@ -65,6 +67,12 @@
   color: #cccccc;
   /* The readout floats over the 3D scene now, not over a solid footer bar. */
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* The assembly's DOF text shares the measurement typography but stays on one
+   line beside a long measurement. */
+.dof-readout {
+  white-space: nowrap;
 }
 
 .measurement-item {

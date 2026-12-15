@@ -257,6 +257,7 @@ fn a_section_edge_is_ambiguous_until_an_extreme_names_the_curve() {
                 },
             ],
         }],
+        threads: Vec::new(),
         hlr_ms: 0.0,
     };
     let frame = ViewFrame::named(NamedView::Front);
