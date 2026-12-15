@@ -167,7 +167,7 @@ describe.skipIf(!oc || !solveBytes)('move face next to a filleted boss (real OCC
     const base = h.run({ features: BASE_FEATURES })
     const r = h.run({ features: [...BASE_FEATURES, { id: MOVE, kind: 'move_face', move_face: { faces: [plusXPick(base)], distance: 0.5 } }] })
     const res = h.res(r, MOVE)
-    expect(res.status).toBe('partial')
+    expect(res.status, String(res.exception ?? '')).toBe('partial')
     expect(String(res.exception ?? '')).toContain('two faces on one surface')
     expect(bbox(h.part(r, PART) as PartView).max[0]).toBeCloseTo(1.5, 6)
   })

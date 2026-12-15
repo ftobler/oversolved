@@ -173,7 +173,10 @@ describe.skipIf(!oc || !solveBytes)('move-face multi-face robustness (real OCC +
       expect(res.status, String(res.exception ?? '')).toBe('partial')
       expect((res.failed_faces as string[] | undefined) ?? []).not.toHaveLength(0)
       expect(String(res.exception ?? '')).toMatch(/two faces on one surface|rebuilt shell/)
-      return String(res.exception ?? '')
+      // The sentence is for people: the pick is named by failed_faces, never
+      // by its raw query in the text.
+      expect(String(res.exception ?? '')).not.toContain('?')
+      return ((res.failed_faces as string[] | undefined) ?? []).join(' ')
     }
     expect(refuse([picks.upper])).toContain(picks.upper)
     await yieldToEventLoop()
@@ -215,6 +218,29 @@ describe.skipIf(!oc || !solveBytes)('move-face multi-face robustness (real OCC +
       await yieldToEventLoop()
     }
   }, 90000)
+
+  it('an inward lone arc moves alone; its sibling across the bore is not cut along', () => {
+    // The two arcs of the x=30 circle are concave walls on one cylinder, kept
+    // apart by the bore, so they are different outcrops. The inward cut used to
+    // take both (the 2026-12-15 report's bug on a curved surface); scoped to
+    // the outcrop it takes only the picked one.
+    const base = h.run(DOCUMENT)
+    const p = cylinderPicks(base)
+    const r = h.run({
+      features: [...DOCUMENT.features, { id: 'mf1', kind: 'move_face', move_face: { faces: [p.upper], distance: -2 } }],
+    })
+    const res = h.res(r, 'mf1')
+    expect(res.status, String(res.exception ?? '')).toBe('ok')
+    const part = partOf(r)
+    const data = part.mesh?.face_data ?? []
+    const radiusOf = (cls: string): number | undefined => {
+      const i = (part.mesh?.face_queries ?? []).findIndex((q) => q.includes('/0IPnfibogdJZCeul') && q.includes(cls))
+      return (data[i] as { surface_frame?: { radius?: number } } | undefined)?.surface_frame?.radius
+    }
+    // The picked upper arc grows from r25 to r27; the lower one stays r25.
+    expect(radiusOf('@cls_yp')).toBeCloseTo(27, 6)
+    expect(radiusOf('@cls_yn')).toBeCloseTo(25, 6)
+  })
 
   it('distance 0 on sibling picks is still the identity', () => {
     const base = h.run(DOCUMENT)

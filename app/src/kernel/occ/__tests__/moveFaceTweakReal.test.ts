@@ -23,6 +23,7 @@ import {
   faceCentroid,
   faceNormal,
   makeBox,
+  makeBoxAt,
   makeFaceFromWire,
   makeLineEdge,
   makePrism,
@@ -446,17 +447,51 @@ describe.skipIf(!oc)('moveFaceTweak (real OCC)', () => {
     } finally { scope.dispose() }
   })
 
-  it('the unbounded inward cutter crosses a disconnected lobe (the open point)', () => {
+  it('a pick touching an unpicked coplanar sibling is refused in both directions', () => {
+    // Two boxes fused without the face merge: the top is two faces on one
+    // plane sharing an edge. Moving one half needs the step face the direct
+    // route does not mint yet (bug-move-face-split-sibling Part C2); the
+    // inward cut would take the sibling along, so it refuses as well.
+    const scope = new DisposeScope()
+    try {
+      const part = boolParts(scope, makeBoxAt(oc!, scope, [0, 0, 0], 10, 10, 10), makeBoxAt(oc!, scope, [10, 0, 0], 10, 10, 10), 'fuse')
+      const left = pickByNormal(scope, part, [0, 0, 1], (c) => c[0] < 10)
+      for (const distance of [-2, 2]) {
+        expect(() => moved(scope, part, [{ face: left, distance }])).toThrow(/two faces on one surface/)
+      }
+      // Both halves picked stay coplanar: no step face, the move builds.
+      const right = pickByNormal(scope, part, [0, 0, 1], (c) => c[0] > 10)
+      expectVolume(scope, moved(scope, part, [{ face: left, distance: -2 }, { face: right, distance: -2 }]), 20 * 10 * 8)
+    } finally { scope.dispose() }
+  })
+
+  it('the inward cutter leaves a taller boss of another outcrop standing', () => {
+    // A base x 0..50, z 0..10 with a short boss (x 0..10, top z=15) and a tall
+    // one (x 40..50, top z=25), depth 10. The short top moved -3 puts the
+    // cutter at z=12: the tall boss above it is removed material too, but not
+    // connected to the pick inside the slab, so it stays (user decision
+    // 2026-12-15, the outcrop rule). Only the short boss's 10 x 3 x 10 goes.
+    const scope = new DisposeScope()
+    try {
+      const part = scope.track(prismProfile(scope, [[0, 0], [50, 0], [50, 25], [40, 25], [40, 10], [10, 10], [10, 15], [0, 15]], 10))
+      expectVolume(scope, part, 7000)
+      const shortTop = pickByNormal(scope, part, [0, 0, 1], (c) => Math.abs(c[2] - 15) < 1e-6)
+      const out = moved(scope, part, [{ face: shortTop, distance: -3 }])
+      expectVolume(scope, out, 7000 - 300)
+      expectValid(scope, out)
+    } finally { scope.dispose() }
+  })
+
+  it('the inward cutter crosses the connected leg of an L bracket', () => {
     // The L bracket: a horizontal leg x 0..40, z 0..10 and a vertical leg
     // x 0..10, z 0..40, depth 10. The vertical leg's inner face at x=10 faces
     // +X into the notch; moving it -5 puts the cutter at x=5.
     //
-    // OPEN QUESTION, pinned by the literal unbounded reading the user left
-    // unsettled: the moved surface is boundaryless, so its infinite plane cuts
-    // the horizontal leg too. The result is the x <= 5 slab of the whole L
-    // (volume 5 * 40 * 10), not just the part of the vertical leg connected to
-    // the moved face. If the user later decides only connected material is
-    // meant to go, this expectation changes, not the implementation silently.
+    // The cut is the material half-space scoped to the picked face's outcrop
+    // (user decision 2026-12-15): the removed material x > 5 is one connected
+    // piece through the corner, so the horizontal leg goes with it and the
+    // result is the x <= 5 slab of the whole L (volume 5 * 40 * 10). A removed
+    // piece that does not touch the pick stays (moveFaceSplitSiblingReal).
     const scope = new DisposeScope()
     try {
       const part = scope.track(prismProfile(scope, [[0, 0], [40, 0], [40, 10], [10, 10], [10, 40], [0, 40]], 10))
