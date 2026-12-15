@@ -741,7 +741,9 @@ describe('drawing editor page', () => {
     // being edited, after the edit card in the right stack.
     expect(container.querySelector('.drawing-status-panel')).toBeNull()
     expect(container.querySelector('.feature-status-panel')).toBeNull()
-    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v1"] [data-pick] { stroke: #ff6b61 !important; }')
+    const style = container.querySelector('svg style')?.textContent ?? ''
+    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][stroke]:not([stroke="none"]) { stroke: #ff6b61 !important; }')
+    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][fill="currentColor"] { fill: #ff6b61 !important; }')
 
     fireEvent.doubleClick(screen.getByText('Base view 1'))
     const panel = await waitFor(() => {
@@ -833,10 +835,10 @@ describe('drawing editor page', () => {
     clickEdge(edge)
 
     const style = container.querySelector('svg style')?.textContent ?? ''
-    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick]')
+    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick][stroke]:not([stroke="none"])')
     expect(style).toContain('stroke: var(--pick) !important;')
-    expect(style).toContain('stroke-width: 2px !important;')
-    expect(style).toContain('vector-effect: non-scaling-stroke !important;')
+    expect(style).not.toContain('stroke-width: 2px')
+    expect(style).not.toContain('vector-effect: non-scaling-stroke !important;')
     expect(style).not.toContain(`data-pick="${pick}"`)
     expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
   })
