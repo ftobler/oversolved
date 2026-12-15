@@ -12,8 +12,8 @@ use doc_core::testing::{run_document_fuzz, FuzzDocument, FUZZ_SEEDS, FUZZ_STEPS}
 use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, NamedView, NoteAttach,
-    Orientation, Ratio, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, Tolerance,
-    ViewOrientation,
+    NoteLeader, Orientation, Ratio, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges,
+    Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -303,20 +303,29 @@ fn random_add_note(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
             1 => Some(0.0),
             _ => Some(2.5),
         },
+        leader: (rng.next_u32() % 3 == 0).then(|| NoteLeader {
+            anchor: random_anchor(rng),
+            at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
+        }),
     }
 }
 
 fn random_note_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let field = match rng.next_u32() % 3 {
+    let field = match rng.next_u32() % 4 {
         0 => NoteField::Text,
         1 => NoteField::At,
-        _ => NoteField::Height,
+        2 => NoteField::Height,
+        _ => NoteField::Leader,
     };
-    let value = match rng.next_u32() % 5 {
+    let value = match rng.next_u32() % 6 {
         0 => NoteFieldValue::Text(random_label(rng)),
         1 => NoteFieldValue::Text(String::new()),
         2 => NoteFieldValue::At([1.0, 2.0]),
         3 => NoteFieldValue::Height(3.5),
+        4 => NoteFieldValue::Leader(NoteLeader {
+            anchor: random_anchor(rng),
+            at: [1.0, 2.0],
+        }),
         _ => NoteFieldValue::Clear(Clear),
     };
     DrawingMutation::SetNoteField {
@@ -461,7 +470,9 @@ fn random_reattach_anchor(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
     DrawingMutation::ReattachAnchor {
         target: maybe_missing(
             rng.next_u32(),
-            pick(doc, rng, |feature| feature.is_dimension()),
+            pick(doc, rng, |feature| {
+                feature.is_dimension() || feature.is_note()
+            }),
         ),
         which: if rng.next_u32() % 2 == 0 {
             AnchorSlot::A

@@ -211,6 +211,28 @@ fn the_a3_page_parses_and_its_strokes_match_the_model() {
 }
 
 #[test]
+fn a_filled_circle_is_filled_not_stroked() {
+    let page = Page {
+        label: "s1".to_string(),
+        size_mm: [420.0, 297.0],
+        primitives: vec![Primitive::Circle {
+            centre: [20.0, 30.0],
+            radius: 0.5,
+            style: Style::new(6, "DIM"),
+        }],
+    };
+    let export = write_pdf(&[page], &styles(), "");
+    let reader = Reader::open(&export.bytes);
+    let pages = reader.pages();
+    let content = reader.content(pages[0]);
+    let ops = tokenise(&content);
+    assert_eq!(ops.iter().filter(|op| **op == "f").count(), 1);
+    assert_eq!(ops.iter().filter(|op| **op == "S").count(), 0);
+    assert!(content.contains("0 0 0 rg"), "{content}");
+    assert!(content.contains(" c\n"), "{content}");
+}
+
+#[test]
 fn the_title_and_producer_reach_the_info_dictionary() {
     let export = write_pdf(&[a3_page("s1", "hello")], &styles(), "A(B) C");
     let reader = Reader::open(&export.bytes);

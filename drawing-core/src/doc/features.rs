@@ -670,6 +670,19 @@ impl NoteAttach {
     }
 }
 
+/// A view note's leader target and where on it the user pointed. The target is
+/// resolved like a dimension anchor and the tip snaps to the nearest point of
+/// that element to `at`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NoteLeader {
+    // The element pointed at, resolved like a dimension anchor.
+    pub anchor: Anchor,
+    // View-local sheet millimetres: where on the element the user clicked.
+    pub at: [f64; 2],
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -682,6 +695,11 @@ pub struct NoteDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "f64"))]
     pub height: Option<f64>,
+    // An optional leader on a view note; absent keeps a plain text label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "NoteLeader"))]
+    pub leader: Option<NoteLeader>,
 }
 
 /// One entry of the ordered feature log, tagged by `kind` with the base fields

@@ -3,6 +3,7 @@
 mod annotate;
 mod document;
 mod mutations;
+mod note;
 mod section;
 
 use serde_json::{json, Value};

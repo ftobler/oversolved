@@ -129,7 +129,7 @@ export interface McpSelectRequest extends McpDocArguments {
   docId?: string
   files: McpFileRef[]
   /** A drawing select: the view and its anchor predicate, ready for
-   *  `add_dimension`. */
+   *  `add_dimension` or a note leader. */
   drawing?: DrawingAnchorPredicateInput
 }
 
@@ -627,7 +627,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'verdict makes ok false, and a kernel fault is ok false with an error naming it. Every length is in the '
       + 'document\'s length_unit (mm when absent), named in the reply. '
       + 'A drawing measure takes kind: "drawing" (or a drawing docHash) and sources, and returns the per view rows '
-      + 'above plus each view\'s frame { n, x, y }, and `dimensions`: one row per dimension with its value, text and status.',
+      + 'above plus each view\'s frame { n, x, y }, `dimensions`: one row per dimension with its value, text and status, '
+      + 'and `notes`: one row per note with its leader status.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -774,7 +775,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'add `created_by` or `on_face`, or use a predicate that separates them. '
       + 'Returns the docHash it ran against. A drawing select takes kind: "drawing" and sources, and its selector names '
       + 'a view plus an anchor predicate ({view, source:"edge"|"circle"|"vertex"|"outline", visible, orientation, '
-      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension. ' + worldFrameSentence(),
+      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension or a note leader. ' + worldFrameSentence(),
     inputSchema: {
       type: 'object',
       required: ['selector'],

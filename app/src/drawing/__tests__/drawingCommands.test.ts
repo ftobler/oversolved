@@ -239,6 +239,21 @@ describe('drawing command table', () => {
     })
   })
 
+  it('passes an optional note leader through add_note', () => {
+    const ctx = context()
+    const leader = { anchor: { ref: 'q1', role: 'whole' }, at: [1, 2] }
+    spec('add_note').run(ctx as never, {
+      attach: { view: '@v1' }, at: [0, -20], text: 'DEBURR', leader,
+    } as never)
+    expect(ctx.executed).toHaveBeenCalledWith({
+      type: 'add_note',
+      attach: { view: '@v1' },
+      at: [0, -20],
+      text: 'DEBURR',
+      leader,
+    })
+  })
+
   it('reports a refused step as a session failure', () => {
     const { session } = fakeSession(errorResult('refused', 'the view has no usable parent chain'))
     const ctx = context({ session })

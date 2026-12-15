@@ -433,6 +433,49 @@ impl DrawingEngine {
         self.deriver.dimension_json()
     }
 
+    /// Every note row: its view and leader status.
+    pub fn notes(&mut self) -> String {
+        self.update_deriver();
+        self.deriver.note_json()
+    }
+
+    /// The topmost placed view on `sheet` whose sheet box contains the point,
+    /// with its annotation origin, or null outside every view on that sheet.
+    pub fn view_at(&mut self, sheet: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.update_deriver();
+        let found = self
+            .deriver
+            .model()
+            .views
+            .iter()
+            .rev()
+            .filter(|view| view.sheet == sheet)
+            .find(|view| {
+                let placement = &view.placement;
+                let mut half = [
+                    placement.box_size[0] * placement.scale * 0.5,
+                    placement.box_size[1] * placement.scale * 0.5,
+                ];
+                // A pending view draws the 40 x 25 mm placeholder box.
+                if !half[0].is_finite() || half[0] <= 0.0 {
+                    half[0] = 20.0;
+                }
+                if !half[1].is_finite() || half[1] <= 0.0 {
+                    half[1] = 12.5;
+                }
+                (sheet_x - placement.at[0]).abs() <= half[0]
+                    && (sheet_y - placement.at[1]).abs() <= half[1]
+            });
+        match found {
+            Some(view) => serde_json::json!({
+                "view": view.id,
+                "origin": view.placement.origin_on_sheet,
+            })
+            .to_string(),
+            None => "null".to_string(),
+        }
+    }
+
     /// What a canvas click on `pick` anchors to. The answer also names the
     /// view, source and generation a fresh pick resolves against, so the host
     /// can seed its table and skip a resolve-only Worker trip.
@@ -695,6 +738,39 @@ mod tests {
         assert_eq!(engine.version(), 0.0);
         assert_eq!(engine.doc_hash().len(), 64);
         assert!(engine.doc_json().contains("\"kind\":\"drawing\""));
+    }
+
+    #[test]
+    fn view_at_only_matches_views_on_the_named_sheet() {
+        let mut engine = engine();
+        let added = execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "add_sheet", "id": "s2", "size": "A4",
+                "orientation": "portrait", "scale": [1, 1]
+            }),
+        );
+        assert_eq!(added["ok"], true, "{added}");
+        assert_eq!(execute(&mut engine, add_base_view())["ok"], true);
+        let second = execute(
+            &mut engine,
+            serde_json::json!({
+                "type": "add_base_view", "id": "v2", "sheet": "@s2",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"}, "at": [300, 100]
+            }),
+        );
+        assert_eq!(second["ok"], true, "{second}");
+
+        let first: Value =
+            serde_json::from_str(&engine.view_at("s1", 100.0, 100.0)).expect("view JSON");
+        assert_eq!(first["view"], "v1");
+        assert_eq!(engine.view_at("s2", 100.0, 100.0), "null");
+        let other: Value =
+            serde_json::from_str(&engine.view_at("s2", 300.0, 100.0)).expect("view JSON");
+        assert_eq!(other["view"], "v2");
+        assert_eq!(engine.view_at("s1", 300.0, 100.0), "null");
+        assert_eq!(engine.view_at("missing", 100.0, 100.0), "null");
     }
 
     #[test]

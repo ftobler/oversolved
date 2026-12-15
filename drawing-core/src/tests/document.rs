@@ -10,9 +10,9 @@ use super::{assert_doc, default_document, exec_ok, session, session_for};
 use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo, LengthUnit,
-    NoteAttach, NoteDef, Orientation, ProjectedViewDef, ProjectionAngle, Ratio, SheetDef,
-    SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, TitleBlock, Tolerance,
-    ViewOrientation,
+    NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedViewDef, ProjectionAngle, Ratio,
+    SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, TitleBlock,
+    Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -80,6 +80,7 @@ fn note(id: &str, attach: NoteAttach, text: &str, height: Option<f64>) -> Drawin
             at: [10.0, 10.0],
             text: text.to_string(),
             height,
+            leader: None,
         },
     }
 }
@@ -424,6 +425,54 @@ fn validation_names_a_parallel_frame() {
     }
     doc.features.push(view);
     assert_eq!(check(&doc), ["parallel-frame"]);
+}
+
+#[test]
+fn an_old_note_without_a_leader_loads_and_resaves_without_the_key() {
+    let mut value =
+        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "note",
+            "id": "n1",
+            "note": {
+                "attach": {"sheet": "@s1"},
+                "at": [10.0, 10.0],
+                "text": "A note"
+            }
+        }));
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the old note loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    let DrawingFeature::Note { note, .. } = &loaded.doc.features[1] else {
+        panic!("the second feature is a note");
+    };
+    assert!(note.leader.is_none());
+    let saved = serde_json::to_value(&loaded.doc).expect("the loaded doc serialises");
+    assert!(
+        saved["features"][1]["note"].get("leader").is_none(),
+        "the absent leader stays omitted: {saved}"
+    );
+}
+
+#[test]
+fn validation_names_a_leader_on_a_sheet_note() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut feature = note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note", None);
+    if let DrawingFeature::Note { note, .. } = &mut feature {
+        note.leader = Some(NoteLeader {
+            anchor: Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Whole,
+                instance: None,
+            },
+            at: [2.0, 3.0],
+        });
+    }
+    doc.features.push(feature);
+    assert_eq!(check(&doc), ["leader-on-sheet"]);
 }
 
 #[test]

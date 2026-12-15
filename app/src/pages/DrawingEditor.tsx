@@ -44,6 +44,7 @@ import {
   groupsForSheet,
   isView,
   noteTarget,
+  noteTargetIsSheet,
   paperOf,
   resolveActiveSheet,
   sheetFeatures,
@@ -72,6 +73,7 @@ import {
   type DrawingPartChoice,
 } from '@/session/drawingCommandSpecs'
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
+import { useNoteTool } from '@/pages/hooks/useNoteTool'
 import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
 import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
 import type { FitObstruction } from '@/components/drawing/viewBox'
@@ -113,6 +115,11 @@ interface ArmedDimension {
   fixedKind?: DimKind
   origin: [number, number]
 }
+
+/** What the canvas re-pick gesture repairs: one dimension slot or a note leader. */
+type RepickState =
+  | { kind: 'dimension'; id: string; view: string; which: 'a' | 'b' }
+  | { kind: 'note'; id: string; view: string }
 
 /** One view drag's snapshot: the preview transaction, the dragged view's start
  *  centre, the selection's movable view roots and selected notes that do not
@@ -206,6 +213,7 @@ export default function DrawingEditor({
   const [selection, setSelection] = useState<DrawingSelection>([])
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [selectTextId, setSelectTextId] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; message: string } | null>(null)
   const [picker, setPicker] = useState<PickerState | null>(null)
@@ -217,7 +225,7 @@ export default function DrawingEditor({
   // The hint advances once one line anchor is collected, before the second
   // pick tells the user the one-view rule.
   const [dimensionPicked, setDimensionPicked] = useState(false)
-  const [repick, setRepick] = useState<{ dimension: string; view: string; which: 'a' | 'b' } | null>(null)
+  const [repick, setRepick] = useState<RepickState | null>(null)
   // The phone drawer's open flag, the part and assembly editors' twin: below
   // the breakpoint Part.css hides the left card until the toolbar toggle
   // opens it as a drawer. Above it the flag is inert.
@@ -253,6 +261,7 @@ export default function DrawingEditor({
     editTxnRef.current = null
     editingIdRef.current = null
     setEditingId(null)
+    setSelectTextId(null)
   }, [])
 
   const ws = useWorkspaceSessionStore(s => s.session)
@@ -496,6 +505,7 @@ export default function DrawingEditor({
     editTxnRef.current = null
     editingIdRef.current = null
     setEditingId(null)
+    setSelectTextId(null)
     if (!session || txn === null) return
     if (commit) session.commitEdit(txn)
     else session.cancelEdit(txn)
@@ -549,13 +559,16 @@ export default function DrawingEditor({
     selectFeature(id, toggleClick)
   }, [doc, sheetId, selectFeature])
 
-  const beginEdit = useCallback((id: string) => {
+  const beginEdit = useCallback((id: string, options?: { selectText?: boolean }) => {
     if (!session) return
     if (doc) {
       const targetSheet = sheetOfFeature(doc, id)
       if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
     }
-    if (editingIdRef.current === id) return
+    if (editingIdRef.current === id) {
+      if (options?.selectText) setSelectTextId(id)
+      return
+    }
     if (editingIdRef.current !== null) closeEdit(true)
     applySelection(replace(id))
     const started = session.openEdit()
@@ -563,6 +576,7 @@ export default function DrawingEditor({
     editTxnRef.current = started.id
     editingIdRef.current = id
     setEditingId(id)
+    setSelectTextId(options?.selectText ? id : null)
   }, [session, closeEdit, applySelection, doc, sheetId])
 
   const onSheetAdded = useCallback((id: string) => {
@@ -582,10 +596,26 @@ export default function DrawingEditor({
     setRepick(null)
   }, [session])
 
+  const reject = useCallback((message: string) => toast.reject(message), [toast])
+  const seedNoteAnchor = useCallback((view: string, anchor: Anchor) => {
+    hostRef.current?.seedAnchors(view, [{
+      query: anchor.ref,
+      ...(anchor.instance !== undefined && { instance: anchor.instance }),
+    }])
+  }, [])
+  const noteTool = useNoteTool({
+    session,
+    sheetId,
+    seedAnchors: seedNoteAnchor,
+    beginEdit,
+    reject,
+  })
+
   const startDimension = useCallback(() => {
     // One entry point: any preview, anchor collection or re-pick in flight is
     // dropped first.
     cancelDimension()
+    noteTool.cancel()
     if (!hasViewOnSheet(doc, sheetId)) {
       toast.reject('add a view to dimension')
       return
@@ -598,7 +628,7 @@ export default function DrawingEditor({
     setDimensionPicked(false)
     setDimensionPlacing(false)
     setDimensionMode(true)
-  }, [doc, sheetId, closeEdit, cancelDimension, toast])
+  }, [doc, sheetId, closeEdit, cancelDimension, noteTool, toast])
 
   const armDimension = useCallback((armed: ArmedDimension) => {
     dimensionArmedRef.current = armed
@@ -694,19 +724,28 @@ export default function DrawingEditor({
         return
       }
       if (result.view !== repick.view) {
-        toast.reject('Re-pick an element in the dimension own view.')
+        toast.reject(repick.kind === 'note'
+          ? "Re-pick an element in the note's view."
+          : 'Re-pick an element in the dimension own view.')
         return
       }
       hostRef.current?.seedAnchors(result.view, [{
         query: result.anchor.ref,
         ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
       }])
-      const done = session.execute({
-        type: 'reattach_anchor',
-        target: `@${repick.dimension}`,
-        which: repick.which,
-        anchor: result.anchor,
-      })
+      const done = session.execute(repick.kind === 'note'
+        ? {
+            type: 'reattach_anchor',
+            target: `@${repick.id}`,
+            which: 'a',
+            anchor: result.anchor,
+          }
+        : {
+            type: 'reattach_anchor',
+            target: `@${repick.id}`,
+            which: repick.which,
+            anchor: result.anchor,
+          })
       if (!done.ok) {
         toast.reject(done.message)
         return
@@ -886,11 +925,26 @@ export default function DrawingEditor({
     return { marks, tips }
   }, [engineStatuses, labelOf])
 
+  const noteTips = useMemo(() => {
+    const tips = new Map<string, string>()
+    for (const row of engineStatuses) {
+      if (row.kind !== 'note') continue
+      if (row.status === 'error' || row.status === 'pending') {
+        tips.set(
+          row.id,
+          row.message ?? (row.status === 'error' ? 'Leader target lost' : 'Leader target pending'),
+        )
+      }
+    }
+    return tips
+  }, [engineStatuses])
+
   const cancelEditOrPlacement = useCallback(() => {
     // An active lasso consumes Escape before the shared cancel path clears the
     // selection behind it. The canvas owns the gesture state; this runs when
     // the command listener wins the keydown race.
     if (canvasRef.current?.cancelLasso()) return
+    if (noteTool.cancel()) return
     if (
       dimensionMode
       || dimensionArmedRef.current !== null
@@ -908,7 +962,7 @@ export default function DrawingEditor({
     setRepick(null)
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [closeEdit, cancelDimension, dimensionMode, repick])
+  }, [closeEdit, cancelDimension, dimensionMode, repick, noteTool])
 
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
@@ -967,35 +1021,31 @@ export default function DrawingEditor({
     }
   }, [session, sheetId, toast])
 
-  const addNote = useCallback(() => {
-    if (!doc || sheetId === null) return
+  const startNote = useCallback(() => {
+    if (!session || sheetId === null) return
     cancelDimension()
     closeEdit(true)
-    const attach = selectedView !== null ? { view: `@${selectedView}` } : { sheet: `@${sheetId}` }
-    const at: [number, number] = selectedView !== null ? [0, 0] : [paper[0] / 2, paper[1] / 2]
-    const result = executeCommand('add_note', { attach, at, text: 'NOTE', height: 3.5 })
-    if (!result.ok) {
-      toast.reject(result.message)
-      return
-    }
-    if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, sheetId, selectedView, paper, beginEdit, closeEdit, cancelDimension, toast])
+    setPlacement(null)
+    noteTool.start()
+  }, [session, sheetId, cancelDimension, closeEdit, noteTool])
 
   const addSheet = useCallback(() => {
     if (!session) return
     cancelDimension()
+    noteTool.cancel()
     closeEdit(true)
     setPlacement(null)
     const result = executeCommand('add_sheet')
     if (!result.ok) toast.reject(result.message)
-  }, [session, cancelDimension, closeEdit, toast])
+  }, [session, cancelDimension, noteTool, closeEdit, toast])
 
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
     cancelDimension()
+    noteTool.cancel()
     closeEdit(true)
     setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView, closeEdit, cancelDimension])
+  }, [selectedView, closeEdit, cancelDimension, noteTool])
 
 
 
@@ -1033,21 +1083,22 @@ export default function DrawingEditor({
     cancelEdit: cancelEditOrPlacement,
     deleteSelected: () => { if (selection.length > 0) deleteFeatures(selection) },
     startProjectedView,
-    startNote: addNote,
+    startNote,
     startDimension,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, addNote, startDimension, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startDimension, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
   useCommandRevision(commandRegistry)
 
   const pickPart = useCallback((mode: PickerState) => {
-    // Opening any picker leaves the dimension gesture: a preview must never be
-    // banked by the next, unrelated mutation.
+    // Opening any picker leaves the in-progress tool gesture: a preview must
+    // never be banked by the next, unrelated mutation.
     cancelDimension()
+    noteTool.cancel()
     setPicker(mode)
-  }, [cancelDimension])
+  }, [cancelDimension, noteTool])
 
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
@@ -1064,6 +1115,10 @@ export default function DrawingEditor({
   }, [entries, picker, session, toast])
 
   const onPlace = useCallback((at: [number, number]) => {
+    if (noteTool.placing) {
+      noteTool.onPlace(at)
+      return
+    }
     if (dimensionArmedRef.current !== null) {
       placeDimension(at)
       return
@@ -1102,7 +1157,7 @@ export default function DrawingEditor({
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, beginEdit, closeEdit, placeDimension, toast])
+  }, [doc, beginEdit, closeEdit, placeDimension, noteTool, toast])
 
   const onPick = useCallback((_pick: string, info: DrawingPickInfo | null, additive = false) => {
     const feature = targetOfPick(info)
@@ -1337,13 +1392,25 @@ export default function DrawingEditor({
                 onNoteDragEnd={onNoteDragEnd}
                 dimensionMarks={dimensionMarks.marks}
                 dimensionTips={dimensionMarks.tips}
-                onAnchorPick={dimensionMode || repick !== null ? handleAnchorPick : undefined}
-                placingText={dimensionPlacing}
-                onTextMove={onDimensionTextMove}
+                noteTips={noteTips}
+                onAnchorPick={noteTool.armed
+                  ? noteTool.onAnchorPick
+                  : dimensionMode || repick !== null
+                    ? handleAnchorPick
+                    : undefined}
+                placingText={dimensionPlacing || noteTool.placing}
+                onTextMove={(at) => {
+                  if (noteTool.placing) noteTool.onTextMove(at)
+                  else onDimensionTextMove(at)
+                }}
                 ghost={ghost}
                 onPlace={onPlace}
                 fitInsets={fitInsets}
                 onEscape={() => {
+                  if (noteTool.active) {
+                    noteTool.cancel()
+                    return
+                  }
                   if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
                     cancelDimension()
                     return
@@ -1351,13 +1418,13 @@ export default function DrawingEditor({
                   setPlacement(null)
                 }}
               />
-              {(dimensionMode || dimensionPlacing) && (
+              {(noteTool.prompt !== null || dimensionMode || dimensionPlacing) && (
                 <div className="drawing-tool-hint" role="status">
-                  {dimensionPlacing
+                  {noteTool.prompt ?? (dimensionPlacing
                     ? 'Place the dimension text'
                     : dimensionPicked
                       ? 'Pick a second element in the same view, or click empty paper for its length'
-                      : 'Pick an edge or point in a view'}
+                      : 'Pick an edge or point in a view')}
                 </div>
               )}
               {/* Both overlay columns are positioning-only and click-through,
@@ -1372,7 +1439,10 @@ export default function DrawingEditor({
                     editingId={shownEditingId}
                     onSelect={(id, toggleClick) => selectTreeFeature(id, toggleClick)}
                     onSelectRange={selectRange}
-                    onEdit={beginEdit}
+                    onEdit={(id) => {
+                      noteTool.cancel()
+                      beginEdit(id)
+                    }}
                     onRename={(id, name) => setRenameTarget({ id, name })}
                     onToggleVisible={(id, visible) => {
                       closeEdit(true)
@@ -1407,8 +1477,16 @@ export default function DrawingEditor({
                     onRepick={(id, which) => {
                       const feature = doc ? featureById(doc, id) : undefined
                       if (feature === undefined || feature.kind !== 'dimension') return
-                      setRepick({ dimension: id, view: dimensionView(feature), which })
+                      noteTool.cancel()
+                      setRepick({ kind: 'dimension', id, view: dimensionView(feature), which })
                     }}
+                    onRepickNote={(id) => {
+                      const feature = doc ? featureById(doc, id) : undefined
+                      if (feature === undefined || feature.kind !== 'note' || noteTargetIsSheet(feature)) return
+                      noteTool.cancel()
+                      setRepick({ kind: 'note', id, view: bareRef(noteTarget(feature)) })
+                    }}
+                    selectText={selectTextId === shownEditingId}
                   />
                 </div>
               </div>

@@ -173,44 +173,79 @@ pub(crate) fn reattach_anchor(
     which: AnchorSlot,
     anchor: Anchor,
 ) -> Result<Applied, Refusal> {
-    let id = dimension_id(doc, target)?;
-    let view = dimension_view(doc, &id)
-        .into_iter()
-        .next()
-        .unwrap_or_default();
-    anchor_is_usable(doc, &view, &anchor)?;
-    // Every rule runs before the write, so a refusal leaves the document (and
-    // its hash) exactly as it was.
-    let kind = match doc.feature(&id) {
-        Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
-        _ => return Err(Refusal::refused("that dimension is not in the drawing")),
-    };
-    if which == AnchorSlot::B && kind == DimKind::Radius {
-        return Err(Refusal::refused("a radius dimension takes one anchor"));
-    }
-    if kind == DimKind::Angle && anchor.role == AnchorRole::Vertex {
-        // An angle between two points has no direction, on either slot; the
-        // value engine would only refuse it later, so say so where the pick
-        // lands.
+    let Some(feature) = doc.feature(target) else {
         return Err(Refusal::refused(
-            "an angle dimension needs two line anchors",
+            "that dimension or note is not in the drawing",
         ));
-    }
-    if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
-        match which {
-            AnchorSlot::A => dimension.a = anchor.clone(),
-            AnchorSlot::B => dimension.b = Some(anchor.clone()),
+    };
+    match feature {
+        DrawingFeature::Note { id, note, .. } => {
+            let id = id.clone();
+            if note.attach.is_sheet() {
+                return Err(Refusal::refused("a sheet note cannot have a leader"));
+            }
+            if note.leader.is_none() {
+                return Err(Refusal::refused("that note has no leader"));
+            }
+            let view = note.attach.target().target().to_string();
+            anchor_is_usable(doc, &view, &anchor)?;
+            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
+                if let Some(leader) = &mut note.leader {
+                    leader.anchor = anchor;
+                }
+            }
+            Ok(Applied {
+                created: Vec::new(),
+                scaled: None,
+                touched: vec![id, view],
+            })
         }
+        DrawingFeature::Dimension { .. } => {
+            let id = feature.id().to_string();
+            let view = dimension_view(doc, &id)
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            anchor_is_usable(doc, &view, &anchor)?;
+            // Every rule runs before the write, so a refusal leaves the
+            // document (and its hash) exactly as it was.
+            let kind = match doc.feature(&id) {
+                Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
+                _ => return Err(Refusal::refused("that dimension is not in the drawing")),
+            };
+            if which == AnchorSlot::B && kind == DimKind::Radius {
+                return Err(Refusal::refused("a radius dimension takes one anchor"));
+            }
+            if kind == DimKind::Angle && anchor.role == AnchorRole::Vertex {
+                // An angle between two points has no direction, on either slot;
+                // the value engine would only refuse it later, so say so where
+                // the pick lands.
+                return Err(Refusal::refused(
+                    "an angle dimension needs two line anchors",
+                ));
+            }
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                match which {
+                    AnchorSlot::A => dimension.a = anchor.clone(),
+                    AnchorSlot::B => dimension.b = Some(anchor.clone()),
+                }
+            }
+            let view = dimension_view(doc, &id);
+            Ok(Applied {
+                created: Vec::new(),
+                scaled: None,
+                touched: touched_dimension(id, view),
+            })
+        }
+        _ => Err(Refusal::refused("that target is not a dimension or note")),
     }
-    let view = dimension_view(doc, &id);
-    Ok(Applied {
-        created: Vec::new(),
-        scaled: None,
-        touched: touched_dimension(id, view),
-    })
 }
 
-fn anchor_is_usable(doc: &DrawingDoc, view: &str, anchor: &Anchor) -> Result<(), Refusal> {
+pub(crate) fn anchor_is_usable(
+    doc: &DrawingDoc,
+    view: &str,
+    anchor: &Anchor,
+) -> Result<(), Refusal> {
     if anchor.r#ref.is_empty() {
         return Err(Refusal::refused("an anchor needs a reference"));
     }

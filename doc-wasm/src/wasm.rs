@@ -177,6 +177,15 @@ impl DrawingEngine {
         self.inner.dimensions()
     }
 
+    pub fn notes(&mut self) -> String {
+        self.inner.notes()
+    }
+
+    #[wasm_bindgen(js_name = view_at)]
+    pub fn view_at(&mut self, sheet: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.inner.view_at(sheet, sheet_x, sheet_y)
+    }
+
     #[wasm_bindgen(js_name = anchor_at)]
     pub fn anchor_at(&mut self, pick: &str, sheet_x: f64, sheet_y: f64) -> String {
         self.inner.anchor_at(pick, sheet_x, sheet_y)

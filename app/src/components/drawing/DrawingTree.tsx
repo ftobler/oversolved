@@ -2,7 +2,7 @@ import { Fragment, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingViewStatus } from '@/drawing/status'
 import type { DrawingSelection } from '@/drawing/selection'
-import { dimensionStatusRefs, rollUpViewStatus, statusMark } from '@/drawing/status'
+import { annotationStatusRefs, rollUpViewStatus, statusMark } from '@/drawing/status'
 import { RowIcon } from '@/components/layout/RowIcon'
 import {
   bareRef,
@@ -92,7 +92,7 @@ export function DrawingTree({
   const sheets = useMemo(() => sheetFeatures(doc), [doc])
   const views = useMemo(() => viewFeatures(doc), [doc])
   const notes = useMemo(() => notesOf(doc), [doc])
-  const dimensionRefs = useMemo(() => dimensionStatusRefs(doc), [doc])
+  const annotationRefs = useMemo(() => annotationStatusRefs(doc), [doc])
   const selectedSet = useMemo(() => new Set(selection), [selection])
   // A selected view marks its attached notes related; a selected dimension
   // (which has no tree row) marks the view it annotates, so the tree still
@@ -106,12 +106,12 @@ export function DrawingTree({
         if (bareRef(noteTarget(note)) === feature.id) related.add(note.id)
       }
     }
-    for (const dimension of dimensionRefs) {
-      if (selectedSet.has(dimension.id)) related.add(dimension.view)
+    for (const annotation of annotationRefs) {
+      if (selectedSet.has(annotation.id)) related.add(annotation.view)
     }
     for (const id of selection) related.delete(id)
     return related
-  }, [doc, selection, selectedSet, dimensionRefs, notes])
+  }, [doc, selection, selectedSet, annotationRefs, notes])
 
   const reorder = useRowReorderGesture({
     listRef,
@@ -204,7 +204,7 @@ export function DrawingTree({
     const selected = selectedSet.has(id)
     const related = relatedIds.has(id)
     const editing = editingId === id
-    const status = rollUpViewStatus(statuses, id, dimensionRefs)
+    const status = rollUpViewStatus(statuses, id, annotationRefs)
     const mark = statusMark(status)
     const hidden = feature.kind !== 'sheet' && feature.visible === false
     const isSheet = feature.kind === 'sheet'

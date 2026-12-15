@@ -6,7 +6,7 @@
 
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { DrawingEngineStatus } from './engine'
-import { dimensionView, dimensionsOf, featureLabel } from './viewModel'
+import { bareRef, dimensionView, dimensionsOf, featureLabel, noteTarget, noteTargetIsSheet, notesOf } from './viewModel'
 
 export type DrawingStatusLevel = 'pending' | 'note' | 'warning' | 'error'
 
@@ -71,6 +71,16 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
       }
       continue
     }
+    if (row.kind === 'note') {
+      if (row.status === 'error' || row.status === 'pending') {
+        rows.push({
+          view,
+          level: row.status === 'error' ? 'error' : 'pending',
+          message: row.message ?? (row.status === 'error' ? 'Leader target lost' : 'Leader target pending'),
+        })
+      }
+      continue
+    }
     const error = input.errors.get(view)
     if (error !== undefined) {
       rows.push({ view, level: 'error', message: `${input.labelOf(view)}: ${error}` })
@@ -128,21 +138,39 @@ export function statusOfView(rows: readonly DrawingViewStatus[], view: string): 
   return rows.find(row => row.view === view)
 }
 
-/** One dimension's identity for the view-row roll-up. */
-export interface DimensionStatusRef {
+/** One annotation's identity for the view-row roll-up. */
+export interface AnnotationStatusRef {
   id: string
   view: string
   label: string
 }
 
+export type DimensionStatusRef = AnnotationStatusRef
+
 /** The document's dimensions tagged with the view they annotate and the label
  *  the roll-up uses to name them. */
-export function dimensionStatusRefs(doc: DrawingDoc): DimensionStatusRef[] {
+export function dimensionStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
   return dimensionsOf(doc).map(dimension => ({
     id: dimension.id,
     view: dimensionView(dimension),
     label: featureLabel(doc, dimension),
   }))
+}
+
+/** The view notes with a leader, which alone can report a lost target. */
+export function noteStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
+  return notesOf(doc)
+    .filter(note => note.note.leader !== undefined && !noteTargetIsSheet(note))
+    .map(note => ({
+      id: note.id,
+      view: bareRef(noteTarget(note)),
+      label: featureLabel(doc, note),
+    }))
+}
+
+/** Every annotation that rolls up into its view row: dimensions and leader notes. */
+export function annotationStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
+  return [...dimensionStatusRefs(doc), ...noteStatusRefs(doc)]
 }
 
 const LEVEL_RANK: Record<DrawingStatusLevel, number> = {
@@ -170,21 +198,21 @@ function dimensionMessage(label: string, message: string): string {
 export function rollUpViewStatus(
   rows: readonly DrawingViewStatus[],
   view: string,
-  dimensions: readonly DimensionStatusRef[],
+  annotations: readonly AnnotationStatusRef[],
 ): DrawingViewStatus | undefined {
   const own = statusOfView(rows, view)
   let best = own
   let bestRank = own === undefined ? -1 : LEVEL_RANK[own.level]
-  for (const dimension of dimensions) {
-    if (dimension.view !== view) continue
-    const status = statusOfView(rows, dimension.id)
+  for (const annotation of annotations) {
+    if (annotation.view !== view) continue
+    const status = statusOfView(rows, annotation.id)
     if (status === undefined) continue
     const rank = LEVEL_RANK[status.level]
     if (rank <= bestRank) continue
     best = {
       view,
       level: status.level,
-      message: dimensionMessage(dimension.label, status.message),
+      message: dimensionMessage(annotation.label, status.message),
     }
     bestRank = rank
   }

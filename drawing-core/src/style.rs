@@ -73,6 +73,11 @@ pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
 pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
 /// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
 pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
+/// ISO 128-22 / ASME Y14.2: a note leader ends in a short horizontal landing
+/// line, and a leader that terminates inside a surface ends in a dot about 1 mm
+/// across.
+pub const NOTE_LANDING_MM: f64 = 3.0;
+pub const NOTE_DOT_DIAMETER_MM: f64 = 1.0;
 
 /// A dimension arrowhead's half width, from the standards' length and angle.
 #[derive(Clone, Copy, Debug, PartialEq)]

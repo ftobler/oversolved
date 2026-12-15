@@ -703,28 +703,22 @@ pub(super) fn view_marks(
 }
 
 /// The view-local notes attached to a view, in document order.
-pub(super) fn view_notes(placement: &Placement, notes: &[(&str, &NoteDef)]) -> super::DerivedNotes {
-    let mut primitives = Vec::new();
-    let mut picks = Vec::new();
-    for (id, note) in notes {
-        let at = placement.to_sheet(note.at);
-        let height = note_height(note);
-        primitives.push(Primitive::Text {
-            at,
-            height,
-            text: note.text.clone(),
-            angle: 0.0,
-            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
-                .with_pick(Some(format!("n:{id}"))),
-        });
-        picks.push((
-            format!("n:{id}"),
-            super::PickTarget::Note {
-                feature: (*id).to_string(),
-            },
-        ));
-    }
-    super::DerivedNotes { primitives, picks }
+pub(super) fn view_notes(
+    placement: &Placement,
+    notes: &[(&str, &NoteDef)],
+    projection: Option<&Projection>,
+    generation: Option<&str>,
+    resolutions: &ResolutionStore,
+    standard: Standard,
+) -> super::DerivedNotes {
+    super::note::view_notes(
+        placement,
+        notes,
+        projection,
+        generation,
+        resolutions,
+        standard,
+    )
 }
 
 pub(super) struct SheetContext<'a> {
@@ -786,7 +780,7 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
     }
 }
 
-fn note_height(note: &NoteDef) -> f64 {
+pub(super) fn note_height(note: &NoteDef) -> f64 {
     match note.height {
         Some(height) if height > 0.0 => height,
         _ => 3.5,

@@ -182,9 +182,16 @@ fn write_primitive(
             if !radius.is_finite() || *radius <= 0.0 {
                 return;
             }
+            if let Some(color) = fill {
+                fill_color(out, color);
+            }
             stroke_style(out, &def);
             arc_path(out, *centre, *radius, 0.0, TAU);
-            out.push_str("S\n");
+            if fill.is_some() {
+                out.push_str("f\n");
+            } else {
+                out.push_str("S\n");
+            }
         }
         Primitive::EllipseArc {
             centre,

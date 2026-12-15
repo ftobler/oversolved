@@ -4,6 +4,7 @@
 // maths; the canvas never draws it, and the engine's SVG remains the picture.
 
 import type {
+  Anchor,
   DrawingDoc,
   DrawingFeature,
   ProjectionAngle,
@@ -218,6 +219,31 @@ export function noteTarget(note: Extract<DrawingFeature, { kind: 'note' }>): str
 
 export function noteTargetIsSheet(note: Extract<DrawingFeature, { kind: 'note' }>): boolean {
   return 'sheet' in note.note.attach
+}
+
+/** The human label for an anchor target, never the raw minted query. */
+export function anchorElementLabel(anchor: Anchor): string {
+  const role = anchor.role
+  if (typeof role === 'string') {
+    switch (role) {
+      case 'whole':
+      case 'start':
+      case 'end':
+      case 'mid':
+        return 'Edge'
+      case 'center':
+        return 'Circle'
+      case 'vertex':
+        return 'Vertex'
+      case 'axis':
+        return 'Centre line'
+      default:
+        return 'Element'
+    }
+  }
+  if ('outline' in role) return 'Outline'
+  if ('section_edge' in role) return 'Section edge'
+  return 'Element'
 }
 
 export function viewParent(feature: DrawingFeature): string | null {

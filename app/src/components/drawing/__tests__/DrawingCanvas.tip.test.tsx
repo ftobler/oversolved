@@ -77,4 +77,30 @@ describe('drawing canvas dimension tip', () => {
       expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')?.getAttribute('title')).toBeNull()
     })
   })
+
+  it('puts a lost note leader sentence on every primitive carrying the note pick', async () => {
+    const { container } = render(
+      <DrawingCanvas
+        groups={[{
+          key: 'annotations:v1',
+          rev: '1',
+          svg: '<g transform="matrix(1 0 0 -1 0 297)"><text data-pick="n:n1">N</text><line data-pick="n:n1"/><text data-pick="n:n2">M</text></g>',
+        }]}
+        paper={[420, 297]}
+        hovered={null}
+        selection={[]}
+        pickInfo={() => null}
+        viewAt={() => null}
+        onHover={() => {}}
+        onPick={() => {}}
+        noteTips={new Map([['n1', 'Leader target lost']])}
+      />,
+    )
+    await waitFor(() => {
+      const nodes = [...container.querySelectorAll('.drawing-visible [data-pick="n:n1"]')]
+      expect(nodes).toHaveLength(2)
+      expect(nodes.every(node => node.getAttribute('title') === 'Leader target lost')).toBe(true)
+    })
+    expect(container.querySelector('.drawing-visible [data-pick="n:n2"]')?.getAttribute('title')).toBeNull()
+  })
 })

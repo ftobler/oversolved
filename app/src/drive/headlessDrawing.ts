@@ -27,6 +27,7 @@ import {
   type DrawingDimensionRow,
   type DrawingEngineStatus,
   type DrawingHandle,
+  type DrawingNoteRow,
   type DrawingProjectionRequest,
 } from '@/drawing/engine'
 import type { Anchor } from '@/types/generated/drawing'
@@ -188,6 +189,8 @@ export interface DrawingMeasureResult {
   views: DrawingMeasureViewRow[]
   // Every dimension's value, text and status, in document order.
   dimensions: DrawingDimensionRow[]
+  // Every note's leader status, in document order.
+  notes: DrawingNoteRow[]
 }
 
 export interface DrawingExportResult {
@@ -917,6 +920,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       features,
       views: measureViewRows(doc, handle, host),
       dimensions: handle.dimensions(),
+      notes: handle.notes(),
     }
   }
 

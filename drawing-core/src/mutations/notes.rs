@@ -1,14 +1,17 @@
-//! Note mutations: attaching a text item to a sheet or a view.
+//! Note mutations: attaching a text item to a sheet or a view, and its
+//! optional view leader.
 
 use doc_core::document::Applied;
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
-use crate::doc::features::{DrawingFeature, NoteAttach, NoteDef};
+use crate::doc::features::{DrawingFeature, NoteAttach, NoteDef, NoteLeader};
 use crate::doc::DrawingDoc;
+use crate::mutations::dimensions::anchor_is_usable;
 use crate::mutations::family::{NoteField, NoteFieldValue};
 use crate::mutations::{finite_point, pick_id};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn add_note(
     doc: &mut DrawingDoc,
     ids: &mut IdSource,
@@ -17,6 +20,7 @@ pub(crate) fn add_note(
     at: [f64; 2],
     text: &str,
     height: Option<f64>,
+    leader: Option<NoteLeader>,
 ) -> Result<Applied, Refusal> {
     // The payload boundary already normalises; direct construction is held to
     // the same stored spelling here.
@@ -45,6 +49,13 @@ pub(crate) fn add_note(
             ));
         }
     }
+    if let Some(leader) = &leader {
+        if attach.is_sheet() {
+            return Err(Refusal::refused("a sheet note cannot have a leader"));
+        }
+        finite_point(leader.at, "leader position")?;
+        anchor_is_usable(doc, attach.target().target(), &leader.anchor)?;
+    }
     let id = pick_id(doc, ids, given_id)?;
     doc.features.push(DrawingFeature::Note {
         id: id.clone(),
@@ -55,6 +66,7 @@ pub(crate) fn add_note(
             at,
             text: text.to_string(),
             height,
+            leader,
         },
     });
     Ok(Applied {
@@ -105,6 +117,24 @@ pub(crate) fn set_note_field(
         (NoteField::Height, NoteFieldValue::Clear(_)) => {
             if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
                 note.height = None;
+            }
+        }
+        (NoteField::Leader, NoteFieldValue::Leader(leader)) => {
+            let Some(DrawingFeature::Note { note, .. }) = doc.feature(&id) else {
+                return Err(Refusal::refused("that target is not a note"));
+            };
+            if note.attach.is_sheet() {
+                return Err(Refusal::refused("a sheet note cannot have a leader"));
+            }
+            finite_point(leader.at, "leader position")?;
+            anchor_is_usable(doc, note.attach.target().target(), &leader.anchor)?;
+            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
+                note.leader = Some(leader.clone());
+            }
+        }
+        (NoteField::Leader, NoteFieldValue::Clear(_)) => {
+            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
+                note.leader = None;
             }
         }
         _ => return Err(Refusal::refused("that value is not valid for that field")),

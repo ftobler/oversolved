@@ -3,7 +3,15 @@
 // lines, which is a warning rather than silence.
 
 import { describe, expect, it } from 'vitest'
-import { drawingStatuses, missingSourceMessage, rollUpViewStatus, statusMark } from '../status'
+import type { DrawingDoc } from '@/types/generated/drawing'
+import {
+  annotationStatusRefs,
+  drawingStatuses,
+  missingSourceMessage,
+  noteStatusRefs,
+  rollUpViewStatus,
+  statusMark,
+} from '../status'
 
 const labelOf = (view: string): string => view.toUpperCase()
 
@@ -67,6 +75,17 @@ describe('drawingStatuses', () => {
     expect(statusMark(undefined)).toEqual({ level: null, message: '' })
   })
 
+  it('reports a lost note leader as an error row in the drawing status vocabulary', () => {
+    const rows = drawingStatuses(input({
+      engine: [{ id: 'n1', kind: 'note', status: 'error', message: 'Leader target lost' }],
+    }))
+    expect(rows).toEqual([{ view: 'n1', level: 'error', message: 'Leader target lost' }])
+    const pending = drawingStatuses(input({
+      engine: [{ id: 'n2', kind: 'note', status: 'pending', message: 'Leader target pending' }],
+    }))
+    expect(pending).toEqual([{ view: 'n2', level: 'pending', message: 'Leader target pending' }])
+  })
+
   it('names a missing source neutrally, with or without its last known name', () => {
     expect(missingSourceMessage('Machine')).toBe("the source 'Machine' is missing")
     expect(missingSourceMessage('')).toBe('the source is missing')
@@ -111,6 +130,31 @@ describe('rollUpViewStatus', () => {
     const engine = { view: 'd1', level: 'error' as const, message: 'Dimension 1 in V1 lost its reference' }
     expect(rollUpViewStatus([engine], 'v1', [dimension('d1', 'Dimension 1')])?.message)
       .toBe('Dimension 1 in V1 lost its reference')
+  })
+
+  it('rolls a leader note status up to its view row and lists only leader notes', () => {
+    const doc: DrawingDoc = {
+      oversolved: 1,
+      kind: 'drawing',
+      standard: 'iso',
+      features: [
+        { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+        { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
+        { kind: 'note', id: 'n1', note: { attach: { view: '@v1' }, at: [0, 0], text: 'LEADER', leader: { anchor: { ref: 'q1', role: 'whole' }, at: [0, 0] } } },
+        { kind: 'note', id: 'n2', note: { attach: { view: '@v1' }, at: [0, 0], text: 'PLAIN' } },
+        { kind: 'note', id: 'n3', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET', leader: { anchor: { ref: 'q2', role: 'whole' }, at: [0, 0] } } },
+      ],
+    }
+    expect(noteStatusRefs(doc)).toEqual([{ id: 'n1', view: 'v1', label: 'Note 1' }])
+    expect(annotationStatusRefs(doc).map(ref => ref.id)).toEqual(['n1'])
+    const rows = drawingStatuses(input({
+      engine: [{ id: 'n1', kind: 'note', status: 'error', message: 'Leader target lost' }],
+    }))
+    expect(rollUpViewStatus(rows, 'v1', annotationStatusRefs(doc))).toEqual({
+      view: 'v1',
+      level: 'error',
+      message: 'Note 1: Leader target lost',
+    })
   })
 
   it('keeps pending and note rows unmarked and ignores another view dimension', () => {

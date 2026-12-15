@@ -616,12 +616,36 @@
     "Ref": {
       "type": "string"
     },
+    "NoteLeader": {
+      "description": "A view note's leader target and where on it the user pointed. The target is\nresolved like a dimension anchor and the tip snaps to the nearest point of\nthat element to `at`.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/Anchor"
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "anchor",
+        "at"
+      ]
+    },
     "NoteField": {
       "type": "string",
       "enum": [
         "text",
         "at",
-        "height"
+        "height",
+        "leader"
       ]
     },
     "NoteFieldValue": {
@@ -641,6 +665,9 @@
         {
           "type": "number",
           "format": "double"
+        },
+        {
+          "$ref": "#/$defs/NoteLeader"
         },
         {
           "$ref": "#/$defs/Clear"
@@ -1279,7 +1306,7 @@
     },
     {
       "type": "add_note",
-      "description": "Add a note attached to a sheet or a view.",
+      "description": "Add a note attached to a sheet or a view, with an optional leader on a\nview note.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1310,6 +1337,9 @@
               "null"
             ],
             "format": "double"
+          },
+          "leader": {
+            "$ref": "#/$defs/NoteLeader"
           }
         },
         "additionalProperties": false,
@@ -1329,12 +1359,22 @@
           0,
           -25
         ],
-        "text": "All dimensions in millimetres."
+        "text": "All dimensions in millimetres.",
+        "leader": {
+          "anchor": {
+            "ref": "q1",
+            "role": "whole"
+          },
+          "at": [
+            10,
+            0
+          ]
+        }
       }
     },
     {
       "type": "set_note_field",
-      "description": "Set one note field: its text, position or text height.",
+      "description": "Set one note field: its text, position, text height or leader.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1573,7 +1613,7 @@
     },
     {
       "type": "reattach_anchor",
-      "description": "Replace one anchor of a dimension, the repair path for a red dimension.",
+      "description": "Replace one anchor of a dimension or the leader anchor of a note, the\nrepair path for a lost reference.",
       "schema": {
         "type": "object",
         "properties": {
