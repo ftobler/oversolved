@@ -85,7 +85,7 @@ const faceMesh = (faces: Array<{ data: FaceData; query: string }>): Mesh3D => ({
 })
 
 describe('tappedFaces', () => {
-  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1 }]])
+  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3 }]])
 
   it('shades the cylinder carrying the bore uuid and nothing that only looks like it', () => {
     const perFace = tappedFaces(faceMesh([
@@ -122,7 +122,7 @@ describe('tappedFaces', () => {
 
 describe('buildThreadAttributes', () => {
   // Bore of radius 2.5 down the -Z axis from z=10, tapped 6 deep at pitch 1.
-  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1 }]])
+  const sites: ThreadSiteIndex = new Map([['u_bore', { center: [0, 0, 10], axis: [0, 0, -1], length: 6, pitch: 1, minor: 2.5, major: 3 }]])
   // Face 0: one bore triangle straddling the +X direction (where a seam would
   // sit), face 1: one triangle of the top plane.
   const mesh: Mesh3D = {

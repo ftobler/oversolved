@@ -101,6 +101,7 @@ export const HLR_OUTLINE = 16
 // ─── DVP1 ───
 
 /** The projection wire's magic, version and byte order bump (R12). Version 2
- *  adds the section region table; version 1 still decodes with no regions. */
+ *  adds the section region table, version 3 the cosmetic thread table; an older
+ *  buffer still decodes with the missing tables empty. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 2
+export const DVP_VERSION = 3

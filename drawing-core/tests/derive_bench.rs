@@ -79,6 +79,7 @@ fn bench_projection() -> Projection {
         faces: Vec::new(),
         segments,
         regions: Vec::new(),
+        threads: Vec::new(),
         hlr_ms: 0.0,
     }
 }
@@ -140,6 +141,7 @@ fn encode(projection: &Projection) -> Vec<u8> {
             out.extend_from_slice(&value.to_le_bytes());
         }
     }
+    out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&0u32.to_le_bytes());
     out.extend_from_slice(&projection.hlr_ms.to_le_bytes());
     out

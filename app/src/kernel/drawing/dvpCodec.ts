@@ -84,6 +84,22 @@ export interface DvpRegion {
   loops: DvpRegionLoop[]
 }
 
+/**
+ * One tapped bore (a cosmetic thread), in the frame the HLR ran in. The drawing
+ * derives the thread representation from it; no geometry carries it. `minor` is
+ * the bore radius, `major` the thread's nominal radius, `length` the tapped run
+ * from `center` along `axis`.
+ */
+export interface DvpThread {
+  // The face row of the bore wall (the first piece when a gap split the bore).
+  face: number
+  center: Vec3
+  axis: Vec3
+  length: number
+  minor: number
+  major: number
+}
+
 export interface DvpProjection {
   unitToMm: number
   frame: DvpFrame
@@ -98,6 +114,8 @@ export interface DvpProjection {
   segments: DvpSegment[]
   // Section cut regions. Absent on a normal view and on a version 1 buffer.
   regions?: DvpRegion[]
+  // Cosmetic thread table. Absent when empty and on a version 1 or 2 buffer.
+  threads?: DvpThread[]
   hlrMs: number
 }
 
@@ -285,6 +303,13 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
     }
   }
 
+  const threads = projection.threads ?? []
+  w.u32(threads.length)
+  for (const thread of threads) {
+    w.u32(thread.face)
+    for (const v of [...thread.center, ...thread.axis, thread.length, thread.minor, thread.major]) w.f64(v)
+  }
+
   w.f64(projection.hlrMs)
   return w.finish()
 }
@@ -373,8 +398,9 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   for (let i = 0; i < 4; i++) magic += String.fromCharCode(reader.u8())
   if (magic !== DVP_MAGIC) throw new Error(`DVP1: bad magic ${JSON.stringify(magic)}`)
   const version = reader.u8()
-  // Version 1 is the section-less layout; version 2 adds the region table.
-  if (version !== 1 && version !== DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
+  // Version 1 is the section-less layout; version 2 adds the region table and
+  // version 3 the thread table.
+  if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
   const frame: DvpFrame = {
@@ -454,6 +480,16 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     }
   }
 
+  const threads: DvpThread[] = []
+  if (version >= 3) {
+    for (let i = 0, n = reader.u32(); i < n; i++) {
+      const face = reader.u32()
+      const center = three(reader)
+      const axis = three(reader)
+      threads.push({ face, center, axis, length: reader.f64(), minor: reader.f64(), major: reader.f64() })
+    }
+  }
+
   const hlrMs = reader.f64()
   return {
     unitToMm,
@@ -465,6 +501,7 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     faces,
     segments,
     ...(version >= 2 ? { regions } : {}),
+    ...(version >= 3 ? { threads } : {}),
     hlrMs,
   }
 }

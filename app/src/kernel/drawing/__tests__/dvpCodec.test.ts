@@ -1,8 +1,9 @@
 // The DVP1 codec's version rule: version 2 writes and reads the section region
-// table, and a version 1 buffer (the older layout, no regions) still decodes.
+// table, version 3 the cosmetic thread table, and an older buffer (no regions,
+// no threads) still decodes.
 
 import { describe, expect, it } from 'vitest'
-import { decodeDvp, encodeDvp, type DvpProjection } from '../dvpCodec'
+import { decodeDvp, encodeDvp, type DvpProjection, type DvpThread } from '../dvpCodec'
 import { DVP_VERSION } from '../types'
 
 function projection(): DvpProjection {
@@ -48,14 +49,47 @@ describe('DVP1 section regions', () => {
 
   it('still decodes a version 1 buffer with no region table', () => {
     const bytes = encodeDvp({ ...projection(), regions: [] })
-    // The tail is `u32 region_count` (four zero bytes) then `f64 hlr_ms`.
-    const tail = bytes.subarray(bytes.length - 12)
-    expect(Array.from(tail.subarray(0, 4))).toEqual([0, 0, 0, 0])
-    const v1 = new Uint8Array(bytes.length - 4)
-    v1.set(bytes.subarray(0, bytes.length - 12))
+    // The tail is `u32 region_count`, `u32 thread_count` (eight zero bytes)
+    // then `f64 hlr_ms`.
+    const tail = bytes.subarray(bytes.length - 16)
+    expect(Array.from(tail.subarray(0, 8))).toEqual([0, 0, 0, 0, 0, 0, 0, 0])
+    const v1 = new Uint8Array(bytes.length - 8)
+    v1.set(bytes.subarray(0, bytes.length - 16))
     v1[4] = 1
-    v1.set(tail.subarray(4), bytes.length - 12)
+    v1.set(tail.subarray(8), bytes.length - 16)
     const decoded = decodeDvp(v1)
     expect(decoded.regions).toBeUndefined()
+    expect(decoded.threads).toBeUndefined()
+  })
+})
+
+describe('DVP1 cosmetic threads', () => {
+  const threads: DvpThread[] = [
+    { face: 0, center: [1, 2, 3], axis: [0, 0, 1], length: 8, minor: 2.5, major: 3 },
+    { face: 0, center: [10, 2, 3], axis: [1, 0, 0], length: 4.5, minor: 1.25, major: 1.5 },
+  ]
+
+  it('round-trips a thread table with two rows', () => {
+    const decoded = decodeDvp(encodeDvp({ ...projection(), threads }))
+    expect(decoded.threads).toEqual(threads)
+    expect(decoded.regions).toHaveLength(1)
+  })
+
+  it('decodes a version 2 buffer with an empty thread table', () => {
+    const bytes = encodeDvp(projection())
+    // Strip the thread count (the four bytes before `f64 hlr_ms`).
+    const v2 = new Uint8Array(bytes.length - 4)
+    v2.set(bytes.subarray(0, bytes.length - 12))
+    v2[4] = 2
+    v2.set(bytes.subarray(bytes.length - 8), bytes.length - 12)
+    const decoded = decodeDvp(v2)
+    expect(decoded.regions).toHaveLength(1)
+    expect(decoded.threads).toBeUndefined()
+  })
+
+  it('refuses a version this decoder does not know', () => {
+    const bytes = encodeDvp(projection())
+    bytes[4] = DVP_VERSION + 1
+    expect(() => decodeDvp(bytes)).toThrow(/unknown version/)
   })
 })

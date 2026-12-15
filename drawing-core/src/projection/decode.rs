@@ -10,7 +10,7 @@ use std::fmt;
 use super::bytes::{Eof, Reader};
 use super::types::{
     Body, Curve2d, EdgeGeom, EdgeRow, FaceRow, Frame, Projection, Region, RegionCurve, RegionLoop,
-    Segment, SurfaceFacts, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
+    Segment, SurfaceFacts, ThreadRow, Vec3, VertexRow, DVP_MAGIC, DVP_VERSION,
 };
 
 /// Why a `DVP1` buffer was refused.
@@ -270,10 +270,10 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         return Err(DecodeError::BadMagic(magic));
     }
     let version = r.u8()?;
-    // Version 1 is the section-less layout every checked-in fixture was
-    // written in; version 2 appends the region table before `hlr_ms`. Both
-    // decode, so an older cached projection keeps drawing.
-    if version != 1 && version != DVP_VERSION {
+    // Version 1 is the section-less layout; version 2 appends the region table
+    // and version 3 the thread table before `hlr_ms`. All decode, so an older
+    // cached projection keeps drawing.
+    if !(1..=DVP_VERSION).contains(&version) {
         return Err(DecodeError::UnknownVersion(version));
     }
     r.take(3)?; // reserved
@@ -391,6 +391,19 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         regions.push(Region { body, loops });
     }
 
+    let thread_count = if version >= 3 { r.u32()? as usize } else { 0 };
+    let mut threads = Vec::with_capacity(r.capacity_for(thread_count, 76));
+    for _ in 0..thread_count {
+        threads.push(ThreadRow {
+            face: r.u32()?,
+            center: read3(&mut r)?,
+            axis: read3(&mut r)?,
+            length: r.f64()?,
+            minor: r.f64()?,
+            major: r.f64()?,
+        });
+    }
+
     let hlr_ms = r.f64()?;
     if r.remaining() != 0 {
         return Err(DecodeError::Trailing {
@@ -411,6 +424,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
         faces,
         segments,
         regions,
+        threads,
         hlr_ms,
     };
     validate(&projection)?;
@@ -487,6 +501,14 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
             return Err(DecodeError::BadRowRef {
                 row,
                 index: segment.source,
+            });
+        }
+    }
+    for (row, thread) in p.threads.iter().enumerate() {
+        if thread.face >= faces {
+            return Err(DecodeError::BadRowRef {
+                row,
+                index: thread.face,
             });
         }
     }

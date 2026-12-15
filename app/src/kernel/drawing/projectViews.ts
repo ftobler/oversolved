@@ -48,8 +48,13 @@ import {
   type DvpProjection,
   type DvpRegion,
   type DvpSegment,
+  type DvpThread,
   type DvpVertex,
 } from './dvpCodec'
+import { collectThreadSites, type ThreadSiteIndex } from '../threadSites'
+import { lengthUnitOf, partToAssemblyScale } from '../../utils/lengthUnit'
+import type { SketchData } from '../../types/cad'
+import { poseSites, threadRowsForTable } from './threadRows'
 import {
   HLR_OUTLINE,
   HLR_SEWN,
@@ -466,6 +471,7 @@ function projectFrame(
   unitScale: number,
   notes: ProjectionNote[],
   parts: readonly { imported?: boolean; precision?: KernelPrecision | null }[],
+  siteSets: readonly (ThreadSiteIndex | null)[],
 ): { projections: Uint8Array[]; ms: number } {
   let ms = 0
   const projections = frames.map((frame, index) => {
@@ -482,7 +488,7 @@ function projectFrame(
     }
     const raw = runFrame(built, frameShapes, frame, notes, index)
     ms += raw.ms
-    return encodeFrame(raw, frameTables, frame, unitScale, extraFaces, regions, notes, index)
+    return encodeFrame(raw, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets)
   })
   return { projections, ms }
 }
@@ -501,6 +507,7 @@ function encodeFrame(
   regions: readonly DvpRegion[],
   notes: ProjectionNote[],
   frameIndex: number,
+  siteSets: readonly (ThreadSiteIndex | null)[],
 ): Uint8Array {
   // Which faces own an outline in this view: the helper names a silhouette by
   // its face, and a freeform face has to be in the table to be referenced.
@@ -527,6 +534,7 @@ function encodeFrame(
   const vertexRowByBodyVertex: Int32Array[] = []
   const faceRowByBodyFace: Int32Array[] = []
   const faceCanonByBody: Int32Array[] = []
+  const threads: DvpThread[] = []
 
   tables.forEach((table, bodyIndex) => {
     bodies.push({ id: table.bodyId, instancePath: table.instancePath })
@@ -569,6 +577,7 @@ function encodeFrame(
     })
     faceRowByBodyFace.push(faceRows)
     faceCanonByBody.push(canonOfFace)
+    threads.push(...threadRowsForTable(table, faceRows, canonOfFace, siteSets[bodyIndex] ?? null))
   })
 
   const segments: DvpSegment[] = []
@@ -689,6 +698,7 @@ function encodeFrame(
     faces,
     segments,
     ...(mappedRegions.length > 0 ? { regions: mappedRegions } : {}),
+    ...(threads.length > 0 ? { threads } : {}),
     hlrMs: raw.ms,
   }
   return encodeDvp(projection)
@@ -749,6 +759,18 @@ function requestAnchors(anchors: readonly (string | RequestAnchor)[]): RequestAn
   return anchors.map(anchor => typeof anchor === 'string' ? { query: anchor } : anchor)
 }
 
+/**
+ * A built part's tapped bores in its own document units, or null when it has
+ * none. Every feature result is read: a pattern's copies carry their own block.
+ */
+function threadSitesOf(result: Record<string, SketchData>, spec: { length_unit?: unknown }): ThreadSiteIndex | null {
+  return collectThreadSites(
+    Object.keys(result).map(id => ({ id })),
+    result,
+    lengthUnitOf(spec.length_unit),
+  )
+}
+
 /** A part's render payload for one placed body, or a named refusal. */
 function placedPayload(
   placed: ReturnType<typeof placeAssemblyParts>[number],
@@ -801,9 +823,19 @@ export async function projectViews(
       const solids: OccShape[] = []
       const parts: { imported?: boolean; precision?: KernelPrecision | null }[] = []
       const sources = new Map<string, InstanceQuerySource>()
+      const siteSets: (ThreadSiteIndex | null)[] = []
+      const poses = new Map(assembly.parts.map(part => [part.path, part]))
       for (const part of placed) {
         const payload = placedPayload(part)
         const index = tables.length
+        const instance = poses.get(part.handle)
+        siteSets.push(instance === undefined
+          ? null
+          : poseSites(
+            threadSitesOf(part.response.result as Record<string, SketchData>, instance.spec),
+            instance.transform,
+            partToAssemblyScale(instance.spec),
+          ))
         tables.push(sourceTableForBody(
           built.oc,
           built.scope,
@@ -821,7 +853,7 @@ export async function projectViews(
         })
       }
       const notes: ProjectionNote[] = []
-      const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts)
+      const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts, siteSets)
       const resolutions = resolveAssemblyAnchors(sources, requested)
       return { projections, resolutions, notes, ms }
     })
@@ -845,7 +877,8 @@ export async function projectViews(
     }
 
     const notes: ProjectionNote[] = []
-    const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts)
+    const sites = threadSitesOf(built.response.result as Record<string, SketchData>, spec)
+    const { projections, ms } = projectFrame(built, tables, solids, frames, unitScale, notes, parts, tables.map(() => sites))
     const repo = repoFromSnapshot(finalRepoSnapshot(built.response._build_state))
     const resolutions = resolveAnchors(repo, bodyResult as Record<string, BodySourcePayload>, requested.map(anchor => anchor.query))
     return { projections, resolutions, notes, ms }

@@ -10,56 +10,17 @@
 // Pure: no three.js, no React, so the data path tests without a canvas. The
 // shader that consumes the attributes is ThreadProgram (partAnalysisMaterial.ts).
 
-import type { LengthUnit, Mesh3D, SketchData } from '@/types/cad'
-import { parseAncestry, partitionAncestryIds } from '@/kernel/queryWire'
-import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
+import type { Mesh3D } from '@/types/cad'
+import { collectThreadSites, queryUuids, type ThreadSite, type ThreadSiteIndex } from '@/kernel/threadSites'
 import { buildPartGeometry } from './partGeometry'
 
 type Vec3 = [number, number, number]
 
-/** One tapped bore as the shading reads it, in document length units. */
-export interface ShadedThreadSite {
-  center: Vec3
-  axis: Vec3
-  length: number
-  // The thread pitch in document units: the table's millimetres divided by the
-  // unit, so an inch document's ridges are not 25.4x too coarse.
-  pitch: number
-}
-
-/** Tapped bores keyed by the bore face's UUID. */
-export type ThreadSiteIndex = ReadonlyMap<string, ShadedThreadSite>
-
-/**
- * The tapped bores of the given (already visibility-filtered) features, or null
- * when none carries one. Null rather than an empty map so a part with no
- * threads hands every body the same value and no geometry memo re-runs.
- */
-export function collectThreadSites(
-  features: readonly { id: string; kind?: string }[],
-  solveResults: Readonly<Record<string, SketchData>> | undefined,
-  lengthUnit: LengthUnit,
-): ThreadSiteIndex | null {
-  if (!solveResults) return null
-  const out = new Map<string, ShadedThreadSite>()
-  for (const feature of features) {
-    // Any result with a thread block shades, not just a hole's: a pattern that
-    // repeated a threaded bore carries its own block for the copies.
-    const thread = solveResults[feature.id]?.thread
-    // A result cached before the sites existed has no array: draw nothing for
-    // it rather than throw over a display-only payload.
-    if (!thread || !Array.isArray(thread.sites)) continue
-    const pitch = thread.pitch / MM_PER_LENGTH_UNIT[lengthUnit]
-    if (!(pitch > 0)) continue
-    for (const site of thread.sites) {
-      if (!(site.length > 0) || !Array.isArray(site.bore_uuids)) continue
-      // One shared record per site: the pieces of a split bore are one thread.
-      const shaded: ShadedThreadSite = { center: site.center, axis: site.axis, length: site.length, pitch }
-      for (const uuid of site.bore_uuids) out.set(uuid, shaded)
-    }
-  }
-  return out.size > 0 ? out : null
-}
+// The site records live in the kernel (the drawing projection reads the same
+// ones); the shading keeps its names for them.
+export { collectThreadSites }
+export type { ThreadSiteIndex }
+export type ShadedThreadSite = ThreadSite
 
 /**
  * A content key for a site index, '' for none. Every solve hands the viewport a
@@ -75,18 +36,6 @@ export function threadSitesKey(index: ThreadSiteIndex | null): string {
 /** The index a `threadSitesKey` names. */
 export function threadSitesFromKey(key: string): ThreadSiteIndex | null {
   return key === '' ? null : new Map(JSON.parse(key) as [string, ShadedThreadSite][])
-}
-
-/** The construction UUIDs a face query carries, [] for an unnamed face. */
-function queryUuids(query: string | undefined): string[] {
-  if (!query?.startsWith('?')) return []
-  try {
-    return partitionAncestryIds(parseAncestry(query)[0]).uuids
-  } catch {
-    // A malformed query is an unnamed face for display purposes: the shading
-    // is cosmetic, so it degrades to plain rather than failing the body.
-    return []
-  }
 }
 
 /**
