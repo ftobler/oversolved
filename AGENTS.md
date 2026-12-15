@@ -126,6 +126,15 @@ The same `.env` can set `OVERSOLVED_DEV_HMR=0`: `app/vite.config.ts` then
 serves with `server.hmr: false`, so a long agent run picks up code only on a
 deliberate reload instead of hot-swapping under an open editor.
 
+The same `.env` can set `OVERSOLVED_MAX_LOAD=12`: gates then wait until the
+1-minute load average drops below that threshold before starting. The gate
+polls every 10 seconds and shows progress. Set `OVERSOLVED_MAX_LOAD_WAIT=600`
+to control the maximum wait time in seconds (unset or 0 means wait indefinitely).
+If the timeout is reached, the gate refuses. When `OVERSOLVED_MAX_LOAD` is unset,
+the load check always passes (infinite threshold). The check runs before
+`check`, `python`, `rust`, `app`, and `fuzz` recipes. A malformed threshold
+value warns and allows (same policy as `OVERSOLVED_CPUS`).
+
 ## OCCT build repo
 OCCT is built in `ftobler/oversolved-occt` and consumed here only as a pinned
 release (`app/occ.pin.json`). Its one checkout is `external/oversolved-occt`

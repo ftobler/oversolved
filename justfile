@@ -40,6 +40,9 @@ wasm_pack := justfile_directory() / "tmp" / "tools" / "bin" / "wasm-pack"
 # reads the same .env for a direct `npx vitest` that skips just.
 machine_budget := justfile_directory() / "machine-budget.sh"
 
+# The load average gate check lives in its own script for separation of concerns.
+load_gate := justfile_directory() / "load-gate.sh"
+
 
 # List the recipes (what a bare `just` runs).
 help:
@@ -77,9 +80,10 @@ serve:
 
 # ─── gates ───
 
-# Run every gate (Python + Rust + app).
+# Run every gate (Python + Rust + app); respects OVERSOLVED_MAX_LOAD.
 check:
     mkdir -p tmp
+    . {{load_gate}} && load_check || exit 1
     { just python && just rust && just app; } 2>&1 | tee tmp/just_check.log
 
 # Every Python gate. No Python runs at app runtime any more, so this covers only
@@ -89,6 +93,7 @@ check:
 # Every Python gate (mypy + ruff + comment lint + pytest).
 python:
     mkdir -p tmp
+    . {{load_gate}} && load_check || exit 1
     { just mypy && just ruff && just lint-py && just pytest; } 2>&1 | tee tmp/just_python.log
 
 # Each gate tees its full output to tmp/<gate>.log as well as stdout. One run is
@@ -128,6 +133,7 @@ pytest:
 # Every app gate (icons check + lint + typecheck + tests + licenses + build).
 app:
     mkdir -p tmp
+    . {{load_gate}} && load_check || exit 1
     { just icons-check && just app-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_app.log
 
 # Regenerating the notices is a separate, deliberate act
@@ -191,6 +197,7 @@ vitest:
 # The full main-gate fuzz suite: session fuzz, action matrix, geometry fuzz.
 fuzz:
     mkdir -p tmp
+    . {{load_gate}} && load_check || exit 1
     { just fuzz-session 200 40 && just action-matrix && just fuzz-geometry 1500 4; } 2>&1 | tee tmp/just_fuzz.log
 
 # Seeded mutation and undo/redo fuzz over the mutation registry, driven
@@ -298,6 +305,7 @@ alias install-wasm := install-wasm-pack
 # Every Rust gate (fmt check + clippy and comment lint + tests).
 rust:
     mkdir -p tmp
+    . {{load_gate}} && load_check || exit 1
     { just rust-fmt && just rust-lint && just rust-test; } 2>&1 | tee tmp/just_rust.log
 
 # Test the Rust workspace (the solvers, the document engine and its wasm package).
