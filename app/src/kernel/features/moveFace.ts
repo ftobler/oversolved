@@ -6,9 +6,10 @@
 // fallback, so the result is a function of the picked set by construction.
 //
 // A positive distance grows the body (the tweak); a negative one is the
-// boundaryless cutter the user asked for: the body is intersected with the
-// material half-space of the moved surface, so features away from the pick are
-// cut too and a far enough move swallows them.
+// boundaryless cutter the user asked for: the material half-space of the moved
+// surface is removed from the picked face's outcrop, so features on that
+// outcrop are cut too and a far enough move swallows them, while a coplanar
+// face of another outcrop (a split sibling across a slot) stays.
 //
 // This leaf resolves the picks by construction UUID, threads the names through
 // one face-origin hand-off, resplits the body and attaches the editing handle.
@@ -60,6 +61,27 @@ interface ResolvedPick {
   q: string
   face: OccShape
   liveUuid: string | null
+}
+
+/** The drag arrow: on the pick's own surface point, pushed by the authored
+ *  distance along its outward normal. */
+function moveFaceHandle(oc: OccModule, scope: DisposeScope, face: OccShape, distance: number): FeatureHandle | null {
+  // A surface kind the move refuses has no moved surface to anchor on either;
+  // the refusal itself is reported by the construction, so no arrow here.
+  let frame: { normal: [number, number, number]; centroid: [number, number, number] }
+  try {
+    frame = faceNormalAndCentroid(oc, scope, face)
+  } catch (e) {
+    if (e instanceof MoveFaceRefusal) return null
+    throw e
+  }
+  const { normal, centroid } = frame
+  const anchor: [number, number, number] = [
+    centroid[0] + normal[0] * distance,
+    centroid[1] + normal[1] * distance,
+    centroid[2] + normal[2] * distance,
+  ]
+  return linearHandle('distance', anchor, normal, distance, 1, MOVE_FACE_HANDLE_MIN)
 }
 
 /**
@@ -166,6 +188,12 @@ function solveMoveFaceDirect(
       continue
     }
 
+    // The handle reads the original pick, before the construction runs, so a
+    // refused or failed move keeps its arrow and can be dragged back to a
+    // buildable distance from the error state.
+    if (handle === null) handle = moveFaceHandle(oc, scope, picks[0].face, distance)
+
+
     // The direct tweak is the only route. Every analytic surface kind and a
     // freeform neighbour go through it; a pick it cannot build is refused by
     // name below, never handed to another construction.
@@ -177,15 +205,6 @@ function solveMoveFaceDirect(
         picks.map((pick) => ({ face: pick.face, distance })),
       )
       scope.track(res.shape)
-      if (handle === null) {
-        const { normal, centroid } = faceNormalAndCentroid(oc, scope, picks[0].face)
-        const anchor: [number, number, number] = [
-          centroid[0] + normal[0] * distance,
-          centroid[1] + normal[1] * distance,
-          centroid[2] + normal[2] * distance,
-        ]
-        handle = linearHandle('distance', anchor, normal, distance, 1, MOVE_FACE_HANDLE_MIN)
-      }
       // Inward cutter caps have no original face; the tool face the cut
       // generated carries the pick's UUID.
       const toolFaceNames = new SubShapeMap<string>()
@@ -215,8 +234,11 @@ function solveMoveFaceDirect(
       unresolved.push(...unresolvedHere)
     } catch (e) {
       if (e instanceof MoveFaceRefusal) {
+        // The picks are named by `failed_faces` (the chips, the drive); the
+        // sentence is for people, so it carries no query, and the one
+        // `move_face:` prefix is added below.
         failed.push(...picks.map((pick) => pick.q))
-        refusals.push(`${e.message} [picks: ${picks.map((pick) => pick.q).join(', ')}]`)
+        refusals.push(e.message.replace(/^move_face:\s*/, ''))
         refusedPartId ??= part.id
         unresolved.push(...unresolvedHere)
         continue
@@ -267,6 +289,7 @@ function solveMoveFaceDirect(
         unresolved_faces: [...new Set(unresolved)],
         failed_faces: [...new Set(failed)],
         exception: `move_face: ${refusals.join('; ')}`,
+        ...(handle !== null && { handle }),
       }
     }
     throw new Error('move_face: no picked face could be applied')

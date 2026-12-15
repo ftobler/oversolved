@@ -23,9 +23,10 @@
  *
  * A signed distance means: positive grows (the tweak), negative removes
  * material. The negative direction is the boundaryless cutter the user asked
- * for: the body is intersected with the material half-space of the moved
- * surface, so features away from the picked face are cut too. For a plane that
- * is the half-space box; for a curved kind it is the primitive's outside solid.
+ * for: the material half-space of the moved surface is cut from the picked
+ * face's outcrop (`outcropChunks`), so features on it are cut too while another
+ * outcrop's material stays. For a plane the half-space is a box; for a curved
+ * kind it is the primitive's outside solid.
  * Every inward pick is one cut, so the result is independent of pick order.
  *
  * No naming happens here: `applyMoveFaces` returns the final-face to source-face
@@ -51,14 +52,15 @@ import {
   faceNormal,
   type Vec3,
 } from './primitives'
-import { booleanWithDiff } from './booleans'
+import { booleanWithDiff, booleanWithDiffMany, exploreSolids } from './booleans'
 import { movedSurface, sameAnalyticSurface, type MovedSurface, MoveFaceRefusal } from './moveFaceSurfaces'
 import { offsetResultSolid } from './offsetShape'
 import { runCleanup } from './cleanup/pipeline'
 import { booleanPlan } from './cleanup/presets'
 import { shapeIsValid } from './cleanup/guard'
 import { volumeOfDefault } from './volume'
-import { TOL_SURFACE_IDENTITY } from '../solverConstants'
+import { TOL_SURFACE_IDENTITY, TOL_TOPOLOGY_MERGE } from '../solverConstants'
+import { swallowUnlessTrap } from '../errors'
 import { noProgress } from './defaultArgs'
 import { add, cross, dot, scale, sub } from '@/utils/vec3'
 import {
@@ -199,55 +201,92 @@ const normalOf = faceNormal
 // ─── incidence ───
 
 
+/** Every face across an edge or at a vertex of `face`, `face` itself included.
+ *  The edge walk is kept beside the vertex walk for a closed edge whose vertex
+ *  list can be empty. */
+function neighbourhood(inc: Incidence, face: OccShape): OccShape[] {
+  const out: OccShape[] = [face]
+  const add = (f: OccShape): void => {
+    if (!out.some((g) => (g as OccSubShape).IsSame(f as OccSubShape))) out.push(f)
+  }
+  for (const edge of inc.edgesOfFace.get(face as OccSubShape) ?? []) {
+    for (const f of inc.facesOfEdge.get(edge as OccSubShape) ?? []) add(f)
+  }
+  for (const vertex of inc.verticesOfFace(face as OccSubShape)) {
+    for (const f of inc.facesOfVertex.get(vertex as OccSubShape) ?? []) add(f)
+  }
+  return out
+}
+
+const SPLIT_REFUSAL =
+  'two faces on one surface (a boolean split) would have to part; moving one without the other is not supported yet'
+
 /**
- * Refuse a move that would rebuild a boolean split: two or more faces on ONE
- * analytic surface (the bite halves, a cap split by a slot).
+ * Refuse a move that would rebuild a boolean split the construction cannot
+ * close: two TOUCHING faces on one analytic surface.
  *
- *   - A picked sibling leaves the shared surface; the result needs a new step
- *     face between the moved half and the staying one, and the direct tweak
- *     mints none (the slab route's `|extend|` face is a backlog item).
- *   - Two siblings the move rebuilds at once (a bore crossing both bite arcs)
- *     form the multi-arc network whose hand-built shell loses its edge sharing
- *     and traps in `ShapeFix_Shape`.
+ *   - A pick touching an unpicked sibling (sharing an edge or a vertex) leaves
+ *     the shared surface; the result needs a new step face between the moved
+ *     half and the staying one, and neither route mints one yet. Both
+ *     directions refuse it: the inward cut would take the sibling along.
+ *   - Outward only: siblings the tweak rebuilds at once form a split network.
+ *     One pick whose neighbourhood holds two faces of one surface (a +X grow
+ *     reaching both top pieces around a boss) moves edges across the split, so
+ *     it refuses. On a curved surface (a bore crossing both bite arcs) the
+ *     hand-built shell loses its edge sharing and traps in `ShapeFix_Shape`,
+ *     so any curved pair in the whole touched set refuses, and a curved pick
+ *     keeps the whole-body rule. Two planar picks each rebuilding its own
+ *     coplanar neighbour (the two lugs' tops) rebuild independently.
  *
- * A split elsewhere on the body (a boss overhanging the top face) is neither:
- * the move never rebuilds it, so it must not block the move. The touched set is
- * every face across an edge or at a vertex of a pick, which covers every face
- * the tweak can rebuild or reshape: only those vertices move, and a changed
- * edge is a picked face's edge or ends at one of them. The edge walk is kept
- * beside the vertex walk for a closed edge whose vertex list can be empty.
+ * A same-surface face on another outcrop (the other lug across a slot, a
+ * coplanar boss top that does not touch) is neither: the outward tweak never
+ * rebuilds it, and the inward cut is scoped to the picked outcrop
+ * (`outcropChunks`). Picked siblings move together and stay on one surface.
  */
-function refuseSplitSiblings(oc: OccModule, scope: DisposeScope, inc: Incidence, picks: TweakPick[]): void {
+function refuseSplitSiblings(
+  oc: OccModule,
+  scope: DisposeScope,
+  inc: Incidence,
+  picks: TweakPick[],
+  outward: boolean,
+): void {
   const refuse = (): never => {
-    throw new MoveFaceRefusal(
-      'move_face: the body has two faces on one surface (a boolean split); ' +
-      'the direct tweak cannot rebuild the split network without minting a step face',
-    )
+    throw new MoveFaceRefusal(SPLIT_REFUSAL)
+  }
+  const isPick = (face: OccShape): boolean => picks.some((p) => (p.face as OccSubShape).IsSame(face as OccSubShape))
+  const planar = (face: OccShape): boolean => originalSurface(oc, scope, face).plane !== null
+  // A same-surface pair among `faces` refuses; `curvedOnly` limits it to the
+  // curved surfaces.
+  const refusePairs = (faces: OccShape[], curvedOnly: boolean): void => {
+    for (let i = 0; i < faces.length; i++) {
+      if (curvedOnly && planar(faces[i])) continue
+      for (let j = i + 1; j < faces.length; j++) {
+        if (sameAnalyticSurface(oc, scope, faces[i], faces[j])) refuse()
+      }
+    }
   }
   const touched: OccShape[] = []
-  const addTouched = (face: OccShape): void => {
-    if (!touched.some((f) => (f as OccSubShape).IsSame(face as OccSubShape))) touched.push(face)
-  }
   for (const pick of picks) {
-    addTouched(pick.face)
-    for (const edge of inc.edgesOfFace.get(pick.face as OccSubShape) ?? []) {
-      for (const face of inc.facesOfEdge.get(edge as OccSubShape) ?? []) addTouched(face)
+    // Outward on a curved split surface keeps the whole-body rule: its
+    // siblings, picked or not, are the bite-arc network the tweak does not
+    // close. The inward cut is scoped to the outcrop and needs no such rule.
+    if (outward && !planar(pick.face)) {
+      for (const face of inc.faces) {
+        if ((face as OccSubShape).IsSame(pick.face as OccSubShape)) continue
+        if (sameAnalyticSurface(oc, scope, pick.face, face)) refuse()
+      }
     }
-    for (const vertex of inc.verticesOfFace(pick.face as OccSubShape)) {
-      for (const face of inc.facesOfVertex.get(vertex as OccSubShape) ?? []) addTouched(face)
+    const near = neighbourhood(inc, pick.face)
+    for (const face of near) {
+      if (!isPick(face) && sameAnalyticSurface(oc, scope, pick.face, face)) refuse()
+      if (!touched.some((f) => (f as OccSubShape).IsSame(face as OccSubShape))) touched.push(face)
     }
+    // One pick rebuilding two siblings: its moved edges cross the split.
+    if (outward) refusePairs(near.filter((face) => !isPick(face)), false)
   }
-  for (const pick of picks) {
-    for (const face of inc.faces) {
-      if ((face as OccSubShape).IsSame(pick.face as OccSubShape)) continue
-      if (sameAnalyticSurface(oc, scope, pick.face, face)) refuse()
-    }
-  }
-  for (let i = 0; i < touched.length; i++) {
-    for (let j = i + 1; j < touched.length; j++) {
-      if (sameAnalyticSurface(oc, scope, touched[i], touched[j])) refuse()
-    }
-  }
+  // Across picks only the curved network refuses: two picks each rebuilding
+  // their own coplanar neighbour (the two lugs' tops) rebuild independently.
+  if (outward) refusePairs(touched, true)
 }
 
 // ─── sections ───
@@ -305,10 +344,14 @@ function unit(v: Vec3): Vec3 | null {
 }
 
 function distanceToShape(oc: OccModule, scope: DisposeScope, p: Vec3, shape: OccShape): number {
-  const vertex = trackVertex(oc, scope, p)
+  return distanceBetween(oc, scope, trackVertex(oc, scope, p), shape)
+}
+
+/** The minimum distance between two shapes; Infinity when it does not compute. */
+function distanceBetween(oc: OccModule, scope: DisposeScope, a: OccShape, b: OccShape): number {
   const extrema = scope.track(new oc.BRepExtrema_DistShapeShape_3(
-    vertex,
-    shape,
+    a,
+    b,
     1e-7,
     oc.Extrema_ExtFlag.Extrema_ExtFlag_MIN,
     oc.Extrema_ExtAlgo.Extrema_ExtAlgo_Grad,
@@ -404,7 +447,7 @@ function tweakOutward(
   const inc = buildIncidence(oc, scope, part)
   const picked = new IdentityMap<number>()
   picks.forEach((pick, i) => picked.set(pick.face as OccSubShape, i))
-  refuseSplitSiblings(oc, scope, inc, picks)
+  refuseSplitSiblings(oc, scope, inc, picks, true)
   const L = 4 * (bboxDiagonal(oc, scope, part) + Math.max(...picks.map((p) => Math.abs(p.distance))))
 
   // The original surfaces first: the planar collapse clamp below reads the
@@ -1320,9 +1363,49 @@ function assembleSolid(oc: OccModule, scope: DisposeScope, faces: OccShape[]): O
 // ─── the inward cutter ───
 
 /**
- * Cut one inward pick with the material half-space of its moved surface. The
- * cap the cut leaves on the moved surface is the tool face the cut generated,
- * named by the leaf with the pick's UUID.
+ * The pick's outcrop of the material the half-space `tool` would remove: the
+ * removed material split into connected solids, keeping only those that touch
+ * the picked face. Null when the scoping changes nothing (nothing removed, or
+ * every solid touches the pick), so the plain half-space cut runs as before.
+ * No touching solid at all (an earlier inward pick already took this pick's
+ * region) means nothing of this outcrop is left to cut: `chunks` is empty and
+ * the cut is skipped, never widened back to the whole body.
+ *
+ * A distance that does not compute counts as touching, and the touch test
+ * takes merge slack: the pick lies on its own chunk's boundary, so dropping
+ * that chunk would be the wrong mistake to make.
+ *
+ * This is the 2026-12-15 narrowing of the boundaryless cutter: the cut still
+ * takes holes, bosses and other features on the picked outcrop, but a coplanar
+ * face of another outcrop (the other lug across a slot) and the material under
+ * it stay. `caps` are the chunk faces the half-space's cap made, which name the
+ * moved face.
+ */
+function outcropChunks(
+  oc: OccModule,
+  scope: DisposeScope,
+  part: OccShape,
+  tool: OccShape,
+  cap: OccShape,
+  pickFace: OccShape,
+): { chunks: OccShape[]; caps: OccShape[] } | null {
+  const common = booleanWithDiff(oc, scope, part, tool, 'common')
+  const solids = exploreSolids(oc, scope, common.shape)
+  const chunks = solids.filter((solid) => {
+    const gap = distanceBetween(oc, scope, solid, pickFace)
+    return !Number.isFinite(gap) || gap <= TOL_TOPOLOGY_MERGE
+  })
+  if (chunks.length === solids.length) return null
+  const caps = common.faceOrigin
+    .filter((o) => o.fromTool && (o.source as OccSubShape).IsSame(cap as OccSubShape))
+    .map((o) => o.output as OccShape)
+  return { chunks, caps }
+}
+
+/**
+ * Cut one inward pick with the material half-space of its moved surface,
+ * scoped to the pick's outcrop. The cap the cut leaves on the moved surface is
+ * the tool face the cut generated, named by the leaf with the pick's UUID.
  */
 function cutInward(
   oc: OccModule,
@@ -1333,11 +1416,32 @@ function cutInward(
   const surface = movedSurface(oc, scope, pick.face, pick.distance)
   const L = 4 * (bboxDiagonal(oc, scope, part) + Math.abs(pick.distance))
   const { tool, cap } = surface.outsideSolid(part, L)
-  const res = booleanWithDiff(oc, scope, part, tool, 'cut')
+  const outcrop = outcropChunks(oc, scope, part, tool, cap, pick.face)
+  if (outcrop !== null && outcrop.chunks.length === 0) {
+    const identity: TweakOrigin[] = (canonicalFaces(oc, scope, part) as OccShape[]).map((f) => ({
+      output: f as OccSubShape, source: f as OccSubShape, fromTool: false,
+    }))
+    return { shape: part, faceOrigin: identity, toolFacePick: new IdentityMap<TweakPick>(), modified: new Set<OccShape>() }
+  }
+  let res: ReturnType<typeof booleanWithDiff>
+  if (outcrop === null) {
+    res = booleanWithDiff(oc, scope, part, tool, 'cut')
+  } else {
+    // Every chunk face but the cap coincides with a body face, a harder
+    // boolean than the half-space cut. A failure is refused by name: falling
+    // back to the unscoped cut would take the other outcrops along.
+    try {
+      res = booleanWithDiffMany(oc, scope, part, outcrop.chunks, 'cut')
+    } catch (e) {
+      swallowUnlessTrap(e)
+      throw new MoveFaceRefusal('the moved face could not be cut from its own outcrop of the body')
+    }
+  }
+  const caps = outcrop === null ? [cap] : outcrop.caps
   const toolFacePick = new IdentityMap<TweakPick>()
   const faceOrigin: TweakOrigin[] = res.faceOrigin.map((o) => {
     if (o.fromTool) {
-      if ((o.source as OccSubShape).IsSame(cap as OccSubShape)) toolFacePick.set(o.source, pick)
+      if (caps.some((c) => (o.source as OccSubShape).IsSame(c as OccSubShape))) toolFacePick.set(o.source, pick)
       return { output: o.output, source: o.source, fromTool: true }
     }
     return { output: o.output, source: o.source, fromTool: false }
@@ -1387,6 +1491,10 @@ export function applyMoveFaces(
     }))
     return { shape: part, faceOrigin: identity, toolFacePick: new IdentityMap<TweakPick>(), diff: emptyBrepDiff(), changed: false }
   }
+
+  // An inward pick touching an unpicked sibling would take the sibling along
+  // (they share one outcrop); refuse it before any construction runs.
+  if (inward.length > 0) refuseSplitSiblings(oc, scope, buildIncidence(oc, scope, part), inward, false)
 
   let shape = part
   let faceOrigin: TweakOrigin[]
