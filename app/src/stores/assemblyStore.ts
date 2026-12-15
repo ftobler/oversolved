@@ -224,6 +224,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     leaves: {},
     sheets: {},
     shapeFacts: {},
+    threadFaces: {},
     entityMateRefs: {},
     anchors: {},
     anchorDescriptors: {},
