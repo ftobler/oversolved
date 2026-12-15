@@ -411,11 +411,13 @@ interface SeamVerdict {
 }
 
 /**
- * Decide what a sewn seam piece is in this view. OCCT reports a face's seam as
- * an edge, so a silhouette that falls on the seam arrives with an edge source;
- * the body's `face_seam_queries` names the face that meets that edge twice. The
- * geometric test keeps a seam seen face-on (a sphere's meridian diameter, a
- * cone's or torus's radial line in an axial view) out of the relabel.
+ * Decide what a seam piece is in this view. OCCT reports a face's seam as an
+ * edge, so a silhouette that falls on the seam arrives with an edge source; the
+ * body's `face_seam_queries` names the face that meets that edge twice. HLR may
+ * class the seam as a visible sharp edge rather than sewn or outline, so the
+ * geometry decides whether it is a silhouette in this view. The geometric test
+ * keeps a seam seen face-on (a sphere's meridian diameter, a cone's or torus's
+ * radial line in an axial view) out of the relabel.
  */
 function seamVerdict(
   table: BodySourceTable,
@@ -603,11 +605,13 @@ function encodeFrame(
         // piece as the owning face's outline instead. The proof is geometric:
         // the face meets the viewer edge-on along the seam, so an axial view (a
         // sphere's meridian diameter, a cone's or torus's radial line) is never
-        // relabelled. A hidden seam stays dropped: HLR normally splits a hidden
-        // silhouette into its own visible piece, so a lone hidden seam would
-        // draw the whole curve dashed over the visible half.
+        // relabelled. HLR can report the seam silhouette with a sharp visible
+        // class instead of sewn or outline, so the verdict does not depend on
+        // the class bits. A hidden seam stays dropped: HLR normally splits a
+        // hidden silhouette into its own visible piece, so a lone hidden seam
+        // would draw the whole curve dashed over the visible half.
         const visible = (cls & HLR_VISIBLE) !== 0
-        const verdict = isSilhouetteClass && visible
+        const verdict = visible
           ? seamVerdict(table, edge, cls, frame, faceCanonByBody[table.bodyIndex], faceRowByBodyFace[table.bodyIndex])
           : { silhouette: false, faceRow: -1 }
         if (verdict.silhouette && verdict.faceRow >= 0) {

@@ -501,14 +501,17 @@ function segmentStyle(
   options: { hidden: boolean; tangent: TangentEdges },
 ): keyof DrawingSegmentCounts | null {
   const visible = (cls & HLR_VISIBLE) !== 0
+  if ((cls & (HLR_SEWN | HLR_OUTLINE)) !== 0) {
+    if (visible) return 'visible'
+    return options.hidden ? 'hidden' : null
+  }
   if ((cls & HLR_SMOOTH) !== 0) {
     if (!visible) return null
     if (options.tangent === 'hidden') return null
     return options.tangent === 'thin' ? 'thin' : 'visible'
   }
   if (visible) return 'visible'
-  const hiddenKind = (cls & (HLR_SHARP | HLR_SEWN | HLR_OUTLINE)) !== 0
-  return hiddenKind && options.hidden ? 'hidden' : null
+  return (cls & HLR_SHARP) !== 0 && options.hidden ? 'hidden' : null
 }
 
 const TAU = Math.PI * 2

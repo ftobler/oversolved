@@ -522,8 +522,10 @@ pub struct DerivedGeometry {
 /// lost the piece.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct RenderDrops {
-    /// Visible pieces the tangent-edge option dropped (a hidden piece dropped
-    /// because hidden lines are off is intended, not counted).
+    /// Visible pieces a line-style rule dropped without the view's tangent-edge
+    /// option asking for it (a hidden piece dropped because hidden lines are off
+    /// and a pure tangent dropped by the tangent option are intended, not
+    /// counted).
     pub style: usize,
     /// Pieces with no minted pick row or query, so no identity could be stored.
     pub pick: usize,

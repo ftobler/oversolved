@@ -120,12 +120,26 @@ pub fn default_decimals(standard: Standard, unit: LengthUnit, value: f64) -> u8 
 /// The style a segment class resolves to, or `None` when the class is dropped.
 ///
 /// Class bits: 1 visible, 2 sharp, 4 smooth (Rg1), 8 sewn (RgN), 16 outline.
-/// A smooth edge's treatment is the view's tangent-edge option, since a tangent
-/// is not a silhouette. A hidden sharp, sewn or outline piece is a hidden line
-/// when hidden lines are on; a hidden smooth edge is always dropped.
+/// An outline or sewn silhouette piece draws as VISIBLE when visible and HIDDEN
+/// (when hidden lines are on) otherwise, ahead of the smooth bit: HLR can mark a
+/// silhouette that coincides with a seam or a tangent join as smooth, and that
+/// piece is a real outline, not a tangent edge. The smooth bit therefore
+/// governs only a pure tangent piece, whose treatment is the view's tangent-edge
+/// option; a hidden tangent is always dropped. A hidden sharp edge is HIDDEN
+/// when hidden lines are on.
 pub fn segment_style(class: u8, options: LineOptions) -> Option<u32> {
     let visible = class & 0x01 != 0;
-    if class & 0x04 != 0 {
+    if class & (0x08 | 0x10) != 0 {
+        if visible {
+            return Some(VISIBLE);
+        }
+        return if options.hidden_lines {
+            Some(HIDDEN)
+        } else {
+            None
+        };
+    }
+    if is_tangent_edge(class) {
         if !visible {
             return None;
         }
@@ -138,12 +152,18 @@ pub fn segment_style(class: u8, options: LineOptions) -> Option<u32> {
     if visible {
         return Some(VISIBLE);
     }
-    let hidden_kind = class & (0x02 | 0x08 | 0x10) != 0;
-    if hidden_kind && options.hidden_lines {
+    if class & 0x02 != 0 && options.hidden_lines {
         Some(HIDDEN)
     } else {
         None
     }
+}
+
+/// Whether a piece is a pure tangent edge: smooth with neither the outline nor
+/// the sewn silhouette bit. Its drawing belongs to the view's tangent-edge
+/// option, so a drop under `Hidden` is deliberate rather than a lost line.
+pub fn is_tangent_edge(class: u8) -> bool {
+    class & 0x04 != 0 && class & (0x08 | 0x10) == 0
 }
 
 /// The line table for a standard.
@@ -300,5 +320,42 @@ mod tests {
             segment_style(5, options(true, TangentEdges::Visible)),
             Some(VISIBLE)
         );
+        assert_eq!(segment_style(4, options(true, TangentEdges::Visible)), None);
+    }
+
+    #[test]
+    fn an_outline_or_sewn_silhouette_beats_the_smooth_bit() {
+        let all_tangent = [
+            TangentEdges::Hidden,
+            TangentEdges::Thin,
+            TangentEdges::Visible,
+        ];
+        for tangent_edges in all_tangent {
+            for hidden_lines in [true, false] {
+                let shown = options(hidden_lines, tangent_edges);
+                for class in [0x15, 0x0d] {
+                    // 1|4|16 visible outline and 1|4|8 visible sewn seam.
+                    assert_eq!(
+                        segment_style(class, shown),
+                        Some(VISIBLE),
+                        "class {class:#x} under {shown:?}"
+                    );
+                }
+            }
+            let hidden = options(true, tangent_edges);
+            assert_eq!(
+                segment_style(0x14, hidden),
+                Some(HIDDEN),
+                "4|16 hidden outline with the smooth bit"
+            );
+            assert_eq!(
+                segment_style(0x0c, hidden),
+                Some(HIDDEN),
+                "4|8 hidden sewn seam with the smooth bit"
+            );
+            let no_hidden = options(false, tangent_edges);
+            assert_eq!(segment_style(0x14, no_hidden), None);
+            assert_eq!(segment_style(0x0c, no_hidden), None);
+        }
     }
 }

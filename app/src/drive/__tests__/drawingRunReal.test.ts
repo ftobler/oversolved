@@ -52,11 +52,14 @@ const HLR_OUTLINE = 0x10
 
 function counts(cls: number): { visible: number; hidden: number; thin: number } {
   const visible = (cls & HLR_VISIBLE) !== 0
+  if ((cls & (HLR_SEWN | HLR_OUTLINE)) !== 0) {
+    return { visible: visible ? 1 : 0, hidden: visible ? 0 : 1, thin: 0 }
+  }
   if ((cls & HLR_SMOOTH) !== 0) {
     return { visible: visible ? 1 : 0, hidden: 0, thin: 0 }
   }
   if (visible) return { visible: 1, hidden: 0, thin: 0 }
-  const hidden = (cls & (HLR_SHARP | HLR_SEWN | HLR_OUTLINE)) !== 0 ? 1 : 0
+  const hidden = (cls & HLR_SHARP) !== 0 ? 1 : 0
   return { visible: 0, hidden, thin: 0 }
 }
 
