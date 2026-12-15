@@ -31,7 +31,6 @@ function renderCanvas(dimensionTips: ReadonlyMap<string, string>) {
       groups={GROUPS}
       paper={[420, 297]}
       hovered={null}
-      selected={null}
       selection={[]}
       pickInfo={() => null}
       viewAt={() => null}
