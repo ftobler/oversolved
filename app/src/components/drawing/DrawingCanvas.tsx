@@ -854,15 +854,21 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     for (const featureId of selection) {
       const colour = editingId === featureId ? 'var(--mutation-light)' : 'var(--pick)'
       const selectors = visibleSelectors(featureId)
-      rules.push(`${selectors.join(',\n')} { stroke: ${colour} !important; stroke-width: 2px !important; vector-effect: non-scaling-stroke !important; }`)
+      // Selection changes hue only: stroke width, dash pattern and text weight
+      // stay as the plain render writes them. Strokes are recoloured only on
+      // elements that have one, so text without a stroke is never outlined.
+      rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
-    // It comes after selection so an error wins over the highlight.
+    // It comes after selection so an error wins over the highlight. Like
+    // selection, the overlays recolour existing strokes and ink fills only.
     for (const view of missingViews ?? []) {
-      rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { stroke: #ff6b61 !important; }`)
-      rules.push(`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick] { filter: none !important; }`)
+      const base = `.drawing-visible [data-group="view:${cssString(view)}"] [data-pick]`
+      rules.push(`${base}[stroke]:not([stroke="none"]) { stroke: #ff6b61 !important; }`)
+      rules.push(`${base}[fill="currentColor"] { fill: #ff6b61 !important; }`)
+      rules.push(`${base} { filter: none !important; }`)
     }
     for (const [id, level] of dimensionMarks ?? []) {
       const colour = level === 'error' ? '#ff6b61' : '#9aa0a6'
@@ -874,7 +880,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         `.drawing-visible [data-pick="d:${pick}"]`,
         `.drawing-visible [data-group] [data-pick="d:${pick}"]`,
       ]
-      rules.push(`${selectors.join(',\n')} { stroke: ${colour} !important; fill: ${colour} !important; }`)
+      rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
