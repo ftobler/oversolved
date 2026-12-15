@@ -55,7 +55,28 @@
   color: var(--text-3);
 }
 
-.drawing-ghost {
+.drawing-ghost,
+.drawing-lasso {
+  pointer-events: none;
+}
+
+/* The active dimension gesture's prompt, floating over the sheet without
+   taking any pick or pan from the canvas underneath. */
+.drawing-tool-hint {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-sm);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control-sm);
+  background: var(--control);
+  color: var(--text);
+  font: var(--text-small);
+  box-shadow: var(--shadow-lit);
   pointer-events: none;
 }
 

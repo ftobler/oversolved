@@ -1,5 +1,5 @@
 import { useCallback, useRef } from 'react'
-import { rangeBetween } from '@/components/layout/rowRange'
+import { rangeBetween } from '@/utils/core/rowRange'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 
 export interface RowRangeSelect {

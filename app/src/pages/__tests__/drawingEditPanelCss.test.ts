@@ -13,7 +13,7 @@ const GLASS_CSS = readFileSync(join(SRC, 'components', 'layout', 'Glass.css'), '
 
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 const rulesOf = (css: string) => [...stripComments(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-  .map(([, selector, body]) => ({ selector: selector.trim(), body }))
+  .map(([, selector, declarations]) => ({ selector: selector.trim(), declarations }))
 
 describe('drawing edit panel CSS', () => {
   it('drops every legacy drawing field rule', () => {
@@ -26,8 +26,8 @@ describe('drawing edit panel CSS', () => {
     const rules = rulesOf(DRAWING_CSS).filter(({ selector }) =>
       !selector.includes('.drawing-canvas') && !selector.includes('.drawing-status-'))
     expect(rules.length).toBeGreaterThan(0)
-    for (const { selector, body } of rules) {
-      expect(body, selector).not.toMatch(/#[0-9a-f]{3,8}\b/i)
+    for (const { selector, declarations } of rules) {
+      expect(declarations, selector).not.toMatch(/#[0-9a-f]{3,8}\b/i)
     }
   })
 

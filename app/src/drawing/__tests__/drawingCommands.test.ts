@@ -72,6 +72,7 @@ function context(overrides: Partial<DrawingCommandContext> = {}): DrawingCommand
     session,
     doc: DOC,
     parts: [{ id: 'part-1', name: 'Bracket' }],
+    selection: [],
     selectedFeature: null,
     selectedView: null,
     sheetId: 's1',
@@ -252,13 +253,22 @@ describe('drawing command table', () => {
   })
 
   it('routes export and fit to the page and delete to the one delete path', () => {
-    const ctx = context({ selectedFeature: 'v1' })
+    const ctx = context({ selection: ['v1'], selectedFeature: 'v1' })
     expect(spec('export_svg').run(ctx as never, 's1' as never).ok).toBe(true)
     expect(ctx.onExportSvg).toHaveBeenCalledWith('s1')
     spec('fit_sheet').run(ctx as never, null as never)
     expect(ctx.onFit).toHaveBeenCalled()
     spec('delete_selected').run(ctx as never, null as never)
     expect(ctx.deleteSelected).toHaveBeenCalled()
+  })
+
+  it('refuses projected view and dimension with more than one feature selected', () => {
+    expect(spec('start_projected_view').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
+      .toBe('select exactly one view to project from')
+    expect(spec('add_projected_view').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
+      .toBe('select exactly one view to project from')
+    expect(spec('start_dimension').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
+      .toBe('select exactly one view to dimension')
   })
 
   it('reports why undo and delete are unavailable', () => {

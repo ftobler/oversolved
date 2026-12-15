@@ -1115,6 +1115,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       // A drawing view's source is a workspace part, so the catalog must not
       // read a headless run as "there is no part in this workspace".
       parts: [{ id: 'sources', name: 'sources' }],
+      selection: [],
       selectedFeature: null,
       selectedView: null,
       sheetId: session.doc().features.find(isSheet)?.id ?? null,

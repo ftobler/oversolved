@@ -20,6 +20,8 @@ export interface DrawingSession {
   doc(): DrawingDoc
   subscribe(listener: () => void): () => void
   execute(mutation: unknown): Result
+  // One all-or-nothing batch, one undo entry. Empty group is an ok no-op.
+  executeGroup(mutations: readonly unknown[]): Result
   begin(kind: DrawingTransactionKind): Result & { id?: string }
   preview(mutation: unknown): Result
   commit(id: string, label?: string): Result
@@ -57,6 +59,7 @@ export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
     doc: () => handle.doc(),
     subscribe: listener => handle.subscribe(listener),
     execute: mutation => asResult(handle.execute(mutation)),
+    executeGroup: mutations => asResult(handle.executeGroup([...mutations])),
     begin,
     preview: mutation => asResult(handle.preview(mutation)),
     commit: (id, label) => asResult(handle.commit(id, label)),
