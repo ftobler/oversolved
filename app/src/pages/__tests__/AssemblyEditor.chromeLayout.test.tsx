@@ -57,6 +57,9 @@ vi.mock('@/components/Viewport/AssemblyViewport', () => ({
 vi.mock('@/components/layout/AssemblyMeasurementDisplay', () => ({
   default: () => <div data-testid="assembly-measurement-readout" />,
 }))
+vi.mock('@/components/layout/AssemblyDofReadout', () => ({
+  default: () => <div data-testid="assembly-dof-readout" />,
+}))
 vi.mock('@/kernel/worker/anchorSolverClient', () => ({
   solveAssemblyViaWorker: h.solveAssemblyViaWorker,
   setRelayHandlers: vi.fn(),
@@ -91,6 +94,15 @@ describe('Assembly editor chrome', () => {
     const readout = screen.getByTestId('assembly-measurement-readout')
     expect(screen.getByTestId('viewport-readout').contains(readout)).toBe(true)
     expect(screen.getByTestId('viewport-hud').contains(readout)).toBe(false)
+  })
+
+  it('puts the DOF readout after the measurement in the same slot', async () => {
+    await renderLoaded()
+    const slot = screen.getByTestId('viewport-readout')
+    const measurement = screen.getByTestId('assembly-measurement-readout')
+    const dof = screen.getByTestId('assembly-dof-readout')
+    expect(slot.contains(dof)).toBe(true)
+    expect(measurement.compareDocumentPosition(dof) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('hands the view options button to the viewport HUD', async () => {
