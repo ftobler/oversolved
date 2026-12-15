@@ -16,7 +16,7 @@ use doc_core::session::{BeginOptions, Session, TransactionKind};
 
 use drawing_core::annotate::{self, AnchorPredicate};
 use drawing_core::context::DrawingContext;
-use drawing_core::doc::features::{DrawingFeature, Standard};
+use drawing_core::doc::features::{Anchor, DrawingFeature, Standard};
 use drawing_core::doc::DrawingDoc;
 use drawing_core::mutations::DrawingMutation;
 use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SvgMode};
@@ -76,6 +76,21 @@ struct HistoryOut {
 struct MergedOut {
     ok: bool,
     merged: usize,
+}
+
+/// What a canvas click anchors to. `shape` and `point` are absent for an
+/// element that projects to no geometry, matching the host's optional fields.
+#[derive(Serialize)]
+struct AnchorAtOut<'a> {
+    anchor: &'a Anchor,
+    view: &'a str,
+    source: &'a str,
+    generation: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shape: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    point: Option<[f64; 2]>,
+    origin: [f64; 2],
 }
 
 impl DrawingEngine {
@@ -447,7 +462,7 @@ impl DrawingEngine {
         else {
             return "null".to_string();
         };
-        let shape = geometry.clone().map(|geometry| geometry.class.as_str());
+        let shape = geometry.as_ref().map(|geometry| geometry.class.as_str());
         let point = geometry.map(|geometry| placement.model_to_sheet(geometry.point));
         // A fresh pick's minted query is current for this projection, so it
         // resolves without asking the Worker.
@@ -462,16 +477,16 @@ impl DrawingEngine {
                 message: None,
             }],
         );
-        serde_json::json!({
-            "anchor": anchor,
-            "view": view,
-            "source": source_doc_id,
-            "generation": generation,
-            "shape": shape,
-            "point": point,
-            "origin": placement.origin_on_sheet,
+        serde_json::to_string(&AnchorAtOut {
+            anchor: &anchor,
+            view: &view,
+            source: &source_doc_id,
+            generation: &generation,
+            shape,
+            point,
+            origin: placement.origin_on_sheet,
         })
-        .to_string()
+        .expect("the anchor answer serialises")
     }
 
     /// The sheet point a view's annotation origin sits at, so a text drag can
@@ -1250,15 +1265,19 @@ mod dimension_tests {
     }
 
     fn set_fixture(engine: &mut DrawingEngine, name: &str) {
+        set_view_fixture(engine, "v1", name);
+    }
+
+    fn set_view_fixture(engine: &mut DrawingEngine, view: &str, name: &str) {
         let requests: Value =
             serde_json::from_str(&engine.projection_requests()).expect("requests JSON");
         let key = requests
             .as_array()
             .expect("an array")
             .iter()
-            .find(|request| request["view"] == "v1")
+            .find(|request| request["view"] == view)
             .map(|request| request["key"].as_str().expect("a key").to_string())
-            .expect("the view request");
+            .unwrap_or_else(|| panic!("no request for {view}"));
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../drawing-core/tests/fixtures")
             .join(format!("{name}.dvp"));
@@ -1266,6 +1285,171 @@ mod dimension_tests {
         let result: Value = serde_json::from_str(&engine.set_projection(&key, "g1", &bytes))
             .expect("the result is JSON");
         assert_eq!(result["ok"], true, "{result}");
+    }
+
+    /// Every rendered interactive pick whose id starts with `prefix`, in
+    /// render order and without duplicates.
+    fn rendered_picks(engine: &mut DrawingEngine, prefix: &str) -> Vec<String> {
+        let groups: Value =
+            serde_json::from_str(&engine.render("interactive").expect("render")).expect("JSON");
+        let mut picks = Vec::new();
+        for group in groups.as_array().expect("groups") {
+            let Some(svg) = group["svg"].as_str() else {
+                continue;
+            };
+            for part in svg.split("data-pick=\"").skip(1) {
+                let value = part.split('"').next().unwrap_or_default();
+                if value.starts_with(prefix) && !picks.contains(&value.to_string()) {
+                    picks.push(value.to_string());
+                }
+            }
+        }
+        picks
+    }
+
+    fn assert_no_null(value: &Value, path: &str) {
+        match value {
+            Value::Null => panic!("a null answer at {path}"),
+            Value::Array(items) => {
+                for (index, item) in items.iter().enumerate() {
+                    assert_no_null(item, &format!("{path}[{index}]"));
+                }
+            }
+            Value::Object(map) => {
+                for (key, item) in map {
+                    assert_no_null(item, &format!("{path}.{key}"));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn outline_picks_choose_their_side_and_measure_the_cylinder_diameter() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "cylinder-front");
+        let picks = rendered_picks(&mut engine, "o:v1:");
+        assert_eq!(picks.len(), 2, "{picks:?}");
+        let mut answers = Vec::new();
+        for pick in &picks {
+            // Near the line's top end: the old click rule picked YMax here.
+            let answer: Value =
+                serde_json::from_str(&engine.anchor_at(pick, 200.0, 159.0)).expect("JSON");
+            assert_no_null(&answer, "anchor_at");
+            assert_eq!(answer["shape"], "outline", "{answer}");
+            let point = answer["point"].as_array().expect("a numeric point");
+            assert_eq!(point.len(), 2);
+            assert!(
+                point.iter().all(|value| value.as_f64().is_some()),
+                "{answer}"
+            );
+            answers.push(answer);
+        }
+        let left = answers
+            .iter()
+            .find(|answer| answer["point"][0].as_f64().is_some_and(|x| x < 200.0))
+            .expect("the left silhouette");
+        let right = answers
+            .iter()
+            .find(|answer| answer["point"][0].as_f64().is_some_and(|x| x > 200.0))
+            .expect("the right silhouette");
+        assert_eq!(left["anchor"]["role"]["outline"]["extreme"], "x_min");
+        assert_eq!(right["anchor"]["role"]["outline"]["extreme"], "x_max");
+
+        let added: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "add_dimension", "id": "d1", "view": "@v1",
+                    "kind": "linear_h", "a": left["anchor"].clone(), "b": right["anchor"].clone(),
+                    "text_at": [0, -20]
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(added["ok"], true, "{added}");
+        let rows: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
+        assert_eq!(rows[0]["status"], "ok", "{rows}");
+        assert_eq!(rows[0]["value"], 10.0, "{rows}");
+    }
+
+    #[test]
+    fn anchor_answers_omit_absent_fields_instead_of_null() {
+        let mut edge_engine = engine();
+        add_view(&mut edge_engine);
+        set_fixture(&mut edge_engine, "box-hole-front");
+        let edge = rendered_picks(&mut edge_engine, "e:v1:")
+            .into_iter()
+            .next()
+            .expect("a rendered edge");
+        for click in [[180.0, 150.0], [180.0, 165.0]] {
+            let answer: Value =
+                serde_json::from_str(&edge_engine.anchor_at(&edge, click[0], click[1]))
+                    .expect("edge anchor JSON");
+            assert_no_null(&answer, "edge");
+        }
+        let vertices: Value = serde_json::from_str(
+            &edge_engine.select_anchors("v1", &json!({"source": "vertex"}).to_string()),
+        )
+        .expect("vertex anchors JSON");
+        assert!(
+            vertices.as_array().is_some_and(|rows| !rows.is_empty()),
+            "{vertices}"
+        );
+        assert_no_null(&vertices, "vertex");
+
+        let mut outline_engine = engine();
+        add_view(&mut outline_engine);
+        set_fixture(&mut outline_engine, "cylinder-front");
+        let outline = rendered_picks(&mut outline_engine, "o:v1:")
+            .into_iter()
+            .next()
+            .expect("a rendered outline");
+        let answer: Value = serde_json::from_str(&outline_engine.anchor_at(&outline, 200.0, 159.0))
+            .expect("outline anchor JSON");
+        assert_no_null(&answer, "outline");
+
+        let mut section_engine = engine();
+        add_view(&mut section_engine);
+        let section: Value = serde_json::from_str(
+            &section_engine.execute(
+                &json!({
+                    "type": "add_section_view", "id": "v2", "parent": "@v1",
+                    "line": {"type": "at", "orientation": "vertical", "position": 0},
+                    "from": "right", "offset": 90
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(section["ok"], true, "{section}");
+        set_view_fixture(&mut section_engine, "v1", "box-hole-front");
+        set_view_fixture(&mut section_engine, "v2", "box-hole-section");
+        let cut = rendered_picks(&mut section_engine, "s:v2:")
+            .into_iter()
+            .next()
+            .expect("a rendered section cut");
+        let answer: Value =
+            serde_json::from_str(&section_engine.anchor_at(&cut, 200.0, 150.0)).expect("JSON");
+        assert_no_null(&answer, "section_edge");
+
+        let mut spline_engine = engine();
+        add_view(&mut spline_engine);
+        set_fixture(&mut spline_engine, "spline-block-front");
+        let mut omitted = false;
+        for pick in rendered_picks(&mut spline_engine, "e:v1:") {
+            let answer: Value = serde_json::from_str(&spline_engine.anchor_at(&pick, 200.0, 150.0))
+                .expect("edge anchor JSON");
+            assert_no_null(&answer, "spline");
+            if let Some(object) = answer.as_object() {
+                if !object.contains_key("shape") {
+                    assert!(!object.contains_key("point"), "{answer}");
+                    omitted = true;
+                }
+            }
+        }
+        assert!(omitted, "an unresolved spline edge omits shape and point");
     }
 
     #[test]

@@ -8,11 +8,11 @@ use serde::Deserialize;
 
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
-use crate::layout::Placement;
+use crate::layout::{Bbox, Placement};
 use crate::projection::{EdgeGeom, Projection};
 use crate::render::PickTarget;
 
-use super::anchor::{edge_geometry, project};
+use super::anchor::{edge_geometry, outline, project};
 
 /// The role a click on an edge names: an end within two sheet millimetres is
 /// Start or End, the midpoint is Mid, a circle's centre is Center, and any
@@ -104,27 +104,29 @@ pub fn anchor_at_with_geometry(
         } => {
             // The render model's outline bbox is already sheet millimetres
             // (`bbox_of` runs on the transformed curve), and the click is too.
-            let centre = bbox.centre();
-            let dx = click[0] - centre[0];
-            let dy = click[1] - centre[1];
-            let extreme = if dx.abs() >= dy.abs() {
-                if dx < 0.0 {
-                    Extreme::XMin
-                } else {
-                    Extreme::XMax
-                }
-            } else if dy < 0.0 {
-                Extreme::YMin
-            } else {
-                Extreme::YMax
-            };
+            let face_index = projection.faces.iter().position(|row| {
+                projection.body_matches_instance(row.body, instance.as_deref())
+                    && projection.face_query(row) == Some(face)
+            });
+            let face_bbox = face_index
+                .and_then(|index| face_outline_bbox(projection, placement, index))
+                .unwrap_or(*bbox);
+            let extreme = outline_extreme(*bbox, face_bbox, click);
+            let answer = outline(
+                projection,
+                placement.frame,
+                face,
+                extreme,
+                placement.scale,
+                instance.as_deref(),
+            );
             Some((
                 Anchor {
                     r#ref: face.clone(),
                     role: AnchorRole::Outline { extreme },
                     instance: instance.clone(),
                 },
-                None,
+                answer.geometry,
             ))
         }
         _ => None,
@@ -386,6 +388,122 @@ pub fn select_anchors(
     matched.into_iter().map(|(anchor, _, _)| anchor).collect()
 }
 
+/// The bbox of every outline piece of one face, in sheet millimetres.
+fn face_outline_bbox(
+    projection: &Projection,
+    placement: &Placement,
+    face_index: usize,
+) -> Option<Bbox> {
+    let mut face: Option<Bbox> = None;
+    for segment in projection
+        .segments
+        .iter()
+        .filter(|segment| segment.source_kind == 1 && segment.source as usize == face_index)
+    {
+        let piece = crate::layout::curve_bbox(&segment.curve);
+        if !piece.min[0].is_finite() {
+            continue;
+        }
+        let a = placement.model_to_sheet(piece.min);
+        let b = placement.model_to_sheet(piece.max);
+        face = Some(match face {
+            Some(mut seen) => {
+                seen.include(a);
+                seen.include(b);
+                seen
+            }
+            None => Bbox { min: a, max: b },
+        });
+    }
+    face
+}
+
+/// Which extreme an outline pick names. A straight silhouette has no width or
+/// height, so it names the side of the face it lies on instead of the clicked
+/// end; a curved piece follows the click away from the face centre.
+fn outline_extreme(piece_bbox: Bbox, face_bbox: Bbox, click: [f64; 2]) -> Extreme {
+    const STRAIGHT: f64 = 0.01;
+    let size = piece_bbox.size();
+    if size[0] < STRAIGHT && size[1] >= STRAIGHT {
+        let centre = (piece_bbox.min[0] + piece_bbox.max[0]) * 0.5;
+        let nearer_min = centre - face_bbox.min[0] <= face_bbox.max[0] - centre;
+        return if nearer_min {
+            Extreme::XMin
+        } else {
+            Extreme::XMax
+        };
+    }
+    if size[1] < STRAIGHT && size[0] >= STRAIGHT {
+        let centre = (piece_bbox.min[1] + piece_bbox.max[1]) * 0.5;
+        let nearer_min = centre - face_bbox.min[1] <= face_bbox.max[1] - centre;
+        return if nearer_min {
+            Extreme::YMin
+        } else {
+            Extreme::YMax
+        };
+    }
+    let centre = face_bbox.centre();
+    let dx = click[0] - centre[0];
+    let dy = click[1] - centre[1];
+    if dx.abs() >= dy.abs() {
+        if dx < 0.0 {
+            Extreme::XMin
+        } else {
+            Extreme::XMax
+        }
+    } else if dy < 0.0 {
+        Extreme::YMin
+    } else {
+        Extreme::YMax
+    }
+}
+
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bbox(min: [f64; 2], max: [f64; 2]) -> Bbox {
+        Bbox { min, max }
+    }
+
+    #[test]
+    fn outline_extreme_reads_a_straight_piece_from_its_side_of_the_face() {
+        let face = bbox([-5.0, -5.0], [5.0, 5.0]);
+        let vertical_left = bbox([-5.0, -4.0], [-5.0, 4.0]);
+        let vertical_right = bbox([5.0, -4.0], [5.0, 4.0]);
+        let horizontal_bottom = bbox([-4.0, -5.0], [4.0, -5.0]);
+        let horizontal_top = bbox([-4.0, 5.0], [4.0, 5.0]);
+        // The clicks sit near a line's end, where the old rule picked the
+        // horizontal extreme from the click alone.
+        assert_eq!(
+            outline_extreme(vertical_left, face, [-5.0, 4.9]),
+            Extreme::XMin
+        );
+        assert_eq!(
+            outline_extreme(vertical_right, face, [5.0, 4.9]),
+            Extreme::XMax
+        );
+        assert_eq!(
+            outline_extreme(horizontal_bottom, face, [4.9, -5.0]),
+            Extreme::YMin
+        );
+        assert_eq!(
+            outline_extreme(horizontal_top, face, [4.9, 5.0]),
+            Extreme::YMax
+        );
+    }
+
+    #[test]
+    fn outline_extreme_reads_an_arc_from_the_click_quadrant_against_the_face() {
+        let face = bbox([-5.0, -5.0], [5.0, 5.0]);
+        let arc = bbox([1.0, 1.0], [4.0, 4.0]);
+        assert_eq!(outline_extreme(arc, face, [-4.0, 1.0]), Extreme::XMin);
+        assert_eq!(outline_extreme(arc, face, [4.0, 1.0]), Extreme::XMax);
+        assert_eq!(outline_extreme(arc, face, [1.0, -4.0]), Extreme::YMin);
+        assert_eq!(outline_extreme(arc, face, [1.0, 4.0]), Extreme::YMax);
+    }
 }
