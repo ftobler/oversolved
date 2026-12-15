@@ -36,8 +36,9 @@ pub(super) fn geometry(
     for (order, segment) in projection.segments.iter().enumerate() {
         let visible = segment.class & 0x01 != 0;
         let Some(style_id) = style::segment_style(segment.class, placement.options) else {
-            // A hidden piece dropped because hidden lines are off is intended.
-            if visible {
+            // Hidden lines off and a pure tangent under the tangent-edge option
+            // are deliberate view-option drops, not lost lines.
+            if visible && !style::is_tangent_edge(segment.class) {
                 drops.style += 1;
             }
             continue;
@@ -880,7 +881,7 @@ mod tests {
     }
 
     #[test]
-    fn a_visible_smooth_piece_is_a_counted_style_drop() {
+    fn a_visible_tangent_piece_is_a_deliberate_drop_not_a_lost_line() {
         let out = geometry(
             &placement(shown()),
             Some(&projection(
@@ -891,8 +892,61 @@ mod tests {
             false,
         );
         assert!(out.primitives.is_empty());
-        assert_eq!(out.drops.style, 1);
-        assert_eq!(out.drops.lost(), 1);
+        assert_eq!(out.drops.style, 0);
+        assert_eq!(out.drops.lost(), 0);
+    }
+
+    #[test]
+    fn an_outline_piece_with_the_smooth_bit_draws() {
+        for class in [0x15, 0x0d] {
+            let out = geometry(
+                &placement(shown()),
+                Some(&projection(
+                    vec![line_segment(class, 1, 0)],
+                    Vec::new(),
+                    vec![face()],
+                )),
+                false,
+            );
+            assert_eq!(out.primitives.len(), 1, "class {class:#x}");
+            assert_eq!(
+                out.primitives[0].style().id,
+                style::VISIBLE,
+                "class {class:#x}"
+            );
+            assert!(out.drops.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_hidden_outline_piece_with_the_smooth_bit_is_a_hidden_line() {
+        let out = geometry(
+            &placement(shown()),
+            Some(&projection(
+                vec![line_segment(0x14, 1, 0)],
+                Vec::new(),
+                vec![face()],
+            )),
+            false,
+        );
+        assert_eq!(out.primitives.len(), 1);
+        assert_eq!(out.primitives[0].style().id, style::HIDDEN);
+        assert!(out.drops.is_empty());
+
+        let off = geometry(
+            &placement(style::LineOptions {
+                hidden_lines: false,
+                tangent_edges: crate::doc::features::TangentEdges::Hidden,
+            }),
+            Some(&projection(
+                vec![line_segment(0x14, 1, 0)],
+                Vec::new(),
+                vec![face()],
+            )),
+            false,
+        );
+        assert!(off.primitives.is_empty());
+        assert_eq!(off.drops.style, 0);
     }
 
     #[test]

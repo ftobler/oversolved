@@ -87,5 +87,8 @@ describeWasm('drawing segment counts', () => {
     const byId = new Map(run.views.map(row => [row.view, row]))
     expect(byId.get('v1')!.segments).toEqual({ visible: 1, hidden: 0, thin: 1 })
     expect(byId.get('v2')!.segments).toEqual({ visible: 1, hidden: 0, thin: 0 })
+    // The dropped tangent edge is the view's own tangent option at work, not a
+    // lost line; it must not raise the render-drop warning.
+    expect(run.features).toEqual([])
   })
 })
