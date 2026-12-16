@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest'
 import type { PartDoc } from '@/types/cad'
-import { runHeadless, measureHeadless, seedBuiltins } from '../headlessOps'
+import { runHeadless, measureHeadless, selectHeadless, seedBuiltins } from '../headlessOps'
 import { DocHandleStore } from '../docHandleStore'
 import { runReply } from '../mcpDocRef'
 import { MUTATION_EXAMPLES } from '../mutationExamples'
@@ -567,28 +567,36 @@ describe.skipIf(!ready)('headless feature problems (real OCC + Rust solver)', ()
     expect(result.bodies).toContain('body_ex2')
   }, 120_000)
 
-  it('reports a through_all switch on an add extrude as a feature exception', async () => {
+  it('preselects cut and reverse on a through_all switch and cuts through the part', async () => {
     const box = MUTATION_EXAMPLES.find(entry => entry.name === 'box')!
+    const built = await runHeadless({ doc: emptyDoc(), steps: box.steps })
+    const top = (await selectHeadless(built.doc!, {
+      kind: 'face',
+      where: { and: [{ parallel: [0, 1, 0] }, { extreme: { axis: [0, 1, 0], side: 'max' } }] },
+    }))!.queries
+    expect(top).toHaveLength(1)
     const result = await runHeadless({
-      doc: emptyDoc(),
+      doc: built.doc!,
       steps: [
-        ...box.steps,
-        { mutation: { type: 'set_extrude_field', featureId: 'ex1', field: 'termination', value: 'through_all' } },
+        { mutation: { type: 'add_sketch', featureId: 'sk2', plane: top[0] } },
+        { mutation: { type: 'add_entity', featureId: 'sk2', kind: 'circle', params: [0, 0, 3], entityId: 'c1' } },
+        { mutation: { type: 'add_extrude', featureId: 'ex2', sketchQuery: '$sk2', distance: 5 } },
+        { mutation: { type: 'set_extrude_field', featureId: 'ex2', field: 'termination', value: 'through_all' } },
       ],
     })
-    // The setter is a legal field value, so the step lands and the kernel owns
-    // the refusal: a feature row, not a tool error.
-    expect(result.outcome.steps.at(-1)?.ok).toBe(true)
-    const problem = result.features.find(feature => feature.id === 'ex1')
-    expect(problem?.status).toBe('exception')
-    expect(problem?.message).toContain('through_all')
-    expect(problem?.message).toContain('cut')
-    // The setter clears the now-hidden distance in the same mutation, so the
-    // stored row cannot carry a value the field no longer has.
-    const switched = result.doc?.features?.find(feature => feature.id === 'ex1')
+    expect(result.ok).toBe(true)
+    const switched = result.doc?.features?.find(feature => feature.id === 'ex2')
     expect(switched?.kind).toBe('extrude')
     if (switched?.kind !== 'extrude') return
+    expect(switched.extrude).toMatchObject({
+      termination: 'through_all', operation: 'cut', direction: 'reverse',
+    })
+    // The setter clears the now-hidden distance in the same mutation, so the
+    // stored row cannot carry a value the field no longer has.
     expect(switched.extrude).not.toHaveProperty('distance')
+    expect(nonSketchProblems(result.features)).toEqual([])
+    const measured = await measureHeadless(result.doc!)
+    expect(measured!.measures.volume).toBeCloseTo(12000 - Math.PI * 9 * 10, 3)
   }, 120_000)
 
   it('solves a passed document once when the script is empty', async () => {

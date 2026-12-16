@@ -226,6 +226,13 @@ describe('through-all termination on both extrude rows', () => {
     }
   })
 
+  it('names the setter operation preselection and its shared flip', () => {
+    const note = mutationInfoOf('set_extrude_field').note!
+    expect(note).toContain('preselects `operation: cut`')
+    expect(note).toContain('takes the same `direction` flip')
+    expect(note).toContain('leaving `through_all` switches nothing back')
+  })
+
   it('lists through_all on the inline add field and marks distance optional there', () => {
     const note = mutationInfoOf('add_extrude').fields.termination.note!
     expect(note).toContain('blind | up_to | up_to_next | through_all')

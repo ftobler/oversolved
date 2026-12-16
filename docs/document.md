@@ -376,8 +376,13 @@ document to the clean form; omit it. With no
 measurement and the cut to one body. It needs a body to cut through, and
 `operation` must be `cut`; add, new and intersect are refused. `normal` and
 `reverse` sweep the measured length from the profile plane, and `symmetric`
-straddles the plane. A document that stores `through_all` needs a build that
-knows it (the format moves forward only).
+straddles the plane. In the editor and through `set_extrude_field`, setting
+`termination: through_all` on a non-cut extrude also sets `operation: cut` and
+takes the same side flip a manual cut does (`direction: normal` becomes
+`reverse`; `reverse` and `symmetric` stay), in the same edit. It is a preselect,
+not a lock, so `operation` stays editable and leaving `through_all` keeps the
+stored operation and direction. A document that stores `through_all` needs a
+build that knows it (the format moves forward only).
 
 `taper` is the draft angle in degrees along the sweep: positive narrows the
 profile as it travels, negative widens it, and every lateral wall drafts with it,

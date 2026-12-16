@@ -567,6 +567,58 @@ features:
     expect(pressedLabel('Operation')).toBe('Add')
     expect(pressedLabel('Direction')).toBe('Normal')
   })
+
+  it('preselects Cut and Reverse on Through all and one undo restores Blind, Add and Normal', async () => {
+    partDocStoreMock({ content: EXTRUDE_DOC })
+    usePartEditorStore.setState({ undoStack: [], redoStack: [] })
+    render(
+      <MemoryRouter initialEntries={['/documents/doc-1']}>
+        <Routes>
+          <Route path="/documents/:uuid" element={<Part />} />
+        </Routes>
+      </MemoryRouter>,
+      { wrapper: Wrapper },
+    )
+    await screen.findByTitle('Feature mode')
+    fireEvent.click(screen.getByTitle('Feature mode'))
+    await waitFor(() => expect(userFeatures()).toHaveLength(2))
+    act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
+    await screen.findByRole('group', { name: 'Operation' })
+    expect(pressedLabel('Operation')).toBe('Add')
+    expect(pressedLabel('Direction')).toBe('Normal')
+    expect(screen.getByRole('combobox', { name: 'Termination' })).toHaveTextContent('Blind')
+    const before = usePartEditorStore.getState().undoStack.length
+    const redoBefore = usePartEditorStore.getState().redoStack.length
+
+    fireEvent.click(screen.getByRole('combobox', { name: 'Termination' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Through all' }))
+    await waitFor(() => {
+      expect(pressedLabel('Operation')).toBe('Cut')
+      expect(pressedLabel('Direction')).toBe('Reverse')
+    })
+    expect(screen.getByRole('combobox', { name: 'Termination' })).toHaveTextContent('Through all')
+    expect(usePartEditorStore.getState().undoStack.length).toBe(before + 1)
+    const switched = userFeatures().find(feature => feature.id === 'ex1')
+    const switchedDef = switched?.kind === 'extrude' ? switched.extrude : undefined
+    expect(switchedDef).toMatchObject({
+      termination: 'through_all', operation: 'cut', direction: 'reverse',
+    })
+    expect(switchedDef).not.toHaveProperty('distance')
+
+    act(() => { executeCommand('undo') })
+    await waitFor(() => expect(usePartEditorStore.getState().undoStack.length).toBe(before))
+    expect(usePartEditorStore.getState().redoStack.length).toBe(redoBefore + 1)
+    const restored = userFeatures().find(feature => feature.id === 'ex1')
+    const restoredDef = restored?.kind === 'extrude' ? restored.extrude : undefined
+    expect(restoredDef).toMatchObject({ distance: 5, direction: 'normal' })
+    expect(restoredDef?.operation).toBeUndefined()
+    expect(restoredDef?.termination).toBeUndefined()
+    act(() => useEditorState.setState({ editingFeatureId: 'ex1' }))
+    await screen.findByRole('group', { name: 'Operation' })
+    expect(pressedLabel('Operation')).toBe('Add')
+    expect(pressedLabel('Direction')).toBe('Normal')
+    expect(screen.getByRole('combobox', { name: 'Termination' })).toHaveTextContent('Blind')
+  })
 })
 
 describe('twist field', () => {
