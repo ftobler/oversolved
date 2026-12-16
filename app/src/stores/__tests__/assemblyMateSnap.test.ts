@@ -173,7 +173,6 @@ beforeEach(() => {
   getState().setActiveMateField(null)
   getState().selectMate(null)
   getState().clearPickCandidates()
-  getState().setPickScopeEntity(null)
   setAssemblyCallbacks(null)
 })
 

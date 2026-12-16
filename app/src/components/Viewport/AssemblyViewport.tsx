@@ -52,7 +52,7 @@ import { useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import { useSectionPipelineEffects } from '@/viewport/useSection'
-import { lookupAnchor, mergeAnchorGizmos, resolveAnchorGizmos } from '@/utils/anchorGizmos'
+import { ANCHOR_GIZMO_PX, lookupAnchor, mergeAnchorGizmos, orbAtCursor, resolveAnchorGizmos } from '@/utils/anchorGizmos'
 import { entityKeysForMate, mateRefOverlay } from '@/utils/mateHighlight'
 import {
   capBandsFor,
@@ -168,7 +168,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const anchors = useAssemblyStore(s => s.anchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
   const hoverHits = useAssemblyStore(s => s.hoverHits)
-  const pickScopeEntity = useAssemblyStore(s => s.pickScopeEntity)
+  const hoveredOrbKey = useAssemblyStore(s => s.hoveredOrbKey)
   const pickCandidates = useAssemblyStore(s => s.pickCandidates)
   const pickIndex = useAssemblyStore(s => s.pickIndex)
   const entitySelection = useAssemblyStore(s => s.entitySelection)
@@ -200,6 +200,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // The screen-to-NDC vector is rewritten on every pointer move; one instance
   // keeps the drag loop from allocating a Vector2 per frame.
   const ndcScratch = useRef(new THREE.Vector2())
+  const projectScratch = useRef(new THREE.Vector3())
 
   // Orbiting must stop while a part is under the pointer, or the same drag would
   // move the part and the camera. Derived from the store's manipulation session
@@ -350,9 +351,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // under the cursor; moving away leaves the pick standing but undrawn.
   const gizmos = useMemo(
     () => resolveAnchorGizmos(
-      hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates[pickIndex] ?? null, partBases, anchorDescriptors,
+      hoverHits, entityMateRefs, anchors, pickCandidates[pickIndex] ?? null, partBases, anchorDescriptors,
     ),
-    [hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates, pickIndex, partBases, anchorDescriptors],
+    [hoverHits, entityMateRefs, anchors, pickCandidates, pickIndex, partBases, anchorDescriptors],
   )
 
   // A mate whose editor is open keeps both of its references on screen in every
@@ -540,9 +541,32 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   }, [cursorFromPointer, resolveHitsAtCursor])
 
   // Ctrl as of the latest move. The scheduler's onHits receives only the hits,
-  // and the scope rides the hover, so the modifier is carried across the (short)
-  // gap between schedule and resolve in a ref.
+  // so the modifier is carried across the (short) gap between schedule and
+  // resolve in a ref, only to latch the first non-empty set while Ctrl is held.
   const hoverCtrlRef = useRef(false)
+
+  // CSS pixels relative to the canvas, matching the pointer's client coords so
+  // the orb click test uses the same coordinate space as the drawn orbs.
+  const cssCursorFromPointer = useCallback((e: { clientX: number; clientY: number }) => {
+    const gl = glRef.current
+    if (!gl) return null
+    const rect = gl.domElement.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top }
+  }, [])
+
+  // World point to CSS pixels through the live camera, the same projection the
+  // viewport's worldToScreen bridge uses for the drawn scene.
+  const toScreen = useCallback((point: Vec3): [number, number] | null => {
+    const camera = cameraRef.current
+    const gl = glRef.current
+    if (!camera || !gl) return null
+    const rect = gl.domElement.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return null
+    const v = projectScratch.current.set(point[0], point[1], point[2]).project(camera)
+    if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return null
+    return [(v.x * 0.5 + 0.5) * rect.width, (0.5 - v.y * 0.5) * rect.height]
+  }, [])
 
   // One GPU readback per frame at most, and the one cancellation owner for the
   // hover. The scheduler caps resolves and drops any readback a clear overtook.
@@ -558,12 +582,15 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     isBufferStale: () => pipelineRef.current?.isDirty() ?? false,
     onHits: (hits) => {
       const store = useAssemblyStore.getState()
+      // A Ctrl latch freezes the orbs and their entity highlight together; a
+      // readback still in flight from before the latch must not replace them.
+      if (store.activeMateField !== null && store.hoverLatched) return
       const decision = decideAssemblyHit(hits)
       setHoveredGizmo(decision.gizmoHandle)
-      // Aiming reveals the hovered entity's anchor triads; the plain selector
-      // just highlights the single top entity a click would toggle. Read the
-      // mode from the store, not a captured prop, so a mid-hover mode switch is
-      // never one frame stale.
+      // Aiming reveals the hovered entity's anchor orbs; the plain selector just
+      // highlights the single top entity a click would toggle. Read the mode
+      // from the store, not a captured prop, so a mid-hover mode switch is never
+      // one frame stale.
       if (store.activeMateField !== null) {
         // The anchor resolver only knows B-rep entity keys, so the handle is
         // stripped from what it sees: a triad is a drag affordance, not a dock
@@ -573,14 +600,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
           : hits.filter(h => h.layer !== GIZMO_HANDLE_LAYER_NAME)
         store.setHoverHits(entityHits, hoverCtrlRef.current)
         // The orbs name the refs but not the face or edge they came from, so the
-        // same entity is highlighted here too. Read the scope back from the
-        // store: Ctrl may have narrowed the anchors to one entity under this
-        // cursor, and highlight and orbs must agree on which one that is. A
-        // handle on top still occludes, and an entity with no mate refs is not
-        // offered as a pick, so neither draws a highlight for it.
+        // same entity is highlighted here too. A handle on top still occludes,
+        // and an entity with no mate refs is not offered as a pick, so neither
+        // draws a highlight for it.
         const next = useAssemblyStore.getState()
-        const scoped = decision.entityKey === null ? null : next.pickScopeEntity
-        const key = scoped ?? decision.entityKey
+        const key = decision.entityKey
         store.setHoveredEntity(key !== null && (next.entityMateRefs[key]?.length ?? 0) > 0 ? key : null)
       } else {
         // A gizmo handle under the cursor occludes the entity behind it exactly
@@ -599,7 +623,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     hoverScheduler.clear()
     setHoveredGizmo(null)
     const store = useAssemblyStore.getState()
-    store.clearHover()  // the anchor hover and its Ctrl scope
+    store.clearHover()  // the anchor hover and its Ctrl latch
     store.setHoveredEntity(null)  // the B-rep highlight in either mode
   }, [hoverScheduler])
 
@@ -622,9 +646,18 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       clearHover()
       return
     }
+    const store = useAssemblyStore.getState()
+    if (store.hoverLatched) {
+      // A latched hover draws the frozen orbs; moving over them only picks
+      // which orb a click would take, with no ID-buffer readback.
+      const css = cssCursorFromPointer(e)
+      const orb = css ? orbAtCursor(orbs, toScreen, css, ANCHOR_GIZMO_PX) : null
+      store.setHoveredOrbKey(orb?.key ?? null)
+      return
+    }
     hoverCtrlRef.current = e.ctrlKey
     hoverScheduler.schedule({ cursor, allowed: ASSEMBLY_PICK_LAYERS })
-  }, [clearHover, cursorFromPointer, hoverScheduler])
+  }, [clearHover, cssCursorFromPointer, cursorFromPointer, hoverScheduler, orbs, toScreen])
 
   // Unmounting mid-hover leaves the store's anchor/highlight fields behind:
   // they are module-level and only pointer events clear them, so a remount
@@ -632,21 +665,30 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // cancels any readback still queued for the frame that never ran.
   useEffect(() => () => { clearHover() }, [clearHover])
 
-  // Ctrl narrows the hover scope, and the user may press or release it without
-  // moving the mouse. Re-deriving from the hits already in hand keeps the drawn
-  // set honest without another readback.
+  // Ctrl latches the hovered orbs until it is released, and the user may press
+  // or release it without moving the mouse. A lost keyup (alt-tab) must not
+  // leave the hover frozen, so window blur releases the latch too.
   useEffect(() => {
     const sync = (e: KeyboardEvent) => {
       if (e.key !== 'Control') return
+      const down = e.type === 'keydown'
+      hoverCtrlRef.current = down
       const store = useAssemblyStore.getState()
-      if (store.hoverHits.length === 0) return
-      store.setHoverHits(store.hoverHits, e.type === 'keydown')
+      // hoverHits can outlive a disarmed chip, so latch only while a mate field
+      // is actually aiming; selector hover keeps resolving under Ctrl.
+      store.setHoverLatch(down && store.activeMateField !== null)
+    }
+    const onBlur = () => {
+      hoverCtrlRef.current = false
+      useAssemblyStore.getState().setHoverLatch(false)
     }
     window.addEventListener('keydown', sync)
     window.addEventListener('keyup', sync)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', sync)
       window.removeEventListener('keyup', sync)
+      window.removeEventListener('blur', onBlur)
     }
   }, [])
 
@@ -763,22 +805,31 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     }
     // Ctrl+click aims a mate reference instead of grabbing the part (AssemblyPartMesh
     // declines the grab for the same modifier), and so does a plain click while a
-    // mate chip is armed. Landing on the pixel that produced the current set
-    // advances the cycle, so a corner's seven entities are all reachable without
-    // moving the mouse.
+    // mate chip is armed. While Ctrl holds the hover latch, clicking a drawn orb
+    // aims exactly that reference with no readback; elsewhere the pixel decides,
+    // and landing on the set's pixel advances the cycle.
     if (e.button === 0 && (e.ctrlKey || aiming)) {
+      const store = useAssemblyStore.getState()
+      if (e.ctrlKey && store.hoverLatched) {
+        const css = cssCursorFromPointer(e)
+        const orb = css ? orbAtCursor(orbs, toScreen, css, ANCHOR_GIZMO_PX) : null
+        if (orb) {
+          store.pickOrb(orb.key)
+          return
+        }
+      }
       const hits = resolveHitsAt(e)
       // A gizmo handle on top makes the pixel a drag affordance, never a mate
       // reference, so it cannot aim either. The handle is also stripped from the
       // list handed on, so the one decision is the only gizmo gate the picker
       // relies on.
       if (decideAssemblyHit(hits).gizmoHandle === null) {
-        useAssemblyStore.getState().pickFromHitsOrCycle(
+        store.pickFromHitsOrCycle(
           hits.filter(h => h.layer !== GIZMO_HANDLE_LAYER_NAME),
         )
       }
     }
-  }, [adapter, aiming, pointerClaims, resolveHitsAt])
+  }, [adapter, aiming, cssCursorFromPointer, orbs, pointerClaims, resolveHitsAt, toScreen])
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
     // Latch the travel as it happens: an orbit that swings out and comes back
@@ -1018,7 +1069,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             user can see the committed anchors before the first pick. Both are
             held off mid-drag like every highlight, and a stale hover must still
             draw nothing outside aiming mode. */}
-        {!manipulating && (aiming || orbs.length > 0) && <AnchorGizmos gizmos={orbs} />}
+        {!manipulating && (aiming || orbs.length > 0) && <AnchorGizmos gizmos={orbs} hoveredKey={hoveredOrbKey} />}
         <RollGuideGizmo spec={rollGuideSpec} />
 
         {triad && (

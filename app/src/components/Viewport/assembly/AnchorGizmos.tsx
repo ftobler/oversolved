@@ -14,15 +14,12 @@
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_HOVER, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_INACTIVE, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
-import type { AnchorGizmo } from '@/utils/anchorGizmos'
+import { ANCHOR_GIZMO_PX, type AnchorGizmo } from '@/utils/anchorGizmos'
 import type { Vec3 } from '@/utils/transform3d'
-
-/** Ring radius on screen. Constant in pixels, so a gizmo reads the same at any zoom. */
-const ANCHOR_GIZMO_PX = 14
 
 /** Ring colours, keyed to the display frame's axes: axis[0] red, [1] green, [2] blue. */
 const RING_COLORS = [0xff4d4d, 0x4dff4d, 0x4d8dff] as const
@@ -46,7 +43,7 @@ function ringGeometry(u: Vec3, v: Vec3): THREE.BufferGeometry {
   return g
 }
 
-function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
+function AnchorTriad({ gizmo, hovered }: { gizmo: AnchorGizmo; hovered: boolean }) {
   // The rings are unit vectors in world directions and the group carries no
   // rotation, so screen-scaling the group is the whole of the sizing.
   const ref = useScreenScale<THREE.Group>(ANCHOR_GIZMO_PX)
@@ -59,6 +56,9 @@ function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
 
   useEffect(() => () => rings.forEach(g => g.dispose()), [rings])
   const selectedColor = useMarkColor(useAssemblySelectionColor())
+  // Aimed wins over the latched-orb hover cue, the same precedence a mate pick
+  // keeps, so the aimed reference never changes colour under the cursor.
+  const dotColor = gizmo.aimed ? selectedColor : hovered ? COLOR_HOVER : COLOR_INACTIVE
 
   return (
     <group ref={ref} position={gizmo.point}>
@@ -69,12 +69,20 @@ function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
       ))}
       <mesh renderOrder={RENDER_ORDER_HIGHLIGHT}>
         <sphereGeometry args={[0.16, 12, 12]} />
-        <meshBasicMaterial color={gizmo.aimed ? selectedColor : COLOR_HOVER} depthTest={false} transparent />
+        <meshBasicMaterial color={dotColor} depthTest={false} transparent />
       </mesh>
     </group>
   )
 }
 
-export default function AnchorGizmos({ gizmos }: { gizmos: AnchorGizmo[] }) {
-  return <>{gizmos.map(g => <AnchorTriad key={g.key} gizmo={g} />)}</>
+export default function AnchorGizmos({
+  gizmos,
+  hoveredKey = null,
+}: {
+  gizmos: AnchorGizmo[]
+  hoveredKey?: string | null
+}) {
+  return (
+    <>{gizmos.map(g => <AnchorTriad key={g.key} gizmo={g} hovered={g.key === hoveredKey} />)}</>
+  )
 }

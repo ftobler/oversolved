@@ -8,7 +8,7 @@ import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
 import type { AssemblyEntityFacts, AssemblyThreadFaces } from '@/utils/assemblyBodies'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { cycleIndex, resolveCandidates, sameCandidateSet, type EntityMateRefs } from '@/utils/anchorCandidates'
-import { hoverScopeEntity, lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
+import { lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import { findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { reduceEditingSubject, type EditingSubject } from '@/utils/assemblyEditingSubject'
@@ -47,6 +47,14 @@ export interface EntityHit {
 
 function sameEntityHits(a: readonly EntityHit[], b: readonly EntityHit[]): boolean {
   return a.length === b.length && a.every((h, i) => h.entityKey === b[i].entityKey)
+}
+
+function refKeyOf(ref: MateRef): string {
+  return `${ref.part}|${ref.anchor}`
+}
+
+function sameAnchorPoint(a: readonly number[], b: readonly number[]): boolean {
+  return Math.abs(a[0] - b[0]) <= 1e-6 && Math.abs(a[1] - b[1]) <= 1e-6 && Math.abs(a[2] - b[2]) <= 1e-6
 }
 import {
   beginPartManipulation,
@@ -151,14 +159,17 @@ export interface AssemblyEditorData {
    */
   pickCandidates: MateRef[]
   pickIndex: number
-  // Ctrl+hover entity scope: restricts picks to this one entity's anchors.
-  pickScopeEntity: string | null
   /**
    * The entities under the cursor right now. Empty is the resting state, and it
    * is what keeps a part's ~54 anchors from all being drawn at once: gizmos
    * exist only for what these hits resolve to.
    */
   hoverHits: EntityHit[]
+  // Ctrl freezes the drawn anchor orbs where they are so the cursor can travel
+  // onto one and click it; releasing Ctrl returns to live hover.
+  hoverLatched: boolean
+  // The drawn orb the latched cursor would click, highlighted in the viewport.
+  hoveredOrbKey: string | null
   /**
    * Child leaf rows hidden for viewing, keyed by the full tree handle path
    * (`<top>/<child>`). View state only: a child's own `visible` belongs to the
@@ -238,8 +249,9 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     mateFieldDirty: false,
     pickCandidates: [],
     pickIndex: -1,
-    pickScopeEntity: null,
     hoverHits: [],
+    hoverLatched: false,
+    hoveredOrbKey: null,
     hiddenLeafPaths: new Set(),
     flatInstances: new Set(),
     entitySelection: new Set(),
@@ -318,7 +330,7 @@ const STORE_OWNED_FIELDS = [
   'pickGeometryPose',
   'activeMateField', 'mateFieldDirty',
   'editingSubject',
-  'pickCandidates', 'pickIndex', 'pickScopeEntity', 'hoverHits',
+  'pickCandidates', 'pickIndex', 'hoverHits', 'hoverLatched', 'hoveredOrbKey',
   'hiddenLeafPaths',
   'flatInstances',
   'entitySelection', 'hoveredEntity',
@@ -444,15 +456,24 @@ interface AssemblyEditorState extends AssemblyEditorData {
   setPickFromHits: (hits: readonly EntityHit[]) => void
   // A Ctrl+click: re-aim, or advance the cycle when it lands on the same set.
   pickFromHitsOrCycle: (hits: readonly EntityHit[]) => void
+  /**
+   * Aim one drawn orb of the latched hover set. A repeat on an already aimed
+   * orb is a no-op unless another candidate sits at the same point, in which
+   * case it advances through those hidden coincident orbs.
+   */
+  pickOrb: (key: string) => void
   // Write the aimed reference into the armed mate slot. No-op when none is armed.
   commitAimToMateField: () => void
   // Ctrl+click: aim the next candidate. No-op on an empty set.
   cyclePickCandidate: () => void
   clearPickCandidates: () => void
-  setPickScopeEntity: (entityKey: string | null) => void
-  // Pointer moved: reveal the hovered entities' anchors; Ctrl narrows the scope.
+  // Ctrl down latches non-empty hover hits; Ctrl up or blur releases it.
+  setHoverLatch: (ctrlDown: boolean) => void
+  // Pointer moved: reveal the hovered entities' anchors. Ctrl latches the first
+  // non-empty set; while latched a set is a no-op.
   setHoverHits: (hits: readonly EntityHit[], ctrlKey: boolean) => void
   clearHover: () => void
+  setHoveredOrbKey: (key: string | null) => void
   // Add or remove one B-rep entity from the measurement selection.
   toggleSelection: (entityKey: string) => void
   clearSelection: () => void
@@ -739,10 +760,12 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     anchorDescriptors: result.anchorDescriptors ?? prev.anchorDescriptors,
     // A re-solve can retire the anchors the aimed candidate named (a rebuilt
     // bundle sheds an anchor its feature deleted), so the stale set is dropped
-    // rather than left pointing into the previous rev. The hover goes with it:
-    // its entity keys are positional and a rebuilt body renumbers them. The
-    // B-rep entity selection is positional too, so it clears for the same reason.
+    // rather than left pointing into the previous rev. The hover and its latch
+    // go with it: their entity keys are positional and a rebuilt body renumbers
+    // them. The B-rep entity selection is positional too, so it clears for the
+    // same reason.
     pickCandidates: [], pickIndex: -1, hoverHits: [],
+    hoverLatched: false, hoveredOrbKey: null,
     entitySelection: new Set(), hoveredEntity: null,
     // Every body comes back baked at its solved pose, which is what the settling
     // offsets were standing in for until now.
@@ -774,7 +797,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   })),
 
   setPickFromHits: (hits) => set((prev) => {
-    const pickCandidates = resolveCandidates(hits, prev.entityMateRefs, prev.pickScopeEntity)
+    const pickCandidates = resolveCandidates(hits, prev.entityMateRefs)
     return { pickCandidates, pickIndex: pickCandidates.length > 0 ? 0 : -1 }
   }),
 
@@ -784,12 +807,54 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // under the cursor.
   pickFromHitsOrCycle: (hits) => {
     const prev = get()
-    const next = resolveCandidates(hits, prev.entityMateRefs, prev.pickScopeEntity)
+    const next = resolveCandidates(hits, prev.entityMateRefs)
     if (next.length > 0 && sameCandidateSet(next, prev.pickCandidates)) {
       prev.cyclePickCandidate()
     } else {
       set({ pickCandidates: next, pickIndex: next.length > 0 ? 0 : -1 })
     }
+    get().commitAimToMateField()
+  },
+
+  pickOrb: (key) => {
+    const prev = get()
+    let candidates = resolveCandidates(prev.hoverHits, prev.entityMateRefs)
+    let clicked = candidates.findIndex(ref => refKeyOf(ref) === key)
+    if (clicked < 0) {
+      // A persistent committed orb of an open mate editor is drawn with the
+      // latched hover set but need not be one of its candidates. Aim it alone
+      // when the table resolves its anchor; a key naming no live anchor is a
+      // no-op.
+      const sep = key.indexOf('|')
+      if (sep <= 0) return
+      const ref: MateRef = { part: key.slice(0, sep), anchor: key.slice(sep + 1) }
+      if (!lookupAnchor(prev.anchors, ref, prev.anchorDescriptors)) return
+      candidates = [ref]
+      clicked = 0
+    }
+    // Two references at one anchor location draw orbs on top of each other and
+    // the cursor always resolves the earlier one; repeating the click advances
+    // through the coincident group instead of re-aiming the same orb forever.
+    const clickedPoint = lookupAnchor(prev.anchors, candidates[clicked], prev.anchorDescriptors)?.point
+    const coincident = clickedPoint
+      ? candidates
+          .map((ref, index) => ({ ref, index }))
+          .filter(({ ref }) => {
+            const point = lookupAnchor(prev.anchors, ref, prev.anchorDescriptors)?.point
+            return !!point && sameAnchorPoint(point, clickedPoint)
+          })
+          .map(({ index }) => index)
+      : [clicked]
+    const currentKey = prev.pickIndex >= 0 ? refKeyOf(prev.pickCandidates[prev.pickIndex]) : null
+    let nextIndex = clicked
+    if (currentKey !== null) {
+      const activeInGroup = coincident.findIndex(index => refKeyOf(candidates[index]) === currentKey)
+      if (activeInGroup >= 0 && coincident.length > 1) {
+        nextIndex = coincident[(activeInGroup + 1) % coincident.length]
+      }
+    }
+    if (sameCandidateSet(prev.pickCandidates, candidates) && prev.pickIndex === nextIndex) return
+    set({ pickCandidates: candidates, pickIndex: nextIndex })
     get().commitAimToMateField()
   },
 
@@ -882,11 +947,19 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   clearPickCandidates: () => set({ pickCandidates: [], pickIndex: -1 }),
 
-  setPickScopeEntity: (entityKey) => set({ pickScopeEntity: entityKey }),
+  setHoverLatch: (ctrlDown) => set((prev) => {
+    if (ctrlDown) {
+      // Ctrl over nothing latches nothing: the first non-empty hover while it
+      // stays held latches that set instead.
+      return !prev.hoverLatched && prev.hoverHits.length > 0 ? { hoverLatched: true } : prev
+    }
+    if (!prev.hoverLatched && prev.hoveredOrbKey === null) return prev
+    return { hoverLatched: false, hoveredOrbKey: null }
+  }),
 
-  // The scope rides the hover rather than latching: releasing Ctrl on the next
-  // move must widen the set back, or the user would be stuck aiming at whatever
-  // entity happened to be under the cursor when they pressed the key.
+  // Ctrl freezes the hover set as it is so the cursor can move to the orb it
+  // wants; while latched, scheduler readbacks cannot replace the frozen set.
+  // Releasing Ctrl clears the latch and the next move resumes live hover.
   //
   // A pointer resting on one face re-resolves the same hits every frame. Writing
   // them back would hand the viewport a fresh array each time, and every visible
@@ -894,12 +967,22 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // the current state (not an empty patch) is what makes zustand skip the
   // notification entirely.
   setHoverHits: (hits, ctrlKey) => set((prev) => {
-    const scope = hoverScopeEntity(hits, ctrlKey)
-    if (scope === prev.pickScopeEntity && sameEntityHits(hits, prev.hoverHits)) return prev
-    return { hoverHits: [...hits], pickScopeEntity: scope }
+    if (prev.hoverLatched) return prev
+    if (sameEntityHits(hits, prev.hoverHits)) {
+      return ctrlKey && hits.length > 0 ? { hoverLatched: true } : prev
+    }
+    const latch = ctrlKey && hits.length > 0
+    return {
+      hoverHits: [...hits],
+      ...(latch ? { hoverLatched: true } : {}),
+    }
   }),
 
-  clearHover: () => set({ hoverHits: [], pickScopeEntity: null }),
+  clearHover: () => set({ hoverHits: [], hoverLatched: false, hoveredOrbKey: null }),
+
+  setHoveredOrbKey: (key) => set((prev) => (
+    prev.hoveredOrbKey === key ? prev : { hoveredOrbKey: key }
+  )),
 
   toggleSelection: (entityKey) => set((prev) => {
     const next = new Set(prev.entitySelection)

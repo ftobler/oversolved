@@ -86,7 +86,8 @@ beforeEach(() => {
   getState().setActiveMateField(null)
   getState().selectMate(null)
   getState().clearPickCandidates()
-  getState().setPickScopeEntity(null)
+  getState().setHoverLatch(false)
+  getState().clearHover()
   getState().setSolveResult(SOLVE_RESULT)
   setAssemblyCallbacks({ mutateDoc, mutateDocSession: mutateDoc, requestSolve })
   const doc = appendMate({ kind: 'assembly', features: [] }, 'fixed', 'm1')
@@ -151,11 +152,13 @@ describe('arming a mate reference slot', () => {
     expect(getState().mateFieldDirty).toBe(true)
   })
 
-  it('the Ctrl+hover scope narrows what an armed slot can take', () => {
-    getState().setHoverHits([{ entityKey: EDGE }], true)
+  it('pickOrb writes the clicked latched orb reference into the armed slot', () => {
+    getState().setHoverHits(CORNER_HITS, false)
+    getState().setHoverLatch(true)
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
-    getState().pickFromHitsOrCycle(CORNER_HITS)
+    getState().pickOrb(`${PART}|a_e`)
     expect(currentMate('m1').ref_a).toEqual({ part: PART, anchor: 'a_e' })
+    expect(requestSolve).not.toHaveBeenCalled()
   })
 
   it('arming ref_b and picking a candidate on the part already in ref_a leaves the document unchanged', () => {

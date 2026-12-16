@@ -4,9 +4,9 @@
 // and corners are counted, so anchors are never all-rendered. Nothing is drawn
 // by default; hovering an entity reveals exactly the anchors that entity offers
 // as mate references, which is the same set the Stage 7 pick would cycle.
-// Ctrl+hover narrows that to the one entity under the cursor, which is how a
-// shared corner is disambiguated without cycling through all seven of its
-// entities.
+// Holding Ctrl latches that drawn set in place so the cursor can travel to one
+// orb and click it, which is how a shared corner is disambiguated without
+// cycling through all seven of its entities.
 //
 // Pure: no three.js, no store, no ID buffer. It maps resolver-ordered entity
 // hits to positioned triads through the anchor table the solve shipped.
@@ -115,12 +115,35 @@ export function deriveAnchorFrame(axis: Vec3, refAxes: readonly Vec3[] = WORLD_A
   return [primary, second, cross(primary, second)]
 }
 
-/** Ctrl+hover pins the scope to the winning entity; a plain hover clears it. */
-export function hoverScopeEntity(
-  hits: readonly { entityKey: string }[],
-  ctrlKey: boolean,
-): string | null {
-  return ctrlKey ? hits[0]?.entityKey ?? null : null
+/** Ring radius on screen, and the click radius of the orb it draws. Constant in
+ *  pixels, so a gizmo reads and hits the same at any zoom. */
+export const ANCHOR_GIZMO_PX = 14
+
+/** The screen point of a drawn orb under the cursor, if any. Nearest wins and
+ *  a tie keeps the earlier gizmo, which is the candidate order a hidden orb
+ *  behind another at the same location is reached in. */
+export function orbAtCursor(
+  gizmos: readonly AnchorGizmo[],
+  toScreen: (point: Vec3) => readonly [number, number] | null,
+  cursor: { x: number; y: number },
+  radiusPx: number,
+): AnchorGizmo | null {
+  let best: AnchorGizmo | null = null
+  let bestDist = radiusPx * radiusPx
+  const limit = bestDist
+  for (const gizmo of gizmos) {
+    const screen = toScreen(gizmo.point)
+    if (!screen) continue
+    const dx = screen[0] - cursor.x
+    const dy = screen[1] - cursor.y
+    const dist = dx * dx + dy * dy
+    if (!Number.isFinite(dist) || dist > limit) continue
+    if (best === null || dist < bestDist) {
+      best = gizmo
+      bestDist = dist
+    }
+  }
+  return best
 }
 
 /**
@@ -163,13 +186,12 @@ export function resolveAnchorGizmos(
   hits: readonly { entityKey: string }[],
   entityMateRefs: Readonly<EntityMateRefs>,
   table: Readonly<AnchorTable>,
-  scopeEntityKey?: string | null,
   aimedRef?: MateRef | null,
   basisByPart?: Readonly<Record<string, readonly Vec3[]>>,
   descriptors?: Readonly<AnchorDescriptorTable>,
 ): AnchorGizmo[] {
   const out: AnchorGizmo[] = []
-  for (const ref of resolveCandidates(hits, entityMateRefs, scopeEntityKey)) {
+  for (const ref of resolveCandidates(hits, entityMateRefs)) {
     const anchor = lookupAnchor(table, ref, descriptors)
     if (!anchor) continue
     out.push({

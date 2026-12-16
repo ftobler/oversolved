@@ -7,9 +7,9 @@ import { describe, it, expect } from 'vitest'
 import {
   buildAnchorTable,
   deriveAnchorFrame,
-  hoverScopeEntity,
   lookupAnchor,
   mergeAnchorGizmos,
+  orbAtCursor,
   resolveAnchorGizmos,
   type AnchorGizmo,
   type AnchorTable,
@@ -97,17 +97,43 @@ describe('buildAnchorTable', () => {
   })
 })
 
-describe('hoverScopeEntity', () => {
-  it('pins the scope to the winning entity under Ctrl', () => {
-    expect(hoverScopeEntity(CORNER_HITS, true)).toBe(VERT)
+function orbAt(key: string, point: Vec3): AnchorGizmo {
+  return {
+    key,
+    ref: { part: PART, anchor: key.split('|')[1] },
+    point,
+    axes: [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+    aimed: false,
+  }
+}
+
+function identityToScreen(point: Vec3): [number, number] {
+  return [point[0], point[1]]
+}
+
+describe('orbAtCursor', () => {
+  it('returns the nearest orb inside the radius', () => {
+    const near = orbAt('p|a_near', [10, 10, 0])
+    const nearish = orbAt('p|a_nearish', [14, 10, 0])
+    const gizmos = [nearish, near]
+    expect(orbAtCursor(gizmos, identityToScreen, { x: 10, y: 10 }, 14)).toBe(near)
+    expect(orbAtCursor(gizmos, identityToScreen, { x: 14, y: 10 }, 14)).toBe(nearish)
   })
 
-  it('clears the scope without Ctrl', () => {
-    expect(hoverScopeEntity(CORNER_HITS, false)).toBeNull()
+  it('returns null when no orb centre lies within the radius', () => {
+    const gizmos = [orbAt('p|a', [10, 10, 0])]
+    expect(orbAtCursor(gizmos, identityToScreen, { x: 40, y: 10 }, 14)).toBeNull()
   })
 
-  it('clears the scope when Ctrl is held over nothing', () => {
-    expect(hoverScopeEntity([], true)).toBeNull()
+  it('returns null when a point does not project', () => {
+    const gizmos = [orbAt('p|a', [10, 10, 0])]
+    expect(orbAtCursor(gizmos, () => null, { x: 10, y: 10 }, 14)).toBeNull()
+  })
+
+  it('prefers the earlier orb on an equal distance, which is the candidate order', () => {
+    const first = orbAt('p|first', [10, 10, 0])
+    const second = orbAt('p|second', [10, 10, 0])
+    expect(orbAtCursor([first, second], identityToScreen, { x: 10, y: 10 }, 14)).toBe(first)
   })
 })
 
@@ -129,19 +155,13 @@ describe('resolveAnchorGizmos', () => {
     expect(gizmos.map(g => g.ref.anchor)).toEqual(['a_v', 'a_e', 'a_f'])
   })
 
-  it('Ctrl+hover narrows the set to the hovered entity', () => {
-    const scope = hoverScopeEntity(CORNER_HITS, true)
-    const gizmos = resolveAnchorGizmos(CORNER_HITS, ENTITY_MATE_REFS, TABLE, scope)
-    expect(gizmos.map(g => g.ref.anchor)).toEqual(['a_v'])
-  })
-
   it('an anchor-less entity offers no gizmo', () => {
     expect(resolveAnchorGizmos([{ entityKey: FREEFORM }], ENTITY_MATE_REFS, TABLE)).toEqual([])
   })
 
   it('marks the aimed candidate and only it', () => {
     const gizmos = resolveAnchorGizmos(
-      CORNER_HITS, ENTITY_MATE_REFS, TABLE, null, { part: PART, anchor: 'a_e' },
+      CORNER_HITS, ENTITY_MATE_REFS, TABLE, { part: PART, anchor: 'a_e' },
     )
     expect(gizmos.map(g => g.aimed)).toEqual([false, true, false])
   })
@@ -230,7 +250,7 @@ describe('descriptor-aware lookup (C5)', () => {
 
   it('resolveAnchorGizmos resolves a stale ref through the descriptors table', () => {
     const refs: EntityMateRefs = { [FACE]: [{ part: PART, anchor: 'a_stale', anchor_descriptor: moved }] }
-    const gizmos = resolveAnchorGizmos([{ entityKey: FACE }], refs, TABLE, null, null, undefined, descriptors)
+    const gizmos = resolveAnchorGizmos([{ entityKey: FACE }], refs, TABLE, null, undefined, descriptors)
     expect(gizmos).toHaveLength(1)
     expect(gizmos[0].point).toEqual([1, 0, 0])
   })
