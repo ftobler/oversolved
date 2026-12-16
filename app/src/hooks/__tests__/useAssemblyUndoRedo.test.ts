@@ -212,9 +212,9 @@ describe('useAssemblyUndoRedo', () => {
     openAt(docWith(['a']))
     expect(assemblyHistory.oneShot(addPart('b'))).toBe(true)
     const { view } = mount()
-    act(() => { useAssemblyStore.setState({ pickScopeEntity: 'P|1|face|0' }) })
+    act(() => { useAssemblyStore.setState({ hoverLatched: true }) })
     act(() => { view.result.current.handleUndo() })
-    expect(useAssemblyStore.getState().pickScopeEntity).toBeNull()
+    expect(useAssemblyStore.getState().hoverLatched).toBe(false)
   })
 
   it('undo of an insert clears the B-rep selection, hover and selected part handle', () => {

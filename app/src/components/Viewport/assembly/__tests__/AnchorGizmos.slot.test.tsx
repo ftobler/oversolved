@@ -50,8 +50,10 @@ describe('AnchorGizmos reference slot colour', () => {
     expect(dotColor(container)).toBe(COLOR_SELECTED_EDITING)
   })
 
-  it('keeps an unaimed candidate in the hover colour regardless of its slot', () => {
-    const { container } = render(<AnchorGizmos gizmos={[gizmo({ slot: 'b', aimed: false })]} />)
+  it('keeps an unaimed hovered candidate in the hover colour regardless of its slot', () => {
+    const { container } = render(
+      <AnchorGizmos gizmos={[gizmo({ slot: 'b', aimed: false })]} hoveredKey="p1|a1" />,
+    )
     expect(dotColor(container)).toBe(COLOR_HOVER)
   })
 })

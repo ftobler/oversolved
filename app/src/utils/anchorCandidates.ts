@@ -6,7 +6,7 @@
 // covers three faces, three edges and a vertex, each carrying its own anchor,
 // and any of the seven may be the mate reference the user meant. So the pick
 // returns them all, ordered as the resolver ranked them (highest-priority layer
-// first, nearest pixel first), and the user cycles or narrows the scope.
+// first, nearest pixel first), and the user cycles or picks an orb.
 //
 // Nothing here knows about three.js, the ID buffer, or the store. It maps
 // opaque entity keys to `MateRef`s through a lookup the bundle authored.
@@ -49,19 +49,14 @@ export function refKey(ref: Pick<MateRef, 'part' | 'anchor'>): string {
  *
  * `hits` must arrive resolver-ordered; this preserves that order and dedupes,
  * so the first candidate is the one a singleton pick would have returned.
- * `scopeEntityKey` is the Ctrl+hover entity-scope filter: it restricts the set
- * to one entity's anchors, which is how a user disambiguates a shared corner
- * without cycling through all seven of its entities.
  */
 export function resolveCandidates(
   hits: readonly { entityKey: string }[],
   entityMateRefs: Readonly<EntityMateRefs>,
-  scopeEntityKey?: string | null,
 ): MateRef[] {
   const out: MateRef[] = []
   const seen = new Set<string>()
   for (const hit of hits) {
-    if (scopeEntityKey && hit.entityKey !== scopeEntityKey) continue
     for (const ref of entityMateRefs[hit.entityKey] ?? []) {
       const k = refKey(ref)
       if (seen.has(k)) continue

@@ -1,5 +1,6 @@
 // Stage 7 in the store: a pick keeps its whole candidate set and aims one of
-// them. Ctrl+click cycles the aim; Ctrl+hover narrows the set to one entity.
+// them. Ctrl+click cycles the aim; Ctrl latches the hover set (covered in
+// assemblyStore.hoverLatch.test.ts).
 // No viewport, no ID buffer: the hits are synthetic.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -33,7 +34,8 @@ const { getState } = useAssemblyStore
 beforeEach(() => {
   getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   getState().clearPickCandidates()
-  getState().setPickScopeEntity(null)
+  getState().setHoverLatch(false)
+  getState().clearHover()
   getState().setSolveResult(SOLVE_RESULT)
 })
 
@@ -59,13 +61,6 @@ describe('assemblyStore pick candidates', () => {
     getState().setPickFromHits(CORNER_HITS)
     getState().cyclePickCandidate()
     expect(getState().pickCandidates).toHaveLength(3)
-  })
-
-  it('the entity scope narrows a corner hit to the hovered entity only', () => {
-    getState().setPickScopeEntity(EDGE)
-    getState().setPickFromHits(CORNER_HITS)
-    expect(getState().pickCandidates).toEqual([{ part: PART, anchor: 'a_e' }])
-    expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_e' })
   })
 
   it('a hit on an anchor-less entity commits nothing', () => {
@@ -112,23 +107,17 @@ describe('assemblyStore pick candidates', () => {
   })
 })
 
-// Stage 7.5: the hover gate. Anchors are drawn only for what the cursor names,
-// and Ctrl narrows that to one entity.
+// Stage 7.5: the hover gate. Anchors are drawn only for what the cursor names.
 describe('assemblyStore hover', () => {
   it('nothing is hovered by default, so nothing is drawn', () => {
     expect(getState().hoverHits).toEqual([])
-    expect(getState().pickScopeEntity).toBeNull()
+    expect(getState().hoverLatched).toBe(false)
   })
 
   it('a hover records every entity under the cursor, resolver-ordered', () => {
     getState().setHoverHits(CORNER_HITS, false)
     expect(getState().hoverHits.map(h => h.entityKey)).toEqual([VERT, EDGE, FACE])
-    expect(getState().pickScopeEntity).toBeNull()
-  })
-
-  it('Ctrl+hover scopes to the winning entity', () => {
-    getState().setHoverHits(CORNER_HITS, true)
-    expect(getState().pickScopeEntity).toBe(VERT)
+    expect(getState().hoverLatched).toBe(false)
   })
 
   it('re-resolving the same hits does not churn state: a resting pointer must not rebuild the gizmos', () => {
@@ -150,23 +139,10 @@ describe('assemblyStore hover', () => {
     expect(listener).not.toHaveBeenCalled()
   })
 
-  it('the same hits under a changed Ctrl state do update the scope', () => {
+  it('leaving the viewport drops the hover', () => {
     getState().setHoverHits(CORNER_HITS, false)
-    getState().setHoverHits(CORNER_HITS, true)
-    expect(getState().pickScopeEntity).toBe(VERT)
-  })
-
-  it('releasing Ctrl over the same hits widens the scope again', () => {
-    getState().setHoverHits(CORNER_HITS, true)
-    getState().setHoverHits(CORNER_HITS, false)
-    expect(getState().pickScopeEntity).toBeNull()
-  })
-
-  it('leaving the viewport drops the hover and its scope', () => {
-    getState().setHoverHits(CORNER_HITS, true)
     getState().clearHover()
     expect(getState().hoverHits).toEqual([])
-    expect(getState().pickScopeEntity).toBeNull()
   })
 
   it('a re-solve drops the hover: its entity keys are positional and a rebuild renumbers them', () => {
@@ -211,9 +187,4 @@ describe('assemblyStore pickFromHitsOrCycle', () => {
     expect(getState().activePickCandidate()).toBeNull()
   })
 
-  it('honours the Ctrl+hover scope: a scoped corner click aims that entity only', () => {
-    getState().setHoverHits([{ entityKey: EDGE }], true)  // Ctrl+hover pins the edge
-    getState().pickFromHitsOrCycle(CORNER_HITS)
-    expect(getState().pickCandidates).toEqual([{ part: PART, anchor: 'a_e' }])
-  })
 })

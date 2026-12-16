@@ -87,11 +87,11 @@ describe('useAssemblySolve staleness', () => {
     h.list.mockResolvedValue([])
     h.solveAssemblyViaWorker.mockResolvedValue(null)
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
-    // manipulation/gizmoDrag/settlingOffsets/pickScopeEntity/hoverHits are
+    // manipulation/gizmoDrag/settlingOffsets/hoverHits/hoverLatched are
     // store-owned, so setSnapshot above does not reset them.
     useAssemblyStore.setState({
       manipulation: null, gizmoDrag: null, settlingOffsets: {},
-      pickScopeEntity: null, hoverHits: [], solveStatus: null,
+      hoverHits: [], hoverLatched: false, hoveredOrbKey: null, solveStatus: null,
     })
     setAssemblyCallbacks(null)
   })
@@ -227,8 +227,9 @@ describe('useAssemblySolve staleness', () => {
       s.dragPartTranslate([3, 0, 0])
       useAssemblyStore.setState({
         settlingOffsets: { p1: { ...IDENTITY_TRANSFORM, tx: 3 } },
-        pickScopeEntity: 'P|1|face|0',
         hoverHits: [{ entityKey: 'P|1|face|0' }],
+        hoverLatched: true,
+        hoveredOrbKey: 'P|a1',
       })
     })
     expect(useAssemblyStore.getState().manipulation).not.toBeNull()
@@ -239,8 +240,9 @@ describe('useAssemblySolve staleness', () => {
     expect(afterUndo.manipulation).toBeNull()
     expect(afterUndo.gizmoDrag).toBeNull()
     expect(afterUndo.settlingOffsets).toEqual({})
-    expect(afterUndo.pickScopeEntity).toBeNull()
     expect(afterUndo.hoverHits).toEqual([])
+    expect(afterUndo.hoverLatched).toBe(false)
+    expect(afterUndo.hoveredOrbKey).toBeNull()
 
     // Pointer-up on the restored doc must not commit the abandoned drag: the
     // store's endPartManipulation early-returns on a null manipulation.

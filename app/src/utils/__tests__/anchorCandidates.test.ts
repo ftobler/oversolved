@@ -89,15 +89,6 @@ describe('resolveCandidates', () => {
     expect(cands).toEqual([shared])
   })
 
-  it('the entity scope filter narrows the set to the hovered entity only', () => {
-    const cands = resolveCandidates(CORNER_HITS, REFS, CORNER_FACE[1])
-    expect(cands).toEqual([{ part: PART, anchor: 'a_f1' }])
-  })
-
-  it('scoping to an entity the cursor does not cover yields nothing', () => {
-    expect(resolveCandidates(CORNER_HITS, REFS, FREEFORM_FACE)).toEqual([])
-  })
-
   it('resolves an assembly built-in plane to the reserved assembly handle', () => {
     const cands = resolveCandidates([{ entityKey: assemblyBuiltinEntityKey(ASSEMBLY_TOP_ID) }], REFS)
     expect(cands).toEqual([{ part: ASSEMBLY_HANDLE, anchor: ASSEMBLY_TOP_ID }])

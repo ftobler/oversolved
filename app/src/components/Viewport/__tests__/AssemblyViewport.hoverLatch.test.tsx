@@ -1,0 +1,306 @@
+// Ctrl freezes the anchor orbs under the cursor so the cursor can travel onto
+// the one the user wants and click it. The freeze survives cursor moves but is
+// released by Ctrl up and by a lost keyup (window blur), because a frozen hover
+// must never outlive the Ctrl press that asked for it.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { useEffect } from 'react'
+import { render, fireEvent, act } from '@testing-library/react'
+import { FACE_LAYER_NAME } from '@/picking'
+
+const FACE_A = 'p1:body_0:face:1'
+const FACE_B = 'p1:body_0:face:2'
+const FACE_C = 'p1:body_0:face:3'
+const FACE_OTHER = 'p1:body_0:face:4'
+const REF_A = { part: 'p1', anchor: 'a1' }
+const REF_B = { part: 'p1', anchor: 'a2' }
+const REF_C = { part: 'p1', anchor: 'a3' }
+const REF_OTHER = { part: 'p1', anchor: 'a4' }
+
+const { pipeline, fakeGl, fakeCamera } = vi.hoisted(() => {
+  const canvas = {
+    width: 64,
+    height: 64,
+    getBoundingClientRect: () => ({ x: 0, y: 0, top: 0, left: 0, right: 64, bottom: 64, width: 64, height: 64, toJSON() { return {} } }),
+  }
+  // Treat world xy as CSS pixels on the 64 px canvas, so orb points below name
+  // the cursor position that lands on them.
+  const fakeCamera = {
+    matrixWorldInverse: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+    projectionMatrix: {
+      elements: [1 / 32, 0, 0, 0, 0, -1 / 32, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1],
+    },
+  }
+  return {
+    pipeline: {
+      resolveAllSync: vi.fn(() => [] as unknown[]),
+      isDirty: vi.fn(() => false),
+      isDisposed: () => false,
+    },
+    fakeGl: { domElement: canvas },
+    fakeCamera,
+  }
+})
+
+vi.mock('@react-three/fiber', () => ({
+  Canvas: ({ children, onCreated }: { children: unknown; onCreated?: (s: unknown) => void }) => {
+    useEffect(() => { onCreated?.({ gl: fakeGl, scene: {} }) }, [onCreated])
+    return children as React.ReactNode
+  },
+}))
+vi.mock('@react-three/drei', () => ({ Environment: () => null }))
+vi.mock('@/picking/IdPickingDriver', () => ({
+  // Named so react-hooks/rules-of-hooks sees a component, not a bare `default`.
+  default: function IdPickingDriverStub({ onReady }: { onReady?: (p: unknown) => void }) {
+    useEffect(() => { onReady?.(pipeline) }, [onReady])
+    return null
+  },
+}))
+vi.mock('@/components/Viewport/SceneController', () => ({
+  // Named so react-hooks/rules-of-hooks sees a component, not a bare `default`.
+  default: function SceneControllerStub({ cameraRef }: { cameraRef?: { current: unknown } }) {
+    useEffect(() => { if (cameraRef) cameraRef.current = fakeCamera }, [cameraRef])
+    return null
+  },
+}))
+vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTENSITY: 1 }))
+vi.mock('@/components/Viewport/IdDebugOverlay', () => ({ default: () => null }))
+vi.mock('@/components/misc/CubeGizmo', () => ({ CubeGizmoCanvas: () => null }))
+vi.mock('@/components/Viewport/assembly/AnchorGizmos', () => ({
+  default: ({ gizmos, hoveredKey }: { gizmos: { key: string }[]; hoveredKey?: string | null }) => (
+    <div
+      data-testid="anchor-orbs"
+      data-keys={gizmos.map(g => g.key).join(',')}
+      data-hovered={hoveredKey ?? ''}
+    />
+  ),
+}))
+vi.mock('@/components/Viewport/assembly/AssemblyPartMesh', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/assembly/AssemblyBuiltin', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/assembly/AssemblyPickLayers', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/assembly/AssemblySelectionHighlight', () => ({
+  default: ({ hovered }: { hovered: string | null }) => (
+    <div data-testid="brep-highlight" data-hovered={hovered ?? ''} />
+  ),
+}))
+vi.mock('@/components/Viewport/assembly/GizmoPickLayer', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/assembly/RollGuideGizmo', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => null }))
+
+import AssemblyViewport from '../AssemblyViewport'
+import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { installPointerEventStub } from '@/testing/pointerEventStub'
+
+installPointerEventStub('')
+
+// Deferred frames like the real scheduler: a queued readback resolves when the
+// test flushes the frame, so a later move gets its own schedule.
+let frames: Array<() => void> = []
+function flushFrames() {
+  const callbacks = frames
+  frames = []
+  for (const cb of callbacks) cb()
+}
+
+beforeEach(() => {
+  frames = []
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    frames.push(() => cb(0))
+    return frames.length
+  })
+  vi.stubGlobal('cancelAnimationFrame', () => {})
+  pipeline.resolveAllSync.mockReset()
+  pipeline.resolveAllSync.mockImplementation(() => [])
+  pipeline.isDirty.mockReset()
+  pipeline.isDirty.mockImplementation(() => false)
+  const store = useAssemblyStore.getState()
+  store.setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
+  store.setActiveMateField(null)
+  store.clearHover()
+  store.setHoveredEntity(null)
+  store.clearSelection()
+  useAssemblyStore.setState({
+    entityMateRefs: {
+      [FACE_A]: [REF_A],
+      [FACE_B]: [REF_B],
+      [FACE_C]: [REF_C],
+      [FACE_OTHER]: [REF_OTHER],
+    },
+    anchors: {
+      p1: {
+        a1: { kind: 'plane', point: [10, 10, 0], axis: [0, 0, 1] },
+        a2: { kind: 'plane', point: [50, 10, 0], axis: [0, 0, 1] },
+        a3: { kind: 'plane', point: [50, 50, 0], axis: [0, 0, 1] },
+        a4: { kind: 'plane', point: [10, 50, 0], axis: [0, 0, 1] },
+      },
+    },
+  })
+})
+
+const THREE_HITS = [
+  { layer: FACE_LAYER_NAME, entityKey: FACE_A },
+  { layer: FACE_LAYER_NAME, entityKey: FACE_B },
+  { layer: FACE_LAYER_NAME, entityKey: FACE_C },
+]
+
+function move(container: HTMLElement, ctrlKey = false, clientX = 32, clientY = 32) {
+  const root = container.firstElementChild as HTMLElement
+  act(() => {
+    fireEvent.pointerMove(root, { clientX, clientY, buttons: 0, ctrlKey })
+    flushFrames()
+  })
+}
+
+function hits(hitList: { layer: string; entityKey: string }[]) {
+  pipeline.resolveAllSync.mockImplementation(() => hitList)
+}
+
+function armRef() {
+  act(() => { useAssemblyStore.getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' }) })
+}
+
+function orbs(container: HTMLElement): HTMLElement | null {
+  return container.querySelector('[data-testid="anchor-orbs"]')
+}
+
+function ctrlKey(type: 'keydown' | 'keyup') {
+  act(() => {
+    if (type === 'keydown') fireEvent.keyDown(window, { key: 'Control' })
+    else fireEvent.keyUp(window, { key: 'Control' })
+  })
+}
+
+describe('AssemblyViewport Ctrl hover latch', () => {
+  it('Ctrl keydown with three orbs drawn keeps three, not one', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+
+    ctrlKey('keydown')
+
+    expect(useAssemblyStore.getState().hoverLatched).toBe(true)
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+  })
+
+  it('a move away while Ctrl is held keeps the frozen orbs', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    ctrlKey('keydown')
+
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+    move(container, true)
+
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+    expect(useAssemblyStore.getState().hoverHits.map(h => h.entityKey)).toEqual([FACE_A, FACE_B, FACE_C])
+  })
+
+  it('Ctrl keyup then a move re-resolves the hover', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    ctrlKey('keydown')
+
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+    ctrlKey('keyup')
+    expect(useAssemblyStore.getState().hoverLatched).toBe(false)
+    move(container)
+
+    expect(useAssemblyStore.getState().hoveredEntity).toBe(FACE_OTHER)
+    expect(orbs(container)?.dataset.keys).toBe('p1|a4')
+  })
+
+  it('window blur unlatches a hover whose Ctrl keyup was lost', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    ctrlKey('keydown')
+    expect(useAssemblyStore.getState().hoverLatched).toBe(true)
+
+    act(() => { window.dispatchEvent(new Event('blur')) })
+    expect(useAssemblyStore.getState().hoverLatched).toBe(false)
+
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+    move(container)
+    expect(orbs(container)?.dataset.keys).toBe('p1|a4')
+  })
+
+  it('moving onto an orb while latched highlights it with no readback', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    ctrlKey('keydown')
+    const readsBefore = pipeline.resolveAllSync.mock.calls.length
+
+    move(container, true, 50, 10)
+
+    expect(useAssemblyStore.getState().hoveredOrbKey).toBe('p1|a2')
+    expect(orbs(container)?.dataset.hovered).toBe('p1|a2')
+    expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
+  })
+
+  it('Ctrl+click on a latched orb aims that reference without a readback', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    ctrlKey('keydown')
+    const readsBefore = pipeline.resolveAllSync.mock.calls.length
+    const root = container.firstElementChild as HTMLElement
+
+    act(() => {
+      fireEvent.pointerDown(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 10, ctrlKey: true,
+      })
+    })
+
+    const store = useAssemblyStore.getState()
+    expect(store.pickCandidates.map(c => c.anchor)).toEqual(['a1', 'a2', 'a3'])
+    expect(store.pickIndex).toBe(1)
+    expect(store.activePickCandidate()).toEqual(REF_B)
+    expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
+  })
+
+  it('Ctrl+click off every orb while latched falls through to the pixel candidates', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    ctrlKey('keydown')
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+    const readsBefore = pipeline.resolveAllSync.mock.calls.length
+    const root = container.firstElementChild as HTMLElement
+
+    act(() => {
+      fireEvent.pointerDown(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 32, clientY: 32, ctrlKey: true,
+      })
+    })
+
+    expect(useAssemblyStore.getState().activePickCandidate()).toEqual(REF_OTHER)
+    expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore + 1)
+  })
+
+  it('a readback queued before Ctrl latched cannot replace the frozen hover', () => {
+    hits(THREE_HITS)
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    const root = container.firstElementChild as HTMLElement
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+
+    act(() => { fireEvent.pointerMove(root, { clientX: 32, clientY: 32, buttons: 0 }) })
+    ctrlKey('keydown')
+    act(() => { flushFrames() })
+
+    const store = useAssemblyStore.getState()
+    expect(store.hoverHits.map(h => h.entityKey)).toEqual([FACE_A, FACE_B, FACE_C])
+    expect(store.hoveredEntity).toBe(FACE_A)
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
+  })
+})

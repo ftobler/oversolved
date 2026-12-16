@@ -130,8 +130,9 @@ describe('assembly owned state reset on doc swap', () => {
       settlingOffsets: { pA: { ...IDENTITY_TRANSFORM, tx: 3 } },
       pickCandidates: [{ part: ASSEMBLY_HANDLE, anchor: 'AssemblyTop' }],
       pickIndex: 0,
-      pickScopeEntity: 'P|1|face|0',
       hoverHits: [{ entityKey: 'P|1|face|0' }],
+      hoverLatched: true,
+      hoveredOrbKey: 'P|a1',
       entitySelection: new Set(['P|1|face|0']),
       hoveredEntity: 'P|1|face|0',
       subject: { kind: 'part', handle: 'pA' },
@@ -153,8 +154,9 @@ describe('assembly owned state reset on doc swap', () => {
     expect(reset.settlingOffsets).toEqual({})
     expect(reset.pickCandidates).toEqual([])
     expect(reset.pickIndex).toBe(-1)
-    expect(reset.pickScopeEntity).toBeNull()
     expect(reset.hoverHits).toEqual([])
+    expect(reset.hoverLatched).toBe(false)
+    expect(reset.hoveredOrbKey).toBeNull()
     expect(reset.entitySelection.size).toBe(0)
     expect(reset.hoveredEntity).toBeNull()
     expect(reset.subject).toBeNull()

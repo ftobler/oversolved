@@ -143,7 +143,7 @@ describe('AssemblyViewport aiming hover highlight', () => {
     expect(orbs(container)?.dataset.keys).toBe('')
   })
 
-  it('follows the Ctrl-scoped entity, keeping highlight and orbs on one entity', () => {
+  it('Ctrl latches the hovered orbs in place and keeps both entities drawn', () => {
     hits([
       { layer: FACE_LAYER_NAME, entityKey: FACE },
       { layer: FACE_LAYER_NAME, entityKey: OTHER_FACE },
@@ -153,10 +153,10 @@ describe('AssemblyViewport aiming hover highlight', () => {
     move(container, true)
 
     const store = useAssemblyStore.getState()
-    expect(store.pickScopeEntity).toBe(FACE)
-    expect(store.hoveredEntity).toBe(store.pickScopeEntity)
+    expect(store.hoverLatched).toBe(true)
+    expect(store.hoveredEntity).toBe(FACE)
     expect(highlight(container)?.dataset.hovered).toBe(FACE)
-    expect(orbs(container)?.dataset.keys).toBe('p1|a1')
+    expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2')
   })
 
   it('keeps a gizmo handle in front from lighting up the entity behind it', () => {
@@ -186,7 +186,7 @@ describe('AssemblyViewport aiming hover highlight', () => {
     const store = useAssemblyStore.getState()
     expect(store.hoveredEntity).toBeNull()
     expect(store.hoverHits).toEqual([])
-    expect(store.pickScopeEntity).toBeNull()
+    expect(store.hoverLatched).toBe(false)
     expect(highlight(container)?.dataset.hovered).toBe('')
     expect(orbs(container)?.dataset.keys).toBe('')
   })
