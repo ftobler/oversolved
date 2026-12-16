@@ -71,15 +71,19 @@ describe.skipIf(!oc || !solveBytes)('extrude feature (real OCC + Rust solver): c
     if (mesh) assertMeshBbox(mesh, [0, 10], [0, 10], [5, 10])
   })
 
-  it('cut extrude with no prior body succeeds without crash', () => {
-    // Cut extrude with no prior body must succeed.
+  it('cut extrude with no prior body fails and names operation: new', () => {
+    // A cut removes material from an existing part; with no part at all the
+    // feature fails instead of silently succeeding as a no-op.
     const result = h.run({
       features: [
         rectSketchSk('sk1', 6, 6, '@builtin_plane_front'),
         extrudeSpec('sk1', 'ex1', { distance: 5, operation: 'cut' }),
       ],
     })
-    expect(h.res(result, 'ex1').status).toBe('ok')
+    const ex1 = h.res(result, 'ex1')
+    expect(ex1.status).toBe('exception')
+    expect(String(ex1.exception)).toContain('cut has no existing part to cut into')
+    expect(String(ex1.exception)).toContain('use operation: new to create one')
     expect(result.bodies).not.toHaveProperty('body_ex1')
   })
 

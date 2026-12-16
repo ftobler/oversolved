@@ -309,17 +309,19 @@ existing part: with no `merge_target` every part is a candidate and it fuses
 the first one the profile reaches, warning about any other part it also
 reaches. A profile that reaches no part at all fails the feature (`add does not
 merge with any existing part`), so the first extrusion of a part uses `new`.
-`cut` removes material from the part it reaches. With no `merge_target` it
-reaches every part, and one it consumes entirely is removed from the part. That
-deletion is silent when other parts remain; the warning names the consumed
-part only when `merge_target` aimed at it, or when the cut leaves no part at
-all.
+`cut` removes material from the part it reaches. A cut also needs an existing
+part: with no part in the document it fails the feature (`cut has no existing
+part to cut into`), so only `new` starts a part and a cut follows one. With no
+`merge_target` a cut reaches every part, and one it consumes entirely is
+removed from the part. That deletion is silent when other parts remain; the
+warning names the consumed part only when `merge_target` aimed at it, or when
+the cut leaves no part at all.
 
 A part saved before this rule whose first extrusion is `add` (or omits
-`operation`, which reads as `add`) rebuilds red until that feature is switched
-to `new` or its profile is moved onto an existing part. There is no automatic
-migration: deciding which extrusion was meant to start the part needs the
-document's intent, not a field value.
+`operation`, which reads as `add`) or `cut` rebuilds red until that feature is
+switched to `new` or its profile is moved onto an existing part. There is no
+automatic migration: deciding which extrusion was meant to start the part
+needs the document's intent, not a field value.
 
 `up_to` trims the extrude at the picked element instead of at `distance`. A
 query target that does not resolve or meets several elements, or an up_to with

@@ -103,7 +103,9 @@ describe('up-to termination on both extrude rows', () => {
 
   it('keeps the add-time solve failure on the add row only', () => {
     expect(mutationInfoOf('add_extrude').note).toContain('add does not merge with any existing part')
+    expect(mutationInfoOf('add_extrude').note).toContain('cut has no existing part to cut into')
     expect(mutationInfoOf('set_extrude_field').note).not.toContain('add does not merge with any existing part')
+    expect(mutationInfoOf('set_extrude_field').note).not.toContain('cut has no existing part to cut into')
   })
 
   it('offers both fields inline on add_extrude', () => {

@@ -13,21 +13,39 @@ const oc = null as unknown as OccModule
 const toolShape = null as unknown as OccShape
 
 describe('applyPartOperation OCC-free branches', () => {
-  it('cut against an empty store with no target succeeds as a no-op', () => {
-    const result = applyPartOperation(oc, new DisposeScope(), new HandleTable(), {
-      toolShape,
-      partStore: {},
-      operation: 'cut',
-      mergeTarget: null,
-      partId: 'body_f',
-      featureId: 'featF',
-      sketchId: 'skF',
-      opName: 'extrude',
-    })
-    // body_ids is explicitly empty, not absent: `body_id` names the body this
-    // feature WOULD have minted, and a consumer reading `body_ids ?? [body_id]`
-    // must not chase it.
-    expect(result).toEqual({ status: 'ok', body_id: 'body_f', operation: 'cut', body_ids: [] })
+  it('cut against an empty store with no target throws', () => {
+    // A cut removes material from an existing part; with no part at all there
+    // is nothing to cut into, so the feature is a named rebuild error. Neither
+    // handle is touched.
+    expect(() =>
+      applyPartOperation(oc, new DisposeScope(), new HandleTable(), {
+        toolShape,
+        partStore: {},
+        operation: 'cut',
+        mergeTarget: null,
+        partId: 'body_f',
+        featureId: 'featF',
+        sketchId: 'skF',
+        opName: 'extrude',
+      }),
+    ).toThrow(/extrude: cut has no existing part to cut into; .*use operation: new to create one/)
+  })
+
+  it('cut against an empty store with a merge target keeps the unknown-target refusal', () => {
+    // An explicit target is resolved before the empty-store rule, so it still
+    // names the missing part instead of the missing store.
+    expect(() =>
+      applyPartOperation(oc, new DisposeScope(), new HandleTable(), {
+        toolShape,
+        partStore: {},
+        operation: 'cut',
+        mergeTarget: 'body_t',
+        partId: 'body_f',
+        featureId: 'featF',
+        sketchId: 'skF',
+        opName: 'extrude',
+      }),
+    ).toThrow(/extrude: merge target 'body_t' not found/)
   })
 
   it('cut with an unknown merge target throws', () => {

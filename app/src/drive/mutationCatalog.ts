@@ -1141,7 +1141,9 @@ const SWEEP_INLINE_NOTE =
 const EXTRUDE_ADD_NOTE =
   'An `add` extends an existing part: with no `merge_target` it fuses the first part its profile reaches, and ' +
   'a profile that reaches none fails the feature (`add does not merge with any existing part`). Start a new ' +
-  'part with `operation: new`. An add that fuses one part and also reaches another reports the untouched ' +
+  'part with `operation: new`. A `cut` also needs an existing part: with no part in the document it fails ' +
+  'the feature (`cut has no existing part to cut into`), so only `new` starts a part. An add that fuses one ' +
+  'part and also reaches another reports the untouched ' +
   'part in `solver_warning`. An `add` that changes nothing (tool wholly inside or outside the part), or a ' +
   '`cut` that removes no material, ' +
   'reports `extrude: operation produced no geometry change` in `solver_warning`. A wholly-outside cut instead ' +
