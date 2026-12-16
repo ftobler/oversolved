@@ -135,12 +135,13 @@ describe('body pattern count fields honour parse: \'int\'', () => {
     return input
   }
 
-  it('rejects a fractional Count and reverts to the stored value', () => {
+  it('rejects a fractional Count and keeps the refused draft on blur', () => {
     const onMutation = vi.fn()
     renderEditor(makeFeature(), onMutation)
     const input = typeAndBlur('Count, pieces', '2.5')
     expect(onMutation).not.toHaveBeenCalled()
-    expect(input.value).toBe('2')
+    expect(input.value).toBe('2.5')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
   })
 
   it('rejects an expression evaluating to a fraction', () => {
