@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import { MateEditor } from '@/components/layout/MateEditor'
-import type { MateResult } from '@/kernel/solveAssembly'
+import type { AssemblySolveStatus, MateResult } from '@/kernel/solveAssembly'
 import type { MateFeatureDef } from '@/types/cad'
 
 function mate(): MateFeatureDef {
@@ -16,11 +16,14 @@ function mate(): MateFeatureDef {
 }
 
 function renderEditor(result?: MateResult) {
+  const status: AssemblySolveStatus | undefined = result
+    ? { verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: { m1: result }, parts: {} }
+    : undefined
   render(
     <MateEditor
       featureId="m1"
       mate={mate()}
-      result={result}
+      status={status}
       activeField={null}
       labelFor={handle => (handle === 'h1' ? 'Bracket' : 'Base')}
       kindOf={() => 'plane'}
