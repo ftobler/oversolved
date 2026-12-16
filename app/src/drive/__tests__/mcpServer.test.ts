@@ -70,7 +70,7 @@ describe('createMcpServer', () => {
     // The frame sentence is generated from BUILTIN_PLANES, so compare the
     // served text with the generator rather than a hand-typed copy.
     expect(instructions).toContain(worldFrameSentence())
-    // The face-frame sentence is generated from normalToFrame for the same
+    // The face-frame sentence is generated from sketchFrameAxes for the same
     // reason: the six axis normals live in the code that computes them.
     expect(instructions).toContain(faceFrameSentence())
     // The add_plane mode frames are served as one sentence whose mode list is

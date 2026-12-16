@@ -119,6 +119,7 @@ mod tests {
             HelixDirection,
             PlaneMode,
             PlaneAxis,
+            FrameRule,
             Handles,
             SheetView,
             SheetLengthRef,

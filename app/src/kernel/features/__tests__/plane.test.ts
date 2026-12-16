@@ -230,6 +230,26 @@ describe('solvePlane', () => {
     close(res.plane.normal, [0, -1, 0])
   })
 
+  it('keeps a legacy-stamped on_face plane primary old and stores its world-up frame', () => {
+    const repo = new Repository()
+    repo.register('f1', { centroid: [1, 1, 1], normal: [0, 0, 1], type: 'face' })
+    const feature = {
+      id: 'pl1', kind: 'plane',
+      definition: { mode: 'on_face', face: '@f1' },
+      frame_rule: 'legacy',
+    }
+    const res = run(repo, feature)
+    close(res.plane.origin, [1, 1, 1])
+    close(res.plane.x_axis, [0, 1, 0])
+    close(res.plane.y_axis, [-1, 0, 0])
+    const element = repo.elements.get('pl1') as Record<string, unknown>
+    close(element.x_axis as number[], [0, 1, 0])
+    close(element.y_axis as number[], [-1, 0, 0])
+    const up = element.world_up_frame as { x_axis: number[]; y_axis: number[] }
+    close(up.x_axis, [1, 0, 0])
+    close(up.y_axis, [0, 1, 0])
+  })
+
   it('on_face places the frame at the face centroid with the face normal', () => {
     const repo = new Repository()
     repo.register('f1', { centroid: [1, 1, 1], normal: [0, 0, 1], type: 'face' })

@@ -187,6 +187,21 @@ describe('frameConflicts', () => {
     expect(notes[0].text).toContain('0.25 in')
   })
 
+  it('ignores the expected axes difference between frame rules, still comparing origins', () => {
+    const doc = pairDoc()
+    ;(doc.features![1] as { frame_rule?: string }).frame_rule = 'legacy'
+    expect(frameConflicts(doc, {
+      sk8: frame([1, 2, 3]),
+      sk9: frame([1, 2, 3], { x_axis: [0, 1, 0], y_axis: [-1, 0, 0] }),
+    })).toEqual([])
+    const moved = frameConflicts(doc, {
+      sk8: frame([1, 2, 3]),
+      sk9: frame([1.5, 2, 3], { x_axis: [0, 1, 0], y_axis: [-1, 0, 0] }),
+    })
+    expect(moved).toHaveLength(1)
+    expect(moved[0].text).toContain('their resolved origins differ by 0.5 mm')
+  })
+
   it('skips a sketch whose solve produced no frame', () => {
     expect(frameConflicts(pairDoc(), { sk8: frame([0, 0, 0]) })).toEqual([])
   })

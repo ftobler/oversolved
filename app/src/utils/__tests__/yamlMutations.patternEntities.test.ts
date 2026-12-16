@@ -218,6 +218,19 @@ describe('pattern_entities document write', () => {
     expect(sk(doc).entities).toHaveLength(4)
   })
 
+  it('refuses a copy between sketches with different frame rules on one plane', () => {
+    const legacy: SketchFeature = {
+      id: 'sk2', kind: 'sketch', plane: '@builtin_plane_front',
+      frame_rule: 'legacy', entities: [], initial: {}, constraints: [],
+    }
+    const doc = sketchDoc(rectBlocks(), {}, [legacy])
+    const before = copy(doc)
+    applyPatternEntities(doc, step({ sourceIds: ['b'], mode: 'copy', targetFeatureId: 'sk2' }))
+    expect(doc).toEqual(before)
+    expect(violation(doc, { sourceIds: ['b'], mode: 'copy', targetFeatureId: 'sk2' })?.message)
+      .toContain('different frame rules')
+  })
+
   it('refuses a cross-plane copy, and every refused step writes nothing', () => {
     const top: SketchFeature = { id: 'sk2', kind: 'sketch', plane: '@builtin_plane_top', entities: [], initial: {}, constraints: [] }
     const doc = sketchDoc(rectBlocks(), {}, [top])

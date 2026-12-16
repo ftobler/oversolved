@@ -46,6 +46,20 @@ describe('BUILTIN_PLANE_ROTATIONS', () => {
   })
 })
 
+describe('BUILTIN_PLANES canonical frames', () => {
+  it('pins the three builtin frames bit-identically', () => {
+    expect(BUILTIN_PLANES.builtin_plane_front).toEqual({
+      origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1], type: 'plane',
+    })
+    expect(BUILTIN_PLANES.builtin_plane_top).toEqual({
+      origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 0, -1], normal: [0, 1, 0], type: 'plane',
+    })
+    expect(BUILTIN_PLANES.builtin_plane_right).toEqual({
+      origin: [0, 0, 0], x_axis: [0, 0, -1], y_axis: [0, 1, 0], normal: [1, 0, 0], type: 'plane',
+    })
+  })
+})
+
 describe('DEFAULT_PLANE_SIZE', () => {
   it('is the shared quad edge length', () => {
     expect(DEFAULT_PLANE_SIZE).toBe(100)

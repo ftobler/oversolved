@@ -3,6 +3,7 @@ import {
   emptyBrepDiff,
   projectWorldToFrame,
   normalToFrame,
+  sketchFrameAxes,
   frameFromPlaneTransform,
   frameToPlaneTransform,
   type Frame3D,
@@ -46,10 +47,86 @@ describe('normalToFrame', () => {
     })
   }
 
+  it('keeps its pre-world-up axes for non-sketch callers', () => {
+    expect(normalToFrame([0, 0, 1])).toEqual({ x_axis: [0, 1, 0], y_axis: [-1, 0, 0] })
+    expect(normalToFrame([1, 0, 0])).toEqual({ x_axis: [0, -1, 0], y_axis: [0, 0, -1] })
+  })
+
   it('falls back to x_axis=[1,0,0] when the normal is degenerate (zero vector)', () => {
     // A zero normal makes every cross product vanish (mag <= 1e-12), so the
     // defensive else branch supplies a deterministic x_axis rather than NaNs.
     expect(normalToFrame([0, 0, 0])).toEqual({ x_axis: [1, 0, 0], y_axis: [0, 0, 0] })
+  })
+})
+
+
+describe('sketchFrameAxes', () => {
+  const cross = (a: number[], b: number[]) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
+  const normals: Array<[string, [number, number, number]]> = [
+    ['+X', [1, 0, 0]],
+    ['-X', [-1, 0, 0]],
+    ['+Z', [0, 0, 1]],
+    ['-Z', [0, 0, -1]],
+    ['30 degree tilted wall', [0, Math.sin(Math.PI / 6), Math.cos(Math.PI / 6)]],
+    ['+Y', [0, 1, 0]],
+    ['-Y', [0, -1, 0]],
+    ['near horizontal', [0.15, 0.96, 0.25]],
+  ]
+
+  for (const [label, raw] of normals) {
+    it(`gives unit, orthogonal, right-handed axes for ${label}`, () => {
+      const len = Math.hypot(...raw)
+      const n = raw.map(v => v / len) as [number, number, number]
+      const { x_axis, y_axis } = sketchFrameAxes(n)
+      expect(dot(x_axis, x_axis)).toBeCloseTo(1, 12)
+      expect(dot(y_axis, y_axis)).toBeCloseTo(1, 12)
+      expect(dot(x_axis, y_axis)).toBeCloseTo(0, 12)
+      expect(dot(x_axis, n)).toBeCloseTo(0, 12)
+      expect(dot(y_axis, n)).toBeCloseTo(0, 12)
+      const handed = cross(x_axis, y_axis)
+      for (let i = 0; i < 3; i++) expect(handed[i]).toBeCloseTo(n[i], 12)
+    })
+  }
+
+  it('keeps local y pointing world up for every non-horizontal plane', () => {
+    for (const [label, raw] of normals) {
+      if (Math.abs(raw[1]) >= 0.9) continue
+      const len = Math.hypot(...raw)
+      const n = raw.map(v => v / len) as [number, number, number]
+      const { y_axis } = sketchFrameAxes(n)
+      expect(dot(y_axis, [0, 1, 0]), label).toBeGreaterThan(0)
+    }
+  })
+
+  it('matches the builtin Top convention for +Y and the flipped Top for -Y', () => {
+    expect(sketchFrameAxes([0, 1, 0])).toEqual({
+      x_axis: [1, 0, 0],
+      y_axis: [0, 0, -1],
+    })
+    expect(sketchFrameAxes([0, -1, 0])).toEqual({
+      x_axis: [1, 0, 0],
+      y_axis: [0, 0, 1],
+    })
+  })
+
+  it('matches the builtin Right and Front frames on their normals', () => {
+    expect(sketchFrameAxes([1, 0, 0])).toEqual({
+      x_axis: [0, 0, -1],
+      y_axis: [0, 1, 0],
+    })
+    expect(sketchFrameAxes([0, 0, 1])).toEqual({
+      x_axis: [1, 0, 0],
+      y_axis: [0, 1, 0],
+    })
+  })
+
+  it('keeps the old normalToFrame axes under the legacy rule', () => {
+    expect(sketchFrameAxes([1, 0, 0], 'legacy')).toEqual(normalToFrame([1, 0, 0]))
+    expect(sketchFrameAxes([0, 0, 1], 'legacy')).toEqual(normalToFrame([0, 0, 1]))
   })
 })
 

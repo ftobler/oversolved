@@ -99,7 +99,9 @@ describe.skipIf(!oc || !solveBytes)('solvePlane mid_plane over body faces (real 
     expect(h.res(result, 'exMid').status).toBe('ok')
     const mesh = h.part(result, 'body_exMid').mesh as Record<string, unknown> | undefined
     expect(mesh).toBeDefined()
-    if (mesh) assertMeshBbox(mesh, [1, 5], [6, 10], [10, 15])
+    // The world-up frame gives the -Z mid plane x=-X and y=+Y, so the 4x4
+    // rectangle sits at y 10..14 from the face centroid's y=10 origin.
+    if (mesh) assertMeshBbox(mesh, [1, 5], [10, 14], [10, 15])
   }, 240_000)
 
   it('follows an extrude depth edit on the same document, keeping its stored refs', () => {

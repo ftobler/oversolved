@@ -12,7 +12,7 @@
 
 import { withTransientScope, type DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccOrientedShape, OccSubShape } from './occTypes'
-import type { Frame3D } from '../types3d'
+import { sketchFrameAxes, type Frame3D, type FrameRule } from '../types3d'
 import { faceCentroid, faceSurfaceTypeAndNormal } from './primitives'
 import { faceSortKey, compareFaceSortKeys } from './shapes'
 import { swallowUnlessTrap } from '../errors'
@@ -84,30 +84,35 @@ export function computeFacePlane(oc: OccModule, scope: DisposeScope, face: OccSh
 }
 
 /**
- * Frame3D suitable for a datum plane on a face: outward normal + centroid origin.
- * Unlike computeFacePlane (which returns the raw surface frame for pcurve loops),
- * this flips the normal when the face is REVERSED and uses the face centroid as
- * the origin so a sketch on this datum plane faces away from the solid.
+ * Frame3D suitable for a datum plane or sketch on a face: outward normal +
+ * centroid origin. Unlike computeFacePlane (which returns the raw surface frame
+ * for pcurve loops), this flips the normal when the face is REVERSED, then
+ * takes the in-plane axes from the world-up sketch frame rule on that outward
+ * normal so the OCC surface axes (and their reversed swap) cannot leak into a
+ * sketch. The legacy rule keeps the old raw surface axes for a saved sketch.
  */
 export function computeFaceDatumFrame(
   oc: OccModule,
   scope: DisposeScope,
   face: OccShape,
+  rule: FrameRule = 'world-up',
 ): Frame3D {
   const raw = computeFacePlane(oc, scope, face)
   const reversed =
     (face as OccOrientedShape).Orientation_1().value ===
     oc.TopAbs_Orientation.TopAbs_REVERSED.value
   const centroid = faceCentroid(oc, scope, face)
-  if (!reversed) {
-    return { origin: centroid, x_axis: raw.x_axis, y_axis: raw.y_axis, normal: raw.normal }
+  const normal = (reversed
+    ? raw.normal.map((n) => -n)
+    : raw.normal) as [number, number, number]
+  if (rule === 'legacy') {
+    if (!reversed) {
+      return { origin: centroid, x_axis: raw.x_axis, y_axis: raw.y_axis, normal }
+    }
+    return { origin: centroid, x_axis: raw.y_axis, y_axis: raw.x_axis, normal }
   }
-  return {
-    origin: centroid,
-    x_axis: raw.y_axis,
-    y_axis: raw.x_axis,
-    normal: raw.normal.map((n) => -n) as [number, number, number],
-  }
+  const { x_axis, y_axis } = sketchFrameAxes(normal, rule)
+  return { origin: centroid, x_axis, y_axis, normal }
 }
 
 /** (outer wire, hole wires) of a face (mirrors `_collect_face_wires`). */

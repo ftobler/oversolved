@@ -178,14 +178,16 @@ export function frameConflicts(
   frames: FeatureFrameMap,
 ): FeatureNote[] {
   if (!doc) return []
-  const groups = new Map<string, { id: string; plane: string }[]>()
+  const groups = new Map<string, { id: string; plane: string; legacy: boolean }[]>()
   for (const feature of doc.features ?? []) {
     if (feature.kind !== 'sketch') continue
     const id = String(feature.id ?? '')
     const plane = typeof feature.plane === 'string' ? feature.plane : ''
     if (id === '' || plane === '' || frames[id] === undefined) continue
-    const key = planeKey(plane)
-    groups.set(key, [...(groups.get(key) ?? []), { id, plane }])
+    groups.set(planeKey(plane), [
+      ...(groups.get(planeKey(plane)) ?? []),
+      { id, plane, legacy: feature.frame_rule === 'legacy' },
+    ])
   }
   const unit = LENGTH_UNIT_LABEL[lengthUnitOf(doc.length_unit)]
   const notes: FeatureNote[] = []
@@ -200,8 +202,13 @@ export function frameConflicts(
         frame.origin[1] - firstFrame.origin[1],
         frame.origin[2] - firstFrame.origin[2],
       ))
-      const turned = axesMoved(firstFrame.x_axis, frame.x_axis)
+      // A legacy-stamped sketch keeps the old axes by design, so a legacy and
+      // a current sketch on one query have expected differing axes; their
+      // origins still must agree when a feature between them moved the face.
+      const turned = sketch.legacy === first.legacy && (
+        axesMoved(firstFrame.x_axis, frame.x_axis)
         || axesMoved(firstFrame.y_axis, frame.y_axis)
+      )
       if (distance === 0 && !turned) continue
       const what = distance !== 0
         ? `their resolved origins differ by ${distance} ${unit}`

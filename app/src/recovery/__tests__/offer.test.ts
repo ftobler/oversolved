@@ -55,7 +55,7 @@ describe('findRecoveryOffer', () => {
 
   it('declines when a current-stamped journal matches an older stored document', async () => {
     // The live editor stamps its loaded doc current, so its journal carries
-    // version 11 while the unsaved stored text still reads version 1. Both
+    // the current version while the unsaved stored text still reads version 1. Both
     // sides normalize through the loader and stamp before hashing.
     const stored = makeDoc(makeSketch('sk1'))
     const live = { ...structuredClone(stored), version: CURRENT_DOC_VERSION }

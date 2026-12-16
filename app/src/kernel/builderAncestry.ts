@@ -13,7 +13,7 @@ import {
   classifiersOfQuery,
 } from './query'
 import type { Repository } from './query'
-import { normalToFrame } from './types3d'
+import { sketchFrameAxes } from './types3d'
 import type { PartSolid, FeatureCheckpoint } from './types3d'
 import type { TessMesh } from './occ/tessellation'
 import type { BuildDeps } from './builderTypes'
@@ -62,7 +62,7 @@ function _registerBrepFaceAncestry(globalRepo: Repository, part: PartSolid, mesh
     } else if (part.profile_queries.length) {
       ancestorIds.push(...part.profile_queries)
     }
-    const { x_axis, y_axis } = normalToFrame(normal)
+    const { x_axis, y_axis } = sketchFrameAxes(normal as [number, number, number])
     const axis = faceInfo.axis ?? undefined
     // The analytic frame the mesh already read from OCC: a curved face's true
     // axis line and radius. A flat face keeps `origin: centroid`, because any

@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // The real-kernel half of the frame report: a sketch on a face takes the face's
-// centroid as origin and the normalToFrame axes, and an add_plane feature
+// centroid as origin and the world-up face axes, and an add_plane feature
 // reports the frame it built. The helper's filtering and rounding are pinned
 // without a kernel in featureFrames.test.ts.
 
@@ -28,7 +28,7 @@ function emptyDoc(): PartDoc {
 }
 const ready = oc && solveBytes
 describe.skipIf(!ready)('feature frames (real OCC + Rust solver)', () => {
-  it('reports a sketch on a +Y face at the face centroid with the normalToFrame axes', async () => {
+  it('reports a sketch on a +Y face at the face centroid with the world-up face axes', async () => {
     const box = MUTATION_EXAMPLES.find(entry => entry.name === 'box')!
     const built = await runHeadless({ doc: emptyDoc(), steps: box.steps })
     expect(built.ok).toBe(true)
@@ -62,9 +62,9 @@ describe.skipIf(!ready)('feature frames (real OCC + Rust solver)', () => {
     })
   }, 120_000)
 
-  it('reports a sketch on a +Z face with x->+Y, the frame the sketch uses', async () => {
-    // Built on Front so its topside is +Z: this is the case the practice runs
-    // hit, and the axes are a quarter turn against the Front plane's own.
+  it('reports a sketch on a +Z face with the Front frame, local y world +Y', async () => {
+    // Built on Front so its topside is +Z: the face sketch now reads upright
+    // and matches the built-in Front frame instead of a quarter turn from it.
     const built = await runHeadless({
       doc: emptyDoc(),
       steps: [
@@ -89,8 +89,8 @@ describe.skipIf(!ready)('feature frames (real OCC + Rust solver)', () => {
     expect(onFace.ok).toBe(true)
     expect(onFace.frames!.sk2).toEqual({
       origin: [20, 15, 10],
-      x_axis: [0, 1, 0],
-      y_axis: [-1, 0, 0],
+      x_axis: [1, 0, 0],
+      y_axis: [0, 1, 0],
       normal: [0, 0, 1],
     })
   }, 120_000)

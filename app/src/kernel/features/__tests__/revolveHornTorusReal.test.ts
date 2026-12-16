@@ -20,6 +20,7 @@ import { volumeOf } from '../../occ/booleans'
 import { shapeIsValid } from '../../occ/cleanup/guard'
 import { faceArea, faceSurfaceType } from '../../occ/primitives'
 import { revolveProfileWithLineage } from '../../occ/prismLineage'
+import { loadPartDoc } from '@/persistence/docSchema'
 import type { BuildResponse } from '../../builder'
 import type { OccShape } from '../../occ/occTypes'
 import type { PartSolid } from '../../types3d'
@@ -45,7 +46,11 @@ const HORN_VOLUME = (Math.PI / 2) * (13.5 - 5 / 48 + Math.PI / 32)
 const FILLET_AREA = 0.5 * (Math.PI / 2) * (Math.PI / 4 - 0.5)
 
 function clone(): Dict {
-  return JSON.parse(JSON.stringify(fixture)) as Dict
+  // The fixture is a version-9 report document: open it through the loader so
+  // its face sketches get the legacy frame stamp they were authored under.
+  const loaded = loadPartDoc(JSON.parse(JSON.stringify(fixture)))
+  if (!loaded.ok) throw new Error(`fixture refused: ${loaded.error.field} ${loaded.error.message}`)
+  return loaded.doc as Dict
 }
 
 function newVariant(): Dict {

@@ -9,8 +9,8 @@
 import type { Repository } from '../query'
 import { getPoint3d } from '../query'
 import { BUILTIN_PLANES } from '../solverConstants'
-import type { PartSolid, Frame3D } from '../types3d'
-import { normalToFrame } from '../types3d'
+import type { PartSolid, Frame3D, FrameRule } from '../types3d'
+import { sketchFrameAxes } from '../types3d'
 import type { PlaneLike, PlaneRecord } from './shared/planes'
 import { resolvePlaneRecord } from './shared/planes'
 import { add, cross, dot, scale, sub, type Vec3 } from '@/utils/vec3'
@@ -87,12 +87,61 @@ function getEdge3d(ref: Dict, globalRepo: Repository): [Vec3, Vec3] {
   throw new Error('edge reference has no line coordinates')
 }
 
-function planeAxes(plane: PlaneRecord | Dict): { normal: Vec3; origin: Vec3; xAxis: Vec3; yAxis: Vec3 } {
+function isPartFaceRecord(record: PlaneRecord | Dict): boolean {
+  return 'body_id' in record || 'face_index' in record || 'uuid' in record
+}
+
+/** The legacy axes a plane record carried before the world-up rule. Builtins
+ *  and authored plane features keep their stored frame; a body face's payload
+ *  is now registered with world-up axes, so the old normal rule reconstructs
+ *  it; a sketch-surface or top-face record still carries its source plane axes. */
+function legacyPlaneRecord(record: PlaneRecord | Dict): PlaneRecord {
+  const legacy = (record as Dict).legacy_frame as PlaneRecord | undefined
+  if (legacy !== undefined && Array.isArray(legacy.x_axis) && Array.isArray(legacy.y_axis)) {
+    return legacy
+  }
+  if (isPartFaceRecord(record) && Array.isArray(record.normal)) {
+    const normal = record.normal as [number, number, number]
+    const old = sketchFrameAxes(normal, 'legacy')
+    return {
+      origin: record.origin as number[] | undefined,
+      x_axis: old.x_axis,
+      y_axis: old.y_axis,
+      normal: record.normal as number[],
+    }
+  }
+  return record
+}
+
+function planeAxes(
+  plane: PlaneRecord | Dict,
+  rule: FrameRule = 'world-up',
+): { normal: Vec3; origin: Vec3; xAxis: Vec3; yAxis: Vec3 } {
+  let record = rule === 'legacy' ? legacyPlaneRecord(plane) : plane
+  if (rule === 'world-up') {
+    const up = (plane as Dict).world_up_frame as PlaneRecord | undefined
+    if (up !== undefined && Array.isArray(up.x_axis) && Array.isArray(up.y_axis)) {
+      record = up
+    }
+  }
+  const rawNormal = (record.normal as Vec3) ?? [0, 0, 1]
+  const origin = (record.origin as Vec3) ?? [0, 0, 0]
+  let xAxis = record.x_axis as Vec3 | undefined
+  let yAxis = record.y_axis as Vec3 | undefined
+  if (rule === 'world-up' && typeof record.type === 'string' && record.type.endsWith('face')) {
+    const axes = sketchFrameAxes(rawNormal, rule)
+    xAxis = axes.x_axis
+    yAxis = axes.y_axis
+  } else if (xAxis === undefined || yAxis === undefined) {
+    const axes = sketchFrameAxes(rawNormal, rule)
+    xAxis ??= axes.x_axis
+    yAxis ??= axes.y_axis
+  }
   return {
-    normal: (plane.normal as Vec3) ?? [0, 0, 1],
-    origin: (plane.origin as Vec3) ?? [0, 0, 0],
-    xAxis: (plane.x_axis as Vec3) ?? [1, 0, 0],
-    yAxis: (plane.y_axis as Vec3) ?? [0, 1, 0],
+    normal: rawNormal,
+    origin,
+    xAxis,
+    yAxis,
   }
 }
 
@@ -143,12 +192,15 @@ function resolveFaceFrame(
   oc: OccModule | null,
   scope: DisposeScope | null,
   table: HandleTable | null,
+  rule: FrameRule = 'world-up',
 ): ResolvedFace {
   if (SLASH_FACE.test(ref)) {
     if (!oc || !scope || !table) {
       throw new Error(`face not found: ${JSON.stringify(ref)}`)
     }
-    const frame3d = resolveFaceSlashFrame(oc, scope, table, ref, repo, partStore as Record<string, PartSolid>)
+    const frame3d = resolveFaceSlashFrame(
+      oc, scope, table, ref, repo, partStore as Record<string, PartSolid>, rule,
+    )
     return { centroid: frame3d.origin, normal: frame3d.normal, frame: frame3d }
   }
   const face = (resolveLegacyCapQuery(repo, ref) ??
@@ -164,10 +216,11 @@ function planeOnFace(
   oc: OccModule | null,
   scope: DisposeScope | null,
   table: HandleTable | null,
+  rule: FrameRule = 'world-up',
 ): Frame3D {
-  const resolved = resolveFaceFrame(def.face as string, repo, partStore, oc, scope, table)
+  const resolved = resolveFaceFrame(def.face as string, repo, partStore, oc, scope, table, rule)
   if (resolved.frame) return resolved.frame
-  const { x_axis, y_axis } = normalToFrame(resolved.normal)
+  const { x_axis, y_axis } = sketchFrameAxes(resolved.normal, rule)
   return frame(resolved.centroid, x_axis, y_axis, resolved.normal)
 }
 
@@ -232,7 +285,7 @@ function planeEdgePoint(def: Dict, repo: Repository, partStore: Dict | null): Fr
   return frame(origin, xAxis, yAxis, normal)
 }
 
-function planeThroughPoint(def: Dict, repo: Repository): Frame3D {
+function planeThroughPoint(def: Dict, repo: Repository, rule: FrameRule = 'world-up'): Frame3D {
   const planeQuery = (def.plane as string) ?? ''
   const pointQuery = (def.point as string) ?? ''
   // The parent goes through the shared spelling path: the leaf has no body
@@ -242,7 +295,7 @@ function planeThroughPoint(def: Dict, repo: Repository): Frame3D {
   const pointRef = repo.query(pointQuery) as Dict | null
   if (pointRef === null) throw new Error(`point not found: ${JSON.stringify(pointQuery)}`)
 
-  const { normal, xAxis, yAxis, origin: refOrigin } = planeAxes(refPlane)
+  const { normal, xAxis, yAxis, origin: refOrigin } = planeAxes(refPlane, rule)
   const point3d = getPoint3d(pointRef, repo)
 
   const t = dot(sub(point3d, refOrigin), normal)
@@ -271,7 +324,7 @@ function planeLineAngle(def: Dict, repo: Repository): Frame3D {
   return frame(origin, xAxis, yAxis, normal)
 }
 
-function planeOffset(def: Dict, repo: Repository): Frame3D {
+function planeOffset(def: Dict, repo: Repository, rule: FrameRule = 'world-up'): Frame3D {
   const planeVal = def.plane
   const planeQuery = typeof planeVal === 'string' ? planeVal : ((def.reference as string) ?? '')
   const rawOffset = def.offset ?? def.distance
@@ -280,7 +333,7 @@ function planeOffset(def: Dict, repo: Repository): Frame3D {
   // parent ref vocabulary, including a bare builtin name.
   const plane = resolvePlaneRecord(repo, planeQuery, null, 'plane')
 
-  const { normal, xAxis, yAxis, origin: refOrigin } = planeAxes(plane)
+  const { normal, xAxis, yAxis, origin: refOrigin } = planeAxes(plane, rule)
   const origin = add(refOrigin, scale(normal, offset))
   return frame(origin, xAxis, yAxis, normal)
 }
@@ -308,9 +361,9 @@ function midPlaneRef(def: Dict, field: 'plane' | 'plane2'): string {
  *  side so a pair of sheets always yields the in-between plane a user drawing
  *  the wedge expects. The frame comes from the two analytic planes only: no
  *  centroid or world-origin default. */
-function planeMidPlane(def: Dict, repo: Repository): Frame3D {
-  const first = planeAxes(resolvePlaneRecord(repo, midPlaneRef(def, 'plane'), null, 'plane'))
-  const second = planeAxes(resolvePlaneRecord(repo, midPlaneRef(def, 'plane2'), null, 'plane2'))
+function planeMidPlane(def: Dict, repo: Repository, rule: FrameRule = 'world-up'): Frame3D {
+  const first = planeAxes(resolvePlaneRecord(repo, midPlaneRef(def, 'plane'), null, 'plane'), rule)
+  const second = planeAxes(resolvePlaneRecord(repo, midPlaneRef(def, 'plane2'), null, 'plane2'), rule)
   const nA = normalize(first.normal)
   const nB = normalize(second.normal)
   const alignment = dot(nA, nB)
@@ -411,7 +464,7 @@ function originPointOf(def: Dict, repo: Repository): Vec3 {
  *  when no parent is named) swung about one axis, then moved to the origin. The
  *  origin is the authored point itself, not a projection onto the parent plane
  *  the way `plane_point` places it. */
-function planeOriginRotation(def: Dict, repo: Repository): Frame3D {
+function planeOriginRotation(def: Dict, repo: Repository, rule: FrameRule = 'world-up'): Frame3D {
   const origin = originPointOf(def, repo)
   const parentQuery = def.plane
   let parent: PlaneRecord | Dict
@@ -423,7 +476,7 @@ function planeOriginRotation(def: Dict, repo: Repository): Frame3D {
     if (typeof parentQuery !== 'string') throw new Error('plane must be a ref string')
     parent = resolvePlaneRecord(repo, parentQuery, null, 'plane')
   }
-  const { normal, xAxis, yAxis } = planeAxes(parent)
+  const { normal, xAxis, yAxis } = planeAxes(parent, rule)
 
   const hasAxis = def.rotation_axis !== undefined
   const hasAngle = def.rotation_angle !== undefined
@@ -445,9 +498,54 @@ function planeOriginRotation(def: Dict, repo: Repository): Frame3D {
 
 // ─── Dispatch ───
 
+/** Build one mode's frame under the given in-plane axis rule. */
+function solvePlaneFrame(
+  oc: OccModule | null,
+  scope: DisposeScope | null,
+  table: HandleTable | null,
+  definition: Dict,
+  globalRepo: Repository,
+  partStore: Record<string, PartSolid>,
+  rule: FrameRule,
+): Frame3D {
+  const mode = definition.mode as string
+  let f: Frame3D
+  switch (mode) {
+    case 'three_point': f = planeThreePoint(definition, globalRepo); break
+    case 'plane_point': f = planeThroughPoint(definition, globalRepo, rule); break
+    case 'line_angle': f = planeLineAngle(definition, globalRepo); break
+    case 'on_face': f = planeOnFace(definition, globalRepo, partStore, oc, scope, table, rule); break
+    case 'on_face_edge_angle': f = planeOnFaceEdgeAngle(definition, globalRepo, partStore, oc, scope, table); break
+    case 'edge_point': f = planeEdgePoint(definition, globalRepo, partStore); break
+    case 'offset': f = planeOffset(definition, globalRepo, rule); break
+    case 'mid_plane': f = planeMidPlane(definition, globalRepo, rule); break
+    case 'origin_rotation': f = planeOriginRotation(definition, globalRepo, rule); break
+    default: throw new Error(`unknown plane mode: ${JSON.stringify(mode)}`)
+  }
+
+  const rotation = Number(definition.rotation ?? 0.0)
+  if (rotation !== 0.0) {
+    const [xNew, yNew] = rotateFrameAroundNormal(f.x_axis, f.y_axis, rotation)
+    f = frame(f.origin, xNew, yNew, f.normal)
+  }
+  return f
+}
+
+/** Modes whose frame can depend on the in-plane axis rule (a face or a parent
+ *  chain that reaches one); the explicit point/line modes have one fixed frame. */
+function dependsOnFrameRule(definition: Dict): boolean {
+  const mode = definition.mode as string
+  return mode === 'on_face' || mode === 'offset' || mode === 'plane_point'
+    || mode === 'mid_plane' || mode === 'origin_rotation'
+}
+
 /** Solve a plane feature (mirrors `_solve_plane`). The OCC context is only
  *  needed by the on_face modes when the face ref is a topo-fallback
- *  `@<body>/face/<idx>`; the pure modes ignore it, so tests pass null. */
+ *  `@<body>/face/<idx>`; the pure modes ignore it, so tests pass null.
+ *  A plane feature saved before the world-up rule keeps its old frame as the
+ *  primary frame (so non-sketch consumers do not move) and carries the new
+ *  world-up frame beside it for new sketches; an unstamped plane carries the
+ *  legacy frame beside its world-up primary for legacy sketches. */
 export function solvePlane(
   oc: OccModule | null,
   scope: DisposeScope | null,
@@ -457,33 +555,33 @@ export function solvePlane(
   partStore: Record<string, PartSolid>,
 ): PlaneResult {
   const definition = (feature.definition as Dict) ?? {}
-  const mode = definition.mode as string
-
-  let f: Frame3D
-  switch (mode) {
-    case 'three_point': f = planeThreePoint(definition, globalRepo); break
-    case 'plane_point': f = planeThroughPoint(definition, globalRepo); break
-    case 'line_angle': f = planeLineAngle(definition, globalRepo); break
-    case 'on_face': f = planeOnFace(definition, globalRepo, partStore, oc, scope, table); break
-    case 'on_face_edge_angle': f = planeOnFaceEdgeAngle(definition, globalRepo, partStore, oc, scope, table); break
-    case 'edge_point': f = planeEdgePoint(definition, globalRepo, partStore); break
-    case 'offset': f = planeOffset(definition, globalRepo); break
-    case 'mid_plane': f = planeMidPlane(definition, globalRepo); break
-    case 'origin_rotation': f = planeOriginRotation(definition, globalRepo); break
-    default: throw new Error(`unknown plane mode: ${JSON.stringify(mode)}`)
-  }
-
-  const rotation = Number(definition.rotation ?? 0.0)
-  if (rotation !== 0.0) {
-    const [xNew, yNew] = rotateFrameAroundNormal(f.x_axis, f.y_axis, rotation)
-    f = frame(f.origin, xNew, yNew, f.normal)
-  }
+  const f = solvePlaneFrame(oc, scope, table, definition, globalRepo, partStore, 'world-up')
+  const legacy = dependsOnFrameRule(definition)
+    ? solvePlaneFrame(oc, scope, table, definition, globalRepo, partStore, 'legacy')
+    : f
+  const stampedLegacy = feature.frame_rule === 'legacy'
+  const primary = stampedLegacy ? legacy : f
+  const differs = !sameFrame3d(f, legacy)
 
   const planeId = feature.id as string
   // Register the frame under the bare plane id so downstream sketches resolve it
   // (resolveSketchPlane checks `_pt_<id>` then `<id>`), mirroring Python's
   // `global_repo.register(plane_id, frame_dict)`.
-  globalRepo.register(planeId, { ...f, type: 'plane' })
+  globalRepo.register(planeId, {
+    ...primary,
+    type: 'plane',
+    ...(!stampedLegacy && differs ? { legacy_frame: legacy } : {}),
+    ...(stampedLegacy && differs ? { world_up_frame: f } : {}),
+  })
 
-  return { status: 'ok', plane: f }
+  return { status: 'ok', plane: primary }
+}
+
+function sameFrame3d(a: Frame3D, b: Frame3D): boolean {
+  for (const key of ['origin', 'x_axis', 'y_axis', 'normal'] as const) {
+    for (let i = 0; i < 3; i++) {
+      if (a[key][i] !== b[key][i]) return false
+    }
+  }
+  return true
 }

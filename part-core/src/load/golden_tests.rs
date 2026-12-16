@@ -92,13 +92,22 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
     // here even when no golden case fires on it.
     let empty: &[&str] = &[];
     let expected: &[(u32, &[&str])] = &[
-        (11, empty),
-        (10, &["sketch-plane-front"]),
-        (9, &["sketch-plane-front", "instance-pattern-targets"]),
+        (12, empty),
+        (11, &["sketch-frame-legacy"]),
+        (10, &["sketch-plane-front", "sketch-frame-legacy"]),
+        (
+            9,
+            &[
+                "sketch-plane-front",
+                "sketch-frame-legacy",
+                "instance-pattern-targets",
+            ],
+        ),
         (
             8,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-split",
                 "instance-pattern-targets",
             ],
@@ -107,6 +116,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             7,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -116,6 +126,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             6,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -126,6 +137,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             5,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -137,6 +149,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             4,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -149,6 +162,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             3,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -162,6 +176,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             2,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -177,6 +192,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
             1,
             &[
                 "sketch-plane-front",
+                "sketch-frame-legacy",
                 "pattern-source-features",
                 "pattern-split",
                 "instance-pattern-targets",
@@ -202,7 +218,7 @@ fn every_version_runs_exactly_the_rungs_behind_it() {
     // Version 0 is the unstamped document; it is behind every rung.
     assert_eq!(rungs::rungs_behind(0.0), rungs::rung_ids());
     // A future stamp runs nothing.
-    assert!(rungs::rungs_behind(12.0).is_empty());
+    assert!(rungs::rungs_behind(13.0).is_empty());
 }
 
 #[test]

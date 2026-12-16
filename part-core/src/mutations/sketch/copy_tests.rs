@@ -294,6 +294,41 @@ fn a_quarter_turn_copy_swaps_orientation_and_a_slanted_one_drops_it() {
 }
 
 #[test]
+fn a_cross_sketch_copy_refuses_a_frame_rule_mismatch() {
+    let mut doc = json!({
+        "features": [
+            {
+                "id": "sk1", "kind": "sketch", "plane": "?face",
+                "entities": [{ "id": "b", "kind": "line" }],
+                "initial": { "b": [0, 0, 10, 0] }
+            },
+            {
+                "id": "sk2", "kind": "sketch", "plane": "?face",
+                "frame_rule": "legacy", "entities": [], "initial": {}
+            }
+        ]
+    });
+    let before = doc.clone();
+    let sources = ids(&["b"]);
+    let fields = PatternFields {
+        mode: "copy",
+        translate: Some([10.0, 0.0]),
+        ..PatternFields::default()
+    };
+    pattern_entities(
+        &mut doc,
+        &PatternStep {
+            feature_id: "sk1",
+            source_ids: &sources,
+            target_feature_id: Some("sk2"),
+            fields,
+        },
+        &mut counter(),
+    );
+    assert_eq!(doc, before);
+}
+
+#[test]
 fn a_refused_pattern_writes_nothing() {
     let sources = ids(&["b"]);
     let refused = [

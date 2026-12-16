@@ -162,10 +162,11 @@ describe.skipIf(!oc || !solveBytes)('extrude twist (real OCC + Rust solver)', ()
     expect(g.valid).toBe(true)
   })
 
-  it('a sketch on the twisted top face lands at the rotated frame', () => {
-    // The top face of a 90 degree twist is the profile turned a quarter turn
-    // about the normal: the plane's x axis is the old +Y (Top is x=+X, y=-Z,
-    // normal=+Y), so a boss drawn from (0,0) to (2,2) sits at x in [-2,0].
+  it('a sketch on the twisted top face keeps the Top world-up frame', () => {
+    // The top face normal is +Y, so the world-up sketch-frame rule gives the
+    // built-in Top convention (x=+X, y=-Z) whatever the twist did to the
+    // surface axes: a boss drawn from (0,0) to (2,2) sits at x in [0,2],
+    // z in [-2,0].
     const result = h.run({
       features: [
         rectSketch('sk1', '@builtin_plane_top', 0, 0, 10, 10),
@@ -179,10 +180,8 @@ describe.skipIf(!oc || !solveBytes)('extrude twist (real OCC + Rust solver)', ()
     const mesh = h.part(result, 'body_ex2').mesh as { vertices: number[][] }
     const xs = mesh.vertices.map((v) => v[0])
     const zs = mesh.vertices.map((v) => v[2])
-    // A boss at the unrotated frame would sit at x in [0,2]; the twist puts it
-    // on the other side of the sketch origin.
-    expect(Math.min(...xs)).toBeCloseTo(-2, 3)
-    expect(Math.max(...xs)).toBeCloseTo(0, 3)
+    expect(Math.min(...xs)).toBeCloseTo(0, 3)
+    expect(Math.max(...xs)).toBeCloseTo(2, 3)
     expect(Math.min(...zs)).toBeCloseTo(-2, 3)
     expect(Math.max(...zs)).toBeCloseTo(0, 3)
   })

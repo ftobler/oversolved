@@ -9,7 +9,7 @@ use crate::doc::PlaneTransform;
 use crate::kinds::SheetView;
 use crate::kinds::{
     BooleanFeatureKind, ChamferFeatureKind, CircularPatternFeatureKind, CurvePatternFeatureKind,
-    DeleteFaceFeatureKind, DeletePartFeatureKind, ExtrudeFeatureKind, FilletFeatureKind,
+    DeleteFaceFeatureKind, DeletePartFeatureKind, ExtrudeFeatureKind, FilletFeatureKind, FrameRule,
     HelixFeatureKind, HoleFeatureKind, ImportStepFeatureKind, InstancePatternFeatureKind,
     LinearPatternFeatureKind, MirrorFeatureKind, MoveFaceFeatureKind, OriginFeatureKind,
     PlaneFeatureKind, RevolveFeatureKind, SheetEdgeFlangeFeatureKind, SheetMetalEndFeatureKind,
@@ -81,6 +81,12 @@ pub struct SketchFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub edit_frame: Option<PlaneTransform>,
+    /// A sketch saved before the world-up frame rule keeps the old axes when
+    /// this says `legacy`. Absent means the world-up rule; a plane re-pick
+    /// clears the stamp. Authored state, not a solve write-back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub frame_rule: Option<FrameRule>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub constraints: Option<Vec<PartConstraint>>,
@@ -120,6 +126,13 @@ pub struct PlaneFeature {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub definition: Option<PlaneDef>,
+    /// A derived plane saved before the world-up frame rule keeps its old axes
+    /// as the primary frame (so non-sketch consumers do not move) when this
+    /// says `legacy`; the new world-up frame is still stored for new sketches
+    /// and a plane re-definition drops the stamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub frame_rule: Option<FrameRule>,
 }
 
 macro_rules! payload_feature {

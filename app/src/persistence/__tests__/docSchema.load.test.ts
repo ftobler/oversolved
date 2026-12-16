@@ -20,7 +20,7 @@ import {
 import {
   ALL_HISTORICAL_ASSEMBLY_DOCS,
   ALL_HISTORICAL_PART_DOCS,
-  CURRENT_V11_PART,
+  CURRENT_V12_PART,
   LEGACY_V0_PART,
   LEGACY_V1_PART,
   UNTAGGED_ASSEMBLY_EMPTY_MATE,
@@ -208,7 +208,7 @@ describe('the version gate', () => {
   })
 
   it('the current-version fixture is stamped at CURRENT_DOC_VERSION', () => {
-    const result = loadPartDocText(CURRENT_V11_PART.text, { name: CURRENT_V11_PART.name })
+    const result = loadPartDocText(CURRENT_V12_PART.text, { name: CURRENT_V12_PART.name })
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(docVersion(result.doc)).toBe(CURRENT_DOC_VERSION)

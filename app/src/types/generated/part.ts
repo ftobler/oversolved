@@ -110,6 +110,13 @@ export type PlaneMode = "offset" | "mid_plane" | "three_point" | "plane_point" |
 export type PlaneAxis = "x" | "y" | "z";
 
 /**
+ * Which in-plane axis rule a saved sketch or derived plane feature keeps.
+ * Absence is the world-up rule; `legacy` freezes the old axes a document
+ * was solved with before that rule existed.
+ */
+export type FrameRule = "legacy";
+
+/**
  * Which end handles an initial params carry for a fit spline.
  */
 export type Handles = "start" | "end" | "both";
@@ -707,7 +714,13 @@ initial?: { [key in string]: Array<number> },
  * write-back owns it, like `initial`) and display-only: it places a sketch
  * whose plane no longer resolves, it never feeds the build.
  */
-edit_frame?: PlaneTransform, constraints?: Array<PartConstraint>,
+edit_frame?: PlaneTransform,
+/**
+ * A sketch saved before the world-up frame rule keeps the old axes when
+ * this says `legacy`. Absent means the world-up rule; a plane re-pick
+ * clears the stamp. Authored state, not a solve write-back.
+ */
+frame_rule?: FrameRule, constraints?: Array<PartConstraint>,
 /**
  * The one-shot consume auto-hide is spent; `visible` alone decides.
  */
@@ -721,7 +734,14 @@ export type PlaneFeature = { id: string, label?: string, visible?: boolean, supp
 /**
  * A builtin reference plane is just `{id, kind}` and carries no definition.
  */
-definition?: PlaneDef, };
+definition?: PlaneDef,
+/**
+ * A derived plane saved before the world-up frame rule keeps its old axes
+ * as the primary frame (so non-sketch consumers do not move) when this
+ * says `legacy`; the new world-up frame is still stored for new sketches
+ * and a plane re-definition drops the stamp.
+ */
+frame_rule?: FrameRule, };
 
 export type ExtrudeFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: ExtrudeFeatureKind, extrude: ExtrudeFeatureDef, };
 

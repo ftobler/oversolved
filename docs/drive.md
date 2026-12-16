@@ -1474,23 +1474,29 @@ banner on stdout, so a client config must use the direct node invocation.
   read leaves those rows at their last position and adds a `note` to the step
   and to the reply's `notes` (a note never makes `ok` false).
 - A sketch on a face uses that face's frame: origin at the face centroid, and
-  the in-plane axes from the face normal by `normalToFrame` (the same rule
-  every body face is registered with). For the six world-axis normals:
+  the in-plane axes from the face normal by the world-up sketch-frame rule
+  (`sketchFrameAxes`): local y is world +Y projected onto the plane, local x is
+  y cross normal, and when |n_y| >= 0.9 (near horizontal) the built-in Top
+  convention applies (for n = +Y, x = world +X and y = world -Z; for n = -Y,
+  x = world +X and y = world +Z). The axes are unit, orthogonal and right-handed
+  (x cross y = normal), so every vertical plane reads with Y up. For the six
+  world-axis normals:
 
   | face normal | sketch x | sketch y |
   |---|---|---|
-  | +Z | +Y | -X |
-  | -Z | -Y | -X |
+  | +Z | +X | +Y |
+  | -Z | -X | +Y |
   | +Y | +X | -Z |
-  | -Y | -X | -Z |
-  | +X | -Y | -Z |
-  | -X | +Y | -Z |
+  | -Y | +X | +Z |
+  | +X | -Z | +Y |
+  | -X | +Z | +Y |
 
-  For any other normal, sketch x is the normal crossed with world +Z (or with
-  world +X when |n_z| >= 0.9), y is the normal crossed with x, both
-  normalised. On a +Z or -Z face that is a quarter turn against the parallel
-  builtin plane, so write sketch-local x along the world axis the table names,
-  not the one the builtin plane's name suggests.
+  Builtin planes keep their canonical frames and a saved sketch stamped
+  `frame_rule: legacy` keeps the pre-world-up axes it was solved with. A saved
+  derived plane feature stamped `frame_rule: legacy` keeps its old primary axes
+  for non-sketch consumers while new sketches on it read the world-up frame; a
+  new sketch, a re-picked sketch plane and a re-defined plane feature use the
+  world-up rule. Read the frame from the reply.
 - Each `add_plane` mode builds its frame as follows, then an optional
   `rotation` turns x and y about the normal by that many degrees. The parent
   `plane` is `@builtin_plane_front`, `@builtin_plane_top`,
@@ -1522,9 +1528,10 @@ banner on stdout, so a client config must use the direct node invocation.
     end; y starts as world +Z projected off x (world +X when the line is
     nearly parallel to Z, |x_z| >= 0.9) and rotates by `angle` degrees towards
     x cross y0; normal is x cross y.
-  - `on_face`: origin at the face centroid and the face normal; a
-    `@<body>/face/<index>` pick keeps the face's own OCC axes, any other face
-    ref takes them from `normalToFrame` (the table above).
+  - `on_face`: origin at the face centroid and the outward face normal; the
+    in-plane axes come from the world-up sketch-frame rule on that normal (the
+    table above). A `@<body>/face/<index>` pick keeps the face centroid and
+    outward normal, not the OCC surface axes.
   - `on_face_edge_angle`: origin at the face centroid, normal the face normal;
     x is the edge direction projected into the face and rotated by `angle`
     about the normal; y is normal cross x.
@@ -1588,7 +1595,7 @@ banner on stdout, so a client config must use the direct node invocation.
   normal and sketch axes, and that an extrude goes along the normal. It is
   generated rather than hand-typed so a plane change cannot leave it stale.
   `initialize` also carries the generated face-frame sentence (from
-  `normalToFrame`), the +Z/-Z/+Y/-Y/+X/-X table above and the advice to read a
+  `sketchFrameAxes`), the +Z/-Z/+Y/-Y/+X/-X table above and the advice to read a
   feature's frame from the `frames` map. A hand-typed sentence beside them names
   the document's `length_unit`, the `set_length_unit` mutation and the fact that
   reply numbers follow the document's unit while STEP and STL leave in

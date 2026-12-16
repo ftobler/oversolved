@@ -92,6 +92,14 @@ export function planPatternEntities(doc: PartDoc, step: PatternEntitiesStep): Pa
         code: 'invalid',
       }
     }
+    const frameRule = (sketch: SketchFeature): string => sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up'
+    if (frameRule(source) !== frameRule(other)) {
+      return {
+        reason: `cannot map between sketches with different frame rules (${featureDisplayName(source, rows)} and ${featureDisplayName(other, rows)}); `
+          + 'their in-plane axes differ on the same plane query; re-pick one sketch\'s plane to adopt the world-up rule or author the geometry in the target',
+        code: 'invalid',
+      }
+    }
     target = other
   }
 

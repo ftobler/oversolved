@@ -1,0 +1,151 @@
+{
+  "rung": "sketch-frame-legacy",
+  "to": 12,
+  "cases": [
+    {
+      "name": "a sketch on a non-builtin plane gets the legacy frame stamp",
+      "input": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "?15,4,9;@u|u_face:flatface",
+            "label": "Face sketch"
+          },
+          {
+            "id": "pl1",
+            "kind": "plane",
+            "definition": {
+              "mode": "on_face",
+              "face": "?15,4,9;@u|u_face:flatface"
+            }
+          },
+          {
+            "id": "sk2",
+            "kind": "sketch",
+            "plane": "@pl1"
+          }
+        ]
+      },
+      "output": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "?15,4,9;@u|u_face:flatface",
+            "label": "Face sketch",
+            "frame_rule": "legacy"
+          },
+          {
+            "id": "pl1",
+            "kind": "plane",
+            "definition": {
+              "mode": "on_face",
+              "face": "?15,4,9;@u|u_face:flatface"
+            },
+            "frame_rule": "legacy"
+          },
+          {
+            "id": "sk2",
+            "kind": "sketch",
+            "plane": "@pl1",
+            "frame_rule": "legacy"
+          }
+        ]
+      },
+      "count": 3,
+      "log": []
+    },
+    {
+      "name": "builtin, unplaced, stamped and non-sketch rows are left alone",
+      "input": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "@builtin_plane_front"
+          },
+          {
+            "id": "sk2",
+            "kind": "sketch",
+            "plane": "Top"
+          },
+          {
+            "id": "sk3",
+            "kind": "sketch"
+          },
+          {
+            "id": "sk3b",
+            "kind": "sketch",
+            "plane": "   "
+          },
+          {
+            "id": "sk4",
+            "kind": "sketch",
+            "plane": "?face",
+            "frame_rule": "legacy"
+          },
+          {
+            "id": "Top",
+            "kind": "plane"
+          },
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          }
+        ]
+      },
+      "output": {
+        "kind": "part",
+        "features": [
+          {
+            "id": "sk1",
+            "kind": "sketch",
+            "plane": "@builtin_plane_front"
+          },
+          {
+            "id": "sk2",
+            "kind": "sketch",
+            "plane": "Top"
+          },
+          {
+            "id": "sk3",
+            "kind": "sketch"
+          },
+          {
+            "id": "sk3b",
+            "kind": "sketch",
+            "plane": "   "
+          },
+          {
+            "id": "sk4",
+            "kind": "sketch",
+            "plane": "?face",
+            "frame_rule": "legacy"
+          },
+          {
+            "id": "Top",
+            "kind": "plane"
+          },
+          {
+            "id": "ex1",
+            "kind": "extrude",
+            "extrude": {
+              "sketch": "@sk1",
+              "distance": 5
+            }
+          }
+        ]
+      },
+      "count": 0,
+      "log": []
+    }
+  ]
+}

@@ -43,6 +43,85 @@ pub(super) fn step_sketch_plane_front(doc: &mut Value, _logs: &mut Vec<String>) 
     written
 }
 
+/// Whether a sketch's plane query names one of the three canonical builtins.
+/// Builtins keep their canonical frames under the world-up rule, so only a
+/// non-builtin plane needs the legacy stamp to freeze its old axes.
+fn is_builtin_plane_query(plane: &str) -> bool {
+    let trimmed = plane.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let bare = trimmed.trim_start_matches(['@', '$']);
+    matches!(
+        bare,
+        "builtin_plane_front"
+            | "builtin_plane_top"
+            | "builtin_plane_right"
+            | "Front"
+            | "Top"
+            | "Right"
+    )
+}
+
+/// Whether a derived plane feature's frame can depend on the in-plane axis
+/// rule. Explicit point/line/edge modes build their axes from authored geometry
+/// and are identical under both rules.
+fn plane_depends_on_frame_rule(row: &Map<String, Value>) -> bool {
+    // Before the version-3 canonical-params rung a plane definition is flat
+    // on the feature row, so read the mode from either shape.
+    let definition = row
+        .get("definition")
+        .and_then(Value::as_object)
+        .unwrap_or(row);
+    matches!(
+        definition.get("mode").and_then(Value::as_str),
+        Some("on_face" | "offset" | "plane_point" | "mid_plane" | "origin_rotation")
+    )
+}
+
+/// A sketch saved before the world-up frame rule gets a legacy stamp when its
+/// plane is not a builtin, so its stored local coordinates keep their old world
+/// placement and horizontal/vertical meaning. A derived plane feature whose
+/// frame depends on the rule is stamped too, keeping its old primary axes for
+/// non-sketch consumers while new sketches still read the world-up frame.
+pub(super) fn step_sketch_frame_legacy(doc: &mut Value, _logs: &mut Vec<String>) -> usize {
+    if !is_migratable_part(doc) {
+        return 0;
+    }
+    let Some(features) = features_mut(doc) else {
+        return 0;
+    };
+    let mut stamped = 0;
+    for feature in features.iter_mut() {
+        let Value::Object(row) = feature else {
+            continue;
+        };
+        let kind = row_kind(row);
+        let sketch = kind == Some("sketch");
+        if !sketch && !(kind == Some("plane") && plane_depends_on_frame_rule(row)) {
+            continue;
+        }
+        if row.contains_key("frame_rule") {
+            continue;
+        }
+        if sketch {
+            let Some(plane) = row.get("plane").and_then(Value::as_str) else {
+                continue;
+            };
+            // A blank plane is unplaced: there is no old frame to freeze.
+            if plane.trim().is_empty() || is_builtin_plane_query(plane) {
+                continue;
+            }
+        }
+        row.insert(
+            "frame_rule".to_string(),
+            Value::String("legacy".to_string()),
+        );
+        stamped += 1;
+    }
+    stamped
+}
+
 /// A point-first `line_distance` rewritten to line-first, the order the solver
 /// reads.
 pub(super) fn step_line_distance_operand_order(doc: &mut Value, _logs: &mut Vec<String>) -> usize {

@@ -138,7 +138,9 @@ function sketchTarget(ctx: PickTargetContext, ref: string): PickTarget | 'whole-
   // resolves to the face's centroid and axes); the stored parent ref is only
   // the fallback for a hand-built document.
   const solved = ctx.globalRepo.elements.get('_pt_' + named.sketchId) as PlaneLike | undefined
-  const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, ctx.globalRepo) as PlaneLike
+  const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, ctx.globalRepo, {
+    frameRule: sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up',
+  }) as PlaneLike
   const xy = sketchEntityPoint(String(entity.kind ?? ''), params, entity)
   if (xy === null) return null
   return {

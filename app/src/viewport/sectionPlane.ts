@@ -67,7 +67,8 @@ export interface SectionFrameSources {
   // The normal and center of a planar B-rep face, or null when it is gone.
   // `pickKey` names the exact primitive when a query is shared. Its in-plane
   // axes are not carried: a face has no authored spin, so the resolver derives
-  // them from the normal the same way a face sketch does.
+  // them from the normal with the pre-world-up face rule, which keeps the
+  // section rings where they were; face sketches now use the world-up rule.
   faceFrame: (query: string, pickKey?: string) => Pick<SectionFrame, 'normal' | 'point'> | null
 }
 

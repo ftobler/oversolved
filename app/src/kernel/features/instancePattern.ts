@@ -118,7 +118,9 @@ function sketchPoints(
   })
   const initial = (sketch.initial as Record<string, number[]> | undefined) ?? {}
   const solved = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
-  const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, globalRepo) as PlaneLike
+  const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, globalRepo, {
+    frameRule: sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up',
+  }) as PlaneLike
   const out: SketchPoint[] = []
   for (const site of sites) {
     const id = String(site.id ?? '')
@@ -313,7 +315,9 @@ function sourceNormalOf(
     if (sketch !== null) {
       const sketchId = String(sketch.id ?? '')
       const solved = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
-      const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, globalRepo) as PlaneLike
+      const plane = solved ?? resolveSketchPlane(sketch.plane as string | undefined, globalRepo, {
+        frameRule: sketch.frame_rule === 'legacy' ? 'legacy' : 'world-up',
+      }) as PlaneLike
       const len = Math.hypot(...plane.normal)
       if (len > 1e-12) {
         return {

@@ -18,6 +18,7 @@ import { setSketchSolver, resetSketchSolver } from '../sketch'
 import { volumeOf } from '../../occ/booleans'
 import { DisposeScope } from '../../occ/disposeScope'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
+import { loadPartDoc } from '@/persistence/docSchema'
 import type { BuildResponse } from '../../builder'
 import type { OccShape } from '../../occ/occTypes'
 import type { PartSolid } from '../../types3d'
@@ -41,7 +42,11 @@ const PART1_VOLUME = 41.1906765
 const HORN_VOLUME = (Math.PI / 2) * (13.5 - 5 / 48 + Math.PI / 32)
 
 function clone(): Dict {
-  return JSON.parse(JSON.stringify(fixture)) as Dict
+  // The fixture is a version-9 report document: open it through the loader so
+  // its face sketches get the legacy frame stamp they were authored under.
+  const loaded = loadPartDoc(JSON.parse(JSON.stringify(fixture)))
+  if (!loaded.ok) throw new Error(`fixture refused: ${loaded.error.field} ${loaded.error.message}`)
+  return loaded.doc as Dict
 }
 
 /** The report's document with the last revolve set to its `new` variant. */

@@ -8,7 +8,7 @@
 // silently omitted from the sentence.
 
 import { BUILTIN_PLANES } from '@/kernel/solverConstants'
-import { normalToFrame } from '@/kernel/types3d'
+import { sketchFrameAxes } from '@/kernel/types3d'
 
 const PREFERRED_ORDER = ['builtin_plane_top', 'builtin_plane_front', 'builtin_plane_right']
 
@@ -69,13 +69,13 @@ export interface FaceFrameRow {
 
 /**
  * The sketch axes a face with each world-axis normal gets, generated from the
- * one rule body faces and face sketches both use (`normalToFrame`). The docs
- * table is checked against this, so a frame change cannot leave the table
- * describing the old quarter turn.
+ * one world-up rule face sketches use (`sketchFrameAxes`). The docs table is
+ * checked against this, so a frame change cannot leave the table describing
+ * the old quarter turn.
  */
 export function faceFrameRows(): FaceFrameRow[] {
   return FACE_NORMALS.map(normal => {
-    const { x_axis, y_axis } = normalToFrame([...normal])
+    const { x_axis, y_axis } = sketchFrameAxes([...normal])
     return { normal: axisName(normal), xAxis: axisName(x_axis), yAxis: axisName(y_axis) }
   })
 }
@@ -86,8 +86,12 @@ export function faceFrameSentence(): string {
     .map(row => `${row.normal}: x->${row.xAxis}, y->${row.yAxis}`)
     .join('; ')
   return 'A sketch on a face takes the face centroid as its origin and its in-plane axes from the face '
-    + 'normal (x = normal x world +Z, or normal x world +X when |n_z| >= 0.9; y = normal x x). '
-    + `The six axis normals give: ${rows}. A measure reply reports each `
+    + 'normal by the world-up sketch-frame rule: local y is world +Y projected onto the plane, local x '
+    + 'is y cross normal, and when |n_y| >= 0.9 (near horizontal) the built-in Top convention applies '
+    + '(for n = +Y, x = world +X and y = world -Z; for n = -Y, x = world +X and y = world +Z). '
+    + `The six axis normals give: ${rows}. A saved sketch or derived plane feature stamped `
+    + 'frame_rule: legacy keeps its old axes (a legacy plane feature still gives new sketches the world-up frame); '
+    + 'a plane re-pick or definition edit uses the world-up rule. A measure reply reports each '
     + 'sketch and add_plane feature\'s resolved frame in its `frames` map, and a run reply reports '
     + 'the ones it touched or moved (`frames: "all"` restores every one), so read the frame there '
     + 'instead of deriving it from the query.'
@@ -103,7 +107,7 @@ const ADD_PLANE_FRAME_BY_MODE: Record<string, string> = {
   plane_point: 'the parent axes, origin = parent origin + normal * the point\'s signed distance from the plane',
   line_angle: 'origin at the line start, x along the line, y from world +Z projected off x and swung by angle',
   edge_point: 'origin the point, x along the edge, y from the point to the edge line',
-  on_face: 'origin the face centroid, the face normal, normalToFrame axes (a slash face pick keeps its own frame)',
+  on_face: 'origin the face centroid, the face normal, and the world-up sketch-frame axes (a slash face pick keeps its own origin and outward normal, not its OCC surface axes)',
   on_face_edge_angle: 'origin the face centroid, the face normal, x from the edge rotated by angle',
   origin_rotation: 'origin the origin field (a point ref or world coordinates), the parent axes (world XY when no plane is named) swung about the WORLD axis rotation_axis by rotation_angle degrees',
 }

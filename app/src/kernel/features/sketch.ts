@@ -1094,7 +1094,11 @@ export function solveSketch(
   const plane = resolveSketchPlane(
     (valueFeature.plane as string | undefined) ?? null,
     globalRepo,
-    { sketchId: featureId, featuresById },
+    {
+      sketchId: featureId,
+      featuresById,
+      frameRule: feature.frame_rule === 'legacy' ? 'legacy' : 'world-up',
+    },
   )
   const { loweredFeature, resolvedKinds, projectionMembers, projectionErrors, projectionWarnings, pinnedIds, unpositionedIds, projectionDormant, projectionUnpositioned } =
     lowerProjectionConstraints(valueFeature, plane, globalRepo, faceBoundary, featuresById)

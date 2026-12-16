@@ -54,13 +54,15 @@ fn a_plane_repick_clears_the_stored_edit_frame() {
             "id": "s1", "kind": "sketch",
             "label": "Outline", "plane": "@builtin_plane_front",
             "initial": { "l1": [0, 0, 10, 0] },
-            "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [1, 2, 3] }
+            "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [1, 2, 3] },
+            "frame_rule": "legacy"
         }]
     }));
     set_feature_plane(&mut doc, "s1", "@builtin_plane_top");
     let feature = &features(&doc)[0];
     assert_eq!(feature["plane"], json!("@builtin_plane_top"));
     assert!(feature.get("edit_frame").is_none());
+    assert!(feature.get("frame_rule").is_none());
     // The rest of the row is left alone.
     assert_eq!(feature["label"], json!("Outline"));
     assert_eq!(feature["initial"], json!({ "l1": [0, 0, 10, 0] }));
@@ -75,7 +77,8 @@ fn a_reducer_plane_repick_clears_the_stored_edit_frame() {
         "version": 10, "kind": "part",
         "features": [{
             "id": "s1", "kind": "sketch", "plane": "@builtin_plane_front",
-            "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [1, 2, 3] }
+            "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [1, 2, 3] },
+            "frame_rule": "legacy"
         }]
     });
     let applied = apply_json(
@@ -87,6 +90,7 @@ fn a_reducer_plane_repick_clears_the_stored_edit_frame() {
     let value: Value = serde_json::from_str(&applied).expect("valid JSON");
     assert_eq!(value["features"][0]["plane"], json!("@builtin_plane_top"));
     assert!(value["features"][0].get("edit_frame").is_none());
+    assert!(value["features"][0].get("frame_rule").is_none());
 }
 
 #[test]
@@ -271,6 +275,23 @@ fn a_plane_definition_field_is_stored_rounded() {
         .expect("a finite number stores");
     assert_eq!(features(&doc)[0]["definition"]["offset"], json!(1.234568));
     assert_eq!(features(&doc)[0]["definition"]["mode"], json!("offset"));
+}
+
+#[test]
+fn a_plane_definition_edit_drops_a_legacy_frame_stamp() {
+    let mut doc = doc(json!({
+        "version": 12, "kind": "part",
+        "features": [{
+            "id": "p1", "kind": "plane",
+            "definition": { "mode": "on_face", "face": "?face" },
+            "frame_rule": "legacy"
+        }]
+    }));
+    set_plane_definition_field(&mut doc, "p1", "face", &json!("?other_face"))
+        .expect("a plane definition field stores");
+    let feature = &features(&doc)[0];
+    assert_eq!(feature["definition"]["face"], json!("?other_face"));
+    assert!(feature.get("frame_rule").is_none());
 }
 
 #[test]
