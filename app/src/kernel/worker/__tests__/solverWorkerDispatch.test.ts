@@ -22,6 +22,7 @@ vi.mock('../../solveLocally', () => ({
 }))
 
 import { handleWorkerMessage, WorkerActor } from '../solverWorker'
+import { occPrint, setOccLogEcho } from '../../occ/occLog'
 import type { BundleResponse, SolverReply, SplitStepResponse } from '../solverProtocol'
 
 type Posted = { res: SolverReply; transfer: Transferable[] }
@@ -37,9 +38,26 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  setOccLogEcho(false)
 })
 
 describe('handleWorkerMessage dispatch', () => {
+  it('applies an init message to the OCCT log echo without a reply or an engine job', () => {
+    const actor = new WorkerActor()
+    const { posted, post } = postInto()
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {})
+    try {
+      handleWorkerMessage({ kind: 'init', occLog: true }, post, actor)
+      occPrint('from init')
+
+      expect(debug).toHaveBeenCalledWith('from init')
+      expect(posted).toHaveLength(0)
+      expect(actor.realJobCount).toBe(0)
+    } finally {
+      debug.mockRestore()
+      setOccLogEcho(false)
+    }
+  })
   it('routes an export message to exportLocally and transfers its bytes', async () => {
     const bytes = new Uint8Array([1, 2, 3])
     engines.exportLocally.mockResolvedValueOnce(bytes)

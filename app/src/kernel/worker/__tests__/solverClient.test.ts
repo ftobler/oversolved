@@ -7,18 +7,21 @@ import {
   type SolverWorkerLike,
 } from '../solverClient'
 import { fileIdsMissingFromWorker, dropWorkerFileId } from '../workerFiles'
-import type { SolverWorkerMessage, WorkerRequest } from '../solverProtocol'
+import type { SolverWorkerMessage, WorkerInitRequest, WorkerRequest } from '../solverProtocol'
 import { getOccLoadProgress, resetOccLoadProgress } from '../../occ/loadProgress'
+import { useDevSettingsStore } from '@/stores/devSettingsStore'
 import type { BuildState } from '../../types3d'
 
 type AnyResponse = SolverWorkerMessage
+type RequestMessage = Exclude<WorkerRequest, WorkerInitRequest>
 
 // A controllable fake Worker: records posted requests and lets the test push
 // responses (or an error) back on demand.
 class FakeWorker implements SolverWorkerLike {
   onmessage: ((e: { data: AnyResponse }) => void) | null = null
   onerror: ((e: unknown) => void) | null = null
-  posted: WorkerRequest[] = []
+  posted: RequestMessage[] = []
+  inits: WorkerInitRequest[] = []
   terminated = false
   failOnPost = false
   // Total bytes carried in `files` across every posted request. A counter, not a
@@ -27,6 +30,10 @@ class FakeWorker implements SolverWorkerLike {
 
   postMessage(msg: WorkerRequest): void {
     if (this.failOnPost) throw new Error('DataCloneError: the object could not be cloned')
+    if (msg.kind === 'init') {
+      this.inits.push(msg)
+      return
+    }
     if ('files' in msg) {
       for (const bytes of Object.values(msg.files ?? {})) this.byteCrossings += bytes.byteLength
     }
@@ -61,7 +68,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => setSolverWorkerForTest(null))
+afterEach(() => {
+  setSolverWorkerForTest(null)
+  useDevSettingsStore.getState().setOccLog(false)
+})
 
 describe('solveViaWorker', () => {
   it('correlates a response by id and fills a placeholder _build_state', async () => {
@@ -696,5 +706,25 @@ describe('warmSolverWorker', () => {
     expect(created).toHaveLength(1)
     created[0].reply({ id: created[0].posted[0].id, ok: true, payload: { solve_ms: 1, result: {}, bodies: {} } })
     await expect(p).resolves.not.toBeNull()
+  })
+
+  it('relays the OCCT log echo toggle in an init message, and sends it to a spawned Worker when on', async () => {
+    warmSolverWorker()
+    const w = created[0]
+    // Off is the default, so no init message is sent ahead of the first request.
+    expect(w.inits).toHaveLength(0)
+
+    useDevSettingsStore.getState().setOccLog(true)
+    expect(w.inits.at(-1)).toEqual({ kind: 'init', occLog: true })
+    useDevSettingsStore.getState().setOccLog(false)
+    expect(w.inits.at(-1)).toEqual({ kind: 'init', occLog: false })
+
+    // A respawned Worker while the toggle is on is initialized immediately.
+    useDevSettingsStore.getState().setOccLog(true)
+    cancelSolver()
+    solveViaWorker({ id: 'd' })
+    const fresh = created.at(-1)!
+    expect(fresh.inits).toEqual([{ kind: 'init', occLog: true }])
+    fresh.reply({ id: fresh.posted[0].id, ok: true, payload: { solve_ms: 1, result: {}, bodies: {} } })
   })
 })

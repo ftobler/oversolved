@@ -65,9 +65,20 @@ function serve(js: string): ReturnType<typeof vi.fn> {
   return fetchSpy
 }
 
-function factoryOpts(): { locateFile: (p: string) => string; instantiateWasm: unknown } {
-  return (globalThis as unknown as { __occOpts: { locateFile: (p: string) => string; instantiateWasm: unknown } })
-    .__occOpts
+function factoryOpts(): {
+  locateFile: (p: string) => string
+  instantiateWasm: unknown
+  print: (line: string) => void
+  printErr: (line: string) => void
+} {
+  return (globalThis as unknown as {
+    __occOpts: {
+      locateFile: (p: string) => string
+      instantiateWasm: unknown
+      print: (line: string) => void
+      printErr: (line: string) => void
+    }
+  }).__occOpts
 }
 
 describe('loadOccWeb', () => {
@@ -145,6 +156,11 @@ describe('loadOccWeb', () => {
     expect(factoryOpts().instantiateWasm).toBe('instantiate-hook')
     expect(factoryOpts().locateFile('occt.wasm')).toBe('/base/occt.wasm')
     expect(factoryOpts().locateFile('worker.js')).toBe('worker.js')
+    // OCCT's own printers are redirected into the bounded sink, not left to
+    // console.log. The two functions are the reloaded occLog exports.
+    const occLog = await import('../occLog')
+    expect(factoryOpts().print).toBe(occLog.occPrint)
+    expect(factoryOpts().printErr).toBe(occLog.occPrintErr)
   })
 
   it('reports the load through the progress phases', async () => {

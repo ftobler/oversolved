@@ -23,6 +23,8 @@ export default function PartDebugPanel({ debugOpen }: PartDebugPanelProps) {
   const setValidateOnRebuild = useDevSettingsStore(s => s.setValidateOnRebuild)
   const measureSolveApply = useDevSettingsStore(s => s.measureSolveApply)
   const setMeasureSolveApply = useDevSettingsStore(s => s.setMeasureSolveApply)
+  const occLog = useDevSettingsStore(s => s.occLog)
+  const setOccLog = useDevSettingsStore(s => s.setOccLog)
 
   const [debugTab, setDebugTab] = useState<'selection' | 'undo-redo'>('selection')
 
@@ -64,6 +66,14 @@ export default function PartDebugPanel({ debugOpen }: PartDebugPanelProps) {
                 onChange={e => setMeasureSolveApply(e.target.checked)}
               />
               measure solve.apply (Performance panel)
+            </label>
+            <label className="debug-value" style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={occLog}
+                onChange={e => setOccLog(e.target.checked)}
+              />
+              echo OCCT log (console.debug/warn)
             </label>
           </div>
         </div>

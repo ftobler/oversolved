@@ -13,15 +13,17 @@ import { handleSolveRequest } from '@/kernel/worker/solverWorker'
 import type {
   SolveRequest,
   SolveResponse,
+  WorkerInitRequest,
   WorkerRequest,
 } from '@/kernel/worker/solverProtocol'
 
 class RecordingWorker implements SolverWorkerLike {
   onmessage: SolverWorkerLike['onmessage'] = null
   onerror: ((e: unknown) => void) | null = null
-  posted: WorkerRequest[] = []
+  posted: Exclude<WorkerRequest, WorkerInitRequest>[] = []
 
   postMessage(msg: WorkerRequest): void {
+    if (msg.kind === 'init') return
     this.posted.push(msg)
   }
 

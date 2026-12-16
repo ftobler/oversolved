@@ -172,8 +172,18 @@ export type ProjectViewsResponse = ProjectViewsOkResponse | WorkerErrResponse
 /** A projection a newer projection (or a dropped Worker) will never answer. */
 export const PROJECTION_SUPERSEDED = 'projection superseded'
 
+/**
+ * Bootstrap setting for the Worker's OCCT log sink. The Worker has no dev
+ * settings store, so the client hands it the echo flag this way; it carries no
+ * id and expects no reply.
+ */
+export interface WorkerInitRequest {
+  kind: 'init'
+  occLog: boolean
+}
+
 /** Either request the Worker can receive; discriminated by `kind`. */
-export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest | FlatDxfRequest | ProjectViewsRequest
+export type WorkerRequest = SolveRequest | ExportRequest | BundleRequest | ExportAssemblyRequest | MeasureRequest | MeasureAssemblyRequest | SplitStepRequest | FlatMeshRequest | FlatDxfRequest | ProjectViewsRequest | WorkerInitRequest
 
 // ─── sheet flat view (the lazy flat 3D body) ───
 // The flat body is never a build product (spine, K7): the main thread asks for

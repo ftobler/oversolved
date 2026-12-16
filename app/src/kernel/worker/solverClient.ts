@@ -66,6 +66,7 @@ import type { Vec3 } from '@/utils/vec3'
 import { solveTimeoutMessage } from '../featureProgress'
 import { applyOccLoadProgress, resetOccLoadProgress } from '../occ/loadProgress'
 import { markSolverStarted, markSolverReady } from './kernelReady'
+import { occLogEchoEnabled, subscribeOccLogEcho } from '../occ/occLog'
 import {
   clearRunningFeature, markRunningFeature, setSolveQueued,
 } from './solveProgress'
@@ -292,8 +293,18 @@ function ensureWorker(): SolverWorkerLike | null {
   w.onmessage = onMessage
   w.onerror = onError
   worker = w
+  // The Worker starts quiet; hand it the live toggle only when it is on, so the
+  // common off path sends no message ahead of the first request.
+  if (occLogEchoEnabled()) w.postMessage({ kind: 'init', occLog: true })
   return worker
 }
+
+// A live toggle after spawn must reach the Worker too: it has no store, so the
+// client relays each change as the same init message. The callback rides the
+// kernel's own echo subscription, keeping this client free of store imports.
+subscribeOccLogEcho((enabled) => {
+  if (worker) worker.postMessage({ kind: 'init', occLog: enabled })
+})
 
 /**
  * Spawn the Worker ahead of any request. The Worker starts its OCC and sketch

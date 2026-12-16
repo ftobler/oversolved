@@ -28,8 +28,15 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { OccModule } from './occTypes'
 import { memoizedLoad } from './memoizedLoad'
+import { occPrint, occPrintErr } from './occLog'
 
-type OccFactory = (config: { wasmBinary: Uint8Array }) => Promise<OccModule>
+interface OccFactoryConfig {
+  wasmBinary: Uint8Array
+  print: (line: string) => void
+  printErr: (line: string) => void
+}
+
+type OccFactory = (config: OccFactoryConfig) => Promise<OccModule>
 
 /** The provisioned OCCT build: app/public/occ. The one place headless
  *  code and the gated Real tests name it. */
@@ -42,12 +49,25 @@ export function occDistPath(): string {
   return path.join(occDistDir(), 'occt.js')
 }
 
+async function importOccFactory(jsPath: string): Promise<OccFactory> {
+  return (await import(  /* @vite-ignore */ pathToFileURL(jsPath).href) as { default: OccFactory }).default
+}
+
+let factoryImporter = importOccFactory
+
+/** Test seam: replace the dynamic import so a fake factory can inspect the config. */
+export function setOccFactoryImporterForTest(
+  importer: ((jsPath: string) => Promise<OccFactory>) | null,
+): void {
+  factoryImporter = importer ?? importOccFactory
+}
+
 const occ = memoizedLoad(async (): Promise<OccModule | null> => {
   try {
     const jsPath = occDistPath()
-    const factory = (await import(  /* @vite-ignore */ pathToFileURL(jsPath).href) as { default: OccFactory }).default
+    const factory = await factoryImporter(jsPath)
     const wasmBinary = readFileSync(path.join(occDistDir(), 'occt.wasm'))
-    return await factory({ wasmBinary })
+    return await factory({ wasmBinary, print: occPrint, printErr: occPrintErr })
   } catch {
     return null
   }
