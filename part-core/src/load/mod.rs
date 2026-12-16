@@ -596,6 +596,60 @@ mod tests {
     }
 
     #[test]
+    fn a_sketch_frame_rule_round_trips_and_refuses_an_unknown_value() {
+        let loaded = load(
+            json!({
+                "version": 12,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "plane": "?face",
+                    "frame_rule": "legacy"
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect("a legacy frame stamp is valid");
+        assert_eq!(loaded.doc["features"][0]["frame_rule"], json!("legacy"));
+
+        let error = load(
+            json!({
+                "version": 12,
+                "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch",
+                    "plane": "?face",
+                    "frame_rule": "sideways"
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect_err("an unknown frame rule is refused");
+        assert_eq!(error.field, "features[0].frame_rule");
+    }
+
+    #[test]
+    fn an_old_flat_plane_definition_keeps_the_frame_rule_beside_its_definition() {
+        let loaded = load(
+            json!({
+                "version": 1,
+                "kind": "part",
+                "features": [{
+                    "id": "pl1", "kind": "plane",
+                    "mode": "on_face", "face": "?face"
+                }]
+            }),
+            DocKind::Part,
+        )
+        .expect("the old flat plane definition migrates");
+        let feature = &loaded.doc["features"][0];
+        assert_eq!(feature["frame_rule"], json!("legacy"));
+        assert_eq!(feature["definition"]["mode"], json!("on_face"));
+        assert_eq!(feature["definition"]["face"], json!("?face"));
+        assert!(feature["definition"].get("frame_rule").is_none());
+    }
+
+    #[test]
     fn an_edit_frame_on_a_non_sketch_is_dropped() {
         let loaded = load(
             json!({

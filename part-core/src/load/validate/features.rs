@@ -42,6 +42,14 @@ pub(super) fn check_feature(value: &Value, field: &str) -> R<()> {
     for key in ["visible", "suppressed", "auto_hidden"] {
         check_optional(feature, key, field, check_boolean)?;
     }
+    if matches!(
+        feature.get("kind").and_then(Value::as_str),
+        Some("sketch" | "plane")
+    ) {
+        check_optional(feature, "frame_rule", field, |value, field| {
+            check_enum(value, field, &["legacy"])
+        })?;
+    }
     if let Some(entities) = feature.get("entities") {
         let entities_field = format!("{field}.entities");
         let list = check_list(entities, &entities_field, MAX_FEATURE_LIST)?;

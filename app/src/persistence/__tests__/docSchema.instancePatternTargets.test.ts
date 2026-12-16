@@ -31,7 +31,7 @@ function loaded(instance: Record<string, unknown>, version = 9): {
 
 describe('the version-10 instance pattern target list', () => {
   it('is behind the ladder current version', () => {
-    expect(CURRENT_DOC_VERSION).toBe(11)
+    expect(CURRENT_DOC_VERSION).toBe(12)
   })
 
   it('folds a stored sketch into the leading target and drops the field', () => {

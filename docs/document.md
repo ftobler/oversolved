@@ -87,7 +87,7 @@ under the derived id `step_<file id>`.
 ## Document Structure
 
 ```yaml
-version: 11
+version: 12
 kind: part
 
 features:
@@ -96,7 +96,7 @@ features:
 ```
 
 Top-level fields: `version` (int, the migration-ladder stamp; the ladder target
-is `CURRENT_DOC_VERSION = 11` in `persistence/docSchema.ts`, and a missing or
+is `CURRENT_DOC_VERSION = 12` in `persistence/docSchema.ts`, and a missing or
 older stamp runs the rungs in `part-core::load` that bring it up), `kind`
 (string, `"part"`), `rollback` (int, an index into `features`; absent means the
 end of the stack, and a rolled-back document reopens where the user left it),
@@ -161,7 +161,10 @@ passes the loader and the bar is drawn at that index.
 `suppressed: true` skips the feature in the solve. `auto_hidden` is sketch-only:
 set once the user has shown a consumed sketch, so the one-shot consume auto-hide
 will not hide it again. `drag_anchor` is a transient solve-only hint (the entity
-just dragged) that is never stored in the document.
+just dragged) that is never stored in the document. `frame_rule: legacy` on a
+sketch saved before the version-12 world-up sketch-frame rule keeps the old
+in-plane axes; absent means the world-up rule, and `set_feature_plane` clears
+the stamp. Builtin planes keep their canonical frames and need no stamp.
 
 | kind | params | meaning |
 |------|--------|---------|
@@ -271,6 +274,10 @@ A parallel pair (two facing faces of a slab, or two offset planes) gives the
 midpoint along A's normal. An angled pair gives the bisector plane that holds
 the intersection line, on the acute side. The same ref twice, or two coincident
 planes, gives A itself.
+
+`frame_rule: legacy` on a saved derived plane keeps the pre-world-up in-plane
+axes as its primary frame for non-sketch consumers while new sketches on it
+still read the world-up frame; `set_plane_definition_field` clears the stamp.
 
 ### extrude
 

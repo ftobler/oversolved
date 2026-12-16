@@ -269,7 +269,10 @@ fn plan(doc: &Value, step: &PatternStep) -> Option<Plan> {
         let plane = |sketch: &Map<String, Value>| {
             normalized_plane(sketch.get("plane").and_then(Value::as_str))
         };
-        if plane(source) != plane(other) {
+        let is_legacy = |sketch: &Map<String, Value>| {
+            sketch.get("frame_rule").and_then(Value::as_str) == Some("legacy")
+        };
+        if plane(source) != plane(other) || is_legacy(source) != is_legacy(other) {
             return None;
         }
         target = other;

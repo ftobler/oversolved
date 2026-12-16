@@ -296,7 +296,7 @@ exports[`golden documents load and migrate > loads current v10 part with a dimen
 
 exports[`golden documents load and migrate > loads current v10 part with a dimension expression: a string dimension value and a numeric one load unchanged 2`] = `[]`;
 
-exports[`golden documents load and migrate > loads current v11 part: stamped at the ladder current version, nothing to migrate 1`] = `
+exports[`golden documents load and migrate > loads current v12 part: stamped at the ladder current version, nothing to migrate 1`] = `
 {
   "features": [
     {
@@ -331,11 +331,11 @@ exports[`golden documents load and migrate > loads current v11 part: stamped at 
     },
   ],
   "kind": "part",
-  "version": 11,
+  "version": 12,
 }
 `;
 
-exports[`golden documents load and migrate > loads current v11 part: stamped at the ladder current version, nothing to migrate 2`] = `[]`;
+exports[`golden documents load and migrate > loads current v12 part: stamped at the ladder current version, nothing to migrate 2`] = `[]`;
 
 exports[`golden documents load and migrate > loads legacy part: pre-versioning heals: dead axis constraint, singular body picks, stale inline payload 1`] = `
 {
@@ -552,7 +552,7 @@ exports[`golden documents load and migrate > loads legacy v3 assembly offsets: f
     },
   ],
   "kind": "assembly",
-  "version": 11,
+  "version": 12,
 }
 `;
 

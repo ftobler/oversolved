@@ -32,6 +32,21 @@ describe('builtinPlaneTransform', () => {
   it('returns null for unknown plane', () => {
     expect(builtinPlaneTransform('unknown_plane')).toBeNull()
   })
+
+  it('pins the three canonical matrices bit-identically', () => {
+    expect(builtinPlaneTransform('@builtin_plane_front')).toEqual({
+      rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      origin: [0, 0, 0],
+    })
+    expect(builtinPlaneTransform('@builtin_plane_top')).toEqual({
+      rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0],
+      origin: [0, 0, 0],
+    })
+    expect(builtinPlaneTransform('@builtin_plane_right')).toEqual({
+      rotation: [0, 0, -1, 0, 1, 0, 1, 0, 0],
+      origin: [0, 0, 0],
+    })
+  })
 })
 
 describe('planeTransformNormal', () => {

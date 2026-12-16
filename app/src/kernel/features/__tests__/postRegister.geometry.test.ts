@@ -83,14 +83,75 @@ describe('resolveSketchPlane', () => {
     )
   })
 
-  it('fills missing face axes from the normal instead of returning undefined axes', () => {
-    // Older registrations carried only origin + normal; the frame rule is the
-    // one a body face uses, so deriving them cannot move a fresh face.
+  it('derives face axes from the normal by the world-up rule', () => {
+    // A face sketch takes x/y from the face normal, not from stored payload
+    // axes, so a +Z face reads with +Y up like the builtin Front plane.
     const repo = new Repository()
     repo.registerAncestor(['@sk1/f1'], { type: 'flatface', origin: [1, 2, 3], normal: [0, 0, 1] })
     const plane = resolveSketchPlane(makeAncestryQuery(['@sk1/f1'], 'flatface'), repo)
+    expect(plane.x_axis).toEqual([1, 0, 0])
+    expect(plane.y_axis).toEqual([0, 1, 0])
+  })
+
+  it('keeps the old normal axes for a legacy-stamped body face sketch', () => {
+    // Body face payloads now carry world-up axes; the legacy stamp restores
+    // the old normalToFrame axes so a saved face sketch keeps its world pose.
+    const repo = new Repository()
+    repo.registerAncestor(['@sk1/f1'], {
+      type: 'flatface', origin: [1, 2, 3], normal: [0, 0, 1],
+      body_id: 'b1', face_index: 0, x_axis: [1, 0, 0], y_axis: [0, 1, 0],
+    })
+    const plane = resolveSketchPlane(
+      makeAncestryQuery(['@sk1/f1'], 'flatface'),
+      repo,
+      { frameRule: 'legacy' },
+    )
     expect(plane.x_axis).toEqual([0, 1, 0])
     expect(plane.y_axis).toEqual([-1, 0, 0])
+  })
+
+  it('keeps stored axes for a legacy-stamped sketch-surface face record', () => {
+    const repo = new Repository()
+    repo.registerAncestor(['@sk1/f1'], {
+      type: 'flatface', origin: [1, 2, 3], normal: [0, 0, 1],
+      sketch_id: 'sk0', x_axis: [0, 1, 0], y_axis: [-1, 0, 0],
+    })
+    const query = makeAncestryQuery(['@sk1/f1'], 'flatface')
+    const current = resolveSketchPlane(query, repo)
+    expect(current.x_axis).toEqual([1, 0, 0])
+    expect(current.y_axis).toEqual([0, 1, 0])
+    const legacy = resolveSketchPlane(query, repo, { frameRule: 'legacy' })
+    expect(legacy.x_axis).toEqual([0, 1, 0])
+    expect(legacy.y_axis).toEqual([-1, 0, 0])
+  })
+
+  it('reads the world-up frame a legacy plane feature stores for a new sketch', () => {
+    const repo = new Repository()
+    repo.register('pl1', {
+      type: 'plane', origin: [4, 5, 6], normal: [1, 0, 0],
+      x_axis: [0, -1, 0], y_axis: [0, 0, -1],
+      world_up_frame: { origin: [4, 5, 6], normal: [1, 0, 0], x_axis: [0, 0, -1], y_axis: [0, 1, 0] },
+    })
+    const current = resolveSketchPlane('@pl1', repo)
+    expect(current.x_axis).toEqual([0, 0, -1])
+    expect(current.y_axis).toEqual([0, 1, 0])
+    const legacy = resolveSketchPlane('@pl1', repo, { frameRule: 'legacy' })
+    expect(legacy.x_axis).toEqual([0, -1, 0])
+    expect(legacy.y_axis).toEqual([0, 0, -1])
+  })
+
+  it('returns the legacy frame a plane feature recorded for a legacy sketch', () => {
+    const repo = new Repository()
+    repo.register('pl1', {
+      type: 'plane', origin: [4, 5, 6], normal: [1, 0, 0],
+      x_axis: [0, 0, -1], y_axis: [0, 1, 0],
+      legacy_frame: { origin: [4, 5, 6], normal: [1, 0, 0], x_axis: [0, -1, 0], y_axis: [0, 0, -1] },
+    })
+    const current = resolveSketchPlane('@pl1', repo)
+    expect(current.x_axis).toEqual([0, 0, -1])
+    const legacy = resolveSketchPlane('@pl1', repo, { frameRule: 'legacy' })
+    expect(legacy.x_axis).toEqual([0, -1, 0])
+    expect(legacy.y_axis).toEqual([0, 0, -1])
   })
 })
 

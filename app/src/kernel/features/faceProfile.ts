@@ -10,7 +10,7 @@
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import type { HandleTable, OccHandle } from '../occ/handleTable'
-import type { PartSolid, Frame3D } from '../types3d'
+import type { PartSolid, Frame3D, FrameRule } from '../types3d'
 import { Repository, parseAncestry, makeAncestryQuery, ref, constructionUuidToken, featureRefId } from '../query'
 import { canonicalFaces, canonicalIndex, assertAligned } from '../occ/partNames'
 import { extractOccFace, extractFaceLoops, sortedFacesOf, faceLoopsOfFace, computeFaceDatumFrame } from '../occ/faceLoops'
@@ -326,9 +326,10 @@ export function resolveFaceSlashFrame(
   ref: string,
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
+  rule: FrameRule = 'world-up',
 ): Frame3D {
   const { face } = resolveFaceSlashFace(oc, scope, table, ref, globalRepo, partStore)
-  return computeFaceDatumFrame(oc, scope, face)
+  return computeFaceDatumFrame(oc, scope, face, rule)
 }
 
 interface ExtrudeLoops {

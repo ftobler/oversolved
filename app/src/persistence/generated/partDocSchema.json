@@ -213,6 +213,10 @@
           "description": "The frame this sketch resolved to when its edit last ended. Derived (the\nwrite-back owns it, like `initial`) and display-only: it places a sketch\nwhose plane no longer resolves, it never feeds the build.",
           "$ref": "#/$defs/PlaneTransform"
         },
+        "frame_rule": {
+          "description": "A sketch saved before the world-up frame rule keeps the old axes when\nthis says `legacy`. Absent means the world-up rule; a plane re-pick\nclears the stamp. Authored state, not a solve write-back.",
+          "$ref": "#/$defs/FrameRule"
+        },
         "constraints": {
           "type": "array",
           "items": {
@@ -303,6 +307,11 @@
         "rotation",
         "origin"
       ]
+    },
+    "FrameRule": {
+      "description": "Which in-plane axis rule a saved sketch or derived plane feature keeps.\nAbsence is the world-up rule; `legacy` freezes the old axes a document\nwas solved with before that rule existed.",
+      "type": "string",
+      "const": "legacy"
     },
     "PartConstraint": {
       "description": "One authored constraint. The operand fields are query strings, so they keep\nthe `$` spelling a sketch uses internally.",
@@ -505,6 +514,10 @@
         "definition": {
           "description": "A builtin reference plane is just `{id, kind}` and carries no definition.",
           "$ref": "#/$defs/PlaneDef"
+        },
+        "frame_rule": {
+          "description": "A derived plane saved before the world-up frame rule keeps its old axes\nas the primary frame (so non-sketch consumers do not move) when this\nsays `legacy`; the new world-up frame is still stored for new sketches\nand a plane re-definition drops the stamp.",
+          "$ref": "#/$defs/FrameRule"
         }
       },
       "additionalProperties": false,

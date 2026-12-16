@@ -194,8 +194,11 @@ pub(crate) fn set_feature_plane(doc: &mut Value, feature_id_value: &str, plane: 
     if let Some(map) = feature.as_object_mut() {
         map.insert("plane".to_string(), Value::String(plane.to_string()));
         // The frame belonged to the old pick. The next resolving solve, either
-        // this edit's or the seed, records the new plane's frame.
+        // this edit's or the seed, records the new plane's frame. A re-pick
+        // also adopts the current frame rule, so a legacy stamp does not carry
+        // to the new plane.
         map.shift_remove("edit_frame");
+        map.shift_remove("frame_rule");
     }
     if !was_bound && !plane.is_empty() {
         hide_planes_if_first_bound_sketch(doc, feature_id_value);
@@ -311,6 +314,10 @@ pub(crate) fn set_plane_definition_field(
     if let Some(definition) = map.get_mut("definition").and_then(Value::as_object_mut) {
         definition.insert(field.to_string(), stored);
     }
+    // Changing the definition is a re-pick of the plane: it adopts the current
+    // world-up rule, while a saved sketch on it keeps its own legacy stamp and
+    // the solve records the old frame beside the new primary one.
+    map.shift_remove("frame_rule");
     Ok(())
 }
 

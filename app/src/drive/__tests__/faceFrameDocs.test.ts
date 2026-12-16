@@ -1,6 +1,6 @@
 // Drift guard for the face-frame and add_plane-frame documentation the MCP
 // surface serves (docs/drive.md, MCP Server). The face table is checked against
-// normalToFrame through faceFrameRows, and the mode list against the plane
+// sketchFrameAxes through faceFrameRows, and the mode list against the plane
 // schema the catalog serves, so a new mode or a changed frame rule cannot leave
 // the docs and the initialize sentence describing the old convention. When this
 // fails, fix the doc or the sentence, not this file.
@@ -37,7 +37,7 @@ function tableRows(): string[][] {
 }
 
 describe('docs/drive.md face frames', () => {
-  it('checks the six-normal table against normalToFrame', () => {
+  it('checks the six-normal table against sketchFrameAxes', () => {
     const served = faceFrameRows().map(row => [row.normal, row.xAxis, row.yAxis])
     expect(tableRows()).toEqual(served)
   })

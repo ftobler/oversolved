@@ -23,7 +23,7 @@ import {
   ref,
   isClassifierId,
 } from '../query'
-import { frameFromPlaneTransform, normalToFrame } from '../types3d'
+import { frameFromPlaneTransform, sketchFrameAxes, type FrameRule } from '../types3d'
 import { loopCentroid, type LoopEdge } from '../profileLoops'
 import { BUILTIN_PLANES } from '../solverConstants'
 import { sketchToWorld2d, type PlaneLike } from './shared/planes'
@@ -51,21 +51,53 @@ function planeLikeOf(plane: Dict): PlaneLike {
   }
 }
 
-/** A resolved face payload as a sketch frame. A payload from before the
- *  frame-carrying registrations can lack the in-plane axes; the normal rule
- *  (`normalToFrame`) supplies them, exactly as a body face is registered. */
-function planeFrameOf(plane: Dict): PlaneLike {
+function isFaceRecord(plane: Dict): boolean {
+  return typeof plane.type === 'string' && plane.type.endsWith('face')
+}
+
+function isPartFaceRecord(plane: Dict): boolean {
+  return 'body_id' in plane || 'face_index' in plane || 'uuid' in plane
+}
+
+/** A resolved face payload as a sketch frame. Under the world-up rule the
+ *  in-plane axes come from the face normal, never from the stored payload axes
+ *  (which a body face registers for other readers). Under `legacy` the old
+ *  axes come back: the normal rule for a body face, or the stored axes of a
+ *  sketch surface or top face for the rest. */
+function faceFrameOf(plane: Dict, rule: FrameRule): PlaneLike {
+  const normal = plane.normal as [number, number, number]
+  const origin = plane.origin as number[]
+  if (rule === 'world-up') {
+    const axes = sketchFrameAxes(normal, rule)
+    return { origin, x_axis: axes.x_axis, y_axis: axes.y_axis, normal }
+  }
+  if (isPartFaceRecord(plane)) {
+    const axes = sketchFrameAxes(normal, rule)
+    return { origin, x_axis: axes.x_axis, y_axis: axes.y_axis, normal }
+  }
   let xAxis = plane.x_axis as number[] | undefined
   let yAxis = plane.y_axis as number[] | undefined
   if (xAxis === undefined || yAxis === undefined) {
-    const derived = normalToFrame(plane.normal as [number, number, number])
+    const derived = sketchFrameAxes(normal, rule)
+    xAxis ??= derived.x_axis
+    yAxis ??= derived.y_axis
+  }
+  return { origin, x_axis: xAxis, y_axis: yAxis, normal }
+}
+
+function planeFrameOf(plane: Dict, rule: FrameRule = 'world-up'): PlaneLike {
+  if (isFaceRecord(plane)) return faceFrameOf(plane, rule)
+  let xAxis = plane.x_axis as number[] | undefined
+  let yAxis = plane.y_axis as number[] | undefined
+  if (xAxis === undefined || yAxis === undefined) {
+    const derived = sketchFrameAxes(plane.normal as [number, number, number], rule)
     xAxis ??= derived.x_axis
     yAxis ??= derived.y_axis
   }
   return { origin: plane.origin as number[], x_axis: xAxis, y_axis: yAxis, normal: plane.normal as number[] }
 }
 
-function isPlaneLike(v: unknown): v is PlaneLike {
+function isPlaneLike(v: unknown): v is PlaneLike & Dict {
   return !!v && typeof v === 'object' && 'normal' in (v as Dict) && 'origin' in (v as Dict)
 }
 
@@ -82,6 +114,8 @@ function isDict(v: unknown): v is Dict {
 export interface SketchPlaneContext {
   sketchId?: string
   featuresById?: Record<string, Dict>
+  // The calling sketch's frame rule; absent means the current world-up rule.
+  frameRule?: FrameRule
 }
 
 function unresolvedPlaneError(bare: string, context: SketchPlaneContext): Error {
@@ -203,7 +237,9 @@ export function resolveSketchPlane(
         planeQuery, context, e instanceof Error ? e.message : String(e),
       )
     }
-    if (resolved && isDict(resolved) && isPlaneLike(resolved)) return planeFrameOf(resolved)
+    if (resolved && isDict(resolved) && isPlaneLike(resolved)) {
+      return planeFrameOf(resolved, context.frameRule ?? 'world-up')
+    }
     if (resolved === null || resolved === undefined) throw unresolvedPlanePickError(planeQuery, context)
     throw nonPlanePickError(planeQuery, resolved, context)
   }
@@ -213,7 +249,18 @@ export function resolveSketchPlane(
   if (BARE_PLANE[planeQuery]) return planeLikeOf(BUILTIN_PLANES[BARE_PLANE[planeQuery]])
   if (BARE_PLANE[bare]) return planeLikeOf(BUILTIN_PLANES[BARE_PLANE[bare]])
   const reg = globalRepo.elements.get('_pt_' + bare) ?? globalRepo.elements.get(bare)
-  if (isPlaneLike(reg)) return reg
+  if (isPlaneLike(reg)) {
+    const record = reg
+    if (isFaceRecord(record)) return faceFrameOf(record, context.frameRule ?? 'world-up')
+    if ((context.frameRule ?? 'world-up') === 'legacy') {
+      const legacy = record.legacy_frame
+      if (isDict(legacy) && isPlaneLike(legacy)) return planeLikeOf(legacy)
+    } else {
+      const up = record.world_up_frame
+      if (isDict(up) && isPlaneLike(up)) return planeLikeOf(up)
+    }
+    return planeLikeOf(record)
+  }
   throw unresolvedPlaneError(bare, context)
 }
 

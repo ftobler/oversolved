@@ -155,6 +155,13 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// Which in-plane axis rule a saved sketch or derived plane feature keeps.
+    /// Absence is the world-up rule; `legacy` freezes the old axes a document
+    /// was solved with before that rule existed.
+    FrameRule { Legacy }
+}
+
+wire_enum! {
     /// Which end handles an initial params carry for a fit spline.
     Handles { Start, End, Both }
 }

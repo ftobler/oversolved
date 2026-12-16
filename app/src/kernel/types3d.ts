@@ -225,6 +225,76 @@ export function normalToFrame(normal: [number, number, number]): {
   }
 }
 
+/** Which in-plane axis rule a sketch frame follows. `legacy` is the frozen
+ *  pre-world-up rule for a saved sketch stamped `frame_rule: legacy`; new
+ *  sketches use the world-up rule. */
+export type FrameRule = 'world-up' | 'legacy'
+
+/**
+ * The in-plane axes of a sketch frame from its normal under the world-up rule.
+ * World is Y-up: local y is world +Y projected onto the plane, and local x is
+ * y cross normal, so a vertical plane always reads with Y up on an upright
+ * screen. A plane within ~25 degrees of horizontal has no usable up, so it
+ * takes the built-in Top convention: +X along world +X, and local y along
+ * world -Z for n = +Y (world +Z for n = -Y). The axes are unit, orthogonal and
+ * right-handed (x cross y = normal). The legacy rule delegates to the old
+ * `normalToFrame`.
+ */
+export function sketchFrameAxes(
+  normal: [number, number, number],
+  rule: FrameRule = 'world-up',
+): {
+  x_axis: [number, number, number]
+  y_axis: [number, number, number]
+} {
+  if (rule === 'legacy') return normalToFrame(normal)
+  const len = Math.hypot(normal[0], normal[1], normal[2])
+  if (!(len > 1e-12)) return { x_axis: [1, 0, 0], y_axis: [0, 0, 0] }
+  const nx = normal[0] / len
+  const ny = normal[1] / len
+  const nz = normal[2] / len
+  // Signed zero is not a distinct axis component; keep the matrices clean.
+  const clean = (value: number): number => (Object.is(value, -0) ? 0 : value)
+  if (Math.abs(ny) >= 0.9) {
+    // No usable world up: project world +X onto the plane and derive y from
+    // the right-handed relation so the built-in Top convention is matched.
+    let xx = 1 - nx * nx
+    let xy = -nx * ny
+    let xz = -nx * nz
+    const xmag = Math.hypot(xx, xy, xz)
+    if (xmag > 1e-12) {
+      xx /= xmag
+      xy /= xmag
+      xz /= xmag
+    } else {
+      xx = 1
+      xy = 0
+      xz = 0
+    }
+    const yx = ny * xz - nz * xy
+    const yy = nz * xx - nx * xz
+    const yz = nx * xy - ny * xx
+    return {
+      x_axis: [clean(xx), clean(xy), clean(xz)],
+      y_axis: [clean(yx), clean(yy), clean(yz)],
+    }
+  }
+  let yx = -nx * ny
+  let yy = 1 - ny * ny
+  let yz = -nz * ny
+  const ymag = Math.hypot(yx, yy, yz)
+  yx /= ymag
+  yy /= ymag
+  yz /= ymag
+  const xx = yy * nz - yz * ny
+  const xy = yz * nx - yx * nz
+  const xz = yx * ny - yy * nx
+  return {
+    x_axis: [clean(xx), clean(xy), clean(xz)],
+    y_axis: [clean(yx), clean(yy), clean(yz)],
+  }
+}
+
 /** Local 2D coordinates of a 3D world point on a sketch plane: the in-plane
  *  components of (world - frame.origin) along the frame's x/y axes. A point off
  *  the plane projects to the foot of its perpendicular. Used to express the
