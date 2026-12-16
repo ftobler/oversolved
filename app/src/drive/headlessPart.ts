@@ -17,7 +17,8 @@ import {
   projectionDependentsReport, projectionNotFrozenMessage, projectionsFreezingNothing,
   type FaceBoundaryPartLike, type ProjectionMemberEntity,
 } from '@/kernel/features/projectionMembers'
-import { repoFromSnapshot } from '@/kernel/builder'
+import { NEVER_ABORT, repoFromSnapshot } from '@/kernel/builder'
+import { nextMacrotask } from '@/kernel/nextMacrotask'
 import type { BuildState } from '@/kernel/types3d'
 import type { PlaneFrame } from '@/kernel/features/projectionLowering'
 import { projectSourceQuery } from '@/kernel/features/sketch'
@@ -448,6 +449,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
       const solved = await solveLocally(payload, {
         rollbackPosition: payload.rollback_position,
         pickBoundary: editor.pickBoundary ?? null,
+        // The headless drive never supersedes a solve; the abortable driver still
+        // yields a macrotask between features so a long build cannot hold the thread.
+        shouldAbort: NEVER_ABORT,
         ...(opts.files ? { files: opts.files } : {}),
         // Only the first pass discards the cache; every settle pass is the
         // incremental build the moved sketch triggers, restoring everything
@@ -827,6 +831,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
             // consumer that holds this checkpoint must not see later steps.
             steps: [...outcomes],
           })
+          // Hand the event loop one turn between drive steps so a script cannot
+          // hold the thread (and the host's stall budget) across the whole run.
+          await nextMacrotask()
         },
       )
     } finally {
