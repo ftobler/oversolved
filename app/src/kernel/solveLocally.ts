@@ -7,7 +7,7 @@
  * When OCC.js is unavailable it returns ``null``.
  */
 
-import { build, buildAbortable, RESTORE_OWNER, type BuildDeps, type BuildResponse } from './builder'
+import { build, buildAbortable, NEVER_ABORT, RESTORE_OWNER, type BuildDeps, type BuildResponse } from './builder'
 import { MeshReuseMismatchError } from './builderMeshReuse'
 import { featuresWithImportDigests, type ImportFeatureShape } from './importFileBytes'
 import { isDevBuild } from './isDevBuild'
@@ -1557,7 +1557,7 @@ export async function buildAndMeasureLocally(
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the
     // same state a synchronous build produces, and this path never aborts.
-    const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files), () => false)
+    const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files), NEVER_ABORT)
     if ('aborted' in built) throw new Error('buildAndMeasureLocally: the build aborted without being asked to')
     const response = built
     response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})

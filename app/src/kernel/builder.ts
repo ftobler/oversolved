@@ -150,14 +150,14 @@ export function findFirstDirty(
 
 // ─── Validation ───
 
-export function validateIncremental(
+/** Compare an incremental build against a fresh full build of the same spec.
+ *  Shared by the synchronous `build()` path and the stepped `buildAbortable()`
+ *  path so the two verdicts cannot drift. */
+function validationAgainstFresh(
   incrementalState: BuildState,
   incrementalResult: Record<string, unknown>,
-  doc: Record<string, unknown>,
-  deps: BuildDeps,
+  fresh: BuildResponse,
 ): RebuildValidation {
-  const docForFull = Object.fromEntries(Object.entries(doc).filter(([k]) => k !== '_validate'))
-  const fresh = build(docForFull, { prevState: null }, deps)
   const freshState = fresh._build_state
   const freshResult = fresh.result as Record<string, unknown>
 
@@ -191,6 +191,74 @@ export function validateIncremental(
   return { level: 3, passed: true, diffs: {} }
 }
 
+export function validateIncremental(
+  incrementalState: BuildState,
+  incrementalResult: Record<string, unknown>,
+  doc: Record<string, unknown>,
+  deps: BuildDeps,
+): RebuildValidation {
+  const docForFull = Object.fromEntries(Object.entries(doc).filter(([k]) => k !== '_validate'))
+  const fresh = build(docForFull, { prevState: null }, deps)
+  return validationAgainstFresh(incrementalState, incrementalResult, fresh)
+}
+
+async function validateIncrementalStepped(
+  incrementalState: BuildState,
+  incrementalResult: Record<string, unknown>,
+  doc: Record<string, unknown>,
+  deps: BuildDeps,
+  yieldNow: () => Promise<void>,
+): Promise<RebuildValidation> {
+  const docForFull = Object.fromEntries(Object.entries(doc).filter(([k]) => k !== '_validate'))
+  const fresh = await buildAbortable(docForFull, { prevState: null }, deps, NEVER_ABORT, yieldNow)
+  if ('aborted' in fresh) {
+    throw new Error('validateIncremental: the comparison build aborted without being asked to')
+  }
+  return validationAgainstFresh(incrementalState, incrementalResult, fresh)
+}
+
+function attachValidation(
+  response: BuildResponse,
+  spec: BuildSpec,
+  deps: BuildDeps,
+): void {
+  if (!spec._validate) return
+  // The comparison build uses throwaway wiring when the caller provided it, so
+  // its whole inner generation is disposed with the verdict.
+  const iso = deps.isolatedValidationDeps?.()
+  try {
+    response._validation = validateIncremental(
+      response._build_state,
+      response.result,
+      spec,
+      iso ? iso.deps : deps,
+    )
+  } finally {
+    iso?.dispose()
+  }
+}
+
+async function attachValidationStepped(
+  response: BuildResponse,
+  spec: BuildSpec,
+  deps: BuildDeps,
+  yieldNow: () => Promise<void>,
+): Promise<void> {
+  if (!spec._validate) return
+  const iso = deps.isolatedValidationDeps?.()
+  try {
+    response._validation = await validateIncrementalStepped(
+      response._build_state,
+      response.result,
+      spec,
+      iso ? iso.deps : deps,
+      yieldNow,
+    )
+  } finally {
+    iso?.dispose()
+  }
+}
+
 // ─── Build orchestration ───
 
 /** The document a build takes: the solve payload, still an untyped clone here. */
@@ -209,8 +277,12 @@ export interface BuildAborted extends PartialBuild {
   aborted: true
 }
 
+/** The `shouldAbort` for a driver that only wants the per-feature macrotask
+ *  yields and never a stopped build. */
+export const NEVER_ABORT = (): boolean => false
+
 /** Run a build to completion synchronously: the entry every caller that needs
- *  a result in one call uses (exports, validation, bundles, headless drive). */
+ *  a result in one call uses (exports, validation, bundles). */
 export function build(
   spec: BuildSpec,
   options: BuildOptions,
@@ -219,7 +291,10 @@ export function build(
   const steps = buildSteps(spec, options, deps)
   for (;;) {
     const step = steps.next()
-    if (step.done) return step.value
+    if (step.done) {
+      attachValidation(step.value, spec, deps)
+      return step.value
+    }
   }
 }
 
@@ -229,7 +304,9 @@ export function build(
  * short. A stop releases this build's restore copies and the retains of every
  * solved checkpoint the partial state drops, and returns that state: a valid
  * prevState for the next build, which resumes at the first missing checkpoint.
- * A trap still throws out of the step that hit it, as in `build`.
+ * A trap still throws out of the step that hit it, as in `build`. A requested
+ * `_validate` comparison build runs on the same stepped driver after the build,
+ * so neither the main build nor its comparison holds the event loop.
  */
 export async function buildAbortable(
   spec: BuildSpec,
@@ -241,7 +318,10 @@ export async function buildAbortable(
   const steps = buildSteps(spec, options, deps)
   for (;;) {
     const step = steps.next()
-    if (step.done) return step.value
+    if (step.done) {
+      await attachValidationStepped(step.value, spec, deps, yieldNow)
+      return step.value
+    }
     await yieldNow()
     if (!shouldAbort()) continue
     const partial = step.value.partial()
@@ -605,7 +685,7 @@ export function* buildSteps(
   }
 
   return finishBuild({
-    spec, options, deps, t0, featureOrder, featureFids, firstDirty,
+    options, deps, t0, featureOrder, featureFids, firstDirty,
     globalRepo, partStore, result, newCheckpoints, changes, registeredAtCheckpoint,
     extractMetaCached,
   })
@@ -613,7 +693,6 @@ export function* buildSteps(
 
 /** Everything the solve loop hands the post-loop pass. */
 interface LoopOutcome {
-  spec: BuildSpec
   options: BuildOptions
   deps: BuildDeps
   t0: number
@@ -634,7 +713,7 @@ interface LoopOutcome {
  *  pick world, and the response. A stopped build never reaches it. */
 function finishBuild(loop: LoopOutcome): BuildResponse {
   const {
-    spec, options, deps, t0, featureOrder, featureFids, firstDirty,
+    options, deps, t0, featureOrder, featureFids, firstDirty,
     globalRepo, partStore, result, newCheckpoints, changes, registeredAtCheckpoint,
     extractMetaCached,
   } = loop
@@ -825,18 +904,6 @@ function finishBuild(loop: LoopOutcome): BuildResponse {
     bodies: partsOut,
     _build_state: newState,
     ...(pickPartsOut ? { pick_bodies: pickPartsOut } : {}),
-  }
-
-  if (spec._validate) {
-    // The comparison build runs on the throwaway wiring when provided, and
-    // that wiring is disposed as soon as the diff is computed: it owns the
-    // whole inner generation.
-    const iso = deps.isolatedValidationDeps?.()
-    try {
-      response._validation = validateIncremental(newState, result, spec, iso ? iso.deps : deps)
-    } finally {
-      iso?.dispose()
-    }
   }
 
   // The build is over: a heartbeat from a later direct kernel call must not

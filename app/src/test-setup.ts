@@ -60,6 +60,16 @@ beforeEach(async () => {
 // test the timeout came from.
 // The clock and the interval are captured before any test can fake them.
 const STALL_LIMIT_MS = 30_000
+// Opt-in name-and-gap report for every test past this threshold, so the next
+// one can be found before it hits the 30 s limit under load:
+// STALL_REPORT_MS=10000 npx vitest run. Unset (or malformed) disables it.
+function stallReportThreshold(): number | null {
+  const raw = process.env.STALL_REPORT_MS
+  if (raw === undefined || raw.trim() === '') return null
+  const ms = Number(raw)
+  return Number.isFinite(ms) && ms > 0 ? ms : null
+}
+const STALL_REPORT_MS = stallReportThreshold()
 const realNow = performance.now.bind(performance)
 let lastTick = realNow()
 let worstGap = 0
@@ -74,10 +84,14 @@ beforeEach(() => {
 })
 afterEach(() => {
   const gap = Math.round(Math.max(worstGap, realNow() - lastTick))
+  const name = expect.getState().currentTestName
+  if (STALL_REPORT_MS !== null && gap > STALL_REPORT_MS) {
+    console.log(`[stall-report] ${name}: held the event loop for ${gap} ms without a macrotask (report threshold ${STALL_REPORT_MS} ms)`)
+  }
   if (gap <= STALL_LIMIT_MS) return
   const message = `held the event loop for ${gap} ms without a macrotask (limit ${STALL_LIMIT_MS} ms); `
     + 'await yieldToEventLoop() (src/testing/yieldToEventLoop.ts) between builds'
-  if (import.meta.env.CI) console.warn(`[stall] ${expect.getState().currentTestName}: ${message}`)
+  if (import.meta.env.CI) console.warn(`[stall] ${name}: ${message}`)
   else throw new Error(message)
 })
 

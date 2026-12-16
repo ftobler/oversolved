@@ -4,7 +4,7 @@
 // the state no longer names. Pure: fake deps, no OCC.
 
 import { describe, it, expect, vi } from 'vitest'
-import { build, buildAbortable, buildSteps, findFirstDirty, type BuildAborted, type BuildResponse, type FeatureResult } from '../builder'
+import { build, buildAbortable, buildSteps, findFirstDirty, NEVER_ABORT, type BuildAborted, type BuildResponse, type FeatureResult } from '../builder'
 import { finalCheckpointOf } from '../builderMeshReuse'
 import { makeDeps, makeTrackerDeps } from '../builderTestUtils'
 import { barePart } from '../features/shared/partResolution'
@@ -68,9 +68,18 @@ describe('buildSteps', () => {
 describe('buildAbortable', () => {
   it('runs to the same response when never asked to stop', async () => {
     const spec = { features: features(4) }
-    const out = await buildAbortable(spec, {}, makeTrackerDeps(), () => false, noYield)
+    const out = await buildAbortable(spec, {}, makeTrackerDeps(), NEVER_ABORT, noYield)
     expect('aborted' in out).toBe(false)
     expect(results(out as BuildResponse)).toEqual(results(build(spec, {}, makeTrackerDeps())))
+  })
+
+  it('steps the _validate comparison build as well, yielding once per feature in each build', async () => {
+    const spec = { features: features(3), _validate: true }
+    let yields = 0
+    const out = await buildAbortable(spec, {}, makeTrackerDeps(), NEVER_ABORT, async () => { yields++ }) as BuildResponse
+    expect('aborted' in out).toBe(false)
+    expect(out._validation).toMatchObject({ passed: true, level: 3 })
+    expect(yields).toBe(6)
   })
 
   it('keeps the finished checkpoints, and the next build resumes at the first missing one', async () => {

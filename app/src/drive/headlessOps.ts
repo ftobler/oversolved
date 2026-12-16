@@ -15,6 +15,8 @@ import type { SolveSchedulerState } from '@/session/SolveScheduler'
 import { exportLocallyInspect, exportFlatDxfLocally, exportFlatStepLocally, solveLocally, buildAndMeasureLocally, measurePicksLocally, measureSolveFeatures, measureAssemblyLocally, measureAssemblyPicksLocally, exportAssemblyLocally, type FeatureMeasure, type LocalExportOptions, type LocalFlatExportOptions, type LocalPickMeasure } from '@/kernel/solveLocally'
 import { MM_PER_LENGTH_UNIT, lengthUnitOf } from '@/utils/lengthUnit'
 import { KernelFault } from '@/kernel/errors'
+import { NEVER_ABORT } from '@/kernel/builder'
+import { nextMacrotask } from '@/kernel/nextMacrotask'
 import { compareFlatMeasures, compareMeasures, scaledMeasures, type FlatCompareValue, type MeasureRow } from '@/kernel/occ/measureTolerance'
 import type { MeasureRecord } from '@/kernel/occ/measure'
 import type { TranslationReference } from '@/translations/corpus'
@@ -172,6 +174,8 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
       baselineFault = e.message
     }
   }
+  // Hand the event loop a turn after the baseline phase before the script runs.
+  await nextMacrotask()
   const part = createHeadlessPart({
     doc: opts.doc,
     docId: opts.docId,
@@ -192,6 +196,9 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
     runFault = e.message
     outcome = { ok: false, steps: [] }
   }
+  // The run's final flush is one build; give the host a turn before replies read
+  // the kernel and take per-feature measures.
+  await nextMacrotask()
   // A script that lands no mutation requests no solve, yet a caller whose step
   // was just refused needs the document's verdict most: the refusal is often
   // why an underconstrained sketch still has free DOF. Settle the input
@@ -296,6 +303,7 @@ async function measureBaselineFeatures(opts: HeadlessRunOptions): Promise<Baseli
     const payload = partSolvePayload(opts.doc, opts.docId ?? 'headless')
     const response = await solveLocally(payload, {
       rollbackPosition: payload.rollback_position,
+      shouldAbort: NEVER_ABORT,
       ...(opts.files ? { files: opts.files } : {}),
     })
     if (response === null) return null
@@ -645,6 +653,7 @@ export async function selectHeadless(
 ): Promise<SelectResult | null> {
   const selector = validateSelector(selectorRaw)
   const response = await solveLocally(partSolvePayload(doc, opts.docId ?? 'headless'), {
+    shouldAbort: NEVER_ABORT,
     ...(opts.files ? { files: opts.files } : {}),
   })
   if (!response) return null
