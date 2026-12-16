@@ -30,6 +30,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { booleanWithDiff } from '../../occ/booleans'
 import { volumeForMeasure } from '../../occ/volume'
 import { splitPatternDef } from '@/testing/patternSplit'
+import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
@@ -223,14 +224,19 @@ describe.skipIf(!oc || !solveBytes)('a seam-straddling add (accepted limitation)
     expect(uuids.length).toBe(faceCountAt(r, featureId, partId))
   }
 
-  it('keeps the source add sound and exact, then refuses every copy', { timeout: 120_000 }, () => {
+  it('keeps the source add sound and exact, then refuses every copy', { timeout: 120_000 }, async () => {
     const r = h.run(patternDoc(0, 6))
+    // Each real build is its own macrotask gap; yield between the independent
+    // builds and measures so full-suite load cannot stretch the sum past the
+    // test-setup stall watchdog.
+    await yieldToEventLoop()
     // The add itself is not the problem: it is sound, named, and exactly the
     // material of the funnel plus the rib (Gauss-Kronrod against the Common).
     const res = h.res(r, 'ex1')
     expect(res.status).toBe('ok')
     expect(res.exception).toBeUndefined()
     expectEveryFaceNamed(r, 'ex1', 'body_rv1')
+    await yieldToEventLoop()
 
     const separate = h.run({
       version: 9, kind: 'part',
@@ -239,18 +245,25 @@ describe.skipIf(!oc || !solveBytes)('a seam-straddling add (accepted limitation)
         ribSketch(), ribPart(),
       ],
     })
+    await yieldToEventLoop()
     const scope = new DisposeScope()
     try {
       const funnel = shapeAt(separate, 'ex1', 'body_rv1')
       const rib = shapeAt(separate, 'ex1', 'body_ex1')
+      await yieldToEventLoop()
       const overlap = booleanWithDiff(occ, scope, funnel, rib, 'common').shape
-      const expected = volumeForMeasure(occ, scope, funnel) + volumeForMeasure(occ, scope, rib)
-        - volumeForMeasure(occ, scope, overlap)
+      await yieldToEventLoop()
+      const funnelVolume = volumeForMeasure(occ, scope, funnel)
+      const ribVolume = volumeForMeasure(occ, scope, rib)
+      await yieldToEventLoop()
+      const overlapVolume = volumeForMeasure(occ, scope, overlap)
+      const expected = funnelVolume + ribVolume - overlapVolume
       const source = volumeForMeasure(occ, scope, shapeAt(r, 'ex1', 'body_rv1'))
       expect(Math.abs(source - expected)).toBeLessThan(1e-6 * Math.abs(expected))
     } finally {
       scope.dispose()
     }
+    await yieldToEventLoop()
 
     // Every copy cannot fuse into that body. This is the limitation: the body
     // above is exact and valid, and the kernel cannot use it any further. All
