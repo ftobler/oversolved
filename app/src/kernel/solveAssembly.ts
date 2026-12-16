@@ -19,6 +19,7 @@ import type { AssemblyBundle, AssemblyLeaf } from './assemblyBundle'
 import { isDevOrTestBuild } from './isDevBuild'
 import { STATUS_NAME } from '@/wasm-kernel/codec'
 import { seedAssembly } from './assemblySeed'
+import { mateSolveKey } from '../utils/mateSolveKey'
 
 export type { AnchorPose }
 
@@ -75,6 +76,9 @@ export interface MateSpec {
 }
 
 export interface MateResult {
+  /** The mate content this result was solved for (`mateSolveKey`). Absent on
+   *  older replies, which read as matching the current document. */
+  solvedKey?: string
   stale?: boolean
   staleRefs?: ('ref_a' | 'ref_b')[]
   error?: string
@@ -761,6 +765,10 @@ export async function solveAssembly(
   }
 
   for (const mate of mates) {
+    // Stamp every per-mate result (including the early refusals below) with the
+    // content it was computed for, so the UI can ignore a verdict whose mate
+    // has since changed while the next solve is still deferred.
+    const solvedKey = mateSolveKey(mate)
     // A mate needs two different parts. The MateEditor refuses this pick at
     // the click (commitAimToMateField), but a hand-edited YAML can still
     // author it, and if it reaches here unguarded, off_a === off_b makes the
@@ -768,7 +776,7 @@ export async function solveAssembly(
     // (see mate_residuals.rs) -- LM would descend a fabricated gradient
     // instead of failing loudly. Reject before anchors are even resolved.
     if (mate.ref_a.part === mate.ref_b.part) {
-      mateResults[mate.id] = { stale: true, error: 'a mate needs two different parts' }
+      mateResults[mate.id] = { solvedKey, stale: true, error: 'a mate needs two different parts' }
       continue
     }
 
@@ -779,6 +787,7 @@ export async function solveAssembly(
     const unresolved = unresolvedMateParams(mate)
     if (unresolved.length > 0) {
       mateResults[mate.id] = {
+        solvedKey,
         stale: true,
         error: 'unresolved mate parameter(s): ' + unresolved.join(', '),
       }
@@ -791,7 +800,7 @@ export async function solveAssembly(
     if (!rA.anchor) staleRefs.push('ref_a')
     if (!rB.anchor) staleRefs.push('ref_b')
     if (staleRefs.length > 0) {
-      mateResults[mate.id] = { stale: true, staleRefs }
+      mateResults[mate.id] = { solvedKey, stale: true, staleRefs }
       continue
     }
 
@@ -801,14 +810,14 @@ export async function solveAssembly(
     // no sign anything went wrong. Fail the mate loud and red instead.
     const kindCode = mateKindCode(mate.kind)
     if (kindCode === undefined) {
-      mateResults[mate.id] = { stale: true, error: `unsupported mate kind '${mate.kind}'` }
+      mateResults[mate.id] = { solvedKey, stale: true, error: `unsupported mate kind '${mate.kind}'` }
       continue
     }
     const anchorKindA = ANCHOR_KIND_TO_U8[rA.anchor!.kind]
     const anchorKindB = ANCHOR_KIND_TO_U8[rB.anchor!.kind]
     if (anchorKindA === undefined || anchorKindB === undefined) {
       const badKind = anchorKindA === undefined ? rA.anchor!.kind : rB.anchor!.kind
-      mateResults[mate.id] = { stale: true, error: `unsupported anchor kind '${badKind}'` }
+      mateResults[mate.id] = { solvedKey, stale: true, error: `unsupported anchor kind '${badKind}'` }
       continue
     }
 
@@ -824,7 +833,7 @@ export async function solveAssembly(
     const axisMissingA = partAnchor(mate.ref_a) && !anchorKindHasAxis(rA.anchor!.kind)
     const axisMissingB = partAnchor(mate.ref_b) && !anchorKindHasAxis(rB.anchor!.kind)
     if (mateReadsAxis(mate.kind as MateKind) && (axisMissingA || axisMissingB)) {
-      mateResults[mate.id] = { stale: true, error: `a ${mate.kind} mate needs an anchor with an axis` }
+      mateResults[mate.id] = { solvedKey, stale: true, error: `a ${mate.kind} mate needs an anchor with an axis` }
       continue
     }
 
@@ -867,6 +876,7 @@ export async function solveAssembly(
       : (angleLimit ? limitMaxAuthored * (Math.PI / 180) : limitMaxAuthored)
     if (!signedDegrees(limitMinAuthored) || !signedDegrees(limitMaxAuthored)) {
       mateResults[mate.id] = {
+        solvedKey,
         stale: true,
         error: 'a rotating joint bound must be inside (-180, 180] degrees',
       }
@@ -875,6 +885,7 @@ export async function solveAssembly(
     if (limitMinAuthored !== undefined && limitMaxAuthored !== undefined && limitMin > limitMax) {
       const hint = angleLimit ? ' (a rotating range must fit inside (-180, 180] degrees)' : ''
       mateResults[mate.id] = {
+        solvedKey,
         stale: true,
         error: `limit_min must not exceed limit_max${hint}`,
       }
@@ -906,7 +917,7 @@ export async function solveAssembly(
       weight: typeof mate.weight === 'number' ? mate.weight : 1,
     })
     mateRecordIds.push(mate.id)
-    mateResults[mate.id] = { stale: false }
+    mateResults[mate.id] = { solvedKey, stale: false }
   }
 
   // ─── Call the Rust mate solver ───
@@ -1056,7 +1067,12 @@ export async function solveAssembly(
         transforms[part.handle] = { ...part.transform }
       }
       for (const mate of mates) {
-        mateResults[mate.id] = { ...mateResults[mate.id], stale: true, error: errMsg }
+        mateResults[mate.id] = {
+          ...mateResults[mate.id],
+          solvedKey: mateSolveKey(mate),
+          stale: true,
+          error: errMsg,
+        }
       }
       status = {
         verdict: 'failed', residualNorm: 0, rank: 0, dof: 0, iters: 0,

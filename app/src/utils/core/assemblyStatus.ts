@@ -11,9 +11,10 @@
  * state that never reaches the solve (an unpicked mate ref), no React, no
  * store, no viewport.
  */
-import { EMPTY_PART_ERROR, type AssemblySolveStatus } from '@/kernel/solveAssembly'
-import type { MateRef } from '@/types/cad'
+import { EMPTY_PART_ERROR, type AssemblySolveStatus, type MateResult } from '@/kernel/solveAssembly'
+import type { MateFeatureDef } from '@/types/cad'
 import { isMateRefEmpty } from '@/utils/mateKinds'
+import { mateSolveKey, type MateSolveKeyInput } from '@/utils/mateSolveKey'
 import { NO_MARK, type StatusMark } from './statusMark'
 
 /**
@@ -39,6 +40,25 @@ export interface AssemblyMark extends StatusMark {
 const OK: AssemblyMark = NO_MARK
 
 /**
+ * The solve result for `mate`, but only while it still describes the mate the
+ * document holds. The editor defers solves while a pick chip is armed, so the
+ * stored result may have been computed before the last ref or parameter edit;
+ * `undefined` is the pending state and every reader treats it as no verdict.
+ *
+ * `solvedKey` is optional on older replies, which read as matching today's
+ * behaviour.
+ */
+export function currentMateResult(
+  status: AssemblySolveStatus | null | undefined,
+  mate: { id: string } & MateSolveKeyInput,
+): MateResult | undefined {
+  const result = status?.mates[mate.id]
+  if (!result) return undefined
+  if (result.solvedKey === undefined) return result
+  return result.solvedKey === mateSolveKey(mate) ? result : undefined
+}
+
+/**
  * Whether mate `id` failed in the last solve, and why.
  *
  * A model cause wins over a stale reference: a solver trap or an unsupported
@@ -46,7 +66,7 @@ const OK: AssemblyMark = NO_MARK
  * `stale` is unset on the trap path. Only a bare unresolved reference falls
  * through to the re-pick advice.
  *
- * `refs`, when given, are the mate's two authored references. One with no pick
+ * `mate`, when given, is the document's mate definition. One ref with no pick
  * is decided here, from the document, before the solve is read: an empty mate
  * is not sent to the solver at all (utils/assemblySolveInput.ts), and a
  * half-picked one would otherwise reach the stale branch and tell the user to
@@ -54,15 +74,17 @@ const OK: AssemblyMark = NO_MARK
  * from the same object, so a mate whose reference names a part that failed to
  * load names that cause instead of telling the user to re-pick geometry that is
  * actually fine. An empty part is skipped in that check: its frame anchors
- * still solve, and a ref into its geometry already reports stale on its own. */
+ * still solve, and a ref into its geometry already reports stale on its own.
+ * The result is read through `currentMateResult`, so a verdict computed for
+ * older refs or params is pending rather than a failure. */
 export function mateFailure(
   id: string,
   status: AssemblySolveStatus | null,
-  refs?: { ref_a: MateRef; ref_b: MateRef },
+  mate?: MateFeatureDef,
 ): AssemblyMark {
-  if (refs) {
-    const missingA = isMateRefEmpty(refs.ref_a)
-    const missingB = isMateRefEmpty(refs.ref_b)
+  if (mate) {
+    const missingA = isMateRefEmpty(mate.ref_a)
+    const missingB = isMateRefEmpty(mate.ref_b)
     if (missingA || missingB) {
       const message = missingA && missingB
         ? 'Pick both references.'
@@ -71,13 +93,13 @@ export function mateFailure(
     }
   }
 
-  const result = status?.mates[id]
+  const result = mate ? currentMateResult(status, { id, ...mate }) : status?.mates[id]
   if (!result) return OK
 
   if (result.error) return { failed: true, level: 'error', message: result.error, cause: 'error' }
 
-  const refPartFailed = refs !== undefined &&
-    [refs.ref_a.part, refs.ref_b.part].some(part => {
+  const refPartFailed = mate !== undefined &&
+    [mate.ref_a.part, mate.ref_b.part].some(part => {
       const mark = partFailure(part, status)
       return mark.failed && mark.cause !== 'empty'
     })
@@ -173,18 +195,27 @@ export function partFailure(handle: string, status: AssemblySolveStatus | null):
  * solve is no mark.
  *
  * `nameFor`, when given, turns a mate id into its display label so the
- * overconstrained message names the mates the user sees.
+ * overconstrained message names the mates the user sees. `mateFor`, when
+ * given, supplies the current mate definition so a stale verdict from an
+ * older solve is ignored through `currentMateResult`.
  */
 export function assemblyVerdict(
   status: AssemblySolveStatus | null,
   nameFor?: (id: string) => string | undefined,
+  mateFor?: (id: string) => ({ id: string } & MateSolveKeyInput) | undefined,
 ): AssemblyMark & { verdict: string } {
   const verdict = status?.verdict ?? 'none'
 
   if (verdict === 'overconstrained') {
     // Name the mates that participated: every one that is not itself stale is
     // part of the conflict the user has to resolve.
-    const ids = Object.keys(status?.mates ?? {}).filter(id => !status?.mates[id]?.stale)
+    const ids = Object.keys(status?.mates ?? {}).filter(id => {
+      const mate = mateFor?.(id)
+      const result = mate ? currentMateResult(status, mate) : status?.mates[id]
+      // A pending result has no current verdict, so it is not named as part of
+      // the conflict; only a result that matches and is not stale participates.
+      return result !== undefined && !result.stale
+    })
     const names = ids.map(id => nameFor?.(id) ?? id)
     const which = names.length > 0 ? `: ${names.join(', ')}` : ''
     return {

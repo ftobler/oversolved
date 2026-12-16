@@ -80,6 +80,7 @@ import { executeCommand } from '@/hooks/commandRegistry'
 import { assemblyEntityKey, type EntityMateRefs } from '@/utils/anchorCandidates'
 import { findMate } from '@/utils/assemblyMutations'
 import { MATE_KINDS } from '@/utils/mateKinds'
+import { mateSolveKey } from '@/utils/mateSolveKey'
 import { insertMateCommand } from '@/session/assemblyCommandSpecs'
 import type { MateKind } from '@/types/cad'
 import { tick, renderEditor, installSessionFromList, cardAction, insertPart } from './AssemblyEditor.harness'
@@ -365,6 +366,52 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
       .find(node => node.textContent === 'Fixed 1')
     expect(name!.closest('.mate-item')!.querySelector('.row-badge')?.getAttribute('aria-label')).toBe('Error')
     expect(mateDef().ref_a).toEqual({ part: 'hA', anchor: 'a_v' })
+  })
+
+  it('a deferred pick clears the old stale verdict and the owed solve shows OK', async () => {
+    await renderWithMate('fixed')
+    await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1))
+    const id = mateId()
+    // The stored status came from a solve while ref_b was still empty.
+    const before = { ...mateDef(), ref_b: { part: '', anchor: '' } }
+    act(() => {
+      useAssemblyStore.setState({
+        solveStatus: {
+          verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0,
+          mates: { [id]: { solvedKey: mateSolveKey(before), stale: true, staleRefs: ['ref_b'] } },
+          parts: {},
+        },
+      })
+    })
+    pick(VERT_A)
+    await tick()
+    pick(VERT_B)
+    await tick()
+    expect(mateDef().ref_a).toEqual({ part: 'hA', anchor: 'a_v' })
+    expect(mateDef().ref_b).toEqual({ part: 'hB', anchor: 'b_v' })
+
+    const name = [...document.querySelectorAll('.mate-item .feature-name')]
+      .find(node => node.textContent === 'Fixed 1')
+    expect(name!.closest('.mate-item')!.querySelector('.row-badge')).toBeNull()
+    expect(document.querySelector('.mate-editor .feature-pick-chip-item.unresolved')).toBeNull()
+    expect(document.querySelector('.feature-status-panel')).toBeNull()
+
+    const matching = mateDef()
+    h.solveAssemblyViaWorker.mockResolvedValueOnce({
+      payload: {
+        transforms: {}, bodies: {},
+        status: {
+          verdict: 'fully_constrained', residualNorm: 0, rank: 0, dof: 0, iters: 1,
+          mates: { [id]: { solvedKey: mateSolveKey(matching), stale: false } },
+          parts: {},
+        },
+      },
+    })
+    fireEvent.click(document.querySelectorAll('.mate-ref-chip .mate-ref-arm')[1])
+    await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(useAssemblyStore.getState().solveStatus?.mates[id]?.stale).toBe(false))
+    expect(useAssemblyStore.getState().mateFieldDirty).toBe(false)
+    expect(document.querySelector('.feature-status-panel')).toBeNull()
   })
 
   it('renaming a mate from the tridot menu writes its label and shows it in the tree', async () => {

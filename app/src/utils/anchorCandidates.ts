@@ -40,7 +40,7 @@ export function assemblyBuiltinEntityKey(builtinId: string): string {
  */
 export type EntityMateRefs = Record<string, MateRef[]>
 
-function refKey(ref: MateRef): string {
+export function refKey(ref: Pick<MateRef, 'part' | 'anchor'>): string {
   return `${ref.part}|${ref.anchor}`
 }
 

@@ -5,8 +5,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
-import type { PartInstance, MateFeature } from '@/types/cad'
+import type { PartInstance, MateFeature, MateFeatureDef } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
+import { mateSolveKey } from '@/utils/mateSolveKey'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 function instance(handle: string): PartInstance {
@@ -123,6 +124,26 @@ describe('AssemblyTree solve-status marks', () => {
     expect(healthOf(container, 'Fixed 1')).toBe('Error')
     expect(name.className).toBe('feature-name')
     expect(name.getAttribute('title')).toContain('re-pick')
+  })
+
+  it('does not badge a mate when the stale result was solved for an older reference', () => {
+    const oldMate: MateFeatureDef = {
+      kind: 'fixed',
+      label: 'Fixed 1',
+      ref_a: { part: 'hGood', anchor: 'a1' },
+      ref_b: { part: '', anchor: '' },
+    }
+    const { container } = renderTree(status({
+      mates: {
+        m1: {
+          solvedKey: mateSolveKey(oldMate),
+          stale: true,
+          staleRefs: ['ref_b'],
+        },
+      },
+    }))
+    expect(healthOf(container, 'Fixed 1')).toBeNull()
+    expect(nameByName(container, 'Fixed 1').getAttribute('title')).toBeNull()
   })
 
   it('marks a mate with no picks as incomplete on its name', () => {

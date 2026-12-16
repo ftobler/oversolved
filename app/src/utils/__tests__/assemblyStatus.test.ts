@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { assemblyVerdict, mateFailure, partFailure } from '@/utils/core/assemblyStatus'
+import type { MateFeatureDef } from '@/types/cad'
+import { assemblyVerdict, currentMateResult, mateFailure, partFailure } from '@/utils/core/assemblyStatus'
+import { mateSolveKey } from '@/utils/mateSolveKey'
 
 function stub(overrides: Partial<AssemblySolveStatus> = {}): AssemblySolveStatus {
   return {
@@ -93,6 +95,27 @@ describe('assemblyVerdict', () => {
     expect(mark.message).toContain('Mate m1')
   })
 
+  it('excludes a mate whose stored verdict is pending for its current content', () => {
+    const before: MateFeatureDef = {
+      kind: 'fixed',
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: '', anchor: '' },
+    }
+    const after: MateFeatureDef = { ...before, ref_b: { part: 'h2', anchor: 'b' } }
+    const status = stub({
+      verdict: 'overconstrained',
+      mates: {
+        m1: { solvedKey: mateSolveKey(before), stale: false },
+        m2: { stale: false },
+      },
+    })
+    const mark = assemblyVerdict(status, undefined, id => (
+      id === 'm1' ? { id: 'm1', ...after } : undefined
+    ))
+    expect(mark.message).not.toContain('m1')
+    expect(mark.message).toContain('m2')
+  })
+
   it('pluralizes the remaining degrees of freedom', () => {
     expect(assemblyVerdict(stub({ verdict: 'underconstrained', dof: 1 })).message)
       .toBe('Underconstrained: 1 degree of freedom.')
@@ -135,7 +158,8 @@ describe('mateFailure', () => {
       mates: { m1: { stale: true, staleRefs: ['ref_a'] } },
       parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
     })
-    const refs = {
+    const refs: MateFeatureDef = {
+      kind: 'fixed',
       ref_a: { part: 'hBad', anchor: 'a' },
       ref_b: { part: 'hGood', anchor: 'b' },
     }
@@ -147,7 +171,8 @@ describe('mateFailure', () => {
   // A freshly added mate never reaches the solve (assemblySolveInput filters
   // it), so the document itself has to say the mate is not finished yet.
   it('marks a mate with no picks as incomplete before reading the solve', () => {
-    const refs = {
+    const refs: MateFeatureDef = {
+      kind: 'fixed',
       ref_a: { part: '', anchor: '' },
       ref_b: { part: '', anchor: '' },
     }
@@ -158,14 +183,16 @@ describe('mateFailure', () => {
 
   it('names the empty slot of a half-picked mate instead of telling the user to re-pick', () => {
     const status = stub({ mates: { m1: { stale: true, staleRefs: ['ref_b'] } } })
-    const pickB = {
+    const pickB: MateFeatureDef = {
+      kind: 'fixed',
       ref_a: { part: 'h1', anchor: 'a' },
       ref_b: { part: '', anchor: '' },
     }
     expect(mateFailure('m1', status, pickB)).toMatchObject({
       failed: true, level: 'error', cause: 'incomplete', message: 'Pick reference B.',
     })
-    const pickA = {
+    const pickA: MateFeatureDef = {
+      kind: 'fixed',
       ref_a: { part: '', anchor: '' },
       ref_b: { part: 'h2', anchor: 'b' },
     }
@@ -176,7 +203,8 @@ describe('mateFailure', () => {
 
   it('keeps the re-pick wording once both references are picked', () => {
     const status = stub({ mates: { m1: { stale: true, staleRefs: ['ref_b'] } } })
-    const refs = {
+    const refs: MateFeatureDef = {
+      kind: 'fixed',
       ref_a: { part: 'h1', anchor: 'a' },
       ref_b: { part: 'h2', anchor: 'b' },
     }
@@ -184,12 +212,82 @@ describe('mateFailure', () => {
     expect(mateFailure('m1', stub(), refs).failed).toBe(false)
   })
 
+  // The editor defers the solve while a chip is armed, so a result stamped for
+  // the previous content must not judge the new pick.
+  it('ignores a stale verdict whose solvedKey predates the picked reference', () => {
+    const before: MateFeatureDef = {
+      kind: 'fixed',
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: '', anchor: '' },
+    }
+    const after: MateFeatureDef = {
+      ...before,
+      ref_b: { part: 'h2', anchor: 'b' },
+    }
+    const status = stub({
+      mates: {
+        m1: {
+          solvedKey: mateSolveKey(before),
+          stale: true,
+          staleRefs: ['ref_b'],
+        },
+      },
+    })
+    expect(currentMateResult(status, { id: 'm1', ...after })).toBeUndefined()
+    expect(mateFailure('m1', status, after)).toEqual({ failed: false, level: null, message: '' })
+    // The unchanged mate still matches, and its incomplete slot still says so.
+    expect(currentMateResult(status, { id: 'm1', ...before })).toEqual(status.mates.m1)
+    expect(mateFailure('m1', status, before)).toMatchObject({
+      failed: true, level: 'error', cause: 'incomplete', message: 'Pick reference B.',
+    })
+  })
+
+  it('still reports the stale error for a result stamped for the unchanged mate', () => {
+    const mate: MateFeatureDef = {
+      kind: 'fixed',
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: 'h2', anchor: 'b' },
+    }
+    const status = stub({
+      mates: { m1: { solvedKey: mateSolveKey(mate), stale: true, staleRefs: ['ref_b'] } },
+    })
+    expect(mateFailure('m1', status, mate).message).toContain('re-pick')
+  })
+
+  it('treats a residual over tolerance from before a flip change as pending', () => {
+    const before: MateFeatureDef = {
+      kind: 'fixed',
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: 'h2', anchor: 'b' },
+    }
+    const status = stub({
+      mates: { m1: { solvedKey: mateSolveKey(before), stale: false, residual: 1e-3 } },
+    })
+    expect(mateFailure('m1', status, before)).toMatchObject({
+      failed: true, level: 'error', message: 'The mate is not holding to tolerance.',
+    })
+    expect(mateFailure('m1', status, { ...before, flip: true })).toEqual({
+      failed: false, level: null, message: '',
+    })
+  })
+
+  it('keeps today\'s behaviour for a result without solvedKey', () => {
+    const mate: MateFeatureDef = {
+      kind: 'fixed',
+      ref_a: { part: 'h1', anchor: 'a' },
+      ref_b: { part: 'h2', anchor: 'b' },
+    }
+    const status = stub({ mates: { m1: { stale: true, staleRefs: ['ref_b'] } } })
+    expect(mateFailure('m1', status, mate).message).toContain('re-pick')
+  })
+
   it('does not blame an empty part for a mate that solved against its frame', () => {
     const status = stub({
       mates: { m1: { stale: false, residual: 1e-9 } },
       parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
     })
-    const refs = {
+    const refs: MateFeatureDef = {
+      kind: 'fixed',
       ref_a: { part: 'hEmpty', anchor: 'origin' },
       ref_b: { part: 'hGood', anchor: 'b' },
     }

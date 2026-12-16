@@ -1077,7 +1077,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     <MateEditor
       featureId={mate.id}
       mate={mate.mate}
-      result={solveStatus?.mates[mate.id]}
+      status={solveStatus}
       activeField={activeMateField}
       labelFor={labelFor}
       kindOf={kindOf}
@@ -1093,10 +1093,14 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     (id: string) => mates.find(m => m.id === id)?.mate.label || undefined,
     [mates],
   )
+  const mateSolveSubject = useCallback((id: string) => {
+    const row = mates.find(m => m.id === id)
+    return row ? { id: row.id, ...row.mate } : undefined
+  }, [mates])
   // The tree's root row already badges a failed solve persistently, so the
   // toast is the transient notice the old banner gave: a solver failure that
   // left every row unchanged must still say why.
-  const verdict = assemblyVerdict(solveStatus, mateNameFor)
+  const verdict = assemblyVerdict(solveStatus, mateNameFor, mateSolveSubject)
   const shownVerdict = useRef<string | null>(null)
   useEffect(() => {
     if (verdict.failed) {
