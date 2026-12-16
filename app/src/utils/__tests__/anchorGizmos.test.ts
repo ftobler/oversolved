@@ -146,6 +146,14 @@ describe('resolveAnchorGizmos', () => {
     expect(gizmos.map(g => g.aimed)).toEqual([false, true, false])
   })
 
+  it('tags every candidate with the armed reference slot', () => {
+    const gizmos = resolveAnchorGizmos(
+      CORNER_HITS, ENTITY_MATE_REFS, TABLE, null, { part: PART, anchor: 'a_e' },
+      undefined, undefined, 'b',
+    )
+    expect(gizmos.map(g => g.slot)).toEqual(['b', 'b', 'b'])
+  })
+
   it('drops a candidate whose anchor the table does not carry, rather than drawing it at the origin', () => {
     const refs: EntityMateRefs = { [FACE]: [{ part: PART, anchor: 'ghost' }] }
     expect(resolveAnchorGizmos([{ entityKey: FACE }], refs, TABLE)).toEqual([])
@@ -206,10 +214,11 @@ describe('mergeAnchorGizmos', () => {
     expect(merged[1].aimed).toBe(true)
   })
 
-  it('lets a hover candidate add the aimed mark to a committed orb', () => {
-    const merged = mergeAnchorGizmos([orb('p|a', false)], [orb('p|a', true)])
+  it('lets a hover candidate add the aimed mark and its slot to a committed orb', () => {
+    const merged = mergeAnchorGizmos([orb('p|a', false)], [{ ...orb('p|a', true), slot: 'b' }])
     expect(merged).toHaveLength(1)
     expect(merged[0].aimed).toBe(true)
+    expect(merged[0].slot).toBe('b')
   })
 })
 

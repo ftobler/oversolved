@@ -52,9 +52,11 @@ const REF_FIELDS: readonly MateRefField[] = ['ref_a', 'ref_b']
 const REF_TITLES: Record<MateRefField, string> = { ref_a: 'Reference A', ref_b: 'Reference B' }
 
 // Wears the part editor's pick-chip classes so the two look identical; the
-// mate-ref-chip class carries the sibling arming/remove layout.
-function chipClass(ref: MateRef, picking: boolean): string {
+// mate-ref-chip class carries the sibling arming/remove layout, and reference B
+// takes the violet-blue slot class so the two picks read apart.
+function chipClass(ref: MateRef, picking: boolean, field: MateRefField): string {
   const parts = ['feature-pick-chip', 'mate-ref-chip']
+  if (field === 'ref_b') parts.push('mate-ref-chip--b')
   if (isMateRefEmpty(ref)) parts.push('empty')
   if (picking) parts.push('picking')
   return parts.join(' ')
@@ -433,7 +435,7 @@ export function MateEditor({
                 button cannot contain another interactive control, and a
                 role="button" wrapper would hide its descendants from the
                 accessibility tree for the same reason. */}
-            <div className={chipClass(mate[field], picking)}>
+            <div className={chipClass(mate[field], picking, field)}>
               {empty ? (
                 <button
                   type="button"

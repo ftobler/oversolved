@@ -2,18 +2,21 @@
 // layer. The viewport keeps selection in plain selector mode, but writes a hover
 // entity in aiming mode too, so the face or edge the anchor orbs came from is
 // highlighted there as well. A mate whose editor is open additionally names its
-// two refs as `mateRefs`: those draw in the selected colour in every mode,
+// two refs as `mateRefsA` and `mateRefsB`: reference A draws in the selected
+// colour and reference B in the violet-blue COLOR_MATE_REF_B, in every mode,
 // because they are committed picks rather than the candidate under the cursor.
 // The pick bodies arrive at the DRAWN pose (the solved pose plus the live
 // drag/settling offset the viewport already applied), so the highlight follows a
 // settle instead of hanging at the last baked pose. This component only turns
 // their Float32Arrays into three.js buffers and picks the highlight colours:
 // the part editor's selection hue (pink while an editor is open, orange
-// outside) and COLOR_HOVER, so the two editors read the same.
+// outside), COLOR_MATE_REF_B and COLOR_HOVER, so the two editors read the same.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_HOVER, RENDER_ORDER_HIGHLIGHT, EDGE_HIGHLIGHT_LINE_WIDTH } from '@/components/Geometry3D/constants'
+import {
+  COLOR_HOVER, COLOR_MATE_REF_B, RENDER_ORDER_HIGHLIGHT, EDGE_HIGHLIGHT_LINE_WIDTH,
+} from '@/components/Geometry3D/constants'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { AssemblySelectionIndex } from '@/utils/assemblySelectionGeometry'
@@ -29,10 +32,14 @@ interface Props {
   /** Entity keys to draw in the hover colour alongside `hovered`, e.g. a mate
    *  selected in the feature tree highlighting the geometry it references. */
   mateHighlighted?: ReadonlySet<string>
-  /** The entities of the open mate editor's two refs. Drawn in the selected
-   *  colour in every mode: a committed pick, not a hover candidate. A key that
-   *  is also selected or hovered draws once, in this colour. */
-  mateRefs?: ReadonlySet<string>
+  /** Reference A of the open mate editor's refs. Drawn in the selected colour
+   *  in every mode: a committed pick, not a hover candidate. A key that is also
+   *  selected or hovered draws once, in this colour. */
+  mateRefsA?: ReadonlySet<string>
+  /** Reference B of the open mate editor's refs. Drawn in COLOR_MATE_REF_B, with
+   *  the same fill and edge treatment as the selected colour. A key A or the
+   *  selection already owns draws once, in that colour. */
+  mateRefsB?: ReadonlySet<string>
 }
 
 // A no-op raycast keeps R3F from ever hitting these visual-only overlays.
@@ -93,30 +100,37 @@ function usePointsGeometry(points: readonly Vec3[]): THREE.BufferGeometry | null
   return geo
 }
 
-export default function AssemblySelectionHighlight({ pickParts, selection, hovered, mateHighlighted, mateRefs }: Props) {
+export default function AssemblySelectionHighlight({
+  pickParts, selection, hovered, mateHighlighted, mateRefsA, mateRefsB,
+}: Props) {
   const sectionActive = useSectionActive()
   const clippingPlanes = sectionActive ? getSectionClipPlaneList() : null
   // The face tint takes the selection hue as authored and stays tone mapped;
   // outlines, edges and vertex dots are marks, drawn exact (markColor).
   const selectionHue = useAssemblySelectionColor()
   const selectionMark = useMarkColor(selectionHue)
+  const mateRefBMark = useMarkColor(COLOR_MATE_REF_B)
   // The index outlives the pointer: it is keyed on the pick geometry, so a hover
   // change costs only the primitives of the newly hovered entity. Rebuilding it
   // per move (what calling the one-shot helper would do) would walk every
   // entity of the assembly again on each one.
   const index = useMemo(() => new AssemblySelectionIndex(pickParts), [pickParts])
   const geometry = useMemo(
-    () => index.build(selection, hovered, mateHighlighted, mateRefs),
-    [index, selection, hovered, mateHighlighted, mateRefs],
+    () => index.build(selection, hovered, mateHighlighted, mateRefsA, mateRefsB),
+    [index, selection, hovered, mateHighlighted, mateRefsA, mateRefsB],
   )
 
   const selFaces = useTriMesh(geometry.selectedFaces)
+  const refBFaces = useTriMesh(geometry.mateRefBFaces)
   const hovFaces = useTriMesh(geometry.hoveredFaces)
   const selFaceBoundary = useTriMesh(geometry.selectedFaceBoundary)
+  const refBFaceBoundary = useTriMesh(geometry.mateRefBFaceBoundary)
   const hovFaceBoundary = useTriMesh(geometry.hoveredFaceBoundary)
   const selEdges = useTriMesh(geometry.selectedEdges)
+  const refBEdges = useTriMesh(geometry.mateRefBEdges)
   const hovEdges = useTriMesh(geometry.hoveredEdges)
   const selVerts = usePointsGeometry(geometry.selectedVertices)
+  const refBVerts = usePointsGeometry(geometry.mateRefBVertices)
   const hovVerts = usePointsGeometry(geometry.hoveredVertices)
 
   // Picking is the ID buffer's job, never R3F raycasting: these overlays sit on
@@ -149,6 +163,21 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
           />
         </mesh>
       )}
+      {refBFaces && (
+        <mesh geometry={refBFaces} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
+          <meshBasicMaterial
+            color={COLOR_MATE_REF_B}
+            transparent
+            opacity={0.35}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+            polygonOffset
+            polygonOffsetFactor={-1}
+            polygonOffsetUnits={-1}
+            clippingPlanes={clippingPlanes}
+          />
+        </mesh>
+      )}
       {hovFaces && (
         <mesh geometry={hovFaces} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
           <meshBasicMaterial
@@ -169,6 +198,11 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
           <lineBasicMaterial color={selectionMark} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
         </lineSegments>
       )}
+      {refBFaceBoundary && (
+        <lineSegments geometry={refBFaceBoundary} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
+          <lineBasicMaterial color={mateRefBMark} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
+        </lineSegments>
+      )}
       {hovFaceBoundary && (
         <lineSegments geometry={hovFaceBoundary} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
           <lineBasicMaterial color={COLOR_HOVER} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
@@ -177,6 +211,11 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
       {selEdges && (
         <lineSegments geometry={selEdges} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
           <lineBasicMaterial color={selectionMark} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
+        </lineSegments>
+      )}
+      {refBEdges && (
+        <lineSegments geometry={refBEdges} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
+          <lineBasicMaterial color={mateRefBMark} linewidth={EDGE_HIGHLIGHT_LINE_WIDTH} depthTest={false} transparent clippingPlanes={clippingPlanes} />
         </lineSegments>
       )}
       {hovEdges && (
@@ -188,6 +227,19 @@ export default function AssemblySelectionHighlight({ pickParts, selection, hover
         <points geometry={selVerts} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
           <pointsMaterial
             color={selectionMark}
+            size={9}
+            sizeAttenuation={false}
+            depthTest={false}
+            alphaMap={getVertexDotAlphaMap()}
+            transparent
+            clippingPlanes={clippingPlanes}
+          />
+        </points>
+      )}
+      {refBVerts && (
+        <points geometry={refBVerts} renderOrder={RENDER_ORDER_HIGHLIGHT} raycast={NO_RAYCAST}>
+          <pointsMaterial
+            color={mateRefBMark}
             size={9}
             sizeAttenuation={false}
             depthTest={false}

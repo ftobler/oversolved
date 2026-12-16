@@ -138,6 +138,45 @@ describe('buildAssemblySelectionGeometry', () => {
     expect(g.selectedFaces.length).toBe(18)
   })
 
+  it('gathers mate reference B into its own buffers, apart from A and the selection', () => {
+    const g = buildAssemblySelectionGeometry(
+      [part()], new Set(['v0']), null, undefined, new Set(['f0']), new Set(['f1', 'e1', 'v1']),
+    )
+    expect(Array.from(g.selectedFaces)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0])
+    expect(Array.from(g.mateRefBFaces)).toEqual([2, 0, 0, 3, 0, 0, 2, 1, 0])
+    expect(Array.from(g.selectedEdges)).toEqual([])
+    expect(Array.from(g.mateRefBEdges)).toEqual([2, 2, 2, 3, 3, 3])
+    expect(g.selectedVertices).toEqual([[9, 9, 9]])
+    expect(g.mateRefBVertices).toEqual([[8, 8, 8]])
+    expect(g.hoveredFaces.length).toBe(0)
+  })
+
+  it('lets the selection or A win over B for a shared key, so one key has one colour', () => {
+    const g = buildAssemblySelectionGeometry(
+      [part()], new Set(['f0']), null, undefined, new Set(['e0']), new Set(['f0', 'e0', 'f1']),
+    )
+    expect(g.selectedFaces.length).toBe(9)
+    expect(g.mateRefBFaces.length).toBe(9)
+    expect(Array.from(g.mateRefBFaces)).toEqual([2, 0, 0, 3, 0, 0, 2, 1, 0])
+    expect(g.selectedEdges.length).toBe(6)
+    expect(g.mateRefBEdges.length).toBe(0)
+  })
+
+  it('keeps a B ref out of the hover buffers when it is also hovered', () => {
+    const g = buildAssemblySelectionGeometry(
+      [part()], new Set(), 'f0', undefined, undefined, new Set(['f0']),
+    )
+    expect(g.mateRefBFaces.length).toBe(9)
+    expect(g.hoveredFaces.length).toBe(0)
+  })
+
+  it('allocates no B buffers when B is an empty set and nothing else is active', () => {
+    const g = buildAssemblySelectionGeometry([part()], new Set(), null, undefined, undefined, new Set())
+    expect(g.mateRefBFaces.length).toBe(0)
+    expect(g.mateRefBEdges.length).toBe(0)
+    expect(g.mateRefBVertices).toEqual([])
+  })
+
   it('collects every triangle of a face, including non-contiguous ones', () => {
     const b = part()
     b.faces = {

@@ -96,14 +96,22 @@ export function entityKeysForMate(
 
 /** What one mate's persistent on-screen reference layer draws. */
 export interface MateRefOverlay {
-  // The picked entities, drawn in the selected colour. One per resolvable ref.
-  entityKeys: ReadonlySet<string>
+  // The entities of reference A, drawn in the editing pink. One per resolvable
+  // ref; a key both refs name stays here.
+  entityKeysA: ReadonlySet<string>
+  // The entities of reference B, drawn in the mate-reference violet-blue. One
+  // per resolvable ref, never a key already drawn for A.
+  entityKeysB: ReadonlySet<string>
   // One display-only orb per resolvable ref, at its solved anchor pose.
   gizmos: AnchorGizmo[]
 }
 
 // The empty overlay is shared for the same memoization reason as EMPTY_KEYS.
-const EMPTY_OVERLAY: MateRefOverlay = { entityKeys: EMPTY_KEYS, gizmos: [] }
+const EMPTY_OVERLAY: MateRefOverlay = {
+  entityKeysA: EMPTY_KEYS,
+  entityKeysB: EMPTY_KEYS,
+  gizmos: [],
+}
 
 /**
  * The persistent reference layer for a mate whose editor is open: both refs, at
@@ -112,8 +120,9 @@ const EMPTY_OVERLAY: MateRefOverlay = { entityKeys: EMPTY_KEYS, gizmos: [] }
  * chip's own stale mark tells that story) rather than an orb at the origin.
  *
  * The gizmo is the exact display geometry a hover candidate draws
- * (deriveAnchorFrame), marked aimed so its centre dot takes the selected colour:
- * these refs are committed, not candidates.
+ * (deriveAnchorFrame), marked aimed and tagged with its reference slot so its
+ * centre dot takes A's editing pink or B's violet-blue: these refs are
+ * committed, not candidates.
  */
 export function mateRefOverlay(
   mate: MateFeatureDef | undefined,
@@ -123,9 +132,11 @@ export function mateRefOverlay(
   basisByPart?: Readonly<Record<string, readonly Vec3[]>>,
 ): MateRefOverlay {
   if (!mate) return EMPTY_OVERLAY
-  const entityKeys = new Set<string>()
+  const entityKeysA = new Set<string>()
+  const entityKeysB = new Set<string>()
   const gizmos: AnchorGizmo[] = []
-  for (const ref of [mate.ref_a, mate.ref_b]) {
+  const slots: readonly [('a' | 'b'), MateRef][] = [['a', mate.ref_a], ['b', mate.ref_b]]
+  for (const [slot, ref] of slots) {
     if (isMateRefEmpty(ref)) continue
     // The orb names the id the solve ACTUALLY resolved to, not the id the mate
     // persisted: after a re-mint the hover candidate carries the new id, and
@@ -137,7 +148,8 @@ export function mateRefOverlay(
     const resolvedRef: MateRef = anchorId === ref.anchor ? ref : { ...ref, anchor: anchorId }
     const key = `${ref.part}|${anchorId}`
     // Two slots naming one anchor draw one orb: the gizmo list is keyed on the
-    // reference, and a duplicate key would remount the same orb and warn.
+    // reference, and a duplicate key would remount the same orb and warn. A
+    // comes first, so the shared orb keeps A's slot and colour.
     if (!gizmos.some(g => g.key === key)) {
       gizmos.push({
         key,
@@ -145,11 +157,18 @@ export function mateRefOverlay(
         point: [...anchor.point] as Vec3,
         axes: deriveAnchorFrame([...anchor.axis] as Vec3, basisByPart?.[ref.part]),
         aimed: true,
+        slot,
       })
     }
     const entityKey = primaryEntityKey(resolvedRef, entityMateRefs)
-    if (entityKey !== null) entityKeys.add(entityKey)
+    if (entityKey === null) continue
+    if (slot === 'a') entityKeysA.add(entityKey)
+    else if (!entityKeysA.has(entityKey)) entityKeysB.add(entityKey)
   }
   if (gizmos.length === 0) return EMPTY_OVERLAY
-  return { entityKeys: entityKeys.size > 0 ? entityKeys : EMPTY_KEYS, gizmos }
+  return {
+    entityKeysA: entityKeysA.size > 0 ? entityKeysA : EMPTY_KEYS,
+    entityKeysB: entityKeysB.size > 0 ? entityKeysB : EMPTY_KEYS,
+    gizmos,
+  }
 }

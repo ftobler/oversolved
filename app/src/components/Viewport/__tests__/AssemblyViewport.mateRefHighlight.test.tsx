@@ -51,11 +51,12 @@ vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTE
 vi.mock('@/components/Viewport/IdDebugOverlay', () => ({ default: () => null }))
 vi.mock('@/components/misc/CubeGizmo', () => ({ CubeGizmoCanvas: () => null }))
 vi.mock('@/components/Viewport/assembly/AnchorGizmos', () => ({
-  default: ({ gizmos }: { gizmos: { key: string; aimed: boolean }[] }) => (
+  default: ({ gizmos }: { gizmos: { key: string; aimed: boolean; slot?: string }[] }) => (
     <div
       data-testid="anchor-orbs"
       data-keys={gizmos.map(g => g.key).join(',')}
       data-aimed={gizmos.map(g => String(g.aimed)).join(',')}
+      data-slots={gizmos.map(g => g.slot ?? '').join(',')}
     />
   ),
 }))
@@ -63,18 +64,20 @@ vi.mock('@/components/Viewport/assembly/AssemblyPartMesh', () => ({ default: () 
 vi.mock('@/components/Viewport/assembly/AssemblyBuiltin', () => ({ default: () => null }))
 vi.mock('@/components/Viewport/assembly/AssemblyPickLayers', () => ({ default: () => null }))
 vi.mock('@/components/Viewport/assembly/AssemblySelectionHighlight', () => ({
-  default: ({ hovered, selection, mateHighlighted, mateRefs }: {
+  default: ({ hovered, selection, mateHighlighted, mateRefsA, mateRefsB }: {
     hovered: string | null
     selection: ReadonlySet<string>
     mateHighlighted?: ReadonlySet<string>
-    mateRefs?: ReadonlySet<string>
+    mateRefsA?: ReadonlySet<string>
+    mateRefsB?: ReadonlySet<string>
   }) => (
     <div
       data-testid="brep-highlight"
       data-hovered={hovered ?? ''}
       data-selected={[...selection].join(',')}
       data-mate-highlighted={[...(mateHighlighted ?? [])].join(',')}
-      data-mate-refs={[...(mateRefs ?? [])].join(',')}
+      data-mate-refs-a={[...(mateRefsA ?? [])].join(',')}
+      data-mate-refs-b={[...(mateRefsB ?? [])].join(',')}
     />
   ),
 }))
@@ -181,8 +184,10 @@ describe('AssemblyViewport persistent mate references', () => {
   it('draws both refs with a chip armed and nothing hovered', () => {
     const { container } = render(<AssemblyViewport />)
     expect(orbKeys(container)).toBe('p1|a1,p2|b1')
-    expect(highlight(container)?.dataset.mateRefs).toBe(`${KEY_A},${KEY_B}`)
-    // The committed refs wear the selected colour only; the hover-colour mate
+    expect(orbs(container)?.dataset.slots).toBe('a,b')
+    expect(highlight(container)?.dataset.mateRefsA).toBe(KEY_A)
+    expect(highlight(container)?.dataset.mateRefsB).toBe(KEY_B)
+    // The committed refs wear the editor colours only; the hover-colour mate
     // set is suppressed while the editor is open.
     expect(highlight(container)?.dataset.mateHighlighted).toBe('')
   })
@@ -191,14 +196,16 @@ describe('AssemblyViewport persistent mate references', () => {
     const { container } = render(<AssemblyViewport />)
     act(() => { useAssemblyStore.getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' }) })
     expect(orbKeys(container)).toBe('p1|a1,p2|b1')
-    expect(highlight(container)?.dataset.mateRefs).toBe(`${KEY_A},${KEY_B}`)
+    expect(highlight(container)?.dataset.mateRefsA).toBe(KEY_A)
+    expect(highlight(container)?.dataset.mateRefsB).toBe(KEY_B)
   })
 
   it('keeps both refs with no chip armed, editor still open', () => {
     const { container } = render(<AssemblyViewport />)
     act(() => { useAssemblyStore.getState().setActiveMateField(null) })
     expect(orbKeys(container)).toBe('p1|a1,p2|b1')
-    expect(highlight(container)?.dataset.mateRefs).toBe(`${KEY_A},${KEY_B}`)
+    expect(highlight(container)?.dataset.mateRefsA).toBe(KEY_A)
+    expect(highlight(container)?.dataset.mateRefsB).toBe(KEY_B)
   })
 
   it('closes the layer with the editor', () => {
@@ -206,7 +213,8 @@ describe('AssemblyViewport persistent mate references', () => {
     expect(orbKeys(container)).not.toBe('')
     act(() => { useAssemblyStore.getState().closeEditor() })
     expect(orbKeys(container)).toBe('')
-    expect(highlight(container)?.dataset.mateRefs).toBe('')
+    expect(highlight(container)?.dataset.mateRefsA).toBe('')
+    expect(highlight(container)?.dataset.mateRefsB).toBe('')
   })
 
   it('restores the tree-selected hover colour when the editor closes', () => {
@@ -216,7 +224,8 @@ describe('AssemblyViewport persistent mate references', () => {
 
     act(() => { useAssemblyStore.getState().closeEditor() })
 
-    expect(highlight(container)?.dataset.mateRefs).toBe('')
+    expect(highlight(container)?.dataset.mateRefsA).toBe('')
+    expect(highlight(container)?.dataset.mateRefsB).toBe('')
     expect(highlight(container)?.dataset.mateHighlighted).toBe(`${KEY_A},${KEY_B}`)
   })
 
@@ -227,11 +236,12 @@ describe('AssemblyViewport persistent mate references', () => {
       const doc = appendMate(store.doc!, 'spherical', 'm2', { ref_a: REF_A, ref_b: REF_B })
       store.setSnapshot({ ...store, doc, mates: mateFeatures(doc) })
       // Selecting another row leaves m1's editor open, so the two layers must
-      // coexist: m1 in the selected colour, m2 in the tree's hover colour.
+      // coexist: m1 in the editor colours, m2 in the tree's hover colour.
       store.selectMate('m2')
     })
 
-    expect(highlight(container)?.dataset.mateRefs).toBe(`${KEY_A},${KEY_B}`)
+    expect(highlight(container)?.dataset.mateRefsA).toBe(KEY_A)
+    expect(highlight(container)?.dataset.mateRefsB).toBe(KEY_B)
     expect(highlight(container)?.dataset.mateHighlighted).toBe(`${KEY_A},${KEY_B}`)
   })
 
@@ -245,7 +255,9 @@ describe('AssemblyViewport persistent mate references', () => {
     if (!doc) throw new Error('the store lost its document')
     expect(findMate(doc, 'm1')?.ref_a).toEqual(REF_C)
     expect(orbKeys(container)).toBe('p1|a3,p2|b1')
-    expect(highlight(container)?.dataset.mateRefs).toBe(`${KEY_C},${KEY_B}`)
+    expect(orbs(container)?.dataset.slots).toBe('a,b')
+    expect(highlight(container)?.dataset.mateRefsA).toBe(KEY_C)
+    expect(highlight(container)?.dataset.mateRefsB).toBe(KEY_B)
   })
 
   it('draws a stale ref neither as an orb nor as an entity highlight', () => {
@@ -256,7 +268,8 @@ describe('AssemblyViewport persistent mate references', () => {
       })
     })
     expect(orbKeys(container)).toBe('p1|a1')
-    expect(highlight(container)?.dataset.mateRefs).toBe(KEY_A)
+    expect(highlight(container)?.dataset.mateRefsA).toBe(KEY_A)
+    expect(highlight(container)?.dataset.mateRefsB).toBe('')
   })
 
   it('dedupes an orb the cursor also resolves and keeps its committed dot', () => {
@@ -267,6 +280,16 @@ describe('AssemblyViewport persistent mate references', () => {
     expect(useAssemblyStore.getState().hoveredEntity).toBe(KEY_A)
     expect(orbKeys(container)).toBe('p1|a1,p2|b1')
     expect(orbs(container)?.dataset.aimed).toBe('true,true')
+    expect(orbs(container)?.dataset.slots).toBe('a,b')
+  })
+
+  it('tags a hover candidate with the armed slot B so its dot shows the B colour', () => {
+    hits([{ layer: FACE_LAYER_NAME, entityKey: KEY_C }])
+    act(() => { useAssemblyStore.getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' }) })
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    expect(orbKeys(container)).toBe('p1|a1,p2|b1,p1|a3')
+    expect(orbs(container)?.dataset.slots).toBe('a,b,b')
   })
 
   it('drops the hover candidate and returns to the committed orbs on disarm', () => {
