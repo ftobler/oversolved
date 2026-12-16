@@ -119,9 +119,13 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
     const input = screen.getByText('Skip Instances').parentElement!.querySelector('input') as HTMLInputElement
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '3-5' } })
-    expect(screen.getByText(/ranges are not supported/)).not.toBeNull()
+    expect(input.title).toContain('ranges are not supported')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
     expect(onMutation).not.toHaveBeenCalled()
+    expect(input.value).toBe('3-5')
+    expect(input.className).toContain('feature-field-input--error')
   })
 
   it('dispatches the parsed skip list when the text is valid', () => {

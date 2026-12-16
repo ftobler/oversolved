@@ -36,14 +36,16 @@ export interface StatusMark {
 
 export const NO_MARK: StatusMark = { failed: false, level: null, message: '' }
 
-/** A field refusal: what kind of input was refused and why. The field rule
- *  supplies the reason, so the message cannot misstate what the field takes. */
-export function fieldRefusal(kind: 'Pick' | 'Value', reason: string | null): StatusMark {
+/** A pick refusal: the field rule supplies the reason, so the message cannot
+ *  misstate what the field takes. Typed value refusals are border-only; their
+ *  full sentence comes from `refusalText` for the hover and accessible text. */
+export function fieldRefusal(kind: 'Pick', reason: string | null): StatusMark {
   return reason === null ? NO_MARK : { failed: true, level: 'error', message: `${kind} refused: ${reason}` }
 }
 
-/** A field refusal as dialog text, for the viewport value dialogs whose
- *  `validate` returns the line to print (null accepts). */
+/** A field refusal as its full sentence: the hover title and accessible
+ *  description of a red value field, and the text the viewport value dialogs'
+ *  `validate` returns (null accepts). */
 export function refusalText(kind: 'Pick' | 'Value', reason: string | null): string | null {
-  return reason === null ? null : fieldRefusal(kind, reason).message
+  return reason === null ? null : `${kind} refused: ${reason}`
 }

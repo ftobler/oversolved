@@ -27,7 +27,7 @@ describe('ContextMenuDialog validation', () => {
   })
   }
 
-  it('rejects invalid input: keeps dialog open, shows error, does not confirm', () => {
+  it('rejects invalid input: keeps dialog open, turns the box red, does not confirm', () => {
     const onConfirm = vi.fn()
     openWith(onConfirm)
     render(<ContextMenuDialog />)
@@ -38,7 +38,11 @@ describe('ContextMenuDialog validation', () => {
 
     expect(onConfirm).not.toHaveBeenCalled()
     expect(useSketchUiStore.getState().pendingDialog).not.toBeNull()
-    expect(screen.getByRole('alert')).toHaveTextContent('Must be greater than 0')
+    expect(input.className).toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input.title).toBe('Must be greater than 0')
+    expect(input).toHaveAttribute('aria-description', 'Must be greater than 0')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('accepts valid input: confirms and closes', () => {
@@ -61,10 +65,14 @@ describe('ContextMenuDialog validation', () => {
     const input = screen.getByDisplayValue('10') as HTMLInputElement
     fireEvent.change(input, { target: { value: '-1' } })
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(screen.queryByRole('alert')).toBeInTheDocument()
+    expect(input.className).toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
 
     fireEvent.change(input, { target: { value: '3' } })
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'false')
+    expect(input).not.toHaveAttribute('title')
+    expect(input).not.toHaveAttribute('aria-description')
   })
 
   it('renders the extra action (Flip side) and runs it without validation, then closes', () => {

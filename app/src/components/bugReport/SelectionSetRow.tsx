@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { PickChip } from '@/components/sketch/PickChip'
-import { StatusMessage } from '@/components/shared/StatusMessage'
 import { useBugReportPick } from '@/hooks/useBugReportPick'
 import { useBugReportStore, type SelectionSet } from '@/stores/bugReportStore'
 import type { PartFeature } from '@/types/cad'
-import { fieldRefusal } from '@/utils/core/statusMark'
+import { refusalText } from '@/utils/core/statusMark'
 
 interface SelectionSetRowProps {
   set: SelectionSet
@@ -16,6 +15,13 @@ interface SelectionSetRowProps {
   features: PartFeature[]
   partLabels: Record<string, string>
   onInsertReference: (name: string) => void
+}
+
+interface DraftState {
+  text: string
+  // The stored name the draft was seeded from; a refused draft goes stale when
+  // an external rename changes the document underneath it.
+  seed: string
 }
 
 export function SelectionSetRow({
@@ -32,16 +38,40 @@ export function SelectionSetRow({
   const reorderPick = useBugReportStore(s => s.reorderPick)
   const pickState = useBugReportPick(set.id)
 
-  // The name field mirrors the stored name while idle and owns a local draft
-  // only while focused, so a refusal can keep the typed text without writing a
-  // bad name into the report.
-  const [draft, setDraft] = useState<string | null>(null)
+  // The name field mirrors the stored name while no draft is held and owns a
+  // local draft otherwise, so a refusal can keep the typed text without writing
+  // a bad name into the report.
+  const [draft, setDraft] = useState<DraftState | null>(null)
   const [refusal, setRefusal] = useState<string | null>(null)
-  const shownName = draft ?? set.name
+  // Escape clears the draft and blurs in the same gesture; the blur handler
+  // still closes over the old draft until the state update flushes, so it is
+  // told to skip the commit instead.
+  const skipBlurCommit = useRef(false)
+  const shownName = draft?.text ?? set.name
+  const refused = refusalText('Value', refusal)
+
+  if (draft !== null && draft.seed !== set.name) {
+    if (refusal !== null) {
+      setDraft(null)
+      setRefusal(null)
+    } else {
+      setDraft({ ...draft, seed: set.name })
+    }
+  }
 
   const commitName = () => {
+    if (skipBlurCommit.current) {
+      skipBlurCommit.current = false
+      return
+    }
     if (draft === null) return
-    const reason = renameSet(set.id, draft.trim())
+    if (draft.text.trim() === '') {
+      // Empty is unfinished input; revert to the stored name.
+      setRefusal(null)
+      setDraft(null)
+      return
+    }
+    const reason = renameSet(set.id, draft.text.trim())
     if (reason !== null) {
       setRefusal(reason)
       return
@@ -74,13 +104,29 @@ export function SelectionSetRow({
           type="text"
           className={`bug-report-set-name${refusal !== null ? ' bug-report-set-name--error' : ''}`}
           aria-label="Selection set name"
+          aria-invalid={refusal !== null}
+          aria-description={refused ?? undefined}
+          title={refused ?? undefined}
           value={shownName}
-          onFocus={() => setDraft(set.name)}
-          onChange={(e) => { setDraft(e.target.value); setRefusal(null) }}
+          onFocus={() => {
+            skipBlurCommit.current = false
+            setDraft(d => d ?? { text: set.name, seed: set.name })
+          }}
+          onChange={(e) => {
+            skipBlurCommit.current = false
+            setDraft(d => ({ text: e.target.value, seed: d?.seed ?? set.name }))
+            setRefusal(null)
+          }}
           onBlur={commitName}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Enter') e.currentTarget.blur()
+            else if (e.key === 'Escape') {
+              skipBlurCommit.current = true
+              setDraft(null)
+              setRefusal(null)
+              e.currentTarget.blur()
+            }
           }}
         />
         <button
@@ -119,7 +165,6 @@ export function SelectionSetRow({
         inactiveValues={inactiveValues}
         valueTitles={valueTitles}
       />
-      <StatusMessage mark={fieldRefusal('Value', refusal)} />
     </div>
   )
 }

@@ -58,7 +58,6 @@ export default function ContextMenuDialog() {
 
   // Measure the rendered row and clamp it before paint. jsdom reports a zero
   // rect, where the anchors already fit, so the raw anchor stands there.
-  // `error` is a dependency because a refusal line can widen the row.
   useLayoutEffect(() => {
     if (!dialog) return
     const element = rootRef.current
@@ -70,7 +69,7 @@ export default function ContextMenuDialog() {
       { width: window.innerWidth, height: window.innerHeight },
     )
     setPos(previous => (previous[0] === next[0] && previous[1] === next[1] ? previous : next))
-  }, [dialog, error])
+  }, [dialog])
 
   useEffect(() => {
     if (dialog) {
@@ -121,8 +120,8 @@ export default function ContextMenuDialog() {
       closeDialog()
       return
     }
-    // Reject invalid input in place: keep the dialog open and show why, rather
-    // than silently dropping the gesture.
+    // Reject invalid input in place: keep the dialog open and turn the box red,
+    // with the reason on hover and in its accessible description.
     const err = dialog.validate?.(value) ?? null
     if (err) {
       setError(err)
@@ -163,6 +162,9 @@ export default function ContextMenuDialog() {
             ? 'feature-field-input context-menu-input feature-field-input--error'
             : 'feature-field-input context-menu-input'}
           aria-label={fieldAccessibleName(dialog.label, dialog.quantity ?? 'none', lengthUnit)}
+          aria-invalid={error !== null}
+          aria-description={error ?? undefined}
+          title={error ?? undefined}
           readOnly={readOnly}
         />
       </UnitBox>
@@ -175,7 +177,7 @@ export default function ContextMenuDialog() {
             disabled={dialog.toggle.locked}
             onChange={(next) => {
               // A refused un-drive leaves the switch where it was: the value
-              // box stays read-only and the user sees why through the message.
+              // box stays read-only and the user sees why through the hint.
               if (dialog.toggle!.onChange?.(next) === false) return
               if (next && inputRef.current && dialog.defaultValue !== undefined) {
                 // Turning on a reference discards a typed value: the box now
@@ -199,7 +201,6 @@ export default function ContextMenuDialog() {
           {dialog.extraAction.label}
         </button>
       )}
-      {error && <span className="context-menu-error" role="alert">{error}</span>}
       {dialog.toggle?.hint && <span className="context-menu-toggle-hint">{dialog.toggle.hint}</span>}
     </div>
   )
