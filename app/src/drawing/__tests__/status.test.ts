@@ -157,6 +157,33 @@ describe('rollUpViewStatus', () => {
     })
   })
 
+  it('reports a lost centre mark and rolls it up to its view row', () => {
+    const doc: DrawingDoc = {
+      oversolved: 1,
+      kind: 'drawing',
+      standard: 'iso',
+      features: [
+        { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+        { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
+        { kind: 'centre_mark', id: 'm1', centre_mark: { view: '@v1', anchor: { ref: 'q1', role: 'center' } } },
+      ],
+    }
+    expect(annotationStatusRefs(doc)).toEqual([{ id: 'm1', view: 'v1', label: 'Centre mark 1' }])
+    const rows = drawingStatuses(input({
+      engine: [{ id: 'm1', kind: 'centre_mark', status: 'error', message: 'Centre mark target lost' }],
+    }))
+    expect(rows).toEqual([{ view: 'm1', level: 'error', message: 'Centre mark target lost' }])
+    expect(rollUpViewStatus(rows, 'v1', annotationStatusRefs(doc))).toEqual({
+      view: 'v1',
+      level: 'error',
+      message: 'Centre mark 1: Centre mark target lost',
+    })
+    const pending = drawingStatuses(input({
+      engine: [{ id: 'm2', kind: 'centre_mark', status: 'pending' }],
+    }))
+    expect(pending).toEqual([{ view: 'm2', level: 'pending', message: 'Centre mark target pending' }])
+  })
+
   it('keeps pending and note rows unmarked and ignores another view dimension', () => {
     const pending = { view: 'd1', level: 'pending' as const, message: 'Dimension 1 waits for the projection' }
     const rolled = rollUpViewStatus([pending], 'v1', [dimension('d1', 'Dimension 1')])

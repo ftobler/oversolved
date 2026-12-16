@@ -324,6 +324,27 @@ function drawingYamlWithLeaderNote(anchorRef: string): string {
   return text
 }
 
+function drawingYamlWithCentreMark(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [160, 180],
+  })
+  session.execute({
+    type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 80,
+  })
+  session.execute({
+    type: 'add_centre_mark', id: 'm1', view: '@v1',
+    anchor: { ref: fixtureEdge(12), role: 'center' },
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function drawingYamlWithOneAnchorDimension(): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -659,7 +680,7 @@ describe('drawing editor page', () => {
     expect(within(reopened).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
   })
 
-  it('runs the p and n shortcuts: a projected ghost and the Note tool prompt and card', async () => {
+  it('runs the p, n and c shortcuts: a projected ghost, the Note and Centre mark tools', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -671,6 +692,13 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(false))
+
+    fireEvent.keyDown(window, { key: 'c' })
+    expect(screen.getByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeNull()
+    })
 
     fireEvent.keyDown(window, { key: 'n' })
     expect(screen.getByText('Click an edge to point at, or empty paper for a plain note.')).toBeInTheDocument()
@@ -1669,6 +1697,57 @@ describe('drawing dimension tool and card', () => {
       const group = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')
       expect(group?.querySelector('polygon[data-pick="n:n1"]')).not.toBeNull()
     })
+  })
+
+  it('re-picks a centre mark from a circle, refusing a line and another view', async () => {
+    backend.content = drawingYamlWithCentreMark()
+    let reply: (pick: string, x: number, y: number) => DrawingAnchorResult | null = () => null
+    anchorStub.reply = (pick, x, y) => reply(pick, x, y)
+    const { container } = renderEditor()
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick="m:m1"]')).not.toBeNull()
+    })
+    const mark = container.querySelector<SVGElement>('.drawing-visible [data-pick="m:m1"]')!
+    fireEvent(mark, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(mark, mouse('pointerup', { clientX: 100, clientY: 100 }))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    await waitFor(() => expect(within(panel).getByText('Re-pick')).toBeInTheDocument())
+    fireEvent.click(within(panel).getByText('Re-pick'))
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+
+    reply = () => ({
+      anchor: { ref: fixtureEdge(5), role: 'mid' },
+      view: 'v1', source: 'part-1', generation: 'generation', shape: 'line', origin: [100, 100],
+    })
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    expect(await screen.findByText('Click a circle or a cylinder edge.')).toBeInTheDocument()
+
+    reply = () => ({
+      anchor: { ref: fixtureEdge(13), role: 'whole' },
+      centre_mark: { ref: fixtureEdge(13), role: 'center' },
+      view: 'v2', source: 'part-1', generation: 'generation', shape: 'circle', origin: [100, 100],
+    })
+    clickEdge(visibleEdges(container, 'v2')[0]!, 100, 100)
+    expect(await screen.findByText("Re-pick an element in the centre mark's view.")).toBeInTheDocument()
+
+    reply = () => ({
+      anchor: { ref: fixtureEdge(13), role: 'whole' },
+      centre_mark: { ref: fixtureEdge(13), role: 'center' },
+      view: 'v1', source: 'part-1', generation: 'generation', shape: 'circle', origin: [100, 100],
+    })
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick="m:m1"]')).not.toBeNull()
+    })
+    // The repair ended the re-pick gesture: the next edge click selects its view
+    // and closes the mark card instead of collecting another anchor.
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
   })
 
   it('offers only Re-pick A on a one-anchor dimension', async () => {

@@ -81,6 +81,18 @@ describe('createMcpServer', () => {
     expect(instructions).toContain('add_sheet_metal_start')
     expect(instructions).toContain('measure flat')
     expect(instructions).toContain('sheet` predicate')
+    expect(instructions).toContain('add_centre_mark')
+    expect(instructions).toContain("role from whole to center")
+  })
+
+  it('tells drawing callers the centre-mark select role conversion and measure rows', () => {
+    const measure = MCP_TOOLS.find(tool => tool.name === 'measure')!
+    const select = MCP_TOOLS.find(tool => tool.name === 'select')!
+    expect(measure.description).toContain('`centre_marks`')
+    expect(measure.description).toContain('one row per centre mark')
+    expect(select.description).toContain('add_centre_mark')
+    expect(select.description).toContain("role from whole to center")
+    expect(select.description).toContain("outline anchor's role to axis")
   })
 
   it('falls back to the oldest known version for an unknown one', async () => {

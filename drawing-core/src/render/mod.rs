@@ -261,8 +261,9 @@ fn section_request(
     })
 }
 
-/// The opaque anchor queries a view's dimensions and note leaders name, deduped
-/// in order. The host resolves exactly these against the source build.
+/// The opaque anchor queries a view's dimensions, centre marks and note leaders
+/// name, deduped in order. The host resolves exactly these against the source
+/// build.
 pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
     let mut anchors: Vec<RequestAnchor> = Vec::new();
     let mut push = |anchor: &crate::doc::features::Anchor| {

@@ -293,6 +293,7 @@ describe('drawing command table', () => {
     const ctx = context({ selection: [], selectedFeature: null, selectedView: null })
     expect(spec('start_centre_mark').enabled(ctx)).toBe(true)
     expect(spec('start_centre_mark').label).toBe('Centre mark')
+    expect(spec('start_centre_mark').shortcut).toBe('c')
     expect(spec('start_centre_mark').enabled(context({ session: null }))).toBe('no drawing is open')
   })
 

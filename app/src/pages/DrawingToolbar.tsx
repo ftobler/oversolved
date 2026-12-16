@@ -173,7 +173,7 @@ export function DrawingToolRow({
       <button
         className="editor-btn"
         aria-label="Centre mark"
-        title="Centre mark"
+        title="Centre mark (C)"
         onClick={onCentreMark}
         disabled={!canCentreMark}
       >

@@ -570,6 +570,48 @@ fn an_old_base_view_centre_marks_option_loads_and_resaves_without_the_key() {
 }
 
 #[test]
+fn an_old_projected_view_centre_marks_option_loads_and_resaves_without_the_key() {
+    let mut value =
+        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "base_view",
+            "id": "v1",
+            "base_view": {
+                "sheet": "@s1",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"},
+                "at": [100.0, 100.0]
+            }
+        }));
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "projected_view",
+            "id": "v2",
+            "projected_view": {
+                "parent": "@v1",
+                "from": "above",
+                "offset": 40.0,
+                "centre_marks": "marks_and_lines"
+            }
+        }));
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the old projected view loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    let saved = serde_json::to_value(&loaded.doc).expect("the loaded doc serialises");
+    assert!(
+        saved["features"][2]["projected_view"]
+            .get("centre_marks")
+            .is_none(),
+        "the retired option stays omitted: {saved}"
+    );
+}
+
+#[test]
 fn validation_names_a_bad_centre_mark_role() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features.push(base_view("v1", "s1"));

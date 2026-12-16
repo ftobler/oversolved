@@ -1084,7 +1084,9 @@ export interface HeadlessDrawingSelectResult {
 }
 
 /** The anchors a predicate matches in one view of a drawing: MCP `select` on a
- *  drawing, ready for `add_dimension`, `add_centre_mark` or a note leader. */
+ *  drawing, ready for `add_dimension` or a note leader. `add_centre_mark`
+ *  requires role `center` or `axis`, so a selected circle anchor's `whole` role
+ *  or outline anchor's outline role must be changed before that mutation. */
 export async function selectDrawingAnchors(
   doc: import('@/types/generated/drawing').DrawingDoc,
   view: string,

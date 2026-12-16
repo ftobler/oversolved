@@ -217,12 +217,12 @@ function dimensionMessage(label: string, message: string): string {
 }
 
 /**
- * The row a view shows in the tree and edit card: its own status unless a
- * dimension of that view is worse (error over warning over pending over note).
- * The view's own row wins a tie so a missing source is not hidden behind the
- * dimensions that depend on it, and the first dimension in document order wins
- * a tie between dimensions. Pending and note rows still map to no mark through
- * `statusMark`, matching the view status rule.
+ * The row a view shows in the tree and edit card: its own status unless one of
+ * its annotations (dimension, centre mark or leader note) is worse (error over
+ * warning over pending over note). The view's own row wins a tie so a missing
+ * source is not hidden behind the annotations that depend on it, and the first
+ * annotation in document order wins a tie between annotations. Pending and note
+ * rows still map to no mark through `statusMark`, matching the view status rule.
  */
 export function rollUpViewStatus(
   rows: readonly DrawingViewStatus[],

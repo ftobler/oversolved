@@ -302,8 +302,8 @@ export function DrawingEditPanel({
           title={name}
           actions={(
             <>
-              {/* A dimension's label has no UI home now that its tree row is
-                  gone; the rename mutation stays for MCP. */}
+              {/* Dimension and centre-mark labels have no UI home now that
+                  their tree rows are gone; the rename mutation stays for MCP. */}
               {feature.kind !== 'dimension' && feature.kind !== 'centre_mark' && (
                 <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
                   <Icon src={renameIcon} />
