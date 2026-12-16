@@ -49,7 +49,7 @@ function canonicalValue(value: unknown): unknown {
   if (value === undefined) return null
   if (typeof value === 'number' && !Number.isFinite(value)) return String(value)
   if (value !== null && typeof value === 'object') {
-    const offset = value as Record<string, unknown>
+    const offset = value as { x?: unknown; y?: unknown; z?: unknown }
     return [offset.x, offset.y, offset.z].map(canonicalValue)
   }
   return value
