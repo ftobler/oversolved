@@ -518,6 +518,7 @@ export default function Part() {
   const {
     editingFeatureId,
     editForcedVisible,
+    dropEditDialog,
     resetEditState,
     enterEditFeature,
     commitEditFeature,
@@ -846,9 +847,10 @@ export default function Part() {
   const closeOpenEditorForAdd = useCallback(() => {
     if (editorState.getState().editingFeatureId === null) return
     if (partFeatureToolGate(editorState.getState().activeFeatureId) !== true) return
+    dropEditDialog()
     commitEditSession()
     resetEditState()
-  }, [commitEditSession, resetEditState])
+  }, [dropEditDialog, commitEditSession, resetEditState])
 
   const handleAddFeature = useCallback((kind: string, extra?: Record<string, unknown>) => {
     if (!doc) return

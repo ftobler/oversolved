@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import ContextMenuDialog from '@/components/dialogs/ContextMenuDialog'
 import { useSketchUiStore } from '@/stores/sketchEditorStore'
+import { useEditorState } from '@/hooks/useEditorState'
 import { registerCommand, clearAllHandlers, dispatchKey } from '@/hooks/commandRegistry'
 import { modalOwnsEscape, resetModalEscape } from '@/utils/core/modalEscape'
 import { iconMaskSrc } from '@/components/shared/iconMask'
@@ -345,6 +346,121 @@ describe('ContextMenuDialog claims the modal stand-down', () => {  beforeEach(()
     detach()
 
     expect(undo).toHaveBeenCalledOnce()
+  })
+})
+
+// The value dialog belongs to the edit it opened in. An exit that does not go
+// through the store's teardown must still hide it and make confirm unreachable.
+describe('ContextMenuDialog closes when its owning edit ends', () => {
+  beforeEach(() => {
+    act(() => {
+      useEditorState.setState({ editingFeatureId: null })
+      useSketchUiStore.setState({ pendingDialog: null })
+    })
+  })
+
+  afterEach(() => {
+    act(() => {
+      useEditorState.setState({ editingFeatureId: null })
+      useSketchUiStore.setState({ pendingDialog: null })
+    })
+  })
+
+  function reactHandler(element: Element, prop: string): (...args: unknown[]) => void {
+    const key = Object.getOwnPropertyNames(element).find(k => k.startsWith('__reactProps'))
+    if (!key) throw new Error('element carries no React props')
+    const handler = (element as unknown as Record<string, Record<string, unknown>>)[key][prop]
+    if (typeof handler !== 'function') throw new Error(`element has no ${prop} handler`)
+    return handler as (...args: unknown[]) => void
+  }
+
+  it('renders nothing, closes, and refuses confirm when the edit id leaves the owner', () => {
+    const onConfirm = vi.fn()
+    act(() => {
+      useEditorState.setState({ editingFeatureId: 'sk1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Dimension value',
+        defaultValue: '10',
+        onConfirm,
+      })
+    })
+    render(<ContextMenuDialog />)
+    expect(screen.getByRole('button', { name: 'OK' })).toBeInTheDocument()
+    const staleConfirm = reactHandler(screen.getByRole('button', { name: 'OK' }), 'onClick')
+
+    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+
+    expect(screen.queryByRole('button', { name: 'OK' })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(useSketchUiStore.getState().pendingDialog).toBeNull()
+    // The live-owner guard inside the handler still refuses a click that was
+    // queued against the pre-exit render.
+    act(() => { staleConfirm() })
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('refuses a stale cancel and driven toggle click after the edit ends', () => {
+    const onCancel = vi.fn()
+    const onToggle = vi.fn(() => true)
+    act(() => {
+      useEditorState.setState({ editingFeatureId: 'sk1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Dimension value',
+        defaultValue: '10',
+        onConfirm: vi.fn(),
+        onCancel,
+        toggle: { label: 'Driven', value: false, onChange: onToggle },
+      })
+    })
+    render(<ContextMenuDialog />)
+    const staleCancel = reactHandler(screen.getByRole('button', { name: 'Cancel' }), 'onClick')
+    const staleToggle = reactHandler(screen.getByRole('switch', { name: 'Driven' }), 'onClick')
+
+    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+
+    act(() => {
+      staleCancel()
+      staleToggle({ stopPropagation: () => {} })
+    })
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(onToggle).not.toHaveBeenCalled()
+  })
+
+  it('also closes when the open edit switches to another feature', () => {
+    const onConfirm = vi.fn()
+    act(() => {
+      useEditorState.setState({ editingFeatureId: 'sk1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Dimension value',
+        defaultValue: '10',
+        onConfirm,
+      })
+    })
+    render(<ContextMenuDialog />)
+
+    act(() => { useEditorState.setState({ editingFeatureId: 'f1' }) })
+
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(useSketchUiStore.getState().pendingDialog).toBeNull()
+  })
+
+  it('keeps a dialog owned by the live edit open', () => {
+    act(() => {
+      useEditorState.setState({ editingFeatureId: 'sk1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Dimension value',
+        defaultValue: '10',
+        onConfirm: vi.fn(),
+      })
+    })
+    render(<ContextMenuDialog />)
+
+    expect(useSketchUiStore.getState().pendingDialog).not.toBeNull()
+    expect(screen.getByDisplayValue('10')).toBeInTheDocument()
   })
 })
 

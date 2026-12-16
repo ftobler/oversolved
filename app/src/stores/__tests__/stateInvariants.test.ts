@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest'
-import { validateSketchEditorState, validateSelectionState, repairSelectionState, DRAWING_TOOLS, deriveSelectionDomain, DERIVE_SELECTION_DOMAIN_PREFIXES, KNOWN_SELECTION_PREFIXES } from '@/stores/stateInvariants'
+import { validateSketchEditorState, validatePendingDialogOwner, validateSelectionState, repairSelectionState, DRAWING_TOOLS, deriveSelectionDomain, DERIVE_SELECTION_DOMAIN_PREFIXES, KNOWN_SELECTION_PREFIXES } from '@/stores/stateInvariants'
 import type { SketchEditorInvariantState, SelectionInvariantState } from '@/stores/stateInvariants'
 import type { SelectionDomain } from '@/types/cad'
 import { initializeTools } from '@/tools'
@@ -43,6 +43,40 @@ function defaultState(): SketchEditorInvariantState {
 function withTool(tool: string): Pick<SketchEditorInvariantState, 'activeTool' | 'modeStack'> {
   return { activeTool: tool, modeStack: ['tool:' + tool] }
 }
+
+describe('validatePendingDialogOwner', () => {
+  it('passes when no dialog is open', () => {
+    expect(() => validatePendingDialogOwner({ editingFeatureId: null, pendingDialog: null })).not.toThrow()
+  })
+
+  it('passes when the open dialog names the live editing id', () => {
+    expect(() => validatePendingDialogOwner({
+      editingFeatureId: 'sk1',
+      pendingDialog: { ownerFeatureId: 'sk1' },
+    })).not.toThrow()
+  })
+
+  it('throws when the dialog has no owner', () => {
+    expect(() => validatePendingDialogOwner({
+      editingFeatureId: 'sk1',
+      pendingDialog: {},
+    })).toThrow('[invariant] pendingDialog is owned by')
+  })
+
+  it('throws when the open edit differs from the dialog owner', () => {
+    expect(() => validatePendingDialogOwner({
+      editingFeatureId: 'sk1',
+      pendingDialog: { ownerFeatureId: 'sk2' },
+    })).toThrow('[invariant] pendingDialog is owned by')
+  })
+
+  it('throws when the dialog outlives every open edit', () => {
+    expect(() => validatePendingDialogOwner({
+      editingFeatureId: null,
+      pendingDialog: { ownerFeatureId: 'sk1' },
+    })).toThrow('[invariant] pendingDialog is owned by')
+  })
+})
 
 describe('validateSelectionState', () => {
   it('passes with clean selection state', () => {
