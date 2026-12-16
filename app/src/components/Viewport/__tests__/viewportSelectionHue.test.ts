@@ -12,10 +12,12 @@ import { join } from 'node:path'
 import { act, renderHook } from '@testing-library/react'
 import * as THREE from 'three'
 import {
-  COLOR_CONSTRAINT_HOVER, COLOR_HINT, COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED, COLOR_PREVIEW_EDGE,
-  COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH,
-  HINT_COLOR_MIN_DISTANCE, REMOVED_COLOR_MIN_DISTANCE, selectionColor,
+  COLOR_CONSTRAINT_HOVER, COLOR_ERROR, COLOR_HINT, COLOR_HOVER, COLOR_MATE_REF_B,
+  COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED, COLOR_PREVIEW_EDGE, COLOR_SELECTED,
+  COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH, HINT_COLOR_MIN_DISTANCE,
+  REMOVED_COLOR_MIN_DISTANCE, selectionColor,
 } from '@/components/Geometry3D/constants'
+import { PART_COLOR_PALETTE } from '@/utils/core/partColors'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
 import { markColor, useMarkColor } from '@/components/Viewport/markColor'
@@ -36,6 +38,17 @@ function distance(a: string, b: string): number {
   const [r, g, bl] = hexSrgb(a)
   const [r2, g2, b2] = hexSrgb(b)
   return 255 * Math.hypot(r - r2, g - g2, bl - b2)
+}
+
+function luminance(hex: string): number {
+  const linear = hexSrgb(hex).map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+}
+
+function contrastRatio(a: string, b: string): number {
+  const la = luminance(a)
+  const lb = luminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
 describe('selection colour roles', () => {
@@ -85,6 +98,27 @@ describe('selection colour roles', () => {
     // leave the canvas behind, and the canvas does not mint a second pink.
     expect(COLOR_CONSTRAINT_HOVER.toLowerCase()).toBe(token('mutation'))
   })
+
+  it('draws mate reference B in its violet-blue token, apart from every scene rival', () => {
+    // Reference A keeps the edit pink; B must read as the other slot on its
+    // chip, entity and orb, so it mirrors --mate-ref-b and stays clear of every
+    // colour it can share the assembly with.
+    expect(COLOR_MATE_REF_B.toLowerCase()).toBe(token('mate-ref-b'))
+    const rivals = [
+      COLOR_SELECTED_EDITING, COLOR_HINT, COLOR_SELECTED, COLOR_HOVER, COLOR_ERROR,
+      ...PART_COLOR_PALETTE,
+    ]
+    for (const rival of rivals) {
+      expect(distance(COLOR_MATE_REF_B, rival), `against ${rival}`)
+        .toBeGreaterThanOrEqual(HINT_COLOR_MIN_DISTANCE)
+    }
+  })
+
+  it('keeps the mate reference B chip label readable on its fill', () => {
+    // The B chip swaps its pink fill for the violet-blue but keeps the shared
+    // white label (--on-mutation); 4.5:1 is the small-text floor.
+    expect(contrastRatio(token('mate-ref-b'), token('on-mutation'))).toBeGreaterThanOrEqual(4.5)
+  })
 })
 
 describe('the edit switch', () => {
@@ -127,7 +161,7 @@ describe('the edit switch', () => {
 })
 
 describe('selection marks reach the screen as authored', () => {
-  const MARKS = [COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH]
+  const MARKS = [COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_MATE_REF_B, COLOR_SELECTED_SKETCH]
   const close = (a: Rgb, b: Rgb) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 6))
 
   it('inverts the output transform exactly, at any exposure', () => {

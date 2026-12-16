@@ -32,9 +32,13 @@ export interface AnchorGizmo {
   point: Vec3
   // Primary axis first, then the two derived display axes.
   axes: [Vec3, Vec3, Vec3]
-  // Whether the centre dot draws in the selected colour: an armed chip's aimed
-  // candidate, or a reference an open mate editor has already committed.
+  // Whether the centre dot draws in its aimed colour rather than hover white:
+  // an armed chip's aimed candidate, or a reference an open mate editor has
+  // already committed. That colour is the selected one unless slot is B.
   aimed: boolean
+  // The mate reference slot this orb belongs to: A's aimed dot is the editing
+  // pink, B's the violet-blue COLOR_MATE_REF_B. Absent outside the mate editor.
+  slot?: 'a' | 'b'
 }
 
 /**
@@ -145,7 +149,9 @@ export function mergeAnchorGizmos(
       continue
     }
     const committed = out[i]
-    if (candidate.aimed && !committed.aimed) out[i] = { ...committed, aimed: true }
+    if (candidate.aimed && !committed.aimed) {
+      out[i] = { ...committed, aimed: true, ...(candidate.slot ? { slot: candidate.slot } : {}) }
+    }
   }
   return out
 }
@@ -167,6 +173,7 @@ export function resolveAnchorGizmos(
   aimedRef?: MateRef | null,
   basisByPart?: Readonly<Record<string, readonly Vec3[]>>,
   descriptors?: Readonly<AnchorDescriptorTable>,
+  aimedSlot?: 'a' | 'b',
 ): AnchorGizmo[] {
   const out: AnchorGizmo[] = []
   for (const ref of resolveCandidates(hits, entityMateRefs, scopeEntityKey)) {
@@ -178,6 +185,9 @@ export function resolveAnchorGizmos(
       point: [...anchor.point] as Vec3,
       axes: deriveAnchorFrame([...anchor.axis] as Vec3, basisByPart?.[ref.part]),
       aimed: !!aimedRef && aimedRef.part === ref.part && aimedRef.anchor === ref.anchor,
+      // The armed chip's slot tags every candidate so the aimed dot shows the
+      // colour the click will commit (unaimed candidates stay hover white).
+      ...(aimedSlot ? { slot: aimedSlot } : {}),
     })
   }
   return out

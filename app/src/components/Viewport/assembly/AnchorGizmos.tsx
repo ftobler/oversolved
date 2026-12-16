@@ -10,11 +10,12 @@
 // direction, a cylinder axis); green and blue encircle the two derived display
 // axes (utils/anchorGizmos.ts), which carry no solve meaning. The center dot
 // turns to the selected colour on the reference a mate chip would commit, and on
-// a committed reference the editor keeps on screen.
+// a committed reference the editor keeps on screen; reference B of an open mate
+// editor takes the violet-blue COLOR_MATE_REF_B instead.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_HOVER, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import { COLOR_HOVER, COLOR_MATE_REF_B, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
@@ -59,6 +60,7 @@ function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
 
   useEffect(() => () => rings.forEach(g => g.dispose()), [rings])
   const selectedColor = useMarkColor(useAssemblySelectionColor())
+  const mateRefBColor = useMarkColor(COLOR_MATE_REF_B)
 
   return (
     <group ref={ref} position={gizmo.point}>
@@ -69,7 +71,11 @@ function AnchorTriad({ gizmo }: { gizmo: AnchorGizmo }) {
       ))}
       <mesh renderOrder={RENDER_ORDER_HIGHLIGHT}>
         <sphereGeometry args={[0.16, 12, 12]} />
-        <meshBasicMaterial color={gizmo.aimed ? selectedColor : COLOR_HOVER} depthTest={false} transparent />
+        <meshBasicMaterial
+          color={gizmo.aimed ? (gizmo.slot === 'b' ? mateRefBColor : selectedColor) : COLOR_HOVER}
+          depthTest={false}
+          transparent
+        />
       </mesh>
     </group>
   )

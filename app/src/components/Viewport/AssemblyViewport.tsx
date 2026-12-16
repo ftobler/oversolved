@@ -183,7 +183,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // click aims instead of grabbing, so authoring a mate never nudges a part.
   // With no chip armed the viewport is a plain B-rep selector instead (faces,
   // edges, planes for measurement), which is the part editor's normal mode.
-  const aiming = useAssemblyStore(s => s.activeMateField !== null)
+  const activeMateField = useAssemblyStore(s => s.activeMateField)
+  const aiming = activeMateField !== null
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // The manipulation sessions own their pointer from the press, synchronously;
   // `orbitEnabled={!manipulating}` only lands on a React commit.
@@ -348,17 +349,21 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // Nothing is drawn until the cursor rests on an entity: this is the whole of
   // the hover gate. The aimed candidate is highlighted only while it is still
   // under the cursor; moving away leaves the pick standing but undrawn.
+  // The armed slot tags every candidate so its dot already wears the colour the
+  // click will commit: A's editing pink or B's violet-blue.
+  const aimedSlot = activeMateField?.field === 'ref_b' ? 'b' : activeMateField?.field === 'ref_a' ? 'a' : undefined
   const gizmos = useMemo(
     () => resolveAnchorGizmos(
-      hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates[pickIndex] ?? null, partBases, anchorDescriptors,
+      hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates[pickIndex] ?? null, partBases, anchorDescriptors, aimedSlot,
     ),
-    [hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates, pickIndex, partBases, anchorDescriptors],
+    [hoverHits, entityMateRefs, anchors, pickScopeEntity, pickCandidates, pickIndex, partBases, anchorDescriptors, aimedSlot],
   )
 
   // A mate whose editor is open keeps both of its references on screen in every
   // mode, so the user always sees which two features the join involves: the
-  // picked entities in the selected colour and an orb at each solved anchor.
-  // This must not hang off `activeMateField`: the editor's chips arm and disarm
+  // picked entities and an orb at each solved anchor, reference A in the
+  // selected colour and reference B in the violet-blue COLOR_MATE_REF_B. This
+  // must not hang off `activeMateField`: the editor's chips arm and disarm
   // while it is open, and the refs stay involved either way. It reads the
   // document's refs, so re-aiming the armed slot redraws on the same update that
   // commitAimToMateField writes.
@@ -401,9 +406,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // Selecting a mate in the tree highlights the geometry its refs resolve to,
   // in the same colour a hover would use. When that selected mate is also the
   // one being edited, the viewport suppresses this set and draws the refs
-  // through `mateRefs` in the selected colour instead, so one key never wears
-  // two colours; selecting a different row while an editor is open keeps this
-  // hover-colour set. Deps are the whole values, not sub-fields like
+  // through `mateRefsA`/`mateRefsB` in the editor colours instead, so one key
+  // never wears two colours; selecting a different row while an editor is open
+  // keeps this hover-colour set. Deps are the whole values, not sub-fields like
   // `selectedMate?.ref_a.part`: `mates` is itself memoized on `doc`
   // (useAssemblyDoc.ts), so `selectedMate`'s identity is already stable across
   // renders that do not mutate the document, and this Set must stay
@@ -996,20 +1001,21 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             came from, so the face or edge under the cursor still lights up. The
             measurement selection set is selector-mode only, because a click
             aims instead of selecting while a mate chip is armed. The open mate's
-            refs are a separate, persistent layer in the selected colour, so they
-            survive the aiming gate; when the tree's selected mate IS that edited
-            mate its refs are not also painted in the hover colour (one key, one
-            colour, the stronger one). Both are held off mid-drag, where the
-            raycast owns the gesture. Pick bodies use the drawn pose, so the
-            highlight follows a settle instead of hanging at the old solved
-            pose. */}
+            refs are a separate, persistent layer: A in the selected colour and B
+            in the violet-blue, so they survive the aiming gate; when the tree's
+            selected mate IS that edited mate its refs are not also painted in
+            the hover colour (one key, one colour, the stronger one). Both are
+            held off mid-drag, where the raycast owns the gesture. Pick bodies
+            use the drawn pose, so the highlight follows a settle instead of
+            hanging at the old solved pose. */}
         {!manipulating && (
           <AssemblySelectionHighlight
             pickParts={drawnPickGeometry}
             selection={aiming ? EMPTY_ENTITIES : entitySelection}
             hovered={hoveredEntity}
             mateHighlighted={selectedMateId !== null && selectedMateId === editingMateId ? EMPTY_ENTITIES : mateHighlighted}
-            mateRefs={mateRefs.entityKeys}
+            mateRefsA={mateRefs.entityKeysA}
+            mateRefsB={mateRefs.entityKeysB}
           />
         )}
 

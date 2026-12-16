@@ -34,8 +34,17 @@ export const COLOR_HOVER = '#ffffff'
 // never blue, which the relation hint and the part palette already claim. Every
 // painter asks `selectionColor`, so the three can never split between
 // primitives; `viewportSelectionHue.test.ts` pins them against tokens.css.
+// Inside an open mate editor the first reference (A) keeps the edit pink and
+// reference B takes COLOR_MATE_REF_B, chips, entities and orbs alike (user,
+// 2026-12-15), so the two picks of one mate read apart.
 export const COLOR_SELECTED = '#ff9800'
 export const COLOR_SELECTED_EDITING = '#ff8fd0'
+// Reference B of an open mate editor: violet-blue, the partner to the pick pink
+// (user, 2026-12-15). Bluer than the sketch preview violet, and clear of the
+// hint cyan, hover white, pick orange, error red and the part palette;
+// `viewportSelectionHue.test.ts` pins it against --mate-ref-b and those rivals,
+// and its white chip label stays readable at 4.8:1.
+export const COLOR_MATE_REF_B = '#5b63e8'
 
 /** What a selection is drawn for: nothing open, a feature edit (its picks
  *  become chips of that pink), or an open sketch (violet, no chips). */

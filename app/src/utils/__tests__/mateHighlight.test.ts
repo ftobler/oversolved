@@ -117,24 +117,28 @@ describe('mateRefOverlay', () => {
     'B|0|face|1': [{ part: PART_B, anchor: 'b_bottom' }],
   }
 
-  it('draws both refs: their entities, and one orb at each solved anchor', () => {
+  it('draws both refs: their entities split by slot, and one orb at each solved anchor', () => {
     const overlay = mateRefOverlay(mate(), REFS, ANCHORS)
-    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0', 'B|0|face|1']))
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB).toEqual(new Set(['B|0|face|1']))
     expect(overlay.gizmos.map(g => g.key)).toEqual([`${PART_A}|a_top`, `${PART_B}|b_bottom`])
     expect(overlay.gizmos.map(g => g.point)).toEqual([[1, 2, 3], [0, 0, 0]])
+    expect(overlay.gizmos.map(g => g.slot)).toEqual(['a', 'b'])
     // Committed references, not hover candidates: the centre dot is selected.
     expect(overlay.gizmos.every(g => g.aimed)).toBe(true)
   })
 
   it('an empty slot draws nothing for that side', () => {
     const overlay = mateRefOverlay(mate({ ref_b: { part: '', anchor: '' } }), REFS, ANCHORS)
-    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB.size).toBe(0)
     expect(overlay.gizmos.map(g => g.key)).toEqual([`${PART_A}|a_top`])
   })
 
   it('a stale ref draws nothing and does not throw', () => {
     const overlay = mateRefOverlay(mate({ ref_b: { part: PART_B, anchor: 'gone' } }), REFS, ANCHORS)
-    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB.size).toBe(0)
     expect(overlay.gizmos.map(g => g.key)).toEqual([`${PART_A}|a_top`])
   })
 
@@ -144,7 +148,8 @@ describe('mateRefOverlay', () => {
       ref_b: { part: PART_B, anchor: 'gone-b' },
     }), REFS, ANCHORS)
     expect(nothing.gizmos).toEqual([])
-    expect(nothing.entityKeys.size).toBe(0)
+    expect(nothing.entityKeysA.size).toBe(0)
+    expect(nothing.entityKeysB.size).toBe(0)
     // Same shared instance as the no-mate case, so a caller's memo can skip.
     expect(nothing).toBe(mateRefOverlay(undefined, REFS, ANCHORS))
   })
@@ -156,14 +161,29 @@ describe('mateRefOverlay', () => {
       'B|0|face|1': [{ part: PART_B, anchor: 'b_bottom' }],
     }
     const overlay = mateRefOverlay(mate(), refs, ANCHORS)
-    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0', 'B|0|face|1']))
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB).toEqual(new Set(['B|0|face|1']))
     expect(overlay.gizmos.map(g => g.key)).toEqual([`${PART_A}|a_top`, `${PART_B}|b_bottom`])
   })
 
-  it('two slots naming one anchor draw a single orb', () => {
+  it('one entity named by both refs lands in A only', () => {
+    const refs: EntityMateRefs = {
+      'A|0|face|0': [{ part: PART_A, anchor: 'a_top' }, { part: PART_A, anchor: 'a_side' }],
+    }
+    const overlay = mateRefOverlay(
+      mate({ ref_b: { part: PART_A, anchor: 'a_side' } }), refs, ANCHORS,
+    )
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB.size).toBe(0)
+    expect(overlay.gizmos.map(g => g.slot)).toEqual(['a', 'b'])
+  })
+
+  it('two slots naming one anchor draw a single A orb', () => {
     const overlay = mateRefOverlay(mate({ ref_b: { part: PART_A, anchor: 'a_top' } }), REFS, ANCHORS)
     expect(overlay.gizmos).toHaveLength(1)
-    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.gizmos[0].slot).toBe('a')
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB.size).toBe(0)
   })
 
   it('re-finds a moved anchor through the descriptor table', () => {
@@ -210,6 +230,8 @@ describe('descriptor-remapped refs', () => {
     expect(overlay.gizmos).toHaveLength(1)
     expect(overlay.gizmos[0].key).toBe(`${PART_A}|a_now`)
     expect(overlay.gizmos[0].ref.anchor).toBe('a_now')
-    expect(overlay.entityKeys).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.gizmos[0].slot).toBe('a')
+    expect(overlay.entityKeysA).toEqual(new Set(['A|0|face|0']))
+    expect(overlay.entityKeysB.size).toBe(0)
   })
 })

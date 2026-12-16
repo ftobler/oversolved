@@ -254,3 +254,11 @@
   transform: translateY(-50%);
   pointer-events: none;
 }
+
+/* Reference B of an open mate editor wears the violet-blue token on its filled
+   chip, matching the geometry highlight and orb (user, 2026-12-15). The fault
+   fills in PickChip.css still win, so a stale or failed reference never borrows
+   the slot colour; the armed outline stays the shared accent focus ring. */
+.mate-ref-chip--b .feature-pick-chip-item:not(.unresolved):not(.failed) {
+  background: var(--mate-ref-b);
+}
