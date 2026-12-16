@@ -1084,7 +1084,11 @@ const EXTRUDE_THROUGH_ALL_NOTE =
   'with no target every part is a candidate, so a part farther along the same axis only makes the tool longer. ' +
   '`direction: normal` and `reverse` cut one side of the profile plane; `direction: symmetric` cuts ' +
   'through all material on BOTH sides of it. ' +
-  'It needs a part to cut through, and `operation` must be `cut`; add, new and intersect are refused.'
+  'It needs a part to cut through, and `operation` must be `cut`; add, new and intersect are refused. ' +
+  'On `set_extrude_field`, switching `termination` to `through_all` from a non-cut operation preselects ' +
+  '`operation: cut` and takes the same `direction` flip in that one mutation (normal becomes reverse; reverse ' +
+  'and symmetric stay); an inline `add_extrude` still refuses a non-cut operation, and leaving `through_all` ' +
+  'switches nothing back.'
 
 const WRAP_NOTE =
   'Bends the profile onto `target`, a cylinder, cone, sphere or torus face (a planar target is refused: use an ' +
@@ -1178,7 +1182,10 @@ const EXTRUDE_FIELDS_NOTE =
 // the body: the setter takes the opposite side with the operation change.
 const EXTRUDE_OPERATION_FLIP_NOTE =
   'Setting `operation` from add/new to cut flips `direction: normal` to `reverse`, and from cut to add (`"add"`, ' +
-  'or a clear such as `null`) flips `reverse` back to `normal`; set `direction` after `operation` to override.'
+  'or a clear such as `null`) flips `reverse` back to `normal`; set `direction` after `operation` to override. ' +
+  'Setting `termination: through_all` from a non-cut operation preselects `operation: cut` and takes the same ' +
+  'flip in that one mutation; it is a preselect, not a lock, so `operation` stays editable and leaving ' +
+  '`through_all` switches nothing back.'
 
 // Construction lines divide the sketch's pickable pieces but must not divide the
 // solid: the profile fuses collinear pieces before the wire is built.

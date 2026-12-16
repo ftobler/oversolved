@@ -2246,9 +2246,9 @@ describe('through_all is a cut termination at the drive boundary', () => {
     }
   })
 
-  it('leaves the setter free so the kernel reports a switched feature', () => {
-    // A set_extrude_field switch must reach the solve: the kernel names it as a
-    // feature exception instead of the boundary refusing a legal field value.
+  it('leaves the setter free so it can preselect cut in the reducer', () => {
+    // A set_extrude_field switch must reach the reducer: it preselects cut and
+    // flips the side instead of the boundary refusing a legal field value.
     expect(validateMutation({
       type: 'set_extrude_field', featureId: 'ex1', field: 'termination', value: 'through_all',
     })).toMatchObject({ ok: true })

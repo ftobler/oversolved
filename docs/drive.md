@@ -1052,7 +1052,13 @@ banner on stdout, so a client config must use the direct node invocation.
   `termination: blind|up_to|up_to_next|through_all`, `operation: new|replace`),
   and an extrude's `through_all` termination is a cut sized from the bodies it
   can reach, so it stores no `distance` (a passed one is dropped and named in
-  the step note) and `merge_target` narrows the reach to one body. `up_to_next` stops
+  the step note) and `merge_target` narrows the reach to one body. Setting
+  `termination: through_all` through `set_extrude_field` on a non-cut extrude
+  preselects `operation: cut` and takes the same `direction` flip as an
+  operation switch (`normal` becomes `reverse`; `reverse` and `symmetric` stay)
+  in that one mutation; leaving `through_all` keeps the stored operation and
+  side, and an inline `add_extrude` still refuses a non-cut `through_all`.
+  `up_to_next` stops
   at the first body it meets. `up_to_offset` is the material-signed stop offset
   (a true surface offset along the target's normal), and `up_to_start: surface`
   builds the slab between the stop surface and its offset: the emboss/deboss

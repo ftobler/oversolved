@@ -1831,8 +1831,9 @@ function addExtrude(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   // through_all sizes its tool from the live bodies, so it is a cut termination:
   // a long additive or intersecting tool is not the operation the term
   // describes. Refused at the boundary so the bad step never touches the
-  // document; the kernel refuses it too, so a set_extrude_field switch is a
-  // feature exception rather than a wrong tool. An absent operation is `add`.
+  // document; the kernel refuses it too, while a set_extrude_field termination
+  // switch preselects cut through the same side flip. An absent operation is
+  // `add`.
   if (raw.termination === 'through_all') {
     const operation = (raw.operation as string | undefined) ?? 'add'
     if (operation !== 'cut') {

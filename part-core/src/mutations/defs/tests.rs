@@ -193,6 +193,64 @@ fn a_symmetric_extrude_keeps_symmetric_across_an_operation_change() {
 }
 
 #[test]
+fn switching_termination_to_through_all_preselects_cut_and_the_side_flip() {
+    let cases = [
+        (
+            json!({}),
+            json!({ "termination": "through_all", "operation": "cut", "direction": "reverse" }),
+        ),
+        (
+            json!({ "operation": "add", "direction": "normal", "distance": 10 }),
+            json!({ "termination": "through_all", "operation": "cut", "direction": "reverse" }),
+        ),
+        (
+            json!({ "operation": "new", "direction": "normal", "distance": 10 }),
+            json!({ "termination": "through_all", "operation": "cut", "direction": "reverse" }),
+        ),
+        (
+            json!({ "operation": "add", "direction": "reverse", "distance": 10 }),
+            json!({ "termination": "through_all", "operation": "cut", "direction": "reverse" }),
+        ),
+        (
+            json!({ "operation": "add", "direction": "symmetric", "distance": 10 }),
+            json!({ "termination": "through_all", "operation": "cut", "direction": "symmetric" }),
+        ),
+        (
+            json!({ "operation": "cut", "direction": "normal", "distance": 10 }),
+            json!({ "termination": "through_all", "operation": "cut", "direction": "normal" }),
+        ),
+    ];
+    for (extrude, expected) in cases {
+        let mut doc =
+            json!({ "features": [{ "id": "e1", "kind": "extrude", "extrude": extrude.clone() }] });
+        run(
+            &mut doc,
+            json!({ "type": "set_extrude_field", "featureId": "e1", "field": "termination", "value": "through_all" }),
+        );
+        assert_eq!(doc["features"][0]["extrude"], expected, "from {extrude}");
+    }
+}
+
+#[test]
+fn leaving_through_all_keeps_the_preselected_operation_and_side() {
+    let mut doc = json!({ "features": [
+        { "id": "e1", "kind": "extrude", "extrude": {
+            "operation": "cut", "direction": "reverse", "termination": "through_all"
+        } }
+    ] });
+    run(
+        &mut doc,
+        json!({ "type": "set_extrude_field", "featureId": "e1", "field": "termination", "value": "blind" }),
+    );
+    assert_eq!(
+        doc["features"][0]["extrude"],
+        json!({
+            "operation": "cut", "direction": "reverse", "termination": "blind", "distance": 10
+        })
+    );
+}
+
+#[test]
 fn setting_any_other_extrude_field_never_runs_the_operation_flip() {
     let mut doc = json!({ "features": [
         { "id": "e1", "kind": "extrude", "extrude": { "distance": 10, "direction": "normal", "operation": "cut" } }
