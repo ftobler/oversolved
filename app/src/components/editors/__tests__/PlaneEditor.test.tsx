@@ -78,9 +78,11 @@ describe('PlaneEditor expression scope', () => {
     const offset = screen.getByRole('textbox', { name: 'Offset, millimetres' })
     fireEvent.focus(offset)
     fireEvent.change(offset, { target: { value: 'nope' } })
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(offset.title).toContain(
       'unknown variable "nope"; no variables are defined above this feature',
     )
+    expect(offset).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(offset)
     expect(onMutation).not.toHaveBeenCalled()
   })

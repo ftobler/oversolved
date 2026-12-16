@@ -218,7 +218,9 @@ describe('SectionPanel offset', () => {
 
     fireEvent.focus(offsetBox())
     fireEvent.change(offsetBox(), { target: { value: 'abc' } })
-    expect(screen.getByRole('status')).toHaveTextContent('cannot evaluate')
+    expect(offsetBox().title).toContain('cannot evaluate')
+    expect(offsetBox()).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(offsetBox())
     expect(useSectionStore.getState().offset).toBe(4)
   })

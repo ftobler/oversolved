@@ -71,6 +71,7 @@ describe('ExpressionInput', () => {
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '999' } })
     fireEvent.keyDown(input, { key: 'Escape' })
+    expect(input.value).toBe('10')
     fireEvent.blur(input)
     expect(onChange).not.toHaveBeenCalled()
     expect(input.value).toBe('10')
@@ -93,16 +94,39 @@ describe('ExpressionInput', () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('names why a value is refused, as a field message', () => {
+  it('names why a value is refused on hover and in its accessible description, border only', () => {
     // An unparsable expression and a value outside the rule used to share
-    // one red border; the message tells them apart.
+    // one red border; the title and description tell them apart without a line.
     const { input } = renderInput({ value: 10, validate: positive })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '2+/' } })
-    expect(screen.getByRole('status')).toHaveTextContent('Value refused: cannot evaluate "2+/"')
-    fireEvent.change(input, { target: { value: '-5' } })
-    expect(screen.getByRole('status')).toHaveTextContent('Value refused: must be greater than 0')
+    expect(input.className).toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input.title).toBe('Value refused: cannot evaluate "2+/"')
+    expect(input).toHaveAttribute('aria-description', 'Value refused: cannot evaluate "2+/"')
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.change(input, { target: { value: '0' } })
+    expect(input.className).toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input.title).toBe('Value refused: must be greater than 0')
+    expect(input).toHaveAttribute('aria-description', 'Value refused: must be greater than 0')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.change(input, { target: { value: '5' } })
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'false')
+    expect(input).not.toHaveAttribute('title')
+    expect(input).not.toHaveAttribute('aria-description')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('does not add a refusal line mid-typing', () => {
+    const { input } = renderInput()
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '10*' } })
+    expect(input.className).toContain('feature-field-input--error')
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.change(input, { target: { value: '10*2' } })
+    expect(input.className).not.toContain('feature-field-input--error')
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -111,7 +135,9 @@ describe('ExpressionInput', () => {
     // field keeps the border and the reason on hover, and no field line.
     const { input } = renderInput({ value: 'gone*2' })
     expect(input.className).toContain('feature-field-input--error')
-    expect(input.title).toBe('cannot evaluate "gone*2"')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input.title).toBe('Value refused: cannot evaluate "gone*2"')
+    expect(input).toHaveAttribute('aria-description', 'Value refused: cannot evaluate "gone*2"')
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -121,18 +147,69 @@ describe('ExpressionInput', () => {
     const { input, onChange } = renderInput({ value: 10 })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'width' } })
-    expect(screen.getByRole('status')).toHaveTextContent('Value refused: cannot evaluate "width"')
+    expect(input.title).toBe('Value refused: cannot evaluate "width"')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('shows no message for an empty box, which is unfinished, not refused', () => {
+  it('shows no refusal for an empty box and reverts it on blur', () => {
     const { input, onChange } = renderInput({ value: 10 })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '' } })
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'false')
     expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
     expect(onChange).not.toHaveBeenCalled()
+    expect(input.value).toBe('10')
+  })
+
+  it('keeps a refused draft through blur, and commits once it becomes valid', () => {
+    const { input, onChange, rerender } = renderInput({ value: 10 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '10*' } })
+    fireEvent.blur(input)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input.value).toBe('10*')
+    expect(input.className).toContain('feature-field-input--error')
+
+    fireEvent.focus(input)
+    expect(input.value).toBe('10*')
+    fireEvent.change(input, { target: { value: '10*2' } })
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenCalledWith('10*2')
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(screen.queryByRole('status')).toBeNull()
+    rerender(<ExpressionInput value="10*2" onChange={onChange} ariaLabel="Field" />)
+    expect(input.value).toBe('10*2')
+  })
+
+  it('drops a held refused draft when the external value changes', () => {
+    const { input, onChange, rerender } = renderInput({ value: 10 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '10*' } })
+    fireEvent.blur(input)
+    expect(input.value).toBe('10*')
+    expect(input.className).toContain('feature-field-input--error')
+
+    rerender(<ExpressionInput value={25} onChange={onChange} ariaLabel="Field" />)
+    expect(input.value).toBe('25')
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('reverts a refused draft to the stored value on Escape', () => {
+    const { input, onChange } = renderInput({ value: 10 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '10*' } })
+    expect(input.className).toContain('feature-field-input--error')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    fireEvent.blur(input)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input.value).toBe('10')
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('resolves a variable from context', () => {
@@ -157,9 +234,11 @@ describe('ExpressionInput', () => {
     const { input, onChange } = renderInput({ value: 10, context: { width: 40, height: 5 } })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'width/2 + depth' } })
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(input.title).toBe(
       'Value refused: unknown variable "depth"; defined above this feature: width, height',
     )
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
     expect(onChange).not.toHaveBeenCalled()
   })
@@ -170,9 +249,11 @@ describe('ExpressionInput', () => {
     })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'depth*2' } })
-    expect(screen.getByRole('status')).toHaveTextContent(
+    expect(input.title).toBe(
       'Value refused: variable "depth" is defined below this feature; move it above this one',
     )
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
     expect(onChange).not.toHaveBeenCalled()
   })
@@ -253,6 +334,17 @@ describe('ExpressionInput wheel step', () => {
     fireEvent.wheel(input, { deltaY: 100 })
     expect(onChange).not.toHaveBeenCalled()
     expect(input.value).toBe('1')
+  })
+
+  it('does not step a held refused draft', () => {
+    const { input, onChange } = renderInput({ value: 10 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '10*' } })
+    fireEvent.blur(input)
+    fireEvent.wheel(input, { deltaY: -100 })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input.value).toBe('10*')
+    expect(input.className).toContain('feature-field-input--error')
   })
 
   it('still preventDefaults a refused step at the boundary', () => {

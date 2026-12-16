@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { LengthUnit } from '@/types/cad'
 import { evalExpr } from '@/kernel/evalExpr'
 import { fieldAccessibleName, type Quantity } from '@/utils/fieldUnit'
+import { refusalText } from '@/utils/core/statusMark'
 import { PLAIN_NUMBER } from './wheelStep'
 import { useWheelStep } from './useWheelStep'
-import { StatusMessage } from '@/components/shared/StatusMessage'
-import { fieldRefusal } from '@/utils/core/statusMark'
 import { cannotEvaluate } from '@/utils/core/valueRules'
 import { UnitBox } from './UnitLabel'
 
@@ -35,25 +34,36 @@ interface ExpressionInputProps {
   placeholder?: string
 }
 
+interface DraftState {
+  text: string
+  // The external `value` the text was seeded from. A refused draft is stale
+  // once the document moves underneath it.
+  seed: string | number
+}
+
 /** A numeric field that accepts math expressions (`50+25`, `width*2`). The raw
  *  text is shown while editing; on commit it evaluates and stores either a plain
  *  number (when the input is purely numeric, for backward compatibility) or the
- *  raw expression string. Invalid input reverts to the last committed value.
+ *  raw expression string.
  *
- *  While idle the field mirrors the external `value` directly (no local copy to
- *  drift); local edit state exists only between focus and blur.
+ *  Without a draft the field mirrors the external `value` directly. A draft is
+ *  the user's own text: a refused draft survives blur until it commits, Escape
+ *  reverts it, or the external `value` changes underneath it (the document
+ *  moved, so the stash is stale). A valid draft survives an external change.
  *
- *  A refused value is a field refusal like a refused pick: while the user
- *  edits, the reason shows as a line under the field, so "cannot evaluate" and
- *  "must be greater than 0" are told apart instead of both reading as one red
- *  border. */
+ *  A refused value turns the box red only; the reason is the input's hover
+ *  title and accessible description, so typing does not reflow the card. */
 export function ExpressionInput({
   value, onChange, context, laterVariables, validate, quantity = 'none', lengthUnit = 'mm',
   unitHint, disabled, ariaLabel, placeholder,
 }: ExpressionInputProps) {
-  // null = idle (mirror external value); string = actively editing.
-  const [draft, setDraft] = useState<string | null>(null)
-  const raw = draft ?? String(value)
+  // null = mirror external value; a held draft keeps the user's text.
+  const [draft, setDraft] = useState<DraftState | null>(null)
+  // Escape clears the draft and blurs in the same gesture; the blur handler
+  // still closes over the old draft until the state update flushes, so it is
+  // told to skip the commit instead.
+  const skipBlurCommit = useRef(false)
+  const raw = draft?.text ?? String(value)
 
   // Hover-only wheel stepping: a notch over the box (focused or not) commits
   // value +/- 1 through the field's normal path. The editing branch keeps the
@@ -64,7 +74,7 @@ export function ExpressionInput({
     enabled: !disabled,
     onStep: (next) => {
       onChange(next)
-      if (draft !== null) setDraft(String(next))
+      if (draft !== null) setDraft({ ...draft, text: String(next) })
     },
   })
 
@@ -76,18 +86,36 @@ export function ExpressionInput({
     : validate ? validate(result) : null
   const valid = !isNaN(result) && reason === null
   const isExpression = trimmed !== '' && !PLAIN_NUMBER.test(trimmed)
+  const refusal = refusalText('Value', reason)
+
+  // A refused draft is dropped when the document's value changes (undo/redo,
+  // an MCP or handle edit); a valid draft keeps the user's text and takes the
+  // new value as its seed so a later refusal compares against the document now.
+  if (draft !== null && draft.seed !== value) {
+    if (reason !== null) setDraft(null)
+    else setDraft({ ...draft, seed: value })
+  }
 
   const commit = () => {
-    if (valid && draft !== null) {
-      onChange(PLAIN_NUMBER.test(trimmed) ? parseFloat(trimmed) : trimmed)
+    if (skipBlurCommit.current) {
+      skipBlurCommit.current = false
+      return
     }
+    if (draft === null) return
+    if (trimmed === '') {
+      // Empty is unfinished input; an empty idle box would hide the stored value.
+      setDraft(null)
+      return
+    }
+    if (!valid) return  // keep the refused draft in the box until fixed or reverted
+    onChange(PLAIN_NUMBER.test(trimmed) ? parseFloat(trimmed) : trimmed)
     setDraft(null)  // back to idle: mirror the (possibly updated) external value
   }
 
   return (
     <>
-      {/* The box carries the unit in its own padding, so the eval readout and a
-          refusal line still sit outside it. */}
+      {/* The box carries the unit in its own padding, so the eval readout still
+          sits outside it. */}
       <UnitBox quantity={quantity} lengthUnit={lengthUnit} label={unitHint}>
         <input
           ref={wheelRef}
@@ -97,16 +125,28 @@ export function ExpressionInput({
           value={raw}
           disabled={disabled}
           placeholder={placeholder}
-          // A stored value that no longer passes (a deleted variable, an imported
-          // doc) was never refused by the user: border plus hover, no field line.
-          title={draft === null && reason !== null ? reason : undefined}
+          // A stored value that no longer passes and a refused draft look alike:
+          // red border, reason on hover and in the accessible description, no line.
+          title={refusal ?? undefined}
+          aria-invalid={reason !== null}
+          aria-description={refusal ?? undefined}
           onClick={(e) => e.stopPropagation()}
-          onFocus={() => setDraft(String(value))}
-          onChange={(e) => setDraft(e.target.value)}
+          onFocus={() => {
+            skipBlurCommit.current = false
+            setDraft(d => d ?? { text: String(value), seed: value })
+          }}
+          onChange={(e) => {
+            skipBlurCommit.current = false
+            setDraft(d => ({ text: e.target.value, seed: d?.seed ?? value }))
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
-            else if (e.key === 'Escape') { setDraft(null); e.currentTarget.blur() }
+            else if (e.key === 'Escape') {
+              skipBlurCommit.current = true
+              setDraft(null)
+              e.currentTarget.blur()
+            }
             e.stopPropagation()
           }}
         />
@@ -114,7 +154,6 @@ export function ExpressionInput({
       {isExpression && valid && (
         <span className="feature-field-eval">= {Number(result.toFixed(4))}</span>
       )}
-      <StatusMessage mark={fieldRefusal('Value', draft !== null ? reason : null)} />
     </>
   )
 }

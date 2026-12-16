@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import BugReportPanel from '@/components/bugReport/BugReportPanel'
 import { backendBundle } from '@/adapters/backend'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -281,7 +281,7 @@ describe('BugReportPanel', () => {
     expect(screen.getByText('#set1 names no selection set')).toBeInTheDocument()
   })
 
-  it('shows a field refusal for a duplicate set name', () => {
+  it('refuses a duplicate set name on the field itself, keeping the typed text', () => {
     useBugReportStore.getState().addSet()
     useBugReportStore.getState().addSet()
     render(<BugReportPanel canPick />)
@@ -289,8 +289,62 @@ describe('BugReportPanel', () => {
     fireEvent.change(names[1], { target: { value: 'set1' } })
     fireEvent.blur(names[1])
 
-    expect(screen.getByText('Value refused: name already used')).toBeInTheDocument()
+    expect(names[1]).toHaveAttribute('aria-invalid', 'true')
+    expect(names[1].title).toBe('Value refused: name already used')
+    expect(names[1]).toHaveAttribute('aria-description', 'Value refused: name already used')
+    expect((names[1] as HTMLInputElement).value).toBe('set1')
+    expect(screen.queryByRole('status')).toBeNull()
     expect(useBugReportStore.getState().sets[1].name).toBe('set2')
+  })
+
+  it('reverts a refused set name to the stored one on Escape and on an empty blur', () => {
+    useBugReportStore.getState().addSet()
+    useBugReportStore.getState().addSet()
+    render(<BugReportPanel canPick />)
+    const name = screen.getAllByLabelText('Selection set name')[1] as HTMLInputElement
+
+    fireEvent.focus(name)
+    fireEvent.change(name, { target: { value: 'set1' } })
+    fireEvent.blur(name)
+    expect(name.value).toBe('set1')
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.keyDown(name, { key: 'Escape' })
+    expect(name.value).toBe('set2')
+    expect(name).toHaveAttribute('aria-invalid', 'false')
+    expect(name).not.toHaveAttribute('title')
+
+    fireEvent.focus(name)
+    fireEvent.change(name, { target: { value: '' } })
+    fireEvent.blur(name)
+    expect(name.value).toBe('set2')
+    expect(useBugReportStore.getState().sets[1].name).toBe('set2')
+  })
+
+  it('reverts a valid set name draft on Escape without renaming', () => {
+    useBugReportStore.getState().addSet()
+    render(<BugReportPanel canPick />)
+    const name = screen.getByLabelText('Selection set name') as HTMLInputElement
+    fireEvent.focus(name)
+    fireEvent.change(name, { target: { value: 'renamed' } })
+    fireEvent.keyDown(name, { key: 'Escape' })
+    expect(name.value).toBe('set1')
+    expect(useBugReportStore.getState().sets[0].name).toBe('set1')
+  })
+
+  it('drops a refused set name draft when the stored name changes externally', () => {
+    useBugReportStore.getState().addSet()
+    useBugReportStore.getState().addSet()
+    const secondId = useBugReportStore.getState().sets[1].id
+    render(<BugReportPanel canPick />)
+    const name = screen.getAllByLabelText('Selection set name')[1] as HTMLInputElement
+    fireEvent.change(name, { target: { value: 'set1' } })
+    fireEvent.blur(name)
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+
+    act(() => { useBugReportStore.getState().renameSet(secondId, 'external') })
+    expect(name.value).toBe('external')
+    expect(name).toHaveAttribute('aria-invalid', 'false')
+    expect(name).not.toHaveAttribute('title')
   })
 
   it('disables picking outside the part editor with a note', () => {
