@@ -9,9 +9,9 @@ use doc_core::hash::doc_hash_of;
 use super::{assert_doc, default_document, exec_ok, session, session_for};
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo, LengthUnit,
-    NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedViewDef, ProjectionAngle, Ratio,
-    SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, TitleBlock,
+    Anchor, AnchorRole, BaseViewDef, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo,
+    LengthUnit, NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedViewDef, ProjectionAngle,
+    Ratio, SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, TitleBlock,
     Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
@@ -49,7 +49,7 @@ fn base_view(id: &str, sheet: &str) -> DrawingFeature {
             algo: None,
             bodies: None,
             instances: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     }
 }
@@ -65,7 +65,7 @@ fn projected(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature 
             offset,
             hidden_lines: None,
             tangent_edges: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     }
 }
@@ -509,6 +509,145 @@ fn an_unknown_feature_field_is_refused_by_name() {
     let error = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
         .expect_err("the unknown field refuses");
     assert!(error.message.contains("bogus"), "{}", error.message);
+}
+
+#[test]
+fn a_centre_mark_round_trips_through_json() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(DrawingFeature::CentreMark {
+        id: "m1".to_string(),
+        label: None,
+        visible: None,
+        centre_mark: CentreMarkDef {
+            view: Ref::new("v1"),
+            anchor: Anchor {
+                r#ref: "q-circle".to_string(),
+                role: AnchorRole::Center,
+                instance: None,
+            },
+        },
+    });
+    let first = serde_json::to_string(&doc).expect("the document serialises");
+    let value: Value = serde_json::from_str(&first).expect("the document parses");
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the centre mark loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    assert_eq!(
+        serde_json::to_string(&loaded.doc).expect("the loaded document serialises"),
+        first
+    );
+}
+
+#[test]
+fn an_old_base_view_centre_marks_option_loads_and_resaves_without_the_key() {
+    let mut value =
+        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "base_view",
+            "id": "v1",
+            "base_view": {
+                "sheet": "@s1",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"},
+                "at": [100.0, 100.0],
+                "centre_marks": "marks"
+            }
+        }));
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the old view loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    let saved = serde_json::to_value(&loaded.doc).expect("the loaded doc serialises");
+    assert!(
+        saved["features"][1]["base_view"]
+            .get("centre_marks")
+            .is_none(),
+        "the retired option stays omitted: {saved}"
+    );
+}
+
+#[test]
+fn an_old_projected_view_centre_marks_option_loads_and_resaves_without_the_key() {
+    let mut value =
+        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "base_view",
+            "id": "v1",
+            "base_view": {
+                "sheet": "@s1",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "front"},
+                "at": [100.0, 100.0]
+            }
+        }));
+    value["features"]
+        .as_array_mut()
+        .expect("the features are a list")
+        .push(json!({
+            "kind": "projected_view",
+            "id": "v2",
+            "projected_view": {
+                "parent": "@v1",
+                "from": "above",
+                "offset": 40.0,
+                "centre_marks": "marks_and_lines"
+            }
+        }));
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the old projected view loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    let saved = serde_json::to_value(&loaded.doc).expect("the loaded doc serialises");
+    assert!(
+        saved["features"][2]["projected_view"]
+            .get("centre_marks")
+            .is_none(),
+        "the retired option stays omitted: {saved}"
+    );
+}
+
+#[test]
+fn validation_names_a_bad_centre_mark_role() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features.push(DrawingFeature::CentreMark {
+        id: "m1".to_string(),
+        label: None,
+        visible: None,
+        centre_mark: CentreMarkDef {
+            view: Ref::new("v1"),
+            anchor: Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Whole,
+                instance: None,
+            },
+        },
+    });
+    assert_eq!(check(&doc), ["bad-centre-mark-role"]);
+}
+
+#[test]
+fn validation_names_a_centre_mark_that_targets_a_sheet() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(DrawingFeature::CentreMark {
+        id: "m1".to_string(),
+        label: None,
+        visible: None,
+        centre_mark: CentreMarkDef {
+            view: Ref::new("s1"),
+            anchor: Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Center,
+                instance: None,
+            },
+        },
+    });
+    assert_eq!(check(&doc), ["wrong-kind-ref"]);
 }
 
 #[test]

@@ -257,6 +257,33 @@
             "id",
             "dimension"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "centre_mark"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "centre_mark": {
+              "$ref": "#/$defs/CentreMarkDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "centre_mark"
+          ]
         }
       ]
     },
@@ -438,10 +465,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "centre_marks": {
-          "description": "Absent means marks and centre lines, derived from the projection.",
-          "$ref": "#/$defs/CentreMarks"
         }
       },
       "additionalProperties": false,
@@ -549,15 +572,6 @@
         "poly"
       ]
     },
-    "CentreMarks": {
-      "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
-      "type": "string",
-      "enum": [
-        "none",
-        "marks",
-        "marks_and_lines"
-      ]
-    },
     "ProjectedViewDef": {
       "description": "A projected view stores only what it owns: its parent, the side its viewer\nstands on and its offset. Scale, source and orientation basis are the\nparent's, and its sheet side is derived, so no coordinate can be overruled.",
       "type": "object",
@@ -578,10 +592,6 @@
         },
         "tangent_edges": {
           "$ref": "#/$defs/TangentEdges"
-        },
-        "centre_marks": {
-          "description": "Absent means marks and centre lines, derived from the projection.",
-          "$ref": "#/$defs/CentreMarks"
         }
       },
       "additionalProperties": false,
@@ -1052,6 +1062,24 @@
           ],
           "additionalProperties": false
         }
+      ]
+    },
+    "CentreMarkDef": {
+      "description": "An authored centre mark: a cross on a circle seen face-on, or a centre line\nalong a cylinder or cone seen side-on. The anchor's role chooses which.",
+      "type": "object",
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/Ref"
+        },
+        "anchor": {
+          "description": "A circle edge (role `center`) or an axial face (role `axis`).",
+          "$ref": "#/$defs/Anchor"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "anchor"
       ]
     }
   }

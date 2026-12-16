@@ -7,6 +7,7 @@ import type { DrawingPickInfo } from './engine'
 import { rangeBetween } from '@/utils/core/rowRange'
 import {
   bareRef,
+  centreMarkView,
   dimensionView,
   featureById,
   isFeatureOrDescendant,
@@ -106,6 +107,11 @@ function removalSetFor(doc: DrawingDoc, id: string): Set<string> | null {
       removal.add(candidate.id)
     }
   }
+  for (const candidate of doc.features) {
+    if (candidate.kind === 'centre_mark' && removal.has(bareRef(centreMarkView(candidate)))) {
+      removal.add(candidate.id)
+    }
+  }
   return removal
 }
 
@@ -190,7 +196,7 @@ export function prune(doc: DrawingDoc, selection: DrawingSelection): DrawingSele
  */
 export function targetOfPick(info: DrawingPickInfo | null | undefined): string | null {
   if (!info) return null
-  if (info.kind === 'note' || info.kind === 'dimension' || info.kind === 'title') {
+  if (info.kind === 'note' || info.kind === 'dimension' || info.kind === 'centre_mark' || info.kind === 'title') {
     return info.feature ?? null
   }
   return info.view ?? info.feature ?? null

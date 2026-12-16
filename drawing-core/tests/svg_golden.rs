@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
-    Anchor, AnchorRole, BaseViewDef, CentreMarks, DetailViewDef, DimKind, DimensionDef,
-    DrawingFeature, Extreme, LineOrientation, NamedView, NoteAttach, NoteDef, Orientation,
-    ProjectedViewDef, ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize,
-    Side, SourceKind, SourceRef, Standard, TitleBlock, ViewOrientation,
+    Anchor, AnchorRole, BaseViewDef, DetailViewDef, DimKind, DimensionDef, DrawingFeature, Extreme,
+    LineOrientation, NamedView, NoteAttach, NoteDef, Orientation, ProjectedViewDef,
+    ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind,
+    SourceRef, Standard, TitleBlock, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -82,7 +82,7 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
             algo: None,
             bodies: None,
             instances: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     }
 }
@@ -98,7 +98,7 @@ fn projected_view(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFea
             offset,
             hidden_lines: None,
             tangent_edges: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     }
 }
@@ -282,6 +282,27 @@ fn edge_query(name: &str, index: usize) -> String {
         .edge_query(&projection.edges[index])
         .expect("the edge is named")
         .to_string()
+}
+
+fn face_query(name: &str, index: usize) -> String {
+    let projection = drawing_core::projection::decode(&fixture_bytes(name))
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    projection
+        .face_query(&projection.faces[index])
+        .expect("the face is named")
+        .to_string()
+}
+
+fn centre_mark(id: &str, view: &str, anchor: Anchor) -> DrawingFeature {
+    DrawingFeature::CentreMark {
+        id: id.to_string(),
+        label: None,
+        visible: None,
+        centre_mark: drawing_core::doc::features::CentreMarkDef {
+            view: Ref::new(view),
+            anchor,
+        },
+    }
 }
 
 fn dimension(
@@ -1370,7 +1391,6 @@ fn a_dimensioned_view_reports_its_values_and_marks() {
         .collect();
     assert!(statuses.contains(&("d1", "dimension", "ok")));
 
-    // The centre marks are on the DERIVED group beside the note group.
     let dimensions = deriver
         .model()
         .views
@@ -1381,7 +1401,7 @@ fn a_dimensioned_view_reports_its_values_and_marks() {
         .clone();
     assert!(
         !dimensions.primitives.is_empty(),
-        "the hole has marks and the box has dimensions"
+        "the box dimension is drawn in the dimensions group"
     );
 }
 
@@ -1425,8 +1445,8 @@ fn a_dimension_without_an_answer_is_grey_and_names_its_view() {
             .dimensions
             .primitives
             .iter()
-            .any(|primitive| matches!(primitive, Primitive::Line { .. })),
-        "the derived centre marks still draw while the dimension waits"
+            .all(|primitive| !matches!(primitive, Primitive::Line { .. })),
+        "no derived centre marks draw while the dimension waits"
     );
 }
 
@@ -1468,13 +1488,10 @@ fn the_outline_extreme_of_a_cylinder_is_its_radius_across() {
 }
 
 #[test]
-fn a_view_can_turn_its_centre_marks_off() {
+fn a_view_with_no_centre_mark_features_draws_no_centre_strokes() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
-    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.features.last_mut() {
-        base_view.centre_marks = Some(CentreMarks::None);
-    }
     let (deriver, _store) = derived(&doc, &[("v1", "box-hole-front")]);
     let view = deriver
         .model()
@@ -1483,8 +1500,10 @@ fn a_view_can_turn_its_centre_marks_off() {
         .find(|view| view.id == "v1")
         .expect("the view");
     assert!(
-        view.dimensions.primitives.is_empty(),
-        "no dimension and no mark draws nothing"
+        view.dimensions.primitives.iter().all(|primitive| {
+            primitive.style().id != style::CENTER_MARK && primitive.style().id != style::CENTER
+        }),
+        "no authored mark means no centre strokes"
     );
 }
 
@@ -1589,6 +1608,9 @@ fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let hole = edge_query("box-hole-front", 12);
+    doc.features
+        .push(centre_mark("m1", "v1", anchor(&hole, AnchorRole::Center)));
     let resolutions = all_resolved("box-hole-front");
     let (before, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
     let view = |deriver: &Deriver| {
@@ -1602,7 +1624,7 @@ fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
     };
     assert!(
         !view(&before).dimensions.primitives.is_empty(),
-        "the hole derives a mark"
+        "the hole has an authored mark"
     );
     let rev_before = view(&before).dimensions_rev;
 
@@ -1619,4 +1641,152 @@ fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
         view_after.dimensions.primitives.is_empty(),
         "a mark outside the shown bodies is not drawn"
     );
+}
+
+#[test]
+fn a_centre_mark_on_a_face_on_circle_draws_the_old_cross() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let hole = edge_query("box-hole-front", 12);
+    doc.features
+        .push(centre_mark("m1", "v1", anchor(&hole, AnchorRole::Center)));
+    let resolutions = all_resolved("box-hole-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let view = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "v1")
+        .expect("the view");
+    let projection = drawing_core::projection::decode(&fixture_bytes("box-hole-front"))
+        .expect("the fixture decodes");
+    let drawing_core::projection::EdgeGeom::Circle { radius, .. } = &projection.edges[12].geom
+    else {
+        panic!("edge 12 is the hole circle");
+    };
+    let expected = 2.0 * (radius * view.placement.scale + style::CENTRE_MARK_ARM_MM);
+    let strokes: Vec<&Primitive> = view
+        .dimensions
+        .primitives
+        .iter()
+        .filter(|primitive| primitive.style().id == style::CENTER_MARK)
+        .collect();
+    assert_eq!(strokes.len(), 2, "a centre mark draws exactly two arms");
+    for stroke in strokes {
+        let Primitive::Line { a, b, style, .. } = stroke else {
+            panic!("a centre mark is lines, got {stroke:?}");
+        };
+        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        assert!((length - expected).abs() <= 1e-9, "{length} != {expected}");
+        assert_eq!(style.pick.as_deref(), Some("m:m1"));
+    }
+}
+
+#[test]
+fn a_centre_line_on_a_side_on_cylinder_reaches_past_the_outline() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let face = face_query("cylinder-front", 2);
+    doc.features
+        .push(centre_mark("m1", "v1", anchor(&face, AnchorRole::Axis)));
+    let resolutions = all_resolved("cylinder-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "cylinder-front")], &resolutions);
+    let view = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "v1")
+        .expect("the view");
+    let strokes: Vec<&Primitive> = view
+        .dimensions
+        .primitives
+        .iter()
+        .filter(|primitive| primitive.style().id == style::CENTER)
+        .collect();
+    assert_eq!(strokes.len(), 1, "one centre line along the axis");
+    let Primitive::Line { a, b, style, .. } = strokes[0] else {
+        panic!("a centre line is a line");
+    };
+    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let expected = 2.0 * (20.0 * view.placement.scale + style::CENTRE_LINE_OVERSHOOT_MM);
+    assert!((length - expected).abs() <= 1e-9, "{length} != {expected}");
+    assert_eq!(style.pick.as_deref(), Some("m:m1"));
+}
+
+#[test]
+fn an_unresolved_centre_mark_draws_nothing_and_reports_its_status() {
+    use drawing_core::resolutions::{ResolutionRow, ResolutionStatus};
+
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    doc.features.push(centre_mark(
+        "m1",
+        "v1",
+        anchor("q-lost", AnchorRole::Center),
+    ));
+    let mut resolutions = ResolutionStore::default();
+    resolutions.merge(
+        "part-demo",
+        "generation-1",
+        [ResolutionRow {
+            query: "q-lost".to_string(),
+            status: ResolutionStatus::Unresolved,
+            minted: None,
+            instance: None,
+            message: None,
+        }],
+    );
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    let view = deriver
+        .model()
+        .views
+        .iter()
+        .find(|view| view.id == "v1")
+        .expect("the view");
+    assert!(
+        view.dimensions
+            .primitives
+            .iter()
+            .all(|primitive| primitive.style().pick.as_deref() != Some("m:m1")),
+        "an unresolved mark draws nothing"
+    );
+    let rows: serde_json::Value =
+        serde_json::from_str(&deriver.centre_mark_json()).expect("the rows are JSON");
+    assert_eq!(rows[0]["status"], "error", "{rows}");
+    assert_eq!(rows[0]["message"], "Centre mark target lost", "{rows}");
+    let status = deriver
+        .model()
+        .statuses
+        .iter()
+        .find(|row| row.id == "m1")
+        .expect("the mark status");
+    assert_eq!(status.kind, "centre_mark");
+    assert_eq!(status.status, "error");
+    assert_eq!(status.message.as_deref(), Some("Centre mark target lost"));
+}
+
+#[test]
+fn the_centre_mark_pick_maps_to_its_target() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features
+        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
+    let hole = edge_query("box-hole-front", 12);
+    doc.features
+        .push(centre_mark("m1", "v1", anchor(&hole, AnchorRole::Center)));
+    let resolutions = all_resolved("box-hole-front");
+    let (deriver, _store) = derived_with(&doc, &[("v1", "box-hole-front")], &resolutions);
+    assert_eq!(
+        deriver.model().picks.get("m:m1"),
+        Some(&drawing_core::render::PickTarget::CentreMark {
+            feature: "m1".to_string(),
+            view: "v1".to_string(),
+        })
+    );
+    let info = deriver.model().pick_info("m:m1").expect("pick info");
+    assert_eq!(info["kind"], "centre_mark");
+    assert_eq!(info["feature"], "m1");
+    assert_eq!(info["view"], "v1");
 }

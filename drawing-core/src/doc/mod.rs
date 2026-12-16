@@ -340,6 +340,18 @@ impl DrawingDoc {
             .collect()
     }
 
+    /// The centre marks that annotate any of `ids`, in document order.
+    pub fn centre_marks_of(&self, ids: &[String]) -> Vec<String> {
+        self.features
+            .iter()
+            .filter(|feature| match feature.centre_mark_view() {
+                Some(view) => ids.iter().any(|id| id == view.target()),
+                None => false,
+            })
+            .map(|feature| feature.id().to_string())
+            .collect()
+    }
+
     /// The base view at the root of a view's projected chain, if the chain is
     /// intact.
     pub fn root_base_view(&self, id: &str) -> Option<&DrawingFeature> {

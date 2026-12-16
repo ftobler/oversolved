@@ -6,8 +6,8 @@ use doc_core::document::Applied;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    CentreMarks, DrawingFeature, HlrAlgo, LengthUnit, NoteLeader, Orientation, ProjectionAngle,
-    Ratio, SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
+    DrawingFeature, HlrAlgo, LengthUnit, NoteLeader, Orientation, ProjectionAngle, Ratio,
+    SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -80,7 +80,6 @@ pub enum ViewField {
     Algo,
     Bodies,
     Instances,
-    CentreMarks,
 }
 
 /// A view field's value. A `null` payload clears an optional field; the
@@ -98,7 +97,6 @@ pub enum ViewFieldValue {
     Algo(HlrAlgo),
     Bodies(Vec<String>),
     Instances(Vec<String>),
-    CentreMarks(CentreMarks),
     Clear(Clear),
 }
 
@@ -255,7 +253,8 @@ fn set_label(feature: &mut DrawingFeature, label: &str) {
         | DrawingFeature::SectionView { label: slot, .. }
         | DrawingFeature::DetailView { label: slot, .. }
         | DrawingFeature::Note { label: slot, .. }
-        | DrawingFeature::Dimension { label: slot, .. } => *slot = Some(label.to_string()),
+        | DrawingFeature::Dimension { label: slot, .. }
+        | DrawingFeature::CentreMark { label: slot, .. } => *slot = Some(label.to_string()),
     }
 }
 
@@ -278,7 +277,8 @@ pub fn set_feature_visible(
         | DrawingFeature::SectionView { visible: slot, .. }
         | DrawingFeature::DetailView { visible: slot, .. }
         | DrawingFeature::Note { visible: slot, .. }
-        | DrawingFeature::Dimension { visible: slot, .. } => {
+        | DrawingFeature::Dimension { visible: slot, .. }
+        | DrawingFeature::CentreMark { visible: slot, .. } => {
             // A shown feature stores no flag, so the document stays canonical
             // and showing an already shown feature is a dead step.
             *slot = if visible { None } else { Some(false) };
@@ -289,6 +289,8 @@ pub fn set_feature_visible(
     touched.extend(notes);
     let dimensions = doc.dimensions_of(&touched);
     touched.extend(dimensions);
+    let centre_marks = doc.centre_marks_of(&touched);
+    touched.extend(centre_marks);
     Ok(Applied {
         created: Vec::new(),
         scaled: None,
@@ -354,6 +356,8 @@ pub fn delete_feature(
     removal.extend(notes);
     let dimensions = doc.dimensions_of(&removal);
     removal.extend(dimensions);
+    let centre_marks = doc.centre_marks_of(&removal);
+    removal.extend(centre_marks);
     if !cascade && removal.len() > 1 {
         return Err(Refusal::refused(format!(
             "{label} has {}",
@@ -409,6 +413,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     let mut detail_views = 0;
     let mut notes = 0;
     let mut dimensions = 0;
+    let mut centre_marks = 0;
     for id in removal {
         if id == target {
             continue;
@@ -420,6 +425,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
             Some(DrawingFeature::DetailView { .. }) => detail_views += 1,
             Some(DrawingFeature::Note { .. }) => notes += 1,
             Some(DrawingFeature::Dimension { .. }) => dimensions += 1,
+            Some(DrawingFeature::CentreMark { .. }) => centre_marks += 1,
             _ => {}
         }
     }
@@ -442,6 +448,9 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     }
     if dimensions > 0 {
         parts.push(plural("dimension", "dimensions", dimensions));
+    }
+    if centre_marks > 0 {
+        parts.push(plural("centre mark", "centre marks", centre_marks));
     }
     join_phrase(parts)
 }

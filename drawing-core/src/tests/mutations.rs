@@ -513,7 +513,7 @@ fn set_view_field_sets_a_base_view_field() {
 }
 
 #[test]
-fn set_view_field_sets_and_clears_centre_marks() {
+fn set_view_field_refuses_the_retired_centre_marks_field() {
     let mut session = session();
     exec_ok(
         &mut session,
@@ -523,31 +523,19 @@ fn set_view_field_sets_and_clears_centre_marks() {
             "orientation": {"named": "front"}, "at": [100, 100]
         }),
     );
-    exec_ok(
-        &mut session,
-        json!({"type": "set_view_field", "target": "@v1", "field": "centre_marks", "value": "none"}),
-    );
-    let mut expected = base_view_feature("v1", "@s1");
-    expected["base_view"]["centre_marks"] = json!("none");
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
-
-    exec_ok(
-        &mut session,
-        json!({"type": "set_view_field", "target": "@v1", "field": "centre_marks", "value": null}),
-    );
-    assert_doc(
-        &session,
-        document(vec![sheet_feature("s1"), base_view_feature("v1", "@s1")]),
+    let error = serde_json::from_value::<crate::mutations::DrawingMutation>(json!({
+        "type": "set_view_field", "target": "@v1", "field": "centre_marks", "value": "none"
+    }))
+    .expect_err("the retired field does not parse");
+    assert!(
+        error.to_string().contains("centre_marks"),
+        "the refusal names the unknown field: {error}"
     );
 
-    // A projected view owns its own marks; a base-only field is still refused.
+    // A projected view still refuses a base-only field.
     exec_ok(
         &mut session,
         json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 40}),
-    );
-    exec_ok(
-        &mut session,
-        json!({"type": "set_view_field", "target": "@v2", "field": "centre_marks", "value": "marks"}),
     );
     assert_eq!(
         refusal(
@@ -1544,6 +1532,173 @@ fn reattach_anchor_replaces_one_end() {
         ),
         "an anchor needs a reference"
     );
+}
+
+#[test]
+fn add_centre_mark_appends_one_to_its_view() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_centre_mark", "id": "m1", "view": "@v1",
+            "anchor": {"ref": "q1", "role": "center"}
+        }),
+    );
+    let expected = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        json!({
+            "kind": "centre_mark",
+            "id": "m1",
+            "centre_mark": {
+                "view": "@v1",
+                "anchor": {"ref": "q1", "role": "center"}
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn add_centre_mark_refuses_a_duplicate_anchor_and_a_bad_role() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_centre_mark", "id": "m1", "view": "@v1",
+            "anchor": {"ref": "q1", "role": "center"}
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_centre_mark", "view": "@v1",
+                "anchor": {"ref": "q1", "role": "center"}
+            }),
+        ),
+        "That circle already has a centre mark."
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_centre_mark", "id": "m2", "view": "@v1",
+            "anchor": {"ref": "q2", "role": "axis"}
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_centre_mark", "view": "@v1",
+                "anchor": {"ref": "q2", "role": "axis"}
+            }),
+        ),
+        "That face already has a centre line."
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "add_centre_mark", "view": "@v1",
+                "anchor": {"ref": "q3", "role": "whole"}
+            }),
+        ),
+        "a centre mark anchor must be a circle centre or a face axis"
+    );
+}
+
+#[test]
+fn reattach_anchor_on_a_centre_mark_replaces_its_anchor() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_centre_mark", "id": "m1", "view": "@v1",
+            "anchor": {"ref": "q1", "role": "center"}
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "reattach_anchor", "target": "@m1",
+            "anchor": {"ref": "q2", "role": "axis"}
+        }),
+    );
+    let expected = document(vec![
+        sheet_feature("s1"),
+        base_view_feature("v1", "@s1"),
+        json!({
+            "kind": "centre_mark",
+            "id": "m1",
+            "centre_mark": {
+                "view": "@v1",
+                "anchor": {"ref": "q2", "role": "axis"}
+            }
+        }),
+    ]);
+    assert_doc(&session, expected);
+}
+
+#[test]
+fn a_centre_mark_is_a_view_dependent_the_cascade_takes() {
+    let mut session = session();
+    for mutation in [
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+        json!({
+            "type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 40
+        }),
+        json!({
+            "type": "add_centre_mark", "id": "m1", "view": "@v1",
+            "anchor": {"ref": "q1", "role": "center"}
+        }),
+        json!({
+            "type": "add_centre_mark", "id": "m2", "view": "@v2",
+            "anchor": {"ref": "q2", "role": "center"}
+        }),
+    ] {
+        exec_ok(&mut session, mutation);
+    }
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "delete_feature", "target": "@v1", "cascade": false})
+        ),
+        "base view 1 has 1 projected view and 2 centre marks"
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@v1", "cascade": true}),
+    );
+    assert_eq!(ids(&session), vec!["s1".to_string()]);
 }
 
 #[test]

@@ -10,7 +10,9 @@
 use doc_core::document::{Diagnostic, Document};
 
 use crate::context::DrawingContext;
-use crate::doc::features::{DimKind, DrawingFeature, SheetSize, SourceKind, ViewOrientation};
+use crate::doc::features::{
+    AnchorRole, DimKind, DrawingFeature, SheetSize, SourceKind, ViewOrientation,
+};
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 
@@ -341,6 +343,55 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         "bad-tolerance",
                         format!("{label}: {problem}"),
                     ));
+                }
+            }
+            DrawingFeature::CentreMark { centre_mark, .. } => {
+                if let Some(finding) = bare_ref(&label, &centre_mark.view) {
+                    diagnostics.push(finding);
+                }
+                match doc.feature(centre_mark.view.target()) {
+                    None => diagnostics.push(Diagnostic::new(
+                        "missing-ref",
+                        format!("{label} annotates a view that is not in the drawing"),
+                    )),
+                    Some(target) if !target.is_view() => diagnostics.push(Diagnostic::new(
+                        "wrong-kind-ref",
+                        format!("{label} annotates a feature that is not a view"),
+                    )),
+                    Some(_) => {}
+                }
+                if centre_mark.anchor.r#ref.is_empty() {
+                    diagnostics.push(Diagnostic::new(
+                        "empty-anchor",
+                        format!("{label} has an anchor with no reference"),
+                    ));
+                }
+                if !matches!(
+                    centre_mark.anchor.role,
+                    AnchorRole::Center | AnchorRole::Axis
+                ) {
+                    diagnostics.push(Diagnostic::new(
+                        "bad-centre-mark-role",
+                        format!(
+                            "{label} has a centre mark anchor that is neither a centre nor an axis"
+                        ),
+                    ));
+                }
+                let assembly_view = matches!(
+                    doc.root_base_view(centre_mark.view.target()),
+                    Some(DrawingFeature::BaseView { base_view, .. })
+                        if base_view.source.kind == SourceKind::Assembly
+                );
+                match &centre_mark.anchor.instance {
+                    None if assembly_view => diagnostics.push(Diagnostic::new(
+                        "missing-instance",
+                        format!("{label} has an anchor without an instance in an assembly view"),
+                    )),
+                    Some(instance) if instance.is_empty() => diagnostics.push(Diagnostic::new(
+                        "empty-instance",
+                        format!("{label} has an anchor with an empty instance"),
+                    )),
+                    _ => {}
                 }
             }
             DrawingFeature::Note { note, .. } => {

@@ -60,6 +60,19 @@ def drawing_note(ctx):
     stroke(ctx, 1.5)
 
 
+@icon("app/src/assets/icons/drawing-centre-mark.svg")
+def drawing_centre_mark(ctx):
+    """A centre mark: a circle with its centre cross."""
+    cx, cy = 0.5, 0.5
+    ctx.arc(cx, cy, px(6), 0, 6.283185307179586)
+    stroke(ctx, 1.5)
+    ctx.move_to(0.15, cy)
+    ctx.line_to(0.85, cy)
+    ctx.move_to(cx, 0.15)
+    ctx.line_to(cx, 0.85)
+    stroke(ctx, 1.5)
+
+
 @icon("app/src/assets/icons/drawing-dimension.svg")
 def drawing_dimension(ctx):
     """A linear dimension: two extension lines and a double-arrow measure line."""

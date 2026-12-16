@@ -128,8 +128,9 @@ export interface McpSelectRequest extends McpDocArguments {
   detail?: SelectDetail
   docId?: string
   files: McpFileRef[]
-  /** A drawing select: the view and its anchor predicate, ready for
-   *  `add_dimension` or a note leader. */
+  /** A drawing select: the view and its anchor predicate. Circle anchors come
+   *  back with role `whole` and outline anchors with role `outline`, so an
+   *  `add_centre_mark` caller must change the role to `center` or `axis`. */
   drawing?: DrawingAnchorPredicateInput
 }
 
@@ -628,7 +629,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'document\'s length_unit (mm when absent), named in the reply. '
       + 'A drawing measure takes kind: "drawing" (or a drawing docHash) and sources, and returns the per view rows '
       + 'above plus each view\'s frame { n, x, y }, `dimensions`: one row per dimension with its value, text and status, '
-      + 'and `notes`: one row per note with its leader status.',
+      + '`centre_marks`: one row per centre mark with its view and status, and `notes`: one row per note with its leader status.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -775,7 +776,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'add `created_by` or `on_face`, or use a predicate that separates them. '
       + 'Returns the docHash it ran against. A drawing select takes kind: "drawing" and sources, and its selector names '
       + 'a view plus an anchor predicate ({view, source:"edge"|"circle"|"vertex"|"outline", visible, orientation, '
-      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension or a note leader. ' + worldFrameSentence(),
+      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension or a note leader. For add_centre_mark, '
+      + 'change a circle anchor\'s role from whole to center, or an outline anchor\'s role to axis, because the mutation '
+      + 'requires role center or axis. ' + worldFrameSentence(),
     inputSchema: {
       type: 'object',
       required: ['selector'],
@@ -840,7 +843,7 @@ export const MCP_RESOURCES: readonly { uri: string; name: string; description: s
   {
     uri: DRAWING_DOC_SCHEMA_URI,
     name: 'drawing-document-schema',
-    description: 'JSON Schema for an Oversolved drawing document: a standard, a projection angle, and an ordered feature log of sheets, views and notes.',
+    description: 'JSON Schema for an Oversolved drawing document: a standard, a projection angle, and an ordered feature log of sheets, views, notes, dimensions and centre marks.',
     mimeType: 'application/schema+json',
   },
   {

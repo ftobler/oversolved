@@ -170,12 +170,12 @@ pub(crate) fn set_dimension_field(
 pub(crate) fn reattach_anchor(
     doc: &mut DrawingDoc,
     target: &str,
-    which: AnchorSlot,
+    which: Option<AnchorSlot>,
     anchor: Anchor,
 ) -> Result<Applied, Refusal> {
     let Some(feature) = doc.feature(target) else {
         return Err(Refusal::refused(
-            "that dimension or note is not in the drawing",
+            "that dimension, note or centre mark is not in the drawing",
         ));
     };
     match feature {
@@ -201,6 +201,9 @@ pub(crate) fn reattach_anchor(
             })
         }
         DrawingFeature::Dimension { .. } => {
+            let Some(which) = which else {
+                return Err(Refusal::refused("a dimension re-pick needs an anchor slot"));
+            };
             let id = feature.id().to_string();
             let view = dimension_view(doc, &id)
                 .into_iter()
@@ -237,7 +240,31 @@ pub(crate) fn reattach_anchor(
                 touched: touched_dimension(id, view),
             })
         }
-        _ => Err(Refusal::refused("that target is not a dimension or note")),
+        DrawingFeature::CentreMark {
+            id, centre_mark, ..
+        } => {
+            let id = id.clone();
+            let view = centre_mark.view.target().to_string();
+            anchor_is_usable(doc, &view, &anchor)?;
+            crate::mutations::centre_marks::centre_mark_anchor_usable(&anchor)?;
+            if crate::mutations::centre_marks::duplicate_centre_mark(doc, &view, &anchor, Some(&id))
+            {
+                return Err(Refusal::refused(
+                    crate::mutations::centre_marks::duplicate_message(&anchor),
+                ));
+            }
+            if let Some(DrawingFeature::CentreMark { centre_mark, .. }) = doc.feature_mut(&id) {
+                centre_mark.anchor = anchor;
+            }
+            Ok(Applied {
+                created: Vec::new(),
+                scaled: None,
+                touched: vec![id, view],
+            })
+        }
+        _ => Err(Refusal::refused(
+            "that target is not a dimension, note or centre mark",
+        )),
     }
 }
 

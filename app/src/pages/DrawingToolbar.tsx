@@ -11,6 +11,7 @@ import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
+import drawingCentreMarkIcon from '@/assets/icons/drawing-centre-mark.svg'
 import exportIcon from '@/assets/icons/icon-download.svg'
 import fitIcon from '@/assets/icons/viewport-reset.svg'
 
@@ -103,11 +104,13 @@ export interface DrawingToolRowProps {
   onProjectedView: () => void
   onNote: () => void
   onDimension: () => void
+  onCentreMark: () => void
   onExportSvg: () => void
   onFit: () => void
   canProject: boolean
   canNote: boolean
   canDimension: boolean
+  canCentreMark: boolean
 }
 
 /**
@@ -123,11 +126,13 @@ export function DrawingToolRow({
   onProjectedView,
   onNote,
   onDimension,
+  onCentreMark,
   onExportSvg,
   onFit,
   canProject,
   canNote,
   canDimension,
+  canCentreMark,
 }: DrawingToolRowProps) {
   return (
     <div className="editor-toolbar">
@@ -164,6 +169,15 @@ export function DrawingToolRow({
         disabled={!canDimension}
       >
         <Icon src={drawingDimensionIcon} />
+      </button>
+      <button
+        className="editor-btn"
+        aria-label="Centre mark"
+        title="Centre mark (C)"
+        onClick={onCentreMark}
+        disabled={!canCentreMark}
+      >
+        <Icon src={drawingCentreMarkIcon} />
       </button>
       <div className="toolbar-group-gap" />
       <button className="editor-btn" aria-label="Export" title="Export" onClick={onExportSvg}>

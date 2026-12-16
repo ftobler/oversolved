@@ -176,7 +176,7 @@ fn derive_bench() {
             algo: None,
             bodies: None,
             instances: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     });
     let projection = bench_projection();

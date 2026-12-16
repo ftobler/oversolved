@@ -64,13 +64,6 @@ export type TangentEdges = "hidden" | "thin" | "visible";
 
 export type HlrAlgo = "exact" | "poly";
 
-/**
- * Whether a view draws its derived centre marks, and the centre lines beside
- * them. Absent means both, so a view with no authored choice matches the
- * default sheet a drafter expects.
- */
-export type CentreMarks = "none" | "marks" | "marks_and_lines";
-
 export type BaseViewDef = { sheet: Ref, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, 
 /**
  * Sheet millimetres, the view centre.
@@ -80,11 +73,7 @@ at: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo
  * Assembly instance handle paths (`top/child/...`) this view narrows to.
  * Absent draws every visible instance, matching the assembly viewport.
  */
-instances?: Array<string>, 
-/**
- * Absent means marks and centre lines, derived from the projection.
- */
-centre_marks?: CentreMarks, };
+instances?: Array<string>, };
 
 /**
  * Where the viewer stands relative to the parent view. This is the view's
@@ -101,11 +90,7 @@ export type ProjectedViewDef = { parent: Ref, from: Side,
 /**
  * Centre distance from the parent along the derived sheet side, millimetres.
  */
-offset: number, hidden_lines?: boolean, tangent_edges?: TangentEdges, 
-/**
- * Absent means marks and centre lines, derived from the projection.
- */
-centre_marks?: CentreMarks, };
+offset: number, hidden_lines?: boolean, tangent_edges?: TangentEdges, };
 
 /**
  * Which way a section line runs across its parent view. A vertical line is a
@@ -236,10 +221,20 @@ text?: string,
 precision?: number, tolerance?: Tolerance, };
 
 /**
+ * An authored centre mark: a cross on a circle seen face-on, or a centre line
+ * along a cylinder or cone seen side-on. The anchor's role chooses which.
+ */
+export type CentreMarkDef = { view: Ref, 
+/**
+ * A circle edge (role `center`) or an axial face (role `axis`).
+ */
+anchor: Anchor, };
+
+/**
  * One entry of the ordered feature log, tagged by `kind` with the base fields
  * flat and the kind's parameters under the kind key.
  */
-export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "section_view", id: string, label?: string, visible?: boolean, section_view: SectionViewDef, } | { "kind": "detail_view", id: string, label?: string, visible?: boolean, detail_view: DetailViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, };
+export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "section_view", id: string, label?: string, visible?: boolean, section_view: SectionViewDef, } | { "kind": "detail_view", id: string, label?: string, visible?: boolean, detail_view: DetailViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, } | { "kind": "centre_mark", id: string, label?: string, visible?: boolean, centre_mark: CentreMarkDef, };
 
 export type DrawingDoc = { 
 /**
@@ -275,13 +270,13 @@ export type SheetFieldValue = SheetSize | Orientation | Ratio;
 
 export type TitleBlockField = "title" | "number" | "revision" | "material" | "drawn_by" | "checked_by" | "date" | "company";
 
-export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "instances" | "centre_marks";
+export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "instances";
 
 /**
  * A view field's value. A `null` payload clears an optional field; the
  * reducer refuses a value that does not fit the named field.
  */
-export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | Array<string> | CentreMarks | Clear;
+export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | Array<string> | Clear;
 
 /**
  * The fields a section view owns. Its scale, source, tangent and algorithm
@@ -322,5 +317,5 @@ export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
 

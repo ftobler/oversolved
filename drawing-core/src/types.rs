@@ -88,7 +88,6 @@ mod tests {
             ViewOrientation,
             TangentEdges,
             HlrAlgo,
-            CentreMarks,
             BaseViewDef,
             Side,
             ProjectedViewDef,
@@ -105,6 +104,7 @@ mod tests {
             Anchor,
             Tolerance,
             DimensionDef,
+            CentreMarkDef,
             DrawingFeature,
             DrawingDoc,
             Clear,
@@ -308,6 +308,15 @@ mod tests {
                 }),
             ),
             (
+                "add_centre_mark",
+                json!({
+                    "type": "add_centre_mark",
+                    "id": "m1",
+                    "view": "@v2",
+                    "anchor": {"ref": "q4", "role": "center"}
+                }),
+            ),
+            (
                 "move_dimension_text",
                 json!({"type": "move_dimension_text", "target": "@d1", "to": [0, -25]}),
             ),
@@ -347,7 +356,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 22, "one row per mutation type");
+        assert_eq!(rows.len(), 23, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
             DrawingDoc::new_default(Standard::Iso),

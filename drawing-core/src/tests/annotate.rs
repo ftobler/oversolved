@@ -51,7 +51,7 @@ fn doc_and_placement(projection: &Projection, named: NamedView) -> (DrawingDoc, 
             algo: None,
             bodies: None,
             instances: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     });
     let mut projections: HashMap<String, &Projection> = HashMap::new();
@@ -866,6 +866,59 @@ fn an_outline_click_names_the_side_it_landed_on() {
 }
 
 #[test]
+fn centre_mark_anchor_at_classifies_circles_cylinders_and_refuses_lines() {
+    let hole = fixture("box-hole-front");
+    let (_doc, placement) = doc_and_placement(&hole, NamedView::Front);
+    let circle = minted(&hole, 12);
+    let pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: circle.clone(),
+        instance: None,
+    };
+    let centre = placement.model_to_sheet(edge_centre(&hole, 12));
+    let anchor = annotate::centre_mark_anchor_at(&pick, &placement, &hole, centre)
+        .expect("a circle takes a centre mark");
+    assert_eq!(anchor.role, AnchorRole::Center);
+    assert_eq!(anchor.r#ref, circle);
+
+    let cylinder = fixture("cylinder-front");
+    let (_doc, placement) = doc_and_placement(&cylinder, NamedView::Front);
+    let face = face_minted(&cylinder, 2);
+    let outline_pick = PickTarget::Outline {
+        view: "v1".to_string(),
+        face: face.clone(),
+        index: 0,
+        bbox: crate::layout::Bbox {
+            min: [195.0, 140.0],
+            max: [205.0, 160.0],
+        },
+        instance: None,
+    };
+    let anchor =
+        annotate::centre_mark_anchor_at(&outline_pick, &placement, &cylinder, [200.0, 150.0])
+            .expect("a cylinder silhouette takes a centre line");
+    assert_eq!(anchor.role, AnchorRole::Axis);
+    assert_eq!(anchor.r#ref, face);
+
+    let box_front = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&box_front, NamedView::Front);
+    let line = minted(&box_front, 5);
+    let line_pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: line,
+        instance: None,
+    };
+    let (start, end) = edge_ends(&box_front, 5);
+    let start = placement.model_to_sheet(start);
+    let end = placement.model_to_sheet(end);
+    let mid = [(start[0] + end[0]) * 0.5, (start[1] + end[1]) * 0.5];
+    assert!(
+        annotate::centre_mark_anchor_at(&line_pick, &placement, &box_front, mid).is_none(),
+        "a line edge is not a centre mark target"
+    );
+}
+
+#[test]
 fn a_pending_and_an_unresolved_anchor_is_red() {
     let projection = fixture("box-front");
     let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
@@ -1002,20 +1055,6 @@ fn a_diameter_across_two_faces_is_refused() {
     assert_eq!(
         out.message.as_deref(),
         Some("diameter across outlines needs two extremes of one cylindrical face")
-    );
-}
-
-#[test]
-fn centre_marks_honour_the_view_bodies() {
-    let projection = fixture("box-hole-front");
-    let (_doc, mut placement) = doc_and_placement(&projection, NamedView::Front);
-    let all = annotate::centre_marks(&placement, Some(&projection), true, true);
-    assert!(!all.is_empty(), "the hole has marks");
-    placement.bodies = Some(vec!["body_other".to_string()]);
-    let filtered = annotate::centre_marks(&placement, Some(&projection), true, true);
-    assert!(
-        filtered.is_empty(),
-        "a mark outside the shown bodies is not drawn"
     );
 }
 

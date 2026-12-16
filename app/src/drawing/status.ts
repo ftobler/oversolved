@@ -6,7 +6,17 @@
 
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { DrawingEngineStatus } from './engine'
-import { bareRef, dimensionView, dimensionsOf, featureLabel, noteTarget, noteTargetIsSheet, notesOf } from './viewModel'
+import {
+  bareRef,
+  centreMarkView,
+  centreMarksOf,
+  dimensionView,
+  dimensionsOf,
+  featureLabel,
+  noteTarget,
+  noteTargetIsSheet,
+  notesOf,
+} from './viewModel'
 
 export type DrawingStatusLevel = 'pending' | 'note' | 'warning' | 'error'
 
@@ -77,6 +87,16 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
           view,
           level: row.status === 'error' ? 'error' : 'pending',
           message: row.message ?? (row.status === 'error' ? 'Leader target lost' : 'Leader target pending'),
+        })
+      }
+      continue
+    }
+    if (row.kind === 'centre_mark') {
+      if (row.status === 'error' || row.status === 'pending') {
+        rows.push({
+          view,
+          level: row.status === 'error' ? 'error' : 'pending',
+          message: row.message ?? (row.status === 'error' ? 'Centre mark target lost' : 'Centre mark target pending'),
         })
       }
       continue
@@ -157,6 +177,15 @@ export function dimensionStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
   }))
 }
 
+/** The centre marks tagged with the view they annotate. */
+export function centreMarkStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
+  return centreMarksOf(doc).map(mark => ({
+    id: mark.id,
+    view: centreMarkView(mark),
+    label: featureLabel(doc, mark),
+  }))
+}
+
 /** The view notes with a leader, which alone can report a lost target. */
 export function noteStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
   return notesOf(doc)
@@ -168,9 +197,9 @@ export function noteStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
     }))
 }
 
-/** Every annotation that rolls up into its view row: dimensions and leader notes. */
+/** Every annotation that rolls up into its view row: dimensions, centre marks and leader notes. */
 export function annotationStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
-  return [...dimensionStatusRefs(doc), ...noteStatusRefs(doc)]
+  return [...dimensionStatusRefs(doc), ...centreMarkStatusRefs(doc), ...noteStatusRefs(doc)]
 }
 
 const LEVEL_RANK: Record<DrawingStatusLevel, number> = {
@@ -188,12 +217,12 @@ function dimensionMessage(label: string, message: string): string {
 }
 
 /**
- * The row a view shows in the tree and edit card: its own status unless a
- * dimension of that view is worse (error over warning over pending over note).
- * The view's own row wins a tie so a missing source is not hidden behind the
- * dimensions that depend on it, and the first dimension in document order wins
- * a tie between dimensions. Pending and note rows still map to no mark through
- * `statusMark`, matching the view status rule.
+ * The row a view shows in the tree and edit card: its own status unless one of
+ * its annotations (dimension, centre mark or leader note) is worse (error over
+ * warning over pending over note). The view's own row wins a tie so a missing
+ * source is not hidden behind the annotations that depend on it, and the first
+ * annotation in document order wins a tie between annotations. Pending and note
+ * rows still map to no mark through `statusMark`, matching the view status rule.
  */
 export function rollUpViewStatus(
   rows: readonly DrawingViewStatus[],

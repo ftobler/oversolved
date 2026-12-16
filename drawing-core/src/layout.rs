@@ -561,7 +561,7 @@ mod tests {
                 algo: None,
                 bodies: None,
                 instances: None,
-                centre_marks: None,
+                _legacy_centre_marks: None,
             },
         }
     }
@@ -577,7 +577,7 @@ mod tests {
                 offset,
                 hidden_lines: None,
                 tangent_edges: None,
-                centre_marks: None,
+                _legacy_centre_marks: None,
             },
         }
     }

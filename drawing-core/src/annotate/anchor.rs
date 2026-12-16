@@ -64,6 +64,10 @@ pub struct AnchorGeometry {
     pub span: Option<[[f64; 2]; 2]>,
     /// A circle's 3D axis, for the face-on test.
     pub axis: Option<Vec3>,
+    /// The source body row, so annotation geometry honours a view's bodies.
+    pub body: u32,
+    /// The source face row for an axis, outline or section-edge anchor.
+    pub face: Option<usize>,
     pub class: AnchorClass,
 }
 
@@ -164,6 +168,8 @@ fn lookup(
                 circle: None,
                 span: None,
                 axis: None,
+                body: vertex.body,
+                face: None,
                 class: AnchorClass::Point,
             }))
         }
@@ -189,13 +195,14 @@ fn lookup(
                 .edges
                 .iter()
                 .find(|row| on_instance(row.body) && projection.edge_query(row) == Some(minted))?;
-            edge_geometry(frame, &edge.geom, role)
+            edge_geometry(frame, edge.body, &edge.geom, role)
         }
     }
 }
 
 pub(super) fn edge_geometry(
     frame: ViewFrame,
+    body: u32,
     geom: &EdgeGeom,
     role: &AnchorRole,
 ) -> Option<AnchorAnswer> {
@@ -215,6 +222,8 @@ pub(super) fn edge_geometry(
                 circle: None,
                 span: Some([p0, p1]),
                 axis: None,
+                body,
+                face: None,
                 class: AnchorClass::Line,
             }))
         }
@@ -227,6 +236,7 @@ pub(super) fn edge_geometry(
             angle_end,
         } => Some(circle_geometry(
             frame,
+            body,
             *center,
             *radius,
             *axis,
@@ -247,6 +257,7 @@ pub(super) fn edge_geometry(
 #[allow(clippy::too_many_arguments)]
 fn circle_geometry(
     frame: ViewFrame,
+    body: u32,
     center: Vec3,
     radius: f64,
     axis: Vec3,
@@ -281,6 +292,8 @@ fn circle_geometry(
         circle: Some(Circle2 { centre, radius }),
         span: None,
         axis: Some(axis),
+        body,
+        face: None,
         class: AnchorClass::Circle,
     })
 }
@@ -299,6 +312,7 @@ pub(super) fn outline(
     }) else {
         return AnchorAnswer::unresolved("its face is not in this view");
     };
+    let face_body = projection.faces[face_index].body;
     let axis = extreme.axis();
     let pieces: Vec<&Curve2d> = projection
         .segments
@@ -324,7 +338,9 @@ pub(super) fn outline(
         let projected_axis = projected_direction(frame, *face_axis);
         let other = 1 - axis;
         if projected_axis[axis].abs() <= 1e-9 && projected_axis[other].abs() > 1e-9 {
-            return silhouette(frame, *origin, *face_axis, *radius, extreme);
+            return silhouette(
+                frame, face_body, face_index, *origin, *face_axis, *radius, extreme,
+            );
         }
     }
     let want_min = extreme.sign() < 0.0;
@@ -369,6 +385,8 @@ pub(super) fn outline(
                 _ => None,
             },
             axis: None,
+            body: face_body,
+            face: Some(face_index),
             class: AnchorClass::Outline,
         });
     }
@@ -377,6 +395,8 @@ pub(super) fn outline(
 
 fn silhouette(
     frame: ViewFrame,
+    body: u32,
+    face_index: usize,
     origin: Vec3,
     axis: Vec3,
     radius: f64,
@@ -403,6 +423,8 @@ fn silhouette(
         circle: None,
         span: None,
         axis: None,
+        body,
+        face: Some(face_index),
         class: AnchorClass::Outline,
     })
 }
@@ -424,6 +446,7 @@ pub(crate) fn section_edge(
     }) else {
         return AnchorAnswer::unresolved("its face is not in this view");
     };
+    let face_body = projection.faces[face_index].body;
     let pieces: Vec<&Curve2d> = projection
         .regions
         .iter()
@@ -500,6 +523,8 @@ pub(crate) fn section_edge(
             _ => None,
         },
         axis: None,
+        body: face_body,
+        face: Some(face_index),
         class: AnchorClass::SectionEdge,
     })
 }
@@ -510,10 +535,11 @@ fn axis(
     minted: &str,
     instance: Option<&str>,
 ) -> Option<AnchorAnswer> {
-    let face = projection.faces.iter().find(|row| {
+    let face_index = projection.faces.iter().position(|row| {
         projection.body_matches_instance(row.body, instance)
             && projection.face_query(row) == Some(minted)
     })?;
+    let face = &projection.faces[face_index];
     let (origin, axis) = match &face.facts {
         SurfaceFacts::Cylinder { origin, axis, .. }
         | SurfaceFacts::Cone { origin, axis, .. }
@@ -531,6 +557,8 @@ fn axis(
         circle: None,
         span: None,
         axis: Some(axis),
+        body: face.body,
+        face: Some(face_index),
         class: AnchorClass::Axis,
     }))
 }

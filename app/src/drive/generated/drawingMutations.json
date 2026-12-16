@@ -516,8 +516,7 @@
         "tangent_edges",
         "algo",
         "bodies",
-        "instances",
-        "centre_marks"
+        "instances"
       ]
     },
     "ViewFieldValue": {
@@ -554,9 +553,6 @@
           }
         },
         {
-          "$ref": "#/$defs/CentreMarks"
-        },
-        {
           "$ref": "#/$defs/Clear"
         }
       ]
@@ -574,15 +570,6 @@
       "enum": [
         "exact",
         "poly"
-      ]
-    },
-    "CentreMarks": {
-      "description": "Whether a view draws its derived centre marks, and the centre lines beside\nthem. Absent means both, so a view with no authored choice matches the\ndefault sheet a drafter expects.",
-      "type": "string",
-      "enum": [
-        "none",
-        "marks",
-        "marks_and_lines"
       ]
     },
     "NoteAttach": {
@@ -1548,6 +1535,41 @@
       }
     },
     {
+      "type": "add_centre_mark",
+      "description": "Add an authored centre mark to a view on one circle or axial face.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "view": {
+            "type": "string"
+          },
+          "anchor": {
+            "$ref": "#/$defs/Anchor"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "anchor"
+        ]
+      },
+      "example": {
+        "type": "add_centre_mark",
+        "id": "m1",
+        "view": "@v2",
+        "anchor": {
+          "ref": "q4",
+          "role": "center"
+        }
+      }
+    },
+    {
       "type": "move_dimension_text",
       "description": "Move a dimension's text to a view-local sheet point.",
       "schema": {
@@ -1613,7 +1635,7 @@
     },
     {
       "type": "reattach_anchor",
-      "description": "Replace one anchor of a dimension or the leader anchor of a note, the\nrepair path for a lost reference.",
+      "description": "Replace one anchor of a dimension, the leader anchor of a note or the\nanchor of a centre mark, the repair path for a lost reference.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1621,7 +1643,14 @@
             "type": "string"
           },
           "which": {
-            "$ref": "#/$defs/AnchorSlot"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AnchorSlot"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "anchor": {
             "$ref": "#/$defs/Anchor"
@@ -1630,7 +1659,6 @@
         "additionalProperties": false,
         "required": [
           "target",
-          "which",
           "anchor"
         ]
       },

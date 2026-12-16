@@ -131,6 +131,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     startProjectedView: () => {},
     startNote: () => {},
     startDimension: () => {},
+    startCentreMark: () => {},
     cancelEdit: () => {},
     deleteSelected: () => {},
     onSheetAdded: () => {},

@@ -37,6 +37,7 @@ import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
   bareRef,
+  centreMarkView,
   dimensionView,
   effectiveProjection,
   featureById,
@@ -74,6 +75,7 @@ import {
 } from '@/session/drawingCommandSpecs'
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
 import { useNoteTool } from '@/pages/hooks/useNoteTool'
+import { CENTRE_MARK_REJECT, useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
 import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
 import type { FitObstruction } from '@/components/drawing/viewBox'
@@ -116,10 +118,12 @@ interface ArmedDimension {
   origin: [number, number]
 }
 
-/** What the canvas re-pick gesture repairs: one dimension slot or a note leader. */
+/** What the canvas re-pick gesture repairs: one dimension slot, a note leader
+ *  or a centre mark target. */
 type RepickState =
   | { kind: 'dimension'; id: string; view: string; which: 'a' | 'b' }
   | { kind: 'note'; id: string; view: string }
+  | { kind: 'centre_mark'; id: string; view: string }
 
 /** One view drag's snapshot: the preview transaction, the dragged view's start
  *  centre, the selection's movable view roots and selected notes that do not
@@ -610,12 +614,27 @@ export default function DrawingEditor({
     beginEdit,
     reject,
   })
+  const centreMarkTool = useCentreMarkTool({
+    session,
+    seedAnchors: seedNoteAnchor,
+    reject,
+  })
+
+  const startCentreMark = useCallback(() => {
+    if (!session) return
+    cancelDimension()
+    noteTool.cancel()
+    closeEdit(true)
+    setPlacement(null)
+    centreMarkTool.start()
+  }, [session, cancelDimension, noteTool, closeEdit, centreMarkTool])
 
   const startDimension = useCallback(() => {
     // One entry point: any preview, anchor collection or re-pick in flight is
     // dropped first.
     cancelDimension()
     noteTool.cancel()
+    centreMarkTool.cancel()
     if (!hasViewOnSheet(doc, sheetId)) {
       toast.reject('add a view to dimension')
       return
@@ -628,7 +647,7 @@ export default function DrawingEditor({
     setDimensionPicked(false)
     setDimensionPlacing(false)
     setDimensionMode(true)
-  }, [doc, sheetId, closeEdit, cancelDimension, noteTool, toast])
+  }, [doc, sheetId, closeEdit, cancelDimension, noteTool, centreMarkTool, toast])
 
   const armDimension = useCallback((armed: ArmedDimension) => {
     dimensionArmedRef.current = armed
@@ -726,7 +745,32 @@ export default function DrawingEditor({
       if (result.view !== repick.view) {
         toast.reject(repick.kind === 'note'
           ? "Re-pick an element in the note's view."
-          : 'Re-pick an element in the dimension own view.')
+          : repick.kind === 'centre_mark'
+            ? "Re-pick an element in the centre mark's view."
+            : 'Re-pick an element in the dimension own view.')
+        return
+      }
+      if (repick.kind === 'centre_mark') {
+        const anchor = result.centre_mark
+          ?? (result.shape === 'circle' ? { ...result.anchor, role: 'center' as const } : null)
+        if (anchor === null) {
+          toast.reject(CENTRE_MARK_REJECT)
+          return
+        }
+        hostRef.current?.seedAnchors(result.view, [{
+          query: anchor.ref,
+          ...(anchor.instance !== undefined && { instance: anchor.instance }),
+        }])
+        const done = session.execute({
+          type: 'reattach_anchor',
+          target: `@${repick.id}`,
+          anchor,
+        })
+        if (!done.ok) {
+          toast.reject(done.message)
+          return
+        }
+        setRepick(null)
         return
       }
       hostRef.current?.seedAnchors(result.view, [{
@@ -944,6 +988,7 @@ export default function DrawingEditor({
     // selection behind it. The canvas owns the gesture state; this runs when
     // the command listener wins the keydown race.
     if (canvasRef.current?.cancelLasso()) return
+    if (centreMarkTool.cancel()) return
     if (noteTool.cancel()) return
     if (
       dimensionMode
@@ -962,7 +1007,7 @@ export default function DrawingEditor({
     setRepick(null)
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [closeEdit, cancelDimension, dimensionMode, repick, noteTool])
+  }, [closeEdit, cancelDimension, dimensionMode, repick, noteTool, centreMarkTool])
 
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
@@ -1024,28 +1069,31 @@ export default function DrawingEditor({
   const startNote = useCallback(() => {
     if (!session || sheetId === null) return
     cancelDimension()
+    centreMarkTool.cancel()
     closeEdit(true)
     setPlacement(null)
     noteTool.start()
-  }, [session, sheetId, cancelDimension, closeEdit, noteTool])
+  }, [session, sheetId, cancelDimension, centreMarkTool, closeEdit, noteTool])
 
   const addSheet = useCallback(() => {
     if (!session) return
     cancelDimension()
     noteTool.cancel()
+    centreMarkTool.cancel()
     closeEdit(true)
     setPlacement(null)
     const result = executeCommand('add_sheet')
     if (!result.ok) toast.reject(result.message)
-  }, [session, cancelDimension, noteTool, closeEdit, toast])
+  }, [session, cancelDimension, noteTool, centreMarkTool, closeEdit, toast])
 
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
     cancelDimension()
     noteTool.cancel()
+    centreMarkTool.cancel()
     closeEdit(true)
     setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView, closeEdit, cancelDimension, noteTool])
+  }, [selectedView, closeEdit, cancelDimension, noteTool, centreMarkTool])
 
 
 
@@ -1085,8 +1133,9 @@ export default function DrawingEditor({
     startProjectedView,
     startNote,
     startDimension,
+    startCentreMark,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startDimension, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startDimension, startCentreMark, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -1097,8 +1146,9 @@ export default function DrawingEditor({
     // never be banked by the next, unrelated mutation.
     cancelDimension()
     noteTool.cancel()
+    centreMarkTool.cancel()
     setPicker(mode)
-  }, [cancelDimension, noteTool])
+  }, [cancelDimension, noteTool, centreMarkTool])
 
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
@@ -1163,9 +1213,9 @@ export default function DrawingEditor({
     const feature = targetOfPick(info)
     if (feature === null) return
     selectFeature(feature, additive)
-    // A dimension has no tree row, so its sheet pick is the way into its card;
-    // an additive Ctrl/Cmd pick keeps the multi-selection instead.
-    if (!additive && info?.kind === 'dimension') beginEdit(feature)
+    // A dimension or centre mark has no tree row, so its sheet pick is the way
+    // into its card; an additive Ctrl/Cmd pick keeps the multi-selection.
+    if (!additive && (info?.kind === 'dimension' || info?.kind === 'centre_mark')) beginEdit(feature)
   }, [selectFeature, beginEdit])
 
   const onBackgroundPick = useCallback(() => {
@@ -1360,11 +1410,13 @@ export default function DrawingEditor({
               onProjectedView={() => { executeCommand('start_projected_view') }}
               onNote={() => { executeCommand('start_note') }}
               onDimension={() => { executeCommand('start_dimension') }}
+              onCentreMark={() => { executeCommand('start_centre_mark') }}
               onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
               onFit={() => canvasRef.current?.fit()}
               canProject={selectedView !== null}
               canNote={sheetId !== null}
               canDimension={commandRegistry.enabled('start_dimension') === true}
+              canCentreMark={commandRegistry.enabled('start_centre_mark') === true}
             />
             <div className="viewport-stage">
               <DrawingCanvas
@@ -1395,9 +1447,11 @@ export default function DrawingEditor({
                 noteTips={noteTips}
                 onAnchorPick={noteTool.armed
                   ? noteTool.onAnchorPick
-                  : dimensionMode || repick !== null
-                    ? handleAnchorPick
-                    : undefined}
+                  : centreMarkTool.armed
+                    ? centreMarkTool.onAnchorPick
+                    : dimensionMode || repick !== null
+                      ? handleAnchorPick
+                      : undefined}
                 placingText={dimensionPlacing || noteTool.placing}
                 onTextMove={(at) => {
                   if (noteTool.placing) noteTool.onTextMove(at)
@@ -1407,6 +1461,10 @@ export default function DrawingEditor({
                 onPlace={onPlace}
                 fitInsets={fitInsets}
                 onEscape={() => {
+                  if (centreMarkTool.active) {
+                    centreMarkTool.cancel()
+                    return
+                  }
                   if (noteTool.active) {
                     noteTool.cancel()
                     return
@@ -1418,9 +1476,9 @@ export default function DrawingEditor({
                   setPlacement(null)
                 }}
               />
-              {(noteTool.prompt !== null || dimensionMode || dimensionPlacing) && (
+              {(noteTool.prompt !== null || centreMarkTool.prompt !== null || dimensionMode || dimensionPlacing) && (
                 <div className="drawing-tool-hint" role="status">
-                  {noteTool.prompt ?? (dimensionPlacing
+                  {noteTool.prompt ?? centreMarkTool.prompt ?? (dimensionPlacing
                     ? 'Place the dimension text'
                     : dimensionPicked
                       ? 'Pick a second element in the same view, or click empty paper for its length'
@@ -1441,6 +1499,7 @@ export default function DrawingEditor({
                     onSelectRange={selectRange}
                     onEdit={(id) => {
                       noteTool.cancel()
+                      centreMarkTool.cancel()
                       beginEdit(id)
                     }}
                     onRename={(id, name) => setRenameTarget({ id, name })}
@@ -1478,13 +1537,22 @@ export default function DrawingEditor({
                       const feature = doc ? featureById(doc, id) : undefined
                       if (feature === undefined || feature.kind !== 'dimension') return
                       noteTool.cancel()
+                      centreMarkTool.cancel()
                       setRepick({ kind: 'dimension', id, view: dimensionView(feature), which })
                     }}
                     onRepickNote={(id) => {
                       const feature = doc ? featureById(doc, id) : undefined
                       if (feature === undefined || feature.kind !== 'note' || noteTargetIsSheet(feature)) return
                       noteTool.cancel()
+                      centreMarkTool.cancel()
                       setRepick({ kind: 'note', id, view: bareRef(noteTarget(feature)) })
+                    }}
+                    onRepickCentreMark={(id) => {
+                      const feature = doc ? featureById(doc, id) : undefined
+                      if (feature === undefined || feature.kind !== 'centre_mark') return
+                      noteTool.cancel()
+                      centreMarkTool.cancel()
+                      setRepick({ kind: 'centre_mark', id, view: centreMarkView(feature) })
                     }}
                     selectText={selectTextId === shownEditingId}
                   />

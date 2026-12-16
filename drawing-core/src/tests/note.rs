@@ -58,7 +58,7 @@ fn base_doc(standard: Standard, note: NoteDef) -> DrawingDoc {
             algo: None,
             bodies: None,
             instances: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     });
     doc.features.push(DrawingFeature::Note {

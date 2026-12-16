@@ -8,8 +8,9 @@
 //! then looked up by string equality, never by proximity.
 //!
 //! Nothing here mutates the document. The render derive calls [`dimension`] for
-//! each authored dimension and [`centre_marks`] for a view's derived marks, and
-//! `doc-wasm` calls [`dimension`] again for the MCP measure rows.
+//! each authored dimension and builds each authored centre mark through
+//! [`anchor`] plus the draw helpers, and `doc-wasm` calls [`dimension`] again
+//! for the MCP measure rows.
 
 pub(crate) mod anchor;
 mod draw;
@@ -25,9 +26,10 @@ use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
+pub(crate) use draw::{body_shown, centre_cross, centre_line};
 pub use tool::{
-    anchor_at, anchor_at_with_geometry, select_anchors, AnchorPredicate, AnchorSource,
-    AxisOrientation,
+    anchor_at, anchor_at_with_geometry, centre_mark_anchor_at, select_anchors, AnchorPredicate,
+    AnchorSource, AxisOrientation,
 };
 pub use value::{DimensionValue, Label, Measurement};
 
@@ -95,20 +97,4 @@ pub fn dimension(context: &DimensionContext<'_>) -> DimensionOut {
         text: value.text.clone(),
         label: value.label,
     }
-}
-
-/// The centre marks and centre lines a view derives from its projection. A
-/// mark is a cross on every circular edge seen face-on; a line runs along
-/// every cylindrical or conical face seen side-on. Both are derived, so the
-/// document stores only whether the view draws them.
-pub fn centre_marks(
-    placement: &Placement,
-    projection: Option<&Projection>,
-    marks: bool,
-    lines: bool,
-) -> Vec<Primitive> {
-    let Some(projection) = projection else {
-        return Vec::new();
-    };
-    draw::centre_marks(placement, projection, marks, lines)
 }

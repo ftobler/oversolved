@@ -289,6 +289,14 @@ describe('drawing command table', () => {
     expect(spec('start_dimension').enabled(context({ selection: ['v1', 'v2'], selectedView: null }))).toBe(true)
   })
 
+  it('enables start_centre_mark whenever a drawing is open, with no selection', () => {
+    const ctx = context({ selection: [], selectedFeature: null, selectedView: null })
+    expect(spec('start_centre_mark').enabled(ctx)).toBe(true)
+    expect(spec('start_centre_mark').label).toBe('Centre mark')
+    expect(spec('start_centre_mark').shortcut).toBe('c')
+    expect(spec('start_centre_mark').enabled(context({ session: null }))).toBe('no drawing is open')
+  })
+
   it('disables start_dimension when the active sheet has no view', () => {
     const sheet = DOC.features[0]
     if (sheet?.kind !== 'sheet') throw new Error('fixture sheet missing')

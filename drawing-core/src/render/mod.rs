@@ -11,7 +11,7 @@ mod derive;
 mod detail;
 mod note;
 
-pub use derive::DimensionReport;
+pub use derive::{CentreMarkReport, DimensionReport};
 pub use export_2d::pdf::PdfExport;
 pub use export_2d::svg::Mode as SvgMode;
 
@@ -261,8 +261,9 @@ fn section_request(
     })
 }
 
-/// The opaque anchor queries a view's dimensions and note leaders name, deduped
-/// in order. The host resolves exactly these against the source build.
+/// The opaque anchor queries a view's dimensions, centre marks and note leaders
+/// name, deduped in order. The host resolves exactly these against the source
+/// build.
 pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
     let mut anchors: Vec<RequestAnchor> = Vec::new();
     let mut push = |anchor: &crate::doc::features::Anchor| {
@@ -294,6 +295,13 @@ pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
                 if let Some(leader) = &note.leader {
                     push(&leader.anchor);
                 }
+            }
+            DrawingFeature::CentreMark {
+                visible,
+                centre_mark,
+                ..
+            } if centre_mark.view.target() == view && *visible != Some(false) => {
+                push(&centre_mark.anchor);
             }
             _ => {}
         }
@@ -465,6 +473,10 @@ pub enum PickTarget {
         feature: String,
         view: String,
     },
+    CentreMark {
+        feature: String,
+        view: String,
+    },
 }
 
 /// A view's projection state.
@@ -621,6 +633,8 @@ pub struct DrawingModel {
     pub statuses: Vec<FeatureStatus>,
     /// Every view's dimensions in document order, the MCP measure rows.
     pub dimension_reports: Vec<DimensionReport>,
+    /// Every centre mark's status in document order, the MCP measure rows.
+    pub centre_mark_reports: Vec<CentreMarkReport>,
     /// Every note's leader status in document order, the MCP measure rows.
     pub note_reports: Vec<NoteReport>,
 }
@@ -669,6 +683,9 @@ impl DrawingModel {
                 .feature(sheet.clone())
                 .field(field.clone()),
             PickTarget::Dimension { feature, view } => PickInfo::new("dimension")
+                .feature(feature.clone())
+                .view(view.clone()),
+            PickTarget::CentreMark { feature, view } => PickInfo::new("centre_mark")
                 .feature(feature.clone())
                 .view(view.clone()),
         };
@@ -883,6 +900,14 @@ struct DimensionInput<'a> {
 }
 
 #[derive(Serialize)]
+struct CentreMarkInput<'a> {
+    id: &'a str,
+    label: String,
+    centre_mark: &'a crate::doc::features::CentreMarkDef,
+    visible: Option<bool>,
+}
+
+#[derive(Serialize)]
 struct DimensionsInput<'a> {
     version: &'static str,
     id: &'a str,
@@ -895,22 +920,14 @@ struct DimensionsInput<'a> {
     scale: f64,
     bodies: Option<Vec<String>>,
     instances: Option<Vec<String>>,
-    centre_marks: &'static str,
     standard: &'static str,
     unit: &'static str,
     view_label: String,
     dimensions: Vec<DimensionInput<'a>>,
+    centre_marks: Vec<CentreMarkInput<'a>>,
     /// The resolution answers the anchors read, so a worker answer that
     /// changes a value moves the group's revision.
     answers: Vec<(String, Option<&'a crate::resolutions::ResolutionRow>)>,
-}
-
-fn centre_marks_str(marks: crate::doc::features::CentreMarks) -> &'static str {
-    match marks {
-        crate::doc::features::CentreMarks::None => "none",
-        crate::doc::features::CentreMarks::Marks => "marks",
-        crate::doc::features::CentreMarks::MarksAndLines => "marks_and_lines",
-    }
 }
 
 fn unit_str(unit: crate::doc::features::LengthUnit) -> &'static str {
@@ -935,6 +952,27 @@ fn view_dimension_inputs<'a>(doc: &'a DrawingDoc, view: &str) -> Vec<DimensionIn
                 id,
                 label: doc.label_for(id),
                 dimension,
+                visible: *visible,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The centre marks attached to one view, in document order.
+fn view_centre_mark_inputs<'a>(doc: &'a DrawingDoc, view: &str) -> Vec<CentreMarkInput<'a>> {
+    doc.features
+        .iter()
+        .filter_map(|feature| match feature {
+            DrawingFeature::CentreMark {
+                id,
+                visible,
+                centre_mark,
+                ..
+            } if centre_mark.view.target() == view => Some(CentreMarkInput {
+                id,
+                label: doc.label_for(id),
+                centre_mark,
                 visible: *visible,
             }),
             _ => None,
@@ -1181,6 +1219,7 @@ impl Deriver {
             };
 
             let attached_dimensions = view_dimension_inputs(doc, &placement.id);
+            let attached_centre_marks = view_centre_mark_inputs(doc, &placement.id);
             let mut answers: Vec<(String, Option<&crate::resolutions::ResolutionRow>)> = Vec::new();
             if let Some(generation) = generation {
                 if let Some(table) = resolutions.table(&placement.source.doc_id, generation) {
@@ -1193,6 +1232,13 @@ impl Deriver {
                                 table.row(&anchor.r#ref, anchor.instance.as_deref()),
                             ));
                         }
+                    }
+                    for input in &attached_centre_marks {
+                        let anchor = &input.centre_mark.anchor;
+                        answers.push((
+                            anchor.r#ref.clone(),
+                            table.row(&anchor.r#ref, anchor.instance.as_deref()),
+                        ));
                     }
                 }
             }
@@ -1208,7 +1254,6 @@ impl Deriver {
                 scale: placement.scale,
                 bodies: placement.bodies.clone(),
                 instances: placement.instances.clone(),
-                centre_marks: centre_marks_str(derive::view_centre_marks(doc, &placement.id)),
                 standard: standard_str(standard),
                 unit: unit_str(
                     doc.length_unit
@@ -1216,6 +1261,7 @@ impl Deriver {
                 ),
                 view_label: doc.label_for(&placement.id),
                 dimensions: attached_dimensions,
+                centre_marks: attached_centre_marks,
                 answers,
             };
             let dimensions_rev = rev_of(&dimensions_input);
@@ -1369,7 +1415,9 @@ impl Deriver {
                         groups.push(GroupRef::Dimensions(*index));
                     }
                 }
-                DrawingFeature::Note { .. } | DrawingFeature::Dimension { .. } => {}
+                DrawingFeature::Note { .. }
+                | DrawingFeature::Dimension { .. }
+                | DrawingFeature::CentreMark { .. } => {}
             }
         }
 
@@ -1383,6 +1431,10 @@ impl Deriver {
         let dimension_reports: Vec<DimensionReport> = views
             .iter()
             .flat_map(|view| view.dimensions.reports.iter().cloned())
+            .collect();
+        let centre_mark_reports: Vec<CentreMarkReport> = views
+            .iter()
+            .flat_map(|view| view.dimensions.centre_mark_reports.iter().cloned())
             .collect();
         let derived_note_reports: HashMap<&str, NoteReport> = views
             .iter()
@@ -1471,6 +1523,15 @@ impl Deriver {
                         message: report.and_then(|report| report.message.clone()),
                     }
                 }
+                DrawingFeature::CentreMark { id, .. } => {
+                    let report = centre_mark_reports.iter().find(|report| report.id == *id);
+                    FeatureStatus {
+                        id: id.clone(),
+                        kind: "centre_mark",
+                        status: report.map(|report| report.status).unwrap_or("ok"),
+                        message: report.and_then(|report| report.message.clone()),
+                    }
+                }
             };
             statuses.push(status);
         }
@@ -1483,6 +1544,7 @@ impl Deriver {
             picks,
             statuses,
             dimension_reports,
+            centre_mark_reports,
             note_reports,
         };
     }
@@ -1581,6 +1643,12 @@ impl Deriver {
     /// Every dimension row: value, text and status, in document order.
     pub fn dimension_json(&self) -> String {
         serde_json::to_string(&self.last.dimension_reports).expect("the dimension rows serialise")
+    }
+
+    /// Every centre mark's status, in document order.
+    pub fn centre_mark_json(&self) -> String {
+        serde_json::to_string(&self.last.centre_mark_reports)
+            .expect("the centre mark rows serialise")
     }
 
     /// Every note's leader status, in document order.
@@ -1789,7 +1857,7 @@ mod tests {
                 tangent_edges: None,
                 algo: None,
                 bodies: None,
-                centre_marks: None,
+                _legacy_centre_marks: None,
                 instances: None,
             },
         });

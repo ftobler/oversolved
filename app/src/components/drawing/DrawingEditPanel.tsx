@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
-  CentreMarks,
   DrawingDoc,
   DrawingFeature,
   HlrAlgo,
@@ -28,6 +27,7 @@ import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
+import drawingCentreMarkIcon from '@/assets/icons/drawing-centre-mark.svg'
 import renameIcon from '@/assets/icons/rename.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -47,6 +47,8 @@ export interface DrawingEditPanelProps {
   onRepick: (dimensionId: string, which: 'a' | 'b') => void
   // Re-pick a note leader's target through the same reattach flow.
   onRepickNote: (noteId: string) => void
+  // Re-pick a centre mark's target through the same reattach flow.
+  onRepickCentreMark: (markId: string) => void
   // A freshly placed note opens with its text selected for typing.
   selectText?: boolean
 }
@@ -70,12 +72,6 @@ const ALGO_OPTIONS: SelectMenuOption[] = [
   { value: 'exact', label: 'Exact' },
   { value: 'poly', label: 'Polygonal' },
 ]
-const CENTRE_MARKS_OPTIONS: SelectMenuOption[] = [
-  { value: 'marks_and_lines', label: 'Marks and centre lines' },
-  { value: 'marks', label: 'Marks only' },
-  { value: 'none', label: 'None' },
-]
-
 // A source or anchor chip opens a picker or re-arms the canvas instead of
 // holding a removable reference, so its X is hidden and this is never called.
 const noRemove = () => undefined
@@ -89,6 +85,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
     case 'dimension': return drawingDimensionIcon
+    case 'centre_mark': return drawingCentreMarkIcon
   }
 }
 
@@ -284,6 +281,7 @@ export function DrawingEditPanel({
   onCancel,
   onRepick,
   onRepickNote,
+  onRepickCentreMark,
   selectText,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
@@ -304,9 +302,9 @@ export function DrawingEditPanel({
           title={name}
           actions={(
             <>
-              {/* A dimension's label has no UI home now that its tree row is
-                  gone; the rename mutation stays for MCP. */}
-              {feature.kind !== 'dimension' && (
+              {/* Dimension and centre-mark labels have no UI home now that
+                  their tree rows are gone; the rename mutation stays for MCP. */}
+              {feature.kind !== 'dimension' && feature.kind !== 'centre_mark' && (
                 <button type="button" className="feature-rename-btn" onClick={() => onRename(feature.id, name)} title="Rename" aria-label="Rename">
                   <Icon src={renameIcon} />
                 </button>
@@ -465,12 +463,6 @@ export function DrawingEditPanel({
           options={ALGO_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'algo', value: value as HlrAlgo })}
         />
-        <SegmentedRow
-          label="Centre marks"
-          value={view.centre_marks ?? 'marks_and_lines'}
-          options={CENTRE_MARKS_OPTIONS}
-          onChange={value => execute({ type: 'set_view_field', target, field: 'centre_marks', value: value as CentreMarks })}
-        />
         {parts.length === 0 && <p className="feature-field-hint">No part or assembly is available in this workspace.</p>}
       </div>,
     )
@@ -491,20 +483,6 @@ export function DrawingEditPanel({
           value={view.tangent_edges ?? 'thin'}
           options={TANGENT_EDGES_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
-        />
-        <SelectRow
-          label="Centre marks"
-          value={view.centre_marks ?? 'inherit'}
-          options={[
-            { value: 'inherit', label: 'Inherit the base view' },
-            ...CENTRE_MARKS_OPTIONS,
-          ]}
-          onChange={(value) => execute({
-            type: 'set_view_field',
-            target,
-            field: 'centre_marks',
-            value: value === 'inherit' ? null : value as CentreMarks,
-          })}
         />
       </div>,
     )
@@ -642,6 +620,32 @@ export function DrawingEditPanel({
             <p className="feature-field-hint">Re-pick A or B, then click the element in the view.</p>
           </>
         )}
+      </div>,
+    )
+  }
+
+  if (feature.kind === 'centre_mark') {
+    const mark = feature.centre_mark
+    const anchorRole = mark.anchor.role
+    const kind = anchorRole === 'axis' ? 'Centre line' : 'Centre mark'
+    const view = featureById(doc, mark.view)
+    return header(
+      <div className="plane-editor">
+        <ReadOnlyRow label="Kind" value={kind} />
+        <ReadOnlyRow label="View" value={view ? featureLabel(doc, view) : 'a missing row'} />
+        <div className="feature-field-row feature-field-row--stacked">
+          <span className="feature-field-label">Target</span>
+          <div className="feature-field-row">
+            <span className="feature-field-value">{anchorElementLabel(mark.anchor)}</span>
+            <PickChip
+              values={['Re-pick']}
+              isPicking={false}
+              removable={false}
+              onActivate={() => onRepickCentreMark(feature.id)}
+              onRemove={noRemove}
+            />
+          </div>
+        </div>
       </div>,
     )
   }

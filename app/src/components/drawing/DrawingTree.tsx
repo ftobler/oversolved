@@ -49,9 +49,10 @@ export interface DrawingTreeProps {
   onCancelEdit: () => void
 }
 
-// Dimensions are annotations of a view, like a sketch's constraints: they live
-// on the sheet, never as tree rows, so the tree's feature space excludes them.
-type TreeFeature = Exclude<DrawingFeature, { kind: 'dimension' }>
+// Dimensions and centre marks are annotations of a view, like a sketch's
+// constraints: they live on the sheet, never as tree rows, so the tree's
+// feature space excludes them.
+type TreeFeature = Exclude<DrawingFeature, { kind: 'dimension' | 'centre_mark' }>
 
 function iconFor(feature: TreeFeature): string {
   switch (feature.kind) {
@@ -136,7 +137,7 @@ export function DrawingTree({
           ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
         ]
       }
-      if (feature.kind === 'note' || feature.kind === 'dimension') return []
+      if (feature.kind === 'note' || feature.kind === 'dimension' || feature.kind === 'centre_mark') return []
       return [
         ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
         ...childViews(feature.id),
@@ -287,8 +288,8 @@ export function DrawingTree({
   }
 
   // A sheet renders its views and notes; a view renders its projected children
-  // and its own notes; a note has no children. Dimensions stay off the tree:
-  // they are annotations of a view and are edited on the sheet.
+  // and its own notes; a note has no children. Dimensions and centre marks stay
+  // off the tree: they are annotations of a view and are edited on the sheet.
   const renderFeature = (feature: TreeFeature, depth: number, index?: number): React.ReactNode => {
     const children: TreeFeature[] = []
     if (feature.kind === 'sheet') {

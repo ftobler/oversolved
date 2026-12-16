@@ -1,5 +1,5 @@
-//! Turning a measured dimension into styled primitives, and a view's derived
-//! centre marks and centre lines.
+//! Turning a measured dimension into styled primitives, and one authored
+//! centre mark or centre line.
 //!
 //! The drafting constants and the ISO/ANSI arrowheads live in `style.rs`; this
 //! module only places them. Both standards draw every dimension on the `DIM`
@@ -10,7 +10,7 @@ use export_2d::{Primitive, Style};
 
 use crate::doc::features::Standard;
 use crate::layout::Placement;
-use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
+use crate::projection::Projection;
 use crate::style;
 
 use super::anchor::{project, Line2};
@@ -408,95 +408,76 @@ pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
     }]
 }
 
-/// A view's derived centre marks and centre lines. A mark crosses every
-/// circular edge seen face-on; a line follows every cylindrical or conical
-/// face seen side-on, 2 mm past its outline.
-pub(crate) fn centre_marks(
+/// The solid cross of one centre mark: two arms `CENTRE_MARK_ARM_MM` past the
+/// circle in view model coordinates, drawn solid on the CENTER layer.
+pub(crate) fn centre_cross(
+    placement: &Placement,
+    centre: [f64; 2],
+    radius: f64,
+    pick: &str,
+) -> Vec<Primitive> {
+    let style = Style::new(style::CENTER_MARK, style::layer(style::CENTER_MARK))
+        .with_pick(Some(pick.to_string()));
+    let c = placement.model_to_sheet(centre);
+    let r = radius * placement.scale + style::CENTRE_MARK_ARM_MM;
+    vec![
+        Primitive::Line {
+            a: [c[0] - r, c[1]],
+            b: [c[0] + r, c[1]],
+            style: style.clone(),
+        },
+        Primitive::Line {
+            a: [c[0], c[1] - r],
+            b: [c[0], c[1] + r],
+            style,
+        },
+    ]
+}
+
+/// The dashed centre line along one cylindrical or conical face's axis, reached
+/// from the face's projected segments plus `CENTRE_LINE_OVERSHOOT_MM`.
+pub(crate) fn centre_line(
     placement: &Placement,
     projection: &Projection,
-    marks: bool,
-    lines: bool,
+    face_index: usize,
+    origin: [f64; 3],
+    axis: [f64; 3],
+    pick: &str,
 ) -> Vec<Primitive> {
-    let mark_style = || Style::new(style::CENTER_MARK, style::layer(style::CENTER_MARK));
-    let line_style = || Style::new(style::CENTER, style::layer(style::CENTER));
-    let mut primitives = Vec::new();
-    let normal = projection.frame.dir;
-    if marks {
-        for edge in &projection.edges {
-            let EdgeGeom::Circle {
-                center,
-                radius,
-                axis,
-                ..
-            } = &edge.geom
-            else {
-                continue;
-            };
-            if !parallel(*axis, normal) {
-                continue;
-            }
-            if !body_allowed(projection, edge.body, placement.bodies.as_deref()) {
-                continue;
-            }
-            let c = placement.model_to_sheet(project(placement.frame, *center));
-            let r = radius * placement.scale + style::CENTRE_MARK_ARM_MM;
-            primitives.push(Primitive::Line {
-                a: [c[0] - r, c[1]],
-                b: [c[0] + r, c[1]],
-                style: mark_style(),
-            });
-            primitives.push(Primitive::Line {
-                a: [c[0], c[1] - r],
-                b: [c[0], c[1] + r],
-                style: mark_style(),
-            });
+    let Some(dir) = unit(projected_direction(placement, axis)) else {
+        return Vec::new();
+    };
+    let centre = placement.model_to_sheet(project(placement.frame, origin));
+    let mut extent = 0.0_f64;
+    for segment in &projection.segments {
+        if segment.source_kind != 1 || segment.source as usize != face_index {
+            continue;
+        }
+        let bbox = crate::layout::curve_bbox(&segment.curve);
+        if !bbox.min[0].is_finite() {
+            continue;
+        }
+        for corner in [bbox.min, bbox.max] {
+            let local = placement.model_to_sheet(corner);
+            extent = extent.max(distance_on(local, centre, dir));
         }
     }
-    if lines {
-        for (index, face) in projection.faces.iter().enumerate() {
-            let (origin, axis) = match &face.facts {
-                SurfaceFacts::Cylinder { origin, axis, .. }
-                | SurfaceFacts::Cone { origin, axis, .. } => (*origin, *axis),
-                _ => continue,
-            };
-            if !body_allowed(projection, face.body, placement.bodies.as_deref()) {
-                continue;
-            }
-            let Some(dir) = unit(projected_direction(placement, axis)) else {
-                continue;
-            };
-            let centre = placement.model_to_sheet(project(placement.frame, origin));
-            let mut extent = 0.0_f64;
-            for segment in &projection.segments {
-                if segment.source_kind != 1 || segment.source as usize != index {
-                    continue;
-                }
-                let bbox = crate::layout::curve_bbox(&segment.curve);
-                if !bbox.min[0].is_finite() {
-                    continue;
-                }
-                for corner in [bbox.min, bbox.max] {
-                    let local = placement.model_to_sheet(corner);
-                    extent = extent.max(distance_on(local, centre, dir));
-                }
-            }
-            if extent <= 0.0 {
-                continue;
-            }
-            let reach = extent + style::CENTRE_LINE_OVERSHOOT_MM;
-            primitives.push(Primitive::Line {
-                a: [centre[0] - dir[0] * reach, centre[1] - dir[1] * reach],
-                b: [centre[0] + dir[0] * reach, centre[1] + dir[1] * reach],
-                style: line_style(),
-            });
-        }
+    if extent <= 0.0 {
+        return Vec::new();
     }
-    primitives
+    let reach = extent + style::CENTRE_LINE_OVERSHOOT_MM;
+    let style =
+        Style::new(style::CENTER, style::layer(style::CENTER)).with_pick(Some(pick.to_string()));
+    vec![Primitive::Line {
+        a: [centre[0] - dir[0] * reach, centre[1] - dir[1] * reach],
+        b: [centre[0] + dir[0] * reach, centre[1] + dir[1] * reach],
+        style,
+    }]
 }
 
 /// A view's `bodies` option keeps an element only when its body is named. A
 /// mark outside the shown bodies would be a floating cross.
-fn body_allowed(projection: &Projection, body: u32, bodies: Option<&[String]>) -> bool {
+pub(crate) fn body_shown(projection: &Projection, body: u32, bodies: Option<&[String]>) -> bool {
     let Some(bodies) = bodies else {
         return true;
     };
@@ -514,18 +495,6 @@ fn projected_direction(placement: &Placement, axis: [f64; 3]) -> [f64; 2] {
         axis[0] * frame.x[0] + axis[1] * frame.x[1] + axis[2] * frame.x[2],
         axis[0] * frame.y[0] + axis[1] * frame.y[1] + axis[2] * frame.y[2],
     ]
-}
-
-fn parallel(axis: [f64; 3], normal: [f64; 3]) -> bool {
-    let cross = [
-        axis[1] * normal[2] - axis[2] * normal[1],
-        axis[2] * normal[0] - axis[0] * normal[2],
-        axis[0] * normal[1] - axis[1] * normal[0],
-    ];
-    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
 }
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
