@@ -160,6 +160,17 @@ function addWithNothingMessage(opName: string, hadParts: boolean): string {
 }
 
 /**
+ * The error a cut against an empty store raises. A cut removes material from an
+ * existing part, so with no part at all there is nothing it could mean; the
+ * message names the one-field fix that starts a body. Unlike add, this applies
+ * to every caller: no leaf has a reason to cut nothing silently.
+ */
+function cutWithNothingMessage(opName: string): string {
+  return `${opName}: cut has no existing part to cut into; ` +
+    'sketch it after a part exists, or use operation: new to create one'
+}
+
+/**
  * Whether a cut that consumed whole bodies owes the user a word.
  *
  * A body vanishing under a cut is only news when the user aimed at it, or when
@@ -246,7 +257,7 @@ export function applyPartOperation(
   }
 
   // The tool is checked lazily: the OCC-free early branches (a cut with no
-  // target, an unresolvable merge target) never touch either handle, and the
+  // existing part, an unresolvable merge target) never touch either handle, and
   // their unit tests pin that. The first branch that is about to turn the tool
   // into material or feed it to a boolean causes the check.
   let toolVolumeChecked = false
@@ -267,20 +278,10 @@ export function applyPartOperation(
   let targetIds: string[] = []
   if (operation === 'add' || operation === 'cut') {
     targetIds = resolveMergeTargets(mergeTarget, bodyStore, opName)
-    if (!targetIds.length && !mergeTarget && operation === 'add') {
+    if (!targetIds.length && !mergeTarget) {
+      if (operation === 'cut') throw new Error(cutWithNothingMessage(opName))
       if (addRequiresExisting) throw new Error(addWithNothingMessage(opName, false))
       needNewPart = true
-    } else {
-      if (!targetIds.length && !mergeTarget && operation === 'cut') {
-        // No bodies exist and no target specified: silently succeed. `body_id`
-        // keeps the id this feature WOULD have minted (parity with Python), so
-        // `body_ids` has to be explicitly empty -- a consumer reading
-        // `body_ids ?? [body_id]` would otherwise chase a body that was never
-        // created.
-        result.operation = 'cut'
-        result.body_ids = []
-        return result
-      }
     }
   }
 
