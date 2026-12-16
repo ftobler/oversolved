@@ -119,13 +119,25 @@ describe('TextFieldWidget', () => {
     expect(input.value).toBe('A')
   })
 
-  it('reverts an empty box on blur without committing', () => {
+  it('commits an accepted empty value on blur', () => {
     const { input, onMutation } = renderWidget({ value: 'A' })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '' } })
     fireEvent.blur(input)
+    expect(onMutation).toHaveBeenCalledWith({ type: 'set_test_field', featureId: 'f1', field: 'name', value: '' })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('reverts an unreadable empty box on blur without committing', () => {
+    const strict: TextFieldDef = { ...field, parse: (s) => (s === '' ? null : s) }
+    const { input, onMutation } = renderWidget({ value: 'A', field: strict })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '' } })
+    expect(input.className).toContain('feature-field-input--error')
+    fireEvent.blur(input)
     expect(onMutation).not.toHaveBeenCalled()
     expect(input.value).toBe('A')
+    expect(input.className).not.toContain('feature-field-input--error')
     expect(screen.queryByRole('status')).toBeNull()
   })
 

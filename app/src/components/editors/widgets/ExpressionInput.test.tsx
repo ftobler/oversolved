@@ -130,9 +130,9 @@ describe('ExpressionInput', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('marks a stored value that no longer evaluates without calling it refused', () => {
-    // A deleted variable or an imported doc: the user refused nothing, so the
-    // field keeps the border and the reason on hover, and no field line.
+  it('marks a stored value that no longer evaluates with the same border and hover wording', () => {
+    // A deleted variable or an imported doc: the user refused nothing, but the
+    // box carries the same red border and reason on hover and description.
     const { input } = renderInput({ value: 'gone*2' })
     expect(input.className).toContain('feature-field-input--error')
     expect(input).toHaveAttribute('aria-invalid', 'true')
@@ -183,6 +183,14 @@ describe('ExpressionInput', () => {
     expect(screen.queryByRole('status')).toBeNull()
     rerender(<ExpressionInput value="10*2" onChange={onChange} ariaLabel="Field" />)
     expect(input.value).toBe('10*2')
+  })
+
+  it('keeps a valid in-progress draft when the external value changes mid-edit', () => {
+    const { input, onChange, rerender } = renderInput({ value: 10 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '7' } })
+    rerender(<ExpressionInput value={99} onChange={onChange} ariaLabel="Field" />)
+    expect(input.value).toBe('7')
   })
 
   it('drops a held refused draft when the external value changes', () => {

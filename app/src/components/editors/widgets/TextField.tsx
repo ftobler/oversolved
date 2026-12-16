@@ -59,12 +59,14 @@ export function TextFieldWidget({
       return
     }
     if (draft === null) return
-    if (draft.text.trim() === '') {
-      // Empty is unfinished input; an empty idle box would hide the stored value.
-      setDraft(null)
+    const empty = draft.text.trim() === ''
+    if (parsed == null || reason !== null) {
+      // A refused non-empty draft survives blur. An empty refused box is
+      // unfinished input, so it reverts instead of holding a blank red box.
+      if (empty) setDraft(null)
       return
     }
-    if (parsed == null || reason !== null) return  // keep the refused draft
+    // A field whose rule accepts empty (Skip Instances, Sheet start) commits it.
     onMutation({ type: mutationType, featureId: fid, field: field.key, value: parsed } as Mutation)
     setDraft(null)  // back to idle: mirror the (possibly updated) external value
   }
