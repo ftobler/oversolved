@@ -391,6 +391,14 @@ describe('ExpressionInput wheel step', () => {
     expect(input.value).toBe('8')
   })
 
+  it('steps a focused decimal field without float noise in the draft or commit', () => {
+    const { input, onChange } = renderInput({ value: 6.3 })
+    fireEvent.focus(input)
+    fireEvent.wheel(input, { deltaY: -100 })
+    expect(onChange).toHaveBeenCalledWith(7.3)
+    expect(input.value).toBe('7.3')
+  })
+
   it('does not clobber an in-progress edit arriving from outside', () => {
     const { input, onChange, rerender } = renderInput({ value: 10 })
     fireEvent.focus(input)
