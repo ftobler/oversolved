@@ -155,11 +155,11 @@ export function findFirstDirty(
  *  path so the two verdicts cannot drift. */
 function validationAgainstFresh(
   incrementalState: BuildState,
-  incrementalResult: Record<string, unknown>,
+  incrementalResult: BuildResponse['result'],
   fresh: BuildResponse,
 ): RebuildValidation {
   const freshState = fresh._build_state
-  const freshResult = fresh.result as Record<string, unknown>
+  const freshResult = fresh.result
 
   // L1: spec hash per feature.
   for (const fid of incrementalState.feature_order) {
@@ -193,8 +193,8 @@ function validationAgainstFresh(
 
 export function validateIncremental(
   incrementalState: BuildState,
-  incrementalResult: Record<string, unknown>,
-  doc: Record<string, unknown>,
+  incrementalResult: BuildResponse['result'],
+  doc: BuildSpec,
   deps: BuildDeps,
 ): RebuildValidation {
   const docForFull = Object.fromEntries(Object.entries(doc).filter(([k]) => k !== '_validate'))
@@ -204,8 +204,8 @@ export function validateIncremental(
 
 async function validateIncrementalStepped(
   incrementalState: BuildState,
-  incrementalResult: Record<string, unknown>,
-  doc: Record<string, unknown>,
+  incrementalResult: BuildResponse['result'],
+  doc: BuildSpec,
   deps: BuildDeps,
   yieldNow: () => Promise<void>,
 ): Promise<RebuildValidation> {

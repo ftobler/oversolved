@@ -64,7 +64,7 @@ const STALL_LIMIT_MS = 30_000
 // one can be found before it hits the 30 s limit under load:
 // STALL_REPORT_MS=10000 npx vitest run. Unset (or malformed) disables it.
 function stallReportThreshold(): number | null {
-  const raw = process.env.STALL_REPORT_MS
+  const raw = import.meta.env.STALL_REPORT_MS as string | undefined
   if (raw === undefined || raw.trim() === '') return null
   const ms = Number(raw)
   return Number.isFinite(ms) && ms > 0 ? ms : null

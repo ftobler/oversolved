@@ -128,8 +128,11 @@ const RATCHETS: Ratchet[] = [
     // own field bags left with them.
     // 367: patternSplit.ts moved to testing/ (its production callers are Rust
     // now), so its `Dict` alias left the counted tree.
+    // 363: builder validation (both the synchronous and stepped paths) shares
+    // one helper and takes `BuildResponse['result']`/`BuildSpec` instead of
+    // re-spelling loose records.
     token: 'Record<string, unknown>',
-    baseline: 366,
+    baseline: 363,
   },
 ]
 
