@@ -29,6 +29,7 @@
 
 import type { OccModule } from './occTypes'
 import { compileOccWasm, makeInstantiateWasm } from './wasmCompile'
+import { occPrint, occPrintErr } from './occLog'
 import {
   beginOccLoad,
   reportOccCompiling,
@@ -94,6 +95,8 @@ export async function importOccModule(base: string): Promise<OccModule | null> {
     const occ = await factory({
       locateFile: (p: string) => (p.endsWith('.wasm') ? wasmUrl : p),
       instantiateWasm: makeInstantiateWasm(module),
+      print: occPrint,
+      printErr: occPrintErr,
     })
     reportOccReady()
     return occ

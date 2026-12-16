@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { setOccLogEcho } from '@/kernel/occ/occLog'
 
 /**
  * Developer-only settings that tweak solver behaviour for debugging. Not
@@ -17,6 +18,11 @@ interface DevSettingsState {
   // this is the only way to read the half the reply cannot report.
   measureSolveApply: boolean
   setMeasureSolveApply: (v: boolean) => void
+  // When on, OCCT's own stdout/stderr lines echo to console.debug/warn (the
+  // ring still captures them regardless). Off by default so the browser
+  // console stays clean; the Worker receives the flag from its init message.
+  occLog: boolean
+  setOccLog: (v: boolean) => void
 }
 
 export const useDevSettingsStore = create<DevSettingsState>((set) => ({
@@ -24,4 +30,12 @@ export const useDevSettingsStore = create<DevSettingsState>((set) => ({
   setValidateOnRebuild: (v) => set({ validateOnRebuild: v }),
   measureSolveApply: false,
   setMeasureSolveApply: (v) => set({ measureSolveApply: v }),
+  occLog: false,
+  setOccLog: (v) => set({ occLog: v }),
 }))
+
+// Mirror any store update (setter or test reset) into the kernel's main-thread
+// echo flag. The kernel module stays store-free so the Worker can import it.
+useDevSettingsStore.subscribe((state, prev) => {
+  if (state.occLog !== prev.occLog) setOccLogEcho(state.occLog)
+})

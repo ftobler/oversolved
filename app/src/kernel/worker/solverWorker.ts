@@ -24,6 +24,7 @@ import { extractErrorMessage, SolveSuperseded } from '../errors'
 import { nextMacrotask } from '../nextMacrotask'
 import { inWorker } from '../inWorker'
 import { loadOccWorker, resetOccWorker } from '../occ/loadOccWorker'
+import { setOccLogEcho } from '../occ/occLog'
 import { timePhase } from '../occ/phaseTimer'
 import { subscribeOccLoadProgress } from '../occ/loadProgress'
 import type {
@@ -685,6 +686,12 @@ export function handleWorkerMessage(
   post: (message: SolverReply, transfer: Transferable[]) => void,
   actor: WorkerActor,
 ): void {
+  // Quiet by default; the client's init message carries the dev toggle. Handle
+  // it with no job and no reply, before the file absorption below.
+  if (msg.kind === 'init') {
+    setOccLogEcho(msg.occLog)
+    return
+  }
   // Most request shapes may carry file bytes; absorb them first so every
   // handler below sees the union of every file this generation has seen. A part
   // measure names geometry the Worker already holds, so it carries none; an

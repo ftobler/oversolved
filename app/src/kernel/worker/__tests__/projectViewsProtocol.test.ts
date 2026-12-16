@@ -152,9 +152,12 @@ describe('projectViewsViaWorker', () => {
   class FakeWorker implements SolverWorkerLike {
     onmessage: ((e: { data: SolverWorkerMessage }) => void) | null = null
     onerror: ((e: unknown) => void) | null = null
-    posted: WorkerRequest[] = []
+    posted: Exclude<WorkerRequest, { kind: 'init'; occLog: boolean }>[] = []
     terminate(): void {}
-    postMessage(msg: WorkerRequest): void { this.posted.push(msg) }
+    postMessage(msg: WorkerRequest): void {
+      if (msg.kind === 'init') return
+      this.posted.push(msg)
+    }
     reply(res: SolverWorkerMessage): void { this.onmessage?.({ data: res }) }
   }
 

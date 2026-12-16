@@ -20,7 +20,7 @@ describe('PartDebugPanel', () => {
     normalSelection: new Set(),
   })
     usePartEditorStore.setState({ undoStack: [], redoStack: [] })
-    useDevSettingsStore.setState({ validateOnRebuild: false, measureSolveApply: false })
+    useDevSettingsStore.setState({ validateOnRebuild: false, measureSolveApply: false, occLog: false })
   })
 
   it('renders nothing while the drawer is closed', () => {
@@ -65,6 +65,15 @@ describe('PartDebugPanel', () => {
 
     fireEvent.click(checkbox)
     expect(useDevSettingsStore.getState().measureSolveApply).toBe(true)
+  })
+
+  it('the OCCT log echo checkbox reflects and updates the dev settings store', () => {
+    render(<PartDebugPanel debugOpen />)
+    const checkbox = screen.getByRole('checkbox', { name: /OCCT log/ })
+    expect(checkbox).not.toBeChecked()
+
+    fireEvent.click(checkbox)
+    expect(useDevSettingsStore.getState().occLog).toBe(true)
   })
 
   it('the Undo tab lists each stack with the mutation label', () => {

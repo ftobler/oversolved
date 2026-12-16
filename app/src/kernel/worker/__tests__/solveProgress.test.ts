@@ -7,13 +7,14 @@ import {
   setSolveQueued, subscribeSolveProgress,
 } from '../solveProgress'
 import { setSolverWorkerForTest, solveViaWorker, type SolverWorkerLike } from '../solverClient'
-import type { SolverWorkerMessage, WorkerRequest } from '../solverProtocol'
+import type { SolverWorkerMessage, WorkerInitRequest, WorkerRequest } from '../solverProtocol'
 
 class FakeWorker implements SolverWorkerLike {
   onmessage: ((e: { data: SolverWorkerMessage }) => void) | null = null
   onerror: ((e: unknown) => void) | null = null
-  posted: WorkerRequest[] = []
+  posted: Exclude<WorkerRequest, WorkerInitRequest>[] = []
   postMessage(msg: WorkerRequest): void {
+    if (msg.kind === 'init') return
     this.posted.push(msg)
   }
   terminate(): void {}

@@ -33,7 +33,13 @@ export interface WarmUpState {
 /** One warm-up step; it may read and fill the shared state. */
 export type WarmUpStep = (oc: OccModule, state: WarmUpState) => void
 
-/** Build a plate with a through hole (planes and a cylinder, a seam) and write it as STEP. */
+/**
+ * Build a plate with a through hole (planes and a cylinder, a seam) and write
+ * it as STEP. The write is not an export: it only produces bytes for
+ * readAndRender to read back, so the import path is warmed too. OCCT's STEP
+ * writer report goes through occLog and is silent by default (opt in with the
+ * dev drawer's occLog toggle or OVERSOLVED_OCC_LOG=1).
+ */
 function buildAndWrite(oc: OccModule, state: WarmUpState): void {
   const scope = new DisposeScope()
   try {
