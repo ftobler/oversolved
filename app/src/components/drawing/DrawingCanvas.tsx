@@ -255,6 +255,7 @@ function visibleSelectors(featureId: string): string[] {
     `.drawing-visible [data-pick="v:${id}"]`,
     `.drawing-visible [data-pick="n:${id}"]`,
     `.drawing-visible [data-pick="d:${id}"]`,
+    `.drawing-visible [data-pick="m:${id}"]`,
     `.drawing-visible [data-pick^="t:${id}:"]`,
   ]
 }
@@ -605,6 +606,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         } else {
           emitPick(pick, info, event)
         }
+        return
+      }
+      if (info?.kind === 'centre_mark') {
+        emitPick(pick, info, event)
         return
       }
       const view = info?.view

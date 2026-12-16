@@ -9,10 +9,10 @@ use serde::Deserialize;
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
 use crate::layout::{Bbox, Placement};
-use crate::projection::{EdgeGeom, Projection};
+use crate::projection::{EdgeGeom, Projection, SurfaceFacts, Vec3};
 use crate::render::PickTarget;
 
-use super::anchor::{edge_geometry, outline, project};
+use super::anchor::{edge_geometry, outline, project, AnchorClass};
 
 /// The role a click on an edge names: an end within two sheet millimetres is
 /// Start or End, the midpoint is Mid, a circle's centre is Center, and any
@@ -67,7 +67,7 @@ pub fn anchor_at_with_geometry(
                 }
                 _ => AnchorRole::Whole,
             };
-            let geometry = edge_geometry(placement.frame, &edge.geom, &role)
+            let geometry = edge_geometry(placement.frame, edge.body, &edge.geom, &role)
                 .and_then(|answer| answer.geometry);
             Some((
                 Anchor {
@@ -131,6 +131,72 @@ pub fn anchor_at_with_geometry(
         }
         _ => None,
     }
+}
+
+/// What a centre-mark click on `pick` anchors to: a face-on circle edge becomes
+/// a `center` anchor and a side-on cylinder or cone face becomes an `axis`
+/// anchor. Anything else returns `None`, so the tool never guesses geometry.
+pub fn centre_mark_anchor_at(
+    pick: &PickTarget,
+    placement: &Placement,
+    projection: &Projection,
+    click: [f64; 2],
+) -> Option<Anchor> {
+    let (anchor, geometry) = anchor_at_with_geometry(pick, placement, projection, click)?;
+    let geometry = geometry?;
+    match geometry.class {
+        AnchorClass::Circle => {
+            let axis = geometry.axis?;
+            if !parallel(axis, placement.frame.n) {
+                return None;
+            }
+            Some(Anchor {
+                role: AnchorRole::Center,
+                ..anchor
+            })
+        }
+        AnchorClass::Outline => {
+            let PickTarget::Outline { face, instance, .. } = pick else {
+                return None;
+            };
+            let row = projection.faces.iter().find(|row| {
+                projection.body_matches_instance(row.body, instance.as_deref())
+                    && projection.face_query(row) == Some(face)
+            })?;
+            let axis = match &row.facts {
+                SurfaceFacts::Cylinder { axis, .. } | SurfaceFacts::Cone { axis, .. } => *axis,
+                _ => return None,
+            };
+            let frame = placement.frame;
+            let projected = [
+                axis[0] * frame.x[0] + axis[1] * frame.x[1] + axis[2] * frame.x[2],
+                axis[0] * frame.y[0] + axis[1] * frame.y[1] + axis[2] * frame.y[2],
+            ];
+            if !projected[0].is_finite() || !projected[1].is_finite() {
+                return None;
+            }
+            if (projected[0] * projected[0] + projected[1] * projected[1]).sqrt() <= 1e-12 {
+                return None;
+            }
+            Some(Anchor {
+                role: AnchorRole::Axis,
+                ..anchor
+            })
+        }
+        _ => None,
+    }
+}
+
+fn parallel(axis: Vec3, normal: Vec3) -> bool {
+    let cross = [
+        axis[1] * normal[2] - axis[2] * normal[1],
+        axis[2] * normal[0] - axis[0] * normal[2],
+        axis[0] * normal[1] - axis[1] * normal[0],
+    ];
+    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
 }
 
 /// The element source a predicate searches.
@@ -257,7 +323,8 @@ pub fn select_anchors(
             let Some(query) = projection.edge_query(edge) else {
                 continue;
             };
-            let Some(answer) = edge_geometry(frame, &edge.geom, &AnchorRole::Whole) else {
+            let Some(answer) = edge_geometry(frame, edge.body, &edge.geom, &AnchorRole::Whole)
+            else {
                 continue;
             };
             let Some(geometry) = answer.geometry else {

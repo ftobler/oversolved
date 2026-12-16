@@ -35,7 +35,7 @@ impl FuzzDocument for DrawingDoc {
     }
 
     fn random_mutation(doc: &Self, rng: &mut Prng) -> Self::FuzzMutation {
-        match rng.next_u32() % 18 {
+        match rng.next_u32() % 19 {
             0 => random_drawing_field(rng),
             1 => random_add_sheet(rng),
             2 => random_sheet_field(doc, rng),
@@ -59,6 +59,7 @@ impl FuzzDocument for DrawingDoc {
             14 => random_move_dimension_text(doc, rng),
             15 => random_set_dimension_field(doc, rng),
             16 => random_reattach_anchor(doc, rng),
+            17 => random_add_centre_mark(doc, rng),
             _ => DrawingMutation::DeleteFeature {
                 target: pick(doc, rng, |_| true),
                 cascade: rng.next_u32() % 2 == 0,
@@ -260,8 +261,7 @@ fn random_view_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         ViewField::TangentEdges,
         ViewField::Algo,
         ViewField::Bodies,
-        ViewField::CentreMarks,
-    ][(rng.next_u32() % 7) as usize];
+    ][(rng.next_u32() % 6) as usize];
     let value = match rng.next_u32() % 10 {
         0 => ViewFieldValue::Scale(Ratio(1, 3)),
         1 => ViewFieldValue::Scale(Ratio(0, 3)),
@@ -273,7 +273,7 @@ fn random_view_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         5 => ViewFieldValue::Algo(HlrAlgo::Poly),
         6 => ViewFieldValue::Bodies(vec!["body-1".to_string()]),
         7 => ViewFieldValue::Clear(Clear),
-        8 => ViewFieldValue::CentreMarks(crate::doc::features::CentreMarks::None),
+        8 => ViewFieldValue::Toggle(true),
         _ => ViewFieldValue::Toggle(true),
     };
     DrawingMutation::SetViewField {
@@ -471,14 +471,28 @@ fn random_reattach_anchor(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         target: maybe_missing(
             rng.next_u32(),
             pick(doc, rng, |feature| {
-                feature.is_dimension() || feature.is_note()
+                feature.is_dimension() || feature.is_note() || feature.is_centre_mark()
             }),
         ),
-        which: if rng.next_u32() % 2 == 0 {
+        which: Some(if rng.next_u32() % 2 == 0 {
             AnchorSlot::A
         } else {
             AnchorSlot::B
-        },
+        }),
         anchor: random_anchor(rng),
+    }
+}
+
+fn random_add_centre_mark(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    let mut anchor = random_anchor(rng);
+    anchor.role = if rng.next_u32() % 2 == 0 {
+        AnchorRole::Center
+    } else {
+        AnchorRole::Axis
+    };
+    DrawingMutation::AddCentreMark {
+        id: explicit_or_minted(rng),
+        view: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_view())),
+        anchor,
     }
 }

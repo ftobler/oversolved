@@ -223,11 +223,13 @@ describe('control names', () => {
           onProjectedView={() => {}}
           onNote={() => {}}
           onDimension={() => {}}
+          onCentreMark={() => {}}
           onExportSvg={() => {}}
           onFit={() => {}}
           canProject
           canNote
           canDimension
+          canCentreMark
         />
       </>,
     )

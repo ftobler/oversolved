@@ -1084,7 +1084,7 @@ export interface HeadlessDrawingSelectResult {
 }
 
 /** The anchors a predicate matches in one view of a drawing: MCP `select` on a
- *  drawing, ready for `add_dimension`. */
+ *  drawing, ready for `add_dimension`, `add_centre_mark` or a note leader. */
 export async function selectDrawingAnchors(
   doc: import('@/types/generated/drawing').DrawingDoc,
   view: string,

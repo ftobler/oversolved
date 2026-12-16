@@ -1344,6 +1344,37 @@ describe('drawing dimension tool and card', () => {
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
+  it('places a centre mark from a circle pick, stays armed and keeps it off the tree', async () => {
+    backend.content = drawingYaml(true)
+    const circle = fixtureEdge(12)
+    anchorStub.reply = () => ({
+      anchor: { ref: circle, role: 'whole' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'generation',
+      shape: 'circle',
+      centre_mark: { ref: circle, role: 'center' },
+      origin: [100, 100],
+    })
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.click(screen.getByLabelText('Centre mark'))
+    expect(screen.getByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeInTheDocument()
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick^="m:"]')).not.toBeNull()
+    })
+    expect(screen.getByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeInTheDocument()
+    expect(container.querySelector('.drawing-tree-panel')?.textContent).not.toContain('Centre mark')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeNull()
+    })
+  })
+
   it('arms the dimension tool with nothing selected, enables its toolbar button and shows no toast', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
@@ -1833,14 +1864,14 @@ describe('drawing editor layout', () => {
     expect(within(header).getByLabelText('Redo')).toBeInTheDocument()
     expect(within(header).getByLabelText('Save')).toBeInTheDocument()
     expect(within(header).getByLabelText('Clone document')).toBeInTheDocument()
-    for (const name of ['Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet']) {
+    for (const name of ['Base View', 'Projected View', 'Note', 'Dimension', 'Centre mark', 'Export', 'Fit sheet']) {
       expect(within(header).queryByLabelText(name)).toBeNull()
     }
 
     const tools = container.querySelector('.editor-toolbar') as HTMLElement
     expect(tools).not.toBeNull()
     const labels = within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Note', 'Dimension', 'Export', 'Fit sheet'])
+    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Note', 'Dimension', 'Centre mark', 'Export', 'Fit sheet'])
     const dimensionIcon = iconMaskSrc(within(tools).getByLabelText('Dimension').querySelector('.icon'))
     const noteIcon = iconMaskSrc(within(tools).getByLabelText('Note').querySelector('.icon'))
     expect(dimensionIcon).toBe(drawingDimensionIcon)

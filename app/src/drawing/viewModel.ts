@@ -106,6 +106,7 @@ export function featureKindName(feature: DrawingFeature): string {
     case 'detail_view': return 'Detail view'
     case 'note': return 'Note'
     case 'dimension': return 'Dimension'
+    case 'centre_mark': return 'Centre mark'
   }
 }
 
@@ -166,6 +167,7 @@ export function sheetOfFeature(doc: DrawingDoc, featureId: string): string | nul
       return noteTargetIsSheet(feature) ? bareRef(target) : sheetOfView(doc, target)
     }
     case 'dimension': return sheetOfView(doc, dimensionView(feature))
+    case 'centre_mark': return sheetOfView(doc, centreMarkView(feature))
     default: return sheetOfView(doc, feature.id)
   }
 }
@@ -210,6 +212,16 @@ export function dimensionsOf(doc: DrawingDoc): Extract<DrawingFeature, { kind: '
 /** The view a dimension annotates. */
 export function dimensionView(dimension: Extract<DrawingFeature, { kind: 'dimension' }>): string {
   return bareRef(dimension.dimension.view)
+}
+
+export function centreMarksOf(doc: DrawingDoc): Extract<DrawingFeature, { kind: 'centre_mark' }>[] {
+  return doc.features.filter((feature): feature is Extract<DrawingFeature, { kind: 'centre_mark' }> =>
+    feature.kind === 'centre_mark')
+}
+
+/** The view a centre mark annotates. */
+export function centreMarkView(mark: Extract<DrawingFeature, { kind: 'centre_mark' }>): string {
+  return bareRef(mark.centre_mark.view)
 }
 
 /** The note's attachment target id (sheet or view). */

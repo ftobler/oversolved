@@ -116,6 +116,14 @@ export interface DrawingDimensionRow {
   text?: string
 }
 
+/** One centre mark's derived row: its view and status. */
+export interface DrawingCentreMarkRow {
+  id: string
+  view: string
+  status: 'ok' | 'pending' | 'error'
+  message?: string
+}
+
 /** One note's derived row: its view (absent on a sheet note) and leader status. */
 export interface DrawingNoteRow {
   id: string
@@ -144,6 +152,9 @@ export interface DrawingAnchorResult {
   shape?: DrawingAnchorShape
   // The anchor point in sheet millimetres, when the element projects to one.
   point?: [number, number]
+  // The centre-mark anchor this pick names, when it is a face-on circle edge or
+  // a side-on cylinder or cone face.
+  centre_mark?: Anchor
   // The view's annotation origin on the sheet, for view-local text points.
   origin?: [number, number]
 }
@@ -235,6 +246,8 @@ export interface DrawingHandle {
   pickInfo(pick: string): DrawingPickInfo | null
   // Every dimension's value, text and status, in document order.
   dimensions(): DrawingDimensionRow[]
+  // Every centre mark's status, in document order.
+  centreMarks(): DrawingCentreMarkRow[]
   // Every note's leader status, in document order.
   notes(): DrawingNoteRow[]
   // What a canvas click on a view element anchors to, or null when the pick
@@ -473,6 +486,7 @@ function wrap(
     },
     pickInfo: pick => JSON.parse(engine.pick_info(pick)) as DrawingPickInfo | null,
     dimensions: () => JSON.parse(engine.dimensions()) as DrawingDimensionRow[],
+    centreMarks: () => JSON.parse(engine.centre_marks()) as DrawingCentreMarkRow[],
     notes: () => JSON.parse(engine.notes()) as DrawingNoteRow[],
     anchorAt: (pick, sheetX, sheetY) =>
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,

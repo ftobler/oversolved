@@ -62,6 +62,8 @@ export interface DrawingCommandContext extends CommandContext {
   // The dimension tool: two anchor picks (or one on a circle), then the text
   // placement gesture.
   startDimension: () => void
+  // The centre-mark tool: one click per authored mark, staying armed.
+  startCentreMark: () => void
   // The card close or placement cancel Escape runs.
   cancelEdit: () => void
   // The page's one delete path, shared with the Delete key and the row menu.
@@ -502,6 +504,17 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     undoable: false,
     run: ctx => {
       ctx.startDimension()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_centre_mark',
+    label: 'Centre mark',
+    params: noParams(),
+    enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
+    undoable: false,
+    run: ctx => {
+      ctx.startCentreMark()
       return okResult()
     },
   }),

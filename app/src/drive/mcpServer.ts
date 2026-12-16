@@ -840,7 +840,7 @@ export const MCP_RESOURCES: readonly { uri: string; name: string; description: s
   {
     uri: DRAWING_DOC_SCHEMA_URI,
     name: 'drawing-document-schema',
-    description: 'JSON Schema for an Oversolved drawing document: a standard, a projection angle, and an ordered feature log of sheets, views and notes.',
+    description: 'JSON Schema for an Oversolved drawing document: a standard, a projection angle, and an ordered feature log of sheets, views, notes, dimensions and centre marks.',
     mimeType: 'application/schema+json',
   },
   {

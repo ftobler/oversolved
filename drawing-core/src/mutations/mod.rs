@@ -5,6 +5,7 @@
 //! produces the whole change or refuses before touching the document, so a
 //! refused step leaves the document and its hash exactly as they were.
 
+mod centre_marks;
 mod dimensions;
 mod family;
 mod notes;
@@ -176,6 +177,14 @@ pub enum DrawingMutation {
         b: Option<Anchor>,
         text_at: [f64; 2],
     },
+    /// Add an authored centre mark to a view on one circle or axial face.
+    AddCentreMark {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        view: String,
+        anchor: Anchor,
+    },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
     /// Set one dimension field: its text, precision or tolerance.
@@ -184,11 +193,13 @@ pub enum DrawingMutation {
         field: DimensionField,
         value: DimensionFieldValue,
     },
-    /// Replace one anchor of a dimension or the leader anchor of a note, the
-    /// repair path for a lost reference.
+    /// Replace one anchor of a dimension, the leader anchor of a note or the
+    /// anchor of a centre mark, the repair path for a lost reference.
     ReattachAnchor {
         target: String,
-        which: AnchorSlot,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        which: Option<AnchorSlot>,
         anchor: Anchor,
     },
     /// Delete a feature, optionally with the views and notes that depend on it.
@@ -241,7 +252,6 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 ViewField::Algo => "set hidden-line algorithm".to_string(),
                 ViewField::Bodies => "set shown bodies".to_string(),
                 ViewField::Instances => "set shown instances".to_string(),
-                ViewField::CentreMarks => "set centre marks".to_string(),
             },
             Self::AddNote { .. } => "add note".to_string(),
             Self::SetNoteField { field, .. } => match field {
@@ -251,6 +261,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 NoteField::Leader => "set note leader".to_string(),
             },
             Self::AddDimension { .. } => "add dimension".to_string(),
+            Self::AddCentreMark { .. } => "add centre mark".to_string(),
             Self::MoveDimensionText { .. } => "move dimension text".to_string(),
             Self::SetDimensionField { field, .. } => match field {
                 DimensionField::Text => "set dimension text".to_string(),
@@ -297,6 +308,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::AddDetailView { .. }
             | Self::AddNote { .. }
             | Self::AddDimension { .. }
+            | Self::AddCentreMark { .. }
             | Self::DeleteFeature { .. } => false,
         }
     }
@@ -443,6 +455,9 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 b.clone(),
                 *text_at,
             ),
+            Self::AddCentreMark { id, view, anchor } => {
+                centre_marks::add_centre_mark(doc, ids, id.as_deref(), view, anchor.clone())
+            }
             Self::MoveDimensionText { target, to } => {
                 dimensions::move_dimension_text(doc, target, *to)
             }

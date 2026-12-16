@@ -44,7 +44,7 @@ fn drawing(standard: Standard, named: NamedView, hidden_lines: Option<bool>) -> 
             algo: None,
             bodies: None,
             instances: None,
-            centre_marks: None,
+            _legacy_centre_marks: None,
         },
     });
     doc

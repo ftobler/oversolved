@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+// The Centre mark tool's gesture: one click on a circle or a cylinder edge
+// commits one authored mark and stays armed; a click on anything else toasts
+// and commits nothing; Escape disarms.
+
+import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, renderHook } from '@testing-library/react'
+import type { Anchor } from '@/types/generated/drawing'
+import type { DrawingAnchorResult } from '@/drawing/engine'
+import type { DrawingSession } from '@/drawing/session'
+import { okResult } from '@/session/result'
+import {
+  CENTRE_MARK_REJECT,
+  CENTRE_MARK_TOOL_PROMPT,
+  useCentreMarkTool,
+} from '../useCentreMarkTool'
+
+function fakeSession(anchor: DrawingAnchorResult | null) {
+  const execute = vi.fn((_mutation: unknown) => okResult(['m1']))
+  const anchorAt = vi.fn((_pick: string, _x: number, _y: number) => anchor)
+  const session = {
+    handle: { anchorAt },
+    execute,
+  } as unknown as DrawingSession
+  return { session, execute, anchorAt }
+}
+
+function toolOptions(session: DrawingSession, overrides: Partial<Parameters<typeof useCentreMarkTool>[0]> = {}) {
+  return {
+    session,
+    seedAnchors: vi.fn(),
+    reject: vi.fn(),
+    ...overrides,
+  }
+}
+
+describe('useCentreMarkTool', () => {
+  it('adds one centre mark from a circle pick and stays armed', () => {
+    const result: DrawingAnchorResult = {
+      anchor: { ref: 'q1', role: 'whole' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'circle',
+      origin: [100, 100],
+    }
+    const fake = fakeSession(result)
+    const options = toolOptions(fake.session)
+    const { result: tool } = renderHook(() => useCentreMarkTool(options))
+
+    act(() => tool.current.start())
+    expect(tool.current.armed).toBe(true)
+    expect(tool.current.prompt).toBe(CENTRE_MARK_TOOL_PROMPT)
+
+    act(() => tool.current.onAnchorPick('e:v1:q1', [110, 120]))
+    const anchor: Anchor = { ref: 'q1', role: 'center' }
+    expect(options.seedAnchors).toHaveBeenCalledWith('v1', anchor)
+    expect(fake.execute).toHaveBeenCalledTimes(1)
+    expect(fake.execute).toHaveBeenCalledWith({
+      type: 'add_centre_mark',
+      view: '@v1',
+      anchor,
+    })
+    expect(tool.current.armed).toBe(true)
+
+    act(() => tool.current.onAnchorPick('e:v1:q1', [110, 120]))
+    expect(fake.execute).toHaveBeenCalledTimes(2)
+    expect(tool.current.armed).toBe(true)
+  })
+
+  it('adds a centre line from the engine-classified axial anchor', () => {
+    const anchor: Anchor = { ref: 'q-face', role: 'axis' }
+    const result: DrawingAnchorResult = {
+      anchor: { ref: 'q-face', role: { outline: { extreme: 'x_min' } } },
+      centre_mark: anchor,
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'outline',
+    }
+    const fake = fakeSession(result)
+    const options = toolOptions(fake.session)
+    const { result: tool } = renderHook(() => useCentreMarkTool(options))
+    act(() => tool.current.start())
+    act(() => tool.current.onAnchorPick('o:v1:q-face:0', [200, 150]))
+    expect(fake.execute).toHaveBeenCalledWith({
+      type: 'add_centre_mark',
+      view: '@v1',
+      anchor,
+    })
+    expect(tool.current.armed).toBe(true)
+  })
+
+  it('toasts and executes nothing on a line pick', () => {
+    const result: DrawingAnchorResult = {
+      anchor: { ref: 'q1', role: 'mid' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'line',
+    }
+    const fake = fakeSession(result)
+    const options = toolOptions(fake.session)
+    const { result: tool } = renderHook(() => useCentreMarkTool(options))
+    act(() => tool.current.start())
+    act(() => tool.current.onAnchorPick('e:v1:q1', [100, 100]))
+    expect(options.reject).toHaveBeenCalledWith(CENTRE_MARK_REJECT)
+    expect(options.reject).toHaveBeenCalledWith('Click a circle or a cylinder edge.')
+    expect(fake.execute).not.toHaveBeenCalled()
+    expect(options.seedAnchors).not.toHaveBeenCalled()
+    expect(tool.current.armed).toBe(true)
+  })
+
+  it('does nothing on an empty click and disarms on Escape', () => {
+    const fake = fakeSession(null)
+    const options = toolOptions(fake.session)
+    const { result: tool } = renderHook(() => useCentreMarkTool(options))
+    act(() => tool.current.start())
+    act(() => tool.current.onAnchorPick(null, [10, 10]))
+    expect(fake.anchorAt).not.toHaveBeenCalled()
+    expect(fake.execute).not.toHaveBeenCalled()
+    expect(options.reject).not.toHaveBeenCalled()
+    expect(tool.current.armed).toBe(true)
+
+    act(() => {
+      fireEvent.keyDown(window, { key: 'Escape' })
+    })
+    expect(tool.current.armed).toBe(false)
+    expect(tool.current.active).toBe(false)
+    expect(tool.current.prompt).toBeNull()
+  })
+})

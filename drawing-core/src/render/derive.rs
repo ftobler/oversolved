@@ -4,14 +4,14 @@ use std::collections::HashMap;
 
 use export_2d::{Primitive, Style};
 
-use crate::annotate::{self, DimensionContext};
+use crate::annotate::{self, AnchorState, DimensionContext};
 use crate::doc::features::{
-    CentreMarks, DrawingFeature, LengthUnit, NoteDef, ProjectionAngle, SheetDef, Standard,
+    AnchorRole, DrawingFeature, LengthUnit, NoteDef, ProjectionAngle, SheetDef, Standard,
 };
 use crate::doc::DrawingDoc;
 use crate::layout::{sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
-use crate::projection::{Curve2d, Projection, Segment};
+use crate::projection::{Curve2d, Projection, Segment, SurfaceFacts};
 use crate::resolutions::ResolutionStore;
 use crate::sheet;
 use crate::style;
@@ -482,15 +482,27 @@ pub struct DimensionReport {
     pub text: Option<String>,
 }
 
-/// A view's dimensions and derived centre marks, in one render group.
+/// One authored centre mark's derived status row: what a status card and the
+/// MCP measure read.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct CentreMarkReport {
+    pub id: String,
+    pub view: String,
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// A view's dimensions and authored centre marks, in one render group.
 #[derive(Clone, Debug)]
 pub struct DerivedDimensions {
     pub primitives: Vec<Primitive>,
     pub picks: Vec<(String, super::PickTarget)>,
     pub reports: Vec<DimensionReport>,
+    pub centre_mark_reports: Vec<CentreMarkReport>,
 }
 
-/// The dimensions a view owns, plus its derived centre marks.
+/// The dimensions and centre marks a view owns.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn view_dimensions(
     doc: &DrawingDoc,
@@ -504,65 +516,184 @@ pub(super) fn view_dimensions(
     let mut primitives = Vec::new();
     let mut picks = Vec::new();
     let mut reports = Vec::new();
-    let marks = view_centre_marks(doc, &placement.id);
-    if marks.draws_marks() || marks.draws_lines() {
-        primitives.extend(annotate::centre_marks(
-            placement,
-            projection,
-            marks.draws_marks(),
-            marks.draws_lines(),
-        ));
-    }
+    let mut centre_mark_reports = Vec::new();
     for feature in &doc.features {
-        let DrawingFeature::Dimension {
-            id,
-            visible,
-            dimension,
-            ..
-        } = feature
-        else {
-            continue;
-        };
-        if dimension.view.target() != placement.id || *visible == Some(false) {
-            continue;
+        match feature {
+            DrawingFeature::Dimension {
+                id,
+                visible,
+                dimension,
+                ..
+            } => {
+                if dimension.view.target() != placement.id || *visible == Some(false) {
+                    continue;
+                }
+                let context = DimensionContext {
+                    id,
+                    def: dimension,
+                    projection,
+                    generation,
+                    source_doc_id: placement.source.doc_id.as_str(),
+                    resolutions,
+                    placement,
+                    standard,
+                    unit,
+                    dimension_label: sentence(doc.label_for(id)),
+                    view_label: sentence(doc.label_for(&placement.id)),
+                };
+                let out = annotate::dimension(&context);
+                primitives.extend(out.primitives);
+                picks.push((
+                    format!("d:{id}"),
+                    super::PickTarget::Dimension {
+                        feature: id.clone(),
+                        view: placement.id.clone(),
+                    },
+                ));
+                reports.push(DimensionReport {
+                    id: id.clone(),
+                    view: placement.id.clone(),
+                    kind: dimension.kind.as_str(),
+                    status: out.status.as_str(),
+                    message: out.message,
+                    value: out.value,
+                    text: out.text,
+                });
+            }
+            DrawingFeature::CentreMark {
+                id,
+                visible,
+                centre_mark,
+                ..
+            } => {
+                if centre_mark.view.target() != placement.id || *visible == Some(false) {
+                    continue;
+                }
+                let pick = format!("m:{id}");
+                let (strokes, status, message) = centre_mark_geometry(
+                    placement,
+                    projection,
+                    generation,
+                    resolutions,
+                    centre_mark,
+                    &pick,
+                );
+                primitives.extend(strokes);
+                picks.push((
+                    pick,
+                    super::PickTarget::CentreMark {
+                        feature: id.clone(),
+                        view: placement.id.clone(),
+                    },
+                ));
+                centre_mark_reports.push(CentreMarkReport {
+                    id: id.clone(),
+                    view: placement.id.clone(),
+                    status,
+                    message,
+                });
+            }
+            _ => {}
         }
-        let context = DimensionContext {
-            id,
-            def: dimension,
-            projection,
-            generation,
-            source_doc_id: placement.source.doc_id.as_str(),
-            resolutions,
-            placement,
-            standard,
-            unit,
-            dimension_label: sentence(doc.label_for(id)),
-            view_label: sentence(doc.label_for(&placement.id)),
-        };
-        let out = annotate::dimension(&context);
-        primitives.extend(out.primitives);
-        picks.push((
-            format!("d:{id}"),
-            super::PickTarget::Dimension {
-                feature: id.clone(),
-                view: placement.id.clone(),
-            },
-        ));
-        reports.push(DimensionReport {
-            id: id.clone(),
-            view: placement.id.clone(),
-            kind: dimension.kind.as_str(),
-            status: out.status.as_str(),
-            message: out.message,
-            value: out.value,
-            text: out.text,
-        });
     }
     DerivedDimensions {
         primitives,
         picks,
         reports,
+        centre_mark_reports,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn centre_mark_geometry(
+    placement: &Placement,
+    projection: Option<&Projection>,
+    generation: Option<&str>,
+    resolutions: &ResolutionStore,
+    def: &crate::doc::features::CentreMarkDef,
+    pick: &str,
+) -> (Vec<Primitive>, &'static str, Option<String>) {
+    let answer = crate::annotate::anchor::resolve(
+        &def.anchor,
+        projection,
+        placement.frame,
+        generation,
+        placement.source.doc_id.as_str(),
+        resolutions,
+        placement.scale,
+    );
+    let lost = || {
+        (
+            Vec::new(),
+            "error",
+            Some("Centre mark target lost".to_string()),
+        )
+    };
+    let pending = || {
+        (
+            Vec::new(),
+            "pending",
+            Some("Centre mark target pending".to_string()),
+        )
+    };
+    match (answer.state, answer.geometry) {
+        (AnchorState::Pending, _) => pending(),
+        (AnchorState::Resolved, Some(geometry)) => {
+            let Some(projection) = projection else {
+                return pending();
+            };
+            if !annotate::body_shown(projection, geometry.body, placement.bodies.as_deref()) {
+                return (Vec::new(), "ok", None);
+            }
+            match def.anchor.role {
+                AnchorRole::Center => {
+                    let (Some(circle), Some(axis)) = (geometry.circle, geometry.axis) else {
+                        return lost();
+                    };
+                    if !parallel(axis, placement.frame.n) {
+                        return lost();
+                    }
+                    let strokes =
+                        annotate::centre_cross(placement, circle.centre, circle.radius, pick);
+                    (strokes, "ok", None)
+                }
+                AnchorRole::Axis => {
+                    let Some(face_index) = geometry.face else {
+                        return lost();
+                    };
+                    let Some(face) = projection.faces.get(face_index) else {
+                        return lost();
+                    };
+                    let (origin, axis) = match &face.facts {
+                        SurfaceFacts::Cylinder { origin, axis, .. }
+                        | SurfaceFacts::Cone { origin, axis, .. } => (*origin, *axis),
+                        _ => return lost(),
+                    };
+                    let strokes = annotate::centre_line(
+                        placement, projection, face_index, origin, axis, pick,
+                    );
+                    if strokes.is_empty() {
+                        return lost();
+                    }
+                    (strokes, "ok", None)
+                }
+                _ => lost(),
+            }
+        }
+        _ => lost(),
+    }
+}
+
+fn parallel(axis: [f64; 3], normal: [f64; 3]) -> bool {
+    let cross = [
+        axis[1] * normal[2] - axis[2] * normal[1],
+        axis[2] * normal[0] - axis[0] * normal[2],
+        axis[0] * normal[1] - axis[1] * normal[0],
+    ];
+    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
 }
 
 /// A message's first word: the label rule's lowercase kind is the start of a
@@ -573,19 +704,6 @@ fn sentence(text: String) -> String {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         None => text,
     }
-}
-
-/// The centre-mark option a view draws under. A projected view's own choice
-/// layers over its base view's, like hidden lines.
-pub(super) fn view_centre_marks(doc: &DrawingDoc, view: &str) -> CentreMarks {
-    let mut marks = CentreMarks::MarksAndLines;
-    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.root_base_view(view) {
-        marks = base_view.centre_marks.unwrap_or(CentreMarks::MarksAndLines);
-    }
-    if let Some(DrawingFeature::ProjectedView { projected_view, .. }) = doc.feature(view) {
-        marks = projected_view.centre_marks.unwrap_or(marks);
-    }
-    marks
 }
 
 /// One section or detail mark on a parent's annotation group, serialised into

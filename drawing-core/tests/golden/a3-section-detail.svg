@@ -63,12 +63,6 @@
 <text x="0" y="0" transform="translate(134 171) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">B</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<line x1="133.5" y1="180" x2="146.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="140" y1="173.5" x2="140" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="133.5" y1="180" x2="146.5" y2="180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="140" y1="173.5" x2="140" y2="186.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-</g>
-<g transform="matrix(1 0 0 -1 0 297)">
 <line x1="45" y1="165.208153" x2="47.081528" y2="167.289681" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="45" y1="168.743687" x2="52.256313" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="45" y1="172.279221" x2="48.720779" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
@@ -97,11 +91,5 @@
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <text x="0" y="0" transform="translate(319.550836 186) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">B (5:1)</text>
-</g>
-<g transform="matrix(1 0 0 -1 0 297)">
-<line x1="407.5" y1="195" x2="452.5" y2="195" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="430" y1="172.5" x2="430" y2="217.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="407.5" y1="195" x2="452.5" y2="195" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
-<line x1="430" y1="172.5" x2="430" y2="217.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter"/>
 </g>
 </svg>

@@ -96,8 +96,20 @@ const DIMENSION: DrawingFeature = {
   },
 }
 
+const CENTRE_MARK: DrawingFeature = {
+  kind: 'centre_mark',
+  id: 'm1',
+  centre_mark: {
+    view: '@v1',
+    anchor: { ref: 'q1', role: 'center' },
+  },
+}
+
 function docWith(feature: DrawingFeature): DrawingDoc {
-  return { oversolved: 1, kind: 'drawing', standard: 'iso', features: [SHEET, feature] }
+  const features = feature.kind === 'centre_mark'
+    ? [SHEET, BASE_VIEW, feature]
+    : [SHEET, feature]
+  return { oversolved: 1, kind: 'drawing', standard: 'iso', features }
 }
 
 function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow[] = []) {
@@ -109,6 +121,7 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
   const onPickPart = vi.fn()
   const onRepick = vi.fn()
   const onRepickNote = vi.fn()
+  const onRepickCentreMark = vi.fn()
   const utils = render(
     <DrawingEditPanel
       doc={docWith(feature)}
@@ -123,10 +136,11 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
       onCancel={vi.fn()}
       onRepick={onRepick}
       onRepickNote={onRepickNote}
+      onRepickCentreMark={onRepickCentreMark}
     />,
   )
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
-  return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote }
+  return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote, onRepickCentreMark }
 }
 
 // The shared row invariant the restyle is for.
@@ -204,10 +218,8 @@ describe('DrawingEditPanel property rows', () => {
       type: 'set_view_field', target: '@v1', field: 'algo', value: 'poly',
     })
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'None' }))
-    expect(execute).toHaveBeenLastCalledWith({
-      type: 'set_view_field', target: '@v1', field: 'centre_marks', value: 'none',
-    })
+    expect(within(panel).queryByRole('combobox', { name: 'Centre marks' })).toBeNull()
+    expect(within(panel).queryByText('Centre marks')).toBeNull()
   })
 
   it('draws a custom orientation as vector rows and commits each axis', () => {
@@ -249,11 +261,8 @@ describe('DrawingEditPanel property rows', () => {
       type: 'set_view_field', target: '@v2', field: 'tangent_edges', value: 'hidden',
     })
 
-    fireEvent.click(within(panel).getByRole('combobox', { name: 'Centre marks' }))
-    fireEvent.click(screen.getByRole('option', { name: 'None' }))
-    expect(execute).toHaveBeenLastCalledWith({
-      type: 'set_view_field', target: '@v2', field: 'centre_marks', value: 'none',
-    })
+    expect(within(panel).queryByRole('combobox', { name: 'Centre marks' })).toBeNull()
+    expect(within(panel).queryByText('Centre marks')).toBeNull()
   })
 
   it('draws the section and detail cards as shared rows', () => {
@@ -348,6 +357,18 @@ describe('DrawingEditPanel property rows', () => {
     expect(onRepick).toHaveBeenLastCalledWith('d1', 'a')
     fireEvent.click(within(chips[1] as HTMLElement).getByText('Re-pick B'))
     expect(onRepick).toHaveBeenLastCalledWith('d1', 'b')
+  })
+
+  it('shows a selected centre mark card with its kind, view and Re-pick action', () => {
+    const { panel, onRepickCentreMark } = renderPanel(CENTRE_MARK)
+    expectSharedRows(panel)
+    expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
+      .toHaveTextContent('Centre mark')
+    expect(within(panel).getByText('View').closest('.feature-field-row')?.querySelector('.feature-field-value'))
+      .toHaveTextContent('Base view 1')
+    expect(within(panel).queryByLabelText('Text')).toBeNull()
+    fireEvent.click(within(panel).getByText('Re-pick'))
+    expect(onRepickCentreMark).toHaveBeenCalledWith('m1')
   })
 
   it('offers only the A anchor chip on a one-anchor dimension', () => {

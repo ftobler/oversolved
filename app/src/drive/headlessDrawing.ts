@@ -24,6 +24,7 @@ import {
   newDrawing,
   openDrawing,
   type DrawingAnchorPredicate,
+  type DrawingCentreMarkRow,
   type DrawingDimensionRow,
   type DrawingEngineStatus,
   type DrawingHandle,
@@ -189,6 +190,8 @@ export interface DrawingMeasureResult {
   views: DrawingMeasureViewRow[]
   // Every dimension's value, text and status, in document order.
   dimensions: DrawingDimensionRow[]
+  // Every centre mark's status, in document order.
+  centre_marks: DrawingCentreMarkRow[]
   // Every note's leader status, in document order.
   notes: DrawingNoteRow[]
 }
@@ -920,6 +923,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       features,
       views: measureViewRows(doc, handle, host),
       dimensions: handle.dimensions(),
+      centre_marks: handle.centreMarks(),
       notes: handle.notes(),
     }
   }
@@ -1129,6 +1133,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       startProjectedView: () => {},
       startNote: () => {},
       startDimension: () => {},
+      startCentreMark: () => {},
       cancelEdit: () => {},
       deleteSelected: () => {},
       onSheetAdded: () => {},

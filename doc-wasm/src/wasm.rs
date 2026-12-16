@@ -177,6 +177,12 @@ impl DrawingEngine {
         self.inner.dimensions()
     }
 
+    #[wasm_bindgen(js_name = centre_marks)]
+    pub fn centre_marks(&mut self) -> String {
+        self.inner.centre_marks()
+    }
+
+    #[wasm_bindgen(js_name = notes)]
     pub fn notes(&mut self) -> String {
         self.inner.notes()
     }

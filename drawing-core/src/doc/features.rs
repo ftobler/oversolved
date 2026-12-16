@@ -275,11 +275,12 @@ pub struct BaseViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "Vec<String>"))]
     pub instances: Option<Vec<String>>,
-    /// Absent means marks and centre lines, derived from the projection.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    #[cfg_attr(test, schemars(with = "CentreMarks"))]
-    pub centre_marks: Option<CentreMarks>,
+    /// The retired per-view centre-mark option; older drawings may still store
+    /// it, so it is read and dropped rather than refused.
+    #[serde(default, skip_serializing, rename = "centre_marks")]
+    #[cfg_attr(test, ts(skip))]
+    #[cfg_attr(test, schemars(skip))]
+    pub _legacy_centre_marks: Option<serde::de::IgnoredAny>,
 }
 
 /// Where the viewer stands relative to the parent view. This is the view's
@@ -325,11 +326,12 @@ pub struct ProjectedViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "TangentEdges"))]
     pub tangent_edges: Option<TangentEdges>,
-    /// Absent means marks and centre lines, derived from the projection.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    #[cfg_attr(test, schemars(with = "CentreMarks"))]
-    pub centre_marks: Option<CentreMarks>,
+    /// The retired per-view centre-mark option; older drawings may still store
+    /// it, so it is read and dropped rather than refused.
+    #[serde(default, skip_serializing, rename = "centre_marks")]
+    #[cfg_attr(test, ts(skip))]
+    #[cfg_attr(test, schemars(skip))]
+    pub _legacy_centre_marks: Option<serde::de::IgnoredAny>,
 }
 
 /// Which way a section line runs across its parent view. A vertical line is a
@@ -446,28 +448,6 @@ pub struct DetailViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
     pub letter: Option<String>,
-}
-
-/// Whether a view draws its derived centre marks, and the centre lines beside
-/// them. Absent means both, so a view with no authored choice matches the
-/// default sheet a drafter expects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum CentreMarks {
-    None,
-    Marks,
-    MarksAndLines,
-}
-
-impl CentreMarks {
-    pub fn draws_marks(self) -> bool {
-        matches!(self, Self::Marks | Self::MarksAndLines)
-    }
-
-    pub fn draws_lines(self) -> bool {
-        matches!(self, Self::MarksAndLines)
-    }
 }
 
 /// The dimension kinds. A kind names what is measured, never how it is drawn:
@@ -641,6 +621,17 @@ pub struct DimensionDef {
     pub tolerance: Option<Tolerance>,
 }
 
+/// An authored centre mark: a cross on a circle seen face-on, or a centre line
+/// along a cylinder or cone seen side-on. The anchor's role chooses which.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct CentreMarkDef {
+    pub view: Ref,
+    /// A circle edge (role `center`) or an axial face (role `axis`).
+    pub anchor: Anchor,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -788,6 +779,18 @@ pub enum DrawingFeature {
         visible: Option<bool>,
         dimension: DimensionDef,
     },
+    CentreMark {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        centre_mark: CentreMarkDef,
+    },
 }
 
 impl DrawingFeature {
@@ -799,7 +802,8 @@ impl DrawingFeature {
             | Self::SectionView { id, .. }
             | Self::DetailView { id, .. }
             | Self::Note { id, .. }
-            | Self::Dimension { id, .. } => id,
+            | Self::Dimension { id, .. }
+            | Self::CentreMark { id, .. } => id,
         }
     }
 
@@ -811,7 +815,8 @@ impl DrawingFeature {
             | Self::SectionView { label, .. }
             | Self::DetailView { label, .. }
             | Self::Note { label, .. }
-            | Self::Dimension { label, .. } => label.as_deref(),
+            | Self::Dimension { label, .. }
+            | Self::CentreMark { label, .. } => label.as_deref(),
         }
     }
 
@@ -825,6 +830,7 @@ impl DrawingFeature {
             Self::DetailView { .. } => "detail_view",
             Self::Note { .. } => "note",
             Self::Dimension { .. } => "dimension",
+            Self::CentreMark { .. } => "centre_mark",
         }
     }
 
@@ -838,6 +844,7 @@ impl DrawingFeature {
             Self::DetailView { .. } => "detail view",
             Self::Note { .. } => "note",
             Self::Dimension { .. } => "dimension",
+            Self::CentreMark { .. } => "centre mark",
         }
     }
 
@@ -850,7 +857,8 @@ impl DrawingFeature {
             | Self::SectionView { visible, .. }
             | Self::DetailView { visible, .. }
             | Self::Note { visible, .. }
-            | Self::Dimension { visible, .. } => *visible,
+            | Self::Dimension { visible, .. }
+            | Self::CentreMark { visible, .. } => *visible,
         }
     }
 
@@ -899,6 +907,18 @@ impl DrawingFeature {
     pub fn dimension_view(&self) -> Option<&Ref> {
         match self {
             Self::Dimension { dimension, .. } => Some(&dimension.view),
+            _ => None,
+        }
+    }
+
+    pub fn is_centre_mark(&self) -> bool {
+        matches!(self, Self::CentreMark { .. })
+    }
+
+    /// The view a centre mark annotates, if this feature is one.
+    pub fn centre_mark_view(&self) -> Option<&Ref> {
+        match self {
+            Self::CentreMark { centre_mark, .. } => Some(&centre_mark.view),
             _ => None,
         }
     }

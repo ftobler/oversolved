@@ -90,6 +90,10 @@ struct AnchorAtOut<'a> {
     shape: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     point: Option<[f64; 2]>,
+    /// The anchor a centre-mark tool would store for this click, when the pick
+    /// is a face-on circle edge or a side-on cylinder or cone face.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    centre_mark: Option<Anchor>,
     origin: [f64; 2],
 }
 
@@ -433,6 +437,12 @@ impl DrawingEngine {
         self.deriver.dimension_json()
     }
 
+    /// Every centre mark row: its view and status.
+    pub fn centre_marks(&mut self) -> String {
+        self.update_deriver();
+        self.deriver.centre_mark_json()
+    }
+
     /// Every note row: its view and leader status.
     pub fn notes(&mut self) -> String {
         self.update_deriver();
@@ -505,6 +515,8 @@ impl DrawingEngine {
         else {
             return "null".to_string();
         };
+        let centre_mark =
+            annotate::centre_mark_anchor_at(&target, &placement, &projection, [sheet_x, sheet_y]);
         let shape = geometry.as_ref().map(|geometry| geometry.class.as_str());
         let point = geometry.map(|geometry| placement.model_to_sheet(geometry.point));
         // A fresh pick's minted query is current for this projection, so it
@@ -527,6 +539,7 @@ impl DrawingEngine {
             generation: &generation,
             shape,
             point,
+            centre_mark,
             origin: placement.origin_on_sheet,
         })
         .expect("the anchor answer serialises")
@@ -871,7 +884,7 @@ mod tests {
                     algo: None,
                     bodies: None,
                     instances: None,
-                    centre_marks: None,
+                    _legacy_centre_marks: None,
                 },
             });
         let json = serde_json::to_string(&doc).expect("the document serialises");
@@ -1612,6 +1625,61 @@ mod dimension_tests {
         assert_eq!(rows[0]["status"], "ok");
         assert!(rows[0]["value"].as_f64().is_some(), "{rows}");
         assert!(rows[0]["text"].as_str().is_some(), "{rows}");
+    }
+
+    #[test]
+    fn a_centre_mark_pick_answers_its_anchor_and_reports_its_status() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let mut answer = Value::Null;
+        for pick in rendered_picks(&mut engine, "e:v1:") {
+            let candidate: Value =
+                serde_json::from_str(&engine.anchor_at(&pick, 200.0, 150.0)).expect("JSON");
+            if candidate["shape"] == "circle" {
+                answer = candidate;
+                break;
+            }
+        }
+        assert_eq!(answer["shape"], "circle", "a circle pick answers: {answer}");
+        assert_eq!(answer["centre_mark"]["role"], "center", "{answer}");
+        let added: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "add_centre_mark", "id": "m1", "view": "@v1",
+                    "anchor": answer["centre_mark"].clone()
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(added["ok"], true, "{added}");
+        let rows: Value = serde_json::from_str(&engine.centre_marks()).expect("rows JSON");
+        assert_eq!(rows[0]["id"], "m1", "{rows}");
+        assert_eq!(rows[0]["status"], "ok", "{rows}");
+        assert_eq!(rows[0]["view"], "v1", "{rows}");
+    }
+
+    #[test]
+    fn the_retired_centre_marks_view_field_is_an_unknown_mutation() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        let text = engine.execute(
+            &json!({
+                "type": "set_view_field", "target": "@v1",
+                "field": "centre_marks", "value": "none"
+            })
+            .to_string(),
+        );
+        let result: Value = serde_json::from_str(&text).expect("the result is JSON");
+        assert_eq!(result["ok"], false);
+        assert_eq!(result["code"], "unknown-mutation");
+        assert!(
+            result["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("centre_marks")),
+            "{result}"
+        );
     }
 
     #[test]
