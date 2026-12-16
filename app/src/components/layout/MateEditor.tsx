@@ -22,8 +22,9 @@ import { Icon } from '@/components/shared/Icon'
 import { Switch } from '@/components/shared/Switch'
 import '@/components/sketch/PickChip.css'
 import type { MateFeatureDef, MateOffsetVec, MateRef, MateRefField } from '@/types/cad'
-import type { MateResult } from '@/kernel/solveAssembly'
+import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { MateFieldTarget } from '@/stores/assemblyStore'
+import { currentMateResult } from '@/utils/core/assemblyStatus'
 import type { MateParamPatch } from '@/utils/assemblyMutations'
 import {
   MATE_PARAM_LABELS, isMateRefEmpty, mateLimitIsAngle, mateOffsetIsAxial, mateParamLabel, mateParams,
@@ -35,7 +36,10 @@ import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 interface MateEditorProps {
   featureId: string
   mate: MateFeatureDef
-  result?: MateResult
+  // The whole solve status: the editor gates the mate's entry against the
+  // document's current refs and params, so deferred edits never inherit a
+  // stale verdict.
+  status?: AssemblySolveStatus | null
   activeField: MateFieldTarget | null
   labelFor?: (handle: string) => string | undefined
   // The geometry class behind an anchor id, read from the solve's tables by the
@@ -105,8 +109,9 @@ function offsetFromText(text: Triple): MateOffsetVec | undefined {
 }
 
 export function MateEditor({
-  featureId, mate, result, activeField, labelFor, kindOf, onArmField, onClearRef, onUpdate,
+  featureId, mate, status, activeField, labelFor, kindOf, onArmField, onClearRef, onUpdate,
 }: MateEditorProps) {
+  const result = currentMateResult(status, { id: featureId, ...mate })
   const staleRefs = new Set(result?.staleRefs ?? [])
   // The box's own text, not `mate.angle` directly: a half-typed keystroke ('-',
   // '1e') must stay visible so the user can finish the number, rather than

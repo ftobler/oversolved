@@ -5,6 +5,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MateEditor } from '@/components/layout/MateEditor'
+import type { AssemblySolveStatus, MateResult } from '@/kernel/solveAssembly'
 import type { MateFeatureDef } from '@/types/cad'
 
 function mateWith(a: { part: string; anchor: string }, b: { part: string; anchor: string }): MateFeatureDef {
@@ -71,13 +72,21 @@ describe('MateEditor reference removal', () => {
       onClearRef: vi.fn(), onArmField: vi.fn(), onUpdate: vi.fn(),
     }
     const mate = mateWith(PICKED, { part: 'h2', anchor: 'plane-b' })
-    const { rerender } = render(<MateEditor {...props} mate={mate} result={{ stale: true, staleRefs: ['ref_b'] }} />)
+    const withMate = (result: MateResult): AssemblySolveStatus => ({
+      verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0,
+      mates: { m1: result }, parts: {},
+    })
+    const { rerender } = render(
+      <MateEditor {...props} mate={mate} status={withMate({ stale: true, staleRefs: ['ref_b'] })} />,
+    )
     expect(chipOf('ref_a').className).not.toMatch(/unresolved|failed/)
     expect(chipOf('ref_b').classList.contains('unresolved')).toBe(true)
     // The old assembly-only `stale` class is gone with its red.
     expect(document.querySelector('.stale')).toBeNull()
 
-    rerender(<MateEditor {...props} mate={mate} result={{ error: "unsupported mate kind 'worm_gear'" }} />)
+    rerender(
+      <MateEditor {...props} mate={mate} status={withMate({ error: "unsupported mate kind 'worm_gear'" })} />,
+    )
     expect(chipOf('ref_a').classList.contains('failed')).toBe(true)
     expect(chipOf('ref_b').classList.contains('failed')).toBe(true)
   })

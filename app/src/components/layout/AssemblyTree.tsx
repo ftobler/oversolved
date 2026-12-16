@@ -7,7 +7,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react'
-import type { AssemblyDoc, PartInstance, MateFeature } from '@/types/cad'
+import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFailure, partFailure, assemblyVerdict } from '@/utils/core/assemblyStatus'
 import { RowIcon } from '@/components/layout/RowIcon'
@@ -405,10 +405,16 @@ export function AssemblyTree({
     return names
   }, [mates])
 
+  const mateSolveSubjects = useMemo(() => {
+    const subjects = new Map<string, { id: string } & MateFeatureDef>()
+    for (const { id, mate } of mates) subjects.set(id, { id, ...mate })
+    return subjects
+  }, [mates])
+
   // The whole-assembly verdict, shown on a root row: overconstrained is a hard
   // error, underconstrained a warning that the assembly is valid but still has
   // freedom. Fully constrained and trivial solves carry no mark.
-  const verdictMark = assemblyVerdict(status ?? null, id => mateNames.get(id))
+  const verdictMark = assemblyVerdict(status ?? null, id => mateNames.get(id), id => mateSolveSubjects.get(id))
 
   // One sub-assembly's children, folded behind its chevron. A child is owned by
   // the child document: it can be selected, its view eye toggled and it can be

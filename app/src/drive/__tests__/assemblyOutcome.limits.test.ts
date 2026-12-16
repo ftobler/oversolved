@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc } from '@/types/cad'
 import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFrames, mateProblems, summarizeAssembly } from '@/drive/assemblyOutcome'
+import { mateSolveKey } from '@/utils/mateSolveKey'
 
 const doc: AssemblyDoc = {
   kind: 'assembly',
@@ -55,5 +56,26 @@ describe('assembly reply: joint limits', () => {
 
   it('carries the bound on the mate frame', () => {
     expect(mateFrames(doc, response).m1.limit).toBe('max')
+  })
+
+  it('ignores residual and limit carried by a result stamped for an older mate', () => {
+    const oldMate = { ...doc.features![0].mate!, limit_max: 5 }
+    const staleStatus: AssemblySolveStatus = {
+      ...status('max'),
+      mates: {
+        m1: {
+          solvedKey: mateSolveKey(oldMate),
+          stale: false,
+          residual: 1e-3,
+          limit: 'max',
+        },
+      },
+    }
+    expect(mateProblems(doc, staleStatus)).toEqual([])
+    expect(summarizeAssembly(doc, staleStatus, [], [])).not.toContain('limits')
+    const frames = mateFrames(doc, { ...response, status: staleStatus })
+    expect(frames.m1.residual).toBeUndefined()
+    expect(frames.m1.limit).toBeUndefined()
+    expect(frames.m1.ref_a).toBeDefined()
   })
 })

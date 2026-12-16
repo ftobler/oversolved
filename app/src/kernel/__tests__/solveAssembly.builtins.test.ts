@@ -4,6 +4,7 @@ import { solveAssembly, assemblyAnchors, EMPTY_PART_ERROR, type MateSpec } from 
 import { bundleCachePut } from '../bundleCache'
 import { ASSEMBLY_HANDLE, ASSEMBLY_ORIGIN_ID, ASSEMBLY_TOP_ID } from '../../utils/assemblyBuiltins'
 import { mateFailure, partFailure } from '../../utils/core/assemblyStatus'
+import { mateSolveKey } from '../../utils/mateSolveKey'
 import { partFrameAnchorId, type AnchorKind } from '../partBundle'
 import {
   makeRelay, makeBundle, makeAxialBundle, makeEmptyBundle, translationTransform, identityTransform,
@@ -342,6 +343,7 @@ describe('solveAssembly', () => {
     expect(captured.input!.nParts).toBe(2)
     expect(result.status.mates['m1'].stale).toBe(false)
     expect(mateFailure('m1', result.status, {
+      kind: 'fixed',
       ref_a: { part: 'hEmpty', anchor: partFrameAnchorId('Origin')! },
       ref_b: { part: 'hGood', anchor: 'a1' },
     }).failed).toBe(false)
@@ -369,10 +371,49 @@ describe('solveAssembly', () => {
 
     const result = await solveAssembly(parts, { 'doc-a': '1', 'doc-b': '1' }, mates, relay, makeEchoSolver())
 
-    expect(result.status.mates['m1']).toEqual({ stale: true, error: "unsupported mate kind 'worm_gear'" })
+    expect(result.status.mates['m1']).toEqual({
+      solvedKey: mateSolveKey(mates[0]),
+      stale: true,
+      error: "unsupported mate kind 'worm_gear'",
+    })
     expect(mateFailure('m1', result.status)).toMatchObject({
       failed: true, level: 'error', message: "unsupported mate kind 'worm_gear'",
     })
+  })
+
+  it('stamps every per-mate result with the solved key, including the early refusals', async () => {
+    const { relay, partDocs } = makeRelay()
+    partDocs.set('doc-a', { kind: 'part', features: [] })
+    partDocs.set('doc-b', { kind: 'part', features: [] })
+    await bundleCachePut(makeAxialBundle('doc-a', '1'))
+    await bundleCachePut(makeAxialBundle('doc-b', '1'))
+
+    const parts = [
+      { handle: 'p1', doc_id: 'doc-a', transform: identityTransform() },
+      { handle: 'p2', doc_id: 'doc-b', transform: translationTransform(5, 0, 0) },
+    ]
+    const mates: MateSpec[] = [
+      { id: 'same', kind: 'spherical', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p1', anchor: 'a2' } },
+      { id: 'expr', kind: 'fixed', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'a1' }, angle: 'w / 2' },
+      { id: 'stale', kind: 'spherical', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'missing' } },
+      { id: 'bad-kind', kind: 'worm_gear', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'a2' } },
+      { id: 'axis', kind: 'rotating', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'a2' } },
+      { id: 'limits', kind: 'sliding', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'a1' }, limit_min: 30, limit_max: 10 },
+      { id: 'ok', kind: 'spherical', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'a1' } },
+    ]
+
+    const result = await solveAssembly(parts, { 'doc-a': '1', 'doc-b': '1' }, mates, relay, makeEchoSolver())
+
+    for (const mate of mates) {
+      expect(result.status.mates[mate.id].solvedKey, `${mate.id} has no solvedKey`).toBe(mateSolveKey(mate))
+    }
+    expect(result.status.mates['same'].error).toBe('a mate needs two different parts')
+    expect(result.status.mates['expr'].error).toContain('unresolved mate parameter')
+    expect(result.status.mates['stale'].staleRefs).toEqual(['ref_b'])
+    expect(result.status.mates['bad-kind'].error).toContain('unsupported mate kind')
+    expect(result.status.mates['axis'].error).toContain('axis')
+    expect(result.status.mates['limits'].error).toContain('limit_min must not exceed limit_max')
+    expect(result.status.mates['ok'].stale).toBe(false)
   })
 
   it('refuses an inverted limit range before the wire', async () => {
@@ -472,6 +513,7 @@ describe('solveAssembly', () => {
 
     expect(result.status.mates['m1'].error).toContain('bad mate output magic')
     expect(result.status.mates['m1'].stale).toBe(true)
+    expect(result.status.mates['m1'].solvedKey).toBe(mateSolveKey(mates[0]))
     expect(mateFailure('m1', result.status)).toMatchObject({
       failed: true, level: 'error', message: 'bad mate output magic',
     })

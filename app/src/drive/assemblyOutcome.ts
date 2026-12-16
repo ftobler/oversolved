@@ -8,7 +8,7 @@ import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveA
 import type { Transform3D } from '@/types/cad'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import { partInstances, mateFeatures } from '@/utils/assemblyMutations'
-import { assemblyVerdict, mateFailure } from '@/utils/core/assemblyStatus'
+import { assemblyVerdict, currentMateResult, mateFailure } from '@/utils/core/assemblyStatus'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { quatToEulerXyz } from '@/utils/transform3d'
 import { round } from '@/utils/yamlMutations/helpers'
@@ -79,7 +79,7 @@ function kindLabel(kind: string): string {
 export function mateProblems(doc: AssemblyDoc, status: AssemblySolveStatus): MateProblem[] {
   const problems: MateProblem[] = []
   for (const { id, mate } of mateFeatures(doc)) {
-    const result = status.mates[id]
+    const result = currentMateResult(status, { id, ...mate })
     const mark = mateFailure(id, status, mate)
     if (!mark.failed) continue
     // The predicate owns "is this a problem"; the word below says which cause
@@ -101,7 +101,10 @@ export function mateProblems(doc: AssemblyDoc, status: AssemblySolveStatus): Mat
       message,
     })
   }
-  const verdict = assemblyVerdict(status)
+  const verdict = assemblyVerdict(status, undefined, id => {
+    const found = mateFeatures(doc).find(row => row.id === id)
+    return found ? { id: found.id, ...found.mate } : undefined
+  })
   if (verdict.verdict === 'overconstrained') {
     problems.push({ id: '*', kind: 'assembly', status: 'overconstrained', message: verdict.message })
   }
@@ -175,7 +178,7 @@ function sideOf(ref: MateRef, response: AssemblyBuildResponse): MateFrameSide | 
 export function mateFrames(doc: AssemblyDoc, response: AssemblyBuildResponse): Record<string, MateFrame> {
   const frames: Record<string, MateFrame> = {}
   for (const { id, mate } of mateFeatures(doc)) {
-    const result = response.status.mates[id]
+    const result = currentMateResult(response.status, { id, ...mate })
     const residual = result?.residual
     const limit = result?.limit
     const a = sideOf(mate.ref_a, response)
@@ -204,11 +207,14 @@ export function summarizeAssembly(
   const mateList = mateFeatures(doc).map(({ id, mate }) => `${id} (${kindLabel(mate.kind)})`)
   // A reached bound is not a problem, so it rides its own index segment rather
   // than the problems list: the joint is valid, just against its stop.
-  const limits = mateFeatures(doc).flatMap(({ id }) => {
-    const limit = status.mates[id]?.limit
+  const limits = mateFeatures(doc).flatMap(({ id, mate }) => {
+    const limit = currentMateResult(status, { id, ...mate })?.limit
     return limit === undefined ? [] : [`${id} (${limit})`]
   })
-  const verdict = assemblyVerdict(status)
+  const verdict = assemblyVerdict(status, undefined, id => {
+    const found = mateFeatures(doc).find(row => row.id === id)
+    return found ? { id: found.id, ...found.mate } : undefined
+  })
   const verdictText = verdict.verdict === 'none'
     ? 'none'
     : `${verdict.verdict}${verdict.verdict === 'underconstrained' ? ` (dof ${status.dof})` : ''}`
