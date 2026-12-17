@@ -348,6 +348,87 @@ describe('ContextMenuDialog claims the modal stand-down', () => {  beforeEach(()
   })
 })
 
+describe('ContextMenuDialog wheel step', () => {
+  beforeEach(() => {
+    act(() => { useSketchUiStore.setState({ pendingDialog: null }) })
+  })
+
+  afterEach(() => {
+    act(() => { useSketchUiStore.setState({ pendingDialog: null }) })
+  })
+
+  // The real app order: ContextMenuDialog is mounted while no dialog is pending,
+  // so its input appears only on a later render when the store opens a dialog.
+  function renderThenOpen(over: Record<string, unknown> = {}) {
+    const onConfirm = vi.fn()
+    render(<ContextMenuDialog />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    act(() => {
+      useSketchUiStore.setState({
+        pendingDialog: {
+          position: [0, 0],
+          label: 'Dimension value',
+          defaultValue: '10',
+          quantity: 'length',
+          validate: (v) => (Number(v) > 0 ? null : 'Must be greater than 0'),
+          onConfirm,
+          ...over,
+        },
+      })
+    })
+    return onConfirm
+  }
+
+  it('steps the value on wheel and confirms the stepped value', () => {
+    const onConfirm = renderThenOpen()
+    const input = screen.getByRole('textbox') as HTMLInputElement
+
+    fireEvent.wheel(input, { deltaY: -100 })
+
+    expect(input.value).toBe('11')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(onConfirm).toHaveBeenCalledWith('11')
+    expect(useSketchUiStore.getState().pendingDialog).toBeNull()
+  })
+
+  it('clears a showing refusal line when the wheel steps the value', () => {
+    const onConfirm = renderThenOpen({
+      validate: (v: string) => (v === '11' ? null : 'Must be greater than 0'),
+    })
+    const input = screen.getByRole('textbox') as HTMLInputElement
+
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.className).toContain('feature-field-input--error')
+
+    fireEvent.wheel(input, { deltaY: -100 })
+
+    expect(input.value).toBe('11')
+    expect(input.className).not.toContain('feature-field-input--error')
+    expect(input).toHaveAttribute('aria-invalid', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(onConfirm).toHaveBeenCalledWith('11')
+  })
+
+  it('does not step a dimension once the Driven toggle is on', () => {
+    const onConfirm = renderThenOpen({
+      toggle: { label: 'Driven', value: false, onChange: () => true },
+    })
+    const input = screen.getByRole('textbox') as HTMLInputElement
+
+    fireEvent.wheel(input, { deltaY: -100 })
+    expect(input.value).toBe('11')
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Driven' }))
+    expect(input.readOnly).toBe(true)
+    expect(input.value).toBe('10')
+
+    fireEvent.wheel(input, { deltaY: -100 })
+    expect(input.value).toBe('10')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(onConfirm).toHaveBeenCalledWith('10')
+  })
+})
+
 // The dialog takes the feature card's look: the same frost surface and verdict
 // buttons, the card's field label, and a leading glyph the caller resolves.
 // jsdom applies no stylesheet, so the sizing rules are read from the files.
