@@ -54,6 +54,7 @@ function mountPickField(
       id: string,
       features?: readonly PartFeature[],
       data?: Record<string, unknown>,
+      featureId?: string,
       options?: { origin?: 'face' | 'edge'; sketchOnly?: boolean },
     ) => string | null
     data?: Record<string, unknown>

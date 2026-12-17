@@ -2665,7 +2665,7 @@ function holeLocationProblem(value: unknown, ctx: ValueContext, label: string): 
       if (sketch !== undefined) {
         if (vertex !== null) {
           const reason = pickedVertexSiteReason(
-            (sketch.entities ?? []) as unknown as Record<string, unknown>[],
+            sketch.entities ?? [],
             picked.sketchId, vertex.eid, vertex.sub, HOLE_SITE_WORDING, { sketch, features },
           )
           if (reason !== null) return `${label}: ${reason}`

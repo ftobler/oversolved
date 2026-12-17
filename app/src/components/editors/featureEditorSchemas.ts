@@ -384,7 +384,7 @@ function holeSketchPickRefusal(
     if (sketch?.kind === 'sketch') {
       if (vertex !== null) {
         const reason = pickedVertexSiteReason(
-          (sketch.entities ?? []) as unknown as Record<string, unknown>[],
+          sketch.entities ?? [],
           picked.sketchId,
           vertex.eid,
           vertex.sub,

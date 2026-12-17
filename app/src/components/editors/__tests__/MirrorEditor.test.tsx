@@ -96,13 +96,13 @@ describe('MIRROR_SCHEMA', () => {
   it('names the creator when a face made by a non-source feature is refused', () => {
     const source = field('source_features')
     const unnamed = FEATURES.map(feature => feature.id === 'fi1' ? { ...feature, label: undefined } : feature)
-    expect(source.validatePick!('@fi1', unnamed, undefined, { origin: 'face' })).toBe(
+    expect(source.validatePick!('@fi1', unnamed, undefined, undefined, { origin: 'face' })).toBe(
       'that face was made by fillet 1; a mirror source is an extrude, revolve, sweep, wrap or hole',
     )
-    expect(source.validatePick!('@fi1', FEATURES, undefined, { origin: 'face' })).toBe(
+    expect(source.validatePick!('@fi1', FEATURES, undefined, undefined, { origin: 'face' })).toBe(
       "that face was made by fillet 'Fillet 1'; a mirror source is an extrude, revolve, sweep, wrap or hole",
     )
-    expect(source.validatePick!('@fi1', unnamed, undefined, { origin: 'edge' })).toBe(
+    expect(source.validatePick!('@fi1', unnamed, undefined, undefined, { origin: 'edge' })).toBe(
       'that edge was made by fillet 1; a mirror source is an extrude, revolve, sweep, wrap or hole',
     )
   })

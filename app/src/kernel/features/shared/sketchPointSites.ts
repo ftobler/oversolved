@@ -22,6 +22,10 @@ import { entityDisplayName, sketchDisplayName } from '@/utils/core/displayNames'
 
 type Dict = Record<string, unknown>
 
+/** The fields the vertex rule reads; a typed sketch entity (no index
+ *  signature) is accepted without a loose-record cast at the call site. */
+type VertexSiteEntity = { id?: unknown; kind?: unknown; construction?: unknown }
+
 /** One resolved drill/target site: the sketch entity it came from and the
  *  stable site key (`eid` for a point entity, `eid:sub` for a vertex). */
 export interface SketchSite {
@@ -129,7 +133,7 @@ export function pickedPointSite(
  * entity, which the point rule still refuses.
  */
 export function pickedVertexSiteReason(
-  entities: readonly Dict[],
+  entities: readonly VertexSiteEntity[],
   sketchId: string,
   entityId: string,
   sub: string,
@@ -161,7 +165,7 @@ export function pickedVertexSiteReason(
 
 /** Resolve one vertex pick to its site (`eid:sub`), or throw the named refusal. */
 export function pickedVertexSite(
-  entities: readonly Dict[],
+  entities: readonly VertexSiteEntity[],
   sketchId: string,
   entityId: string,
   sub: string,
