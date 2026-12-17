@@ -3,6 +3,7 @@ import {
   FACE_LAYER_NAME,
   SKETCH_SURFACE_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME,
   REFERENCE_EDGE_LAYER_NAME, PLANE_LAYER_NAME, PART_EDITOR_PICK_LAYER_NAMES,
+  SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME,
 } from '@/picking/layerNames'
 
 /**
@@ -207,6 +208,64 @@ export function effectiveAllowedLayers(
   const out = new Set<string>()
   for (const layer of consumed) if (allowed.has(layer)) out.add(layer)
   return out
+}
+
+// Sketch geometry a rubber band may collect while a sketch edit is open: drawn
+// entities and their vertices only. The sketch surface (area fills) and the
+// origin marker are deliberately absent: an area under the box would replace
+// the selection with regions the sketch tools do not act on, and the origin is
+// not geometry the user drew. Body faces, edges, vertices, planes, labels and
+// handles are dropped with them; clicks still use the full tool filter so they
+// can reach B-rep edges and vertices to project and snap.
+const SKETCH_BAND_LAYERS: ReadonlySet<string> = new Set([
+  SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME,
+])
+
+/**
+ * Whether a sketch edit is open: the store's `activeFeatureId` names the
+ * sketch being edited. The click dispatcher's guards and the band's sketch-only
+ * policy both read this fact through here, so the two cannot drift.
+ */
+export function sketchEditOpen(activeFeatureId: string | null | undefined): boolean {
+  return activeFeatureId !== null && activeFeatureId !== undefined && activeFeatureId !== ''
+}
+
+/**
+ * The layers a rubber-band box may commit for `tool`, given the consumer's
+ * consumed-layer set. Outside a sketch edit this is `effectiveAllowedLayers`
+ * unchanged. While a sketch edit is open it is intersected with
+ * `SKETCH_BAND_LAYERS`, so a box selects only the active sketch's drawn
+ * geometry (`sketchEntity` and `sketchVertex`).
+ */
+export function bandAllowedLayers(
+  consumed: ReadonlySet<string>,
+  tool: ActiveTool,
+  editingSketch: boolean,
+): ReadonlySet<string> {
+  const effective = effectiveAllowedLayers(consumed, tool)
+  if (!editingSketch) return effective
+  const out = new Set<string>()
+  for (const layer of effective) if (SKETCH_BAND_LAYERS.has(layer)) out.add(layer)
+  return out
+}
+
+/**
+ * Whether a band-collected selection key belongs to the active sketch. While a
+ * sketch edit is open, `entity:` / `vertex:` keys carry their sketch id as the
+ * second colon-delimited segment, and a key naming another visible sketch on
+ * the same face is dropped. Projected entities are stored under the active
+ * sketch's own id, so they pass. Other key forms pass here because the layer
+ * policy already limits a sketch-edit box to sketch layers.
+ */
+export function bandKeyAllowed(
+  entityKey: string,
+  activeFeatureId: string | null | undefined,
+): boolean {
+  if (!sketchEditOpen(activeFeatureId)) return true
+  if (entityKey.startsWith('entity:') || entityKey.startsWith('vertex:')) {
+    return entityKey.split(':')[1] === activeFeatureId
+  }
+  return true
 }
 
 export interface SketchPickRegistrationFacts {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   getToolPickConfig, getToolAllowedLayers, effectiveAllowedLayers, sketchPickRegistrationEnabled,
+  bandAllowedLayers, bandKeyAllowed, sketchEditOpen,
   TOOL_PICK_CONFIG, SKETCH_DRAW_EXCLUDED, PROJECT_EXCLUDED, DIMENSION_EXCLUDED,
 } from '../toolPickConfig'
 import {
@@ -120,6 +121,67 @@ describe('effectiveAllowedLayers', () => {
       .toEqual([EDGE_LAYER_NAME])
     // project keeps B-rep
     expect(effectiveAllowedLayers(consumed, 'project').has(FACE_LAYER_NAME)).toBe(true)
+  })
+})
+
+describe('bandAllowedLayers', () => {
+  const consumed = new Set(PART_EDITOR_PICK_LAYER_NAMES)
+
+  it('collects only sketch entities and vertices while a sketch edit is open', () => {
+    const editing = bandAllowedLayers(consumed, null, true)
+    expect([...editing].sort()).toEqual(
+      [SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME].sort(),
+    )
+  })
+
+  it('keeps the consumed and tool filters on top of the sketch-only rule', () => {
+    // No preset excludes sketch entity or vertex layers today, so the consumed
+    // set is the filter that can drop one; a tool filter would intersect the
+    // same way. Every preset still intersects down to the same sketch-only pair.
+    const withoutVertices = new Set(
+      [...consumed].filter(layer => layer !== SKETCH_VERTEX_LAYER_NAME),
+    )
+    expect([...bandAllowedLayers(withoutVertices, 'line', true)]).toEqual([SKETCH_ENTITY_LAYER_NAME])
+    expect(bandAllowedLayers(consumed, 'line', true)).toEqual(bandAllowedLayers(consumed, 'drag', true))
+  })
+
+  it('leaves effectiveAllowedLayers unchanged outside a sketch edit', () => {
+    expect(bandAllowedLayers(consumed, null, false)).toEqual(effectiveAllowedLayers(consumed, null))
+    expect(bandAllowedLayers(consumed, 'line', false)).toEqual(effectiveAllowedLayers(consumed, 'line'))
+    expect(bandAllowedLayers(consumed, 'drag', false).has(FACE_LAYER_NAME)).toBe(true)
+  })
+
+  it('excludes the sketch surface, origin marker and body layers while editing', () => {
+    const editing = bandAllowedLayers(consumed, null, true)
+    for (const layer of [
+      SKETCH_SURFACE_LAYER_NAME, ORIGIN_LAYER_NAME, FACE_LAYER_NAME, EDGE_LAYER_NAME,
+      VERTEX_LAYER_NAME, PLANE_LAYER_NAME,
+    ]) expect(editing.has(layer), layer).toBe(false)
+  })
+})
+
+describe('bandKeyAllowed', () => {
+  it('keeps the active sketch keys and drops another visible sketch', () => {
+    expect(bandKeyAllowed('entity:sk1:l1', 'sk1')).toBe(true)
+    expect(bandKeyAllowed('entity:sk2:l1', 'sk1')).toBe(false)
+    expect(bandKeyAllowed('vertex:sk1:l1:start', 'sk1')).toBe(true)
+    expect(bandKeyAllowed('vertex:sk2:l1:start', 'sk1')).toBe(false)
+    // Projected entities are stored under the active sketch's own id.
+    expect(bandKeyAllowed('entity:sk1:proj:1', 'sk1')).toBe(true)
+  })
+
+  it('allows every key when no sketch edit is open', () => {
+    expect(bandKeyAllowed('entity:sk2:l1', null)).toBe(true)
+    expect(bandKeyAllowed('@feat1/face/0', null)).toBe(true)
+  })
+})
+
+describe('sketchEditOpen', () => {
+  it('is true only for a non-empty active sketch id', () => {
+    expect(sketchEditOpen('sk1')).toBe(true)
+    expect(sketchEditOpen(null)).toBe(false)
+    expect(sketchEditOpen(undefined)).toBe(false)
+    expect(sketchEditOpen('')).toBe(false)
   })
 })
 

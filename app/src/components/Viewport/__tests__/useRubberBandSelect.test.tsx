@@ -16,15 +16,18 @@ import type * as THREE from 'three'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { IdPipeline } from '@/picking/IdPipeline'
 import { getLivePipeline, setLivePipeline } from '@/picking/IdPipelineContext'
-import { FACE_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME } from '@/picking/layerNames'
-import { FEATURE_HANDLE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME } from '@/picking/layerNames'
+import {
+  FACE_LAYER_NAME, DIMENSION_LABEL_LAYER_NAME, EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
+  SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME,
+  SKETCH_SURFACE_LAYER_NAME,
+} from '@/picking/layerNames'
+import { FEATURE_HANDLE_LAYER_NAME } from '@/picking/layerNames'
 import { PART_EDITOR_CONSUMED_LAYERS } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
 import { takeBandClickConsumed } from '@/components/Viewport/idDispatch/bandClickGuard'
 import { useRubberBandSelect } from '../useRubberBandSelect'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useEdgeIdRegistration } from '@/picking/useEdgeIdRegistration'
 import { useVertexIdRegistration } from '@/picking/useVertexIdRegistration'
-import { EDGE_LAYER_NAME } from '@/picking/EdgeIdLayer'
 import type { EdgeData } from '@/types/cad'
 
 const PIPELINE_W = 100
@@ -103,6 +106,8 @@ function pointerEvent(
 function resetStore(): void {
   useEditorState.setState({
     activeTool: null,
+    activeFeatureId: null,
+    activePickField: null,
     isRotating: false,
     normalSelection: new Set(),
     selectedPicks: new Map(),
@@ -303,6 +308,88 @@ describe('useRubberBandSelect replace semantics (Option A)', () => {
       const s = useSketchEditorStore.getState()
       expect(s.normalSelection.has('@feat1/face/0')).toBe(true)
       expect(s.selectedPicks.size).toBe(0)
+    } finally {
+      setLivePipeline(null)
+      p.dispose()
+    }
+  })
+})
+
+describe('useRubberBandSelect sketch-edit box', () => {
+  // While a sketch is edited the box collects only that sketch's own entities
+  // and vertices: body faces, edges, vertices, the area surface, the origin and
+  // another visible sketch's keys are ignored however their pixels sit under
+  // the box. Clicks keep the full layer filter so they still reach B-rep.
+  it('commits only the active sketch entities and vertices while editing', () => {
+    const p = new IdPipeline({ width: PIPELINE_W, height: PIPELINE_H })
+    setLivePipeline(p)
+    try {
+      const faceId = p.registry.allocate(FACE_LAYER_NAME, '@feat1/face/0')
+      const edgeId = p.registry.allocate(EDGE_LAYER_NAME, '@feat1/edge/0')
+      const vertexId = p.registry.allocate(VERTEX_LAYER_NAME, '@feat1/vertex/0')
+      const entityId = p.registry.allocate(SKETCH_ENTITY_LAYER_NAME, 'entity:sk1:l1')
+      const otherEntityId = p.registry.allocate(SKETCH_ENTITY_LAYER_NAME, 'entity:sk2:l1')
+      const sketchVertexId = p.registry.allocate(SKETCH_VERTEX_LAYER_NAME, 'vertex:sk1:l1:start')
+      const originId = p.registry.allocate(ORIGIN_LAYER_NAME, 'origin')
+      const surfaceId = p.registry.allocate(SKETCH_SURFACE_LAYER_NAME, 'entity:sk1:area')
+      useEditorState.setState({ activeFeatureId: 'sk1', activeTool: null })
+      const bands = [
+        faceId, edgeId, vertexId, entityId, otherEntityId, sketchVertexId, originId, surfaceId,
+      ]
+      const { gl } = glForPaint((_col, row) => bands[Math.floor(row / 4)] ?? null)
+      sweepWith(gl)
+      expect(selectedKeys().sort()).toEqual(['entity:sk1:l1', 'vertex:sk1:l1:start'])
+    } finally {
+      setLivePipeline(null)
+      p.dispose()
+    }
+  })
+
+  it('commits body faces and edges as before outside a sketch edit', () => {
+    const p = new IdPipeline({ width: PIPELINE_W, height: PIPELINE_H })
+    setLivePipeline(p)
+    try {
+      const faceId = p.registry.allocate(FACE_LAYER_NAME, '@feat1/face/0')
+      const edgeId = p.registry.allocate(EDGE_LAYER_NAME, '@feat1/edge/0')
+      useEditorState.setState({ activeFeatureId: null, activeTool: null })
+      const { gl } = glForPaint((_col, row) => (row < 15 ? faceId : edgeId))
+      sweepWith(gl)
+      expect(selectedKeys().sort()).toEqual(['@feat1/edge/0', '@feat1/face/0'])
+    } finally {
+      setLivePipeline(null)
+      p.dispose()
+    }
+  })
+
+  it('leaves the selection untouched when a sketch-edit box covers only B-rep', () => {
+    const p = new IdPipeline({ width: PIPELINE_W, height: PIPELINE_H })
+    setLivePipeline(p)
+    try {
+      const faceId = p.registry.allocate(FACE_LAYER_NAME, '@feat1/face/0')
+      const edgeId = p.registry.allocate(EDGE_LAYER_NAME, '@feat1/edge/0')
+      useEditorState.setState({ activeFeatureId: 'sk1', activeTool: null })
+      useEditorState.getState().toggleNormalSelection('entity:sk1:kept')
+      const { gl } = glForPaint((_col, row) => (row < 15 ? faceId : edgeId))
+      sweepWith(gl)
+      expect(selectedKeys()).toEqual(['entity:sk1:kept'])
+    } finally {
+      setLivePipeline(null)
+      p.dispose()
+    }
+  })
+
+  it('a pick field armed during a sketch edit keeps the normal layer filter', () => {
+    const p = new IdPipeline({ width: PIPELINE_W, height: PIPELINE_H })
+    setLivePipeline(p)
+    try {
+      const faceId = p.registry.allocate(FACE_LAYER_NAME, '@feat1/face/0')
+      useEditorState.setState({
+        activeFeatureId: 'sk1',
+        activeTool: null,
+        activePickField: { featureId: 'ex1', field: 'plane' },
+      })
+      sweep(faceId)
+      expect(selectedKeys()).toEqual(['@feat1/face/0'])
     } finally {
       setLivePipeline(null)
       p.dispose()

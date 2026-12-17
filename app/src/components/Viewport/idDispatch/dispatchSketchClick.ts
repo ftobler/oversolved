@@ -1,4 +1,5 @@
 import { useSketchEditorStore, getEffectiveTool, getSketchCallback } from '@/stores/sketchEditorStore'
+import { sketchEditOpen } from '@/registry/toolPickConfig'
 import { toolRegistry } from '@/registry/toolRegistry'
 import type { DimensionToolContext } from '@/tools/DimensionTool'
 import { buildDragToolContext } from '@/tools/DragTool'
@@ -47,7 +48,7 @@ export function dispatchSketchClick(
   }
 
   if (tool?.handlers.onClick) {
-    if (effectiveTool === 'dimension' && !state.activeFeatureId) return
+    if (effectiveTool === 'dimension' && !sketchEditOpen(state.activeFeatureId)) return
     // The id buffer resolves the pick, not a screen ray, so there is no world
     // point here: [0, 0] is a placeholder on a dead part of the contract. The
     // event is coordinate-only by design (ToolPointerEvent) so a handler that
@@ -79,7 +80,7 @@ export function dispatchDragInitiation(
   const state = useSketchEditorStore.getState()
   const effectiveTool = getEffectiveTool(state.activeTool)
 
-  if (!state.activeFeatureId || state.activeFeatureId !== featureId) return
+  if (!sketchEditOpen(state.activeFeatureId) || state.activeFeatureId !== featureId) return
   // Drag initiation only under the idle/drag entry: getEffectiveTool(null) is
   // 'drag', and every drawing tool commits on pointer-down instead.
   if (effectiveTool !== 'drag') return
