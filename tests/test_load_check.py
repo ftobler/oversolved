@@ -1,172 +1,170 @@
 """Tests for the load average check gate."""
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 
+import pytest
 
-def test_load_check_no_threshold_allows():
+REPO_ROOT = Path(__file__).parent.parent
+
+# The load read runs in a command substitution, so its call counter has to
+# live outside the shell's own variables to persist between polls.
+LOAD_DROPS_AFTER_TWO_POLLS = """
+load_gate_avg() {
+  read -r count < "$LOAD_GATE_COUNTER"
+  count=$((count + 1))
+  echo "$count" > "$LOAD_GATE_COUNTER"
+  if [ "$count" -le 2 ]; then
+    echo 5.00
+  else
+    echo 0.10
+  fi
+}
+"""
+
+
+def run_gate(
+    *,
+    load: str | None,
+    threshold: str | None = None,
+    wait: str | None = None,
+    prelude: str = "",
+    fake_sleep: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    """Run load_check with a clean environment and the load and sleep seams faked.
+
+    The caller's OVERSOLVED_MAX_LOAD settings are dropped so a developer's
+    .env cannot decide what these cases observe. A fixed load and the sleep
+    stub are injected after sourcing load-gate.sh; the timeout turns a
+    regression that really sleeps into a fast failure.
+    """
+    env = os.environ.copy()
+    env.pop("OVERSOLVED_MAX_LOAD", None)
+    env.pop("OVERSOLVED_MAX_LOAD_WAIT", None)
+    if threshold is not None:
+        env["OVERSOLVED_MAX_LOAD"] = threshold
+    if wait is not None:
+        env["OVERSOLVED_MAX_LOAD_WAIT"] = wait
+
+    lines = [". ./load-gate.sh"]
+    if load is not None:
+        lines.append(f"load_gate_avg() {{ echo {shlex.quote(load)}; }}")
+    if fake_sleep:
+        lines.append('load_gate_sleep() { echo "slept $1" >&2; }')
+    if prelude:
+        lines.append(prelude)
+    lines.append("load_check")
+
+    return subprocess.run(
+        ["bash", "-c", "\n".join(lines)],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+
+def sleep_count(result: subprocess.CompletedProcess[str]) -> int:
+    """How many times the fake sleep seam logged a 10 second poll wait."""
+    return result.stderr.splitlines().count("slept 10")
+
+
+def test_load_check_no_threshold_allows() -> None:
     """When OVERSOLVED_MAX_LOAD is unset, load_check should always pass."""
-    # Strip the variable from the environment to test the "unset" case
-    env = os.environ.copy()
-    env.pop("OVERSOLVED_MAX_LOAD", None)
-    result = subprocess.run(
-        ["bash", "-c", ". ./load-gate.sh && load_check"],
-        cwd=Path(__file__).parent.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
+    result = run_gate(load="50")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "", result.stderr
+
+
+def test_load_check_below_threshold_allows_immediately() -> None:
+    """A load below the threshold passes without sleeping or announcing a wait."""
+    result = run_gate(load="0.40", threshold="12")
+    assert result.returncode == 0, result.stderr
+    assert sleep_count(result) == 0, result.stderr
+    assert "waiting" not in result.stderr.lower(), result.stderr
+
+
+def test_load_check_equal_to_threshold_is_over() -> None:
+    """The gate compares with >=, so a load equal to the threshold waits."""
+    result = run_gate(load="12.00", threshold="12", wait="10")
+    assert result.returncode == 1, result.stderr
+    assert sleep_count(result) == 1, result.stderr
+    assert "waited 10s" in result.stderr, result.stderr
+
+
+def test_load_check_timeout_refuses() -> None:
+    """When the timeout is reached, load_check refuses after the poll waits."""
+    result = run_gate(load="5.00", threshold="1", wait="20")
+    assert result.returncode == 1, result.stderr
+    assert sleep_count(result) == 2, result.stderr
+    assert "refusing" in result.stderr.lower(), result.stderr
+    assert "waited 20s" in result.stderr, result.stderr
+
+
+def test_load_check_unreadable_load_allows() -> None:
+    """An empty load reading never blocks a gate and never sleeps."""
+    result = run_gate(load="", threshold="1")
+    assert result.returncode == 0, result.stderr
+    assert sleep_count(result) == 0, result.stderr
+
+
+@pytest.mark.parametrize("threshold", ["5", "12", "1.5", "0.5", "12.75", "0.1", "100.0"])
+def test_load_check_valid_threshold_accepted(threshold: str) -> None:
+    """Valid numeric thresholds are accepted and pass under a low fixed load."""
+    result = run_gate(load="0.00", threshold=threshold)
+    assert result.returncode == 0, result.stderr
+    assert "warning" not in result.stderr.lower(), result.stderr
+
+
+@pytest.mark.parametrize("threshold", ["abc", ".", ".5", "5.", "1.2.3", "-1", " 5", "1..2"])
+def test_load_check_malformed_threshold_warns_and_allows(threshold: str) -> None:
+    """Malformed thresholds warn and allow immediately, even under a high load."""
+    result = run_gate(load="50", threshold=threshold)
+    assert result.returncode == 0, result.stderr
+    assert "warning" in result.stderr.lower(), result.stderr
+    assert sleep_count(result) == 0, result.stderr
+
+
+def test_load_check_malformed_wait_falls_back_to_default() -> None:
+    """A malformed wait warns and falls back to a 600 second timeout."""
+    result = run_gate(load="5.00", threshold="1", wait="abc")
+    assert result.returncode == 1, result.stderr
+    assert "warning" in result.stderr.lower(), result.stderr
+    assert "OVERSOLVED_MAX_LOAD_WAIT" in result.stderr, result.stderr
+    assert sleep_count(result) == 60, result.stderr
+    assert "waited 600s" in result.stderr, result.stderr
+
+
+def test_load_check_waits_until_load_drops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unset wait keeps polling until the load drops below the threshold."""
+    counter = REPO_ROOT / "tmp" / f"load-gate-counter-{os.getpid()}.txt"
+    counter.parent.mkdir(exist_ok=True)
+    counter.write_text("0")
+    monkeypatch.setenv("LOAD_GATE_COUNTER", str(counter))
+    try:
+        result = run_gate(load=None, threshold="1", prelude=LOAD_DROPS_AFTER_TWO_POLLS)
+    finally:
+        counter.unlink(missing_ok=True)
+
+    assert result.returncode == 0, result.stderr
+    assert sleep_count(result) == 2, result.stderr
+    assert "proceeding after 20s" in result.stderr, result.stderr
+
+
+@pytest.mark.skipif(not Path("/proc/loadavg").exists(), reason="needs /proc/loadavg")
+def test_load_check_real_proc_smoke() -> None:
+    """The real load and sleep seams are defined and a high threshold passes."""
+    prelude = (
+        'probe=$(load_gate_avg)\n'
+        'if ! [[ "$probe" =~ ^[0-9]+(\\.[0-9]+)?$ ]]; then\n'
+        '  echo "unreadable real load: $probe" >&2\n'
+        "  exit 1\n"
+        "fi\n"
+        "declare -F load_check load_gate_avg load_gate_sleep"
     )
-    assert result.returncode == 0, f"load_check should pass with no threshold: {result.stderr}"
-
-
-def test_load_check_high_threshold_allows():
-    """When threshold is very high, load_check should always pass immediately."""
-    env = os.environ.copy()
-    env["OVERSOLVED_MAX_LOAD"] = "999"
-    result = subprocess.run(
-        ["bash", "-c", ". ./load-gate.sh && load_check"],
-        cwd=Path(__file__).parent.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, f"load_check should pass with high threshold: {result.stderr}"
-    # Should not wait (no "waiting" message)
-    assert "waiting" not in result.stderr.lower(), f"should not wait with high threshold: {result.stderr}"
-
-
-def test_load_check_timeout_refuses():
-    """When threshold is very low and wait timeout is reached, load_check should refuse."""
-    # Use threshold 0 (always true: load >= 0) and short timeout to force refusal
-    env = os.environ.copy()
-    env["OVERSOLVED_MAX_LOAD"] = "0"
-    env["OVERSOLVED_MAX_LOAD_WAIT"] = "1"
-
-    result = subprocess.run(
-        ["bash", "-c", ". ./load-gate.sh && load_check"],
-        cwd=Path(__file__).parent.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-
-    # Should refuse after timeout (threshold 0 means load >= 0 is always true)
-    assert result.returncode == 1, f"load_check should refuse after timeout: {result.stderr}"
-    assert "refusing" in result.stderr.lower(), f"should print refusal message: {result.stderr}"
-    assert "waited" in result.stderr.lower(), f"should mention wait time: {result.stderr}"
-
-
-def test_load_check_reads_proc_loadavg():
-    """Verify that load_check function is defined and doesn't crash."""
-    env = os.environ.copy()
-    env.pop("OVERSOLVED_MAX_LOAD", None)
-    result = subprocess.run(
-        ["bash", "-c", ". ./load-gate.sh && declare -F load_check && load_check"],
-        cwd=Path(__file__).parent.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    # Should not error out, and function should be defined
-    assert result.returncode == 0, f"load_check should not crash: {result.stderr}"
-    assert "load_check" in result.stdout, f"function should be defined: {result.stdout}"
-
-
-def test_load_check_malformed_threshold_allows_with_warning():
-    """When threshold is malformed, load_check should warn and allow (not refuse)."""
-    # Test various malformed values that should be rejected
-    malformed_values = ["abc", ".", ".5", "5.", "1.2.3", "-1", " 5"]
-    for value in malformed_values:
-        env = os.environ.copy()
-        env["OVERSOLVED_MAX_LOAD"] = value
-        result = subprocess.run(
-            ["bash", "-c", ". ./load-gate.sh && load_check"],
-            cwd=Path(__file__).parent.parent,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert result.returncode == 0, f"load_check should allow with malformed threshold '{value}': {result.stderr}"
-        assert "warning" in result.stderr.lower(), f"should warn about malformed threshold '{value}': {result.stderr}"
-
-
-def test_load_check_valid_fractional_threshold_accepted():
-    """Valid fractional thresholds like 1.5, 0.5 should be accepted without warning."""
-    # Test various valid fractional values
-    valid_values = ["1.5", "0.5", "12.75", "0.1", "100.0"]
-    for value in valid_values:
-        env = os.environ.copy()
-        env["OVERSOLVED_MAX_LOAD"] = value
-        # Use a short timeout to avoid waiting if load is above threshold
-        # We're testing that the threshold validation accepts fractional values,
-        # not testing the wait behavior (which is covered by other tests)
-        env["OVERSOLVED_MAX_LOAD_WAIT"] = "1"
-        result = subprocess.run(
-            ["bash", "-c", ". ./load-gate.sh && load_check"],
-            cwd=Path(__file__).parent.parent,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        # Should not warn (threshold is valid), regardless of whether it passes or refuses
-        assert "warning" not in result.stderr.lower(), f"should not warn about valid threshold '{value}': {result.stderr}"
-
-
-def test_load_check_threshold_validation_matrix():
-    """Threshold validation accepts valid numbers and rejects malformed ones."""
-    # Valid thresholds (should not warn)
-    valid = ["5", "12", "1.5", "0.5", "12.75", "0.1", "100.0"]
-    for value in valid:
-        env = os.environ.copy()
-        env["OVERSOLVED_MAX_LOAD"] = value
-        env["OVERSOLVED_MAX_LOAD_WAIT"] = "1"  # Short timeout to avoid waiting
-        result = subprocess.run(
-            ["bash", "-c", ". ./load-gate.sh && load_check"],
-            cwd=Path(__file__).parent.parent,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert "warning" not in result.stderr.lower(), f"should not warn about valid threshold '{value}': {result.stderr}"
-
-    # Invalid thresholds (should warn and allow)
-    invalid = [".", ".5", "5.", "1.2.3", "abc", "-1", " 5", "1..2"]
-    for value in invalid:
-        env = os.environ.copy()
-        env["OVERSOLVED_MAX_LOAD"] = value
-        result = subprocess.run(
-            ["bash", "-c", ". ./load-gate.sh && load_check"],
-            cwd=Path(__file__).parent.parent,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert result.returncode == 0, f"should allow with invalid threshold '{value}': {result.stderr}"
-        assert "warning" in result.stderr.lower(), f"should warn about invalid threshold '{value}': {result.stderr}"
-
-
-def test_load_check_malformed_wait_falls_back_to_default():
-    """When OVERSOLVED_MAX_LOAD_WAIT is malformed, should warn and use default."""
-    env = os.environ.copy()
-    env["OVERSOLVED_MAX_LOAD"] = "999"  # High threshold so it passes immediately
-    env["OVERSOLVED_MAX_LOAD_WAIT"] = "abc"  # Malformed wait time
-    result = subprocess.run(
-        ["bash", "-c", ". ./load-gate.sh && load_check"],
-        cwd=Path(__file__).parent.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    # Should warn about malformed wait but still pass (high threshold)
-    assert result.returncode == 0, f"load_check should pass with high threshold: {result.stderr}"
-    assert "warning" in result.stderr.lower(), f"should warn about malformed wait: {result.stderr}"
+    result = run_gate(load=None, threshold="999", fake_sleep=False, prelude=prelude)
+    assert result.returncode == 0, result.stderr
+    assert {"load_check", "load_gate_avg", "load_gate_sleep"} <= set(result.stdout.split()), result.stdout
