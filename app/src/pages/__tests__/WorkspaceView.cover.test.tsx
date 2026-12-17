@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
@@ -166,5 +168,35 @@ describe('WorkspaceView cover entry', () => {
     await storeAnswers(summary({ coverEntry: 'a1' }))
     await waitFor(() => expect(currentCoverToggle('Gearbox')).toHaveAttribute('aria-pressed', 'false'))
     expect(within(rowOf('Gearbox')).getByText('cover')).toBeTruthy()
+  })
+})
+
+const WORKSPACE_CSS = readFileSync(join(__dirname, '../WorkspaceView.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+
+// The declarations of the rule whose selector is exactly `selector`.
+function rulePart(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const match = WORKSPACE_CSS.match(
+    new RegExp(`(?:^|\\n)[ \\t]*${escaped}[ \\t]*\\{([^}]*)\\}`),
+  )
+  expect(match, `${selector} rule in pages/WorkspaceView.css`).not.toBeNull()
+  return match![1]
+}
+
+// jsdom applies no stylesheet, so the CSS file itself is the source of truth
+// for the pressed toggle's finish.
+describe('WorkspaceView cover toggle style', () => {
+  const PRESSED = '.workspace-entry-actions .workspace-entry-cover[aria-pressed="true"]'
+
+  it('wears the Lit selected finish, not a blue highlight', () => {
+    const pressed = rulePart(PRESSED)
+    expect(pressed).toMatch(
+      /background:\s*linear-gradient\(var\(--control-top\),\s*var\(--control-bottom\)\)/,
+    )
+    expect(pressed).toMatch(/var\(--shadow-lit\)/)
+    expect(pressed).not.toMatch(/(?:^|[\s;])color\s*:/)
+    expect(pressed).not.toMatch(/#4fc3f7/i)
+    expect(pressed).not.toMatch(/rgba\(\s*79,\s*195,\s*247/i)
   })
 })

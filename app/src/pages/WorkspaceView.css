@@ -246,14 +246,13 @@ button.workspace-entry-open {
   color: #a8a8b3;
 }
 
-/* The pressed cover toggle marks the explicit choice, not the resolved row. A
-   filled background and an inset ring carry the state too, so the accent colour
-   is not the only signal: the fill and the ring read even when the hue does
-   not. */
+/* The explicit cover choice wears the Lit selected finish (design/ui-style-lit):
+   the raised gradient and its faint inner ring carry the state, the icon keeps
+   the row's grey like its neighbours. The three-class selector outranks the
+   generic tile-action hover fill, so the finish stays while hovered. */
 .workspace-entry-actions .workspace-entry-cover[aria-pressed="true"] {
-  color: #4fc3f7;
-  background: rgba(79, 195, 247, 0.18);
-  box-shadow: inset 0 0 0 1px #4fc3f7;
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
 }
 
 .workspace-entry-usedby {
