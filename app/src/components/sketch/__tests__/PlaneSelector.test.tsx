@@ -5,8 +5,9 @@
  * toggleNormalSelection) must dispatch set_feature_plane via the consumer layer.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { PlaneSelector } from '@/components/sketch/PlaneSelector'
+import { ToastProvider } from '@/contexts/ToastContext'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import type { PartFeature, Mutation } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
@@ -28,13 +29,15 @@ beforeEach(() => {
 
 function renderSelector(onMutation: (m: Mutation) => void, featureDef?: SketchFeature) {
   return render(
-    <PlaneSelector
-      feature={sketch}
-      featureDef={featureDef}
-      onMutation={onMutation}
-      features={[sketch]}
-      partLabels={{}}
-    />,
+    <ToastProvider>
+      <PlaneSelector
+        feature={sketch}
+        featureDef={featureDef}
+        onMutation={onMutation}
+        features={[sketch]}
+        partLabels={{}}
+      />
+    </ToastProvider>,
   )
 }
 
@@ -86,7 +89,7 @@ describe('PlaneSelector (plane field as a consumer of normal selection)', () => 
     ['a sketch entity', '@sk4/e1', 'pick a plane or a flat face, not a sketch entity'],
   ])('refuses %s and keeps the field armed', (_what, query, sentence) => {
     const onMutation = vi.fn()
-    const { container } = renderSelector(onMutation)
+    renderSelector(onMutation)
 
     act(() => {
       useSketchEditorStore.getState().setActivePickField({ featureId: 'sk1', field: 'plane' })
@@ -96,7 +99,8 @@ describe('PlaneSelector (plane field as a consumer of normal selection)', () => 
     })
 
     expect(onMutation).not.toHaveBeenCalled()
-    expect(container.textContent).toContain(sentence)
+    expect(screen.getByRole('alert').textContent).toContain(`Pick refused: ${sentence}`)
+    expect(document.querySelector('.status-message')).toBeNull()
     // The field is still the active pick, so the user can go straight for a
     // usable plane instead of re-arming the chip.
     expect(useSketchEditorStore.getState().activePickField)
@@ -105,7 +109,7 @@ describe('PlaneSelector (plane field as a consumer of normal selection)', () => 
 
   it('refuses a part pick with its own sentence', () => {
     const onMutation = vi.fn()
-    const { container } = renderSelector(onMutation)
+    renderSelector(onMutation)
 
     act(() => {
       useSketchEditorStore.getState().setActivePickField({ featureId: 'sk1', field: 'plane' })
@@ -115,7 +119,8 @@ describe('PlaneSelector (plane field as a consumer of normal selection)', () => 
     })
 
     expect(onMutation).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('pick a plane or a flat face, not a part')
+    expect(screen.getByRole('alert').textContent).toContain('pick a plane or a flat face, not a part')
+    expect(document.querySelector('.status-message')).toBeNull()
   })
 
   it('mirrors a legacy bare plane name as its query', () => {

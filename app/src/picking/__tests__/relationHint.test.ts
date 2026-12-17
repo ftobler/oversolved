@@ -7,7 +7,9 @@ import {
   buildCreatorIndex,
   edgeCreatorsOf,
   faceCreatorsOf,
+  geometryPickOf,
   hintDrivers,
+  mapGeometryPick,
   relationKindOf,
   relatedHints,
   type RelationRuleLike,
@@ -252,6 +254,17 @@ describe('faceCreatorsOf', () => {
     expect(faceCreatorsOf(mesh, 'bodyCreator')).toEqual(['bodyCreator', 'ex1'])
   })
 
+  it('counts tail faces triangle_to_face references beyond both arrays', () => {
+    const mesh = meshWith({
+      faces: new Uint32Array(6),
+      triangle_to_face: [0, 2],
+      face_queries: ['q0'],
+      face_data: [{}] as never,
+      face_created_by: ['ex1', 'ex1', 'fi1'],
+    })
+    expect(faceCreatorsOf(mesh, 'bodyCreator')).toEqual(['ex1', 'ex1', 'fi1'])
+  })
+
   it('ignores a misaligned array instead of shifting creators by one', () => {
     const mesh = meshWith({
       face_queries: [faceQuery('ex1'), faceQuery('cut1')],
@@ -298,6 +311,64 @@ describe('buildCreatorIndex', () => {
   it('answers nothing for a query no body owns', () => {
     const index = buildCreatorIndex({})
     expect(index(faceQuery('ex1'))).toEqual([])
+  })
+})
+
+describe('mapGeometryPick', () => {
+  it('maps a face: wrapper and a raw edge query to the creator feature ref', () => {
+    const face = faceQuery('ex3')
+    const edge = edgeQuery('ex3')
+    const index = buildCreatorIndex({
+      b1: {
+        id: 'b1', created_by: 'ex3', modified_by: [],
+        mesh: meshWith({ face_queries: [face], face_created_by: ['ex3'] }),
+        edge_queries: [edge], edge_created_by: ['ex3'],
+      },
+    })
+    expect(mapGeometryPick(`face:ex3:${face}`, index)).toEqual({ id: '@ex3', origin: 'face' })
+    expect(mapGeometryPick(`edge:ex3:${edge}`, index)).toEqual({ id: '@ex3', origin: 'edge' })
+    expect(mapGeometryPick(edge, index)).toEqual({ id: '@ex3', origin: 'edge' })
+  })
+
+  it('uses the primitive own creator over its query ancestry', () => {
+    const shared = faceQuery('ex1')
+    const index = buildCreatorIndex({
+      b1: {
+        id: 'b1', created_by: 'ex1', modified_by: [],
+        mesh: meshWith({ face_queries: [shared], face_created_by: ['fi1'] }),
+      },
+    })
+    expect(mapGeometryPick(`face:ex1:${shared}`, index)).toEqual({ id: '@fi1', origin: 'face' })
+  })
+
+  it('maps topo-fallback face and edge ids by their aligned creator index', () => {
+    const index = buildCreatorIndex({
+      body_b1: {
+        // A production tessellateParts body record has no id field: the record
+        // key is the partId the viewport fallback query carries.
+        created_by: 'ex3', modified_by: [],
+        mesh: meshWith({
+          face_queries: [],
+          face_data: [{}, {}] as never,
+          face_created_by: ['ex3', 'fi1'],
+        }),
+        edges: [{}, {}] as never,
+        edge_queries: [],
+        edge_created_by: ['ex3', 'fi1'],
+      } as unknown as PartResult,
+    })
+    expect(mapGeometryPick('@body_b1/face/0', index)).toEqual({ id: '@ex3', origin: 'face' })
+    expect(mapGeometryPick('@body_b1/face/1', index)).toEqual({ id: '@fi1', origin: 'face' })
+    expect(mapGeometryPick('@body_b1/edge/0', index)).toEqual({ id: '@ex3', origin: 'edge' })
+    expect(mapGeometryPick('@body_b1/edge/1', index)).toEqual({ id: '@fi1', origin: 'edge' })
+    expect(mapGeometryPick('@stale-id/face/0', index)).toEqual({ id: '@stale-id/face/0', origin: 'face' })
+  })
+
+  it('leaves an id that names no face or edge untouched', () => {
+    const index = buildCreatorIndex({})
+    expect(geometryPickOf('@ex3')).toBeNull()
+    expect(geometryPickOf('entity:sk1:l1')).toBeNull()
+    expect(mapGeometryPick('@ex3', index)).toEqual({ id: '@ex3', origin: null })
   })
 })
 

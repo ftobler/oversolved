@@ -20,6 +20,7 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import { PartEditorProvider } from '@/contexts/PartEditorContext'
 import type { PartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { useEditorState } from '@/hooks/useEditorState'
+import { ToastProvider } from '@/contexts/ToastContext'
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import renameIcon from '@/assets/icons/rename.svg'
 import errorIcon from '@/assets/icons/status-error.svg'
@@ -385,6 +386,35 @@ describe('FeatureEditPanel', () => {
     renderPanel([imp], 'IM1')
 
     expect(screen.getByText('Missing file')).toBeInTheDocument()
+  })
+
+  it('renders no pick-refusal status node inside the panel; the refusal is a toast', () => {
+    const ex3: PartFeature = {
+      id: 'ex3', kind: 'extrude', label: 'Extrude 3', extrude: { sketch: [], distance: 1 },
+    }
+    const mirror: PartFeature = {
+      id: 'mi1', kind: 'mirror', label: 'Mirror 1',
+      mirror: { subject: 'feature', source_features: [], plane: '' },
+    } as unknown as PartFeature
+    seedStores([ex3, mirror], null)
+    useEditorState.setState({ editingFeatureId: 'mi1' })
+    render(
+      <ToastProvider>
+        <PartEditorProvider value={makeCallbacks()}>
+          <FeatureEditPanel />
+        </PartEditorProvider>
+      </ToastProvider>,
+    )
+    const row = [...document.querySelectorAll('.feature-field-row')]
+      .find(el => el.querySelector('.feature-field-label')?.textContent === 'Source Features')!
+    fireEvent.click(row.querySelector('.feature-pick-chip')!)
+    act(() => { useEditorState.getState().toggleNormalSelection('entity:sk1:l1') })
+
+    expect(screen.getByRole('alert').textContent).toBe('Pick refused: pick a feature row or a face it made')
+    const panel = document.querySelector('.feature-edit-panel')!
+    expect(panel.querySelector('.status-message')).toBeNull()
+    expect(panel.textContent).not.toContain('Pick refused')
+    expect(screen.getByRole('alert').closest('.feature-edit-panel')).toBeNull()
   })
 
   it('stays closed for an edited feature that has no editor body', () => {

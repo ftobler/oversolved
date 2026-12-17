@@ -17,6 +17,7 @@ import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { BOOLEAN_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import { PartEditorProvider } from '@/contexts/PartEditorContext'
 import type { PartEditorCallbacks } from '@/contexts/PartEditorContext'
+import { ToastProvider } from '@/contexts/ToastContext'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import type { Mutation, PartFeature, PartResult } from '@/types/cad'
@@ -102,17 +103,19 @@ function mountBoard({ parts, pickParts = {}, tools = [], editing = false, arm = 
   }
 
   const view = render(
-    <PartEditorProvider value={callbacks}>
-      <PartDocumentPanel />
-      <FeatureEditor
-        feature={booleanFeature(tools)}
-        onMutation={onMutation}
-        onMutationBatch={onMutationBatch}
-        features={FEATURES}
-        partLabels={LABELS}
-        schema={BOOLEAN_SCHEMA}
-      />
-    </PartEditorProvider>,
+    <ToastProvider>
+      <PartEditorProvider value={callbacks}>
+        <PartDocumentPanel />
+        <FeatureEditor
+          feature={booleanFeature(tools)}
+          onMutation={onMutation}
+          onMutationBatch={onMutationBatch}
+          features={FEATURES}
+          partLabels={LABELS}
+          schema={BOOLEAN_SCHEMA}
+        />
+      </PartEditorProvider>
+    </ToastProvider>,
   )
 
   // Arming clears the selection and records that this field names parts, which
@@ -175,8 +178,9 @@ describe('PartsList  -  a row feeds an armed part chip', () => {
 
     act(() => { useEditorState.getState().toggleNormalSelection('@body_bo1') })
 
-    expect(document.querySelector('.status-message')?.textContent)
+    expect(document.querySelector('[role="alert"]')?.textContent)
       .toBe('Pick refused: can only reference earlier features')
+    expect(document.querySelector('.status-message')).toBeNull()
     expect(view.onMutationBatch).not.toHaveBeenCalled()
     // A refusal keeps the field armed so the user can go straight for a valid row.
     expect(useEditorState.getState().activePickField).not.toBeNull()

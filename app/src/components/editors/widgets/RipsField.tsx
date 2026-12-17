@@ -17,7 +17,6 @@ import { PickChip } from '@/components/sketch/PickChip'
 import { usePickField } from '@/hooks/usePickField'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { refusalHintOf } from '@/kernel/errors'
-import { StatusMessage } from '@/components/shared/StatusMessage'
 import type { NumberFieldDef, RipsFieldDef, SchemaData, SelectFieldDef } from './fieldTypes'
 import { NumberFieldWidget } from './NumberField'
 import { SelectFieldWidget } from './SelectField'
@@ -117,7 +116,6 @@ export function RipsFieldWidget({
           ))}
         </div>
       )}
-      <StatusMessage mark={pickState.refusal} />
       <NumberFieldWidget
         field={gapField}
         value={rips.gap as string | number | undefined}

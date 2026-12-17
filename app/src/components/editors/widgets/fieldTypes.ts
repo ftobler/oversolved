@@ -82,8 +82,10 @@ export interface PickFieldDef extends BaseFieldDef {
   transform?: (selectionId: string) => string
   // What a chip value names: `'body'` means the field names a whole body (a
   // part), so the chip labels it through `bodyPickLabel` instead of treating
-  // the stored query as an element pick.
-  names?: 'body'
+  // the stored query as an element pick. `'feature'` means the field names
+  // feature rows, so an arriving viewport face or edge maps to its creator
+  // feature before the field's rule and intake plan see it.
+  names?: 'body' | 'feature'
   // The field's own pick rule: null accepts the element; a string is the reason
   // to refuse it, and the text the user sees. The reason travels with the rule,
   // so a refusal cannot misstate what the field accepts. The feature list is
@@ -91,8 +93,15 @@ export interface PickFieldDef extends BaseFieldDef {
   // hole's sketch pick refusing a circle); a caller without it gets a rule that
   // can only judge the id's shape. The form's data is the third argument, for a
   // rule that depends on another field (the linear pattern's pick accepting a
-  // face only where the mode reads a direction, not a length).
-  validatePick?: (selectionId: string, features?: readonly PartFeature[], data?: SchemaData) => string | null
+  // face only where the mode reads a direction, not a length). The options bag
+  // carries rule switches (`sketchOnly`) and, for a feature field whose geometry
+  // pick was mapped to its creator, the viewport primitive it came from.
+  validatePick?: (
+    selectionId: string,
+    features?: readonly PartFeature[],
+    data?: SchemaData,
+    options?: { origin?: 'face' | 'edge'; sketchOnly?: boolean },
+  ) => string | null
   addMutationType?: string
   addValueKey?: string
   removeMutationType?: string

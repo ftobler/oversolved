@@ -2,9 +2,11 @@
  * The one shape every editor status is reported in.
  *
  * There are two levels a user can observe, and both carry this mark:
- *   - a FIELD mark: input the field refused before anything reached the
- *     document (a pick its rule rejects, a value that does not evaluate or
- *     breaks the field's rule). Always an error: the input did not take.
+ *   - a FIELD mark: input a value field refused before anything reached the
+ *     document (a value that does not evaluate or breaks the field's rule).
+ *     Always an error: the input did not take. A refused pick is not a field
+ *     mark: it is a transient `reject` toast (contexts/ToastContext.tsx), since
+ *     it is refused before it enters the document.
  *   - an ITEM mark: what the last solve said about a feature, mate or part.
  *     'error' when nothing usable was built, 'warning' when the result is
  *     valid but not everything asked for happened (partial picks, a fallback,
@@ -36,16 +38,9 @@ export interface StatusMark {
 
 export const NO_MARK: StatusMark = { failed: false, level: null, message: '' }
 
-/** A pick refusal: the field rule supplies the reason, so the message cannot
- *  misstate what the field takes. Typed value refusals are border-only; their
- *  full sentence comes from `refusalText` for the hover and accessible text. */
-export function fieldRefusal(kind: 'Pick', reason: string | null): StatusMark {
-  return reason === null ? NO_MARK : { failed: true, level: 'error', message: `${kind} refused: ${reason}` }
-}
-
 /** A field refusal as its full sentence: the hover title and accessible
  *  description of a red value field, and the text the viewport value dialogs'
  *  `validate` returns (null accepts). */
-export function refusalText(kind: 'Pick' | 'Value', reason: string | null): string | null {
+export function refusalText(kind: 'Value', reason: string | null): string | null {
   return reason === null ? null : `${kind} refused: ${reason}`
 }

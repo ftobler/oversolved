@@ -22,6 +22,7 @@ import { formatSkipList, parseSkipList, SKIP_LIST_TITLE, type SkipEntry } from '
 import { LINEAR_DIRECTION_MODES, LINEAR_DIRECTION_MODE_LABELS } from '@/utils/core/linearPatternModes'
 import { solvedNumber } from '@/utils/core/solvedValue'
 import { PATTERN_SOURCE_KIND_LIST, isPatternSourceKind } from '@/kernel/features/patternSourceKinds'
+import { featureDisplayName } from '@/utils/core/displayNames'
 import {
   filterSkippedInstances,
   generatedCount,
@@ -593,13 +594,14 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
     { type: 'select', key: 'subject', label: 'Subject', default: 'body', presentation: 'tabs',
       options: [{ value: 'body', label: 'Part' }, { value: 'feature', label: 'Feature' }] },
     { type: 'pick', key: 'body', label: 'Part', names: 'body', showWhen: (d) => d.subject !== 'feature' },
-    // The mirrored features are FEATURE rows, not viewport picks; each source's
-    // own add or cut is reapplied reflected inside the body it shaped, in
-    // feature-log order. The chip's order is presentation only.
-    { type: 'pick', key: 'source_features', label: 'Source Features', multi: true,
+    // The mirrored features are feature rows; each source's own add or cut is
+    // reapplied reflected inside the part it shaped, in feature-log order. A
+    // viewport face or edge click maps to the feature that made it. The chip's
+    // order is presentation only.
+    { type: 'pick', key: 'source_features', label: 'Source Features', multi: true, names: 'feature',
       addMutationType: 'add_mirror_source', addValueKey: 'sourceFeature',
       removeMutationType: 'remove_mirror_source',
-      validatePick: toolSourcePickRefusal,
+      validatePick: toolSourcePickRefusal('mirror'),
       showWhen: (d) => d.subject === 'feature',
       emptyText: '(pick one or more features to mirror)',
       hint: 'Reflected in feature-log order; the source keeps its own copy.' },
@@ -671,47 +673,62 @@ function patternSkipValue(d: SchemaData): SkipEntry[] {
 }
 
 /**
- * The pattern and mirror source chip's own rule: a source is a whole feature
- * row, not a viewport pick. Only an earlier feature the kernel's tool table can
- * hand a tool back for produces something the repeat can reapply (the order and
- * self-reference rule is the pick hook's, shared with every other
- * feature-reference field). Both read the one shared kind list
- * (kernel/features/patternSourceKinds.ts), so admitting a kind is one edit.
+ * The pattern and mirror source chip's own rule: a source is a feature row,
+ * picked from the tree or through a viewport face or edge the feature made
+ * (the pick hook maps the primitive to its creator before this rule sees it).
+ * Only an earlier feature the kernel's tool table can hand a tool back for
+ * produces something the repeat can reapply (the order and self-reference rule
+ * is the pick hook's, shared with every other feature-reference field). Both
+ * read the one shared kind list (kernel/features/patternSourceKinds.ts), so
+ * admitting a kind is one edit.
  */
-function toolSourcePickRefusal(id: string, features?: readonly PartFeature[]): string | null {
-  if (!id.startsWith('@') || id.includes('/')) {
-    return `pick a feature row (${PATTERN_SOURCE_KIND_LIST}) in the Features list, not viewport geometry`
+function toolSourcePickRefusal(noun: 'mirror' | 'pattern') {
+  const sourceSentence = noun === 'mirror'
+    ? `a mirror source is ${PATTERN_SOURCE_KIND_LIST}`
+    : `a feature pattern repeats ${PATTERN_SOURCE_KIND_LIST}`
+  return (
+    id: string,
+    features?: readonly PartFeature[],
+    _data?: unknown,
+    options?: { origin?: 'face' | 'edge' },
+  ): string | null => {
+    if (!id.startsWith('@') || id.includes('/')) {
+      return 'pick a feature row or a face it made'
+    }
+    if (features === undefined) return null
+    const feature = features.find((candidate) => candidate.id === id.slice(1))
+    if (feature === undefined) {
+      return `pick a feature row (${PATTERN_SOURCE_KIND_LIST}) in the Features list`
+    }
+    if (isPatternSourceKind(feature.kind)) return null
+    const origin = options?.origin
+    if (origin !== undefined) {
+      return `that ${origin} was made by ${featureDisplayName(feature, features)}; ${sourceSentence}`
+    }
+    return sourceSentence
   }
-  if (features === undefined) return null
-  const feature = features.find((candidate) => candidate.id === id.slice(1))
-  if (feature === undefined) {
-    return `pick a feature row (${PATTERN_SOURCE_KIND_LIST}) in the Features list`
-  }
-  return isPatternSourceKind(feature.kind)
-    ? null
-    : `a pattern or mirror source is ${PATTERN_SOURCE_KIND_LIST}`
 }
 
 // Both pattern kinds repeat the same thing: one feature, two subjects, one
 // source list. The rows are one array so the two schemas cannot drift; each
 // kind appends only its own instance grid.
 export const PATTERN_SOURCE_FIELDS: EditorFieldDef[] = [
-  // A body pattern copies a whole body; a feature pattern reapplies earlier
+  // A part pattern copies a whole part; a feature pattern reapplies earlier
   // solid producers' own add or cut.
   { type: 'select', key: 'subject', label: 'Subject', default: 'body', presentation: 'tabs',
     options: [{ value: 'body', label: 'Part' }, { value: 'feature', label: 'Feature' }] },
   { type: 'pick', key: 'source_body', label: 'Part', transform: resolvePartPickRef, names: 'body',
     showWhen: (d) => d.subject !== 'feature', emptyText: '(pick the part to copy)' },
-  // The sources are FEATURE rows, not viewport picks: the chip shows the picked
-  // extrude/revolve/sweep/wrap/hole rows and the feature tree is the pick surface. Every
-  // source is reapplied at each grid instance, in the order the sources sit in
-  // the feature log; the earliest source's first produced body is the instance-0
-  // seed (the count includes it and the grid leaves it in place). The chip's own
-  // order is presentation only, because the kernel sorts by the log.
-  { type: 'pick', key: 'source_features', label: 'Source Features', multi: true,
+  // The sources are feature rows picked from the tree or from the geometry
+  // they made: every source is reapplied at each grid instance, in the order
+  // the sources sit in the feature log; the earliest source's first produced
+  // body is the instance-0 seed (the count includes it and the grid leaves it
+  // in place). The chip's own order is presentation only, because the kernel
+  // sorts by the log.
+  { type: 'pick', key: 'source_features', label: 'Source Features', multi: true, names: 'feature',
     addMutationType: 'add_pattern_source', addValueKey: 'sourceFeature',
     removeMutationType: 'remove_pattern_source',
-    validatePick: toolSourcePickRefusal,
+    validatePick: toolSourcePickRefusal('pattern'),
     showWhen: (d) => d.subject === 'feature',
     emptyText: '(pick one or more features; the earliest heads the seed)',
     hint: 'Repeated in feature-log order; the earliest source heads the seed slot.' },

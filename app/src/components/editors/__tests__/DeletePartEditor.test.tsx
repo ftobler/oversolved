@@ -4,6 +4,7 @@ import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { DELETE_PART_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { ToastProvider } from '@/contexts/ToastContext'
 import type { PartFeature, PartResult } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import { partMarkSelected } from '@/components/Geometry3D/constants'
@@ -187,15 +188,20 @@ describe('DeleteBodyEditor (via FeatureEditor)', () => {
     ])
   })
 
-  it('refuses a plane pick with the field message and adds nothing', () => {
+  it('refuses a plane pick with the field message as a toast and adds nothing', () => {
     const onMutation = vi.fn()
-    render(<FeatureEditor feature={makeFeature()} onMutation={onMutation} schema={DELETE_PART_SCHEMA} />)
+    render(
+      <ToastProvider>
+        <FeatureEditor feature={makeFeature()} onMutation={onMutation} schema={DELETE_PART_SCHEMA} />
+      </ToastProvider>,
+    )
     armChip()
     pick('@builtin_plane_top')
 
     expect(onMutation).not.toHaveBeenCalled()
-    expect(document.querySelector('.status-message')?.textContent ?? document.body.textContent)
+    expect(document.querySelector('[role="alert"]')?.textContent)
       .toContain('Pick refused: pick a face, edge or part')
+    expect(document.querySelector('.status-message')).toBeNull()
     // The field stays armed for valid geometry.
     expect(useSketchEditorStore.getState().activePickField).not.toBeNull()
   })

@@ -6,7 +6,6 @@ import { PickChip } from '@/components/sketch/PickChip'
 import { usePickField } from '@/hooks/usePickField'
 import { usePartEditorStore, pickLayerParts } from '@/stores/partEditorStore'
 import type { PickFieldWidgetProps } from './fieldTypes'
-import { StatusMessage } from '@/components/shared/StatusMessage'
 import { partsWantKey, identityWantKey, type PickBatch } from '@/utils/query/pickIntake'
 import { partPickLabel } from '@/utils/query/partPickLabel'
 
@@ -173,7 +172,6 @@ export function PickFieldWidget({
         failedValues={failedValues}
       />
       {field.hint !== undefined && <span className="feature-field-hint">{field.hint}</span>}
-      <StatusMessage mark={pickState.refusal} />
     </div>
   )
 }
