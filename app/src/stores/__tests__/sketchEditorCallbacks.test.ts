@@ -11,6 +11,7 @@ import {
 } from '@/stores/sketchEditorStore'
 import { sketchCallbacks } from '@/stores/sketchEditorCallbacks'
 import type { DialogState } from '@/stores/sketchEditorTypes'
+import { useEditorState } from '@/hooks/useEditorState'
 
 // Store plumbing registered by sketchEditorStore at module scope, not editor
 // session state: the dialog must keep working after an editor teardown.
@@ -19,6 +20,7 @@ const STORE_PORTS = new Set(['openDialog', 'closeDialog'])
 afterEach(() => {
   clearSketchCallbacks()
   useSketchUiStore.getState().resetTransientState()
+  useEditorState.setState({ editingFeatureId: null })
 })
 
 describe('clearSketchCallbacks', () => {
@@ -52,8 +54,9 @@ describe('clearSketchCallbacks', () => {
 
   it('leaves the dialog ports live so an editor teardown cannot break the value dialog', () => {
     clearSketchCallbacks()
+    useEditorState.setState({ editingFeatureId: 'sk1' })
     const dialog = { position: [0, 0], label: 'Distance', onConfirm: () => undefined } as DialogState
     expect(() => useSketchUiStore.getState().openDialog(dialog)).not.toThrow()
-    expect(useSketchUiStore.getState().pendingDialog).toEqual(dialog)
+    expect(useSketchUiStore.getState().pendingDialog).toEqual({ ...dialog, ownerFeatureId: 'sk1' })
   })
 })

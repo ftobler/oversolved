@@ -8,6 +8,8 @@
 import { create } from 'zustand'
 import type { DialogState } from './sketchEditorTypes'
 import { sketchCallbacks } from './sketchEditorCallbacks'
+import { editorState } from './editorState'
+import { setPendingDialogReader } from './sketchEditorHelpers'
 
 export interface SketchUiState {
   showConstraintTiles: boolean
@@ -35,7 +37,11 @@ export const useSketchUiStore = create<SketchUiState>((set) => ({
 
   setNgonSides: (n) => set({ ngonSides: Math.max(3, Math.min(64, Math.round(n) || 6)) }),
 
-  openDialog: (opts) => set({ pendingDialog: opts }),
+  // The dialog belongs to the edit it opens in: stamp the live editing id so
+  // the dialog shell can drop it if that edit ever closes (or switches) first.
+  openDialog: (opts) => set({
+    pendingDialog: { ...opts, ownerFeatureId: editorState.getState().editingFeatureId },
+  }),
   // Guarded so the editor-state gesture abort, which fires this on every
   // dimension cancel, does not mint a fresh state and notify with nothing open.
   closeDialog: () => set(s => s.pendingDialog === null ? s : { pendingDialog: null }),
@@ -48,6 +54,7 @@ export const useSketchUiStore = create<SketchUiState>((set) => ({
 // acyclic and means any test that imports this module finds the ports live.
 sketchCallbacks.openDialog = dialog => useSketchUiStore.getState().openDialog(dialog)
 sketchCallbacks.closeDialog = () => useSketchUiStore.getState().closeDialog()
+setPendingDialogReader(() => useSketchUiStore.getState().pendingDialog)
 
 // The editor-state store under its historical name. Selection, hover, the
 // active tool, draw state and the rollback/edit FSM live in editorState.ts;

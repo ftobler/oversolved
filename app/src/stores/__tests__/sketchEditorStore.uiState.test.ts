@@ -121,6 +121,35 @@ describe('sketchEditorStore', () => {
     })
   })
 
+  describe('openDialog owner', () => {
+    it('records the live editingFeatureId as the dialog owner', () => {
+      useEditorState.setState({ editingFeatureId: 'F1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Distance',
+        onConfirm: () => {},
+      })
+      expect(useSketchUiStore.getState().pendingDialog?.ownerFeatureId).toBe('F1')
+
+      useSketchUiStore.getState().closeDialog()
+      useEditorState.setState({ editingFeatureId: null })
+    })
+
+    it('the editor gate rejects a dialog whose owning edit has closed', () => {
+      useEditorState.setState({ editingFeatureId: 'F1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Distance',
+        onConfirm: () => {},
+      })
+      useEditorState.setState({ editingFeatureId: null })
+
+      expect(() => useSketchEditorStore.getState().setActiveTool(null))
+        .toThrow('[invariant] pendingDialog is owned by')
+      useSketchUiStore.getState().closeDialog()
+    })
+  })
+
   describe('entityKindMap', () => {
     it('defaults to empty', () => {
       expect(useSketchEditorStore.getState().entityKindMap).toEqual({})

@@ -238,7 +238,7 @@ describe('FeatureHandles pointer-down guard', () => {
 })
 
 describe('FeatureHandles double-click edit', () => {
-  it('opens the dialog with the raw stored value and feature label', () => {
+  it('opens the dialog with the raw stored value, feature label and edit owner', () => {
     render(<FeatureHandles />)
     act(() => seams.callbacks!.onDoubleClick(30, 40))
 
@@ -247,6 +247,7 @@ describe('FeatureHandles double-click edit', () => {
     expect(dialog!.label).toBe('Extrude distance')
     expect(dialog!.defaultValue).toBe('5')
     expect(dialog!.position).toEqual([30, 40])
+    expect(dialog!.ownerFeatureId).toBe('F1')
   })
 
   it('validates numbers and expressions, rejecting non-positive values', () => {

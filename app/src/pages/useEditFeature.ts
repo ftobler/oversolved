@@ -3,7 +3,7 @@ import type { PartFeature, PartDoc } from '@/types/cad'
 import { errorResult, type Result } from '@/session/result'
 import { editorState } from '@/stores/editorState'
 import { useEditorState } from '@/hooks/useEditorState'
-import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
 import { useSectionStore } from '@/stores/sectionStore'
 import { firstEmptyPickField } from '@/pages/firstPickField'
 import { endEditExitSolve } from '@/session/editExitSolve'
@@ -34,6 +34,7 @@ interface ResetOpts {
 export interface UseEditFeatureReturn {
   editingFeatureId: string | null
   editForcedVisible: Set<string>
+  dropEditDialog: () => void
   resetEditState: (opts?: ResetOpts) => void
   enterEditFeature: (featureId: string, suppressUndo?: boolean) => Result | undefined
   commitEditFeature: () => void
@@ -74,6 +75,19 @@ export function useEditFeature({
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
   const [editForcedVisible, setEditForcedVisible] = useState<Set<string>>(new Set())
 
+  // The value dialog belongs to the edit it was opened in. Every edit exit
+  // drops it and its placement bookkeeping before the session commit/cancel
+  // runs, in the undo teardown's order: clearPlacementState first so the commit
+  // cannot carry a half-open placement, then closeDialog. Never call the
+  // dialog's onCancel here: a placement cancel issues its own mutation, which
+  // must not land after (or race) the session commit. The placed dimension
+  // keeps the value it was created with; only the typed-but-unconfirmed number
+  // is dropped.
+  const dropEditDialog = useCallback(() => {
+    useSketchEditorStore.getState().clearPlacementState()
+    useSketchUiStore.getState().closeDialog()
+  }, [])
+
   // Everything an edit owns in the UI, dropped without touching the doc. Split
   // out of the exit path because undo/redo needs the same reset but brings its
   // own doc and its own single re-solve.
@@ -113,6 +127,7 @@ export function useEditFeature({
     if (feature.suppressed === true) return suppressedEditRefusal(feature)
     const activeEditingId = editorState.getState().editingFeatureId
     if (activeEditingId !== null && activeEditingId !== featureId) {
+      dropEditDialog()
       commitEditSession()
       // activePickField can already be targeting the feature we are about to
       // open below (plane-on-face arms it on the newly-created sketch before
@@ -147,7 +162,7 @@ export function useEditFeature({
       editorState.getState().setActivePickField({ featureId, ...firstEmpty })
     }
     requestSolve()
-  }, [features, builtInIds, startEditSession, commitEditSession, resetEditState, requestSolve])
+  }, [features, builtInIds, startEditSession, commitEditSession, resetEditState, requestSolve, dropEditDialog])
 
   const _exitEditCleanup = useCallback(() => {
     resetEditState()
@@ -155,17 +170,19 @@ export function useEditFeature({
   }, [resetEditState, requestSolve])
 
   const commitEditFeature = useCallback(() => {
+    dropEditDialog()
     commitEditSession()
     _exitEditCleanup()
-  }, [commitEditSession, _exitEditCleanup])
+  }, [dropEditDialog, commitEditSession, _exitEditCleanup])
 
   // Reset before cancelling: cancelEditSession re-solves the snapshot it
   // restores, and the edit-mode rollback/pick_boundary would truncate that
-  // payload to the edited feature.
+  // payload to the edited feature. The dialog drops first, ahead of the cancel.
   const cancelEditFeature = useCallback(() => {
+    dropEditDialog()
     resetEditState()
     cancelEditSession()
-  }, [cancelEditSession, resetEditState])
+  }, [dropEditDialog, cancelEditSession, resetEditState])
 
   const exitEditFeature = useCallback(() => {
     commitEditFeature()
@@ -192,6 +209,7 @@ export function useEditFeature({
   return {
     editingFeatureId,
     editForcedVisible,
+    dropEditDialog,
     resetEditState,
     enterEditFeature,
     commitEditFeature,

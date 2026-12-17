@@ -2,8 +2,19 @@
 // the dev/test invariant gate, claim pruning, and tool normalization. None of
 // these own state; they are here so the store module reads as actions.
 import type { ActiveTool } from '@/types/cad'
-import { validateSketchEditorState, repairSelectionState } from './stateInvariants'
+import { validatePendingDialogOwner, validateSketchEditorState, repairSelectionState } from './stateInvariants'
 import type { SketchEditorState } from './sketchEditorTypes'
+
+// The pending value dialog lives in the UI store, so the pure editor-state
+// gate reaches it through this reader, registered by sketchEditorStore at
+// module scope. Undefined means a headless store use with no UI store loaded.
+let readPendingDialog: (() => { ownerFeatureId?: string | null } | null) | undefined
+
+export function setPendingDialogReader(
+  reader: (() => { ownerFeatureId?: string | null } | null) | undefined,
+): void {
+  readPendingDialog = reader
+}
 
 /** Coordinate-wise equality for the small tuples the hover setters carry, so a
  *  freshly built tuple holding the same numbers counts as "unchanged". */
@@ -26,9 +37,25 @@ export function validateWithRepair(get: () => SketchEditorState, set: (p: Partia
     set(patches)
     const repaired = get()
     validateSketchEditorState(repaired)
+    validateDialogOwner(repaired)
   } else {
     validateSketchEditorState(state)
+    validateDialogOwner(state)
   }
+}
+
+// The dialog belongs to an open edit. A dialog opened with no editing id at
+// all is a headless fixture (store tests drive placements without an edit
+// session); any dialog with an owner must still match the live editing id, so
+// a leaked dialog from any exit path fails the next gate.
+function validateDialogOwner(state: SketchEditorState): void {
+  if (!readPendingDialog) return
+  const pendingDialog = readPendingDialog()
+  if (pendingDialog === null) return
+  const editingFeatureId
+    = (state as SketchEditorState & { editingFeatureId?: string | null }).editingFeatureId ?? null
+  if ((pendingDialog.ownerFeatureId ?? null) === null && editingFeatureId === null) return
+  validatePendingDialogOwner({ editingFeatureId, pendingDialog })
 }
 
 // A pickKey claim only means anything while its query is still selected. Chip

@@ -1,5 +1,6 @@
 import { useRef, useEffect, useLayoutEffect, useState } from 'react'
 import { useSketchUiStore } from '@/stores/sketchEditorStore'
+import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useWheelStep } from '@/components/editors/widgets/useWheelStep'
 import { UnitBox } from '@/components/editors/widgets/UnitLabel'
@@ -17,6 +18,11 @@ import '@/components/dialogs/ContextMenuDialog.css'
 export default function ContextMenuDialog() {
   const dialog = useSketchUiStore(s => s.pendingDialog)
   const closeDialog = useSketchUiStore(s => s.closeDialog)
+  const editingFeatureId = useEditorState(s => s.editingFeatureId)
+  // The dialog belongs to the edit that opened it. When the open edit changes
+  // or closes, hide it in the same render and drop it from the store so a later
+  // exit path cannot leave a confirmable dialog over the part.
+  const owned = dialog !== null && (dialog.ownerFeatureId ?? null) === editingFeatureId
   // A sketch dimension and a feature handle are lengths in the part's own unit,
   // so the box follows the document without the callers having to thread it.
   const lengthUnit = lengthUnitOf(usePartEditorStore(s => s.doc)?.length_unit)
@@ -59,7 +65,7 @@ export default function ContextMenuDialog() {
   // Measure the rendered row and clamp it before paint. jsdom reports a zero
   // rect, where the anchors already fit, so the raw anchor stands there.
   useLayoutEffect(() => {
-    if (!dialog) return
+    if (!dialog || !owned) return
     const element = rootRef.current
     if (!element) return
     const rect = element.getBoundingClientRect()
@@ -69,32 +75,42 @@ export default function ContextMenuDialog() {
       { width: window.innerWidth, height: window.innerHeight },
     )
     setPos(previous => (previous[0] === next[0] && previous[1] === next[1] ? previous : next))
-  }, [dialog])
+  }, [dialog, owned])
 
   useEffect(() => {
-    if (dialog) {
+    if (dialog !== null && !owned) closeDialog()
+  }, [dialog, owned, closeDialog])
+
+  useEffect(() => {
+    if (dialog && owned) {
       // Defer focus so the input is mounted and visible first
       requestAnimationFrame(() => {
         inputRef.current?.focus()
         inputRef.current?.select()
       })
     }
-  }, [dialog])
+  }, [dialog, owned])
 
   // Escape lives on the window rather than on the input: cancel_draw stands down
   // while this dialog is up (see commandEntries), so an input-only handler would
   // leave Escape completely inert once focus moved to one of the buttons.
   useEffect(() => {
-    if (!dialog) return
+    if (!dialog || !owned) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.preventDefault()
+      // Re-check the live owner: an exit may have landed since this render, in
+      // which case Escape drops the dialog without running a placement cancel.
+      if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+        closeDialog()
+        return
+      }
       dialog.onCancel?.()
       closeDialog()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [dialog, closeDialog])
+  }, [dialog, owned, closeDialog])
 
   // The claim is what stands the document-level commands down, not just Escape.
   // Focus rests on the number input, which dispatchKey already ignores, so the
@@ -102,13 +118,19 @@ export default function ContextMenuDialog() {
   // the document undo, which committed the pending work, tore the editor state
   // down and nulled this dialog, discarding the typed value with no message.
   useEffect(() => {
-    if (!dialog) return
+    if (!dialog || !owned) return
     return acquireModalEscape()
-  }, [dialog])
+  }, [dialog, owned])
 
-  if (!dialog) return null
+  if (!dialog || !owned) return null
 
   const handleConfirm = () => {
+    // Re-check the live owner: a click that races an edit exit must not write a
+    // mutation outside the closed edit session.
+    if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+      closeDialog()
+      return
+    }
     const value = inputRef.current?.value ?? ''
     // A read-only box shows a measurement, not an authored value: there is
     // nothing to validate, and a measured zero (an angle) is legal.
@@ -176,6 +198,12 @@ export default function ContextMenuDialog() {
             checked={toggleValue}
             disabled={dialog.toggle.locked}
             onChange={(next) => {
+              // The toggle writes a mutation (set_constraint_driven), so a
+              // click racing an edit exit must stand down like confirm does.
+              if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+                closeDialog()
+                return
+              }
               // A refused un-drive leaves the switch where it was: the value
               // box stays read-only and the user sees why through the hint.
               if (dialog.toggle!.onChange?.(next) === false) return
@@ -191,12 +219,30 @@ export default function ContextMenuDialog() {
         </label>
       )}
       <button className="feature-ok-btn" onClick={handleConfirm} title="OK"><Icon src={okIcon} label="OK" /></button>
-      <button className="feature-cancel-btn" onClick={() => { dialog.onCancel?.(); closeDialog() }} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
+      <button
+        className="feature-cancel-btn"
+        onClick={() => {
+          if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+            closeDialog()
+            return
+          }
+          dialog.onCancel?.()
+          closeDialog()
+        }}
+        title="Cancel"
+      ><Icon src={cancelIcon} label="Cancel" /></button>
       {dialog.extraAction && (
         <button
           type="button"
           className="feature-neutral-btn feature-neutral-btn--text context-menu-btn-extra"
-          onClick={() => { dialog.extraAction!.onClick(); closeDialog() }}
+          onClick={() => {
+            if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+              closeDialog()
+              return
+            }
+            dialog.extraAction!.onClick()
+            closeDialog()
+          }}
         >
           {dialog.extraAction.label}
         </button>

@@ -25,6 +25,10 @@ export interface DialogState {
   position: [number, number]
   label: string
   defaultValue?: string
+  // The feature edit that owned the editor when the dialog opened, stamped by
+  // the UI store's openDialog from editorState.editingFeatureId. The dialog
+  // belongs to that edit and drops when the open edit no longer matches it.
+  ownerFeatureId?: string | null
   // What the value measures, so the unit sits in the box and the accessible
   // name says it. Omitted for a compound entry (the pattern's "count pitch"),
   // which measures two different things.

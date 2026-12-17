@@ -322,6 +322,26 @@ export function repairSelectionState(state: SelectionInvariantState): Partial<Se
   return Object.keys(patches).length > 0 ? patches : null
 }
 
+export interface PendingDialogOwnerState {
+  editingFeatureId: string | null
+  pendingDialog: { ownerFeatureId?: string | null } | null
+}
+
+// A pending value dialog belongs to the feature edit it opened in, so every
+// open dialog must name the live editingFeatureId as its owner. The dialog
+// shell enforces this live by closing a mismatch; this pure rule pins the
+// invariant beside the other sketch editor checks.
+export function validatePendingDialogOwner(state: PendingDialogOwnerState): void {
+  if (state.pendingDialog === null) return
+  const owner = state.pendingDialog.ownerFeatureId ?? null
+  if (owner === null || state.editingFeatureId === null || owner !== state.editingFeatureId) {
+    failLoud(
+      `[invariant] pendingDialog is owned by '${String(owner)}' `
+      + `but editingFeatureId is '${String(state.editingFeatureId)}'`,
+    )
+  }
+}
+
 export interface SketchEditorInvariantState extends SelectionInvariantState {
   activeTool: string | null
   dimensionPicks: unknown[]
@@ -330,7 +350,8 @@ export interface SketchEditorInvariantState extends SelectionInvariantState {
   drawHover: unknown
   // The pending value dialog stays in the UI store (sketchEditorStore); the
   // editor-state store no longer carries it, and no invariant reads it, so the
-  // field is optional and absent on the state the gates now validate.
+  // field is optional and absent on the state the gates now validate. Its
+  // owner rule lives in validatePendingDialogOwner.
   pendingDialog?: unknown
   modeStack: readonly string[]
   // Drag-tool transient state. Only the (effective) drag tool may carry a live
