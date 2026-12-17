@@ -13,6 +13,22 @@
 # is the timeout in seconds. If the wait timeout is reached, the gate is refused.
 #
 # Returns 0 if the gate may start, 1 if it should be refused.
+#
+# Tests override two seams after sourcing this file: load_gate_avg supplies
+# the load reading and load_gate_sleep performs the wait between polls.
+
+# The 1-minute load average, empty when it cannot be read. Its own function
+# so tests can substitute a fixed load after sourcing this file.
+load_gate_avg() {
+  cut -d' ' -f1 /proc/loadavg 2>/dev/null
+}
+
+# Wait between polls. Its own function so tests can replace the wait after
+# sourcing this file without changing the poll arithmetic.
+load_gate_sleep() {
+  sleep "$1"
+}
+
 load_check() {
   local threshold="${OVERSOLVED_MAX_LOAD:-}"
 
@@ -45,7 +61,7 @@ load_check() {
   # Poll until load drops below threshold or timeout is reached
   while true; do
     local load
-    load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null)
+    load=$(load_gate_avg)
 
     # No readable load (missing /proc, unreadable): never block a gate on it.
     [ -n "$load" ] || return 0
@@ -80,7 +96,7 @@ load_check() {
     else
       echo "waiting for load to drop: $load >= $threshold (waited ${waited}s)..." >&2
     fi
-    sleep "$poll_interval"
+    load_gate_sleep "$poll_interval"
     waited=$((waited + poll_interval))
   done
 }
