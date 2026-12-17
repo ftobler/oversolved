@@ -986,10 +986,11 @@ fn add_split(doc: &mut Value, payload: &Bag) {
         "plane".to_string(),
         or_default(payload, "plane", Value::String(String::new())),
     );
+    // A new split keeps both sides unless the payload names one.
     split.insert(
         "keep".to_string(),
         keep.cloned()
-            .unwrap_or_else(|| Value::String("above".to_string())),
+            .unwrap_or_else(|| Value::String("both".to_string())),
     );
     push_def(doc, payload, "split", "Split", split);
 }

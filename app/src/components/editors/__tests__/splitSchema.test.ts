@@ -15,7 +15,7 @@ describe('SPLIT_SCHEMA', () => {
   it('is registered with its sub-key, defaults and field order', () => {
     expect(EDITOR_SCHEMAS.split).toBe(SPLIT_SCHEMA)
     expect(SPLIT_SCHEMA.subKey).toBe('split')
-    expect(SPLIT_SCHEMA.defaults).toEqual({ bodies: [], plane: '', keep: 'above' })
+    expect(SPLIT_SCHEMA.defaults).toEqual({ bodies: [], plane: '', keep: 'both' })
     expect(SPLIT_SCHEMA.fields.map(f => f.key)).toEqual(['bodies', 'plane', 'keep'])
   })
 
@@ -45,10 +45,11 @@ describe('SPLIT_SCHEMA', () => {
     expect(validate('@sk1/l1')).toBe('pick a plane or a flat face, not a sketch entity')
   })
 
-  it('names the three keep sides', () => {
+  it('defaults keep to both and names the three sides without the normal-side note', () => {
     const keep = SPLIT_SCHEMA.fields.find(f => f.type === 'select' && f.key === 'keep')
     if (!keep || keep.type !== 'select') throw new Error('no keep select')
     expect(keep.options.map(o => o.value)).toEqual(['above', 'below', 'both'])
-    expect(keep.default).toBe('above')
+    expect(keep.options.map(o => o.label)).toEqual(['Above', 'Below', 'Both'])
+    expect(keep.default).toBe('both')
   })
 })

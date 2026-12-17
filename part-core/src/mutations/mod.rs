@@ -1328,7 +1328,7 @@ pub enum PartMutation {
     },
     /// Remove a mirror source by index.
     RemoveMirrorSource { feature_id: String, index: Lenient },
-    /// Add a split feature, optionally with its parts, plane and kept side.
+    /// Add a split feature, optionally with its parts, plane and kept side (defaults to both).
     AddSplit {
         feature_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

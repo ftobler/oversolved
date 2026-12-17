@@ -620,7 +620,7 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
 export const SPLIT_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_split',
   subKey: 'split',
-  defaults: { bodies: [], plane: '', keep: 'above' },
+  defaults: { bodies: [], plane: '', keep: 'both' },
   fields: [
     // Plural, and without a `transform:` coercion for the same reason
     // TRANSFORM_SCHEMA's field has none: `@ex1` here means every body that
@@ -631,9 +631,9 @@ export const SPLIT_SCHEMA: FeatureEditorSchema = {
       emptyText: '(pick one or more parts)' },
     { type: 'pick', key: 'plane', label: 'Split Plane', transform: stripSelectionWrapper,
       validatePick: planePickRefusal },
-    { type: 'select', key: 'keep', label: 'Keep', default: 'above',
+    { type: 'select', key: 'keep', label: 'Keep', default: 'both',
       options: [
-        { value: 'above', label: 'Above (normal side)' },
+        { value: 'above', label: 'Above' },
         { value: 'below', label: 'Below' },
         { value: 'both', label: 'Both' },
       ] },

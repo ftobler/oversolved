@@ -215,6 +215,15 @@ describe.skipIf(!oc || !solveBytes)('solveSplit through the builder (real OCC + 
     }
   })
 
+  it('a split with no keep key still reads as above for a legacy or hand-written document', () => {
+    const r = h.run(blockSpec(split('sp1', ['@ex1'], '@pl1')))
+    expect(h.res(r, 'sp1').status).toBe('ok')
+    expect(h.res(r, 'sp1').body_ids).toEqual(['body_ex1'])
+    expect(h.res(r, 'sp1').operation).toBe('above')
+    expect(volumeAt(r, 'sp1', 'body_ex1')).toBeCloseTo(500, 6)
+    expect(bboxAt(r, 'sp1', 'body_ex1').min[1]).toBeCloseTo(5, 6)
+  })
+
   it('keeps the below half', () => {
     const r = h.run(blockSpec(split('sp1', ['@ex1'], '@pl1', 'below')))
     expect(h.res(r, 'sp1').status).toBe('ok')

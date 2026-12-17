@@ -73,6 +73,7 @@ interface SplitPlan {
 
 function keepOf(cfg: Partial<SplitFeatureDef>): SplitKeep {
   const raw = cfg.keep
+  // Saved documents store keep; an absent one in a legacy or hand-written document stays above.
   if (raw === undefined || raw === null) return 'above'
   if (typeof raw === 'string' && (KEEP_VALUES as readonly string[]).includes(raw)) return raw as SplitKeep
   throw new Error(

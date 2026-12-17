@@ -26,6 +26,12 @@ describe('the split mutation catalog', () => {
     }
   })
 
+  it('states that add_split defaults to both', () => {
+    const add = mutationInfoOf('add_split')
+    expect(add.note).toContain('Omitting `keep` defaults to `both`')
+    expect(add.fields.keep.note).toContain('defaults to both when absent')
+  })
+
   it('publishes split in the part-document schema', () => {
     expect(PART_DOC_SCHEMA_JSON).toContain('"split"')
     expect(PART_DOC_SCHEMA_JSON).toContain('"above"')
