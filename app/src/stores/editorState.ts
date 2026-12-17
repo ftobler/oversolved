@@ -228,6 +228,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
   drawPoints: [],
   drawHover: null,
   drawSnapRefs: [],
+  drawConstruction: false,
   dimensionPicks: [],
   pendingBrepProjectionIds: [],
   pendingPlacementConstraintId: null,
@@ -318,6 +319,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       activeFeatureId: null,
       modeStack: [],
       activePickField: null,
+      drawConstruction: false,
     })
   },
 
@@ -485,6 +487,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
 
   setActiveTool: (tool) => {
     const prevTool = get().activeTool
+    const previousDrawConstruction = get().drawConstruction
 
     // Switching tools abandons any in-flight dimension placement: the
     // projections and the inserted constraint were scratch work for that
@@ -507,12 +510,20 @@ export const editorState = createStore<EditorState>((set, get) => ({
     const cur = get()
     const keepsPickField = tool !== null && cur.activePickField !== null && !isDrawingTool(tool) && !getToolPickConfig(tool).clearsSelectionOnEnter
 
+    const nextTool = keepsPickField ? cur.activeTool : tool
+    // Draw mode survives a move between draw tools, and dies the moment no
+    // draw tool is armed. It is never part of the document, so it cannot ride
+    // undo; the same arm/reset boundary covers every other tool switch.
+    const keepDrawConstruction = previousDrawConstruction
+      && prevTool !== null && isDrawingTool(prevTool)
+      && nextTool !== null && isDrawingTool(nextTool)
     set(state => {
       const updates: Record<string, unknown> = {
-        activeTool: keepsPickField ? cur.activeTool : tool,
+        activeTool: nextTool,
         drawPoints: [],
         drawHover: null,
         drawSnapRefs: [],
+        drawConstruction: keepDrawConstruction,
       }
       // Reset leftover dimension placement state on every tool switch so the
       // first click in any tool starts a fresh gesture.
@@ -640,7 +651,10 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
     set(state => {
       if (state.activeFeatureId !== null && id === null) {
-        return { activeFeatureId: id, activeTool: null, drawPoints: [], drawHover: null, drawSnapRefs: [], activeOriginLocal: [0, 0] }
+        return {
+          activeFeatureId: id, activeTool: null, drawPoints: [], drawHover: null, drawSnapRefs: [],
+          drawConstruction: false, activeOriginLocal: [0, 0],
+        }
       }
       return { activeFeatureId: id }
     })
@@ -1076,6 +1090,12 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
   },
 
+  toggleDrawConstruction: () => set(s => (
+    s.activeTool !== null && isDrawingTool(s.activeTool)
+      ? { drawConstruction: !s.drawConstruction }
+      : s
+  )),
+
   addDrawPoint: (pt) => set(s => ({ drawPoints: [...s.drawPoints, pt] })),
   setDrawPoints: (pts) => set({ drawPoints: pts }),
   setDrawHover: (pt) => set({ drawHover: pt }),
@@ -1088,11 +1108,12 @@ export const editorState = createStore<EditorState>((set, get) => ({
   },
 
   finishDraw: () => {
-    const { activeTool, activeFeatureId, drawPoints, drawSnapRefs } = get()
+    const { activeTool, activeFeatureId, drawPoints, drawSnapRefs, drawConstruction } = get()
     if (!activeTool || !activeFeatureId) return false
     const result = computeDrawFinish(
       activeTool, drawPoints, drawSnapRefs, activeFeatureId, () => randomId(12),
       { recorded: sketchCallbacks.getProjectedSources?.(activeFeatureId) ?? undefined },
+      drawConstruction,
     )
     // The same commit path a click-built gesture takes: one undo batch, the
     // buffer reset, and the tool's own arming policy.

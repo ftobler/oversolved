@@ -36,8 +36,12 @@ export function applyAddRect(
   p1Ref?: string | null,
   entityIds?: readonly string[],
   dimensions?: boolean,
+  construction?: boolean,
 ): void {
-  applySugar(doc, { type: 'add_rect', featureId, p0, p1, p0Ref, p1Ref, entityIds, dimensions })
+  applySugar(doc, {
+    type: 'add_rect', featureId, p0, p1, p0Ref, p1Ref, entityIds, dimensions,
+    ...(construction === true ? { construction: true } : {}),
+  })
 }
 
 export function applyAddCenterRect(
@@ -49,9 +53,11 @@ export function applyAddCenterRect(
   cornerRef?: string | null,
   entityIds?: readonly string[],
   dimensions?: boolean,
+  construction?: boolean,
 ): void {
   applySugar(doc, {
     type: 'add_center_rect', featureId, center, corner, centerRef, cornerRef, entityIds, dimensions,
+    ...(construction === true ? { construction: true } : {}),
   })
 }
 
@@ -70,9 +76,11 @@ export function applyAddNgon(
   centerRef?: string | null,
   entityIds?: readonly string[],
   dimensions?: boolean,
+  construction?: boolean,
 ): void {
   applySugar(doc, {
     type: 'add_ngon', featureId, center, corner, sides, centerRef, cornerRef, entityIds, dimensions,
+    ...(construction === true ? { construction: true } : {}),
   })
 }
 
@@ -107,8 +115,12 @@ export function applyAddThreePointArc(
   startRef?: string | null,
   endRef?: string | null,
   entityId?: string,
+  construction?: boolean,
 ): void {
-  applySugar(doc, { type: 'add_three_point_arc', featureId, start, through, end, startRef, endRef, entityId })
+  applySugar(doc, {
+    type: 'add_three_point_arc', featureId, start, through, end, startRef, endRef, entityId,
+    ...(construction === true ? { construction: true } : {}),
+  })
 }
 
 /** The offset side plan the reducer cannot compute itself: each source's seed

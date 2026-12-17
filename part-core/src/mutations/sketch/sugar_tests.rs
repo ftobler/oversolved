@@ -98,6 +98,7 @@ fn rect<'a>(a: [f64; 2], b: [f64; 2]) -> RectAdd<'a> {
         b_ref: None,
         entity_ids: None,
         dimensions: false,
+        construction: false,
     }
 }
 
@@ -256,6 +257,7 @@ fn ngon<'a>(sides: f64) -> NgonAdd<'a> {
         corner_ref: None,
         entity_ids: None,
         dimensions: false,
+        construction: false,
     }
 }
 
@@ -335,6 +337,7 @@ fn arc<'a>(start: [f64; 2], through: [f64; 2], end: [f64; 2]) -> ThreePointArcAd
         start_ref: None,
         end_ref: None,
         entity_id: Some("a1"),
+        construction: false,
     }
 }
 

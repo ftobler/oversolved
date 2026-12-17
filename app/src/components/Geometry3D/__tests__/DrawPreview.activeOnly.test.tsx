@@ -29,6 +29,7 @@ describe('DrawPreview active-feature guard', () => {
     activeTool: 'line',
     drawPoints: [[0, 0]],
     drawHover: [10, 0],
+    drawConstruction: false,
     alignmentSnapPoint: null,
     alignmentSnapKind: null,
   })
@@ -70,6 +71,15 @@ describe('DrawPreview active-feature guard', () => {
     const { queryAllByTestId } = render(<DrawPreview featureId="S2" activeFeatureId="S2" />)
     // One dot for the placed point, one for the live cursor.
     expect(queryAllByTestId('preview-dot')).toHaveLength(2)
+  })
+
+  it('draws the preview in the construction style while draw mode is on', () => {
+    useEditorState.setState({ drawConstruction: true })
+    const { queryByTestId } = render(<DrawPreview featureId="S2" activeFeatureId="S2" />)
+    expect(queryByTestId('preview-line')).toBeNull()
+    expect(queryByTestId('preview-dashed')).not.toBeNull()
+
+    useEditorState.setState({ drawConstruction: false })
   })
 
   it('draws the alignment guide only when an alignment snap is live', () => {

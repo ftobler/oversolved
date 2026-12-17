@@ -60,6 +60,7 @@ export function deactivateTool(
     drawPoints: [],
     drawHover: null,
     drawSnapRefs: [],
+    drawConstruction: false,
     dimensionPicks: [],
     dimensionCursorWorld: null,
     splitPreview: null,

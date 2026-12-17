@@ -127,6 +127,7 @@ beforeEach(() => {
     activeFeatureId: 'S1',
     drawPoints: [],
     drawHover: null,
+    drawConstruction: false,
     dimensionPicks: [],
     dimensionCursorWorld: null,
     hoveredSelectionId: null,
@@ -581,6 +582,36 @@ describe('DrawPlane commit click', () => {
       // The chain's start follows the segment before it, not a lost hover.
       expect(add.snapVertexId).toBe('vertex:S1:B:start')
     }
+  })
+
+  it('forwards drawConstruction from the store into the tool context', () => {
+    toolRegistry.register(createDrawingTool({ entityKind: 'line', paramCount: 4 }))
+    const onMutation = vi.fn()
+    setSketchCallback('onMutation', onMutation)
+    useEditorState.setState({
+      activeTool: 'line',
+      drawPoints: [[0, 0]],
+      drawSnapRefs: [null],
+      drawConstruction: true,
+      hoveredVertexId: null,
+      hoveredVertexPosition: null,
+      hoveredSnapKind: null,
+      hoveredSelectionId: null,
+    })
+    const { container } = render(
+      <DrawPlane featureId="S1" activeFeatureId="S1" sketchGroupRef={groupRef} />,
+    )
+    const mesh = container.querySelector('mesh')!
+
+    act(() => {
+      pick.hit = null
+      proj.point = { x: 5, y: 0, z: 0 }
+      mesh.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100, bubbles: true, button: 0 }))
+    })
+
+    expect(onMutation).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'add_entity', kind: 'line', construction: true,
+    }))
   })
 
   it('commits a face sketch point in the face frame, not Front', () => {

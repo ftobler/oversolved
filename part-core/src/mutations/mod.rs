@@ -1586,6 +1586,9 @@ pub enum PartMutation {
         entity_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dimensions: Option<bool>,
+        /// Create the entity as construction geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tangents: Option<[Option<[f64; 2]>; 2]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1682,6 +1685,9 @@ pub enum PartMutation {
         constraint_kind: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entity_id: Option<String>,
+        /// Create the entity as construction geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tangents: Option<[Option<[f64; 2]>; 2]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1834,6 +1840,9 @@ pub enum PartMutation {
         p1_ref: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dimensions: Option<bool>,
+        /// Create every added entity as construction geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entity_ids: Option<Vec<String>>,
     },
@@ -1848,6 +1857,9 @@ pub enum PartMutation {
         corner_ref: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dimensions: Option<bool>,
+        /// Create every added entity as construction geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entity_ids: Option<Vec<String>>,
     },
@@ -1863,6 +1875,9 @@ pub enum PartMutation {
         corner_ref: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dimensions: Option<bool>,
+        /// Create every added entity as construction geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entity_ids: Option<Vec<String>>,
     },
@@ -1876,6 +1891,9 @@ pub enum PartMutation {
         start_ref: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end_ref: Option<String>,
+        /// Create the arc as construction geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        construction: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         entity_id: Option<String>,
     },
@@ -2113,24 +2131,33 @@ impl PartMutation {
                 params,
                 entity_id,
                 dimensions,
+                construction,
                 tangents,
                 tangent_scale,
             } => {
+                let construction = *construction == Some(true);
                 if kind == "fit_spline" {
                     let added = sketch::fit_spline::add_fit_spline(
                         doc,
                         feature_id,
                         params,
                         entity_id.as_deref(),
+                        construction,
                         *tangents,
                         *tangent_scale,
                         mint,
                     );
                     return Ok(added.map_or(Value::Null, Value::from));
                 }
-                let Some(eid) =
-                    sketch::add_entity(doc, feature_id, kind, params, entity_id.as_deref(), mint)
-                else {
+                let Some(eid) = sketch::add_entity(
+                    doc,
+                    feature_id,
+                    kind,
+                    params,
+                    entity_id.as_deref(),
+                    construction,
+                    mint,
+                ) else {
                     return Ok(Value::Null);
                 };
                 // The size is the one DOF a single entity author can close
@@ -2191,6 +2218,7 @@ impl PartMutation {
                 snap_entity_ref,
                 constraint_kind,
                 entity_id,
+                construction,
                 tangents,
                 tangent_scale,
             } => {
@@ -2208,6 +2236,7 @@ impl PartMutation {
                     snap_entity_ref: snap_entity_ref.as_deref(),
                     constraint_kind,
                     entity_id: entity_id.as_deref(),
+                    construction: *construction == Some(true),
                     tangents: *tangents,
                     tangent_scale: *tangent_scale,
                 };
@@ -2406,6 +2435,7 @@ impl PartMutation {
                 p0_ref,
                 p1_ref,
                 dimensions,
+                construction,
                 entity_ids,
             } => sugar_report(ctx, mint, |env| {
                 let add = sketch::sugar::RectAdd {
@@ -2415,6 +2445,7 @@ impl PartMutation {
                     b_ref: p1_ref.as_deref(),
                     entity_ids: entity_ids.as_deref(),
                     dimensions: *dimensions == Some(true),
+                    construction: *construction == Some(true),
                 };
                 sketch::sugar::add_rect(doc, feature_id, &add, env)
             }),
@@ -2425,6 +2456,7 @@ impl PartMutation {
                 center_ref,
                 corner_ref,
                 dimensions,
+                construction,
                 entity_ids,
             } => sugar_report(ctx, mint, |env| {
                 let add = sketch::sugar::RectAdd {
@@ -2434,6 +2466,7 @@ impl PartMutation {
                     b_ref: corner_ref.as_deref(),
                     entity_ids: entity_ids.as_deref(),
                     dimensions: *dimensions == Some(true),
+                    construction: *construction == Some(true),
                 };
                 sketch::sugar::add_center_rect(doc, feature_id, &add, env)
             }),
@@ -2445,6 +2478,7 @@ impl PartMutation {
                 center_ref,
                 corner_ref,
                 dimensions,
+                construction,
                 entity_ids,
             } => sugar_report(ctx, mint, |env| {
                 let add = sketch::sugar::NgonAdd {
@@ -2455,6 +2489,7 @@ impl PartMutation {
                     corner_ref: corner_ref.as_deref(),
                     entity_ids: entity_ids.as_deref(),
                     dimensions: *dimensions == Some(true),
+                    construction: *construction == Some(true),
                 };
                 sketch::sugar::add_ngon(doc, feature_id, &add, env)
             }),
@@ -2466,6 +2501,7 @@ impl PartMutation {
                 start_ref,
                 end_ref,
                 entity_id,
+                construction,
             } => sugar_report(ctx, mint, |env| {
                 let add = sketch::sugar::ThreePointArcAdd {
                     start: *start,
@@ -2474,6 +2510,7 @@ impl PartMutation {
                     start_ref: start_ref.as_deref(),
                     end_ref: end_ref.as_deref(),
                     entity_id: entity_id.as_deref(),
+                    construction: *construction == Some(true),
                 };
                 sketch::sugar::add_three_point_arc(doc, feature_id, &add, env)
             }),

@@ -28,6 +28,7 @@ function defaultState(): SketchEditorInvariantState {
     activePickField: null,
     drawPoints: [],
     drawHover: null,
+    drawConstruction: false,
     pendingDialog: null,
     modeStack: [],
     drag: null,
@@ -619,6 +620,18 @@ describe('validateSketchEditorState', () => {
     it('throws when drawHover is set but activeTool is not a drawing tool', () => {
       const state = { ...defaultState(), drawHover: [3, 4], activeTool: 'drag' }
       expect(() => validateSketchEditorState(state)).toThrow('[invariant] drawHover')
+    })
+
+    it('throws when drawConstruction is set but activeTool is not a drawing tool', () => {
+      const state = { ...defaultState(), drawConstruction: true, activeTool: null }
+      expect(() => validateSketchEditorState(state)).toThrow('[invariant] drawConstruction')
+      expect(() => validateSketchEditorState({ ...defaultState(), drawConstruction: true, ...withTool('trim') }))
+        .toThrow('[invariant] drawConstruction')
+    })
+
+    it('passes when drawConstruction is set while a drawing tool is armed', () => {
+      const state = { ...defaultState(), drawConstruction: true, ...withTool('line') }
+      expect(() => validateSketchEditorState(state)).not.toThrow()
     })
 
     for (const tool of DRAWING_TOOLS()) {

@@ -46,11 +46,13 @@ export function finishFitSplineMutations(
   points: readonly [number, number][],
   refs: readonly (string | null)[],
   newEntityIdFn: () => string,
+  construction = false,
 ): DrawClickResult {
   const fitId = newEntityIdFn()
   const params = points.flatMap(p => [p[0], p[1]])
   const mutations: Mutation[] = [
-    { type: 'add_entity', featureId, kind: 'fit_spline', params, entityId: fitId },
+    { type: 'add_entity', featureId, kind: 'fit_spline', params, entityId: fitId,
+      ...(construction ? { construction: true } : {}) },
   ]
   refs.forEach((ref, i) => {
     if (!ref) return
@@ -103,6 +105,7 @@ export function computeDrawFinish(
   featureId: string,
   newEntityIdFn: () => string,
   projection?: DrawProjectionContext,
+  construction = false,
 ): DrawClickResult {
   const nothing: DrawClickResult = { mutations: [], nextDrawPoints: null, nextDrawSnap: null, gestureComplete: false }
   if (tool !== 'fit_spline') return nothing
@@ -112,7 +115,7 @@ export function computeDrawFinish(
   // on the pointer path (which appends the repeated seam point) and clears the
   // buffer, so a staged gesture can never end on its own start. A buffer that
   // happens to carry one is committed as authored.
-  const result = finishFitSplineMutations(featureId, points, refs, newEntityIdFn)
+  const result = finishFitSplineMutations(featureId, points, refs, newEntityIdFn, construction)
   if (projection === undefined || result.mutations.length === 0) return result
   return {
     ...result,

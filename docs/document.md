@@ -690,7 +690,8 @@ is refused with the extrude-cut alternative. Construction
 geometry is reference only and is skipped by a whole-sketch pick: an n-gon's
 circumcircle, or a point an author flags construction. Line endpoints
 are not drill sites, while `add_center_rect`'s helper centre point is an
-ordinary point entity and does drill. A pick that names one point
+ordinary point entity and does drill unless the add passes
+`construction: true`, which flags it construction too. A pick that names one point
 (`entity:<sk>:<eid>`, `vertex:<sk>:<eid>:<sub>`, or a single-entity area query)
 drills only that one; a line, arc or spline names no drill site and is refused
 by name, and so is a construction point named on its own.

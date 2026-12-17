@@ -261,12 +261,71 @@ describe('mutationHandlers forward sketch mutations', () => {
     const beforeCentre = new Set(sketch1(doc).entities!.map(e => e.id))
     mutationHandlers.add_center_rect(doc, { type: 'add_center_rect', featureId: 'S1', center: [0, 0], corner: [2, 2] })
     const centre = sketch1(doc).entities!.find(e => e.kind === 'point' && !beforeCentre.has(e.id))
-    // The helper centre point is an ordinary point with no construction flag,
-    // so a whole-sketch hole drills one bore at the rectangle's centre.
+    // Without the construction option the helper centre point is an ordinary
+    // point with no construction flag, so a whole-sketch hole drills one bore
+    // at the rectangle's centre.
     expect(centre).toBeDefined()
     expect(centre!.construction).toBeUndefined()
     mutationHandlers.add_ngon(doc, { type: 'add_ngon', featureId: 'S1', center: [0, 0], corner: [3, 0], sides: 6 })
     expect(sketch1(doc).entities!.length).toBeGreaterThan(n0)
+  })
+
+  it('construction on the draw adds stores the flag on every created entity', () => {
+    const entity = () => sketchDoc()
+    const added = (doc: ReturnType<typeof sketchDoc>, before: number) =>
+      sketch1(doc).entities!.slice(before)
+
+    const lineDoc = entity()
+    const lineBefore = sketch1(lineDoc).entities!.length
+    mutationHandlers.add_entity(lineDoc, {
+      type: 'add_entity', featureId: 'S1', kind: 'line', params: [0, 0, 5, 0], construction: true,
+    })
+    expect(added(lineDoc, lineBefore)).toEqual([
+      expect.objectContaining({ kind: 'line', construction: true }),
+    ])
+
+    const snappedDoc = entity()
+    const snappedBefore = sketch1(snappedDoc).entities!.length
+    mutationHandlers.add_entity_with_constraint(snappedDoc, {
+      type: 'add_entity_with_constraint', featureId: 'S1', kind: 'line', params: [0, 0, 5, 5],
+      vertexKey: 'start', constraintKind: 'coincident', snapVertexId: 'vertex:S1:l1:end',
+      entityId: 'wc', construction: true,
+    })
+    expect(added(snappedDoc, snappedBefore)).toEqual([expect.objectContaining({ construction: true })])
+
+    const rectDoc = entity()
+    const rectBefore = sketch1(rectDoc).entities!.length
+    mutationHandlers.add_rect(rectDoc, {
+      type: 'add_rect', featureId: 'S1', p0: [0, 0], p1: [4, 4], construction: true,
+    })
+    expect(added(rectDoc, rectBefore)).toHaveLength(4)
+    expect(added(rectDoc, rectBefore).every(row => row.construction === true)).toBe(true)
+
+    const centerDoc = entity()
+    const centerBefore = sketch1(centerDoc).entities!.length
+    mutationHandlers.add_center_rect(centerDoc, {
+      type: 'add_center_rect', featureId: 'S1', center: [0, 0], corner: [2, 2], construction: true,
+    })
+    expect(added(centerDoc, centerBefore)).toHaveLength(5)
+    expect(added(centerDoc, centerBefore).every(row => row.construction === true)).toBe(true)
+
+    const ngonDoc = entity()
+    const ngonBefore = sketch1(ngonDoc).entities!.length
+    mutationHandlers.add_ngon(ngonDoc, {
+      type: 'add_ngon', featureId: 'S1', center: [0, 0], corner: [3, 0], sides: 6, construction: true,
+    })
+    expect(added(ngonDoc, ngonBefore)).toHaveLength(7)
+    expect(added(ngonDoc, ngonBefore).every(row => row.construction === true)).toBe(true)
+
+    const arcDoc = entity()
+    const arcBefore = sketch1(arcDoc).entities!.length
+    mutationHandlers.add_three_point_arc(arcDoc, {
+      type: 'add_three_point_arc', featureId: 'S1',
+      start: [0, 1], through: [1, 1.5], end: [2, 1], construction: true,
+    })
+    expect(added(arcDoc, arcBefore)).toEqual([
+      expect.objectContaining({ kind: 'arc', construction: true }),
+    ])
   })
 
   it('apply_offset clones the source entities', () => {

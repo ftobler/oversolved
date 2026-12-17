@@ -126,6 +126,7 @@ fn a_fit_spline_added_under_a_taken_id_leaves_the_older_row_alone() {
         "s1",
         &[0.0, 0.0, 5.0, 0.0],
         Some("sp"),
+        false,
         None,
         None,
         &mut mint,

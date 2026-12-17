@@ -373,7 +373,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `start_dimension` | Dimension | `d` | no | drawing |
 | `start_note` | Note | `n` | no | drawing |
 | `start_projected_view` | Projected view | `p` | no | drawing |
-| `toggle_construction` | Toggle construction | `q` | yes | sketch/part |
+| `toggle_construction` | Toggle construction (draw or selection) | `q` | yes | sketch/part |
 | `toggle_plane_visibility` | Toggle planes | `p` | yes | sketch/part |
 | `toggle_sheet_view` | Toggle flat view | - | yes | sketch/part |
 | `toggle_sketch_plane_visibility` | Toggle reference geometry | `y` | yes | sketch/part |

@@ -25,7 +25,7 @@ export const CORE_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'delete',       command: 'delete_selected',     label: 'Delete',              description: 'Delete selected entities or constraints' },
   { key: 'backspace',    command: 'delete_selected',     label: 'Delete (alt)',         description: 'Delete selected entities or constraints' },
   { key: 'd',            command: 'set_tool_dimension',  label: 'Dimension tool',       description: 'Activate the dimension tool' },
-  { key: 'q',            command: 'toggle_construction', label: 'Toggle construction',  description: 'Toggle construction mode for selected entities' },
+  { key: 'q',            command: 'toggle_construction', label: 'Toggle construction',  description: 'Toggle construction mode while drawing, or flip the selected sketch entities' },
   { key: 'shift+m',      command: 'mirror_entities',     label: 'Mirror selection',     description: 'Mirror selected entities across the selected line' },
   { key: 'shift+f',      command: 'fillet_corners',      label: 'Fillet corners',       description: 'Round the selected sketch corners' },
   { key: 'shift+s',      command: 'set_tool_split',      label: 'Split tool',           description: 'Cut a sketch curve at the clicked point (a circle at two)' },

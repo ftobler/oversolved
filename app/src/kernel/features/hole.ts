@@ -252,7 +252,8 @@ function drillSite(
  * construction one with the instruction to clear its flag first, because
  * profiles exclude construction geometry. Line endpoints are not drill sites
  * either, while add_center_rect's helper centre point is an ordinary point
- * entity and does drill.
+ * entity and does drill unless the add passed construction: true, which flags
+ * that helper point construction too.
  */
 
 /** The hole's own prefix around the shared sketch-point site rule. The rule

@@ -71,12 +71,26 @@ function renderAppWired() {
 beforeAll(() => { initializeTools() })
 
 beforeEach(() => {
-  useEditorState.setState({ activeFeatureId: null, modeStack: [], normalSelection: new Set() })
+  useEditorState.setState({
+    activeFeatureId: null, activeTool: null, modeStack: [], normalSelection: new Set(), drawConstruction: false,
+  })
 })
 
 afterEach(() => { cleanup() })
 
 describe('the sketch toolbar names the action, not the verdict', () => {
+  it('marks the construction button pressed only while the draw mode is on', () => {
+    const { unmount } = renderSketchToolbar(stubRegistry(true))
+    const plain = screen.getByTitle('Toggle Construction (Q)')
+    expect(plain.className).not.toContain('active')
+    unmount()
+
+    useEditorState.setState({ activeTool: 'line', drawConstruction: true })
+    renderSketchToolbar(stubRegistry(true))
+    expect(screen.getByTitle('Toggle Construction (Q)').className).toContain('active')
+    useEditorState.setState({ activeTool: null, drawConstruction: false })
+  })
+
   it('keeps one title for Mirror enabled and disabled, and only flips disabled', () => {
     const { container, unmount } = renderSketchToolbar(stubRegistry(true))
     const enabled = screen.getByTitle('Mirror selection (SHIFT+M)') as HTMLButtonElement

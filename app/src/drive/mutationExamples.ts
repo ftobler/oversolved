@@ -33,6 +33,25 @@ const BOX_STEPS: ScriptStep[] = [
   { mutation: { type: 'add_extrude', featureId: 'ex1', label: 'Extrude', sketchQuery: '$sk1', distance: 10, operation: 'new' } },
 ]
 
+// Construction geometry takes the flag at creation: the 30 x 20 rectangle is
+// reference only, so the 20 x 10 profile extrudes to 1000 mm3.
+const CONSTRUCTION_STEPS: ScriptStep[] = [
+  { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'Profile', plane: '@builtin_plane_top' } },
+  {
+    mutation: {
+      type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [20, 10],
+      p0Ref: '@builtin_origin', dimensions: true,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [30, 20],
+      p0Ref: '@builtin_origin', dimensions: true, construction: true,
+    },
+  },
+  { mutation: { type: 'add_extrude', featureId: 'ex1', label: 'Extrude', sketchQuery: '$sk1', distance: 5, operation: 'new' } },
+]
+
 const FILLET_EDGES = [
   '?15,4,9,15,15,7,7;@u|e_24cea39158504826@ex1@body_ex1@sk1/eKPSVl164lTIlYEW@sk1/usUy8mnQpMYZgmKh@cls_xn@cls_zn:straightedge',
   '?15,4,9,15,15,7,7;@u|e_0690305d0af3e858@ex1@body_ex1@sk1/Xkck0RRPy6V4_iVJ@sk1/usUy8mnQpMYZgmKh@cls_xn@cls_zp:straightedge',
@@ -398,6 +417,11 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     name: 'box',
     summary: 'A 40 x 30 sketch on Top extruded 10 along +Y: 12000 mm3.',
     steps: BOX_STEPS,
+  },
+  {
+    name: 'construction',
+    summary: 'A 20 x 10 profile plus a construction 30 x 20 rectangle created with construction: true: the construction rectangle bounds no profile, so 1000 mm3.',
+    steps: CONSTRUCTION_STEPS,
   },
   {
     name: 'filleted-box',

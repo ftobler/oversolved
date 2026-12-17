@@ -750,6 +750,7 @@ pub(crate) struct EntityWithConstraint<'a> {
     pub snap_entity_ref: Option<&'a str>,
     pub constraint_kind: &'a str,
     pub entity_id: Option<&'a str>,
+    pub construction: bool,
     pub tangents: Option<[Option<[f64; 2]>; 2]>,
     pub tangent_scale: Option<bool>,
 }
@@ -777,6 +778,7 @@ pub(crate) fn add_entity_with_constraint(
             feature_id,
             add.params,
             add.entity_id,
+            add.construction,
             add.tangents,
             add.tangent_scale,
             env.mint,
@@ -796,8 +798,13 @@ pub(crate) fn add_entity_with_constraint(
         };
         materialize(feature, &["entities", "initial", "constraints"]);
         let eid = mint_entity_id(entity_list(feature), add.entity_id, env.mint);
+        let row = if add.construction {
+            json!({ "id": eid, "kind": add.kind, "construction": true })
+        } else {
+            json!({ "id": eid, "kind": add.kind })
+        };
         if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
-            entities.push(json!({ "id": eid, "kind": add.kind }));
+            entities.push(row);
         }
         let stored: Vec<Value> = add
             .params

@@ -57,6 +57,18 @@ describe.skipIf(!oc)('mutation catalog examples (real OCC + Rust solver)', () =>
     expect(measure!.measures.bodies).toBe(1)
   }, 120_000)
 
+  it('builds the construction example from the non-construction profile only', async () => {
+    const example = MUTATION_EXAMPLES.find(entry => entry.name === 'construction')
+    expect(example).toBeDefined()
+    const result = await exampleRunChecked(example!.name, example!.steps)
+    expect(result.ok).toBe(true)
+    expect(result.features).toEqual([])
+    const measure = await measureHeadless(result.doc!)
+    expect(measure).not.toBeNull()
+    expect(measure!.measures.volume).toBeCloseTo(1000, 6)
+    expect(measure!.measures.bodies).toBe(1)
+  }, 120_000)
+
   it('builds the filleted-box example at the measured volume and area', async () => {
     const example = MUTATION_EXAMPLES.find(entry => entry.name === 'filleted-box')
     expect(example).toBeDefined()

@@ -201,13 +201,48 @@ describe('command bodies that drive the sketch editor store', () => {
     expect(setActiveTool).toHaveBeenCalledWith('project')
   })
 
-  it('toggle_construction forwards to the store', () => {
+  it('toggle_construction forwards to the store when no draw tool is armed', () => {
+    useSketchEditorStore.getState().setActiveTool(null)
     const store = useSketchEditorStore.getState()
     const toggleConstruction = vi.spyOn(store, 'toggleConstruction').mockImplementation(noop)
 
     execute('toggle_construction')
 
     expect(toggleConstruction).toHaveBeenCalledOnce()
+  })
+
+  it('toggle_construction toggles draw mode, not the selection, while a draw tool is armed', () => {
+    initializeTools()
+    const store = useSketchEditorStore.getState()
+    store.setActiveTool(null)
+    useEditorState.setState({
+      activeFeatureId: 'Sketch1',
+      normalSelection: new Set(['entity:Sketch1:L1']),
+      selectionDomain: 'sketch_2d',
+      drawConstruction: false,
+    })
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    store.setActiveTool('line')
+
+    execute('toggle_construction')
+    expect(useSketchEditorStore.getState().drawConstruction).toBe(true)
+    expect(useSketchEditorStore.getState().normalSelection.has('entity:Sketch1:L1')).toBe(true)
+    expect(handler).not.toHaveBeenCalled()
+
+    execute('toggle_construction')
+    expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+    expect(useSketchEditorStore.getState().normalSelection.has('entity:Sketch1:L1')).toBe(true)
+
+    // With no draw tool armed, Q keeps its selection-flip meaning.
+    store.setActiveTool(null)
+    execute('toggle_construction')
+    expect(handler).toHaveBeenCalledWith({
+      type: 'toggle_construction',
+      targets: ['entity:Sketch1:L1'],
+    })
+    expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+    setSketchCallback('onMutation', null)
   })
 
   it('apply_concentric applies the constraint and never shows a toast', () => {

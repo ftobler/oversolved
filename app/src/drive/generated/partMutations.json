@@ -4039,6 +4039,10 @@
           "dimensions": {
             "type": "boolean"
           },
+          "construction": {
+            "description": "Create the entity as construction geometry.",
+            "type": "boolean"
+          },
           "tangents": {
             "type": "array",
             "items": {
@@ -4370,6 +4374,10 @@
           },
           "entityId": {
             "type": "string"
+          },
+          "construction": {
+            "description": "Create the entity as construction geometry.",
+            "type": "boolean"
           },
           "tangents": {
             "type": "array",
@@ -4980,6 +4988,10 @@
           "dimensions": {
             "type": "boolean"
           },
+          "construction": {
+            "description": "Create every added entity as construction geometry.",
+            "type": "boolean"
+          },
           "entityIds": {
             "type": "array",
             "items": {
@@ -5039,6 +5051,10 @@
             "type": "string"
           },
           "dimensions": {
+            "type": "boolean"
+          },
+          "construction": {
+            "description": "Create every added entity as construction geometry.",
             "type": "boolean"
           },
           "entityIds": {
@@ -5103,6 +5119,10 @@
             "type": "string"
           },
           "dimensions": {
+            "type": "boolean"
+          },
+          "construction": {
+            "description": "Create every added entity as construction geometry.",
             "type": "boolean"
           },
           "entityIds": {
@@ -5172,6 +5192,10 @@
           },
           "endRef": {
             "type": "string"
+          },
+          "construction": {
+            "description": "Create the arc as construction geometry.",
+            "type": "boolean"
           },
           "entityId": {
             "type": "string"

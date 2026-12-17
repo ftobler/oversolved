@@ -150,8 +150,20 @@ fn checked_ids(
     }
 }
 
-/// Push one entity row and its rounded params block.
-fn push_entity(feature: &mut Map<String, Value>, row: Value, id: &str, params: &[f64]) {
+/// Push one entity row and its rounded params block. A construction add marks
+/// every row the tool writes, helpers included.
+fn push_entity(
+    feature: &mut Map<String, Value>,
+    mut row: Value,
+    id: &str,
+    params: &[f64],
+    construction: bool,
+) {
+    if construction {
+        if let Some(object) = row.as_object_mut() {
+            object.insert("construction".to_string(), Value::Bool(true));
+        }
+    }
     if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
         entities.push(row);
     }
@@ -252,6 +264,7 @@ fn rect_lines(
     x1: f64,
     y1: f64,
     ids: Option<&[String]>,
+    construction: bool,
     env: &mut AddEnv,
 ) -> Result<[String; 4], Refusal> {
     let fid = feature_id;
@@ -270,7 +283,13 @@ fn rect_lines(
             [x0, y1, x0, y0],
         ];
         for (id, params) in ids.iter().zip(lines) {
-            push_entity(feature, json!({ "id": id, "kind": "line" }), id, &params);
+            push_entity(
+                feature,
+                json!({ "id": id, "kind": "line" }),
+                id,
+                &params,
+                construction,
+            );
         }
         ids
     };
@@ -328,6 +347,7 @@ pub(crate) struct RectAdd<'a> {
     pub b_ref: Option<&'a str>,
     pub entity_ids: Option<&'a [String]>,
     pub dimensions: bool,
+    pub construction: bool,
 }
 
 /// `applyAddRect`: `a` is p0 and `b` is p1.
@@ -361,7 +381,17 @@ pub(crate) fn add_rect(
         return Ok(());
     };
     materialize(feature, &["entities", "initial", "constraints"]);
-    let [la, lb, lc, _] = rect_lines(doc, feature_id, x0, y0, x1, y1, authored.as_deref(), env)?;
+    let [la, lb, lc, _] = rect_lines(
+        doc,
+        feature_id,
+        x0,
+        y0,
+        x1,
+        y1,
+        authored.as_deref(),
+        add.construction,
+        env,
+    )?;
     // Both corner refs already pin all four DOF; the size would overconstrain.
     if add.dimensions && !(present(add.a_ref).is_some() && present(add.b_ref).is_some()) {
         rect_dimensions(doc, feature_id, &la, &lb, [x0, y0, x1, y1], env)?;
@@ -411,7 +441,17 @@ pub(crate) fn add_center_rect(
     };
     materialize(feature, &["entities", "initial", "constraints"]);
     let lines = authored.as_ref().map(|ids| &ids[..4]);
-    let [la, lb, lc, _] = rect_lines(doc, feature_id, x0, y0, x1, y1, lines, env)?;
+    let [la, lb, lc, _] = rect_lines(
+        doc,
+        feature_id,
+        x0,
+        y0,
+        x1,
+        y1,
+        lines,
+        add.construction,
+        env,
+    )?;
 
     let point_id = {
         let Some(feature) = find_sketch_mut(doc, feature_id) else {
@@ -424,6 +464,7 @@ pub(crate) fn add_center_rect(
             json!({ "id": id, "kind": "point" }),
             &id,
             &[cx, cy],
+            add.construction,
         );
         id
     };
@@ -467,6 +508,7 @@ pub(crate) struct NgonAdd<'a> {
     pub corner_ref: Option<&'a str>,
     pub entity_ids: Option<&'a [String]>,
     pub dimensions: bool,
+    pub construction: bool,
 }
 
 /// `applyAddNgon`: n lines on the circumcircle through `corner`, a closed
@@ -545,7 +587,13 @@ pub(crate) fn add_ngon(
             cx + radius * a2.cos(),
             cy + radius * a2.sin(),
         ];
-        push_entity(feature, json!({ "id": id, "kind": "line" }), id, &params);
+        push_entity(
+            feature,
+            json!({ "id": id, "kind": "line" }),
+            id,
+            &params,
+            add.construction,
+        );
     }
 
     for i in 0..n {
@@ -567,11 +615,13 @@ pub(crate) fn add_ngon(
     };
     let given = authored.as_ref().map(|ids| ids[n].as_str());
     let circle_id = mint_entity_id(entity_list(feature), given, env.mint);
+    // The circumcircle is a helper: it stays construction either way.
     push_entity(
         feature,
         json!({ "id": circle_id, "kind": "circle", "construction": true }),
         &circle_id,
         &[cx, cy, radius],
+        true,
     );
     // The single regularity row also owns the circle coupling; the solver
     // expands it, so deleting it leaves an editable irregular polygon.
@@ -680,6 +730,7 @@ pub(crate) struct ThreePointArcAdd<'a> {
     pub start_ref: Option<&'a str>,
     pub end_ref: Option<&'a str>,
     pub entity_id: Option<&'a str>,
+    pub construction: bool,
 }
 
 /// `applyAddThreePointArc`.
@@ -754,6 +805,7 @@ pub(crate) fn add_three_point_arc(
         json!({ "id": arc_id, "kind": "arc" }),
         &arc_id,
         &[ccx, ccy, r, a_start, a_end],
+        add.construction,
     );
     // The given start sits on the stored `end` when the order ran clockwise.
     let (start_key, end_key) = if starts_at_first {

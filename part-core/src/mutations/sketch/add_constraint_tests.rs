@@ -381,6 +381,7 @@ fn a_snapped_entity_lands_before_its_constraint() {
         snap_entity_ref: None,
         constraint_kind: "coincident",
         entity_id: Some("l9"),
+        construction: false,
         tangents: None,
         tangent_scale: None,
     };

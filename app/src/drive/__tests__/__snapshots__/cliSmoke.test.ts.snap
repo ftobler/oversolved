@@ -497,7 +497,7 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
     {
       "enabled": "no active sketch",
       "id": "toggle_construction",
-      "label": "Toggle construction",
+      "label": "Toggle construction (draw or selection)",
       "params": [],
       "shortcut": "q",
       "undoable": true,

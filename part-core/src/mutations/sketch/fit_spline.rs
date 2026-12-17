@@ -546,11 +546,13 @@ pub(crate) fn delete_fit_point(doc: &mut Value, feature_id: &str, entity_id: &st
 /// end tangents become absolute handles here (D2 plus OCCT's `ScaleTangents`),
 /// so the document stores the same handle points the UI would. Returns the
 /// new entity id, or None for a refused input.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn add_fit_spline(
     doc: &mut Value,
     feature_id: &str,
     params: &[f64],
     entity_id: Option<&str>,
+    construction: bool,
     tangents: Option<[Option<Point>; 2]>,
     tangent_scale: Option<bool>,
     mint: &mut IdMint,
@@ -580,6 +582,9 @@ pub(crate) fn add_fit_spline(
     let mut def = Map::new();
     def.insert("id".to_string(), Value::from(eid.clone()));
     def.insert("kind".to_string(), Value::from("fit_spline"));
+    if construction {
+        def.insert("construction".to_string(), Value::Bool(true));
+    }
     // The handles word goes on the new row itself: a caller-given id that is
     // already taken must not rewrite the older row of that id.
     set_handles_word(&mut def, handle_start, handle_end);
