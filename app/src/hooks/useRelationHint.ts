@@ -41,7 +41,7 @@ let failedPicksMemo: { solveResults: unknown; failedPicks: ReadonlySet<string> }
 
 /** One failed-pick set per solveResults reference, shared across every hint
  *  consumer so the ctx cache compares the same Set and stays one entry. */
-function sharedFailedPicks(solveResults: Record<string, unknown> | undefined): ReadonlySet<string> {
+function sharedFailedPicks(solveResults: { readonly [featureId: string]: unknown } | undefined): ReadonlySet<string> {
   if (failedPicksMemo !== null && failedPicksMemo.solveResults === solveResults) return failedPicksMemo.failedPicks
   const failedPicks = failedPickQueries(solveResults)
   failedPicksMemo = { solveResults, failedPicks }
