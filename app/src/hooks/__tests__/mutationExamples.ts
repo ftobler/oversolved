@@ -165,7 +165,7 @@ const instanceTargetsDoc = (): PartDoc => makeDoc({
 
 const holeDoc = (): PartDoc => makeDoc({
   id: 'h1', kind: 'hole', label: 'Hole',
-  hole: { sketch: '', diameter: 10, depth_mode: 'blind', depth: 20, direction: 'normal' },
+  hole: { sketch: ['@sk1'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'normal' },
 })
 
 const transformDoc = (): PartDoc => makeDoc({
@@ -705,6 +705,14 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   set_hole_field: {
     makeDoc: holeDoc,
     mutation: { type: 'set_hole_field', featureId: 'h1', field: 'diameter', value: 15 },
+  },
+  add_hole_location: {
+    makeDoc: holeDoc,
+    mutation: { type: 'add_hole_location', featureId: 'h1', locationQuery: 'vertex:sk1:l1:start' },
+  },
+  remove_hole_location: {
+    makeDoc: holeDoc,
+    mutation: { type: 'remove_hole_location', featureId: 'h1', index: 0 },
   },
 
   // transform

@@ -1,6 +1,7 @@
-// The hole leaf. For each drill site the `sketch` ref names it drills a cylinder (blind depth
-// or through-all) and boolean-cuts it from the target body. Composite of the cut boolean
-// + cylinder primitive.
+// The hole leaf. Each location ref in the `sketch` list resolves to drill sites
+// (sketch points, sketch vertices, or a whole sketch's points), and the hole
+// drills a cylinder (blind depth or through-all) at every site and boolean-cuts
+// it from the target body. Composite of the cut boolean + cylinder primitive.
 //
 // `toolOnly` is the pattern leaf's build: the same sites, direction vote and
 // through_all span resolved against the real store, but the per-site cutters
@@ -8,15 +9,17 @@
 // and registered as one tool, so a pattern copy carries the hole's style, face
 // roles and cosmetic thread instead of a redrawn circle.
 //
-// The ref is a pick chip's raw value, so it names either a whole sketch (every
-// non-construction POINT in it) or ONE picked entity. A hole drills points only:
-// a point names a position and takes the feature's `diameter`. A circle is a
-// profile and not a drill site, so a whole-sketch pick ignores it and a pick
-// that names one alone is refused with the extrude-cut alternative (the same
-// cylinder through `add_extrude` with `operation: cut`). Construction points are
-// skipped by a whole-sketch pick and refused when picked alone.
-// parseHoleSketchRef / drilledEntities / drillSite below are that rule; a pick that names no
-// drill site is refused there by name.
+// Each entry in the location list is a pick chip's raw value: a whole sketch
+// (every non-construction POINT in it), ONE picked point entity, or ONE picked
+// sketch vertex (`eid:sub`), all on one sketch. Every site takes the feature's
+// `diameter`. A circle is a profile and not a drill site, so a whole-sketch
+// pick ignores it and a pick that names one alone is refused with the
+// extrude-cut alternative (the same cylinder through `add_extrude` with
+// `operation: cut`). Construction point entities are skipped by a whole-sketch
+// pick and refused when picked alone, while a vertex on a construction curve is
+// allowed. `normalizeSketchRefs` / `parseSketchLocationRef` /
+// `resolveLocationSites` / `drillSite` below are that rule; a pick that names
+// no drill site is refused there by name.
 //
 // through_all sizes the cylinder from the target's edge-sampled AABB (bodyFrame).
 // A vertex-only box is NOT a safe stand-in for one: an OCCT cylinder carries
@@ -30,20 +33,25 @@ import type { OccModule, OccShape, OccSubShape, OccXYZ } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
 import type { Repository } from '../query'
-import { parseSketchEntityRef, sketchIdFromQuery, soleEntityInQuery } from './shared/partRef'
+import { parseSketchLocationRef, type SketchLocationRef } from './shared/partRef'
 import { HOLE_SITE_WORDING } from './shared/drillSite'
-import { pickedPointSite, sketchPointSites } from './shared/sketchPointSites'
+import {
+  pickedPointSite,
+  pickedVertexSite,
+  pointEntitySite,
+  sketchPointSites,
+  type SketchSite,
+} from './shared/sketchPointSites'
 import type { SketchNaming } from './shared/drillSite'
 import { entityDisplayName, featureRows, sketchDisplayName } from '@/utils/core/displayNames'
 import { resolvePart } from './shared/partResolution'
 import { mergeBrepDiff } from './shared/brepDiff'
-import { stripRefSigil } from '@/utils/refSigil'
 import {
   makeCylinder, makeCylinderWithFaces, makeCone, faceSurfaceType, type CylinderFaces, type Vec3,
 } from '../occ/primitives'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { holeFacePath, mintFaceUuid, splitFacePath, type HoleFaceRole } from '../constructionName'
-import { absolute, emitWire, featureRefId } from '../query'
+import { absolute, emitWire } from '../query'
 import { partSpanAlong, projectedRadius } from './shared/partExtent'
 import { sameEnum } from '../occ/enumValue'
 import { booleanWithDiff, volumeOf } from '../occ/booleans'
@@ -80,6 +88,7 @@ export interface HoleSolveContext {
  *  placement and the tapped run. Plain data, so it rides the repository
  *  snapshot through every checkpoint. */
 export interface HoleDrillSite {
+  // Stable site key: `eid` for a point entity, `eid:sub` for a vertex.
   eid: string
   radius: number
   center3d: Vec3
@@ -186,96 +195,74 @@ function readThreadSpec(raw: unknown): { designation: string; nominal: number; p
   return { designation, nominal, pitch }
 }
 
-/**
- * The sketch a hole's `sketch` ref names, and the ONE entity of it the pick
- * narrows to (null = the whole sketch).
- *
- * A hole's sketch field is a pick chip like any other, so it holds whatever the
- * viewport toggled: a feature-tree click on the sketch gives `@<sketchId>`, but
- * a click in the 3D view gives `entity:<sk>:<eid>` / `vertex:<sk>:<eid>:<sub>`
- * for a curve or a vertex, and a `?...` ancestry query for an area fill. Those
- * three used to reach `_pt_entity:<sk>:<eid>` verbatim and red the feature out
- * with "has no plane transform registered", which named nothing the user could
- * act on -- picking in the viewport, the obvious gesture, was the one that could
- * not work. This is the single decoder for all four forms; `entity:`/`vertex:`
- * and a single-entity area pick narrow the drill to that entity, everything else
- * keeps the whole-sketch meaning `@<sketchId>` always had.
- */
-function parseHoleSketchRef(
-  ref: string,
-  globalRepo: Repository,
-): { sketchId: string; entityId: string | null } {
-  const picked = parseSketchEntityRef(ref)
-  if (picked !== null) return { sketchId: picked.sketchId, entityId: picked.eid }
-  if (ref.startsWith('?')) {
-    const sketchId = sketchIdFromQuery(ref, globalRepo)
-    // A query naming no sketch (a body face, say) keeps the raw ref, so the
-    // plane lookup below refuses the pick by name rather than silently drilling
-    // some other sketch.
-    if (sketchId === null) return { sketchId: ref, entityId: null }
-    return { sketchId, entityId: soleEntityInQuery(ref, sketchId) }
+/** A stored location list, or a legacy single string as a one-item list. */
+function normalizeSketchRefs(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((ref): ref is string => typeof ref === 'string' && ref.trim() !== '')
   }
-  return { sketchId: featureRefId(ref) ?? stripRefSigil(ref, '@$'), entityId: null }
+  if (typeof raw === 'string' && raw.trim() !== '') return [raw]
+  return []
+}
+
+/** The entity part of a site key (`eid:sub` names the entity `eid`). */
+function siteEntityId(siteKey: string): string {
+  const colon = siteKey.indexOf(':')
+  return colon < 0 ? siteKey : siteKey.slice(0, colon)
 }
 
 /**
- * Where one point puts a drill, or null when the solver left it without
- * geometry (the caller counts those as skipped).
- *
- * A point entity names a position and nothing else, so the feature's own
- * diameter is the bore. Nothing else reaches here: a circle is a profile (the
- * caller refuses it with the extrude-cut remedy), and a line, an arc or a
- * spline names no point either.
+ * Where one site puts a drill, or null when the solver left it without
+ * geometry (the caller counts those as skipped). A point entity reads `/xy`;
+ * a vertex reads the slash path of its key (`start`, `center`, ...).
  */
 function drillSite(
   globalRepo: Repository,
   sketchId: string,
-  entity: Dict,
+  site: SketchSite,
 ): { xy: number[] } | null {
-  const eid = entity.id as string
-  const xyEntry = globalRepo.elements.get(sketchId + '/' + eid + '/xy') as Dict | undefined
-  if (xyEntry === undefined) return null
-  return { xy: xyEntry.external_xy as number[] }
+  const suffix = site.sub === null ? 'xy' : site.sub
+  const entry = globalRepo.elements.get(`${sketchId}/${site.entityId}/${suffix}`) as Dict | undefined
+  if (entry === undefined) return null
+  return { xy: entry.external_xy as number[] }
 }
 
-/**
- * The entities this hole drills. A pick that named one entity drills that one
- * and nothing else -- a user who clicked a single point does not expect the
- * other points in the sketch to be drilled too. A pick that named the sketch
- * drills every non-construction point in it, in the sketch's entity order; a
- * circle is a profile and is ignored, because cutting it is an extrude cut.
- *
- * Construction points are reference geometry (a point an author flags
- * construction), never a drill site: a whole-sketch pick skips them, and a pick
- * that names one is refused rather than silently drilling or skipping it. A
- * circle picked alone is refused: a real one with the extrude-cut remedy, a
- * construction one with the instruction to clear its flag first, because
- * profiles exclude construction geometry. Line endpoints are not drill sites
- * either, while add_center_rect's helper centre point is an ordinary point
- * entity and does drill unless the add passed construction: true, which flags
- * that helper point construction too.
- */
-
-/** The hole's own prefix around the shared sketch-point site rule. The rule
- *  and its sentences live in shared/sketchPointSites.ts, where the instance
- *  pattern's sketch form reads the same one. `names` carries the sketch row and
- *  the document's feature list, so a refusal names them by display name. */
-function drilledEntities(
+/** The entities one location entry resolves to: a whole sketch's points, one
+ *  picked point entity, or one picked vertex. The rule and its refusals live in
+ *  shared/sketchPointSites.ts so the instance pattern can take vertices later.
+ *  `names` carries the sketch row and the document's feature list, so a refusal
+ *  names them by display name. */
+function resolveLocationSites(
+  location: SketchLocationRef,
   entities: Dict[],
   sketchId: string,
-  entityId: string | null,
   names: SketchNaming,
-): Dict[] {
+): SketchSite[] {
   try {
-    return entityId === null
-      ? sketchPointSites(entities, sketchId, HOLE_SITE_WORDING, names)
-      : [pickedPointSite(entities, sketchId, entityId, HOLE_SITE_WORDING, names)]
+    if (location.kind === 'sketch') {
+      return sketchPointSites(entities, sketchId, HOLE_SITE_WORDING, names).map(pointEntitySite)
+    }
+    if (location.kind === 'entity') {
+      return [pointEntitySite(
+        pickedPointSite(entities, sketchId, location.entityId, HOLE_SITE_WORDING, names),
+      )]
+    }
+    return [pickedVertexSite(
+      entities, sketchId, location.entityId, location.sub, HOLE_SITE_WORDING, names,
+    )]
   } catch (e) {
     // A kernel trap must escape unwrapped; only the site rule's own sentence
     // takes the leaf name.
     swallowUnlessTrap(e)
     throw new Error('hole: ' + (e instanceof Error ? e.message : String(e)))
   }
+}
+
+/** The sentence name for one resolved site: the entity's display name, with
+ *  the vertex key when the site is a vertex. */
+function siteDisplayName(site: SketchSite, sketchFeature: Dict): string {
+  const entity = entityDisplayName(sketchFeature, site.entityId) ?? 'a drill site'
+  if (site.sub === null || site.sub === 'xy') return entity
+  return `${site.sub} of ${entity}`
 }
 
 /**
@@ -345,6 +332,7 @@ function cutterNames(
   holeId: string,
   sketchId: string,
   entityId: string,
+  siteKey: string,
   roles: SubShapeMap<HoleFaceRole>,
 ): { faceNames: SubShapeMap<string>; faceAncestry: Record<string, string[]>; capAncestry: Record<string, string[]> } {
   const faceNames = new SubShapeMap<string>()
@@ -353,7 +341,7 @@ function cutterNames(
   // cylinder cap path names no cap here (every role is a generated face), so
   // there is no whole-profile net to carry.
   const capAncestry: Record<string, string[]> = {}
-  const site = `${sketchId}/${entityId}`
+  const site = `${sketchId}/${siteKey}`
   const token = emitWire(absolute(sketchId, entityId))
   for (const [face, role] of roles.entries()) {
     const uuid = mintFaceUuid(holeFacePath(holeId, site, role))
@@ -759,11 +747,30 @@ export function solveHole(
   const toolParts = solveContext?.toolOnly?.parts
   const targetStore = toolParts ?? partStore
   const toolOnly = toolParts !== undefined
-  const sketchRef = typeof sub.sketch === 'string' ? sub.sketch : ''
+  const sketchRefs = normalizeSketchRefs(sub.sketch)
   // An empty sketch is a half-configured feature, not a bad ref: name the
   // missing piece instead of letting the plane lookup report `_pt_` by itself.
-  if (sketchRef.trim() === '') throw new Error('hole: the hole needs a sketch')
-  const { sketchId, entityId } = parseHoleSketchRef(sketchRef, globalRepo)
+  if (sketchRefs.length === 0) throw new Error('hole: the hole needs a sketch')
+  const featureOrder = Object.keys(featuresById)
+  const sketchIds = new Set(featureOrder.filter((id) => {
+    const row = featuresById[id]
+    return row?.kind === 'sketch' || Array.isArray(row?.entities)
+  }))
+  const rows = featureRows(featuresById)
+  const locations: SketchLocationRef[] = sketchRefs.map((ref) => {
+    const parsed = parseSketchLocationRef(ref, sketchIds)
+    if (parsed !== null) return parsed
+    if (ref.startsWith('?') || (ref.startsWith('@') && ref.includes('/'))) {
+      throw new Error('hole: a body face cannot be a hole location; pick sketch points, vertices or a sketch')
+    }
+    throw new Error(`hole: ${sketchDisplayName(ref, rows)} has no plane transform registered`)
+  })
+  const sketchId = locations[0].sketchId
+  for (const location of locations) {
+    if (location.sketchId !== sketchId) {
+      throw new Error(`hole: locations must all be on ${sketchDisplayName(sketchId, rows)}`)
+    }
+  }
   const diameter = Number(sub.diameter ?? 10.0)
   const depthMode = (sub.depth_mode as string) ?? 'blind'
   const depth = Number(sub.depth ?? 10.0)
@@ -823,8 +830,16 @@ export function solveHole(
 
   const plane = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
   if (plane === undefined) {
+    const primaryRow = featuresById[sketchId]
+    const sketchAt = featureOrder.indexOf(sketchId)
+    const selfAt = featureOrder.indexOf(featureId)
+    if (primaryRow?.kind === 'sketch' && sketchAt >= 0 && selfAt >= 0 && sketchAt > selfAt) {
+      throw new Error(
+        `hole: ${sketchDisplayName(sketchId, rows)} is defined below this hole; move it above this feature`,
+      )
+    }
     throw new Error(
-      `hole: ${sketchDisplayName(sketchId, featureRows(featuresById))} has no plane transform registered`,
+      `hole: ${sketchDisplayName(sketchId, rows)} has no plane transform registered`,
     )
   }
   const origin = plane.origin
@@ -846,21 +861,45 @@ export function solveHole(
   }
 
   const sketchFeature = featuresById[sketchId] ?? {}
+  const naming: SketchNaming = { sketch: sketchFeature, features: rows }
+  const entities = (sketchFeature.entities as Dict[]) ?? []
+  const entrySites = locations.map((location) => resolveLocationSites(location, entities, sketchId, naming))
+  const siteDisplay = new Map<string, string>()
+  for (const group of entrySites) {
+    for (const site of group) siteDisplay.set(site.key, siteDisplayName(site, sketchFeature))
+  }
   // One display name per drill site, shared by every note below: the cut loop's
   // thread and side lists, the swallowed-site notes and the merge list.
-  const siteName = (eid: string): string => entityDisplayName(sketchFeature, eid) ?? 'a drill site'
-  const drilled = drilledEntities(
-    (sketchFeature.entities as Dict[]) ?? [],
-    sketchId,
-    entityId,
-    { sketch: sketchFeature, features: featureRows(featuresById) },
-  )
+  const siteName = (eid: string): string => siteDisplay.get(eid) ?? 'a drill site'
+
+  // Resolve each entry's sites to their solved positions and dedupe across
+  // entries by position: two picks on one corner drill once, while two point
+  // entities inside one whole-sketch pick stay distinct (the swallowed-site
+  // warning still names the duplicate). A site whose geometry is missing is
+  // kept so the skipped-site accounting counts it.
+  const resolvedSites: Array<{ site: SketchSite; xy: number[] | null }> = []
+  const occupied: Array<[number, number]> = []
+  for (const group of entrySites) {
+    const accepted: Array<[number, number]> = []
+    for (const site of group) {
+      const position = drillSite(globalRepo, sketchId, site)
+      if (position !== null) {
+        const [x, y] = position.xy
+        if (occupied.some(([px, py]) => Math.hypot(px - x, py - y) <= TOL_LENGTH_SLACK)) continue
+        accepted.push([x, y])
+      }
+      resolvedSites.push({ site, xy: position === null ? null : position.xy })
+    }
+    occupied.push(...accepted)
+  }
 
   // Each site's position and mouth geometry, settled before any cut so the
   // drill side can be resolved across all of them first. Settled before the
   // target too: a hole with no authored target drills into the body its sites
   // sit on, so the sites must exist before that body is chosen.
-  const sites: Array<{ eid: string; radius: number; center3d: Vec3; countersinkDepth: number; tipHeight: number }> = []
+  const sites: Array<{
+    eid: string; entityId: string; sub: string | null; radius: number; center3d: Vec3; countersinkDepth: number; tipHeight: number
+  }> = []
   let skippedCount = 0
   const skippedEntityIds: string[] = []
   // Bores that overlap in the sketch merge into one cut without a word (kcl
@@ -871,15 +910,14 @@ export function solveHole(
   // apart and name the site that already did the work.
   const siteDiscs: Array<{ id: string; xy: [number, number]; radius: number }> = []
   const siteOverlaps = new Map<string, Array<{ earlier: string; coincident: boolean }>>()
-  for (const entity of drilled) {
-    const eid = entity.id as string
-    const site = drillSite(globalRepo, sketchId, entity)
-    if (site === null) {
+  for (const { site: resolvedSite, xy } of resolvedSites) {
+    const eid = resolvedSite.key
+    if (xy === null) {
       skippedCount++
       skippedEntityIds.push(eid)
       continue
     }
-    const [x2d, y2d] = site.xy
+    const [x2d, y2d] = xy
     const overlaps: Array<{ earlier: string; coincident: boolean }> = []
     for (const earlier of siteDiscs) {
       const distance = Math.hypot(earlier.xy[0] - x2d, earlier.xy[1] - y2d)
@@ -918,7 +956,15 @@ export function solveHole(
     }
     // A drill point's height follows the bore, which is the feature diameter.
     const tipHeight = pointed ? radius / Math.tan((tipAngle * Math.PI) / 360.0) : 0
-    sites.push({ eid, radius, center3d, countersinkDepth, tipHeight })
+    sites.push({
+      eid,
+      entityId: resolvedSite.entityId,
+      sub: resolvedSite.sub,
+      radius,
+      center3d,
+      countersinkDepth,
+      tipHeight,
+    })
   }
 
   // The body the sites drill: the authored target settled above, or the body
@@ -1089,7 +1135,7 @@ export function solveHole(
   // real solve leaves it out of the cut; the kept cutters become one tool,
   // compounded, fused where two bores overlap.
   if (toolOnly) {
-    const total = drilled.length
+    const total = resolvedSites.length
     const placed = total - skippedCount
     if (placed === 0) {
       throw new Error(
@@ -1119,7 +1165,7 @@ export function solveHole(
         kept.push({
           eid: site.eid,
           cutter,
-          names: cutterNames(featureId, sketchId, site.eid, cutter.roles),
+          names: cutterNames(featureId, sketchId, siteEntityId(site.eid), site.eid, cutter.roles),
           run: site.thread,
         })
       }
@@ -1139,7 +1185,7 @@ export function solveHole(
           oc, scope, style, place.start3d, drillAxis, site.center3d, drillAxis, place.airGap, place.overhang,
           site.radius, place.h, cbRadius, cbDepth, site.countersinkDepth, site.tipHeight,
         )
-        const names = cutterNames(featureId, sketchId, site.eid, cutter.roles)
+        const names = cutterNames(featureId, sketchId, site.entityId, site.eid, cutter.roles)
         const cut = [...names.faceNames.values()].some(
           (uuid) => present.has(uuid) || boreFamily(uuid, present).length > 0,
         )
@@ -1270,7 +1316,7 @@ export function solveHole(
 
   for (let i = 0; i < sites.length; i++) {
     const site = sites[i]
-    const { eid, center3d, countersinkDepth, tipHeight } = site
+    const { eid, entityId, center3d, countersinkDepth, tipHeight } = site
 
     const place = placeSite(i)
     const { airGap, overhang, start3d, h } = place
@@ -1329,7 +1375,7 @@ export function solveHole(
     // the drill site onto the bore and floor they leave behind. The cutter is
     // dropped after the cut and reaches this one body, so nothing else holds its
     // uuids and they carry verbatim (no toolUuidScope).
-    const tool = cutterNames(feature.id as string, sketchId, eid, cutter.roles)
+    const tool = cutterNames(feature.id as string, sketchId, entityId, eid, cutter.roles)
     names = transferBooleanNames(oc, scope, {
       partShape: res.shape,
       faceOrigin: res.faceOrigin,
@@ -1368,7 +1414,7 @@ export function solveHole(
     })
   }
 
-  const total = drilled.length
+  const total = resolvedSites.length
   const placed = total - skippedCount
   if (placed === 0) {
     // Fail before any bookkeeping. This branch deliberately skips the brep_diff
@@ -1498,7 +1544,7 @@ export function solveHole(
     if (site.coincident) {
       // The parenthesis names the projection a twin duplicates, which is the
       // case the old recipe produced: the projected origin IS the drill site.
-      const source = projectionSourceOf(sketchFeature, twin)
+      const source = projectionSourceOf(sketchFeature, siteEntityId(twin))
       note = `hole: ${here} sits on ${siteName(twin)} and drills nothing; ` +
         `one point per hole is enough, delete ${here}` +
         (source === null ? '' : ` (${siteName(twin)} is projected from ${projectionSourceName(source, sketchFeature, featuresById)})`)

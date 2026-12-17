@@ -23,7 +23,7 @@ import { applySetPlaneDefinitionField } from '@/utils/yamlMutations/featureAdmin
 import { applySetHoleField } from '@/utils/yamlMutations/featureDefs'
 import { leakedIds } from '@/testing/warningText'
 import { FIELD_SETTER_KIND } from '../mutationCatalog'
-import { EMPTY_REF_CLEARS, mutationValueViolation } from '../mutationValues'
+import { EMPTY_LIST_CLEARS, EMPTY_REF_CLEARS, mutationValueViolation } from '../mutationValues'
 import { sketchAt, featureAt, featureById } from '@/testing/featureAccess'
 import { deriveMemberIds } from '@/kernel/features/projectionMembers'
 import { Repository, makeAncestryQuery } from '@/kernel/query'
@@ -233,8 +233,10 @@ describe('value rules cover the catalog', () => {
     ['add_delete_body', { type: 'add_delete_body', featureId: 'db1', bodies: [''] }],
     ['add_delete_body_ref', { type: 'add_delete_body_ref', featureId: 'db1', bodyQuery: '' }],
     ['remove_delete_body_ref', { type: 'remove_delete_body_ref', featureId: 'db1', index: -1 }],
-    ['set_hole_field', { type: 'set_hole_field', featureId: 'ho1', field: 'sketch', value: '' }],
+    ['set_hole_field', { type: 'set_hole_field', featureId: 'ho1', field: 'sketch', value: '  ' }],
     ['add_hole', { type: 'add_hole', featureId: 'ho1', style: 'spotface' }],
+    ['add_hole_location', { type: 'add_hole_location', featureId: 'ho1', locationQuery: '' }],
+    ['remove_hole_location', { type: 'remove_hole_location', featureId: 'ho1', index: -1 }],
     ['add_transform', { type: 'add_transform', featureId: 'tr1', operation: 'copy' }],
     ['set_transform_field', { type: 'set_transform_field', featureId: 'tr1', field: 'operation', value: 'copy' }],
     ['add_transform_body', { type: 'add_transform_body', featureId: 'tr1', bodyQuery: '' }],
@@ -384,6 +386,8 @@ describe('value rules cover the catalog', () => {
   it('clears only optional ref fields, and the add row mirrors its setter', () => {
     expect(EMPTY_REF_CLEARS.add_extrude).toBe(EMPTY_REF_CLEARS.set_extrude_field)
     expect(EMPTY_REF_CLEARS.add_hole).toBe(EMPTY_REF_CLEARS.set_hole_field)
+    expect(EMPTY_LIST_CLEARS.add_hole).toBe(EMPTY_LIST_CLEARS.set_hole_field)
+    expect(EMPTY_LIST_CLEARS.set_hole_field.has('sketch')).toBe(true)
     for (const [type, fields] of Object.entries(EMPTY_REF_CLEARS)) {
       if (!type.startsWith('set_')) continue
       const kind = FIELD_SETTER_KIND[type as keyof typeof FIELD_SETTER_KIND]
@@ -1627,12 +1631,17 @@ describe('finding 7: duplicate entity ids', () => {
 })
 
 describe('finding 8: hole field values', () => {
-  it('refuses an empty hole sketch', () => {
-    const error = refusal({
+  it('accepts an empty hole sketch as the empty location list', () => {
+    expect(validateMutation({
       type: 'set_hole_field', featureId: 'ho1', field: 'sketch', value: '',
-    })
-    expect(error.code).toBe('invalid-mutation')
-    expect(error.message).toContain('non-empty reference')
+    })).toMatchObject({ ok: true })
+    expect(validateMutation({
+      type: 'add_hole', featureId: 'ho1', sketch: '', diameter: 4, depth_mode: 'through_all',
+    })).toMatchObject({ ok: true })
+    // Whitespace is not a clear: the ref rule still refuses it.
+    expect(refusal({
+      type: 'set_hole_field', featureId: 'ho1', field: 'sketch', value: '  ',
+    }).message).toContain('must be a reference string')
   })
 
   it('refuses an unknown hole field and accepts a real sketch ref', () => {
@@ -1664,14 +1673,17 @@ describe('a circle is not a hole drill site', () => {
     })
   }
 
-  it('refuses an entity or vertex add_hole sketch ref naming a circle, naming the extrude cut', () => {
+  it('refuses an entity add_hole sketch ref naming a circle, and accepts its centre vertex', () => {
     const doc = sketchWithPointAndCircle()
-    for (const sketch of ['entity:sk1:c1', 'vertex:sk1:c1:center']) {
-      const error = refusal({ type: 'add_hole', featureId: 'ho1', sketch, diameter: 4, depth_mode: 'through_all' }, doc)
-      expect(error.code, sketch).toBe('invalid-mutation')
-      expect(error.message, sketch).toContain('circle 1 of sketch 1 is not a drill site')
-      expect(error.message, sketch).toContain('extrude cut')
-    }
+    const error = refusal({ type: 'add_hole', featureId: 'ho1', sketch: 'entity:sk1:c1', diameter: 4, depth_mode: 'through_all' }, doc)
+    expect(error.code).toBe('invalid-mutation')
+    expect(error.message).toContain('circle 1 of sketch 1 is not a drill site')
+    expect(error.message).toContain('extrude cut')
+    // A circle's centre vertex is a drill site; only the circle entity is a
+    // profile and refused.
+    expect(validateMutation({
+      type: 'add_hole', featureId: 'ho1', sketch: 'vertex:sk1:c1:center', diameter: 4, depth_mode: 'through_all',
+    }, { doc })).toMatchObject({ ok: true })
   })
 
   it('refuses an area pick naming a lone circle at the step', () => {
@@ -1711,6 +1723,100 @@ describe('a circle is not a hole drill site', () => {
     expect(validateMutation({
       type: 'add_hole', featureId: 'ho1', sketch: 'entity:sk1:c1', diameter: 4, depth_mode: 'through_all',
     })).toMatchObject({ ok: true })
+    expect(validateMutation({
+      type: 'add_hole', featureId: 'ho1',
+      sketch: ['vertex:sk1:c1:center', 'entity:sk1:p1'],
+      diameter: 4, depth_mode: 'through_all',
+    }, { doc })).toMatchObject({ ok: true })
+  })
+
+  it('refuses hole locations spanning two sketches by name', () => {
+    const doc = seedBuiltins({
+      version: 1,
+      kind: 'part',
+      features: [
+        {
+          id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+          entities: [{ id: 'l1', kind: 'line' }], initial: { l1: [0, 0, 10, 0] },
+        },
+        {
+          id: 'sk2', kind: 'sketch', plane: '@builtin_plane_front',
+          entities: [{ id: 'l2', kind: 'line' }], initial: { l2: [0, 5, 10, 5] },
+        },
+      ],
+    })
+    const error = refusal({
+      type: 'add_hole', featureId: 'ho1',
+      sketch: ['vertex:sk1:l1:start', 'vertex:sk2:l2:start'],
+      diameter: 4, depth_mode: 'through_all',
+    }, doc)
+    expect(error.message).toContain('locations must all be on sketch 1')
+  })
+})
+
+describe('add_hole_location uses the hole location rules', () => {
+  function docWithHole(): PartDoc {
+    return seedBuiltins({
+      version: 1,
+      kind: 'part',
+      features: [
+        {
+          id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+          entities: [
+            { id: 'l1', kind: 'line' },
+            { id: 'cl1', kind: 'line', construction: true },
+            { id: 'c1', kind: 'circle' },
+            { id: 'p1', kind: 'point', construction: true },
+            { id: 'p2', kind: 'point' },
+          ],
+          initial: { l1: [0, 0, 10, 0], cl1: [0, 5, 10, 5], c1: [0, 0, 3], p1: [2, 2], p2: [3, 3] },
+        },
+        {
+          id: 'sk2', kind: 'sketch', plane: '@builtin_plane_front',
+          entities: [{ id: 'l2', kind: 'line' }], initial: { l2: [0, 5, 10, 5] },
+        },
+        {
+          id: 'h1', kind: 'hole',
+          hole: { sketch: ['vertex:sk1:l1:start'], diameter: 4, depth_mode: 'through_all', direction: 'reverse' },
+        },
+      ],
+    })
+  }
+
+  it('accepts a vertex, a construction vertex, a point entity and a whole sketch on the held sketch', () => {
+    const doc = docWithHole()
+    for (const locationQuery of [
+      'vertex:sk1:l1:end',
+      'vertex:sk1:cl1:start',
+      'vertex:sk1:c1:center',
+      'entity:sk1:p2',
+      '@sk1',
+    ]) {
+      expect(validateMutation({ type: 'add_hole_location', featureId: 'h1', locationQuery }, { doc }), locationQuery)
+        .toMatchObject({ ok: true })
+    }
+    // An already-held ref toggles out, so it is not re-checked as a new location.
+    expect(validateMutation({
+      type: 'add_hole_location', featureId: 'h1', locationQuery: 'vertex:sk1:l1:start',
+    }, { doc })).toMatchObject({ ok: true })
+  })
+
+  it('refuses a circle, a bad vertex, a construction point, a second sketch and a $ ref', () => {
+    const doc = docWithHole()
+    const cases: Array<[string, string]> = [
+      ['entity:sk1:c1', 'extrude cut'],
+      ['vertex:sk1:l1:center', 'has no such vertex'],
+      ['vertex:sk1:p1:xy', 'construction geometry'],
+      ['vertex:sk2:l2:start', 'locations must all be on sketch 1'],
+      ['$sk1', 'must be a reference string'],
+    ]
+    for (const [locationQuery, needle] of cases) {
+      const error = refusal({ type: 'add_hole_location', featureId: 'h1', locationQuery }, doc)
+      expect(error.code, locationQuery).toBe('invalid-mutation')
+      expect(error.message, locationQuery).toContain(needle)
+    }
+    expect(refusal({ type: 'add_hole_location', featureId: 'h1', locationQuery: '' }).message)
+      .toContain('locationQuery')
   })
 })
 
@@ -1781,9 +1887,6 @@ describe('batch B: an empty value is the clear of a pick, not of any field', () 
   })
 
   it('refuses an empty value on a field that must hold a reference, an enum member or a value', () => {
-    // A ref the caller still has to name.
-    expect(refusal({ type: 'set_hole_field', featureId: 'ho1', field: 'sketch', value: '' }).message)
-      .toContain('non-empty reference')
     // A whitespace-only pick is not a clear either: the ref rule names it.
     expect(refusal({ type: 'set_hole_field', featureId: 'ho1', field: 'target', value: '  ' }).message)
       .toContain('non-empty reference')

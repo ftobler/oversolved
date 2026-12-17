@@ -204,6 +204,10 @@ export function describeMutation(m: Mutation): string {
       return `add hole ${m.label ?? m.featureId}`
     case 'set_hole_field':
       return `set hole ${m.field} to ${m.value}`
+    case 'add_hole_location':
+      return `add hole location ${m.locationQuery}`
+    case 'remove_hole_location':
+      return `remove hole location at index ${m.index}`
     case 'add_transform':
       return `add transform ${m.label ?? m.featureId}`
     case 'set_transform_field':

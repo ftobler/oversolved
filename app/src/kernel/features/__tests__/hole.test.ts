@@ -177,10 +177,10 @@ describe('solveHole sketch picks', () => {
     expect(() => drill(q)).toThrow(/all 2 drill site\(s\)/)
   })
 
-  it('refuses a query that names no sketch, by name', () => {
+  it('refuses a body face query by name', () => {
     // A body face in the sketch field: nothing to narrow, and nothing to guess.
     const q = makeAncestryQuery(['@body_ex1', '@ex1'], 'flatface')
-    expect(() => drill(q)).toThrow(/has no plane transform registered/)
+    expect(() => drill(q)).toThrow(/a body face cannot be a hole location/)
   })
 
   it('refuses a construction point picked as a drill site, by name', () => {
@@ -200,26 +200,27 @@ describe('solveHole sketch picks', () => {
     })).toThrow(/has no drillable non-construction point.*clear the point's construction flag.*cut the circle with an extrude cut/)
   })
 
-  it('refuses a picked circle with the extrude-cut remedy', () => {
-    // A circle is a profile, not a drill site: drilling it would repeat the
-    // extrude cut at a size the hole's own `diameter` cannot state. The refusal
-    // names the operation that does cut the disc.
+  it('refuses a picked circle entity with the extrude-cut remedy, but takes its centre vertex', () => {
+    // A circle entity is a profile, not a drill site: drilling it would repeat
+    // the extrude cut at a size the hole's own `diameter` cannot state. Its
+    // centre vertex IS a site, so the vertex form narrows to one drill site.
     expect(() => drill('entity:sk:c1', { sk: { entities: [{ id: 'c1', kind: 'circle' }] } }))
       .toThrow(/circle 1 of sketch 1 is not a drill site.*put a point at the circle's centre, or cut the circle with an extrude cut/)
     expect(() => drill('vertex:sk:c1:center', { sk: { entities: [{ id: 'c1', kind: 'circle' }] } }))
-      .toThrow(/circle 1 of sketch 1 is not a drill site/)
+      .toThrow(/all 1 drill site\(s\)/)
     const q = makeAncestryQuery(['@sk/c1', 'surface:0', '@sk'], 'flatface')
     expect(() => drill(q, { sk: { entities: [{ id: 'c1', kind: 'circle' }] } }))
       .toThrow(/circle 1 of sketch 1 is not a drill site/)
   })
 
-  it('tells a picked construction circle to clear its flag before the extrude cut', () => {
-    // A construction circle is excluded from profiles, so the plain extrude-cut
-    // remedy cannot work until the flag is cleared.
-    for (const ref of ['entity:sk:cc', 'vertex:sk:cc:center']) {
-      expect(() => drill(ref, { sk: { entities: [{ id: 'cc', kind: 'circle', construction: true }] } }))
-        .toThrow(/is construction geometry, so it is not a drill site.*clear the circle's construction flag, then cut it with an extrude cut/)
-    }
+  it('tells a picked construction circle to clear its flag before the extrude cut, and takes its centre vertex', () => {
+    // A construction circle entity is excluded from profiles, so the plain
+    // extrude-cut remedy cannot work until the flag is cleared. A vertex on a
+    // construction entity is allowed, so its centre vertex drills.
+    expect(() => drill('entity:sk:cc', { sk: { entities: [{ id: 'cc', kind: 'circle', construction: true }] } }))
+      .toThrow(/is construction geometry, so it is not a drill site.*clear the circle's construction flag, then cut it with an extrude cut/)
+    expect(() => drill('vertex:sk:cc:center', { sk: { entities: [{ id: 'cc', kind: 'circle', construction: true }] } }))
+      .toThrow(/all 1 drill site\(s\)/)
     const q = makeAncestryQuery(['@sk/cc', 'surface:0', '@sk'], 'flatface')
     expect(() => drill(q, { sk: { entities: [{ id: 'cc', kind: 'circle', construction: true }] } }))
       .toThrow(/is construction geometry.*clear the circle's construction flag, then cut it with an extrude cut/)
@@ -233,20 +234,23 @@ describe('solveHole sketch picks', () => {
     })).toThrow(/has no point entities.*put a point at the circle's centre, or cut the circle with an extrude cut/)
   })
 
-  it('refuses a construction line with the plain kind refusal', () => {
-    // The construction remedy speaks about points; a construction line names no
-    // drill site for its kind, so it must not be told to add a plain point.
+  it('refuses a construction line entity with the point/vertex remedy', () => {
+    // The construction remedy speaks about points; a construction line entity
+    // names no drill site, so it is told the point and vertex remedies instead.
     expect(() => drill('entity:sk:ln', {
       sk: { entities: [{ id: 'ln', kind: 'line', construction: true }] },
-    })).toThrow(/line 1 of sketch 1 is not a point, so it names no drill site; pick a sketch point, or the sketch itself/)
+    })).toThrow(/line 1 of sketch 1 is not a point, so it names no drill site; pick a sketch point, a sketch vertex \(construction vertices are allowed\), or the sketch itself/)
   })
 
-  it('refuses a line vertex pick: line endpoints are not drill sites', () => {
-    // Clicking a line's endpoint in the viewport is a vertex pick, but a vertex
-    // of a line is still not a hole site.
+  it('takes a line vertex pick as a drill site', () => {
+    // Clicking a line's endpoint in the viewport is a vertex pick, and a line
+    // end is a drill site (construction vertices included).
     expect(() => drill('vertex:sk:ln:start', {
       sk: { entities: [{ id: 'ln', kind: 'line' }] },
-    })).toThrow(/line 1 of sketch 1 is not a point, so it names no drill site/)
+    })).toThrow(/all 1 drill site\(s\)/)
+    expect(() => drill('vertex:sk:ln:end', {
+      sk: { entities: [{ id: 'ln', kind: 'line', construction: true }] },
+    })).toThrow(/all 1 drill site\(s\)/)
   })
 
   it('refuses a construction point through the vertex and area pick forms too', () => {

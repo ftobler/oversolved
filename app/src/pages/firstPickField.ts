@@ -26,7 +26,7 @@ export const FIRST_PICK_FIELD: Record<string, { field: string; multi?: boolean }
   shell: { field: 'faces', multi: true },
   move_face: { field: 'faces', multi: true },
   delete_face: { field: 'faces', multi: true },
-  hole: { field: 'sketch' },
+  hole: { field: 'sketch', multi: true },
   boolean: { field: 'target' },
   transform: { field: 'bodies', multi: true },
   mirror: { field: 'body' },

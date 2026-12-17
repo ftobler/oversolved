@@ -185,6 +185,11 @@ const REMOVE_CASES: { name: string; makeDoc: () => PartDoc; mutation: Mutation }
     mutation: { type: 'remove_transform_body', featureId: 't1', index: 9 },
   },
   {
+    name: 'remove_hole_location',
+    makeDoc: () => ({ version: 1, kind: 'part', features: [{ id: 'h1', kind: 'hole', hole: { sketch: ['vertex:sk1:l1:start'], diameter: 4, depth_mode: 'through_all', direction: 'reverse' } }] }) as unknown as PartDoc,
+    mutation: { type: 'remove_hole_location', featureId: 'h1', index: 9 },
+  },
+  {
     name: 'remove_boolean_tool (tool not listed)',
     makeDoc: () => ({ version: 1, kind: 'part', features: [{ id: 'b1', kind: 'boolean', boolean: { operation: 'union', target: '', tools: ['@t1'] } }] }) as unknown as PartDoc,
     mutation: { type: 'remove_boolean_tool', featureId: 'b1', tool: '@missing' },

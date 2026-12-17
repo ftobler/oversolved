@@ -106,7 +106,8 @@ describe('pickedPointSite', () => {
 
   it('refuses a line by name in both wordings', () => {
     expect(() => pickedPointSite(entities, 'sk', 'ln', HOLE_SITE_WORDING, naming)).toThrow(
-      "line 1 of sketch 'Plate' is not a point, so it names no drill site; pick a sketch point, or the sketch itself",
+      "line 1 of sketch 'Plate' is not a point, so it names no drill site; pick a sketch point, " +
+      'a sketch vertex (construction vertices are allowed), or the sketch itself',
     )
     expect(() => pickedPointSite(
       entities, 'sk', 'ln', INSTANCE_SITE_WORDING, naming,

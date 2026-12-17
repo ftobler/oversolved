@@ -101,7 +101,9 @@ wire_enum! {
 
 wire_enum! {
     /// `normal` is the sketch plane's own normal; a face sketch's normal points
-    /// out of its face, so a hole on a face usually wants reverse.
+    /// out of its face, so a hole on a face usually wants reverse. An absent
+    /// direction means normal for saved documents, while a new hole seeds
+    /// reverse.
     HoleDirection { Normal, Reverse }
 }
 

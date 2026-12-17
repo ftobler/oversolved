@@ -105,7 +105,7 @@ describe.skipIf(!ready)('toggle_construction on a point (real kernel)', () => {
       doc: await topSketchDoc(),
       steps: [
         { mutation: { type: 'add_entity', featureId: 'sk2', kind: 'point', params: [0, 0], entityId: 'p1' } },
-        { mutation: { type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 0.125, depth_mode: 'through_all' } },
+        { mutation: { type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 0.125, depth_mode: 'through_all', direction: 'normal' } },
       ],
     })
     expect(nonSketchProblems(built.features)).toEqual([])
@@ -146,7 +146,7 @@ describe.skipIf(!ready)('toggle_construction on a point (real kernel)', () => {
       ...corners.map(([entityId, x, y]) => ({
         mutation: { type: 'add_entity' as const, featureId: 'sk2', kind: 'point', params: [x, y], entityId },
       })),
-      { mutation: { type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 0.125, depth_mode: 'through_all' } },
+      { mutation: { type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 0.125, depth_mode: 'through_all', direction: 'normal' } },
     ]
     const built = await runHeadless({ doc: rect.doc!, steps })
     expect(built.ok).toBe(true)

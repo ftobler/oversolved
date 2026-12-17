@@ -157,7 +157,9 @@ export type HoleFaceRole = 'bore' | 'floor' | 'mouth' | 'step_wall' | 'step_floo
 
 /**
  * A face one hole drills at one site: `<createdBy>|hole|<siteSlot>|<role>`,
- * `siteSlot` being the drill site's `<sketchId>/<entityId>`. A hole cuts its
+ * `siteSlot` being the drill site's `<sketchId>/<siteKey>`, where the site key
+ * is `<entityId>` for a point entity and `<entityId>:<sub>` for a vertex. A
+ * hole cuts its
  * sites one after another, and named off their neighbours its bores were told
  * apart only by the order of those cuts: deleting a site or reordering the
  * points handed a bore the uuid another one had held. The site names the face

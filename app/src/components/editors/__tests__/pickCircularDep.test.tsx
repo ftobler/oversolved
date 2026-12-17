@@ -151,6 +151,25 @@ describe('the hole sketch field refuses a circle before it is written', () => {
     expect(onMutation).not.toHaveBeenCalled()
     expect(refusalText()).toContain('circle 1 of sketch 1 is not a drill site')
   })
+
+  it('refuses a sketch below the hole with the reorder wording', () => {
+    const onMutation = vi.fn()
+    const late = {
+      id: 'sk2', kind: 'sketch', label: 'Late', plane: '@builtin_plane_front',
+      entities: [{ id: 'l2', kind: 'line' }],
+    } as PartFeature
+    const hole = {
+      id: 'h1', kind: 'hole',
+      hole: { sketch: [], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse' },
+    } as PartFeature
+    renderArmed(hole, HOLE_SCHEMA, onMutation, [hole, late])
+
+    pick('vertex:sk2:l2:start')
+
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(refusalText()).toContain("sketch 'Late' is defined below this hole")
+    expect(refusalText()).toContain('move it above this feature')
+  })
 })
 
 describe('rejected-pick feedback', () => {

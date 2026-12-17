@@ -81,7 +81,7 @@ export function usePickField(
     multi?: boolean
     onUnpick?: (selectionId: string) => void
     features?: readonly PartFeature[]
-    validatePick?: (selectionId: string, features?: readonly PartFeature[], data?: PickFormData) => string | null
+    validatePick?: (selectionId: string, features?: readonly PartFeature[], data?: PickFormData, featureId?: string) => string | null
     // The form's current values. A rule that reads its sibling chips gets a
     // batch view of this field's key, so a lasso cannot split one mixed gesture
     // into two same-family picks.
@@ -143,11 +143,12 @@ export function usePickField(
       // The two refusal guards ride into the plan as refusals of their own, so a
       // refused id is dropped from the batch like a wrong-identity pick.
       const guardedKeyOf: WantKeyOf = (id) => {
+        const fieldReason = validatePick ? validatePick(id, features, batchData, featureId) : null
+        if (fieldReason !== null) return { refused: fieldReason }
         if (features && !isPickAllowed(id, featureId, features)) {
           return { refused: 'can only reference earlier features' }
         }
-        const fieldReason = validatePick ? validatePick(id, features, batchData) : null
-        return fieldReason === null ? keyOf(id) : { refused: fieldReason }
+        return keyOf(id)
       }
       const intake = planPickIntake(batch, heldValues, guardedKeyOf, { labelOf })
       const acted = intake.add.length > 0 || intake.remove.length > 0

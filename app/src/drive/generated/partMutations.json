@@ -2772,7 +2772,11 @@
         "type": "add_hole",
         "featureId": "ho2",
         "label": "Bore",
-        "sketch": "@sk2",
+        "sketch": [
+          "vertex:sk1:bottom:start",
+          "vertex:sk1:right:start",
+          "vertex:sk1:top:start"
+        ],
         "diameter": 8,
         "depth_mode": "blind",
         "depth": 12
@@ -2806,6 +2810,56 @@
         "featureId": "ho1",
         "field": "diameter",
         "value": 7
+      }
+    },
+    {
+      "type": "add_hole_location",
+      "description": "Add one location ref to a hole (toggles an already-listed ref out).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "locationQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "locationQuery"
+        ]
+      },
+      "example": {
+        "type": "add_hole_location",
+        "featureId": "ho2",
+        "locationQuery": "vertex:sk1:left:start"
+      }
+    },
+    {
+      "type": "remove_hole_location",
+      "description": "Remove a hole location by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_hole_location",
+        "featureId": "ho2",
+        "index": 3
       }
     },
     {

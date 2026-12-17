@@ -1,27 +1,43 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import { HOLE_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
 import { makeAncestryQuery } from '@/kernel/query'
-import type { HoleFeature, HoleFeatureDef, PartFeature } from '@/types/cad'
+import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import type { HoleFeature, HoleFeatureDef, PartFeature, SketchFeature } from '@/types/cad'
 
 function makeFeature(overrides: Partial<HoleFeatureDef> = {}): HoleFeature {
   return {
     id: 'h1',
     kind: 'hole',
     hole: {
-      sketch: '',
+      sketch: [],
       diameter: 10,
       depth_mode: 'blind',
       depth: 20,
-      direction: 'normal',
+      direction: 'reverse',
       ...overrides,
     },
   }
 }
 
+beforeEach(() => {
+  useSketchEditorStore.setState({
+    normalSelection: new Set(),
+    chipOwnedSelection: new Set(),
+    activePickField: null,
+    modeStack: [],
+  })
+})
+
 describe('HoleEditor (via FeatureEditor)', () => {
+  it('normalizes a legacy string sketch to a list and defaults direction to Reverse', () => {
+    expect(HOLE_SCHEMA.defaults).toMatchObject({ sketch: [], direction: 'reverse' })
+    expect(HOLE_SCHEMA.normalize!({ sketch: '@sk1' }).sketch).toEqual(['@sk1'])
+    expect(HOLE_SCHEMA.normalize!({ sketch: '' }).sketch).toEqual([])
+  })
+
   it('renders "(none)" when sketch is empty', () => {
     const feature = makeFeature()
     render(<FeatureEditor feature={feature} onMutation={vi.fn()} schema={HOLE_SCHEMA} />)
@@ -29,7 +45,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
   })
 
   it('renders sketch chip when sketch is set', () => {
-    const feature = makeFeature({ sketch: '@sk1' })
+    const feature = makeFeature({ sketch: ['@sk1'] })
     render(<FeatureEditor feature={feature} onMutation={vi.fn()} schema={HOLE_SCHEMA} />)
     const chip = document.querySelector('.feature-pick-chip-item-text')
     expect(chip?.textContent).toBe('@sk1')
@@ -83,13 +99,14 @@ describe('HoleEditor (via FeatureEditor)', () => {
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'depth', value: 30 })
   })
 
-  it('direction toggle emits set_hole_direction', () => {
-    const feature = makeFeature()
+  it('a new hole shows Reverse and the Direction control writes normal', () => {
     const onMutation = vi.fn()
-    render(<FeatureEditor feature={feature} onMutation={onMutation} schema={HOLE_SCHEMA} />)
-    fireEvent.click(screen.getByRole('combobox', { name: 'Direction' }))
-    fireEvent.click(screen.getByRole('option', { name: 'Reverse' }))
-    expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'direction', value: 'reverse' })
+    render(<FeatureEditor feature={makeFeature({ direction: undefined })} onMutation={onMutation} schema={HOLE_SCHEMA} />)
+    const select = screen.getByRole('combobox', { name: 'Direction' })
+    expect(select).toHaveTextContent('Reverse')
+    fireEvent.click(select)
+    fireEvent.click(screen.getByRole('option', { name: 'Normal' }))
+    expect(onMutation).toHaveBeenCalledWith({ type: 'set_hole_field', featureId: 'h1', field: 'direction', value: 'normal' })
   })
 
   it('style select emits set_hole_style', () => {
@@ -165,7 +182,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
         { id: 'c1', kind: 'circle' },
         { id: 'cc', kind: 'circle', construction: true },
       ],
-    } as PartFeature
+    } as SketchFeature
 
     it('refuses a circle entity and names the extrude cut', () => {
       // A circle is a profile, not a drill site: a pick that lands on one must
@@ -202,6 +219,75 @@ describe('HoleEditor (via FeatureEditor)', () => {
       // Without the feature list the rule has nothing to look the id up in and
       // lets the pick through, like the build-order guard.
       expect(sketchField.validatePick!('entity:sk1:c1')).toBeNull()
+    })
+
+    it('accepts sketch vertices, including construction ones, and refuses an unknown sub', () => {
+      const withLine: SketchFeature = {
+        ...sketch,
+        entities: [
+          ...(sketch.entities ?? []),
+          { id: 'l1', kind: 'line' },
+          { id: 'cl1', kind: 'line', construction: true },
+        ],
+      }
+      expect(sketchField.validatePick!('vertex:sk1:l1:start', [withLine])).toBeNull()
+      expect(sketchField.validatePick!('vertex:sk1:l1:end', [withLine])).toBeNull()
+      expect(sketchField.validatePick!('vertex:sk1:cl1:start', [withLine])).toBeNull()
+      expect(sketchField.validatePick!('vertex:sk1:c1:center', [withLine])).toBeNull()
+      expect(sketchField.validatePick!('vertex:sk1:l1:center', [withLine])).toContain('has no such vertex')
+    })
+
+    it('refuses a location on a second sketch', () => {
+      const second = { id: 'sk2', kind: 'sketch', plane: '@builtin_plane_front', entities: [{ id: 'l2', kind: 'line' }] } as PartFeature
+      const reason = sketchField.validatePick!('vertex:sk2:l2:start', [sketch, second], { sketch: ['@sk1'] })
+      expect(reason).toBe('locations must all be on sketch 1')
+    })
+
+    it('refuses a sketch below the hole and names the move above', () => {
+      const hole = makeFeature()
+      const late = {
+        id: 'sk2', kind: 'sketch', label: 'Late', plane: '@builtin_plane_front',
+        entities: [{ id: 'l2', kind: 'line' }],
+      } as PartFeature
+      const reason = sketchField.validatePick!('vertex:sk2:l2:start', [hole, late], { sketch: [] }, 'h1')
+      expect(reason).toContain("sketch 'Late' is defined below this hole")
+      expect(reason).toContain('move it above this feature')
+    })
+
+    it('labels the field Locations and offers the empty text', () => {
+      expect(sketchField.label).toBe('Locations')
+      expect(sketchField.emptyText).toBe('(pick sketch points, vertices or a sketch)')
+      expect(sketchField.multi).toBe(true)
+    })
+  })
+
+  describe('locations chip list', () => {
+    const features: PartFeature[] = [
+      {
+        id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [{ id: 'l1', kind: 'line' }],
+      },
+      makeFeature(),
+    ]
+
+    it('adds a vertex picked in the viewport through add_hole_location', () => {
+      const onMutation = vi.fn()
+      render(<FeatureEditor feature={features[1]} onMutation={onMutation} features={features} schema={HOLE_SCHEMA} />)
+      fireEvent.click(document.querySelector('.feature-pick-chip')!)
+      act(() => { useSketchEditorStore.getState().toggleNormalSelection('vertex:sk1:l1:start') })
+      expect(onMutation).toHaveBeenCalledWith({
+        type: 'add_hole_location', featureId: 'h1', locationQuery: 'vertex:sk1:l1:start',
+      })
+    })
+
+    it('removes a chip through remove_hole_location by index', () => {
+      const onMutation = vi.fn()
+      const feature = makeFeature({ sketch: ['vertex:sk1:l1:start'] })
+      render(<FeatureEditor feature={feature} onMutation={onMutation} schema={HOLE_SCHEMA} />)
+      fireEvent.click(document.querySelector('.feature-pick-chip-item-remove')!)
+      expect(onMutation).toHaveBeenCalledWith({
+        type: 'remove_hole_location', featureId: 'h1', index: 0,
+      })
     })
   })
 

@@ -92,7 +92,7 @@ export interface PickFieldDef extends BaseFieldDef {
   // can only judge the id's shape. The form's data is the third argument, for a
   // rule that depends on another field (the linear pattern's pick accepting a
   // face only where the mode reads a direction, not a length).
-  validatePick?: (selectionId: string, features?: readonly PartFeature[], data?: SchemaData) => string | null
+  validatePick?: (selectionId: string, features?: readonly PartFeature[], data?: SchemaData, featureId?: string) => string | null
   addMutationType?: string
   addValueKey?: string
   removeMutationType?: string

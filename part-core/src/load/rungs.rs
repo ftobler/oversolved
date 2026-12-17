@@ -688,6 +688,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// authored (the TypeScript loader dropped the pair during its def check).
 pub(crate) fn normalize_part_value(doc: &mut Value) {
     normalize_through_all_distance(doc);
+    normalize_hole_locations(doc);
     let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
         return;
     };
@@ -706,6 +707,34 @@ pub(crate) fn normalize_part_value(doc: &mut Value) {
                 sub.shift_remove(key);
             }
         }
+    }
+}
+
+/// A legacy hole `sketch` string reads as a one-item list, and an empty string
+/// as the empty list; writers always store a list.
+pub(crate) fn normalize_hole_locations(doc: &mut Value) {
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for feature in features.iter_mut() {
+        let Value::Object(row) = feature else {
+            continue;
+        };
+        if row_kind(row) != Some("hole") {
+            continue;
+        }
+        let Some(Value::Object(sub)) = row.get_mut("hole") else {
+            continue;
+        };
+        let Some(Value::String(sketch)) = sub.get("sketch") else {
+            continue;
+        };
+        let list = if sketch.is_empty() {
+            Vec::new()
+        } else {
+            vec![Value::String(sketch.clone())]
+        };
+        sub.insert("sketch".to_string(), Value::Array(list));
     }
 }
 

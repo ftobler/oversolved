@@ -303,12 +303,12 @@ describe('set_*_field field names', () => {
     expect(result.error.message).toContain('depth_mode')
     expect(result.error.message).toContain('sketch')
     // The row note rides the error: what the sketch must name, that a circle is
-    // a profile and not a drill site, and that sketch is the one field an empty
-    // value does not clear.
+    // a profile and not a drill site, and that an empty value clears target and
+    // the location list.
     expect(result.error.message).toContain('required')
     expect(result.error.message).toContain('A circle is a profile, not a drill site')
     expect(result.error.message).toContain('empty value clears')
-    expect(result.error.message).toContain('stored verbatim')
+    expect(result.error.message).toContain('`sketch` is stored as a list')
   })
 })
 

@@ -239,7 +239,7 @@ describe.skipIf(!ready)('headless feature problems (real OCC + Rust solver)', ()
         { mutation: { type: 'add_extrude', featureId: 'ex1', sketchQuery: '$sk1', distance: 10, operation: 'new' } },
         { mutation: { type: 'add_sketch', featureId: 'sk2', plane: '@builtin_plane_front' } },
         { mutation: { type: 'add_entity', featureId: 'sk2', kind: 'point', params: [5, 5], entityId: 'p1' } },
-        { mutation: { type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 4, depth_mode: 'through_all' } },
+        { mutation: { type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 4, depth_mode: 'through_all', direction: 'normal' } },
       ],
     })
     expect(result.ok).toBe(true)

@@ -103,6 +103,8 @@ const ALL_MUTATION_TYPES = [
   'remove_delete_body_ref',
   'add_hole',
   'set_hole_field',
+  'add_hole_location',
+  'remove_hole_location',
   'add_transform',
   'set_transform_field',
   'add_transform_body',

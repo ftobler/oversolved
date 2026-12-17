@@ -89,7 +89,7 @@ const BASE_DOC: &str = r#"{
     {"id": "ip1", "kind": "instance_pattern", "instance_pattern": {"subject": "body", "source_body": "body_ex1", "targets": ["?v1"]}},
     {"id": "pat1", "kind": "pattern", "pattern": {"subject": "body", "source_body": "body_ex1", "mode": "linear", "count": 2, "pitch": 10}},
     {"id": "db1", "kind": "delete_body", "delete_body": {"bodies": ["body_ex2"]}},
-    {"id": "ho1", "kind": "hole", "hole": {"sketch": "$sk2", "diameter": 6, "depth_mode": "blind", "depth": 10, "direction": "normal"}},
+    {"id": "ho1", "kind": "hole", "hole": {"sketch": ["$sk2"], "diameter": 6, "depth_mode": "blind", "depth": 10, "direction": "normal"}},
     {"id": "tr1", "kind": "transform", "transform": {"bodies": ["body_ex1"], "operation": "translate", "translation": [10, 0, 0]}},
     {"id": "mi1", "kind": "mirror", "mirror": {"subject": "body", "body": "body_ex1", "plane": "@builtin_plane_right", "keep_original": true}},
     {"id": "sp1", "kind": "split", "split": {"bodies": ["body_ex1"], "plane": "@builtin_plane_top", "keep": "above"}},
@@ -455,11 +455,19 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (
         "add_hole",
-        r#"{"type":"add_hole","featureId":"ho2","label":"Bore","sketch":"@sk2","diameter":8,"depth_mode":"blind","depth":12}"#,
+        r#"{"type":"add_hole","featureId":"ho2","label":"Bore","sketch":["vertex:sk1:bottom:start","vertex:sk1:right:start","vertex:sk1:top:start"],"diameter":8,"depth_mode":"blind","depth":12}"#,
     ),
     (
         "set_hole_field",
         r#"{"type":"set_hole_field","featureId":"ho1","field":"diameter","value":7}"#,
+    ),
+    (
+        "add_hole_location",
+        r#"{"type":"add_hole_location","featureId":"ho2","locationQuery":"vertex:sk1:left:start"}"#,
+    ),
+    (
+        "remove_hole_location",
+        r#"{"type":"remove_hole_location","featureId":"ho2","index":3}"#,
     ),
     (
         "add_transform",

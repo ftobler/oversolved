@@ -1242,6 +1242,13 @@ pub enum PartMutation {
         field: String,
         value: Lenient,
     },
+    /// Add one location ref to a hole (toggles an already-listed ref out).
+    AddHoleLocation {
+        feature_id: String,
+        location_query: String,
+    },
+    /// Remove a hole location by index.
+    RemoveHoleLocation { feature_id: String, index: Lenient },
     /// Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.
     #[serde(rename_all = "snake_case")]
     AddTransform {
@@ -1986,6 +1993,7 @@ impl PartMutation {
             | Self::SetConstraintDriven { .. }
             | Self::RemoveExtrudeProfile { .. }
             | Self::RemoveRevolveProfile { .. }
+            | Self::RemoveHoleLocation { .. }
             | Self::RemoveSweepProfile { .. }
             | Self::RemoveSweepPath { .. }
             | Self::RemoveCurvePatternPath { .. }
@@ -2006,6 +2014,7 @@ impl PartMutation {
             // changes its list.
             Self::AddExtrude { .. }
             | Self::AddExtrudeProfile { .. }
+            | Self::AddHoleLocation { .. }
             | Self::AddRevolve { .. }
             | Self::AddRevolveProfile { .. }
             | Self::AddWrap { .. }

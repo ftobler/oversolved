@@ -270,19 +270,20 @@ describe('helix reply placement', () => {
 // Batch B docs findings: the sentences a client reads when it sends an empty
 // value or draws a profile whose loops cross.
 describe('batch B: the empty clear and the profile fill rule', () => {
-  it('names the hole target as the field an empty value clears', () => {
+  it('names the hole target and location list as the fields an empty value clears', () => {
     for (const type of ['add_hole', 'set_hole_field'] as const) {
       const note = mutationInfoOf(type).note!
       expect(note, type).toContain('empty value clears the `target` pick')
-      expect(note, type).toContain('stored verbatim')
+      expect(note, type).toContain('clears `sketch` to an empty location list')
+      expect(note, type).toContain('`sketch` is stored as a list')
       expect(note, type).toContain('refuses an empty value instead of silently reverting')
     }
-    // The value note names exactly the fields the value table clears, so it
-    // cannot promise a clear the boundary refuses.
-    for (const [type, field] of [['set_hole_field', 'target'], ['set_extrude_field', 'up_to']] as const) {
-      expect(mutationInfoOf(type).fields.value.note, type)
-        .toContain(`An empty value clears \`${field}\``)
-    }
+    // The value note names exactly the fields the value tables clear, so it
+    // cannot promise a clear the boundary refuses or omit a list clear.
+    expect(mutationInfoOf('set_hole_field').fields.value.note)
+      .toContain('An empty value clears `target` or `sketch` and is refused for every other field')
+    expect(mutationInfoOf('set_extrude_field').fields.value.note)
+      .toContain('An empty value clears `up_to` and is refused for every other field')
     expect(mutationInfoOf('set_mirror_field').fields.value.note)
       .toContain('it is the clear of no field of this kind')
   })

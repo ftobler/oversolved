@@ -1168,30 +1168,38 @@ banner on stdout, so a client config must use the direct node invocation.
   `cb_diameter`, under both the `counterbore` and the `countersink` style, so
   `cs_angle` is the only `cs_` field and there is no `cs_diameter`. An empty
   value clears the `target` pick, on the inline add and on `set_hole_field`
-  alike (the hole then drills the part its drill sites sit on); every other
-  field refuses an empty value rather than silently reverting to its default,
-  and `null` clears an optional field, while null on a required field is
-  refused by name (deleting the key would let the loader quietly fall back to
-  a default). With no `target`
+  alike (the hole then drills the part its drill sites sit on), and clears
+  `sketch` to an empty location list; every other field refuses an empty value
+  rather than silently reverting to its default, and `null` clears an optional
+  field, while null on a required field is refused by name (deleting the key
+  would let the loader quietly fall back to a default). With no `target`
   the hole drills the part its drill sites sit on or in, so a face sketch
   whose sites lie on or in the material picks that part even when it is not
   the first; a site outside every part (a plane sketch in the air) falls back
   to the first part and the miss
   warning names it. `hole.direction` is `normal` (the sketch
-  plane's normal, the default) or `reverse`; a face sketch's normal points out
-  of its face, so a hole on a face usually wants `reverse`, and a blind hole
-  that misses every site warns with that fix when the reverse would cut. A
+  plane's normal) or `reverse`; a new hole defaults to `reverse`, while a saved
+  hole with no direction keeps meaning `normal`. A face sketch's normal points
+  out of its face, so a hole on a face usually wants `reverse`, and a blind
+  hole that misses every site warns with that fix when the reverse would cut. A
   `through_all` hole drills one way from its plane and never cuts the material
   behind it. Under `normal` it finds the material side itself: the sites that
   have material on one side only vote, every site drills the winning side (a
   tie keeps `normal`), and a site that leaves material on the other side is
   named in a warning. `reverse` is obeyed as written at every site. The run
   reply's `featureDeltas` row carries the resolved `direction`.
-  `hole.sketch` is spelled `@<sketchId>` (or a narrower
-  viewport pick), not the profile consumers' `$<sketchId>` form. A hole drills
-  the sketch's points, each at the feature `diameter`: a circle is a profile,
-  not a drill site, so a whole-sketch pick ignores it and a circle picked alone
-  is refused with the remedy; cut a drawn circle with `add_extrude`
+  `hole.sketch` is the locations list: a whole sketch is `@<sketchId>`, a point
+  is `entity:<sketchId>:<entityId>`, and a vertex is
+  `vertex:<sketchId>:<entityId>:<vertexKey>` (line ends, arc ends and centre,
+  circle and ellipse centres, spline ends, and a point's `xy`; construction
+  vertices are allowed). `add_hole` accepts one ref string (stored as a
+  one-item list) or a list, `add_hole_location` toggles one ref in the list,
+  and `remove_hole_location` removes one by index. All locations must lie on one
+  sketch; the `$<sketchId>` profile spelling is refused at the drive boundary,
+  though a saved document may still carry it. A hole drills every location at
+  the feature `diameter`: a circle is a profile, not a drill site, so a
+  whole-sketch pick ignores it and a circle picked alone is refused with the
+  remedy (pick its centre vertex instead); cut a drawn circle with `add_extrude`
   `operation: cut` (`termination: through_all` for a through bore).
   Construction points are skipped by a whole-sketch pick, and
   picking one alone is refused by name; a projected point (an

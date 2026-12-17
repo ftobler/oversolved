@@ -19,7 +19,7 @@ import {
 } from '@/persistence/partDocSchema'
 import { entityParamLayoutsSentence } from '@/registry/entityRegistry'
 import { CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
-import { mutationValueViolation, EMPTY_REF_CLEARS } from '@/drive/mutationValues'
+import { mutationValueViolation, EMPTY_REF_CLEARS, EMPTY_LIST_CLEARS } from '@/drive/mutationValues'
 import { selectorSetterNote } from '@/drive/selectionAids'
 import { MAX_REPORTED_CREATED_IDS } from '@/drive/scriptRunner'
 import { MAX_PATTERN_INSTANCES, MAX_SKETCH_ENTITIES } from '@/utils/geometry/sketchPattern'
@@ -414,23 +414,33 @@ const HOLE_FIELD_NOTE =
   'With no `target` the hole drills the part its drill sites sit on or in (a face sketch whose sites lie on or in ' +
   'the material picks that part even when it is not the first); a site outside every part falls back to the ' +
   'first part and the miss warning names it. ' +
-  '`direction` is the sketch plane\'s normal (the default) or its reverse; a face sketch\'s normal ' +
+  '`direction` is the sketch plane\'s normal (`normal`) or its reverse (`reverse`); a new hole seeds `reverse`, ' +
+  'while a saved hole with no direction keeps meaning `normal`. A face sketch\'s normal ' +
   'points out of the face, so a hole on a face usually wants `reverse`, and a blind hole that misses ' +
   'every site says so when the reverse would cut. ' +
   'A through_all hole drills one way and never cuts the material behind its plane: under `normal` the sites ' +
   'vote for the material side and all drill it (a tie keeps normal), a site with material on the other side is ' +
   'named in a warning, and `reverse` is obeyed as written; the featureDeltas row reports the resolved `direction`. ' +
-  '`depth_mode` is blind or through_all. `sketch` is a feature-level ref, so spell it ' +
-  '@<sketchId> (or a narrower entity:/vertex:/? pick from the viewport), not the profile consumers\' ' +
-  '$<sketchId> form; a $ ref is refused here. ' +
+  '`depth_mode` is blind or through_all. `sketch` is the location list: the document stores a list of refs, and ' +
+  'an `add_hole` payload may send one string (read as a one-item list) or a list. A location ref is a whole ' +
+  'sketch `@<sketchId>` (a saved document may still spell it `$<sketchId>`, though a `$` ref is refused at the ' +
+  'drive boundary), a sketch point `entity:<sketchId>:<entityId>`, a sketch vertex ' +
+  '`vertex:<sketchId>:<entityId>:<vertexKey>`, or a `?` area pick from the viewport. All locations must lie on ' +
+  'one sketch: the drill axis and plane come from that sketch. ' +
   'The sketch\'s non-construction points are drilled, each at the feature `diameter`. ' +
+  'A vertex location drills the point the vertex sits on: line ends, arc ends and centre, circle and ellipse ' +
+  'centres, spline ends and a point\'s `xy` are allowed. A vertex on a construction entity is allowed (a ' +
+  'construction rectangle laying out a bolt pattern is the normal way to place holes), unlike a construction ' +
+  'point entity, which the point rule still refuses. ' +
   'A projected point (an `add_projected_entity` of kind point) is one of them: a hole on the origin needs only ' +
   'the projection of `@builtin_origin`, and a second point on it is reported as drilling nothing. ' +
-  'A circle is a profile, not a drill site: a whole-sketch pick ignores it, and a circle picked alone is refused. ' +
+  'A circle is a profile, not a drill site: a whole-sketch pick ignores it, and a circle entity picked alone is refused ' +
+  '(pick its centre vertex instead). ' +
   'A circles-only or construction-points-only sketch that holds a circle, with no drillable point, is refused with the extrude-cut alternative. ' +
   'To cut a drawn circle, use `add_extrude` with `operation: cut` (`termination: through_all` for a through bore). ' +
-  'Construction points are reference geometry, so a whole-sketch pick skips a point an author flags construction; ' +
-  'line endpoints are not drill sites, while add_center_rect\'s helper centre point is an ordinary point and does drill ' +
+  'Construction point entities are reference geometry, so a whole-sketch pick skips a point an author flags construction; ' +
+  'a construction vertex (a construction line end or a construction circle centre) is allowed, while ' +
+  'add_center_rect\'s helper centre point is an ordinary point and does drill ' +
   'unless the rect was created with `construction: true`, which makes the helper point construction too. ' +
   'A single point picked alone drills only that one, and a picked construction point is refused. ' +
   '`style` widens the mouth: `counterbore` reads `cb_diameter` and `cb_depth`, `countersink` reads `cb_diameter` and `cs_angle` (degrees, default 90); absent means `simple`. ' +
@@ -439,8 +449,9 @@ const HOLE_FIELD_NOTE =
   'under the bore; `depth` stays the full-diameter depth to the shoulder and the point reaches past it. A through_all hole ignores both. ' +
   '`thread_depth` is how deep a `thread` is tapped (drill 20, tap 15), from the origin `depth` is measured from (the entry face for a through hole); ' +
   'absent taps the whole bore below any widened mouth, a value past the bore is clamped with a warning, and a hole without `thread` ignores it. ' +
-  'An empty value clears the `target` pick (the key is deleted, and the hole then drills the part its drill sites sit on); ' +
-  'null clears an optional field the same way. `sketch` is stored verbatim, so send a sketch id rather than "". ' +
+  'An empty value clears the `target` pick (the key is deleted, and the hole then drills the part its drill sites sit on) ' +
+  'and clears `sketch` to an empty location list (`sketch` is stored as a list); ' +
+  'null clears an optional field the same way. ' +
   'An enum or numeric field refuses an empty value instead of silently reverting to its default.'
 
 // The hole payload an `add_hole` may carry, the same field names and value
@@ -452,11 +463,17 @@ const holeAddFields = () => {
   const thread = properties.thread
   return {
     ...featureAddFields(),
-    sketch: optStr('The sketch to drill, as "@<sketchId>" (or a point pick). A circle is a profile, not a drill site.'),
+    sketch: optAny(
+      'The hole locations: one ref string or a list of refs (stored as a list). A whole sketch is "@<sketchId>", ' +
+      'a point "entity:<sketchId>:<entityId>", a vertex "vertex:<sketchId>:<entityId>:<vertexKey>" (line end, ' +
+      'arc end or centre, circle or ellipse centre, spline end, point xy; construction vertices are allowed), or ' +
+      'a "?" area pick. All locations must lie on one sketch. A circle is a profile, not a drill site; pick its ' +
+      'centre vertex instead, or cut it with an extrude cut.',
+    ),
     diameter: optScalar(),
     depth_mode: optStr('blind | through_all.'),
     depth: optScalar(),
-    direction: optStr('normal | reverse.'),
+    direction: optStr('normal | reverse; a new hole defaults to reverse, and an absent saved direction means normal.'),
     target: optStr('The part (stored as `target`) to drill into; the part the drill sites sit on or in when absent. An empty string means absent.'),
     style: optStr('simple | counterbore | countersink (absent means simple).'),
     cb_diameter: optScalar(),
@@ -1329,10 +1346,14 @@ const fieldOf = (label: string, type: FieldSetterType) =>
 // A setter value's real type is the named schema field's; name that definition
 // instead of trying to restate every feature field's union here. The enum
 // members are generated from the schema, so a renamed value cannot go stale, and
-// the empty-clear sentence names exactly the fields EMPTY_REF_CLEARS admits, so
-// the note cannot promise a clear the boundary refuses.
+// the empty-clear sentence names exactly the fields EMPTY_REF_CLEARS and
+// EMPTY_LIST_CLEARS admit, so the note cannot promise a clear the boundary
+// refuses.
 const EMPTY_CLEAR_NOTE = (type: FieldSetterType): string => {
-  const clears = [...(EMPTY_REF_CLEARS[type] ?? [])].map(name => `\`${name}\``)
+  const clears = [
+    ...(EMPTY_REF_CLEARS[type] ?? []),
+    ...(EMPTY_LIST_CLEARS[type] ?? []),
+  ].map(name => `\`${name}\``)
   const empty = clears.length === 0
     ? ' An empty value is refused: it is the clear of no field of this kind.'
     : ` An empty value clears ${clears.join(' or ')} and is refused for every other field.`
@@ -2388,6 +2409,22 @@ export const MUTATION_CATALOG = {
     note: HOLE_FIELD_NOTE,
     fields: { featureId: str(), field: fieldOf('hole', 'set_hole_field'), value: setterValue('hole') },
   },
+  add_hole_location: {
+    summary: 'Add one location ref to a hole (toggles an already-listed ref out).',
+    note: 'Adds a sketch point, a sketch vertex, a whole sketch or a `?` area ref to the hole locations list; ' +
+      'the ref grammar is the same as `add_hole.sketch`, and a ref already listed is toggled out. All locations ' +
+      'must lie on one sketch.',
+    fields: {
+      featureId: str(),
+      locationQuery: query('The location ref: `@<sketchId>`, `entity:<sketchId>:<entityId>`, ' +
+        '`vertex:<sketchId>:<entityId>:<vertexKey>` (line end, arc end or centre, circle or ellipse centre, ' +
+        'spline end, point xy; construction vertices are allowed), or a `?` area pick.'),
+    },
+  },
+  remove_hole_location: {
+    summary: 'Remove a hole location by index.',
+    fields: { featureId: str(), index: num() },
+  },
   add_transform: {
     summary: 'Add a transform feature, optionally with its parts, operation, translation, rotation and scale in the same call.',
     note: TRANSFORM_NOTE,
@@ -2851,6 +2888,8 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   remove_delete_body_ref: 'picks',
   add_hole: 'features',
   set_hole_field: 'features',
+  add_hole_location: 'features',
+  remove_hole_location: 'features',
   add_transform: 'features',
   set_transform_field: 'features',
   add_transform_body: 'picks',

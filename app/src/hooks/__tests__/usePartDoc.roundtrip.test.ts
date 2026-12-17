@@ -149,7 +149,7 @@ const holeDoc = (): PartDoc => ({
   kind: 'part',
   features: [{
     id: 'h1', kind: 'hole', label: 'Hole',
-    hole: { sketch: '', diameter: 10, depth_mode: 'blind', depth: 20, direction: 'normal' },
+    hole: { sketch: ['@sk1'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'normal' },
   }],
 } as unknown as PartDoc)
 
@@ -351,6 +351,8 @@ const ROUND_TRIPS: RoundTripCase[] = [
   // hole
   { name: 'hole add_hole', makeDoc: emptyDoc, mutation: { type: 'add_hole', featureId: 'h1', label: 'Hole' } as Mutation },
   { name: 'hole set_hole_field', makeDoc: holeDoc, mutation: { type: 'set_hole_field', featureId: 'h1', field: 'diameter', value: 15 } as Mutation },
+  { name: 'hole add_hole_location', makeDoc: holeDoc, mutation: { type: 'add_hole_location', featureId: 'h1', locationQuery: 'vertex:sk1:l1:start' } as Mutation },
+  { name: 'hole remove_hole_location', makeDoc: holeDoc, mutation: { type: 'remove_hole_location', featureId: 'h1', index: 0 } as Mutation },
 
   // transform
   { name: 'transform add_transform', makeDoc: emptyDoc, mutation: { type: 'add_transform', featureId: 't1', label: 'Transform' } as Mutation },
