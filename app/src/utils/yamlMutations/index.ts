@@ -106,6 +106,8 @@ export {
   applyRemoveDeletePartRef,
   applyAddHole,
   applySetHoleField,
+  applyAddHoleLocation,
+  applyRemoveHoleLocation,
   applyAddTransform,
   applySetTransformField,
   applyAddTransformPart,

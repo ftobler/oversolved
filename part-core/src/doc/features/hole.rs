@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{HoleDepthMode, HoleDirection, HoleStyle, HoleTip};
-use crate::shared::{NumberOrExpr, Ref};
+use crate::shared::{NumberOrExpr, Ref, RefOrList};
 
 /// The thread table metadata, copied at pick time so a later table edit cannot
 /// silently re-describe an old document.
@@ -21,7 +21,9 @@ pub struct ThreadSpec {
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct HoleFeatureDef {
-    pub sketch: Ref,
+    /// The location refs: sketch points, vertices or whole sketches. A legacy
+    /// single string loads as a one-item list.
+    pub sketch: RefOrList,
     pub diameter: NumberOrExpr,
     pub depth_mode: HoleDepthMode,
     /// Required for a blind hole; a through-all hole stores no depth.
@@ -29,7 +31,9 @@ pub struct HoleFeatureDef {
     #[cfg_attr(test, ts(optional))]
     pub depth: Option<NumberOrExpr>,
     /// `normal` is the sketch plane's own normal; a face sketch's normal points
-    /// out of its face, so a hole on a face usually wants reverse.
+    /// out of its face, so a hole on a face usually wants reverse. An absent
+    /// direction keeps meaning normal for saved documents; a new hole seeds
+    /// reverse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub direction: Option<HoleDirection>,

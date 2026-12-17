@@ -48,6 +48,12 @@ export interface SiteWording {
   noSite: string
   // The alternative to picking one point, completing "pick a sketch point, ...".
   pickHint: string
+  // What a feature that accepts sketch vertices offers beside a point, after
+  // "pick a sketch point, ...". Absent keeps the point-only sentence.
+  vertexHint?: string
+  // The vertex alternative to a picked circle, in parentheses after the
+  // circle remedy. Absent keeps the point-only circle sentence.
+  circleVertexHint?: string
 }
 
 /** A hole's wording. The exact sentences are pinned by the hole tests. */
@@ -59,6 +65,11 @@ export const HOLE_SITE_WORDING: SiteWording = {
   flagVerb: 'drill it',
   noSite: 'no drillable non-construction point',
   pickHint: 'or the sketch itself',
+  // A vertex on a construction entity drills: a construction rectangle is the
+  // usual bolt-pattern layout, so construction vertices differ from
+  // construction point entities on purpose.
+  vertexHint: 'a sketch vertex (construction vertices are allowed)',
+  circleVertexHint: 'or pick its centre vertex',
 }
 
 /** The instance pattern's wording: the same rule, its own nouns. */
@@ -89,10 +100,11 @@ function entitySubject(sketchId: string, entityId: string, naming: SketchNaming,
  * geometry is excluded from profiles, so a construction circle needs its flag
  * cleared first; the two cases speak differently because the steps differ.
  */
-function circleRemedy(construction: boolean): string {
+function circleRemedy(construction: boolean, wording: SiteWording): string {
+  const vertex = wording.circleVertexHint === undefined ? '' : ` (${wording.circleVertexHint})`
   return construction
-    ? 'clear the circle\'s construction flag, then cut it with an extrude cut'
-    : 'put a point at the circle\'s centre, or cut the circle with an extrude cut'
+    ? `clear the circle's construction flag, then cut it with an extrude cut${vertex}`
+    : `put a point at the circle's centre, or cut the circle with an extrude cut${vertex}`
 }
 
 /** Why a picked circle names no point site, and what to do instead. */
@@ -110,7 +122,7 @@ export function circleDrillSiteReason(
   const head = construction
     ? `${subject} of ${sketch} is construction geometry, so it is not a ${wording.site}`
     : `${subject} of ${sketch} is not a ${wording.site}`
-  return `${head}: ${wording.meaning}; ${circleRemedy(construction)}`
+  return `${head}: ${wording.meaning}; ${circleRemedy(construction, wording)}`
 }
 
 /**
@@ -129,7 +141,7 @@ export function noPointDrillSiteReason(
       `the ${wording.feature} needs a point in its sketch to ${wording.needVerb}`
   }
   return `${sketchSubject(sketchId, naming)} has no point entities: ${wording.meaning}; ` +
-    circleRemedy(circle === 'construction')
+    circleRemedy(circle === 'construction', wording)
 }
 
 /**
@@ -151,5 +163,5 @@ export function constructionOnlyPointsReason(
   }
   return `${sketchSubject(sketchId, naming)} has ${wording.noSite}: ` +
     'add a non-construction point (or clear the point\'s construction flag), or ' +
-    circleRemedy(circle === 'construction')
+    circleRemedy(circle === 'construction', wording)
 }

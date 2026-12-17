@@ -60,7 +60,7 @@ const HOLE_STEPS: ScriptStep[] = [
   {
     mutation: {
       type: 'add_hole', featureId: 'h1', label: 'Bore', sketch: '@sk2',
-      diameter: 2 * R, depth_mode: 'through_all',
+      diameter: 2 * R, depth_mode: 'through_all', direction: 'normal',
     },
   },
 ]
@@ -158,7 +158,7 @@ function projectedSite(twin: boolean): ScriptStep[] {
   steps.push({
     mutation: {
       type: 'add_hole', featureId: 'h1', label: 'Counterbore', sketch: '@sk2', diameter: 2 * PROJ_BORE_R,
-      depth_mode: 'through_all', style: 'counterbore', cb_diameter: 2 * PROJ_CB_R, cb_depth: PROJ_CB_DEPTH,
+      depth_mode: 'through_all', direction: 'normal', style: 'counterbore', cb_diameter: 2 * PROJ_CB_R, cb_depth: PROJ_CB_DEPTH,
     },
   })
   return steps

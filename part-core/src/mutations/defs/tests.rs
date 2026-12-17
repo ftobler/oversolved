@@ -565,8 +565,99 @@ fn a_hole_through_all_drops_the_default_depth_and_an_empty_target() {
     );
     assert_eq!(
         last(&doc)["hole"],
-        json!({ "sketch": "", "diameter": 10, "depth_mode": "through_all", "direction": "normal" })
+        json!({ "sketch": [], "diameter": 10, "depth_mode": "through_all", "direction": "reverse" })
     );
+}
+
+#[test]
+fn a_hole_add_takes_a_string_or_list_sketch_and_stores_a_list() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_hole", "featureId": "h1", "sketch": "@s1", "direction": "normal" }),
+    );
+    assert_eq!(last(&doc)["hole"]["sketch"], json!(["@s1"]));
+    assert_eq!(last(&doc)["hole"]["direction"], json!("normal"));
+    run(
+        &mut doc,
+        json!({ "type": "add_hole", "featureId": "h2", "sketch": ["vertex:s1:l1:start", "vertex:s1:l1:end"] }),
+    );
+    assert_eq!(
+        last(&doc)["hole"]["sketch"],
+        json!(["vertex:s1:l1:start", "vertex:s1:l1:end"])
+    );
+    assert_eq!(last(&doc)["hole"]["direction"], json!("reverse"));
+}
+
+#[test]
+fn hole_locations_toggle_and_remove_and_the_setter_stores_a_list() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_hole", "featureId": "h1", "sketch": "@s1" }),
+    );
+    run(
+        &mut doc,
+        json!({ "type": "add_hole_location", "featureId": "h1", "locationQuery": "vertex:s1:l1:start" }),
+    );
+    assert_eq!(
+        last(&doc)["hole"]["sketch"],
+        json!(["@s1", "vertex:s1:l1:start"])
+    );
+    // A repeat toggles the location out.
+    run(
+        &mut doc,
+        json!({ "type": "add_hole_location", "featureId": "h1", "locationQuery": "vertex:s1:l1:start" }),
+    );
+    assert_eq!(last(&doc)["hole"]["sketch"], json!(["@s1"]));
+    run(
+        &mut doc,
+        json!({ "type": "add_hole_location", "featureId": "h1", "locationQuery": "vertex:s1:l1:start" }),
+    );
+    run(
+        &mut doc,
+        json!({ "type": "remove_hole_location", "featureId": "h1", "index": 0 }),
+    );
+    assert_eq!(last(&doc)["hole"]["sketch"], json!(["vertex:s1:l1:start"]));
+    run(
+        &mut doc,
+        json!({ "type": "set_hole_field", "featureId": "h1", "field": "sketch", "value": "@s2" }),
+    );
+    assert_eq!(last(&doc)["hole"]["sketch"], json!(["@s2"]));
+    run(
+        &mut doc,
+        json!({ "type": "set_hole_field", "featureId": "h1", "field": "sketch", "value": "" }),
+    );
+    assert_eq!(last(&doc)["hole"]["sketch"], json!([]));
+}
+
+#[test]
+fn hole_locations_rewrite_a_legacy_scalar_sketch_and_clear_reorders() {
+    let mut doc = json!({ "features": [{
+        "id": "h1", "kind": "hole",
+        "hole": { "sketch": "@s1", "diameter": 10, "depth_mode": "through_all", "direction": "normal" }
+    }] });
+    run(
+        &mut doc,
+        json!({ "type": "add_hole_location", "featureId": "h1", "locationQuery": "vertex:s1:l1:start" }),
+    );
+    assert_eq!(
+        doc["features"][0]["hole"]["sketch"],
+        json!(["@s1", "vertex:s1:l1:start"])
+    );
+    run(
+        &mut doc,
+        json!({ "type": "remove_hole_location", "featureId": "h1", "index": 0 }),
+    );
+    assert_eq!(
+        doc["features"][0]["hole"]["sketch"],
+        json!(["vertex:s1:l1:start"])
+    );
+    run(
+        &mut doc,
+        json!({ "type": "clear_pick_field", "featureId": "h1", "field": "sketch" }),
+    );
+    assert_eq!(doc["features"][0]["hole"]["sketch"], json!([]));
 }
 
 #[test]

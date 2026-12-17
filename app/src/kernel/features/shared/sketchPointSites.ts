@@ -22,7 +22,34 @@ import { entityDisplayName, sketchDisplayName } from '@/utils/core/displayNames'
 
 type Dict = Record<string, unknown>
 
-/** What the sketch's circles offer when no point can be a site. */
+/** One resolved drill/target site: the sketch entity it came from and the
+ *  stable site key (`eid` for a point entity, `eid:sub` for a vertex). */
+export interface SketchSite {
+  entityId: string
+  sub: string | null
+  key: string
+}
+
+/** The point keys a vertex location accepts on each entity kind. A vertex on
+ *  a construction entity is allowed; a point entity still follows the point
+ *  rule and refuses construction. */
+const VERTEX_SUBS: Readonly<Record<string, readonly string[]>> = {
+  point: ['xy'],
+  line: ['start', 'end'],
+  arc: ['start', 'end', 'center'],
+  circle: ['center'],
+  ellipse: ['center'],
+  spline: ['start', 'end'],
+  fit_spline: ['start', 'end'],
+}
+
+/** The site a point entity names: its key is the entity id. */
+export function pointEntitySite(entity: Dict): SketchSite {
+  const entityId = String(entity.id ?? '')
+  return { entityId, sub: null, key: entityId }
+}
+
+/** What a sketch's circles offer when no point can be a site. */
 export function circleKindOf(entities: readonly Dict[]): SketchCircleKind {
   if (entities.some((e) => e.kind === 'circle' && e.construction !== true)) return 'real'
   return entities.some((e) => e.kind === 'circle') ? 'construction' : 'none'
@@ -86,8 +113,62 @@ export function pickedPointSite(
     return picked
   }
   // No kind repeat: the subject already says "line 1" / "arc 2".
+  const vertex = wording.vertexHint === undefined ? '' : `${wording.vertexHint}, `
   throw new Error(
     `${subject} of ${sketchSubject(sketchId, naming)} is not a point, so it names no ${wording.site}; `
-    + `pick a sketch point, ${wording.pickHint}`,
+    + `pick a sketch point, ${vertex}${wording.pickHint}`,
   )
+}
+
+/**
+ * The reason a vertex pick cannot be a site, or null when it can. The allowed
+ * subs are the entity kind's real vertex points (line ends, arc ends and
+ * centre, circle/ellipse centre, spline ends, point xy). A vertex on a
+ * construction curve is allowed: a construction rectangle laying out a bolt
+ * pattern is the normal way to place holes, unlike a construction point
+ * entity, which the point rule still refuses.
+ */
+export function pickedVertexSiteReason(
+  entities: readonly Dict[],
+  sketchId: string,
+  entityId: string,
+  sub: string,
+  wording: SiteWording = HOLE_SITE_WORDING,
+  naming: SketchNaming = {},
+): string | null {
+  const picked = entities.find((e) => e.id === entityId)
+  const subject = entityDisplayName(naming.sketch ?? { id: sketchId }, entityId)
+    ?? 'the picked entity'
+  if (picked === undefined) return `${sketchSubject(sketchId, naming)} has no such entity; pick the point again`
+  const kind = String(picked.kind ?? '')
+  const allowed = VERTEX_SUBS[kind]
+  if (allowed === undefined) {
+    const vertex = wording.vertexHint === undefined ? '' : `${wording.vertexHint}, `
+    return `${subject} of ${sketchSubject(sketchId, naming)} is not a point, so it names no ${wording.site}; `
+      + `pick a sketch point, ${vertex}${wording.pickHint}`
+  }
+  if (!allowed.includes(sub)) {
+    return `${subject} of ${sketchSubject(sketchId, naming)} has no such vertex; ` +
+      'pick a line end, an arc end or centre, a circle or ellipse centre, or a spline end'
+  }
+  if (kind === 'point' && picked.construction === true) {
+    return `${subject} of ${sketchSubject(sketchId, naming)} is construction geometry, which names no ${wording.site}; ` +
+      'construction geometry is reference only; toggle its construction off to ' +
+      `${wording.flagVerb}, or pick the sketch itself`
+  }
+  return null
+}
+
+/** Resolve one vertex pick to its site (`eid:sub`), or throw the named refusal. */
+export function pickedVertexSite(
+  entities: readonly Dict[],
+  sketchId: string,
+  entityId: string,
+  sub: string,
+  wording: SiteWording = HOLE_SITE_WORDING,
+  naming: SketchNaming = {},
+): SketchSite {
+  const problem = pickedVertexSiteReason(entities, sketchId, entityId, sub, wording, naming)
+  if (problem !== null) throw new Error(problem)
+  return { entityId, sub, key: `${entityId}:${sub}` }
 }

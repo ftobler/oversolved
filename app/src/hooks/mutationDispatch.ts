@@ -158,7 +158,7 @@ const DEFS_MUTATION_TYPES = [
   'add_instance_pattern', 'set_instance_pattern_field', 'add_instance_pattern_target', 'remove_instance_pattern_target',
   'add_pattern', 'add_pattern_source', 'remove_pattern_source',
   'add_delete_body', 'add_delete_body_ref', 'remove_delete_body_ref',
-  'add_hole', 'set_hole_field',
+  'add_hole', 'set_hole_field', 'add_hole_location', 'remove_hole_location',
   'add_transform', 'set_transform_field', 'add_transform_body', 'remove_transform_body',
   'add_mirror', 'set_mirror_field', 'add_mirror_source', 'remove_mirror_source',
   'add_split', 'set_split_field', 'add_split_body', 'remove_split_body',

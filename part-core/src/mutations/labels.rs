@@ -285,6 +285,10 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
                 number(payload, "index")
             )
         }
+        "add_hole_location" => format!("add hole location {}", text(payload, "locationQuery")),
+        "remove_hole_location" => {
+            format!("remove hole location at index {}", number(payload, "index"))
+        }
         "add_revolve_profile" => format!("add revolve profile {}", text(payload, "sketchQuery")),
         "remove_revolve_profile" => {
             format!(

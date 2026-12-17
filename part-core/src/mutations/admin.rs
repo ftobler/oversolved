@@ -718,6 +718,7 @@ fn pick_field_array<'a>(feature: &'a mut Value, field: &str) -> Option<&'a mut V
                 Some("extrude") => "extrude",
                 Some("revolve") => "revolve",
                 Some("sweep") => "sweep",
+                Some("hole") => "hole",
                 _ => return None,
             };
             normalize_ref_list(sub_mut(feature, key)?, "sketch")

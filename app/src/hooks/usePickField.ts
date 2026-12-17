@@ -92,6 +92,7 @@ export function usePickField(
       selectionId: string,
       features?: readonly PartFeature[],
       data?: PickFormData,
+      featureId?: string,
       options?: { origin?: GeometryPickKind; sketchOnly?: boolean },
     ) => string | null
     // The form's current values. A rule that reads its sibling chips gets a
@@ -160,15 +161,16 @@ export function usePickField(
       // The two refusal guards ride into the plan as refusals of their own, so a
       // refused id is dropped from the batch like a wrong-identity pick.
       const guardedKeyOf: WantKeyOf = (id) => {
-        if (features && !isPickAllowed(id, featureId, features)) {
-          return { refused: 'can only reference earlier features' }
-        }
         const origin = origins.get(id)
         const ruleOptions = origin === undefined ? undefined : { origin }
         const fieldReason = validatePick
-          ? validatePick(id, features, batchData, ruleOptions)
+          ? validatePick(id, features, batchData, featureId, ruleOptions)
           : null
-        return fieldReason === null ? keyOf(id) : { refused: fieldReason }
+        if (fieldReason !== null) return { refused: fieldReason }
+        if (features && !isPickAllowed(id, featureId, features)) {
+          return { refused: 'can only reference earlier features' }
+        }
+        return keyOf(id)
       }
       const intake = planPickIntake(batch, heldValues, guardedKeyOf, { labelOf })
       const acted = intake.add.length > 0 || intake.remove.length > 0

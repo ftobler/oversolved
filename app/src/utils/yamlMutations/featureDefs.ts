@@ -400,6 +400,14 @@ export function applySetHoleSketch(doc: PartDoc, featureId: string, sketch: stri
   apply(doc, { type: 'set_hole_field', featureId, field: 'sketch', value: sketch })
 }
 
+export function applyAddHoleLocation(doc: PartDoc, featureId: string, locationQuery: string): void {
+  apply(doc, { type: 'add_hole_location', featureId, locationQuery })
+}
+
+export function applyRemoveHoleLocation(doc: PartDoc, featureId: string, index: number): void {
+  apply(doc, { type: 'remove_hole_location', featureId, index })
+}
+
 export function applyAddTransform(
   doc: PartDoc,
   featureId: string,

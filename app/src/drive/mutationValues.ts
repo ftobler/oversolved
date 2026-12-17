@@ -51,13 +51,15 @@ import { skipValue } from '@/utils/core/patternSkip'
 import { linearDirectionModeOf, unreadDirectionFieldProblem } from '@/utils/core/linearPatternModes'
 import { MAX_TWIST_DEG } from '@/utils/core/twistLimits'
 import { MAX_ARRAY_CELLS } from '@/utils/core/arrayLimits'
-import { pickedSketchEntity } from '@/kernel/features/shared/partRef'
+import { parseSketchLocationRef, parseSketchVertexRef, pickedSketchEntity } from '@/kernel/features/shared/partRef'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
+import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
 import {
   entityDisplayName,
   entityKindWord,
   featureDisplayName,
   positionWord,
+  sketchDisplayName,
 } from '@/utils/core/displayNames'
 import { isFaceProjectionSource, isProjectionPosition } from '@/kernel/features/projectionMembers'
 import { projectionTargetRef } from '@/utils/yamlMutations/freezeProjection'
@@ -267,9 +269,9 @@ function schemaAccepts(schema: JsonSchema, value: unknown): boolean {
 
 // A field value the schema could only hold as a plain string (a
 // number-or-expression union) must carry something: an empty expression names
-// nothing. Only a ref field reads "" as the documented clear, and only where
-// EMPTY_REF_CLEARS admits it, so a blank never silently deletes a key or
-// reverts a field to its default.
+// nothing. Only a ref or ref-list field reads "" as the documented clear, and
+// only where the empty-clear tables admit it, so a blank never silently deletes
+// a key or reverts a field to its default.
 function blankStringProblem(value: unknown, schema: JsonSchema, label: string): string | null {
   if (value !== '' || isRefSchema(schema)) return null
   const acceptsPlainString = (candidate: JsonSchema): boolean => {
@@ -1655,9 +1657,9 @@ function addSketch(raw: RawStep, ctx: ValueContext): ValueViolation | null {
 // refuses an empty string, so the boundary admits the clear only for the fields
 // named here: each one is optional in its kind's schema (clearing a required ref
 // would save a document the loader then refuses), and the rules test holds the
-// list to that rule. A ref the caller still has to name (a hole sketch, a split
-// plane, a revolve axis) keeps the refusal. Enum and number fields refuse an
-// empty value too, so a blank never silently reverts a field to its default.
+// list to that rule. A ref the caller still has to name (a split plane, a
+// revolve axis) keeps the refusal. Enum and number fields refuse an empty value
+// too, so a blank never silently reverts a field to its default.
 const UP_TO: ReadonlySet<string> = new Set(['up_to'])
 const HOLE_TARGET: ReadonlySet<string> = new Set(['target'])
 export const EMPTY_REF_CLEARS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -1667,11 +1669,22 @@ export const EMPTY_REF_CLEARS: Readonly<Record<string, ReadonlySet<string>>> = {
   set_hole_field: HOLE_TARGET,
 }
 
+// Fields whose empty string clears a ref list rather than deleting the key:
+// the hole location list is stored as [], and its schema's ref rule would
+// refuse "", so the boundary admits the clear here beside the key-deleting
+// table. Both tables feed clearsOnEmpty and the published value note.
+const HOLE_LOCATIONS: ReadonlySet<string> = new Set(['sketch'])
+export const EMPTY_LIST_CLEARS: Readonly<Record<string, ReadonlySet<string>>> = {
+  add_hole: HOLE_LOCATIONS,
+  set_hole_field: HOLE_LOCATIONS,
+}
+
 /** True when an empty string is the documented clear for this (mutation, field).
  *  A setter names the field in `field` and its value in `value`; an inline add
  *  carries the value under the field name, so both read one table. */
 function clearsOnEmpty(type: Mutation['type'], field: unknown, value: unknown): boolean {
-  return typeof field === 'string' && value === '' && (EMPTY_REF_CLEARS[type]?.has(field) ?? false)
+  if (typeof field !== 'string' || value !== '') return false
+  return (EMPTY_REF_CLEARS[type]?.has(field) ?? false) || (EMPTY_LIST_CLEARS[type]?.has(field) ?? false)
 }
 
 /** A taper is a number or an expression string; only the numeric form's bound
@@ -2635,19 +2648,46 @@ function addHelix(raw: RawStep, ctx: ValueContext): ValueViolation | null {
 // The sketch pick gets one check the schema cannot make: it names an entity of
 // a document sketch, and a circle is not a drill site. A `?` area pick that
 // narrows to one circle is the same pick as the curve itself.
-function holeSketchCircleProblem(value: unknown, ctx: ValueContext, label: string): string | null {
-  if (typeof value !== 'string' || ctx.doc === null) return null
-  const sketchIds = new Set((ctx.doc.features ?? []).filter(feature => feature.kind === 'sketch').map(feature => feature.id))
-  const picked = pickedSketchEntity(value, sketchIds)
-  if (picked === null) return null
-  const sketch = sketchOf(ctx.doc, picked.sketchId)
-  const entity = sketch?.entities?.find(candidate => candidate.id === picked.entityId)
-  return entity?.kind === 'circle'
-    ? `${label}: ${circleDrillSiteReason(
-      picked.sketchId, picked.entityId, entity.construction === true, HOLE_SITE_WORDING,
-      { sketch, features: ctx.doc.features ?? [] },
-    )}`
-    : null
+function holeLocationProblem(value: unknown, ctx: ValueContext, label: string): string | null {
+  if (ctx.doc === null) return null
+  const refs = typeof value === 'string'
+    ? [value]
+    : Array.isArray(value) ? value.filter((ref): ref is string => typeof ref === 'string') : []
+  if (refs.length === 0) return null
+  const features = ctx.doc.features ?? []
+  const sketchIds = new Set(features.filter(feature => feature.kind === 'sketch').map(feature => feature.id))
+  let firstSketchId: string | null = null
+  for (const ref of refs) {
+    const vertex = parseSketchVertexRef(ref)
+    const picked = pickedSketchEntity(ref, sketchIds)
+    if (picked !== null) {
+      const sketch = sketchOf(ctx.doc, picked.sketchId)
+      if (sketch !== undefined) {
+        if (vertex !== null) {
+          const reason = pickedVertexSiteReason(
+            (sketch.entities ?? []) as unknown as Record<string, unknown>[],
+            picked.sketchId, vertex.eid, vertex.sub, HOLE_SITE_WORDING, { sketch, features },
+          )
+          if (reason !== null) return `${label}: ${reason}`
+        } else {
+          const entity = sketch.entities?.find(candidate => candidate.id === picked.entityId)
+          if (entity?.kind === 'circle') {
+            return `${label}: ${circleDrillSiteReason(
+              picked.sketchId, picked.entityId, entity.construction === true, HOLE_SITE_WORDING,
+              { sketch, features },
+            )}`
+          }
+        }
+      }
+    }
+    const location = parseSketchLocationRef(ref, sketchIds)
+    if (location === null) continue
+    if (firstSketchId === null) firstSketchId = location.sketchId
+    else if (location.sketchId !== firstSketchId) {
+      return `${label}: locations must all be on ${sketchDisplayName(firstSketchId, features)}`
+    }
+  }
+  return null
 }
 
 function addHole(raw: RawStep, ctx: ValueContext): ValueViolation | null {
@@ -2660,8 +2700,35 @@ function addHole(raw: RawStep, ctx: ValueContext): ValueViolation | null {
     const problem = fieldValueProblem(value, schema, `add_hole field ${json(field)}`)
     if (problem !== null) return invalid(problem)
   }
-  const sketchProblem = holeSketchCircleProblem(raw.sketch, ctx, 'add_hole field "sketch"')
+  const sketchProblem = holeLocationProblem(raw.sketch, ctx, 'add_hole field "sketch"')
   return sketchProblem === null ? null : invalid(sketchProblem)
+}
+
+// Adding one location ref is held to the same schema and site rules as
+// add_hole/set_hole_field sketch, including the one-sketch rule against the
+// hole's existing locations. A ref already listed is toggled out, so it adds
+// no new sketch to check.
+function addHoleLocation(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const query = raw.locationQuery
+  if (typeof query !== 'string') {
+    return invalid(`add_hole_location field "locationQuery" must be a reference string, got ${json(query)}`)
+  }
+  const schema = ctx.fieldSchema('set_hole_field', 'sketch')
+  if (schema !== null) {
+    const problem = fieldValueProblem(query, schema, 'add_hole_location field "locationQuery"')
+    if (problem !== null) return invalid(problem)
+  }
+  if (ctx.doc === null) return null
+  const feature = (ctx.doc.features ?? []).find(entry => entry.id === raw.featureId)
+  if (feature === undefined || feature.kind !== 'hole') return null
+  const sub = (feature as { hole?: unknown }).hole
+  const stored = isRecord(sub) ? sub.sketch : undefined
+  const held = Array.isArray(stored)
+    ? stored.filter((ref): ref is string => typeof ref === 'string')
+    : typeof stored === 'string' && stored !== '' ? [stored] : []
+  if (held.includes(query)) return null
+  const problem = holeLocationProblem([...held, query], ctx, 'add_hole_location field "locationQuery"')
+  return problem === null ? null : invalid(problem)
 }
 
 // A split's inline fields: `bodies` is a pick list, `plane` goes through the
@@ -2808,8 +2875,9 @@ function fieldValue(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   return problem === null ? null : invalid(problem)
 }
 
-// `up_to` and a hole's `target` are the two refs with a natural empty clear;
-// EMPTY_REF_CLEARS says which, and every other field takes the schema check.
+// `up_to`, a hole's `target` and its location list are the fields with a
+// natural empty clear; EMPTY_REF_CLEARS and EMPTY_LIST_CLEARS say which, and
+// every other field takes the schema check.
 function setExtrudeField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   if (clearsOnEmpty(raw.type as Mutation['type'], raw.field as string, raw.value)) return null
   const generic = fieldValue(raw, ctx)
@@ -2984,7 +3052,7 @@ function setHoleField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const generic = fieldValue(raw, ctx)
   if (generic !== null) return generic
   if (raw.field !== 'sketch') return null
-  const problem = holeSketchCircleProblem(raw.value, ctx, 'set_hole_field field "sketch"')
+  const problem = holeLocationProblem(raw.value, ctx, 'set_hole_field field "sketch"')
   return problem === null ? null : invalid(problem)
 }
 
@@ -3176,6 +3244,8 @@ export const MUTATION_VALUE_RULES = {
   remove_delete_body_ref: indexField('index'),
   add_hole: addHole,
   set_hole_field: setHoleField,
+  add_hole_location: addHoleLocation,
+  remove_hole_location: indexField('index'),
   add_transform: addTransform,
   set_transform_field: fieldValue,
   add_transform_body: queryField('bodyQuery'),

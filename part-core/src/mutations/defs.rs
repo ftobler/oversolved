@@ -325,6 +325,8 @@ pub(crate) fn apply(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
         "remove_delete_body_ref" => remove_parts_at(doc, payload, "delete_body"),
         "add_hole" => add_hole(doc, payload),
         "set_hole_field" => set_hole_field(doc, payload),
+        "add_hole_location" => toggle_ref(doc, payload, "hole", "sketch", "locationQuery"),
+        "remove_hole_location" => remove_ref_at(doc, payload, "hole", "sketch"),
         "add_transform" => add_transform(doc, payload),
         "set_transform_field" => plain_setter(doc, payload, "transform", None),
         "add_transform_body" => toggle_parts(doc, payload, "transform"),
@@ -868,15 +870,21 @@ fn add_delete_body(doc: &mut Value, payload: &Bag) {
 
 fn add_hole(doc: &mut Value, payload: &Bag) {
     let mut hole = Bag::new();
-    hole.insert("sketch".to_string(), Value::String(String::new()));
+    hole.insert("sketch".to_string(), Value::Array(Vec::new()));
     hole.insert("diameter".to_string(), num(10.0));
     hole.insert("depth_mode".to_string(), Value::String("blind".to_string()));
     hole.insert("depth".to_string(), num(20.0));
-    hole.insert("direction".to_string(), Value::String("normal".to_string()));
+    hole.insert(
+        "direction".to_string(),
+        Value::String("reverse".to_string()),
+    );
     let defined = inline_of(payload, &[]);
     for (key, value) in &defined {
         hole.insert(key.clone(), value.clone());
     }
+    // A legacy string sketch and an empty string both land as a location list.
+    let locations = ref_list(hole.get("sketch"));
+    hole.insert("sketch".to_string(), Value::Array(locations));
     // An inline empty target is the clear of that pick: store none, so the
     // solve drills the body its drill sites sit on.
     if hole
@@ -900,10 +908,25 @@ fn set_hole_field(doc: &mut Value, payload: &Bag) {
     let Some(sub) = kind_sub_mut(doc, id, "hole") else {
         return;
     };
-    // The sketch pick is stored verbatim, even empty: it is the hole's site.
-    if let (true, Some(Value::String(sketch))) = (field == "sketch", value) {
-        sub.insert("sketch".to_string(), Value::String(sketch.clone()));
-        return;
+    // The sketch pick is a location list: a legacy string becomes a one-item
+    // list and an empty string the empty list.
+    if field == "sketch" {
+        match value {
+            Some(Value::String(sketch)) => {
+                let list = if sketch.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Value::String(sketch.clone())]
+                };
+                sub.insert("sketch".to_string(), Value::Array(list));
+                return;
+            }
+            Some(Value::Array(items)) => {
+                sub.insert("sketch".to_string(), Value::Array(items.clone()));
+                return;
+            }
+            _ => {}
+        }
     }
     set_feature_field(sub, field, value);
 }

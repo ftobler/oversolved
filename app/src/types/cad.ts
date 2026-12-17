@@ -1178,6 +1178,8 @@ export type Mutation =
   | { type: 'remove_delete_body_ref'; featureId: string; index: number }
   | ({ type: 'add_hole'; featureId: string; label?: string } & Partial<HoleFeatureDef> & FeatureInsertion)
   | { type: 'set_hole_field'; featureId: string; field: keyof HoleFeatureDef; value: unknown }
+  | { type: 'add_hole_location'; featureId: string; locationQuery: string }
+  | { type: 'remove_hole_location'; featureId: string; index: number }
   | ({ type: 'add_transform'; featureId: string; label?: string } & Omit<Partial<TransformFeatureDef>, 'rotation_axis' | 'translation_from' | 'translation_to' | 'scale_center_from'> & {
     rotation_axis?: PickInput
     translation_from?: PickInput

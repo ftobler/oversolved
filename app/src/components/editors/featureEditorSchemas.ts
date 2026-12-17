@@ -6,10 +6,12 @@ import {
   DEFAULT_WRAP_HEIGHT,
 } from '@/utils/yamlMutations'
 import { THREAD_TABLE, threadEntry, threadLabel, threadDesignations, DRILL_POINT_ANGLE } from '@/kernel/threadTable'
-import { pickedSketchEntity, entityKindPhrase, noAreaReason } from '@/kernel/features/shared/partRef'
+import { parseSketchLocationRef, parseSketchVertexRef, pickedSketchEntity, entityKindPhrase, noAreaReason } from '@/kernel/features/shared/partRef'
 import { isNonPlanarProfileFace, profileRefFamily } from '@/kernel/features/profileRefFamily'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
 import { circleDrillSiteReason, HOLE_SITE_WORDING } from '@/kernel/features/shared/drillSite'
+import { pickedVertexSiteReason } from '@/kernel/features/shared/sketchPointSites'
+import { sketchDisplayName } from '@/utils/core/displayNames'
 import type { PartFeature, SheetView, ThreadSpec } from '@/types/cad'
 import { resolvePartPickRef, resolveAxisQuery } from '@/utils/query/resolvePartPickRef'
 import { planePickRefusal } from '@/utils/query/planePickRefusal'
@@ -348,28 +350,76 @@ export const BOOLEAN_SCHEMA: FeatureEditorSchema = {
 const THREAD_DEPTH_FALLBACK = 10
 
 /**
- * The hole sketch pick's own rule: a point is a drill site, a whole-sketch ref
- * drills the points in it, but a picked circle is a profile. Refusing it here
- * keeps the solve from receiving a ref it can only reject, and names the
- * extrude cut that removes the same cylinder (after clearing the flag when the
- * circle is construction). A `?` area pick that narrows to one circle is the
- * same gesture as a curve pick, so it is refused here too.
+ * The hole location pick's own rule: a point or vertex is a drill site, a
+ * whole-sketch ref drills the points in it, but a picked circle is a profile
+ * and a sketch below the hole cannot be referenced. Refusing them here keeps
+ * the solve from receiving a ref it can only reject, and names the extrude cut
+ * that removes the same cylinder (after clearing the flag when the circle is
+ * construction). A `?` area pick that narrows to one circle is the same gesture
+ * as a curve pick, so it is refused here too.
  */
-function holeSketchPickRefusal(selectionId: string, features?: readonly PartFeature[]): string | null {
+function holeSketchPickRefusal(
+  selectionId: string,
+  features?: readonly PartFeature[],
+  data?: SchemaData,
+  featureId?: string,
+): string | null {
   if (features === undefined) return null
   const sketchIds = new Set(features.filter((feature) => feature.kind === 'sketch').map((feature) => feature.id))
+  if (featureId !== undefined) {
+    const hostAt = features.findIndex((feature) => feature.id === featureId)
+    const location = parseSketchLocationRef(selectionId, sketchIds)
+    if (hostAt >= 0 && location !== null) {
+      const sketchAt = features.findIndex((feature) => feature.id === location.sketchId)
+      if (sketchAt > hostAt && features[sketchAt]?.kind === 'sketch') {
+        return `${sketchDisplayName(location.sketchId, features)} is defined below this hole; ` +
+          'move it above this feature'
+      }
+    }
+  }
+  const vertex = parseSketchVertexRef(selectionId)
   const picked = pickedSketchEntity(selectionId, sketchIds)
-  if (picked === null) return null
-  const sketch = features.find((feature) => feature.id === picked.sketchId)
-  const entity = sketch?.kind === 'sketch'
-    ? sketch.entities?.find((candidate) => candidate.id === picked.entityId)
-    : undefined
-  return entity?.kind === 'circle'
-    ? circleDrillSiteReason(
-      picked.sketchId, picked.entityId, entity.construction === true, HOLE_SITE_WORDING,
-      { sketch, features },
-    )
-    : null
+  if (picked !== null) {
+    const sketch = features.find((feature) => feature.id === picked.sketchId)
+    if (sketch?.kind === 'sketch') {
+      if (vertex !== null) {
+        const reason = pickedVertexSiteReason(
+          (sketch.entities ?? []) as unknown as Record<string, unknown>[],
+          picked.sketchId,
+          vertex.eid,
+          vertex.sub,
+          HOLE_SITE_WORDING,
+          { sketch, features },
+        )
+        if (reason !== null) return reason
+      } else {
+        const entity = sketch.entities?.find((candidate) => candidate.id === picked.entityId)
+        if (entity?.kind === 'circle') {
+          return circleDrillSiteReason(
+            picked.sketchId, picked.entityId, entity.construction === true, HOLE_SITE_WORDING,
+            { sketch, features },
+          )
+        }
+      }
+    }
+  }
+  // All locations must lie on one sketch: the drill axis and plane come from
+  // that sketch. The batch data already carries the held refs plus this
+  // arrival, so a mixed lasso or a second-sketch click is refused before it is
+  // written.
+  const held = Array.isArray(data?.sketch)
+    ? data.sketch.filter((ref: unknown): ref is string => typeof ref === 'string' && ref !== '')
+    : typeof data?.sketch === 'string' && data.sketch !== '' ? [data.sketch] : []
+  let firstSketchId: string | null = null
+  for (const ref of [...held, selectionId]) {
+    const location = parseSketchLocationRef(ref, sketchIds)
+    if (location === null) continue
+    if (firstSketchId === null) firstSketchId = location.sketchId
+    else if (location.sketchId !== firstSketchId) {
+      return `locations must all be on ${sketchDisplayName(firstSketchId, features)}`
+    }
+  }
+  return null
 }
 
 /**
@@ -394,6 +444,7 @@ export function profilePickRefusal(
   selectionId: string,
   features?: readonly PartFeature[],
   data?: SchemaData,
+  _featureId?: string,
   options: { sketchOnly?: boolean } = {},
 ): string | null {
   const family = profileRefFamily(selectionId)
@@ -445,21 +496,26 @@ export function sketchOnlyProfilePickRefusal(
   features?: readonly PartFeature[],
   data?: SchemaData,
 ): string | null {
-  return profilePickRefusal(selectionId, features, data, { sketchOnly: true })
+  return profilePickRefusal(selectionId, features, data, undefined, { sketchOnly: true })
 }
 
 export const HOLE_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_hole',
   subKey: 'hole',
-  defaults: { sketch: '', diameter: 10, depth_mode: 'blind', depth: 20, direction: 'normal', style: 'simple' },
+  defaults: { sketch: [], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse', style: 'simple' },
+  normalize: (raw) => ({ ...raw, sketch: normalizeRefList(raw.sketch) }),
   fields: [
-    { type: 'pick', key: 'sketch', label: 'Sketch', transform: stripSelectionWrapper, validatePick: holeSketchPickRefusal },
+    { type: 'pick', key: 'sketch', label: 'Locations', multi: true,
+      addMutationType: 'add_hole_location', addValueKey: 'locationQuery',
+      removeMutationType: 'remove_hole_location',
+      validatePick: holeSketchPickRefusal,
+      emptyText: '(pick sketch points, vertices or a sketch)' },
     { type: 'number', key: 'diameter', label: 'Diameter', default: 10, validate: positive, quantity: 'length' },
     { type: 'select', key: 'depth_mode', label: 'Depth mode', default: 'blind',
       options: [{ value: 'blind', label: 'Blind' }, { value: 'through_all', label: 'Through All' }] },
     { type: 'number', key: 'depth', label: 'Depth', default: 20,
       showWhen: (d) => d.depth_mode === 'blind', validate: positive, quantity: 'length' },
-    { type: 'select', key: 'direction', label: 'Direction', default: 'normal',
+    { type: 'select', key: 'direction', label: 'Direction', default: 'reverse',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }] },
     // A widened mouth: the counterbore is a flat-bottomed step, the countersink
     // a cone. Both share `cb_diameter` (the wide mouth diameter); `cb_depth` is
@@ -672,6 +728,7 @@ function toolSourcePickRefusal(noun: 'mirror' | 'pattern') {
     id: string,
     features?: readonly PartFeature[],
     _data?: unknown,
+    _featureId?: string,
     options?: { origin?: 'face' | 'edge' },
   ): string | null => {
     if (!id.startsWith('@') || id.includes('/')) {

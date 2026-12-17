@@ -336,7 +336,7 @@ fn check_thread(value: &Value, field: &str) -> R<()> {
 }
 
 fn check_hole(sub: &Map<String, Value>, field: &str) -> R<()> {
-    check_optional(sub, "sketch", field, check_ref)?;
+    check_optional(sub, "sketch", field, check_ref_or_ref_list)?;
     check_optional(sub, "diameter", field, check_expr)?;
     check_optional(sub, "depth_mode", field, |value, field| {
         check_enum(value, field, &["blind", "through_all"])

@@ -66,6 +66,27 @@ describe('hole style document validation', () => {
     expect(result.error.field).toBe('features[0].hole.thread_depth')
   })
 
+  it('reads a legacy string sketch as a one-item list and an empty string as empty', () => {
+    const legacy = loadPartDoc(doc({}))
+    expect(legacy.ok).toBe(true)
+    if (!legacy.ok) return
+    expect(holeOf(legacy.doc).sketch).toEqual(['@sk1'])
+    const empty = loadPartDoc({
+      kind: 'part',
+      features: [{ id: 'h1', kind: 'hole', hole: { sketch: '', diameter: 4, depth_mode: 'through_all' } }],
+    })
+    expect(empty.ok).toBe(true)
+    if (!empty.ok) return
+    expect(holeOf(empty.doc).sketch).toEqual([])
+  })
+
+  it('accepts a list of vertex locations and keeps it', () => {
+    const result = loadPartDoc(doc({ sketch: ['vertex:sk1:l1:start', 'vertex:sk1:l1:end'] }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(holeOf(result.doc).sketch).toEqual(['vertex:sk1:l1:start', 'vertex:sk1:l1:end'])
+  })
+
   it('accepts a simple hole with no style field', () => {
     const result = loadPartDoc(doc({}))
     expect(result.ok).toBe(true)

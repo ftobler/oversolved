@@ -17,11 +17,11 @@ describe('applyAddHole', () => {
     applyAddHole(doc, 'h1')
     expect(doc.features).toHaveLength(1)
     expect(doc.features![0].kind).toBe('hole')
-    expect(hole0(doc)?.sketch).toBe('')
+    expect(hole0(doc)?.sketch).toEqual([])
     expect(hole0(doc)?.diameter).toBe(10)
     expect(hole0(doc)?.depth_mode).toBe('blind')
     expect(hole0(doc)?.depth).toBe(20)
-    expect(hole0(doc)?.direction).toBe('normal')
+    expect(hole0(doc)?.direction).toBe('reverse')
   })
 
   it('uses provided label', () => {
@@ -36,7 +36,7 @@ describe('hole setters', () => {
     const doc = emptyDoc()
     applyAddHole(doc, 'h1')
     applySetHoleField(doc, 'h1', 'sketch', '@sk1')
-    expect(hole0(doc)?.sketch).toBe('@sk1')
+    expect(hole0(doc)?.sketch).toEqual(['@sk1'])
   })
 
   it('set diameter', () => {
@@ -95,7 +95,7 @@ describe('hole setters', () => {
     applySetHoleField(doc, 'h1', 'diameter', 12.5)
     expect(hole0(doc)?.diameter).toBe(12.5)
     applySetHoleField(doc, 'h1', 'sketch', '@sk1')
-    expect(hole0(doc)?.sketch).toBe('@sk1')
+    expect(hole0(doc)?.sketch).toEqual(['@sk1'])
   })
 
   // A missing sub-object is a silent no-op: the TypeScript reducer's warning

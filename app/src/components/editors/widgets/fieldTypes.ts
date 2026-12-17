@@ -100,6 +100,7 @@ export interface PickFieldDef extends BaseFieldDef {
     selectionId: string,
     features?: readonly PartFeature[],
     data?: SchemaData,
+    featureId?: string,
     options?: { origin?: 'face' | 'edge'; sketchOnly?: boolean },
   ) => string | null
   addMutationType?: string

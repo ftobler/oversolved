@@ -48,6 +48,71 @@ export function parseSketchEntityRef(ref: string): { sketchId: string; eid: stri
 }
 
 /**
+ * Split a viewport vertex pick (`vertex:<sketchId>:<eid>:<sub>`) into the
+ * sketch, entity and vertex key. Returns null for every other ref form,
+ * including a bare `entity:` pick.
+ */
+export function parseSketchVertexRef(ref: string): { sketchId: string; eid: string; sub: string } | null {
+  if (!ref.startsWith('vertex:')) return null
+  const parts = ref.split(':')
+  if (parts.length !== 4) return null
+  const [, sketchId = '', eid = '', sub = ''] = parts
+  if (!sketchId || !eid || !sub) return null
+  return { sketchId, eid, sub }
+}
+
+/** One hole/pattern location ref decoded against the document's sketch ids. */
+export type SketchLocationRef =
+  | { sketchId: string; kind: 'sketch' }
+  | { sketchId: string; kind: 'entity'; entityId: string }
+  | { sketchId: string; kind: 'vertex'; entityId: string; sub: string }
+
+/**
+ * Resolve a stored location ref to the sketch it names and what it narrows
+ * to. Handles `entity:`/`vertex:` picks, an absolute slash ref written by an
+ * older wrapper strip (`@<sk>/<eid>[/<sub>]`), a whole-sketch ref (`@<sk>` /
+ * `$<sk>` / bare id), and a `?` area query narrowed by `soleEntityInQuery`
+ * when it names one entity. A part-family `?` query is a body face, not a
+ * sketch location, and returns null.
+ */
+export function parseSketchLocationRef(
+  ref: string,
+  sketchIds: ReadonlySet<string>,
+): SketchLocationRef | null {
+  const vertex = parseSketchVertexRef(ref)
+  if (vertex !== null) {
+    return { sketchId: vertex.sketchId, kind: 'vertex', entityId: vertex.eid, sub: vertex.sub }
+  }
+  const direct = parseSketchEntityRef(ref)
+  if (direct !== null) {
+    return { sketchId: direct.sketchId, kind: 'entity', entityId: direct.eid }
+  }
+  if (ref.startsWith('?')) {
+    if (profileRefFamily(ref) === 'part') return null
+    const sketchId = sketchIdFromAncestry(ref, sketchIds)
+    if (sketchId === null) return null
+    const entityId = soleEntityInQuery(ref, sketchId)
+    return entityId === null
+      ? { sketchId, kind: 'sketch' }
+      : { sketchId, kind: 'entity', entityId }
+  }
+  if (ref.startsWith('@')) {
+    const rest = ref.slice(1)
+    const [head = '', eid, sub] = rest.split('/')
+    if (!head) return null
+    if (eid !== undefined) {
+      if (!sketchIds.has(head) || eid === '') return null
+      if (sub !== undefined) return sub === '' ? null : { sketchId: head, kind: 'vertex', entityId: eid, sub }
+      return { sketchId: head, kind: 'entity', entityId: eid }
+    }
+    return { sketchId: head, kind: 'sketch' }
+  }
+  const bare = ref.startsWith('$') ? ref.slice(1) : ref
+  if (bare && !bare.includes('/')) return { sketchId: bare, kind: 'sketch' }
+  return null
+}
+
+/**
  * Sketch a `?...` ancestry query is drawn on: the first ancestor token that
  * names a registered sketch plane (`_pt_<id>`). An area pick carries its sketch
  * as a bare `@<sketchId>` token beside the `@<sketchId>/<eid>` tokens that name

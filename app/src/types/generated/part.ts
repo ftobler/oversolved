@@ -78,7 +78,9 @@ export type HoleDepthMode = "blind" | "through_all";
 
 /**
  * `normal` is the sketch plane's own normal; a face sketch's normal points
- * out of its face, so a hole on a face usually wants reverse.
+ * out of its face, so a hole on a face usually wants reverse. An absent
+ * direction means normal for saved documents, while a new hole seeds
+ * reverse.
  */
 export type HoleDirection = "normal" | "reverse";
 
@@ -495,14 +497,21 @@ export type ThreadSpec = {
  */
 designation: string, nominal: number, pitch: number, };
 
-export type HoleFeatureDef = { sketch: Ref, diameter: NumberOrExpr, depth_mode: HoleDepthMode,
+export type HoleFeatureDef = {
+/**
+ * The location refs: sketch points, vertices or whole sketches. A legacy
+ * single string loads as a one-item list.
+ */
+sketch: RefOrList, diameter: NumberOrExpr, depth_mode: HoleDepthMode,
 /**
  * Required for a blind hole; a through-all hole stores no depth.
  */
 depth?: NumberOrExpr,
 /**
  * `normal` is the sketch plane's own normal; a face sketch's normal points
- * out of its face, so a hole on a face usually wants reverse.
+ * out of its face, so a hole on a face usually wants reverse. An absent
+ * direction keeps meaning normal for saved documents; a new hole seeds
+ * reverse.
  */
 direction?: HoleDirection, target?: Ref, style?: HoleStyle,
 /**

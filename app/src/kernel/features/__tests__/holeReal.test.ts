@@ -17,7 +17,8 @@ import { HandleTable } from '../../occ/handleTable'
 import { makeBox, makeBoxAt, makeCylinder, type Vec3 } from '../../occ/primitives'
 import { volumeOf, booleanWithDiff } from '../../occ/booleans'
 import { Repository } from '../../query'
-import { solveHole } from '../hole'
+import { solveHole, holeDrillKey } from '../hole'
+import { holeFacePath, mintFaceUuid } from '../../constructionName'
 import type { PartSolid } from '../../types3d'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import fixture from '../../occ/__fixtures__/hole.json'
@@ -348,6 +349,33 @@ describe.skipIf(!oc)('solveHole (real OCC)', () => {
         expect(result.hole_count).toBe(1)
         const volume = volumeOf(occ, scope, table.get<OccShape>(partStore.body_t.shape!))
         expect(volume).toBeCloseTo(20 * 20 * 10 - Math.PI * 2 * 2 * 5, 2)
+      } finally {
+        scope.dispose()
+      }
+    })
+
+    it('a vertex site drills the corner and keys its bore and record by eid:sub', () => {
+      // A line end is a drill site, keyed stably as eid:sub so its bore face
+      // uuid and drill record survive other sites changing order or position.
+      const scope = new DisposeScope()
+      const table = new HandleTable()
+      try {
+        const repo = new Repository()
+        repo.register('_pt_sk', { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] })
+        repo.register('sk/l1/start', { external_xy: [5, 5] })
+        const partStore = boxTarget(occ, scope, table)
+        const result = solveHole(occ, scope, table, {
+          id: 'hole1',
+          hole: { sketch: ['vertex:sk:l1:start'], diameter: 4, depth: 5, target: 'body_t' },
+        }, repo, partStore, { sk: { entities: [{ id: 'l1', kind: 'line' }] } })
+        expect(result.status).toBe('ok')
+        expect(result.hole_count).toBe(1)
+        const volume = volumeOf(occ, scope, table.get<OccShape>(partStore.body_t.shape!))
+        expect(volume).toBeCloseTo(20 * 20 * 10 - Math.PI * 2 * 2 * 5, 2)
+        const bore = mintFaceUuid(holeFacePath('hole1', 'sk/l1:start', 'bore'))
+        expect(partStore.body_t.face_uuids).toContain(bore)
+        const record = repo.elements.get(holeDrillKey('hole1')) as { sites: Array<{ eid: string }> }
+        expect(record.sites.map(site => site.eid)).toEqual(['l1:start'])
       } finally {
         scope.dispose()
       }

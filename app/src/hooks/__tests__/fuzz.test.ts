@@ -150,13 +150,15 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // mutations, including End and the edge flange, re-rolled it again: seed 13 was
 // the first to reach 50 with no drop. set_view_option re-rolled it once more:
 // seed 13 stops at 48, and seed 72 is now the first to reach 50 with no drop.
-// Seed 15 is still the first to draw set_rollback, so that pin did not move.
-const CAP_SEED = 72
+// The hole location mutations re-rolled it again: seed 72 drops an entry, and
+// seed 4 is now the first to reach 50 with no drop. The first seed to draw
+// set_rollback also moved from 15 to 12.
+const CAP_SEED = 4
 const CAP_STEPS = 100
 
 const REGRESSION_SEEDS: readonly { seed: number; steps: number; note: string }[] = [
   {
-    seed: 15,
+    seed: 12,
     steps: 16,
     note: 'first sequence reaching set_rollback; the minimiser reduces it to that step',
   },

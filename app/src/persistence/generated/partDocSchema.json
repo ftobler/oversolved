@@ -1918,7 +1918,8 @@
       "type": "object",
       "properties": {
         "sketch": {
-          "$ref": "#/$defs/Ref"
+          "description": "The location refs: sketch points, vertices or whole sketches. A legacy\nsingle string loads as a one-item list.",
+          "$ref": "#/$defs/RefOrList"
         },
         "diameter": {
           "$ref": "#/$defs/NumberOrExpr"
@@ -1931,7 +1932,7 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "direction": {
-          "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse.",
+          "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse. An absent\ndirection keeps meaning normal for saved documents; a new hole seeds\nreverse.",
           "$ref": "#/$defs/HoleDirection"
         },
         "target": {
@@ -2003,7 +2004,7 @@
       ]
     },
     "HoleDirection": {
-      "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse.",
+      "description": "`normal` is the sketch plane's own normal; a face sketch's normal points\nout of its face, so a hole on a face usually wants reverse. An absent\ndirection means normal for saved documents, while a new hole seeds\nreverse.",
       "type": "string",
       "enum": [
         "normal",

@@ -33,7 +33,7 @@ function steps(second: [number, number]): ScriptStep[] {
     { mutation: { type: 'add_entity', featureId: 'sk2', kind: 'point', params: second } },
     {
       mutation: {
-        type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 6, depth_mode: 'through_all',
+        type: 'add_hole', featureId: 'h1', sketch: '@sk2', diameter: 6, depth_mode: 'through_all', direction: 'normal',
       },
     },
   ] as ScriptStep[]

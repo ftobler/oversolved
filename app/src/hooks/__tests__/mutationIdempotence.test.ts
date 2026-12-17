@@ -69,6 +69,7 @@ const GUARDED = [
   'remove_dangling_content',
   'remove_extrude_profile',
   'remove_revolve_profile',
+  'remove_hole_location',
   'remove_sweep_profile',
   'remove_sweep_path',
   'remove_fillet_edge',

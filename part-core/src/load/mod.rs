@@ -227,6 +227,26 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_hole_sketch_string_loads_as_a_one_item_list() {
+        let loaded = load(
+            json!({
+                "version": 12, "kind": "part", "features": [
+                    { "id": "h1", "kind": "hole", "hole": {
+                        "sketch": "@sk1", "diameter": 4, "depth_mode": "through_all"
+                    } },
+                    { "id": "h2", "kind": "hole", "hole": {
+                        "sketch": "", "diameter": 4, "depth_mode": "through_all"
+                    } }
+                ]
+            }),
+            DocKind::Part,
+        )
+        .expect("legacy hole sketches load");
+        assert_eq!(loaded.doc["features"][0]["hole"]["sketch"], json!(["@sk1"]));
+        assert_eq!(loaded.doc["features"][1]["hole"]["sketch"], json!([]));
+    }
+
+    #[test]
     fn a_part_document_is_not_stamped_as_an_assembly() {
         let loaded =
             load(json!({ "features": [] }), DocKind::Part).expect("a kind-less part loads");
