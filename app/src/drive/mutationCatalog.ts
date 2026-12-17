@@ -2484,13 +2484,13 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), index: num() },
   },
   add_split: {
-    summary: 'Add a split feature, optionally with its parts, plane and kept side.',
-    note: SPLIT_NOTE,
+    summary: 'Add a split feature, optionally with its parts, plane and kept side (defaults to both).',
+    note: SPLIT_NOTE + ' Omitting `keep` defaults to `both`.',
     fields: {
       ...featureAddFields(),
       bodies: optArr('Part refs to cut (stored as `bodies`); a feature ref (@<featureId>) means every part that feature made.'),
       plane: optQueryOrSelector('The cutting plane: @builtin_plane_*, Front/Top/Right, @<planeFeatureId>, or a ?...:flatface pick. ' + SINGLE_PICK_SELECTOR_NOTE),
-      keep: optStr('above | below | both; absent means above.'),
+      keep: optStr('above | below | both; defaults to both when absent.'),
     },
   },
   set_split_field: {

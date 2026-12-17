@@ -560,7 +560,8 @@ export type SplitFeatureDef = {
  */
 bodies: Array<Ref>, plane: Ref,
 /**
- * Default `above`, the side the plane's normal points to.
+ * A new split stores `both`; an absent key reads as `above` for legacy and
+ * hand-written documents.
  */
 keep?: SplitKeep, };
 

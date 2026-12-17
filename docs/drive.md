@@ -1253,7 +1253,8 @@ banner on stdout, so a client config must use the direct node invocation.
   (the body still builds and an export is unaffected, but the corners are not
   the authored ones); a refused `arc` is a feature error naming the cause,
   never a silent sharp fallback;
-  `add_split` takes `bodies`, `plane` and `keep` inline, `above` is the side the
+  `add_split` takes `bodies`, `plane` and `keep` inline (an omitted `keep`
+  defaults to `both`), `above` is the side the
   plane normal points to (a picked face's
   normal is outward, so `above` of a face pick is its air side), and with
   `keep: "both"` the above half keeps the original body id while every further

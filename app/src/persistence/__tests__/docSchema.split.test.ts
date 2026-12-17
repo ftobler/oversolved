@@ -19,7 +19,7 @@ describe('split document validation', () => {
     })
   })
 
-  it('accepts an absent keep (the above default)', () => {
+  it('accepts an absent keep for a legacy or hand-written document', () => {
     expect(loadPartDoc(doc({ bodies: [], plane: '?4;@ex1:flatface' })).ok).toBe(true)
   })
 

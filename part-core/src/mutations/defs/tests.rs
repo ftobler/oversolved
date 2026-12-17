@@ -583,14 +583,21 @@ fn an_unknown_split_side_is_refused() {
         json!({ "type": "add_split", "featureId": "s1", "keep": "left" }),
     );
     assert_eq!(doc["features"], json!([]));
-    run(
-        &mut doc,
-        json!({ "type": "add_split", "featureId": "s1", "keep": "both" }),
-    );
+}
+
+#[test]
+fn a_split_stores_both_by_default_and_keeps_an_explicit_side() {
+    let mut doc = base();
+    run(&mut doc, json!({ "type": "add_split", "featureId": "s1" }));
     assert_eq!(
         last(&doc)["split"],
         json!({ "bodies": [], "plane": "", "keep": "both" })
     );
+    run(
+        &mut doc,
+        json!({ "type": "add_split", "featureId": "s2", "keep": "above" }),
+    );
+    assert_eq!(last(&doc)["split"]["keep"], json!("above"));
 }
 
 #[test]

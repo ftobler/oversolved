@@ -14,12 +14,12 @@ import { featureAt } from '@/testing/featureAccess'
 const split0 = (doc: PartDoc) => featureAt(doc, 0, 'split').split
 
 describe('applyAddSplit', () => {
-  it('inserts a split with the above defaults', () => {
+  it('inserts a split with the both default', () => {
     const doc: PartDoc = {}
     applyAddSplit(doc, 'sp1')
     expect(doc.features).toHaveLength(1)
     expect(doc.features![0]).toMatchObject({ id: 'sp1', kind: 'split', label: 'Split' })
-    expect(split0(doc)).toEqual({ bodies: [], plane: '', keep: 'above' })
+    expect(split0(doc)).toEqual({ bodies: [], plane: '', keep: 'both' })
   })
 
   it('copies the inline fields instead of aliasing the payload', () => {

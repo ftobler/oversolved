@@ -3100,7 +3100,7 @@
     },
     {
       "type": "add_split",
-      "description": "Add a split feature, optionally with its parts, plane and kept side.",
+      "description": "Add a split feature, optionally with its parts, plane and kept side (defaults to both).",
       "schema": {
         "type": "object",
         "properties": {

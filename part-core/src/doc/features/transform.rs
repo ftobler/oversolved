@@ -93,7 +93,8 @@ pub struct SplitFeatureDef {
     /// One reference per body to cut.
     pub bodies: Vec<Ref>,
     pub plane: Ref,
-    /// Default `above`, the side the plane's normal points to.
+    /// A new split stores `both`; an absent key reads as `above` for legacy and
+    /// hand-written documents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub keep: Option<SplitKeep>,

@@ -2308,7 +2308,7 @@
           "$ref": "#/$defs/Ref"
         },
         "keep": {
-          "description": "Default `above`, the side the plane's normal points to.",
+          "description": "A new split stores `both`; an absent key reads as `above` for legacy and\nhand-written documents.",
           "$ref": "#/$defs/SplitKeep"
         }
       },

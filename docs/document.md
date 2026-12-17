@@ -1084,7 +1084,7 @@ stable across a re-solve and never collide with a pattern copy's.
     bodies: ["@ex1"]              # required, >= 1 body ref (a feature ref = all its bodies)
     plane: "@pl1"                 # required: @builtin_plane_*, Front/Top/Right,
                                   # @<plane feature id>, or a ?...:flatface query
-    keep: above                   # above | below | both (default above)
+    keep: both                    # above | below | both (new splits default both; absent reads above)
 ```
 
 `above` is the side the plane normal points to. Builtin normals: Front +Z,
