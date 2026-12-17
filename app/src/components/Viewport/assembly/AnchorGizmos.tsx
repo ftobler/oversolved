@@ -1,81 +1,89 @@
 // Hover-gated anchor gizmos (Stage 7.5), plus the persistent refs of an open
 // mate editor. A part carries ~54 anchors, so drawing them all would bury the
 // geometry; instead the hovered entity's anchors (the exact set a mate pick
-// would cycle) appear as mini gizmos at their points, and a mate editor's two
-// committed refs stay drawn while it is open.
+// would cycle) appear as small checkered balls at their points, and a mate
+// editor's two committed refs stay drawn while it is open.
 //
-// Each gizmo is drawn as three RGB rings around the anchor's display frame plus
-// a dot at the anchor point, which reads as a small round orb rather than a bare
-// triad. The red ring encircles the anchor's own axis (a face normal, an edge
-// direction, a cylinder axis); green and blue encircle the two derived display
-// axes (utils/anchorGizmos.ts), which carry no solve meaning. The center dot
-// turns to the selected colour on the reference a mate chip would commit, and on
-// a committed reference the editor keeps on screen; reference B of an open mate
-// editor takes the violet-blue COLOR_MATE_REF_B instead.
+// Each gizmo is drawn as one shaded sphere checker-split into eight alternating
+// dark and light octants, aligned with the anchor's display frame. The ball's
+// local x is the anchor's own axis (a face normal, an edge direction, a
+// cylinder axis), so one great circle of the checker runs along it; the two
+// derived display axes (utils/anchorGizmos.ts) carry no solve meaning and only
+// orient the ball with the part. A ball rests in its dark and light tones, its
+// light octants take the selected colour when aimed (a reference a mate chip
+// would commit, or a committed reference of an open mate editor), and
+// COLOR_HOVER when it is the latched orb under the cursor; aimed wins over
+// hovered, and reference B of an open mate editor uses COLOR_MATE_REF_B. There
+// is no centre dot.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { COLOR_HOVER, COLOR_INACTIVE, COLOR_MATE_REF_B, RENDER_ORDER_HIGHLIGHT } from '@/components/Geometry3D/constants'
+import {
+  COLOR_ANCHOR_LIGHT, COLOR_HOVER, COLOR_MATE_REF_B, RENDER_ORDER_HIGHLIGHT,
+} from '@/components/Geometry3D/constants'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
-import { useMarkColor } from '@/components/Viewport/markColor'
+import { buildAnchorBallMaterial } from '@/components/Viewport/assembly/anchorBallMaterial'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
-import { ANCHOR_GIZMO_PX, type AnchorGizmo } from '@/utils/anchorGizmos'
+import { ANCHOR_BALL_PX, type AnchorGizmo } from '@/utils/anchorGizmos'
 import type { Vec3 } from '@/utils/transform3d'
 
-/** Ring colours, keyed to the display frame's axes: axis[0] red, [1] green, [2] blue. */
-const RING_COLORS = [0xff4d4d, 0x4dff4d, 0x4d8dff] as const
+// One unit sphere shared by every orb. It is never disposed per gizmo, and
+// useScreenScale sizes the enclosing group to ANCHOR_BALL_PX on screen.
+const ANCHOR_BALL_GEOMETRY = new THREE.SphereGeometry(1, 24, 16)
 
-const RING_SEGMENTS = 48
+// One shader material source; each gizmo clones it so the per-orb colour uniforms
+// are its own while three's program cache keeps the compiled shader shared.
+const ANCHOR_BALL_MATERIAL = buildAnchorBallMaterial()
 
-// A closed ring in the plane spanned by two orthonormal axes, emitted as
-// consecutive-pair segments for `<lineSegments>` (the tag AnchorGizmos and the
-// roll guide share to dodge react-three-fiber's `<line>` intrinsic collision).
-function ringGeometry(u: Vec3, v: Vec3): THREE.BufferGeometry {
-  const pts = new Float32Array(RING_SEGMENTS * 6)
-  for (let i = 0; i < RING_SEGMENTS; i++) {
-    for (const [slot, step] of [[0, i], [3, i + 1]] as const) {
-      const a = (step / RING_SEGMENTS) * Math.PI * 2
-      const c = Math.cos(a); const s = Math.sin(a)
-      pts.set([u[0] * c + v[0] * s, u[1] * c + v[1] * s, u[2] * c + v[2] * s], i * 6 + slot)
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(pts, 3))
-  return g
+/** Which half of the checker a point in the ball's local frame belongs to: +1
+ *  for the light octants (x*y*z >= 0) and -1 for the dark ones. Mirrors the
+ *  fragment shader's sign test, which cannot be shared with GLSL. */
+// eslint-disable-next-line react-refresh/only-export-components -- pure shade-rule helper exported for tests
+export function octantSign(p: Vec3): 1 | -1 {
+  return p[0] * p[1] * p[2] < 0 ? -1 : 1
 }
 
-function AnchorTriad({ gizmo, hovered }: { gizmo: AnchorGizmo; hovered: boolean }) {
-  // The rings are unit vectors in world directions and the group carries no
-  // rotation, so screen-scaling the group is the whole of the sizing.
-  const ref = useScreenScale<THREE.Group>(ANCHOR_GIZMO_PX)
+/** The rotation that maps the unit ball's local axes onto gizmo.axes, so its
+ *  octant split lines show the anchor's own axis and turn with the part. */
+// eslint-disable-next-line react-refresh/only-export-components -- pure orientation helper exported for tests
+export function anchorBallQuaternion(axes: readonly [Vec3, Vec3, Vec3]): THREE.Quaternion {
+  const [x, y, z] = axes
+  const basis = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(x[0], x[1], x[2]),
+    new THREE.Vector3(y[0], y[1], y[2]),
+    new THREE.Vector3(z[0], z[1], z[2]),
+  )
+  return new THREE.Quaternion().setFromRotationMatrix(basis)
+}
 
-  // Each ring encircles one axis, so it lives in the plane of the other two.
-  const rings = useMemo(() => {
-    const [x, y, z] = gizmo.axes
-    return [ringGeometry(y, z), ringGeometry(z, x), ringGeometry(x, y)]
-  }, [gizmo.axes])
-
-  useEffect(() => () => rings.forEach(g => g.dispose()), [rings])
-  const selectedColor = useMarkColor(useAssemblySelectionColor())
-  const mateRefBColor = useMarkColor(COLOR_MATE_REF_B)
+function AnchorBall({ gizmo, hovered }: { gizmo: AnchorGizmo; hovered: boolean }) {
+  // The shared unit sphere is scaled by the group, so one screen scale sizes
+  // the whole ball.
+  const ref = useScreenScale<THREE.Group>(ANCHOR_BALL_PX)
+  const quaternion = useMemo(() => anchorBallQuaternion(gizmo.axes), [gizmo.axes])
+  const material = useMemo(() => ANCHOR_BALL_MATERIAL.clone(), [])
+  const selectedHex = useAssemblySelectionColor()
   // Aimed wins over the latched-orb hover cue, the same precedence a mate pick
   // keeps, so the aimed reference never changes colour under the cursor. The
   // aimed slot decides pink versus violet-blue.
-  const dotColor = gizmo.aimed
-    ? (gizmo.slot === 'b' ? mateRefBColor : selectedColor)
-    : hovered ? COLOR_HOVER : COLOR_INACTIVE
+  const lightHex = gizmo.aimed
+    ? (gizmo.slot === 'b' ? COLOR_MATE_REF_B : selectedHex)
+    : hovered ? COLOR_HOVER : COLOR_ANCHOR_LIGHT
+
+  useEffect(() => {
+    material.uniforms.uLight.value.set(lightHex)
+  }, [material, lightHex])
+
+  useEffect(() => () => material.dispose(), [material])
 
   return (
     <group ref={ref} position={gizmo.point}>
-      {rings.map((geometry, i) => (
-        <lineSegments key={i} geometry={geometry} renderOrder={RENDER_ORDER_HIGHLIGHT}>
-          <lineBasicMaterial color={RING_COLORS[i]} depthTest={false} transparent />
-        </lineSegments>
-      ))}
-      <mesh renderOrder={RENDER_ORDER_HIGHLIGHT}>
-        <sphereGeometry args={[0.16, 12, 12]} />
-        <meshBasicMaterial color={dotColor} depthTest={false} transparent />
-      </mesh>
+      <mesh
+        geometry={ANCHOR_BALL_GEOMETRY}
+        material={material}
+        quaternion={quaternion}
+        renderOrder={RENDER_ORDER_HIGHLIGHT}
+      />
     </group>
   )
 }
@@ -88,6 +96,6 @@ export default function AnchorGizmos({
   hoveredKey?: string | null
 }) {
   return (
-    <>{gizmos.map(g => <AnchorTriad key={g.key} gizmo={g} hovered={g.key === hoveredKey} />)}</>
+    <>{gizmos.map(g => <AnchorBall key={g.key} gizmo={g} hovered={g.key === hoveredKey} />)}</>
   )
 }

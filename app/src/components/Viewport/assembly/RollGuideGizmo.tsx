@@ -2,8 +2,8 @@
 // mate's seed-relative zero roll out to its currently authored angle, drawn
 // about ref_a's anchor axis at ref_a's anchor point.
 //
-// Screen-scaled like AnchorGizmos' triads, for the same reason: the guide has
-// to read the same size at any zoom, not shrink to nothing on a huge part.
+// Screen-scaled like AnchorGizmos' anchor balls, for the same reason: the guide
+// has to read the same size at any zoom, not shrink to nothing on a huge part.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
@@ -20,14 +20,14 @@ export interface RollGuideSpec {
   point: Vec3
   axis: Vec3
   angleDeg: number
-  // ref_a's part basis; the zero arm must match the anchor triad's. Absent for
+  // ref_a's part basis; the zero arm must match the anchor ball's. Absent for
   // the assembly's own frame, which has no part rotation.
   basis?: readonly Vec3[]
 }
 
-// Consecutive-pair segments, not a line strip: `<lineSegments>` is the JSX tag
-// AnchorGizmos already uses, so the arc stays type-safe against the SVG `line`
-// element react-three-fiber's own `<line>` intrinsic collides with.
+// Consecutive-pair segments, not a line strip: `<lineSegments>` stays type-safe
+// against the SVG `line` element react-three-fiber's own `<line>` intrinsic
+// collides with.
 function arcGeometry(guide: RollGuide): THREE.BufferGeometry {
   const segCount = Math.max(0, guide.arc.length - 1)
   const pts = new Float32Array(segCount * 6)
@@ -45,7 +45,8 @@ export default function RollGuideGizmo({ spec }: { spec: RollGuideSpec | null })
 
   // The arc is built about the local origin (radius baked in, point at [0,0,0])
   // so the enclosing group's screen-scale can size it uniformly; the group's
-  // own position carries the anchor point, exactly as AnchorGizmos' triads do.
+  // own position carries the anchor point, exactly as AnchorGizmos' anchor balls
+  // do.
   const guide = useMemo(
     () => spec && buildRollGuide([0, 0, 0], spec.axis, spec.angleDeg, 1, spec.basis),
     [spec],

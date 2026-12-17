@@ -72,6 +72,13 @@ export {
   EDGE_HIGHLIGHT_LINE_WIDTH,
 } from '@/utils/core/partColors'
 
+// ─── anchor ball tones ───
+// The assembly anchor ball is a small checkered sphere (user, 2026-12-15), not
+// an RGB triad. Its eight octants alternate these two tones in the shader,
+// which takes them as uniforms; no shader source hard-codes a hex.
+export const COLOR_ANCHOR_DARK = '#2a2a2a'
+export const COLOR_ANCHOR_LIGHT = '#d8d8d8'
+
 // ─── highlight precedence ───
 // The one question every highlight painter asks: which of the live states claims
 // this primitive? Selection outranks hover, because a click is the durable answer

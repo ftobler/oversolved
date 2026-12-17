@@ -25,6 +25,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { PREMULTIPLIED_OUTPUT_FRAGMENT } from '@/components/Viewport/msaaPresenter'
 import { AoPass } from '@/components/Viewport/aoPass'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
+import { buildAnchorBallMaterial } from '@/components/Viewport/assembly/anchorBallMaterial'
 import { selectPartPatch, type PartAnalysisParams } from '@/components/Geometry3D/partAnalysisMaterial'
 import { partMaterialProps, assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { buildSectionCapFillMaterial, buildSectionCapStencilMaterial } from '@/components/Geometry3D/sectionCaps'
@@ -69,6 +70,7 @@ export const WARMUP_SOURCE_MODULES: readonly string[] = [
   'components/Geometry3D/partAnalysisMaterial.ts',
   'components/Geometry3D/sectionCaps.ts',
   'components/Viewport/aoPass.ts',
+  'components/Viewport/assembly/anchorBallMaterial.ts',
   'picking/EdgeIdLayer.ts',
   'picking/FaceIdLayer.ts',
   'picking/idCapMaterials.ts',
@@ -401,6 +403,9 @@ function addAssemblyLoad(b: WarmupBuilder): void {
   // not hitch on its compile.
   b.mesh(b.hold(assemblySurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, threaded: true }, false)))
   b.lineSegments(b.hold(new THREE.LineBasicMaterial({ color: COLOR_PART_EDGE })))
+  // Anchor balls render as soon as a mate chip is armed or an open mate editor
+  // has committed refs, so warm their live material with the assembly load.
+  b.mesh(b.hold(buildAnchorBallMaterial()))
 }
 
 function addAnalysisMaterials(b: WarmupBuilder, kind: WarmupKind): void {

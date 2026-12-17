@@ -1,11 +1,13 @@
-// The orb dot shows which latched orb a click would take: idle dots are muted,
-// the hovered orb's dot turns white, and an aimed orb keeps its selected colour
-// over the hover cue.
+// The orb's light octants show which latched orb a click would take: idle orbs
+// rest in the light grey, the hovered orb's light octants turn white, and an
+// aimed orb keeps its selected colour over the hover cue.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
-import { COLOR_HOVER, COLOR_INACTIVE } from '@/components/Geometry3D/constants'
+import * as THREE from 'three'
+import {
+  COLOR_ANCHOR_LIGHT, COLOR_HOVER, COLOR_SELECTED,
+} from '@/components/Geometry3D/constants'
 
-vi.mock('@react-three/drei', () => ({ Line: () => null }))
 vi.mock('@react-three/fiber', () => ({
   useFrame: vi.fn(),
   useThree: () => ({ camera: {} }),
@@ -27,17 +29,24 @@ function orb(key: string, aimed = false): AnchorGizmo {
   }
 }
 
-function dotColors(container: HTMLElement): (string | null)[] {
-  return [...container.querySelectorAll('meshbasicmaterial')].map(el => el.getAttribute('color'))
+function lightColors(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('mesh')].map(mesh => {
+    const key = Object.getOwnPropertyNames(mesh).find(k => k.startsWith('__reactProps'))
+    const props = (mesh as unknown as Record<string, Record<string, unknown>>)[key!]
+    const material = props.material as THREE.ShaderMaterial
+    return material.uniforms.uLight.value.getHexString()
+  })
 }
 
 describe('AnchorGizmos hover cue', () => {
-  it('paints only the hovered orb dot in the hover colour', () => {
+  it('paints only the hovered orb in the hover colour', () => {
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
     const { container } = render(
       <AnchorGizmos gizmos={[orb('p1|a1'), orb('p1|a2')]} hoveredKey="p1|a2" />,
     )
-    expect(dotColors(container)).toEqual([COLOR_INACTIVE, COLOR_HOVER])
+    expect(lightColors(container)).toEqual([
+      COLOR_ANCHOR_LIGHT.slice(1), COLOR_HOVER.slice(1),
+    ])
   })
 
   it('keeps an aimed orb in its selected colour even when hovered', () => {
@@ -45,9 +54,9 @@ describe('AnchorGizmos hover cue', () => {
     const { container } = render(
       <AnchorGizmos gizmos={[orb('p1|a1', true), orb('p1|a2')]} hoveredKey="p1|a1" />,
     )
-    const [aimed, idle] = dotColors(container)
-    expect(aimed).not.toBe(COLOR_HOVER)
-    expect(aimed).not.toBe(COLOR_INACTIVE)
-    expect(idle).toBe(COLOR_INACTIVE)
+    const [aimed, idle] = lightColors(container)
+    expect(aimed).toBe(COLOR_SELECTED.slice(1))
+    expect(aimed).not.toBe(COLOR_HOVER.slice(1))
+    expect(idle).toBe(COLOR_ANCHOR_LIGHT.slice(1))
   })
 })
