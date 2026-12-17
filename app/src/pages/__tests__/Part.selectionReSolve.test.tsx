@@ -30,16 +30,15 @@ features:
     extrude: { sketch: '$sk1', distance: 10, direction: 'normal' }
 `
 
-// Re-solve survival: the store contract for `clearSelectedPicks` promises
-// `selectedPicks` is "empty after a re-solve". This pins the Option A contract:
-// every applied solve clears the per-primitive pick claims at the write-back
-// seam (useSolver applySolveResult -> clearSelectedPicks) while the durable
-// query selection survives, so computeHighlight re-highlights by query
-// membership. A stale positional claim must never survive a re-tessellation.
-// The sketch entry is the re-solve this straddles: leaving the sketch is a
-// context change that retires the whole selection subsystem, so the survival
-// half has to be read before the exit and the exit is asserted for what it is.
-describe('selection across a re-solve (clearSelectedPicks contract)', () => {
+// Re-solve survival: a solve whose bodies reuse every mesh_rev (a clean
+// rebuild such as an edit-enter solve with unchanged geometry) keeps the
+// per-primitive pick claims and the durable query selection; a solve whose
+// meshes changed clears the claims (useSolver.hoverSeam.test.ts) so a stale
+// positional claim never survives a re-tessellation. The sketch entry is the
+// re-solve this straddles: leaving the sketch is a context change that retires
+// the whole selection subsystem, so the survival half has to be read before the
+// exit and the exit is asserted for what it is.
+describe('selection across a re-solve (mesh-token pick claim contract)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.unstubAllGlobals()
@@ -56,7 +55,7 @@ describe('selection across a re-solve (clearSelectedPicks contract)', () => {
   })
   })
 
-  it('clears the pick claims but keeps the query across an edit-enter re-solve', async () => {
+  it('keeps the pick claims and the query across an edit-enter re-solve with unchanged meshes', async () => {
     partDocStoreMock({ content: SKETCH_DOC })
 
     render(
@@ -87,7 +86,7 @@ describe('selection across a re-solve (clearSelectedPicks contract)', () => {
 
     const afterEnter = useSketchEditorStore.getState()
     expect(afterEnter.normalSelection.has('?02;ab:face')).toBe(true)
-    expect(afterEnter.selectedPicks.size).toBe(0)
+    expect(afterEnter.selectedPicks.size).toBe(1)
 
     const solvesBeforeExit = solveMock.mock.calls.length
     fireEvent.click(document.querySelector('.feature-item.editing .feature-ok-btn')!)

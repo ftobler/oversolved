@@ -442,12 +442,12 @@ export function useSolver(
     // "Normal to" readout on every solve.
     const previous = worldRef.current
     const nextEditing = editorState.getState().pickBoundary !== null && data.pick_bodies !== undefined
-    const bodiesChanged = meshSetChanged(data.bodies ?? {}, previous.parts)
+    const partsChanged = meshSetChanged(data.bodies ?? {}, previous.parts)
       || (nextEditing
         ? previous.status === 'full'
           || meshSetChanged(data.pick_bodies ?? {}, previous.pickParts)
         : previous.status !== 'full')
-    if (bodiesChanged) {
+    if (partsChanged) {
       const editorStore = editorState.getState()
       editorStore.clearSelectedPicks()
       editorStore.setHover(null, null)

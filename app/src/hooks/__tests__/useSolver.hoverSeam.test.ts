@@ -34,7 +34,7 @@ function makeDoc(): PartDoc {
   } as unknown as PartDoc
 }
 
-const body = (mesh_rev: string): PartResult => ({
+const part = (mesh_rev: string): PartResult => ({
   id: 'body_ex1',
   created_by: 'ex1',
   modified_by: [],
@@ -52,7 +52,7 @@ function setupHook() {
 /** Apply a first solve carrying a body so the world has a mesh token to compare. */
 async function primeWorld(result: ReturnType<typeof setupHook>, meshRev = 'n:1'): Promise<void> {
   mockSolveViaWorker.mockResolvedValueOnce({
-    solve_ms: 0, result: {}, bodies: { body_ex1: body(meshRev) },
+    solve_ms: 0, result: {}, bodies: { body_ex1: part(meshRev) },
   })
   await act(async () => { await result.current.reSolve(makeDoc()) })
 }
@@ -83,7 +83,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     await primeWorld(result)
     setPicks()
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:2') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:2') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     expect(useSketchEditorStore.getState().hoveredSelectionId).toBeNull()
@@ -95,7 +95,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     await primeWorld(result)
     setPicks()
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:2') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:2') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     const s = useSketchEditorStore.getState()
@@ -110,7 +110,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     setPicks()
     // A clean rebuild (visibility toggle): same body keys, same mesh token.
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:1') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:1') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     const s = useSketchEditorStore.getState()
@@ -127,7 +127,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     // unchanged but the claims were made on the full world, not the pick one.
     act(() => { useEditorState.setState({ pickBoundary: 0, rollbackPosition: 1 }) })
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:1') }, pick_bodies: { body_ex1: body('n:1') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:1') }, pick_bodies: { body_ex1: part('n:1') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     expect(useSketchEditorStore.getState().selectedPicks.size).toBe(0)
@@ -135,7 +135,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     // An edit-time solve that reuses every pick mesh token keeps the claims.
     setPicks()
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:1') }, pick_bodies: { body_ex1: body('n:1') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:1') }, pick_bodies: { body_ex1: part('n:1') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     expect(useSketchEditorStore.getState().selectedPicks.size).toBe(1)
@@ -143,7 +143,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     // Leaving the edit returns to the full world, so the pick claims clear.
     act(() => { useEditorState.setState({ pickBoundary: null, rollbackPosition: null }) })
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:1') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:1') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     expect(useSketchEditorStore.getState().selectedPicks.size).toBe(0)
@@ -156,7 +156,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     setPicks()
     act(() => { useEditorState.setState({ pickBoundary: 0, rollbackPosition: 1 }) })
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:1') }, pick_bodies: {},
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:1') }, pick_bodies: {},
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     expect(useSketchEditorStore.getState().selectedPicks.size).toBe(0)
@@ -172,7 +172,7 @@ describe('useSolver clears the hovered pick identity at the solve seam', () => {
     hoveredFaceCenter: [1, 2, 3],
   })
     mockSolveViaWorker.mockResolvedValueOnce({
-      solve_ms: 0, result: {}, bodies: { body_ex1: body('n:2') },
+      solve_ms: 0, result: {}, bodies: { body_ex1: part('n:2') },
     })
     await act(async () => { await result.current.reSolve(makeDoc()) })
     const s = useSketchEditorStore.getState()
