@@ -5,8 +5,14 @@ from icon_cairo import icon, px, stroke
 from .helpers import (
     _arrowhead,
     _copy_icon_back_rect,
+    _delete_badge,
+    _draw_dash_dot_line,
     _draw_plane_grid,
+    _face_quad_path,
+    _part_cube,
+    _pattern_box,
     _pencil,
+    _stroke_outside_boxes,
     _trashcan,
     draw_dotted_line,
 )
@@ -75,19 +81,28 @@ def feature_section(ctx):
 
 @icon("app/src/assets/icons/feature-variable.svg")
 def feature_variable(ctx):
-    # Variable icon: an italic "x" (left) and an "=" sign (right): x = ...
-    # x: two crossing diagonal strokes
-    ctx.move_to(0.14, 0.3)
-    ctx.line_to(0.42, 0.66)
-    ctx.move_to(0.42, 0.3)
-    ctx.line_to(0.14, 0.66)
+    """Expression icon: `f(x)`. The feature is a named math expression; a
+    variable is the case whose expression is a constant (user, 2026-12-17).
+    The file keeps its `variable` name, the stored kind's."""
+    # f: a stem with a hook to the right at the top and a crossbar.
+    ctx.move_to(0.22, 0.84)
+    ctx.line_to(0.22, 0.3)
+    ctx.arc(0.31, 0.3, 0.09, math.pi, -math.pi / 6)
+    ctx.move_to(0.12, 0.46)
+    ctx.line_to(0.34, 0.46)
     stroke(ctx, 1.5)
 
-    # = : two horizontal strokes
-    ctx.move_to(0.55, 0.43)
-    ctx.line_to(0.86, 0.43)
-    ctx.move_to(0.55, 0.57)
-    ctx.line_to(0.86, 0.57)
+    # ( and ): two arcs facing each other.
+    ctx.arc(0.78, 0.57, 0.34, math.radians(147), math.radians(213))
+    ctx.new_sub_path()
+    ctx.arc(0.58, 0.57, 0.34, math.radians(-33), math.radians(33))
+    stroke(ctx, 1.5)
+
+    # x between them, small enough to leave air inside the parentheses.
+    ctx.move_to(0.61, 0.5)
+    ctx.line_to(0.75, 0.66)
+    ctx.move_to(0.75, 0.5)
+    ctx.line_to(0.61, 0.66)
     stroke(ctx, 1.5)
 
 
@@ -108,29 +123,8 @@ def feature_add_plane(ctx):
 
 @icon("app/src/assets/icons/feature-part.svg")
 def feature_part(ctx):
-    # Draw a cube using a hexagon outline (isometric projection)
-    # Hexagon vertices (isometric cube corners)
-    hex_points = [
-        (0.5, 0.15),  # top
-        (0.8, 0.3),  # top-right
-        (0.8, 0.6),  # bottom-right
-        (0.5, 0.75),  # bottom
-        (0.2, 0.6),  # bottom-left
-        (0.2, 0.3),  # top-left
-    ]
-    center_point = (0.5, 0.45)
-
-    # Draw hexagon outline (cube outer edges)
-    ctx.move_to(*hex_points[0])
-    for pt in hex_points[1:]:
-        ctx.line_to(*pt)
-    ctx.close_path()
-    stroke(ctx, 2)
-
-    for pt in [hex_points[1], hex_points[3], hex_points[5]]:
-        ctx.move_to(*center_point)
-        ctx.line_to(*pt)
-    stroke(ctx, 1.5)
+    """The part box: an isometric cube, the object every part row stands for."""
+    _part_cube(ctx)
 
 
 @icon("app/src/assets/icons/context-duplicate.svg")
@@ -278,8 +272,13 @@ def context_unsuppress(ctx):
 
 @icon("app/src/assets/icons/feature-delete-body.svg")
 def feature_delete_body(ctx):
-    """Icon for Delete Body: trashcan."""
-    _trashcan(ctx)
+    """Icon for Delete Part: the part box with the delete badge on it.
+
+    The box is smaller and up-left of the part icon's so the badge at the
+    bottom right keeps a clear gap from it.
+    """
+    _part_cube(ctx, cx=0.4, cy=0.37, radius=0.26)
+    _delete_badge(ctx)
 
 
 @icon("app/src/assets/icons/feature-fillet.svg")
@@ -358,11 +357,7 @@ def feature_move_face(ctx):
     """Icon for Move Face: a face with its outward normal arrow and the dashed
     outline it moves to."""
     # The face, a parallelogram in perspective.
-    ctx.move_to(0.18, 0.62)
-    ctx.line_to(0.58, 0.72)
-    ctx.line_to(0.82, 0.44)
-    ctx.line_to(0.42, 0.34)
-    ctx.close_path()
+    _face_quad_path(ctx)
     stroke(ctx, 2.0)
 
     # The outward normal arrow.
@@ -387,25 +382,14 @@ def feature_move_face(ctx):
 
 @icon("app/src/assets/icons/feature-delete-face.svg")
 def feature_delete_face(ctx):
-    """Icon for Delete Face: a box with a dashed hole outline, struck through."""
-    # Solid box outline: the body that keeps its material.
-    ctx.rectangle(0.15, 0.15, 0.55, 0.55)
-    stroke(ctx, 2.0)
+    """Icon for Delete Face: the Move Face face with the delete badge on it.
 
-    # Dashed circle: the face about to be removed and healed over.
-    cx, cy, r = 0.44, 0.44, 0.17
-    segments = 8
-    for i in range(segments):
-        a0 = 2 * math.pi * i / segments
-        a1 = a0 + (2 * math.pi / segments) * 0.6
-        ctx.move_to(cx + r * math.cos(a0), cy + r * math.sin(a0))
-        ctx.arc(cx, cy, r, a0, a1)
-    stroke(ctx, 1.5)
-
-    # Strike mark: the deletion, crossing the circle.
-    ctx.move_to(0.28, 0.6)
-    ctx.line_to(0.62, 0.26)
+    The face moves up and left so the badge at the bottom right keeps a clear
+    gap from it (one-colour masks merge shapes that touch).
+    """
+    _face_quad_path(ctx, -0.1, -0.16)
     stroke(ctx, 2.0)
+    _delete_badge(ctx)
 
 
 @icon("app/src/assets/icons/feature-boolean.svg")
@@ -447,53 +431,88 @@ def feature_hole(ctx):
 
 @icon("app/src/assets/icons/feature-mirror.svg")
 def feature_mirror(ctx):
-    """Icon for Mirror: two congruent triangles mirrored across a dashed vertical centerline."""
-    # Left triangle (dashed)
-    ctx.move_to(0.5, 0.15)
-    ctx.line_to(0.15, 0.5)
-    ctx.line_to(0.5, 0.85)
-    ctx.close_path()
-    stroke(ctx, 1.5)
+    """Icon for Mirror: a solid source bracket, a dash-dot mirror axis and the
+    dashed mirrored copy.
 
-    # Right triangle (solid)
-    ctx.move_to(0.5, 0.15)
-    ctx.line_to(0.85, 0.5)
-    ctx.line_to(0.5, 0.85)
-    ctx.close_path()
+    The user's draft also had two small flip arrows at the axis; at toolbar
+    size they turned into blobs crowding the axis, and the three shapes already
+    read as a mirror, so they were left out.
+    """
+    top, bottom, reach, inner, corner = 0.2, 0.8, 0.1, 0.4, 0.07
+
+    def bracket(sign):
+        # A rounded bracket open toward the axis: `sign` -1 draws the left one,
+        # +1 its mirror image on the right.
+        outer_x = 0.5 + sign * (0.5 - reach)
+        inner_x = 0.5 + sign * (0.5 - inner)
+        ctx.move_to(inner_x, top)
+        ctx.line_to(outer_x - sign * corner, top)
+        if sign < 0:
+            ctx.arc_negative(outer_x + corner, top + corner, corner, -math.pi / 2, math.pi)
+            ctx.line_to(outer_x, bottom - corner)
+            ctx.arc_negative(outer_x + corner, bottom - corner, corner, math.pi, math.pi / 2)
+        else:
+            ctx.arc(outer_x - corner, top + corner, corner, -math.pi / 2, 0)
+            ctx.line_to(outer_x, bottom - corner)
+            ctx.arc(outer_x - corner, bottom - corner, corner, 0, math.pi / 2)
+        ctx.line_to(inner_x, bottom)
+
+    bracket(-1)
     stroke(ctx, 2.0)
 
-    # Vertical dashed centerline
-    draw_dotted_line(ctx, 0.5, 0.12, 0.5, 0.88, 3)
+    ctx.set_dash([0.07, 0.05])
+    bracket(1)
+    stroke(ctx, 1.5)
+    ctx.set_dash([])
+
+    _draw_dash_dot_line(ctx, 0.5, 0.08, 0.5, 0.92)
 
 
 @icon("app/src/assets/icons/feature-split.svg")
 def feature_split(ctx):
-    """Icon for Split: a block cut by a plane line, the kept half solid."""
-    left, top, right, bottom = 0.2, 0.18, 0.8, 0.82
-    split_y = 0.5
+    """Icon for Split: the part box cut by a split plane wider than the box.
 
-    # The kept (above) half is solid. Its fill is painted first, on its own
-    # path, so the outline strokes drawn afterwards sit on top of it.
-    ctx.new_path()
-    ctx.rectangle(left, top, right - left, split_y - top)
-    ctx.fill()
+    The upper piece is the whole part box; the plane runs through its bottom
+    face and past it on both sides; below the plane only the lower piece's
+    walls show. Both pieces are outlines, since a split keeps both sides. The
+    plane is a thin solid line: dashes on all four edges turned to dots at
+    toolbar size and fought the box's edges.
+    """
+    cx, cy, r = 0.5, 0.29, 0.22
+    _part_cube(ctx, cx, cy, r)
 
-    # The dropped half stays an outline.
-    ctx.rectangle(left, split_y, right - left, bottom - split_y)
-    stroke(ctx, 1.5)
+    # The plane through the box's bottom face: left, front, right corners, and
+    # its back edges run in behind the box, so they stop short of its corners.
+    plane_y = cy + r / 2  # the bottom-left and bottom-right corners' height
+    half = 0.42
+    left = (cx - half, plane_y + (half - r) / 2)
+    front = (cx, plane_y + half / 2 + (half - r) / 2)
+    right = (cx + half, plane_y + (half - r) / 2)
+    gap = 0.05
+    ctx.move_to(left[0], left[1])
+    ctx.line_to(front[0], front[1])
+    ctx.line_to(right[0], right[1])
+    for sign, corner in ((-1, left), (1, right)):
+        # Toward the box's side corner along the plane's back edge.
+        end_x = cx + sign * (r + gap)
+        ctx.move_to(corner[0], corner[1])
+        ctx.line_to(end_x, corner[1] - abs(end_x - corner[0]) / 2)
+    stroke(ctx, 1.0)
 
-    # The block's outer edge on the kept side, so the cut reads as inside a body.
-    ctx.move_to(left, top)
-    ctx.line_to(left, split_y)
-    ctx.move_to(right, top)
-    ctx.line_to(right, split_y)
-    ctx.move_to(left, top)
-    ctx.line_to(right, top)
-    stroke(ctx, 1.5)
-
-    # The cutting plane, wider than the block so it reads as a plane.
-    ctx.move_to(0.1, split_y)
-    ctx.line_to(0.9, split_y)
+    # The lower piece: its three vertical edges below the plane's front edges
+    # and its bottom outline.
+    drop = 0.17
+    side_top = (left[1] + (front[1] - left[1]) * (half - r) / half) + gap
+    bottom_left = (cx - r, side_top + drop)
+    bottom = (cx, front[1] + gap + drop)
+    bottom_right = (cx + r, side_top + drop)
+    ctx.move_to(cx - r, side_top)
+    ctx.line_to(*bottom_left)
+    ctx.line_to(*bottom)
+    ctx.line_to(*bottom_right)
+    ctx.line_to(cx + r, side_top)
+    ctx.move_to(cx, front[1] + gap)
+    ctx.line_to(*bottom)
     stroke(ctx, 2.0)
 
 
@@ -616,90 +635,62 @@ def context_constraints_hide(ctx):
 
 @icon("app/src/assets/icons/feature-curve-pattern.svg")
 def feature_curve_pattern(ctx):
-    """Source blocks repeated along an S-curve path, the source filled."""
-    size = 0.18
-    # The path is the sweep's own grammar: a smooth curve with the copies on it.
+    """The pattern box repeated along an S-curve, the source filled; the curve
+    breaks at every box."""
     pts = []
-    steps = 40
+    steps = 120
     for k in range(steps + 1):
         t = k / steps
-        x = 0.08 + 0.84 * t
+        x = 0.11 + 0.78 * t
         y = 0.5 + 0.26 * math.sin(t * 2 * math.pi)
         pts.append((x, y))
-    ctx.move_to(pts[0][0], pts[0][1])
-    for x, y in pts[1:]:
-        ctx.line_to(x, y)
-    stroke(ctx, 1.2)
-
-    # Four instances: the source at the start, then three copies along the curve.
-    for i, k in enumerate((0, 13, 26, 39)):
-        x, y = pts[k]
-        ctx.rectangle(x - size / 2, y - size / 2, size, size)
-        if i == 0:
-            ctx.fill()
-        else:
-            stroke(ctx, 1.5)
+    # Three instances, the source at the start, one copy mid curve and one at
+    # its end: with four the boxes swallowed the S between them.
+    centres = [pts[k] for k in (0, 60, 120)]
+    _stroke_outside_boxes(ctx, pts, centres)
+    for i, (x, y) in enumerate(centres):
+        _pattern_box(ctx, x, y, source=i == 0)
 
 
 @icon("app/src/assets/icons/feature-instance-pattern.svg")
 def feature_instance_pattern(ctx):
-    """A filled source block repeated onto sketch points: three dots and copies."""
-    size = 0.16
-    dots = [(0.24, 0.28), (0.76, 0.28), (0.5, 0.78)]
-    # The target points are rings: each copy lands inside one, and the ring
-    # stays visible around the block.
+    """The pattern box repeated onto target points: three rings, the source
+    filled on the first and outline copies on the others. No path: the targets
+    are the rings."""
+    dots = [(0.23, 0.25), (0.77, 0.25), (0.5, 0.76)]
+    # The ring's inner edge clears the box's corners by a visible margin, so it
+    # reads as a ring around the box rather than touching it.
     for x, y in dots:
-        ctx.arc(x, y, 0.13, 0, 2 * math.pi)
+        ctx.arc(x, y, 0.195, 0, 2 * math.pi)
         stroke(ctx, 1.2)
-    # The source sits on the first point; the other two carry outline copies.
     for i, (x, y) in enumerate(dots):
-        ctx.rectangle(x - size / 2, y - size / 2, size, size)
-        if i == 0:
-            ctx.fill()
-        else:
-            stroke(ctx, 1.5)
+        _pattern_box(ctx, x, y, source=i == 0)
 
 
 @icon("app/src/assets/icons/feature-linear-pattern.svg")
 def feature_linear_pattern(ctx):
-    """A filled source block repeated to the right: one feature patterned in place."""
-    size = 0.24
-    gap = 0.1
-    left = 0.05
-    top = 0.45
-    for i in range(3):
-        x0 = left + i * (size + gap)
-        ctx.rectangle(x0, top, size, size)
-        if i == 0:
-            ctx.fill()
-        else:
-            stroke(ctx, 1.5)
-
-    # The repeat direction travels over the copies, not over the source.
-    ctx.move_to(left, 0.2)
-    ctx.line_to(left + 2 * (size + gap) + size - 0.06, 0.2)
-    stroke(ctx, 1.2)
-    _arrowhead(ctx, left + 2 * (size + gap) + size - 0.02, 0.2, 0, 0.1)
+    """The pattern box repeated along a straight line, the source filled; the
+    line breaks at every box, like the curve and arc patterns' paths."""
+    y = 0.5
+    centres = [(0.11, y), (0.5, y), (0.89, y)]
+    pts = [(x / 100, y) for x in range(0, 101)]
+    _stroke_outside_boxes(ctx, pts, centres)
+    for i, (x, cy) in enumerate(centres):
+        _pattern_box(ctx, x, cy, source=i == 0)
 
 
 @icon("app/src/assets/icons/feature-circular-pattern.svg")
 def feature_circular_pattern(ctx):
-    """A filled source block repeated along an arc, with the sweep direction."""
-    size = 0.2
-    cx, cy = 0.5, 0.72
-    radius = 0.4
-    # Three instances over a half turn: the source, then two copies.
-    for i, degrees in enumerate((180, 270, 360)):
-        angle = math.radians(degrees)
-        x0 = cx + radius * math.cos(angle) - size / 2
-        y0 = cy + radius * math.sin(angle) - size / 2
-        ctx.rectangle(x0, y0, size, size)
-        if i == 0:
-            ctx.fill()
-        else:
-            stroke(ctx, 1.5)
-
-    # The sweep arc, from the source round to the last copy.
-    ctx.arc(cx, cy, radius, math.pi, 2 * math.pi)
-    stroke(ctx, 1.2)
-    _arrowhead(ctx, cx + radius, cy, 90, 0.1)
+    """The pattern box repeated along a half-turn arc, the source filled; the
+    arc breaks at every box."""
+    cx, cy = 0.5, 0.7
+    radius = 0.38
+    pts = [
+        (cx + radius * math.cos(math.pi + math.pi * k / 120), cy + radius * math.sin(math.pi + math.pi * k / 120))
+        for k in range(121)
+    ]
+    # Three instances over the half turn: the source, then two copies.
+    centres = [pts[0], pts[60], pts[120]]
+    _stroke_outside_boxes(ctx, pts, centres)
+    for i, (x, y) in enumerate(centres):
+        _pattern_box(ctx, x, y, source=i == 0)

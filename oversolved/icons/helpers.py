@@ -1,5 +1,7 @@
 import math
 
+import cairo
+
 from icon_cairo import px, stroke
 
 
@@ -195,6 +197,190 @@ def _draw_iso_cube(ctx, cx, cy, radius):
         ctx.move_to(cx, cy)
         ctx.line_to(*point)
     stroke(ctx, 1.2)
+
+
+def _part_cube(ctx, cx=0.5, cy=0.45, radius=0.3, outline=2.0, inner=1.5):
+    """The part icon's isometric box, as the Parts tree draws a part.
+
+    `radius` is the hexagon's half-width; the outline is the box silhouette and
+    the three inner edges meet at the centre. Delete Part and Split draw this
+    same box so the three always read as one object.
+    """
+    top = (cx, cy - radius)
+    top_right = (cx + radius, cy - radius / 2)
+    bottom_right = (cx + radius, cy + radius / 2)
+    bottom = (cx, cy + radius)
+    bottom_left = (cx - radius, cy + radius / 2)
+    top_left = (cx - radius, cy - radius / 2)
+
+    ctx.move_to(*top)
+    for point in (top_right, bottom_right, bottom, bottom_left, top_left):
+        ctx.line_to(*point)
+    ctx.close_path()
+    stroke(ctx, outline)
+
+    for point in (top_right, bottom, top_left):
+        ctx.move_to(cx, cy)
+        ctx.line_to(*point)
+    stroke(ctx, inner)
+
+
+def _face_quad_path(ctx, dx=0.0, dy=0.0):
+    """The Move Face face, a parallelogram in perspective, as a path only.
+
+    Move Face and Delete Face both draw this face; the caller strokes it.
+    """
+    ctx.move_to(0.18 + dx, 0.62 + dy)
+    ctx.line_to(0.58 + dx, 0.72 + dy)
+    ctx.line_to(0.82 + dx, 0.44 + dy)
+    ctx.line_to(0.42 + dx, 0.34 + dy)
+    ctx.close_path()
+
+
+def _delete_badge(ctx, cx=0.78, cy=0.78, r=0.17):
+    """The delete mark laid on a thing: a small circle with an X inside.
+
+    Icons are one-colour masks, so the caller leaves a gap of at least one
+    stroke around the circle; a badge touching its base would merge into it.
+    """
+    ctx.arc(cx, cy, r, 0, 2 * math.pi)
+    stroke(ctx, 1.5)
+    arm = r * 0.45
+    ctx.move_to(cx - arm, cy - arm)
+    ctx.line_to(cx + arm, cy + arm)
+    ctx.move_to(cx + arm, cy - arm)
+    ctx.line_to(cx - arm, cy + arm)
+    stroke(ctx, 1.5)
+
+
+def _draw_dash_dot_line(ctx, x0, y0, x1, y1, dash=0.13, gap=0.05, width=1.0):
+    """A drafting centre line: long dash, gap, dot, gap, repeated.
+
+    Every mark is drawn with a round cap, and all lengths here are what shows:
+    a dash's cap is inside its `dash`, and the dot is a near-zero stroke whose
+    cap makes a round dot one line width across, centred between equal gaps.
+    The line starts and ends on a long dash; `gap` is the smallest gap, the
+    actual one stretches so the marks fill the line exactly. A line too short
+    for one dash, dot, dash is drawn solid.
+    """
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length == 0:
+        return
+    ux, uy = (x1 - x0) / length, (y1 - y0) / length
+    dot = px(width)
+    cap = dot / 2
+
+    def point(t):
+        return x0 + ux * t, y0 + uy * t
+
+    # `count` dot slots between `count + 1` dashes; the gaps take the rest.
+    count = int((length - dash) // (dash + dot + 2 * gap))
+    ctx.save()
+    ctx.set_line_cap(cairo.LineCap.ROUND)
+    if count < 1:
+        ctx.move_to(*point(cap))
+        ctx.line_to(*point(length - cap))
+        stroke(ctx, width)
+        ctx.restore()
+        return
+    gap = (length - (count + 1) * dash - count * dot) / (2 * count)
+    t = 0.0
+    for _ in range(count):
+        ctx.move_to(*point(t + cap))
+        ctx.line_to(*point(t + dash - cap))
+        t += dash + gap
+        centre = t + dot / 2
+        ctx.move_to(*point(centre))
+        ctx.line_to(*point(centre + dot * 0.01))
+        t += dot + gap
+    ctx.move_to(*point(t + cap))
+    ctx.line_to(*point(length - cap))
+    stroke(ctx, width)
+    ctx.restore()
+
+
+def _chevron(ctx, tip_x, tip_y, angle, size, width=1.5):
+    """An open arrowhead: two strokes meeting at the tip, pointing along `angle`
+    (degrees, screen space). The extrude, revolve and sweep icons share it, so
+    their arrows read as one family.
+    """
+    rad = math.radians(angle)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+
+    def back(side):
+        # A point `size` back along the travel and 0.6 * size to one side.
+        bx = -size
+        by = side * size * 0.6
+        return tip_x + cos_a * bx - sin_a * by, tip_y + sin_a * bx + cos_a * by
+
+    # One polyline through the tip, so the line join shapes the point.
+    ctx.move_to(*back(-1))
+    ctx.line_to(tip_x, tip_y)
+    ctx.line_to(*back(1))
+    stroke(ctx, width)
+
+
+# ─── Pattern icons ───
+
+# One box for every pattern icon. The copies are 1.5 outlines; the filled source
+# is drawn to the copies' outer edge, so it reads the same size instead of a
+# stroke width smaller. The size is set by the tightest icon, the linear row of
+# three, which must still show its path between the boxes.
+PATTERN_BOX = 0.14
+PATTERN_BOX_STROKE = 1.5
+
+
+def _pattern_box_outer():
+    return PATTERN_BOX + px(PATTERN_BOX_STROKE)
+
+
+def _pattern_box(ctx, cx, cy, source):
+    """One patterned box centred at (cx, cy): the source filled, a copy outlined."""
+    if source:
+        side = _pattern_box_outer()
+        ctx.rectangle(cx - side / 2, cy - side / 2, side, side)
+        ctx.fill()
+    else:
+        # A mitred outline keeps square outer corners, like the filled source;
+        # the default round join would round the copies' corners only.
+        ctx.save()
+        ctx.set_line_join(cairo.LineJoin.MITER)
+        ctx.rectangle(cx - PATTERN_BOX / 2, cy - PATTERN_BOX / 2, PATTERN_BOX, PATTERN_BOX)
+        stroke(ctx, PATTERN_BOX_STROKE)
+        ctx.restore()
+
+
+def _stroke_outside_boxes(ctx, points, centres, width=1.2, clearance=None):
+    """Stroke a sampled path, leaving it out wherever it is inside a box.
+
+    `points` is the path as a polyline, `centres` the pattern boxes on it. A
+    sample inside a box's outer square plus `clearance` is dropped, so the path
+    stops at every box edge and resumes after it: each box cuts the path
+    instead of the path running through it. Pure geometry, so the SVG stays a
+    plain vector mask.
+    """
+    if clearance is None:
+        clearance = px(1)
+    half = _pattern_box_outer() / 2 + clearance
+
+    def outside(point):
+        return all(abs(point[0] - x) > half or abs(point[1] - y) > half for x, y in centres)
+
+    run: list[tuple[float, float]] = []
+    for point in points:
+        if outside(point):
+            run.append(point)
+            continue
+        if len(run) >= 2:
+            ctx.move_to(*run[0])
+            for p in run[1:]:
+                ctx.line_to(*p)
+        run = []
+    if len(run) >= 2:
+        ctx.move_to(*run[0])
+        for p in run[1:]:
+            ctx.line_to(*p)
+    stroke(ctx, width)
 
 
 def _trashcan(ctx):
