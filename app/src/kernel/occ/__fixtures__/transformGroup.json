@@ -33,7 +33,26 @@
           "body_s"
         ],
         "operation": "add",
-        "resolved_pitch": 3.0
+        "resolved_pitch": 3.0,
+        "handles": [
+          {
+            "anchor": [
+              8,
+              2,
+              2
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "field": "pitch",
+            "kind": "linear",
+            "min": 0.01,
+            "unit_scale": 2,
+            "value": 3
+          }
+        ]
       },
       "store": {
         "body_s": {
@@ -79,7 +98,26 @@
           "body_arr2_1"
         ],
         "operation": "new",
-        "resolved_pitch": 10.0
+        "resolved_pitch": 10.0,
+        "handles": [
+          {
+            "anchor": [
+              22,
+              2,
+              2
+            ],
+            "direction": [
+              1,
+              0,
+              0
+            ],
+            "field": "pitch",
+            "kind": "linear",
+            "min": 0.01,
+            "unit_scale": 2,
+            "value": 10
+          }
+        ]
       },
       "store": {
         "body_arr2": {
@@ -133,7 +171,27 @@
           "body_s_2",
           "body_s_3"
         ],
-        "operation": "add"
+        "operation": "add",
+        "handles": [
+          {
+            "anchor": [
+              -1.2858791391047208e-15,
+              -7,
+              0
+            ],
+            "direction": [
+              1,
+              -1.8369701987210297e-16,
+              0
+            ],
+            "field": "angle",
+            "kind": "angular",
+            "max": 120,
+            "min": 0.01,
+            "unit_scale": 0.3665191429188092,
+            "value": 90
+          }
+        ]
       },
       "store": {
         "body_s": {

@@ -14,7 +14,9 @@ export function subjectReferenceCentre(
   scope: DisposeScope,
   shapes: readonly OccShape[],
 ): Vec3 | null {
-  if (shapes.length === 0) return null
+  // A unit test may drive the pattern with a null OCC double; no real shape
+  // exists there to measure, so the arrow is simply absent.
+  if (!oc || shapes.length === 0) return null
   let minX = Infinity
   let minY = Infinity
   let minZ = Infinity
