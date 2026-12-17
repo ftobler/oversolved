@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
-<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.139974 0.299967 L 0.419922 0.659993 M 0.419922 0.299967 L 0.139974 0.659993 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
-<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.549967 0.430013 L 0.860026 0.430013 M 0.549967 0.569987 L 0.860026 0.569987 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.220052 0.840007 L 0.220052 0.299967 C 0.220052 0.207845 0.34196 0.175293 0.388021 0.255046 M 0.119954 0.459961 L 0.340007 0.459961 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.494792 0.755208 C 0.421712 0.642578 0.421712 0.497396 0.494792 0.384766 M 0.865072 0.384766 C 0.938314 0.497396 0.938314 0.642578 0.865072 0.755208 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+<path fill="none" stroke-width="0.0625" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.610026 0.5 L 0.75 0.659993 M 0.75 0.5 L 0.610026 0.659993 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
 </svg>
