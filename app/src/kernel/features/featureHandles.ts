@@ -2,11 +2,13 @@
 //
 // While a feature is being edited the viewport shows a draggable arrow that
 // freeforms the feature's primary scalar (extrude distance, revolve angle,
-// fillet radius, chamfer distance). Only the kernel knows the true anchor and
-// direction (profile plane, face normal, resolved axis, resolved edges), so
-// each leaf attaches a `handle` dict to its solve result and the frontend
-// renders/drag-maps it generically. The kernel stays blind and deaf: the
-// descriptor is plain JSON riding the existing per-feature result channel.
+// fillet radius, chamfer distance, pattern pitch or angle). Only the kernel
+// knows the true anchor and direction (profile plane, face normal, resolved
+// axis, resolved edges), so each leaf attaches a `handle` dict (or its
+// `handles` list for a feature with more than one arrow) to its solve result
+// and the frontend renders/drag-maps it generically. The kernel stays blind
+// and deaf: the descriptor is plain JSON riding the existing per-feature
+// result channel.
 //
 // Contract: dragging the grab point by `delta` world units along `direction`
 // changes the field by `delta / unit_scale`. `anchor` is the grab point for
@@ -75,13 +77,26 @@ export function linearHandle(
   }
 }
 
+/** Revolve's sweep-end setting as an angular end factor: reverse grabs the
+ *  negative angle, symmetric the positive half, and normal the full angle. */
+export function revolveEndFactor(directionSetting: string): number {
+  return directionSetting === 'reverse' ? -1 : directionSetting === 'symmetric' ? 0.5 : 1
+}
+
 /**
- * Angular handle (revolve angle). The grab point is the profile reference
- * point swept to the end angle; the drag direction is the tangent of that
- * sweep circle, so pulling the arrow continues the rotation. The mapping is
- * linearized around the current angle (arc length per degree at the profile
- * radius); the frontend re-anchors from the fresh descriptor after each
- * committed rebuild.
+ * Angular handle (revolve angle, circular pattern angle). The grab point is
+ * the reference point swept to `angleDeg * endFactor`; the drag direction is
+ * the tangent of that sweep circle, so pulling the arrow continues the
+ * rotation. The mapping is linearized around the current angle (arc length per
+ * degree at the reference radius times `|endFactor|`); the frontend re-anchors
+ * from the fresh descriptor after each committed rebuild.
+ *
+ * `endFactor` is the fraction of the stored angle the grab point sits at:
+ * revolve passes `revolveEndFactor(direction)` (reverse -1, symmetric 0.5,
+ * normal 1), while a circular pattern passes 1, 0.5 when centered, the
+ * fraction of a full turn for the last instance of a full sweep, or count - 1
+ * for an increment pattern. `maxDeg` carries the pattern's angular clamp
+ * (360 / (count - 1) for an increment pattern); the default is a full turn.
  *
  * Returns null when the axis is degenerate or the reference point sits on
  * the axis (no radius, no meaningful tangent).
@@ -92,7 +107,8 @@ export function angularHandle(
   axisDir: number[],
   refPoint: number[],
   angleDeg: number,
-  directionSetting: string,
+  endFactor: number,
+  maxDeg = 360,
 ): FeatureHandle | null {
   const k = normalize(axisDir)
   if (k === null) return null
@@ -102,9 +118,6 @@ export function angularHandle(
   const radius = Math.sqrt(dot(radial, radial))
   if (radius < 1e-9) return null
 
-  // Which end of the sweep the grab point sits on, in degrees of the stored
-  // (always positive) angle value.
-  const endFactor = directionSetting === 'reverse' ? -1 : directionSetting === 'symmetric' ? 0.5 : 1
   const theta = (angleDeg * endFactor * Math.PI) / 180
   // radial is perpendicular to k, so Rodrigues reduces to cos/sin terms.
   const rotated = add(scale(radial, Math.cos(theta)), scale(cross(k, radial), Math.sin(theta)))
@@ -124,6 +137,6 @@ export function angularHandle(
     value: angleDeg,
     unit_scale: (radius * Math.PI * Math.abs(endFactor)) / 180,
     min: HANDLE_MIN_VALUE,
-    max: 360,
+    max: maxDeg,
   }
 }

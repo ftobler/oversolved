@@ -501,7 +501,8 @@ export interface SketchData {
   failed_edges?: string[]
   unresolved_faces?: string[]
   failed_faces?: string[]
-  handle?: FeatureHandleData  // editing handle for brep features (extrude/revolve/fillet/chamfer)
+  handle?: FeatureHandleData  // editing handle for brep features (extrude/revolve/fillet/chamfer/move_face)
+  handles?: FeatureHandleData[]  // multi-handle solve result (e.g. a linear pattern grid); single-handle leaves use handle
   // A helix's derived quantities (the mode's computed pitch/turns/height/length
   // and the angle) plus the sampled curve the viewport draws.
   helix?: Record<string, number>
@@ -824,9 +825,10 @@ export interface PlaneTransform {
 }
 
 // Draggable editing-handle descriptor emitted by the kernel per brep feature
-// (extrude distance, revolve angle, fillet radius, chamfer distance). Dragging
-// the grab point by d world units along `direction` changes `field` by
-// d / unit_scale; `anchor` is the grab point at the current `value`.
+// (extrude distance, revolve angle, fillet radius, chamfer distance, pattern
+// pitch or angle). Dragging the grab point by d world units along `direction`
+// changes `field` by d / unit_scale; `anchor` is the grab point at the current
+// `value`. A feature with more than one arrow publishes a `handles` list.
 export interface FeatureHandleData {
   kind: 'linear' | 'angular'
   field: string
@@ -918,7 +920,8 @@ export interface SketchData {
   failed_edges?: string[]
   unresolved_faces?: string[]
   failed_faces?: string[]
-  handle?: FeatureHandleData  // editing handle for brep features (extrude/revolve/fillet/chamfer)
+  handle?: FeatureHandleData  // editing handle for brep features (extrude/revolve/fillet/chamfer/move_face)
+  handles?: FeatureHandleData[]  // multi-handle solve result (e.g. a linear pattern grid); single-handle leaves use handle
   // A helix's derived quantities (the mode's computed pitch/turns/height/length
   // and the angle) plus the sampled curve the viewport draws.
   helix?: Record<string, number>

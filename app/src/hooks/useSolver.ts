@@ -210,6 +210,7 @@ export function useSolver(
       unresolved_faces?: string[]
       failed_faces?: string[]
       handle?: FeatureHandleData
+      handles?: FeatureHandleData[]
       helix?: Record<string, number>
       curve?: import('@/types/cad').EdgeDataSpline
       thread?: import('@/types/cad').ThreadDisplayData
@@ -388,6 +389,7 @@ export function useSolver(
           ...(feature.unresolved_faces !== undefined && { unresolved_faces: feature.unresolved_faces }),
           ...(feature.failed_faces !== undefined && { failed_faces: feature.failed_faces }),
           ...(feature.handle !== undefined && { handle: feature.handle }),
+          ...(feature.handles !== undefined && { handles: feature.handles }),
           // A helix's solved curve (the viewport draws it) and derived values.
           ...(feature.curve !== undefined && { curve: feature.curve }),
           ...(feature.helix !== undefined && { helix: feature.helix }),

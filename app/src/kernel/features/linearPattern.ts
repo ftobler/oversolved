@@ -37,10 +37,11 @@ import {
 } from './patternInstances'
 import {
   keptInstances, patternCountOf, patternNumber, solvePatternInstances,
-  type Dict, type PatternCopy,
+  type Dict, type PatternCopy, type PatternHandleFactory,
 } from './pattern'
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
+import { linearHandle } from './featureHandles'
 import { pickPhrase } from '@/utils/query/pickName'
 
 /** What resolving a direction's pick needs from the OCC side, beyond the repo.
@@ -248,6 +249,68 @@ export function resolveLinearStep(
   )
 }
 
+/**
+ * The unit drag direction of a direction_distance side. A non-zero pitch is
+ * carried by the resolved step itself; pitch 0 leaves a zero step, so the
+ * direction is resolved again (invert included) rather than dropping the
+ * arrow: the schema allows 0 and a drag grows it from there.
+ */
+function distanceDirection(
+  sub: Dict,
+  side: 1 | 2,
+  step: number[],
+  globalRepo: Repository,
+  partStore: Record<string, PartSolid>,
+  occ: LinearOccContext | null,
+  featuresById: Record<string, Dict>,
+): number[] | null {
+  if (directionModeOf(sub, SIDES[side]) !== 'direction_distance') return null
+  const length = Math.hypot(step[0], step[1], step[2])
+  if (length >= 1e-12) return step.map((c) => c / length)
+  const keys = SIDES[side]
+  return resolvePatternDirection(
+    (sub[keys.query] as string) ?? '',
+    sub[keys.stored],
+    invertOf(sub, keys),
+    keys.label,
+    globalRepo,
+    partStore,
+    occ,
+    featuresById,
+  )
+}
+
+/**
+ * The drag handles a linear pattern offers: a `pitch` arrow on the last
+ * instance of direction 1, plus `pitch_2` on the last instance of direction 2
+ * for a grid. Only direction_distance stores a scalar a drag can write, and a
+ * count below 2 has no last instance, so those combinations emit nothing.
+ * Excluded instances do not move an arrow: the anchor is the step * (count - 1)
+ * position even when that copy is skipped.
+ */
+function linearHandles(
+  sub: Dict,
+  sides: readonly { side: 1 | 2; count: number; step: number[]; direction: number[] }[],
+): PatternHandleFactory | undefined {
+  if (sides.length === 0) return undefined
+  return (reference) => {
+    const out = []
+    for (const entry of sides) {
+      const side = SIDES[entry.side]
+      const n = entry.count - 1
+      const pitch = patternNumber(sub, side.pitch, 20)
+      const anchor = [
+        reference[0] + entry.step[0] * n,
+        reference[1] + entry.step[1] * n,
+        reference[2] + entry.step[2] * n,
+      ]
+      const handle = linearHandle(side.pitch, anchor, entry.direction, pitch, n)
+      if (handle !== null) out.push(handle)
+    }
+    return out
+  }
+}
+
 /** The copies a linear pattern generates, each with its naming key and the
  *  translation that places it. Count 1 (and 1x1) generate an empty list: the
  *  caller's quiet no-op. */
@@ -259,12 +322,15 @@ export function buildLinearCopies(
   partStore: Record<string, PartSolid>,
   table: HandleTable | null = null,
   featuresById: Record<string, Dict> = {},
-): { copies: PatternCopy[]; warnings: string[]; extra?: Dict } {
+): { copies: PatternCopy[]; warnings: string[]; extra?: Dict; handles?: PatternHandleFactory } {
   const count = patternCountOf(sub, 'count', 2)
   const centered = sub.centered === true
   const occ: LinearOccContext | null = table === null ? null : { oc, scope, table }
   const step = resolveLinearStep(sub, 1, globalRepo, partStore, occ, featuresById)
   const extra: Dict = { resolved_pitch: Math.hypot(step[0], step[1], step[2]) }
+  const direction1 = count >= 2
+    ? distanceDirection(sub, 1, step, globalRepo, partStore, occ, featuresById)
+    : null
 
   if (sub.second_direction === true) {
     const count2 = patternCountOf(sub, 'count_2', 2)
@@ -274,6 +340,13 @@ export function buildLinearCopies(
     const { kept, warnings } = keptInstances(generated, sub, total, `count ${count} by count_2 ${count2}`)
     const step2 = resolveLinearStep(sub, 2, globalRepo, partStore, occ, featuresById)
     extra.resolved_pitch_2 = Math.hypot(step2[0], step2[1], step2[2])
+    const direction2 = count2 >= 2
+      ? distanceDirection(sub, 2, step2, globalRepo, partStore, occ, featuresById)
+      : null
+    const sides: { side: 1 | 2; count: number; step: number[]; direction: number[] }[] = []
+    if (direction1 !== null) sides.push({ side: 1, count, step, direction: direction1 })
+    if (direction2 !== null) sides.push({ side: 2, count: count2, step: step2, direction: direction2 })
+    const handles = linearHandles(sub, sides)
     const copies = kept.map((instance) => {
       const [i, j] = instance.index as readonly [number, number]
       // The seed cell (0,0) is the source slot, never a copy.
@@ -288,11 +361,15 @@ export function buildLinearCopies(
         ),
       }
     })
-    return { copies, warnings, extra }
+    return { copies, warnings, extra, ...(handles !== undefined && { handles }) }
   }
 
   const generated = toInstances(instanceIndices(count, centered))
   const { kept, warnings } = keptInstances(generated, sub, generatedCount(count, centered), `count ${count}`)
+  const handles = linearHandles(
+    sub,
+    direction1 === null ? [] : [{ side: 1, count, step, direction: direction1 }],
+  )
   const copies = kept.map((instance) => {
     const i = instance.index as number
     return {
@@ -300,7 +377,7 @@ export function buildLinearCopies(
       trsf: makeTranslationTrsf(oc, scope, step[0] * i, step[1] * i, step[2] * i),
     }
   })
-  return { copies, warnings, extra }
+  return { copies, warnings, extra, ...(handles !== undefined && { handles }) }
 }
 
 /** The `linear_pattern` leaf entry. */

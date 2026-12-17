@@ -33,6 +33,12 @@ const seams = vi.hoisted(() => {
       onDoubleClick: (x: number, y: number) => void
     } | null,
     registration: null as Record<string, unknown> | null,
+    registrations: [] as Record<string, unknown>[],
+    callbackKeys: [] as string[],
+    callbackByKey: {} as Record<string, {
+      onPointerDown: (x: number, y: number) => void
+      onDoubleClick: (x: number, y: number) => void
+    }>,
     closestParam: vi.fn(),
     camera: null as unknown as THREE.OrthographicCamera,
     gl: { domElement },
@@ -56,14 +62,19 @@ vi.mock('@react-three/drei', () => ({
 
 vi.mock('@/picking', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/picking')>()),
-  useFeatureHandleIdRegistration: (args: Record<string, unknown>) => { seams.registration = args },
+  useFeatureHandleIdRegistration: (args: Record<string, unknown>) => {
+    seams.registration = args
+    seams.registrations.push(args)
+  },
 }))
 
 vi.mock('@/components/Viewport/idDispatch/featureHandleCallbacks', () => ({
   registerFeatureHandleCallbacks: (
-    _key: string,
+    key: string,
     cb: { onPointerDown: (x: number, y: number) => void; onDoubleClick: (x: number, y: number) => void },
   ) => {
+    seams.callbackKeys.push(key)
+    seams.callbackByKey[key] = cb
     seams.callbacks = cb
     return () => { seams.callbacks = null }
   },
@@ -85,6 +96,26 @@ const HANDLE: FeatureHandleData = {
   value: 5,
   unit_scale: 1,
   min: 0.1,
+}
+
+const PITCH_HANDLE: FeatureHandleData = {
+  kind: 'linear',
+  field: 'pitch',
+  anchor: [65, 5, 5],
+  direction: [1, 0, 0],
+  value: 20,
+  unit_scale: 3,
+  min: 0.01,
+}
+
+const PITCH_2_HANDLE: FeatureHandleData = {
+  kind: 'linear',
+  field: 'pitch_2',
+  anchor: [5, 25, 5],
+  direction: [0, 1, 0],
+  value: 10,
+  unit_scale: 2,
+  min: 0.01,
 }
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -122,6 +153,29 @@ function installFeature(feature: PartFeature) {
   })
 }
 
+function linearPatternFeature(): PartFeature {
+  return {
+    id: 'F1',
+    kind: 'linear_pattern',
+    label: 'Linear pattern',
+    linear_pattern: {
+      subject: 'body', source_body: '@body_ex1', operation: 'new',
+      count: 4, pitch: 20, direction: [1, 0, 0],
+    },
+  } as unknown as PartFeature
+}
+
+function installPatternResult(handles: FeatureHandleData[]) {
+  usePartEditorStore.setState({
+    ...DEFAULT_PART_EDITOR_DATA,
+    doc: { features: [linearPatternFeature()] } as unknown as PartDoc,
+    solveResults: { F1: { handles } },
+  })
+  useEditorState.setState({
+    editingFeatureId: 'F1',
+  })
+}
+
 /** The colour prop React handed the arrow's material (a three Color). */
 function arrowMarkColor(container: HTMLElement): THREE.Color {
   const material = container.querySelector('meshbasicmaterial')
@@ -143,6 +197,9 @@ function labelHex(container: HTMLElement): unknown {
 beforeEach(() => {
   seams.callbacks = null
   seams.registration = null
+  seams.registrations = []
+  seams.callbackKeys = []
+  seams.callbackByKey = {}
   seams.closestParam.mockReset()
   seams.camera = new THREE.OrthographicCamera(-400, 400, 300, -300, -1000, 1000)
   seams.camera.position.set(20, 20, 100)
@@ -200,6 +257,21 @@ describe('FeatureHandles container', () => {
     const start = seams.registration!.start as number[]
     // tail length = value * unit_scale = 5, so the tail starts 5 behind the anchor
     expect(start[0]).toBeCloseTo(-5, 6)
+  })
+
+  it('renders one arrow for a single handle result', () => {
+    const { container } = render(<FeatureHandles />)
+    expect(seams.registrations).toHaveLength(1)
+    expect(seams.callbackKeys).toEqual(['fhandle:F1:distance'])
+    expect(container.querySelectorAll('mesh')).toHaveLength(3)
+  })
+
+  it('renders two arrows with distinct keys for a handles list', () => {
+    installPatternResult([PITCH_HANDLE, PITCH_2_HANDLE])
+    const { container } = render(<FeatureHandles />)
+    expect(seams.registrations.map(r => r.field)).toEqual(['pitch', 'pitch_2'])
+    expect(seams.callbackKeys).toEqual(['fhandle:F1:pitch', 'fhandle:F1:pitch_2'])
+    expect(container.querySelectorAll('mesh')).toHaveLength(6)
   })
 })
 
@@ -285,6 +357,16 @@ describe('FeatureHandles double-click edit', () => {
     )
   })
 
+  it('accepts a linear pattern pitch of 0 in the typed dialog', () => {
+    installPatternResult([PITCH_HANDLE])
+    render(<FeatureHandles />)
+    act(() => { seams.callbacks!.onDoubleClick(30, 40) })
+    const dialog = useSketchUiStore.getState().pendingDialog!
+    expect(dialog.label).toBe('Linear pattern pitch')
+    expect(dialog.validate!('0')).toBeNull()
+    expect(dialog.validate!('-1')).toBe('Value refused: must be 0 or more')
+  })
+
   it('stores a plain number as a number and an expression as the raw string', () => {
     const onMutation = vi.fn()
     setSketchCallback('onMutation', onMutation)
@@ -331,6 +413,27 @@ describe('FeatureHandles drag-to-commit gesture', () => {
     })
     expect(useSketchEditorStore.getState().drag).toBeNull()
     expect(useSketchEditorStore.getState().dragPending).toBeNull()
+  })
+
+  it('maps a linear pattern drag by +6 mm with unit_scale 3 to pitch 22', () => {
+    const onMutation = vi.fn()
+    setSketchCallback('onMutation', onMutation)
+    installPatternResult([PITCH_HANDLE])
+    seams.closestParam.mockReturnValueOnce(10).mockReturnValueOnce(16)
+
+    render(<FeatureHandles />)
+    act(() => seams.callbacks!.onPointerDown(100, 200))
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 200 }))
+    })
+    expect(useSketchEditorStore.getState().drag).toMatchObject({
+      type: 'feature_handle', featureId: 'F1', field: 'pitch', startValue: 20, currentValue: 22,
+    })
+    act(() => { window.dispatchEvent(new MouseEvent('pointerup')) })
+
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_linear_pattern_field', featureId: 'F1', field: 'pitch', value: 22,
+    })
   })
 
   it('a touch drag moves the value and leaves the camera where it was', () => {
@@ -601,6 +704,38 @@ describe('FeatureHandles drag survives its own solves', () => {
     moveAt(14)  // 9
     expect(dispatchedValues(onMutation)).toEqual([7, 8, 9])
 
+    unmount()
+  })
+
+  it('keeps a multi-handle drag alive when a failing solve unmounts the sibling arrow', async () => {
+    const onMutation = vi.fn()
+    setSketchCallback('onMutation', onMutation)
+    seams.closestParam.mockReturnValue(null)
+    installPatternResult([PITCH_HANDLE, PITCH_2_HANDLE])
+
+    const { unmount } = render(<FeatureHandles />)
+    const pitchCallbacks = seams.callbackByKey['fhandle:F1:pitch']!
+    act(() => pitchCallbacks.onPointerDown(100, 200))
+    seams.closestParam.mockReturnValueOnce(10).mockReturnValueOnce(10)
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 200 }))
+    })
+    moveAt(16)  // 22
+    expect(dispatchedValues(onMutation)).toEqual([22])
+    await flushPump()
+
+    // The live solve drops the whole handles list: the sibling arrow unmounts
+    // while the pressed pitch arrow stays mounted from its press-time handle.
+    act(() => {
+      usePartEditorStore.setState({ solveResults: { F1: {} } })
+    })
+    expect(seams.callbackByKey['fhandle:F1:pitch']).toBeDefined()
+    expect(useSketchEditorStore.getState().drag).toMatchObject({
+      type: 'feature_handle', featureId: 'F1', field: 'pitch', currentValue: 22,
+    })
+    moveAt(19)  // 23, still priced from the held handle
+    expect(dispatchedValues(onMutation)).toEqual([22, 23])
+    await flushPump()
     unmount()
   })
 })

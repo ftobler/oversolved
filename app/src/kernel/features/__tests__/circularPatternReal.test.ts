@@ -55,6 +55,33 @@ function doc(pattern: Dict): Record<string, unknown> {
   }
 }
 
+/** A 4 x 4 x 5 cube centred 30 mm from the Y axis: sketch x 28..32, y -2..2,
+ *  symmetric extrude z -2.5..2.5, so the bbox centre is (30, 0, 0). */
+function offsetDoc(pattern: Dict): Record<string, unknown> {
+  return {
+    version: 9,
+    kind: 'part',
+    features: [
+      rectSketch('sk1', 4, 4, 28, -2),
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: '@sk1', distance: 5, direction: 'symmetric', operation: 'new' } },
+      { id: 'cp1', kind: 'circular_pattern', circular_pattern: { subject: 'body', source_body: '@body_ex1', operation: 'new', ...pattern } },
+    ],
+  }
+}
+
+/** A cube whose bbox centre is the origin, on the Y axis. */
+function onAxisDoc(pattern: Dict): Record<string, unknown> {
+  return {
+    version: 9,
+    kind: 'part',
+    features: [
+      rectSketch('sk1', 4, 4, -2, -2),
+      { id: 'ex1', kind: 'extrude', extrude: { sketch: '@sk1', distance: 5, direction: 'symmetric', operation: 'new' } },
+      { id: 'cp1', kind: 'circular_pattern', circular_pattern: { subject: 'body', source_body: '@body_ex1', operation: 'new', ...pattern } },
+    ],
+  }
+}
+
 describe.skipIf(!oc || !solveBytes)('circular pattern through the real kernel', () => {
   const h = new SharedHarness(oc!)
   const occ = oc as OccModule
@@ -91,6 +118,117 @@ describe.skipIf(!oc || !solveBytes)('circular pattern through the real kernel', 
   }
 
   const axis = { axis_origin: [0, 0, 0], axis_direction: [0, 0, 1] }
+  const yAxis = { axis_origin: [0, 0, 0], axis_direction: [0, 1, 0] }
+
+  interface HandleView {
+    kind: string
+    field: string
+    anchor: number[]
+    direction: number[]
+    value: number
+    unit_scale: number
+    min: number
+    max?: number
+  }
+
+  function patternHandles(r: BuildResponse, id: string): HandleView[] {
+    const raw = h.res(r, id).handles
+    return Array.isArray(raw) ? raw as HandleView[] : []
+  }
+
+  function closeVec(actual: number[], expected: number[]): void {
+    expect(actual).toHaveLength(expected.length)
+    expected.forEach((value, i) => expect(actual[i]).toBeCloseTo(value, 6))
+  }
+
+  it('emits an angle handle at the sweep end with the bbox-centre radius scale', () => {
+    const r = h.run(offsetDoc({ count: 4, angle: 90, equal_spacing: true, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    const handles = patternHandles(r, 'cp1')
+    expect(handles).toHaveLength(1)
+    expect(handles[0].field).toBe('angle')
+    expect(handles[0].value).toBe(90)
+    // 90 degrees about +Y from +X lands on -Z; the drag tangent points -X.
+    closeVec(handles[0].anchor, [0, 0, -30])
+    closeVec(handles[0].direction, [-1, 0, 0])
+    expect(handles[0].unit_scale).toBeCloseTo((30 * Math.PI) / 180, 9)
+    expect(handles[0].max).toBe(360)
+  })
+
+  it('puts the centered handle at +angle / 2 with the half-angle scale', () => {
+    const r = h.run(offsetDoc({ count: 4, angle: 90, equal_spacing: true, centered: true, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    const handles = patternHandles(r, 'cp1')
+    expect(handles).toHaveLength(1)
+    const half = Math.PI / 4
+    closeVec(handles[0].anchor, [30 * Math.cos(half), 0, -30 * Math.sin(half)])
+    expect(handles[0].unit_scale).toBeCloseTo((30 * Math.PI * 0.5) / 180, 9)
+  })
+
+  it('puts the increment handle at (count - 1) * angle with the coincidence cap', () => {
+    const r = h.run(offsetDoc({ count: 4, angle: 20, equal_spacing: false, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    const handles = patternHandles(r, 'cp1')
+    expect(handles).toHaveLength(1)
+    const sixty = Math.PI / 3
+    closeVec(handles[0].anchor, [30 * Math.cos(sixty), 0, -30 * Math.sin(sixty)])
+    expect(handles[0].unit_scale).toBeCloseTo((30 * Math.PI * 3) / 180, 9)
+    expect(handles[0].max).toBe(120)
+  })
+
+  it('puts the full-turn handle on the last slot before the source', () => {
+    const r = h.run(offsetDoc({ count: 4, angle: 360, equal_spacing: true, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    const handles = patternHandles(r, 'cp1')
+    expect(handles).toHaveLength(1)
+    // 3 * 90 = 270 degrees about +Y from +X lands on +Z.
+    closeVec(handles[0].anchor, [0, 0, 30])
+    closeVec(handles[0].direction, [1, 0, 0])
+    expect(handles[0].unit_scale).toBeCloseTo((30 * Math.PI * 0.75) / 180, 9)
+    expect(handles[0].max).toBe(360)
+  })
+
+  it('puts a centered full-turn handle on the last positive slot of 2 * count - 1', () => {
+    const r = h.run(offsetDoc({ count: 4, angle: 360, equal_spacing: true, centered: true, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    const handles = patternHandles(r, 'cp1')
+    expect(handles).toHaveLength(1)
+    // total = 7 slots, last positive instance index 3 at 3 * 360 / 7 degrees.
+    const theta = (3 * 2 * Math.PI) / 7
+    closeVec(handles[0].anchor, [30 * Math.cos(theta), 0, -30 * Math.sin(theta)])
+    expect(handles[0].unit_scale).toBeCloseTo((30 * Math.PI * (3 / 7)) / 180, 9)
+    expect(handles[0].max).toBe(360)
+  })
+
+  it('emits no angle handle for count 1', () => {
+    const r = h.run(offsetDoc({ count: 1, angle: 90, equal_spacing: true, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    expect(patternHandles(r, 'cp1')).toHaveLength(0)
+    expect(h.res(r, 'cp1').handles).toBeUndefined()
+  })
+
+  it('flips the tangent when invert_axis reverses the turn', () => {
+    const forward = h.run(offsetDoc({ count: 4, angle: 180, equal_spacing: true, ...yAxis }))
+    const reversed = h.run(offsetDoc({
+      count: 4, angle: 180, equal_spacing: true, invert_axis: true, ...yAxis,
+    }))
+    expect(h.res(forward, 'cp1').status).toBe('ok')
+    expect(h.res(reversed, 'cp1').status).toBe('ok')
+    const f = patternHandles(forward, 'cp1')[0]
+    const b = patternHandles(reversed, 'cp1')[0]
+    closeVec(f.anchor, [-30, 0, 0])
+    closeVec(b.anchor, [-30, 0, 0])
+    closeVec(f.direction, [0, 0, 1])
+    closeVec(b.direction, [0, 0, -1])
+  })
+
+  it('emits no angle handle when the subject sits on the axis', () => {
+    const r = h.run(onAxisDoc({ count: 4, angle: 90, equal_spacing: true, ...yAxis }))
+    expect(h.res(r, 'cp1').status).toBe('ok')
+    expect(patternHandles(r, 'cp1')).toHaveLength(0)
+    expect(h.res(r, 'cp1').handles).toBeUndefined()
+  })
+
   const roundBoxes = (b: number[][]): number[][] =>
     b.map((box) => box.map((n) => {
       const rounded = Math.round(n * 1e6) / 1e6

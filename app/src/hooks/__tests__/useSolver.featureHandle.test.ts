@@ -74,6 +74,28 @@ describe('applySolveResult -- handle descriptor on brep results', () => {
     expect(result.current.solveResults['ex1'].handle).toEqual(EXTRUDE_HANDLE)
   })
 
+  it('stores the handles list when the brep result includes one', async () => {
+    const result = setupHook()
+    const handles = [EXTRUDE_HANDLE, { ...EXTRUDE_HANDLE, field: 'pitch_2' }]
+    mockSolveLocally.mockResolvedValue({
+      solve_ms: 0,
+      result: {
+        ex1: {
+          status: 'ok',
+          body_id: 'body1',
+          handles,
+        },
+      },
+      bodies: {} as Record<string, PartResult>,
+      _build_state: null,
+    })
+
+    await act(async () => { await result.current.reSolve(makeDoc()) })
+
+    expect(result.current.solveResults['ex1']).toBeDefined()
+    expect(result.current.solveResults['ex1'].handles).toEqual(handles)
+  })
+
   it('does not set handle when the result omits it (e.g. up_to extrude)', async () => {
     const result = setupHook()
     mockSolveLocally.mockResolvedValue({
