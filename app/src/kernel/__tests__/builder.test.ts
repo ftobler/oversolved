@@ -109,6 +109,40 @@ describe('build with mock solvers', () => {
     expect(r2.result.sk2).toMatchObject({ status: 'ok', solved: 'sk2' })
   })
 
+  it('solves zero features when a visibility toggle only changes visible/auto_hidden', () => {
+    const solved: string[] = []
+    const deps = makeDeps({
+      trySolveFeature: (feature): FeatureResult => {
+        solved.push(String(feature.id))
+        return { status: 'ok', solved: feature.id }
+      },
+    })
+    const r1 = build(
+      { features: [{ id: 'sk1', kind: 'sketch' }, { id: 'ex1', kind: 'extrude' }] },
+      {},
+      deps,
+    )
+    expect(solved).toEqual(['sk1', 'ex1'])
+
+    // What set_feature_visibility(sketch, false) and a later show write: the
+    // sketch row flips visible / auto_hidden, the extrude row is untouched.
+    solved.length = 0
+    const r2 = build(
+      {
+        features: [
+          { id: 'sk1', kind: 'sketch', visible: false, auto_hidden: true },
+          { id: 'ex1', kind: 'extrude' },
+        ],
+      },
+      { prevState: r1._build_state },
+      deps,
+    )
+    expect(solved).toEqual([])
+    expect(r2.result.sk1).toEqual(r1.result.sk1)
+    expect(r2.result.ex1).toEqual(r1.result.ex1)
+    expect(r2._build_state.checkpoints.sk1.result).toBe(r1._build_state.checkpoints.sk1.result)
+  })
+
   it('calls postRegister for each non-suppressed feature', () => {
     const calls: string[] = []
     const deps = makeDeps({

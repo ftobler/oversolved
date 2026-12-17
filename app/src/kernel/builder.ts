@@ -59,6 +59,20 @@ const VOLATILE_FEATURE_KEYS = new Set([
   // flat-view feature gives it an effect. Volatile so toggling it asks for a
   // build that finds a clean prefix instead of a re-solve.
   'sheet_view',
+  // Reference visibility (visible / auto_hidden) is document state the kernel
+  // never reads: grep app/src/kernel hits only the assembly solver's instance
+  // `visible`, a different object. The frontend render list decides what to
+  // draw and query code decides consumption. Volatile so an eye toggle asks
+  // for a build that finds the clean prefix instead of re-solving from the
+  // sketch down.
+  'visible',
+  'auto_hidden',
+  // `label` is deliberately NOT volatile: variable.ts reads it as the
+  // variable's name and refusal/warning messages name features by it
+  // (pickPhrase with featuresById), so a rename must re-solve or the messages
+  // keep the old name. The part-core feature writes were audited: set_flag
+  // writes only `visible`, `auto_hidden` and `suppressed` (the builder reads
+  // suppressed), and set_string writes only `label`.
 ])
 
 // Extract a variable feature's published value from its solve result, or null

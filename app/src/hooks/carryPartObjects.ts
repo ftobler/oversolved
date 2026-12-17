@@ -43,3 +43,23 @@ export function carryPartObjects<T extends MeshRevvedPart>(
   }
   return carried ?? incoming
 }
+
+/**
+ * True when `incoming` cannot be proven the same meshes as `previous`: a body
+ * was added or removed, a token moved, or a body carries no token at all. The
+ * solve seam uses this to decide whether per-primitive pick claims and hover
+ * are still valid; a solve whose meshes are unchanged (a visibility or view
+ * toggle's clean build) keeps the user's picks instead of clearing them.
+ */
+export function meshSetChanged(
+  incoming: Record<string, MeshRevvedPart>,
+  previous: Record<string, MeshRevvedPart> | undefined,
+): boolean {
+  const prev = previous ?? {}
+  const keys = Object.keys(incoming)
+  if (keys.length !== Object.keys(prev).length) return true
+  return keys.some((key) => {
+    const rev = incoming[key]?.mesh_rev
+    return rev === undefined || prev[key]?.mesh_rev !== rev
+  })
+}

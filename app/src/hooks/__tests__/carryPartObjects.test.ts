@@ -5,7 +5,7 @@
 // and ride the solve reply on every tessellated body.
 import { describe, it, expect } from 'vitest'
 
-import { carryPartObjects } from '@/hooks/carryPartObjects'
+import { carryPartObjects, meshSetChanged } from '@/hooks/carryPartObjects'
 
 const part = (id: string, mesh_rev?: string) => ({ id, created_by: 'ex1', modified_by: [], ...(mesh_rev !== undefined ? { mesh_rev } : {}) })
 
@@ -62,5 +62,25 @@ describe('carryPartObjects', () => {
     const incoming = { a: part('a', 'n:2') }
 
     expect(carryPartObjects(incoming, [{ a: part('a', 'n:1') }])).toBe(incoming)
+  })
+})
+
+describe('meshSetChanged', () => {
+  it('is false when every body key and token is unchanged', () => {
+    expect(meshSetChanged({ a: part('a', 'n:1'), b: part('b', 'n:2') }, { a: part('a', 'n:1'), b: part('b', 'n:2') })).toBe(false)
+  })
+
+  it('is true when a token moved, a body appeared or disappeared, or a body has no token', () => {
+    expect(meshSetChanged({ a: part('a', 'n:2') }, { a: part('a', 'n:1') })).toBe(true)
+    expect(meshSetChanged({ a: part('a', 'n:1'), b: part('b', 'n:1') }, { a: part('a', 'n:1') })).toBe(true)
+    expect(meshSetChanged({ a: part('a', 'n:1') }, { a: part('a', 'n:1'), b: part('b', 'n:1') })).toBe(true)
+    expect(meshSetChanged({ a: part('a') }, { a: part('a') })).toBe(true)
+    expect(meshSetChanged({ a: part('a', 'n:1') }, undefined)).toBe(true)
+  })
+
+  it('treats two empty body sets as unchanged and an emptied stack as changed', () => {
+    expect(meshSetChanged({}, {})).toBe(false)
+    expect(meshSetChanged({}, undefined)).toBe(false)
+    expect(meshSetChanged({}, { a: part('a', 'n:1') })).toBe(true)
   })
 })
