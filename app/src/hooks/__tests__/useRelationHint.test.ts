@@ -23,7 +23,8 @@ describe('partRelationHintsFor', () => {
     const second = partRelationHintsFor(selection, features, parts, null)
     expect(second).toBe(first)
     expect(first.tree).toEqual(new Set(['@sk1']))
-    expect(first.viewport).toEqual(new Set(['ex1', 'sk1']))
+    expect(first.viewport).toEqual(new Set(['ex1']))
+    expect(first.viewport.has('sk1')).toBe(false)
   })
 
   it('recomputes when the selection changes', () => {

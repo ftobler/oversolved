@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 import type { EdgeDataSpline } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import {
   COLOR_HOVER, COLOR_INACTIVE, COLOR_PROJECTED, COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SOLVED,
   RENDER_ORDER_DEFAULT, RENDER_ORDER_EDITING, RENDER_ORDER_HIGHLIGHT,
@@ -39,6 +40,7 @@ function resetStore(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   MockLine.mockClear()
   MockRegister.mockClear()
+  usePartEditorStore.setState({ features: [], parts: {} })
   resetStore()
 })
 
@@ -86,6 +88,19 @@ describe('HelixCurve colour', () => {
   it('is the editing blue while its own editor is open', async () => {
     await renderHelix({ isEditing: true })
     expect(lineProps().color).toBe(COLOR_SOLVED)
+  })
+
+  it('stays ordinary when its consuming sweep is selected', async () => {
+    usePartEditorStore.setState({
+      features: [
+        { id: HELIX_ID, kind: 'helix', helix: {} },
+        { id: 'sw1', kind: 'sweep', sweep: { sketch: '@sk1', path: `@${HELIX_ID}` } },
+      ],
+      parts: {},
+    })
+    resetStore({ normalSelection: new Set(['@sw1']) })
+    await renderHelix()
+    expect(lineProps().color).toBe(COLOR_INACTIVE)
   })
 })
 

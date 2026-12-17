@@ -246,9 +246,11 @@ export const PART_RULES: readonly RelationRule<PartRelationCtx>[] = [
     editor: 'part',
     from: 'feature',
     to: 'sketch',
-    show: ['tree', 'viewport'],
+    // Tree-only: the consumed sketch is marked in the list but never enters the
+    // viewport hint, so selecting a feature does not draw it in 3D.
+    show: ['tree'],
     enabled: true,
-    description: 'A selected feature marks and draws the sketches it consumes.',
+    description: 'A selected feature marks the sketches it consumes in the tree.',
     related: (featureId, ctx) => {
       const id = ctx.featureIdOf(featureId)
       return ctx.activeFeatureIds.has(id) ? ctx.consumedByFeature.get(id) ?? [] : []

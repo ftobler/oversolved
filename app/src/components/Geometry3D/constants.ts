@@ -154,10 +154,11 @@ export function entityRenderLayer(
   const state = highlightState(selected, hovered, hinted)
   if (state === 'selected') return { depthTest: false, renderOrder: RENDER_ORDER_EDITING, transparent: true }
   if (state === 'hovered') return { depthTest: false, renderOrder: RENDER_ORDER_HIGHLIGHT, transparent: true }
-  // A hinted sketch line is drawn by the hint rather than by its own visibility:
-  // the consumption rule hides the sketch but the line still sits inside the
-  // body it built, so it needs the edit layer to be seen at all. Hinted B-rep
-  // faces are not lifted: they stay depth-tested.
+  // A hinted sketch line would sit inside the body it built, so it needs the
+  // edit layer to be seen at all. The consumed-sketch relation is tree-only now,
+  // so no current rule reaches this state for a sketch line; the layer stays
+  // part of the shared highlight table. Hinted B-rep faces are not lifted: they
+  // stay depth-tested.
   if (isEditing || state === 'hinted' || state === 'hinted-failed') {
     return { depthTest: false, renderOrder: RENDER_ORDER_EDITING, transparent: true }
   }

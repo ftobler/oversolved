@@ -1,16 +1,15 @@
-// A consumed sketch is drawn while its consumer's row is selected: the lines
-// switch to the hint colour and lift to the edit layer so they can be seen
-// inside the body they built. Deselecting restores the ordinary look.
+// The relation viewport set holds only feature creators: the consumed-sketch
+// relation is tree-only, so selecting a consumer leaves the sketch's lines in
+// the ordinary look. Selection and hover still paint over it.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
 import type { LineSegment, PartFeature, Sketch } from '@/types/cad'
 import {
   COLOR_CONSTRAINT_HOVER,
-  COLOR_HINT,
   COLOR_SELECTED,
   COLOR_SELECTED_SKETCH,
-  RENDER_ORDER_EDITING,
+  RENDER_ORDER_DEFAULT,
 } from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -66,18 +65,18 @@ function lastLineProps(): Record<string, unknown> {
 }
 
 describe('EntityLines relation hint', () => {
-  it('draws a consumed sketch in the hint colour while its consumer is selected', async () => {
+  it('leaves a consumed sketch in the ordinary look while its consumer is selected', async () => {
     useEditorState.setState({ normalSelection: new Set(['@ex1']) })
     await renderLines()
 
-    expect(lastLineProps().color).toBe(COLOR_HINT)
-    expect(lastLineProps().renderOrder).toBe(RENDER_ORDER_EDITING)
+    expect(lastLineProps().color).toBe('#aaaaaa')
+    expect(lastLineProps().renderOrder).toBe(RENDER_ORDER_DEFAULT)
   })
 
   it('restores the ordinary look when the selection clears', async () => {
     useEditorState.setState({ normalSelection: new Set(['@ex1']) })
     const { rerender } = await renderLines()
-    expect(lastLineProps().color).toBe(COLOR_HINT)
+    expect(lastLineProps().color).toBe('#aaaaaa')
 
     useEditorState.setState({ normalSelection: new Set() })
     const { EntityLines } = await import('@/components/Geometry3D/EntityLines')
@@ -86,7 +85,7 @@ describe('EntityLines relation hint', () => {
     expect(lastLineProps().color).toBe('#aaaaaa')
   })
 
-  it('a selected entity outranks the hint colour', async () => {
+  it('a selected entity paints the selection colour even with its consumer selected', async () => {
     useEditorState.setState({
       normalSelection: new Set(['@ex1', 'entity:sk1:l1']),
     })
@@ -94,7 +93,7 @@ describe('EntityLines relation hint', () => {
     expect(lastLineProps().color).toEqual(markColor(COLOR_SELECTED))
   })
 
-  it('a constraint hover outranks the hint colour', async () => {
+  it('a constraint hover paints its own colour', async () => {
     useEditorState.setState({
       normalSelection: new Set(['@ex1']),
       hoveredConstraintEntityIds: new Set(['l1']),
