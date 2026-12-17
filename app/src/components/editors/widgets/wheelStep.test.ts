@@ -30,7 +30,40 @@ describe('stepPlainNumber', () => {
 
   it('steps a negative through zero', () => {
     expect(stepPlainNumber('-1', 1)).toBe(0)
+    expect(Object.is(stepPlainNumber('-1', 1), 0)).toBe(true)
     expect(stepPlainNumber('0', -1)).toBe(-1)
+  })
+
+  it('keeps the text decimals without binary float noise', () => {
+    const up = stepPlainNumber('6.3', 1)
+    expect(up).toBe(7.3)
+    expect(String(up)).toBe('7.3')
+    expect(stepPlainNumber('7.3', -1)).toBe(6.3)
+    expect(stepPlainNumber('0.1', 1)).toBe(1.1)
+    expect(stepPlainNumber('0.25', -1)).toBe(-0.75)
+    expect(stepPlainNumber('-0.5', 1)).toBe(0.5)
+    expect(Object.is(stepPlainNumber('1', -1), 0)).toBe(true)
+    expect(stepPlainNumber('12.000', 1)).toBe(13)
+  })
+
+  it('handles more fraction digits than toFixed accepts without throwing', () => {
+    expect(stepPlainNumber('1.' + '0'.repeat(120), 1)).toBe(2)
+  })
+
+  it('never adds fraction digits across decimal sweeps', () => {
+    const fractionDigits = (s: string) => s.includes('.') ? s.split('.')[1].length : 0
+    for (const decimals of [1, 2, 3]) {
+      const scale = 10 ** decimals
+      for (let i = -5 * scale; i <= 5 * scale; i++) {
+        const text = (i / scale).toFixed(decimals)
+        const start = fractionDigits(text)
+        for (const dir of [1, -1] as const) {
+          const next = stepPlainNumber(text, dir)
+          expect(next).not.toBeNull()
+          expect(fractionDigits(String(next))).toBeLessThanOrEqual(start)
+        }
+      }
+    }
   })
 
   it('refuses an empty or blank box', () => {

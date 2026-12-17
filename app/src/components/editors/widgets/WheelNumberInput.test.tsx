@@ -19,6 +19,13 @@ describe('WheelNumberInput wheel step', () => {
     expect(onStep).toHaveBeenCalledWith(11)
   })
 
+  it('steps a focused decimal value without float noise', () => {
+    const { input, onStep } = renderWheel({ value: '6.3' })
+    fireEvent.focus(input)
+    fireEvent.wheel(input, { deltaY: -100 })
+    expect(onStep).toHaveBeenCalledWith(7.3)
+  })
+
   it('refuses a step at a rejected boundary instead of committing', () => {
     const accept = (n: number) => n >= 3
     const { input, onStep } = renderWheel({ value: '3', accept })
