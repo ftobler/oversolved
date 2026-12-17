@@ -18,6 +18,8 @@ mod add_constraint_tests;
 mod angle;
 mod constraint_problems;
 // ─── copies and imports (mirror, pattern, paste, DXF, text) ───
+#[cfg(test)]
+mod construction_tests;
 pub(crate) mod copy_math;
 #[cfg(test)]
 mod copy_tests;
@@ -93,6 +95,7 @@ pub(crate) fn add_entity(
     kind: &str,
     params: &[f64],
     entity_id: Option<&str>,
+    construction: bool,
     mint: &mut IdMint,
 ) -> Option<String> {
     if params.iter().any(|value| !value.is_finite()) {
@@ -108,6 +111,9 @@ pub(crate) fn add_entity(
     let mut row = Map::new();
     row.insert("id".to_string(), Value::from(eid.clone()));
     row.insert("kind".to_string(), Value::from(kind));
+    if construction {
+        row.insert("construction".to_string(), Value::Bool(true));
+    }
     if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
         entities.push(Value::Object(row));
     }

@@ -34,6 +34,9 @@ export interface DrawingToolContext extends ToolContext {
   // planning a duplicate.
   projectedSources?: readonly import('@/tools/operandProjection').RecordedProjection[] | null
   ngonSides?: number
+  // The editor's transient construction mode: every entity this click emits
+  // takes the creation-time construction flag.
+  drawConstruction?: boolean
 }
 
 export interface DrawingTool extends Tool {
@@ -83,6 +86,7 @@ export function createDrawingTool(config: DrawingToolConfig): DrawingTool {
         context.sketch as Record<string, Entity> | undefined,
         context.otherSketches as Record<string, Record<string, Entity>> | undefined,
         { recorded: context.projectedSources ?? undefined },
+        context.drawConstruction === true,
       )
 
       // One commit path for both a click-built and a stamped gesture: the

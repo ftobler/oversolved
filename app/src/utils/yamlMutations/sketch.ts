@@ -297,11 +297,15 @@ export function applyAddEntity(
   entityId?: string,
   fit?: FitSplineAddOptions,
   dimensions?: boolean,
+  construction?: boolean,
 ): void {
   // A fit spline's params are the fit points, not a fixed layout; Rust reads
   // its tangents and turns them into handles.
   if (kind === 'fit_spline') {
-    applyAddFitSpline(doc, featureId, params, entityId, fit)
+    applyAddFitSpline(doc, featureId, params, entityId, {
+      ...fit,
+      ...(construction === true ? { construction: true } : {}),
+    })
     return
   }
   // The drive refuses a degenerate seed through the same rule; the Rust
@@ -321,6 +325,7 @@ export function applyAddEntity(
     type: 'add_entity', featureId, kind, params,
     ...(entityId !== undefined ? { entityId } : {}),
     ...(dimensions === true ? { dimensions } : {}),
+    ...(construction === true ? { construction: true } : {}),
   })
   if (dimensions === true) readConstraintReport(report)
 }
@@ -477,6 +482,7 @@ export function applyAddEntityWithConstraint(
   snapEntityRef?: string,
   entityId?: string,
   fit?: FitSplineAddOptions,
+  construction?: boolean,
 ): void {
   // The reducer refuses a bad seed silently, so the diagnostic a tool author
   // reads stays here (the same gate as applyAddEntity). A fit spline's params
@@ -501,6 +507,7 @@ export function applyAddEntityWithConstraint(
     ...(entityId !== undefined ? { entityId } : {}),
     ...(fit?.tangents !== undefined ? { tangents: fit.tangents } : {}),
     ...(fit?.tangentScale !== undefined ? { tangentScale: fit.tangentScale } : {}),
+    ...(construction === true || fit?.construction === true ? { construction: true } : {}),
   }, { brepOperands: brepOperandsOf([snapEntityRef || snapVertexId || '']) })
   readConstraintReport(report)
 }

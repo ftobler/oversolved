@@ -19,6 +19,7 @@ import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelect
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 import { partFeatureToolGate, sketchToolGate } from '@/utils/sketchTool'
+import { isDrawingTool } from '@/registry/toolRegistry'
 import { gate, type ToolGate } from '@/utils/toolGate'
 import type { FilletCornerMap } from '@/utils/geometry/filletCorner'
 
@@ -99,6 +100,7 @@ export interface PartCommandState {
   commitPlacementGesture(): void
   clearDimensionPicks(): void
   toggleConstruction(): void
+  toggleDrawConstruction(): void
   mirrorSelection(): string | null
   filletCorners(radius: number): string | null
   patternEntities(count: number, pitch: number): string | null
@@ -451,13 +453,15 @@ const extendToolSpec = toolSpec('set_tool_extend', 'Extend tool', 'extend')
 
 const toggleConstructionSpec: PartCommandSpec = {
   id: 'toggle_construction',
-  label: 'Toggle construction',
+  label: 'Toggle construction (draw or selection)',
   shortcut: partShortcut('toggle_construction'),
   params: noParams(),
   undoable: true,
   enabled: () => true,
   run: ctx => {
-    ctx.state().toggleConstruction()
+    const st = ctx.state()
+    if (st.activeTool !== null && isDrawingTool(st.activeTool)) st.toggleDrawConstruction()
+    else st.toggleConstruction()
     return okResult()
   },
 }

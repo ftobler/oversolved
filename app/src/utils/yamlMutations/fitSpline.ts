@@ -14,6 +14,8 @@ export interface FitSplineAddOptions {
   tangents?: [Point | null, Point | null]
   // CadQuery's default: rescale the tangent magnitudes.
   tangentScale?: boolean
+  // Creation-time construction flag: absent means an ordinary profile entity.
+  construction?: boolean
 }
 
 /**
@@ -34,6 +36,7 @@ export function applyAddFitSpline(
     ...(entityId !== undefined ? { entityId } : {}),
     ...(options.tangents !== undefined ? { tangents: options.tangents } : {}),
     ...(options.tangentScale !== undefined ? { tangentScale: options.tangentScale } : {}),
+    ...(options.construction === true ? { construction: true } : {}),
   })
   return typeof added === 'string' ? added : null
 }

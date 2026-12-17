@@ -50,6 +50,7 @@ export function DrawPreview({ featureId, activeFeatureId, sketch, otherSketches 
   const alignmentSnapPoint = useSketchEditorStore(s => s.alignmentSnapPoint)
   const alignmentSnapKind = useSketchEditorStore(s => s.alignmentSnapKind)
   const ngonSides = useSketchUiStore(s => s.ngonSides)
+  const drawConstruction = useSketchEditorStore(s => s.drawConstruction)
   const hoveredVertexId = useSketchEditorStore(s => s.hoveredVertexId)
   const hoveredVertexPosition = useSketchEditorStore(s => s.hoveredVertexPosition)
   const hoveredSnapKind = useSketchEditorStore(s => s.hoveredSnapKind)
@@ -87,7 +88,9 @@ export function DrawPreview({ featureId, activeFeatureId, sketch, otherSketches 
       {cursor && effectiveTool === 'point' && (
         <Dot x={cursor[0]} y={cursor[1]} px={4} color={COLOR_PREVIEW} billboard transparent />
       )}
-      {previewPts && <Line points={previewPts} color={COLOR_PREVIEW} lineWidth={1} transparent />}
+      {previewPts && (drawConstruction
+        ? <DashedLine points={previewPts} color={COLOR_PREVIEW} lineWidth={1} transparent />
+        : <Line points={previewPts} color={COLOR_PREVIEW} lineWidth={1} transparent />)}
       {alignmentSnapPoint && endpoint && alignmentSnapKind && (
         <DashedLine
           points={[
@@ -320,6 +323,7 @@ export function DrawPlane({ featureId, activeFeatureId, sketch, sketchGroupRef, 
             ? null
             : getSketchCallback('getProjectedSources')?.(state.activeFeatureId) ?? null,
           ngonSides: useSketchUiStore.getState().ngonSides,
+          drawConstruction: state.drawConstruction,
           // The mode stack is store-owned (activate/deactivate); the pointer-down
           // context never pushes or pops, so these are inert here.
           pushMode: () => {},

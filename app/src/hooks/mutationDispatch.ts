@@ -426,7 +426,7 @@ export const mutationHandlers: MutationHandlers = {
   add_entity: (next, m) =>
     applyAddEntity(next, m.featureId, m.kind, m.params, m.entityId, {
       tangents: m.tangents, tangentScale: m.tangentScale,
-    }, m.dimensions),
+    }, m.dimensions, m.construction),
   import_dxf: (next, m) =>
     // The headless runner resolves a `file` id into `content` before the
     // session sees it; the empty fallback keeps a direct caller on the
@@ -437,7 +437,7 @@ export const mutationHandlers: MutationHandlers = {
   add_entity_with_constraint: (next, m) =>
     applyAddEntityWithConstraint(next, m.featureId, m.kind, m.params, m.vertexKey, m.snapVertexId, m.constraintKind, m.snapEntityRef, m.entityId, {
       tangents: m.tangents, tangentScale: m.tangentScale,
-    }),
+    }, m.construction),
   insert_fit_point: (next, m) =>
     applyInsertFitPoint(next, m.featureId, m.entityId, m.index, m.point),
   set_fit_spline_handle: (next, m) =>
@@ -477,13 +477,13 @@ export const mutationHandlers: MutationHandlers = {
     }
   },
   add_rect: (next, m) =>
-    applyAddRect(next, m.featureId, m.p0, m.p1, m.p0Ref, m.p1Ref, m.entityIds, m.dimensions),
+    applyAddRect(next, m.featureId, m.p0, m.p1, m.p0Ref, m.p1Ref, m.entityIds, m.dimensions, m.construction),
   add_center_rect: (next, m) =>
-    applyAddCenterRect(next, m.featureId, m.center, m.corner, m.centerRef, m.cornerRef, m.entityIds, m.dimensions),
+    applyAddCenterRect(next, m.featureId, m.center, m.corner, m.centerRef, m.cornerRef, m.entityIds, m.dimensions, m.construction),
   add_ngon: (next, m) =>
-    applyAddNgon(next, m.featureId, m.center, m.corner, m.sides, m.cornerRef, m.centerRef, m.entityIds, m.dimensions),
+    applyAddNgon(next, m.featureId, m.center, m.corner, m.sides, m.cornerRef, m.centerRef, m.entityIds, m.dimensions, m.construction),
   add_three_point_arc: (next, m) =>
-    applyAddThreePointArc(next, m.featureId, m.start, m.through, m.end, m.startRef, m.endRef, m.entityId),
+    applyAddThreePointArc(next, m.featureId, m.start, m.through, m.end, m.startRef, m.endRef, m.entityId, m.construction),
   apply_offset: (next, m) =>
     applyAddOffset(next, m.featureId, m.sourceIds, m.distance),
   mirror_entities: (next, m) =>

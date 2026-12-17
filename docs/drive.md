@@ -988,10 +988,15 @@ banner on stdout, so a client config must use the direct node invocation.
   feature and entity ids. Each visible entry carries its fields, a summary and
   (for the part vocabulary) the generated `example` for that one mutation, so a
   caller can see one accepted payload without running `select` first. The
-  examples list also carries seven whole scripts (`box`, `filleted-box`,
-  `tapered-block`,
-  `twisted-bar`, `projection`, `projection-freeze`, `emboss-on-cylinder`); the
-  catalog tests build all seven through the real kernel. The part catalog is
+  examples list also carries whole scripts (`box`, `construction`,
+  `filleted-box`, `tapered-block`, `twisted-bar`, `projection`,
+  `projection-freeze`, `emboss-on-cylinder`, ...); the catalog tests build them
+  through the real kernel. The construction example creates a profile plus a
+  rectangle with `construction: true`: every add mutation (`add_entity`,
+  `add_entity_with_constraint`, `add_rect`, `add_center_rect`, `add_ngon`,
+  `add_three_point_arc`; `add_projected_entity` already had it) accepts that
+  flag, applies it to every entity the step creates (helpers included), and
+  leaves it absent when false or omitted. The part catalog is
   fully generated: `just doc-types` writes `drive/generated/partMutations.json`
   from `PartMutation` (one row per variant: doc comment, payload schema and a
   runnable example, executed in order by a `part-core` test), and the
@@ -1199,6 +1204,12 @@ banner on stdout, so a client config must use the direct node invocation.
   `add_center_rect` and `add_ngon` take optional `entityIds` (the whole block:
   4 lines; 4 lines in that same order then the centre point; n lines in chain
   order then the circumcircle) so a script can name a side in its own step;
+  `add_entity`, `add_entity_with_constraint`, `add_rect`, `add_center_rect`,
+  `add_ngon` and `add_three_point_arc` also take optional `construction: true`
+  to create every entity they write (a centre rectangle's helper centre point
+  and an n-gon's circumcircle included) as construction geometry, so it bounds
+  no profile but can still be dimensioned against; absent means ordinary
+  geometry, and `toggle_construction` flips the flag afterwards;
   `add_three_point_arc` takes `start`, a point `through` the arc, and `end`
   (CadQuery's `threePointArc` order), stores the arc CCW, and pins an end to
   `startRef` / `endRef` (a vertex ref or a point-on-curve entity ref); without

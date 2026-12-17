@@ -357,6 +357,57 @@ describe('sketchEditorStore', () => {
     })
   })
 
+  describe('draw construction mode', () => {
+    it('toggles only while a draw tool is armed', () => {
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+
+      useSketchEditorStore.getState().setActiveTool('line')
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(true)
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+    })
+
+    it('survives switching between draw tools but clears when no draw tool is armed', () => {
+      useSketchEditorStore.getState().setActiveTool('line')
+      useSketchEditorStore.getState().toggleDrawConstruction()
+
+      useSketchEditorStore.getState().setActiveTool('rect')
+      expect(useSketchEditorStore.getState().activeTool).toBe('rect')
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(true)
+
+      useSketchEditorStore.getState().setActiveTool(null)
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+    })
+
+    it('clears on an edit tool, on sketch exit and on the reset sweep', () => {
+      useSketchEditorStore.getState().setActiveTool('line')
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      useSketchEditorStore.getState().setActiveTool('trim')
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+
+      useEditorState.setState({ activeFeatureId: 'S1' })
+      useSketchEditorStore.getState().setActiveTool('line')
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      useSketchEditorStore.getState().setActiveFeatureId(null)
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+
+      useSketchEditorStore.getState().setActiveTool('line')
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      useSketchEditorStore.getState().resetTransientState()
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(false)
+    })
+
+    it('stays on through an in-session transient sweep, like the armed tool it belongs to', () => {
+      useSketchEditorStore.getState().setActiveTool('line')
+      useSketchEditorStore.getState().toggleDrawConstruction()
+      useSketchEditorStore.getState().resetSessionTransients()
+      expect(useSketchEditorStore.getState().activeTool).toBe('line')
+      expect(useSketchEditorStore.getState().drawConstruction).toBe(true)
+    })
+  })
+
   describe('sticky draw tools', () => {
     beforeEach(() => {
       useEditorState.setState({

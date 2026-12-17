@@ -288,6 +288,10 @@ export interface SketchEditorState {
   drawPoints: [number, number][]
   drawHover: [number, number] | null
   drawSnapRefs: (string | null)[]
+  // Transient draw mode: while a draw tool is armed, what it inserts from then
+  // on is construction geometry. Not document state and not undoable.
+  drawConstruction: boolean
+  toggleDrawConstruction: () => void
   addDrawPoint: (pt: [number, number]) => void
   setDrawPoints: (pts: [number, number][]) => void
   setDrawHover: (pt: [number, number] | null) => void

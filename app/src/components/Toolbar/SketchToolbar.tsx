@@ -34,6 +34,7 @@ export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolb
   const registryRevision = useCommandRevision(registry)
   const gate = useSketchToolGate()
   const activeTool = useSketchEditorStore(s => s.activeTool)
+  const drawConstruction = useSketchEditorStore(s => s.drawConstruction)
   const drag = useSketchEditorStore(s => s.drag)
   // A render token for the selection. The registry's verdicts read the live
   // store, so the component must re-run them when the selection changes; the
@@ -114,6 +115,7 @@ export default function SketchToolbar({ onImportDxf, canImportDxf }: SketchToolb
         icon={iconUrl('constraint-line-swap')}
         onClick={() => registry.execute('toggle_construction')}
         disabled={construction.disabled}
+        active={drawConstruction}
         handle="toolbar:toggle_construction"
       />
 

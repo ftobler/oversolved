@@ -26,6 +26,7 @@ export function createHeadlessCommandState(): PartCommandState {
     commitPlacementGesture: () => {},
     clearDimensionPicks: () => {},
     toggleConstruction: () => {},
+    toggleDrawConstruction: () => {},
     mirrorSelection: () => 'mirror is an editor action',
     filletCorners: () => 'fillet is an editor action',
     patternEntities: () => 'pattern is an editor action',

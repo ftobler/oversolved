@@ -37,6 +37,7 @@ export function projectionMutationsForId(
   id: string,
   featureId: string,
   resolvers: ProjectionResolvers,
+  construction = false,
 ): Mutation[] {
   // A whole-body pick (parts-list `@body_...`) is not a projectable source:
   // only body primitives (face/edge/vertex queries) and foreign sketch entities
@@ -57,7 +58,8 @@ export function projectionMutationsForId(
     const source = emitWire(absolute(sourceFeatureId, sourceEntityId))
     const ek = resolvers.entityKind(sourceFeatureId, sourceEntityId)
     const kind = ek && PROJECTABLE_KINDS.includes(ek) ? ek : 'line'
-    return [{ type: 'add_projected_entity', featureId, kind, source }]
+    return [{ type: 'add_projected_entity', featureId, kind, source,
+      ...(construction ? { construction: true } : {}) }]
   }
 
   // Foreign sketch vertex pick: vertex:<featureId>:<entityId>:<sub>
@@ -78,7 +80,8 @@ export function projectionMutationsForId(
     // Projection is carried by `source`: emit the absolute sub-point ref plus
     // the fixed point kind (a vertex has no curve kind to resolve).
     const source = emitWire(absolute(sourceFeatureId, sourceEntityId, sub))
-    return [{ type: 'add_projected_entity', featureId, kind: 'point', source }]
+    return [{ type: 'add_projected_entity', featureId, kind: 'point', source,
+      ...(construction ? { construction: true } : {}) }]
   }
 
   // Part geometry pick: ancestry query from face/edge/vertex layer
@@ -108,10 +111,12 @@ export function projectionMutationsForId(
     if (isFace) {
       const faceEdges = resolvers.faceEdges(id)
       if (!faceEdges || faceEdges.length === 0) return []
-      return [{ type: 'add_projected_entity', featureId, source: id }]
+      return [{ type: 'add_projected_entity', featureId, source: id,
+        ...(construction ? { construction: true } : {}) }]
     }
 
-    return [{ type: 'add_projected_entity', featureId, kind, source: id }]
+    return [{ type: 'add_projected_entity', featureId, kind, source: id,
+      ...(construction ? { construction: true } : {}) }]
   }
 
   return []

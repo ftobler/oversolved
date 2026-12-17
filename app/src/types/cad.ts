@@ -1033,7 +1033,7 @@ export type Mutation =
       type: 'freeze_projection'; featureId: string; target: string
       mode?: 'fixed' | 'free'; materialize?: ProjectionMemberEntityData[]
     }
-  | { type: 'add_entity'; featureId: string; kind: string; params: number[]; entityId?: string; dimensions?: boolean; tangents?: [Point | null, Point | null]; tangentScale?: boolean }
+  | { type: 'add_entity'; featureId: string; kind: string; params: number[]; entityId?: string; dimensions?: boolean; construction?: boolean; tangents?: [Point | null, Point | null]; tangentScale?: boolean }
   // The optional `layers` filter names the layers to import; absent imports
   // every layer. The filter runs first, so an entity on an unpicked layer
   // (even one that would refuse the file) is never classified. `group: false`
@@ -1042,7 +1042,7 @@ export type Mutation =
   // Lettering expanded once into authored line/spline outlines; no text kind
   // is stored. origin/size/angle/align place the run (utils/geometry/textExpand.ts).
   | { type: 'add_text'; featureId: string; text: string; origin?: Point; size?: number; angle?: number; align?: 'left' | 'center' | 'right' }
-  | { type: 'add_entity_with_constraint'; featureId: string; kind: string; params: number[]; vertexKey: string; snapVertexId?: string; snapEntityRef?: string; constraintKind: string; entityId?: string; tangents?: [Point | null, Point | null]; tangentScale?: boolean }
+  | { type: 'add_entity_with_constraint'; featureId: string; kind: string; params: number[]; vertexKey: string; snapVertexId?: string; snapEntityRef?: string; constraintKind: string; entityId?: string; construction?: boolean; tangents?: [Point | null, Point | null]; tangentScale?: boolean }
   | { type: 'insert_fit_point'; featureId: string; entityId: string; index: number; point: Point }
   | { type: 'set_fit_spline_handle'; featureId: string; entityId: string; end: 'start' | 'end'; handle: Point | null }
   // `kind` may be omitted with a selector `source`: the drive infers it from the
@@ -1062,14 +1062,14 @@ export type Mutation =
   // circumcircle's center. `entityIds` authors the whole id block (rect: the
   // four lines; center rect: four lines then the centre point; n-gon: the n
   // lines then the circumcircle) so a step can name a line in its own script.
-  | { type: 'add_rect'; featureId: string; p0: Point; p1: Point; p0Ref?: string | null; p1Ref?: string | null; entityIds?: string[]; dimensions?: boolean }
-  | { type: 'add_center_rect'; featureId: string; center: Point; corner: Point; centerRef?: string | null; cornerRef?: string | null; entityIds?: string[]; dimensions?: boolean }
-  | { type: 'add_ngon'; featureId: string; center: Point; corner: Point; sides: number; centerRef?: string | null; cornerRef?: string | null; entityIds?: string[]; dimensions?: boolean }
+  | { type: 'add_rect'; featureId: string; p0: Point; p1: Point; p0Ref?: string | null; p1Ref?: string | null; entityIds?: string[]; dimensions?: boolean; construction?: boolean }
+  | { type: 'add_center_rect'; featureId: string; center: Point; corner: Point; centerRef?: string | null; cornerRef?: string | null; entityIds?: string[]; dimensions?: boolean; construction?: boolean }
+  | { type: 'add_ngon'; featureId: string; center: Point; corner: Point; sides: number; centerRef?: string | null; cornerRef?: string | null; entityIds?: string[]; dimensions?: boolean; construction?: boolean }
   // The app's arc tool emits this too. The argument order is CadQuery's
   // threePointArc(start, through, end); the tool's click order is start, end,
   // bulge, so its bulge click is `through`. The through point picks which side
   // of the chord the stored CCW arc takes.
-  | { type: 'add_three_point_arc'; featureId: string; start: Point; through: Point; end: Point; startRef?: string | null; endRef?: string | null; entityId?: string }
+  | { type: 'add_three_point_arc'; featureId: string; start: Point; through: Point; end: Point; startRef?: string | null; endRef?: string | null; entityId?: string; construction?: boolean }
   | { type: 'apply_offset'; featureId: string; sourceIds: string[]; distance: number }
   | { type: 'mirror_entities'; featureId: string; sourceIds: string[]; line: string }
   | { type: 'fillet_corners'; featureId: string; radius: number; corners: FilletCorner[] }

@@ -348,6 +348,8 @@ export interface SketchEditorInvariantState extends SelectionInvariantState {
   activePickField: { featureId: string; field: string } | null
   drawPoints: unknown[]
   drawHover: unknown
+  // Transient construction draw mode, owned by the armed drawing tool.
+  drawConstruction: boolean
   // The pending value dialog stays in the UI store (sketchEditorStore); the
   // editor-state store no longer carries it, and no invariant reads it, so the
   // field is optional and absent on the state the gates now validate. Its
@@ -402,6 +404,12 @@ export function validateSketchEditorState(state: SketchEditorInvariantState): vo
   if (state.drawHover !== null && !drawingActive) {
     failLoud(
       `[invariant] drawHover is set but activeTool is '${state.activeTool}', not a drawing tool`,
+    )
+  }
+
+  if (state.drawConstruction && !drawingActive) {
+    failLoud(
+      `[invariant] drawConstruction is set but activeTool is '${state.activeTool}', not a drawing tool`,
     )
   }
 

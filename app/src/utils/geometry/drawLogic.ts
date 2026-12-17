@@ -20,6 +20,12 @@ export type { DrawClickResult }
 export type { DrawProjectionContext }
 export { resolveSnapPoint }
 
+/** The creation-time construction flag an add carries only when draw mode is
+ *  on; absent leaves every mutation byte-identical to the ordinary draw. */
+function constructionFields(construction: boolean): { construction?: boolean } {
+  return construction ? { construction: true } : {}
+}
+
 /**
  * Pure draw click handler. Accepts all snap/draw state as plain data; has no
  * store reads. newEntityIdFn is injected so tests can provide a deterministic
@@ -37,9 +43,10 @@ export function computeDrawClick(
   sketch?: Record<string, Entity>,
   otherSketches?: Record<string, Record<string, Entity>>,
   projection?: DrawProjectionContext,
+  construction = false,
 ): DrawClickResult {
   const result = computeDrawClickInner(
-    tool, drawPoints, rawPoint, snap, featureId, newEntityIdFn, sketch, otherSketches,
+    tool, drawPoints, rawPoint, snap, featureId, newEntityIdFn, sketch, otherSketches, construction,
   )
   if (projection === undefined || result.mutations.length === 0) return result
   return {
@@ -62,6 +69,7 @@ function computeDrawClickInner(
   // sketch and otherSketches are needed only for the 'project' tool.
   sketch?: Record<string, Entity>,
   otherSketches?: Record<string, Record<string, Entity>>,
+  construction = false,
 ): DrawClickResult {
   // One read of what is under the cursor, then every branch below just asks it
   // the questions its own entity can answer.
@@ -116,8 +124,9 @@ function computeDrawClickInner(
       : null
     const mutation: Mutation = onElement
       ? { type: 'add_entity_with_constraint', featureId, kind: 'point', params: [px, py],
-          vertexKey: 'xy', ...carriedSnapFields(onElement), constraintKind: 'coincident' }
-      : { type: 'add_entity', featureId, kind: 'point', params: [px, py] }
+          vertexKey: 'xy', ...carriedSnapFields(onElement), constraintKind: 'coincident',
+          ...constructionFields(construction) }
+      : { type: 'add_entity', featureId, kind: 'point', params: [px, py], ...constructionFields(construction) }
     return {
       mutations: [mutation],
       nextDrawPoints: null,
@@ -168,9 +177,11 @@ function computeDrawClickInner(
     if (startRef && !sameVertex) {
       mutations.push({ type: 'add_entity_with_constraint', featureId, kind: 'line',
         params, vertexKey: 'start',
-        ...carriedSnapFields(startRef), constraintKind: 'coincident', entityId: lineId })
+        ...carriedSnapFields(startRef), constraintKind: 'coincident', entityId: lineId,
+        ...constructionFields(construction) })
     } else {
-      mutations.push({ type: 'add_entity', featureId, kind: 'line', params, entityId: lineId })
+      mutations.push({ type: 'add_entity', featureId, kind: 'line', params, entityId: lineId,
+        ...constructionFields(construction) })
     }
 
     // Whatever the end click landed on is asked for once, here: the segment can
@@ -232,8 +243,9 @@ function computeDrawClickInner(
       centreRef
         ? { type: 'add_entity_with_constraint', featureId, kind: 'circle', params,
             vertexKey: 'center', ...carriedSnapFields(centreRef), constraintKind: 'coincident',
-            entityId: circleId }
-        : { type: 'add_entity', featureId, kind: 'circle', params, entityId: circleId },
+            entityId: circleId, ...constructionFields(construction) }
+        : { type: 'add_entity', featureId, kind: 'circle', params, entityId: circleId,
+            ...constructionFields(construction) },
     ]
     mutations.push(...onCurveThroughSnappedVertex(circleId, centreRef))
     return { mutations, nextDrawPoints: null, nextDrawSnap: null, gestureComplete: true }
@@ -260,8 +272,9 @@ function computeDrawClickInner(
       centreRef
         ? { type: 'add_entity_with_constraint', featureId, kind: 'ellipse', params,
             vertexKey: 'center', ...carriedSnapFields(centreRef), constraintKind: 'coincident',
-            entityId: ellipseId }
-        : { type: 'add_entity', featureId, kind: 'ellipse', params, entityId: ellipseId },
+            entityId: ellipseId, ...constructionFields(construction) }
+        : { type: 'add_entity', featureId, kind: 'ellipse', params, entityId: ellipseId,
+            ...constructionFields(construction) },
     ]
     mutations.push(...onCurveThroughSnappedVertex(ellipseId, centreRef))
     return { mutations, nextDrawPoints: null, nextDrawSnap: null, gestureComplete: true }
@@ -291,10 +304,13 @@ function computeDrawClickInner(
         [...pts.map(p => [p[0], p[1]] as [number, number]), [pts[0][0], pts[0][1]]],
         [...refs, refs[0] ?? null],
         newEntityIdFn,
+        construction,
       )
     }
     if (pts.length >= 2 && near(pts[pts.length - 1])) {
-      return finishFitSplineMutations(featureId, pts.map(p => [p[0], p[1]] as [number, number]), refs, newEntityIdFn)
+      return finishFitSplineMutations(
+        featureId, pts.map(p => [p[0], p[1]] as [number, number]), refs, newEntityIdFn, construction,
+      )
     }
     const next: [number, number][] = [...pts.map(p => [p[0], p[1]] as [number, number]), [px, py]]
     return { mutations: [], nextDrawPoints: next, nextDrawSnap: { refs: [...refs, clickedRef()] }, gestureComplete: false }
@@ -322,8 +338,10 @@ function computeDrawClickInner(
       startRef
         ? { type: 'add_entity_with_constraint', featureId, kind: 'spline',
             params, vertexKey: 'start',
-            ...carriedSnapFields(startRef), constraintKind: 'coincident', entityId: splineId }
-        : { type: 'add_entity', featureId, kind: 'spline', params, entityId: splineId },
+            ...carriedSnapFields(startRef), constraintKind: 'coincident', entityId: splineId,
+            ...constructionFields(construction) }
+        : { type: 'add_entity', featureId, kind: 'spline', params, entityId: splineId,
+            ...constructionFields(construction) },
     ]
     // The spline carries no axis constraint (its shape is the control polygon's,
     // not a direction), so only the two point questions are asked. An end on the
@@ -376,6 +394,7 @@ function computeDrawClickInner(
         startRef: snap.drawSnapRefs[0] ?? null,
         endRef: snap.drawSnapRefs[1] ?? null,
         entityId: newEntityIdFn(),
+        ...constructionFields(construction),
       }],
       nextDrawPoints: null, nextDrawSnap: null, gestureComplete: true,
     }
@@ -406,7 +425,7 @@ function computeDrawClickInner(
     const end = shapeEnd()
     if (!isProperRect(pts[0][0], pts[0][1], end.at[0], end.at[1])) return nothing
     return done({ type: 'add_rect', featureId, p0: pts[0], p1: end.at,
-      p0Ref: snap.drawSnapRefs[0] ?? null, p1Ref: end.ref })
+      p0Ref: snap.drawSnapRefs[0] ?? null, p1Ref: end.ref, ...constructionFields(construction) })
   }
 
   if (t === 'center_rect') {
@@ -417,7 +436,7 @@ function computeDrawClickInner(
     const end = shapeEnd()
     if (!isProperRect(...centerRectCorners(pts[0], end.at))) return nothing
     return done({ type: 'add_center_rect', featureId, center: pts[0], corner: end.at,
-      centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref })
+      centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref, ...constructionFields(construction) })
   }
 
   if (t === 'ngon') {
@@ -433,7 +452,7 @@ function computeDrawClickInner(
     if (!(Math.hypot(end.at[0] - pts[0][0], end.at[1] - pts[0][1]) > 0)) return nothing
     const sides = Math.max(3, Math.floor(snap.ngonSides ?? 6))
     return done({ type: 'add_ngon', featureId, center: pts[0], corner: end.at, sides,
-      centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref })
+      centerRef: snap.drawSnapRefs[0] ?? null, cornerRef: end.ref, ...constructionFields(construction) })
   }
 
   if (t === 'project') {
@@ -449,7 +468,7 @@ function computeDrawClickInner(
       },
       edgeKind: () => snap.hoveredSourceKind ?? null,
       faceEdges: () => snap.hoveredFaceEdges ?? null,
-    })
+    }, construction)
     if (mutations.length === 0) return nothing
     return { mutations, nextDrawPoints: null, nextDrawSnap: null, gestureComplete: true }
   }

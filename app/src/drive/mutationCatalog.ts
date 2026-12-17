@@ -430,7 +430,8 @@ const HOLE_FIELD_NOTE =
   'A circles-only or construction-points-only sketch that holds a circle, with no drillable point, is refused with the extrude-cut alternative. ' +
   'To cut a drawn circle, use `add_extrude` with `operation: cut` (`termination: through_all` for a through bore). ' +
   'Construction points are reference geometry, so a whole-sketch pick skips a point an author flags construction; ' +
-  'line endpoints are not drill sites, while add_center_rect\'s helper centre point is an ordinary point and does drill. ' +
+  'line endpoints are not drill sites, while add_center_rect\'s helper centre point is an ordinary point and does drill ' +
+  'unless the rect was created with `construction: true`, which makes the helper point construction too. ' +
   'A single point picked alone drills only that one, and a picked construction point is refused. ' +
   '`style` widens the mouth: `counterbore` reads `cb_diameter` and `cb_depth`, `countersink` reads `cb_diameter` and `cs_angle` (degrees, default 90); absent means `simple`. ' +
   'The widened mouth is one field, `cb_diameter`, under both styles: there is no `cs_diameter` (`cs_angle` is the only `cs_` field). ' +
@@ -1530,6 +1531,10 @@ export const MUTATION_CATALOG = {
       params: arr(ENTITY_PARAMS_NOTE),
       entityId: optStr(),
       dimensions: optBool('Add the size dimension for a kind that has one: a line\'s length, a circle\'s or arc\'s radius. Other kinds ignore it.'),
+      construction: optBool(
+        'Create the entity as construction geometry (reference only, excluded from profiles). '
+        + 'Absent means an ordinary profile entity; toggle_construction flips it afterwards.',
+      ),
       tangents: optArr(FIT_SPLINE_TANGENTS_NOTE),
       tangentScale: optBool(FIT_SPLINE_TANGENT_SCALE_NOTE),
     },
@@ -1595,6 +1600,10 @@ export const MUTATION_CATALOG = {
       snapEntityRef: optStr(),
       constraintKind: str(),
       entityId: optStr(),
+      construction: optBool(
+        'Create the entity as construction geometry (reference only, excluded from profiles). '
+        + 'Absent means an ordinary profile entity; toggle_construction flips it afterwards.',
+      ),
       tangents: optArr(FIT_SPLINE_TANGENTS_NOTE),
       tangentScale: optBool(FIT_SPLINE_TANGENT_SCALE_NOTE),
     },
@@ -1660,6 +1669,9 @@ export const MUTATION_CATALOG = {
       p0Ref: nullableStr(),
       p1Ref: nullableStr(),
       dimensions: optBool('Add length constraints for the width and height from the authored points. With p0Ref on the origin or a projection the rectangle is fully constrained.'),
+      construction: optBool(
+        'Create every added entity (all four lines) as construction geometry. Absent means ordinary profile entities.',
+      ),
       entityIds: optArr('Optional authored ids for the four lines, in bottom, right, top, left order. '
         + 'The list must hold exactly 4 ids, each unused in the sketch.'),
     },
@@ -1668,7 +1680,8 @@ export const MUTATION_CATALOG = {
     summary: 'Add a rectangle by centre and corner.',
     note: '`corner` is the half-diagonal corner: the rectangle mirrors it through `center`, so '
       + 'center [0,0] with corner [1,1] gives a 2x2 rectangle. The feature also leaves a centre point entity '
-      + '(not construction geometry) that the diagonal midpoint constraint references; delete it if it is not wanted. '
+      + '(ordinary geometry unless the add passes `construction: true`, which flags the helper point too) that the '
+      + 'diagonal midpoint constraint references; delete it if it is not wanted. '
       + 'The created entity ids are the four lines, then the centre point: line 1 lies on the mirrored corner\'s y, '
       + 'line 2 on `corner`\'s x, line 3 on `corner`\'s y, line 4 on the mirrored corner\'s x. With `corner` up and right '
       + 'of `center` that is bottom, right, top, left, the add_rect order.',
@@ -1679,6 +1692,9 @@ export const MUTATION_CATALOG = {
       centerRef: nullableStr(),
       cornerRef: nullableStr(),
       dimensions: optBool('Add length constraints for the width and height. With centerRef on the origin or a projection the rectangle is fully constrained.'),
+      construction: optBool(
+        'Create every added entity (the four lines and the helper centre point) as construction geometry. Absent means ordinary profile entities.',
+      ),
       entityIds: optArr('Optional authored ids for the four lines then the centre point (5 ids); '
         + 'the lines are in bottom, right, top, left order, each id unused in the sketch.'),
     },
@@ -1695,6 +1711,9 @@ export const MUTATION_CATALOG = {
       centerRef: nullableStr(),
       cornerRef: nullableStr(),
       dimensions: optBool('Add the circumradius and pin one side horizontal. With centerRef on the origin or a projection the n-gon is fully constrained.'),
+      construction: optBool(
+        'Create every added entity (the n sides, and the already-construction circumcircle) as construction geometry. Absent means ordinary profile sides.',
+      ),
       entityIds: optArr('Optional authored ids for the n lines in chain order then the construction '
         + 'circumcircle (sides + 1 ids), each unused in the sketch.'),
     },
@@ -1721,6 +1740,10 @@ export const MUTATION_CATALOG = {
       startRef: nullableStr(),
       endRef: nullableStr(),
       entityId: optStr('Optional authored arc id, unused in the sketch.'),
+      construction: optBool(
+        'Create the arc as construction geometry (reference only, excluded from profiles). '
+        + 'Absent means an ordinary profile entity; toggle_construction flips it afterwards.',
+      ),
     },
   },
   apply_offset: {
