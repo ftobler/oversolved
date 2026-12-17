@@ -344,20 +344,25 @@ describe('feature->picked-faces', () => {
 })
 
 describe('feature->consumed-sketch', () => {
-  it('an extrude row marks its sketch row', () => {
+  it('an extrude row marks its sketch row in the tree only', () => {
     const features: PartFeature[] = [extrude('ex1', '@sk1'), { id: 'sk1', kind: 'sketch' }]
     const hints = partHints(['@ex1'], features)
     expect(hints.tree).toEqual(new Set(['@sk1']))
-    expect(hints.viewport).toEqual(new Set(['ex1', 'sk1']))
+    // The viewport still tints the extruded body's faces, but never the sketch.
+    expect(hints.viewport).toEqual(new Set(['ex1']))
+    expect(hints.viewport.has('sk1')).toBe(false)
   })
 
-  it('a sweep row marks its profile and its helix path', () => {
+  it('a sweep row marks its profile and its helix path in the tree only', () => {
     const features: PartFeature[] = [
       { id: 'sk1', kind: 'sketch' },
       { id: 'hx1', kind: 'helix', helix: {} },
       { id: 'sw1', kind: 'sweep', sweep: { sketch: '@sk1', path: '@hx1' } },
     ]
-    expect(partHints(['@sw1'], features).tree).toEqual(new Set(['@sk1', '@hx1']))
+    const hints = partHints(['@sw1'], features)
+    expect(hints.tree).toEqual(new Set(['@sk1', '@hx1']))
+    expect(hints.viewport).toEqual(new Set(['sw1']))
+    expect(hints.viewport.has('hx1')).toBe(false)
   })
 
   it('an extrude off a body face relates no sketch', () => {

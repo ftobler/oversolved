@@ -146,6 +146,60 @@ features:
     })
   })
 
+  it('keeps a consumed sketch hidden while its feature is selected', async () => {
+    renderPart(`version: 1
+kind: part
+features:
+  - id: sk1
+    kind: sketch
+  - id: ex1
+    kind: extrude
+    extrude: { sketch: ['${area('sk1')}'], distance: 10 }
+`)
+    await screen.findByTitle('Feature mode')
+    await waitFor(() => expect(shown('ex1')).toBe(true))
+
+    act(() => { useEditorState.setState({ normalSelection: new Set(['@ex1']) }) })
+    await waitFor(() => expect(useEditorState.getState().normalSelection.has('@ex1')).toBe(true))
+
+    expect(shown('ex1')).toBe(true)
+    expect(shown('sk1')).toBe(false)
+  })
+
+  it('keeps the sketch hidden while a mirror source chip holds its source feature', async () => {
+    renderPart(`version: 1
+kind: part
+features:
+  - id: sk1
+    kind: sketch
+    label: Sketch 1
+  - id: ex2
+    kind: extrude
+    label: Extrude 2
+    extrude: { sketch: ['${area('sk1')}'], distance: 10 }
+  - id: mi1
+    kind: mirror
+    label: Mirror 1
+    mirror: { subject: feature, source_features: ['@ex2'], plane: '' }
+`)
+    await screen.findByTitle('Feature mode')
+    await waitFor(() => expect(shown('ex2')).toBe(true))
+    expect(shown('sk1')).toBe(false)
+
+    const row = document.querySelector('[data-oversolved-handle="tree:feature:mi1"]') as HTMLElement
+    fireEvent.click(row.querySelector('.feature-edit-btn')!)
+    await waitFor(() => expect(useEditorState.getState().editingFeatureId).toBe('mi1'))
+
+    const source = [...document.querySelectorAll('.feature-pick-chip-item-text')]
+      .find(el => el.textContent === 'Extrude 2')
+    expect(source).toBeDefined()
+    await act(async () => { fireEvent.click(source!) })
+    await waitFor(() => expect(useEditorState.getState().normalSelection.has('@ex2')).toBe(true))
+
+    expect(shown('ex2')).toBe(true)
+    expect(shown('sk1')).toBe(false)
+  })
+
   it('an extrude inserted off a body face does not bring back the sketch behind that body', async () => {
     // The user-visible bug: every face of an extruded body carries its sketch's
     // edges in its query ancestry, so a second extrude picking such a face

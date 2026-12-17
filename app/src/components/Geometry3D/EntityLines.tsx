@@ -184,9 +184,10 @@ interface EntityLinesProps {
 
 export function EntityLines({ sketch, featureId, color, lineWidth = 1, isEditing = false, constraints }: EntityLinesProps) {
   const getColor = typeof color === 'function' ? color : () => color
-  // A consumed sketch is hidden, but while its consumer row is selected the
-  // viewport draws it in the hint colour anyway (utils/featureVisibility put it
-  // back on screen). One hook read, one boolean for every entity of the sketch.
+  // A consumed sketch never enters the relation viewport set (the consumed-
+  // sketch relation is tree-only), so a selected consumer leaves these lines
+  // with the ordinary look rather than the hint colour. One hook read, one
+  // boolean for every entity of the sketch.
   const hinted = useHintedFeatureIds().has(featureId)
   // Coincident-bonded partners collapse to one drawn handle. Constraint-backed
   // only: points that merely overlap stay separate. Pick registration hides the

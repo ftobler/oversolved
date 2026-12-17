@@ -20,7 +20,6 @@ import { executeCommand } from '@/hooks/commandRegistry'
 import { resolvedKindsOfSketch } from '@/kernel/features/sketch'
 import { docVisibleFeatureIds, visibleFeatureIds } from '@/utils/featureVisibility'
 import { useSketchEditorStore, useSketchUiStore, setSketchCallback, clearSketchCallbacks, sketchOwnedDeleteTargets, deleteMutationFor, type PendingConstraint } from '@/stores/sketchEditorStore'
-import { usePartRelationHints } from '@/hooks/useRelationHint'
 import { useSketchClipboard } from '@/hooks/useSketchClipboard'
 import { useEditorState, editorState } from '@/hooks/useEditorState'
 import { syncRollbackFromDoc } from '@/stores/editorState'
@@ -627,18 +626,15 @@ export default function Part() {
   }, [registerUndoTeardown, registerInSessionUndo, tearDownEditorState, resetInSessionEditorState])
 
   // The whole rule (consumed sketches hidden, the open editor's own geometry
-  // forced back on screen, the planes drawn while a plane field is armed, and a
-  // consumed sketch the relation hint asks to draw) lives in visibleFeatureIds
-  // so it is tested without the page or the viewport.
-  const relationHints = usePartRelationHints()
+  // forced back on screen, and the planes drawn while a plane field is armed)
+  // lives in visibleFeatureIds so it is tested without the page or the viewport.
   const visibleFeaturesWithEdit = useMemo(
     () => visibleFeatureIds(features, {
       editingFeatureId,
       forcedVisible: editForcedVisible,
       planePickArmed: planeSelectionFeatureId !== null,
-      hinted: relationHints.viewport,
     }),
-    [features, editForcedVisible, editingFeatureId, planeSelectionFeatureId, relationHints]
+    [features, editForcedVisible, editingFeatureId, planeSelectionFeatureId]
   )
 
   const effectiveVisibleParts = useMemo(

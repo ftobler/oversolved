@@ -38,8 +38,10 @@ export default function HelixCurve({
   // one here.
   const hovered = useSketchEditorStore(s => s.hoveredSelectionId === selectionId)
   const selected = useSketchEditorStore(s => s.normalSelection.has(selectionId))
-  // A selected sweep draws its helix path in the hint colour, the same as the
-  // profile sketch lines; the sketch-class helix would otherwise stay grey.
+  // The consumed-sketch relation is tree-only, so a selected sweep does not
+  // put its helix path's feature id in the viewport hint set; the curve stays
+  // the ordinary reference colour. The read keeps any viewport-targeting rule
+  // reaching the curve the same way as a sketch line.
   const hinted = useHintedFeatureIds().has(featureId)
   const selectedColor = useMarkColor(usePartSelectionColor())
 

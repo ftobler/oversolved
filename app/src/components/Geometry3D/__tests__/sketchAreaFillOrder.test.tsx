@@ -198,7 +198,7 @@ describe('sketch area layering under interaction states', () => {
     expect(selected?.renderOrder).toBe(10)
   })
 
-  it('a hinted line above the fill is transparent too', async () => {
+  it('a selected consumer does not add a hint line above the fill', async () => {
     usePartEditorStore.setState({
       features: [
         { id: 'sk1', kind: 'sketch' },
@@ -209,9 +209,7 @@ describe('sketch area layering under interaction states', () => {
     useEditorState.setState({ normalSelection: new Set(['@ex1']) })
     await mountScene({ isEditing: false })
 
-    const hinted = captured.lines.find(l => l.color === '#4fc3f7')
-    expect(hinted?.transparent).toBe(true)
-    expect(hinted?.renderOrder).toBe(10)
+    expect(captured.lines.find(l => l.color === '#4fc3f7')).toBeUndefined()
   })
 
   it('a dashed construction line takes the same pass as a solid one', async () => {

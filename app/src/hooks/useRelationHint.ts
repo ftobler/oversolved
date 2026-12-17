@@ -117,8 +117,9 @@ export function usePartRelationHints(): RelationHints {
   )
 }
 
-/** The creator half only: the feature/sketch ids the bodies and sketch lines
- *  read. Shared reference with the tree's computation. */
+/** The viewport hint ids the bodies and sketch lines read. The consumed-sketch
+ *  relation is tree-only, so this holds only creator feature ids. Shared
+ *  reference with the tree's computation. */
 export function useHintedFeatureIds(): ReadonlySet<string> {
   return usePartRelationHints().viewport
 }

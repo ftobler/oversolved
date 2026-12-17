@@ -99,19 +99,6 @@ describe('visibleFeatureIds', () => {
     expect(visibleFeatureIds(features, { planePickArmed: false }).has('Front')).toBe(true)
   })
 
-  // Selecting a consuming feature draws its sketch for the length of that
-  // selection: the hint yields the consumption hide without writing the doc.
-  it('draws a consumed sketch while the relation hint names it', () => {
-    const features = [sketch('sk1'), extrude('ex1', [area('sk1')])]
-    expect(visibleFeatureIds(features, { hinted: ['sk1'] }).has('sk1')).toBe(true)
-    expect(visibleFeatureIds(features, { hinted: ['ex1'] }).has('sk1')).toBe(false)
-  })
-
-  it('an explicit eye hide outranks the hint', () => {
-    const features = [sketch('sk1', { visible: false }), extrude('ex1', [area('sk1')])]
-    expect(visibleFeatureIds(features, { hinted: ['sk1'] }).has('sk1')).toBe(false)
-  })
-
   it('a stale visible flag on a solid is inert', () => {
     const features: PartFeature[] = [
       sketch('sk1'),
@@ -120,7 +107,7 @@ describe('visibleFeatureIds', () => {
     // The id stays in the set: a body-producing feature is build history, and
     // its flag no longer hides anything (the 2026-11-08 every-kind eye is gone).
     expect(docVisibleFeatureIds(features).has('ex1')).toBe(true)
-    expect(visibleFeatureIds(features, { hinted: ['ex1'] }).has('ex1')).toBe(true)
+    expect(visibleFeatureIds(features).has('ex1')).toBe(true)
   })
 
   it('honours the flag only on a feature that owns an overlay', () => {
@@ -182,7 +169,6 @@ describe('suppression is a hard skip', () => {
     ]
     expect(visibleFeatureIds(features, { forcedVisible: ['sk1'] }).has('sk1')).toBe(false)
     expect(visibleFeatureIds(features, { editingFeatureId: 'ex1' }).has('sk1')).toBe(false)
-    expect(visibleFeatureIds(features, { hinted: ['sk1'] }).has('sk1')).toBe(false)
   })
 
   it('draws the sketch again once suppression is lifted', () => {
