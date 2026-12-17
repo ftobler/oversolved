@@ -36,7 +36,7 @@ import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
 import type { ScriptRunOutcome, ScriptStep } from '@/drive/scriptRunner'
 import { createHeadlessAssembly, type AssemblyScriptStep, type InjectedBundle } from '@/drive/headlessAssembly'
 import { assemblySelectionResolved } from '@/utils/assemblyMeasurements'
-import { buildEntityMateRefs, toEntityFacts } from '@/utils/assemblyBodies'
+import { buildEntityMateRefs, buildEntityRevealRefs, toEntityFacts } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
 import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveAssembly'
 import {
@@ -933,6 +933,7 @@ export async function measureAssemblyBetweenHeadless(
     shapeFacts: toEntityFacts(response.bodies),
     anchors: buildAnchorTable(response.anchors),
     entityMateRefs: buildEntityMateRefs(response.bodies, response.anchorDescriptors),
+    entityRevealRefs: buildEntityRevealRefs(response.bodies, response.anchorDescriptors),
   })
   if (readout !== null) {
     const extra = (readout.extra ?? []).map((row) => ({ kind: row.kind, value: row.value, label: row.label }))

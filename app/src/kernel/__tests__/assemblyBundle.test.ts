@@ -73,6 +73,15 @@ describe('buildAssemblyBundle', () => {
     expect(bundle.bodies[1]).not.toHaveProperty('color')
   })
 
+  it('carries each leaf body\'s edge end-vertex indices into the composite', () => {
+    const payload = childPayload()
+    const edgeVertices: [number, number][] = [[1, 2]]
+    payload.bodies.left = [{ ...mesh(10), edgeVertices }]
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies[0].edgeVertices).toEqual(edgeVertices)
+    expect(bundle.bodies[1].edgeVertices).toBeUndefined()
+  })
+
   it('keeps a leaf body\'s thread faces untransformed: they are already in the composite frame', () => {
     const payload = childPayload()
     const threads = [{ face: 2, center: [10, 0, 4] as [number, number, number], axis: [0, 0, -1] as [number, number, number], length: 6, pitch: 1 }]

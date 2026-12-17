@@ -2,11 +2,11 @@
 //
 // Anchor counts are high: a cube carries 54 across its 6 faces once its edges
 // and corners are counted, so anchors are never all-rendered. Nothing is drawn
-// by default; hovering an entity reveals exactly the anchors that entity offers
-// as mate references, which is the same set the Stage 7 pick would cycle.
-// Holding Ctrl latches that drawn set in place so the cursor can travel to one
-// orb and click it, which is how a shared corner is disambiguated without
-// cycling through all seven of its entities.
+// by default; hovering an entity reveals every reference it offers around it
+// (the reveal table: a face's own anchor plus its boundary edges and corners, an
+// edge's own anchors plus its ends), which is a superset of the pixel's own-ref
+// candidates. Holding Ctrl latches that drawn set in place so the cursor can
+// travel to one orb and click it, and what is drawn can be clicked.
 //
 // Pure: no three.js, no store, no ID buffer. It maps resolver-ordered entity
 // hits to positioned anchor balls through the anchor table the solve shipped.
@@ -14,7 +14,10 @@
 import type { AnchorPose } from '@/kernel/partBundle'
 import { anchorIdByDescriptor } from '@/kernel/partBundle'
 import type { MateAnchorDescriptor, MateRef } from '@/types/cad'
-import { resolveCandidates, type EntityMateRefs } from '@/utils/anchorCandidates'
+import {
+  resolveRevealCandidates,
+  type EntityMateRefs,
+} from '@/utils/anchorCandidates'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import { cross, dot, normalize } from '@/utils/gizmoMath'
 import type { Vec3 } from '@/utils/transform3d'
@@ -190,6 +193,11 @@ export function mergeAnchorGizmos(
  * The anchor balls to draw for the entities under the cursor. An empty hit list
  * draws nothing, which is the default state: anchors appear only on hover.
  *
+ * `revealRefs` expands the FIRST hit's entity only (a face's boundary, an
+ * edge's ends); every other hit contributes its own refs as a plain pick
+ * would, so a corner pixel does not pull in three faces' boundaries. Omitting
+ * it keeps the old own-refs behavior.
+ *
  * A candidate whose anchor is missing from the table is dropped rather than
  * drawn at the origin. It can only come from a table and an index that
  * disagree, and a gizmo floating at (0,0,0) would invite a pick the solver
@@ -203,9 +211,10 @@ export function resolveAnchorGizmos(
   basisByPart?: Readonly<Record<string, readonly Vec3[]>>,
   descriptors?: Readonly<AnchorDescriptorTable>,
   aimedSlot?: 'a' | 'b',
+  revealRefs?: Readonly<EntityMateRefs>,
 ): AnchorGizmo[] {
   const out: AnchorGizmo[] = []
-  for (const ref of resolveCandidates(hits, entityMateRefs)) {
+  for (const ref of resolveRevealCandidates(hits, entityMateRefs, revealRefs)) {
     const anchor = lookupAnchor(table, ref, descriptors)
     if (!anchor) continue
     out.push({

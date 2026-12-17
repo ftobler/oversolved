@@ -88,6 +88,17 @@ describe('assemblyStore Ctrl hover latch', () => {
     expect(getState().hoveredOrbKey).toBeNull()
   })
 
+  it('setSolveResult replaces entityRevealRefs together with entityMateRefs', () => {
+    const reveal: EntityMateRefs = {
+      [FACE]: [{ part: PART, anchor: 'a_v' }, { part: PART, anchor: 'a_f' }],
+    }
+    getState().setSolveResult({ ...SOLVE_RESULT, entityRevealRefs: reveal })
+    expect(getState().entityMateRefs).toBe(ENTITY_MATE_REFS)
+    expect(getState().entityRevealRefs).toBe(reveal)
+    getState().setSolveResult(SOLVE_RESULT)
+    expect(getState().entityRevealRefs).toEqual({})
+  })
+
   it('unlatching clears the hovered orb highlight', () => {
     getState().setHoverHits(CORNER_HITS, false)
     getState().setHoverLatch(true)
@@ -114,6 +125,27 @@ describe('assemblyStore pickOrb', () => {
     unsubscribe()
     expect(getState().pickIndex).toBe(1)
     expect(listener).not.toHaveBeenCalled()
+  })
+
+  it('pickOrb on a corner orb of a revealed face aims it with the drawn set as candidates', () => {
+    getState().setSolveResult({
+      ...SOLVE_RESULT,
+      entityRevealRefs: {
+        [FACE]: [
+          { part: PART, anchor: 'a_v' },
+          { part: PART, anchor: 'a_e' },
+          { part: PART, anchor: 'a_f' },
+        ],
+      },
+    })
+    getState().setHoverHits([{ entityKey: FACE }], false)
+    getState().setHoverLatch(true)
+
+    getState().pickOrb(`${PART}|a_v`)
+
+    expect(getState().pickCandidates.map(c => c.anchor)).toEqual(['a_v', 'a_e', 'a_f'])
+    expect(getState().pickIndex).toBe(0)
+    expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_v' })
   })
 
   it('a click off the latched set with no live anchor is a no-op', () => {

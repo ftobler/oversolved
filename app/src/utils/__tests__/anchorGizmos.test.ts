@@ -1,7 +1,7 @@
 // Stage 7.5's hover gate, tested without a viewport: entity hits in, positioned
 // triads out. The rule under test is that nothing is drawn unless the cursor
-// resolves an entity, and that what IS drawn is exactly the candidate set the
-// Stage 7 pick would cycle.
+// resolves an entity, and that the reveal table expands the first hit's entity
+// only while the other hits contribute their own refs.
 
 import { describe, it, expect } from 'vitest'
 import {
@@ -185,6 +185,93 @@ describe('resolveAnchorGizmos', () => {
     const gizmos = resolveAnchorGizmos([{ entityKey: key }], refs, TABLE)
     expect(gizmos).toHaveLength(1)
     expect(gizmos[0].axes[0]).toEqual([0, 1, 0])
+  })
+
+  it('expands the reveal for the first hit only and keeps other hits on their own refs', () => {
+    const edge = assemblyEntityKey(PART, 0, 'edge', 0)
+    const refs: EntityMateRefs = {
+      [FACE]: [{ part: PART, anchor: 'a_f' }],
+      [edge]: [{ part: PART, anchor: 'a_e' }],
+    }
+    const reveal: EntityMateRefs = {
+      [FACE]: [{ part: PART, anchor: 'a_f' }, { part: PART, anchor: 'a_b' }],
+      [edge]: [{ part: PART, anchor: 'a_e' }, { part: PART, anchor: 'a_unrevealed' }],
+    }
+    const table = buildAnchorTable({
+      [PART]: {
+        a_f: { kind: 'plane', point: [1, 0, 0], axis: [0, 1, 0] },
+        a_b: { kind: 'line', point: [2, 0, 0], axis: [1, 0, 0] },
+        a_e: { kind: 'line', point: [3, 1, 0], axis: [1, 0, 0] },
+        a_unrevealed: { kind: 'point', point: [4, 1, 0], axis: [0, 0, 1] },
+      },
+    })
+    const gizmos = resolveAnchorGizmos(
+      [{ entityKey: FACE }, { entityKey: edge }], refs, table,
+      null, undefined, undefined, undefined, reveal,
+    )
+    expect(gizmos.map(g => g.key)).toEqual([`${PART}|a_f`, `${PART}|a_b`, `${PART}|a_e`])
+  })
+
+  it('a corner pixel with 3 face hits draws one face boundary plus the other hits own orbs', () => {
+    const FACE_B = assemblyEntityKey(PART, 0, 'face', 2)
+    const FACE_C = assemblyEntityKey(PART, 0, 'face', 3)
+    const refs: EntityMateRefs = {
+      [FACE]: [{ part: PART, anchor: 'a_f' }],
+      [FACE_B]: [{ part: PART, anchor: 'a_fb' }],
+      [FACE_C]: [{ part: PART, anchor: 'a_fc' }],
+    }
+    const reveal: EntityMateRefs = {
+      [FACE]: [
+        { part: PART, anchor: 'a_f' },
+        { part: PART, anchor: 'a_edge' },
+        { part: PART, anchor: 'a_corner' },
+      ],
+      [FACE_B]: [{ part: PART, anchor: 'a_fb' }, { part: PART, anchor: 'a_b_extra' }],
+      [FACE_C]: [{ part: PART, anchor: 'a_fc' }, { part: PART, anchor: 'a_c_extra' }],
+    }
+    const table = buildAnchorTable({
+      [PART]: {
+        a_f: { kind: 'plane', point: [1, 0, 0], axis: [0, 1, 0] },
+        a_edge: { kind: 'line', point: [2, 0, 0], axis: [1, 0, 0] },
+        a_corner: { kind: 'point', point: [3, 0, 0], axis: [0, 0, 1] },
+        a_fb: { kind: 'plane', point: [4, 0, 0], axis: [0, 1, 0] },
+        a_fc: { kind: 'plane', point: [5, 0, 0], axis: [0, 1, 0] },
+        a_b_extra: { kind: 'line', point: [6, 0, 0], axis: [1, 0, 0] },
+        a_c_extra: { kind: 'point', point: [7, 0, 0], axis: [0, 0, 1] },
+      },
+    })
+    const gizmos = resolveAnchorGizmos(
+      [{ entityKey: FACE }, { entityKey: FACE_B }, { entityKey: FACE_C }],
+      refs, table, null, undefined, undefined, undefined, reveal,
+    )
+    expect(gizmos.map(g => g.key)).toEqual([
+      `${PART}|a_f`, `${PART}|a_edge`, `${PART}|a_corner`, `${PART}|a_fb`, `${PART}|a_fc`,
+    ])
+    expect(new Set(gizmos.map(g => g.key)).size).toBe(gizmos.length)
+  })
+
+  it('a 9-ref box face reveal draws 9 orbs with unique keys', () => {
+    const anchors: string[] = []
+    const tableAnchors: AnchorTable = buildAnchorTable({ [PART]: {} })
+    for (let i = 0; i < 9; i++) {
+      const anchor = `a${i}`
+      anchors.push(anchor)
+      tableAnchors[PART][anchor] = {
+        kind: i === 0 ? 'plane' : i < 5 ? 'line' : 'point',
+        point: [i, 0, 0],
+        axis: i === 0 ? [0, 1, 0] : [1, 0, 0],
+      }
+    }
+    const refs: EntityMateRefs = { [FACE]: [{ part: PART, anchor: 'a0' }] }
+    const reveal: EntityMateRefs = {
+      [FACE]: anchors.map(anchor => ({ part: PART, anchor })),
+    }
+    const gizmos = resolveAnchorGizmos(
+      [{ entityKey: FACE }], refs, tableAnchors,
+      null, undefined, undefined, undefined, reveal,
+    )
+    expect(gizmos).toHaveLength(9)
+    expect(new Set(gizmos.map(g => g.key)).size).toBe(9)
   })
 
   it('keys gizmos per reference so two instances of one part do not collide', () => {

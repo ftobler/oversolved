@@ -224,6 +224,23 @@ describe('toPartMesh', () => {
     expect(result.edges).toEqual([])
   })
 
+  it('carries the edge end vertices and owns its copy of them', () => {
+    const part: PartResult = {
+      id: 'body_ev', created_by: 'ex1', modified_by: [],
+      mesh: { vertices: [], faces: [] },
+      edges: [
+        { kind: 'line', start: [0, 0, 0], end: [10, 0, 0] },
+        { kind: 'circle', center: [0, 0, 0], radius: 5, axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: 2 * Math.PI },
+      ],
+      edge_queries: ['?e0', '?e1'],
+      edge_vertices: [[0, 1], [2, 2]],
+    }
+    const result = toPartMesh(part)
+    expect(result.edgeVertices).toEqual([[0, 1], [2, 2]])
+    part.edge_vertices![0][0] = 9
+    expect(result.edgeVertices).toEqual([[0, 1], [2, 2]])
+  })
+
   it('carries the sparse hidden lists and owns its copy of each', () => {
     const part: PartResult = {
       id: 'body_seam',
@@ -841,6 +858,35 @@ describe('extractBodyAnchors', () => {
     expect(vertexAnchors[0].geom_hash).toBe('@u|ccc1112223334445')
   })
 
+  it('emits an arc centre anchor then its mid-sweep point anchor, and none for a full circle midpoint', () => {
+    const arcQuery = makeQuery([`@u|e:arc`, `@${EX_FEATURE}`], 'edge')
+    const circleQuery = makeQuery([`@u|e:circle`, `@${EX_FEATURE}`], 'edge')
+    const part: PartResult = {
+      id: 'b1', created_by: EX_FEATURE, modified_by: [],
+      edges: [
+        { kind: 'arc', center: [0, 0, 0], radius: 5, axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: Math.PI / 2 },
+        { kind: 'circle', center: [0, 0, 0], radius: 5, axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: Math.PI * 2 },
+      ],
+      edge_queries: [arcQuery, circleQuery],
+    }
+    const { anchors, entityAnchors } = extractPartAnchors(part, mintFactory())
+    expect(entityAnchors.edges[0]).toHaveLength(2)
+    expect(entityAnchors.edges[1]).toHaveLength(1)
+    const [centreId, midpointId] = entityAnchors.edges[0]
+    expect(anchors[centreId].kind).toBe('circle')
+    expect(anchors[midpointId].kind).toBe('point')
+    expect(anchors[centreId].geom_hash).toBe('@u|e:arc')
+    expect(anchors[midpointId].geom_hash).toBe('@u|e:arc')
+    expect(centreId).not.toBe(midpointId)
+    // Mid-sweep of 0..90 deg is 45 deg on the circle.
+    expect(anchors[midpointId].point[0]).toBeCloseTo(5 * Math.cos(Math.PI / 4), 9)
+    expect(anchors[midpointId].point[1]).toBeCloseTo(5 * Math.sin(Math.PI / 4), 9)
+    expect(anchors[midpointId].point[2]).toBeCloseTo(0, 9)
+    expect(anchors[midpointId].axis).toEqual([0, 0, 1])
+    // The full circle keeps only its centre anchor.
+    expect(anchors[entityAnchors.edges[1][0]].kind).toBe('circle')
+  })
+
   it('emits no anchor for a primitive whose query carries no @u| uuid', () => {
     const part: PartResult = {
       id: 'b1', created_by: EX_FEATURE, modified_by: [],
@@ -947,6 +993,21 @@ describe('anchorByDescriptor', () => {
   it('tier 1: returns the anchor matching geom_hash and kind', () => {
     const anchors = { idA: anchor('plane', '@gdf|a', 'feat1', [0, 0, 0]) }
     expect(anchorByDescriptor(anchors, descriptor({ geom_hash: '@gdf|a' }))).toBe(anchors.idA)
+  })
+
+  it('tier 1 is kind-aware: a shared geom_hash keeps an arc centre and midpoint apart', () => {
+    const anchors = {
+      centre: anchor('circle', '@u|arc', 'feat1', [0, 0, 0]),
+      midpoint: anchor('point', '@u|arc', 'feat1', [3, 4, 0]),
+    }
+    const centreDesc = descriptor({ geom_hash: '@u|arc', kind: 'circle', point: [0, 0, 0] })
+    const midpointDesc = descriptor({ geom_hash: '@u|arc', kind: 'point', point: [3, 4, 0] })
+    expect(anchorByDescriptor(anchors, centreDesc)).toBe(anchors.centre)
+    expect(anchorByDescriptor(anchors, midpointDesc)).toBe(anchors.midpoint)
+    // A descriptor naming a kind the bundle does not carry does not fall back
+    // to the same geom_hash of another kind (a gone @u| identity refuses).
+    const noPoint = { centre: anchors.centre }
+    expect(anchorByDescriptor(noPoint, midpointDesc)).toBeUndefined()
   })
 
   it('tier 2: a moved positional geom_hash re-finds the element by created_by + kind', () => {

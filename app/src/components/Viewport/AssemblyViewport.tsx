@@ -165,6 +165,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const pickGeometry = useAssemblyStore(s => s.pickGeometry)
   const pickGeometryPose = useAssemblyStore(s => s.pickGeometryPose)
   const entityMateRefs = useAssemblyStore(s => s.entityMateRefs)
+  const entityRevealRefs = useAssemblyStore(s => s.entityRevealRefs)
   const anchors = useAssemblyStore(s => s.anchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
   const hoverHits = useAssemblyStore(s => s.hoverHits)
@@ -351,13 +352,15 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // the hover gate. The aimed candidate is highlighted only while it is still
   // under the cursor; moving away leaves the pick standing but undrawn.
   // The armed slot tags every candidate so its dot already wears the colour the
-  // click will commit: A's editing pink or B's violet-blue.
+  // click will commit: A's editing pink or B's violet-blue. The reveal table
+  // expands the first hovered entity's orbs to its boundary and corners.
   const aimedSlot = activeMateField?.field === 'ref_b' ? 'b' : activeMateField?.field === 'ref_a' ? 'a' : undefined
   const gizmos = useMemo(
     () => resolveAnchorGizmos(
       hoverHits, entityMateRefs, anchors, pickCandidates[pickIndex] ?? null, partBases, anchorDescriptors, aimedSlot,
+      entityRevealRefs,
     ),
-    [hoverHits, entityMateRefs, anchors, pickCandidates, pickIndex, partBases, anchorDescriptors, aimedSlot],
+    [hoverHits, entityMateRefs, entityRevealRefs, anchors, pickCandidates, pickIndex, partBases, anchorDescriptors, aimedSlot],
   )
 
   // A mate whose editor is open keeps both of its references on screen in every
@@ -810,12 +813,13 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     }
     // Ctrl+click aims a mate reference instead of grabbing the part (AssemblyPartMesh
     // declines the grab for the same modifier), and so does a plain click while a
-    // mate chip is armed. While Ctrl holds the hover latch, clicking a drawn orb
-    // aims exactly that reference with no readback; elsewhere the pixel decides,
-    // and landing on the set's pixel advances the cycle.
+    // mate chip is armed. A drawn orb under the cursor wins for both: while Ctrl
+    // holds the hover latch and on a plain armed-chip click (latched or not), with
+    // no readback. Off every orb the pixel decides, and landing on the set's pixel
+    // advances the cycle.
     if (e.button === 0 && (e.ctrlKey || aiming)) {
       const store = useAssemblyStore.getState()
-      if (e.ctrlKey && store.hoverLatched) {
+      if (store.hoverLatched || aiming) {
         const css = cssCursorFromPointer(e)
         const orb = css ? orbAtCursor(orbs, toScreen, css, ANCHOR_GIZMO_PX) : null
         if (orb) {

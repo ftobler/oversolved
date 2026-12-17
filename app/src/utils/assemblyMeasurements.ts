@@ -63,6 +63,10 @@ export interface AssemblyMeasureAsk {
 
 export interface AssemblyMeasureContext {
   entityMateRefs: Readonly<EntityMateRefs>
+  // The hover reveal table the solve built beside entityMateRefs. Measurement
+  // reads an entity's own refs only; the headless solve carries the reveal
+  // alongside so both pick tables stay parts of one solve payload.
+  entityRevealRefs?: Readonly<EntityMateRefs>
   anchors: Readonly<AnchorTable>
   // Solved body facts, keyed by `handle:body_i`.
   shapeFacts?: Readonly<Record<string, AssemblyEntityFacts>> | null

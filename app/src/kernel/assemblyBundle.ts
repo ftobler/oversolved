@@ -137,6 +137,7 @@ export function buildAssemblyBundle(
             faceIdsPerTriangle: mesh.faceIdsPerTriangle,
           },
           edges: mesh.edges ?? [],
+          edgeVertices: mesh.edgeVertices,
           hiddenEdges: mesh.hiddenEdges,
           hiddenVertices: mesh.hiddenVertices,
           // A nested composite already carries its own inner path; prefix it

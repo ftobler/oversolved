@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { EdgeCurve, EntityAnchorIndex } from '@/kernel/partBundle'
 import type { MateAnchorDescriptor } from '@/types/cad'
-import { toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces, assemblyPartId, buildEntityMateRefs } from '@/utils/assemblyBodies'
+import {
+  toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces, assemblyPartId,
+  buildEntityMateRefs, buildEntityRevealRefs,
+} from '@/utils/assemblyBodies'
 import { assemblyBuiltinEntityKey, assemblyEntityKey } from '@/utils/anchorCandidates'
 import { ASSEMBLY_HANDLE, ASSEMBLY_ORIGIN_ID, ASSEMBLY_TOP_ID } from '@/utils/assemblyBuiltins'
 import { getPartsToRender } from '@/components/Viewport/partUtils'
@@ -215,5 +218,92 @@ describe('buildEntityMateRefs', () => {
       { h1: {} },
     )
     expect(refs[assemblyEntityKey('h1', 0, 'face', 0)]).toEqual([{ part: 'h1', anchor: 'f0' }])
+  })
+})
+
+describe('buildEntityRevealRefs', () => {
+  // One box face owning f0, boundary edges 0..3 in walk order, and four
+  // corner vertices 0..3 reached through each edge's two ends.
+  const boxFace = () => ({
+    ...mesh(0),
+    entityAnchors: {
+      faces: [['f0']],
+      edges: [['e0'], ['e1'], ['e2'], ['e3']],
+      vertices: [['v0'], ['v1'], ['v2'], ['v3']],
+    },
+    faces: [{ centroid: [0, 0, 0] as [number, number, number], face_edges: [0, 1, 2, 3] }],
+    edgeVertices: [[0, 1], [1, 2], [2, 3], [3, 0]] as [number, number][],
+  })
+
+  it('a box face reveals its own ref, then 4 edge refs, then 4 corner refs with no duplicates', () => {
+    const refs = buildEntityRevealRefs({ h1: [boxFace()] })
+    const faceRefs = refs[assemblyEntityKey('h1', 0, 'face', 0)]
+    expect(faceRefs.map(r => r.anchor)).toEqual([
+      'f0', 'e0', 'e1', 'e2', 'e3', 'v0', 'v1', 'v2', 'v3',
+    ])
+    expect(new Set(faceRefs.map(r => r.anchor)).size).toBe(faceRefs.length)
+  })
+
+  it('appears once when the walk visits an edge twice and two edges share a vertex', () => {
+    const part = boxFace()
+    part.faces[0].face_edges = [0, 0, 1]
+    const refs = buildEntityRevealRefs({ h1: [part] })
+    expect(refs[assemblyEntityKey('h1', 0, 'face', 0)].map(r => r.anchor)).toEqual([
+      'f0', 'e0', 'e1', 'v0', 'v1', 'v2',
+    ])
+  })
+
+  it('an edge reveals its own refs then its two vertices, and a vertex reveals 1', () => {
+    const refs = buildEntityRevealRefs({ h1: [boxFace()] })
+    expect(refs[assemblyEntityKey('h1', 0, 'edge', 1)].map(r => r.anchor)).toEqual(['e1', 'v1', 'v2'])
+    expect(refs[assemblyEntityKey('h1', 0, 'vertex', 2)].map(r => r.anchor)).toEqual(['v2'])
+  })
+
+  it('reveals an arc edge centre then midpoint before its ends', () => {
+    const part = boxFace()
+    part.entityAnchors.edges[0] = ['e0c', 'e0m']
+    const refs = buildEntityRevealRefs({ h1: [part] })
+    expect(refs[assemblyEntityKey('h1', 0, 'edge', 0)].map(r => r.anchor)).toEqual([
+      'e0c', 'e0m', 'v0', 'v1',
+    ])
+  })
+
+  it('skips a hidden seam edge and its vertices, and an anchor-less spline edge', () => {
+    const part = { ...boxFace(), hiddenEdges: [4], hiddenVertices: [4] }
+    part.entityAnchors.edges.push(['e4'], [])
+    part.entityAnchors.vertices.push(['v4'], ['v5'], [], [])
+    part.faces[0].face_edges.push(4, 5)
+    part.edgeVertices.push([4, 5], [6, 7])
+    const refs = buildEntityRevealRefs({ h1: [part] })
+    expect(refs[assemblyEntityKey('h1', 0, 'edge', 4)]).toBeUndefined()
+    expect(refs[assemblyEntityKey('h1', 0, 'edge', 5)]).toBeUndefined()
+    expect(refs[assemblyEntityKey('h1', 0, 'vertex', 4)]).toBeUndefined()
+    const faceAnchors = refs[assemblyEntityKey('h1', 0, 'face', 0)].map(r => r.anchor)
+    expect(faceAnchors).not.toContain('e4')
+    expect(faceAnchors).not.toContain('v4')
+    expect(faceAnchors).not.toContain('v5')
+  })
+
+  it('a bundle without edgeVertices reveals the face and its edges only', () => {
+    const part = { ...boxFace(), edgeVertices: undefined }
+    const refs = buildEntityRevealRefs({ h1: [part] })
+    expect(refs[assemblyEntityKey('h1', 0, 'face', 0)].map(r => r.anchor)).toEqual([
+      'f0', 'e0', 'e1', 'e2', 'e3',
+    ])
+    expect(refs[assemblyEntityKey('h1', 0, 'edge', 1)].map(r => r.anchor)).toEqual(['e1'])
+  })
+
+  it('stamps descriptors onto reveal refs, and leaves entityMateRefs to own refs only', () => {
+    const descriptor: MateAnchorDescriptor = {
+      geom_hash: '@u|e1', kind: 'line', created_by: 'f1', point: [0, 0, 0],
+    }
+    const parts = { h1: [boxFace()] }
+    const reveal = buildEntityRevealRefs(parts, { h1: { e1: descriptor } })
+    expect(reveal[assemblyEntityKey('h1', 0, 'face', 0)]
+      .find(r => r.anchor === 'e1')?.anchor_descriptor).toBe(descriptor)
+
+    const mate = buildEntityMateRefs(parts)
+    expect(mate[assemblyEntityKey('h1', 0, 'face', 0)]).toEqual([{ part: 'h1', anchor: 'f0' }])
+    expect(mate[assemblyEntityKey('h1', 0, 'edge', 1)]).toEqual([{ part: 'h1', anchor: 'e1' }])
   })
 })

@@ -555,6 +555,12 @@ interface SolidEdgesOptions {
 interface SolidEdgesResult {
   edges: EdgeData[]
   edge_queries: string[]
+  // Indices into the body's `vertices` array of each edge's first and last
+  // vertex, aligned with `edges`. Taken from the same canonical vertex order
+  // solidToVertices numbers, topologically rather than by coordinates. A closed
+  // edge names its one vertex twice; a degenerated edge is already dropped so
+  // the arrays stay aligned.
+  edge_vertices: [number, number][]
   // The construction UUID minted into edge_queries[i] (null where none), for
   // the registrar; same contract as TessMesh.face_uuids.
   edge_uuids: (string | null)[]
@@ -782,6 +788,32 @@ export function renderEdgeRows(
 }
 
 /**
+ * The first and last vertex of one edge as indices into the canonical vertex
+ * order `solidToVertices` numbers. A closed edge has one distinct vertex and
+ * reports it twice; an edge with no vertex at all reports [-1, -1] so the
+ * positional array still stays aligned.
+ */
+function edgeEndVertexIndices(
+  oc: OccModule,
+  scope: DisposeScope,
+  edge: OccShape,
+  vertexIndex: SubShapeIndexMap,
+): [number, number] {
+  const E = oc.TopAbs_ShapeEnum
+  const exp = scope.track(new oc.TopExp_Explorer_2(edge, E.TopAbs_VERTEX, E.TopAbs_SHAPE))
+  const seen = new SubShapeDedup()
+  const ends: number[] = []
+  for (; exp.More(); exp.Next()) {
+    const v = scope.track(oc.TopoDS.Vertex_1(scope.track(exp.Current()))) as OccSubShape
+    if (!seen.add(v)) continue
+    const at = vertexIndex.get(v)
+    if (at >= 0) ends.push(at)
+  }
+  if (ends.length === 0) return [-1, -1]
+  return [ends[0], ends[ends.length - 1]]
+}
+
+/**
  * Unique edge geometry of a solid, sorted into deterministic indices, plus the
  * per-edge ancestry `edge_queries`, ALWAYS one per edge. A real query is built
  * only when `createdBy` is set; the rest are '' placeholders that keep the
@@ -801,6 +833,9 @@ export function solidToEdges(
     const canon = canonicalEdges(oc, scope, solid)
     assertAligned(canon.length, opts.edgeUuids, `${opts.partId ?? 'solid'} edges`)
     const edges = raw.map((r) => r.ed)
+    const vertexIndex = canonicalIndex(canonicalVertices(oc, scope, solid))
+    const edgeVertices = raw.map((r) =>
+      edgeEndVertexIndices(oc, scope, canon[r.canon] as OccShape, vertexIndex))
     const edge_uuids = raw.map((r) => opts.edgeUuids?.[r.canon] ?? null)
     const edge_queries: string[] = []
     const edge_created_by: string[] = []
@@ -869,7 +904,7 @@ export function solidToEdges(
     // placeholder: it carries no descriptor and no ancestry, so an edge with no
     // query is skipped rather than silently taking a neighbour's identity.
     while (edge_queries.length < edges.length) edge_queries.push('')
-    return { edges, edge_queries, edge_uuids, edge_created_by }
+    return { edges, edge_queries, edge_vertices: edgeVertices, edge_uuids, edge_created_by }
   } finally {
     scope.dispose()
   }
