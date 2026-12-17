@@ -1,5 +1,7 @@
 import math
 
+import cairo
+
 from icon_cairo import icon, px, stroke
 
 from .helpers import (
@@ -93,16 +95,16 @@ def feature_variable(ctx):
     stroke(ctx, 1.5)
 
     # ( and ): two arcs facing each other.
-    ctx.arc(0.78, 0.57, 0.34, math.radians(147), math.radians(213))
+    ctx.arc(0.795, 0.57, 0.4, math.radians(147), math.radians(213))
     ctx.new_sub_path()
-    ctx.arc(0.58, 0.57, 0.34, math.radians(-33), math.radians(33))
+    ctx.arc(0.565, 0.57, 0.4, math.radians(-33), math.radians(33))
     stroke(ctx, 1.5)
 
-    # x between them, small enough to leave air inside the parentheses.
-    ctx.move_to(0.61, 0.5)
-    ctx.line_to(0.75, 0.66)
-    ctx.move_to(0.75, 0.5)
-    ctx.line_to(0.61, 0.66)
+    # x between them, filling the parentheses but clear of their ends.
+    ctx.move_to(0.56, 0.45)
+    ctx.line_to(0.8, 0.69)
+    ctx.move_to(0.8, 0.45)
+    ctx.line_to(0.56, 0.69)
     stroke(ctx, 1.5)
 
 
@@ -274,10 +276,10 @@ def context_unsuppress(ctx):
 def feature_delete_body(ctx):
     """Icon for Delete Part: the part box with the delete badge on it.
 
-    The box is smaller and up-left of the part icon's so the badge at the
-    bottom right keeps a clear gap from it.
+    The box stays as close to the part icon's as the badge allows, so the two
+    read as one object; it gives up only enough size to clear the badge.
     """
-    _part_cube(ctx, cx=0.4, cy=0.37, radius=0.26)
+    _part_cube(ctx, cx=0.43, cy=0.41, radius=0.27)
     _delete_badge(ctx)
 
 
@@ -339,17 +341,19 @@ def feature_shell(ctx):
     top, bottom = 0.18, 0.82
     wall = 0.16
 
-    # Outer box outline.
-    ctx.rectangle(left, top, right - left, bottom - top)
-    stroke(ctx, 2.0)
-
-    # The cavity walls, drawn without a top edge: the removed face leaves the
-    # box open at the top, so the walls run from the top rim down and across.
+    # The wall section as one closed outline: outside, across the rims, and the
+    # cavity inside. No edge spans the cavity, so the removed face reads open;
+    # one path keeps the rim corners joined.
     ctx.move_to(left + wall, top)
-    ctx.line_to(left + wall, bottom - wall)
-    ctx.line_to(right - wall, bottom - wall)
+    ctx.line_to(left, top)
+    ctx.line_to(left, bottom)
+    ctx.line_to(right, bottom)
+    ctx.line_to(right, top)
     ctx.line_to(right - wall, top)
-    stroke(ctx, 1.5)
+    ctx.line_to(right - wall, bottom - wall)
+    ctx.line_to(left + wall, bottom - wall)
+    ctx.close_path()
+    stroke(ctx, 2.0)
 
 
 @icon("app/src/assets/icons/feature-move-face.svg")
@@ -360,14 +364,22 @@ def feature_move_face(ctx):
     _face_quad_path(ctx)
     stroke(ctx, 2.0)
 
-    # The outward normal arrow.
+    # The outward normal arrow. It reaches well above the face's back edge
+    # (y 0.36 at x 0.5) so the head stands clear of the face at toolbar size.
     ctx.move_to(0.5, 0.53)
-    ctx.line_to(0.5, 0.16)
+    ctx.line_to(0.5, 0.08)
     stroke(ctx, 1.5)
-    ctx.move_to(0.44, 0.23)
-    ctx.line_to(0.5, 0.16)
-    ctx.line_to(0.56, 0.23)
+    # A narrow head with a mitred tip, so it comes to a point instead of the
+    # round join's blunt cap.
+    ctx.save()
+    ctx.set_line_join(cairo.LineJoin.MITER)
+    # The mitre point reaches about 0.05 past the path's tip, so the tip sits
+    # at 0.07 to keep the point inside the icon.
+    ctx.move_to(0.4, 0.21)
+    ctx.line_to(0.5, 0.07)
+    ctx.line_to(0.6, 0.21)
     stroke(ctx, 1.5)
+    ctx.restore()
 
     # The dashed outline of the moved position.
     ctx.set_dash([0.07, 0.05])
@@ -384,10 +396,11 @@ def feature_move_face(ctx):
 def feature_delete_face(ctx):
     """Icon for Delete Face: the Move Face face with the delete badge on it.
 
-    The face moves up and left so the badge at the bottom right keeps a clear
-    gap from it (one-colour masks merge shapes that touch).
+    The face sits where Move Face draws it, shifted left only as far as the
+    badge needs a clear gap (one-colour masks merge shapes that touch), so the
+    two read as the same face.
     """
-    _face_quad_path(ctx, -0.1, -0.16)
+    _face_quad_path(ctx, -0.08, -0.02)
     stroke(ctx, 2.0)
     _delete_badge(ctx)
 
@@ -438,82 +451,99 @@ def feature_mirror(ctx):
     size they turned into blobs crowding the axis, and the three shapes already
     read as a mirror, so they were left out.
     """
-    top, bottom, reach, inner, corner = 0.2, 0.8, 0.1, 0.4, 0.07
+    # Sized to the other toolbar icons' footprint (the part cube spans about
+    # 0.2 to 0.8), not the full grid.
+    top, bottom, reach, inner = 0.26, 0.74, 0.17, 0.41
 
     def bracket(sign):
-        # A rounded bracket open toward the axis: `sign` -1 draws the left one,
-        # +1 its mirror image on the right.
+        # A square-cornered bracket open toward the axis: `sign` -1 draws the
+        # left one, +1 its mirror image on the right.
         outer_x = 0.5 + sign * (0.5 - reach)
         inner_x = 0.5 + sign * (0.5 - inner)
         ctx.move_to(inner_x, top)
-        ctx.line_to(outer_x - sign * corner, top)
-        if sign < 0:
-            ctx.arc_negative(outer_x + corner, top + corner, corner, -math.pi / 2, math.pi)
-            ctx.line_to(outer_x, bottom - corner)
-            ctx.arc_negative(outer_x + corner, bottom - corner, corner, math.pi, math.pi / 2)
-        else:
-            ctx.arc(outer_x - corner, top + corner, corner, -math.pi / 2, 0)
-            ctx.line_to(outer_x, bottom - corner)
-            ctx.arc(outer_x - corner, bottom - corner, corner, 0, math.pi / 2)
+        ctx.line_to(outer_x, top)
+        ctx.line_to(outer_x, bottom)
         ctx.line_to(inner_x, bottom)
 
+    # Mitred joins keep the corners sharp; the default round join would round
+    # them off again.
+    ctx.save()
+    ctx.set_line_join(cairo.LineJoin.MITER)
     bracket(-1)
     stroke(ctx, 2.0)
 
-    ctx.set_dash([0.07, 0.05])
+    ctx.set_dash([0.06, 0.045])
     bracket(1)
     stroke(ctx, 1.5)
-    ctx.set_dash([])
+    ctx.restore()
 
-    _draw_dash_dot_line(ctx, 0.5, 0.08, 0.5, 0.92)
+    _draw_dash_dot_line(ctx, 0.5, 0.16, 0.5, 0.84, dash=0.11, gap=0.045)
 
 
 @icon("app/src/assets/icons/feature-split.svg")
 def feature_split(ctx):
-    """Icon for Split: the part box cut by a split plane wider than the box.
+    """Icon for Split: the part box with a split plane through it.
 
-    The upper piece is the whole part box; the plane runs through its bottom
-    face and past it on both sides; below the plane only the lower piece's
-    walls show. Both pieces are outlines, since a split keeps both sides. The
+    A split cuts the body in place, so the box stays one box: its vertical
+    edges break only for the plane's own line, and the plane runs out past the
+    box on both sides. Both halves are outlines, since a split keeps both. The
     plane is a thin solid line: dashes on all four edges turned to dots at
     toolbar size and fought the box's edges.
     """
-    cx, cy, r = 0.5, 0.29, 0.22
-    _part_cube(ctx, cx, cy, r)
-
-    # The plane through the box's bottom face: left, front, right corners, and
-    # its back edges run in behind the box, so they stop short of its corners.
-    plane_y = cy + r / 2  # the bottom-left and bottom-right corners' height
-    half = 0.42
-    left = (cx - half, plane_y + (half - r) / 2)
-    front = (cx, plane_y + half / 2 + (half - r) / 2)
-    right = (cx + half, plane_y + (half - r) / 2)
+    # The part icon's box drawn taller than a cube, so both halves keep edges
+    # long enough to read: the top face's half-width r, the side edges `height`.
+    r, height = 0.26, 0.44
+    cx, cy = 0.5, 0.13 + r  # cy is the top face's front corner
+    top = (cx, cy - r)
+    top_left, top_right = (cx - r, cy - r / 2), (cx + r, cy - r / 2)
+    bottom_left, bottom_right = (cx - r, cy - r / 2 + height), (cx + r, cy - r / 2 + height)
+    bottom = (cx, cy + height)
+    # The cut runs parallel to the top face, `depth` below it, and each box
+    # edge breaks `gap` either side of the plane's line.
+    depth = 0.24
     gap = 0.05
-    ctx.move_to(left[0], left[1])
-    ctx.line_to(front[0], front[1])
-    ctx.line_to(right[0], right[1])
-    for sign, corner in ((-1, left), (1, right)):
-        # Toward the box's side corner along the plane's back edge.
-        end_x = cx + sign * (r + gap)
-        ctx.move_to(corner[0], corner[1])
-        ctx.line_to(end_x, corner[1] - abs(end_x - corner[0]) / 2)
-    stroke(ctx, 1.0)
 
-    # The lower piece: its three vertical edges below the plane's front edges
-    # and its bottom outline.
-    drop = 0.17
-    side_top = (left[1] + (front[1] - left[1]) * (half - r) / half) + gap
-    bottom_left = (cx - r, side_top + drop)
-    bottom = (cx, front[1] + gap + drop)
-    bottom_right = (cx + r, side_top + drop)
-    ctx.move_to(cx - r, side_top)
+    # Upper half: the top face, then its three edges down to the cut.
+    # One path over the top so the corners join instead of meeting as butts.
+    ctx.move_to(top_left[0], top_left[1] + depth - gap)
+    ctx.line_to(*top_left)
+    ctx.line_to(*top)
+    ctx.line_to(*top_right)
+    ctx.line_to(top_right[0], top_right[1] + depth - gap)
+    stroke(ctx, 2.0)
+    ctx.move_to(*top_left)
+    ctx.line_to(cx, cy)
+    ctx.line_to(*top_right)
+    ctx.move_to(cx, cy)
+    ctx.line_to(cx, cy + depth - gap)
+    stroke(ctx, 1.5)
+
+    # Lower half: the three edges from the cut down, and the bottom outline.
+    ctx.move_to(top_left[0], top_left[1] + depth + gap)
     ctx.line_to(*bottom_left)
     ctx.line_to(*bottom)
     ctx.line_to(*bottom_right)
-    ctx.line_to(cx + r, side_top)
-    ctx.move_to(cx, front[1] + gap)
-    ctx.line_to(*bottom)
+    ctx.line_to(top_right[0], top_right[1] + depth + gap)
     stroke(ctx, 2.0)
+    ctx.move_to(cx, cy + depth + gap)
+    ctx.line_to(*bottom)
+    stroke(ctx, 1.5)
+
+    # The plane: its front corner on the box's front edge, its sides along the
+    # box's iso directions and wider than the box; the back edges run in
+    # behind the box and stop short of its silhouette.
+    front = (cx, cy + depth)
+    reach = 0.46
+    left = (cx - reach, front[1] - reach / 2)
+    right = (cx + reach, front[1] - reach / 2)
+    ctx.move_to(*left)
+    ctx.line_to(*front)
+    ctx.line_to(*right)
+    for sign, corner in ((-1, left), (1, right)):
+        end_x = cx + sign * (r + gap)
+        ctx.move_to(*corner)
+        ctx.line_to(end_x, corner[1] - abs(end_x - corner[0]) / 2)
+    stroke(ctx, 1.0)
 
 
 @icon("app/src/assets/icons/feature-transform.svg")
@@ -546,12 +576,8 @@ def feature_transform(ctx):
 
 @icon("app/src/assets/icons/feature-helix.svg")
 def feature_helix(ctx):
-    """Icon for Helix: a three-turn coil seen at a slant over its axis."""
-    # The axis the coil climbs about, drawn faint behind it.
-    ctx.move_to(0.5, 0.08)
-    ctx.line_to(0.5, 0.92)
-    stroke(ctx, 1.0)
-
+    """Icon for Helix: a three-turn coil. No axis line: the coil alone reads,
+    and the line through it made it busy (user, 2026-12-17)."""
     # The coil: a vertical sine trace, three turns.
     turns = 3
     amp = 0.26
@@ -654,15 +680,10 @@ def feature_curve_pattern(ctx):
 
 @icon("app/src/assets/icons/feature-instance-pattern.svg")
 def feature_instance_pattern(ctx):
-    """The pattern box repeated onto target points: three rings, the source
-    filled on the first and outline copies on the others. No path: the targets
-    are the rings."""
-    dots = [(0.23, 0.25), (0.77, 0.25), (0.5, 0.76)]
-    # The ring's inner edge clears the box's corners by a visible margin, so it
-    # reads as a ring around the box rather than touching it.
-    for x, y in dots:
-        ctx.arc(x, y, 0.195, 0, 2 * math.pi)
-        stroke(ctx, 1.2)
+    """The pattern box placed on scattered points: the source filled, outline
+    copies on the others, and no path between them, since the targets are free
+    sketch points rather than a line, arc or curve."""
+    dots = [(0.25, 0.28), (0.75, 0.28), (0.5, 0.72)]
     for i, (x, y) in enumerate(dots):
         _pattern_box(ctx, x, y, source=i == 0)
 

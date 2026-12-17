@@ -237,11 +237,11 @@ def _face_quad_path(ctx, dx=0.0, dy=0.0):
     ctx.close_path()
 
 
-def _delete_badge(ctx, cx=0.78, cy=0.78, r=0.17):
-    """The delete mark laid on a thing: a small circle with an X inside.
+def _delete_badge(ctx, cx=0.78, cy=0.78, r=0.19):
+    """The delete mark laid on a thing: a circle with an X inside.
 
-    Icons are one-colour masks, so the caller leaves a gap of at least one
-    stroke around the circle; a badge touching its base would merge into it.
+    Sized to be read first; it may touch or slightly overlap its base (the
+    user's call: a bold badge over a clear gap).
     """
     ctx.arc(cx, cy, r, 0, 2 * math.pi)
     stroke(ctx, 1.5)

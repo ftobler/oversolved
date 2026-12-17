@@ -1,5 +1,7 @@
 import math
 
+import cairo
+
 from icon_cairo import icon, px, stroke
 
 from .helpers import _arrowhead, _chevron, _draw_rect_outline, _pencil, _question_mark, draw_dotted_line
@@ -133,25 +135,39 @@ def toolbar_extrude(ctx):
 
 @icon("app/src/assets/icons/feature-revolve.svg")
 def toolbar_revolve(ctx):
-    """Revolve: a profile turned along a C.
+    """Revolve: a solid in the middle of being revolved.
 
-    The arc runs the long way round, open on the right like the letter C, and
-    the open chevron sits on its end along the tangent, so the arrow carries the
-    turn on instead of pointing across it.
+    The part already revolved is a band outline, an annular sector whose two
+    straight ends are the profile where it started and where it is now; the
+    turn still to come carries on from there as a thin arc to the open
+    chevron, along its tangent (user's sketch, 2026-12-17).
     """
-    # The profile, centred in the C.
-    ctx.rectangle(0.41, 0.33, 0.18, 0.34)
-    stroke(ctx, 1.5)
+    # Centre right of middle: the ink is all on the left of the centre.
+    cx, cy = 0.62, 0.5
+    inner, outer = 0.26, 0.42
+    path_r = (inner + outer) / 2
+    # Decreasing angle is counter-clockwise on screen: from the top, round the
+    # left side, toward the bottom.
+    start, now, end = math.radians(-65), math.radians(-195), math.radians(-270)
 
-    cx, cy, r = 0.5, 0.5, 0.36
-    start, end = math.radians(-40), math.radians(40)
-    # Decreasing angle is counter-clockwise on screen: up over the top, down the
-    # left side and back along the bottom.
-    ctx.arc_negative(cx, cy, r, start, end)
+    ctx.save()
+    ctx.set_line_join(cairo.LineJoin.MITER)
+    ctx.arc_negative(cx, cy, outer, start, now)
+    ctx.line_to(cx + inner * math.cos(now), cy + inner * math.sin(now))
+    ctx.arc(cx, cy, inner, now, start)
+    ctx.close_path()
     stroke(ctx, 1.5)
-    # The travel direction at the end of a counter-clockwise sweep.
+    ctx.restore()
+
+    ctx.arc_negative(cx, cy, path_r, now, end)
+    stroke(ctx, 1.5)
+    # Aim along the chord the head spans, not the tip's tangent: the arc keeps
+    # curving under the head, so a tangent-aimed head looks turned off the arc.
+    # The chord over an arc of angle a sits a / 2 back from the end tangent.
+    head = 0.16
     tangent = math.degrees(math.atan2(-math.cos(end), math.sin(end)))
-    _chevron(ctx, cx + r * math.cos(end), cy + r * math.sin(end), tangent, 0.16)
+    chord = tangent + math.degrees(head / path_r) / 2
+    _chevron(ctx, cx + path_r * math.cos(end), cy + path_r * math.sin(end), chord, head)
 
 
 @icon("app/src/assets/icons/feature-sweep.svg")
@@ -162,22 +178,43 @@ def toolbar_sweep(ctx):
     only two bends, and is built from straight runs and true quarter circles
     that meet tangent: down, a bend right, across, a bend down, then the open
     chevron.
-    """
-    # The profile at the start of the path.
-    ctx.rectangle(0.1, 0.1, 0.2, 0.26)
-    stroke(ctx, 1.5)
 
-    x_start, bend = 0.2, 0.14
-    y_turn1 = 0.42  # where the first straight run ends and the bend starts
+    The sweep is part way done (user's sketch, 2026-12-17): the solid made so
+    far is a band outline from the start, down and round the first bend, ending
+    in the profile, which stands across the run; the path still to go carries
+    on from the profile as a thin line to the chevron.
+    """
+    x_start, bend = 0.21, 0.16
+    y_turn1 = 0.2  # where the first straight run ends and the bend starts
     x_turn2 = 0.66  # where the run across ends and the second bend starts
-    tip_y = 0.92
-    ctx.move_to(x_start, 0.36)
-    ctx.line_to(x_start, y_turn1)
-    # Quarter circle from heading down to heading right (counter-clockwise).
-    ctx.arc_negative(x_start + bend, y_turn1, bend, math.pi, math.pi / 2)
-    ctx.line_to(x_turn2, y_turn1 + bend)
+    run_y = y_turn1 + bend
+    tip_y = 0.9
+    top = 0.06
+    w = 0.12  # the band's half-width, the profile's half-height
+    corner = (x_start + bend, y_turn1)  # the first bend's centre
+
+    # The swept band: down the outer side, round the bend, along to its closed
+    # end (the profile, where it stands now), back along the inner side and up.
+    profile_x = 0.5
+    ctx.save()
+    ctx.set_line_join(cairo.LineJoin.MITER)
+    ctx.move_to(x_start + w, top)
+    ctx.line_to(x_start - w, top)
+    ctx.line_to(x_start - w, y_turn1)
+    ctx.arc_negative(corner[0], corner[1], bend + w, math.pi, math.pi / 2)
+    ctx.line_to(profile_x, run_y + w)
+    ctx.line_to(profile_x, run_y - w)
+    ctx.line_to(corner[0], run_y - w)
+    ctx.arc(corner[0], corner[1], bend - w, math.pi / 2, math.pi)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+    ctx.restore()
+
+    # The path still to go.
+    ctx.move_to(profile_x, run_y)
+    ctx.line_to(x_turn2, run_y)
     # Quarter circle from heading right to heading down (clockwise).
-    ctx.arc(x_turn2, y_turn1 + 2 * bend, bend, -math.pi / 2, 0)
+    ctx.arc(x_turn2, run_y + bend, bend, -math.pi / 2, 0)
     ctx.line_to(x_turn2 + bend, tip_y)
     stroke(ctx, 1.5)
     _chevron(ctx, x_turn2 + bend, tip_y, 90, 0.16)
@@ -201,7 +238,7 @@ def toolbar_wrap(ctx):
     ctx.line_to(cx - sheet, cy)
     ctx.arc(cx, cy, sheet, math.pi, 2 * math.pi)
     ctx.line_to(cx + sheet + flare, cy + 0.26)
-    stroke(ctx, 2.0)
+    stroke(ctx, 1.5)
 
 
 @icon("app/src/assets/icons/feature-sketch.svg", angle=120)
