@@ -25,10 +25,11 @@ import {
 } from './patternInstances'
 import {
   keptInstances, patternCountOf, patternNumber, solvePatternInstances,
-  type Dict, type PatternCopy,
+  type Dict, type PatternCopy, type PatternHandleFactory,
 } from './pattern'
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
+import { angularHandle } from './featureHandles'
 import { pickPhrase } from '@/utils/query/pickName'
 
 /** A stored VEC3 field, or null when absent; a malformed value is a solve error. */
@@ -105,6 +106,43 @@ export function circularStep(
   return angle / span
 }
 
+/**
+ * The drag handle a circular pattern offers on its last positive-side
+ * instance: the `angle` field swept to that instance's position. The grab
+ * point's end factor follows the angle law: equal spacing lands on the sweep
+ * end (1, or 0.5 centered), a full turn lands on the last slot before the
+ * source, and an increment pattern lands at (count - 1) * angle, whose
+ * coincidence limit becomes the handle's max. The axis passed is already
+ * flipped for invert_axis so the tangent follows the turn actually drawn.
+ */
+function circularHandles(
+  count: number,
+  angle: number,
+  equalSpacing: boolean,
+  centered: boolean,
+  origin: number[],
+  axisDirection: number[],
+): PatternHandleFactory | undefined {
+  if (count < 2) return undefined
+  return (reference) => {
+    let endFactor: number
+    let maxDeg = 360
+    if (!equalSpacing) {
+      endFactor = count - 1
+      maxDeg = 360 / (count - 1)
+    } else if (Math.abs(angle - 360) <= 1e-9) {
+      // The last positive-side instance is index count - 1; the generated
+      // total is count when uncentered and 2 * count - 1 when centered.
+      const total = generatedCount(count, centered)
+      endFactor = (count - 1) / total
+    } else {
+      endFactor = centered ? 0.5 : 1
+    }
+    const handle = angularHandle('angle', origin, axisDirection, reference, angle, endFactor, maxDeg)
+    return handle === null ? [] : [handle]
+  }
+}
+
 /** The copies a circular pattern generates. Count 1 generates an empty list:
  *  the caller's quiet no-op, whatever the angle. */
 export function buildCircularCopies(
@@ -114,7 +152,7 @@ export function buildCircularCopies(
   globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   featuresById: Record<string, Dict> = {},
-): { copies: PatternCopy[]; warnings: string[] } {
+): { copies: PatternCopy[]; warnings: string[]; handles?: PatternHandleFactory } {
   const count = patternCountOf(sub, 'count', 4)
   const centered = sub.centered === true
   const generated = toInstances(instanceIndices(count, centered))
@@ -138,6 +176,7 @@ export function buildCircularCopies(
   // Invert flips the axis direction, which reverses the sweep sense.
   const invert = (sub.invert_axis as boolean) ?? false
   const axisDirection = invert ? resolvedDirection.map((c) => (c === 0 ? 0 : -c)) : resolvedDirection
+  const handles = circularHandles(count, angle, equalSpacing, centered, origin, axisDirection)
   const copies = kept.map((instance) => {
     const i = instance.index as number
     return {
@@ -145,7 +184,7 @@ export function buildCircularCopies(
       trsf: makeRotationTrsf(oc, scope, origin, axisDirection, ((step * i) * Math.PI) / 180),
     }
   })
-  return { copies, warnings }
+  return { copies, warnings, ...(handles !== undefined && { handles }) }
 }
 
 /** The `circular_pattern` leaf entry. */

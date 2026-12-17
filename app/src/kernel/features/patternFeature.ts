@@ -49,6 +49,8 @@ import { solidCentroid, type Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintFaceUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import type { Dict, PatternCopy } from './pattern'
+import type { FeatureHandle } from './featureHandles'
+import { subjectReferenceCentre } from './patternReference'
 import { summarizeCopyFailures } from './failureSummary'
 import { isPatternSourceKind, patternSourceKindSentence, type PatternSourceKind } from './patternSourceKinds'
 
@@ -60,6 +62,9 @@ export interface PatternResult {
   operation?: string
   solver_warning?: string
   exception?: string
+  // Viewport drag arrows (pitch for a linear pattern, angle for a circular
+  // one; a linear grid adds pitch_2).
+  handles?: FeatureHandle[]
   // The copies' tapped runs when a source was a threaded hole; the source's
   // own runs stay on its result.
   thread?: ThreadDisplayData
@@ -76,6 +81,9 @@ export interface FeatureCopiesOptions {
   noun?: string
   opName?: string
   coincides?: (tool: OccShape, copy: OccShape) => boolean
+  // The pattern kind's handle factory, called with the source tools' union
+  // bounding-box centre once the tools are built.
+  handles?: (reference: Vec3) => FeatureHandle[]
 }
 
 /** The kinds whose leaf builds a tool and routes it through applyPartOperation
@@ -757,7 +765,9 @@ export function solveFeaturePattern(
   const notes: string[] = [...dropped, ...warnings]
   // Resolve the targets before any tool is built: with no copies to apply (count
   // 1, or a skip list covering every instance) the source problems and the
-  // target still have to be named, but no tool needs building at all.
+  // target still have to be named. No tool is needed unless a handle factory
+  // asks for the source bbox: the all-skipped handle path below then builds the
+  // scratch tools and releases them.
   const explicitTargetRef = (sub.target_body as string) ?? ''
   const rows = featureRows(featuresById)
   const plans: TargetPlan[] = []
@@ -784,6 +794,16 @@ export function solveFeaturePattern(
     plans.push(...byTarget.values())
   }
   const operations = new Set(sources.map((source) => source.operation))
+  // The source tools double as the handle reference: their union bbox centre in
+  // source position, before any copy transform. A kind without a handle factory
+  // skips the box read, and the all-skipped no-op still builds the tools when a
+  // handle factory exists so skipped instances leave the arrow exactly where an
+  // unskipped pattern puts it.
+  const handlesFromTools = (tools: readonly SourceTool[]): FeatureHandle[] => {
+    if (options.handles === undefined) return []
+    const reference = subjectReferenceCentre(oc, scope, tools.map((tool) => tool.shape))
+    return reference === null ? [] : options.handles(reference)
+  }
   if (copies.length === 0) {
     // The quiet no-op: the sources' own operations already ran at their solve,
     // so the bodies stay exactly as they were. No warning unless a source was
@@ -797,13 +817,26 @@ export function solveFeaturePattern(
       ...extra,
     }
     if (notes.length > 0) result.solver_warning = notes.join('; ')
-    return result
+    if (options.handles === undefined) return result
+    const scratchParts: PartSolid[] = []
+    try {
+      const tools = buildSourceTools(
+        oc, scope, table, sources, globalRepo, partStore, featuresById, solveContext, scratchParts, noun,
+      )
+      const handles = handlesFromTools(tools)
+      return handles.length === 0 ? result : { ...result, handles }
+    } finally {
+      releaseScratch(table, scratchParts)
+    }
   }
   const scratchParts: PartSolid[] = []
   try {
     const tools = buildSourceTools(
       oc, scope, table, sources, globalRepo, partStore, featuresById, solveContext, scratchParts, noun,
     )
+    const handles = handlesFromTools(tools)
+    const attachHandles = (out: PatternResult): PatternResult =>
+      handles.length === 0 ? out : { ...out, handles }
 
     const failures: string[] = []
     const resultIds = new Set<string>()
@@ -904,7 +937,7 @@ export function solveFeaturePattern(
         }
         const allNotes = [...notes, ...coincident]
         if (allNotes.length > 0) noop.solver_warning = allNotes.join('; ')
-        return noop
+        return attachHandles(noop)
       }
       // Every copy failed, so the range is the honest form here too: the
       // summariser prints a single failure exactly as it was pushed.
@@ -930,7 +963,7 @@ export function solveFeaturePattern(
     }
     const allNotes = [...notes, ...coincident]
     if (allNotes.length > 0) result.solver_warning = allNotes.join('; ')
-    return result
+    return attachHandles(result)
   } finally {
     // Every scratch body a forced `new` solve registered, including any made
     // before a throw: they are this leaf's transient tool, never part rows.

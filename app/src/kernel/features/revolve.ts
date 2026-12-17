@@ -29,7 +29,7 @@ import { faceLoopsOfFace } from '../occ/faceLoops'
 import { OCC_CONFUSION } from '../solverConstants'
 import { sketchDisplayName, featureRows } from '@/utils/core/displayNames'
 import { pickName } from '@/utils/query/pickName'
-import { angularHandle } from './featureHandles'
+import { angularHandle, revolveEndFactor } from './featureHandles'
 import { mixedProfileRefs } from './profileRefFamily'
 
 export { snapRevolveAxisToProfile } from '../occ/revolveAxisSnap'
@@ -687,7 +687,7 @@ export function solveRevolve(
     refPoint = sketchToWorld2d(loopCentroid(allLoops[0]), firstPt)
   }
   if (refPoint !== null) {
-    const handle = angularHandle('angle', ao, ad, refPoint, angle, direction)
+    const handle = angularHandle('angle', ao, ad, refPoint, angle, revolveEndFactor(direction))
     if (handle !== null) result.handle = handle
   }
 

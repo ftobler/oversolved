@@ -94,6 +94,120 @@ describe.skipIf(!oc || !solveBytes)('linear pattern through the real kernel', ()
       return rounded === 0 ? 0 : rounded
     })).sort((a, b) => a[0] - b[0] || a[1] - b[1])
 
+  interface HandleView {
+    kind: string
+    field: string
+    anchor: number[]
+    direction: number[]
+    value: number
+    unit_scale: number
+    min: number
+    max?: number
+  }
+
+  function patternHandles(r: BuildResponse, id: string): HandleView[] {
+    const raw = h.res(r, id).handles
+    return Array.isArray(raw) ? raw as HandleView[] : []
+  }
+
+  function closeVec(actual: number[], expected: number[]): void {
+    expect(actual).toHaveLength(expected.length)
+    expected.forEach((value, i) => expect(actual[i]).toBeCloseTo(value, 6))
+  }
+
+  it('emits a pitch handle on the last instance of direction 1', () => {
+    // 10 mm cube from (0,0,0) to (10,10,10): bbox centre (5,5,5). Count 4 at
+    // pitch 20 puts the last instance at +60 along +X.
+    const r = h.run(doc({ count: 4, pitch: 20, direction: [1, 0, 0] }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    const handles = patternHandles(r, 'lp1')
+    expect(handles).toHaveLength(1)
+    expect(handles[0].field).toBe('pitch')
+    expect(handles[0].value).toBe(20)
+    expect(handles[0].unit_scale).toBe(3)
+    closeVec(handles[0].anchor, [65, 5, 5])
+    closeVec(handles[0].direction, [1, 0, 0])
+    expect(handles[0].min).toBe(0.01)
+  })
+
+  it('flips the pitch handle direction and anchor with invert', () => {
+    const r = h.run(doc({ count: 4, pitch: 20, direction: [1, 0, 0], invert: true }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    const handles = patternHandles(r, 'lp1')
+    expect(handles).toHaveLength(1)
+    closeVec(handles[0].anchor, [-55, 5, 5])
+    closeVec(handles[0].direction, [-1, 0, 0])
+  })
+
+  it('keeps the centered pitch handle on the positive side at the same anchor', () => {
+    const r = h.run(doc({ count: 4, pitch: 20, direction: [1, 0, 0], centered: true }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    const handles = patternHandles(r, 'lp1')
+    expect(handles).toHaveLength(1)
+    closeVec(handles[0].anchor, [65, 5, 5])
+    closeVec(handles[0].direction, [1, 0, 0])
+    expect(handles[0].unit_scale).toBe(3)
+  })
+
+  it('keeps the arrow on the step position when the last instance is skipped', () => {
+    const r = h.run(doc({ count: 4, pitch: 20, direction: [1, 0, 0], skip: [3] }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    const handles = patternHandles(r, 'lp1')
+    expect(handles).toHaveLength(1)
+    closeVec(handles[0].anchor, [65, 5, 5])
+  })
+
+  it('emits no pitch handle in manual mode', () => {
+    const r = h.run(doc({ count: 4, direction_mode: 'manual', direction: [20, 0, 0] }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    expect(patternHandles(r, 'lp1')).toHaveLength(0)
+    expect(h.res(r, 'lp1').handles).toBeUndefined()
+  })
+
+  it('emits no pitch handle for count 1', () => {
+    const r = h.run(doc({ count: 1, pitch: 20, direction: [1, 0, 0] }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    expect(patternHandles(r, 'lp1')).toHaveLength(0)
+  })
+
+  it('emits no pitch handle in directive_length mode', () => {
+    const probe = h.run(partDoc(10, 10, 10))
+    const q = edgeQueryOf(probe, 0, 10)
+    const r = h.run(doc({ count: 4, direction_mode: 'directive_length', direction_query: q }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    expect(patternHandles(r, 'lp1')).toHaveLength(0)
+    expect(h.res(r, 'lp1').handles).toBeUndefined()
+  })
+
+  it('keeps the pitch handle direction when pitch is 0', () => {
+    const r = h.run(doc({ count: 4, pitch: 0, direction: [1, 0, 0] }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    const handles = patternHandles(r, 'lp1')
+    expect(handles).toHaveLength(1)
+    expect(handles[0].value).toBe(0)
+    closeVec(handles[0].anchor, [5, 5, 5])
+    closeVec(handles[0].direction, [1, 0, 0])
+    expect(handles[0].unit_scale).toBe(3)
+  })
+
+  it('emits both pitch and pitch_2 handles for a grid', () => {
+    const r = h.run(doc({
+      count: 3, count_2: 3, second_direction: true,
+      pitch: 20, pitch_2: 10,
+      direction: [1, 0, 0], direction_2: [0, 1, 0],
+    }, 10, 10, 10))
+    expect(h.res(r, 'lp1').status).toBe('ok')
+    const handles = patternHandles(r, 'lp1')
+    expect(handles.map(handle => handle.field)).toEqual(['pitch', 'pitch_2'])
+    closeVec(handles[0].anchor, [45, 5, 5])
+    closeVec(handles[0].direction, [1, 0, 0])
+    expect(handles[0].unit_scale).toBe(2)
+    closeVec(handles[1].anchor, [5, 25, 5])
+    closeVec(handles[1].direction, [0, 1, 0])
+    expect(handles[1].value).toBe(10)
+    expect(handles[1].unit_scale).toBe(2)
+  })
+
   it('repeats along one direction', () => {
     const r = h.run(doc({ count: 3, pitch: 10, direction: [1, 0, 0] }))
     expect(h.res(r, 'lp1').status).toBe('ok')

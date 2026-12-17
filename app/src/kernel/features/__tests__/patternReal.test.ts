@@ -804,6 +804,39 @@ describe.skipIf(!oc || !solveBytes)('solvePattern through the builder (real OCC 
     expect(partFaceUuids(r, 'pt1', 'body_ex_plate')).toEqual(partFaceUuids(baseline, 'ex_slot', 'body_ex_plate'))
   })
 
+  it('emits a pitch handle from the feature-subject source tool bbox', () => {
+    const r = h.run(slottedPlate(pattern('pt1', 'ex_slot', linear({ count: 4, pitch: 8 }))))
+    expect(h.res(r, 'pt1').status).toBe('ok')
+    type HandleView = {
+      field: string; value: number; unit_scale: number; anchor: number[]; direction: number[]
+    }
+    const handles = (h.res(r, 'pt1').handles ?? []) as HandleView[]
+    expect(handles).toHaveLength(1)
+    expect(handles[0].field).toBe('pitch')
+    expect(handles[0].value).toBe(8)
+    expect(handles[0].unit_scale).toBe(3)
+    // The 4 x 4 cut slot sits at (6,6) through the 10 thick plate: bbox
+    // centre (8,8,5), plus 3 * 8 along +X.
+    expect(handles[0].anchor).toEqual([32, 8, 5])
+    expect(handles[0].direction).toEqual([1, 0, 0])
+  })
+
+  it('keeps the pitch handle when a feature-subject pattern skips every instance', () => {
+    const r = h.run(slottedPlate(pattern('pt1', 'ex_slot', linear({ count: 3, pitch: 8, skip: [1, 2] }))))
+    expect(h.res(r, 'pt1').status).toBe('ok')
+    type HandleView = {
+      field: string; value: number; unit_scale: number; anchor: number[]; direction: number[]
+    }
+    const handles = (h.res(r, 'pt1').handles ?? []) as HandleView[]
+    expect(handles).toHaveLength(1)
+    expect(handles[0].field).toBe('pitch')
+    expect(handles[0].value).toBe(8)
+    expect(handles[0].unit_scale).toBe(2)
+    // Same bbox centre, last step position: (8,8,5) + 2 * 8 along +X.
+    expect(handles[0].anchor).toEqual([24, 8, 5])
+    expect(handles[0].direction).toEqual([1, 0, 0])
+  })
+
   it('loads a legacy include_source: false body pattern and always counts the source', () => {
     // Old files may still carry the retired flag. It loads, the kernel ignores
     // it, and count 3 makes two copies with the source as instance 0.

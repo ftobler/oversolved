@@ -27,13 +27,16 @@
 // warning on the result; a pattern left with no source is refused by name.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import type { OccModule, OccTrsf } from '../occ/occTypes'
+import type { OccModule, OccShape, OccTrsf } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
+import type { Vec3 } from '@/utils/vec3'
 import { applyPartPattern, resolvePatternSourcePart, type PartPatternResult } from './patternPart'
 import { solveFeaturePattern, type PatternResult } from './patternFeature'
 import { resolvePatternTargetPart } from './patternTarget'
+import { subjectReferenceCentre } from './patternReference'
+import type { FeatureHandle } from './featureHandles'
 import { patternSubject } from '@/utils/core/patternSubject'
 import { canonicalSkip, skipValue, type SkipEntry } from '@/utils/core/patternSkip'
 import {
@@ -98,12 +101,27 @@ export function patternNumber(sub: Dict, key: string, fallback: number): number 
   return n
 }
 
+/** Builds the drag handles a kind offers once the shared dispatch has the
+ *  source subject's reference point. Kept out of `extra` so no function ever
+ *  rides the result payload. */
+export type PatternHandleFactory = (reference: Vec3) => FeatureHandle[]
+
 /** The copies a kind built, plus the computed values a result reports back to
- *  the editor (the pattern's resolved spacing). */
+ *  the editor (the pattern's resolved spacing) and its handle factory. */
 export interface PatternCopies {
   copies: PatternCopy[]
   warnings: string[]
   extra?: Dict
+  handles?: PatternHandleFactory
+}
+
+/** Attach the kind's handles to a result when the reference resolved and the
+ *  kind offered at least one arrow. */
+function withHandles<T extends { handles?: FeatureHandle[] }>(
+  result: T,
+  handles: readonly FeatureHandle[],
+): T {
+  return handles.length === 0 ? result : { ...result, handles: [...handles] }
 }
 
 /** Merge the instance model's warnings and the leaf's computed values into a
@@ -159,6 +177,17 @@ export function solvePatternInstances(
       : null
     const distinctTarget = resolvedTarget !== null && resolvedTarget.id !== part.id ? resolvedTarget : null
     const built = build()
+    // The handle reference is the source part's bounding-box centre before any
+    // copy transform. Read only when a kind offered an arrow so patterns
+    // without one never touch OCC for it (and count 1 never touches the
+    // source shape at all).
+    const handles = built.handles === undefined
+      ? []
+      : (() => {
+          if (part.shape === null) return []
+          const reference = subjectReferenceCentre(oc, scope, [table.get<OccShape>(part.shape)])
+          return reference === null ? [] : built.handles(reference)
+        })()
     // Count 1, 1x1, or a skip list covering every generated instance, leaves the
     // source exactly as it was: ok, no warning, and `new` mints nothing. A
     // distinct target still fuses the source alone into it, because the user
@@ -170,12 +199,12 @@ export function solvePatternInstances(
         body_ids: operation === 'new' ? [] : [part.id],
         operation,
       }
-      return withWarnings(noop, built.warnings, built.extra)
+      return withHandles(withWarnings(noop, built.warnings, built.extra), handles)
     }
     const result = applyPartPattern(
       oc, scope, table, part, built.copies, operation, featureId, partStore, distinctTarget,
     )
-    return withWarnings(result, built.warnings, built.extra)
+    return withHandles(withWarnings(result, built.warnings, built.extra), handles)
   }
 
   if (subject === 'feature') {
@@ -183,6 +212,7 @@ export function solvePatternInstances(
     return solveFeaturePattern(
       oc, scope, table, feature, sub, globalRepo, partStore, featuresById, solveContext,
       built.copies, built.warnings, built.extra,
+      built.handles === undefined ? {} : { handles: built.handles },
     )
   }
 

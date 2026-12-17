@@ -12,7 +12,7 @@ import { createLiveValuePump, type LiveValuePump } from '@/components/Geometry3D
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import { refusalText } from '@/utils/core/statusMark'
-import { expressionRefusal, positive } from '@/utils/core/valueRules'
+import { expressionRefusal, nonNegative, positive } from '@/utils/core/valueRules'
 import type { FeatureHandleData, Mutation, PartFeature, SketchData } from '@/types/cad'
 import ScreenArrow, { SHAFT_RADIUS, SHAFT_START, TIP } from '@/components/Viewport/ScreenArrow'
 import { useAxisDrag } from '@/components/Viewport/useAxisDrag'
@@ -55,7 +55,22 @@ const FIELD_MUTATION_TYPE = {
   fillet: 'set_fillet_field',
   chamfer: 'set_chamfer_field',
   move_face: 'set_move_face_field',
+  linear_pattern: 'set_linear_pattern_field',
+  circular_pattern: 'set_circular_pattern_field',
 } as const
+
+/** Every handle one solve result publishes: the multi-handle list when present,
+ *  else the single-handle field the one-arrow leaves use. */
+function resultHandles(result: { handle?: FeatureHandleData; handles?: FeatureHandleData[] } | undefined): FeatureHandleData[] {
+  return result?.handles ?? (result?.handle ? [result.handle] : [])
+}
+
+/** The typed-prompt value rule for a handle's field: linear pattern pitches
+ *  allow 0 (the schema's nonNegative), every other draggable scalar is positive. */
+function handleValueRule(featureKind: string, field: string) {
+  if (featureKind === 'linear_pattern' && (field === 'pitch' || field === 'pitch_2')) return nonNegative
+  return positive
+}
 
 function emitFieldMutation(
   kind: keyof typeof FIELD_MUTATION_TYPE,
@@ -105,12 +120,12 @@ function dragHandleDescriptor(drag: {
  * The draggable editing arrow for the feature currently being edited.
  *
  * Everything geometric (anchor, direction, drag-to-value mapping) comes from
- * the kernel's `handle` descriptor in the feature's solve result; this
- * component renders the arrow, registers its grab point in the featureHandle
- * ID layer, owns the window-level drag gesture, and sends the new value as a
- * `set_<kind>_field` mutation: live through a newest-value pump while the drag
- * moves, and once more on release (the rebuild follows, like every other
- * feature edit).
+ * the kernel's `handle` descriptor (or `handles` list) in the feature's solve
+ * result; this component renders one arrow per descriptor, registers each grab
+ * point in the featureHandle ID layer, owns its window-level drag gesture, and
+ * sends the new value as a `set_<kind>_field` mutation: live through a
+ * newest-value pump while the drag moves, and once more on release (the
+ * rebuild follows, like every other feature edit).
  */
 export default function FeatureHandles() {
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
@@ -140,7 +155,7 @@ export default function FeatureHandles() {
   // so the arrow stays mounted and draggable from it until the next good solve
   // installs a fresh one. Only the drag's current value moves during the
   // gesture, so the descriptor is memoized off the fields that do not.
-  const solvedHandle = editingFeatureId ? solveResults?.[editingFeatureId]?.handle : undefined
+  const solvedHandles = resultHandles(editingFeatureId ? solveResults?.[editingFeatureId] : undefined)
   const liveDrag = drag?.type === 'feature_handle' && drag.featureId === editingFeatureId ? drag : null
   const dragField = liveDrag?.field ?? null
   const dragStartValue = liveDrag?.startValue ?? 0
@@ -167,20 +182,29 @@ export default function FeatureHandles() {
   )
 
   if (!editingFeatureId) return null
-  const handle = solvedHandle ?? liveDescriptor ?? undefined
   const feature = features?.find(f => f.id === editingFeatureId)
-  if (!handle || !feature) return null
+  // Keep the pressed arrow alive from its press-time descriptor when the live
+  // solve publishes no fresh handle for that field (a failed build); any other
+  // solved arrows stay drawn from the fresh result.
+  const handles = liveDescriptor !== null && !solvedHandles.some(h => h.field === liveDescriptor.field)
+    ? [...solvedHandles, liveDescriptor]
+    : solvedHandles
+  if (handles.length === 0 || !feature) return null
 
   // Key remount on feature/field change so gesture state never leaks across handles.
   return (
-    <HandleArrow
-      key={featureHandleKey(editingFeatureId, handle.field)}
-      featureId={editingFeatureId}
-      feature={feature}
-      handle={handle}
-      variables={variables}
-      laterVariables={laterVariables}
-    />
+    <>
+      {handles.map(handle => (
+        <HandleArrow
+          key={featureHandleKey(editingFeatureId, handle.field)}
+          featureId={editingFeatureId}
+          feature={feature}
+          handle={handle}
+          variables={variables}
+          laterVariables={laterVariables}
+        />
+      ))}
+    </>
   )
 }
 
@@ -205,7 +229,8 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
     : null
 
   // The stored (unevaluated) field value; the sub-def key equals the feature
-  // kind for every handle-emitting feature (extrude/revolve/fillet/chamfer).
+  // kind for every handle-emitting feature (extrude/revolve/fillet/chamfer/
+  // move_face/linear_pattern/circular_pattern).
   const sub = (feature as unknown as Record<string, Record<string, unknown> | undefined>)[feature.kind]
   const rawStored = sub?.[handle.field]
   const draggable = isDraggableValue(rawStored)
@@ -278,7 +303,9 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
           label: `${feature.label || feature.kind} ${handle.field}`,
           defaultValue: String(rawStored ?? handle.value),
           quantity,
-          validate: (input) => refusalText('Value', expressionRefusal(input, positive, variables, laterVariables)),
+          validate: (input) => refusalText(
+            'Value', expressionRefusal(input, handleValueRule(feature.kind, handle.field), variables, laterVariables),
+          ),
           onConfirm: (input) => {
             // Same convention as ExpressionInput: plain numbers store as
             // numbers, anything else as the raw expression string.
@@ -320,7 +347,7 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
 
     // Lazy activation once the pointer travels past the click threshold.
     if (!drag && dragPending?.type === 'feature_handle' && dragPending.featureId === featureId
-      && dragStartClient && isPointerDown
+      && dragPending.field === handle.field && dragStartClient && isPointerDown
       && shouldActivateDrag(dragStartClient, [e.clientX, e.clientY])) {
       startParamRef.current = cursorAxisParam(e, dragPending.axisOrigin, dragPending.axisDir)
       const activated: FeatureHandleDrag = { ...dragPending, currentValue: dragPending.startValue }
@@ -332,7 +359,7 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
     }
 
     const cur = useSketchEditorStore.getState().drag
-    if (cur?.type !== 'feature_handle' || cur.featureId !== featureId) return
+    if (cur?.type !== 'feature_handle' || cur.featureId !== featureId || cur.field !== handle.field) return
     const t = cursorAxisParam(e, cur.axisOrigin, cur.axisDir)
     if (t === null || startParamRef.current === null) return
     const value = handleValueFromTravel(cur.startValue, t - startParamRef.current, cur.unitScale, cur.min, cur.max)
@@ -358,12 +385,13 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
     st.setIsPointerDown(false)
     const { drag, dragPending } = st
 
-    if (!drag && dragPending?.type === 'feature_handle' && dragPending.featureId === featureId) {
+    if (!drag && dragPending?.type === 'feature_handle' && dragPending.featureId === featureId
+      && dragPending.field === handle.field) {
       st.setDragPending(null)
       st.setDragStartClient(null)
       return
     }
-    if (drag?.type !== 'feature_handle' || drag.featureId !== featureId) return
+    if (drag?.type !== 'feature_handle' || drag.featureId !== featureId || drag.field !== handle.field) return
 
     const rounded = shouldCommitHandleRelease(drag.startValue, drag.currentValue)
     const pump = pumpRef.current
@@ -403,10 +431,11 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
   const handleAbandonRef = useRef<(() => void) | null>(null)
   const abandonImpl = () => {
     const st = useSketchEditorStore.getState()
-    const drag = st.drag?.type === 'feature_handle' ? st.drag : null
-    const pending = st.dragPending?.type === 'feature_handle' ? st.dragPending : null
-    if (drag?.featureId !== featureId && pending?.featureId !== featureId) return
-
+    const drag = st.drag?.type === 'feature_handle' && st.drag.featureId === featureId
+      && st.drag.field === handle.field ? st.drag : null
+    const pending = st.dragPending?.type === 'feature_handle' && st.dragPending.featureId === featureId
+      && st.dragPending.field === handle.field ? st.dragPending : null
+    if (drag === null && pending === null) return
     const field = drag?.field ?? pending?.field ?? handle.field
     const pump = pumpRef.current
     const authored = authoredStartRef.current

@@ -9,6 +9,7 @@ import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
 import type { PatternCopy } from './pattern'
+import type { FeatureHandle } from './featureHandles'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
 import { booleanWithDiffMany } from '../occ/booleans'
 import { transformCopyWithMapping, rebuildNamesForTransformedCopy, readSourceFaceRows, type NameMaps } from '../occ/transformLineage'
@@ -34,6 +35,9 @@ export interface PartPatternResult {
   body_ids: string[]
   operation: string
   solver_warning?: string
+  // Viewport drag arrows (pitch for a linear pattern, angle for a circular
+  // one; a linear grid adds pitch_2).
+  handles?: FeatureHandle[]
 }
 
 /** The body a body-subject pattern copies. An explicit pick is required: a
