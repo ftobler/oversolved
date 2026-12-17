@@ -13,7 +13,7 @@ import { BUILTIN_FEATURE_IDS } from '@/hooks/useDocumentState'
 import { failLoud } from '@/stores/stateInvariants'
 import { isDocFullyPorted, unportedKinds } from '@/kernel/builder'
 import { reconcilePartStyle } from '@/utils/core/partStyle'
-import { carryPartObjects } from '@/hooks/carryPartObjects'
+import { carryPartObjects, meshSetChanged } from '@/hooks/carryPartObjects'
 import { solveViaWorker, cancelSolver } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { SUPERSEDED_ERROR } from '@/kernel/worker/solverProtocol'
@@ -431,20 +431,27 @@ export function useSolver(
     }
     setSolveResults(results)
     setSheets(data.sheets ?? {})
-    // A fresh solve owns the per-primitive pick claims: the geometry that just
-    // re-tessellated can shift a pickKey's positional index onto a different
-    // primitive, so every claim recorded before this solve is stale. Clear them
-    // here, the one point every applied solve converges on, so computeHighlight
-    // re-highlights by the durable query membership until the user picks again.
-    // Hover is the same live identity through the same builder (hoverActiveFrom),
-    // so a re-tessellation can shift its pickKey exactly as it can a click's:
-    // clear it on the same seam. click-select and hover-highlight are one
-    // mechanism. hoveredFaceNormal/hoveredFaceCenter are left alone -- they are
-    // recomputed on the next hover resolve, and clearing them here would flicker
-    // the "Normal to" readout on every solve.
-    const editorStore = editorState.getState()
-    editorStore.clearSelectedPicks()
-    editorStore.setHover(null, null)
+    // A re-tessellation can shift a primitive's pickKey index onto a different
+    // primitive, so a solve whose bodies changed clears the per-primitive
+    // claims and the hover identity. A clean rebuild (a visibility or view
+    // toggle) reuses every mesh_rev; its generation still moves, so the mesh
+    // tokens are the signal, and the selection keeps its claims when they are
+    // unchanged. click-select and hover-highlight are one mechanism.
+    // hoveredFaceNormal/hoveredFaceCenter are left alone -- they are recomputed
+    // on the next hover resolve, and clearing them here would flicker the
+    // "Normal to" readout on every solve.
+    const previous = worldRef.current
+    const nextEditing = editorState.getState().pickBoundary !== null && data.pick_bodies !== undefined
+    const bodiesChanged = meshSetChanged(data.bodies ?? {}, previous.parts)
+      || (nextEditing
+        ? previous.status === 'full'
+          || meshSetChanged(data.pick_bodies ?? {}, previous.pickParts)
+        : previous.status !== 'full')
+    if (bodiesChanged) {
+      const editorStore = editorState.getState()
+      editorStore.clearSelectedPicks()
+      editorStore.setHover(null, null)
+    }
     // A fresh result for a feature supersedes any retained pre-delete snapshot
     // of it (usePartDoc's undo stash). Only an APPLIED solve reaches this point
     // (the request-id staleness guard runs before applyBuildResponse calls us),

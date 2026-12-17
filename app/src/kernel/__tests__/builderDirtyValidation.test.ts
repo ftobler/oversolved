@@ -76,6 +76,24 @@ describe('findFirstDirty', () => {
     expect(findFirstDirty([{ id: 'a', kind: 'extrude', distance: 5, drag_anchor: 'e1' }], prev)).toBe(1)
   })
 
+  it('ignores the reference-visibility keys the kernel never reads', () => {
+    const prev: BuildState = {
+      feature_order: ['a'],
+      checkpoints: { a: checkpoint({ id: 'a', kind: 'sketch' }) },
+    }
+    // An eye toggle writes visible / auto_hidden only; the stack stays clean.
+    expect(findFirstDirty(
+      [{ id: 'a', kind: 'sketch', visible: false, auto_hidden: true }],
+      prev,
+    )).toBe(1)
+    // Showing again removes the flag; that direction stays clean too.
+    const hidden: BuildState = {
+      feature_order: ['a'],
+      checkpoints: { a: checkpoint({ id: 'a', kind: 'sketch', visible: false }) },
+    }
+    expect(findFirstDirty([{ id: 'a', kind: 'sketch' }], hidden)).toBe(1)
+  })
+
   it('dirty-at-k: the build bench label append dirties exactly that feature', () => {
     const features = [
       { id: 'a', kind: 'sketch', label: 'A' },
