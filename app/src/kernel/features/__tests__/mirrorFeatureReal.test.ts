@@ -18,6 +18,8 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { volumeOf } from '../../occ/volume'
 import { canonicalFaces } from '../../occ/partNames'
 import { parseAncestry } from '../../query'
+import { buildCreatorIndex, mapGeometryPick } from '@/picking/relationHint'
+import type { PartResult } from '@/types/cad'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { BuildResponse } from '../../builder'
 import type { PartSolid } from '../../types3d'
@@ -152,6 +154,24 @@ describe.skipIf(!oc || !solveBytes)('the mirror feature subject through the buil
     expect(bores.map((face) => face.centroid[0]).sort((a, b) => a - b)).toEqual([
       expect.closeTo(10, 5), expect.closeTo(30, 5),
     ])
+  })
+
+  it('maps a bore face of the cut extrude to its creator and builds the mirror from it', () => {
+    const baseline = h.run(holedPlate())
+    const part = h.part(baseline, 'body_ex_plate') as unknown as PartResult
+    const mesh = part.mesh
+    const queries = mesh?.face_queries ?? []
+    const creators = mesh?.face_created_by ?? []
+    const at = creators.indexOf('ex_hole')
+    expect(at).toBeGreaterThanOrEqual(0)
+
+    const mapped = mapGeometryPick(`face:ex_hole:${queries[at]}`, buildCreatorIndex({ body_ex_plate: part }))
+    expect(mapped).toEqual({ id: '@ex_hole', origin: 'face' })
+
+    const r = h.run(holedPlate(featureMirror({ source_features: [mapped.id] })))
+    const res = h.res(r, 'mi1')
+    expect(res.status, String(res.exception)).toBe('ok')
+    expect(volumeAt(r, 'mi1', 'body_ex_plate')).toBeCloseTo(4000 - 2 * Math.PI * 9 * 5, 5)
   })
 
   it('mirrors an add feature into the same body', () => {

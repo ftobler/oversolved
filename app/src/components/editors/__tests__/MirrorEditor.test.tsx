@@ -73,6 +73,7 @@ describe('MIRROR_SCHEMA', () => {
   it('shares the pattern source rule, accepting a hole and refusing a fillet', () => {
     const source = field('source_features')
     expect(source.multi).toBe(true)
+    expect(source.names).toBe('feature')
     expect(source.addMutationType).toBe('add_mirror_source')
     expect(source.addValueKey).toBe('sourceFeature')
     expect(source.removeMutationType).toBe('remove_mirror_source')
@@ -84,6 +85,26 @@ describe('MIRROR_SCHEMA', () => {
     expect(source.validatePick!('@sk1', FEATURES)).toContain('extrude, revolve, sweep, wrap or hole')
     expect(source.validatePick!('@body_ex1', FEATURES)).toContain('feature row')
     expect(source.validatePick!('@ex1/face/0', FEATURES)).toContain('feature row')
+  })
+
+  it('refuses a non-feature viewport id with the face-or-row wording', () => {
+    const source = field('source_features')
+    expect(source.validatePick!('entity:sk1:l1', FEATURES)).toBe('pick a feature row or a face it made')
+    expect(source.validatePick!('vertex:sk1:l1:start', FEATURES)).toBe('pick a feature row or a face it made')
+  })
+
+  it('names the creator when a face made by a non-source feature is refused', () => {
+    const source = field('source_features')
+    const unnamed = FEATURES.map(feature => feature.id === 'fi1' ? { ...feature, label: undefined } : feature)
+    expect(source.validatePick!('@fi1', unnamed, undefined, { origin: 'face' })).toBe(
+      'that face was made by fillet 1; a mirror source is an extrude, revolve, sweep, wrap or hole',
+    )
+    expect(source.validatePick!('@fi1', FEATURES, undefined, { origin: 'face' })).toBe(
+      "that face was made by fillet 'Fillet 1'; a mirror source is an extrude, revolve, sweep, wrap or hole",
+    )
+    expect(source.validatePick!('@fi1', unnamed, undefined, { origin: 'edge' })).toBe(
+      'that edge was made by fillet 1; a mirror source is an extrude, revolve, sweep, wrap or hole',
+    )
   })
 
   it('dispatches the dedicated mirror source pair from the chip', () => {

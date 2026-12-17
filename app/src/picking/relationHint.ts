@@ -14,6 +14,8 @@
 
 import type { PartResult, Mesh3D, PartFeature } from '@/types/cad'
 import { featureRefId, parseQuery } from '@/utils/query'
+import { parseTopoFallbackQuery, stripSelectionWrapper, topoFallbackQuery } from '@/utils/query/selectionId'
+import { faceCount } from '@/utils/partGeometry'
 import { isSubtype } from '@/kernel/queryCoerce'
 
 /** What a driver or a target of a relation is. A rule maps one kind to another. */
@@ -248,11 +250,11 @@ export function creatorOfQuery(query: string | undefined): string | null {
 export function faceCreatorsOf(
   mesh: Mesh3D | undefined,
   partCreatedBy: string,
-  faceCount?: number,
+  faceCountOverride?: number,
 ): readonly string[] {
   if (!mesh) return []
   const queries = mesh.face_queries ?? []
-  const count = faceCount ?? Math.max(queries.length, mesh.face_data?.length ?? 0)
+  const count = faceCountOverride ?? faceIndexCount(mesh, queries)
   if (count === 0) return []
   const supplied = mesh.face_created_by
   const aligned = supplied !== undefined && supplied.length === count
@@ -261,6 +263,22 @@ export function faceCreatorsOf(
     out[i] = (aligned ? supplied[i] : '') || creatorOfQuery(queries[i]) || partCreatedBy
   }
   return out
+}
+
+/** The face index count the viewport paints: the query/face_data span, widened
+ *  to cover any tail face `triangle_to_face` references beyond both, mirroring
+ *  `resolveFaceQueries`'s padding count so the aligned creator list reaches it. */
+function faceIndexCount(mesh: Mesh3D, queries: readonly string[]): number {
+  let count = Math.max(queries.length, mesh.face_data?.length ?? 0)
+  const triangleToFace = mesh.triangle_to_face
+  if (!triangleToFace) return count
+  const numTris = faceCount(mesh.faces)
+  if (triangleToFace.length < numTris) return count
+  for (let tri = 0; tri < numTris; tri++) {
+    const face = triangleToFace[tri]
+    if (face !== undefined && face + 1 > count) count = face + 1
+  }
+  return count
 }
 
 /** The same recovery for a body's edges, aligned with `edge_queries`. */
@@ -292,13 +310,21 @@ export function buildCreatorIndex(
     if (!creators) index.set(query, (creators = new Set()))
     creators.add(creator)
   }
-  for (const part of Object.values(parts)) {
+  for (const [partId, part] of Object.entries(parts)) {
     const faceQueries = part.mesh?.face_queries ?? []
-    const faceCreators = faceCreatorsOf(part.mesh, part.created_by, faceQueries.length)
-    faceCreators.forEach((creator, i) => add(faceQueries[i], creator))
+    const faceCreators = faceCreatorsOf(part.mesh, part.created_by)
+    faceCreators.forEach((creator, i) => {
+      add(faceQueries[i], creator)
+      // The viewport ids a tail primitive gets are keyed by the parts-record
+      // key (the body id), not an `id` field the solve payload may omit.
+      add(topoFallbackQuery(partId, 'face', i), creator)
+    })
     const edgeQueries = part.edge_queries ?? []
     const edgeCreators = edgeCreatorsOf(part)
-    edgeCreators.forEach((creator, i) => add(edgeQueries[i], creator))
+    edgeCreators.forEach((creator, i) => {
+      add(edgeQueries[i], creator)
+      add(topoFallbackQuery(partId, 'edge', i), creator)
+    })
   }
   return (query) => {
     const creators = index.get(query)
@@ -332,6 +358,65 @@ export function buildOwnerIndex(
     const owners = index.get(query)
     return owners ? [...owners] : []
   }
+}
+
+/** What a viewport geometry selection names: a face or an edge, with the inner
+ *  query the mesh's creator index is keyed by. */
+export type GeometryPickKind = 'face' | 'edge'
+
+export interface GeometryPick {
+  kind: GeometryPickKind
+  query: string
+}
+
+/** The face or edge a viewport selection names, or null for any other id (a
+ *  feature row, a sketch entity, a vertex or a bare body ref). A `face:`/`edge:`
+ *  wrapper unwraps to its query; a raw ancestry query or topo fallback names
+ *  its own kind through the one query type classifier. */
+export function geometryPickOf(id: string): GeometryPick | null {
+  if (id.startsWith('face:') || id.startsWith('edge:')) {
+    const kind: GeometryPickKind = id.startsWith('face:') ? 'face' : 'edge'
+    try {
+      return { kind, query: stripSelectionWrapper(id) }
+    } catch {
+      // A malformed wrapper names no primitive; the field rule refuses it.
+      return null
+    }
+  }
+  if (id.startsWith('?')) {
+    try {
+      const query = parseQuery(id)
+      if (query.kind !== 'ancestry') return null
+      const type = query.typeRestriction
+      if (type !== null && isSubtype(type, 'face')) return { kind: 'face', query: id }
+      if (type !== null && isSubtype(type, 'edge')) return { kind: 'edge', query: id }
+    } catch {
+      // An unparseable query names no primitive.
+    }
+    return null
+  }
+  const fallback = parseTopoFallbackQuery(id)
+  if (fallback !== null && (fallback.kind === 'face' || fallback.kind === 'edge')) {
+    return { kind: fallback.kind, query: id }
+  }
+  return null
+}
+
+/**
+ * Map a viewport geometry pick to the feature that made the primitive, through
+ * the relation hint's creator index. The index comes from `face_created_by` /
+ * `edge_created_by`, so a face several features touched still resolves to its
+ * own creator rather than every feature its query ancestry names. `origin`
+ * stays beside the id so the field's rule can say which primitive was refused.
+ */
+export function mapGeometryPick(
+  id: string,
+  creators: (query: string) => readonly string[],
+): { id: string; origin: GeometryPickKind | null } {
+  const pick = geometryPickOf(id)
+  if (pick === null) return { id, origin: null }
+  const creator = creators(pick.query)[0]
+  return creator === undefined ? { id, origin: pick.kind } : { id: `@${creator}`, origin: pick.kind }
 }
 
 /**

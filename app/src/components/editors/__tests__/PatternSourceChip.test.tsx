@@ -12,6 +12,7 @@ import {
   LINEAR_PATTERN_SCHEMA, PATTERN_SOURCE_FIELDS,
 } from '@/components/editors/featureEditorSchemas'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { ToastProvider } from '@/contexts/ToastContext'
 import { PATTERN_KINDS, type PartFeature, type PatternKind } from '@/types/cad'
 
 const SCHEMAS: Record<PatternKind, FeatureEditorSchema> = {
@@ -122,16 +123,19 @@ describe.each(PATTERN_KINDS)('%s source chip', (kind) => {
   it('shows the source rule reason for a refused sketch pick and dispatches nothing', () => {
     const onMutation = vi.fn()
     render(
-      <FeatureEditor
-        feature={makeFeature(kind)}
-        onMutation={onMutation}
-        features={featuresFor(kind)}
-        schema={SCHEMAS[kind]}
-      />,
+      <ToastProvider>
+        <FeatureEditor
+          feature={makeFeature(kind)}
+          onMutation={onMutation}
+          features={featuresFor(kind)}
+          schema={SCHEMAS[kind]}
+        />
+      </ToastProvider>,
     )
     fireEvent.click(sourceChip())
     pick('@sk1')
     expect(onMutation).not.toHaveBeenCalled()
-    expect(screen.getByText(refusalFor(kind), { exact: false })).not.toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent(refusalFor(kind))
+    expect(document.querySelector('.status-message')).toBeNull()
   })
 })

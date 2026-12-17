@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect } from 'react'
 import type { PartFeature } from '@/types/cad'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { failLoud } from '@/stores/stateInvariants'
@@ -9,7 +9,9 @@ import {
   type PickBatch,
   type WantKeyOf,
 } from '@/utils/query/pickIntake'
-import { fieldRefusal, type StatusMark } from '@/utils/core/statusMark'
+import { mapGeometryPick, type GeometryPickKind } from '@/picking/relationHint'
+import { usePartCreatorIndex } from '@/hooks/useRelationHint'
+import { useToastSafe } from '@/contexts/ToastContext'
 
 /** The form values a pick rule may read: field names to values. The hook only
  *  needs to hand this bag on, so it owns the shape instead of importing the
@@ -39,20 +41,25 @@ type PickFormData = { [key: string]: unknown }
  * plane editors and the bug report), which see the same plan reduced to its
  * first actions.
  *
+ * `names: 'feature'` marks a field that holds feature rows: an arriving
+ * viewport face or edge selection maps to the feature that made the primitive
+ * (`mapGeometryPick`, through the relation hint's one creator index) before
+ * the guards and intake plan, so a face click names its creator just as a tree
+ * row click does, and a click on a face of an already-held feature is that
+ * feature's removal pick. A primitive with no creator stays an unmapped
+ * viewport id for the field rule to refuse.
+ *
  * A refused pick never reaches the callbacks: both refusal guards run here,
  * inside the same plan, so a refused id is dropped from the batch like any other
  * refusal. Passing `features` enables the circular-dependency rule ("only
  * reference earlier features"); `validatePick` is the field's own rule,
  * returning the reason to refuse or null. A refusal keeps the field armed,
- * unlike an accepted pick, so the user can go straight for valid geometry, and
- * its reason comes back as the `refusal` field mark (utils/core/statusMark.ts)
- * for the editor to show next to the field with StatusMessage. The message
- * belongs in the dialog the user is working in, not in a toast detached from
- * the field it explains. The reason travels with the field's rule, so it cannot
- * misstate why the pick was refused. It lasts while the same field stays armed
- * and clears on the next accepted pick or toggle-off. A rule that reads sibling
- * chips gets the whole arrival in that field's data key, so one mixed lasso
- * cannot pass as two same-family clicks.
+ * unlike an accepted pick, so the user can go straight for valid geometry. Its
+ * reason is reported as one transient refusal toast per arriving batch (the
+ * first reason) through `useToastSafe().reject`, never as text inside the edit
+ * dialog; the toast stack dedupes an identical message. A rule that reads
+ * sibling chips gets the whole arrival in that field's data key, so one mixed
+ * lasso cannot pass as two same-family clicks.
  *
  * Re-clicking an already-picked element toggles it out of `normalSelection`
  * (the viewport click path is symmetric). A chip-owned id that has dropped out
@@ -68,7 +75,7 @@ type PickFormData = { [key: string]: unknown }
  * chip unlit until its values changed again (the backlog's "a refused pick wipes
  * the chip's highlight mirror").
  *
- * Returns `{ isPicking, toggle, activate, refusal }`: `toggle` activates this field
+ * Returns `{ isPicking, toggle, activate }`: `toggle` activates this field
  * (clearing any other active field) or deactivates it if already active;
  * `activate` unconditionally arms this field, used after a chip is removed so
  * the user can immediately re-pick the value they just took out.
@@ -81,7 +88,12 @@ export function usePickField(
     multi?: boolean
     onUnpick?: (selectionId: string) => void
     features?: readonly PartFeature[]
-    validatePick?: (selectionId: string, features?: readonly PartFeature[], data?: PickFormData) => string | null
+    validatePick?: (
+      selectionId: string,
+      features?: readonly PartFeature[],
+      data?: PickFormData,
+      options?: { origin?: GeometryPickKind; sketchOnly?: boolean },
+    ) => string | null
     // The form's current values. A rule that reads its sibling chips gets a
     // batch view of this field's key, so a lasso cannot split one mixed gesture
     // into two same-family picks.
@@ -95,12 +107,13 @@ export function usePickField(
     // Names a held value in an "already in" refusal (the chip's own label).
     labelOf?: (heldValue: string) => string
     // What the field names, carried onto the armed field so a consumer that
-    // lists the document's parts knows the rows are pick targets.
-    names?: 'body'
+    // lists the document's parts knows the rows are pick targets, and a feature
+    // field maps geometry picks to their creator feature.
+    names?: 'body' | 'feature'
     // The whole arrival as one plan, for an editor that can dispatch a group.
     onPickBatch?: (batch: PickBatch) => void
   },
-): { isPicking: boolean; toggle: () => void; activate: () => void; refusal: StatusMark } {
+): { isPicking: boolean; toggle: () => void; activate: () => void } {
   const multi = opts?.multi ?? false
   const onUnpick = opts?.onUnpick
   const onPickBatch = opts?.onPickBatch
@@ -114,15 +127,8 @@ export function usePickField(
   const activePickField = useSketchEditorStore(s => s.activePickField)
   const normalSelection = useSketchEditorStore(s => s.normalSelection)
   const isPicking = activePickField?.featureId === featureId && activePickField?.field === field
-  // The last refusal, keyed by the field it was raised in. Disarming or moving
-  // to another field drops it outright (PlaneEditor reuses one hook across its
-  // plane fields, so `isPicking` stays true across a field switch), during
-  // render rather than in an effect, so a re-armed field starts clean instead
-  // of flashing the old reason.
-  const fieldKey = `${featureId}:${field}`
-  const [lastRefusal, setLastRefusal] = useState<{ key: string; reason: string } | null>(null)
-  if (lastRefusal !== null && (!isPicking || lastRefusal.key !== fieldKey)) setLastRefusal(null)
-  const refusal = fieldRefusal('Pick', lastRefusal?.reason ?? null)
+  const creators = usePartCreatorIndex()
+  const reject = useToastSafe().reject
 
   useEffect(() => {
     if (!isPicking) return
@@ -135,7 +141,18 @@ export function usePickField(
     // arriving id (the rest of a box is dropped).
     const arriving = [...s.normalSelection].filter(id => !s.chipOwnedSelection.has(id))
     if (arriving.length > 0) {
-      const batch = multi ? arriving : arriving.slice(0, 1)
+      const considered = multi ? arriving : arriving.slice(0, 1)
+      // A feature field maps a held-for-by-geometry pick to its creator before
+      // the guards, so build order, the source-kind rule and the want-key/toggle
+      // plan all see the feature row the viewport click names. The origin rides
+      // beside the mapped id for a rule that names the refused primitive.
+      const origins = new Map<string, GeometryPickKind>()
+      const batch = considered.map((raw) => {
+        if (names !== 'feature') return raw
+        const mapped = mapGeometryPick(raw, creators)
+        if (mapped.origin !== null && !origins.has(mapped.id)) origins.set(mapped.id, mapped.origin)
+        return mapped.id
+      })
       // The rule sees the field's held chips PLUS the rest of this arrival. A
       // lasso is one gesture: without the batch view, a sketch area and a part
       // face landing together in an empty field would each look same-family.
@@ -146,17 +163,20 @@ export function usePickField(
         if (features && !isPickAllowed(id, featureId, features)) {
           return { refused: 'can only reference earlier features' }
         }
-        const fieldReason = validatePick ? validatePick(id, features, batchData) : null
+        const origin = origins.get(id)
+        const ruleOptions = origin === undefined ? undefined : { origin }
+        const fieldReason = validatePick
+          ? validatePick(id, features, batchData, ruleOptions)
+          : null
         return fieldReason === null ? keyOf(id) : { refused: fieldReason }
       }
       const intake = planPickIntake(batch, heldValues, guardedKeyOf, { labelOf })
       const acted = intake.add.length > 0 || intake.remove.length > 0
       const reason = intake.refused[0]
-      // The refusal is a pick outcome delivered by the viewport click, and it
-      // must render beside the field in this same commit; the state is the
-      // hook's own last outcome, not a copy of external data.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- a viewport click is the external event, and the reason must reach the field now
-      setLastRefusal(reason === undefined ? null : { key: fieldKey, reason })
+      // A refusal is one transient toast for the arriving batch (the first
+      // reason); it is dropped before the pick is accepted, so it never enters
+      // the feature's status card.
+      if (reason !== undefined) reject(`Pick refused: ${reason}`)
 
       if (acted) {
         if (onPickBatch) {
@@ -217,14 +237,13 @@ export function usePickField(
         failLoud(`[usePickField] '${featureId}:${field}' dropped chip-owned '${id}' but has no onUnpick handler`)
         return
       }
-      setLastRefusal(null)
       // Mirror the batch path: empty both selection sets so the unstable
       // callback identity can't re-fire this remove before the async re-solve
       // updates `values` and the chip's sync effect repopulates the survivors.
       s.clearNormalSelection()
       return
     }
-  }, [normalSelection, isPicking, onPick, onUnpick, multi, features, featureId, field, fieldKey, validatePick, onPickBatch, held, wantKeyOf, labelOf, data])
+  }, [normalSelection, isPicking, onPick, onUnpick, multi, features, featureId, field, validatePick, onPickBatch, held, wantKeyOf, labelOf, data, names, creators, reject])
 
   const toggle = useCallback(() => {
     const s = useSketchEditorStore.getState()
@@ -239,12 +258,9 @@ export function usePickField(
   // Unconditional arming, unlike `toggle`: idempotent when this field is already
   // the active one (setActivePickField re-arms the same entry), so a caller can
   // fire it after a remove without worrying about whether the field was active.
-  // It also drops a standing refusal: the chip's x removes a value without the
-  // unpick path, and the reason no longer describes the field it now shows.
   const activate = useCallback(() => {
-    setLastRefusal(null)
     useSketchEditorStore.getState().setActivePickField({ featureId, field, multi, names })
   }, [featureId, field, multi, names])
 
-  return { isPicking, toggle, activate, refusal }
+  return { isPicking, toggle, activate }
 }

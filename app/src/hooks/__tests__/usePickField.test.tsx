@@ -12,8 +12,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, fireEvent } from '@testing-library/react'
 import { usePickField } from '@/hooks/usePickField'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { useEditorState } from '@/hooks/useEditorState'
+import { ToastProvider } from '@/contexts/ToastContext'
+import { MIRROR_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import { partsWantKey, type WantKeyOf } from '@/utils/query/pickIntake'
 import { EXTRUDE_SCHEMA, REVOLVE_SCHEMA } from '@/components/editors/featureEditorSchemas'
 import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
@@ -34,6 +37,7 @@ beforeEach(() => {
     activeTool: null,
     modeStack: [],
   })
+  usePartEditorStore.setState({ features: [], parts: {}, pickParts: {} })
   useSectionStore.setState({ ...DEFAULT_SECTION_STATE })
 })
 
@@ -46,30 +50,38 @@ function mountPickField(
     multi?: boolean
     onUnpick?: (id: string) => void
     features?: readonly PartFeature[]
-    validatePick?: (id: string, features?: readonly PartFeature[], data?: Record<string, unknown>) => string | null
+    validatePick?: (
+      id: string,
+      features?: readonly PartFeature[],
+      data?: Record<string, unknown>,
+      options?: { origin?: 'face' | 'edge'; sketchOnly?: boolean },
+    ) => string | null
     data?: Record<string, unknown>
     held?: readonly string[]
     wantKeyOf?: WantKeyOf
     labelOf?: (heldValue: string) => string
+    names?: 'body' | 'feature'
     onPickBatch?: (intake: { add: string[]; remove: number[] }) => void
   },
 ) {
   function Spy() {
-    const { isPicking, toggle, activate, refusal } = usePickField(featureId, field, onPick, opts)
+    const { isPicking, toggle, activate } = usePickField(featureId, field, onPick, opts)
     return (
       <div>
         <span data-testid="spy-picking">{String(isPicking)}</span>
-        <span data-testid="spy-refusal">{refusal.message}</span>
         <button data-testid="spy-toggle" onClick={toggle}>toggle</button>
         <button data-testid="spy-activate" onClick={activate}>activate</button>
       </div>
     )
   }
-  const result = render(<Spy />)
+  const result = render(<ToastProvider><Spy /></ToastProvider>)
   const getEl = (testId: string) => result.container.querySelector(`[data-testid="${testId}"]`)
   return {
     get isPicking(): boolean { return getEl('spy-picking')?.textContent === 'true' },
-    get refusal(): string { return getEl('spy-refusal')?.textContent ?? '' },
+    get refusal(): string { return result.container.querySelector('[role="alert"]')?.textContent ?? '' },
+    get toasts(): string[] {
+      return [...result.container.querySelectorAll('[role="alert"]')].map(el => el.textContent ?? '')
+    },
     toggle: () => { act(() => { fireEvent.click(getEl('spy-toggle')!) }) },
     activate: () => { act(() => { fireEvent.click(getEl('spy-activate')!) }) },
     unmount: result.unmount,
@@ -355,9 +367,9 @@ describe('usePickField  -  auto-close (multi vs single)', () => {
 })
 
 describe('usePickField  -  refusal reason', () => {
-  it('returns the reason instead of raising a toast, and clears it on an accepted pick', () => {
-    // The hook owns no notification: the reason comes back for the editor to
-    // render next to the field it explains.
+  it('reports the reason as a Pick refused toast and renders no refusal text', () => {
+    // A refusal is transient and comes before the pick enters the document; it
+    // never becomes a field mark inside the editor dialog.
     const onPick = vi.fn()
     const validatePick = (id: string) => (id.endsWith(':flatface') ? null : 'pick a face')
     act(() => {
@@ -369,7 +381,8 @@ describe('usePickField  -  refusal reason', () => {
     expect(spy.refusal).toBe('Pick refused: pick a face')
 
     act(() => { useSketchEditorStore.getState().setNormalSelection(new Set(['?9;@body_ex1:flatface'])) })
-    expect(spy.refusal).toBe('')
+    expect(onPick).toHaveBeenCalledWith('?9;@body_ex1:flatface')
+    expect(spy.toasts).toEqual(['Pick refused: pick a face'])
   })
 
   it('a box mixing good and bad picks still reports the first reason', () => {
@@ -389,7 +402,7 @@ describe('usePickField  -  refusal reason', () => {
     expect(spy.refusal).toBe('Pick refused: pick a face')
   })
 
-  it('the reason is scoped to the field: switching fields or disarming hides it', () => {
+  it('a build-order refusal is a toast, keeps the field armed and lets the next valid pick land', () => {
     const onPick = vi.fn()
     const features: PartFeature[] = [
       { id: 'sk1', kind: 'sketch' },
@@ -402,13 +415,10 @@ describe('usePickField  -  refusal reason', () => {
 
     act(() => { useSketchEditorStore.getState().setNormalSelection(new Set(['@body_ex1'])) })
     expect(spy.refusal).toBe('Pick refused: can only reference earlier features')
+    expect(spy.isPicking).toBe(true)
 
-    act(() => { useSketchEditorStore.getState().setActivePickField(null) })
-    expect(spy.refusal).toBe('')
-
-    // Re-arming the same field does not resurrect the old reason.
-    act(() => { useSketchEditorStore.getState().setActivePickField({ featureId: 'ex1', field: 'edges' }) })
-    expect(spy.refusal).toBe('')
+    act(() => { useSketchEditorStore.getState().setNormalSelection(new Set(['@sk1'])) })
+    expect(onPick).toHaveBeenCalledWith('@sk1')
   })
 
   it('single field still takes only the first boxed id', () => {
@@ -546,7 +556,7 @@ describe('usePickField  -  profile pick rule', () => {
       useSketchEditorStore.getState().toggleNormalSelection(area)
     })
     expect(onPick).toHaveBeenCalledWith(area)
-    expect(spy.refusal).toBe('')
+    expect(spy.toasts).toHaveLength(1)
   })
 
   it('a lasso mixing a sketch area and a part face is refused as one batch', () => {
@@ -583,6 +593,277 @@ describe('usePickField  -  profile pick rule', () => {
       useSketchEditorStore.getState().setNormalSelection(new Set([area]))
     })
     expect(onPick).toHaveBeenCalledWith(area)
+    expect(spy.toasts).toHaveLength(1)
+  })
+})
+
+describe('usePickField  -  feature field geometry mapping', () => {
+  const boreQuery = makeAncestryQuery(['@u|f_bore', '@ex3', '@body_ex3'], 'cylinderface')
+  const rimQuery = makeAncestryQuery(['@u|f_rim', '@ex3', '@body_ex3'], 'flatface')
+  const edgeQuery = makeAncestryQuery(['@u|e_mouth', '@ex3', '@body_ex3'], 'straightedge')
+  const filletQuery = makeAncestryQuery(['@u|f_fillet', '@fi1', '@body_ex3'], 'cylinderface')
+
+  const EXTRUDE_3: PartFeature = {
+    id: 'ex3', kind: 'extrude', label: 'Extrude 3', extrude: { sketch: [], distance: 1 },
+  }
+  const FILLET_1: PartFeature = {
+    id: 'fi1', kind: 'fillet', fillet: { edges: [], radius: 1 },
+  }
+  const MIRROR_1: PartFeature = {
+    id: 'mi1', kind: 'mirror', label: 'Mirror 1',
+    mirror: { subject: 'feature', source_features: [], plane: '' },
+  } as unknown as PartFeature
+
+  const sourceRule = (() => {
+    const field = MIRROR_SCHEMA.fields.find(f => f.key === 'source_features')
+    if (field?.type !== 'pick' || field.validatePick === undefined) throw new Error('no source rule')
+    return field.validatePick
+  })()
+
+  function setCreatorParts(queries: string[], creators: string[], edges: string[] = [], edgeCreators: string[] = []) {
+    usePartEditorStore.setState({
+      features: [EXTRUDE_3, FILLET_1, MIRROR_1],
+      parts: {
+        body_ex3: {
+          id: 'body_ex3', created_by: 'ex3', modified_by: [],
+          mesh: { face_queries: queries, face_created_by: creators },
+          edge_queries: edges,
+          edge_created_by: edgeCreators,
+        } as unknown as PartResult,
+      },
+    })
+  }
+
+  it('maps a face: arrival to its creator feature row', () => {
+    const onPick = vi.fn()
+    setCreatorParts([boreQuery], ['ex3'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [EXTRUDE_3, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([`face:ex3:${boreQuery}`]))
+    })
+
+    expect(onPick).toHaveBeenCalledWith('@ex3')
+    expect(onPick).toHaveBeenCalledTimes(1)
+  })
+
+  it('maps a wrapped edge: selection to the creator feature row', () => {
+    const onPick = vi.fn()
+    setCreatorParts([], [], [edgeQuery], ['ex3'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [EXTRUDE_3, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([`edge:ex3:${edgeQuery}`]))
+    })
+
+    expect(onPick).toHaveBeenCalledWith('@ex3')
+  })
+
+  it('maps a raw viewport edge query to the creator feature row', () => {
+    const onPick = vi.fn()
+    setCreatorParts([], [], [edgeQuery], ['ex3'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [EXTRUDE_3, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([edgeQuery]))
+    })
+
+    expect(onPick).toHaveBeenCalledWith('@ex3')
+  })
+
+  it('maps a topo-fallback face id to its creator feature row', () => {
+    const onPick = vi.fn()
+    usePartEditorStore.setState({
+      features: [EXTRUDE_3, MIRROR_1],
+      parts: {
+        body_ex3: {
+          // Production body records omit `id`; the record key names the part.
+          created_by: 'ex3', modified_by: [],
+          mesh: { face_queries: [], face_data: [{}], face_created_by: ['ex3'] },
+        } as unknown as PartResult,
+      },
+    })
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [EXTRUDE_3, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set(['@body_ex3/face/0']))
+    })
+
+    expect(onPick).toHaveBeenCalledWith('@ex3')
+  })
+
+  it('refuses a topo-fallback face made by a fillet, naming the creator', () => {
+    const onPick = vi.fn()
+    usePartEditorStore.setState({
+      features: [FILLET_1, MIRROR_1],
+      parts: {
+        body_ex3: {
+          created_by: 'ex3', modified_by: [],
+          mesh: { face_queries: [], face_data: [{}], face_created_by: ['fi1'] },
+        } as unknown as PartResult,
+      },
+    })
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    const spy = mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [FILLET_1, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set(['@body_ex3/face/0']))
+    })
+
+    expect(onPick).not.toHaveBeenCalled()
+    expect(spy.refusal).toBe(
+      'Pick refused: that face was made by fillet 1; a mirror source is an extrude, revolve, sweep, wrap or hole',
+    )
+  })
+
+  it('refuses a face made by a fillet, naming the creator', () => {
+    const onPick = vi.fn()
+    setCreatorParts([filletQuery], ['fi1'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    const spy = mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [FILLET_1, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([`face:fi1:${filletQuery}`]))
+    })
+
+    expect(onPick).not.toHaveBeenCalled()
+    expect(spy.refusal).toBe(
+      'Pick refused: that face was made by fillet 1; a mirror source is an extrude, revolve, sweep, wrap or hole',
+    )
+    expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+  })
+
+  it('hits the build-order refusal for a face of a later feature', () => {
+    const onPick = vi.fn()
+    setCreatorParts([boreQuery], ['ex3'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    const spy = mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [MIRROR_1, EXTRUDE_3],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([`face:ex3:${boreQuery}`]))
+    })
+
+    expect(onPick).not.toHaveBeenCalled()
+    expect(spy.refusal).toBe('Pick refused: can only reference earlier features')
+  })
+
+  it('removes a held feature when a face it made is clicked', () => {
+    const onPick = vi.fn()
+    const onPickBatch = vi.fn()
+    setCreatorParts([boreQuery], ['ex3'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      held: ['@ex3'],
+      features: [EXTRUDE_3, MIRROR_1],
+      validatePick: sourceRule,
+      onPickBatch,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([`face:ex3:${boreQuery}`]))
+    })
+
+    expect(onPickBatch).toHaveBeenCalledWith({ add: [], remove: [0] })
+    expect(onPick).not.toHaveBeenCalled()
+  })
+
+  it('collapses a lasso over several faces of one feature to one chip', () => {
+    const onPick = vi.fn()
+    setCreatorParts([boreQuery, rimQuery], ['ex3', 'ex3'])
+    act(() => {
+      useSketchEditorStore.getState().setActivePickField({
+        featureId: 'mi1', field: 'source_features', multi: true, names: 'feature',
+      })
+    })
+    mountPickField('mi1', 'source_features', onPick, {
+      multi: true,
+      names: 'feature',
+      features: [EXTRUDE_3, MIRROR_1],
+      validatePick: sourceRule,
+    })
+
+    act(() => {
+      useSketchEditorStore.getState().setNormalSelection(new Set([
+        `face:ex3:${boreQuery}`,
+        `face:ex3:${rimQuery}`,
+      ]))
+    })
+
+    expect(onPick).toHaveBeenCalledTimes(1)
+    expect(onPick).toHaveBeenCalledWith('@ex3')
   })
 })
 

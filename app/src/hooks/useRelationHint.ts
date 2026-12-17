@@ -37,6 +37,16 @@ interface PartCtxMemo {
 
 let hintsMemo: PartHintMemo | null = null
 let ctxMemo: PartCtxMemo | null = null
+let failedPicksMemo: { solveResults: unknown; failedPicks: ReadonlySet<string> } | null = null
+
+/** One failed-pick set per solveResults reference, shared across every hint
+ *  consumer so the ctx cache compares the same Set and stays one entry. */
+function sharedFailedPicks(solveResults: Record<string, unknown> | undefined): ReadonlySet<string> {
+  if (failedPicksMemo !== null && failedPicksMemo.solveResults === solveResults) return failedPicksMemo.failedPicks
+  const failedPicks = failedPickQueries(solveResults)
+  failedPicksMemo = { solveResults, failedPicks }
+  return failedPicks
+}
 
 /**
  * The editor context, cached on the solve/document references. A selection
@@ -110,11 +120,23 @@ export function usePartRelationHints(): RelationHints {
   const solveResults = usePartEditorStore(s => s.solveResults)
   const rollbackPosition = useEditorState(s => s.rollbackPosition)
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
-  const failedPicks = useMemo(() => failedPickQueries(solveResults), [solveResults])
+  const failedPicks = sharedFailedPicks(solveResults)
   return useMemo(
     () => partRelationHintsFor(selection, features, parts, rollbackPosition, editingFeatureId, failedPicks),
     [selection, features, parts, rollbackPosition, editingFeatureId, failedPicks],
   )
+}
+
+/** The part's creator index, the same one the relation-tree hint reads. A pick
+ *  field that names features maps a viewport face or edge through this map
+ *  instead of building a second index. */
+export function usePartCreatorIndex(): (query: string) => readonly string[] {
+  const features = usePartEditorStore(s => s.features)
+  const parts = usePartEditorStore(s => s.parts)
+  const solveResults = usePartEditorStore(s => s.solveResults)
+  const rollbackPosition = useEditorState(s => s.rollbackPosition)
+  const failedPicks = sharedFailedPicks(solveResults)
+  return partCtxFor(features, parts, rollbackPosition, failedPicks).creators
 }
 
 /** The viewport hint ids the bodies and sketch lines read. The consumed-sketch

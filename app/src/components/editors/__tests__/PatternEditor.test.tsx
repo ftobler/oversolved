@@ -141,12 +141,14 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
 
   it('refuses a source that is not an earlier extrude, revolve, sweep, wrap or hole', () => {
     const source = field('source_features') as PickFieldDef
+    expect(source.names).toBe('feature')
     expect(source.validatePick!('@ex1', FEATURES)).toBeNull()
     expect(source.validatePick!('@rv1', FEATURES)).toBeNull()
     expect(source.validatePick!('@h1', FEATURES)).toBeNull()
     expect(source.validatePick!('@sk1', FEATURES)).toContain('extrude, revolve, sweep, wrap or hole')
     expect(source.validatePick!('@body_ex1', FEATURES)).toContain('feature row')
     expect(source.validatePick!('@ex1/face/0', FEATURES)).toContain('feature row')
+    expect(source.validatePick!('entity:sk1:l1', FEATURES)).toBe('pick a feature row or a face it made')
   })
 
   it('shows every source as its own chip', () => {

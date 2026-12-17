@@ -147,8 +147,10 @@ export interface ActivePickField {
   multi?: boolean
   // What the field names, carried from its schema. `'body'` marks a field that
   // picks whole parts, so a panel that lists the document's parts can tell it
-  // is a pick surface and show the bodies the chip resolves against.
-  names?: 'body'
+  // is a pick surface and show the bodies the chip resolves against. `'feature'`
+  // marks a field that picks feature rows, so a viewport face or edge click
+  // names the feature that made it.
+  names?: 'body' | 'feature'
 }
 
 export interface SketchEditorState {

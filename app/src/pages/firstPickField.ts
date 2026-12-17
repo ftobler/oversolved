@@ -12,7 +12,7 @@ import type { PartFeature } from '@/types/cad'
  * A sketch and a plane keep their first pick outside a schema field bag: the
  * sketch's top-level `plane` and the plane's `definition`.
  */
-export type FirstPickField = { field: string; multi?: boolean; names?: 'body' }
+export type FirstPickField = { field: string; multi?: boolean; names?: 'body' | 'feature' }
 
 export const FIRST_PICK_FIELD: Record<string, { field: string; multi?: boolean }> = {
   sketch: { field: 'plane' },

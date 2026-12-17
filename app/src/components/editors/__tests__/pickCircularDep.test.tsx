@@ -89,8 +89,8 @@ describe('pick chip circular-dependency guard', () => {
 })
 
 /** Mount an editor inside a live ToastProvider and arm its first pick field.
- *  The provider is real so a regression back to a toast would show up as a
- *  second copy of the text, which `expectRefusalInDialog`'s getByText rejects. */
+ *  The provider is real so the transient refusal toast is exercised, and the
+ *  dialog itself must never grow a refusal line. */
 function renderArmed(feature: PartFeature, schema: FeatureEditorSchema, onMutation: () => void, features?: PartFeature[]) {
   render(
     <ToastProvider>
@@ -100,11 +100,15 @@ function renderArmed(feature: PartFeature, schema: FeatureEditorSchema, onMutati
   fireEvent.click(document.querySelector('.feature-pick-chip')!)
 }
 
-/** The refusal is shown once, inside the refused field's row of the dialog. */
-function expectRefusalInDialog(text: string) {
-  const el = screen.getByText(text)
-  expect(el.closest('.feature-field-row')).not.toBeNull()
-  expect(el.closest('.feature-field-row')!.querySelector('.feature-pick-chip.picking')).not.toBeNull()
+/** A refusal is one role="alert" toast outside the dialog; no field mark renders
+ *  inside the refused field's row. */
+function expectRefusalToast(text: string) {
+  const alert = screen.getByRole('alert')
+  expect(alert.textContent).toContain(text)
+  expect(alert.closest('.feature-field-row')).toBeNull()
+  expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(document.querySelector('.feature-pick-chip.picking')).not.toBeNull()
 }
 
 const FILLET = { id: 'fi1', kind: 'fillet', fillet: { edges: [], radius: 1 } } as unknown as PartFeature
@@ -120,12 +124,13 @@ const HOLE_FEATURES: PartFeature[] = [
 ]
 const HOLE = HOLE_FEATURES[1]
 
-/** The field's own refusal, shown in the dialog row and not as a toast. */
+/** The field's own refusal, shown as a toast and not inside the dialog row. */
 function refusalText(): string {
-  const el = document.querySelector('.status-message')
-  expect(el).not.toBeNull()
-  expect(el!.closest('.feature-field-row')!.querySelector('.feature-pick-chip.picking')).not.toBeNull()
-  return el!.textContent ?? ''
+  const el = screen.getByRole('alert')
+  expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
+  expect(el.closest('.feature-field-row')).toBeNull()
+  expect(document.querySelector('.feature-pick-chip.picking')).not.toBeNull()
+  return el.textContent ?? ''
 }
 
 describe('the hole sketch field refuses a circle before it is written', () => {
@@ -165,7 +170,7 @@ describe('rejected-pick feedback', () => {
     pick('@body_ex1/edge/0')
 
     expect(onMutation).not.toHaveBeenCalled()
-    expectRefusalInDialog('Pick refused: this edge has no named query')
+    expectRefusalToast('Pick refused: this edge has no named query')
   })
 
   it('a misclicked plane in an edge field is refused as the wrong kind', () => {
@@ -177,7 +182,7 @@ describe('rejected-pick feedback', () => {
     pick('@builtin_plane_top')
 
     expect(onMutation).not.toHaveBeenCalled()
-    expectRefusalInDialog('Pick refused: pick an edge')
+    expectRefusalToast('Pick refused: pick an edge')
   })
 
   it('a move-face pick of an unclassified face is refused with the analytic-kinds reason', () => {
@@ -193,10 +198,10 @@ describe('rejected-pick feedback', () => {
     pick('?15,19,1e,2a;@u|u_c1dea7bb6244c5c3@SY-uXCL_uS188WwBa7Hwywkv@body_SY-uXCL_uS188WwBa7Hwywkv@UgoC6zEmpmK7z5yqVQHdagP8/Wb0Rxrzw10E_-ag_:face')
 
     expect(onMutation).not.toHaveBeenCalled()
-    expectRefusalInDialog('Pick refused: move face only moves analytic faces (plane, cylinder, cone, sphere, torus)')
+    expectRefusalToast('Pick refused: move face only moves analytic faces (plane, cylinder, cone, sphere, torus)')
   })
 
-  it('a build-order rejection shows its reason in the dialog and keeps the field open', () => {
+  it('a build-order rejection shows its reason as a toast and keeps the field open', () => {
     const onMutation = vi.fn()
     const feature = { id: 'ex1', kind: 'test', test: { body: '' } } as unknown as PartFeature
     renderArmed(feature, SCHEMA, onMutation, FEATURES)
@@ -204,60 +209,60 @@ describe('rejected-pick feedback', () => {
     pick('@body_ex1')
 
     expect(onMutation).not.toHaveBeenCalled()
-    expectRefusalInDialog('Pick refused: can only reference earlier features')
+    expectRefusalToast('Pick refused: can only reference earlier features')
     expect(document.querySelector('.feature-pick-chip')!.classList.contains('picking')).toBe(true)
   })
 
-  it('the refusal clears on the next accepted pick', () => {
-    // A stale reason next to a pick that landed would read as if the good pick
-    // had been refused too.
+  it('puts the refusal in a transient toast, not the dialog, and the next accepted pick still lands', () => {
     const onMutation = vi.fn()
     renderArmed(FILLET, FILLET_SCHEMA, onMutation)
 
     pick('@body_ex1/edge/0')
-    expect(document.querySelector('.status-message')).not.toBeNull()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
 
     pick('?9;@body_ex1:lineedge')
     expect(onMutation).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('.status-message')).toBeNull()
+    expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
+    expect(document.querySelector('.feature-edit-panel, .feature-field-row')!.textContent)
+      .not.toContain('Pick refused')
   })
 
-  it('removing a chip value with its x clears the refusal', () => {
-    // The x goes around the unpick path, so the hook's re-arm drops it.
+  it('removing a chip value with its x leaves no refusal line in the dialog', () => {
     const onMutation = vi.fn()
     const withEdge = { id: 'fi1', kind: 'fillet', fillet: { edges: ['?1;a'], radius: 1 } } as unknown as PartFeature
     renderArmed(withEdge, FILLET_SCHEMA, onMutation)
 
     pick('@body_ex1/edge/0')
-    expect(document.querySelector('.status-message')).not.toBeNull()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
 
     fireEvent.click(document.querySelector('.feature-pick-chip-item-remove')!)
     expect(onMutation).toHaveBeenCalledWith(expect.objectContaining({ type: 'remove_fillet_edge' }))
-    expect(document.querySelector('.status-message')).toBeNull()
+    expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
   })
 
-  it('a box whose every element lands clears an earlier refusal', () => {
+  it('a box whose every element lands dispatches all and renders no refusal line', () => {
     const onMutation = vi.fn()
     renderArmed(FILLET, FILLET_SCHEMA, onMutation)
 
     pick('@body_ex1/edge/0')
-    expect(document.querySelector('.status-message')).not.toBeNull()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
 
     act(() => { useSketchEditorStore.getState().setNormalSelection(new Set(['?1;a', '?2;b'])) })
     expect(onMutation).toHaveBeenCalledTimes(2)
-    expect(document.querySelector('.status-message')).toBeNull()
+    expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
   })
 
-  it('the refusal hides when the field is disarmed', () => {
-    // The reason explains the armed field's last click; once the user leaves
-    // the field it no longer describes anything they are doing.
+  it('disarming leaves no refusal line inside the dialog', () => {
     const onMutation = vi.fn()
     renderArmed(FILLET, FILLET_SCHEMA, onMutation)
 
     pick('@body_ex1/edge/0')
-    expect(document.querySelector('.status-message')).not.toBeNull()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
 
     act(() => { useSketchEditorStore.getState().setActivePickField(null) })
-    expect(document.querySelector('.status-message')).toBeNull()
+    expect(document.querySelector('.feature-field-row .status-message')).toBeNull()
+    expect(document.querySelector('.feature-edit-panel, .feature-field-row, .feature-form')!.textContent)
+      .not.toContain('Pick refused')
   })
 })

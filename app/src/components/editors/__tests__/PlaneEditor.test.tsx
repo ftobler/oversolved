@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { PlaneEditor } from '@/components/editors/PlaneEditor'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { ToastProvider } from '@/contexts/ToastContext'
 import type { PartFeature, PlaneFeature, PlaneDef, Mutation } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 
@@ -30,13 +31,15 @@ beforeEach(() => {
 
 function renderEditor(onMutation: (m: Mutation) => void, definition: PlaneDef) {
   return render(
-    <PlaneEditor
-      feature={plane}
-      featureDef={{ ...plane, definition }}
-      onMutation={onMutation}
-      features={[sketch, plane]}
-      partLabels={{}}
-    />,
+    <ToastProvider>
+      <PlaneEditor
+        feature={plane}
+        featureDef={{ ...plane, definition }}
+        onMutation={onMutation}
+        features={[sketch, plane]}
+        partLabels={{}}
+      />
+    </ToastProvider>,
   )
 }
 
@@ -303,27 +306,28 @@ describe('PlaneEditor pick refusal', () => {
     useSketchEditorStore.getState().setActivePickField({ featureId: 'pl1', field })
   })
 
-  it('shows the refusal under the armed chip only', () => {
+  it('reports the refusal as a toast and renders no status line in the editor', () => {
     renderEditor(vi.fn(), { mode: 'plane_point', plane: '', point: '' })
     arm('plane')
     act(() => { useSketchEditorStore.getState().toggleNormalSelection('@pl1') })
 
-    const lines = document.querySelectorAll('.status-message')
-    expect(lines).toHaveLength(1)
-    expect(lines[0].textContent).toBe('Pick refused: can only reference earlier features')
+    expect(screen.getByRole('alert').textContent).toBe('Pick refused: can only reference earlier features')
+    expect(document.querySelectorAll('.status-message')).toHaveLength(0)
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('does not bring an old refusal back when the user returns to its field', () => {
-    // One hook serves every plane field, so `isPicking` stays true across a
-    // field switch; the reason must be dropped, not only hidden, on the switch.
+  it('renders no refusal line when the user switches or returns to a field', () => {
+    // One hook serves every plane field; switching fields never leaves a stale
+    // refusal line inside the dialog, and the toast stays transient.
     renderEditor(vi.fn(), { mode: 'plane_point', plane: '', point: '' })
     arm('plane')
     act(() => { useSketchEditorStore.getState().toggleNormalSelection('@pl1') })
-    expect(document.querySelector('.status-message')).not.toBeNull()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
 
     arm('point')
     expect(document.querySelector('.status-message')).toBeNull()
     arm('plane')
     expect(document.querySelector('.status-message')).toBeNull()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 })
