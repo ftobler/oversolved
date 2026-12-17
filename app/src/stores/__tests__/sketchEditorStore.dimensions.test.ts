@@ -874,6 +874,46 @@ describe('sketchEditorStore', () => {
       setSketchCallback('getSketch', null)
     })
 
+    it('finalizeDimensionPlacement: a point pair takes its kind from the region of the points box', () => {
+      // A top left, B bottom right: the box spans x 0..15, y 0..10. Straight
+      // above it measures x, straight left measures y, a diagonal corner is
+      // the direct distance (the old midpoint rule snapped it to an axis).
+      const cases: [[number, number], string, number][] = [
+        [[7, 20], 'point_distance_x', 15],
+        [[-5, 5], 'point_distance_y', 10],
+        [[25, 30], 'point_distance', Math.hypot(15, 10)],
+      ]
+      // B lies right of A (+x) and below it (-y).
+      const signs: Record<string, number | undefined> = {
+        point_distance_x: 1, point_distance_y: -1, point_distance: undefined,
+      }
+      setSketchCallback('getSketch', () => ({
+        PA: { x: 0, y: 10 },
+        PB: { x: 15, y: 0 },
+      } as never))
+      for (const [cursor, kind, value] of cases) {
+        const handler = vi.fn()
+        setSketchCallback('onMutation', handler)
+        useEditorState.setState({
+          activeOriginLocal: [0, 0],
+          dimensionPicks: [
+            { isVertex: true, target: 'vertex:S1:PA:xy' },
+            { isVertex: true, target: 'vertex:S1:PB:xy' },
+          ],
+          dimensionCursorWorld: cursor,
+        })
+        useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+        const insert = handler.mock.calls[0][0] as { kind: string, value: number, sign?: number }
+        expect(insert.kind).toBe(kind)
+        expect(insert.value).toBeCloseTo(value, 9)
+        // The sign follows the chosen kind: an axis kind records which way B
+        // lies from A, the direct distance has none.
+        expect(insert.sign).toBe(signs[kind])
+        useSketchUiStore.getState().pendingDialog!.onCancel?.()
+      }
+      setSketchCallback('getSketch', null)
+    })
+
     it('finalizeDimensionPlacement: the insert carries the exact measured value and an unchanged confirm writes nothing', () => {
       const handler = vi.fn()
       setSketchCallback('onMutation', handler)

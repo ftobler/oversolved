@@ -49,6 +49,7 @@ vi.mock('../Angle', () => ({
 }))
 
 import { DimensionPreview } from '../Preview'
+import { pointDistanceKindAt } from '@/utils/geometry/pointDistanceKind'
 import { useEditorState } from '@/hooks/useEditorState'
 
 const SKETCH = {} as Sketch
@@ -180,29 +181,46 @@ describe('DimensionPreview kind dispatch', () => {
 })
 
 describe('DimensionPreview point_distance mode switching', () => {
+  // A top left, B bottom right: the box spans x 0..15, y 0..10.
+  const A: [number, number] = [0, 10]
+  const B: [number, number] = [15, 0]
+
   function renderPointDistance(cursor: [number, number]) {
     spies.resolveDimension.mockReturnValue({ constraintKind: 'point_distance' })
     spies.dimensionTargets.mockReturnValue(['entity:S1:L1', 'entity:S1:L2'])
-    spies.resolveDimPoints.mockReturnValue([[0, 0], [10, 0]])
+    spies.resolveDimPoints.mockReturnValue([A, B])
     spies.computeConstraintRender.mockReturnValue({ kind: 'dim_linear', p1: [0, 0], p2: [10, 0], normal: [0, 1], value: 10 })
     useEditorState.setState({
     dimensionCursorWorld: cursor,
   })
-    renderPreview()
+    // Unmounted at once: a loop's next store write must not update this one.
+    renderPreview().unmount()
     const call = spies.computeConstraintRender.mock.calls.at(-1)![0] as { kind: string }
     return call
   }
 
-  it('chooses the vertical (X) axis dim when the cursor is above the anchor', () => {
-    expect(renderPointDistance([5, 10]).kind).toBe('point_distance_x')
+  it('straight above or below the box shows the horizontal (X) measurement', () => {
+    expect(renderPointDistance([7, 20]).kind).toBe('point_distance_x')
+    expect(renderPointDistance([7, -5]).kind).toBe('point_distance_x')
   })
 
-  it('chooses the horizontal (Y) axis dim when the cursor is to the right of the anchor', () => {
-    expect(renderPointDistance([20, 0]).kind).toBe('point_distance_y')
+  it('straight left or right of the box shows the vertical (Y) measurement', () => {
+    expect(renderPointDistance([-5, 5]).kind).toBe('point_distance_y')
+    expect(renderPointDistance([20, 5]).kind).toBe('point_distance_y')
   })
 
-  it('keeps the euclidean kind when the cursor sits on the anchor', () => {
-    expect(renderPointDistance([5, 0]).kind).toBe('point_distance')
+  it('inside the box and in a diagonal corner shows the direct distance', () => {
+    expect(renderPointDistance([7, 5]).kind).toBe('point_distance')
+    expect(renderPointDistance([20, 20]).kind).toBe('point_distance')
+    expect(renderPointDistance([-5, -5]).kind).toBe('point_distance')
+  })
+
+  it('decides through the region helper in every region', () => {
+    // Pins the preview to pointDistanceKindAt; the store test pins the
+    // placement click to the same helper, so the two cannot drift apart.
+    for (const c of [[7, 20], [-5, 5], [7, 5], [20, -5]] as [number, number][]) {
+      expect(renderPointDistance(c).kind).toBe(pointDistanceKindAt(A, B, c))
+    }
   })
 })
 

@@ -16,7 +16,8 @@ import type { Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types
 import type { DimensionPick } from '@/registry'
 import { resolveDimension, dimensionTargets, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
 import { tangentKindProblem } from '@/utils/constraintApplicability'
-import { computeNaturalDimensionValue, computeAnchorRelativePos, resolveDimPoints, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
+import { computeNaturalDimensionValue, computeAnchorRelativePos, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
+import { placedDimensionKind } from '@/utils/geometry/pointDistanceKind'
 import { deriveSelectionDomain, devOnly, testMode, failLoud, isPlaneSelectionId } from './stateInvariants'
 import { isDrawingTool } from '@/registry/toolRegistry'
 import { getToolPickConfig } from '@/registry/toolPickConfig'
@@ -1300,26 +1301,16 @@ export const editorState = createStore<EditorState>((set, get) => ({
       console.warn('[editorState] finalizeDimensionPlacement: no press point; the dimension renders at the default offset')
     }
 
-    // Two-vertex point_distance dims: detect the user's drag direction from
-    // the placement point and switch the constraint kind accordingly.
-    //   - vertical drag (up/down)  → point_distance_x (horizontal measurement)
-    //   - horizontal drag (left/right) → point_distance_y (vertical measurement)
-    //   - balanced / no drag → point_distance (euclidean distance)
-    // Once placed the type stays (future label drags only move `pos`).
-    if (constraintKind === 'point_distance' && placementWorld && sketch && targets.length >= 2) {
-      const pts = resolveDimPoints(constraintKind, targets, sketch, featureId, activeOriginLocal)
-      if (pts) {
-        const [pa, pb] = pts
-        const anchorX = (pa[0] + pb[0]) / 2
-        const anchorY = (pa[1] + pb[1]) / 2
-        const ox = placementWorld[0] - anchorX
-        const oy = placementWorld[1] - anchorY
-        if (Math.abs(oy) > Math.abs(ox) && Math.abs(oy) > 0.001) {
-          constraintKind = 'point_distance_x'
-        } else if (Math.abs(ox) > Math.abs(oy) && Math.abs(ox) > 0.001) {
-          constraintKind = 'point_distance_y'
-        }
-      }
+    // Two-vertex point_distance dims take their kind from where the click lands
+    // against the box the two points span: straight above or below it is
+    // point_distance_x (horizontal measurement), straight left or right
+    // point_distance_y (vertical), inside or in a diagonal corner the direct
+    // point_distance. The preview goes through the same helper. Once placed the
+    // kind stays (later label drags only move `pos`).
+    if (sketch) {
+      constraintKind = placedDimensionKind(
+        constraintKind, targets, sketch, featureId, placementWorld, activeOriginLocal,
+      )
     }
 
     // The measured value the insert carries. An angle label placed in a
