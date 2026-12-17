@@ -3,7 +3,7 @@ import type * as THREE from 'three'
 import { getLivePipeline } from '@/picking'
 import { collectEntitiesFromPixels } from '@/picking/collectEntitiesFromPixels'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { effectiveAllowedLayers } from '@/registry/toolPickConfig'
+import { bandAllowedLayers, bandKeyAllowed, sketchEditOpen } from '@/registry/toolPickConfig'
 import { SWALLOW_ONLY_PICK_LAYERS } from '@/components/Viewport/idDispatch/useIdBufferPointerDispatch'
 import { markBandClickConsumed } from '@/components/Viewport/idDispatch/bandClickGuard'
 import { planBandReads } from '@/components/Viewport/bandReadPlan'
@@ -182,11 +182,17 @@ export function useRubberBandSelect(
 
     committedRef.current = true
 
-    // The editor's consumed set intersected with the active tool's filter, from
-    // the one shared composition so the band and the click dispatcher cannot
-    // drift.
-    const tool = useSketchEditorStore.getState().activeTool
-    const allowed = effectiveAllowedLayers(consumedLayers, tool)
+    // The editor's consumed set composed with the band's layer policy from the
+    // one shared module, so the band and the click dispatcher cannot drift. An
+    // armed pick field consumes the arriving normalSelection through its own
+    // field rule (planePickRefusal, build order, identity), so a box while one
+    // is open keeps that path: the sketch-only policy applies only when the
+    // sketch editor owns the gesture.
+    const state = useSketchEditorStore.getState()
+    const editingSketch = state.activePickField === null
+      && sketchEditOpen(state.activeFeatureId)
+    const activeSketchId = editingSketch ? state.activeFeatureId : null
+    const allowed = bandAllowedLayers(consumedLayers, state.activeTool, editingSketch)
 
     const w = pipeline.target.getWidth()
     const h = pipeline.target.getHeight()
@@ -233,6 +239,7 @@ export function useRubberBandSelect(
     // into normalSelection. The tool's allowedLayers filter applies on top.
     const filtered = entities.filter(e =>
       allowed.has(e.layer)
+      && bandKeyAllowed(e.entityKey, activeSketchId)
       && !SWALLOW_ONLY_PICK_LAYERS.has(e.layer))
 
     // An empty or swallowed-only box commits nothing: replacing with the empty

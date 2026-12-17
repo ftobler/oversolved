@@ -11,7 +11,7 @@ import { sketchEntityAdapter } from './sketchEntityAdapter'
 import { sketchVertexAdapter } from './sketchVertexAdapter'
 import { planeAdapter } from './planeAdapter'
 import { originAdapter } from './originAdapter'
-import { effectiveAllowedLayers } from '@/registry/toolPickConfig'
+import { effectiveAllowedLayers, sketchEditOpen } from '@/registry/toolPickConfig'
 import type { ActiveTool } from '@/types/cad'
 import { findEdgeKindForQuery } from '@/picking/partDispatchCallbacks'
 import { dispatchSketchClick } from './dispatchSketchClick'
@@ -144,7 +144,7 @@ export function hitToSelectionKey(hit: ResolvedHit): string {
  */
 function isDimensionToolArmed(): boolean {
   const state = useSketchEditorStore.getState()
-  return state.activeTool === 'dimension' && state.activeFeatureId !== null
+  return state.activeTool === 'dimension' && sketchEditOpen(state.activeFeatureId)
 }
 
 /**
