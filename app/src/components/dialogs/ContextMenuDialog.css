@@ -27,13 +27,13 @@
 }
 
 /* The widest formatted value is `-12345.12345` (12 characters, five decimals).
-   The monospace face makes `ch` mean a digit, 14ch holds that value with two
-   characters to spare, and the extra 34px is the input's own 8px left padding
-   plus the unit slot's 26px right padding, so the `mm` suffix never runs under
-   the digits. A typed formula longer than this may scroll; a formatted default
-   never does. */
+   In Roboto `1ch` is the width of `0` and the digits are tabular, so `14ch`
+   holds that value with room to spare (`-` and `.` are narrower than a digit),
+   and the extra 34px is the input's own 8px left padding plus the unit slot's
+   26px right padding, so the `mm` suffix never runs under the digits. A typed
+   formula longer than this may scroll; a formatted default never does. */
 .context-menu-dialog .context-menu-input {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
   width: calc(14ch + 34px);
   min-width: calc(14ch + 34px);
   flex: none;

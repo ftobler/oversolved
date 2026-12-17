@@ -631,14 +631,19 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
   })
 
   it('sizes the input for -12345.12345 with the unit suffix reserved', () => {
-    // The widest formatted default is `-12345.12345`, twelve monospace chars;
-    // 14ch holds it with two to spare, and the extra 34px is the input's left
-    // padding plus the unit slot's right padding.
+    // The widest formatted default is `-12345.12345`, twelve characters; in
+    // Roboto 1ch is one tabular digit, so 14ch holds it with two to spare, and
+    // the extra 34px is the input's left padding plus the unit slot's right
+    // padding.
     const dialogCss = css('../ContextMenuDialog.css')
     const inputRule = /\.context-menu-dialog \.context-menu-input\s*\{([^}]*)\}/.exec(dialogCss)![1]
     expect(inputRule).toMatch(/min-width:\s*calc\(14ch \+ 34px\)/)
     expect(inputRule).toMatch(/width:\s*calc\(14ch \+ 34px\)/)
-    expect(inputRule).toMatch(/ui-monospace/)
+    // The input inherits the shared sans face (global `input { font-family:
+    // inherit }`) and pins tabular numerals for the fixed-width column.
+    expect(inputRule).not.toMatch(/font-family/)
+    expect(inputRule).not.toMatch(/monospace/)
+    expect(inputRule).toMatch(/font-variant-numeric:\s*tabular-nums/)
     // The fill is the shared field's well, not the old pink tint of its own.
     expect(inputRule).not.toMatch(/background/)
 

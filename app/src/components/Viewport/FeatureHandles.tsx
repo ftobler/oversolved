@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import { OverlayHtml } from '@/components/Geometry3D/OverlayHtml'
@@ -25,10 +25,10 @@ import { variableScopeAt, laterVariablesAt } from '@/kernel/features/variable'
 // lives in ScreenArrow.
 
 // Value-label metrics (px). The label is offset from the arrow tip in screen
-// space (see labelOffsetPx), so it needs its own approximate half-extents:
-// monospace 11px is ~6.6px per character plus the 5px horizontal padding.
+// space (see labelOffsetPx): its half-width comes from the rendered label box
+// (measured when the overlay attaches), and its half-height is the 11px font's
+// line box plus the label's own padding.
 const LABEL_FONT_PX = 11
-const LABEL_CHAR_W = 6.6
 const LABEL_HALF_H = 9
 const LABEL_GAP = 8
 
@@ -476,6 +476,19 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
   const unit = unitLabel(quantity, lengthUnit)
   const labelText = `${handle.field} ${displayValue.toFixed(2)}${unit === null ? '' : ` ${unit}`}`
 
+  // The label is measured from its rendered box rather than estimated from a
+  // character count, so the offset clears the glyphs in the sans face at any
+  // value. drei renders the overlay into a nested React root, where a layout
+  // effect can run before the element attaches; the callback ref measures when
+  // it does, and the key remounts the box on a new value so the fresh text is
+  // measured again.
+  const [labelWidth, setLabelWidth] = useState(0)
+  const measureLabel = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    const width = element.getBoundingClientRect().width
+    setLabelWidth(previous => (previous === width ? previous : width))
+  }, [])
+
   // Label placement: offset from the cone tip in SCREEN space, along the
   // arrow's projected direction. An offset along the 3D axis foreshortens to
   // zero when the arrow points at the camera, parking the label on the cone;
@@ -485,7 +498,7 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
     const b = new THREE.Vector3(ax + dx, ay + dy, az + dz).project(camera)
     return [(b.x - a.x) * size.width / 2, -((b.y - a.y) * size.height / 2)]
   })()
-  const labelHalfW = labelText.length * LABEL_CHAR_W / 2 + 5
+  const labelHalfW = labelWidth / 2
   const [labelDx, labelDy] = labelOffsetPx(screenDir, labelHalfW, LABEL_HALF_H, LABEL_GAP)
 
   return (
@@ -503,12 +516,16 @@ function HandleArrow({ featureId, feature, handle, variables, laterVariables }: 
           // The label is HTML, so no tone mapping sits between it and the page:
           // it keeps the plain hex while the arrow meshes resolve it.
           <OverlayHtml position={[0, TIP, 0]} center style={{ pointerEvents: 'none' }} zIndexRange={[100, 0]}>
-            <div style={{
-              color, fontSize: LABEL_FONT_PX, fontFamily: "'Roboto Mono', monospace", background: '#111',
-              padding: '0 5px', borderRadius: 2, whiteSpace: 'nowrap',
-              transform: `translate(${labelDx}px, ${labelDy}px)`,
-              userSelect: 'none', WebkitUserSelect: 'none',
-            }}>
+            <div
+              key={labelText}
+              ref={measureLabel}
+              style={{
+                color, fontSize: LABEL_FONT_PX, fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums',
+                background: '#111', padding: '0 5px', borderRadius: 2, whiteSpace: 'nowrap',
+                transform: `translate(${labelDx}px, ${labelDy}px)`,
+                userSelect: 'none', WebkitUserSelect: 'none',
+              }}
+            >
               {labelText}
             </div>
           </OverlayHtml>

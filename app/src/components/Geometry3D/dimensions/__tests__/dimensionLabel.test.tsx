@@ -86,7 +86,7 @@ function textDiv(): HTMLElement {
 }
 
 // jsdom does not lay text out, so a box has to be supplied. The size below is a
-// long label: 80 CSS px wide, 17 high (14 px Roboto Mono plus the 5 px padding).
+// long label: 80 CSS px wide, 17 high (14 px label plus the 5 px padding).
 function stubBox(div: HTMLElement, left = 100, top = 50) {
   div.getBoundingClientRect = () => ({
     left, top, right: left + 80, bottom: top + 17,
@@ -123,6 +123,14 @@ describe('DimensionLabel text', () => {
     await renderLabel()
 
     expect(textDiv().style.userSelect).toBe('none')
+  })
+
+  it('uses the shared sans token with tabular numerals, not a monospace face', async () => {
+    await renderLabel()
+
+    expect(textDiv().style.fontFamily).toBe('var(--font-sans)')
+    expect(textDiv().style.fontFamily).not.toContain('Roboto Mono')
+    expect(textDiv().style.fontVariantNumeric).toBe('tabular-nums')
   })
 
   // The label sits under the cursor while a dim is dragged, so an opaque box

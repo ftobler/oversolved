@@ -802,3 +802,36 @@ describe('FeatureHandles mark colour', () => {
     expect(arrowMarkColor(container).equals(markColor(COLOR_HOVER))).toBe(true)
   })
 })
+
+describe('FeatureHandles value label', () => {
+  it('uses the shared sans token with tabular numerals', () => {
+    useEditorState.setState({ hoveredSelectionId: 'fhandle:F1:distance' })
+    const { container } = render(<FeatureHandles />)
+    const label = container.querySelector('group div div') as HTMLElement
+
+    expect(label.style.fontFamily).toBe('var(--font-sans)')
+    expect(label.style.fontFamily).not.toContain('Roboto Mono')
+    expect(label.style.fontVariantNumeric).toBe('tabular-nums')
+  })
+
+  it('offsets the label from its measured rendered width', () => {
+    // Look straight down -Z at the anchor so the handle's projected screen
+    // direction is exactly +x: 1 world unit is 1 px at 800 px across 800 units.
+    seams.camera.position.set(0, 0, 100)
+    seams.camera.lookAt(0, 0, 0)
+    seams.camera.updateMatrixWorld(true)
+    useEditorState.setState({ hoveredSelectionId: 'fhandle:F1:distance' })
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, top: 0, left: 0, right: 200, bottom: 14, width: 200, height: 14,
+      toJSON: () => ({}),
+    } as DOMRect)
+    try {
+      const { container } = render(<FeatureHandles />)
+      const label = container.querySelector('group div div') as HTMLElement
+      // Measured half-width 100 plus the 8 px gap clears the tip along +x.
+      expect(label.style.transform).toBe('translate(108px, 0px)')
+    } finally {
+      rect.mockRestore()
+    }
+  })
+})

@@ -77,8 +77,23 @@ export function DimensionLabel({
         // an opaque box hid the vertex the user was aiming at. A thin halo in
         // the canvas color keeps the digits legible where they cross a line.
         // userSelect is always off: the text takes no pointer events, so a
-        // selectable variant could only ever be a drag artefact.
-        style={{ color, fontSize: 14, fontFamily: "'Roboto Mono', monospace", background: 'transparent', textShadow: LABEL_HALO, padding: '0 5px', borderRadius: 2, whiteSpace: 'nowrap', userSelect: 'none', WebkitUserSelect: 'none', transform: angleDeg === undefined ? undefined : `rotate(${angleDeg}deg)` }}
+        // selectable variant could only ever be a drag artefact. The shared
+        // sans token is the UI face, not a code readout, and tabular numerals
+        // keep a dragged value from shifting the glyphs sideways.
+        style={{
+          color,
+          fontSize: 14,
+          fontFamily: 'var(--font-sans)',
+          fontVariantNumeric: 'tabular-nums',
+          background: 'transparent',
+          textShadow: LABEL_HALO,
+          padding: '0 5px',
+          borderRadius: 2,
+          whiteSpace: 'nowrap',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          transform: angleDeg === undefined ? undefined : `rotate(${angleDeg}deg)`,
+        }}
       >
         {label}
       </div>
