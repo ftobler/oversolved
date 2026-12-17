@@ -9,7 +9,7 @@
 // cycling through all seven of its entities.
 //
 // Pure: no three.js, no store, no ID buffer. It maps resolver-ordered entity
-// hits to positioned triads through the anchor table the solve shipped.
+// hits to positioned anchor balls through the anchor table the solve shipped.
 
 import type { AnchorPose } from '@/kernel/partBundle'
 import { anchorIdByDescriptor } from '@/kernel/partBundle'
@@ -32,12 +32,14 @@ export interface AnchorGizmo {
   point: Vec3
   // Primary axis first, then the two derived display axes.
   axes: [Vec3, Vec3, Vec3]
-  // Whether the centre dot draws in its aimed colour rather than hover white:
-  // an armed chip's aimed candidate, or a reference an open mate editor has
-  // already committed. That colour is the selected one unless slot is B.
+  // Whether the ball's light octants draw in the aimed colour rather than the
+  // rest grey: an armed chip's aimed candidate, or a reference an open mate
+  // editor has already committed. That colour is the selected one unless slot
+  // is B.
   aimed: boolean
-  // The mate reference slot this orb belongs to: A's aimed dot is the editing
-  // pink, B's the violet-blue COLOR_MATE_REF_B. Absent outside the mate editor.
+  // The mate reference slot this orb belongs to: an aimed A ball's light
+  // octants take the editing pink, B's the violet-blue COLOR_MATE_REF_B.
+  // Absent outside the mate editor.
   slot?: 'a' | 'b'
 }
 
@@ -94,12 +96,12 @@ function worldFrame(): [Vec3, Vec3, Vec3] {
 /**
  * A display frame around the anchor's primary axis. The two secondary axes are
  * derived from the least-aligned reference axis, so the same anchor always
- * draws the same triad. They carry no meaning and never enter the solve (v1
- * takes roll from the mate's seed frame, not from an anchor-side tangent); they
- * exist only to orient the gizmo. Passing the part's own basis as `refAxes`
- * makes the secondary rings turn with the part rather than staying world-locked,
- * so the gizmo reads as attached to the part. The default world basis is right
- * for the assembly's own frame, whose anchors carry no part rotation.
+ * draws the same display frame. They carry no meaning and never enter the solve
+ * (v1 takes roll from the mate's seed frame, not from an anchor-side tangent);
+ * they exist only to orient the gizmo. Passing the part's own basis as `refAxes`
+ * makes the secondary axes turn with the part rather than staying world-locked,
+ * so the checker ball reads as attached to the part. The default world basis is
+ * right for the assembly's own frame, whose anchors carry no part rotation.
  *
  * A degenerate axis (a vertex anchor's placeholder, a zeroed direction) falls
  * back to the world frame rather than emitting NaNs into the render tree.
@@ -119,9 +121,14 @@ export function deriveAnchorFrame(axis: Vec3, refAxes: readonly Vec3[] = WORLD_A
   return [primary, second, cross(primary, second)]
 }
 
-/** Ring radius on screen, and the click radius of the orb it draws. Constant in
- *  pixels, so a gizmo reads and hits the same at any zoom. */
-export const ANCHOR_GIZMO_PX = 14
+/** Radius of the drawn anchor ball in CSS pixels. Constant in pixels, so an orb
+ *  reads the same at any zoom. */
+export const ANCHOR_BALL_PX = 8
+
+/** Click radius of an anchor orb in CSS pixels: the drawn ball plus a few pixels
+ *  of slack. Kept beside ANCHOR_BALL_PX so the drawn and hit sizes cannot drift
+ *  apart. */
+export const ANCHOR_GIZMO_PX = ANCHOR_BALL_PX + 6
 
 /** The screen point of a drawn orb under the cursor, if any. Nearest wins and
  *  a tie keeps the earlier gizmo, which is the candidate order a hidden orb
@@ -154,7 +161,7 @@ export function orbAtCursor(
  * The committed mate-reference orbs plus the hover candidates, one orb per
  * reference. The committed orbs come first so the candidates a user is choosing
  * between draw over them, and a reference that is both keeps the committed orb's
- * selected dot while the cursor's copy contributes only its live aim. Without
+ * selected colour while the cursor's copy contributes only its live aim. Without
  * the key pass an A orb that is also under the cursor would be drawn twice.
  */
 export function mergeAnchorGizmos(
@@ -180,8 +187,8 @@ export function mergeAnchorGizmos(
 }
 
 /**
- * The triads to draw for the entities under the cursor. An empty hit list draws
- * nothing, which is the default state: anchors appear only on hover.
+ * The anchor balls to draw for the entities under the cursor. An empty hit list
+ * draws nothing, which is the default state: anchors appear only on hover.
  *
  * A candidate whose anchor is missing from the table is dropped rather than
  * drawn at the origin. It can only come from a table and an index that
@@ -207,8 +214,9 @@ export function resolveAnchorGizmos(
       point: [...anchor.point] as Vec3,
       axes: deriveAnchorFrame([...anchor.axis] as Vec3, basisByPart?.[ref.part]),
       aimed: !!aimedRef && aimedRef.part === ref.part && aimedRef.anchor === ref.anchor,
-      // The armed chip's slot tags every candidate so the aimed dot shows the
-      // colour the click will commit (unaimed candidates stay hover white).
+      // The armed chip's slot tags every candidate so an aimed ball's light
+      // octants show the colour the click will commit; unaimed candidates keep
+      // the rest tones.
       ...(aimedSlot ? { slot: aimedSlot } : {}),
     })
   }

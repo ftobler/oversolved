@@ -21,6 +21,9 @@ import {
 import { requestWarmupStage, subscribeWarmupStages } from '@/components/Viewport/warmupIntent'
 import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
 import { selectPartPatch } from '@/components/Geometry3D/partAnalysisMaterial'
+import {
+  ANCHOR_BALL_FRAGMENT_SHADER, ANCHOR_BALL_VERTEX_SHADER,
+} from '@/components/Viewport/assembly/anchorBallMaterial'
 
 const SRC = join(__dirname, '..', '..', '..')
 
@@ -38,6 +41,11 @@ describe('shader warm-up coverage', () => {
       .map(file => file.slice(SRC.length + 1))
       .filter(file => !covered.has(file))
     expect(offenders).toEqual([])
+  })
+
+  it('warms the anchor ball material live instead of exempting its component', () => {
+    expect(WARMUP_EXEMPT).not.toHaveProperty('components/Viewport/assembly/AnchorGizmos.tsx')
+    expect(WARMUP_SOURCE_MODULES).toContain('components/Viewport/assembly/anchorBallMaterial.ts')
   })
 
   it('does not exempt a module that no longer builds a custom program', () => {
@@ -164,7 +172,22 @@ describe('shader warm-up manifest', () => {
     const surfaces = materialsOf(set, m => m instanceof THREE.MeshStandardMaterial)
     expect(surfaces.map(m => m.customProgramCacheKey()).sort()).toEqual(['', 'thread'])
     expect(materialsOf(set, m => m instanceof THREE.MeshPhysicalMaterial)).toHaveLength(0)
-    expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial)).toHaveLength(0)
+    expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial)).toHaveLength(1)
+  })
+
+  it('puts the anchor ball program in the assembly load manifest from its live factory', () => {
+    const set = buildWarmupSet('assembly', 'load')
+    const balls = materialsOf(set, m => m instanceof THREE.ShaderMaterial
+      && m.vertexShader === ANCHOR_BALL_VERTEX_SHADER
+      && m.fragmentShader === ANCHOR_BALL_FRAGMENT_SHADER) as THREE.ShaderMaterial[]
+    expect(balls).toHaveLength(1)
+    const ball = balls[0]
+    expect(ball.toneMapped).toBe(false)
+    expect(ball.transparent).toBe(true)
+    expect(ball.depthTest).toBe(false)
+    expect(set.scene.children.some(object => (object as THREE.Mesh).material === ball)).toBe(true)
+    // The assembly draws directly to the canvas, so the load set is not target-bound.
+    expect(set.targetBound).toBe(false)
   })
 
   it('warms only the analysis variants the camera can reach', () => {
