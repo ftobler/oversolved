@@ -39,8 +39,8 @@ export interface PickChipProps {
   // Per-value hover text for consumers whose values need more than the shared
   // fault wording (the bug report says which bar position a pick came from).
   valueTitles?: Record<string, string>
-  // A word tagged onto the first chip only. The union's join list uses it for
-  // the base, the pick that keeps the body's id and name.
+  // A word tagged onto the first chip only, for a list whose first entry
+  // carries a different meaning from the rest.
   baseTag?: string
 }
 

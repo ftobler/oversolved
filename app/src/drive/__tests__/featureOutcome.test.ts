@@ -34,6 +34,7 @@ const STATUS_TABLE: Array<[string, boolean]> = [
   ['error', true],
   ['overconstrained', true],
   ['needs_plane', true],
+  ['needs_pick', true],
 ]
 
 describe('isFeatureProblem', () => {
@@ -157,6 +158,9 @@ describe('blocksExport', () => {
       // `needs_plane` is a yellow incomplete warning in the tree, not a failed
       // solve, but no geometry was built, so the exported model is incomplete.
       ['sketch', 'needs_plane'],
+      // `needs_pick` is the same incomplete state on any feature with an empty
+      // required pick.
+      ['boolean', 'needs_pick'],
       ['sketch', 'missing'],
       ['fillet', 'partial'],
       ['fillet', 'exception'],
@@ -219,6 +223,17 @@ describe('featureProblems', () => {
       status: 'underconstrained',
       message: 'Underconstrained: 4 degrees of freedom. Free: l1, l2, l3, l4.',
     })
+  })
+
+  it('lists a needs_pick feature as a problem row with its warning text', () => {
+    const doc = { version: 1, kind: 'part', features: [{ id: 'bo1', kind: 'boolean' }] } as PartDoc
+    const problems = featureProblems(doc, {
+      bo1: { status: 'needs_pick', warning: 'boolean: pick the target part to join' },
+    })
+    expect(problems).toEqual([{
+      id: 'bo1', kind: 'boolean', status: 'needs_pick', message: 'boolean: pick the target part to join',
+    }])
+    expect(blocksExport(problems[0])).toBe(true)
   })
 
   it('carries the free ids beside an underconstrained warning', () => {

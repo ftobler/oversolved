@@ -319,35 +319,41 @@ describe('FeatureEditor pick field', () => {
   })
 })
 
-// ─── boolean union join list ───
+// ─── boolean target and tools ───
 
-describe('FeatureEditor boolean union picker', () => {
-  const unionFeature = (operation: string) => makeFeature('boolean', 'boolean', {
-    operation, target: '@body_a', tools: ['@body_b'],
+describe('FeatureEditor boolean target and tools', () => {
+  const booleanFeature = (operation: string, target = '@body_a', tools = ['@body_b']) =>
+    makeFeature('boolean', 'boolean', { operation, target, tools })
+
+  it('shows Target then Tools for every operation, with no Parts to join list', () => {
+    for (const operation of ['union', 'subtract', 'intersect']) {
+      const view = render(
+        <FeatureEditor feature={booleanFeature(operation)} onMutation={vi.fn()} schema={BOOLEAN_SCHEMA} />,
+      )
+      expect(screen.getByText('Target')).toBeInTheDocument()
+      expect(screen.getByText('Tools')).toBeInTheDocument()
+      expect(screen.queryByText('Parts to join')).toBeNull()
+      expect(document.querySelector('.feature-pick-chip-item-tag')).toBeNull()
+      const labels = Array.from(document.querySelectorAll('.feature-field-label')).map(el => el.textContent)
+      expect(labels.indexOf('Target')).toBeLessThan(labels.indexOf('Tools'))
+      view.unmount()
+    }
   })
 
-  it('shows one Parts to join list, base first, instead of target plus tools', () => {
-    render(<FeatureEditor feature={unionFeature('union')} onMutation={vi.fn()} schema={BOOLEAN_SCHEMA} />)
-    expect(screen.getByText('Parts to join')).toBeInTheDocument()
-    expect(screen.queryByText('Target')).toBeNull()
-    expect(screen.queryByText('Tools')).toBeNull()
-    const items = document.querySelectorAll('.feature-pick-chip-item')
-    expect(items.length).toBe(2)
-    expect(items[0].querySelector('.feature-pick-chip-item-tag')?.textContent).toBe('Base')
-    expect(items[1].querySelector('.feature-pick-chip-item-tag')).toBeNull()
-    // No drag handles: the join list's order carries no meaning.
-    expect(document.querySelector('.feature-pick-chip-item-drag')).toBeNull()
+  it('leaves the empty chips of a new union without placeholder text', () => {
+    render(
+      <FeatureEditor
+        feature={booleanFeature('union', '', [])}
+        onMutation={vi.fn()}
+        schema={BOOLEAN_SCHEMA}
+      />,
+    )
+    const chips = document.querySelectorAll('.feature-pick-chip')
+    expect(chips.length).toBe(2)
+    expect(document.querySelector('.feature-pick-chip-empty-text')).toBeNull()
   })
 
-  it('keeps the labelled target and tools fields for subtract', () => {
-    render(<FeatureEditor feature={unionFeature('subtract')} onMutation={vi.fn()} schema={BOOLEAN_SCHEMA} />)
-    expect(screen.getByText('Target')).toBeInTheDocument()
-    expect(screen.getByText('Tools')).toBeInTheDocument()
-    expect(screen.queryByText('Parts to join')).toBeNull()
-    expect(document.querySelector('.feature-pick-chip-item-tag')).toBeNull()
-  })
-
-  it('sends a viewport pick on the join list to the boolean tool mutation', () => {
+  it('arms Target from its chip and sends a Tools pick to add_boolean_tool', () => {
     const onMutation = vi.fn()
     // A body pick resolves against the pick layer, which is where the field
     // learns which body the picked ref names.
@@ -356,22 +362,58 @@ describe('FeatureEditor boolean union picker', () => {
     })
     render(
       <FeatureEditor
-        feature={makeFeature('boolean', 'boolean', { operation: 'union', target: '', tools: [] })}
+        feature={booleanFeature('union', '', [])}
         onMutation={onMutation}
         schema={BOOLEAN_SCHEMA}
       />,
     )
-    const chip = document.querySelector('.feature-pick-chip')!
-    fireEvent.click(chip)
-    expect(useSketchEditorStore.getState().activePickField).toEqual({ featureId: 'f1', field: 'tools', multi: true, names: 'body' })
+    const chips = document.querySelectorAll('.feature-pick-chip')
+    fireEvent.click(chips[0])
+    expect(useSketchEditorStore.getState().activePickField).toMatchObject({
+      featureId: 'f1', field: 'target', names: 'body',
+    })
+    fireEvent.click(chips[1])
+    expect(useSketchEditorStore.getState().activePickField).toEqual({
+      featureId: 'f1', field: 'tools', multi: true, names: 'body',
+    })
     act(() => { useEditorState.setState({ normalSelection: new Set(['@body_a']) }) })
-    // One mutation per pick: the applier turns the first one into the base.
     expect(onMutation).toHaveBeenCalledWith({ type: 'add_boolean_tool', featureId: 'f1', tool: '@body_a' })
   })
 
-  it('labels each joined body by its part name and follows a rename', () => {
-    // The field is body-typed, so the chip names the resolved body (the Part
-    // list's own name), not the face or feature query the click stored.
+  it('opens an existing union document with its base in Target and the rest in Tools', () => {
+    const partsBefore = usePartEditorStore.getState().parts
+    usePartEditorStore.setState({
+      parts: {
+        body_a: { id: 'body_a', created_by: 'ex1', modified_by: [] },
+        body_b: { id: 'body_b', created_by: 'ex2', modified_by: [] },
+        body_c: { id: 'body_c', created_by: 'ex3', modified_by: [] },
+      },
+    })
+    try {
+      render(
+        <FeatureEditor
+          feature={booleanFeature('union', '@body_a', ['@body_b', '@body_c'])}
+          onMutation={vi.fn()}
+          schema={BOOLEAN_SCHEMA}
+          partLabels={{ body_a: 'Housing', body_b: 'Lid', body_c: 'Bracket' }}
+          features={[]}
+        />,
+      )
+      const chips = document.querySelectorAll('.feature-pick-chip')
+      expect(chips).toHaveLength(2)
+      expect(chips[0].querySelectorAll('.feature-pick-chip-item')).toHaveLength(1)
+      expect(chips[0].textContent).toContain('Housing')
+      expect(chips[1].querySelectorAll('.feature-pick-chip-item')).toHaveLength(2)
+      expect(chips[1].textContent).toContain('Lid')
+      expect(chips[1].textContent).toContain('Bracket')
+    } finally {
+      act(() => { usePartEditorStore.setState({ parts: partsBefore }) })
+    }
+  })
+
+  it('labels each target and tool body by its part name and follows a rename', () => {
+    // Both fields are body-typed, so each chip names the resolved body (the
+    // Part list's own name), not the face or feature query the click stored.
     const partsBefore = usePartEditorStore.getState().parts
     usePartEditorStore.setState({
       parts: {
@@ -382,7 +424,7 @@ describe('FeatureEditor boolean union picker', () => {
     try {
       const { rerender } = render(
         <FeatureEditor
-          feature={unionFeature('union')}
+          feature={booleanFeature('union')}
           onMutation={vi.fn()}
           schema={BOOLEAN_SCHEMA}
           partLabels={{ body_a: 'Housing', body_b: 'Lid' }}
@@ -394,7 +436,7 @@ describe('FeatureEditor boolean union picker', () => {
 
       rerender(
         <FeatureEditor
-          feature={unionFeature('union')}
+          feature={booleanFeature('union')}
           onMutation={vi.fn()}
           schema={BOOLEAN_SCHEMA}
           partLabels={{ body_a: 'Housing A', body_b: 'Lid' }}

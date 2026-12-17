@@ -1,20 +1,33 @@
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import { schemaBagOf } from '@/components/editors/schemaBag'
 import type { PartFeature } from '@/types/cad'
+import { mirrorSubject } from '@/utils/core/mirrorSubject'
+import { patternSubject } from '@/utils/core/patternSubject'
 
 /**
  * The field a newly added feature arms first, so the user can start picking
  * without clicking the empty chip. The table is the per-kind choice of which
- * field to start on (an extrude starts on its sketch, a fillet on its edges);
- * the schema answers what that field names, so a part field arms as a part pick
- * and a panel that lists the document's parts knows its rows are pick targets.
+ * field to start on (an extrude starts on its sketch, a fillet on its edges),
+ * and an entry may be a function of the feature's schema data when the editor
+ * shows a different first field by mode (a feature-subject mirror or pattern
+ * shows its source features, not its source part). The schema answers what
+ * that field names, so a part field arms as a part pick and a panel that lists
+ * the document's parts knows its rows are pick targets.
  *
  * A sketch and a plane keep their first pick outside a schema field bag: the
  * sketch's top-level `plane` and the plane's `definition`.
  */
 export type FirstPickField = { field: string; multi?: boolean; names?: 'body' | 'feature' }
+type FirstPickChoice = { field: string; multi?: boolean }
+type SchemaBag = Record<string, unknown>
+type FirstPickEntry = FirstPickChoice | ((data: SchemaBag) => FirstPickChoice)
 
-export const FIRST_PICK_FIELD: Record<string, { field: string; multi?: boolean }> = {
+const patternFirstPick = (data: SchemaBag): FirstPickChoice =>
+  patternSubject(data) === 'feature'
+    ? { field: 'source_features', multi: true }
+    : { field: 'source_body' }
+
+export const FIRST_PICK_FIELD: Record<string, FirstPickEntry> = {
   sketch: { field: 'plane' },
   plane: { field: 'plane' },
   extrude: { field: 'sketch', multi: true },
@@ -29,24 +42,33 @@ export const FIRST_PICK_FIELD: Record<string, { field: string; multi?: boolean }
   hole: { field: 'sketch' },
   boolean: { field: 'target' },
   transform: { field: 'bodies', multi: true },
-  mirror: { field: 'body' },
+  mirror: (data) => mirrorSubject(data) === 'feature'
+    ? { field: 'source_features', multi: true }
+    : { field: 'body' },
   split: { field: 'bodies', multi: true },
   delete_body: { field: 'bodies', multi: true },
+  linear_pattern: patternFirstPick,
+  circular_pattern: patternFirstPick,
+  curve_pattern: patternFirstPick,
+  instance_pattern: patternFirstPick,
   helix: { field: 'reference' },
   sheet_metal_start: { field: 'fixed_face' },
   sheet_edge_flange: { field: 'edges', multi: true },
 }
 
-export function firstPickField(kind: string): FirstPickField | undefined {
-  const firstPick = FIRST_PICK_FIELD[kind]
-  if (!firstPick) return undefined
+/** Resolve the kind's first pick for the data its editor shows; absent data
+ *  falls back to the schema's own defaults. */
+export function firstPickField(kind: string, data?: SchemaBag): FirstPickField | undefined {
+  const entry = FIRST_PICK_FIELD[kind]
+  if (!entry) return undefined
+  const choice = typeof entry === 'function' ? entry(data ?? {}) : entry
   // A kind with no schema editor (the plane pick) keeps its field as it is; the
   // rest carry the schema's own flag rather than a second copy of it here.
   const definition = EDITOR_SCHEMAS[kind]?.fields.find(
-    field => field.type === 'pick' && field.key === firstPick.field,
+    field => field.type === 'pick' && field.key === choice.field,
   )
   return {
-    ...firstPick,
+    ...choice,
     names: definition?.type === 'pick' ? definition.names : undefined,
   }
 }
@@ -70,13 +92,12 @@ function topLevelFirstPick(feature: PartFeature): { field: string; value: unknow
   }
 }
 
-/** The value a schema field holds, read the way the form does. */
-function storedSchemaValue(feature: PartFeature, field: string): unknown {
+/** The normalized schema data the editor form reads for a feature. */
+function storedSchemaData(feature: PartFeature): SchemaBag {
   const schema = EDITOR_SCHEMAS[feature.kind]
-  if (!schema) return undefined
+  if (!schema) return {}
   const raw = schemaBagOf(feature)[schema.subKey] ?? schema.defaults
-  const data = schema.normalize ? schema.normalize(raw) : raw
-  return data[field]
+  return schema.normalize ? schema.normalize(raw) : raw
 }
 
 /** A pick field holds nothing when it is absent, a blank string, an empty
@@ -99,11 +120,11 @@ function holdsNoPick(value: unknown): boolean {
  * next step (a radius, more edges, nothing) is not the first pick.
  */
 export function firstEmptyPickField(feature: PartFeature): FirstPickField | undefined {
-  const firstPick = firstPickField(feature.kind)
-  if (!firstPick) return undefined
   const topLevel = topLevelFirstPick(feature)
+  const data = topLevel === undefined ? storedSchemaData(feature) : undefined
+  const firstPick = firstPickField(feature.kind, data)
+  if (!firstPick) return undefined
   if (topLevel !== undefined && topLevel.field !== firstPick.field) return undefined
-  const value = topLevel !== undefined ? topLevel.value : storedSchemaValue(feature, firstPick.field)
+  const value = topLevel !== undefined ? topLevel.value : data?.[firstPick.field]
   return holdsNoPick(value) ? firstPick : undefined
 }
-

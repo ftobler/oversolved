@@ -22,6 +22,7 @@ import { readPartNames, type UuidArray } from '../occ/partNames'
 import { SubShapeDedup } from '../occ/primitives'
 import { applyDeleteFacesWithLineage } from '../occ/defeature'
 import { partOfQuery, makeFaceIndexCache, resolveFacesByQuery } from './shared/faceResolution'
+import { NeedsPickError } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -63,7 +64,7 @@ export function solveDeleteFace(
   const featureId = (feature.id as string) ?? ''
   const sub = (feature.delete_face as Dict) ?? {}
   const faces = (sub.faces as string[]) ?? []
-  if (faces.length === 0) throw new Error('delete_face: requires at least one face')
+  if (faces.length === 0) throw new NeedsPickError('delete_face: requires at least one face')
   if (Object.keys(partStore).length === 0) throw new Error('delete_face: no parts in body_store')
 
   const indexFor = makeFaceIndexCache(oc, scope, table)

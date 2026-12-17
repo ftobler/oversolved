@@ -507,7 +507,8 @@ npm run drive -- replay repro.json
   warned feature
   makes `ok` false and exits 1 while the file is still written, so a file that
   differs from the document is never reported as a clean export. An unplaced
-  sketch (`needs_plane`) is a warning row that still blocks export because no
+  sketch (`needs_plane`) or any feature waiting on a required pick (`needs_pick`)
+  is a warning row that still blocks export because no
   geometry was built for it. An
   informational note does not enter that verdict: the file is the geometry the
   note describes. The reply names
@@ -754,7 +755,11 @@ banner on stdout, so a client config must use the direct node invocation.
   below). An unplaced sketch is a warning row too: status `needs_plane`,
   message `Unplaced: the sketch has no plane; pick a plane to place it.`; it is
   not solved and draws nothing, and unlike the other sketch warnings it blocks
-  export because no geometry was built. A dimension at an arc's extreme is the same warning row: when an axis
+  export because no geometry was built. Any other feature whose required pick
+  holds nothing (a fresh boolean, mirror or pattern source, or revolve axis)
+  reports status `needs_pick` with the kernel's pick sentence as its message:
+  it is incomplete, not failed, draws nothing, and blocks export until the pick
+  is made. A dimension at an arc's extreme is the same warning row: when an axis
   distance's value equals the solved radius of the arc endpoint it names, the
   row only repeats the radius and cannot hold the angle, so the sketch's
   first-order verdict is underconstrained by one rotation. The message names
@@ -794,8 +799,8 @@ banner on stdout, so a client config must use the direct node invocation.
   `ok: false` even though the bytes are still written; the carve-out is a
   sketch warning row (underconstrained, or fully constrained with an ignored
   constraint), which leaves `ok` true because the file is sound; an unplaced
-  sketch (`needs_plane`) is not tolerated and blocks export because no geometry
-  was built. A note does not change that verdict. An
+  sketch (`needs_plane`) and any `needs_pick` feature are not tolerated and
+  block export because no geometry was built. A note does not change that verdict. An
   assembly export
   carries `solve`, `mates`, `parts`, `instances` and `summary` like a measure,
   and is `ok: false` when the solve did not run or a mate or bound part reported
@@ -1457,6 +1462,8 @@ banner on stdout, so a client config must use the direct node invocation.
   empty query (including a whitespace-only string, which `set_feature_plane`
   accepts as the clear) leaves the sketch unplaced: it reports `needs_plane`,
   is not solved and draws nothing, and blocks export until a plane is picked.
+  Any other feature whose required pick still holds nothing reports `needs_pick`
+  and blocks export the same way.
   `add_sketch.plane` and `set_feature_plane.plane` also take the selector
   itself, `{selector: <a select selector naming exactly one face>}`: the
   headless drive resolves it against the settled solve and stores the query

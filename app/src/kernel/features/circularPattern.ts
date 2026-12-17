@@ -31,6 +31,7 @@ import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
 import { angularHandle } from './featureHandles'
 import { pickPhrase } from '@/utils/query/pickName'
+import { NeedsPickError } from '../errors'
 
 /** A stored VEC3 field, or null when absent; a malformed value is a solve error. */
 function storedVec3(value: unknown, key: string): number[] | null {
@@ -71,7 +72,7 @@ export function resolvePatternAxis(
   const origin = storedVec3(originValue, 'axis_origin')
   const direction = storedVec3(directionValue, 'axis_direction')
   if (origin === null && direction === null) {
-    throw new Error(
+    throw new NeedsPickError(
       'pattern: axis is required; pick an edge, sketch entity, face or plane as `axis`, ' +
         'or store the pair `axis_origin` + `axis_direction`',
     )

@@ -8,7 +8,7 @@
 import type { BuildResponse, PartDoc } from '@/types/cad'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { STATUS_NAME, Status } from '@/wasm-kernel/codec'
-import { SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
+import { NEEDS_PICK_STATUS, SKETCH_NEEDS_PLANE_STATUS } from '@/utils/core/sketchStatus'
 import { refusalHintOf, type RefusalHint } from '@/kernel/errors'
 
 /** One sketch's failing projections, split by whether the held entity still has
@@ -104,11 +104,12 @@ export interface FeatureNote {
 // clean entries of STATUS_NAME (wasm-kernel/codec.ts; the third,
 // 'overconstrained', is a failed solve and is deliberately absent), and
 // 'suppressed' is the builder's user-disabled feature. The sketch's
-// 'needs_plane' incomplete state is deliberately absent too: it is a problem
-// row the reply must name (and one export still blocks, because no geometry
-// was built). Everything else -- 'exception', 'partial', extrude/revolve's
-// 'error', 'needs_plane', and any word a later kernel adds -- is a problem, so
-// a new status shows up in the reply instead of disappearing.
+// 'needs_plane' and any feature's 'needs_pick' incomplete states are
+// deliberately absent too: they are problem rows the reply must name (and
+// export still blocks them, because no geometry was built). Everything else --
+// 'exception', 'partial', extrude/revolve's 'error', and any word a later
+// kernel adds -- is a problem, so a new status shows up in the reply instead
+// of disappearing.
 const NON_PROBLEM_STATUSES: ReadonlySet<string> = new Set<string>([
   'ok',
   'fully_constrained',
@@ -150,10 +151,11 @@ export function isBuiltOutcome(outcome: FeatureOutcome): boolean {
  * mark a hard export error by the back door. A built shell's corner
  * substitution is the same kind of row: the asked-for sharp join was replaced
  * by a rounded one, but the solid is valid and the geometry is complete, so the
- * warning marks the tree without failing the file. An unplaced sketch
- * (`needs_plane`) is different: the tree calls it an incomplete warning rather
- * than a failed solve, but the solver built no geometry for it, so the exported
- * model would be incomplete and the export still blocks. An overconstrained
+ * warning marks the tree without failing the file. An incomplete feature (a
+ * sketch with `needs_plane`, or any feature with `needs_pick`) is different:
+ * the tree calls it an incomplete warning rather than a failed solve, but the
+ * solver built no geometry for it, so the exported model would be incomplete
+ * and the export still blocks. An overconstrained
  * sketch is a failed solve, and every other row the problem list carries -- a
  * partial or failed sibling, a missing verdict -- still fails it.
  */
@@ -238,6 +240,7 @@ function projectionErrorReport(errors: unknown, unpositioned: unknown): Projecti
 function defaultMessage(status: string): string {
   if (status === 'overconstrained') return 'the sketch is overconstrained'
   if (status === SKETCH_NEEDS_PLANE_STATUS) return 'the sketch is unplaced; pick a plane to place it'
+  if (status === NEEDS_PICK_STATUS) return 'the feature needs a pick before it can build'
   if (status === 'partial') return 'the feature applied only part of its work'
   if (status === 'exception' || status === 'error') return 'the feature failed to build'
   return `the solver reported status '${status}'`

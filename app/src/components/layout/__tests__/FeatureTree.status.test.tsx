@@ -35,6 +35,16 @@ describe('FeatureTree sketch constraint mark', () => {
     expect(name.className).toBe('feature-name')
   })
 
+  it('marks a needs_pick feature as a warning, not an error', () => {
+    const { health, name } = renderWithSketchResult({
+      status: 'needs_pick',
+      solver_warning: 'boolean: pick the target part to join',
+    })
+    expect(health).toBe('Warning')
+    expect(name.className).toBe('feature-name')
+    expect(name.getAttribute('title')).toBe('boolean: pick the target part to join')
+  })
+
   it('marks an overconstrained sketch as an error', () => {
     const { health, name } = renderWithSketchResult({ status: 'overconstrained' })
     expect(health).toBe('Error')

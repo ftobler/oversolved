@@ -2,6 +2,8 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { featureFailure } from '@/utils/core/featureFailure'
+import { NO_MARK } from '@/utils/core/statusMark'
+import { NEEDS_PICK_STATUS } from '@/utils/core/sketchStatus'
 import { FeatureItemEditors, featureHasEditor } from '@/components/layout/FeatureItemEditors'
 import { useEditExitPress } from '@/components/layout/useEditExitPress'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
@@ -69,6 +71,14 @@ export function FeatureEditPanel() {
   // solved has none, and the row stays hidden.
   const solved = solveResults[feature.id]
   const mark = featureFailure(feature.id, solveResults, parts)
+  // A feature waiting on its first required pick shows nothing in the status
+  // card while its editor is open: the armed empty chip is the hint. The tree
+  // row still keeps its yellow incomplete mark.
+  const solvedStatus = typeof solved === 'object' && solved !== null
+    ? (solved as { status?: unknown }).status
+    : undefined
+  const hidesIncompleteCard = solvedStatus === NEEDS_PICK_STATUS
+  const cardMark = hidesIncompleteCard ? NO_MARK : mark
   // The sheet this open feature backs: the Convert row owns the start, and a
   // downstream feature names its body in its own solve result. Either way the
   // summary comes from the build response's sheets map, not a re-recognition.
@@ -77,6 +87,13 @@ export function FeatureEditPanel() {
     : undefined
   const sheet = Object.values(sheets).find(entry => entry.start === feature.id)
     ?? (typeof solvedPartId === 'string' ? sheets[solvedPartId] : undefined)
+  const cardSummary = hidesIncompleteCard || sheet === undefined ? undefined : (
+    <SheetSummarySection
+      sheet={sheet}
+      lengthUnit={lengthUnitOf(doc?.length_unit)}
+      refusal={flatRefusals[sheet.body]}
+    />
+  )
   // The card names the row the same way the tree does. Rename still starts from
   // the authored label when there is one, so committing it does not fold the
   // kind prefix into the label; an unlabeled row starts from its ordinal name
@@ -135,16 +152,7 @@ export function FeatureEditPanel() {
           />
         </div>
       </div>
-      <StatusPanel
-        mark={mark}
-        summary={sheet === undefined ? undefined : (
-          <SheetSummarySection
-            sheet={sheet}
-            lengthUnit={lengthUnitOf(doc?.length_unit)}
-            refusal={flatRefusals[sheet.body]}
-          />
-        )}
-      />
+      <StatusPanel mark={cardMark} summary={cardSummary} />
     </>
   )
 }

@@ -5,7 +5,7 @@
 // resolveRevolveAxis.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import { extractErrorMessage, swallowUnlessTrap } from '../errors'
+import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../errors'
 import type { OccModule, OccShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
@@ -105,7 +105,7 @@ export function resolveRevolveAxis(
 ): [number[], number[]] {
   const axisQuery = (feature.axis as string | undefined) || undefined
   if (!axisQuery) {
-    throw new Error(
+    throw new NeedsPickError(
       'revolve: axis is required; pick an edge, sketch line, circular edge or a plane (Front/Top/Right)',
     )
   }
@@ -420,7 +420,7 @@ export function solveRevolve(
 
   if (!Number.isFinite(angle) || angle === 0) throw new Error('revolve: angle must be non-zero')
   if (Math.abs(angle) > 360) throw new Error('revolve: angle must be between -360 and 360')
-  if (sketchRefs.length === 0) throw new Error('revolve: requires at least one profile reference')
+  if (sketchRefs.length === 0) throw new NeedsPickError('revolve: requires at least one profile reference')
   // Same gate as the chip, for documents written by hand or before the pick
   // rule existed: a profile cannot name both a part face and a sketch area.
   if (mixedProfileRefs(sketchRefs)) {

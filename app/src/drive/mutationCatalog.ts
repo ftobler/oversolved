@@ -222,7 +222,9 @@ const PLANE_QUERY_NOTE =
   '@<planeId>, a bare plane name (Top, Front, Right), or a face query from `select` '
   + '(the stored ?...:flatface string): a face query places the sketch on that face, origin = face centroid. '
   + 'An empty or whitespace-only string is the clear: the sketch becomes unplaced (status `needs_plane`, '
-  + 'not solved and not drawn) until a plane is picked. '
+  + 'not solved and not drawn) until a plane is picked. Any feature whose required pick still holds nothing '
+  + '(a boolean with no target and no tools, a mirror or pattern source, a revolve axis) reports status `needs_pick` '
+  + 'the same way: it is incomplete, not failed, and blocks export until the pick is made. '
   + 'Instead of pasting that query string, `plane` also takes `{selector}` (a select selector naming exactly '
   + 'one face); the headless drive resolves it against the settled solve and stores the '
   + 'query it matched, so the document never carries a selector. '
@@ -527,7 +529,9 @@ const PLANE_REF_NOTE =
   'later in the log tells you to reorder). An absent or empty plane (including a whitespace-only ' +
   'string, which `set_feature_plane` accepts as the clear) leaves the sketch unplaced: it is not ' +
   'solved and draws nothing, the reply lists it with status `needs_plane`, and it blocks export ' +
-  'until a plane is picked. The measure reply `frames` map reports the resolved ' +
+  'until a plane is picked. Any other feature with a required pick still empty (a boolean with no target ' +
+  'and no tools, a mirror or pattern source, a revolve axis) reports `needs_pick` and blocks export the same way. ' +
+  'The measure reply `frames` map reports the resolved ' +
   'frame; a run reports the frames it touched or moved (`frames: "all"` for every resolved frame). ' +
   'docs/drive.md (MCP Server) has the face-frame and add_plane mode tables.'
 
@@ -1210,7 +1214,8 @@ const BOOLEAN_INLINE_NOTE =
   'One call may carry the whole boolean: `operation`, `target`, `tools`, `keep_tools` and `clearance` set ' +
   'the same keys `set_boolean_field` does. `keep_tools` keeps the tool parts after a subtract; `clearance` ' +
   'offsets a subtract tool (positive grows it, negative shrinks it). ' +
-  '`set_boolean_field` and `add_boolean_tool` remain for later edits.'
+  '`set_boolean_field` and `add_boolean_tool` remain for later edits. A boolean with no target and no tools ' +
+  'has not started: its reply status is `needs_pick`, not a failure, and it blocks export until a part is picked.'
 
 const BOOLEAN_ARRAY_TOOL_NOTE =
   'A `tools` entry naming a body-subject pattern feature (`@<patternId>`) expands at solve time to that ' +
@@ -2145,12 +2150,12 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), field: fieldOf('boolean', 'set_boolean_field'), value: setterValue('boolean') },
   },
   add_boolean_tool: {
-    summary: 'Add one part to a boolean: the first pick of an empty union becomes its base (target), later picks are tools.',
+    summary: 'Add one part to a boolean\'s tools list.',
     note: BOOLEAN_ARRAY_TOOL_NOTE,
     fields: { featureId: str(), tool: partQuery() },
   },
   remove_boolean_tool: {
-    summary: 'Remove a part from a boolean; removing a union base promotes the next part in its list.',
+    summary: 'Remove one part from a boolean\'s tools list.',
     fields: { featureId: str(), tool: partQuery() },
   },
   add_linear_pattern: {

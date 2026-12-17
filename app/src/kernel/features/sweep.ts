@@ -11,7 +11,7 @@
 // same spine, so the adaptor construction is one function for both leaves.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import { extractErrorMessage, swallowUnlessTrap } from '../errors'
+import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../errors'
 import type { OccModule, OccShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
@@ -918,8 +918,8 @@ export function solveSweep(
       ? [pathRaw as string]
       : []
 
-  if (rawRefs.length === 0) throw new Error('sweep: requires at least one profile reference')
-  if (pathRefs.length === 0) throw new Error('sweep: requires a path reference')
+  if (rawRefs.length === 0) throw new NeedsPickError('sweep: requires at least one profile reference')
+  if (pathRefs.length === 0) throw new NeedsPickError('sweep: requires a path reference')
   // The chip refuses this mix; the same classifier refuses it in a document
   // that skipped the chip (hand-written or older), before any profile resolves.
   if (mixedProfileRefs(rawRefs)) {

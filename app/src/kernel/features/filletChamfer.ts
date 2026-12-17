@@ -38,7 +38,7 @@ import {
   type EdgeModifierResult,
   type OldNames,
 } from '../occ/edgeModifier'
-import { swallowUnlessTrap } from '../errors'
+import { NeedsPickError, swallowUnlessTrap } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -464,7 +464,7 @@ function applyEdgeFeature(
   // The id lives on the feature, not its kind sub-dict, so the caller passes it
   // in: it is the createdBy tag for the generated blend-face UUIDs.
   const edges = (feature.edges as string[]) ?? []
-  if (edges.length === 0) throw new Error(`${featureKind}: requires at least one edge`)
+  if (edges.length === 0) throw new NeedsPickError(`${featureKind}: requires at least one edge`)
   if (Object.keys(partStore).length === 0) throw new Error(`${featureKind}: no parts in body_store`)
 
   const sourcePart = (feature.source_body as string) ?? ''

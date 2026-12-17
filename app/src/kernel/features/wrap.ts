@@ -12,7 +12,7 @@
 // surface would build a plausible wrong solid.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import { extractErrorMessage, swallowUnlessTrap } from '../errors'
+import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../errors'
 import type { OccModule, OccShape, OccXYZ } from '../occ/occTypes'
 import type { HandleTable, OccHandle } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
@@ -300,7 +300,7 @@ export function solveWrap(
   if (!Number.isFinite(height) || height <= 0) throw new Error('wrap: height must be a positive length')
   const operation = ((sub.operation as string) ?? 'add') as PartOperation
   if (!OPERATIONS.includes(operation)) throw new Error(`wrap: unknown operation ${JSON.stringify(operation)}`)
-  if (sketchRefs.length === 0) throw new Error('wrap: requires a profile; pick a sketch or a sketch area')
+  if (sketchRefs.length === 0) throw new NeedsPickError('wrap: requires a profile; pick a sketch or a sketch area')
 
   const allLoops: Dict[][] = []
   let plane: PlaneLike | null = null

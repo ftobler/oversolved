@@ -10,7 +10,7 @@
 // registration.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import { extractErrorMessage } from '../errors'
+import { extractErrorMessage, NeedsPickError } from '../errors'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
@@ -406,7 +406,7 @@ export function solveExtrude(
     throw new Error('extrude: twist with taper is not supported')
   }
   if (sketchRefs.length === 0) {
-    throw new Error('extrude: requires at least one profile reference')
+    throw new NeedsPickError('extrude: requires at least one profile reference')
   }
   // The pick gate refuses this mix for chips; a hand-written or old document
   // skips that gate, so the same classifier refuses it here before any geometry

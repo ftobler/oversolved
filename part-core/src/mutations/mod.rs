@@ -892,9 +892,9 @@ pub enum PartMutation {
         field: String,
         value: Lenient,
     },
-    /// Add one part to a boolean: the first pick of an empty union becomes its base (target), later picks are tools.
+    /// Add one part to a boolean's tools list.
     AddBooleanTool { feature_id: String, tool: String },
-    /// Remove a part from a boolean; removing a union base promotes the next part in its list.
+    /// Remove one part from a boolean's tools list.
     RemoveBooleanTool { feature_id: String, tool: String },
     /// Add a linear pattern of a part or one earlier feature, optionally along a second direction.
     #[serde(rename_all = "snake_case")]

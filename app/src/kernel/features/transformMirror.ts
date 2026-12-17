@@ -27,6 +27,7 @@ import { solveFeaturePattern } from './patternFeature'
 import { mirrorSubject } from '@/utils/core/mirrorSubject'
 import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
+import { NeedsPickError } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -67,7 +68,7 @@ export function solveTransform(
   // that names nothing has to fail the feature outright rather than after half
   // the picks were already moved.
   const partQueries = (cfg.bodies as string[] | undefined) ?? []
-  if (partQueries.length === 0) throw new Error('transform: no parts picked')
+  if (partQueries.length === 0) throw new NeedsPickError('transform: no parts picked')
   const sources = resolvePartRefList(partQueries, globalRepo, partStore, 'transform').map((key) => {
     const part = partStore[key]
     // A resolved key is not automatically a live store key: the `?` branch of
@@ -349,7 +350,7 @@ export function solveMirror(
       }
     }
     const planeQuery = (cfg.plane as string) ?? ''
-    if (!planeQuery) throw new Error('mirror: plane is required')
+    if (!planeQuery) throw new NeedsPickError('mirror: plane is required')
     const { origin, normal } = resolvePlaneRef(globalRepo, planeQuery, partStore, 'mirror')
     const trsf = makeMirrorTrsf(oc, scope, origin, normal)
     const result = solveFeaturePattern(
@@ -373,15 +374,16 @@ export function solveMirror(
   }
 
   const partQuery = (cfg.body as string) ?? ''
-  const sourcePart = partQuery ? resolvePart(partQuery, partStore) : null
-  if (sourcePart === null || sourcePart.shape === null) {
+  if (!partQuery) throw new NeedsPickError('mirror: part is required; pick a part to mirror')
+  const sourcePart = resolvePart(partQuery, partStore)
+  if (sourcePart.shape === null) {
     throw new Error(
       `mirror: ${pickPhrase('part', partQuery, { featuresById })} no longer resolves`,
     )
   }
 
   const planeQuery = (cfg.plane as string) ?? ''
-  if (!planeQuery) throw new Error('mirror: plane is required')
+  if (!planeQuery) throw new NeedsPickError('mirror: plane is required')
   const { origin, normal } = resolvePlaneRef(globalRepo, planeQuery, partStore, 'mirror')
 
   const keepOriginal = (cfg.keep_original as boolean) ?? true

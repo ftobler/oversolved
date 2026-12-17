@@ -246,6 +246,34 @@ describe('FeatureEditPanel', () => {
     expect(line.classList.contains('status-message--error')).toBe(true)
   })
 
+  it('hides the status card for needs_pick while open, keeping the yellow tree mark', () => {
+    const warning = 'extrude: requires at least one profile reference'
+    seedStores([extrudeFeature])
+    usePartEditorStore.setState({
+      solveResults: { ex1: { status: 'needs_pick', solver_warning: warning } },
+    })
+    useEditorState.setState({ editingFeatureId: 'ex1' })
+    const view = render(
+      <PartEditorProvider value={makeCallbacks()}>
+        <FeatureTree />
+        <FeatureEditPanel />
+      </PartEditorProvider>,
+    )
+    // The armed empty chip is the hint while the editor is open.
+    expect(document.querySelector('.feature-edit-panel')).not.toBeNull()
+    expect(document.querySelector('.feature-status-panel')).toBeNull()
+    // The tree row keeps its yellow incomplete mark and the message.
+    const badge = document.querySelector('.row-icon > .row-badge')
+    expect(badge?.getAttribute('aria-label')).toBe('Warning')
+    expect(document.querySelector('.feature-name')?.getAttribute('title')).toBe(warning)
+
+    // Closing the editor leaves the yellow tree mark alone.
+    act(() => { useEditorState.setState({ editingFeatureId: null }) })
+    expect(document.querySelector('.feature-edit-panel')).toBeNull()
+    expect(document.querySelector('.row-icon > .row-badge')?.getAttribute('aria-label')).toBe('Warning')
+    view.unmount()
+  })
+
   it('draws the solve mark as its own glass card below the edit panel', () => {
     seedStores([extrudeFeature])
     usePartEditorStore.setState({

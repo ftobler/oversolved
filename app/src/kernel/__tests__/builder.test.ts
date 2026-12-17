@@ -7,6 +7,7 @@ import {
 import { makeAncestryQuery, ref } from '../query'
 import type { PartSolid } from '../types3d'
 import { makeDeps, makeTrackerDeps } from '../builderTestUtils'
+import { NeedsPickError } from '../errors'
 import { onFeatureStart } from '../featureProgress'
 import { snapshotParts } from '../builderSnapshot'
 import { barePart } from '../features/shared/partResolution'
@@ -166,6 +167,24 @@ describe('build with mock solvers', () => {
       deps,
     )
     expect(r.result.sk1).toMatchObject({ status: 'exception', exception: 'boom' })
+  })
+
+  it('maps a typed missing-pick error to needs_pick, not exception', () => {
+    const deps = makeDeps({
+      trySolveFeature: (): FeatureResult => {
+        throw new NeedsPickError('boolean: pick the target part to join')
+      },
+    })
+    const r = build(
+      { features: [{ id: 'bo1', kind: 'boolean' }] },
+      {},
+      deps,
+    )
+    expect(r.result.bo1).toMatchObject({
+      status: 'needs_pick',
+      solver_warning: 'boolean: pick the target part to join',
+    })
+    expect((r.result.bo1 as { exception?: unknown }).exception).toBeUndefined()
   })
 
   it('supports rollback_position', () => {

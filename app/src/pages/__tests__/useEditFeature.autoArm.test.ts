@@ -107,6 +107,36 @@ describe('useEditFeature arms an empty first pick field on open', () => {
     })
   })
 
+  it('arms a re-opened empty boolean on its Target field for every operation', () => {
+    for (const operation of ['union', 'subtract', 'intersect'] as const) {
+      const feature: PartFeature = {
+        id: 'bo1', kind: 'boolean', label: 'Boolean 1',
+        boolean: { operation, target: '', tools: [] },
+      }
+      const { result } = setup([feature])
+
+      act(() => { result.current.enterEditFeature('bo1') })
+
+      expect(useEditorState.getState().activePickField, operation).toMatchObject({
+        featureId: 'bo1', field: 'target', names: 'body',
+      })
+    }
+  })
+
+  it('arms the Feature source field of a feature-subject mirror', () => {
+    const mirror: PartFeature = {
+      id: 'mi1', kind: 'mirror', label: 'Mirror 1',
+      mirror: { subject: 'feature', source_features: [], plane: '' },
+    }
+    const { result } = setup([mirror])
+
+    act(() => { result.current.enterEditFeature('mi1') })
+
+    expect(useEditorState.getState().activePickField).toMatchObject({
+      featureId: 'mi1', field: 'source_features', multi: true,
+    })
+  })
+
   it('leaves a re-opened plane that stores a definition unarmed', () => {
     // The definition's mode decides which chip its editor shows first, so a
     // stored definition is not an empty first field.

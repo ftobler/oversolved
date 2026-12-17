@@ -1858,7 +1858,7 @@
     },
     {
       "type": "add_boolean_tool",
-      "description": "Add one part to a boolean: the first pick of an empty union becomes its base (target), later picks are tools.",
+      "description": "Add one part to a boolean's tools list.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1883,7 +1883,7 @@
     },
     {
       "type": "remove_boolean_tool",
-      "description": "Remove a part from a boolean; removing a union base promotes the next part in its list.",
+      "description": "Remove one part from a boolean's tools list.",
       "schema": {
         "type": "object",
         "properties": {

@@ -51,6 +51,18 @@ describe('Part - a new feature arms its first pick field', () => {
     }))
   })
 
+  it('adding a Boolean arms its Target field as a part pick', async () => {
+    renderPart()
+    await screen.findByTitle('Feature mode')
+    fireEvent.click(screen.getByTitle('Feature mode'))
+
+    await act(async () => { fireEvent.click(screen.getByTitle('Add Boolean')) })
+
+    await waitFor(() => expect(useEditorState.getState().activePickField).toMatchObject({
+      field: 'target', names: 'body',
+    }))
+  })
+
   it('adding an Extrude still arms its sketch field, not a part pick', async () => {
     renderPart()
     await screen.findByTitle('Feature mode')
