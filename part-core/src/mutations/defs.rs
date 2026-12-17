@@ -726,41 +726,7 @@ fn add_boolean_tool(doc: &mut Value, payload: &Bag) {
         Some(Value::Array(tools)) => tools.clone(),
         _ => Vec::new(),
     };
-    // The union editor shows one join list: its first pick is the base
-    // (target), every later one a tool. Picking the base again drops it and
-    // promotes the next body; subtract and intersect keep their tool toggle.
-    let union = match sub.get("operation") {
-        None => true,
-        Some(operation) => operation.as_str() == Some("union"),
-    };
-    let target = sub.get("target").cloned().unwrap_or(Value::Null);
-    if union && target.as_str() == Some(tool.as_str()) {
-        promote_next_tool(sub, tools);
-        return;
-    }
-    if union && !truthy(&target) {
-        sub.insert("target".to_string(), Value::String(tool.clone()));
-        tools.retain(|listed| listed.as_str() != Some(tool.as_str()));
-        sub.insert("tools".to_string(), Value::Array(tools));
-        return;
-    }
     toggle_in(&mut tools, &tool);
-    sub.insert("tools".to_string(), Value::Array(tools));
-}
-
-/// `target = tools[0] ?? ''; tools = tools.slice(1)`.
-fn promote_next_tool(sub: &mut Bag, mut tools: Vec<Value>) {
-    let next = if tools.is_empty() {
-        Value::Null
-    } else {
-        tools.remove(0)
-    };
-    let next = if next.is_null() {
-        Value::String(String::new())
-    } else {
-        next
-    };
-    sub.insert("target".to_string(), next);
     sub.insert("tools".to_string(), Value::Array(tools));
 }
 
@@ -774,14 +740,6 @@ fn remove_boolean_tool(doc: &mut Value, payload: &Bag) {
         _ => Vec::new(),
     };
     tools.retain(|listed| listed.as_str() != Some(tool.as_str()));
-    let union = match sub.get("operation") {
-        None => true,
-        Some(operation) => operation.as_str() == Some("union"),
-    };
-    if union && sub.get("target").and_then(Value::as_str) == Some(tool.as_str()) {
-        promote_next_tool(sub, tools);
-        return;
-    }
     sub.insert("tools".to_string(), Value::Array(tools));
 }
 

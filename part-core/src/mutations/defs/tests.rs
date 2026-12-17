@@ -346,7 +346,7 @@ fn ref_list_removes_leave_a_scalar_spelling_alone_when_out_of_range() {
 }
 
 #[test]
-fn a_union_boolean_takes_its_first_pick_as_the_base_and_promotes_on_remove() {
+fn a_union_boolean_tool_pick_lands_in_tools_and_removes_from_tools() {
     let mut doc = base();
     run(
         &mut doc,
@@ -358,14 +358,20 @@ fn a_union_boolean_takes_its_first_pick_as_the_base_and_promotes_on_remove() {
             json!({ "type": "add_boolean_tool", "featureId": "b1", "tool": tool }),
         );
     }
-    assert_eq!(last(&doc)["boolean"]["target"], json!("@a"));
-    assert_eq!(last(&doc)["boolean"]["tools"], json!(["@b", "@c"]));
+    assert_eq!(last(&doc)["boolean"]["target"], json!(""));
+    assert_eq!(last(&doc)["boolean"]["tools"], json!(["@a", "@b", "@c"]));
     run(
         &mut doc,
         json!({ "type": "remove_boolean_tool", "featureId": "b1", "tool": "@a" }),
     );
-    assert_eq!(last(&doc)["boolean"]["target"], json!("@b"));
-    assert_eq!(last(&doc)["boolean"]["tools"], json!(["@c"]));
+    assert_eq!(last(&doc)["boolean"]["target"], json!(""));
+    assert_eq!(last(&doc)["boolean"]["tools"], json!(["@b", "@c"]));
+    run(
+        &mut doc,
+        json!({ "type": "set_boolean_field", "featureId": "b1", "field": "target", "value": "@base" }),
+    );
+    assert_eq!(last(&doc)["boolean"]["target"], json!("@base"));
+    assert_eq!(last(&doc)["boolean"]["tools"], json!(["@b", "@c"]));
 }
 
 #[test]

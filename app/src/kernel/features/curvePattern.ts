@@ -16,7 +16,7 @@ import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
 import { makeRigidTrsf } from '../occ/transforms'
-import { swallowUnlessTrap } from '../errors'
+import { NeedsPickError, swallowUnlessTrap } from '../errors'
 import { resolvePathSpine } from './sweep'
 import { resolveSketchPlane } from './postRegister'
 import { resolveDirectionQueryStrict } from './shared/directionQuery'
@@ -50,7 +50,7 @@ export function resolveNormalRef(
   featuresById: Record<string, Dict> = {},
 ): Vec3 {
   if (!ref) {
-    throw new Error(
+    throw new NeedsPickError(
       'curve_pattern: normal_ref is required for the Normal To orientation; ' +
       'pick a plane, a planar face or a straight edge',
     )
@@ -112,7 +112,7 @@ export function buildCurvePatternCopies(
   const { kept, warnings } = keptInstances(generated, sub, count, `count ${count}`)
 
   const pathRefs = pathRefsOf(sub)
-  if (pathRefs.length === 0) throw new Error('curve_pattern: requires a path reference')
+  if (pathRefs.length === 0) throw new NeedsPickError('curve_pattern: requires a path reference')
 
   const spacing: CurveSpacing = sub.spacing === 'distance' ? 'distance' : 'equal'
   // The distance is read in distance mode only, so a stale value outside it

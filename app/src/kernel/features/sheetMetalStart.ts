@@ -16,6 +16,7 @@ import { resolveSheetFixedFace } from '../sheet/flatReply'
 import { cutRips, measuredThickness, type RipField } from '../sheet/ripCut'
 import type { RipSeed, SheetSeed } from '../sheet/sheetTypes'
 import { resplitPart } from './partSplit'
+import { NeedsPickError } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -70,7 +71,7 @@ export function solveSheetMetalStart(
   const params = (feature.sheet_metal_start ?? {}) as Dict
   const fixedFace = params.fixed_face
   if (typeof fixedFace !== 'string' || fixedFace === '') {
-    throw new Error('pick the fixed face to convert')
+    throw new NeedsPickError('pick the fixed face to convert')
   }
   const found = resolveSheetFixedFace(oc, scope, table, partStore, fixedFace)
   if (found === null) throw new Error('the fixed face no longer exists')

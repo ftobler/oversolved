@@ -27,6 +27,7 @@ import {
   type Vec3,
 } from './helixMath'
 import type { HelixFeatureDef } from '@/types/cad'
+import { NeedsPickError } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -179,7 +180,7 @@ export function solveHelix(
   const definition = (feature.helix as Dict) ?? ({} as Dict)
   const refStr = definition.reference as string | undefined
   if (typeof refStr !== 'string' || refStr === '') {
-    throw new Error('helix: a reference pick is required')
+    throw new NeedsPickError('helix: a reference pick is required')
   }
 
   refuseUnsupportedReference(refStr, globalRepo, partStore)

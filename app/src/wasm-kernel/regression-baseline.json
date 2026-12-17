@@ -86124,8 +86124,8 @@
         }
       },
       "sw1": {
-        "exception": "sweep: requires at least one profile reference",
-        "status": "exception"
+        "solver_warning": "sweep: requires at least one profile reference",
+        "status": "needs_pick"
       }
     },
     "spec": {

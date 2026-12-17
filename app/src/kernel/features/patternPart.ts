@@ -18,6 +18,7 @@ import { emptyShapeNames, mergeShapeNames, readPartNames } from '../occ/partName
 import { maxPrecision } from '../precision'
 import { markFeatureStart } from '../featureProgress'
 import { SubShapeDedup } from '../occ/primitives'
+import { NeedsPickError } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -43,7 +44,7 @@ export function resolvePatternSourcePart(
   partStore: Record<string, PartSolid>,
 ): PartSolid {
   const ref = (sub.source_body as string) ?? ''
-  if (!ref) throw new Error('pattern: source part is required; pick a part to pattern')
+  if (!ref) throw new NeedsPickError('pattern: source part is required; pick a part to pattern')
   let part: PartSolid
   try {
     part = resolvePart(ref, partStore)

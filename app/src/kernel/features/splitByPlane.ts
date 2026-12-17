@@ -33,6 +33,7 @@ import { resolvePlaneRef } from './shared/planes'
 import { transferBooleanNames } from './booleanLineage'
 import { resplitPart, splitSolids } from './partSplit'
 import { TOL_VOLUME_DEGENERATE, TOL_VOLUME_SUM } from '../solverConstants'
+import { NeedsPickError } from '../errors'
 
 const KEEP_VALUES: readonly SplitKeep[] = ['above', 'below', 'both']
 
@@ -120,9 +121,9 @@ export function solveSplit(
   const keep = keepOf(cfg)
 
   const partQueries = cfg.bodies ?? []
-  if (partQueries.length === 0) throw new Error('split: no parts picked')
+  if (partQueries.length === 0) throw new NeedsPickError('split: no parts picked')
   const planeQuery = cfg.plane ?? ''
-  if (!planeQuery) throw new Error('split: plane is required')
+  if (!planeQuery) throw new NeedsPickError('split: plane is required')
   const { origin, normal } = resolvePlaneRef(globalRepo, planeQuery, partStore, 'split')
 
   // Resolve every target before touching a shape, so a bad ref fails the whole

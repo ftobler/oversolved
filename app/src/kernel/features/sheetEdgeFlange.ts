@@ -26,6 +26,7 @@ import {
 import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
 import type { ProducedNames } from './partSplit'
 import type { LeafResult } from '../sheet/sheetTransaction'
+import { NeedsPickError } from '../errors'
 
 type Dict = LeafResult
 
@@ -88,7 +89,7 @@ export function solveSheetEdgeFlange(
   const params = (feature.sheet_edge_flange ?? {}) as Dict
   const featureId = String(feature.id ?? '')
   const queries = edgeQueries(params)
-  if (queries.length === 0) throw new Error('Edge flange: pick at least one outline edge of a panel')
+  if (queries.length === 0) throw new NeedsPickError('Edge flange: pick at least one outline edge of a panel')
   const firstKeys = resolvePartRefKeys(queries[0], globalRepo, partStore, 'Edge flange')
   const part = partStore[firstKeys[0]]
   if (part === undefined) throw new Error('Edge flange: the picked edge names no body')
@@ -132,7 +133,7 @@ export function solveSheetEdgeFlange(
       picks.push({ edge, edgeUuid: uuid, role: role.role, panel: role.panel })
     }
   }
-  if (picks.length === 0) throw new Error('Edge flange: pick at least one outline edge of a panel')
+  if (picks.length === 0) throw new NeedsPickError('Edge flange: pick at least one outline edge of a panel')
 
   const length = requiredNumber(params, 'length')
   if (!(length > 0)) throw new Error('Edge flange: length must be greater than 0')

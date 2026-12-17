@@ -1,76 +1,57 @@
-// The union editor's one list, "Parts to join": the base is the first entry,
-// the rest are the tools the kernel folds into it. Storage keeps the target +
-// tools shape, so the list is assembled from both keys and no migration is
-// needed. These checks live outside the widget (the delete-the-Viewport rule):
-// the schema points the chip at this list, and the chip only draws it.
-
+// The boolean editor shows Target then Tools for every operation (Union
+// included), with no placeholder text on its empty chips and the toggle worded
+// "Keep tools". These checks live outside the widget: the schema is the single
+// source of labels, visibility and placeholders.
 import { describe, it, expect } from 'vitest'
-import { booleanJoinList } from '@/utils/core/booleanJoin'
 import { BOOLEAN_SCHEMA } from '@/components/editors/featureEditorSchemas'
 
 type LooseField = {
-  key: string
   type: string
+  key: string
   label?: string
   showWhen?: (data: Record<string, unknown>) => boolean
   normalize?: (value: unknown, data: Record<string, unknown>) => unknown
   baseTag?: string
   multi?: boolean
+  emptyText?: string
 }
 
 const fields = BOOLEAN_SCHEMA.fields as LooseField[]
-const joinField = fields.find((f) => f.baseTag !== undefined)
+const pickFields = fields.filter((f) => f.type === 'pick')
 const targetField = fields.find((f) => f.key === 'target')
-const splitToolsField = fields.filter((f) => f.key === 'tools' && f.baseTag === undefined)
+const toolsField = fields.find((f) => f.key === 'tools')
+const keepToolsField = fields.find((f) => f.key === 'keep_tools')
 
-const isShown = (field: LooseField | undefined, operation: string): boolean =>
-  field?.showWhen?.({ operation } as Record<string, unknown>) ?? true
+const visibleAt = (field: LooseField, operation: string): boolean =>
+  field.showWhen?.({ operation } as Record<string, unknown>) ?? true
 
-describe('booleanJoinList', () => {
-  it('puts the base first, then the tools', () => {
-    expect(booleanJoinList({ target: '@body_a', tools: ['@body_c', '@body_b'] }))
-      .toEqual(['@body_a', '@body_c', '@body_b'])
-  })
-
-  it('is empty when nothing is picked, and skips empty entries', () => {
-    expect(booleanJoinList({})).toEqual([])
-    expect(booleanJoinList({ target: '', tools: [] })).toEqual([])
-    expect(booleanJoinList({ target: '', tools: ['', '@body_b'] })).toEqual(['@body_b'])
-  })
-
-  it('drops a duplicate of the base from the tool list', () => {
-    expect(booleanJoinList({ target: '@body_a', tools: ['@body_a', '@body_b'] }))
-      .toEqual(['@body_a', '@body_b'])
-  })
-})
-
-describe('BOOLEAN_SCHEMA union picker', () => {
-  it('offers one bodies-to-join list for union, with the base tagged', () => {
-    expect(joinField).toBeDefined()
-    expect(joinField?.type).toBe('pick')
-    expect(joinField?.label).toBe('Parts to join')
-    expect(joinField?.multi).toBe(true)
-    // Sentence case like every label: the Lit study keeps no uppercase.
-    expect(joinField?.baseTag).toBe('Base')
-    expect(isShown(joinField, 'union')).toBe(true)
-  })
-
-  it('shows target plus tools for subtract and intersect, not the join list', () => {
-    expect(isShown(joinField, 'subtract')).toBe(false)
-    expect(isShown(joinField, 'intersect')).toBe(false)
-    expect(targetField).toBeDefined()
-    expect(isShown(targetField, 'subtract')).toBe(true)
-    expect(isShown(targetField, 'intersect')).toBe(true)
-    expect(isShown(targetField, 'union')).toBe(false)
-    for (const tools of splitToolsField) {
-      expect(isShown(tools, 'subtract')).toBe(true)
-      expect(isShown(tools, 'intersect')).toBe(true)
-      expect(isShown(tools, 'union')).toBe(false)
+describe('BOOLEAN_SCHEMA fields', () => {
+  it('shows Target then Tools for every operation, with no join list', () => {
+    for (const operation of ['union', 'subtract', 'intersect']) {
+      const visiblePicks = pickFields
+        .filter((field) => visibleAt(field, operation))
+        .map((field) => ({ key: field.key, label: field.label }))
+      expect(visiblePicks, operation).toEqual([
+        { key: 'target', label: 'Target' },
+        { key: 'tools', label: 'Tools' },
+      ])
     }
+    expect(fields.some((field) => field.label === 'Parts to join')).toBe(false)
+    expect(fields.some((field) => field.baseTag !== undefined)).toBe(false)
   })
 
-  it('feeds the join list from the stored target and tools', () => {
-    expect(joinField?.normalize?.('ignored', { operation: 'union', target: '@body_a', tools: ['@body_b'] }))
-      .toEqual(['@body_a', '@body_b'])
+  it('gives the boolean pick fields no empty placeholder text', () => {
+    expect(targetField?.emptyText).toBeUndefined()
+    expect(toolsField?.emptyText).toBeUndefined()
+  })
+
+  it('keeps the stored target and tools shape with no union normalization', () => {
+    expect(targetField?.normalize).toBeUndefined()
+    expect(toolsField?.normalize).toBeUndefined()
+    expect(BOOLEAN_SCHEMA.defaults).toEqual({ operation: 'union', target: '', tools: [] })
+  })
+
+  it('labels the toggle Keep tools', () => {
+    expect(keepToolsField?.label).toBe('Keep tools')
   })
 })

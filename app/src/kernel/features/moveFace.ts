@@ -31,6 +31,7 @@ import {
 } from '../occ/moveFaceTweak'
 import { transferBooleanNames } from './booleanLineage'
 import { linearHandle, type FeatureHandle } from './featureHandles'
+import { NeedsPickError } from '../errors'
 
 type Dict = { [key: string]: unknown }
 
@@ -121,7 +122,7 @@ function solveMoveFaceDirect(
   const distance = Number(distanceRaw !== undefined && distanceRaw !== null ? distanceRaw : 0)
   if (!Number.isFinite(distance)) throw new Error('move_face: distance must be a finite number')
   const faces = (sub.faces as string[]) ?? []
-  if (faces.length === 0) throw new Error('move_face: requires at least one face')
+  if (faces.length === 0) throw new NeedsPickError('move_face: requires at least one face')
   if (Object.keys(partStore).length === 0) throw new Error('move_face: no parts in body_store')
 
   const indexFor = makeFaceIndexCache(oc, scope, table)

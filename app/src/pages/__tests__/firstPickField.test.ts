@@ -29,16 +29,79 @@ describe('firstPickField', () => {
     expect(firstPickField('not_a_kind')).toBeUndefined()
   })
 
-  it('names a field that exists in the kind\'s schema', () => {
+  it('names a field that exists and is visible in the kind\'s schema', () => {
     // The table duplicates the schema's field keys; this fails if a schema
-    // renames or drops the field a kind arms first. Sketch and plane keep their
-    // value outside a schema field bag (the sketch's top-level plane, the
-    // plane's definition), so they are not schema picks to check.
-    for (const [kind, firstPick] of Object.entries(FIRST_PICK_FIELD)) {
+    // renames or drops the field a kind arms first, or hides it in the mode the
+    // table resolves for. Sketch and plane keep their value outside a schema
+    // field bag (the sketch's top-level plane, the plane's definition), so they
+    // are not schema picks to check.
+    type LooseField = {
+      type: string
+      key: string
+      showWhen?: (data: Record<string, unknown>) => boolean
+    }
+    for (const [kind] of Object.entries(FIRST_PICK_FIELD)) {
       if (kind === 'sketch' || kind === 'plane') continue
       const schema = EDITOR_SCHEMAS[kind]
-      const field = schema?.fields.find(f => f.type === 'pick' && f.key === firstPick.field)
+      const data = schema?.defaults ?? {}
+      const firstPick = firstPickField(kind, data)
+      const field = schema?.fields.find(
+        f => f.type === 'pick' && f.key === firstPick?.field,
+      ) as LooseField | undefined
       expect({ kind, field: field?.type }).toEqual({ kind, field: 'pick' })
+      expect({ kind, visible: field?.showWhen?.(data) ?? true }).toEqual({ kind, visible: true })
+    }
+  })
+
+  it('arms Target on a new boolean for every operation, and Target is on screen', () => {
+    type LooseField = { type: string; key: string; showWhen?: (data: Record<string, unknown>) => boolean }
+    const target = EDITOR_SCHEMAS.boolean?.fields.find(
+      f => f.type === 'pick' && f.key === 'target',
+    ) as LooseField | undefined
+    for (const operation of ['union', 'subtract', 'intersect']) {
+      const feature = {
+        id: 'bo1', kind: 'boolean', boolean: { operation, target: '', tools: [] },
+      } as PartFeature
+      expect(firstEmptyPickField(feature), operation).toMatchObject({ field: 'target', names: 'body' })
+      expect(target?.showWhen?.({ operation }) ?? true, operation).toBe(true)
+    }
+  })
+
+  it('arms a mirror by its subject: the Part pick or the Feature sources', () => {
+    expect(firstPickField('mirror', { subject: 'body' })).toEqual({
+      field: 'body', names: 'body',
+    })
+    expect(firstPickField('mirror', { subject: 'feature' })).toEqual({
+      field: 'source_features', multi: true, names: undefined,
+    })
+    const mirror = (mirror: unknown): PartFeature =>
+      ({ id: 'mi1', kind: 'mirror', mirror }) as PartFeature
+    expect(firstEmptyPickField(mirror({ subject: 'body', body: '', plane: '' })))
+      .toMatchObject({ field: 'body' })
+    expect(firstEmptyPickField(mirror({ subject: 'feature', source_features: [], plane: '' })))
+      .toMatchObject({ field: 'source_features', multi: true })
+    expect(firstEmptyPickField(mirror({ subject: 'feature', source_features: ['@ex1'], plane: '' })))
+      .toBeUndefined()
+  })
+
+  it('arms a pattern by its subject: the source part or the source features', () => {
+    for (const kind of ['linear_pattern', 'circular_pattern', 'curve_pattern', 'instance_pattern']) {
+      expect(firstPickField(kind, { subject: 'body' }), kind).toEqual({
+        field: 'source_body', names: 'body',
+      })
+      expect(firstPickField(kind, { subject: 'feature' }), kind).toEqual({
+        field: 'source_features', multi: true, names: undefined,
+      })
+      const bodyFeature = {
+        id: 'p1', kind, [kind]: { subject: 'body', source_body: '' },
+      } as PartFeature
+      expect(firstEmptyPickField(bodyFeature), kind).toMatchObject({ field: 'source_body' })
+      const featureFeature = {
+        id: 'p2', kind, [kind]: { subject: 'feature', source_features: [] },
+      } as PartFeature
+      expect(firstEmptyPickField(featureFeature), kind).toMatchObject({
+        field: 'source_features', multi: true,
+      })
     }
   })
 })

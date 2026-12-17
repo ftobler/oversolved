@@ -43,7 +43,7 @@ import { solveSweep } from './sweep'
 import { solveWrap } from './wrap'
 import { solveHole } from './hole'
 import { featureDisplayName, featureKindWord, featureRows, type NamingRow } from '@/utils/core/displayNames'
-import { extractErrorMessage, swallowUnlessTrap } from '../errors'
+import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../errors'
 import { stripRefSigil } from '@/utils/refSigil'
 import { solidCentroid, type Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintFaceUuid } from '../constructionName'
@@ -133,7 +133,7 @@ function resolveSources(
   noun: string,
 ): { sources: ResolvedSource[]; dropped: string[] } {
   if (refs.length === 0) {
-    throw new Error(`${noun}: source_features is required; pick one or more features to repeat`)
+    throw new NeedsPickError(`${noun}: source_features is required; pick one or more features to repeat`)
   }
   const order = Object.keys(featuresById)
   const patternAt = order.indexOf(patternFeatureId)

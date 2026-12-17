@@ -6,7 +6,8 @@
 // sibling modules (builderAncestry.ts, builderSnapshot.ts, builderHash.ts); this file
 // stays the orchestrator and re-exports the public surface those modules used to expose.
 
-import { extractErrorMessage, isKernelTrap, refusalHintOf, UnsoundResultRefusal } from './errors'
+import { extractErrorMessage, isKernelTrap, NeedsPickError, refusalHintOf, UnsoundResultRefusal } from './errors'
+import { NEEDS_PICK_STATUS } from '@/utils/core/sketchStatus'
 import { partDisplayName } from '@/utils/core/partDisplayName'
 import { isDevBuild } from './isDevBuild'
 import { clearConsumedPartAncestry, setCurrentFeatureId, type Repository } from './query'
@@ -610,22 +611,28 @@ export function* buildSteps(
       // to swallow it here, leaving the solve on a corrupt heap and reporting a
       // feature error for what is actually a dead kernel.
       if (isKernelTrap(e)) throw e
-      const err = e instanceof UnsoundResultRefusal
-        ? unsoundRefusalMessage(e, feature, spec, partStore)
-        : extractErrorMessage(e)
-      // The row keeps the plain sentence; the measured reason is the kernel
-      // log's, and the tests read it off the refusal itself. Dev only, like the
-      // other hot-path chatter (isDevBuild).
-      if (e instanceof UnsoundResultRefusal && isDevBuild()) {
-        console.warn(`[boolean soundness] ${fid}: ${e.detail}`)
-      }
-      // A refusal that names elements leaves its selector-ready queries on the
-      // error. Keep the standard exception verdict and carry the hint beside
-      // it; a plain error has none and the reply is unchanged.
-      const hint = refusalHintOf((e as { hint?: unknown }).hint)
-      result[fid] = {
-        status: 'exception', exception: err, solve_ms: 0,
-        ...(hint !== undefined && { hint }),
+      if (e instanceof NeedsPickError) {
+        // An unstarted feature's required pick holds nothing: the builder maps
+        // the typed refusal to the incomplete status rather than a failure.
+        result[fid] = { status: NEEDS_PICK_STATUS, solver_warning: e.message, solve_ms: 0 }
+      } else {
+        const err = e instanceof UnsoundResultRefusal
+          ? unsoundRefusalMessage(e, feature, spec, partStore)
+          : extractErrorMessage(e)
+        // The row keeps the plain sentence; the measured reason is the kernel
+        // log's, and the tests read it off the refusal itself. Dev only, like the
+        // other hot-path chatter (isDevBuild).
+        if (e instanceof UnsoundResultRefusal && isDevBuild()) {
+          console.warn(`[boolean soundness] ${fid}: ${e.detail}`)
+        }
+        // A refusal that names elements leaves its selector-ready queries on the
+        // error. Keep the standard exception verdict and carry the hint beside
+        // it; a plain error has none and the reply is unchanged.
+        const hint = refusalHintOf((e as { hint?: unknown }).hint)
+        result[fid] = {
+          status: 'exception', exception: err, solve_ms: 0,
+          ...(hint !== undefined && { hint }),
+        }
       }
     } finally {
       setCurrentFeatureId(null)

@@ -43,10 +43,10 @@ import { featureDisplayName, featureRows } from '@/utils/core/displayNames'
 import { readPartNames } from '../occ/partNames'
 import { stripRefSigil } from '@/utils/refSigil'
 import { patternSubject } from '@/utils/core/patternSubject'
-import { booleanPickProblem } from '@/utils/core/booleanJoin'
+import { booleanHasNoPicks, booleanPickProblem } from '@/utils/core/booleanJoin'
 import { isPatternKind } from '@/types/cad'
 import { nestedFeatureParams } from './shared/featureParams'
-import { swallowUnlessTrap, UnsoundResultRefusal } from '../errors'
+import { NeedsPickError, swallowUnlessTrap, UnsoundResultRefusal } from '../errors'
 
 type Dict = Record<string, unknown>
 
@@ -359,7 +359,12 @@ export function solveBoolean(
   const clearance = typeof rawClearance === 'number' ? rawClearance : 0
 
   const pickProblem = booleanPickProblem(operation, targetRef, authoredTools)
-  if (pickProblem !== null) throw new Error(pickProblem)
+  if (pickProblem !== null) {
+    // An unstarted boolean (no target and no tool at all) is incomplete, not
+    // failed; a partial pick that still cannot solve stays a real build error.
+    if (booleanHasNoPicks(targetRef, authoredTools)) throw new NeedsPickError(pickProblem)
+    throw new Error(pickProblem)
+  }
 
   const op = OP_MAP[operation]
   if (op === undefined) throw new Error(`boolean: unknown operation '${operation}'`)

@@ -926,7 +926,7 @@ export default function Part() {
     // the id is set eagerly; the session started above already owns commit and
     // cancel, so unlike the old no-session path Cancel now removes the add.
     store.setEditingFeatureId(fid)
-    const firstPick = firstPickField(kind)
+    const firstPick = firstPickField(kind, addExtra)
     if (firstPick) setActivePickField({ featureId: fid, ...firstPick })
     // The Result rides back to the command spec so a programmatic caller sees
     // the created feature id.

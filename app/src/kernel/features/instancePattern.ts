@@ -43,6 +43,7 @@ import {
   keptInstances, solvePatternInstances, type Dict, type PatternCopy,
 } from './pattern'
 import type { PatternResult } from './patternFeature'
+import { NeedsPickError } from '../errors'
 import type { PartPatternResult } from './patternPart'
 import { pickPhrase } from '@/utils/query/pickName'
 import {
@@ -368,7 +369,9 @@ export function buildInstancePatternCopies(
 
   const resolved = pickedTargets(refs, ctx)
   if (resolved.targets.length === 0) {
-    throw new Error(`instance_pattern: no target resolved; ${resolved.warnings.join('; ') || 'the list is empty'}`)
+    const message = `instance_pattern: no target resolved; ${resolved.warnings.join('; ') || 'the list is empty'}`
+    if (refs.length === 0) throw new NeedsPickError(message)
+    throw new Error(message)
   }
   const sketchPoint: SketchPoint | null = singleProfilePoint(source, globalRepo, featuresById)
 

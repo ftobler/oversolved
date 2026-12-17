@@ -20,6 +20,20 @@ export function extractErrorMessage(e: unknown): string {
 export const KERNEL_FAULT_PREFIX = 'kernel fault'
 
 /**
+ * A required pick the author has not made yet. The leaf throws this instead of
+ * a plain solve error so the builder can record the incomplete `needs_pick`
+ * status: the message stays the kernel's own words for the tree hover, the
+ * drive problem row and tests, while the feature is incomplete rather than
+ * failed.
+ */
+export class NeedsPickError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NeedsPickError'
+  }
+}
+
+/**
  * A fuse or cut whose result the kernel cannot vouch for, named by the body it
  * would have changed. `detail` is the measured reason (BooleanSoundnessError's
  * detail) for the kernel log and the tests; the message is the sentence a

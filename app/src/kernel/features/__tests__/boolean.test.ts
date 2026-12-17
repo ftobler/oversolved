@@ -11,6 +11,7 @@ import { emptyBrepDiff } from '../../types3d'
 import { Repository } from '../../query'
 import { solveBoolean } from '../boolean'
 import { HandleTable } from '../../occ/handleTable'
+import { NeedsPickError } from '../../errors'
 import type { OccModule } from '../../occ/occTypes'
 import type { PartSolid } from '../../types3d'
 
@@ -98,23 +99,37 @@ describe('solveBoolean guard paths', () => {
       body_u0: part('body_u0'),
     })
 
-  const pickProblems: Array<[string, () => unknown, string]> = [
-    ['union with no picks', solve('union', '', []), 'boolean: pick at least two parts to join'],
-    ['union with the base only', solve('union', 'body_t', []), 'boolean: pick at least one more part to join'],
+  const unstarted: Array<[string, () => unknown, string]> = [
+    ['empty union', solve('union', '', []), 'boolean: pick the target part to join'],
+    ['empty subtract', solve('subtract', '', []), 'boolean: pick the target part to subtract from'],
+    ['empty intersect', solve('intersect', '', []), 'boolean: pick the target part to intersect'],
+  ]
+
+  for (const [name, run, message] of unstarted) {
+    it(`${name} throws the typed incomplete pick`, () => {
+      expect(run).toThrow(NeedsPickError)
+      expect(run).toThrow(message)
+    })
+  }
+
+  const partialProblems: Array<[string, () => unknown, string]> = [
+    ['union with a target but no tools', solve('union', 'body_t', []), 'boolean: pick at least one tool part to join'],
+    ['union with a tool but no target', solve('union', '', ['body_u0']), 'boolean: pick the target part to join'],
     ['subtract without a target', solve('subtract', '', ['body_u0']), 'boolean: pick the target part to subtract from'],
     ['subtract without a tool', solve('subtract', 'body_t', []), 'boolean: pick at least one tool part to subtract'],
     ['intersect without a target', solve('intersect', '', ['body_u0']), 'boolean: pick the target part to intersect'],
     ['intersect without a tool', solve('intersect', 'body_t', []), 'boolean: pick at least one tool part to intersect with'],
   ]
 
-  for (const [name, run, message] of pickProblems) {
-    it(`${name} names the missing pick`, () => {
-      expect(thrownMessage(run)).toBe(message)
+  for (const [name, run, message] of partialProblems) {
+    it(`${name} stays a plain build problem`, () => {
+      expect(() => run()).toThrow(message)
+      expect(() => run()).not.toThrow(NeedsPickError)
     })
   }
 
   it('never quotes a stored key in an under-picked boolean message', () => {
-    for (const [, run] of pickProblems) {
+    for (const [, run] of [...unstarted, ...partialProblems]) {
       expect(thrownMessage(run)).not.toMatch(/'(tools|target)'/)
     }
   })
@@ -193,9 +208,8 @@ describe('solveBoolean guard paths', () => {
   })
 
   it('a union with another pick still refuses the target listed among its tools', () => {
-    // The join list folds a duplicate of the base away, so a lone target-tool
-    // pick is caught by the pick guard. With a second tool the list is
-    // complete and the duplicate reaches the tool loop's own refusal.
+    // With a second tool the pick guard is complete and the duplicate reaches
+    // the tool loop's own refusal.
     const table = new HandleTable()
     const target = part('body_t')
     target.shape = table.register({ delete: () => {}, isDeleted: () => false })

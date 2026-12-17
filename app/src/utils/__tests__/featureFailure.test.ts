@@ -177,6 +177,18 @@ describe('featureFailure', () => {
       .toEqual({ failed: false, level: 'warning', message: warning })
   })
 
+  it('marks a feature waiting on a required pick as an incomplete warning, not an error', () => {
+    const warning = 'boolean: pick the target part to join'
+    expect(featureFailure('bo1', { bo1: { status: 'needs_pick', solver_warning: warning } }, {}))
+      .toEqual({ failed: false, level: 'warning', message: warning })
+    expect(featureFailure('bo1', { bo1: { status: 'needs_pick' } }, {}))
+      .toEqual({
+        failed: false,
+        level: 'warning',
+        message: 'Incomplete: the feature needs a pick before it can build.',
+      })
+  })
+
   it('treats a suppressed feature as switched off, not failed', () => {
     // It used to render red AND struck through at the same time.
     expect(featureFailure('ex1', { ex1: { status: 'suppressed' } }, {}).failed).toBe(false)

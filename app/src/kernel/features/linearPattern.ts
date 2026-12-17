@@ -42,6 +42,7 @@ import {
 import type { PatternResult } from './patternFeature'
 import type { PartPatternResult } from './patternPart'
 import { pickPhrase } from '@/utils/query/pickName'
+import { NeedsPickError } from '../errors'
 
 /** What resolving a direction's pick needs from the OCC side, beyond the repo.
  *  Optional so a pure caller of the copy builders keeps working: without it an
@@ -125,7 +126,7 @@ export function resolvePatternDirection(
     dir = resolved
   } else {
     if (stored === undefined || stored === null) {
-      throw new Error(`pattern: ${field} is required; pick an edge, face or plane, or store a direction vector`)
+      throw new NeedsPickError(`pattern: ${field} is required; pick an edge, face or plane, or store a direction vector`)
     }
     if (!Array.isArray(stored) || stored.length !== 3 || !stored.every((c) => typeof c === 'number' && Number.isFinite(c))) {
       throw new Error(`pattern: ${field} must be three finite numbers, got ${JSON.stringify(stored)}`)
