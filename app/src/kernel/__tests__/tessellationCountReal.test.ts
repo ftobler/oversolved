@@ -108,7 +108,7 @@ class CountingHarness {
                 createdBy: part.created_by || '', partId: part.id, profileQueries: part.profile_queries ?? [],
               })
               out[part.id] = {
-                mesh, edges: edgeResult.edges, edge_queries: edgeResult.edge_queries, edge_uuids: edgeResult.edge_uuids,
+                mesh, edges: edgeResult.edges, edge_queries: edgeResult.edge_queries, edge_vertices: edgeResult.edge_vertices, edge_uuids: edgeResult.edge_uuids,
                 vertices: vertexResult.vertices, vertex_queries: vertexResult.vertex_queries,
               }
             } catch {  /* non-fatal */ }

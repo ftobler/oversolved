@@ -3,12 +3,13 @@
 // viewport-free: the transforms are already baked into the vertices worker-side,
 // so this is a relabelling, not geometry work.
 
-import type { PartResult, MateAnchorDescriptor } from '@/types/cad'
+import type { PartResult, MateAnchorDescriptor, MateRef } from '@/types/cad'
 import type { BundleFaceFact, BundleThreadFace, EdgeCurve, EntityAnchorIndex } from '@/kernel/partBundle'
 import type { MeshPayload } from '@/kernel/solveAssembly'
 import {
   assemblyBuiltinEntityKey,
   assemblyEntityKey,
+  refKey,
   type AssemblyEntityKind,
   type EntityMateRefs,
 } from '@/utils/anchorCandidates'
@@ -155,12 +156,115 @@ export function buildEntityMateRefs(
         m.entityAnchors[slot].forEach((anchorIds, index) => {
           if (anchorIds.length === 0) return  // not matable; no pick id at all
           out[assemblyEntityKey(handle, partIndex, kind, index)] =
-            anchorIds.map(anchor => {
-              const descriptor = anchorDescriptors?.[handle]?.[anchor]
-              return descriptor ? { part: handle, anchor, anchor_descriptor: descriptor } : { part: handle, anchor }
-            })
+            mateRefsFor(handle, anchorIds, anchorDescriptors)
         })
       }
+    })
+  }
+  return out
+}
+
+/** Stamp the authoring descriptor onto every ref for one entity's anchors. */
+function mateRefsFor(
+  handle: string,
+  anchorIds: readonly string[],
+  anchorDescriptors?: Record<string, Record<string, MateAnchorDescriptor>>,
+): MateRef[] {
+  return anchorIds.map(anchor => {
+    const descriptor = anchorDescriptors?.[handle]?.[anchor]
+    return descriptor ? { part: handle, anchor, anchor_descriptor: descriptor } : { part: handle, anchor }
+  })
+}
+
+/** Append `refs` into `out`, skipping a reference already present in `seen`. */
+function appendUniqueRefs(out: MateRef[], seen: Set<string>, refs: readonly MateRef[]): void {
+  for (const ref of refs) {
+    const key = refKey(ref)
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(ref)
+  }
+}
+
+/**
+ * The hover-reveal table: entity key -> every reference its hover draws, kept
+ * apart from `buildEntityMateRefs` because the pick/measure/highlight readers
+ * treat the mate table as ref -> owning entity. Hovering a face reveals its own
+ * anchor plus its boundary edges' anchors and the corner vertices (through the
+ * aligned `edgeVertices`), so the user can aim an edge or corner orb with the
+ * Ctrl latch; hovering an edge reveals its own anchors and its two endpoints.
+ *
+ * A hidden seam or hidden vertex never enters the reveal, matching the ID
+ * layers; an entity that ends up with no ref is omitted. On a bundle cached
+ * before `edgeVertices` existed a face reveals its own and edge refs only,
+ * never guessed corners.
+ */
+export function buildEntityRevealRefs(
+  parts: Record<string, MeshPayload[]>,
+  anchorDescriptors?: Record<string, Record<string, MateAnchorDescriptor>>,
+): EntityMateRefs {
+  const out: EntityMateRefs = {}
+  for (const id of ASSEMBLY_BUILTIN_IDS) {
+    out[assemblyBuiltinEntityKey(id)] = [{ part: ASSEMBLY_HANDLE, anchor: id }]
+  }
+  for (const [handle, meshes] of Object.entries(parts)) {
+    meshes.forEach((m, partIndex) => {
+      const index = m.entityAnchors
+      if (!index) return
+      const hiddenEdges = new Set(m.hiddenEdges ?? [])
+      const hiddenVertices = new Set(m.hiddenVertices ?? [])
+      const edgeOwnRefs = (edgeIndex: number): MateRef[] => {
+        if (edgeIndex < 0 || edgeIndex >= index.edges.length || hiddenEdges.has(edgeIndex)) return []
+        return mateRefsFor(handle, index.edges[edgeIndex], anchorDescriptors)
+      }
+      const vertexRefs = (vertexIndex: number): MateRef[] => {
+        if (vertexIndex < 0 || vertexIndex >= index.vertices.length || hiddenVertices.has(vertexIndex)) return []
+        return mateRefsFor(handle, index.vertices[vertexIndex], anchorDescriptors)
+      }
+
+      // Faces: own anchor, boundary edge anchors in walk order, then corner
+      // vertex anchors in the order the walk first reaches them.
+      index.faces.forEach((anchorIds, faceIndex) => {
+        const refs: MateRef[] = []
+        const seen = new Set<string>()
+        appendUniqueRefs(refs, seen, mateRefsFor(handle, anchorIds, anchorDescriptors))
+        const walk = m.faces?.[faceIndex]?.face_edges ?? []
+        const visibleEdges = walk.filter(edgeIndex => !hiddenEdges.has(edgeIndex))
+        for (const edgeIndex of visibleEdges) {
+          appendUniqueRefs(refs, seen, edgeOwnRefs(edgeIndex))
+        }
+        if (m.edgeVertices !== undefined) {
+          for (const edgeIndex of visibleEdges) {
+            const ends = m.edgeVertices[edgeIndex]
+            if (!ends) continue
+            appendUniqueRefs(refs, seen, vertexRefs(ends[0]))
+            appendUniqueRefs(refs, seen, vertexRefs(ends[1]))
+          }
+        }
+        if (refs.length > 0) out[assemblyEntityKey(handle, partIndex, 'face', faceIndex)] = refs
+      })
+
+      // Edges: own anchors (a line midpoint, a circle centre, an arc centre
+      // then midpoint), then the two end vertices.
+      index.edges.forEach((anchorIds, edgeIndex) => {
+        if (hiddenEdges.has(edgeIndex)) return
+        const refs: MateRef[] = []
+        const seen = new Set<string>()
+        appendUniqueRefs(refs, seen, mateRefsFor(handle, anchorIds, anchorDescriptors))
+        const ends = m.edgeVertices?.[edgeIndex]
+        if (ends) {
+          appendUniqueRefs(refs, seen, vertexRefs(ends[0]))
+          appendUniqueRefs(refs, seen, vertexRefs(ends[1]))
+        }
+        if (refs.length > 0) out[assemblyEntityKey(handle, partIndex, 'edge', edgeIndex)] = refs
+      })
+
+      // Vertices offer only their own point anchor.
+      index.vertices.forEach((anchorIds, vertexIndex) => {
+        if (hiddenVertices.has(vertexIndex)) return
+        const refs = mateRefsFor(handle, anchorIds, anchorDescriptors)
+        if (refs.length > 0) out[assemblyEntityKey(handle, partIndex, 'vertex', vertexIndex)] = refs
+      })
     })
   }
   return out

@@ -360,6 +360,10 @@ export interface PartResult {
   mesh_rev?: string
   edges?: EdgeData[]
   edge_queries?: string[]
+  // Indices into `vertices` of each edge's first and last vertex, aligned with
+  // `edges` (solidToEdges's edge_vertices). Optional for results produced
+  // before the index existed.
+  edge_vertices?: [number, number][]
   // The construction UUID behind each `edge_queries` entry, in render order
   // (the edge sort), not the solid's canonical order. The sheet predicate maps
   // a candidate index through it.

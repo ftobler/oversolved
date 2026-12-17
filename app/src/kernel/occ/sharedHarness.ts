@@ -138,6 +138,7 @@ export class SharedHarness {
               mesh,
               edges: edgeResult.edges,
               edge_queries: edgeResult.edge_queries,
+              edge_vertices: edgeResult.edge_vertices,
               edge_uuids: edgeResult.edge_uuids,
               edge_created_by: edgeResult.edge_created_by,
               vertices: vertexResult.vertices,

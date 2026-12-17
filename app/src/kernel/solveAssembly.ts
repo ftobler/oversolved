@@ -200,6 +200,11 @@ export interface MeshPayload {
   indices: Uint32Array
   faceIdsPerTriangle: Uint32Array
   edges: EdgeCurve[]  // solved-pose analytic curves; the viewport renders them crisp
+  // Each edge's end vertices as indices into the anchor vertex slots, aligned
+  // with `edges` (PartMesh.edgeVertices). Indices are rigid-invariant, so a
+  // solved pose carries them through untouched. Absent on a cached bundle
+  // built before the field existed.
+  edgeVertices?: [number, number][]
   // The body's face facts, in the same solved pose as the vertices and edges:
   // the assembly measurement classifies a face pick from these exactly as the
   // part editor classifies `face_data`. Optional for a bundle cached before
@@ -1161,6 +1166,7 @@ export async function solveAssembly(
       // `?? []`: a bundle cached before edges existed still solves, it just
       // renders without them. Same fail-safe posture as the sampler's chord.
       edges: (m.edges ?? []).map(e => transformEdgeCurve(e, t)),
+      edgeVertices: m.edgeVertices,
       faces: (m.faces ?? []).map(f => transformFaceFact(f, t)),
       hiddenEdges: m.hiddenEdges,
       hiddenVertices: m.hiddenVertices,

@@ -7,7 +7,13 @@ import type { BundleSheet, EdgeCurve } from '@/kernel/partBundle'
 import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
 import type { AssemblyEntityFacts, AssemblyThreadFaces } from '@/utils/assemblyBodies'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { cycleIndex, resolveCandidates, sameCandidateSet, type EntityMateRefs } from '@/utils/anchorCandidates'
+import {
+  cycleIndex,
+  resolveCandidates,
+  resolveRevealCandidates,
+  sameCandidateSet,
+  type EntityMateRefs,
+} from '@/utils/anchorCandidates'
 import { lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import { findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
@@ -117,6 +123,11 @@ export interface AssemblyEditorData {
   threadFaces?: Record<string, AssemblyThreadFaces>
   // Entity pick id -> the mate refs it offers. The Stage 7 pick lookup.
   entityMateRefs: EntityMateRefs
+  // Entity pick id -> every ref its hover reveals (a face's boundary edges and
+  // corners included). Kept apart from entityMateRefs because highlight,
+  // measurement and the ref -> owning-entity readers treat that table as one
+  // entity's own refs.
+  entityRevealRefs: EntityMateRefs
   // Solved-pose anchor geometry, by part handle plus the assembly's own frame.
   anchors: AnchorTable
   // Authoring-only descriptor table keyed like `anchors`: part handle -> anchor
@@ -237,6 +248,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     shapeFacts: {},
     threadFaces: {},
     entityMateRefs: {},
+    entityRevealRefs: {},
     anchors: {},
     anchorDescriptors: {},
     pickGeometry: [],
@@ -276,7 +288,12 @@ export const DEFAULT_ASSEMBLY_EDITOR_DATA: AssemblyEditorData =
 export type AssemblySolveResult = Pick<
   AssemblyEditorData,
   'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'sheets' | 'shapeFacts' | 'threadFaces' | 'entityMateRefs' | 'anchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
->
+> & {
+  // Optional only so legacy/test solve payloads predate the reveal table.
+  // setSolveResult always writes it (empty when absent) so a stale table never
+  // survives a re-solve.
+  entityRevealRefs?: EntityMateRefs
+}
 
 /**
  * Whether two instance lists describe the same parts in the same poses.
@@ -457,9 +474,10 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // A Ctrl+click: re-aim, or advance the cycle when it lands on the same set.
   pickFromHitsOrCycle: (hits: readonly EntityHit[]) => void
   /**
-   * Aim one drawn orb of the latched hover set. A repeat on an already aimed
-   * orb is a no-op unless another candidate sits at the same point, in which
-   * case it advances through those hidden coincident orbs.
+   * Aim one drawn orb of the hover set and keep that drawn set as the cycle
+   * candidates. A repeat on an already aimed orb is a no-op unless another
+   * candidate sits at the same point, in which case it advances through those
+   * hidden coincident orbs.
    */
   pickOrb: (key: string) => void
   // Write the aimed reference into the armed mate slot. No-op when none is armed.
@@ -754,6 +772,10 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   setSolveResult: (result) => set((prev) => ({
     ...result,
+    // Both pick tables come from one solve and retire together: a re-solve
+    // that carries no reveal table (a legacy/test payload) clears the old one
+    // instead of leaving hover refs pointing into the previous rev.
+    entityRevealRefs: result.entityRevealRefs ?? {},
     sheets: result.sheets ?? prev.sheets ?? {},
     // A solve that omits the descriptor table (a legacy/test payload) keeps the
     // one already on screen rather than blanking the descriptor fallback.
@@ -818,7 +840,10 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   pickOrb: (key) => {
     const prev = get()
-    let candidates = resolveCandidates(prev.hoverHits, prev.entityMateRefs)
+    // The drawn set is the reveal for the first hovered entity plus the other
+    // hit entities' own refs, so an edge or corner orb on a face's border is a
+    // member of the candidate set it aims into and can be cycled with the rest.
+    let candidates = resolveRevealCandidates(prev.hoverHits, prev.entityMateRefs, prev.entityRevealRefs)
     let clicked = candidates.findIndex(ref => refKeyOf(ref) === key)
     if (clicked < 0) {
       // A persistent committed orb of an open mate editor is drawn with the

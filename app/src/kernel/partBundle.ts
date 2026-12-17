@@ -136,6 +136,11 @@ export interface PartMesh {
     faceIdsPerTriangle: Uint32Array
   }
   edges: EdgeCurve[]
+  // Each edge's first and last vertex as indices into the body's vertex
+  // anchors, aligned with `edges` (BodyResult.edge_vertices). Optional so a
+  // bundle cached before this field existed reveals edges only, never guessed
+  // corners.
+  edgeVertices?: [number, number][]
   // The analytic facts of each face, aligned with the face indices
   // `faceIdsPerTriangle` names. Optional so a schema-5 bundle still renders and
   // mates (it just cannot measure a face analytically); the schema bump makes
@@ -539,6 +544,11 @@ function toFaceFacts(partResult: PartResult, fds: FaceData[]): BundleFaceFact[] 
   })
 }
 
+/** Copied so the bundle owns the array: it is transferred to the anchor worker. */
+function copyEdgeVertices(edgeVertices?: [number, number][]): [number, number][] | undefined {
+  return edgeVertices?.map(([first, last]) => [first, last])
+}
+
 /** Convert a single BodyResult (raw from tessellation) to a BodyMesh for the bundle. */
 export function toPartMesh(partResult: PartResult): PartMesh {
   const mesh = partResult.mesh
@@ -561,6 +571,7 @@ export function toPartMesh(partResult: PartResult): PartMesh {
         faceIdsPerTriangle: new Uint32Array(0),
       },
       edges,
+      edgeVertices: copyEdgeVertices(partResult.edge_vertices),
     }
   }
   // Always flatten to a fresh copy; never reuse an engine-owned typed array.
@@ -573,6 +584,7 @@ export function toPartMesh(partResult: PartResult): PartMesh {
   return {
     mesh: { vertices, indices, faceIdsPerTriangle },
     edges,
+    edgeVertices: copyEdgeVertices(partResult.edge_vertices),
     ...(mesh.face_data ? { faces: toFaceFacts(partResult, mesh.face_data) } : {}),
     // Copied, so the bundle owns them: it is transferred to the anchor worker
     // and an engine-owned array would detach the producer's result.
@@ -1061,6 +1073,22 @@ export function extractPartAnchors(
         geom_hash: desc,
         created_by,
       })
+      // An arc also offers its mid-sweep point as a mate target: its centre
+      // anchor is not on the arc, and the user may want the middle of the
+      // fillet. A full circle has no ends and so no midpoint, and freeform
+      // ellipse/spline edges already returned no anchor kind above.
+      if (ed.kind === 'arc') {
+        emit(entityAnchors.edges, {
+          kind: 'point',
+          point: circlePoint(
+            ed.center, ed.radius, ed.axis, ed.x_axis,
+            (ed.angle_start + ed.angle_end) / 2,
+          ),
+          axis: [0, 0, 1],
+          geom_hash: desc,
+          created_by,
+        })
+      }
     }
   }
 

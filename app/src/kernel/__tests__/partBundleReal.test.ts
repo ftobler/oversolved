@@ -98,6 +98,7 @@ function run(spec: Record<string, unknown>): BuildResponse {
               mesh,
               edges: edgeResult.edges,
               edge_queries: edgeResult.edge_queries,
+              edge_vertices: edgeResult.edge_vertices,
               edge_uuids: edgeResult.edge_uuids,
               vertices: vertexResult.vertices,
               vertex_queries: vertexResult.vertex_queries,

@@ -304,3 +304,80 @@ describe('AssemblyViewport Ctrl hover latch', () => {
     expect(orbs(container)?.dataset.keys).toBe('p1|a1,p1|a2,p1|a3')
   })
 })
+
+describe('AssemblyViewport reveal orbs', () => {
+  const NINE_ANCHORS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9']
+  const NINE_POINTS: Record<string, [number, number, number]> = {
+    a1: [10, 10, 0], a2: [50, 10, 0], a3: [50, 50, 0],
+    a4: [10, 50, 0], a5: [30, 10, 0], a6: [30, 50, 0],
+    a7: [10, 30, 0], a8: [50, 30, 0], a9: [20, 20, 0],
+  }
+
+  function setNineReveal() {
+    const anchors: Record<string, { kind: 'plane'; point: [number, number, number]; axis: [number, number, number] }> = {}
+    for (const id of NINE_ANCHORS) anchors[id] = { kind: 'plane', point: NINE_POINTS[id], axis: [0, 0, 1] }
+    useAssemblyStore.setState({
+      entityRevealRefs: {
+        [FACE_A]: NINE_ANCHORS.map(anchor => ({ part: 'p1', anchor })),
+      },
+      anchors: { p1: anchors },
+    })
+  }
+
+  it('a latched face hover holds all 9 box orbs and a plain click on one aims it', () => {
+    setNineReveal()
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_A }])
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    expect(orbs(container)?.dataset.keys).toBe(NINE_ANCHORS.map(a => `p1|${a}`).join(','))
+    ctrlKey('keydown')
+    expect(useAssemblyStore.getState().hoverLatched).toBe(true)
+    expect(orbs(container)?.dataset.keys).toBe(NINE_ANCHORS.map(a => `p1|${a}`).join(','))
+
+    const readsBefore = pipeline.resolveAllSync.mock.calls.length
+    const root = container.firstElementChild as HTMLElement
+    act(() => {
+      fireEvent.pointerDown(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 50,
+      })
+    })
+
+    const store = useAssemblyStore.getState()
+    expect(store.activePickCandidate()).toEqual({ part: 'p1', anchor: 'a3' })
+    expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
+  })
+
+  it('a plain armed click on an orb aims it without a latch; off the orbs the pixel decides', () => {
+    setNineReveal()
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_A }])
+    armRef()
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    const root = container.firstElementChild as HTMLElement
+    root.hasPointerCapture = () => false
+    root.releasePointerCapture = () => {}
+    const readsBefore = pipeline.resolveAllSync.mock.calls.length
+
+    act(() => {
+      fireEvent.pointerDown(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 20,
+      })
+    })
+    expect(useAssemblyStore.getState().activePickCandidate()).toEqual({ part: 'p1', anchor: 'a9' })
+    expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
+    act(() => {
+      fireEvent.pointerUp(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 20,
+      })
+    })
+
+    hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_OTHER }])
+    act(() => {
+      fireEvent.pointerDown(root, {
+        button: 0, isPrimary: true, pointerId: 1, clientX: 40, clientY: 40,
+      })
+    })
+    expect(useAssemblyStore.getState().activePickCandidate()).toEqual(REF_OTHER)
+  })
+})

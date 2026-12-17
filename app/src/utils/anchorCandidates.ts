@@ -67,6 +67,35 @@ export function resolveCandidates(
   return out
 }
 
+/**
+ * The references drawn for an ordered hit list: the FIRST hit's entity reveals
+ * its whole boundary through `revealRefs` (a face's edges and corners, an edge's
+ * endpoints), while every other hit contributes only its own refs as a plain
+ * pick would. Without a reveal table this is `resolveCandidates`, so a legacy
+ * or test caller keeps the old own-refs behavior.
+ */
+export function resolveRevealCandidates(
+  hits: readonly { entityKey: string }[],
+  entityMateRefs: Readonly<EntityMateRefs>,
+  revealRefs?: Readonly<EntityMateRefs>,
+): MateRef[] {
+  if (revealRefs === undefined) return resolveCandidates(hits, entityMateRefs)
+  const out: MateRef[] = []
+  const seen = new Set<string>()
+  hits.forEach((hit, index) => {
+    const refs = (index === 0 ? revealRefs[hit.entityKey] : undefined)
+      ?? entityMateRefs[hit.entityKey]
+      ?? []
+    for (const ref of refs) {
+      const k = refKey(ref)
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push(ref)
+    }
+  })
+  return out
+}
+
 /** Advance a cycle index, wrapping. An empty set stays at -1 (nothing to commit). */
 export function cycleIndex(length: number, index: number): number {
   if (length <= 0) return -1
