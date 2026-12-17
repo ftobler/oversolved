@@ -424,12 +424,12 @@ describe.skipIf(!oc || !solveBytes)('extrude feature (real OCC + Rust solver): m
     if (mesh) assertMeshBbox(mesh, [0, 4], [0, 4], [0, 2])
   })
 
-  it('extrude sketch empty list errors', () => {
-    // Empty sketch list returns exception.
+  it('extrude sketch empty list reports needs_pick', () => {
+    // An empty required pick is an incomplete feature, not a build failure.
     const result = h.run({
       features: [{ id: 'ex1', kind: 'extrude', sketch: [], distance: 2 }],
     })
-    expect(h.res(result, 'ex1').status).toBe('exception')
+    expect(h.res(result, 'ex1').status).toBe('needs_pick')
   })
 
   it('extrude of a sketch with no closed profile is an error', () => {
@@ -449,12 +449,11 @@ describe.skipIf(!oc || !solveBytes)('extrude feature (real OCC + Rust solver): m
     expect(String(h.res(result, 'ex1').exception)).toMatch(/no closed profile/)
   })
 
-  it('extrude key error still returns exception dict', () => {
-    // A KeyError-like situation must yield exception status.
+  it('extrude with no sketch reports needs_pick', () => {
     const result = h.run({
       features: [{ id: 'ex1', kind: 'extrude', sketch: [] }],
     })
-    expect(h.res(result, 'ex1').status).toBe('exception')
+    expect(h.res(result, 'ex1').status).toBe('needs_pick')
   })
 
   it('a profile list with one dangling ref extrudes the rest and reports partial', () => {

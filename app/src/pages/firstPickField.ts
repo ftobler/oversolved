@@ -1,5 +1,6 @@
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import { schemaBagOf } from '@/components/editors/schemaBag'
+import type { SchemaData } from '@/components/editors/widgets/fieldTypes'
 import type { PartFeature } from '@/types/cad'
 import { mirrorSubject } from '@/utils/core/mirrorSubject'
 import { patternSubject } from '@/utils/core/patternSubject'
@@ -19,7 +20,7 @@ import { patternSubject } from '@/utils/core/patternSubject'
  */
 export type FirstPickField = { field: string; multi?: boolean; names?: 'body' | 'feature' }
 type FirstPickChoice = { field: string; multi?: boolean }
-type SchemaBag = Record<string, unknown>
+type SchemaBag = SchemaData
 type FirstPickEntry = FirstPickChoice | ((data: SchemaBag) => FirstPickChoice)
 
 const patternFirstPick = (data: SchemaBag): FirstPickChoice =>

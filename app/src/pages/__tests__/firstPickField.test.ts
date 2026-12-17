@@ -72,7 +72,7 @@ describe('firstPickField', () => {
       field: 'body', names: 'body',
     })
     expect(firstPickField('mirror', { subject: 'feature' })).toEqual({
-      field: 'source_features', multi: true, names: undefined,
+      field: 'source_features', multi: true, names: 'feature',
     })
     const mirror = (mirror: unknown): PartFeature =>
       ({ id: 'mi1', kind: 'mirror', mirror }) as PartFeature
@@ -90,12 +90,12 @@ describe('firstPickField', () => {
         field: 'source_body', names: 'body',
       })
       expect(firstPickField(kind, { subject: 'feature' }), kind).toEqual({
-        field: 'source_features', multi: true, names: undefined,
+        field: 'source_features', multi: true, names: 'feature',
       })
-      const bodyFeature = {
+      const partFeature = {
         id: 'p1', kind, [kind]: { subject: 'body', source_body: '' },
       } as PartFeature
-      expect(firstEmptyPickField(bodyFeature), kind).toMatchObject({ field: 'source_body' })
+      expect(firstEmptyPickField(partFeature), kind).toMatchObject({ field: 'source_body' })
       const featureFeature = {
         id: 'p2', kind, [kind]: { subject: 'feature', source_features: [] },
       } as PartFeature
