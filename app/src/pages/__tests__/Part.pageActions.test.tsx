@@ -945,13 +945,13 @@ describe('Part page actions', () => {
   })
 
   it('a multi-part Apply writes the clicked part finish to every target, including null', () => {
-    const bodies = F.bodies as Record<string, (typeof F.bodies)['body-1']>
+    const partRows = F.bodies as Record<string, (typeof F.bodies)['body-1']>
     const style = F.doc.part_style as Record<string, PartStyleEntry>
-    bodies['body-2'] = { id: 'body-2', created_by: 'extrude1', modified_by: [] }
+    partRows['body-2'] = { id: 'body-2', created_by: 'extrude1', modified_by: [] }
     style['body-2'] = { name: 'Body Two', color: '#0000FF', finish: { kind: 'fdm', up: 'z' } }
     style['body-1'].finish = { kind: 'textured' }
     try {
-      usePartEditorStore.setState({ parts: bodies, doc: F.doc })
+      usePartEditorStore.setState({ parts: partRows, doc: F.doc })
       useEditorState.setState({ partStyle: style })
       useSketchEditorStore.getState().setNormalSelection(new Set(['@body-1', '@body-2']))
       renderPart()
@@ -966,7 +966,7 @@ describe('Part page actions', () => {
         { type: 'set_part_finish', bodyId: 'body-2', finish: { kind: 'textured' } },
       ])
     } finally {
-      delete bodies['body-2']
+      delete partRows['body-2']
       delete style['body-2']
       delete style['body-1'].finish
       useSketchEditorStore.getState().setNormalSelection(new Set())
@@ -974,12 +974,12 @@ describe('Part page actions', () => {
   })
 
   it('a multi-part Apply resets every target to smooth when the clicked part is smooth', () => {
-    const bodies = F.bodies as Record<string, (typeof F.bodies)['body-1']>
+    const partRows = F.bodies as Record<string, (typeof F.bodies)['body-1']>
     const style = F.doc.part_style as Record<string, PartStyleEntry>
-    bodies['body-2'] = { id: 'body-2', created_by: 'extrude1', modified_by: [] }
+    partRows['body-2'] = { id: 'body-2', created_by: 'extrude1', modified_by: [] }
     style['body-2'] = { name: 'Body Two', color: '#0000FF', finish: { kind: 'fdm', up: 'z' } }
     try {
-      usePartEditorStore.setState({ parts: bodies, doc: F.doc })
+      usePartEditorStore.setState({ parts: partRows, doc: F.doc })
       useEditorState.setState({ partStyle: style })
       useSketchEditorStore.getState().setNormalSelection(new Set(['@body-1', '@body-2']))
       renderPart()
@@ -994,7 +994,7 @@ describe('Part page actions', () => {
         { type: 'set_part_finish', bodyId: 'body-2', finish: null },
       ])
     } finally {
-      delete bodies['body-2']
+      delete partRows['body-2']
       delete style['body-2']
       style['body-1'].finish = undefined
       delete style['body-1'].finish
