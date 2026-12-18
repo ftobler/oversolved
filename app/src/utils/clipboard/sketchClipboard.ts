@@ -80,7 +80,7 @@ const isRecord = (value: unknown): value is RawRow =>
 // row is dropped rather than copied into the document.
 const CONSTRAINT_FIELDS = [
   'value', 'target', 'a', 'b', 'refs', 'circle', 'line', 'arc', 'point',
-  'point_a', 'point_b', 'host', 'x', 'y', 'axis', 'sign', 'pos', 'source',
+  'point_a', 'point_b', 'host', 'x', 'y', 'axis', 'linear_axis', 'sign', 'pos', 'source',
   'members', 'excluded', 'driven', 'supplement',
 ] as const
 
@@ -382,6 +382,15 @@ export function validateClip(value: unknown): SketchEntitiesClip | { reason: str
       }
       if (clone.kind !== 'angle') {
         return { reason: constraintInvalid(raw.id, 'supplement is only valid on an angle') }
+      }
+    }
+    // A linear diameter keeps its drawing style through the clipboard.
+    if (clone.linear_axis !== undefined) {
+      if (clone.linear_axis !== 'x' && clone.linear_axis !== 'y') {
+        return { reason: constraintInvalid(raw.id, 'linear_axis must be x or y') }
+      }
+      if (clone.kind !== 'diameter') {
+        return { reason: constraintInvalid(raw.id, 'linear_axis is only valid on a diameter') }
       }
     }
     // x/y are a fixed row's pin, which the free-copy rule already refused; a

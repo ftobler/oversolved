@@ -1467,6 +1467,7 @@ export const MUTATION_CATALOG = {
       value: optScalar('A number, or an expression string such as `"width/2"` stored as typed and resolved by the solve.'),
       pos: optPoint(),
       sign: optNum(CONSTRAINT_SIGN_NOTE),
+      linear_axis: optStr('`diameter` only: `"x"` draws it as a horizontal linear dimension across the circle\'s left and right extremes, `"y"` a vertical one across bottom and top; absent draws it radially. Drawing only, the value is the same diameter; any other kind refuses it.'),
       id: optStr('A caller-supplied constraint id (the editor names the row it opens for the value it just placed); omitted mints a unique one.'),
       driven: optBool('True authors a reference dimension; only drivable dimension kinds accept it.'),
       hold: optBool('True keeps a satisfied, locally redundant geometric row as a hold row and driver; never inferred.'),

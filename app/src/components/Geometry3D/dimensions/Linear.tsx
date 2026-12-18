@@ -99,7 +99,9 @@ export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransfo
   // The arrows still mark the point, and the value stays a label on it.
   const hasLine = dimLen > 0
 
-  const valueText = dim.value % 1 === 0 ? String(dim.value) : dim.value.toFixed(2)
+  const number = dim.value % 1 === 0 ? String(dim.value) : dim.value.toFixed(2)
+  // A circle's diameter drawn linearly still reads as a diameter.
+  const valueText = dimKind === 'diameter' ? `Ø${number}` : number
   // Parentheses are the drafting convention for a reference dimension: the
   // number is a measurement, not a value the geometry must satisfy.
   const label = driven ? `(${valueText})` : valueText

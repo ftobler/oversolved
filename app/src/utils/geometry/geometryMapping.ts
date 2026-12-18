@@ -1,6 +1,6 @@
 import type {
   Sketch, Constraints, Point,
-  PartEntityDef, SketchFeature, PartConstraint, ConstraintRender,
+  PartEntityDef, SketchFeature, PartConstraint, ConstraintRender, LinearAxis,
   LineSegment, Circle, Arc, PointEntity, Ellipse, Spline, FitSpline, Entity,
 } from '@/types/cad'
 import { getDefaultParams } from '@/registry'
@@ -46,6 +46,7 @@ interface ResolvedConstraint {
   point_a?: ResolvedRef
   point_b?: ResolvedRef
   pos?: [number, number]
+  linear_axis?: LinearAxis
 }
 
 /** Convert flat array format (from the document's initial map or solver output) to UI
@@ -432,6 +433,23 @@ function computeConstraintRenderCore(
     // radius to draw the diameter across.
     if (!e || !('center' in e) || !('radius' in e)) return { kind: 'unknown' }
     const cx = e.center[0], cy = e.center[1], r = e.radius
+    // A diameter placed beside the circle's box is drawn as a linear dimension
+    // between the two extremes on that axis, with extension lines from the
+    // circle; the label then drags like any linear one, outside included. The
+    // anchor stays the centre, so `pos` means the same in both styles.
+    if (resolved.linear_axis === 'x' || resolved.linear_axis === 'y') {
+      const isX = resolved.linear_axis === 'x'
+      return {
+        kind: 'dim_linear',
+        dimKind: 'diameter',
+        p1: isX ? [cx - r, cy] : [cx, cy - r],
+        p2: isX ? [cx + r, cy] : [cx, cy + r],
+        normal: isX ? [0, 1] : [1, 0],
+        value: resolved.value || 0,
+        entity: eid,
+        ...(resolved.pos && { pos: resolved.pos }),
+      }
+    }
     return {
       kind: 'dim_diameter',
       p1: [cx - r, cy] as [number, number],

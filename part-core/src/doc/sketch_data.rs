@@ -8,6 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::kinds::Handles;
 use crate::shared::{ConstraintOperand, NumberOrExpr, TrueLiteral};
 
+/// The sketch axis a linear-style diameter measures along: `x` spans the
+/// circle's left and right extremes, `y` its bottom and top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LinearAxis {
+    X,
+    Y,
+}
+
 /// One sketch entity's identity and the flags every kind shares. The geometry
 /// itself lives in the feature's `initial` table.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +102,11 @@ pub struct PartConstraint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub axis: Option<ConstraintOperand>,
+    /// A diameter drawn as a linear dimension across the circle along this
+    /// sketch axis, chosen at placement; absent draws it radially.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub linear_axis: Option<LinearAxis>,
     /// +1 or -1: which side a signed directional dimension measures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

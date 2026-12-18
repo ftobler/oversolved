@@ -222,6 +222,22 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
         }
         Ok(())
     })?;
+    // The same rule `add_constraint` applies: a drawing style only a diameter has.
+    check_optional(constraint, "linear_axis", field, |value, field| {
+        if value != "x" && value != "y" {
+            return fail(
+                field,
+                format!("must be \"x\" or \"y\", got {}", js_json(value)),
+            );
+        }
+        if kind != "diameter" {
+            return fail(
+                field,
+                format!("is only valid on a diameter constraint, not {kind}"),
+            );
+        }
+        Ok(())
+    })?;
     check_optional(constraint, "dormant", field, |value, field| {
         if value != &Value::Bool(true) {
             return fail(

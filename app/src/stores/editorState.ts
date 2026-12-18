@@ -12,12 +12,12 @@
 // hooks/useEditorState.ts, and the historical name `useSketchEditorStore` is a
 // re-export of that binding from stores/sketchEditorStore.ts.
 import { createStore } from 'zustand/vanilla'
-import type { Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types/cad'
+import type { LinearAxis, Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types/cad'
 import type { DimensionPick } from '@/registry'
 import { resolveDimension, dimensionTargets, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
 import { tangentKindProblem } from '@/utils/constraintApplicability'
 import { computeNaturalDimensionValue, computeAnchorRelativePos, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
-import { placedDimensionKind } from '@/utils/geometry/pointDistanceKind'
+import { placedDimensionStyle } from '@/utils/geometry/dimensionPlacementRegion'
 import { deriveSelectionDomain, devOnly, testMode, failLoud, isPlaneSelectionId } from './stateInvariants'
 import { isDrawingTool } from '@/registry/toolRegistry'
 import { getToolPickConfig } from '@/registry/toolPickConfig'
@@ -1305,12 +1305,17 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // against the box the two points span: straight above or below it is
     // point_distance_x (horizontal measurement), straight left or right
     // point_distance_y (vertical), inside or in a diagonal corner the direct
-    // point_distance. The preview goes through the same helper. Once placed the
-    // kind stays (later label drags only move `pos`).
+    // point_distance. A circle's diameter reads the same regions off the
+    // circle's box: beside it the diameter is drawn linearly along that axis,
+    // over it or in a corner radially. The preview goes through the same
+    // helper. Once placed the style stays (later label drags only move `pos`).
+    let linearAxis: LinearAxis | undefined
     if (sketch) {
-      constraintKind = placedDimensionKind(
+      const style = placedDimensionStyle(
         constraintKind, targets, sketch, featureId, placementWorld, activeOriginLocal,
       )
+      constraintKind = style.kind
+      linearAxis = style.linearAxis
     }
 
     // The measured value the insert carries. An angle label placed in a
@@ -1397,6 +1402,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       ...(displayedNatural !== null && { value: displayedNatural }),
       ...(pos && { pos }),
       ...(sign !== null && { sign }),
+      ...(linearAxis && { linear_axis: linearAxis }),
       ...(forcedDriven && { driven: true as const }),
     })
     // The insert takes the gesture's picks with it: the ghost hands over to the

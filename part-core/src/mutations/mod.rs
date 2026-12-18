@@ -1672,6 +1672,14 @@ pub enum PartMutation {
         pos: Option<[f64; 2]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign: Option<f64>,
+        /// A diameter drawn as a linear dimension along this sketch axis,
+        /// spelled as the stored row spells it.
+        #[serde(
+            default,
+            rename = "linear_axis",
+            skip_serializing_if = "Option::is_none"
+        )]
+        linear_axis: Option<crate::doc::sketch_data::LinearAxis>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2194,6 +2202,7 @@ impl PartMutation {
                 value,
                 pos,
                 sign,
+                linear_axis,
                 id,
                 driven,
                 hold,
@@ -2210,6 +2219,7 @@ impl PartMutation {
                     value: value.clone(),
                     pos: *pos,
                     sign: *sign,
+                    linear_axis: *linear_axis,
                     id: id.as_deref(),
                     driven: *driven == Some(true),
                     hold: *hold == Some(true),

@@ -679,3 +679,100 @@ fn an_unknown_payload_key_is_refused() {
     }));
     assert!(parsed.is_err());
 }
+
+#[test]
+fn a_diameter_stores_its_linear_axis_and_the_row_round_trips() {
+    use crate::doc::sketch_data::{LinearAxis, PartConstraint};
+    let mut doc = sample();
+    let mut add = ConstraintAdd::plain("diameter", targets(&["entity:sk:c1"]));
+    add.value = Some(ConstraintValue::Number(6.0));
+    add.linear_axis = Some(LinearAxis::Y);
+    let (outcome, warnings) = run(&mut doc, add);
+    assert_eq!(outcome, Outcome::Added);
+    assert!(warnings.is_empty());
+    let row = rows(&doc)[0].clone();
+    assert_eq!(row["linear_axis"], "y");
+    // The typed document reads the row and writes back the same fields (the
+    // number spelling of `value` may differ, its meaning does not).
+    let typed: PartConstraint = serde_json::from_value(row.clone()).expect("typed row");
+    assert_eq!(typed.linear_axis, Some(LinearAxis::Y));
+    let back = serde_json::to_value(&typed).unwrap();
+    let keys = |v: &Value| {
+        let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+        k.sort();
+        k
+    };
+    assert_eq!(keys(&back), keys(&row));
+    assert_eq!(back["linear_axis"], "y");
+}
+
+#[test]
+fn a_radial_diameter_stores_no_linear_axis() {
+    let mut doc = sample();
+    let mut add = ConstraintAdd::plain("diameter", targets(&["entity:sk:c1"]));
+    add.value = Some(ConstraintValue::Number(6.0));
+    let (outcome, _) = run(&mut doc, add);
+    assert_eq!(outcome, Outcome::Added);
+    assert!(rows(&doc)[0].get("linear_axis").is_none());
+}
+
+#[test]
+fn linear_axis_on_any_kind_but_a_diameter_is_an_error() {
+    use crate::doc::sketch_data::LinearAxis;
+    let mut doc = sample();
+    let mut source = IdSource::new(1);
+    let mut mint = |bytes: usize| source.mint(bytes);
+    let mut warnings = Vec::new();
+    let brep: Vec<String> = Vec::new();
+    let mut env = AddEnv {
+        brep_operands: &brep,
+        mint: &mut mint,
+        warnings: &mut warnings,
+    };
+    for kind in ["radius", "length"] {
+        let target = if kind == "radius" {
+            "entity:sk:c1"
+        } else {
+            "entity:sk:l1"
+        };
+        let mut add = ConstraintAdd::plain(kind, targets(&[target]));
+        add.value = Some(ConstraintValue::Number(3.0));
+        add.linear_axis = Some(LinearAxis::X);
+        let error = add_constraint(&mut doc, "sk", add, &mut env).unwrap_err();
+        assert!(
+            error.message.contains("cannot take linear_axis"),
+            "{kind}: {}",
+            error.message
+        );
+    }
+    assert!(rows(&doc).is_empty());
+}
+
+#[test]
+fn linear_axis_on_an_arc_diameter_is_an_error() {
+    use crate::doc::sketch_data::LinearAxis;
+    let mut doc = sketch(
+        json!([{ "id": "a1", "kind": "arc" }]),
+        json!({ "a1": [0, 0, 5, 0, 90] }),
+        json!([]),
+    );
+    let mut source = IdSource::new(1);
+    let mut mint = |bytes: usize| source.mint(bytes);
+    let mut warnings = Vec::new();
+    let brep: Vec<String> = Vec::new();
+    let mut env = AddEnv {
+        brep_operands: &brep,
+        mint: &mut mint,
+        warnings: &mut warnings,
+    };
+    let mut add = ConstraintAdd::plain("diameter", targets(&["entity:sk:a1"]));
+    add.value = Some(ConstraintValue::Number(10.0));
+    add.linear_axis = Some(LinearAxis::X);
+    let error = add_constraint(&mut doc, "sk", add, &mut env).unwrap_err();
+    assert!(
+        error.message.contains("linear_axis needs a circle"),
+        "{}",
+        error.message
+    );
+    assert!(rows(&doc).is_empty());
+}

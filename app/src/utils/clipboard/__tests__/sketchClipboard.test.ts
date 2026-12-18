@@ -198,6 +198,26 @@ describe('serializeClip and parseClip', () => {
     expect('reason' in out && out.reason).toContain('supplement is only valid on an angle')
   })
 
+  it('round-trips a linear diameter with its axis', () => {
+    const clip = validClip()
+    clip.entities = [{ id: 'c', kind: 'circle' }]
+    clip.initial = { c: [0, 0, 5] }
+    clip.constraints = [{ id: 'dia', kind: 'diameter', target: '$c', value: 10, linear_axis: 'y', pos: [9, 0] }]
+    expect(parseClip(serializeClip(clip))).toEqual(clip)
+  })
+
+  it('refuses a linear axis on a non-diameter row or with a bad spelling', () => {
+    const clip = validClip()
+    clip.constraints = [{ id: 'len', kind: 'length', target: '$a', value: 5, linear_axis: 'x' }]
+    let out = parseClip(JSON.stringify(clip))
+    expect('reason' in out && out.reason).toContain('linear_axis is only valid on a diameter')
+    clip.entities = [{ id: 'c', kind: 'circle' }]
+    clip.initial = { c: [0, 0, 5] }
+    clip.constraints = [{ id: 'dia', kind: 'diameter', target: '$c', value: 10, linear_axis: 'z' as never }]
+    out = parseClip(JSON.stringify(clip))
+    expect('reason' in out && out.reason).toContain('linear_axis must be x or y')
+  })
+
   it('validates the clip envelope a mutation carries', () => {
     expect(validateClip(validClip())).toEqual(validClip())
     expect(validateClip(null)).toEqual({ reason: NOT_OURS })

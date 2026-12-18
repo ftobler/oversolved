@@ -323,3 +323,48 @@ describe('LinearDimension at-extreme verdict', () => {
     expect(lastLabel().title).toBeUndefined()
   })
 })
+
+describe('LinearDimension as a circle diameter', () => {
+  // A circle at (5, 0), radius 5, drawn as a horizontal linear diameter.
+  const DIAMETER: Partial<Dim> = { dimKind: 'diameter', p1: [0, 0], p2: [10, 0], normal: [0, 1], value: 10 }
+
+  it('prefixes the value with the diameter sign', () => {
+    renderDim({ ...DIAMETER, value: 10 })
+    expect(lastLabel().label).toBe('Ø10')
+    renderDim({ ...DIAMETER, value: 10.5 }, { interaction: { ...INTERACTION, driven: true } })
+    expect(lastLabel().label).toBe('(Ø10.50)')
+  })
+
+  it('a label dragged past an extension line draws the arrows outside', () => {
+    renderDim({ ...DIAMETER, pos: [10, 0] })
+    expect(spies.Arrowhead.mock.calls.map(c => c[0].from)).toEqual([[-1, 0], [11, 0]])
+    expect(points(2)).toEqual([[10, 0, 0], [15, 0, 0]])
+  })
+
+  it('a row with no pos keeps the default offset from the circle edge, not across it', async () => {
+    const { renderDimension } = await import('../renderDimension')
+    render(<>{renderDimension('c1', { ...BASE, ...DIAMETER }, 10)}</>)
+    // Radius 5 plus the default offset 10: the dimension line sits at y = 15.
+    expect(spies.Arrowhead.mock.calls.map(c => c[0].tip)).toEqual([[0, 15], [10, 15]])
+  })
+
+  it('edits through the diameter dialog with no Flip side, and writes only the value', async () => {
+    const { renderDimension } = await import('../renderDimension')
+    const { dimensionEditorIcon } = await import('@/stores/dimensionEditor')
+    const onMutation = vi.fn()
+    setSketchCallback('onMutation', onMutation)
+    render(<>{renderDimension('c1', { ...BASE, ...DIAMETER }, 10, { featureId: 'S1', entityId: 'C1' })}</>)
+    act(() => lastDispatch().onDoubleClick({ stopPropagation: () => {}, clientX: 0, clientY: 0 }))
+
+    const dialog = useSketchUiStore.getState().pendingDialog!
+    expect(dialog.label).toBe('diameter')
+    expect(dialog.icon).toBe(dimensionEditorIcon('diameter'))
+    expect(dialog.extraAction).toBeUndefined()
+    act(() => dialog.onConfirm('12'))
+    // The row keeps its linear_axis: the edit is a value write alone.
+    expect(onMutation).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'set_constraint_value', featureId: 'S1', constraintId: 'c1', value: 12,
+    }))
+    expect(onMutation.mock.calls.every(c => c[0].type === 'set_constraint_value')).toBe(true)
+  })
+})
