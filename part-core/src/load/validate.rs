@@ -104,8 +104,17 @@ fn check_part_style(value: &Value, field: &str) -> R<()> {
         for name in ["transparency", "metalness", "roughness", "transmission"] {
             check_optional(entry, name, &entry_field, check_finite)?;
         }
+        check_optional(entry, "finish", &entry_field, check_finish)?;
     }
     Ok(())
+}
+
+fn check_finish(value: &Value, field: &str) -> R<()> {
+    let finish = check_record(value, field)?;
+    match crate::doc::PartFinish::from_map(finish) {
+        Ok(_) => Ok(()),
+        Err(refusal) => fail(&format!("{field}.{}", refusal.field), refusal.message),
+    }
 }
 
 fn check_features<F>(doc: &Value, field: &str, check: F) -> R<()>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import type { ViewportHandle } from '@/components/Viewport'
-import type { PartDoc, PartFeature, Mutation, Sketch, LengthUnit } from '@/types/cad'
+import type { PartDoc, PartFeature, PartFinish, Mutation, Sketch, LengthUnit } from '@/types/cad'
 import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 import { randomId } from '@/utils/yamlMutations'
 import { stripSelectionWrapper } from '@/utils/query/selectionId'
@@ -1614,6 +1614,10 @@ export default function Part() {
     handleMutation({ type: 'set_part_transmission', bodyId: partId, transmission: clamp01(transmission) })
   }, [handleMutation])
 
+  const handlePartFinish = useCallback((partId: string, finish: PartFinish | null) => {
+    handleMutation({ type: 'set_part_finish', bodyId: partId, finish })
+  }, [handleMutation])
+
   const handleColorCancel = useCallback(() => {
     if (!partColorPopoverRef.current) return
     cancelPreview()  // rewinds the doc itself; null means it had already committed
@@ -1647,6 +1651,9 @@ export default function Part() {
         if (applied?.transmission !== undefined) {
           mutations.push({ type: 'set_part_transmission', bodyId: partId, transmission: applied.transmission })
         }
+        // The finish is unconditional: Apply makes every target look like the
+        // clicked part, including resetting a finished target to smooth.
+        mutations.push({ type: 'set_part_finish', bodyId: partId, finish: applied?.finish ?? null })
       }
       commitMutationGroup(mutations)
     } else {
@@ -2179,6 +2186,7 @@ export default function Part() {
         onMetalnessSet={handlePartMetalness}
         onRoughnessSet={handlePartRoughness}
         onTransmissionSet={handlePartTransmission}
+        onFinishSet={handlePartFinish}
         onCancel={handleColorCancel}
         onApply={handleColorApply}
       />

@@ -308,4 +308,14 @@ fn mutation_labels_match_the_typescript_words() {
         ),
         "apply previewed color"
     );
+    assert_eq!(
+        PartEngine::mutation_label(
+            r#"{"type":"set_part_finish","bodyId":"Part 1","finish":{"kind":"fdm","up":"z"}}"#
+        ),
+        "set Part 1 surface to FDM, Z up"
+    );
+    assert_eq!(
+        PartEngine::mutation_label(r#"{"type":"set_part_finish","bodyId":"Part 1","finish":null}"#),
+        "set Part 1 surface to smooth"
+    );
 }

@@ -700,9 +700,10 @@ describe('mutationHandlers forward doc-level + part-style mutations', () => {
     mutationHandlers.set_part_metalness(doc, { type: 'set_part_metalness', bodyId: '@body_1', metalness: 0.2 })
     mutationHandlers.set_part_roughness(doc, { type: 'set_part_roughness', bodyId: '@body_1', roughness: 0.3 })
     mutationHandlers.set_part_transmission(doc, { type: 'set_part_transmission', bodyId: '@body_1', transmission: 0.1 })
+    mutationHandlers.set_part_finish(doc, { type: 'set_part_finish', bodyId: '@body_1', finish: { kind: 'fdm', up: 'x' } })
     mutationHandlers.set_body_visibility(doc, { type: 'set_body_visibility', bodyId: '@body_1', visible: false })
     const ps = doc.part_style!['@body_1']
-    expect(ps).toMatchObject({ name: 'Widget', color: '#ff0000', visible: false })
+    expect(ps).toMatchObject({ name: 'Widget', color: '#ff0000', visible: false, finish: { kind: 'fdm', up: 'x' } })
   })
 
   it('delete_feature removes the feature', () => {

@@ -153,6 +153,34 @@
       }
     },
     {
+      "type": "set_part_finish",
+      "description": "Set a part surface finish; null means smooth.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "bodyId": {
+            "type": "string"
+          },
+          "finish": {
+            "$ref": "#/$defs/FinishPayload"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "bodyId",
+          "finish"
+        ]
+      },
+      "example": {
+        "type": "set_part_finish",
+        "bodyId": "body_ex1",
+        "finish": {
+          "kind": "fdm",
+          "up": "z"
+        }
+      }
+    },
+    {
       "type": "set_body_visibility",
       "description": "Show or hide a part.",
       "schema": {
@@ -5323,6 +5351,55 @@
   "$defs": {
     "NullableNumber": {
       "type": "number"
+    },
+    "FinishPayload": {
+      "$ref": "#/$defs/PartFinish"
+    },
+    "PartFinish": {
+      "description": "A per-body procedural surface finish. Absent means smooth.",
+      "oneOf": [
+        {
+          "description": "Painted or rough cast surface.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "textured"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "3D-print layer lines perpendicular to `up`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fdm"
+            },
+            "up": {
+              "$ref": "#/$defs/Axis3"
+            }
+          },
+          "required": [
+            "kind",
+            "up"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Axis3": {
+      "description": "The three part axes an FDM build direction can name.",
+      "type": "string",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ]
     },
     "LengthUnit": {
       "description": "The unit a part document's numbers are written in.",

@@ -42,7 +42,7 @@ import { captureThumbnail } from '@/components/Viewport/captureThumbnail'
 import UserDefinedPlane from '@/components/Viewport/UserDefinedPlane'
 import HelixCurve from '@/components/Viewport/HelixCurve'
 import { collectThreadSites, threadSitesFromKey, threadSitesKey } from '@/components/Geometry3D/threadShading'
-import { lengthUnitOf } from '@/utils/lengthUnit'
+import { lengthUnitOf, MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { BUILTIN_PLANE_ROTATIONS } from '@/utils/builtinPlanes'
 import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
@@ -770,6 +770,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       roughness={partStyle?.[b.key]?.roughness ?? DEFAULT_PART_ROUGHNESS}
       metalness={partStyle?.[b.key]?.metalness ?? 0}
       transmission={partStyle?.[b.key]?.transmission ?? 0}
+      finish={partStyle?.[b.key]?.finish ?? null}
+      mmPerUnit={MM_PER_LENGTH_UNIT[lengthUnit]}
       doomed={b.doomed}
       showFaces={shading}
       showEdges={edges}

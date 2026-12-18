@@ -144,6 +144,7 @@ export function buildAssemblyBundle(
           // with this handle so the tree key is the full path from the parent.
           leafPath: mesh.leafPath === undefined ? handle : `${handle}/${mesh.leafPath}`,
           ...(mesh.color !== undefined && { color: mesh.color }),
+          ...(mesh.finish !== undefined && { finish: mesh.finish }),
           ...(mesh.sheet !== undefined && { sheet: mesh.sheet }),
           // Already posed in the child frame, which is the composite's part
           // frame, so the faces carry over with no transform.

@@ -168,9 +168,10 @@ describe('shader warm-up manifest', () => {
 
   it('keeps the assembly load free of part-only programs', () => {
     const set = buildWarmupSet('assembly', 'load')
-    // The plain body and the thread program of a tapped bore.
+    // The plain body, the thread program of a tapped bore and the two finish programs.
     const surfaces = materialsOf(set, m => m instanceof THREE.MeshStandardMaterial)
-    expect(surfaces.map(m => m.customProgramCacheKey()).sort()).toEqual(['', 'thread'])
+    expect(surfaces.map(m => m.customProgramCacheKey()).sort())
+      .toEqual(['', 'finish:fdm', 'finish:textured', 'thread'])
     expect(materialsOf(set, m => m instanceof THREE.MeshPhysicalMaterial)).toHaveLength(0)
     expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial)).toHaveLength(1)
   })
@@ -194,7 +195,7 @@ describe('shader warm-up manifest', () => {
     const part = buildWarmupSet('part', 'analysis')
     const partKeys = materialsOf(part, m => m instanceof THREE.MeshPhysicalMaterial)
       .map(m => m.customProgramCacheKey())
-    expect(partKeys).toEqual(expect.arrayContaining(['zebra-vc', 'curvature-vc', 'ao', 'thread+ao']))
+    expect(partKeys).toEqual(expect.arrayContaining(['zebra-vc', 'curvature-vc', 'ao', 'thread+ao', 'finish:fdm+thread+ao']))
     expect(partKeys).not.toContain('zebra-plain')
     expect(partKeys).not.toContain('curvature-plain')
 

@@ -16,7 +16,7 @@ import { MAX_STEP_IMPORT_BYTES } from '@/persistence/stepImport'
 import { useEditorState } from '@/hooks/useEditorState'
 import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
-import type { PartDoc } from '@/types/cad'
+import type { PartDoc, PartStyleEntry } from '@/types/cad'
 import { builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
 
 const solveBytes = loadSolver()
@@ -923,6 +923,83 @@ describe('Part page actions', () => {
     expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_part_metalness', bodyId: 'body-1', metalness: 0.6 })
     expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_part_roughness', bodyId: 'body-1', roughness: 0.2 })
     expect(h.handleMutation).toHaveBeenCalledWith({ type: 'set_part_transmission', bodyId: 'body-1', transmission: 0.1 })
+  })
+
+  it('handlePartFinish dispatches set_part_finish for the chosen surface', () => {
+    renderPart()
+
+    fireEvent.click(screen.getByTestId('body-ctx-body-1'))
+    fireEvent.click(menuItem('Color'))
+    fireEvent.click(screen.getByRole('button', { name: 'Smooth' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Textured' }))
+    expect(h.handleMutation).toHaveBeenCalledWith({
+      type: 'set_part_finish', bodyId: 'body-1', finish: { kind: 'textured' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Textured' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'FDM' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Z up' }))
+    expect(h.handleMutation).toHaveBeenCalledWith({
+      type: 'set_part_finish', bodyId: 'body-1', finish: { kind: 'fdm', up: 'z' },
+    })
+  })
+
+  it('a multi-part Apply writes the clicked part finish to every target, including null', () => {
+    const bodies = F.bodies as Record<string, (typeof F.bodies)['body-1']>
+    const style = F.doc.part_style as Record<string, PartStyleEntry>
+    bodies['body-2'] = { id: 'body-2', created_by: 'extrude1', modified_by: [] }
+    style['body-2'] = { name: 'Body Two', color: '#0000FF', finish: { kind: 'fdm', up: 'z' } }
+    style['body-1'].finish = { kind: 'textured' }
+    try {
+      usePartEditorStore.setState({ parts: bodies, doc: F.doc })
+      useEditorState.setState({ partStyle: style })
+      useSketchEditorStore.getState().setNormalSelection(new Set(['@body-1', '@body-2']))
+      renderPart()
+      fireEvent.click(screen.getByTestId('body-ctx-body-1'))
+      fireEvent.click(menuItem('Color 2 parts'))
+      fireEvent.change(screen.getByPlaceholderText('#RRGGBB'), { target: { value: '#00ff00' } })
+      fireEvent.click(screen.getByText('Apply'))
+      expect(h.commitMutationGroup).toHaveBeenCalledWith([
+        { type: 'set_part_color', bodyId: 'body-1', color: '#00FF00' },
+        { type: 'set_part_finish', bodyId: 'body-1', finish: { kind: 'textured' } },
+        { type: 'set_part_color', bodyId: 'body-2', color: '#00FF00' },
+        { type: 'set_part_finish', bodyId: 'body-2', finish: { kind: 'textured' } },
+      ])
+    } finally {
+      delete bodies['body-2']
+      delete style['body-2']
+      delete style['body-1'].finish
+      useSketchEditorStore.getState().setNormalSelection(new Set())
+    }
+  })
+
+  it('a multi-part Apply resets every target to smooth when the clicked part is smooth', () => {
+    const bodies = F.bodies as Record<string, (typeof F.bodies)['body-1']>
+    const style = F.doc.part_style as Record<string, PartStyleEntry>
+    bodies['body-2'] = { id: 'body-2', created_by: 'extrude1', modified_by: [] }
+    style['body-2'] = { name: 'Body Two', color: '#0000FF', finish: { kind: 'fdm', up: 'z' } }
+    try {
+      usePartEditorStore.setState({ parts: bodies, doc: F.doc })
+      useEditorState.setState({ partStyle: style })
+      useSketchEditorStore.getState().setNormalSelection(new Set(['@body-1', '@body-2']))
+      renderPart()
+      fireEvent.click(screen.getByTestId('body-ctx-body-1'))
+      fireEvent.click(menuItem('Color 2 parts'))
+      fireEvent.change(screen.getByPlaceholderText('#RRGGBB'), { target: { value: '#00ff00' } })
+      fireEvent.click(screen.getByText('Apply'))
+      expect(h.commitMutationGroup).toHaveBeenCalledWith([
+        { type: 'set_part_color', bodyId: 'body-1', color: '#00FF00' },
+        { type: 'set_part_finish', bodyId: 'body-1', finish: null },
+        { type: 'set_part_color', bodyId: 'body-2', color: '#00FF00' },
+        { type: 'set_part_finish', bodyId: 'body-2', finish: null },
+      ])
+    } finally {
+      delete bodies['body-2']
+      delete style['body-2']
+      style['body-1'].finish = undefined
+      delete style['body-1'].finish
+      useSketchEditorStore.getState().setNormalSelection(new Set())
+    }
   })
 
   it('the header Export opens the export dialog with the document name', () => {

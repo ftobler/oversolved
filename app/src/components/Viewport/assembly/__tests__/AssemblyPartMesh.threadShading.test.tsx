@@ -82,4 +82,12 @@ describe('AssemblyPartMesh thread shading', () => {
     const { container } = renderMesh(threads)
     expect(programKey(container)).toBe('curvature-plain')
   })
+
+  it('runs the body finish from the bundle with millimetre scale 1', () => {
+    const withFinish: PartRenderItem = { ...item, finish: { kind: 'fdm', up: 'z' } }
+    const { container } = render(
+      <AssemblyPartMesh item={withFinish} curves={[]} selected={false} aiming={false} onGrab={() => {}} />,
+    )
+    expect(programKey(container)).toBe('finish:fdm')
+  })
 })

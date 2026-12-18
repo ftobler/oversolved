@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { toEdgeCurve, toPartMesh, toPartBundle, scaleBundleToMillimetres, extractPartAnchors, anchorIdFor, anchorKindHasAxis, anchorByDescriptor, ANCHOR_TIE_EPSILON_SQ, BUNDLE_SCHEMA, BUNDLE_BUILD_ID, BUNDLE_BUILD_FINGERPRINT, buildBundleFingerprint, PART_FRAME_ANCHORS, partFrameAnchorId } from '../partBundle'
 import type { Anchor, AnchorKind, PartBundle } from '../partBundle'
-import type { EdgeData, PartResult, FaceData, MateAnchorDescriptor } from '../../types/cad'
+import type { EdgeData, PartResult, PartStyleEntry, FaceData, MateAnchorDescriptor } from '../../types/cad'
 import { initGlobalRepo } from '../query'
 import { resolvePlaneRef } from '../features/shared/planes'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
@@ -417,11 +417,29 @@ describe('toPartBundle', () => {
     expect(toPartBundle('doc', 'h', parts).bodies.map(b => b.color)).toEqual(['#808080', '#cc3333', undefined])
   })
 
-  it('moved to schema 9 with the thread faces, so a schema-8 bundle reads as a miss', () => {
+  it('moved to schema 10 with the surface finish, so a schema-9 bundle reads as a miss', () => {
     // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
-    // cached schema-8 bundle has no `threads` and would keep every tapped bore
-    // plain until its part's rev moved.
-    expect(BUNDLE_SCHEMA).toBe(9)
+    // cached schema-9 bundle has no `finish` and would keep every finished body
+    // smooth until its part's rev moved.
+    expect(BUNDLE_SCHEMA).toBe(10)
+  })
+
+  it('carries a body finish from part_style and omits it for a smooth body', () => {
+    const parts: Record<string, PartResult> = {
+      a: { id: 'a', created_by: 'ex', modified_by: [], mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } },
+      b: { id: 'b', created_by: 'ex', modified_by: [], mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } },
+    }
+    const style: Record<string, PartStyleEntry> = {
+      a: { name: 'part 1', finish: { kind: 'fdm', up: 'z' } },
+      b: { name: 'part 2' },
+    }
+    const bundle = toPartBundle('doc', 'h', parts, style)
+    expect(bundle.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
+    expect(bundle.bodies[1]).not.toHaveProperty('finish')
+    // The bundle owns its copy, so a later document edit cannot mutate it.
+    style.a.finish = { kind: 'fdm', up: 'x' }
+    expect(bundle.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
+    expect(toPartBundle('doc', 'h', parts).bodies[0]).not.toHaveProperty('finish')
   })
 
   it('adds exactly the four part-frame anchors to a two-body bundle, with stable ids', () => {

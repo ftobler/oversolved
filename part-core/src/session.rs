@@ -288,6 +288,7 @@ impl Mutation<PartDocument> for PartMutation {
                 | PartMutation::SetPartMetalness { .. }
                 | PartMutation::SetPartRoughness { .. }
                 | PartMutation::SetPartTransmission { .. }
+                | PartMutation::SetPartFinish { .. }
         )
     }
 
@@ -300,6 +301,7 @@ impl Mutation<PartDocument> for PartMutation {
                 | PartMutation::SetPartMetalness { .. }
                 | PartMutation::SetPartRoughness { .. }
                 | PartMutation::SetPartTransmission { .. }
+                | PartMutation::SetPartFinish { .. }
                 | PartMutation::SetBodyVisibility { .. }
         )
     }

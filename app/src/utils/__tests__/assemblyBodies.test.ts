@@ -47,6 +47,15 @@ describe('toBodyResults', () => {
     expect(items.find(i => i.partId === assemblyPartId('h1', 1))?.color).toBeUndefined()
   })
 
+  it('carries each body\'s finish to the render item, and none when the bundle has none', () => {
+    const out = toPartResults({ h1: [{ ...mesh(0), finish: { kind: 'fdm' as const, up: 'z' as const } }, mesh(3)] })
+    expect(out[assemblyPartId('h1', 0)].display_finish).toEqual({ kind: 'fdm', up: 'z' })
+    expect(out[assemblyPartId('h1', 1)]).not.toHaveProperty('display_finish')
+    const items = getPartsToRender(out, undefined, undefined, undefined)
+    expect(items.find(i => i.partId === assemblyPartId('h1', 0))?.finish).toEqual({ kind: 'fdm', up: 'z' })
+    expect(items.find(i => i.partId === assemblyPartId('h1', 1))?.finish).toBeUndefined()
+  })
+
   it('numbers multiple bodies of one part instance distinctly', () => {
     const out = toPartResults({ h1: [mesh(0), mesh(3)] })
     expect(Object.keys(out)).toHaveLength(2)

@@ -62,6 +62,29 @@ fn count(payload: &Map<String, Value>, key: &str) -> usize {
         .unwrap_or(0)
 }
 
+/// The surface word in a set_part_finish label: `smooth`, `textured`, or
+/// `FDM, Z up`.
+fn finish_phrase(value: Option<&Value>) -> String {
+    let Some(value) = value else {
+        return "smooth".to_string();
+    };
+    if value.is_null() {
+        return "smooth".to_string();
+    }
+    match value.get("kind").and_then(Value::as_str) {
+        Some("textured") => "textured".to_string(),
+        Some("fdm") => {
+            let up = value
+                .get("up")
+                .and_then(Value::as_str)
+                .unwrap_or("z")
+                .to_ascii_uppercase();
+            format!("FDM, {up} up")
+        }
+        _ => "smooth".to_string(),
+    }
+}
+
 /// The add commands whose label is `add <word> <label or id>`.
 fn is_add(kind: &str) -> bool {
     matches!(
@@ -412,6 +435,11 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
             text(payload, "bodyId"),
             number(payload, "transmission")
         ),
+        "set_part_finish" => format!(
+            "set {} surface to {}",
+            text(payload, "bodyId"),
+            finish_phrase(payload.get("finish"))
+        ),
         "reorder_features" => {
             if let Some(before) = payload.get("before").and_then(Value::as_str) {
                 format!("reorder {feature} before {before}")
@@ -487,5 +515,32 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
             js(payload.get("value"))
         ),
         _ => "unknown mutation".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_finish_label_names_the_kind_and_smooth_finish() {
+        let label = |finish: Value| {
+            let payload = json!({
+                "type": "set_part_finish",
+                "bodyId": "Part 1",
+                "finish": finish
+            });
+            describe(payload.as_object().expect("the payload is an object"))
+        };
+        assert_eq!(
+            label(json!({ "kind": "fdm", "up": "z" })),
+            "set Part 1 surface to FDM, Z up"
+        );
+        assert_eq!(
+            label(json!({ "kind": "textured" })),
+            "set Part 1 surface to textured"
+        );
+        assert_eq!(label(Value::Null), "set Part 1 surface to smooth");
     }
 }

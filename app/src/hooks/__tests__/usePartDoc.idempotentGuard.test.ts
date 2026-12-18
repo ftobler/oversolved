@@ -456,7 +456,8 @@ const transformNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', features: [
 const mirrorNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', features: [{ id: 'm1', kind: 'mirror', mirror: { body: '', plane: '', keep_original: true, merge: true } }] }) as unknown as PartDoc
 const variableNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', features: [{ id: 'v1', kind: 'variable', variable: { expression: '0' } }] }) as unknown as PartDoc
 const constraintNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', features: [{ id: 'sk1', kind: 'sketch', constraints: [{ id: 'c1', kind: 'horizontal', target: '$l1', value: 5, pos: [1, 2], sign: 1 }] }] }) as unknown as PartDoc
-const partStyleNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', part_style: { b1: { name: 'part 1', color: '#ff0000', transparency: 0.5, metalness: 0.5, roughness: 0.3, transmission: 0.2, visible: false } } }) as unknown as PartDoc
+const partStyleNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', part_style: { b1: { name: 'part 1', color: '#ff0000', transparency: 0.5, metalness: 0.5, roughness: 0.3, transmission: 0.2, finish: { kind: 'fdm', up: 'z' }, visible: false } } }) as unknown as PartDoc
+const partStyleTexturedNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', part_style: { b1: { name: 'part 1', finish: { kind: 'textured' } } } }) as unknown as PartDoc
 const treeNoopDoc = (): PartDoc => ({ version: 1, kind: 'part', features: [{ id: 'sk1', kind: 'sketch', plane: 'Front' }, { id: 'Top', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_front', offset: 15 } }] }) as unknown as PartDoc
 // The featureId path with no sub-def: a rename, the visibility flag (true DELETES
 // the key, so an absent flag is the no-op), the suppression stamp, and a pick
@@ -506,6 +507,8 @@ const NO_OP_PINS: NoOpPinCase[] = [
   { name: 'set_part_metalness', makeDoc: partStyleNoopDoc, same: { type: 'set_part_metalness', bodyId: 'b1', metalness: 0.5 }, changed: { type: 'set_part_metalness', bodyId: 'b1', metalness: 0.8 } },
   { name: 'set_part_roughness', makeDoc: partStyleNoopDoc, same: { type: 'set_part_roughness', bodyId: 'b1', roughness: 0.3 }, changed: { type: 'set_part_roughness', bodyId: 'b1', roughness: 0.8 } },
   { name: 'set_part_transmission', makeDoc: partStyleNoopDoc, same: { type: 'set_part_transmission', bodyId: 'b1', transmission: 0.2 }, changed: { type: 'set_part_transmission', bodyId: 'b1', transmission: 0.7 } },
+  { name: 'set_part_finish (fdm z twice)', makeDoc: partStyleNoopDoc, same: { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm', up: 'z' } }, changed: { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm', up: 'x' } } },
+  { name: 'set_part_finish (textured to null)', makeDoc: partStyleTexturedNoopDoc, same: { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'textured' } }, changed: { type: 'set_part_finish', bodyId: 'b1', finish: null } },
   { name: 'rename_part', makeDoc: partStyleNoopDoc, same: { type: 'rename_part', bodyId: 'b1', name: 'part 1' }, changed: { type: 'rename_part', bodyId: 'b1', name: 'renamed' } },
   { name: 'set_body_visibility', makeDoc: partStyleNoopDoc, same: { type: 'set_body_visibility', bodyId: 'b1', visible: false }, changed: { type: 'set_body_visibility', bodyId: 'b1', visible: true } },
   { name: 'set_feature_plane', makeDoc: treeNoopDoc, same: { type: 'set_feature_plane', featureId: 'sk1', plane: 'Front' }, changed: { type: 'set_feature_plane', featureId: 'sk1', plane: 'Top' } },

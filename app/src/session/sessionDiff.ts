@@ -13,6 +13,7 @@ export const PREVIEW_SCOPE = new Set<Mutation['type']>([
   'set_part_metalness',
   'set_part_roughness',
   'set_part_transmission',
+  'set_part_finish',
 ])
 
 // The kinds whose pruned solve result is the ONLY thing that can re-render them
@@ -91,9 +92,25 @@ export function previewMutationFor(original: PartDoc, current: PartDoc): Mutatio
   for (const partId of partIds) {
     const a = (before[partId] ?? {}) as Record<string, unknown>
     const b = (after[partId] ?? {}) as Record<string, unknown>
-    const fields = Object.keys({ ...a, ...b }).filter(f => a[f] !== b[f])
+    // `finish` is a tagged object now, so a value compare would mark two equal
+    // finishes as changed; compare style values structurally.
+    const fields = Object.keys({ ...a, ...b }).filter(f => !sameStyleValue(a[f], b[f]))
     if (fields.length > 0) changed.push(`edit ${partId}: ${fields.join(', ')}`)
   }
   if (changed.length === 0) return null
   return { type: 'preview_commit', description: changed.join('; ') }
+}
+
+function sameStyleValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) return false
+  const aRecord = a as Record<string, unknown>
+  const bRecord = b as Record<string, unknown>
+  const aKeys = Object.keys(aRecord)
+  const bKeys = Object.keys(bRecord)
+  if (aKeys.length !== bKeys.length) return false
+  return aKeys.every(key =>
+    Object.hasOwn(bRecord, key) && sameStyleValue(aRecord[key], bRecord[key]),
+  )
 }

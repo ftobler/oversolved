@@ -532,6 +532,7 @@ export const mutationHandlers: MutationHandlers = {
   set_part_metalness: (next, m) => applyPortedMutation(next, m),
   set_part_roughness: (next, m) => applyPortedMutation(next, m),
   set_part_transmission: (next, m) => applyPortedMutation(next, m),
+  set_part_finish: (next, m) => applyPortedMutation(next, m),
   // The feature-definition family is the Rust reducer: each entry resolves its
   // picks and forwards the payload.
   ...DEFS_HANDLERS,

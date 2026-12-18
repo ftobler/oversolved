@@ -15,7 +15,25 @@ pub(crate) fn mutation_schema() -> Value {
     let mut value = serde_json::to_value(&schema).expect("the mutation schema serialises");
     strip_nulls(&mut value);
     strip_formats(&mut value);
+    patch_finish_schema(&mut value);
     value
+}
+
+/// A tagged finish branch refuses unknown keys at the reducer and validator
+/// boundaries; make every generated schema say so too so the document schema,
+/// the execution catalog and the drive value rules read one contract.
+pub(crate) fn patch_finish_schema(value: &mut Value) {
+    let Some(branches) = value
+        .pointer_mut("/$defs/PartFinish/oneOf")
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for branch in branches {
+        if let Some(object) = branch.as_object_mut() {
+            object.insert("additionalProperties".to_string(), Value::Bool(false));
+        }
+    }
 }
 
 /// Remove the null branch `schemars` adds for `Option`. Every optional

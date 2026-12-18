@@ -115,6 +115,7 @@ const ALL_MUTATION_TYPES = [
   'set_part_metalness',
   'set_part_roughness',
   'set_part_transmission',
+  'set_part_finish',
   'add_mirror',
   'add_mirror_source',
   'remove_mirror_source',

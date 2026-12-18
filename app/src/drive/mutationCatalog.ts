@@ -2492,6 +2492,13 @@ export const MUTATION_CATALOG = {
     summary: 'Set a part transmission.',
     fields: { bodyId: str(), transmission: num() },
   },
+  set_part_finish: {
+    summary: 'Set a part surface finish; null means smooth.',
+    fields: {
+      bodyId: str(),
+      finish: nullableObj('The surface finish, or null for smooth: { kind: "textured" } or { kind: "fdm", up: "x" | "y" | "z" }.'),
+    },
+  },
   add_mirror: {
     summary: 'Add a mirror feature, optionally with its subject, picks, plane and merge flags.',
     note: MIRROR_INLINE_NOTE,
@@ -2906,6 +2913,7 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   set_part_metalness: 'part style',
   set_part_roughness: 'part style',
   set_part_transmission: 'part style',
+  set_part_finish: 'part style',
   add_mirror: 'features',
   set_mirror_field: 'features',
   add_mirror_source: 'picks',

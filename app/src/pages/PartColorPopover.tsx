@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect, type CSSProperties } from 'react'
 import './PartColorPopover.css'
-import type { Mutation } from '@/types/cad'
+import SurfaceFinishMenu from '@/pages/SurfaceFinishMenu'
+import type { Mutation, PartFinish } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import { DEFAULT_PART_ROUGHNESS, normalizeHexColor, PART_COLOR_PALETTE } from '@/utils/core/partColors'
 
@@ -11,6 +12,7 @@ interface PartColorPopoverProps {
   onMetalnessSet: (partId: string, m: number) => void
   onRoughnessSet: (partId: string, r: number) => void
   onTransmissionSet: (partId: string, t: number) => void
+  onFinishSet: (partId: string, finish: PartFinish | null) => void
   onCancel: () => void
   onApply: (mutation: Mutation) => void
 }
@@ -60,6 +62,7 @@ function PartColorPopoverInner({
   onMetalnessSet,
   onRoughnessSet,
   onTransmissionSet,
+  onFinishSet,
   onCancel,
   onApply,
 }: InnerProps) {
@@ -72,6 +75,7 @@ function PartColorPopoverInner({
   const [metalnessDraft, setMetalnessDraft] = useState(style?.metalness ?? 0)
   const [roughnessDraft, setRoughnessDraft] = useState(style?.roughness ?? DEFAULT_PART_ROUGHNESS)
   const [transmissionDraft, setTransmissionDraft] = useState(style?.transmission ?? 0)
+  const [finishDraft, setFinishDraft] = useState<PartFinish | null>(style?.finish ?? null)
 
   // Anchor the popover so the click point sits at its vertical midpoint,
   // keeping the whole panel inside the viewport.
@@ -204,6 +208,16 @@ function PartColorPopoverInner({
             onTransmissionSet(popover.partId, val)
           }}
         />
+        <div className="part-color-popover-row">
+          <span className="part-color-popover-label">Surface</span>
+          <SurfaceFinishMenu
+            finish={finishDraft}
+            onChange={(finish) => {
+              setFinishDraft(finish)
+              onFinishSet(popover.partId, finish)
+            }}
+          />
+        </div>
         <div className="part-color-swatches">
           {PART_COLOR_PALETTE.map(c => (
             <button

@@ -813,6 +813,10 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
     makeDoc: partStyleDoc,
     mutation: { type: 'set_part_transmission', bodyId: 'b1', transmission: 0.2 },
   },
+  set_part_finish: {
+    makeDoc: partStyleDoc,
+    mutation: { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm', up: 'z' } },
+  },
   rename_part: {
     makeDoc: partStyleDoc,
     mutation: { type: 'rename_part', bodyId: 'b1', name: 'renamed' },

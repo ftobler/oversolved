@@ -95,6 +95,8 @@ type ReExportPairs = {
   SheetMetalEndFeature: [Cad.SheetMetalEndFeature, Generated.SheetMetalEndFeature]
   PartFeature: [Cad.PartFeature, Generated.PartFeature]
   PartStyleEntry: [Cad.PartStyleEntry, Generated.PartStyleEntry]
+  PartFinish: [Cad.PartFinish, Generated.PartFinish]
+  Axis3: [Cad.Axis3, Generated.Axis3]
   CurvatureKind: [Cad.CurvatureKind, Generated.CurvatureKind]
   ViewBlock: [Cad.ViewBlock, Generated.ViewBlock]
   LengthUnit: [Cad.LengthUnit, Generated.LengthUnit]

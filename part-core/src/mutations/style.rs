@@ -7,6 +7,10 @@
 
 use serde_json::{Map, Value};
 
+use doc_core::refusal::Refusal;
+
+use crate::doc::PartFinish;
+
 fn entry<'a>(doc: &'a mut Value, body_id: &str) -> Option<&'a mut Map<String, Value>> {
     let root = doc.as_object_mut()?;
     // A malformed container (a string where the map expects a record) is
@@ -88,6 +92,38 @@ pub(crate) fn set_part_transmission(doc: &mut Value, body_id: &str, value: Optio
     set_clamped(doc, body_id, "transmission", value);
 }
 
+pub(crate) fn set_part_finish(
+    doc: &mut Value,
+    body_id: &str,
+    value: &Value,
+) -> Result<(), Refusal> {
+    // Validate before `entry`: a refused value must not create the part_style
+    // container or an empty body entry, the same rule `set_clamped` follows.
+    if value.is_null() {
+        if let Some(root) = doc.as_object_mut() {
+            if let Some(table) = root.get_mut("part_style").and_then(Value::as_object_mut) {
+                if let Some(entry) = table.get_mut(body_id).and_then(Value::as_object_mut) {
+                    entry.remove("finish");
+                    if entry.is_empty() {
+                        table.remove(body_id);
+                    }
+                }
+                if table.is_empty() {
+                    root.remove("part_style");
+                }
+            }
+        }
+        return Ok(());
+    }
+    let finish = PartFinish::from_value(value).map_err(Refusal::refused)?;
+    let stored = serde_json::to_value(&finish)
+        .map_err(|error| Refusal::refused(format!("finish could not be stored: {error}")))?;
+    if let Some(entry) = entry(doc, body_id) {
+        entry.insert("finish".to_string(), stored);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +191,75 @@ mod tests {
             doc.get("part_style").is_none(),
             "a refused write created part_style: {doc}"
         );
+    }
+
+    #[test]
+    fn a_finish_is_written_canonically_and_keeps_the_other_fields() {
+        let mut doc = doc();
+        set_part_finish(&mut doc, "body_1", &json!({ "kind": "fdm", "up": "z" }))
+            .expect("an FDM finish is valid");
+        let entry = &doc["part_style"]["body_1"];
+        assert_eq!(entry["finish"], json!({ "kind": "fdm", "up": "z" }));
+        assert_eq!(entry["created_by"], json!("extrude_1"));
+        assert_eq!(entry["color"], json!("#112233"));
+
+        set_part_finish(&mut doc, "body_1", &json!({ "kind": "textured" }))
+            .expect("a textured finish is valid");
+        assert_eq!(
+            doc["part_style"]["body_1"]["finish"],
+            json!({ "kind": "textured" })
+        );
+    }
+
+    #[test]
+    fn a_null_finish_removes_the_key_and_leaves_no_empty_entry() {
+        let mut doc = json!({
+            "version": 10,
+            "kind": "part",
+            "part_style": { "body_1": { "finish": { "kind": "textured" } } }
+        });
+        set_part_finish(&mut doc, "body_1", &Value::Null).expect("null means smooth");
+        assert!(
+            doc.get("part_style").is_none(),
+            "empty entry/table left: {doc}"
+        );
+
+        let mut with_style = doc_with_color();
+        set_part_finish(
+            &mut with_style,
+            "body_1",
+            &json!({ "kind": "fdm", "up": "x" }),
+        )
+        .expect("an FDM finish is valid");
+        set_part_finish(&mut with_style, "body_1", &Value::Null).expect("null means smooth");
+        let entry = &with_style["part_style"]["body_1"];
+        assert!(entry.get("finish").is_none());
+        assert_eq!(entry["color"], json!("#112233"));
+    }
+
+    fn doc_with_color() -> Value {
+        json!({
+            "version": 10,
+            "kind": "part",
+            "part_style": { "body_1": { "color": "#112233" } }
+        })
+    }
+
+    #[test]
+    fn a_refused_finish_writes_nothing_and_does_not_create_the_style_table() {
+        for bad in [
+            json!({ "kind": "chrome" }),
+            json!({ "kind": "fdm", "up": "w" }),
+            json!({ "kind": "fdm" }),
+            json!("textured"),
+        ] {
+            let mut doc = json!({ "version": 10, "kind": "part", "features": [] });
+            let before = doc.clone();
+            assert!(
+                set_part_finish(&mut doc, "body_1", &bad).is_err(),
+                "bad finish was accepted: {bad}"
+            );
+            assert_eq!(doc, before, "a refused finish changed the doc: {bad}");
+        }
     }
 }

@@ -15,6 +15,7 @@ import {
   ZEBRA_HIGHLIGHT_GLSL,
   THREAD_GLSL,
   ThreadProgram,
+  FinishProgram,
   analysisMaterialName,
   makeZebraPatch,
   selectPartPatch,
@@ -24,6 +25,11 @@ import {
   type PartAnalysisPatch,
 } from '@/components/Geometry3D/partAnalysisMaterial'
 import { AO_STRENGTH, aoUniforms } from '@/components/Viewport/ambientOcclusion'
+import {
+  FINISH_FDM_GLSL,
+  FINISH_TEXTURED_GLSL,
+  FINISH_TEXTURED_PARS_GLSL,
+} from '@/components/Geometry3D/surfaceFinish'
 
 function applyPatch(patch: ReturnType<typeof makeZebraPatch>) {
   const shader = {
@@ -303,6 +309,139 @@ describe('thread shading patch', () => {
     expect(material.customProgramCacheKey()).toBe('thread')
     rerender({ params: { ...plainThreaded, threaded: false } })
     expect(material.customProgramCacheKey()).toBe('')
+  })
+})
+
+describe('surface finish patch', () => {
+  it('injects after normal_fragment_begin and declares the varying in the vertex shader', () => {
+    for (const finish of [{ kind: 'textured' as const }, { kind: 'fdm' as const, up: 'z' as const }]) {
+      const shader = applyPatch(new FinishProgram(finish, 1))
+      const block = finish.kind === 'textured' ? FINISH_TEXTURED_GLSL : FINISH_FDM_GLSL
+      expect(shader.vertexShader).toContain('varying vec3 vFinishPos;')
+      expect(shader.vertexShader).toContain('vFinishPos = transformed;')
+      expect(shader.fragmentShader).toContain('varying vec3 vFinishPos;')
+      expect(shader.fragmentShader).toContain('uniform vec3 uFinishUp;')
+      expect(shader.fragmentShader).toContain('uniform float uMmPerUnit;')
+      expect(shader.fragmentShader).toContain('#include <normal_fragment_begin>\n')
+      expect(shader.fragmentShader.indexOf(block)).toBeGreaterThan(
+        shader.fragmentShader.indexOf('#include <normal_fragment_begin>'),
+      )
+      expect(shader.uniforms.uFinishUp.value).toBeInstanceOf(THREE.Vector3)
+      expect(shader.uniforms.uMmPerUnit.value).toBe(1)
+    }
+  })
+
+  it('stays inside the GLSL ES character set and carries no comments', () => {
+    for (const source of [FINISH_TEXTURED_GLSL, FINISH_TEXTURED_PARS_GLSL, FINISH_FDM_GLSL]) {
+      expect(source).toMatch(/^[A-Za-z0-9_ \t\n.+\-*/%<>[\](){}^|&~=!:;,?]*$/)
+      expect(source).not.toContain('//')
+    }
+  })
+
+  it('takes its derivatives outside any branch and never uses the fract-sin hash', () => {
+    for (const source of [FINISH_TEXTURED_GLSL, FINISH_TEXTURED_PARS_GLSL, FINISH_FDM_GLSL]) {
+      expect(source).not.toMatch(/\bif\s*\(/)
+      expect(source).not.toContain('fract(sin(')
+    }
+    expect(FINISH_TEXTURED_GLSL).toContain('fwidth')
+    expect(FINISH_FDM_GLSL).toContain('fwidth')
+    expect(FINISH_TEXTURED_GLSL).toContain('faceDirection')
+    expect(FINISH_FDM_GLSL).toContain('faceDirection')
+  })
+
+  it('updates up and mmPerUnit through uniforms without recompiling', () => {
+    const material = new THREE.MeshPhysicalMaterial()
+    const ref = { current: material as THREE.Material | null }
+    let patch: PartAnalysisPatch | null = null
+    const params: PartAnalysisParams = {
+      ...plainParams,
+      finish: { kind: 'fdm', up: 'z' },
+      mmPerUnit: 1,
+    }
+    const { rerender } = renderHook(
+      ({ p }) => {
+        patch = usePartAnalysisMaterial(ref, p)
+        return patch
+      },
+      { initialProps: { p: params } },
+    )
+    expect(material.customProgramCacheKey()).toBe('finish:fdm')
+    const version = material.version
+    expect(patch!.uniforms.uFinishUp!.value.toArray()).toEqual([0, 0, 1])
+
+    rerender({ p: { ...params, finish: { kind: 'fdm', up: 'x' } } })
+    expect(material.version).toBe(version)
+    expect(material.customProgramCacheKey()).toBe('finish:fdm')
+    expect(patch!.uniforms.uFinishUp!.value.toArray()).toEqual([1, 0, 0])
+
+    rerender({ p: { ...params, finish: { kind: 'fdm', up: 'x' }, mmPerUnit: 25.4 } })
+    expect(material.version).toBe(version)
+    expect(patch!.uniforms.uMmPerUnit!.value).toBe(25.4)
+  })
+
+  it('gives way to zebra and curvature and comes back after', () => {
+    const material = new THREE.MeshPhysicalMaterial()
+    const ref = { current: material as THREE.Material | null }
+    const finished: PartAnalysisParams = {
+      ...plainParams,
+      finish: { kind: 'textured' },
+      mmPerUnit: 1,
+    }
+    const { rerender } = renderHook(
+      ({ p }) => usePartAnalysisMaterial(ref, p),
+      { initialProps: { p: finished } },
+    )
+    expect(material.customProgramCacheKey()).toBe('finish:textured')
+    rerender({ p: { ...finished, mode: 'zebra' } })
+    expect(material.customProgramCacheKey()).toBe('zebra-vc')
+    rerender({ p: { ...finished, mode: 'curvature' } })
+    expect(material.customProgramCacheKey()).toBe('curvature-vc')
+    rerender({ p: finished })
+    expect(material.customProgramCacheKey()).toBe('finish:textured')
+  })
+
+  it('composes finish, thread and AO into one key different from each alone', () => {
+    const key = (params: Partial<PartAnalysisParams>) =>
+      selectPartPatch({ ...plainParams, ...params })?.customProgramCacheKey() ?? ''
+    const fdm = { kind: 'fdm' as const, up: 'z' as const }
+    const finish = key({ finish: fdm })
+    const thread = key({ threaded: true })
+    const ao = key({ ao: true })
+    const composed = key({ finish: fdm, threaded: true, ao: true })
+    expect(composed).toBe('finish:fdm+thread+ao')
+    expect(new Set([finish, thread, ao, composed]).size).toBe(4)
+    expect(key({ finish: fdm, threaded: true })).toBe('finish:fdm+thread')
+  })
+
+  it('emits composite GLSL blocks in finish, thread, AO order', () => {
+    const fdm = { kind: 'fdm' as const, up: 'z' as const }
+    const patch = selectPartPatch({
+      ...plainParams,
+      finish: fdm,
+      threaded: true,
+      ao: true,
+    })!
+    const shader = applyPatch(patch)
+    const includeAt = shader.fragmentShader.indexOf('#include <normal_fragment_begin>')
+    const finishAt = shader.fragmentShader.indexOf(FINISH_FDM_GLSL)
+    const threadAt = shader.fragmentShader.indexOf(THREAD_GLSL)
+    const aoAt = shader.fragmentShader.indexOf(AO_GLSL)
+    expect(includeAt).toBeGreaterThanOrEqual(0)
+    expect(finishAt).toBeGreaterThan(includeAt)
+    expect(threadAt).toBeGreaterThan(finishAt)
+    expect(aoAt).toBeGreaterThan(threadAt)
+  })
+
+  it('keeps the finish on a transparent body, dropping only AO', () => {
+    const key = (params: Partial<PartAnalysisParams>) =>
+      selectPartPatch({ ...plainParams, ...params })?.customProgramCacheKey() ?? ''
+    expect(key({ finish: { kind: 'textured' }, ao: true, transparent: true })).toBe('finish:textured')
+    expect(key({
+      finish: { kind: 'fdm', up: 'z' },
+      threaded: true,
+      ao: true,
+      transparent: true,
+    })).toBe('finish:fdm+thread')
   })
 })
 

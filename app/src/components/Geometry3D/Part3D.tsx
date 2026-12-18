@@ -1,7 +1,7 @@
 import { useMemo, useEffect, useCallback, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import type { Mesh3D, EdgeData } from '@/types/cad'
+import type { Mesh3D, EdgeData, PartFinish } from '@/types/cad'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import {
@@ -101,6 +101,9 @@ interface Part3DProps {
   metalness?: number     // 0-1 (0 = non-metallic, 1 = fully metallic)
   roughness?: number     // 0-1 (0 = smooth, 1 = rough)
   transmission?: number  // 0-1 (0 = opaque, 1 = fully transmissive / glass-like)
+  finish?: PartFinish | null
+  // Millimetres per document unit; the part editor is in the document's unit.
+  mmPerUnit?: number
   interactive?: boolean
   doomed?: boolean  // ghost of a body the previewed edit consumes: drawn "doomed", still pickable
   // The viewer's Shading and Edges rows. A hidden layer is neither drawn nor
@@ -116,7 +119,7 @@ interface Part3DProps {
   threadSites?: ThreadSiteIndex | null
 }
 
-export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edgeQueries, edgeCreatedBy, vertices, vertexQueries, hiddenEdges, hiddenVertices, visible = true, color, transparency = 0, metalness = 0, roughness = DEFAULT_PART_ROUGHNESS, transmission = 0, interactive = true, doomed = false, showFaces = true, showEdges = true, capBand = 0, threadSites = null }: Part3DProps) {
+export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edgeQueries, edgeCreatedBy, vertices, vertexQueries, hiddenEdges, hiddenVertices, visible = true, color, transparency = 0, metalness = 0, roughness = DEFAULT_PART_ROUGHNESS, transmission = 0, finish = null, mmPerUnit = 1, interactive = true, doomed = false, showFaces = true, showEdges = true, capBand = 0, threadSites = null }: Part3DProps) {
   // One Set per list, stable across renders, so the edge geometry memo and both
   // registration hooks only re-run when the body's kernel lists actually change.
   const hiddenEdgeSet = useMemo(
@@ -489,7 +492,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
 
   // The whole surface is one decision (see bodySurfaceLook for the precedence).
   const surface = partSurfaceLook({
-    selected: isPartSelected, doomed, color, transparency, metalness, roughness, transmission,
+    selected: isPartSelected, doomed, color, transparency, metalness, roughness, transmission, finish,
   })
   const partColor = surface.color
   // The compiler needs the factory call inside a memo whose deps are the
@@ -502,8 +505,9 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
       transmission: surface.transmission,
       metalness: surface.metalness,
       roughness: surface.roughness,
+      finish: surface.finish,
     }),
-    [partColor, surface.transparency, surface.transmission, surface.metalness, surface.roughness],
+    [partColor, surface.transparency, surface.transmission, surface.metalness, surface.roughness, surface.finish],
   )
 
   // The analysis material replaces the surface colour only where faces are
@@ -537,6 +541,8 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
     curvatureKind,
     curvatureRange: effectiveCurvatureRange(curvatureManualRange, curvatureAutoRange),
     threaded: threadAttributes !== null,
+    finish: surface.finish,
+    mmPerUnit,
     ao: isAoActive({
       option: ambientOcclusion,
       shading: showFaces,

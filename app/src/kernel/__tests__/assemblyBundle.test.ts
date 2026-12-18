@@ -73,6 +73,14 @@ describe('buildAssemblyBundle', () => {
     expect(bundle.bodies[1]).not.toHaveProperty('color')
   })
 
+  it('keeps each leaf body\'s surface finish inside the composite', () => {
+    const payload = childPayload()
+    payload.bodies.left = [{ ...mesh(10), finish: { kind: 'fdm', up: 'z' } }]
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies[0].finish).toEqual({ kind: 'fdm', up: 'z' })
+    expect(bundle.bodies[1]).not.toHaveProperty('finish')
+  })
+
   it('carries each leaf body\'s edge end-vertex indices into the composite', () => {
     const payload = childPayload()
     const edgeVertices: [number, number][] = [[1, 2]]

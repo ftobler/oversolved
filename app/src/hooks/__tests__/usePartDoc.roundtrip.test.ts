@@ -376,6 +376,7 @@ const ROUND_TRIPS: RoundTripCase[] = [
   { name: 'part-style set_part_metalness', makeDoc: partStyleDoc, mutation: { type: 'set_part_metalness', bodyId: 'b1', metalness: 0.5 } as Mutation },
   { name: 'part-style set_part_roughness', makeDoc: partStyleDoc, mutation: { type: 'set_part_roughness', bodyId: 'b1', roughness: 0.3 } as Mutation },
   { name: 'part-style set_part_transmission', makeDoc: partStyleDoc, mutation: { type: 'set_part_transmission', bodyId: 'b1', transmission: 0.2 } as Mutation },
+  { name: 'part-style set_part_finish', makeDoc: partStyleDoc, mutation: { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm', up: 'z' } } as Mutation },
   { name: 'part-style rename_part', makeDoc: partStyleDoc, mutation: { type: 'rename_part', bodyId: 'b1', name: 'renamed' } as Mutation },
   { name: 'part-style set_body_visibility', makeDoc: partStyleDoc, mutation: { type: 'set_body_visibility', bodyId: 'b1', visible: false } as Mutation },
 

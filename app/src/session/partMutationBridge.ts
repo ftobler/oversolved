@@ -33,6 +33,7 @@ export const PORTED_MUTATION_TYPES = {
   set_part_metalness: true,
   set_part_roughness: true,
   set_part_transmission: true,
+  set_part_finish: true,
   set_body_visibility: true,
   // feature administration
   set_feature_plane: true,
@@ -192,6 +193,7 @@ export const PORTED_IDEMPOTENT_TYPES = {
   set_part_metalness: true,
   set_part_roughness: true,
   set_part_transmission: true,
+  set_part_finish: true,
   set_body_visibility: true,
   set_feature_plane: true,
   set_feature_visibility: true,

@@ -139,3 +139,16 @@ export function planeDefinitionSchema(): JsonSchema {
   if (params === null) throw new Error('plane feature schema has no definition')
   return params
 }
+
+/** The generated finish schema, read beside `PartStyleEntry.finish`. The drive
+ *  value rules and the loader both hold the same shape while the Rust enum
+ *  stays the one source of kinds and axes. */
+export function partFinishSchema(): JsonSchema {
+  const properties = PART_DOC_SCHEMA.properties as Record<string, JsonSchema> | undefined
+  const partStyle = properties?.part_style
+  const entry = partStyle?.additionalProperties as JsonSchema | undefined
+  const entryProperties = entry?.properties as Record<string, JsonSchema> | undefined
+  const finish = entryProperties?.finish
+  if (!isRecord(finish)) throw new Error('part schema has no PartStyleEntry.finish definition')
+  return finish
+}
