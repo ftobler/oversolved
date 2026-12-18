@@ -158,7 +158,6 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
       "id": "apply_fixed",
       "label": "Apply Fixed",
       "params": [],
-      "shortcut": "f",
       "undoable": true,
     },
     {
@@ -531,6 +530,14 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
       "label": "Undo",
       "params": [],
       "shortcut": "ctrl+z",
+      "undoable": false,
+    },
+    {
+      "enabled": true,
+      "id": "view_home",
+      "label": "Home view",
+      "params": [],
+      "shortcut": "f",
       "undoable": false,
     },
   ],

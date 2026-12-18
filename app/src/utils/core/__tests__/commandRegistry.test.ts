@@ -4,6 +4,11 @@ import {
   FEATURE_KEYMAP,
   CORE_KEYBINDINGS,
   ASSEMBLY_KEYBINDINGS,
+  ASSEMBLY_KEYMAP,
+  DRAWING_KEYBINDINGS,
+  DRAWING_KEYMAP,
+  SKETCH_KEYBINDINGS,
+  SKETCH_KEYMAP,
   registerCommand,
   executeCommand,
   clearAllHandlers,
@@ -11,7 +16,7 @@ import {
   dispatchKey,
   isEditableTarget,
 } from '@/hooks/commandRegistry'
-import { CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
+import { CONSTRAINTS, CONSTRAINT_SHORTCUTS, ENTITY_SHORTCUTS } from '@/registry'
 import { ASSEMBLY_COMMAND_NAMES } from '@/session/assemblyCommandSpecs'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
@@ -169,6 +174,43 @@ describe('CORE_KEYBINDINGS', () => {
     expect(byKey['escape'].command).toBe('cancel_draw')
     expect(byKey['d'].command).toBe('set_tool_dimension')
     expect(byKey['q'].command).toBe('toggle_construction')
+  })
+})
+
+// ─── Home view on f ───
+
+describe('the f key is Home', () => {
+  it('resolves to view_home outside a sketch and inside a sketch edit', () => {
+    expect(FEATURE_KEYMAP['f'] ?? KEYMAP['f']).toBe('view_home')
+    expect(SKETCH_KEYMAP['f'] ?? KEYMAP['f']).toBe('view_home')
+  })
+
+  it('is no constraint shortcut, and Fixed has no shortcut at all', () => {
+    expect([...CONSTRAINT_SHORTCUTS].map(([key]) => key)).not.toContain('f')
+    expect(CONSTRAINTS.find(c => c.kind === 'fixed')?.shortcut).toBeUndefined()
+  })
+
+  it('is view_home in the assembly and stays fit_sheet in a drawing', () => {
+    expect(ASSEMBLY_KEYMAP['f']).toBe('view_home')
+    expect(DRAWING_KEYMAP['f']).toBe('fit_sheet')
+  })
+
+  it('no binding table lists one key twice', () => {
+    for (const table of [CORE_KEYBINDINGS, SKETCH_KEYBINDINGS, ASSEMBLY_KEYBINDINGS, DRAWING_KEYBINDINGS]) {
+      const keys = table.map(b => b.key)
+      expect(new Set(keys).size).toBe(keys.length)
+    }
+  })
+
+  it('no registry shortcut shadows a core key, except a key FEATURE_KEYMAP restores outside a sketch', () => {
+    // KEYMAP lets a constraint or entity key win over the core table, so a
+    // clash silently takes the core command away in every mode. `e` is the one
+    // deliberate split: equal in a sketch, add extrude outside one.
+    const core = new Set(CORE_KEYBINDINGS.map(b => b.key))
+    for (const [key] of [...CONSTRAINT_SHORTCUTS, ...ENTITY_SHORTCUTS]) {
+      if (!core.has(key)) continue
+      expect(FEATURE_KEYMAP[key], `registry shortcut "${key}" shadows a core binding`).toBeDefined()
+    }
   })
 })
 

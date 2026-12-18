@@ -223,6 +223,9 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
     deleteSelectedFeatures,
     toggleSketchPlaneVisibility: () => { session.execute({ type: 'toggle_sketch_plane_visibility' }) },
     togglePlaneVisibility: () => { session.execute({ type: 'toggle_plane_visibility' }) },
+    // Camera-only and there is no camera here: the sweep sees it run and write
+    // nothing.
+    homeView: () => {},
     toggleSheetView: () => {
       const starts = (features() ?? []).filter(f => f.kind === 'sheet_metal_start')
       if (starts.length !== 1) {

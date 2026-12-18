@@ -102,8 +102,8 @@ they test without a viewport.
 
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
-`PART_COMMAND_SPECS` (the sketch/part editor, 68 specs),
-`ASSEMBLY_COMMAND_SPECS` (the assembly editor, 29 specs) and
+`PART_COMMAND_SPECS` (the sketch/part editor, 69 specs),
+`ASSEMBLY_COMMAND_SPECS` (the assembly editor, 31 specs) and
 `DRAWING_COMMAND_SPECS` (the drawing editor) are the single source of truth for
 which commands each editor registers. All are static data: every body reads its
 inputs from the `CommandContext` it is handed, so the table is enumerable
@@ -113,7 +113,10 @@ every editor table and resolve per active editor.
 Part specs read the page through `PartCommandContext`: `session` (undo/redo
 availability and created ids), `state()` (the live L2 editor state plus the
 sketch UI store), the page callbacks (`undo`, `redo`, `deleteSelectedFeatures`,
-the two visibility toggles, `addFeature`, `showMessage`). `addFeature` returns
+the two visibility toggles, `homeView`, `addFeature`, `showMessage`).
+`homeView` is the camera port behind `view_home`, the view cube's Home button
+and the `f` key: the page sends it back into the viewport handle's fit, and a
+headless context makes it a no-op. The assembly context carries the same port. `addFeature` returns
 the session Result, which is how `add_extrude`/`add_hole`/`add_transform`
 report created ids. `apply_offset` takes `{ distance }`; `openOffsetDialog()` is
 the toolbar's front end that collects the number and calls
@@ -267,7 +270,8 @@ Main page: uses `usePartDoc()`, builds a `PartCommandContext` around the session
 Every command in the closed `COMMAND_NAMES` union, generated from the two spec
 tables (`pages/registry/commandRows.ts`). `Undo` marks commands whose run may
 push an undo entry; `Editor` names which editor registers the spec (`any` for
-the three shared names). Regenerate with `npm run docs:commands`;
+the three shared names, and for `view_home`, which the part and assembly editors
+both register). Regenerate with `npm run docs:commands`;
 `commandDocs.test.ts` fails with a diff when this block is stale.
 
 <!-- command-table:start -->
@@ -300,7 +304,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `apply_concentric` | Apply Concentric | - | yes | sketch/part |
 | `apply_diameter` | Apply Diameter | - | yes | sketch/part |
 | `apply_equal_length` | Apply Equal | `e` | yes | sketch/part |
-| `apply_fixed` | Apply Fixed | `f` | yes | sketch/part |
+| `apply_fixed` | Apply Fixed | - | yes | sketch/part |
 | `apply_group` | Apply Group | `g` | yes | sketch/part |
 | `apply_horizontal` | Apply Horizontal | `h` | yes | sketch/part |
 | `apply_length` | Apply Length | - | yes | sketch/part |
@@ -379,6 +383,7 @@ the three shared names). Regenerate with `npm run docs:commands`;
 | `toggle_sketch_plane_visibility` | Toggle reference geometry | `y` | yes | sketch/part |
 | `undo` | Undo | `ctrl+z` | no | any |
 | `update_mate` | Update mate | - | yes | assembly |
+| `view_home` | Home view | `f` | no | any |
 
 <!-- command-table:end -->
 
@@ -396,11 +401,11 @@ the same cells.
 
 ## Keybindings
 
-Active core keys: `ctrl+z` (undo), `ctrl+shift+z`/`ctrl+y` (redo), `delete`/`backspace` (delete), `d` (dimension), `shift+m` (mirror), `q` (construction toggle), `y` (toggle reference geometry), `e` (add extrude, feature mode only), `p` (toggle plane visibility), `escape` (cancel).
+Active core keys: `ctrl+z` (undo), `ctrl+shift+z`/`ctrl+y` (redo), `delete`/`backspace` (delete), `d` (dimension), `shift+m` (mirror), `q` (construction toggle), `y` (toggle reference geometry), `e` (add extrude, feature mode only), `p` (toggle plane visibility), `f` (`view_home`, fit the model in view like the view cube's Home button, in every mode including a sketch edit), `escape` (cancel).
 
-Assembly editor keys (`ASSEMBLY_KEYBINDINGS`, active only while the assembly editor is): `ctrl+z`, `ctrl+shift+z`/`ctrl+y` (undo/redo), `delete`/`backspace` (delete the selected part or mate), and `escape` (`cancel_edit`, closes the open part or mate editor).
+Assembly editor keys (`ASSEMBLY_KEYBINDINGS`, active only while the assembly editor is): `ctrl+z`, `ctrl+shift+z`/`ctrl+y` (undo/redo), `delete`/`backspace` (delete the selected part or mate), `escape` (`cancel_edit`, closes the open part or mate editor), and `f` (`view_home`). The drawing editor binds `f` to `fit_sheet`, the same idea on a sheet.
 
-Constraint shortcuts: `h` (horizontal), `v` (vertical), `c` (coincident), `e` (equal length), `n` (normal), `t` (tangent), `m` (midpoint), `f` (fixed). Parallel is toolbar-only: `p` is owned by plane visibility. Inside sketch edit mode `e` is the equal-length constraint; `FEATURE_KEYMAP` restores add-extrude outside a sketch, so `e` is mode dependent.
+Constraint shortcuts: `h` (horizontal), `v` (vertical), `c` (coincident), `e` (equal length), `n` (normal), `t` (tangent), `m` (midpoint). Parallel is toolbar-only: `p` is owned by plane visibility. Fixed is toolbar-only too: `f` is Home. Inside sketch edit mode `e` is the equal-length constraint; `FEATURE_KEYMAP` restores add-extrude outside a sketch, so `e` is mode dependent.
 
 Entity shortcuts: `l` (line), `o` (circle), `a` (arc), `s` (spline), `j` (project).
 

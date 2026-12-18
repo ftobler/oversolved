@@ -7,7 +7,8 @@ import { DRAWING_COMMAND_SPECS } from '@/session/drawingCommandSpecs'
 // spec tables the editors register, so neither can advertise a command the app
 // does not run. Same drift-guard shape as keybindingRows.ts.
 
-/** Which editor(s) register the command; all three shared names are 'both'. */
+/** Which editor(s) register the command; the three shared names and view_home
+ *  (part and assembly) are 'both'. */
 export type CommandEditor = 'sketch/part' | 'assembly' | 'drawing' | 'assembly/drawing' | 'both'
 
 export interface CommandRow {
@@ -35,7 +36,7 @@ export function buildCommandRows(): CommandRow[] {
   for (const spec of ASSEMBLY_COMMAND_SPECS) {
     const existing = rows.get(spec.id)
     if (existing) {
-      // undo/redo/delete_selected are registered by both editors; the row
+      // undo/redo/delete_selected/view_home are registered by both editors; the row
       // names both rather than picking one editor's wording.
       rows.set(spec.id, { ...existing, editor: 'both', undoable: existing.undoable || spec.undoable })
       continue

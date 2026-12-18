@@ -1,12 +1,14 @@
 // The two corner buttons beside the view cube: Home and the page's View
 // options. They are one control (GizmoCornerButton), so the style is pinned
 // once, and each viewport's Home press is pinned to exactly one fit.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { useEffect } from 'react'
+import { createRef, useEffect } from 'react'
 import * as THREE from 'three'
-import Viewport from '@/components/Viewport'
-import AssemblyViewport from '@/components/Viewport/AssemblyViewport'
+import Viewport, { type ViewportHandle } from '@/components/Viewport'
+import AssemblyViewport, { type AssemblyViewportHandle } from '@/components/Viewport/AssemblyViewport'
+import { useEditorModeStore } from '@/stores/editorModeStore'
+import { installHomeCommand } from './homeCommand'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import { fitToContent } from '@/components/Viewport/cameraController'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -114,7 +116,23 @@ function moveCameraAway(zoom: number, position: [number, number, number]): void 
 
 const fitSpy = vi.mocked(fitToContent)
 
+// Home runs the view_home command, so each editor's table is installed with its
+// homeView port wired back into the mounted viewport, as the pages wire it.
+const partRef = createRef<ViewportHandle>()
+const assemblyRef = createRef<AssemblyViewportHandle>()
+let uninstall: (() => void)[] = []
+
+afterEach(() => {
+  for (const off of uninstall) off()
+  uninstall = []
+  useEditorModeStore.getState().setActiveEditor(null)
+})
+
 beforeEach(() => {
+  uninstall = [
+    installHomeCommand('part', () => partRef.current?.autoZoomToFit(true)),
+    installHomeCommand('assembly', () => assemblyRef.current?.homeView()),
+  ]
   vi.clearAllMocks()
   testScene.clear()
   testCamera.position.set(0, 0, 1000)
@@ -176,7 +194,8 @@ describe('GizmoCornerButton style', () => {
     const home = screen.getByRole('button', { name: 'Home' })
     const eye = screen.getByRole('button', { name: 'View options' })
 
-    expect(home.getAttribute('data-tip')).toBe('Home')
+    // The tip names the bound key, the accessible name stays the plain word.
+    expect(home.getAttribute('data-tip')).toBe('Home (F)')
     expect(eye.getAttribute('data-tip')).toBe('View options')
     expect(home.hasAttribute('title')).toBe(false)
     expect(eye.hasAttribute('title')).toBe(false)
@@ -184,9 +203,11 @@ describe('GizmoCornerButton style', () => {
 })
 
 describe('GizmoCornerButton in the part viewport', () => {
+  beforeEach(() => { useEditorModeStore.getState().setActiveEditor('part') })
+
   it('calls the fit once per Home click', () => {
     usePartEditorStore.setState({ parts: partWithVertices() })
-    render(<Viewport />)
+    render(<Viewport ref={partRef} />)
     const home = screen.getByRole('button', { name: 'Home' })
     moveCameraAway(1, [500, -300, 900])
     fitSpy.mockClear()
@@ -215,7 +236,7 @@ describe('GizmoCornerButton in the part viewport', () => {
 
   it('is keyboard operable: both take focus and Enter activates them', () => {
     usePartEditorStore.setState({ parts: partWithVertices() })
-    render(<Viewport viewOptions={<ViewOptionsButton />} />)
+    render(<Viewport ref={partRef} viewOptions={<ViewOptionsButton />} />)
     const home = screen.getByRole('button', { name: 'Home' })
     const eye = screen.getByRole('button', { name: 'View options' })
     fitSpy.mockClear()
@@ -249,9 +270,11 @@ describe('GizmoCornerButton in the part viewport', () => {
 })
 
 describe('GizmoCornerButton in the assembly viewport', () => {
+  beforeEach(() => { useEditorModeStore.getState().setActiveEditor('assembly') })
+
   it('calls the fit once per Home click', () => {
     useAssemblyStore.setState({ parts: partWithVertices() } as never)
-    render(<AssemblyViewport />)
+    render(<AssemblyViewport ref={assemblyRef} />)
     const home = screen.getByRole('button', { name: 'Home' })
     moveCameraAway(1, [2000, -1500, 900])
     fitSpy.mockClear()

@@ -13,6 +13,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
 import { useEditorState } from '@/hooks/useEditorState'
+import { executeCommand } from '@/hooks/commandRegistry'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { variableScopeAt } from '@/kernel/features/variable'
 import Part3D from '@/components/Geometry3D/Part3D'
@@ -1048,10 +1049,11 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       <div className="viewport-hud">
         <GizmoFrame
           viewOptions={viewOptions}
-          // The Home button is the only forced-fit control in the part editor:
-          // forced, so it reframes in either direction and also mid sketch
-          // edit, where the unforced load fit is held off.
-          onHome={() => autoZoomToFit(true)}
+          // The Home button and the `f` key are one path, the view_home
+          // command, which comes back to autoZoomToFit(true) through the
+          // handle: forced, so it reframes in either direction and also mid
+          // sketch edit, where the unforced load fit is held off.
+          onHome={() => executeCommand('view_home')}
         >
           <CubeGizmoCanvas
             canvasRef={canvasRef}

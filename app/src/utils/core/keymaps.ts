@@ -35,6 +35,9 @@ export const CORE_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'y',            command: 'toggle_sketch_plane_visibility', label: 'Toggle reference geometry', description: 'Hide or show all sketch, plane and helix features' },
   { key: 'e',            command: 'add_extrude',          label: 'Add Extrude',         description: 'Add a new extrude feature (feature mode only)' },
   { key: 'p',            command: 'toggle_plane_visibility', label: 'Toggle planes',    description: 'Hide or show all plane features' },
+  // Every mode, a sketch edit included: the Fixed constraint gave up `f` for it
+  // (user decision), and drawings bind the same key to the same idea, fit_sheet.
+  { key: 'f',            command: 'view_home',           label: 'Home view',           description: 'Fit the model in view, like the view cube\'s Home button' },
   { key: 'escape',       command: 'cancel_draw',         label: 'Cancel',              description: 'Cancel the entity being drawn, or release the tool when nothing is in progress' },
 ]
 
@@ -93,9 +96,10 @@ export const SKETCH_KEYMAP: Record<string, CommandName> =
 
 // Assembly keymap, the only table consulted while WorkspacePage says the assembly
 // editor is active. It ships the shared keys (undo/redo/delete, including their alt
-// bindings, plus Escape to cancel the open edit); no assembly-specific key is
-// invented here. Every shared key is listed so this table is the single source
-// of what the assembly editor does, rather than a fallthrough to KEYMAP.
+// bindings, plus Escape to cancel the open edit, plus `f` for Home as in the part
+// editor); no assembly-specific key is invented here. Every shared key is
+// listed so this table is the single source of what the assembly editor does,
+// rather than a fallthrough to KEYMAP.
 //
 // Policy: the app default IS the user's workflow default. Whenever a shortcut
 // is later requested, it is added here as the new default, and users remain free
@@ -107,6 +111,7 @@ export const ASSEMBLY_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'delete',       command: 'delete_selected', label: 'Delete',       description: 'Delete the selected part or mate' },
   { key: 'backspace',    command: 'delete_selected', label: 'Delete (alt)', description: 'Delete the selected part or mate' },
   { key: 'escape',       command: 'cancel_edit',     label: 'Cancel edit',  description: 'Close the open part or mate editor' },
+  { key: 'f',            command: 'view_home',       label: 'Home view',    description: 'Fit the assembly in view, like the view cube\'s Home button' },
 ]
 
 export const ASSEMBLY_KEYMAP: Record<string, CommandName> =

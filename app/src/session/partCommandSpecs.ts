@@ -132,6 +132,9 @@ export interface PartCommandContext {
   deleteSelectedFeatures(): CommandResult | void
   toggleSketchPlaneVisibility(): void
   togglePlaneVisibility(): void
+  // Fit the model in view, the view cube's Home. Camera-only: a context with no
+  // viewport (headless) has nothing to frame and does nothing.
+  homeView(): void
   // The flat view's one command: flip the sheet start the open feature or the
   // single selected tracked body names. A context with no sheet returns the
   // failure the registry shows instead of an ok that changed nothing.
@@ -372,6 +375,22 @@ const togglePlaneVisibilitySpec: PartCommandSpec = {
   enabled: () => true,
   run: ctx => {
     ctx.togglePlaneVisibility()
+    return okResult()
+  },
+}
+
+// The view cube's Home button and the `f` key are this one command. It moves
+// only the camera, so it records nothing and holds in every mode, a sketch
+// edit included.
+const viewHomeSpec: PartCommandSpec = {
+  id: 'view_home',
+  label: 'Home view',
+  shortcut: partShortcut('view_home'),
+  params: noParams(),
+  undoable: false,
+  enabled: () => true,
+  run: ctx => {
+    ctx.homeView()
     return okResult()
   },
 }
@@ -807,6 +826,7 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   deleteSelectedSpec,
   toggleSketchPlaneVisibilitySpec,
   togglePlaneVisibilitySpec,
+  viewHomeSpec,
   // The shared select/drag modes stay available outside a sketch; everything
   // below that arms a sketch tool or acts on sketch entities needs one.
   selectToolSpec,

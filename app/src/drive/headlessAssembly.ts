@@ -503,6 +503,8 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     cancelEdit: () => {},
     openInsertPart: () => {},
     openExport: () => {},
+    // No camera headlessly, so Home has nothing to frame.
+    homeView: () => {},
     // Deterministic: a headless insert_mate_* is refused before it reaches the
     // registry, so this only ever feeds the catalog's enabled verdict.
     mintMateId: () => {
