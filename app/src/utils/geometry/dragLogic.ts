@@ -185,9 +185,43 @@ export function suppressedCoincidentVertexIds(
   constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
   featureId: string,
 ): Set<string> {
+  const suppressed = new Set<string>()
+  for (const members of coincidentClusters(constraints, featureId).values()) {
+    for (const m of members.slice(1)) suppressed.add(m.id)
+  }
+  return suppressed
+}
+
+/** For each drawn cluster leader (keyed by its composite vertex id), the hover
+ *  keys (`entity:vertexKey`, the form `hoveredConstraintEntityIds` holds) of
+ *  the suppressed partners it stands in for. A hover naming a hidden partner
+ *  must light the one dot actually drawn at that point. A hidden sketch point
+ *  (key `xy`) is the whole entity, so a constraint naming it bare (`$P1`) is
+ *  listed too. */
+export function coincidentVertexStandIns(
+  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
+  featureId: string,
+): Map<string, string[]> {
+  const standIns = new Map<string, string[]>()
+  for (const [leader, members] of coincidentClusters(constraints, featureId)) {
+    standIns.set(leader, members.slice(1).flatMap(m => m.vertexKey === 'xy'
+      ? [`${m.entityId}:xy`, m.entityId]
+      : [`${m.entityId}:${m.vertexKey}`]))
+  }
+  return standIns
+}
+
+/** Coincident-bonded vertex clusters keyed by their leader's composite id, the
+ *  leader first in each member list. Only vertices a coincident row names
+ *  appear. */
+function coincidentClusters(
+  constraints: ReadonlyArray<{ kind?: string; a?: unknown; b?: unknown }>,
+  featureId: string,
+): Map<string, { id: string; entityId: string; vertexKey: string }[]> {
   // Union-find over composite ids; the root is kept as the smallest id so the
   // leader is stable regardless of constraint order.
   const parent = new Map<string, string>()
+  const refs = new Map<string, { entityId: string; vertexKey: string }>()
   const ensure = (x: string) => { if (!parent.has(x)) parent.set(x, x) }
   const find = (x: string): string => {
     let r = x
@@ -210,16 +244,19 @@ export function suppressedCoincidentVertexIds(
     const pa = parseLocalVertexRef(typeof c.a === 'string' ? c.a : null)
     const pb = parseLocalVertexRef(typeof c.b === 'string' ? c.b : null)
     if (!pa || !pb) continue
-    union(
-      compositeVertexId(featureId, pa.entityId, pa.vertexKey),
-      compositeVertexId(featureId, pb.entityId, pb.vertexKey),
-    )
+    const ia = compositeVertexId(featureId, pa.entityId, pa.vertexKey)
+    const ib = compositeVertexId(featureId, pb.entityId, pb.vertexKey)
+    refs.set(ia, pa)
+    refs.set(ib, pb)
+    union(ia, ib)
   }
-  const suppressed = new Set<string>()
+  const clusters = new Map<string, { id: string; entityId: string; vertexKey: string }[]>()
   for (const id of parent.keys()) {
-    if (find(id) !== id) suppressed.add(id)
+    const root = find(id)
+    if (!clusters.has(root)) clusters.set(root, [{ id: root, ...refs.get(root)! }])
+    if (id !== root) clusters.get(root)!.push({ id, ...refs.get(id)! })
   }
-  return suppressed
+  return clusters
 }
 
 /** Determine whether a pending drag should transition to active drag.

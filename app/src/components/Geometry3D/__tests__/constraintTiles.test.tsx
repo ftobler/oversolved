@@ -412,6 +412,25 @@ describe('a dropped constraint is a red, selectable tile', () => {
     expect(container.querySelector('.icon')).not.toBeNull()
   })
 
+  it('a dropped dimension tile lights every operand, as its label would', () => {
+    const twoLines: Sketch = {
+      l1: { start: [0, 0], end: [10, 0] } as Sketch[string],
+      l2: { start: [0, 5], end: [10, 5] } as Sketch[string],
+    }
+    const { container } = render(
+      <ConstraintOverlays
+        constraints={{}}
+        sketch={twoLines}
+        extent={10}
+        featureId="feat1"
+        droppedConstraints={[{ id: 'd_dead', kind: 'line_distance', reason: 'stale reference' }]}
+        authoredConstraints={[{ id: 'd_dead', kind: 'line_distance', a: '$l1', b: '$l2', value: 5 }]}
+      />
+    )
+    fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
+    expect(useSketchEditorStore.getState().hoveredConstraintEntityIds).toEqual(new Set(['l1', 'l2']))
+  })
+
   it('draws no tile for a dropped id the document no longer holds', () => {
     const { container } = render(
       <ConstraintOverlays

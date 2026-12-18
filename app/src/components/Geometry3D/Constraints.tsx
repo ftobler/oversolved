@@ -11,6 +11,7 @@ import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColo
 import { findEntitiesAtPoint } from '@/utils/geometry/drawGeometry'
 import { constraintTileLabel, CONSTRAINT_BY_KIND } from '@/registry/constraintRegistry'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
+import { constraintHighlightIds } from '@/utils/geometry/constraintHighlightIds'
 import { extremeDimensionArcName, extremeDimensionNoun, extremeDimensionWarning, ignoredConstraintWarning } from '@/utils/constraintProblems'
 import { useLongPress } from '@/hooks/useLongPress'
 import { domHandleProps } from '@/picking'
@@ -179,21 +180,18 @@ function droppedConstraintTiles(
     const defKind = CONSTRAINT_BY_KIND.get(entry.kind)?.renderKind ?? ''
     const url = getIconUrl(renderKind) ?? getIconUrl(defKind) ?? getIconUrl('symbol_unknown')
     if (!url) continue
-    const memberIds = [
-      ...('entities' in render ? render.entities ?? [] : []),
-      ...('points' in render ? render.points ?? [] : []),
-    ]
-    const highlighted = memberIds.length > 0
-      ? memberIds
-      : 'entity' in render && typeof render.entity === 'string'
-        ? [render.entity]
-        : findEntitiesAtPoint(sketch, at)
+    // The same hover rule as a live tile or dimension label of this row, so a
+    // dropped dimension lights the operands its label would have lit.
+    const owner = 'entity' in render && typeof render.entity === 'string' ? render.entity : ''
+    // A row with no operand left anchors at the origin and answers to whatever
+    // sits there.
+    const highlighted = constraintHighlightIds(render.kind === 'unknown' ? { at } : render, sketch, owner)
     tiles.push({
       id: entry.id,
       at,
       url,
       title: ignoredConstraintWarning(entry.id, entry.kind, entry.reason, { constraints: authored }),
-      highlightIds: highlighted.length > 0 ? highlighted : [],
+      highlightIds: highlighted.filter(id => id !== ''),
     })
   }
   return tiles
@@ -263,21 +261,9 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       const atKey = `${Math.round(at[0] * 1000)}_${Math.round(at[1] * 1000)}`
       if (!atGroups.has(atKey)) atGroups.set(atKey, { at, icons: [] })
 
-      // Determine which ids to highlight on hover:
-      //   - vertex-targeted constraint (e.g. fixed on $line1start): highlight just that vertex
-      //   - multi-entity constraint: highlight all involved entities
-      //   - proximity fallback: entities sharing the `at` point
-      //   - last resort: the owning entity
-      let highlightIds: string[]
-      if (r.point != null) {
-        // Vertex-targeted (e.g. fixed on a specific endpoint), use "entityId:vertexKey" format
-        highlightIds = [`${eid}:${r.point}`]
-      } else if (r.points?.length || r.entities?.length) {
-        highlightIds = [...(r.entities ?? []), ...(r.points ?? [])]
-      } else {
-        const atEntities = findEntitiesAtPoint(sketch, at)
-        highlightIds = atEntities.length > 0 ? atEntities : [eid]
-      }
+      // The tile's anchor may be the bounds fallback rather than the render's
+      // own `at`, so the proximity rule reads the anchor actually drawn.
+      const highlightIds = constraintHighlightIds({ ...r, at }, sketch, eid)
       // A group's whole members and point members are already split by the
       // render, so the counts cannot miscount an entity id containing `:`.
       // An at-extreme tile's title is the full sentence rather than a name
@@ -312,8 +298,11 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
       // The solve verdicts ride the interaction block so the dimension label
       // can paint itself: culprit deep red, redundant dimmed amber, at-extreme
       // blue with the sentence as its tooltip.
+      // `entityId` stays the pick and drag owner; the hover lights every
+      // operand through the same rule the tiles use.
       const el = renderDimension(cid, r, dimOffset, {
         featureId, entityId: eid,
+        highlightIds: constraintHighlightIds(r, sketch, eid),
         ...(c.superfluous && authoredById.get(cid)?.hold !== true && c.held !== true
           ? { redundant: true } : {}),
         ...(c.culprit ? { culprit: true } : {}),

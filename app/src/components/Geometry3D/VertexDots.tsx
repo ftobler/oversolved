@@ -29,19 +29,32 @@ export function VertexHighlight({ x, y, px, color }: { x: number; y: number; px:
  *
  *  As of 267.5 the ID buffer dispatcher handles all picking; this component
  *  is visual-only, no R3F event props. */
-export function VertexDot({ x, y, px, baseColor, featureId, entityId, vertexKey, isEditing, suppressedVertexIds }: {
+export function VertexDot({ x, y, px, baseColor, featureId, entityId, vertexKey, isEditing, suppressedVertexIds, vertexStandIns }: {
   x: number; y: number; px: number; baseColor: string
   featureId?: string; entityId?: string; vertexKey?: string
   isEditing?: boolean
   // Composite ids hidden because a coincident-bonded leader already draws this
   // point. Pick registration suppresses the same ids so render and pick agree.
   suppressedVertexIds?: Set<string>
+  // Per leader composite id, the hover keys of the hidden partners it draws
+  // for. A constraint hover naming a hidden partner lights this dot instead.
+  vertexStandIns?: ReadonlyMap<string, readonly string[]>
 }) {
   const vertId = featureId && entityId && vertexKey ? `vertex:${featureId}:${entityId}:${vertexKey}` : undefined
+  const standIns = vertId ? vertexStandIns?.get(vertId) : undefined
 
-  const constraintHovered = useSketchEditorStore(s =>
-    entityId && vertexKey ? s.hoveredConstraintEntityIds.has(`${entityId}:${vertexKey}`) : false
-  )
+  // The dot answers to its own `entity:vertexKey`, to every hidden partner it
+  // stands in for, and, for a sketch point (key `xy`), to its bare entity id:
+  // a point entity's whole body is this dot, so a constraint naming the point
+  // as a whole entity lights it here.
+  const constraintHovered = useSketchEditorStore(s => {
+    if (!entityId || !vertexKey) return false
+    const ids = s.hoveredConstraintEntityIds
+    if (ids.size === 0) return false
+    if (ids.has(`${entityId}:${vertexKey}`)) return true
+    if (vertexKey === 'xy' && ids.has(entityId)) return true
+    return standIns?.some(key => ids.has(key)) ?? false
+  })
   const hoveredVertexId = useSketchEditorStore(s => s.hoveredVertexId)
   const selected = useSketchEditorStore(s => vertId ? s.normalSelection.has(vertId) : false)
 

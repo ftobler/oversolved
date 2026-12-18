@@ -12,7 +12,7 @@ import { AngleDimension } from './Angle'
  *  the sentence the label shows while hovered. */
 export type DimInteractionBase = Pick<
   DimInteraction,
-  'featureId' | 'entityId' | 'redundant' | 'culprit' | 'atExtreme' | 'atExtremeTitle' | 'driven'
+  'featureId' | 'entityId' | 'highlightIds' | 'redundant' | 'culprit' | 'atExtreme' | 'atExtremeTitle' | 'driven'
 >
 
 function interactionFor(base: DimInteractionBase | undefined, cid: string, promptLabel: string): DimInteraction | undefined {

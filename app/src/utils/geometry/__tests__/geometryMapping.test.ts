@@ -174,19 +174,19 @@ describe('computeConstraintRender - radius / diameter exact extent', () => {
 
   it('radius on a circle measures center to the +x rim', () => {
     const r = computeConstraintRender({ id: 'R', kind: 'radius', target: '$C', value: 3 }, sketch) as DimRadiusRender
-    expect(r).toEqual({ kind: 'dim_radius', p1: [1, 2], p2: [4, 2], value: 3, entity: 'C' })
+    expect(r).toEqual({ kind: 'dim_radius', p1: [1, 2], p2: [4, 2], value: 3, entity: 'C', entities: ['C'], points: [] })
   })
 
   it('radius on an arc measures center to its start point', () => {
     const r = computeConstraintRender({ id: 'R', kind: 'radius', target: '$A', value: 3 }, sketch) as DimRadiusRender
-    expect(r).toEqual({ kind: 'dim_radius', p1: [5, 5], p2: [8, 5], value: 3, entity: 'A' })
+    expect(r).toEqual({ kind: 'dim_radius', p1: [5, 5], p2: [8, 5], value: 3, entity: 'A', entities: ['A'], points: [] })
   })
 
   it('diameter spans the full width through the center for a circle and an arc', () => {
     const circle = computeConstraintRender({ id: 'D', kind: 'diameter', target: '$C', value: 6 }, sketch) as DimDiameterRender
-    expect(circle).toEqual({ kind: 'dim_diameter', p1: [-2, 2], p2: [4, 2], value: 6, entity: 'C' })
+    expect(circle).toEqual({ kind: 'dim_diameter', p1: [-2, 2], p2: [4, 2], value: 6, entity: 'C', entities: ['C'], points: [] })
     const arc = computeConstraintRender({ id: 'D', kind: 'diameter', target: '$A', value: 6 }, sketch) as DimDiameterRender
-    expect(arc).toEqual({ kind: 'dim_diameter', p1: [2, 5], p2: [8, 5], value: 6, entity: 'A' })
+    expect(arc).toEqual({ kind: 'dim_diameter', p1: [2, 5], p2: [8, 5], value: 6, entity: 'A', entities: ['A'], points: [] })
   })
 
   it('radius and diameter with a missing target are unknown', () => {
@@ -229,10 +229,12 @@ describe('computeConstraintRender - linear normal', () => {
     const r = computeConstraintRender({ id: 'L', kind: 'length', target: '$L', value: 5 }, sketch) as DimLinearRender
     expect(r).toEqual({
       kind: 'dim_linear', p1: [0, 0], p2: [3, 4], value: 5, normal: [-4 / 5, 3 / 5], entity: 'L',
+      entities: ['L'], points: [],
     })
     const degenerate = computeConstraintRender({ id: 'L', kind: 'length', target: '$D' }, sketch) as DimLinearRender
     expect(degenerate).toEqual({
       kind: 'dim_linear', p1: [2, 2], p2: [2, 2], value: 0, normal: [0, 1], entity: 'D',
+      entities: ['D'], points: [],
     })
   })
 
@@ -240,6 +242,7 @@ describe('computeConstraintRender - linear normal', () => {
     const r = computeConstraintRender({ id: 'D', kind: 'point_distance', a: '$P1', b: '$P2', value: 5 }, sketch) as DimLinearRender
     expect(r).toEqual({
       kind: 'dim_linear', dimKind: 'point_distance', p1: [0, 0], p2: [3, 4], value: 5, normal: [-4 / 5, 3 / 5], entity: 'P1',
+      entities: ['P1', 'P2'], points: [],
     })
     const coincident = computeConstraintRender({ id: 'D', kind: 'point_distance', a: '$SAME', b: '$SAME2' }, sketch) as DimLinearRender
     expect(coincident.normal).toEqual([0, 1])
@@ -258,7 +261,7 @@ describe('computeConstraintRender - point_distance_x / y projection', () => {
       kind: 'dim_linear',
       dimKind: 'point_distance_x',
       p1: [1, 5], p2: [5, 5],
-      value: 7, normal: [0, 1], entity: 'P1',
+      value: 7, normal: [0, 1], entity: 'P1', entities: ['P1', 'P2'], points: [],
       ext1_line: [-99, 2, 101, 2],
       ext2_line: [-95, 8, 105, 8],
     })
@@ -270,7 +273,7 @@ describe('computeConstraintRender - point_distance_x / y projection', () => {
       kind: 'dim_linear',
       dimKind: 'point_distance_y',
       p1: [3, 2], p2: [3, 8],
-      value: 4, normal: [1, 0], entity: 'P1',
+      value: 4, normal: [1, 0], entity: 'P1', entities: ['P1', 'P2'], points: [],
       ext1_line: [1, -98, 1, 102],
       ext2_line: [5, -92, 5, 108],
     })

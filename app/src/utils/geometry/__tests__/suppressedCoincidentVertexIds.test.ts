@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { suppressedCoincidentVertexIds } from '@/utils/geometry/dragLogic'
+import { coincidentVertexStandIns, suppressedCoincidentVertexIds } from '@/utils/geometry/dragLogic'
 
 describe('suppressedCoincidentVertexIds', () => {
   const fid = 'feat1'
@@ -55,5 +55,37 @@ describe('suppressedCoincidentVertexIds', () => {
     expect(s.has('vertex:feat1:lineB:start')).toBe(true)
     expect(s.has('vertex:feat1:lineD:start')).toBe(true)
     expect(s.size).toBe(2)
+  })
+})
+
+describe('coincidentVertexStandIns', () => {
+  const fid = 'feat1'
+
+  it('maps each drawn leader to the hover keys of the partners it hides', () => {
+    const constraints = [
+      { kind: 'coincident', a: '$lineBstart', b: '$lineAend' },
+      { kind: 'coincident', a: '$lineBstart', b: '$lineCcenter' },
+      { kind: 'coincident', a: '$lineXend', b: '$lineYstart' },
+    ]
+    const standIns = coincidentVertexStandIns(constraints, fid)
+    expect([...standIns.keys()].sort()).toEqual(['vertex:feat1:lineA:end', 'vertex:feat1:lineX:end'])
+    expect([...standIns.get('vertex:feat1:lineA:end')!].sort()).toEqual(['lineB:start', 'lineC:center'])
+    expect(standIns.get('vertex:feat1:lineX:end')).toEqual(['lineY:start'])
+  })
+
+  it('a hidden sketch point is listed by its bare id too, as a whole-entity operand names it', () => {
+    const standIns = coincidentVertexStandIns([{ kind: 'coincident', a: '$pointBxy', b: '$lineAstart' }], fid)
+    expect(standIns.get('vertex:feat1:lineA:start')).toEqual(['pointB:xy', 'pointB'])
+  })
+
+  it('agrees with the suppressed set: every hidden partner has exactly one leader', () => {
+    const constraints = [
+      { kind: 'coincident', a: '$lineAend', b: '$lineBstart' },
+      { kind: 'coincident', a: '$lineCend', b: '$lineBstart' },
+    ]
+    const hidden = [...suppressedCoincidentVertexIds(constraints, fid)]
+      .map(id => id.split(':').slice(2).join(':')).sort()
+    const covered = [...coincidentVertexStandIns(constraints, fid).values()].flat().sort()
+    expect(covered).toEqual(hidden)
   })
 })

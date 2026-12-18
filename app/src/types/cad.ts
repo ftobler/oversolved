@@ -609,7 +609,15 @@ export interface SymbolRender {
   points?: string[]
 }
 
-export interface DimLinearRender {
+/** Every operand a dimension constrains, in the forms hover lights: a whole
+ *  entity as its id, a point operand as `entity:vertexKey`. `entity` stays the
+ *  single pick and drag owner. */
+export interface DimOperands {
+  entities?: string[]
+  points?: string[]
+}
+
+export interface DimLinearRender extends DimOperands {
   kind: 'dim_linear'
   p1: Point
   p2: Point
@@ -631,7 +639,7 @@ export interface DimLinearRender {
   ext2_line?: [number, number, number, number]
 }
 
-export interface DimRadiusRender {
+export interface DimRadiusRender extends DimOperands {
   kind: 'dim_radius'
   p1: Point  // center
   p2: Point  // edge point
@@ -641,7 +649,7 @@ export interface DimRadiusRender {
   pos?: Point
 }
 
-export interface DimDiameterRender {
+export interface DimDiameterRender extends DimOperands {
   kind: 'dim_diameter'
   p1: Point
   p2: Point
@@ -651,7 +659,7 @@ export interface DimDiameterRender {
   pos?: Point
 }
 
-export interface DimAngleRender {
+export interface DimAngleRender extends DimOperands {
   kind: 'dim_angle'
   // Line A start. Direction da = p2 − p1.
   p1: Point

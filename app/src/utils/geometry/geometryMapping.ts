@@ -211,6 +211,23 @@ function entityIds(...refs: ResolvedRef[]): string[] {
   return refs.map(r => r?.entity).filter((e): e is string => !!e && e !== ORIGIN_REF)
 }
 
+/** A dimension's operands in the two hover forms the highlight readers key on:
+ *  a whole-entity operand (a line, a circle) as its entity id, a point operand
+ *  (an endpoint, a centre) as `entity:vertexKey`. A point operand lights its
+ *  vertex dot only, never the line that owns it. The origin is not a map
+ *  member and is dropped, as `entityIds` drops it. */
+function operandMembers(...refs: ResolvedRef[]): { entities: string[]; points: string[] } {
+  const entities: string[] = []
+  const points: string[] = []
+  for (const ref of refs) {
+    if (!ref?.entity || ref.entity === ORIGIN_REF) continue
+    const member = ref.point ? `${ref.entity}:${ref.point}` : ref.entity
+    const list = ref.point ? points : entities
+    if (!list.includes(member)) list.push(member)
+  }
+  return { entities, points }
+}
+
 /** The vertex key of an entity kind's first point, the point a group's
  *  translation is measured from. `undefined` lets `geomPoint` use the kind's
  *  default (a line's start, a point's xy). */
@@ -284,6 +301,7 @@ function pointDistanceAxisRender(
     value: resolved.value || 0,
     normal: isX ? [0, 1] : [1, 0],
     entity: eid,
+    ...operandMembers(resolved.a, resolved.b),
     ext1_line: isX ? [pa[0] - 100, pa[1], pa[0] + 100, pa[1]] : [pa[0], pa[1] - 100, pa[0], pa[1] + 100],
     ext2_line: isX ? [pb[0] - 100, pb[1], pb[0] + 100, pb[1]] : [pb[0], pb[1] - 100, pb[0], pb[1] + 100],
     ...(resolved.pos && { pos: resolved.pos }),
@@ -401,6 +419,8 @@ function computeConstraintRenderCore(
       value: resolved.value || 0,
       normal,
       entity: eid,
+      entities: [eid],
+      points: [],
       ...(resolved.pos && { pos: resolved.pos }),
     }
   }
@@ -421,6 +441,8 @@ function computeConstraintRenderCore(
       p2: edge,
       value: resolved.value || 0,
       entity: eid,
+      entities: [eid],
+      points: [],
       ...(resolved.pos && { pos: resolved.pos }),
     }
   }
@@ -447,6 +469,8 @@ function computeConstraintRenderCore(
         normal: isX ? [0, 1] : [1, 0],
         value: resolved.value || 0,
         entity: eid,
+        entities: [eid],
+        points: [],
         ...(resolved.pos && { pos: resolved.pos }),
       }
     }
@@ -456,6 +480,8 @@ function computeConstraintRenderCore(
       p2: [cx + r, cy] as [number, number],
       value: resolved.value || 0,
       entity: eid,
+      entities: [eid],
+      points: [],
       ...(resolved.pos && { pos: resolved.pos }),
     }
   }
@@ -536,6 +562,7 @@ function computeConstraintRenderCore(
         value: Math.abs(t),
         normal,
         entity: eid,
+        ...operandMembers(resolved.a, resolved.b),
         ...(resolved.pos && { pos: resolved.pos }),
       }
     }
@@ -547,6 +574,7 @@ function computeConstraintRenderCore(
       p4: eb.end,
       value: resolved.value || 0,
       entity: eid,
+      ...operandMembers(resolved.a, resolved.b),
       ...(resolved.pos && { pos: resolved.pos }),
     }
   }
@@ -591,6 +619,7 @@ function computeConstraintRenderCore(
       value: resolved.value || 0,
       normal,
       entity: eid,
+      ...operandMembers(resolved.a, resolved.b),
       ...(resolved.pos && { pos: resolved.pos }),
     }
   }
@@ -651,6 +680,7 @@ function computeConstraintRenderCore(
       value: resolved.value || 0,
       normal,
       entity: eid,
+      ...operandMembers(lineRef, otherRef),
       ext1_line: ext1Line,
       ...(ext2Line && { ext2_line: ext2Line }),
       ...(resolved.pos && { pos: resolved.pos }),
@@ -679,6 +709,7 @@ function computeConstraintRenderCore(
       value: resolved.value ?? Math.abs(ea.radius - eb.radius),
       normal: [0, 1],
       entity: eid,
+      ...operandMembers(resolved.a, resolved.b),
       ...(resolved.pos && { pos: resolved.pos }),
     }
   }
