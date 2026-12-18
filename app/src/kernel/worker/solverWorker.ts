@@ -220,7 +220,7 @@ type FlatMeshEngine = typeof flatMeshLocally
  * Answer one flat-view request from the solve the Worker still holds. The flat
  * body is built lazily here, never during the build (spine, K7); a refusal is
  * the worker's ordinary error arm, so the main thread keeps the folded body and
- * the status card can show why.
+ * the sheet card can show why.
  */
 export async function handleFlatMeshRequest(
   req: FlatMeshRequest,

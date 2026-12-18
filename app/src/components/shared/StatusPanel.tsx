@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import type { StatusMark } from '@/utils/core/statusMark'
 import { StatusMessage } from '@/components/shared/StatusMessage'
 import { Icon } from '@/components/shared/Icon'
@@ -24,29 +23,21 @@ const LEVEL_ICONS = {
  * card's role comes from the StatusMessage inside it. Field refusals keep their
  * plain line under the offending control and never reach this card.
  *
- * `summary` is a data section beside the mark (the tracked sheet's model). It
- * can stand alone on a healthy solve, so the card renders whenever either part
- * has something to say.
+ * The card is only the mark: a feature with no mark draws no card, and the
+ * sheet's model facts live in their own sheet card, not inside this warning.
  */
-export function StatusPanel({
-  mark, summary,
-}: {
+export function StatusPanel({ mark }: {
   mark: Pick<StatusMark, 'level' | 'message' | 'summary'>
-  summary?: ReactNode
 }) {
-  const hasMark = mark.level !== null
-  if (!hasMark && summary === undefined) return null
+  if (mark.level === null) return null
   return (
-    <div className={`glass-panel feature-status-panel${hasMark ? ` feature-status-panel--${mark.level}` : ''}`}>
-      {mark.level !== null && (
-        <Icon
-          className={`feature-status-icon feature-status-icon--${mark.level}`}
-          src={LEVEL_ICONS[mark.level]}
-        />
-      )}
+    <div className={`glass-panel feature-status-panel feature-status-panel--${mark.level}`}>
+      <Icon
+        className={`feature-status-icon feature-status-icon--${mark.level}`}
+        src={LEVEL_ICONS[mark.level]}
+      />
       <div className="feature-status-content">
-        {hasMark && <StatusMessage mark={mark} />}
-        {summary}
+        <StatusMessage mark={mark} />
       </div>
     </div>
   )

@@ -142,7 +142,7 @@ export function useSolver(
   // duration. Frame memory is reset only when its feature leaves the document.
   const [sketchFrames, setSketchFrames] = useState<Record<string, RememberedSketchFrame>>({})
   // The build reply's per-tracked-body sheet state. Runtime only, surfaced for
-  // the status card; never part of a body result or the mesh-reuse stamp.
+  // the sheet card; never part of a body result or the mesh-reuse stamp.
   const [sheets, setSheets] = useState<Record<string, SheetResult>>({})
   // Single state atom for the dual-world invariant: the part geometry in normal
   // mode, the pair (parts + pickParts) during feature editing, and that same

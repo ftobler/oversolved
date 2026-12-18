@@ -10,9 +10,7 @@ import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
-import { SheetSummarySection } from '@/components/shared/SheetSummarySection'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
-import { lengthUnitOf } from '@/utils/lengthUnit'
 import { canRenameFeature } from '@/pages/buildContextMenu'
 import { featureDisplayName } from '@/utils/core/displayNames'
 import '@/components/layout/Glass.css'
@@ -42,8 +40,6 @@ export function FeatureEditPanel() {
   const partLabels = usePartEditorStore(s => s.partLabels)
   const solveResults = usePartEditorStore(s => s.solveResults)
   const parts = usePartEditorStore(s => s.parts)
-  const sheets = usePartEditorStore(s => s.sheets)
-  const flatRefusals = usePartEditorStore(s => s.flatRefusals)
   const { onEditCommit, onEditCancel, onMutation, onMutationBatch, onRequestRename } = usePartEditorCallbacks()
 
   // The same exit-press handlers the tree row runs: the press owns the focused
@@ -79,21 +75,6 @@ export function FeatureEditPanel() {
     : undefined
   const hidesIncompleteCard = solvedStatus === NEEDS_PICK_STATUS
   const cardMark = hidesIncompleteCard ? NO_MARK : mark
-  // The sheet this open feature backs: the Convert row owns the start, and a
-  // downstream feature names its body in its own solve result. Either way the
-  // summary comes from the build response's sheets map, not a re-recognition.
-  const solvedPartId = typeof solved === 'object' && solved !== null
-    ? (solved as { body_id?: unknown }).body_id
-    : undefined
-  const sheet = Object.values(sheets).find(entry => entry.start === feature.id)
-    ?? (typeof solvedPartId === 'string' ? sheets[solvedPartId] : undefined)
-  const cardSummary = hidesIncompleteCard || sheet === undefined ? undefined : (
-    <SheetSummarySection
-      sheet={sheet}
-      lengthUnit={lengthUnitOf(doc?.length_unit)}
-      refusal={flatRefusals[sheet.body]}
-    />
-  )
   // The card names the row the same way the tree does. Rename still starts from
   // the authored label when there is one, so committing it does not fold the
   // kind prefix into the label; an unlabeled row starts from its ordinal name
@@ -152,7 +133,7 @@ export function FeatureEditPanel() {
           />
         </div>
       </div>
-      <StatusPanel mark={cardMark} summary={cardSummary} />
+      <StatusPanel mark={cardMark} />
     </>
   )
 }

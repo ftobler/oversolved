@@ -80,42 +80,46 @@ export function RipsFieldWidget({
     options: [{ value: 'round', label: 'Round' }, { value: 'square', label: 'Square' }],
   }
 
+  // The rip targets are a stacked row; gap and relief follow as sibling rows so
+  // they keep the editor's label column like every field above.
   return (
-    <div className="feature-field-row feature-field-row--stacked">
-      <div className="feature-field-label-row">
-        <span className="feature-field-label">{field.label}</span>
-        {targets.length >= 2 && (
-          <button className="feature-pick-clear" onClick={() => batch([], targets.map((_, i) => i))} title="Clear all">
-            <Icon src={cancelIcon} />
-          </button>
+    <>
+      <div className="feature-field-row feature-field-row--stacked">
+        <div className="feature-field-label-row">
+          <span className="feature-field-label">{field.label}</span>
+          {targets.length >= 2 && (
+            <button className="feature-pick-clear" onClick={() => batch([], targets.map((_, i) => i))} title="Clear all">
+              <Icon src={cancelIcon} />
+            </button>
+          )}
+        </div>
+        <PickChip
+          values={targets}
+          isPicking={pickState.isPicking}
+          onActivate={pickState.toggle}
+          onRemove={(index) => {
+            batch([], [index])
+            pickState.activate()
+          }}
+          emptyText="(pick the bend face to rip)"
+          features={features}
+        />
+        {suggested.length > 0 && (
+          <div className="feature-field-hint">
+            Suggested by the closed loop:{' '}
+            {suggested.map((query, i) => (
+              <button
+                key={query}
+                className="feature-pick-clear"
+                title={query}
+                onClick={() => batch([query], [])}
+              >
+                Rip target {i + 1}
+              </button>
+            ))}
+          </div>
         )}
       </div>
-      <PickChip
-        values={targets}
-        isPicking={pickState.isPicking}
-        onActivate={pickState.toggle}
-        onRemove={(index) => {
-          batch([], [index])
-          pickState.activate()
-        }}
-        emptyText="(pick the bend face to rip)"
-        features={features}
-      />
-      {suggested.length > 0 && (
-        <div className="feature-field-hint">
-          Suggested by the closed loop:{' '}
-          {suggested.map((query, i) => (
-            <button
-              key={query}
-              className="feature-pick-clear"
-              title={query}
-              onClick={() => batch([query], [])}
-            >
-              Rip target {i + 1}
-            </button>
-          ))}
-        </div>
-      )}
       <NumberFieldWidget
         field={gapField}
         value={rips.gap as string | number | undefined}
@@ -136,6 +140,6 @@ export function RipsFieldWidget({
         }}
         mutationType={mutationType}
       />
-    </div>
+    </>
   )
 }
