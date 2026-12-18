@@ -134,6 +134,270 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Radius and K-factor left empty use the deduced values.',
     ],
   },
+  extrude: {
+    label: 'extrude',
+    category: 'part',
+    summary: 'Extrudes a sketch profile or flat face along a direction, adding, cutting or creating a new part.',
+    steps: [
+      'Pick one or more profiles from sketch areas or flat part faces.',
+      'Choose Termination: Blind takes Distance, Up to stops at a picked plane, point or face, Up to next stops at the next face, Through all cuts through everything.',
+      'Choose Operation: Add fuses into the merge target, Cut removes from it, New makes a new part.',
+      'Optionally add Taper or Twist on a one-sided blind extrude, or Offset and Emboss on an up-to termination.',
+    ],
+    notes: [
+      'Emboss builds only the slab between the stop surface and its offset.',
+      'Symmetric splits Distance both ways and hides Taper and Twist.',
+      'Merge Target is shown for Add and Cut; it defaults to all parts.',
+      'Up to takes a plane, point or face; Up to next and Through all need no target pick.',
+    ],
+  },
+  revolve: {
+    label: 'revolve',
+    category: 'part',
+    summary: 'Revolves a sketch profile about an axis by an angle, adding, cutting or creating a new part.',
+    steps: [
+      'Pick one or more profiles from sketch areas or flat part faces.',
+      'Pick the Axis (an edge, face or plane) and set Angle.',
+      'Choose Direction: Normal, Reverse or Symmetric.',
+      'Choose Operation and, for Add or Cut, a Merge Target.',
+    ],
+    notes: [
+      'An axis is required; there is no default world axis.',
+      'A plane is an axis too: its normal through its origin.',
+      'Direction Reverse turns the sweep the other way.',
+    ],
+  },
+  sweep: {
+    label: 'sweep',
+    category: 'part',
+    summary: 'Sweeps a sketch profile along a path, optionally blending between multiple sections.',
+    steps: [
+      'Pick one or more Path curves.',
+      'Pick one or more Profile sketch areas.',
+      'Choose Corners Mitre or Round, Operation, and a Merge Target for Add or Cut.',
+      'Enable Sections to use each outer loop as a section the path pierces.',
+    ],
+    notes: [
+      'The profile must be a sketch area; part faces and edges are refused here.',
+      'Path and Profile are picked one curve or area at a time.',
+      'Sections blends between same-plane outer loops; without it a same-plane multi-profile sweep keeps its old body.',
+    ],
+  },
+  fillet: {
+    label: 'fillet',
+    category: 'part',
+    summary: 'Rounds the picked edges with a constant radius.',
+    steps: [
+      'Pick one or more named edges; a face pick expands to its edges.',
+      'Set the Radius.',
+    ],
+    notes: [
+      'A picked edge rounds its whole tangent chain.',
+      'An edge without a named query is refused; pick the named edge or a face.',
+      'Edges the kernel cannot blend stay listed and are marked on the feature.',
+      'The radius must be positive.',
+    ],
+  },
+  chamfer: {
+    label: 'chamfer',
+    category: 'part',
+    summary: 'Bevels the picked edges with a distance, two distances or an angle and distance.',
+    steps: [
+      'Pick one or more named edges; a face pick expands to its edges.',
+      'Choose Kind: Distance, Two distances or Angle + Distance.',
+      'Set the Distance and the second distance or angle the kind asks for.',
+      'Toggle Reverse to swap the measuring face on the asymmetric kinds.',
+    ],
+    notes: [
+      'A plain Distance chamfer is symmetric, so Reverse stays hidden there.',
+      'Reverse swaps which face measures Distance on Two distances and Angle + Distance.',
+      'An edge without a named query is refused; pick the named edge or a face.',
+    ],
+  },
+  shell: {
+    label: 'shell',
+    category: 'part',
+    summary: 'Hollows a part to a thickness, optionally leaving picked faces open.',
+    steps: [
+      'Pick Open Faces to remove from the hollow shell, or leave the list empty and pick the Part instead.',
+      'Set the Thickness and Direction Inward or Outward.',
+      'Choose Corners Sharp or Round.',
+    ],
+    notes: [
+      'A face pick names the part for a closed hollow, so the Part row appears only while Open Faces is empty.',
+      'Thickness must be positive.',
+      'Round corners fit arcs where the geometry allows them.',
+    ],
+  },
+  move_face: {
+    label: 'move face',
+    category: 'part',
+    summary: 'Moves analytic faces along their own normal, adding or removing material.',
+    steps: [
+      'Pick one or more faces (plane, cylinder, cone, sphere or torus).',
+      'Set the signed Distance: positive adds material, negative removes it.',
+    ],
+    notes: [
+      'Only analytic faces move; a freeform face is refused.',
+      'Zero distance is a no-op.',
+      'Adjacent faces rebuild to close the body; a face the kernel refuses is reported, not dropped.',
+    ],
+  },
+  delete_face: {
+    label: 'delete face',
+    category: 'part',
+    summary: 'Removes picked faces and heals the gap, like a defeature.',
+    steps: [
+      'Pick one or more faces to remove.',
+      'Review the solve; faces it cannot heal are reported on the feature.',
+    ],
+    notes: [
+      'Any face is accepted at the chip; the kernel refuses faces it cannot heal and lists them.',
+      'Edges, vertices and whole parts are refused at the chip.',
+      'Healing rebuilds the surrounding faces to close the gap.',
+    ],
+  },
+  boolean: {
+    label: 'boolean',
+    category: 'part',
+    summary: 'Combines parts with union, subtract or intersect; the target is kept and the tools are the other operands.',
+    steps: [
+      'Choose Operation: Union, Subtract or Intersect.',
+      'Pick the Target part.',
+      'Pick one or more Tools parts.',
+      'For Subtract, optionally set Clearance and Keep tools.',
+    ],
+    notes: [
+      'Subtract removes the tools from the target; Intersect keeps only their overlap.',
+      'Clearance shrinks or grows the subtract cut, and Keep tools keeps the tool parts in the result.',
+      'Target and Tools take whole parts, not faces.',
+      'Tangent or non-manifold cases are refused with a status message naming the cause.',
+    ],
+  },
+  hole: {
+    label: 'hole',
+    category: 'part',
+    summary: 'Drills holes at picked sketch points, vertices or sketches with optional widening and a cosmetic thread.',
+    steps: [
+      'Pick Locations: sketch points, vertices or whole sketches, all on one sketch.',
+      'Set Diameter, Depth mode and Depth, and choose the drill Direction.',
+      'Choose Style: Simple, Counterbore or Countersink and set the mouth fields it shows.',
+      'For a blind hole choose Bottom Flat or Drill point and set Point angle.',
+      'Toggle Threaded, pick a Thread designation and set Thread depth or Full depth.',
+    ],
+    notes: [
+      'All locations must lie on one sketch; that sketch sets the drill axis and plane.',
+      'A circle curve pick is refused; pick its centre point or the sketch row instead.',
+      'Threaded is cosmetic metadata and a display helix, not a geometry change.',
+      'Mouth dia. and Cone angle apply to a counterbore or countersink; Step depth is the counterbore step.',
+    ],
+  },
+  transform: {
+    label: 'transform',
+    category: 'part',
+    summary: 'Moves, rotates and scales picked parts, creating new parts or replacing the source.',
+    steps: [
+      'Pick one or more Parts.',
+      'Choose Operation: New adds a transformed copy, Replace rewrites the source part in place.',
+      'Enter translation X/Y/Z, a rotation Angle about a picked Axis or the Euler X/Y/Z triple, and a scale Factor with an optional Origin.',
+    ],
+    notes: [
+      'Use either the axis-angle Angle with a picked Axis or the Euler triple, never both.',
+      'A face pick counts as an axis too: a cylinder face\'s axis or a flat face\'s normal.',
+      'Leave Origin empty to scale about the world origin.',
+    ],
+  },
+  split: {
+    label: 'split',
+    category: 'part',
+    summary: 'Splits picked parts with a plane, keeping one side or both.',
+    steps: [
+      'Pick one or more Parts.',
+      'Pick the Split Plane (a plane or a flat face).',
+      'Choose Keep: Above, Below or Both.',
+    ],
+    notes: [
+      'Both replaces the part with two sibling parts.',
+      'The split plane must be a plane or flat face; other picks are refused.',
+      'A face pick counts as the plane when it is flat.',
+    ],
+  },
+  delete_body: {
+    label: 'delete part',
+    category: 'part',
+    summary: 'Deletes picked parts from the feature result.',
+    steps: [
+      'Pick one or more Parts.',
+      'Review the solve; the remaining features rebuild without them.',
+    ],
+    notes: [
+      'A feature ref means every part that feature made, split siblings included.',
+      'A face pick is body-exact and resolves to its part.',
+      'Deleting a part can make downstream features fail if they refer to it.',
+    ],
+  },
+  variable: {
+    label: 'variable',
+    category: 'part',
+    summary: 'Defines a named number that later number fields can use in expressions.',
+    steps: [
+      'Add Variable and name it in the tree.',
+      'Type an Expression over numbers and variables defined above it.',
+      'Optionally add a unit word for the tree display.',
+    ],
+    notes: [
+      'A variable may be zero or negative; it adds no geometry.',
+      'Later number fields read it by bare name; a forward reference is refused as defined below.',
+      'The tree shows the evaluated value beside the name, and the document keeps the expression.',
+    ],
+  },
+  helix: {
+    label: 'helix',
+    category: 'part',
+    summary: 'Creates a helix about a cylinder, circular edge, circle, line or plane.',
+    steps: [
+      'Pick the Reference: a cylinder face, circular edge, circle, line or plane.',
+      'Choose Radius From reference or Enter, then choose how to define it: Pitch + Turns, Pitch + Height, Turns + Height, Angle + Turns or Angle + Height.',
+      'Set the shown values, plus Start angle, Offset, Hand and Direction.',
+    ],
+    notes: [
+      'A helix sits on a cylinder face, circular edge, circle, line or plane; flat, cone, sphere and torus faces and ellipses are refused.',
+      'Height from reference measures the height from the picked reference face instead of the profile start.',
+      'Right and Left set the winding; Direction flips the axis.',
+      'When the reference is a cylinder face, Height from reference is offered alongside the height fields.',
+    ],
+  },
+  sheet_metal_start: {
+    label: 'convert to sheet metal',
+    category: 'part',
+    summary: 'Converts a fixed-face part into a tracked sheet-metal model with thickness, bend radius and K-factor.',
+    steps: [
+      'Pick the Fixed face that stays fixed.',
+      'Leave Thickness, K-factor or Bend radius empty to use the deduced values, or type overrides.',
+      'Choose View Folded or Flat.',
+      'Add Rips to open closed loops the recognizer cannot unfold.',
+    ],
+    notes: [
+      'Thickness and bend radius show the last solve\'s deduced values as placeholders; entering a value overrides them.',
+      'K-factor is the neutral-axis ratio between 0 and 1.',
+      'Open closed loops with Rips or Convert cannot unfold them; suggested rip targets appear after a closed-loop refusal.',
+      'Flat view shows the unfolded blank.',
+    ],
+  },
+  sheet_metal_end: {
+    label: 'end sheet metal',
+    category: 'part',
+    summary: 'Marks the end of a tracked sheet-metal model and chooses how the flat keeps its state.',
+    steps: [
+      'Optionally name the Sheet start feature; leave it blank when one tracked sheet exists.',
+      'Choose Flat: Frozen at End or From the final part.',
+    ],
+    notes: [
+      'Frozen at End keeps the model and flat as of End.',
+      'From the final part lets the recognizer re-read the finished body when a flat is first requested.',
+      'Leave Sheet start blank when only one tracked sheet exists; an ambiguous part needs the start named.',
+    ],
+  },
 }
 
 export function quickDocFor(kind: string): FeatureQuickDoc | undefined {

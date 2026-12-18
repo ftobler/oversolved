@@ -379,7 +379,7 @@ describe('termination select', () => {
     })
   })
 
-  it('shows Offset and Emboss from surface for either up-to mode', () => {
+  it('shows Offset and Emboss for either up-to mode', () => {
     for (const termination of ['up_to', 'up_to_next'] as const) {
       const feature: PartFeature = {
         id: 'ex1', kind: 'extrude',
@@ -391,7 +391,7 @@ describe('termination select', () => {
         editingFeatureId: 'ex1',
       })
       expect(screen.getByRole('textbox', { name: 'Offset, millimetres' })).toBeInTheDocument()
-      expect(screen.getByRole('switch', { name: 'Emboss from surface' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Emboss' })).toBeInTheDocument()
       expect(screen.queryByRole('textbox', { name: 'Distance, millimetres' })).toBeNull()
       unmount()
     }
@@ -408,7 +408,7 @@ describe('termination select', () => {
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    const toggle = screen.getByRole('switch', { name: 'Emboss from surface' })
+    const toggle = screen.getByRole('switch', { name: 'Emboss' })
     expect(toggle).toBeChecked()
     fireEvent.click(toggle)
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({

@@ -81,7 +81,10 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(points.addMutationType).toBe('add_instance_pattern_target')
     expect(points.addValueKey).toBe('targetQuery')
     expect(points.removeMutationType).toBe('remove_instance_pattern_target')
-    expect(points.emptyText).toBe('(pick a sketch, sketch points, vertices, faces, edges or planes)')
+    expect(points.emptyText).toBe('(pick points)')
+    const reference = INSTANCE_PATTERN_SCHEMA.fields.find((f) => f.key === 'reference') as PickFieldDef
+    expect(reference.emptyText).toBe('(pick the reference point)')
+    expect(reference.hint).toBeUndefined()
     // The retired form switch and its sketch row are gone.
     expect(INSTANCE_PATTERN_SCHEMA.fields.some((f) => f.key === 'sketch')).toBe(false)
     expect(INSTANCE_PATTERN_SCHEMA.fields.some((f) => f.type === 'select' && f.key === 'targets')).toBe(false)
@@ -95,6 +98,8 @@ describe('INSTANCE_PATTERN_SCHEMA picks points', () => {
     expect(labels).toContain('Points')
     expect(labels).not.toContain('Targets')
     expect(labels).not.toContain('Sketch')
+    expect(labels).toContain('Flip normal')
+    expect(labels).not.toContain('Reverse normal')
   })
 
   it('dispatches a sketch row as one target ref', () => {

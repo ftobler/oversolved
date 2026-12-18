@@ -175,7 +175,7 @@ describe('FeatureEditPanel', () => {
 
     const header = document.querySelector('.card-header') as HTMLElement
     const titles = Array.from(header.querySelectorAll('button')).map(b => b.getAttribute('title'))
-    expect(titles).toEqual(['Rename', 'OK', 'Cancel'])
+    expect(titles).toEqual(['Rename', 'Quick doc', 'OK', 'Cancel'])
 
     const rename = screen.getByRole('button', { name: 'Rename' })
     expect(rename.getAttribute('class')).toBe('feature-rename-btn')
