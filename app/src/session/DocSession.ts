@@ -182,6 +182,9 @@ export interface BeginOptions {
   // edit: a suppressed (feature) session folds into one aggregate entry; a
   // sketch session keeps the per-action entries.
   suppressed?: boolean
+  // placement: existing constraint ids the gesture adopts (a label edit), so
+  // their value, sign and driven writes join it as an inserted row's do.
+  adopt?: readonly string[]
 }
 
 export interface CommitOptions {
@@ -606,6 +609,7 @@ export class DocSession {
       const id = engine.begin(kind, {
         ...(opts.baseline !== undefined && { baseline: opts.baseline }),
         ...(opts.suppressed !== undefined && { suppressed: opts.suppressed }),
+        ...(opts.adopt !== undefined && { adopt: [...opts.adopt] }),
       })
       if (!this.txnInfo.has(id)) {
         this.txnInfo.set(id, { kind, suppressed: opts.suppressed ?? false, pin: this.pinDirty() })

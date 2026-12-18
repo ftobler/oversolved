@@ -141,3 +141,141 @@ describe('dimensionEditorIcon', () => {
     }
   })
 })
+
+describe('live preview writes', () => {
+  function open(extra: Partial<Parameters<typeof openDimensionEditor>[0]> = {}): DialogState {
+    const captured: { current: DialogState | null } = { current: null }
+    setSketchCallback('openDialog', (state) => { captured.current = state })
+    setSketchCallback('getDoc', () => expressionDoc())
+    openDimensionEditor({
+      featureId: 'sk1', cid: 'c1', clientPos: [0, 0],
+      value: 18, storedValue: 17.999999999, kind: 'length', label: 'Length', quantity: 'length',
+      ...extra,
+    })
+    if (captured.current === null) throw new Error('the dialog did not open')
+    return captured.current
+  }
+
+  it('writes each previewed draft as the value it types', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open()
+    expect(dialog.defaultValue).toBe('18')
+    dialog.onPreview!('1')
+    dialog.onPreview!('14')
+    dialog.onPreview!('width/4')
+    expect(handler.mock.calls.map(call => call[0].value)).toEqual([1, 14, 'width/4'])
+    expect(handler).toHaveBeenLastCalledWith({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c1', value: 'width/4',
+    })
+  })
+
+  it('restores the exact stored value when the draft returns to the opening text', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open()
+    dialog.onPreview!('14')
+    dialog.onPreview!('18')
+    expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ value: 17.999999999 }))
+    // Back at the original, the confirm has nothing left to write.
+    dialog.onConfirm('18')
+    expect(handler).toHaveBeenCalledTimes(2)
+  })
+
+  it('writes nothing more on a confirm of the previewed text', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open()
+    dialog.onPreview!('14')
+    dialog.onConfirm('14')
+    expect(handler).toHaveBeenCalledTimes(1)
+  })
+
+  it('still writes a confirmed draft no preview saw', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open()
+    dialog.onConfirm('14')
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ value: 14 }))
+  })
+
+  it('scales on every placement write and moves the camera once on confirm', () => {
+    const factors = [1 / 18, 14]
+    const handler = vi.fn(() => ({ ok: true, scaled: factors.shift() }))
+    const onScaled = vi.fn()
+    const onCommit = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open({
+      storedValue: undefined,
+      rescaleAbout: [1, 2],
+      onScaled,
+      placement: { onCommit, onCancel: vi.fn() },
+    })
+    dialog.onPreview!('1')
+    dialog.onPreview!('14')
+    expect(handler.mock.calls.map(call => (call as unknown[])[0])).toEqual([
+      expect.objectContaining({ value: 1, rescale_about: [1, 2] }),
+      expect.objectContaining({ value: 14, rescale_about: [1, 2] }),
+    ])
+    expect(onScaled).not.toHaveBeenCalled()
+    dialog.onConfirm('14')
+    expect(onScaled).toHaveBeenCalledTimes(1)
+    expect(onScaled.mock.calls[0][0]).toBeCloseTo(14 / 18, 12)
+    expect(onScaled.mock.calls[0][1]).toEqual([1, 2])
+    expect(onCommit).toHaveBeenCalledTimes(1)
+  })
+
+  it('moves the camera once when Flip side banks scaled live writes', () => {
+    const handler = vi.fn(() => ({ ok: true, scaled: 2 }))
+    const onScaled = vi.fn()
+    const onFlip = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open({
+      storedValue: undefined, rescaleAbout: [0, 0], onScaled, onFlip,
+      placement: { onCommit: vi.fn(), onCancel: vi.fn() },
+    })
+    dialog.onPreview!('36')
+    dialog.extraAction!.onClick()
+    expect(onScaled).toHaveBeenCalledWith(2, [0, 0])
+    expect(onFlip).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-opens the gesture before every live write', () => {
+    const order: string[] = []
+    setSketchCallback('onMutation', () => { order.push('write') })
+    const dialog = open({
+      placement: { onCommit: vi.fn(), onCancel: vi.fn(), onBeforeWrite: () => { order.push('reopen') } },
+    })
+    dialog.onPreview!('14')
+    dialog.onPreview!('12')
+    expect(order).toEqual(['reopen', 'write', 'reopen', 'write'])
+  })
+
+  it('puts the original value back before turning the reference on', () => {
+    const handler = vi.fn()
+    const onDrivenChange = vi.fn((driven: boolean) => {
+      handler({ type: 'set_constraint_driven', driven })
+    })
+    setSketchCallback('onMutation', handler)
+    const dialog = open({ onDrivenChange })
+    dialog.onPreview!('14')
+    dialog.toggle!.onChange!(true)
+    expect(handler.mock.calls.map(call => call[0])).toEqual([
+      expect.objectContaining({ type: 'set_constraint_value', value: 14 }),
+      expect.objectContaining({ type: 'set_constraint_value', value: 17.999999999 }),
+      { type: 'set_constraint_driven', driven: true },
+    ])
+    // A driven row takes no more previews: the box only measures.
+    dialog.onPreview!('12')
+    expect(handler).toHaveBeenCalledTimes(3)
+  })
+
+  it('hands a supplement angle back in the label space it displays', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = open({ kind: 'angle', quantity: 'angle', value: 30, storedValue: 150 })
+    dialog.onPreview!('35')
+    dialog.onPreview!('30')
+    expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ value: 30 }))
+  })
+})

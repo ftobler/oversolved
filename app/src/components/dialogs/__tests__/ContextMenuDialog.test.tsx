@@ -430,6 +430,112 @@ describe('ContextMenuDialog wheel step', () => {
   })
 })
 
+// A caller with onPreview sees every draft its validate accepts while the box
+// is still open, so the sketch can re-solve as the user types.
+describe('ContextMenuDialog live preview', () => {
+  beforeEach(() => {
+    act(() => {
+      useEditorState.setState({ editingFeatureId: null })
+      useSketchUiStore.setState({ pendingDialog: null })
+    })
+  })
+
+  afterEach(() => {
+    act(() => {
+      useEditorState.setState({ editingFeatureId: null })
+      useSketchUiStore.setState({ pendingDialog: null })
+    })
+  })
+
+  function openWithPreview(over: Record<string, unknown> = {}) {
+    const onPreview = vi.fn()
+    const onConfirm = vi.fn()
+    render(<ContextMenuDialog />)
+    act(() => {
+      useSketchUiStore.setState({
+        pendingDialog: {
+          position: [0, 0],
+          label: 'Length',
+          defaultValue: '18',
+          quantity: 'length',
+          validate: (v) => (/^\d+(\.\d+)?$/.test(v) && Number(v) > 0 ? null : 'Must be greater than 0'),
+          onConfirm,
+          onPreview,
+          ...over,
+        },
+      })
+    })
+    return { onPreview, onConfirm, input: screen.getByRole('textbox') as HTMLInputElement }
+  }
+
+  it('previews each valid draft once per change', () => {
+    const { onPreview, input } = openWithPreview()
+    fireEvent.change(input, { target: { value: '1' } })
+    fireEvent.change(input, { target: { value: '14' } })
+    expect(onPreview.mock.calls).toEqual([['1'], ['14']])
+  })
+
+  it('never previews a refused draft and shows no refusal until confirm', () => {
+    const { onPreview, onConfirm, input } = openWithPreview()
+    for (const draft of ['', '-', 'abc']) {
+      fireEvent.change(input, { target: { value: draft } })
+      expect(input.className).not.toContain('feature-field-input--error')
+      expect(input).toHaveAttribute('aria-invalid', 'false')
+    }
+    expect(onPreview).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(input.className).toContain('feature-field-input--error')
+  })
+
+  it('previews a wheel step with the stepped text', () => {
+    const { onPreview, input } = openWithPreview()
+    fireEvent.wheel(input, { deltaY: -100 })
+    expect(input.value).toBe('19')
+    expect(onPreview).toHaveBeenCalledWith('19')
+  })
+
+  it('previews nothing from a read-only box, typed or stepped', () => {
+    const { onPreview, input } = openWithPreview({ readOnly: true })
+    fireEvent.wheel(input, { deltaY: -100 })
+    fireEvent.change(input, { target: { value: '14' } })
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+
+  it('previews nothing once the Driven toggle is on', () => {
+    const { onPreview, input } = openWithPreview({
+      toggle: { label: 'Driven', value: false, onChange: () => true },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Driven' }))
+    fireEvent.change(input, { target: { value: '14' } })
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+
+  it('previews nothing once the owning edit has moved on', () => {
+    const onPreview = vi.fn()
+    act(() => {
+      useEditorState.setState({ editingFeatureId: 'sk1' })
+      useSketchUiStore.getState().openDialog({
+        position: [0, 0],
+        label: 'Length',
+        defaultValue: '18',
+        onConfirm: vi.fn(),
+        onPreview,
+      })
+    })
+    render(<ContextMenuDialog />)
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    // A change queued against the pre-exit render still meets the live-owner
+    // guard inside the handler.
+    const key = Object.getOwnPropertyNames(input).find(k => k.startsWith('__reactProps'))
+    if (!key) throw new Error('input carries no React props')
+    const staleChange = (input as unknown as Record<string, Record<string, (e: unknown) => void>>)[key].onChange
+    act(() => { useEditorState.setState({ editingFeatureId: 'f1' }) })
+    act(() => { staleChange({ target: { value: '14' } }) })
+    expect(onPreview).not.toHaveBeenCalled()
+  })
+})
+
 // The value dialog belongs to the edit it opened in. An exit that does not go
 // through the store's teardown must still hide it and make confirm unreachable.
 describe('ContextMenuDialog closes when its owning edit ends', () => {

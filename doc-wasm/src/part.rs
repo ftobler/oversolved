@@ -506,6 +506,7 @@ impl PartEngine {
         struct Options {
             baseline: Option<Value>,
             suppressed: bool,
+            adopt: Vec<String>,
         }
         let options: Options = match options_json {
             Some(text) if !text.trim().is_empty() => {
@@ -536,6 +537,7 @@ impl PartEngine {
                 BeginOptions {
                     suppressed: options.suppressed,
                     baseline: options.baseline.map(PartDocument::new),
+                    adopt: options.adopt,
                 },
             )
             .map_err(|refusal| refusal_json(&refusal))

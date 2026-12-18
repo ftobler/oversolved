@@ -107,12 +107,12 @@ export function useDimInteraction(
     if (consumeClick()) return
     if (!interaction) return
     ev.stopPropagation()
-    // A placement whose prompt is still up owns the one dialog slot: resolve it
-    // as an accepted placement before the edit editor takes that slot, or the
-    // open transaction would outlive its prompt and a later tool switch would
-    // cancel the wrong dimension.
+    // The dialog writes live, so its writes need a gesture to land in as one
+    // entry, or to rewind on Cancel. Opening it banks a placement (or an
+    // earlier label edit) whose prompt is still up as accepted first, so an
+    // open transaction never outlives its prompt.
     const store = useSketchEditorStore.getState()
-    if (store.pendingPlacementConstraintId !== null) store.commitPlacementGesture()
+    store.beginValueEditGesture(cid)
     // The same editor a fresh placement opens: the label, the expression input,
     // the kind's value rule and Flip side are one implementation, so the two
     // entry points cannot drift apart.
@@ -143,7 +143,21 @@ export function useDimInteraction(
       label: interaction.promptLabel,
       quantity,
       validatePositive,
-      onFlip,
+      // Flip side closes the prompt, so the sign write commits the gesture
+      // with it, as a placement's Flip side does.
+      ...(onFlip && {
+        onFlip: () => {
+          onFlip()
+          useSketchEditorStore.getState().commitPlacementGesture()
+        },
+      }),
+      placement: {
+        onCommit: () => useSketchEditorStore.getState().commitPlacementGesture(),
+        onCancel: () => useSketchEditorStore.getState().cancelPlacementGesture(),
+        // The engine joins a re-begin over the rows it already holds, so this
+        // only opens a fresh gesture when an outside edit banked the first.
+        onBeforeWrite: () => getSketchCallback('beginPlacement')?.({ adopt: [cid] }),
+      },
       driven,
       ...(lockHint !== undefined && { drivenLockHint: lockHint }),
       ...(lockHint !== undefined && interaction.driven !== true && { afterConfirm: () => setDriven(true) }),

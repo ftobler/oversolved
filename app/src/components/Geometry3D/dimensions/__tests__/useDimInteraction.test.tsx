@@ -219,22 +219,45 @@ describe('useDimInteraction click / double-click', () => {
 
   it('resolves an open placement before a label edit takes the dialog', () => {
     const commitPlacement = vi.fn()
+    const beginPlacement = vi.fn()
     setSketchCallback('commitPlacement', commitPlacement)
+    setSketchCallback('beginPlacement', beginPlacement)
     useEditorState.setState({ pendingPlacementConstraintId: 'c_placed' })
     try {
       const { result } = renderHook(() => useDimInteraction('c1', 10, INTERACTION))
       act(() => result.current.onDoubleClick({ stopPropagation: vi.fn(), clientX: 5, clientY: 6 }))
 
-      // The finished placement banks its entry first; the edit editor then owns
-      // the slot for its own label.
+      // The finished placement banks its entry first; the edit then opens its
+      // own gesture over the label's row and owns the slot.
       expect(commitPlacement).toHaveBeenCalledTimes(1)
-      expect(useSketchEditorStore.getState().pendingPlacementConstraintId).toBeNull()
+      expect(beginPlacement).toHaveBeenCalledWith({ adopt: ['c1'] })
+      expect(useSketchEditorStore.getState().pendingPlacementConstraintId).toBe('c1')
+      expect(useSketchEditorStore.getState().pendingPlacementAdopted).toBe(true)
       const dialog = useSketchUiStore.getState().pendingDialog
       expect(dialog).not.toBeNull()
       expect(dialog!.defaultValue).toBe('10')
     } finally {
-      useEditorState.setState({ pendingPlacementConstraintId: null })
+      useEditorState.setState({ pendingPlacementConstraintId: null, pendingPlacementAdopted: false })
       setSketchCallback('commitPlacement', null)
+      setSketchCallback('beginPlacement', null)
+    }
+  })
+
+  it('Flip side on a label edit writes the sign, then commits the gesture', () => {
+    const order: string[] = []
+    setSketchCallback('beginPlacement', () => { order.push('begin') })
+    setSketchCallback('commitPlacement', () => { order.push('commit') })
+    const onFlip = vi.fn(() => { order.push('flip') })
+    try {
+      const { result } = renderHook(() => useDimInteraction('c1', 10, INTERACTION, true, onFlip))
+      act(() => result.current.onDoubleClick({ stopPropagation: vi.fn(), clientX: 0, clientY: 0 }))
+      act(() => useSketchUiStore.getState().pendingDialog!.extraAction!.onClick())
+      expect(order).toEqual(['begin', 'flip', 'commit'])
+      expect(useSketchEditorStore.getState().pendingPlacementConstraintId).toBeNull()
+    } finally {
+      setSketchCallback('beginPlacement', null)
+      setSketchCallback('commitPlacement', null)
+      useEditorState.setState({ pendingPlacementConstraintId: null, pendingPlacementAdopted: false })
     }
   })
 

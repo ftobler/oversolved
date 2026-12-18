@@ -371,6 +371,9 @@ export interface SketchEditorInvariantState extends SelectionInvariantState {
   // The dimension editor a placement opened, keyed by the constraint it just
   // inserted. Like the projection ids, it belongs to the dimension gesture.
   pendingPlacementConstraintId: unknown
+  // A label edit's gesture adopts an existing row under whatever tool the
+  // double-click came from, so it is exempt from the dimension-tool binding.
+  pendingPlacementAdopted?: unknown
 }
 
 export function validateSketchEditorState(state: SketchEditorInvariantState): void {
@@ -459,7 +462,8 @@ export function validateSketchEditorState(state: SketchEditorInvariantState): vo
       `[invariant] pendingBrepProjectionIds has ${pending.length} entries but activeTool is '${state.activeTool}', expected 'dimension'`,
     )
   }
-  if (state.activeTool !== 'dimension' && state.pendingPlacementConstraintId != null) {
+  if (state.activeTool !== 'dimension' && state.pendingPlacementConstraintId != null
+    && state.pendingPlacementAdopted !== true) {
     failLoud(
       `[invariant] pendingPlacementConstraintId is '${String(state.pendingPlacementConstraintId)}' `
       + `but activeTool is '${state.activeTool}', expected 'dimension'`,

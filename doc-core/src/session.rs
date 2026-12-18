@@ -63,10 +63,14 @@ pub struct SessionMove<D, M> {
 /// Options `begin` takes. `suppressed` is the edit-card form where every apply
 /// is swallowed until one aggregate entry lands on commit; `baseline` lets a
 /// preview own an independent rewind point instead of cloning the live doc.
+/// `adopt` opens a placement over constraint rows that already exist (a label
+/// edit), so the kind's value, sign and driven writes on them stay in the
+/// gesture exactly as they do for a row the gesture inserted.
 #[derive(Clone, Debug)]
 pub struct BeginOptions<D> {
     pub suppressed: bool,
     pub baseline: Option<D>,
+    pub adopt: Vec<String>,
 }
 
 impl<D> Default for BeginOptions<D> {
@@ -74,6 +78,7 @@ impl<D> Default for BeginOptions<D> {
         Self {
             suppressed: false,
             baseline: None,
+            adopt: Vec::new(),
         }
     }
 }
@@ -382,13 +387,29 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
             }
             TransactionKind::Placement => {
                 if let Some(index) = self.placement_index() {
-                    let empty = self.transactions[index]
-                        .gesture
-                        .as_ref()
-                        .is_some_and(|gesture| gesture.constraint_ids.is_empty());
+                    let gesture = self.transactions[index].gesture.as_ref();
+                    let empty = gesture.is_some_and(|gesture| gesture.constraint_ids.is_empty());
+                    // A label edit re-begins before every live write, so a
+                    // gesture an unrelated edit stole is reopened. Over rows
+                    // the open gesture already holds that is the same edit,
+                    // and it joins rather than banking per keystroke.
+                    let holds_adopted = !options.adopt.is_empty()
+                        && gesture.is_some_and(|gesture| {
+                            options
+                                .adopt
+                                .iter()
+                                .all(|id| gesture.constraint_ids.contains(id))
+                        });
+                    if holds_adopted {
+                        return Ok(self.transactions[index].id.clone());
+                    }
                     // A later pick in the same gesture joins the open placement:
                     // re-beginning must not move the baseline cancel promised.
-                    if empty {
+                    // An adopting begin is a label edit, a finished thing of its
+                    // own, so it never joins: the open gesture banks whatever
+                    // it changed (nothing when it only armed) and a fresh one
+                    // opens over the adopted rows.
+                    if empty && options.adopt.is_empty() {
                         return Ok(self.transactions[index].id.clone());
                     }
                     // The previous insert's editor was never resolved: its
@@ -396,14 +417,11 @@ impl<D: Document, M: Mutation<D> + Clone> Session<D, M> {
                     self.commit_at(index, None, None);
                 }
                 let baseline = self.doc.clone();
-                Ok(self.open_transaction(
-                    kind,
-                    baseline,
-                    false,
-                    0,
-                    0,
-                    Some(PlacementGesture::default()),
-                ))
+                let gesture = PlacementGesture {
+                    constraint_ids: options.adopt.into_iter().collect(),
+                    ..PlacementGesture::default()
+                };
+                Ok(self.open_transaction(kind, baseline, false, 0, 0, Some(gesture)))
             }
         }
     }

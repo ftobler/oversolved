@@ -155,6 +155,166 @@ fn a_second_begin_with_an_untouched_gesture_joins_it() {
     assert_eq!(session.begin(TransactionKind::Placement).unwrap(), first);
 }
 
+fn adopt(ids: &[&str]) -> BeginOptions<PartDocument> {
+    BeginOptions {
+        adopt: ids.iter().map(|id| id.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+/// Two lines, each already dimensioned 10, the state a label edit opens on.
+fn session_with_length() -> PartSession {
+    Session::new(
+        PartDocument::new(json!({
+            "version": 10,
+            "kind": "part",
+            "features": [{
+                "id": "sk1",
+                "kind": "sketch",
+                "entities": [{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }],
+                "initial": { "l1": [0, 0, 10, 0], "l2": [0, 5, 10, 5] },
+                "constraints": [
+                    { "id": "c1", "kind": "length", "target": "$l1", "value": 10 },
+                    { "id": "c2", "kind": "length", "target": "$l2", "value": 10 }
+                ]
+            }]
+        })),
+        PartContext::default(),
+        7,
+    )
+}
+
+fn value_of(doc: &PartDocument, id: &str) -> Value {
+    constraints(doc)
+        .into_iter()
+        .find(|row| row["id"] == json!(id))
+        .map(|row| row["value"].clone())
+        .unwrap_or(Value::Null)
+}
+
+#[test]
+fn a_label_edit_banks_its_live_writes_as_one_value_entry() {
+    let mut session = session_with_length();
+    let before = session.undo_labels().len();
+    let id = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    for value in [1.0, 14.0, 12.0] {
+        session.execute(&set_value("c1", value)).unwrap();
+    }
+    assert_eq!(session.undo_labels().len(), before);
+    assert_eq!(value_of(session.doc(), "c1"), json!(12));
+    assert!(session.commit(&id, None, None).unwrap());
+    let labels = session.undo_labels();
+    assert_eq!(labels.len(), before + 1);
+    assert_eq!(labels.last().unwrap(), &set_value("c1", 12.0).label());
+    // The entry's meta names the write, not a projection.
+    let meta = session.undo_entries().last().unwrap().meta.clone();
+    assert!(matches!(
+        meta,
+        Some(PartMutation::SetConstraintValue { .. })
+    ));
+    assert!(session.undo());
+    assert_eq!(value_of(session.doc(), "c1"), json!(10));
+}
+
+#[test]
+fn a_label_edit_cancel_rewinds_with_no_entry() {
+    let mut session = session_with_length();
+    let baseline = session.doc().clone();
+    let before = session.undo_labels().len();
+    let id = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    session.execute(&set_value("c1", 14.0)).unwrap();
+    assert!(session.cancel(&id).unwrap());
+    assert_eq!(session.undo_labels().len(), before);
+    assert_eq!(session.doc(), &baseline);
+}
+
+#[test]
+fn a_label_edit_typed_back_to_its_value_pushes_nothing() {
+    let mut session = session_with_length();
+    let before = session.undo_labels().len();
+    let id = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    session.execute(&set_value("c1", 14.0)).unwrap();
+    session.execute(&set_value("c1", 10.0)).unwrap();
+    assert!(!session.commit(&id, None, None).unwrap());
+    assert_eq!(session.undo_labels().len(), before);
+}
+
+#[test]
+fn an_adopted_gesture_swallows_only_its_own_row() {
+    let mut session = session_with_length();
+    let before = session.undo_labels().len();
+    assert_eq!(value_of(session.doc(), "c2"), json!(10));
+    session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    session.execute(&set_value("c1", 14.0)).unwrap();
+    // A write on another row is outside the gesture: it banks the gesture
+    // first, then lands its own entry.
+    session.execute(&set_value("c2", 7.0)).unwrap();
+    assert!(session.transactions().is_empty());
+    let labels = session.undo_labels();
+    assert_eq!(labels.len(), before + 2);
+    assert_eq!(labels[before], set_value("c1", 14.0).label());
+    assert_eq!(labels[before + 1], set_value("c2", 7.0).label());
+}
+
+#[test]
+fn an_adopting_begin_never_joins_an_armed_placement() {
+    let mut session = session_with_length();
+    let armed = session.begin(TransactionKind::Placement).unwrap();
+    let adopted = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    assert_ne!(adopted, armed);
+    assert_eq!(session.transactions().len(), 1);
+    session.execute(&set_value("c1", 14.0)).unwrap();
+    assert!(session.commit(&adopted, None, None).unwrap());
+}
+
+#[test]
+fn re_adopting_the_open_rows_joins_and_a_stolen_gesture_reopens() {
+    let mut session = session_with_length();
+    let before = session.undo_labels().len();
+    let first = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    session.execute(&set_value("c1", 14.0)).unwrap();
+    // The editor re-begins before each write: the same rows join.
+    let again = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    assert_eq!(again, first);
+    assert_eq!(session.undo_labels().len(), before);
+    // An unrelated edit banks the gesture; the next re-begin opens a fresh one
+    // so the following keystrokes still fold into one entry.
+    session.execute(&set_value("c2", 7.0)).unwrap();
+    assert_eq!(session.undo_labels().len(), before + 2);
+    let reopened = session
+        .begin_with(TransactionKind::Placement, adopt(&["c1"]))
+        .unwrap();
+    assert_ne!(reopened, first);
+    session.execute(&set_value("c1", 13.0)).unwrap();
+    session.execute(&set_value("c1", 12.0)).unwrap();
+    assert!(session.commit(&reopened, None, None).unwrap());
+    assert_eq!(session.undo_labels().len(), before + 3);
+}
+
+#[test]
+fn an_inserted_gesture_keeps_the_insert_label_over_its_value_writes() {
+    let mut session = session();
+    let id = session.begin(TransactionKind::Placement).unwrap();
+    session.execute(&add_length("c1")).unwrap();
+    session.execute(&set_value("c1", 14.0)).unwrap();
+    session.commit(&id, None, None).unwrap();
+    assert_eq!(session.undo_labels(), ["add length constraint in sk1"]);
+}
+
 #[test]
 fn a_projection_only_placement_labels_its_commit_like_the_projection() {
     let mut session = session();
@@ -440,6 +600,7 @@ fn a_suppressed_edit_commit_labels_the_edited_feature_from_the_context() {
             BeginOptions {
                 suppressed: true,
                 baseline: None,
+                ..Default::default()
             },
         )
         .unwrap();

@@ -162,7 +162,9 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
     }
     return out
   })
-  setSketchCallback('beginPlacement', () => { session.begin('placement') })
+  setSketchCallback('beginPlacement', (opts) => {
+    session.begin('placement', opts?.adopt !== undefined ? { adopt: opts.adopt } : {})
+  })
   setSketchCallback('commitPlacement', () => {
     const placement = session.transactions().find(txn => txn.kind === 'placement')
     if (placement) session.commit(placement.id)

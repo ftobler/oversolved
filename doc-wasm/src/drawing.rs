@@ -234,6 +234,7 @@ impl DrawingEngine {
                 BeginOptions {
                     suppressed: true,
                     baseline: None,
+                    ..Default::default()
                 },
             ),
             other => {

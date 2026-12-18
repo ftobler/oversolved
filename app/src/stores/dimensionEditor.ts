@@ -56,18 +56,25 @@ export interface DimensionEditorOptions {
   validatePositive?: boolean
   // Directional dimensions only: swaps the side the value pins.
   onFlip?: () => void
-  // A placement's dialog owns the gesture: confirm commits the transaction,
-  // Escape or Cancel rewinds it. An edit of an existing label owns neither.
+  // The gesture the dialog owns: confirm commits the transaction, Escape or
+  // Cancel rewinds it. A fresh placement's gesture holds its insert; a label
+  // edit's adopts the existing row. Either way the live writes are one entry.
   placement?: {
     onCommit: () => void
     onCancel: () => void
+    // Runs before every live write. A label edit re-opens its adopting gesture
+    // here: the dialog is non-modal, so a drag or click outside it may have
+    // banked the gesture, and without a reopen each later keystroke would be
+    // its own entry and Cancel would rewind nothing.
+    onBeforeWrite?: () => void
   }
   // A fresh placement only: the sketch-local centre the reducer may scale an
   // otherwise unreferenced sketch about, so the first typed length fits. A
   // label edit leaves it out and is a plain value write.
   rescaleAbout?: [number, number]
-  // Runs when the value write reports it scaled the sketch by `factor` about
-  // `centre`: the placement's camera follows the new size.
+  // Runs once on confirm when the live writes scaled the sketch, with the
+  // product of their factors about `centre`: the placement's camera follows the
+  // new size in one move.
   onScaled?: (factor: number, centre: [number, number]) => void
   // The reference-dimension toggle. A preset-and-locked switch says the probe
   // found the measurement already implied by the other constraints.
@@ -125,6 +132,22 @@ function scaledFactorOf(result: unknown): number | null {
     : null
 }
 
+/** The value that puts the row back exactly as the dialog found it: the stored
+ *  text or number, else (a placement) the measurement the insert carried. An
+ *  angle writes in the label's displayed space and the reducer converts it back
+ *  against the wedge, so a stored theta whose label shows the supplement is
+ *  handed over as that supplement. Null when there is nothing to restore. */
+function originalValue(opts: DimensionEditorOptions): number | string | null {
+  const stored = opts.storedValue
+  if (typeof stored === 'string') return stored
+  if (stored === undefined) return opts.value
+  if (opts.kind === 'angle' && opts.value !== null
+    && Math.abs(opts.value - (180 - stored)) < Math.abs(opts.value - stored)) {
+    return 180 - stored
+  }
+  return stored
+}
+
 export function openDimensionEditor(opts: DimensionEditorOptions): void {
   const { kind, placement } = opts
   const rule = opts.validatePositive === false
@@ -141,6 +164,43 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
   // a stale value left in the read-only box cannot be written onto a dimension
   // that now only measures.
   let isDriven = opts.driven === true
+  // The box writes live: every draft the rule accepts lands on the row and
+  // re-solves inside the open gesture, which banks it as one entry on OK and
+  // rewinds it on Cancel. `lastWritten` is the text the row now holds.
+  let lastWritten = defaultValue
+  // The product of the factors the live writes scaled the sketch by. The camera
+  // follows once, on confirm: hopping on the "1" of "14" would disorient, and a
+  // cancel rewinds the scale with no camera move at all.
+  let scaledBy: number | null = null
+  const restoreValue = originalValue(opts)
+  const writeDraft = (input: string) => {
+    if (input === lastWritten) return
+    // Back at the opening text, the row takes its exact original value, never
+    // the rounded display, so typing away and back leaves the gesture with no
+    // net change. Otherwise the text as typed when it is an expression; a plain
+    // number literal stores its number. Only a fresh placement carries the
+    // scale centre, so a label edit can never resize the sketch.
+    const value = input === defaultValue && restoreValue !== null
+      ? restoreValue
+      : dimensionInputValue(input)
+    placement?.onBeforeWrite?.()
+    const result = getSketchCallback('onMutation')?.({
+      type: 'set_constraint_value', featureId: opts.featureId, constraintId: opts.cid,
+      value,
+      ...(opts.rescaleAbout !== undefined && { rescale_about: opts.rescaleAbout }),
+    })
+    lastWritten = input
+    const factor = scaledFactorOf(result)
+    if (factor !== null) scaledBy = (scaledBy ?? 1) * factor
+  }
+  // Hands the accumulated scale to the camera once, on whichever path banks
+  // the gesture.
+  const followScale = () => {
+    if (scaledBy !== null && scaledBy !== 1 && opts.rescaleAbout !== undefined) {
+      opts.onScaled?.(scaledBy, opts.rescaleAbout)
+    }
+    scaledBy = null
+  }
   const dialog: DialogState = {
     position: opts.clientPos,
     label: opts.label,
@@ -151,29 +211,30 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
       const scope = expressionScope(opts.featureId)
       return refusalText('Value', expressionRefusal(input, rule, scope?.context, scope?.later))
     },
+    onPreview: input => {
+      if (!isDriven) writeDraft(input)
+    },
     onConfirm: input => {
-      // An unchanged confirm keeps the exact stored value. A placement has
-      // already inserted the measured value, so the confirm is only the commit;
-      // an edit of a rounded label would otherwise write the rounding back and
-      // move a satisfied dimension.
-      if (!isDriven && input !== defaultValue) {
-        // Store the text as typed when it is an expression; a plain number
-        // literal still stores its number. Only a fresh placement carries the
-        // scale centre, so a later label edit can never resize the sketch.
-        const result = getSketchCallback('onMutation')?.({
-          type: 'set_constraint_value', featureId: opts.featureId, constraintId: opts.cid,
-          value: dimensionInputValue(input),
-          ...(opts.rescaleAbout !== undefined && { rescale_about: opts.rescaleAbout }),
-        })
-        const factor = scaledFactorOf(result)
-        if (factor !== null && opts.rescaleAbout !== undefined) {
-          opts.onScaled?.(factor, opts.rescaleAbout)
-        }
-      }
+      // The previews already wrote the accepted draft; this write is only the
+      // safety net for a path that skipped them. An unchanged confirm writes
+      // nothing, so opening and accepting never moves a satisfied dimension by
+      // the display rounding.
+      if (!isDriven) writeDraft(input)
+      followScale()
       opts.afterConfirm?.()
       placement?.onCommit()
     },
-    ...(opts.onFlip && { extraAction: { label: 'Flip side', onClick: opts.onFlip } }),
+    // Flip side keeps the live draft and commits the gesture with it, so the
+    // camera follows any scale those writes made, as OK does.
+    ...(opts.onFlip && {
+      extraAction: {
+        label: 'Flip side',
+        onClick: () => {
+          followScale()
+          opts.onFlip?.()
+        },
+      },
+    }),
     ...(opts.onDrivenChange !== undefined || opts.driven === true
       ? {
           toggle: {
@@ -182,6 +243,11 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
             locked: opts.drivenLockHint !== undefined,
             hint: opts.drivenLockHint,
             onChange: (value) => {
+              // Turning the reference on discards a typed value, which the
+              // previews already wrote: put the original back first, so the
+              // row measures from where the dialog opened and the gesture
+              // carries no stray value.
+              if (value && !isDriven && defaultValue !== undefined) writeDraft(defaultValue)
               isDriven = value
               return opts.onDrivenChange?.(value)
             },
