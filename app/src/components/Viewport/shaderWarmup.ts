@@ -140,6 +140,16 @@ export const WARMUP_PART_VARIANTS: readonly WarmupPartVariant[] = [
   { id: 'thread', surface: partSurfaceLook({}), params: { ...BASE_ANALYSIS_PARAMS, threaded: true } },
   { id: 'transparent', surface: partSurfaceLook({ transparency: 0.4 }), params: BASE_ANALYSIS_PARAMS },
   { id: 'transmission', surface: partSurfaceLook({ transmission: 0.6 }), params: BASE_ANALYSIS_PARAMS },
+  {
+    id: 'textured',
+    surface: partSurfaceLook({ finish: { kind: 'textured' } }),
+    params: { ...BASE_ANALYSIS_PARAMS, finish: { kind: 'textured' }, mmPerUnit: 1 },
+  },
+  {
+    id: 'fdm',
+    surface: partSurfaceLook({ finish: { kind: 'fdm', up: 'z' } }),
+    params: { ...BASE_ANALYSIS_PARAMS, finish: { kind: 'fdm', up: 'z' }, mmPerUnit: 1 },
+  },
 ]
 
 // A small triangle placed at the origin. Every warm object is frustumCulled
@@ -402,6 +412,13 @@ function addAssemblyLoad(b: WarmupBuilder): void {
   // A tapped bore runs the thread program, so the first threaded instance does
   // not hitch on its compile.
   b.mesh(b.hold(assemblySurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, threaded: true }, false)))
+  for (const finish of [{ kind: 'textured' as const }, { kind: 'fdm' as const, up: 'z' as const }]) {
+    b.mesh(b.hold(assemblySurfaceMaterial(
+      partSurfaceLook({ finish }),
+      { ...BASE_ANALYSIS_PARAMS, finish, mmPerUnit: 1 },
+      false,
+    )))
+  }
   b.lineSegments(b.hold(new THREE.LineBasicMaterial({ color: COLOR_PART_EDGE })))
   // Anchor balls render as soon as a mate chip is armed or an open mate editor
   // has committed refs, so warm their live material with the assembly load.
@@ -425,6 +442,13 @@ function addAnalysisMaterials(b: WarmupBuilder, kind: WarmupKind): void {
     // without tapped bores.
     b.mesh(b.hold(partSurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, ao: true }, false)))
     b.mesh(b.hold(partSurfaceMaterial(partSurfaceLook({}), { ...BASE_ANALYSIS_PARAMS, ao: true, threaded: true }, false)))
+    // The composite a finished, threaded body really draws with AO on.
+    const fdm = { kind: 'fdm' as const, up: 'z' as const }
+    b.mesh(b.hold(partSurfaceMaterial(
+      partSurfaceLook({ finish: fdm }),
+      { ...BASE_ANALYSIS_PARAMS, ao: true, threaded: true, finish: fdm, mmPerUnit: 1 },
+      false,
+    )))
   }
 }
 

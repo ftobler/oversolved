@@ -14,7 +14,7 @@ mod tests {
     use serde_json::{json, Value};
     use ts_rs::{Config, TS};
 
-    use crate::schema::{strip_formats, strip_nulls};
+    use crate::schema::{patch_finish_schema, strip_formats, strip_nulls};
 
     use crate::assembly::*;
     use crate::doc::features::hole::{HoleFeatureDef, ThreadSpec};
@@ -32,7 +32,7 @@ mod tests {
     use crate::doc::plane::{PlaneDef, PlaneOrigin, PlaneRotationAxis};
     use crate::doc::sketch_data::{LinearAxis, PartConstraint, PartEntityDef, ProjectionCast};
     use crate::doc::view::{CurvatureKind, ViewBlock};
-    use crate::doc::{PartDoc, PartStyleEntry, PlaneTransform};
+    use crate::doc::{Axis3, PartDoc, PartFinish, PartStyleEntry, PlaneTransform};
     use crate::kinds::*;
     use crate::shared::{NumberOrExpr, Ref, RefOrList, SkipEntry};
 
@@ -170,6 +170,8 @@ mod tests {
             LinearAxis,
             ProjectionCast,
             ViewBlock,
+            Axis3,
+            PartFinish,
             PartStyleEntry,
             FeatureBase,
             ExtrudeFeatureDef,
@@ -264,6 +266,7 @@ mod tests {
         strip_nulls(&mut value);
         strip_formats(&mut value);
         single_enum_to_const(&mut value);
+        patch_finish_schema(&mut value);
         if set_feature_union_one_of {
             if let Some(union) = value.pointer_mut("/$defs/PartFeature") {
                 let any_of = union

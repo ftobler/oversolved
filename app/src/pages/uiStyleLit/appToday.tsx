@@ -283,6 +283,7 @@ export function ColorControls() {
         onMetalnessSet={noop}
         onRoughnessSet={noop}
         onTransmissionSet={noop}
+        onFinishSet={noop}
         onCancel={noop}
         onApply={noop}
       />

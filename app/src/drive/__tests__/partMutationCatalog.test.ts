@@ -11,6 +11,9 @@ import { MUTATION_CATALOG, validateMutation } from '@/drive/mutationCatalog'
 import type { MutationInfo } from '@/drive/mutationCatalog'
 import { PART_MUTATION_BRANCHES, PART_MUTATION_ROWS } from '@/drive/partMutationCatalog'
 import { PORTED_MUTATION_TYPES, isPortedMutation } from '@/session/partMutationBridge'
+import { schemaValueProblem } from '@/drive/mutationValues'
+import type { JsonSchema } from '@/persistence/partDocSchema'
+import generated from '@/drive/generated/partMutations.json' with { type: 'json' }
 
 const ported = Object.entries(PORTED_MUTATION_TYPES)
   .filter(([, ported]) => ported)
@@ -52,6 +55,21 @@ describe('the part mutation catalog', () => {
       expect(row.example, row.type).toBeTypeOf('object')
       expect((row.example as { type?: string }).type, row.type).toBe(row.type)
     }
+  })
+
+  it('pins the catalog PartFinish schema refuses extra properties', () => {
+    const defs = (generated as { $defs: Record<string, JsonSchema> }).$defs
+    const finish = defs.PartFinish as {
+      oneOf?: JsonSchema[]
+    }
+    const branches = finish.oneOf ?? []
+    expect(branches).toHaveLength(2)
+    for (const branch of branches) expect(branch.additionalProperties).toBe(false)
+    const fdm = branches.find(branch =>
+      (branch.properties as Record<string, JsonSchema>).kind?.const === 'fdm',
+    )!
+    expect(schemaValueProblem({ kind: 'fdm', up: 'z', extra: 1 }, fdm, 'finish'))
+      .toBe('finish has no field "extra"')
   })
 
   // The example is what a reader copies, so a served example has to say what the

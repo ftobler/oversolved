@@ -511,11 +511,61 @@
           "description": "0 to 1, 0 opaque and 1 fully transmissive.",
           "type": "number"
         },
+        "finish": {
+          "description": "Absent means smooth.",
+          "$ref": "#/$defs/PartFinish"
+        },
         "created_by": {
           "type": "string"
         }
       },
       "additionalProperties": false
+    },
+    "PartFinish": {
+      "description": "A per-body procedural surface finish. Absent means smooth.",
+      "oneOf": [
+        {
+          "description": "Painted or rough cast surface.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "textured"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "3D-print layer lines perpendicular to `up`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "fdm"
+            },
+            "up": {
+              "$ref": "#/$defs/Axis3"
+            }
+          },
+          "required": [
+            "kind",
+            "up"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Axis3": {
+      "description": "The three part axes an FDM build direction can name.",
+      "type": "string",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ]
     },
     "ViewBlock": {
       "description": "The stored block: every key is optional and absent means the default.",

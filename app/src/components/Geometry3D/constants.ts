@@ -1,4 +1,5 @@
 import type { ColorRepresentation } from 'three'
+import type { PartFinish } from '@/types/cad'
 import {
   RENDER_ORDER_DEFAULT,
   RENDER_ORDER_EDITING,
@@ -267,6 +268,7 @@ export interface PartSurfaceState {
   metalness?: number
   roughness?: number
   transmission?: number
+  finish?: PartFinish | null
 }
 
 export interface PartSurfaceLook {
@@ -275,6 +277,7 @@ export interface PartSurfaceLook {
   metalness: number
   roughness: number
   transmission: number
+  finish: PartFinish | null
 }
 
 export function partSurfaceLook({
@@ -285,6 +288,7 @@ export function partSurfaceLook({
   metalness = 0,
   roughness = DEFAULT_PART_ROUGHNESS,
   transmission = 0,
+  finish = null,
 }: PartSurfaceState): PartSurfaceLook {
   if (doomed) {
     return {
@@ -298,6 +302,7 @@ export function partSurfaceLook({
       metalness: 0,
       roughness: DEFAULT_PART_ROUGHNESS,
       transmission: 0,
+      finish: null,
     }
   }
   return {
@@ -306,6 +311,7 @@ export function partSurfaceLook({
     metalness,
     roughness,
     transmission,
+    finish: finish ?? null,
   }
 }
 

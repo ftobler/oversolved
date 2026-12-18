@@ -30,6 +30,7 @@ const GUARDED = [
   'set_part_metalness',
   'set_part_roughness',
   'set_part_transmission',
+  'set_part_finish',
   'set_body_visibility',
   'set_feature_visibility',
   'set_feature_suppression',

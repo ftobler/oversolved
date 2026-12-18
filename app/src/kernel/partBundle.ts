@@ -5,7 +5,7 @@
 // in IndexedDb keyed by (doc_id, content_hash); a miss triggers a cold rebuild.
 
 import type {
-  EdgeData, PartResult, PartStyleEntry, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
+  EdgeData, PartResult, PartStyleEntry, PartFinish, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
 } from '../types/cad'
 import { collectThreadSites, tappedFaces, type ThreadSiteIndex } from './threadSites'
 import type { BendTableRow, FlatCurve, FlatLoop, FlatPattern } from './sheet/sheetTypes'
@@ -165,6 +165,9 @@ export interface PartMesh {
   // colour, else the colour its STEP file gave it. Absent leaves the assembly
   // default; the selection colour always wins over it.
   color?: string
+  // The body's procedural surface finish from its part document's part_style.
+  // Absent is smooth; a bundle cached before schema 10 reads no finish.
+  finish?: PartFinish
   // A tracked or ended-frozen body's flat pattern (phase 5). An ended-final
   // body has no flat at build time and carries none; the assembly flatten asks
   // the OCC worker for one explicitly.
@@ -204,10 +207,11 @@ export interface PartBundle {
  * cached schema-6 bundle would keep every instance in the default grey. Schema
  * 8 adds the per-body `sheet` flat payload, so a cached schema-7 bundle would
  * keep every sheet instance folded. Schema 9 adds the per-body `threads`, so a
- * cached schema-8 bundle would keep every tapped bore plain. See
- * `bundleCache.bundleCacheGet`.
+ * cached schema-8 bundle would keep every tapped bore plain. Schema 10 adds the
+ * per-body `finish`, so a cached schema-9 bundle would keep every finished body
+ * smooth. See `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 9
+export const BUNDLE_SCHEMA = 10
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The
@@ -607,6 +611,16 @@ export function bundlePartColor(
   return partStyle?.[partId]?.color ?? partResult.import_color
 }
 
+/** A body's surface finish from part_style; copied so the bundle owns it. */
+export function bundlePartFinish(
+  partId: string,
+  partStyle: Readonly<Record<string, PartStyleEntry>> | undefined,
+): PartFinish | undefined {
+  const finish = partStyle?.[partId]?.finish
+  if (finish === undefined) return undefined
+  return { ...finish }
+}
+
 /** Build a PartBundle from the raw solve output (tuples still in place from tessellation). */
 export function toPartBundle(
   doc_id: string,
@@ -644,12 +658,14 @@ export function toPartBundle(
   for (const [partId, part] of Object.entries(partResults)) {
     const { anchors, entityAnchors } = extractPartAnchors(part, mintAnchorId)
     const color = bundlePartColor(partId, part, partStyle)
+    const finish = bundlePartFinish(partId, partStyle)
     const sheet = bundleSheetOf(sheets?.[partId])
     const threads = bundleThreadFaces(part, threadSites)
     parts.push({
       ...toPartMesh(part),
       entityAnchors,
       ...(color !== undefined && { color }),
+      ...(finish !== undefined && { finish }),
       ...(sheet !== undefined && { sheet }),
       ...(threads !== undefined && { threads }),
     })

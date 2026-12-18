@@ -14,7 +14,18 @@ import type { RefObject } from 'react'
 import * as THREE from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import type { CurvatureKind } from '@/adapters/preferences'
+import type { PartFinish } from '@/types/cad'
 import { aoUniforms } from '@/components/Viewport/ambientOcclusion'
+import {
+  FINISH_FDM_GLSL,
+  FINISH_FRAGMENT_DECLARATIONS,
+  FINISH_TEXTURED_GLSL,
+  FINISH_TEXTURED_PARS_GLSL,
+  FINISH_VERTEX_ASSIGN,
+  FINISH_VERTEX_VARYING,
+  finishKey,
+  finishUpVector,
+} from '@/components/Geometry3D/surfaceFinish'
 
 export type PartAnalysisMode = 'none' | 'zebra' | 'curvature'
 
@@ -28,12 +39,15 @@ export interface PartAnalysisPatch {
     uBaseColor?: { value: THREE.Color }
     uCurvatureRange?: { value: THREE.Vector2 }
     uCurvatureKind?: { value: number }
+    uFinishUp?: { value: THREE.Vector3 }
+    uMmPerUnit?: { value: number }
   }
   // Named for the dropdown and for tests; it is also the material's `name`.
   name: string
   setStripeCount?: (value: number) => void
   setBaseColor?: (hex: string) => void
   setCurvature?: (kind: CurvatureKind, range: [number, number]) => void
+  setFinish?: (finish: PartFinish | null, mmPerUnit: number) => void
 }
 
 // How much a vertex colour has to move before it counts as a highlight. The
@@ -253,6 +267,53 @@ export class ThreadProgram implements PartAnalysisPatch {
   }
 }
 
+/**
+ * The surface-finish program: a procedural normal tilt plus a little albedo
+ * shading. The finish kind is compile-time (each program carries one noise
+ * block); the build direction and millimetre scale are uniforms so FDM X/Y/Z
+ * share one program and switching directions never recompiles.
+ */
+export class FinishProgram implements PartAnalysisPatch {
+  readonly name: string
+  readonly uniforms: PartAnalysisPatch['uniforms']
+  private readonly finish: PartFinish
+
+  constructor(finish: PartFinish, mmPerUnit: number) {
+    this.finish = finish
+    this.name = `finish-${finish.kind}-material`
+    this.uniforms = {
+      uFinishUp: { value: new THREE.Vector3(0, 0, 1) },
+      uMmPerUnit: { value: mmPerUnit },
+    }
+    this.setFinish(finish, mmPerUnit)
+  }
+
+  customProgramCacheKey = (): string => finishKey(this.finish)
+
+  setFinish = (finish: PartFinish | null, mmPerUnit: number): void => {
+    const up = finish?.kind === 'fdm' ? finishUpVector(finish.up) : [0, 0, 1]
+    this.uniforms.uFinishUp!.value.set(up[0], up[1], up[2])
+    this.uniforms.uMmPerUnit!.value = mmPerUnit
+  }
+
+  onBeforeCompile = (shader: WebGLProgramParametersWithUniforms): void => {
+    const pars = this.finish.kind === 'textured' ? FINISH_TEXTURED_PARS_GLSL : ''
+    const block = this.finish.kind === 'textured' ? FINISH_TEXTURED_GLSL : FINISH_FDM_GLSL
+    shader.vertexShader = FINISH_VERTEX_VARYING + shader.vertexShader
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>\n  ${FINISH_VERTEX_ASSIGN}`,
+    )
+    shader.fragmentShader = pars + FINISH_FRAGMENT_DECLARATIONS + shader.fragmentShader
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      `#include <normal_fragment_begin>\n${block}`,
+    )
+    shader.uniforms.uFinishUp = this.uniforms.uFinishUp!
+    shader.uniforms.uMmPerUnit = this.uniforms.uMmPerUnit!
+  }
+}
+
 export const AO_GLSL = `
   float aoSample = texture2D( tAO, gl_FragCoord.xy / uResolution ).r;
   float aoFactor = mix( 1.0, aoSample, uAoStrength );
@@ -303,7 +364,29 @@ export class CompositePatch implements PartAnalysisPatch {
   customProgramCacheKey = (): string => this.patches.map(p => p.customProgramCacheKey()).filter(Boolean).join('+')
 
   onBeforeCompile = (shader: WebGLProgramParametersWithUniforms): void => {
-    for (const patch of this.patches) patch.onBeforeCompile(shader)
+    // Every block inserts immediately after the `#include` it targets, so a
+    // forward pass would push later blocks in front of earlier ones. Applying
+    // in reverse keeps `this.patches` order (finish, thread, AO) in the final
+    // fragment source.
+    for (let i = this.patches.length - 1; i >= 0; i -= 1) {
+      this.patches[i].onBeforeCompile(shader)
+    }
+  }
+
+  setStripeCount = (value: number): void => {
+    for (const patch of this.patches) patch.setStripeCount?.(value)
+  }
+
+  setBaseColor = (hex: string): void => {
+    for (const patch of this.patches) patch.setBaseColor?.(hex)
+  }
+
+  setCurvature = (kind: CurvatureKind, range: [number, number]): void => {
+    for (const patch of this.patches) patch.setCurvature?.(kind, range)
+  }
+
+  setFinish = (finish: PartFinish | null, mmPerUnit: number): void => {
+    for (const patch of this.patches) patch.setFinish?.(finish, mmPerUnit)
   }
 }
 
@@ -334,6 +417,11 @@ export interface PartAnalysisParams {
   // The geometry carries thread attributes (a tapped bore). Optional so a
   // caller with none to shade need not say so.
   threaded?: boolean
+  // The body's procedural surface finish; absent or null is smooth.
+  finish?: PartFinish | null
+  // Millimetres per document unit; the part editor is in document units and
+  // the assembly bundle is already millimetres.
+  mmPerUnit?: number
   // Ambient occlusion on this body, already resolved by the caller through
   // isAoActive. The flag is the whole decision; the patch only needs the answer.
   ao?: boolean
@@ -350,11 +438,12 @@ export function selectPartPatch(params: PartAnalysisParams): PartAnalysisPatch |
   if (mode === 'zebra') return new ZebraProgram(mixVertexColor)
   if (mode === 'curvature') return new CurvatureProgram(mixVertexColor)
   const ao = params.ao === true && params.transparent !== true
-  if (params.threaded) {
-    const thread = new ThreadProgram()
-    return ao ? new CompositePatch([thread, new AoProgram()]) : thread
-  }
-  return ao ? new AoProgram() : null
+  const patches: PartAnalysisPatch[] = []
+  if (params.finish) patches.push(new FinishProgram(params.finish, params.mmPerUnit ?? 1))
+  if (params.threaded) patches.push(new ThreadProgram())
+  if (ao) patches.push(new AoProgram())
+  if (patches.length === 0) return null
+  return patches.length === 1 ? patches[0] : new CompositePatch(patches)
 }
 
 /**
@@ -371,10 +460,11 @@ export function usePartAnalysisMaterial(
   const threaded = params.threaded ?? false
   const ao = params.ao ?? false
   const transparent = params.transparent ?? false
+  const finishKind = params.finish?.kind ?? null
   const patch = useMemo<PartAnalysisPatch | null>(
     () => selectPartPatch(params),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, mixVertexColor, threaded, ao, transparent],
+    [mode, mixVertexColor, threaded, ao, transparent, finishKind],
   )
 
   useEffect(() => {
@@ -388,6 +478,10 @@ export function usePartAnalysisMaterial(
   useEffect(() => {
     patch?.setCurvature?.(params.curvatureKind, params.curvatureRange)
   }, [patch, params.curvatureKind, params.curvatureRange])
+
+  useEffect(() => {
+    patch?.setFinish?.(params.finish ?? null, params.mmPerUnit ?? 1)
+  }, [patch, params.finish, params.mmPerUnit])
 
   useEffect(() => {
     const material = materialRef.current

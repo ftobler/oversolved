@@ -45,7 +45,7 @@ import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { isVertexPointKey } from '@/types/vertexKeys'
 import { lengthUnitOf } from '@/utils/lengthUnit'
-import { featureFieldNames, planeDefinitionSchema, type JsonSchema } from '@/persistence/partDocSchema'
+import { featureFieldNames, partFinishSchema, planeDefinitionSchema, type JsonSchema } from '@/persistence/partDocSchema'
 import { arrayCountProblem } from '@/persistence/docSchema'
 import { skipValue } from '@/utils/core/patternSkip'
 import { linearDirectionModeOf, unreadDirectionFieldProblem } from '@/utils/core/linearPatternModes'
@@ -2801,6 +2801,30 @@ function unitInterval(field: string) {
   }
 }
 
+function setPartFinish(raw: RawStep): ValueViolation | null {
+  const finish = raw.finish
+  if (finish === null) return null
+  if (!isRecord(finish)) {
+    return invalid(`finish must be null or a tagged finish object, got ${json(finish)}`)
+  }
+  const schema = partFinishSchema()
+  const branches = schema.oneOf as JsonSchema[] | undefined
+  if (!Array.isArray(branches)) return invalid('finish schema is missing its oneOf branches')
+  const branch = branches.find(candidate => {
+    const properties = candidate.properties as Record<string, JsonSchema> | undefined
+    return properties?.kind?.const === finish.kind
+  })
+  if (branch === undefined) {
+    const kinds = branches.map(candidate => {
+      const properties = candidate.properties as Record<string, JsonSchema> | undefined
+      return json(properties?.kind?.const)
+    })
+    return invalid(`finish.kind must be one of ${kinds.join(', ')}, got ${json(finish.kind)}`)
+  }
+  const problem = schemaValueProblem(finish, branch, 'finish')
+  return problem === null ? null : invalid(problem)
+}
+
 // The document length unit is a closed vocabulary: a caller that writes 'in'
 // or 'millimetre' is refused by name instead of silently reading as mm.
 function documentLengthUnit(raw: RawStep): ValueViolation | null {
@@ -3256,6 +3280,7 @@ export const MUTATION_VALUE_RULES = {
   set_part_metalness: unitInterval('metalness'),
   set_part_roughness: unitInterval('roughness'),
   set_part_transmission: unitInterval('transmission'),
+  set_part_finish: setPartFinish,
   add_mirror: addMirror,
   set_mirror_field: setMirrorField,
   add_mirror_source: queryField('sourceFeature'),

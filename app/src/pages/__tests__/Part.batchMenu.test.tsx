@@ -14,7 +14,7 @@ import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { useEditorState } from '@/hooks/useEditorState'
-import type { PartFeature } from '@/types/cad'
+import type { PartFeature, PartFinish } from '@/types/cad'
 
 const mockSolveViaWorker = vi.hoisted(() => vi.fn())
 
@@ -80,6 +80,9 @@ features:
     kind: extrude
     label: Extrude 4
     extrude: { sketch: '$sk1', distance: 40, direction: 'normal' }
+part_style:
+  body_ex2:
+    finish: { kind: fdm, up: z }
 `
 
 const PARTS = {
@@ -138,7 +141,7 @@ function deletePartFeatures(): Array<{ delete_body: { bodies: string[] } }> {
   return features().filter(f => f.kind === 'delete_body') as unknown as Array<{ delete_body: { bodies: string[] } }>
 }
 
-function partStyle(): Record<string, { visible?: boolean; color?: string; transparency?: number }> {
+function partStyle(): Record<string, { visible?: boolean; color?: string; transparency?: number; finish?: PartFinish }> {
   return usePartEditorStore.getState().doc?.part_style ?? {}
 }
 
@@ -275,6 +278,45 @@ describe('batched context-menu verbs', () => {
     await act(async () => { executeCommand('undo') })
     await waitFor(() => expect(partStyle().body_ex2?.transparency).not.toBe(0.4))
     expect(partStyle().body_ex1?.transparency).not.toBe(0.4)
+  })
+
+  it('carries the clicked part finish to every selected part, including resetting to smooth', async () => {
+    await renderPart()
+    select('@body_ex1', '@body_ex2')
+
+    openPartMenu(0)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Color 2 parts' }))
+
+    // The clicked body is smooth; start on a different colour so Apply commits
+    // the whole style set. Apply must still write finish: null to body_ex2.
+    const input = await screen.findByPlaceholderText('#RRGGBB')
+    fireEvent.change(input, { target: { value: '#00FF00' } })
+    fireEvent.click(screen.getByText('Apply'))
+
+    await waitFor(() => expect(partStyle().body_ex2?.finish).toBeUndefined())
+    expect(partStyle().body_ex1?.finish).toBeUndefined()
+    expect(partStyle().body_ex2?.color).toBe('#00FF00')
+    expect(undoStack()).toHaveLength(1)
+  })
+
+  it('applies one chosen finish to every selected part in one undo step', async () => {
+    await renderPart()
+    select('@body_ex1', '@body_ex2')
+
+    openPartMenu(0)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Color 2 parts' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Smooth' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Textured' }))
+    fireEvent.click(screen.getByText('Apply'))
+
+    await waitFor(() => expect(partStyle().body_ex2?.finish).toEqual({ kind: 'textured' }))
+    expect(partStyle().body_ex1?.finish).toEqual({ kind: 'textured' })
+    expect(undoStack()).toHaveLength(1)
+
+    await act(async () => { executeCommand('undo') })
+    await waitFor(() => expect(partStyle().body_ex2?.finish).toEqual({ kind: 'fdm', up: 'z' }))
+    expect(partStyle().body_ex1?.finish).toBeUndefined()
   })
 
   it('deletes a part range directly in one undo step', async () => {

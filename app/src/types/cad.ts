@@ -23,6 +23,7 @@ import type {
   PartConstraint,
   PartEntityDef,
   PartFeature,
+  PartFinish,
   PatternSourceDef,
   PlaneDef,
   RevolveDirection,
@@ -64,6 +65,7 @@ export type SelectionDomain = 'sketch_2d' | 'body_3d' | 'plane_3d' | 'mixed'
 export type {
   AssemblyDoc,
   AssemblyFeature,
+  Axis3,
   BooleanFeature,
   BooleanFeatureDef,
   ChamferFeature,
@@ -121,6 +123,7 @@ export type {
   PartDoc,
   PartEntityDef,
   PartFeature,
+  PartFinish,
   PartInstance,
   PartStyleEntry,
   PatternSourceDef,
@@ -394,6 +397,9 @@ export interface PartResult {
   // Assembly only: the colour the instance's part document gives this body
   // (its bundle's PartMesh.color). The part editor reads part_style instead.
   display_color?: string
+  // Assembly only: the surface finish the instance's part document gives this
+  // body (its bundle's PartMesh.finish). The part editor reads part_style instead.
+  display_finish?: PartFinish
 }
 
 export interface RebuildValidation {
@@ -1197,6 +1203,7 @@ export type Mutation =
   | { type: 'set_part_metalness'; bodyId: string; metalness: number }
   | { type: 'set_part_roughness'; bodyId: string; roughness: number }
   | { type: 'set_part_transmission'; bodyId: string; transmission: number }
+  | { type: 'set_part_finish'; bodyId: string; finish: PartFinish | null }
   | ({ type: 'add_mirror'; featureId: string; label?: string } & Omit<Partial<MirrorFeatureDef>, 'plane'> & { plane?: PickInput } & FeatureInsertion)
   | { type: 'set_mirror_field'; featureId: string; field: keyof MirrorFeatureDef; value: unknown }
   | { type: 'add_mirror_source'; featureId: string; sourceFeature: string }

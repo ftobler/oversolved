@@ -797,6 +797,52 @@ mod tests {
     }
 
     #[test]
+    fn a_style_finish_loads_for_each_kind_and_refuses_a_bad_shape_by_field() {
+        let style = |finish: Value| {
+            json!({
+                "version": 12,
+                "kind": "part",
+                "features": [],
+                "part_style": { "body_1": { "color": "#112233", "finish": finish } }
+            })
+        };
+        for valid in [
+            json!({ "kind": "textured" }),
+            json!({ "kind": "fdm", "up": "x" }),
+            json!({ "kind": "fdm", "up": "y" }),
+            json!({ "kind": "fdm", "up": "z" }),
+        ] {
+            load(style(valid.clone()), DocKind::Part)
+                .unwrap_or_else(|error| panic!("{valid} did not load: {error:?}"));
+        }
+        for (bad, field) in [
+            (json!({ "kind": "chrome" }), "part_style.body_1.finish.kind"),
+            (json!({ "kind": "fdm" }), "part_style.body_1.finish.up"),
+            (
+                json!({ "kind": "fdm", "up": "w" }),
+                "part_style.body_1.finish.up",
+            ),
+            (
+                json!({ "kind": "textured", "up": "z" }),
+                "part_style.body_1.finish.up",
+            ),
+            (json!("textured"), "part_style.body_1.finish"),
+        ] {
+            let error =
+                load(style(bad.clone()), DocKind::Part).expect_err("a bad finish is a load error");
+            assert_eq!(error.field, field, "{bad}: {}", error.message);
+        }
+
+        let no_finish = json!({
+            "version": 12,
+            "kind": "part",
+            "features": [],
+            "part_style": { "body_1": { "color": "#112233" } }
+        });
+        load(no_finish, DocKind::Part).expect("a doc without finish still loads");
+    }
+
+    #[test]
     fn a_non_migratable_document_skips_the_guarded_rungs() {
         // A bad `transform` row makes the whole document un-migratable, exactly
         // as the old `migratablePartDoc` gate did; the pattern, flat-param and

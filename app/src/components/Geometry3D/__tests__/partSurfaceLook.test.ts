@@ -56,7 +56,18 @@ describe('bodySurfaceLook colour precedence', () => {
 
   it('leaves the material of a body the edit is not removing alone', () => {
     const style = { transmission: 1, metalness: 1, roughness: 0.05, transparency: 0.2 }
-    expect(partSurfaceLook(style)).toEqual({ color: COLOR_PART_DEFAULT, ...style })
+    expect(partSurfaceLook(style)).toEqual({ color: COLOR_PART_DEFAULT, finish: null, ...style })
+  })
+
+  it('forces a doomed body smooth, whatever finish it wore', () => {
+    const finish = { kind: 'fdm' as const, up: 'z' as const }
+    expect(partSurfaceLook({ finish }).finish).toEqual(finish)
+    expect(partSurfaceLook({ doomed: true, finish }).finish).toBeNull()
+  })
+
+  it('keeps the finish on a selected body, since selection is colour-only', () => {
+    const finish = { kind: 'textured' as const }
+    expect(partSurfaceLook({ selected: true, finish }).finish).toEqual(finish)
   })
 
   it('defaults roughness to DEFAULT_PART_ROUGHNESS, matching the old Part3D default', () => {

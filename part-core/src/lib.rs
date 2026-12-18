@@ -32,7 +32,10 @@ pub use assembly::{
 };
 pub use doc::features::{PartFeature, ThreadSpec};
 pub use doc::view::{CurvatureKind, ViewBlock};
-pub use doc::{FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartStyleEntry, PlaneDef};
+pub use doc::{
+    Axis3, FeatureBase, PartConstraint, PartDoc, PartEntityDef, PartFinish, PartStyleEntry,
+    PlaneDef,
+};
 pub use hash::{assembly_authored_hash, authored_hash};
 pub use kinds::LengthUnit;
 pub use load::{

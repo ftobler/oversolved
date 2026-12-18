@@ -247,6 +247,9 @@ describe('value rules cover the catalog', () => {
     ['set_part_metalness', { type: 'set_part_metalness', bodyId: 'b1', metalness: -1 }],
     ['set_part_roughness', { type: 'set_part_roughness', bodyId: 'b1', roughness: 2 }],
     ['set_part_transmission', { type: 'set_part_transmission', bodyId: 'b1', transmission: -0.5 }],
+    ['set_part_finish', { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm' } }],
+    ['set_part_finish', { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'chrome' } }],
+    ['set_part_finish', { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm', up: 'w' } }],
     ['add_mirror', { type: 'add_mirror', featureId: 'mi1', keep_original: 'yes' }],
     ['set_mirror_field', { type: 'set_mirror_field', featureId: 'mi1', field: 'merge', value: 'yes' }],
     ['add_mirror_source', { type: 'add_mirror_source', featureId: 'mi1', sourceFeature: '' }],
@@ -282,6 +285,19 @@ describe('value rules cover the catalog', () => {
     expect(['invalid-mutation', 'unknown-target']).toContain(error.code)
     expect(error.message.length).toBeGreaterThan(20)
     expect(error.message).not.toBe(`mutation type "${type}" is invalid`)
+  })
+
+  it('accepts null and each valid tagged finish', () => {
+    for (const finish of [
+      null,
+      { kind: 'textured' },
+      { kind: 'fdm', up: 'z' },
+      { kind: 'fdm', up: 'y' },
+      { kind: 'fdm', up: 'x' },
+    ]) {
+      expect(validateMutation({ type: 'set_part_finish', bodyId: 'b1', finish }))
+        .toMatchObject({ ok: true })
+    }
   })
 
   it('names the bad field and every legal pick field for clear_pick_field', () => {

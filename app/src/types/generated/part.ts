@@ -367,6 +367,16 @@ zebra_stripes?: number, curvature?: boolean, curvature_kind?: CurvatureKind,
 curvature_range?: [number, number], ambient_occlusion?: boolean, };
 
 /**
+ * The three part axes an FDM build direction can name.
+ */
+export type Axis3 = "x" | "y" | "z";
+
+/**
+ * A per-body procedural surface finish. Absent means smooth.
+ */
+export type PartFinish = { "kind": "textured" } | { "kind": "fdm", up: Axis3, };
+
+/**
  * One body's appearance. Every field is optional because the entry is built up
  * by separate style commands.
  */
@@ -386,7 +396,11 @@ roughness?: number,
 /**
  * 0 to 1, 0 opaque and 1 fully transmissive.
  */
-transmission?: number, created_by?: string, };
+transmission?: number,
+/**
+ * Absent means smooth.
+ */
+finish?: PartFinish, created_by?: string, };
 
 /**
  * The fields every feature carries. Declared for the generated TypeScript

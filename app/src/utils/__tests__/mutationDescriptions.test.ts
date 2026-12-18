@@ -133,6 +133,7 @@ const SAMPLES: { [K in Mutation['type']]: Extract<Mutation, { type: K }> } = {
   set_part_metalness: { type: 'set_part_metalness', bodyId: 'b1', metalness: 0.2 },
   set_part_roughness: { type: 'set_part_roughness', bodyId: 'b1', roughness: 0.3 },
   set_part_transmission: { type: 'set_part_transmission', bodyId: 'b1', transmission: 0.4 },
+  set_part_finish: { type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'fdm', up: 'z' } },
   add_mirror: { type: 'add_mirror', featureId: 'mi1', label: 'Mirror 1' },
   set_mirror_field: { type: 'set_mirror_field', featureId: 'mi1', field: 'body', value: 3 },
   add_mirror_source: { type: 'add_mirror_source', featureId: 'mi1', sourceFeature: '@ex2' },
@@ -281,6 +282,7 @@ const EXPECTED: Record<Mutation['type'], string> = {
   set_part_metalness: 'set b1 metalness to 0.2',
   set_part_roughness: 'set b1 roughness to 0.3',
   set_part_transmission: 'set b1 transmission to 0.4',
+  set_part_finish: 'set b1 surface to FDM, Z up',
   add_mirror: 'add mirror Mirror 1',
   set_mirror_field: 'set mirror body to 3',
   add_mirror_source: 'add mirror source @ex2',
@@ -327,6 +329,15 @@ describe('describeMutation', () => {
 
   it('falls back to a single unknown label for an unrecognized type', () => {
     expect(describeMutation({ type: 'not_a_mutation' } as unknown as Mutation)).toBe('unknown mutation')
+  })
+})
+
+describe('describeMutation surface finishes', () => {
+  it('names smooth and textured in the set_part_finish label', () => {
+    expect(describeMutation({ type: 'set_part_finish', bodyId: 'b1', finish: null }))
+      .toBe('set b1 surface to smooth')
+    expect(describeMutation({ type: 'set_part_finish', bodyId: 'b1', finish: { kind: 'textured' } }))
+      .toBe('set b1 surface to textured')
   })
 })
 

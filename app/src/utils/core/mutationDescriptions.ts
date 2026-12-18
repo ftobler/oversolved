@@ -228,6 +228,14 @@ export function describeMutation(m: Mutation): string {
       return `set ${m.bodyId} roughness to ${m.roughness}`
     case 'set_part_transmission':
       return `set ${m.bodyId} transmission to ${m.transmission}`
+    case 'set_part_finish': {
+      const finish = m.finish === null
+        ? 'smooth'
+        : m.finish.kind === 'textured'
+          ? 'textured'
+          : `FDM, ${m.finish.up.toUpperCase()} up`
+      return `set ${m.bodyId} surface to ${finish}`
+    }
     case 'add_mirror':
       return `add mirror ${m.label ?? m.featureId}`
     case 'set_mirror_field':

@@ -145,6 +145,10 @@ const EXAMPLES: &[(&str, &str)] = &[
         r#"{"type":"set_part_transmission","bodyId":"body_ex1","transmission":0.1}"#,
     ),
     (
+        "set_part_finish",
+        r#"{"type":"set_part_finish","bodyId":"body_ex1","finish":{"kind":"fdm","up":"z"}}"#,
+    ),
+    (
         "set_body_visibility",
         r#"{"type":"set_body_visibility","bodyId":"body_ex1","visible":false}"#,
     ),
@@ -840,6 +844,22 @@ mod tests {
             session
                 .execute(&mutation)
                 .unwrap_or_else(|refusal| panic!("{kind}: {}", refusal.message));
+        }
+    }
+
+    #[test]
+    fn the_catalog_finish_schema_refuses_extra_fields() {
+        let catalog: Value = serde_json::from_str(&super::catalog()).expect("the catalog parses");
+        let branches = catalog["$defs"]["PartFinish"]["oneOf"]
+            .as_array()
+            .expect("the finish schema is a union");
+        assert_eq!(branches.len(), 2);
+        for branch in branches {
+            assert_eq!(
+                branch["additionalProperties"],
+                Value::Bool(false),
+                "the catalog finish branch accepts extra properties: {branch}"
+            );
         }
     }
 }

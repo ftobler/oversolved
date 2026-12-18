@@ -16,6 +16,7 @@ export const PART_STYLE_MUTATION_TYPES = new Set<Mutation['type']>([
   'set_part_metalness',
   'set_part_roughness',
   'set_part_transmission',
+  'set_part_finish',
 ])
 
 // A serializable key of only the parts of `doc` an idempotent mutation can

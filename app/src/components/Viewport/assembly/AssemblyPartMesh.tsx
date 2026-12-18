@@ -102,7 +102,7 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
   const sectionActive = useSectionActive()
   // The part's own body colour (its part document, or its STEP file), picked
   // by the same rule the part editor uses: the selection colour wins over it.
-  const surface = partSurfaceLook({ selected, color: item.color })
+  const surface = partSurfaceLook({ selected, color: item.color, finish: item.finish })
   const faceColor = surface.color
   usePartAnalysisMaterial(materialRef, {
     mode: analysisMode,
@@ -112,6 +112,8 @@ export default function AssemblyPartMesh({ item, curves, selected, aiming, onGra
     curvatureKind,
     curvatureRange: effectiveCurvatureRange(curvatureManualRange, curvatureAutoRange),
     threaded: threadAttributes !== null,
+    finish: surface.finish,
+    mmPerUnit: 1,
   })
 
   return (

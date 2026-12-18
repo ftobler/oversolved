@@ -121,6 +121,38 @@ impl schemars::JsonSchema for NullableNumber {
     }
 }
 
+/// A finish payload that keeps the raw JSON so a bad kind or axis reaches the
+/// reducer as a named refusal instead of failing the whole mutation envelope.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinishPayload(pub Value);
+
+impl Serialize for FinishPayload {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for FinishPayload {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Value::deserialize(deserializer).map(Self)
+    }
+}
+
+#[cfg(test)]
+impl schemars::JsonSchema for FinishPayload {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "FinishPayload".into()
+    }
+
+    fn schema_id() -> std::borrow::Cow<'static, str> {
+        "part_core::mutations::FinishPayload".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        generator.subschema_for::<crate::doc::PartFinish>()
+    }
+}
+
 /// An authored number whose non-finite value still changes what the reducer
 /// does (an `add_constraint` value: a NaN radius is refused, a NaN length is
 /// stored without its value). JSON has no NaN, so the host spells a non-finite
@@ -472,6 +504,11 @@ pub enum PartMutation {
     SetPartTransmission {
         body_id: String,
         transmission: NullableNumber,
+    },
+    /// Set a part surface finish; null means smooth.
+    SetPartFinish {
+        body_id: String,
+        finish: FinishPayload,
     },
     /// Show or hide a part.
     SetBodyVisibility { body_id: String, visible: bool },
@@ -1952,6 +1989,7 @@ impl PartMutation {
             | Self::SetPartMetalness { .. }
             | Self::SetPartRoughness { .. }
             | Self::SetPartTransmission { .. }
+            | Self::SetPartFinish { .. }
             | Self::SetBodyVisibility { .. }
             | Self::SetFeaturePlane { .. }
             | Self::SetFeatureVisibility { .. }
@@ -2598,6 +2636,10 @@ impl PartMutation {
                 transmission,
             } => {
                 style::set_part_transmission(doc, body_id, transmission.0);
+                Ok(())
+            }
+            Self::SetPartFinish { body_id, finish } => {
+                style::set_part_finish(doc, body_id, &finish.0)?;
                 Ok(())
             }
             Self::SetBodyVisibility { body_id, visible } => {

@@ -26,6 +26,7 @@ function renderPopover(session?: number) {
     onMetalnessSet: vi.fn(),
     onRoughnessSet: vi.fn(),
     onTransmissionSet: vi.fn(),
+    onFinishSet: vi.fn(),
     onCancel: vi.fn(),
     onApply: vi.fn(),
   }
@@ -156,10 +157,111 @@ describe('PartColorPopover', () => {
         onMetalnessSet={vi.fn()}
         onRoughnessSet={vi.fn()}
         onTransmissionSet={vi.fn()}
+        onFinishSet={vi.fn()}
         onCancel={vi.fn()}
         onApply={vi.fn()}
       />,
     )
     expect(colorInput().value).toBe('#123456')
+  })
+})
+
+describe('PartColorPopover surface finish', () => {
+  beforeEach(() => {
+    useEditorState.setState({ partStyle: STYLED })
+  })
+  afterEach(cleanup)
+
+  it('shows the stored finish label in the Surface row', () => {
+    useEditorState.setState({
+      partStyle: { b1: { ...STYLED.b1, finish: { kind: 'fdm', up: 'y' } } },
+    })
+    renderPopover()
+    expect(screen.getByText('Surface')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'FDM, Y up' })).toBeInTheDocument()
+  })
+
+  it('choosing Textured calls onFinishSet with the tagged finish', () => {
+    const { handlers } = renderPopover()
+    fireEvent.click(screen.getByRole('button', { name: 'Smooth' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Textured' }))
+    expect(handlers.onFinishSet).toHaveBeenCalledWith('b1', { kind: 'textured' })
+  })
+
+  it('opening FDM shows Z, Y, X up and choosing Z up calls onFinishSet', () => {
+    const { handlers } = renderPopover()
+    fireEvent.click(screen.getByRole('button', { name: 'Smooth' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'FDM' }))
+    expect(screen.getByRole('menuitemradio', { name: 'Z up' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: 'Y up' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitemradio', { name: 'X up' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Z up' }))
+    expect(handlers.onFinishSet).toHaveBeenCalledWith('b1', { kind: 'fdm', up: 'z' })
+  })
+
+  it('choosing Smooth calls onFinishSet with null', () => {
+    useEditorState.setState({
+      partStyle: { b1: { ...STYLED.b1, finish: { kind: 'textured' } } },
+    })
+    const { handlers } = renderPopover()
+    fireEvent.click(screen.getByRole('button', { name: 'Textured' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Smooth' }))
+    expect(handlers.onFinishSet).toHaveBeenCalledWith('b1', null)
+  })
+
+  it('Escape inside the menu closes the menu and restores focus to the trigger', () => {
+    const { handlers } = renderPopover()
+    const trigger = screen.getByRole('button', { name: 'Smooth' })
+    fireEvent.click(trigger)
+    const smooth = screen.getByRole('menuitemradio', { name: 'Smooth' })
+    smooth.focus()
+    fireEvent.keyDown(smooth, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: 'Surface finish' })).toBeNull()
+    expect(handlers.onCancel).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(trigger)
+    expect(popoverEl()).toBeInTheDocument()
+  })
+
+  it('ArrowRight opens the FDM submenu and ArrowLeft closes only the submenu and focuses FDM', () => {
+    renderPopover()
+    fireEvent.click(screen.getByRole('button', { name: 'Smooth' }))
+    const fdm = screen.getByRole('menuitem', { name: 'FDM' })
+    fireEvent.keyDown(fdm, { key: 'ArrowRight' })
+    expect(screen.getByRole('menu', { name: 'FDM build direction' })).toBeInTheDocument()
+    const zUp = screen.getByRole('menuitemradio', { name: 'Z up' })
+    zUp.focus()
+    fireEvent.keyDown(zUp, { key: 'ArrowLeft' })
+    expect(screen.queryByRole('menu', { name: 'FDM build direction' })).toBeNull()
+    expect(screen.getByRole('menu', { name: 'Surface finish' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(fdm)
+  })
+
+  it('Escape in the FDM submenu closes the submenu only and focuses FDM; a second Escape closes the top menu and focuses the trigger', () => {
+    const { handlers } = renderPopover()
+    const trigger = screen.getByRole('button', { name: 'Smooth' })
+    fireEvent.click(trigger)
+    const fdm = screen.getByRole('menuitem', { name: 'FDM' })
+    fireEvent.click(fdm)
+    const zUp = screen.getByRole('menuitemradio', { name: 'Z up' })
+    zUp.focus()
+    fireEvent.keyDown(zUp, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: 'FDM build direction' })).toBeNull()
+    expect(screen.getByRole('menu', { name: 'Surface finish' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(fdm)
+    fireEvent.keyDown(fdm, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: 'Surface finish' })).toBeNull()
+    expect(handlers.onCancel).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('choosing a finish closes the menu and restores focus to the trigger', () => {
+    renderPopover()
+    const trigger = screen.getByRole('button', { name: 'Smooth' })
+    fireEvent.click(trigger)
+    const textured = screen.getByRole('menuitemradio', { name: 'Textured' })
+    textured.focus()
+    fireEvent.click(textured)
+    expect(screen.queryByRole('menu', { name: 'Surface finish' })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 })
