@@ -5,11 +5,14 @@
 // `.drawing-field*` markup survives. Each control still issues the same
 // drawing-session mutation the card issued before the restyle.
 
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingDimensionRow } from '@/drawing/engine'
+import { QUICK_DOCS } from '@/registry/featureQuickDocs'
+import { useQuickDocStore } from '@/stores/quickDocStore'
+import { fieldLabelOffenders } from '@/testing/fieldBudgets'
 import { DrawingEditPanel } from '../DrawingEditPanel'
 
 const EMPTY_TITLE_BLOCK = {
@@ -112,7 +115,11 @@ function docWith(feature: DrawingFeature): DrawingDoc {
   return { oversolved: 1, kind: 'drawing', standard: 'iso', features }
 }
 
-function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow[] = []) {
+function renderPanel(
+  feature: DrawingFeature,
+  dimensionRows: DrawingDimensionRow[] = [],
+  parts: Array<{ id: string; name: string }> = [{ id: 'part-1', name: 'Bracket' }],
+) {
   const execute = vi.fn()
   const session = {
     execute,
@@ -128,7 +135,7 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
       editingId={feature.id}
       session={session}
       statuses={[]}
-      parts={[{ id: 'part-1', name: 'Bracket' }]}
+      parts={parts}
       nameOf={id => (id === 'part-1' ? 'Bracket' : undefined)}
       onPickPart={onPickPart}
       onRename={vi.fn()}
@@ -142,6 +149,10 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
   return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote, onRepickCentreMark }
 }
+
+beforeEach(() => {
+  useQuickDocStore.setState({ open: false })
+})
 
 // The shared row invariant the restyle is for.
 function expectSharedRows(panel: HTMLElement): void {
@@ -369,6 +380,51 @@ describe('DrawingEditPanel property rows', () => {
     expect(within(panel).queryByLabelText('Text')).toBeNull()
     fireEvent.click(within(panel).getByText('Re-pick'))
     expect(onRepickCentreMark).toHaveBeenCalledWith('m1')
+  })
+
+  it('keeps every drawing card label within the label-column budget', () => {
+    const dimensionRow: DrawingDimensionRow = {
+      id: 'd1', view: 'v1', kind: 'linear_h', status: 'error', message: 'lost its reference',
+    }
+    const cases: Array<[DrawingFeature, DrawingDimensionRow[]]> = [
+      [SHEET, []],
+      [BASE_VIEW, []],
+      [CUSTOM_BASE_VIEW, []],
+      [PROJECTED_VIEW, []],
+      [SECTION_VIEW, []],
+      [DETAIL_VIEW, []],
+      [NOTE, []],
+      [DIMENSION, [dimensionRow]],
+      [CENTRE_MARK, []],
+    ]
+    for (const [feature, rows] of cases) {
+      const { panel, unmount } = renderPanel(feature, rows)
+      expect(fieldLabelOffenders(panel), feature.kind).toEqual([])
+      unmount()
+    }
+  })
+
+  it('renders the no-part workspace notice as an input-column inline hint', () => {
+    const { panel } = renderPanel(BASE_VIEW, [], [])
+    const hint = panel.querySelector('.feature-field-hint--input') as HTMLElement
+    expect(hint).not.toBeNull()
+    expect(hint.textContent).toBe('No part or assembly is available in this workspace.')
+    expect(hint.getAttribute('title')).toBe('No part or assembly is available in this workspace.')
+    expect(hint.parentElement?.classList.contains('feature-field-row--stacked')).toBe(true)
+    expect(panel.querySelector('.feature-field-hint:not(.feature-field-hint--input)')).toBeNull()
+  })
+
+  it('docks the quick doc under the drawing edit card', () => {
+    const { panel } = renderPanel(NOTE)
+    const button = within(panel).getByRole('button', { name: 'Quick doc' })
+    fireEvent.click(button)
+    const about = panel.nextElementSibling as HTMLElement
+    expect(about.classList.contains('feature-quick-doc-panel')).toBe(true)
+    expect(about.getAttribute('aria-label')).toBe('About Note')
+    expect(about.textContent).toContain(QUICK_DOCS.note.summary)
+    expect(about.textContent).toContain(QUICK_DOCS.note.steps[0])
+    fireEvent.click(button)
+    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
   })
 
   it('offers only the A anchor chip on a one-anchor dimension', () => {

@@ -148,9 +148,10 @@ describe('MateEditor legacy scalar offset', () => {
     expect(screen.queryByLabelText('Offset X, millimetres')).toBeNull()
   })
 
-  it('says what the scalar means and how to convert it', () => {
+  it('leaves the axis note out of the field row (the quick doc carries it)', () => {
     renderEditor(mate({ offset: 12 }))
-    expect(screen.getByText(/Clear the box to author X\/Y\/Z/)).toBeTruthy()
+    expect(document.querySelector('.mate-param-hint')).toBeNull()
+    expect(screen.queryByText(/Clear the box to author X\/Y\/Z/)).toBeNull()
   })
 
   it('stays a scalar while it is edited as one', () => {
@@ -177,7 +178,7 @@ describe('MateEditor axial-only offset kinds', () => {
       renderEditor(mate({ kind }))
       expect(scalarBox()).toBeTruthy()
       expect(screen.queryByLabelText('Offset X, millimetres')).toBeNull()
-      expect(screen.getByText(/Signed distance along A's axis/)).toBeTruthy()
+      expect(document.querySelector('.mate-param-hint')).toBeNull()
     })
 
     it(`writes a scalar for ${kind}`, () => {
@@ -187,12 +188,13 @@ describe('MateEditor axial-only offset kinds', () => {
     })
   }
 
-  it('still shows a vector authored on an axial kind, and says what is read', () => {
+  it('still shows a vector authored on an axial kind, leaving the rule to the quick doc', () => {
     // Reachable by switching a fixed mate's kind, or by hand-editing the YAML.
     // Blanking the boxes would hide data the document holds, so they stay
-    // editable and the hint carries the truth instead.
+    // editable and the quick doc notes that only A's axis component is read.
     renderEditor(mate({ kind: 'tangential', offset: { x: 1, y: 2 } }))
     expect(box('Y').value).toBe('2')
-    expect(screen.getByText(/Only the component along A's axis is used/)).toBeTruthy()
+    expect(document.querySelector('.mate-param-hint')).toBeNull()
+    expect(screen.queryByText(/Only the component along A's axis is used/)).toBeNull()
   })
 })

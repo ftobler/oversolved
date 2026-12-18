@@ -76,16 +76,6 @@
   gap: 4px;
 }
 
-/* Says what the solver actually reads, where that is narrower than the control
-   suggests (an axial-only kind, a legacy scalar offset). Muted and small: it is
-   a footnote to the box above it, not a warning. */
-.mate-param-hint {
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 1.3;
-  padding: 0 var(--space-1);
-}
-
 /* An inverted joint range never reaches the document: the loader would refuse
    it on the next open, so the editor says why it is not being written. */
 .mate-param-error {
@@ -139,8 +129,8 @@
   box-shadow: inset 0 0 0 1px var(--error);
 }
 
-/* The 80px label column of the shared field grammar is more than the abbreviated
-   captions need, and here every pixel of it comes out of the value boxes. */
+/* The shared label-column token (96px) is wider than the abbreviated captions
+   need, and here every pixel of it comes out of the value boxes. */
 .instance-editor .feature-field-label {
   width: 46px;
 }

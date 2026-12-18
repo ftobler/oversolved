@@ -1,0 +1,699 @@
+// The one quick-doc text for every feature and editor: the edit card's About
+// panel and the /docs Features page both read it. Plain strings instead of
+// markup so either surface can render the same content without a shared parser.
+
+export type QuickDocCategory = 'part' | 'assembly' | 'drawing'
+
+export interface FeatureQuickDoc {
+  // The human kind name, read as "About <label>".
+  label: string
+  category: QuickDocCategory
+  summary: string
+  steps: readonly string[]
+  notes?: readonly string[]
+}
+
+export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
+  wrap: {
+    label: 'wrap',
+    category: 'part',
+    summary: 'Wraps a sketch footprint around a cylinder, cone, sphere or torus, raised or sunk by the height.',
+    steps: [
+      'Sketch the footprint on a plane tangent to the target.',
+      'Project a circular edge of the target as a point (its centre is on the axis) and dimension the footprint to it.',
+      'Pick the profile, then the cylinder, cone, sphere or torus face.',
+      'Set the height and choose Add, Cut or New.',
+    ],
+    notes: [
+      'Wraps about the face\'s axis (a sphere: its centre); lengths hold at the footprint\'s centre.',
+      'The height raises an add or sinks a cut.',
+      'The chip accepts sketch areas only; a picked part face or edge cannot be a profile here.',
+    ],
+  },
+  mirror: {
+    label: 'mirror',
+    category: 'part',
+    summary: 'Mirrors a whole part or earlier features across a plane, keeping or merging the reflection.',
+    steps: [
+      'Choose Subject: Part mirrors a whole part, Feature mirrors earlier features.',
+      'For Part, pick the part and the mirror plane; for Feature, pick one or more source features, the target part and the mirror plane.',
+      'Leave Keep Original or Merge on to keep the source body or fuse the reflection.',
+    ],
+    notes: [
+      'Reflected in feature-log order; a feature source keeps its own copy.',
+      'A feature mirror reapplies each source\'s own add or cut reflected inside the target part.',
+      'Source features are picked from the tree or from a face they made; chip order is presentation only.',
+      'Keep Original and Merge apply to a part mirror only.',
+    ],
+  },
+  linear_pattern: {
+    label: 'linear pattern',
+    category: 'part',
+    summary: 'Repeats a part or earlier features in one or two directions.',
+    steps: [
+      'Choose Subject: Part copies a whole part, Feature repeats earlier features.',
+      'Pick the source part or source features and, for Feature, the target part.',
+      'Choose Direction type, pick the direction, then set Count and Pitch (or the directive length or manual step).',
+      'Optionally enable Centered, Invert, a second direction or Skip.',
+    ],
+    notes: [
+      'Repeated in feature-log order; the earliest source heads the seed slot.',
+      'Count includes the source\'s own slot: 2 makes one copy, 1 keeps only the original.',
+      'Direction + Distance uses Pitch; Directive length uses the picked straight edge, cylinder or cone length; Manual uses Step X/Y/Z.',
+      'Centered generates the reverse side too, so Count 2 makes three instances.',
+      'Skip takes integers such as 2, 5 or -1, or a grid cell like 2:-1; instance 0 is the source and cannot be skipped.',
+    ],
+  },
+  circular_pattern: {
+    label: 'circular pattern',
+    category: 'part',
+    summary: 'Repeats a part or earlier features around an axis.',
+    steps: [
+      'Choose Subject: Part copies a whole part, Feature repeats earlier features.',
+      'Pick the source part or source features and, for Feature, the target part.',
+      'Pick the axis (an edge, face or plane), set Count and Angle.',
+      'Choose Equal spacing, Invert axis, Centered or Skip as needed.',
+    ],
+    notes: [
+      'Equal spacing treats Angle as the full sweep; with it off, Angle is the step between neighbours.',
+      'Centered places copies on both sides of the seed.',
+      'Sources repeat in feature-log order and the earliest heads the seed slot.',
+      'Skip takes signed instance indices such as 2, 5 or 2:-1; the seed cannot be skipped.',
+    ],
+  },
+  curve_pattern: {
+    label: 'curve pattern',
+    category: 'part',
+    summary: 'Repeats a part or earlier features along a curve path.',
+    steps: [
+      'Choose Subject: Part copies a whole part, Feature repeats earlier features.',
+      'Pick the source part or source features and, for Feature, the target part.',
+      'Pick the path curves, set Count and choose Equal spacing or Distance.',
+      'Choose Orientation: Tangential to curve, Normal to (pick a plane, flat face or straight edge) or Fixed.',
+    ],
+    notes: [
+      'Equal spacing splits the path length: the last instance lands on an open path\'s end, while a closed path splits by Count. Distance is the arc length between neighbours.',
+      'Tangential to curve follows a rotation-minimizing frame, so sign-changing curvature does not flip the copies.',
+      'Fixed translates the copies without turning them.',
+      'A path has a start, not a middle, so there is no Centered option.',
+      'Skip takes signed instance indices or column:row entries; the seed cannot be skipped.',
+    ],
+  },
+  instance_pattern: {
+    label: 'instance pattern',
+    category: 'part',
+    summary: 'Places copies of a part or earlier features at picked target points, turning each copy onto its target normal.',
+    steps: [
+      'Choose Subject: Part copies a whole part, Feature repeats earlier features.',
+      'Pick the source part or source features and, for Feature, the target part.',
+      'Pick Points: one or more targets, where a sketch means every non-construction point in it.',
+      'Pick a Reference point unless the source sketch holds exactly one point.',
+      'Choose Orientation Normal or Fixed, optionally Flip normal, and fill Skip.',
+    ],
+    notes: [
+      'Each copy is the source moved so the reference point lands on a target; there is no centroid default.',
+      'Targets may be a sketch, sketch points, vertices, faces, edges or planes.',
+      'A reference is needed unless the source sketch holds exactly one point; without it the first target with a normal is the source normal.',
+      'Normal turns each copy onto its target\'s normal; Fixed translates only. Flip normal reverses the target normal.',
+      'Pick points; the source goes on every one. Skip removes chosen copies with signed indices such as 2, 5 or -1, or a grid cell such as 2:-1.',
+    ],
+  },
+  sheet_edge_flange: {
+    label: 'edge flange',
+    category: 'part',
+    summary: 'Adds a flange along picked outline edges of a sheet-metal panel.',
+    steps: [
+      'Pick one or more outline edges of a panel, on either skin.',
+      'Set the length, angle, direction, radius, K-factor and position.',
+      'Choose how Length from measures the flange: Outer, Inner or Tangent.',
+    ],
+    notes: [
+      'Pick outline edges of a panel, on either skin. A bend line or a thickness edge is refused with the nearest outline edge offered.',
+      'Outer and inner use the virtual sharp up to 90 degrees; above 90 they measure to the outer or inner skin tangent. Tangent measures from the tangent at any angle.',
+      'Up is A inner and Down is A outer.',
+      'Radius and K-factor left empty use the deduced values.',
+    ],
+  },
+  extrude: {
+    label: 'extrude',
+    category: 'part',
+    summary: 'Extrudes a sketch profile or flat face along a direction, adding, cutting or creating a new part.',
+    steps: [
+      'Pick one or more profiles from sketch areas or flat part faces.',
+      'Choose Termination: Blind takes Distance, Up to stops at a picked plane, point or face, Up to next stops at the next face, Through all cuts through everything.',
+      'Choose Operation: Add fuses into the merge target, Cut removes from it, New makes a new part.',
+      'Optionally add Taper or Twist on a one-sided blind extrude, or Offset and Emboss on an up-to termination.',
+    ],
+    notes: [
+      'Emboss builds only the slab between the stop surface and its offset.',
+      'Symmetric splits Distance both ways and hides Taper and Twist.',
+      'Merge Target is shown for Add and Cut; it defaults to all parts.',
+      'Up to takes a plane, point or face; Up to next and Through all need no target pick.',
+    ],
+  },
+  revolve: {
+    label: 'revolve',
+    category: 'part',
+    summary: 'Revolves a sketch profile about an axis by an angle, adding, cutting or creating a new part.',
+    steps: [
+      'Pick one or more profiles from sketch areas or flat part faces.',
+      'Pick the Axis (an edge, face or plane) and set Angle.',
+      'Choose Direction: Normal, Reverse or Symmetric.',
+      'Choose Operation and, for Add or Cut, a Merge Target.',
+    ],
+    notes: [
+      'An axis is required; there is no default world axis.',
+      'A plane is an axis too: its normal through its origin.',
+      'Direction Reverse turns the sweep the other way.',
+    ],
+  },
+  sweep: {
+    label: 'sweep',
+    category: 'part',
+    summary: 'Sweeps a sketch profile along a path, optionally blending between multiple sections.',
+    steps: [
+      'Pick one or more Path curves.',
+      'Pick one or more Profile sketch areas.',
+      'Choose Corners Mitre or Round, Operation, and a Merge Target for Add or Cut.',
+      'Enable Sections to use each outer loop as a section the path pierces.',
+    ],
+    notes: [
+      'The profile must be a sketch area; part faces and edges are refused here.',
+      'Path and Profile are picked one curve or area at a time.',
+      'Sections blends between same-plane outer loops; without it a same-plane multi-profile sweep keeps its old body.',
+    ],
+  },
+  fillet: {
+    label: 'fillet',
+    category: 'part',
+    summary: 'Rounds the picked edges with a constant radius.',
+    steps: [
+      'Pick one or more named edges; a face pick expands to its edges.',
+      'Set the Radius.',
+    ],
+    notes: [
+      'A picked edge rounds its whole tangent chain.',
+      'An edge without a named query is refused; pick the named edge or a face.',
+      'Edges the kernel cannot blend stay listed and are marked on the feature.',
+      'The radius must be positive.',
+    ],
+  },
+  chamfer: {
+    label: 'chamfer',
+    category: 'part',
+    summary: 'Bevels the picked edges with a distance, two distances or an angle and distance.',
+    steps: [
+      'Pick one or more named edges; a face pick expands to its edges.',
+      'Choose Kind: Distance, Two distances or Angle + Distance.',
+      'Set the Distance and the second distance or angle the kind asks for.',
+      'Toggle Reverse to swap the measuring face on the asymmetric kinds.',
+    ],
+    notes: [
+      'A plain Distance chamfer is symmetric, so Reverse stays hidden there.',
+      'Reverse swaps which face measures Distance on Two distances and Angle + Distance.',
+      'An edge without a named query is refused; pick the named edge or a face.',
+    ],
+  },
+  shell: {
+    label: 'shell',
+    category: 'part',
+    summary: 'Hollows a part to a thickness, optionally leaving picked faces open.',
+    steps: [
+      'Pick Open Faces to remove from the hollow shell, or leave the list empty and pick the Part instead.',
+      'Set the Thickness and Direction Inward or Outward.',
+      'Choose Corners Sharp or Round.',
+    ],
+    notes: [
+      'A face pick names the part for a closed hollow, so the Part row appears only while Open Faces is empty.',
+      'Thickness must be positive.',
+      'Round corners fit arcs where the geometry allows them.',
+    ],
+  },
+  move_face: {
+    label: 'move face',
+    category: 'part',
+    summary: 'Moves analytic faces along their own normal, adding or removing material.',
+    steps: [
+      'Pick one or more faces (plane, cylinder, cone, sphere or torus).',
+      'Set the signed Distance: positive adds material, negative removes it.',
+    ],
+    notes: [
+      'Only analytic faces move; a freeform face is refused.',
+      'Zero distance is a no-op.',
+      'Adjacent faces rebuild to close the body; a face the kernel refuses is reported, not dropped.',
+    ],
+  },
+  delete_face: {
+    label: 'delete face',
+    category: 'part',
+    summary: 'Removes picked faces and heals the gap, like a defeature.',
+    steps: [
+      'Pick one or more faces to remove.',
+      'Review the solve; faces it cannot heal are reported on the feature.',
+    ],
+    notes: [
+      'Any face is accepted at the chip; the kernel refuses faces it cannot heal and lists them.',
+      'Edges, vertices and whole parts are refused at the chip.',
+      'Healing rebuilds the surrounding faces to close the gap.',
+    ],
+  },
+  boolean: {
+    label: 'boolean',
+    category: 'part',
+    summary: 'Combines parts with union, subtract or intersect; the target is kept and the tools are the other operands.',
+    steps: [
+      'Choose Operation: Union, Subtract or Intersect.',
+      'Pick the Target part.',
+      'Pick one or more Tools parts.',
+      'For Subtract, optionally set Clearance and Keep tools.',
+    ],
+    notes: [
+      'Subtract removes the tools from the target; Intersect keeps only their overlap.',
+      'Clearance shrinks or grows the subtract cut, and Keep tools keeps the tool parts in the result.',
+      'Target and Tools take whole parts, not faces.',
+      'Tangent or non-manifold cases are refused with a status message naming the cause.',
+    ],
+  },
+  hole: {
+    label: 'hole',
+    category: 'part',
+    summary: 'Drills holes at picked sketch points, vertices or sketches with optional widening and a cosmetic thread.',
+    steps: [
+      'Pick Locations: sketch points, vertices or whole sketches, all on one sketch.',
+      'Set Diameter, Depth mode and Depth, and choose the drill Direction.',
+      'Choose Style: Simple, Counterbore or Countersink and set the mouth fields it shows.',
+      'For a blind hole choose Bottom Flat or Drill point and set Point angle.',
+      'Toggle Threaded, pick a Thread and set Thread depth or Full depth.',
+    ],
+    notes: [
+      'All locations must lie on one sketch; that sketch sets the drill axis and plane.',
+      'A circle curve pick is refused; pick its centre point or the sketch row instead.',
+      'Threaded is cosmetic metadata and a display helix, not a geometry change.',
+      'Mouth dia. and Cone angle apply to a counterbore or countersink; Step depth is the counterbore step.',
+    ],
+  },
+  transform: {
+    label: 'transform',
+    category: 'part',
+    summary: 'Moves, rotates and scales picked parts, creating new parts or replacing the source.',
+    steps: [
+      'Pick one or more Parts.',
+      'Choose Operation: New adds a transformed copy, Replace rewrites the source part in place.',
+      'Enter translation X/Y/Z, a rotation Angle about a picked Axis or the Euler X/Y/Z triple, and a scale Factor with an optional Origin.',
+    ],
+    notes: [
+      'Use either the axis-angle Angle with a picked Axis or the Euler triple, never both.',
+      'A face pick counts as an axis too: a cylinder face\'s axis or a flat face\'s normal.',
+      'Leave Origin empty to scale about the world origin.',
+    ],
+  },
+  split: {
+    label: 'split',
+    category: 'part',
+    summary: 'Splits picked parts with a plane, keeping one side or both.',
+    steps: [
+      'Pick one or more Parts.',
+      'Pick the Split Plane (a plane or a flat face).',
+      'Choose Keep: Above, Below or Both.',
+    ],
+    notes: [
+      'Both replaces the part with two sibling parts.',
+      'The split plane must be a plane or flat face; other picks are refused.',
+      'A face pick counts as the plane when it is flat.',
+    ],
+  },
+  delete_body: {
+    label: 'delete part',
+    category: 'part',
+    summary: 'Deletes picked parts from the feature result.',
+    steps: [
+      'Pick one or more Parts.',
+      'Review the solve; the remaining features rebuild without them.',
+    ],
+    notes: [
+      'A feature ref means every part that feature made, split siblings included.',
+      'A face pick is body-exact and resolves to its part.',
+      'Deleting a part can make downstream features fail if they refer to it.',
+    ],
+  },
+  variable: {
+    label: 'variable',
+    category: 'part',
+    summary: 'Defines a named number that later number fields can use in expressions.',
+    steps: [
+      'Add Variable and name it in the tree.',
+      'Type an Expression over numbers and variables defined above it.',
+      'Optionally add a unit word for the tree display.',
+    ],
+    notes: [
+      'A variable may be zero or negative; it adds no geometry.',
+      'Later number fields read it by bare name; a forward reference is refused as defined below.',
+      'The tree shows the evaluated value beside the name, and the document keeps the expression.',
+    ],
+  },
+  helix: {
+    label: 'helix',
+    category: 'part',
+    summary: 'Creates a helix about a cylinder, circular edge, circle, line or plane.',
+    steps: [
+      'Pick the Reference: a cylinder face, circular edge, circle, line or plane.',
+      'Choose Radius From reference or Enter, then choose how to define it: Pitch + Turns, Pitch + Height, Turns + Height, Angle + Turns or Angle + Height.',
+      'Set the shown values, plus Start angle, Offset, Hand and Direction.',
+    ],
+    notes: [
+      'A helix sits on a cylinder face, circular edge, circle, line or plane; flat, cone, sphere and torus faces and ellipses are refused.',
+      'From reference measures the height from the picked reference face instead of the profile start.',
+      'Right and Left set the winding; Direction flips the axis.',
+      'When the reference is a cylinder face, From reference is offered alongside the height fields.',
+    ],
+  },
+  sheet_metal_start: {
+    label: 'convert to sheet metal',
+    category: 'part',
+    summary: 'Converts a fixed-face part into a tracked sheet-metal model with thickness, bend radius and K-factor.',
+    steps: [
+      'Pick the Fixed face that stays fixed.',
+      'Leave Thickness, K-factor or Bend radius empty to use the deduced values, or type overrides.',
+      'Choose View Folded or Flat.',
+      'Add Rips to open closed loops the recognizer cannot unfold.',
+    ],
+    notes: [
+      'Thickness and bend radius show the last solve\'s deduced values as placeholders; entering a value overrides them.',
+      'K-factor is the neutral-axis ratio between 0 and 1.',
+      'Rips opens closed loops that Convert cannot unfold; suggested rip targets appear after a closed-loop refusal.',
+      'Flat view shows the unfolded blank.',
+    ],
+  },
+  sheet_metal_end: {
+    label: 'end sheet metal',
+    category: 'part',
+    summary: 'Marks the end of a tracked sheet-metal model and chooses how the flat keeps its state.',
+    steps: [
+      'Optionally name the Sheet start feature; leave it blank when one tracked sheet exists.',
+      'Choose Flat: Frozen at End or From the final part.',
+    ],
+    notes: [
+      'Frozen at End keeps the model and flat as of End.',
+      'From the final part lets the recognizer re-read the finished body when a flat is first requested.',
+      'Leave Sheet start blank when only one tracked sheet exists; an ambiguous part needs the start named.',
+    ],
+  },
+  sketch: {
+    label: 'sketch',
+    category: 'part',
+    summary: 'A 2D profile drawn on a plane or flat face; 3D features use it as their footprint.',
+    steps: [
+      'Pick the sketch plane: a datum plane or a flat face.',
+      'Edit the sketch to draw geometry and constraints in 2D.',
+      'Leave the sketch edit before adding a 3D feature that uses it.',
+    ],
+    notes: [
+      'A sketch should be fully constrained; an underconstrained sketch is a build warning, never a failed export.',
+      'Suppressed or hidden sketches are not drawn and do not pick.',
+      'Sketch edits commit per entity or constraint, unlike a feature card that commits on OK.',
+    ],
+  },
+  plane: {
+    label: 'plane',
+    category: 'part',
+    summary: 'A datum plane placed from another plane, points, a line, a face or an origin and rotation.',
+    steps: [
+      'Choose Type: Offset from plane, Mid plane, Plane through point, Three-point plane, Rotate on line, Line and point, On face, or Origin and rotation.',
+      'Pick the reference plane, line, face, points or origin the Type asks for.',
+      'Set Offset, Angle or Rotation where the Type shows them.',
+    ],
+    notes: [
+      'Offset is a signed distance along the reference plane\'s normal; Mid plane sits halfway between two planes.',
+      'Three-point plane fits a plane through P1, P2 and P3; Line and point rotates a line through a point.',
+      'Origin and rotation takes an X, Y or Z axis letter and an Angle; a vector axis authored through drive shows as vector and is left untouched.',
+      'A built-in plane has no editor; only authored planes open this card.',
+    ],
+  },
+  fixed: {
+    label: 'Fixed',
+    category: 'assembly',
+    summary: 'Locks B to A at the picked references, fixing all relative translation and rotation.',
+    steps: [
+      'Pick Reference A and Reference B, each a face, edge, vertex or frame anchor.',
+      'Set the Offset vector in A\'s local frame.',
+      'Optionally set Angle and Flip.',
+    ],
+    notes: [
+      'Offset is a 3D vector in A\'s local frame; a legacy scalar box is distance along A\'s axis, and clearing it switches to the X/Y/Z boxes.',
+      'Angle sets the absolute roll in degrees; leave it empty for a free roll.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  sliding: {
+    label: 'Sliding',
+    category: 'assembly',
+    summary: 'Lets B slide along A\'s axis with one free translation.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Optionally set Flip, an absolute roll Angle, and Min and Max distance bounds.',
+    ],
+    notes: [
+      'Sliding does not read Offset; use the Min and Max distance bounds to limit travel.',
+      'Leave a bound empty for an open end; Min must not exceed Max.',
+      'Bounds are distances along A\'s axis in document units.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  rotating: {
+    label: 'Rotating',
+    category: 'assembly',
+    summary: 'A hinge that rotates B about A\'s axis.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Set the signed Offset along A\'s axis.',
+      'Optionally set an Angle lock, Flip, and Min and Max angle bounds.',
+    ],
+    notes: [
+      'Offset is a signed distance along A\'s axis.',
+      'Leave Angle empty for a free hinge, or set it to lock the roll at that angle.',
+      'Bounds are signed degrees in (-180, 180] about the canonical roll zero; leave a bound empty for an open end.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  sliding_rotating: {
+    label: 'Sliding + Rotating',
+    category: 'assembly',
+    summary: 'A cylindrical joint that lets B slide and rotate about A\'s axis.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Use Flip when the axes point opposite ways.',
+    ],
+    notes: [
+      'It has two degrees of freedom and no offset, angle or limit boxes.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  spherical: {
+    label: 'Spherical',
+    category: 'assembly',
+    summary: 'A ball joint that holds a point of B on a point of A while leaving rotation free.',
+    steps: [
+      'Pick point-like references such as vertices, the origin or frame anchors on both sides.',
+    ],
+    notes: [
+      'It has no parameters; it removes three translation degrees of freedom.',
+      'Pick a vertex or frame origin rather than a face or edge, which carry no single point.',
+    ],
+  },
+  parallel: {
+    label: 'Parallel',
+    category: 'assembly',
+    summary: 'Makes B\'s axis parallel to A\'s axis.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Toggle Flip when the axes point opposite ways.',
+    ],
+    notes: [
+      'It constrains direction only; use Parallel at distance for a separation.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  parallel_plane_distance: {
+    label: 'Parallel at distance',
+    category: 'assembly',
+    summary: 'Keeps B parallel to A at a measured offset distance.',
+    steps: [
+      'Pick plane or face references A and B.',
+      'Set the signed Offset along A\'s normal.',
+      'Toggle Flip if the separation needs the other side.',
+    ],
+    notes: [
+      'Offset is a single signed distance along A\'s normal; positive moves B along A\'s axis from A.',
+      'A vector authored on this kind uses only the component along A\'s axis; clearing the scalar switches to the X/Y/Z boxes.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  tangential: {
+    label: 'Tangential',
+    category: 'assembly',
+    summary: 'Brings B into tangency with A with an optional clearance offset and radius fallback.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Set Offset for added clearance and Radius when an anchor carries none.',
+    ],
+    notes: [
+      'Offset is a single signed clearance along A\'s axis; positive widens the gap between the surfaces.',
+      'A vector authored on this kind uses only the component along A\'s axis.',
+      'Radius is the mate-side fallback when an anchor has no radius; point and sphere anchor pairs use a point-only contact.',
+    ],
+  },
+  copy_rotation: {
+    label: 'Copy rotation',
+    category: 'assembly',
+    summary: 'Copies A\'s rotation onto B, scaled by a ratio.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Set Ratio to scale the copied rotation; leave it empty for the unscaled copy.',
+    ],
+    notes: [
+      'Ratio is a true ratio with no unit.',
+      'The axes of the two references set the rotation frame.',
+    ],
+  },
+  part_instance: {
+    label: 'Part instance',
+    category: 'assembly',
+    summary: 'Places a part document in the assembly with fixed, position and rotation settings.',
+    steps: [
+      'Use Part to replace or rebind the document; a missing document is marked and can be re-picked.',
+      'Toggle Fixed to stop the triad gizmo from moving the part.',
+      'Edit Position X/Y/Z and Rotation X/Y/Z; rotation is extrinsic XYZ degrees.',
+    ],
+    notes: [
+      'Position and Rotation edit the posed transform on screen, not just the placement seed.',
+      'A fixed instance refuses the triad gizmo, so these rotation boxes are its orientation control.',
+      'An instance name comes from its part document; the card has no label to rename.',
+    ],
+  },
+  sheet: {
+    label: 'Sheet',
+    category: 'drawing',
+    summary: 'A drawing sheet with a size, orientation, scale and title block.',
+    steps: [
+      'Choose the sheet Size or Custom and enter its Width and Height.',
+      'Choose Orientation Landscape or Portrait and set Scale.',
+      'Fill the title block fields: title, number, revision, material, drawn by, checked by, date and company.',
+    ],
+    notes: [
+      'Custom sheet sizes are in millimetres.',
+      'Sheet scale is the default for views that use sheet scale; each view can override it.',
+      'The sheet owns its views and notes; changing it moves their paper.',
+    ],
+  },
+  base_view: {
+    label: 'Base view',
+    category: 'drawing',
+    summary: 'A projected drawing view of a part or assembly placed on a sheet.',
+    steps: [
+      'Pick the source Part document with the Part chip.',
+      'Choose a named Orientation or Custom and enter Direction and Up vectors.',
+      'Set Scale and configure Hidden lines, Tangent edges and Algorithm.',
+    ],
+    notes: [
+      'Custom orientation takes direction and up vectors; named views use standard projections.',
+      'Hidden lines show or hide occluded edges; Tangent edges chooses Hidden, Thin or Visible.',
+      'Exact HLR follows analytic curves; Polygonal is faster.',
+      'No part or assembly notice means the workspace has nothing to view yet.',
+    ],
+  },
+  projected_view: {
+    label: 'Projected view',
+    category: 'drawing',
+    summary: 'A view projected from a parent view on one side.',
+    steps: [
+      'Choose the parent view and projection side when creating the view.',
+      'Edit Hidden lines and Tangent edges in the card.',
+    ],
+    notes: [
+      'The parent and From side are fixed at creation; re-create the view to change them.',
+      'The projected view follows its parent and sheet placement.',
+    ],
+  },
+  section_view: {
+    label: 'Section view',
+    category: 'drawing',
+    summary: 'A cut view of a parent view along a section line.',
+    steps: [
+      'Choose the parent view and section line orientation when creating the view.',
+      'Choose the From side, set a Letter and toggle Hidden lines.',
+    ],
+    notes: [
+      'Parent and Line are read-only here; re-create the view to change the cut.',
+      'Letter tags the section view; leave it empty for the default.',
+      'Hidden lines is off unless enabled.',
+    ],
+  },
+  detail_view: {
+    label: 'Detail view',
+    category: 'drawing',
+    summary: 'A magnified view of a circular region of a parent view.',
+    steps: [
+      'Choose the parent view, centre and radius when creating the detail.',
+      'Set Radius, Scale, Position X/Y and Letter.',
+    ],
+    notes: [
+      'Radius and centre pick the parent region; Position places the detail on the sheet.',
+      'Scale overrides the sheet scale for this detail.',
+      'Parent is read-only here; re-create the view to change it.',
+    ],
+  },
+  note: {
+    label: 'Note',
+    category: 'drawing',
+    summary: 'A text note placed on a sheet or view, optionally with a leader.',
+    steps: [
+      'Type the note Text and set its Height.',
+      'When a leader exists, use Re-pick to retarget it or Remove to drop it.',
+    ],
+    notes: [
+      'A newly placed note opens with its text selected for typing.',
+      'Attached to names the sheet or owning view.',
+      'A leader points at an anchor element; re-pick it if the target changes.',
+    ],
+  },
+  dimension: {
+    label: 'Dimension',
+    category: 'drawing',
+    summary: 'A measured drawing dimension bound to one or two anchors in a view.',
+    steps: [
+      'Create a dimension by picking one or two anchors in a view and placing its text.',
+      'Optionally enter Text to override the measured value, and set Decimals.',
+      'If the reference is lost, Re-pick A or B and then click the element in the view.',
+    ],
+    notes: [
+      'A dimension stays in one view; both anchors must belong to it.',
+      'Text overrides the measured value when set; Decimals sets the display precision.',
+      'Re-pick A or B, then click the element in the view, to repair a lost reference.',
+      'Dimension rename and per-dimension hide stay on MCP only.',
+    ],
+  },
+  centre_mark: {
+    label: 'Centre mark',
+    category: 'drawing',
+    summary: 'A centre cross or centre line attached to a view element.',
+    steps: [
+      'Create a centre mark with the Centre mark tool on a face-on circle (cross) or side-on cylinder edge (line).',
+      'Use Re-pick to retarget the mark if its anchor changes.',
+    ],
+    notes: [
+      'The anchor role chooses a centre mark or a centre line.',
+      'Kind and View are read-only; the mark is stored under its view.',
+      'Re-pick opens the reattach flow for the target.',
+    ],
+  },
+}
+
+export function quickDocFor(kind: string): FeatureQuickDoc | undefined {
+  return Object.prototype.hasOwnProperty.call(QUICK_DOCS, kind) ? QUICK_DOCS[kind] : undefined
+}
+
+export const QUICK_DOC_GROUPS: readonly { id: QuickDocCategory; label: string }[] = [
+  { id: 'part', label: 'Part features' },
+  { id: 'assembly', label: 'Assembly' },
+  { id: 'drawing', label: 'Drawing' },
+]

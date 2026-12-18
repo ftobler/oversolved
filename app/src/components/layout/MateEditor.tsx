@@ -270,14 +270,10 @@ export function MateEditor({
               onChange={commitOffsetAxis}
               onStep={(i, next) => commitOffsetAxis(i, String(next))}
             />
-            {/* A vector authored on a kind that reduces it to one distance: the
-                boxes stay editable so the data can be fixed or cleared, but the
-                row must not pretend the other two components do anything. */}
-            {axialOnly && (
-              <span className="mate-param-hint">
-                Only the component along A&apos;s axis is used.
-              </span>
-            )}
+            {/* A vector authored on a kind that reduces it to one distance:
+                the boxes stay editable so the data can be fixed or cleared;
+                the quick doc carries the rule that only A's axis component is
+                read. */}
           </div>
         )
       }
@@ -300,11 +296,6 @@ export function MateEditor({
                 onStep={n => onUpdate({ offset: n })}
               />
             </label>
-          <span className="mate-param-hint">
-            {legacyScalarOffset && !axialOnly
-              ? 'Distance along A\'s axis. Clear the box to author X/Y/Z.'
-              : 'Signed distance along A\'s axis.'}
-          </span>
         </div>
       )
     }
@@ -388,13 +379,6 @@ export function MateEditor({
               }}
             />
           </label>
-          {param === 'limit_max' && (
-            <span className="mate-param-hint">
-              {mateLimitIsAngle(mate.kind)
-                ? 'Signed degrees about the canonical roll zero, inside (-180, 180]. Leave a bound empty for an open end.'
-                : 'Millimetres along A\'s axis. Leave a bound empty for an open end.'}
-            </span>
-          )}
           {param === 'limit_max' && limitRangeMessage !== null && (
             <span className="mate-param-error">{limitRangeMessage}</span>
           )}
@@ -432,7 +416,7 @@ export function MateEditor({
         const empty = isMateRefEmpty(mate[field])
         return (
           // Stacked like the part editor's pick fields: a reference string is far
-          // wider than the 80px label column leaves room for.
+          // wider than the shared label-column token leaves room for.
           <div key={field} className="feature-field-row feature-field-row--stacked">
             <span className="feature-field-label">{REF_TITLES[field]}</span>
             {/* Two sibling buttons inside an unlabelled shell: the arming

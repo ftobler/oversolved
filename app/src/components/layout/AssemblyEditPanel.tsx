@@ -7,6 +7,7 @@ import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
+import { QuickDocButton, QuickDocPanel } from '@/components/shared/QuickDoc'
 import { MATE_KIND_ICONS } from '@/components/layout/mateKindIcons'
 import '@/components/layout/Glass.css'
 import okIcon from '@/assets/icons/dialog-ok.svg'
@@ -54,6 +55,8 @@ interface EditCardProps {
   icon: string
   alt: string
   title: string
+  // The quick-doc table key for this subject (a mate kind or part_instance).
+  quickDocKind: string
   mark: AssemblyMark
   onCommit: () => void
   onCancel: () => void
@@ -63,7 +66,7 @@ interface EditCardProps {
 
 // The one card frame both subjects share. Splitting it out keeps the instance
 // and mate branches below as plain data resolution, with no duplicated header.
-function EditCard({ icon, alt, title, mark, onCommit, onCancel, onRename, children }: EditCardProps) {
+function EditCard({ icon, alt, title, quickDocKind, mark, onCommit, onCancel, onRename, children }: EditCardProps) {
   // Two siblings: the page mounts this inside the same right overlay stack the
   // part editor uses, so the status card follows the panel with that gap.
   return (
@@ -86,6 +89,7 @@ function EditCard({ icon, alt, title, mark, onCommit, onCancel, onRename, childr
                   <Icon src={renameIcon} />
                 </button>
               )}
+              <QuickDocButton kind={quickDocKind} />
               <button className="feature-ok-btn" onClick={onCommit} title="OK">
                 <Icon src={okIcon} label="OK" />
               </button>
@@ -100,6 +104,7 @@ function EditCard({ icon, alt, title, mark, onCommit, onCancel, onRename, childr
         </div>
       </div>
       <StatusPanel mark={mark} />
+      <QuickDocPanel kind={quickDocKind} />
     </>
   )
 }
@@ -129,6 +134,7 @@ export function AssemblyEditPanel({
         icon={featurePartIcon}
         alt="part"
         title={labelFor?.(instance.handle) || instance.doc_id}
+        quickDocKind="part_instance"
         mark={partFailure(instance.handle, status ?? null)}
         onCommit={onCommitInstance}
         onCancel={onCancelInstance}
@@ -157,6 +163,7 @@ export function AssemblyEditPanel({
         icon={MATE_KIND_ICONS[mate.mate.kind]}
         alt={mate.mate.kind}
         title={title}
+        quickDocKind={mate.mate.kind}
         mark={mateFailure(mate.id, status ?? null, mate.mate, { nameFor, mateFor })}
         onCommit={onCommitMate}
         onCancel={onCancelMate}

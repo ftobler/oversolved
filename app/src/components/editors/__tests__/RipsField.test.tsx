@@ -7,6 +7,7 @@ import { RipsFieldWidget } from '@/components/editors/widgets/RipsField'
 import type { RipsFieldDef } from '@/components/editors/widgets/fieldTypes'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
+import { emptyTextOffenders, fieldLabelOffenders } from '@/testing/fieldBudgets'
 
 const FIELD: RipsFieldDef = { type: 'rips', key: 'rips', label: 'Rips' }
 
@@ -46,6 +47,40 @@ describe('RipsFieldWidget', () => {
     expect(stacked.contains(reliefRow)).toBe(false)
     expect(gapRow.previousElementSibling).toBe(stacked)
     expect(reliefRow.previousElementSibling).toBe(gapRow)
+  })
+
+  it('keeps its labels and pick placeholder within budget', () => {
+    renderRips()
+    expect(fieldLabelOffenders(document)).toEqual([])
+    const placeholder = document.querySelector('.feature-pick-chip-empty-text')?.textContent ?? ''
+    expect(placeholder).toBe('(pick bend face)')
+    expect(emptyTextOffenders(document)).toEqual([])
+  })
+
+  it('shows closed-loop suggestions as an input-column inline hint with action buttons', () => {
+    usePartEditorStore.setState({
+      solveResults: {
+        sm1: {
+          hint: {
+            code: 'closed_loop',
+            queries: ['?f;@u|rip9', '?f;@u|rip10'],
+            faces: ['?f;@u|rip9', '?f;@u|rip10'],
+            edges: [],
+          },
+        },
+      },
+    })
+    renderRips()
+    const hint = document.querySelector('.feature-field-hint--input') as HTMLElement
+    expect(hint).not.toBeNull()
+    expect(hint.classList.contains('feature-field-hint--actions')).toBe(true)
+    expect(hint.getAttribute('title')).toContain('Rip target 1')
+    expect(hint.getAttribute('title')).toContain('Rip target 2')
+    expect(hint.parentElement?.classList.contains('feature-field-row--stacked')).toBe(true)
+    expect(hint.querySelector('.feature-field-hint-text')?.textContent).toBe('Suggested by the closed loop:')
+    expect(screen.getByRole('button', { name: 'Rip target 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rip target 2' })).toBeInTheDocument()
+    expect(document.querySelector('.feature-field-hint:not(.feature-field-hint--input)')).toBeNull()
   })
 
   it('writes the gap and relief inside the rips bag', () => {

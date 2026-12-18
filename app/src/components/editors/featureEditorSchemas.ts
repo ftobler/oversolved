@@ -52,7 +52,8 @@ export const EXTRUDE_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'sketch', label: 'Profile', multi: true,
       addMutationType: 'add_extrude_profile', addValueKey: 'sketchQuery',
-      removeMutationType: 'remove_extrude_profile', validatePick: profilePickRefusal },
+      removeMutationType: 'remove_extrude_profile', validatePick: profilePickRefusal,
+      emptyText: '(pick profiles)' },
     { type: 'select', key: 'termination', label: 'Termination', default: 'blind',
       options: [
         { value: 'blind', label: 'Blind' },
@@ -73,7 +74,7 @@ export const EXTRUDE_SCHEMA: FeatureEditorSchema = {
     // The user's emboss flow: sketch in front of the surface, up to it, tick
     // this and type the signed amount. It builds only the slab between the
     // surface and its offset.
-    { type: 'checkbox', key: 'up_to_start', label: 'Emboss from surface',
+    { type: 'checkbox', key: 'up_to_start', label: 'Emboss',
       showWhen: (d) => d.termination === 'up_to' || d.termination === 'up_to_next',
       isChecked: (d) => d.up_to_start === 'surface',
       getMutation: (checked) => ({ field: 'up_to_start', value: checked ? 'surface' : null }) },
@@ -117,7 +118,8 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'sketch', label: 'Profile', multi: true,
       addMutationType: 'add_revolve_profile', addValueKey: 'sketchQuery',
-      removeMutationType: 'remove_revolve_profile', validatePick: profilePickRefusal },
+      removeMutationType: 'remove_revolve_profile', validatePick: profilePickRefusal,
+      emptyText: '(pick profiles)' },
     { type: 'number', key: 'angle', label: 'Angle', default: 360, quantity: 'angle', validate: positive },
     // Revolve's two value rows mirror extrude's, so the sibling panels do not
     // disagree about how the same two choices are made.
@@ -132,7 +134,7 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
     // one is a solve error rather than a silent sweep about world Z. A plane is
     // an axis too: its normal through its origin.
     { type: 'pick', key: 'axis', label: 'Axis', transform: resolveAxisQuery,
-      emptyText: '(pick edge, face or plane, required)' },
+      emptyText: '(pick axis)' },
   ],
 }
 
@@ -144,11 +146,13 @@ export const SWEEP_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'path', label: 'Path', multi: true,
       addMutationType: 'add_sweep_path', addValueKey: 'pathQuery',
-      removeMutationType: 'remove_sweep_path', transform: stripSelectionWrapper },
+      removeMutationType: 'remove_sweep_path', transform: stripSelectionWrapper,
+      emptyText: '(pick path)' },
     { type: 'pick', key: 'sketch', label: 'Profile', multi: true,
       addMutationType: 'add_sweep_profile', addValueKey: 'sketchQuery',
       removeMutationType: 'remove_sweep_profile', transform: stripSelectionWrapper,
-      validatePick: sketchOnlyProfilePickRefusal },
+      validatePick: sketchOnlyProfilePickRefusal,
+      emptyText: '(pick profiles)' },
     // Off by default: with it on, each outer loop is a section the path pierces
     // and the body is blended between them, so a same-plane multi-profile sweep
     // keeps its old body until the user opts in.
@@ -181,7 +185,8 @@ export const FILLET_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_fillet_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_fillet_edge',
-      validatePick: namedEdgePickRefusal },
+      validatePick: namedEdgePickRefusal,
+      emptyText: '(pick edges)' },
     { type: 'number', key: 'radius', label: 'Radius', default: 1, quantity: 'length', validate: positive },
   ],
 }
@@ -200,7 +205,8 @@ export const CHAMFER_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_chamfer_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_chamfer_edge',
-      validatePick: namedEdgePickRefusal },
+      validatePick: namedEdgePickRefusal,
+      emptyText: '(pick edges)' },
     { type: 'select', key: 'kind', label: 'Kind', default: 'distance',
       options: [
         { value: 'distance', label: 'Distance' },
@@ -249,7 +255,8 @@ export const DELETE_FACE_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'faces', label: 'Faces', multi: true,
       addMutationType: 'add_delete_face_ref', addValueKey: 'faceQuery',
       removeMutationType: 'remove_delete_face_ref',
-      validatePick: facePickRefusal },
+      validatePick: facePickRefusal,
+      emptyText: '(pick faces)' },
   ],
 }
 
@@ -261,7 +268,8 @@ export const SHELL_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'faces', label: 'Open Faces', multi: true,
       addMutationType: 'add_shell_face', addValueKey: 'faceQuery',
       removeMutationType: 'remove_shell_face',
-      validatePick: facePickRefusal },
+      validatePick: facePickRefusal,
+      emptyText: '(pick open faces)' },
     { type: 'number', key: 'thickness', label: 'Thickness', default: 1, validate: positive, quantity: 'length' },
     { type: 'select', key: 'direction', label: 'Direction', default: 'inward',
       options: [{ value: 'inward', label: 'Inward' }, { value: 'outward', label: 'Outward' }] },
@@ -271,7 +279,7 @@ export const SHELL_SCHEMA: FeatureEditorSchema = {
     // way to choose it; it is shown only when the opening list is empty.
     { type: 'pick', key: 'source_body', label: 'Part',
       showWhen: (d) => (Array.isArray(d.faces) ? d.faces.length : 0) === 0,
-      transform: resolvePartPickRef, names: 'body', emptyText: '(pick part, required)' },
+      transform: resolvePartPickRef, names: 'body', emptyText: '(pick part)' },
   ],
 }
 
@@ -283,13 +291,12 @@ export const WRAP_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'sketch', label: 'Profile', transform: stripSelectionWrapper,
       validatePick: sketchOnlyProfilePickRefusal,
-      hint: 'Project a circular edge of the target as a point (its centre is on the axis) and dimension the footprint to it.' },
+      emptyText: '(pick profile)' },
     // Two picks and a number: the target's own axis is the datum, so there is
     // nothing to place. The kernel refuses a planar or freeform face by name;
     // the chip only insists on a named face.
     { type: 'pick', key: 'target', label: 'Target face', validatePick: facePickRefusal, removeValue: undefined,
-      emptyText: '(pick cylinder, cone, sphere or torus face)',
-      hint: 'Wraps about the face\'s axis (a sphere: its centre); lengths hold at the footprint\'s centre.' },
+      emptyText: '(pick cylinder, cone, sphere or torus face)' },
     { type: 'number', key: 'height', label: 'Height', default: DEFAULT_WRAP_HEIGHT, quantity: 'length', validate: positive },
     { type: 'select', key: 'operation', label: 'Operation', default: 'add',
       options: [{ value: 'add', label: 'Add' }, { value: 'cut', label: 'Cut' }, { value: 'new', label: 'New' }] },
@@ -319,7 +326,8 @@ export const MOVE_FACE_SCHEMA: FeatureEditorSchema = {
         return id.endsWith(':face')
           ? 'move face only moves analytic faces (plane, cylinder, cone, sphere, torus)'
           : null
-      } },
+      },
+      emptyText: '(pick faces)' },
     // Signed: positive adds material, negative removes, 0 is the identity, so
     // there is no `> 0` validator (the kernel refuses a non-finite value).
     { type: 'number', key: 'distance', label: 'Distance', default: 5, quantity: 'length' },
@@ -345,7 +353,7 @@ export const BOOLEAN_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-// The tapped depth a through hole starts from when "Tap full depth" is
+// The tapped depth a through hole starts from when "Full depth" is
 // unchecked: it stores no depth to copy, so any positive value is a start.
 const THREAD_DEPTH_FALLBACK = 10
 
@@ -509,7 +517,7 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
       addMutationType: 'add_hole_location', addValueKey: 'locationQuery',
       removeMutationType: 'remove_hole_location',
       validatePick: holeSketchPickRefusal,
-      emptyText: '(pick sketch points, vertices or a sketch)' },
+      emptyText: '(pick points)' },
     { type: 'number', key: 'diameter', label: 'Diameter', default: 10, validate: positive, quantity: 'length' },
     { type: 'select', key: 'depth_mode', label: 'Depth mode', default: 'blind',
       options: [{ value: 'blind', label: 'Blind' }, { value: 'through_all', label: 'Through All' }] },
@@ -522,11 +530,11 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
     // the step depth and `cs_angle` the countersink's included angle.
     { type: 'select', key: 'style', label: 'Style', default: 'simple',
       options: [{ value: 'simple', label: 'Simple' }, { value: 'counterbore', label: 'Counterbore' }, { value: 'countersink', label: 'Countersink' }] },
-    { type: 'number', key: 'cb_diameter', label: 'Mouth diameter', default: 16,
+    { type: 'number', key: 'cb_diameter', label: 'Mouth dia.', default: 16,
       showWhen: (d) => d.style != null && d.style !== 'simple', validate: positive, quantity: 'length' },
     { type: 'number', key: 'cb_depth', label: 'Step depth', default: 3,
       showWhen: (d) => d.style === 'counterbore', validate: positive, quantity: 'length' },
-    { type: 'number', key: 'cs_angle', label: 'Included angle', default: 90,
+    { type: 'number', key: 'cs_angle', label: 'Cone angle', default: 90,
       showWhen: (d) => d.style === 'countersink', validate: between(0, 180), quantity: 'angle' },
     // A blind hole's bottom: flat, or the cone a twist drill leaves. A through
     // hole has no bottom, so both fields hide there.
@@ -540,7 +548,7 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
     // select looks the designation up in the table, so neither writes a field
     // of its own; the diameter stays whatever the user authored (normally the
     // entry's tap drill, which the option label shows).
-    { type: 'checkbox', key: '_threaded', label: 'Cosmetic thread', default: false,
+    { type: 'checkbox', key: '_threaded', label: 'Threaded', default: false,
       isChecked: (d) => d.thread != null,
       getMutation: (checked, d) => ({
         field: 'thread',
@@ -556,7 +564,7 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
     // state, so "the whole bore" (no thread_depth stored) is its own checkbox:
     // checking it clears the field, unchecking seeds the blind depth so the
     // user edits down from a value that changes nothing yet.
-    { type: 'checkbox', key: '_thread_full', label: 'Tap full depth', default: true,
+    { type: 'checkbox', key: '_thread_full', label: 'Full depth', default: true,
       showWhen: (d) => d.thread != null,
       isChecked: (d) => d.thread_depth == null,
       getMutation: (checked, d) => ({
@@ -568,7 +576,7 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-/** The value unchecking "Tap full depth" writes: the blind depth (the same
+/** The value unchecking "Full depth" writes: the blind depth (the same
  *  tapped run the checkbox showed), else the fallback. */
 function threadDepthSeed(d: SchemaData): number | string {
   if (d.depth_mode !== 'through_all' && (typeof d.depth === 'number' || typeof d.depth === 'string') && d.depth !== '') {
@@ -597,7 +605,7 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'bodies', label: 'Parts', multi: true, names: 'body',
       addMutationType: 'add_transform_body', addValueKey: 'bodyQuery',
       removeMutationType: 'remove_transform_body',
-      emptyText: '(pick one or more parts)' },
+      emptyText: '(pick parts)' },
     { type: 'select', key: 'operation', label: 'Operation', default: 'new',
       options: [{ value: 'new', label: 'New' }, { value: 'replace', label: 'Replace' }] },
     { type: 'number', key: 'translation', label: 'X', arrayField: 'translation', arrayIndex: 0, default: 0, quantity: 'length' },
@@ -608,7 +616,7 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
     // face's normal) and so does a plane (its normal through its origin), so the
     // empty row names edge, face and plane, like the circular pattern's axis row.
     { type: 'pick', key: 'rotation_axis', label: 'Axis', transform: stripSelectionWrapper,
-      emptyText: '(pick edge, face or plane)' },
+      emptyText: '(pick axis)' },
     // The Euler triple is a second rotation spelling, shown beside the axis
     // fields: the kernel refuses the pair, and the editor has no control that
     // writes the null clear a mode toggle would need.
@@ -616,7 +624,8 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'rotation_euler', label: 'Euler Y', arrayField: 'rotation_euler', arrayIndex: 1, default: 0, quantity: 'angle' },
     { type: 'number', key: 'rotation_euler', label: 'Euler Z', arrayField: 'rotation_euler', arrayIndex: 2, default: 0, quantity: 'angle' },
     { type: 'number', key: 'scale', label: 'Factor', default: 1, quantity: 'none' },
-    { type: 'pick', key: 'scale_center_from', label: 'Origin', transform: stripSelectionWrapper },
+    { type: 'pick', key: 'scale_center_from', label: 'Origin', transform: stripSelectionWrapper,
+      emptyText: '(pick origin)' },
   ],
 }
 
@@ -631,7 +640,8 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
     // document written before the feature subject existed is a body mirror).
     { type: 'select', key: 'subject', label: 'Subject', default: 'body', presentation: 'tabs',
       options: [{ value: 'body', label: 'Part' }, { value: 'feature', label: 'Feature' }] },
-    { type: 'pick', key: 'body', label: 'Part', names: 'body', showWhen: (d) => d.subject !== 'feature' },
+    { type: 'pick', key: 'body', label: 'Part', names: 'body', showWhen: (d) => d.subject !== 'feature',
+      emptyText: '(pick part)' },
     // The mirrored features are feature rows; each source's own add or cut is
     // reapplied reflected inside the part it shaped, in feature-log order. A
     // viewport face or edge click maps to the feature that made it. The chip's
@@ -641,12 +651,12 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
       removeMutationType: 'remove_mirror_source',
       validatePick: toolSourcePickRefusal('mirror'),
       showWhen: (d) => d.subject === 'feature',
-      emptyText: '(pick one or more features to mirror)',
-      hint: 'Reflected in feature-log order; the source keeps its own copy.' },
+      emptyText: '(pick sources)' },
     { type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
-      showWhen: (d) => d.subject === 'feature', emptyText: '(the part the source shaped)' },
+      showWhen: (d) => d.subject === 'feature', emptyText: '(pick target part)' },
     { type: 'pick', key: 'plane', label: 'Mirror Plane', transform: stripSelectionWrapper,
-      validatePick: planePickRefusal },
+      validatePick: planePickRefusal,
+      emptyText: '(pick plane)' },
     // The source's own operation is reapplied in the same body, so these two
     // whole-body modes have no meaning on a feature mirror (the drive and the
     // kernel refuse them by name). The editor hides them.
@@ -668,9 +678,10 @@ export const SPLIT_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'bodies', label: 'Parts', multi: true, names: 'body',
       addMutationType: 'add_split_body', addValueKey: 'bodyQuery',
       removeMutationType: 'remove_split_body',
-      emptyText: '(pick one or more parts)' },
+      emptyText: '(pick parts)' },
     { type: 'pick', key: 'plane', label: 'Split Plane', transform: stripSelectionWrapper,
-      validatePick: planePickRefusal },
+      validatePick: planePickRefusal,
+      emptyText: '(pick plane)' },
     { type: 'select', key: 'keep', label: 'Keep', default: 'both',
       options: [
         { value: 'above', label: 'Above' },
@@ -769,10 +780,9 @@ export const PATTERN_SOURCE_FIELDS: EditorFieldDef[] = [
     removeMutationType: 'remove_pattern_source',
     validatePick: toolSourcePickRefusal('pattern'),
     showWhen: (d) => d.subject === 'feature',
-    emptyText: '(pick one or more features; the earliest heads the seed)',
-    hint: 'Repeated in feature-log order; the earliest source heads the seed slot.' },
+    emptyText: '(pick sources)' },
   { type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
-    showWhen: (d) => d.subject === 'feature', emptyText: '(the part the source shaped)' },
+    showWhen: (d) => d.subject === 'feature', emptyText: '(pick target part)' },
   { type: 'select', key: 'operation', label: 'Operation', default: 'add',
     showWhen: (d) => d.subject !== 'feature',
     options: [{ value: 'add', label: 'Add' }, { value: 'new', label: 'New' }] },
@@ -863,7 +873,7 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'direction_query', label: 'Direction', transform: resolveAxisQuery,
       showWhen: (d) => d.direction_mode !== 'manual',
       validatePick: linearDirectionPick('direction_mode'),
-      emptyText: '(pick edge, face or plane, required)' },
+      emptyText: '(pick direction)' },
     { type: 'checkbox', key: 'invert', label: 'Invert', default: false },
     // Count is the total on direction 1 and includes the source's own slot: 2
     // makes one copy. Count 1 keeps only the original and is a quiet no-op,
@@ -889,14 +899,14 @@ export const LINEAR_PATTERN_SCHEMA: FeatureEditorSchema = {
     { type: 'checkbox', key: 'centered', label: 'Centered', default: false },
     // The retired rectangular mode: direction 2 is the row, direction 1 the
     // column, and the seed cell (0, 0) stays the source.
-    { type: 'checkbox', key: 'second_direction', label: 'Second direction', default: false },
-    { type: 'select', key: 'direction_2_mode', label: 'Direction 2 type', default: 'direction_distance',
+    { type: 'checkbox', key: 'second_direction', label: '2nd direction', default: false },
+    { type: 'select', key: 'direction_2_mode', label: 'Dir 2 type', default: 'direction_distance',
       showWhen: (d) => d.second_direction === true,
       options: LINEAR_DIRECTION_MODES.map((mode) => ({ value: mode, label: LINEAR_DIRECTION_MODE_LABELS[mode] })) },
     { type: 'pick', key: 'direction_2_query', label: 'Direction 2', transform: resolveAxisQuery,
       showWhen: (d) => d.second_direction === true && d.direction_2_mode !== 'manual',
       validatePick: linearDirectionPick('direction_2_mode'),
-      emptyText: '(pick edge, face or plane, required)' },
+      emptyText: '(pick direction 2)' },
     { type: 'checkbox', key: 'invert_2', label: 'Invert 2', default: false,
       showWhen: (d) => d.second_direction === true },
     { type: 'number', key: 'count_2', label: 'Count 2', default: 2, quantity: 'count',
@@ -927,7 +937,7 @@ export const CIRCULAR_PATTERN_SCHEMA: FeatureEditorSchema = {
     // An axis pick is required; `invert_axis` reverses the sweep. A plane is an
     // axis too: its normal through its origin.
     { type: 'pick', key: 'axis', label: 'Axis', transform: resolveAxisQuery,
-      emptyText: '(pick edge, face or plane, required)' },
+      emptyText: '(pick axis)' },
     { type: 'checkbox', key: 'invert_axis', label: 'Invert axis', default: false },
     { type: 'number', key: 'count', label: 'Count', default: 4, parse: 'int',
       max: MAX_ARRAY_COUNT, validateWith: (v) => arrayCountProblem('count', v), quantity: 'count' },
@@ -978,7 +988,7 @@ export const CURVE_PATTERN_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'path', label: 'Path', multi: true,
       addMutationType: 'add_curve_pattern_path', addValueKey: 'pathQuery',
       removeMutationType: 'remove_curve_pattern_path', transform: stripSelectionWrapper,
-      emptyText: '(pick a path curve, required)' },
+      emptyText: '(pick path)' },
     { type: 'checkbox', key: 'reverse', label: 'Reverse', default: false },
     { type: 'number', key: 'count', label: 'Count', default: 3, parse: 'int',
       max: MAX_ARRAY_COUNT, validateWith: (v) => arrayCountProblem('count', v), quantity: 'count' },
@@ -1000,7 +1010,7 @@ export const CURVE_PATTERN_SCHEMA: FeatureEditorSchema = {
       ] },
     { type: 'pick', key: 'normal_ref', label: 'Normal to', transform: stripSelectionWrapper,
       showWhen: (d) => d.orientation === 'normal_to', validatePick: normalRefPickRefusal,
-      emptyText: '(pick a plane, flat face or straight edge)' },
+      emptyText: '(pick normal)' },
     // No Centered row: a path has a start, not a middle.
     { ...patternSkipField(3), hint: curvePatternInstanceHint },
   ],
@@ -1075,13 +1085,12 @@ export const INSTANCE_PATTERN_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'targets', label: 'Points', multi: true,
       addMutationType: 'add_instance_pattern_target', addValueKey: 'targetQuery',
       removeMutationType: 'remove_instance_pattern_target', transform: stripSelectionWrapper,
-      emptyText: '(pick a sketch, sketch points, vertices, faces, edges or planes)' },
+      emptyText: '(pick points)' },
     { type: 'pick', key: 'reference', label: 'Reference', transform: stripSelectionWrapper,
-      emptyText: '(needed unless the source sketch holds exactly one point)',
-      hint: 'each copy is the source moved so this point lands on a target; there is no centroid default' },
+      emptyText: '(pick the reference point)' },
     { type: 'select', key: 'orientation', label: 'Orientation', default: 'normal',
       options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
-    { type: 'checkbox', key: 'reverse_normal', label: 'Reverse normal', default: false,
+    { type: 'checkbox', key: 'reverse_normal', label: 'Flip normal', default: false,
       showWhen: (d) => d.orientation !== 'fixed' },
     { ...patternSkipField(2), hint: instancePatternHint },
   ],
@@ -1102,7 +1111,7 @@ export const DELETE_PART_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'bodies', label: 'Parts', multi: true, names: 'body',
       addMutationType: 'add_delete_body_ref', addValueKey: 'bodyQuery',
       removeMutationType: 'remove_delete_body_ref',
-      emptyText: '(pick one or more parts)' },
+      emptyText: '(pick parts)' },
   ],
 }
 
@@ -1159,7 +1168,7 @@ export const HELIX_SCHEMA: FeatureEditorSchema = {
   },
   fields: [
     { type: 'pick', key: 'reference', label: 'Reference',
-      validatePick: helixPickRefusal, emptyText: '(pick a cylinder face, edge, circle or plane)' },
+      validatePick: helixPickRefusal, emptyText: '(pick reference)' },
     { type: 'select', key: 'radius_mode', label: 'Radius', default: 'derived',
       options: [{ value: 'derived', label: 'From reference' }, { value: 'entered', label: 'Enter' }] },
     { type: 'number', key: 'radius', label: 'Radius', default: 5,
@@ -1177,7 +1186,7 @@ export const HELIX_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'height', label: 'Height', default: 5, showWhen: HELIX_USES_HEIGHT, validate: positive, quantity: 'length' },
     { type: 'number', key: 'helix_angle', label: 'Helix angle', default: 5,
       showWhen: HELIX_USES_ANGLE, validate: between(0, 90), quantity: 'angle' },
-    { type: 'checkbox', key: 'height_from_reference', label: 'Height from reference', default: false,
+    { type: 'checkbox', key: 'height_from_reference', label: 'From reference', default: false,
       showWhen: (d) => HELIX_USES_HEIGHT(d) && HELIX_FACE_REF(d) },
     { type: 'number', key: 'start_angle', label: 'Start angle', default: 0, quantity: 'angle' },
     { type: 'number', key: 'offset', label: 'Offset', default: 0, quantity: 'length' },
@@ -1201,12 +1210,12 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'fixed_face', label: 'Fixed face',
       transform: stripSelectionWrapper,
-      emptyText: '(pick the face that stays fixed)' },
+      emptyText: '(pick fixed face)' },
     { type: 'number', key: 'thickness', label: 'Thickness', quantity: 'length',
       validate: positive, placeholder: (solved) => deducedPlaceholder((solved as { thickness?: unknown } | null)?.thickness) },
     { type: 'number', key: 'k_factor', label: 'K-factor', default: 0.44, quantity: 'none',
       validate: between(0, 1) },
-    { type: 'number', key: 'default_radius', label: 'Default bend radius', quantity: 'length',
+    { type: 'number', key: 'default_radius', label: 'Bend radius', quantity: 'length',
       validate: positive,
       placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
     // The view is a top-level document field (`sheet_view`), never a nested
@@ -1231,12 +1240,11 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
       addMutationType: 'add_sheet_edge_flange_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_sheet_edge_flange_edge',
       validatePick: namedEdgePickRefusal,
-      hint: 'Pick outline edges of a panel, on either skin. A bend line or a thickness edge is refused with the nearest outline edge offered.' },
+      emptyText: '(pick outline edges)' },
     { type: 'number', key: 'length', label: 'Length', default: 10, quantity: 'length', validate: positive },
     // The tangent option makes the angle irrelevant; above 90 the outer and
     // inner refs measure to the skin tangent instead of the virtual sharp.
     { type: 'select', key: 'length_ref', label: 'Length from', default: 'outer', presentation: 'tabs',
-      hint: 'Outer and inner use the virtual sharp up to 90 degrees; above 90 they measure to the outer or inner skin tangent. Tangent measures from the tangent at any angle.',
       options: [
         { value: 'outer', label: 'Outer' },
         { value: 'inner', label: 'Inner' },

@@ -32,6 +32,13 @@ describe('WrapEditor (via FeatureEditor)', () => {
     expect(document.querySelectorAll('.feature-pick-chip.empty').length).toBeGreaterThanOrEqual(2)
   })
 
+  it('keeps the setup prose out of the field rows', () => {
+    render(<FeatureEditor feature={makeFeature()} onMutation={vi.fn()} schema={WRAP_SCHEMA} />)
+    expect(document.body.textContent).not.toContain('Project a circular edge')
+    expect(document.body.textContent).not.toContain('Wraps about the face')
+    expect(screen.getByText('(pick cylinder, cone, sphere or torus face)')).toBeTruthy()
+  })
+
   it('takes only a named face as the target', () => {
     const target = field('target') as PickFieldDef
     expect(target.validatePick!('?15,4,9,7;@u|u_1@ex1@body_ex1@skc/c1:cylinderface')).toBeNull()

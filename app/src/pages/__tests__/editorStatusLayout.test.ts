@@ -51,6 +51,13 @@ describe('status card in the right column', () => {
       .toMatch(/margin-top:\s*calc\(var\(--space-1\) - var\(--right-stack-gap\)\)/)
   })
 
+  it('docks the quick-doc card under the edit panel or the status card', () => {
+    const rule = /\.feature-edit-panel \+ \.feature-quick-doc-panel,\s*\n\.feature-status-panel \+ \.feature-quick-doc-panel\s*\{([^}]*)\}/
+      .exec(PART_CSS)
+    expect(rule, 'quick-doc docking rule in pages/Part.css').not.toBeNull()
+    expect(rule![1]).toMatch(/margin-top:\s*calc\(var\(--space-1\) - var\(--right-stack-gap\)\)/)
+  })
+
   it('sits on the panel grid: space-2 above and below, space-3 at the sides', () => {
     expect(rulePart('.feature-status-panel')).toMatch(/padding:\s*var\(--space-2\) var\(--space-3\)/)
   })

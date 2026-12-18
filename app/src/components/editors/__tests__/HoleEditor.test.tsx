@@ -256,7 +256,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
 
     it('labels the field Locations and offers the empty text', () => {
       expect(sketchField.label).toBe('Locations')
-      expect(sketchField.emptyText).toBe('(pick sketch points, vertices or a sketch)')
+      expect(sketchField.emptyText).toBe('(pick points)')
       expect(sketchField.multi).toBe(true)
     })
   })
@@ -293,7 +293,7 @@ describe('HoleEditor (via FeatureEditor)', () => {
 
   describe('thread depth', () => {
     const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
-    const tapFull = () => screen.queryByRole('switch', { name: 'Tap full depth' })
+    const tapFull = () => screen.queryByRole('switch', { name: 'Full depth' })
 
     it('shows nothing about the tapped depth without a thread', () => {
       render(<FeatureEditor feature={makeFeature()} onMutation={vi.fn()} schema={HOLE_SCHEMA} />)

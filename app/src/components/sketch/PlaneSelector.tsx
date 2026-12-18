@@ -58,6 +58,7 @@ export function PlaneSelector({
           isPicking={planePick.isPicking}
           onActivate={planePick.toggle}
           onRemove={() => onMutation({ type: 'set_feature_plane', featureId: fid, plane: '' })}
+          emptyText="(pick plane)"
           features={features}
           partLabels={partLabels}
         />

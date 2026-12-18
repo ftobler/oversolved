@@ -40,7 +40,7 @@ describe('the Convert form', () => {
   it('renders the fixed face, thickness, K-factor, radius and view fields', () => {
     render(<FeatureEditor feature={FEATURE} onMutation={vi.fn()} schema={SHEET_METAL_START_SCHEMA} />)
     expect(screen.getByText('Fixed face')).toBeInTheDocument()
-    for (const label of ['Thickness', 'K-factor', 'Default bend radius']) {
+    for (const label of ['Thickness', 'K-factor', 'Bend radius']) {
       expect(screen.getByLabelText(new RegExp(`^${label}`)), label).toBeInTheDocument()
     }
     // The view toggle names itself through the shared select's aria-label.
@@ -57,7 +57,7 @@ describe('the Convert form', () => {
       />,
     )
     expect(screen.getByLabelText(/^Thickness/)).toHaveAttribute('placeholder', 'deduced: 2.00')
-    expect(screen.getByLabelText(/^Default bend radius/)).toHaveAttribute('placeholder', 'deduced: 3.00')
+    expect(screen.getByLabelText(/^Bend radius/)).toHaveAttribute('placeholder', 'deduced: 3.00')
   })
 
   it('writes the view toggle through set_sheet_view, not the nested field writer', () => {

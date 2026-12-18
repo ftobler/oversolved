@@ -201,7 +201,7 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
     expect(labels).toContain('Direction')
     expect(labels).toContain('Pitch')
     expect(labels).not.toContain('Direction 2')
-    expect(labels).not.toContain('Direction 2 type')
+    expect(labels).not.toContain('Dir 2 type')
     expect(labels).not.toContain('Count 2')
     expect(labels).not.toContain('Pitch 2')
     expect(labels).not.toContain('Centered 2')
@@ -210,7 +210,7 @@ describe('LINEAR_PATTERN_SCHEMA', () => {
   it('shows the second-direction rows when the checkbox is ticked', () => {
     renderEditor(makeFeature({ second_direction: true }))
     const labels = labelsNow()
-    expect(labels).toContain('Direction 2 type')
+    expect(labels).toContain('Dir 2 type')
     expect(labels).toContain('Direction 2')
     expect(labels).toContain('Invert 2')
     expect(labels).toContain('Count 2')
@@ -374,7 +374,7 @@ describe('CIRCULAR_PATTERN_SCHEMA', () => {
     expect(labels).toContain('Skip Instances')
     expect(labels).not.toContain('Direction')
     expect(labels).not.toContain('Pitch')
-    expect(labels).not.toContain('Second direction')
+    expect(labels).not.toContain('2nd direction')
   })
 
   it('dispatches a circular setter mutation', () => {

@@ -17,10 +17,12 @@ import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
 import { StatusPanel } from '@/components/shared/StatusPanel'
+import { QuickDocButton, QuickDocPanel } from '@/components/shared/QuickDoc'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
 import { TabsField } from '@/components/editors/widgets/TabsField'
+import { InlineFieldHint } from '@/components/editors/widgets/InlineFieldHint'
 import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
@@ -309,6 +311,7 @@ export function DrawingEditPanel({
                   <Icon src={renameIcon} />
                 </button>
               )}
+              <QuickDocButton kind={feature.kind} />
               <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
               <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
             </>
@@ -317,6 +320,7 @@ export function DrawingEditPanel({
         <div className="feature-edit-panel-body">{children}</div>
       </div>
       <StatusPanel mark={mark} />
+      <QuickDocPanel kind={feature.kind} />
     </>
   )
 
@@ -463,7 +467,11 @@ export function DrawingEditPanel({
           options={ALGO_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'algo', value: value as HlrAlgo })}
         />
-        {parts.length === 0 && <p className="feature-field-hint">No part or assembly is available in this workspace.</p>}
+        {parts.length === 0 && (
+          <div className="feature-field-row feature-field-row--stacked">
+            <InlineFieldHint text="No part or assembly is available in this workspace." />
+          </div>
+        )}
       </div>,
     )
   }
@@ -617,7 +625,6 @@ export function DrawingEditPanel({
                 )}
               </div>
             </div>
-            <p className="feature-field-hint">Re-pick A or B, then click the element in the view.</p>
           </>
         )}
       </div>,
