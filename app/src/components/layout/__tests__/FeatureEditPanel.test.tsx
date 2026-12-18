@@ -22,6 +22,8 @@ import type { PartEditorCallbacks } from '@/contexts/PartEditorContext'
 import { useEditorState } from '@/hooks/useEditorState'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
+import { QUICK_DOCS } from '@/registry/featureQuickDocs'
+import { useQuickDocStore } from '@/stores/quickDocStore'
 import renameIcon from '@/assets/icons/rename.svg'
 import errorIcon from '@/assets/icons/status-error.svg'
 import warningIcon from '@/assets/icons/status-warning.svg'
@@ -97,6 +99,20 @@ const startFeature: PartFeature = {
   sheet_metal_start: { fixed_face: '?face', k_factor: 0.44 },
 }
 
+const wrapFeature: PartFeature = {
+  id: 'wr1',
+  kind: 'wrap',
+  label: 'Wrap 1',
+  wrap: { sketch: '', height: 1 },
+} as unknown as PartFeature
+
+const mirrorFeature: PartFeature = {
+  id: 'mi1',
+  kind: 'mirror',
+  label: 'Mirror 1',
+  mirror: { subject: 'body', body: '', plane: '' },
+} as unknown as PartFeature
+
 function sheetResult(): SheetResult {
   return {
     body: 'body_ex1', start: 'sm1', status: 'tracked',
@@ -116,6 +132,7 @@ function sheetResult(): SheetResult {
 
 beforeEach(() => {
   seedStores([])
+  useQuickDocStore.setState({ open: false })
 })
 
 describe('FeatureEditPanel', () => {
@@ -470,5 +487,77 @@ describe('FeatureEditPanel', () => {
     // No card renders for a built-in id (both origin and the built-in planes
     // fail featureHasEditor), so the built-in refusal is pinned on the gate
     // itself in buildContextMenu.test.ts, not here.
+  })
+})
+
+describe('FeatureEditPanel quick doc', () => {
+  it('shows the info button only when the kind has a quick doc', () => {
+    const wrapView = renderPanel([wrapFeature], 'wr1')
+    expect(screen.getByRole('button', { name: 'Quick doc' })).toBeInTheDocument()
+    wrapView.unmount()
+
+    const importFeature: PartFeature = { id: 'IM1', kind: 'import_step', file_id: '' }
+    renderPanel([importFeature], 'IM1')
+    expect(screen.queryByRole('button', { name: 'Quick doc' })).toBeNull()
+  })
+
+  it('docks the About card on toggle and hides it again, writing no document change', () => {
+    const onMutation = vi.fn()
+    const onEditCommit = vi.fn()
+    const onEditCancel = vi.fn()
+    renderPanel([wrapFeature], 'wr1', { onMutation, onEditCommit, onEditCancel })
+    const button = screen.getByRole('button', { name: 'Quick doc' })
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
+
+    fireEvent.click(button)
+    const doc = QUICK_DOCS.wrap
+    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
+    expect(panel).not.toBeNull()
+    expect(panel.getAttribute('aria-label')).toBe('About wrap')
+    expect(panel.textContent).toContain('About wrap')
+    expect(panel.textContent).toContain(doc.summary)
+    for (const step of doc.steps) expect(panel.textContent).toContain(step)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(onEditCommit).not.toHaveBeenCalled()
+    expect(onEditCancel).not.toHaveBeenCalled()
+
+    fireEvent.click(button)
+    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('stays open across feature edits and shows the new kind doc', () => {
+    renderPanel([wrapFeature, mirrorFeature], 'wr1')
+    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
+    expect(document.querySelector('.feature-quick-doc-panel')?.getAttribute('aria-label')).toBe('About wrap')
+
+    act(() => { useEditorState.setState({ editingFeatureId: 'mi1' }) })
+    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
+    expect(panel.getAttribute('aria-label')).toBe('About mirror')
+    expect(panel.textContent).toContain(QUICK_DOCS.mirror.summary)
+    expect(panel.textContent).toContain(QUICK_DOCS.mirror.steps[0])
+  })
+
+  it('docks after the status card when both show', () => {
+    seedStores([wrapFeature])
+    usePartEditorStore.setState({
+      solveResults: { wr1: { status: 'exception', exception: 'wrap: requires a profile' } },
+    })
+    useEditorState.setState({ editingFeatureId: 'wr1' })
+    render(
+      <PartEditorProvider value={makeCallbacks()}>
+        <FeatureEditPanel />
+      </PartEditorProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
+    const panel = document.querySelector('.feature-edit-panel') as HTMLElement
+    const status = document.querySelector('.feature-status-panel') as HTMLElement
+    const about = document.querySelector('.feature-quick-doc-panel') as HTMLElement
+    expect(panel.nextElementSibling).toBe(status)
+    expect(status.nextElementSibling).toBe(about)
+    expect(about.classList.contains('glass-panel')).toBe(true)
+    expect(about.querySelector('.feature-status-icon')).toBeNull()
   })
 })

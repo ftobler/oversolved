@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
 import type { TextFieldWidgetProps } from './fieldTypes'
+import { InlineFieldHint } from './InlineFieldHint'
 import { refusalText } from '@/utils/core/statusMark'
 
 interface DraftState {
@@ -104,7 +105,7 @@ export function TextFieldWidget({
           }}
         />
       </div>
-      {hint !== null && hint !== '' && <span className="feature-field-hint">{hint}</span>}
+      {hint !== null && hint !== '' && <InlineFieldHint text={hint} />}
     </div>
   )
 }

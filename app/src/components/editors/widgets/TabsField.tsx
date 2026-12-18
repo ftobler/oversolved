@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
+import { InlineFieldHint } from './InlineFieldHint'
 
 export type TabsFieldProps = SelectFieldWidgetProps
 
@@ -103,7 +104,7 @@ export function TabsField({
           </div>
         )
         : track}
-      {field.hint !== undefined && <span className="feature-field-hint">{field.hint}</span>}
+      {field.hint !== undefined && <InlineFieldHint text={field.hint} />}
     </>
   )
 }

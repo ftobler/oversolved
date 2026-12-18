@@ -17,6 +17,7 @@ import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
 import { StatusPanel } from '@/components/shared/StatusPanel'
+import { QuickDocButton, QuickDocPanel } from '@/components/shared/QuickDoc'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -309,6 +310,7 @@ export function DrawingEditPanel({
                   <Icon src={renameIcon} />
                 </button>
               )}
+              <QuickDocButton kind={feature.kind} />
               <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
               <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
             </>
@@ -317,6 +319,7 @@ export function DrawingEditPanel({
         <div className="feature-edit-panel-body">{children}</div>
       </div>
       <StatusPanel mark={mark} />
+      <QuickDocPanel kind={feature.kind} />
     </>
   )
 

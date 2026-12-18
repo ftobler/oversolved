@@ -230,6 +230,13 @@
   margin-top: calc(var(--space-1) - var(--right-stack-gap));
 }
 
+/* The quick-doc card docks the same way, under the panel or after the status
+   card when both show. */
+.feature-edit-panel + .feature-quick-doc-panel,
+.feature-status-panel + .feature-quick-doc-panel {
+  margin-top: calc(var(--space-1) - var(--right-stack-gap));
+}
+
 /* The level's tint laid over the frost. Two classes, so it wins over the
    `.glass-panel` fill whatever order the sheets load in. */
 .feature-status-panel.feature-status-panel--warning {
@@ -1234,7 +1241,7 @@
 .feature-field-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--feature-field-row-gap);
   min-height: var(--h-sm);
   padding: 1px 0 1px var(--space-1);
 }
@@ -1330,10 +1337,17 @@
   padding: 0 var(--space-1);
 }
 
-/* Indent the caption to the input column (label width + row gap) so it reads
-   as the input's own line rather than a row sibling. */
-.feature-field-row--stacked > .feature-field-hint {
-  margin-left: 86px;
+/* An inline live hint sits in the input column, derived from the shared label
+   width and row gap tokens, and clamps to one line with the full text in its
+   title. */
+.feature-field-hint--input {
+  display: block;
+  min-width: 0;
+  margin-left: calc(var(--feature-field-label-width) + var(--feature-field-row-gap));
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Relative so the tooltips anchor to the pair. The pair is one flex child of

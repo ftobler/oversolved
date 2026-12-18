@@ -9,6 +9,7 @@ import Workspaces from '@/pages/Workspaces'
 import WorkspacePage from '@/pages/WorkspacePage'
 import Docs from '@/pages/Docs'
 import Registry from '@/pages/Registry'
+import Features from '@/pages/Features'
 import Variables from '@/pages/Variables'
 import Icons from '@/pages/Icons'
 import Licenses from '@/pages/Licenses'
@@ -49,6 +50,7 @@ function App() {
         <Route path="/docs" element={<Docs />}>
           <Route index element={<Navigate to="/docs/registry" replace />} />
           <Route path="registry" element={<Registry />} />
+          <Route path="features" element={<Features />} />
           <Route path="variables" element={<Variables />} />
           <Route path="icons" element={<Icons />} />
           <Route path="licenses" element={<Licenses />} />
