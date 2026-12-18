@@ -279,11 +279,11 @@ An kanban board or a index, not a history. Its job is to be scannable in seconds
 
 ## feature/flaky.md
 
-A test that fails and then passes on an unchanged tree is flaky. Every agent
-and subagent that meets one notes it in `feature/flaky.md`, one line per test,
-and goes on (rerun it, do not weaken it); an orchestrator tells its subagents
-to report flakes so it can write the lines. The file's own header holds the
-line format. A test already listed gets its count bumped and its last-seen date
+A test that fails and then passes on an unchanged tree is flaky. Whoever meets
+one, agent or subagent, reruns it (never weakens it), finishes the task, and
+appends the line to `feature/flaky.md` itself, one line per test; the report it
+hands back carries its answer as usual and names the flake. The file's own
+header holds the line format. A test already listed gets its count bumped and its last-seen date
 updated, never a second line. Fixing a flake is a plan like any bug; its line
 goes when the fix ships.
 
