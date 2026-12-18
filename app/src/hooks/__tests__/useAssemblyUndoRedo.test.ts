@@ -606,6 +606,7 @@ describe('useAssemblyUndoRedo', () => {
       const s = useAssemblyStore.getState()
       s.beginPartManipulation('p1')
       s.dragPartTranslate([3, 0, 0])
+      useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 3 })
       s.endPartManipulation()
     })
 
@@ -646,6 +647,9 @@ describe('useAssemblyUndoRedo', () => {
       s.beginPartManipulation('p1')
       s.setGizmoDrag({ kind: 'ring', axis: 'z', datum: 0, swing: 0, snapped: false, snapArmed: true })
       s.rotatePartGizmo([0, 0, 1], Math.PI / 2)
+      useAssemblyStore.getState().setDragSolvedPose({
+        ...IDENTITY_TRANSFORM, qz: Math.SQRT1_2, qw: Math.SQRT1_2,
+      })
       s.endPartManipulation()
     })
 

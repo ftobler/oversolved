@@ -131,6 +131,38 @@ describeReal('dragTargetPoseMate through the real mate solver', () => {
   })
 })
 
+// T7: the solver already holds a part mated to a fixed ground part, whatever
+// triad targets the pointer asks for. The flicker was in the session, not here.
+// The observed residual is ~1e-6, inside the session's 1e-4 unmoved tolerance
+// that keeps a held release from dirtying the doc.
+describeReal('a held part refuses a sequence of triad targets', () => {
+  it('keeps a fixed-mated part at its seed for 20 triad targets along X', async () => {
+    const seed = identity()
+    const ground = { handle: 'ground', doc_id: 'doc-free', transform: seed, fixed: true }
+    const held = { handle: 'p1', doc_id: 'doc-free', transform: seed }
+    const fixedMate: MateSpec = {
+      id: 'm1', kind: 'fixed',
+      ref_a: { part: 'ground', anchor: 'hub' },
+      ref_b: { part: 'p1', anchor: 'hub' },
+    }
+
+    for (let i = 1; i <= 20; i++) {
+      const target = makeTransform([i, 0, 0], [0, 0, 0, 1])
+      const res = await solveAssembly(
+        [ground, held],
+        revs,
+        [fixedMate, dragTargetPoseMate('p1', target)],
+        relay,
+        solveMate!,
+      )
+      const solved = res.transforms['p1']
+      for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
+        expect(Math.abs(solved[k] - seed[k])).toBeLessThanOrEqual(1e-4)
+      }
+    }
+  })
+})
+
 describeReal('solveDragPose through the real mate solver', () => {
   // Change B (translation): a FREE part grabbed off its origin must translate so
   // the grabbed POINT lands under the cursor, and it must get there by sliding,

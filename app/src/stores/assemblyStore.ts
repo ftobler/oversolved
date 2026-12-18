@@ -66,6 +66,7 @@ import {
   beginPartManipulation,
   beginManipulation,
   commitManipulation,
+  DRAG_UNMOVED_EPS,
   dragTranslate,
   gizmoRotate,
   manipulationDelta,
@@ -74,6 +75,21 @@ import {
   settledTransforms,
   type ManipulationSession,
 } from '@/utils/partManipulation'
+
+/**
+ * Whether a triad move must ask for a solve. Returning to the seed after a
+ * landed tick still needs one so the solved pose can follow the request back;
+ * the host's requestSolve also bumps the solve version so an older tick drops.
+ */
+function triadDragRequestsSolve(previous: ManipulationSession, next: ManipulationSession): boolean {
+  const previousDelta = previous.poseObjective?.delta ?? IDENTITY_TRANSFORM
+  const requestedDelta = next.poseObjective?.delta ?? IDENTITY_TRANSFORM
+  return (
+    !transformsEqual(previousDelta, IDENTITY_TRANSFORM, DRAG_UNMOVED_EPS) ||
+    !transformsEqual(requestedDelta, IDENTITY_TRANSFORM, DRAG_UNMOVED_EPS) ||
+    !transformsEqual(next.current, next.seed, DRAG_UNMOVED_EPS)
+  )
+}
 
 /** One undo step as the UI consumes it: the pre-mutation document plus a short
  *  label for the toolbar tooltip. The History entry shape, because the stacks
@@ -1073,15 +1089,18 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   },
 
   // Every move re-solves so the rest of the assembly follows the dragged part
-  // live (the host runs one coalesced solve per burst, pinning this part where
-  // the pointer put it). A click that never leaves the seed pose asks for no
-  // solve, so a plain select stays free.
+  // live (the host runs one coalesced solve per burst, targeting this part where
+  // the pointer asked it). The guard reads both the previous and new requested
+  // deltas plus `current`: a held part's first move leaves `current` at the
+  // seed and still owes a solve, and dragging back to zero after a landed tick
+  // must re-solve so the old pose is not committed. A zero-delta click from
+  // rest asks for none, so a plain select stays free.
   dragPartTranslate: (delta) => {
     const { manipulation } = get()
     if (!manipulation) return
     const next = dragTranslate(manipulation, delta)
     set({ manipulation: next })
-    if (!transformsEqual(next.current, next.seed)) callbacks?.requestSolve()
+    if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve()
   },
 
   rotatePartGizmo: (axis, angle, pivot) => {
@@ -1089,7 +1108,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     if (!manipulation) return
     const next = gizmoRotate(manipulation, axis, angle, pivot)
     set({ manipulation: next })
-    if (!transformsEqual(next.current, next.seed)) callbacks?.requestSolve()
+    if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve()
   },
 
   endPartManipulation: () => {
@@ -1152,7 +1171,17 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // against the untouched doc puts them back at their pre-drag poses. The
     // grabbed part restores itself, drawn from its own bodies once the offset is
     // gone. A session that never moved has nothing to restore.
-    const moved = manipulation != null && !transformsEqual(manipulation.current, manipulation.seed)
+    const requested = manipulation?.poseObjective?.delta ?? IDENTITY_TRANSFORM
+    const currentMoved = manipulation != null &&
+      !transformsEqual(manipulation.current, manipulation.seed, DRAG_UNMOVED_EPS)
+    // A requested move whose first solve never landed may still have a tick in
+    // flight that moves followers; a landed tick that left `current` at the seed
+    // is a held part, which moved nothing and owes no restore.
+    const requestedPending = manipulation != null && !manipulation.tickLanded && (
+      manipulation.dragRequested === true ||
+      !transformsEqual(requested, IDENTITY_TRANSFORM, DRAG_UNMOVED_EPS)
+    )
+    const moved = currentMoved || requestedPending
     // A cancelled-but-moved session leaves followers at live-solved poses with a
     // restoring re-solve pending. The offset the drawer carries covers the
     // followers the abandoned drag moved until that solve lands.

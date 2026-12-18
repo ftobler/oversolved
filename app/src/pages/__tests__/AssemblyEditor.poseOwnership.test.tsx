@@ -137,11 +137,13 @@ describe('AssemblyEditor pose ownership', () => {
       transforms: { [h1]: { ...IDENTITY_TRANSFORM, tx: 10 }, [h2]: { ...IDENTITY_TRANSFORM } },
     })
 
-    // Drive the drag through the store, as the viewport would.
+    // Drive the drag through the store, as the viewport would, with the live
+    // solve landing on the requested pose before pointer-up.
     act(() => {
       const s = useAssemblyStore.getState()
       s.beginPartManipulation(h1)
       s.dragPartTranslate([3, 0, 0])
+      useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 13 })
       useAssemblyStore.getState().endPartManipulation()
     })
     await tick()

@@ -1,14 +1,17 @@
 // Viewport-free part manipulation for the assembly editor (Stage 6d).
 //
 // Both manipulation paths (a mouse drag on a part's body, and the select +
-// triad gizmo) run through the same session: begin on pointer-down, feed a
-// delta measured from the drag start on every move, commit the composed seed
-// transform on pointer-up. Deltas are absolute (measured against the seed, not
-// the previous frame) so a dropped or replayed pointermove cannot accumulate
-// drift.
+// triad gizmo) run through the same session: begin on pointer-down, write the
+// user's request into an objective field on every move, fold the live solve's
+// solved pose into `current`, and commit `current` on pointer-up. Deltas are
+// absolute (measured against the seed, not the previous frame) so a dropped or
+// replayed pointermove cannot accumulate drift.
 //
-// The mate solve does NOT re-run per frame (see "Out of scope" in the plan);
-// `commitManipulation` is what the editor follows with a single re-solve.
+// Each path has one writer per field: the body grab writes `dragObjective` (the
+// grab point's target), the triad writes `poseObjective` (the requested rigid
+// delta), and only `setDragSolvedPose` writes `current`. The render offset and
+// the commit read `current`, so a held part never flickers between the cursor
+// pose and the pose the mates pin it to.
 
 import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 import { findInstance, setInstanceTransform } from '@/utils/assemblyMutations'
@@ -24,20 +27,49 @@ import {
   type Vec3,
 } from '@/utils/transform3d'
 
+export interface PoseObjective {
+  handle: string
+  // The requested rigid motion since pointer-down, as a delta over the seed.
+  delta: Transform3D
+}
+
+/**
+ * Pose width that still reads as "the drag did not move the part". A live solve
+ * on a part held by mates can land a few solver-residual steps off its seed
+ * (the real fixed mate residual is ~1e-6); matching the 1e-4 acceptance
+ * tolerance keeps such a release from dirtying the doc, pushing an undo entry
+ * or requesting a restore solve.
+ */
+export const DRAG_UNMOVED_EPS = 1e-4
+
 export interface ManipulationSession {
   handle: string
   // The instance transform at pointer-down; every delta composes against it.
   seed: Transform3D
-  // The live preview transform; written to the doc on commit.
+  // The live pose the last solve returned; written only by setDragSolvedPose.
+  // The render offset and the commit read this, never the pointer request.
   current: Transform3D
   /**
    * Set for a body grab: the grab point (part-local) and the world point the
-   * pointer is pulling it to. A grab drag is solver-driven -- the solver brings
-   * the grab point to the target subject to the mates, and `current` is then set
-   * from the SOLVED pose (setDragSolvedPose), never from the raw cursor. Absent
-   * for a triad gizmo drag, which drives `current` geometrically instead.
+   * pointer is pulling it to. The solver brings the grab point to the target
+   * subject to the mates, and `current` is then set from the SOLVED pose
+   * (setDragSolvedPose), never from the raw cursor.
    */
   dragObjective?: DragObjective
+  // Set once a body grab moves its target: a cancel before the first tick still
+  // has an in-flight solve whose follower changes must be dropped and restored.
+  dragRequested?: boolean
+  /**
+   * Set for a triad gizmo drag: the rigid motion the pointer has requested
+   * since pointer-down. The live solve targets composeTransforms(delta,
+   * settled ?? seed), keeping the user's request in its own field so a solve
+   * result folded into `current` cannot overwrite it.
+   */
+  poseObjective?: PoseObjective
+  // True once a live solve result has been folded into the session. Cancel
+  // uses it to tell a held part (a landed tick that left `current` at the seed)
+  // from a drag whose first solve is still in flight.
+  tickLanded?: boolean
 }
 
 /** An instance carrying the `fixed` flag (the per-instance flag, not the fixed
@@ -50,7 +82,12 @@ export function isManipulable(inst: PartInstance | undefined): boolean {
 export function beginManipulation(doc: AssemblyDoc, handle: string): ManipulationSession | null {
   const inst = findInstance(doc, handle)
   if (!isManipulable(inst)) return null
-  return { handle, seed: { ...inst!.transform }, current: { ...inst!.transform } }
+  return {
+    handle,
+    seed: { ...inst!.transform },
+    current: { ...inst!.transform },
+    poseObjective: { handle, delta: IDENTITY_TRANSFORM },
+  }
 }
 
 /**
@@ -67,8 +104,12 @@ export function beginPartManipulation(
 ): ManipulationSession | null {
   const session = beginManipulation(doc, handle)
   if (!session) return null
+  // Copy the seeded fields explicitly so the triad's poseObjective does not
+  // leak onto a body grab, which is driven by dragObjective instead.
   return {
-    ...session,
+    handle: session.handle,
+    seed: session.seed,
+    current: session.current,
     dragObjective: { handle, localGrab: captureGrabPoint(worldGrab, drawnWorld), target: worldGrab },
   }
 }
@@ -76,7 +117,7 @@ export function beginPartManipulation(
 /** Move where the grab point is being pulled to; the next solve reads this. */
 export function setDragTarget(session: ManipulationSession, target: Vec3): ManipulationSession {
   if (!session.dragObjective) return session
-  return { ...session, dragObjective: { ...session.dragObjective, target } }
+  return { ...session, dragObjective: { ...session.dragObjective, target }, dragRequested: true }
 }
 
 /**
@@ -93,12 +134,18 @@ export function setDragSolvedPose(
   drawnBaked: Transform3D,
 ): ManipulationSession {
   const delta = relativeTransform(solvedGrab, drawnBaked)
-  return { ...session, current: composeTransforms(delta, session.seed) }
+  return { ...session, current: composeTransforms(delta, session.seed), tickLanded: true }
+}
+
+function setPoseDelta(session: ManipulationSession, delta: Transform3D): ManipulationSession {
+  const poseObjective = session.poseObjective ?? { handle: session.handle, delta: IDENTITY_TRANSFORM }
+  return { ...session, poseObjective: { ...poseObjective, delta } }
 }
 
 /** `delta` is the world-space translation since pointer-down. */
 export function dragTranslate(session: ManipulationSession, delta: Vec3): ManipulationSession {
-  return { ...session, current: translateTransform(session.seed, delta) }
+  const current = translateTransform(session.seed, delta)
+  return setPoseDelta(session, relativeTransform(current, session.seed))
 }
 
 /**
@@ -113,28 +160,43 @@ export function gizmoRotate(
   pivot?: Vec3,
 ): ManipulationSession {
   const p = pivot ?? transformTranslation(session.seed)
-  return { ...session, current: rotateTransformAboutPoint(session.seed, axis, angle, p) }
+  const current = rotateTransformAboutPoint(session.seed, axis, angle, p)
+  return setPoseDelta(session, relativeTransform(current, session.seed))
 }
 
 /**
- * How far the pointer has carried the part since pointer-down: `current ∘ seed⁻¹`.
- * The viewport applies it as a group offset over vertices already baked at the
- * solved pose, which is why it is a delta rather than an absolute transform.
+ * The world target of a triad drag: the requested delta carried onto the pose
+ * the last solve left the part at. The live solve reads this instead of
+ * `current`, so a solve result folded into the session cannot collapse the next
+ * request back onto the held pose.
+ */
+export function triadTargetPose(
+  session: ManipulationSession,
+  settled: Transform3D | undefined,
+): Transform3D {
+  const delta = session.poseObjective?.delta ?? IDENTITY_TRANSFORM
+  return composeTransforms(delta, settled ?? session.seed)
+}
+
+/**
+ * How far the last solved pose has carried the part from the seed: `current ∘
+ * seed⁻¹`. The viewport applies it as a group offset over vertices already
+ * baked at the solved pose, which is why it is a delta rather than an absolute
+ * transform.
  */
 export function manipulationDelta(session: ManipulationSession): Transform3D {
   return relativeTransform(session.current, session.seed)
 }
 
 /**
- * Where the grabbed part actually sits on screen: the drag delta carried onto
- * the pose the last solve left it at.
+ * Where the grabbed part actually sits on screen: the solved drag delta carried
+ * onto the pose its bodies are baked at.
  *
  * The seed is the DOC transform, and a mate can have pulled the part off it, so
  * `session.current` (delta over the seed) is NOT the drawn pose. Committing
  * `current` used to teleport the part by exactly (solved - seed) on release.
- * The render offset, the live solve pin and the commit all read this, so they
- * cannot drift apart again. `solved` falls back to the seed for a part no solve
- * has posed yet.
+ * The render offset and the commit both read this, so they cannot drift apart
+ * again. `solved` falls back to the seed for a part no solve has posed yet.
  */
 export function livePartPose(
   session: ManipulationSession,
@@ -166,7 +228,7 @@ export function settledTransforms(
 
 /**
  * The rigid delta from the baked pose to the drawn pose for one handle. For the
- * part being manipulated that is the live drag delta composed over any offset
+ * part being manipulated that is the solved drag delta composed over any offset
  * still owed; for every other part it is the settling offset. Identity at rest.
  *
  * The render group and the ID pick buffer both read this, so they cannot
@@ -185,7 +247,7 @@ export function poseOffsetFor(
 
 /**
  * The drawn pose of one handle: the pose its bodies are baked at (`transforms`)
- * carried by the live drag delta if it is the one being dragged, or by any
+ * carried by the solved drag delta if it is the one being dragged, or by any
  * settling offset a committed drag still owes. The render list and the ID buffer
  * both build from this, so they cannot describe different layouts.
  */
@@ -211,7 +273,7 @@ export function commitManipulation(
   session: ManipulationSession,
   solved?: Transform3D,
 ): CommitResult {
-  if (transformsEqual(session.seed, session.current)) return { doc, changed: false }
+  if (transformsEqual(session.seed, session.current, DRAG_UNMOVED_EPS)) return { doc, changed: false }
   // A part fixed mid-drag must not land the pose it was dragged to; report
   // no change rather than a phantom re-solve.
   if (!isManipulable(findInstance(doc, session.handle))) return { doc, changed: false }
