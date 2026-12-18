@@ -70,7 +70,8 @@ describe('a drive-surface mutation goes through the session funnel', () => {
     // The load resolves inside act, so the page's own state updates land in a
     // test scope instead of warning after the fact.
     await act(async () => { renderPage() })
-    await screen.findByText('Solver error: Error: boom')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Solver error: Error: boom')
     expect(useUnsavedChangesStore.getState().dirty).toBe(false)
 
     const surface = window.__oversolved
@@ -85,7 +86,10 @@ describe('a drive-surface mutation goes through the session funnel', () => {
       await Promise.resolve()
     })
 
-    await waitFor(() => { expect(screen.queryByText(/Solver error/)).toBeNull() })
+    await waitFor(() => {
+      expect(screen.queryByText(/Solver error/)).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
     expect(useUnsavedChangesStore.getState().dirty).toBe(true)
 
     let outcome: Awaited<typeof running> | undefined

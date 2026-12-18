@@ -1,3 +1,15 @@
+/* The global reset: border-box sizing for every box, the iOS text-size guard,
+   the body's clean edge and the token ink and Roboto body text. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 :root {
   --sans: 'Roboto', system-ui, sans-serif;
   --heading: 'Roboto', system-ui, sans-serif;
@@ -34,6 +46,8 @@
 
 body {
   margin: 0;
+  color: var(--text);
+  font: 400 16px/1.5 var(--font-sans);
 }
 
 /* Firefox (and any engine without the WebKit pseudo-elements). Chromium 121+
@@ -101,8 +115,7 @@ textarea {
    app, links and the measurement list's summary included, so no control sets
    its own; a text field's caret is its focus mark. `:where` keeps it at zero
    specificity, so a rule that draws on purpose (the pick-chip box's armed
-   slot, which is `.picking`, not focus) still wins. MUI's focus ripple is
-   switched off in the theme (main.tsx) for the same reason. */
+   slot, which is `.picking`, not focus) still wins. */
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: none;
 }

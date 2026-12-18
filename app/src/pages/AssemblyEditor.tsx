@@ -1106,7 +1106,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     if (verdict.failed) {
       const message = `Solver error: ${verdict.message}`
       shownVerdict.current = message
-      toast.warn(message)
+      toast.reject(message)
       return
     }
     if (shownVerdict.current !== null) {

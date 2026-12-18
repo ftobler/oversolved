@@ -266,6 +266,17 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2))
   })
 
+  it('shows a solve failure as an error toast and withdraws it when a later solve succeeds', async () => {
+    h.solveAssemblyViaWorker.mockRejectedValueOnce(new Error('mates broke'))
+    await renderLoaded()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Solver error: mates broke')
+
+    await insertPart('Bracket')
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('inserts a part created after the editor mounted', async () => {
     h.list = [{ uuid: 'part-1', name: 'Bracket', kind: 'part', meta: { rev: 5 } }]
     await renderLoaded()

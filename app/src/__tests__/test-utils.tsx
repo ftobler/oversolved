@@ -24,27 +24,18 @@
  * are imported normally.
  *
  * Because of that, a `vi.mock` factory reaching in here pulls this module's own
- * imports (MUI, ToastContext) into the graph before the module under test has
+ * imports (ToastContext) into the graph before the module under test has
  * finished loading. Fine today; the day a suite needs to mock ToastContext, the
  * factories below have to move to a leaf file of their own.
  */
 import React, { forwardRef, useImperativeHandle, type ReactNode } from 'react'
 import { vi } from 'vitest'
-import { ThemeProvider, createTheme } from '@mui/material/styles'
-import CssBaseline from '@mui/material/CssBaseline'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { backendBundle } from '@/adapters/backend'
 
-const theme = createTheme()
-
 /** The provider stack a page gets under `main.tsx`, minus the router. */
 export function Wrapper({ children }: { children: ReactNode }) {
-  return (
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <ToastProvider>{children}</ToastProvider>
-    </ThemeProvider>
-  )
+  return <ToastProvider>{children}</ToastProvider>
 }
 
 /** An empty part, the content most Part page tests load. */

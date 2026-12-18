@@ -358,8 +358,8 @@ describe('phone-width chrome', () => {
     // featureListDensity.test.ts turns these bars into the card column's
     // height. The parts are pinned here, not only the sums, so a padding or
     // size change fails in the file that owns the layout numbers instead of
-    // silently moving the cards three files away. CssBaseline (main.tsx) makes
-    // border-box global, so every height below already includes its padding.
+    // silently moving the cards three files away. The global reset (index.css)
+    // makes border-box global, so every height below already includes its padding.
     const header = 'components/layout/AppHeader.css'
     const css = 'pages/Part.css'
     const band = toolbar

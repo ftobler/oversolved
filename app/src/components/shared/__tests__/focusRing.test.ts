@@ -53,7 +53,7 @@ const FOCUS_STATE = /:focus(?:-visible|-within)?\b/
 // alone draws nothing.
 const RING = /(?:^|[;\s])(?:outline(?:-[a-z]+)?|box-shadow|border(?!-radius)(?:-[a-z]+)*)\s*:/
 const OUTLINE_NONE = /(?:^|[;\s])outline\s*:\s*(?:none|0)\s*(?:;|$)/
-// MUI `sx` or a styled object keyed on a focus state.
+// A styled object keyed on a focus state, including the legacy focus class.
 const INLINE_FOCUS = /['"`]&?:focus|Mui-focusVisible/
 
 const isGlobal = (r: { sheet: string; selector: string }) =>
@@ -96,12 +96,6 @@ describe('focus ring', () => {
       .filter(f => INLINE_FOCUS.test(readFileSync(f, 'utf8')))
       .map(f => relative(SRC, f))
     expect(offenders).toEqual([])
-  })
-
-  it('switches off the focus ripple of the MUI icon button', () => {
-    // The toast's close button; its keyboard focus would pulse a ripple.
-    const main = readFileSync(join(SRC, 'main.tsx'), 'utf8')
-    expect(main).toMatch(/MuiIconButton:\s*\{\s*defaultProps:\s*\{\s*disableFocusRipple:\s*true/)
   })
 
   it('the patterns catch what they guard', () => {

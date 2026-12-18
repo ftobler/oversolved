@@ -2,6 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
 import { memo, useEffect } from 'react'
 import { ToastProvider, useNotify, useToast, type ToastApi } from '@/contexts/ToastContext'
+import { iconMaskSrc } from '@/components/shared/iconMask'
+import closeIcon from '@/assets/icons/dialog-cancel.svg'
+import errorIcon from '@/assets/icons/status-error.svg'
+import warningIcon from '@/assets/icons/status-warning.svg'
+import infoIcon from '@/assets/icons/status-info.svg'
+import successIcon from '@/assets/icons/status-success.svg'
 
 // The one transient-message surface: named functions, a three-toast stack,
 // hover pause, dedupe/restart, sticky toasts and the two live-region roles.
@@ -95,6 +101,53 @@ describe('ToastContext', () => {
     await fire(toast => toast.notify('saved', 'success'))
     expect(screen.getByRole('status')).toHaveTextContent('saved')
     expect(useNotify).toBeTypeOf('function')
+  })
+
+  it('renders each level with its own class, role and leading icon', async () => {
+    mount()
+    const cases: Array<{
+      level: 'error' | 'warning' | 'info' | 'success'
+      message: string
+      notify: (toast: ToastApi) => void
+      icon: string
+      role: 'alert' | 'status'
+    }> = [
+      { level: 'error', message: 'failed', notify: toast => toast.reject('failed'), icon: errorIcon, role: 'alert' },
+      { level: 'warning', message: 'caution', notify: toast => toast.warn('caution'), icon: warningIcon, role: 'status' },
+      { level: 'info', message: 'notice', notify: toast => toast.info('notice'), icon: infoIcon, role: 'status' },
+      { level: 'success', message: 'done', notify: toast => toast.succeed('done'), icon: successIcon, role: 'status' },
+    ]
+    for (const entry of cases) {
+      await fire(entry.notify)
+      const card = document.querySelector(`.toast--${entry.level}`) as HTMLElement | null
+      expect(card).not.toBeNull()
+      expect(card!.classList.contains('glass-panel')).toBe(true)
+      expect(card!.classList.contains('toast')).toBe(true)
+      expect(card!.getAttribute('role')).toBe(entry.role)
+      const icon = card!.querySelector('.toast-icon')
+      expect(iconMaskSrc(icon)).toBe(entry.icon)
+      expect(icon!.classList.contains(`toast-icon--${entry.level}`)).toBe(true)
+      fireEvent.click(within(card!).getByRole('button', { name: 'Close' }))
+      expect(screen.queryByText(entry.message)).not.toBeInTheDocument()
+    }
+  })
+
+  it('uses the neutral close button with the dialog-cancel icon', async () => {
+    mount()
+    await fire(toast => toast.reject('refused'))
+
+    const close = within(screen.getByRole('alert')).getByRole('button', { name: 'Close' })
+    expect(close.classList.contains('toast-close')).toBe(true)
+    expect(iconMaskSrc(close.querySelector('.icon'))).toBe(closeIcon)
+  })
+
+  it('draws no MUI class anywhere in the toast stack', async () => {
+    mount()
+    await fire(toast => { toast.reject('refused'); toast.info('noted') })
+
+    const stack = screen.getByTestId('toast-stack')
+    expect(stack.className).not.toContain('Mui')
+    expect(stack.querySelector('[class*="Mui"]')).toBeNull()
   })
 })
 

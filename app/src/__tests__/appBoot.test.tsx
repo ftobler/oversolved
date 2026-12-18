@@ -4,7 +4,6 @@ import { IDBFactory } from 'fake-indexeddb'
 import { render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import { ThemeProvider, createTheme } from '@mui/material/styles'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { resetDbConnection } from '@/persistence/idb'
 import { resetPreviewDbConnection } from '@/persistence/previewStore'
@@ -38,13 +37,11 @@ describe('app boot', () => {
   function boot(path: string) {
     return render(
       <StrictMode>
-        <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-          <ToastProvider>
-            <MemoryRouter initialEntries={[path]}>
-              <App />
-            </MemoryRouter>
-          </ToastProvider>
-        </ThemeProvider>
+        <ToastProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <App />
+          </MemoryRouter>
+        </ToastProvider>
       </StrictMode>,
     )
   }
