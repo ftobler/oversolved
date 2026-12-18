@@ -374,7 +374,32 @@ describe('FeatureEditPanel', () => {
     }
   })
 
-  it('shows the tracked sheet section on a healthy Convert card', () => {
+  it('keeps the status card to the mark when an open sheet start has a warning', () => {
+    renderPanel([startFeature], 'sm1')
+    act(() => {
+      usePartEditorStore.setState({
+        solveResults: {
+          sm1: {
+            status: 'partial',
+            body_id: 'body_ex1',
+            exception: 'the minimum web is below the kerf or the thickness',
+          },
+        },
+        sheets: { body_ex1: sheetResult() },
+      })
+    })
+
+    const status = document.querySelector('.feature-status-panel') as HTMLElement
+    expect(status).not.toBeNull()
+    const message = status.querySelector('.status-message')!
+    expect(message.textContent).toBe('the minimum web is below the kerf or the thickness')
+    // The sheet's model facts live in the sheet card, never in the warning.
+    expect(status.textContent).not.toContain('Panels')
+    expect(status.textContent).not.toContain('Sheet')
+    expect(status.querySelector('.feature-sheet-facts')).toBeNull()
+  })
+
+  it('draws no status card on a healthy sheet start', () => {
     renderPanel([startFeature], 'sm1')
     act(() => {
       usePartEditorStore.setState({
@@ -383,15 +408,7 @@ describe('FeatureEditPanel', () => {
       })
     })
 
-    const status = document.querySelector('.feature-status-panel') as HTMLElement
-    expect(status).not.toBeNull()
-    expect(status.querySelector('.status-message')).toBeNull()
-    expect(screen.getByRole('region', { name: 'Sheet model summary' })).toBeInTheDocument()
-    expect(screen.getByText('Panels')).toBeInTheDocument()
-    expect(screen.getByText('2')).toBeInTheDocument()
-    expect(screen.getByText('Bends')).toBeInTheDocument()
-    expect(screen.getByText('2.00 mm')).toBeInTheDocument()
-    expect(screen.getByText('0.44')).toBeInTheDocument()
+    expect(document.querySelector('.feature-status-panel')).toBeNull()
   })
 
   it('renders the plane editor for a not-built-in plane', () => {

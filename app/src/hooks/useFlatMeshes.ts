@@ -25,7 +25,7 @@ export interface UseFlatMeshesResult {
   meshes: Record<string, FlatMeshPayload>
   pending: ReadonlySet<string>
   // A body whose request was refused stays folded; the message is what the
-  // status card shows.
+  // sheet card shows.
   refusals: Record<string, string>
 }
 

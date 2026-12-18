@@ -2122,9 +2122,9 @@ export default function Part() {
           rightOverlay={(
             <div className="right-overlay-stack">
               <FeatureEditPanel />
-              {/* The flat pattern's schedule, after the feature card: shown for
-                  the sheet the open feature backs or the tracked body the
-                  selection names. */}
+              {/* The sheet card, after the feature card: shown for the sheet
+                  the open feature backs or the tracked body the selection
+                  names. */}
               <SheetBendTablePanel />
               {/* Its own card: the section is viewer state, so it stays open
                   and independent while a feature editor is open beside it. */}

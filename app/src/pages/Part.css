@@ -260,14 +260,13 @@
   color: var(--warn);
 }
 
-/* The card's content starts beside the mark's icon and carries the sheet
-   summary below the message when both are present. */
+/* The card's content starts beside the mark's icon; the mark is the card's
+   only content. */
 .feature-status-content {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 /* The mark fills the card beside the icon instead of being sized by its text. */
@@ -278,95 +277,91 @@
   line-height: var(--icon-size);
 }
 
-.feature-sheet-summary {
-  border-top: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
-  padding-top: 6px;
+/* The sheet card sits in its own glass card after the feature card, so it can
+   stay open beside an editor and scrolls with the column. The header is the
+   shared CardHeader row; only the body scrolls, and only the table scrolls
+   sideways inside its own wrapper. */
+.feature-bend-table-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 42vh;
+  overflow: hidden;
 }
 
-.feature-sheet-summary-title {
-  font-weight: 600;
-  margin-bottom: 4px;
+/* The sheet card is data, not an open edit: keep its title and icon neutral
+   against the shared CardHeader's mutation pink, the section card's rule. */
+.card-header-title.sheet-card-title,
+.card-header:has(> .sheet-card-title) > .feature-icon {
+  color: var(--text);
 }
 
-.feature-sheet-summary-list {
+/* The card body carries the same type scale as the edit card's fields, with
+   the body scrolling vertically when the battery of rows outgrows the card. */
+.feature-bend-table-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.feature-sheet-facts {
   display: grid;
-  grid-template-columns: auto auto;
-  gap: 2px 10px;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-2);
   margin: 0;
+  font: var(--text-small);
+  font-variant-numeric: tabular-nums;
 }
 
-.feature-sheet-summary-list div {
+.feature-sheet-facts div {
   display: contents;
 }
 
-.feature-sheet-summary-list dt {
-  opacity: 0.75;
+.feature-sheet-facts dt {
+  color: var(--text-2);
 }
 
-.feature-sheet-summary-list dd {
+.feature-sheet-facts dd {
   margin: 0;
+  color: var(--text);
   text-align: right;
 }
 
-.feature-sheet-flat-refusal {
-  margin-top: 6px;
-  color: var(--color-warning, #ffb74d);
-}
-
-/* The bend table sits in its own glass card after the feature card, so it can
-   stay open beside an editor and scrolls with the column. */
-.feature-bend-table-panel {
-  padding: 6px 8px 8px;
-  flex-shrink: 0;
-  max-height: 42vh;
-  overflow: auto;
-}
-
-.feature-bend-table-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.feature-bend-table-title {
-  font-weight: 600;
-}
-
-.feature-bend-table-copy {
-  font: inherit;
-  font-size: 12px;
-  color: inherit;
-  background: var(--glass-field-bg, rgba(255, 255, 255, 0.08));
-  border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
-  border-radius: 4px;
-  padding: 2px 6px;
-  cursor: pointer;
+.feature-bend-table-scroll {
+  min-width: 0;
+  overflow-x: auto;
 }
 
 .feature-bend-table-grid {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 6px;
+  font: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
 .feature-bend-table-grid th,
 .feature-bend-table-grid td {
-  padding: 2px 4px;
+  padding: var(--space-1);
   text-align: right;
   white-space: nowrap;
 }
 
 .feature-bend-table-grid thead th {
-  font-weight: 600;
-  opacity: 0.75;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.feature-bend-table-grid td {
+  color: var(--text);
 }
 
 .feature-bend-table-grid tbody th {
   text-align: left;
-  font-weight: 500;
+  font-weight: 400;
+  color: var(--text);
 }
 
 .feature-bend-table-grid tr[data-row-kind="form"] {

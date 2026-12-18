@@ -43,7 +43,7 @@ export interface PartEditorData {
   // solve has not applied, and the published pair is still the edit-time frame.
   worldStatus: PartWorldStatus
   // Per tracked body: the build response's sheet model, flat, roles and notes
-  // (spine K7). The viewport never draws it; the status card reads it.
+  // (spine K7). The viewport never draws it; the sheet card reads it.
   sheets: Record<string, SheetResult>
   // Per body: why its lazy flat mesh could not be built (a flat-view request
   // refusal). View state, written by the viewport's flat-mesh hook; a body with
@@ -94,7 +94,7 @@ interface PartEditorState extends PartEditorData {
   // store instead.
   publishDerived: (data: Pick<PartEditorData, 'visibleFeatures' | 'visibleParts' | 'partLabels' | 'otherSketches' | 'isRebuilding'>) => void
   // The flat view's per-body request refusals, published by the viewport's
-  // lazy-mesh hook so the status card can show one.
+  // lazy-mesh hook so the sheet card can show one.
   publishFlatRefusals: (refusals: Record<string, string>) => void
   // The canonical wipe for the whole publication store: the editor's unmount
   // calls this so a keyed remount cannot paint the previous document's facts
