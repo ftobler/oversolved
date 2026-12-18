@@ -48,4 +48,15 @@ describe('inline field hint layout', () => {
     expect(input).toMatch(/text-overflow:\s*ellipsis/)
     expect(PART_CSS).not.toMatch(/margin-left:\s*86px/)
   })
+
+  it('lets an action hint shrink its text while keeping its buttons visible', () => {
+    const text = /\.feature-field-hint--actions > \.feature-field-hint-text\s*\{([^}]*)\}/.exec(PART_CSS)?.[1]
+    expect(text).toBeDefined()
+    expect(text).toMatch(/flex:\s*1 1 auto/)
+    expect(text).toMatch(/min-width:\s*0/)
+    expect(text).toMatch(/overflow:\s*hidden/)
+    expect(text).toMatch(/white-space:\s*nowrap/)
+    expect(text).toMatch(/text-overflow:\s*ellipsis/)
+    expect(PART_CSS).toMatch(/\.feature-field-hint--actions \.feature-pick-clear\s*\{[^}]*flex:\s*none/)
+  })
 })

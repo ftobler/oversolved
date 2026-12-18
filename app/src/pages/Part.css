@@ -1351,11 +1351,20 @@
 }
 
 /* A hint that offers action buttons (the rips closed-loop suggestion) keeps
-   its one-line input-column slot and lays the text and buttons out in a row. */
+   its one-line input-column slot and lays the text and buttons out in a row.
+   The text shrinks and ellipses first so the buttons are never clipped. */
 .feature-field-hint--actions {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+}
+
+.feature-field-hint--actions > .feature-field-hint-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .feature-field-hint--actions .feature-pick-clear {

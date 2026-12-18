@@ -110,7 +110,7 @@ export function RipsFieldWidget({
             className="feature-field-hint--actions"
             text={`Suggested by the closed loop: ${suggested.map((_, i) => `Rip target ${i + 1}`).join(', ')}`}
           >
-            <span>Suggested by the closed loop:</span>
+            <span className="feature-field-hint-text">Suggested by the closed loop:</span>
             {suggested.map((query, i) => (
               <button
                 key={query}

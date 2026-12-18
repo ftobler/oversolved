@@ -77,7 +77,9 @@ describe('RipsFieldWidget', () => {
     expect(hint.getAttribute('title')).toContain('Rip target 1')
     expect(hint.getAttribute('title')).toContain('Rip target 2')
     expect(hint.parentElement?.classList.contains('feature-field-row--stacked')).toBe(true)
+    expect(hint.querySelector('.feature-field-hint-text')?.textContent).toBe('Suggested by the closed loop:')
     expect(screen.getByRole('button', { name: 'Rip target 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rip target 2' })).toBeInTheDocument()
     expect(document.querySelector('.feature-field-hint:not(.feature-field-hint--input)')).toBeNull()
   })
 
