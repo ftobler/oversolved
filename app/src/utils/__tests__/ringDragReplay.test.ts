@@ -6,7 +6,7 @@
 //
 //   circling the pivot near the ring centre  -> adjacent samples stay within a step
 //   holding still on a snap band edge        -> the snap does not chatter
-//   a live solve landing late and out of order -> the drawn pose follows the swing
+//   a live solve landing late and out of order -> the drawn pose follows the last landed swing
 //
 // The camera is an orthographic one facing -Z, written out by hand: pixels per
 // world unit is a constant here, so the harness needs no THREE and no viewport.
@@ -20,7 +20,7 @@ import {
 import { createAssemblyPointerAdapter, type GizmoMode, type PointerRef } from '@/picking/assemblyPointer'
 import { SNAP_STEP_DEG } from '@/utils/gizmoAngleSnap'
 import { GIZMO_PIXELS, RING_RADIUS, type GizmoAxisDef, type GizmoAxisName } from '@/utils/gizmoPickGeometry'
-import { drawnPose, livePartPose } from '@/utils/partManipulation'
+import { drawnPose, triadTargetPose } from '@/utils/partManipulation'
 import {
   IDENTITY_TRANSFORM, rotateTransformAboutPoint, transformsEqual, type Vec3,
 } from '@/utils/transform3d'
@@ -107,7 +107,9 @@ function fakeSolveDriver(handle: string) {
       const store = useAssemblyStore.getState()
       if (!store.manipulation) return
       seq += 1
-      pending.push({ seq, pose: livePartPose(store.manipulation, store.settledPose(handle)) })
+      // The live triad target is the requested delta composed over the settled
+      // pose, never the solved `current` the render reads.
+      pending.push({ seq, pose: triadTargetPose(store.manipulation, store.settledPose(handle)) })
     },
     pending: () => pending.length,
     resolve(index = 0, { guard = true }: { guard?: boolean } = {}) {
@@ -283,12 +285,13 @@ describe('ring drag replay', () => {
     const { solver, expected } = twoSwingReplay()
 
     // The tick requested at 30 degrees lands after the 90 degree one was asked
-    // for. The drain's version guard drops it, so nothing moves.
+    // for. The drain's version guard drops it, so the drawn pose stays where it
+    // already was (the seed) instead of jumping back to the stale 30-degree swing.
     solver.resolve(0)
-    expect(transformsEqual(useAssemblyStore.getState().manipulation!.current, expected(90))).toBe(true)
+    expect(transformsEqual(useAssemblyStore.getState().manipulation!.current, IDENTITY_TRANSFORM)).toBe(true)
     expect(transformsEqual(
       drawnPose('p1', useAssemblyStore.getState().manipulation, {}, {}),
-      expected(90),
+      IDENTITY_TRANSFORM,
     )).toBe(true)
 
     // The tick the pointer actually asked for lands and agrees with the swing.

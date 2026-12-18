@@ -771,6 +771,48 @@ describe('useAssemblySolve', () => {
     useAssemblyStore.getState().cancelPartManipulation()
   })
 
+  // T3: the live triad target follows the requested delta, never the solved
+  // current pose a tick folded in. A held tick between a move and the next run
+  // must not collapse the target onto the held pose.
+  it('a live triad tick targets the requested delta, not the solved pose', async () => {
+    setAssemblyCallbacks(null)
+    const doc = docWith(instance('p1'), instance('p2'))
+    useAssemblyStore.getState().setSnapshot({
+      ...DEFAULT_ASSEMBLY_EDITOR_DATA,
+      doc,
+      transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
+    })
+    const seedResponse = {
+      id: 1, kind: 'solveAssembly' as const, ok: true as const,
+      payload: {
+        transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
+        bodies: { p1: [meshPayload()], p2: [meshPayload()] },
+      },
+    }
+    h.solveAssemblyViaWorker.mockResolvedValue(seedResponse)
+
+    const { result } = renderHook(() => useAssemblySolve('asm-1', doc))
+    useAssemblyStore.getState().beginPartManipulation('p1')
+    useAssemblyStore.getState().dragPartTranslate([5, 0, 0])
+    await act(async () => { result.current.requestSolve() })
+
+    // The first solve came back at the held seed. The second move asks for 6,
+    // and a held tick lands before the second run reads its target.
+    useAssemblyStore.getState().dragPartTranslate([6, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM })
+    await act(async () => { result.current.requestSolve() })
+
+    const mates = h.solveAssemblyViaWorker.mock.calls[1][3]
+    const dragMate = mates.find((m: { id: string }) => m.id === DRAG_MATE_ID)
+    expect(dragMate).toBeDefined()
+    // dragTargetPoseMate encodes target T as the part-local point inv(T) * 0,
+    // so requested tx 6 lands at -6 and the held seed would land at 0.
+    expect(dragMate.ref_b.inlineAnchor.point[0]).toBeCloseTo(-6, 9)
+    expect(dragMate.ref_b.inlineAnchor.point[1]).toBeCloseTo(0, 9)
+
+    useAssemblyStore.getState().cancelPartManipulation()
+  })
+
   it('a live drag drops the grabbed part from the re-keyed body/edge dicts', async () => {
     // The grabbed part is pinned in the solve at pose+delta and comes back
     // re-baked there. The render group applies the drag offset on top, so the

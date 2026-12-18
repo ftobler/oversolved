@@ -10,7 +10,10 @@ import {
 } from '@/stores/assemblyStore'
 import { findInstance } from '@/utils/assemblyMutations'
 import { getAssemblyPartGroups } from '@/utils/assemblyRender'
-import { composeTransforms, IDENTITY_TRANSFORM, makeTransform, rotateVector } from '@/utils/transform3d'
+import { triadTargetPose } from '@/utils/partManipulation'
+import {
+  composeTransforms, IDENTITY_TRANSFORM, makeTransform, rotateVector, transformsEqual,
+} from '@/utils/transform3d'
 import { applyAssemblyWire } from '@/testing/assemblyWireApply'
 
 const HALF_PI = Math.PI / 2
@@ -88,7 +91,7 @@ describe('assemblyStore part manipulation', () => {
     setAssemblyCallbacks(null)
   })
 
-  it('each drag move re-solves live and the commit writes the composed transform', () => {
+  it('each drag move re-solves live and the commit writes the landed solve', () => {
     const { host, requestSolve } = mountHost(docWith(instance('p1'), instance('p2')))
     const s = useAssemblyStore.getState()
 
@@ -97,6 +100,11 @@ describe('assemblyStore part manipulation', () => {
     s.dragPartTranslate([3, 4, 0])  // pointer moved on; deltas are seed-relative
     expect(requestSolve).toHaveBeenCalledTimes(2)  // one live solve per move
 
+    // The live solve lands on the requested target; only then does current move.
+    const manipulation = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+    )
     useAssemblyStore.getState().endPartManipulation()
 
     expect(requestSolve).toHaveBeenCalledTimes(3)  // plus the final commit solve
@@ -119,6 +127,10 @@ describe('assemblyStore part manipulation', () => {
 
     s.beginPartManipulation('p1')
     s.dragPartTranslate([3, 0, 0])
+    const manipulation = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+    )
     useAssemblyStore.getState().endPartManipulation()
 
     // The grabbed part lands its dragged pose; the follower's seed is refreshed
@@ -144,6 +156,8 @@ describe('assemblyStore part manipulation', () => {
 
     s.beginPartManipulation('p1')
     s.dragPartTranslate([3, 0, 0])
+    // The live solve returns the requested pose carried over the solved pose.
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 13 })
 
     // What the screen actually shows: the group offset the render path emits,
     // applied over vertices already baked at the solved pose.
@@ -176,6 +190,7 @@ describe('assemblyStore part manipulation', () => {
 
     s.beginPartManipulation('p1')
     s.dragPartTranslate([3, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 13 })
     useAssemblyStore.getState().endPartManipulation()
 
     const drawnAfterRelease = drawnPose('p1', solvedP1)
@@ -203,10 +218,19 @@ describe('assemblyStore part manipulation', () => {
 
     useAssemblyStore.getState().beginPartManipulation('p1')
     useAssemblyStore.getState().dragPartTranslate([3, 0, 0])
+    const first = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(first, useAssemblyStore.getState().settledPose('p1')),
+    )
     useAssemblyStore.getState().endPartManipulation()
 
     useAssemblyStore.getState().beginPartManipulation('p1')
     useAssemblyStore.getState().dragPartTranslate([0, 5, 0])
+    // The second live solve carries the new request over the settled pose.
+    const second = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(second, useAssemblyStore.getState().settledPose('p1')),
+    )
     expect(drawnPose('p1', IDENTITY_TRANSFORM)).toMatchObject({ tx: 3, ty: 5 })
 
     useAssemblyStore.getState().endPartManipulation()
@@ -221,6 +245,10 @@ describe('assemblyStore part manipulation', () => {
     s.beginPartManipulation('p1')
     s.rotatePartGizmo([0, 0, 1], HALF_PI)
     expect(requestSolve).toHaveBeenCalledTimes(1)  // live solve on the turn
+    const manipulation = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+    )
     useAssemblyStore.getState().endPartManipulation()
 
     const q = findInstance(host.doc, 'p1')!.transform
@@ -297,6 +325,10 @@ describe('assemblyStore part manipulation', () => {
 
     s.beginPartManipulation('p1')
     s.dragPartTranslate([3, 4, 0])
+    const manipulation = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+    )
     useAssemblyStore.getState().endPartManipulation()
 
     expect(pushes).toHaveLength(1)
@@ -312,6 +344,10 @@ describe('assemblyStore part manipulation', () => {
 
     s.beginPartManipulation('p1')
     s.dragPartTranslate([5, 0, 0])  // one live solve
+    const manipulation = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+    )
     useAssemblyStore.getState().cancelPartManipulation()  // one restore solve
     useAssemblyStore.getState().endPartManipulation()  // session gone: no solve
 
@@ -366,6 +402,10 @@ describe('assemblyStore part manipulation', () => {
     s.selectPart('p1')
     s.beginPartManipulation('p1')
     s.dragPartTranslate([2, 0, 0])
+    const manipulation = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+    )
 
     useAssemblyStore.getState().setSnapshot({
       ...useAssemblyStore.getState(),
@@ -374,6 +414,229 @@ describe('assemblyStore part manipulation', () => {
 
     expect(useAssemblyStore.getState().manipulation?.current.tx).toBe(2)
     expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p1' })
+  })
+
+  // T1: a held part dragged by an arrow, with a held tick landing between the
+  // two moves. The pointer request lives in poseObjective, so the second move
+  // cannot overwrite the solved current pose and the part stays where it is.
+  it('a held triad translation stays on the solved pose after another move', () => {
+    mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+    const held = { ...IDENTITY_TRANSFORM }
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose(held)
+    s.dragPartTranslate([6, 0, 0])
+
+    expect(transformsEqual(drawnPose('p1', held), held)).toBe(true)
+    expect(useAssemblyStore.getState().manipulation?.poseObjective?.delta.tx).toBeCloseTo(6, 9)
+  })
+
+  // T2: the ring path has the same single writer.
+  it('a held triad rotation stays on the solved pose after another move', () => {
+    mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+    const held = { ...IDENTITY_TRANSFORM }
+
+    s.beginPartManipulation('p1')
+    s.rotatePartGizmo([0, 0, 1], HALF_PI)
+    useAssemblyStore.getState().setDragSolvedPose(held)
+    s.rotatePartGizmo([0, 0, 1], Math.PI / 4)
+
+    expect(transformsEqual(drawnPose('p1', held), held)).toBe(true)
+  })
+
+  // T4: a held part's first move leaves current at the seed and must still ask
+  // for a solve; the zero-delta click test below pins the other half of the guard.
+  it('the first move of a held part asks for a solve even before a tick lands', () => {
+    const { requestSolve } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+
+    expect(useAssemblyStore.getState().manipulation?.current).toEqual(IDENTITY_TRANSFORM)
+    expect(requestSolve).toHaveBeenCalledTimes(1)
+  })
+
+  // T5: a held drag commits nothing, even when released after a landed tick
+  // returned the seed and one more pointer move is still in flight.
+  it('a held triad drag released mid-motion commits no change', () => {
+    const initial = docWith(instance('p1'), instance('p2'))
+    const { host, requestSolve, pushes } = mountHost(initial)
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM })
+    s.dragPartTranslate([6, 0, 0])
+    useAssemblyStore.getState().endPartManipulation()
+
+    expect(host.doc).toBe(initial)
+    expect(pushes).toHaveLength(0)
+    expect(useAssemblyStore.getState().settlingOffsets).toEqual({})
+    expect(requestSolve).toHaveBeenCalledTimes(2)  // two live moves, no commit solve
+  })
+
+  // A real held solve lands a few solver-residual steps off the seed (T7's
+  // fixed mate returns ~1e-6), so the commit must treat that residual as unmoved
+  // rather than dirtying the doc and pushing a phantom undo entry.
+  it('a held triad drag whose solve returns a small residual still commits no change', () => {
+    const initial = docWith(instance('p1'))
+    const { host, requestSolve, pushes } = mountHost(initial)
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 1e-6 })
+    useAssemblyStore.getState().endPartManipulation()
+
+    expect(host.doc).toBe(initial)
+    expect(pushes).toHaveLength(0)
+    expect(useAssemblyStore.getState().settlingOffsets).toEqual({})
+    expect(requestSolve).toHaveBeenCalledTimes(1)
+  })
+
+  // Dragging a held part back to the seed after a landed tick must re-solve,
+  // so the old nonzero current pose is not left behind to commit on release.
+  it('dragging an arrow out, landing a tick, dragging back to zero and releasing commits no change', () => {
+    const initial = docWith(instance('p1'))
+    const { host, requestSolve, pushes } = mountHost(initial)
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 5 })
+    s.dragPartTranslate([0, 0, 0])
+    expect(requestSolve).toHaveBeenCalledTimes(2)
+    const back = triadTargetPose(
+      useAssemblyStore.getState().manipulation!,
+      useAssemblyStore.getState().settledPose('p1'),
+    )
+    useAssemblyStore.getState().setDragSolvedPose(back)
+    useAssemblyStore.getState().endPartManipulation()
+
+    expect(host.doc).toBe(initial)
+    expect(pushes).toHaveLength(0)
+    expect(useAssemblyStore.getState().settlingOffsets).toEqual({})
+    expect(requestSolve).toHaveBeenCalledTimes(2)
+  })
+
+  it('dragging a ring out, landing a tick, dragging back to zero and releasing commits no change', () => {
+    const initial = docWith(instance('p1'))
+    const { host, requestSolve, pushes } = mountHost(initial)
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.rotatePartGizmo([0, 0, 1], HALF_PI)
+    const out = triadTargetPose(
+      useAssemblyStore.getState().manipulation!,
+      useAssemblyStore.getState().settledPose('p1'),
+    )
+    useAssemblyStore.getState().setDragSolvedPose(out)
+    s.rotatePartGizmo([0, 0, 1], 0)
+    expect(requestSolve).toHaveBeenCalledTimes(2)
+    const back = triadTargetPose(
+      useAssemblyStore.getState().manipulation!,
+      useAssemblyStore.getState().settledPose('p1'),
+    )
+    useAssemblyStore.getState().setDragSolvedPose(back)
+    useAssemblyStore.getState().endPartManipulation()
+
+    expect(host.doc).toBe(initial)
+    expect(pushes).toHaveLength(0)
+    expect(useAssemblyStore.getState().settlingOffsets).toEqual({})
+    expect(requestSolve).toHaveBeenCalledTimes(2)
+  })
+
+  // T5b: a held drag has nothing to restore on cancel; a free drag whose tick
+  // landed moved the followers and owes one restore solve.
+  it('cancelling a held drag requests no restore solve', () => {
+    const { requestSolve } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM })
+    useAssemblyStore.getState().cancelPartManipulation()
+
+    expect(requestSolve).toHaveBeenCalledTimes(1)  // live move only
+  })
+
+  it('cancelling a held drag after a small residual tick requests no restore solve', () => {
+    const { requestSolve } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 1e-6 })
+    useAssemblyStore.getState().cancelPartManipulation()
+
+    expect(requestSolve).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancelling a free drag whose tick landed requests a restore solve', () => {
+    const { requestSolve } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 5 })
+    useAssemblyStore.getState().cancelPartManipulation()
+
+    expect(requestSolve).toHaveBeenCalledTimes(2)  // live move + restore
+  })
+
+  it('cancelling a requested move before its first tick lands still requests a restore solve', () => {
+    const { requestSolve } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([5, 0, 0])
+    useAssemblyStore.getState().cancelPartManipulation()
+
+    expect(requestSolve).toHaveBeenCalledTimes(2)  // live move + restore for any in-flight tick
+  })
+
+  it('cancelling a body grab before its first tick lands requests a restore solve', () => {
+    const { requestSolve } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    expect(s.beginPartDrag('p1', [0, 0, 0])).toBe(true)
+    s.setDragTarget([5, 0, 0])
+    useAssemblyStore.getState().cancelPartManipulation()
+
+    expect(requestSolve).toHaveBeenCalledTimes(2)  // target move + restore for in-flight tick
+  })
+
+  // T6: a free part tracks the solver one tick behind and commits the last
+  // solved pose, never the raw requested delta.
+  it('a free part follows the solved pose one tick behind and commits the last solve', () => {
+    const { host } = mountHost(docWith(instance('p1')))
+    const s = useAssemblyStore.getState()
+
+    s.beginPartManipulation('p1')
+    s.dragPartTranslate([2, 0, 0])
+    expect(drawnPose('p1', IDENTITY_TRANSFORM).tx).toBeCloseTo(0, 9)
+
+    const first = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(first, useAssemblyStore.getState().settledPose('p1')),
+    )
+    expect(drawnPose('p1', IDENTITY_TRANSFORM).tx).toBeCloseTo(2, 9)
+
+    s.dragPartTranslate([4, 0, 0])
+    expect(drawnPose('p1', IDENTITY_TRANSFORM).tx).toBeCloseTo(2, 9)
+
+    const second = useAssemblyStore.getState().manipulation!
+    useAssemblyStore.getState().setDragSolvedPose(
+      triadTargetPose(second, useAssemblyStore.getState().settledPose('p1')),
+    )
+    expect(drawnPose('p1', IDENTITY_TRANSFORM).tx).toBeCloseTo(4, 9)
+
+    useAssemblyStore.getState().endPartManipulation()
+    expect(findInstance(host.doc, 'p1')!.transform.tx).toBeCloseTo(4, 9)
   })
 
   // M3: the pick snapshot stays baked at the pre-drag pose until the post-commit
@@ -391,6 +654,10 @@ describe('assemblyStore part manipulation', () => {
       const s = useAssemblyStore.getState()
       expect(s.beginPartManipulation('p1')).toBe(true)
       s.dragPartTranslate([2, 0, 0])
+      const manipulation = useAssemblyStore.getState().manipulation!
+      useAssemblyStore.getState().setDragSolvedPose(
+        triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      )
       useAssemblyStore.getState().endPartManipulation()
       expect(useAssemblyStore.getState().settlingOffsets.p1).toBeTruthy()
 

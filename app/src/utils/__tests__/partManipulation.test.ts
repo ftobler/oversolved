@@ -10,7 +10,9 @@ import {
   isManipulable,
   livePartPose,
   poseOffsetFor,
+  setDragSolvedPose,
   settledTransforms,
+  triadTargetPose,
 } from '@/utils/partManipulation'
 import { findInstance } from '@/utils/assemblyMutations'
 import { IDENTITY_TRANSFORM, quatFromAxisAngle, makeTransform, rotateVector } from '@/utils/transform3d'
@@ -47,12 +49,13 @@ describe('isManipulable', () => {
 })
 
 describe('beginManipulation', () => {
-  it('seeds the session from the instance transform', () => {
+  it('seeds the session from the instance transform with an identity pose objective', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 4 } }))
     const session = beginManipulation(doc, 'p1')!
     expect(session.handle).toBe('p1')
     expect(session.seed.tx).toBe(4)
     expect(session.current).toEqual(session.seed)
+    expect(session.poseObjective).toEqual({ handle: 'p1', delta: IDENTITY_TRANSFORM })
   })
 
   it('returns null for a fixed instance and for an unknown handle', () => {
@@ -63,18 +66,20 @@ describe('beginManipulation', () => {
 })
 
 describe('drag translate', () => {
-  it('measures the delta from the seed, so a replayed move does not accumulate drift', () => {
+  it('measures the requested delta from the seed without moving current', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 1 } }))
     let session = beginManipulation(doc, 'p1')!
     session = dragTranslate(session, [2, 0, 0])
     session = dragTranslate(session, [2, 0, 0])  // same pointer position, resent
-    expect(session.current.tx).toBe(3)
+    expect(session.poseObjective!.delta.tx).toBeCloseTo(2, 9)
+    expect(session.current.tx).toBe(1)  // only the solver writes current
     expect(session.seed.tx).toBe(1)
   })
 
-  it('drag-end writes the composed transform onto the instance', () => {
+  it('drag-end writes the last solved pose onto the instance', () => {
     const doc = docWith(instance('p1'), instance('p2'))
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [1, 2, 3])
+    let session = dragTranslate(beginManipulation(doc, 'p1')!, [1, 2, 3])
+    session = setDragSolvedPose(session, triadTargetPose(session, undefined), session.seed)
     const { doc: next, changed } = commitManipulation(doc, session)
 
     expect(changed).toBe(true)
@@ -82,6 +87,14 @@ describe('drag translate', () => {
     // Untouched parts and the input doc are left alone (pure mutation).
     expect(findInstance(next, 'p2')!.transform).toEqual(IDENTITY_TRANSFORM)
     expect(findInstance(doc, 'p1')!.transform).toEqual(IDENTITY_TRANSFORM)
+  })
+
+  it('a drag whose solve has not landed commits nothing', () => {
+    const doc = docWith(instance('p1'))
+    const session = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const { doc: next, changed } = commitManipulation(doc, session)
+    expect(changed).toBe(false)
+    expect(next).toBe(doc)
   })
 
   it('a drag that never left the seed pose commits nothing', () => {
@@ -97,7 +110,8 @@ describe('gizmo rotate', () => {
   it('composes with the existing quaternion instead of replacing it', () => {
     const seed = makeTransform([0, 0, 0], quatFromAxisAngle([0, 0, 1], HALF_PI))
     const doc = docWith(instance('p1', { transform: seed }))
-    const session = gizmoRotate(beginManipulation(doc, 'p1')!, [0, 0, 1], HALF_PI)
+    let session = gizmoRotate(beginManipulation(doc, 'p1')!, [0, 0, 1], HALF_PI)
+    session = setDragSolvedPose(session, triadTargetPose(session, undefined), session.seed)
     const t = commitManipulation(doc, session).doc
     const q = findInstance(t, 'p1')!.transform
     // 90 + 90 about Z: the part's local +X ends at world -X.
@@ -109,15 +123,18 @@ describe('gizmo rotate', () => {
   it('spins about the part origin when no pivot is given, keeping the translation put', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 7 } }))
     const session = gizmoRotate(beginManipulation(doc, 'p1')!, [0, 0, 1], HALF_PI)
-    expect(session.current.tx).toBeCloseTo(7, 9)
-    expect(session.current.ty).toBeCloseTo(0, 9)
+    const target = triadTargetPose(session, undefined)
+    expect(target.tx).toBeCloseTo(7, 9)
+    expect(target.ty).toBeCloseTo(0, 9)
+    expect(session.current).toEqual(session.seed)  // current waits for the solve
   })
 
   it('orbits the part when an external pivot is given', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 1 } }))
     const session = gizmoRotate(beginManipulation(doc, 'p1')!, [0, 0, 1], HALF_PI, [0, 0, 0])
-    expect(session.current.tx).toBeCloseTo(0, 9)
-    expect(session.current.ty).toBeCloseTo(1, 9)
+    const target = triadTargetPose(session, undefined)
+    expect(target.tx).toBeCloseTo(0, 9)
+    expect(target.ty).toBeCloseTo(1, 9)
   })
 
   it('measures the angle from pointer-down, so a resent frame does not double-rotate', () => {
@@ -125,29 +142,44 @@ describe('gizmo rotate', () => {
     let session = beginManipulation(doc, 'p1')!
     session = gizmoRotate(session, [0, 0, 1], HALF_PI)
     session = gizmoRotate(session, [0, 0, 1], HALF_PI)
-    const x = rotateVector(
-      [session.current.qx, session.current.qy, session.current.qz, session.current.qw],
-      [1, 0, 0],
-    )
+    const target = triadTargetPose(session, undefined)
+    const x = rotateVector([target.qx, target.qy, target.qz, target.qw], [1, 0, 0])
     expect(x[1]).toBeCloseTo(1, 9)  // +Y, i.e. a single 90-degree turn
   })
 })
 
+describe('triadTargetPose', () => {
+  it('composes the requested delta over the settled pose, not the doc seed', () => {
+    const doc = docWith(instance('p1'))
+    const solved = { ...IDENTITY_TRANSFORM, tx: 10 }
+    let session = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    expect(triadTargetPose(session, solved).tx).toBeCloseTo(13, 9)
+    expect(triadTargetPose(session, undefined).tx).toBeCloseTo(3, 9)
+    session = setDragSolvedPose(session, solved, { ...IDENTITY_TRANSFORM })
+    expect(session.current.tx).toBeCloseTo(10, 9)
+    // The solved pose folded into current does not change the request.
+    expect(session.poseObjective!.delta.tx).toBeCloseTo(3, 9)
+  })
+})
+
 describe('livePartPose', () => {
-  it('carries the drag delta onto the solved pose, not onto the doc seed', () => {
+  it('carries the solved drag delta onto the baked pose, not onto the doc seed', () => {
     const doc = docWith(instance('p1'))
     // A mate solved p1 to tx 10 while its doc seed stayed at the origin.
     const solved = { ...IDENTITY_TRANSFORM, tx: 10 }
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const session = setDragSolvedPose(dragged, { ...IDENTITY_TRANSFORM, tx: 13 }, solved)
 
     expect(livePartPose(session, solved).tx).toBeCloseTo(13, 9)
-    expect(session.current.tx).toBeCloseTo(3, 9)  // the seed-relative preview, deliberately not the pose
+    expect(session.current.tx).toBeCloseTo(3, 9)  // delta over the seed, carried over the baked pose
   })
 
   it('translates a mate-rotated part without disturbing its solved orientation', () => {
     const doc = docWith(instance('p1'))
     const solved = makeTransform([0, 0, 0], quatFromAxisAngle([0, 0, 1], HALF_PI))
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [0, 5, 0])
+    const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [0, 5, 0])
+    const target = triadTargetPose(dragged, solved)
+    const session = setDragSolvedPose(dragged, target, solved)
     const pose = livePartPose(session, solved)
 
     expect(pose.ty).toBeCloseTo(5, 9)
@@ -157,14 +189,17 @@ describe('livePartPose', () => {
 
   it('falls back to the seed for a part no solve has posed yet', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 2 } }))
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [1, 0, 0])
+    const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [1, 0, 0])
+    const target = triadTargetPose(dragged, undefined)
+    const session = setDragSolvedPose(dragged, target, { ...IDENTITY_TRANSFORM, tx: 2 })
     expect(livePartPose(session, undefined)).toMatchObject({ tx: 3 })
   })
 
   it('commits the live pose, so releasing a mate-pulled part does not teleport it back', () => {
     const doc = docWith(instance('p1'))
     const solved = { ...IDENTITY_TRANSFORM, tx: 10 }
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const session = setDragSolvedPose(dragged, { ...IDENTITY_TRANSFORM, tx: 13 }, solved)
     const { doc: next, changed } = commitManipulation(doc, session, solved)
 
     expect(changed).toBe(true)
@@ -178,10 +213,16 @@ describe('fixed instances are not manipulable by either path', () => {
     const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [5, 5, 5])
     const spun = gizmoRotate(dragged, [0, 0, 1], HALF_PI)
 
-    // The user fixes the part before releasing the pointer.
+    // The user fixes the part before releasing the pointer, after a solve has
+    // already moved the drawn pose off the seed.
     const pinned = docWith(instance('p1', { fixed: true }))
     for (const session of [dragged, spun]) {
-      const { doc: next, changed } = commitManipulation(pinned, session)
+      const landed = setDragSolvedPose(
+        session,
+        triadTargetPose(session, undefined),
+        session.seed,
+      )
+      const { doc: next, changed } = commitManipulation(pinned, landed)
       expect(changed).toBe(false)
       expect(next).toBe(pinned)
       expect(findInstance(next, 'p1')!.transform).toEqual(IDENTITY_TRANSFORM)
@@ -235,11 +276,16 @@ describe('poseOffsetFor', () => {
     expect(poseOffsetFor('p2', null, settling)).toEqual(settling.p2)
   })
 
-  it('rides the live drag delta on top of the offset still owed to the grabbed part', () => {
+  it('rides the solved drag delta on top of the offset still owed to the grabbed part', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 10 } }))
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const session = setDragSolvedPose(
+      dragged,
+      { ...IDENTITY_TRANSFORM, tx: 13 },
+      { ...IDENTITY_TRANSFORM, tx: 10 },
+    )
     const owed = { p1: { ...IDENTITY_TRANSFORM, tx: 2 } }
-    // The drag delta is 3 over the seed; the owed 2 composes onto it.
+    // The solved delta is 3 over the seed; the owed 2 composes onto it.
     expect(poseOffsetFor('p1', session, owed).tx).toBeCloseTo(5, 9)
   })
 })
@@ -256,9 +302,14 @@ describe('drawnPose', () => {
     expect(drawnPose('p1', null, transforms, settling).tx).toBeCloseTo(13, 9)
   })
 
-  it('carries the live drag delta over the settling offset', () => {
+  it('carries the solved drag delta over the settling offset', () => {
     const doc = docWith(instance('p1', { transform: { ...IDENTITY_TRANSFORM, tx: 10 } }))
-    const session = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const dragged = dragTranslate(beginManipulation(doc, 'p1')!, [3, 0, 0])
+    const session = setDragSolvedPose(
+      dragged,
+      { ...IDENTITY_TRANSFORM, tx: 13 },
+      { ...IDENTITY_TRANSFORM, tx: 10 },
+    )
     const transforms = { p1: { ...IDENTITY_TRANSFORM, tx: 10 } }
     const settling = { p1: { ...IDENTITY_TRANSFORM, tx: 2 } }
     expect(drawnPose('p1', session, transforms, settling).tx).toBeCloseTo(15, 9)
@@ -277,6 +328,7 @@ describe('beginBodyManipulation', () => {
     expect(session.dragObjective!.target).toEqual([1, 2, 3])
     expect(session.seed).toEqual(IDENTITY_TRANSFORM)
     expect(session.current).toEqual(IDENTITY_TRANSFORM)
+    expect(session.poseObjective).toBeUndefined()
   })
 
   it('returns null for a fixed instance', () => {

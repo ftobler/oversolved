@@ -89,8 +89,10 @@ describe('assembly pose ownership', () => {
 
     s.beginPartManipulation('p1')
     s.dragPartTranslate([3, 0, 0])
+    // The live solve lands on the dragged pose (13) over the baked 10.
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 13 })
     useAssemblyStore.getState().endPartManipulation()
-    // Window: doc p1 = 13, settlingOffsets.p1 = 3, transforms.p1 = 10, no solve landed.
+    // Window: doc p1 = 13, settlingOffsets.p1 = 3, transforms.p1 = 10, no re-bake yet.
     const before = requestSolve.mock.calls.length
 
     useAssemblyStore.getState().selectPart('p2')
@@ -119,7 +121,9 @@ describe('assembly pose ownership', () => {
     const s = useAssemblyStore.getState()
     expect(s.beginPartManipulation('p1')).toBe(true)
     s.dragPartTranslate([3, 0, 0])
-    // A live drag tick re-poses the follower p2; the pick snapshot stays baked.
+    // A live drag tick re-poses the grabbed part and the follower p2; the pick
+    // snapshot stays baked.
+    useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 3 })
     useAssemblyStore.getState().setDragSolveResult({
       transforms: { p2: { ...IDENTITY_TRANSFORM, tx: 7 } },
       parts: {}, edgeCurves: {}, solveStatus: null,

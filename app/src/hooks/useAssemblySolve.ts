@@ -30,7 +30,7 @@ import { findInstance, partInstances } from '@/utils/assemblyMutations'
 import { assemblyHashes, type AssemblyGraphSource } from '@/kernel/assemblyGraph'
 import { createCompositeMemo, resolveSubassemblyBundles } from '@/kernel/assemblyComposite'
 import type { EntryMeta, ReferenceEdges } from '@/workspace/types'
-import { livePartPose } from '@/utils/partManipulation'
+import { triadTargetPose } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
 // A failure the user walked into is not an error to toast: a cancel kills the
@@ -320,11 +320,12 @@ export function useAssemblySolve(
         mates = [...mates, dragTargetMate(dragObjective)]
       } else if (live) {
         // A triad gizmo drag: a soft target-pose objective pulls the grabbed
-        // part to its drawn world pose (the same livePartPose the render offset
-        // and the drag commit read). The part is NOT pinned, so its own mates
-        // stay in the solve while the drag is on screen; a hard pin bypassed
-        // them until pointer-up, which is the drop-jump this replaces.
-        const target = livePartPose(manip!, store.settledPose(manip!.handle))
+        // part to the requested delta composed over its settled pose. The
+        // request lives in poseObjective, not in the solved `current` the
+        // render and commit read, so a held part's tick cannot collapse the
+        // next request onto the held pose. The part is NOT pinned, so its own
+        // mates stay in the solve while the drag is on screen.
+        const target = triadTargetPose(manip!, store.settledPose(manip!.handle))
         mates = [...mates, dragTargetPoseMate(manip!.handle, target)]
       }
       // Hashes are stable across a drag burst; a live tick reuses the last

@@ -4,9 +4,8 @@
 //
 // Part meshes arrive with their solved transform already baked into the vertices
 // (solveAssembly applies it worker-side), so a group needs no transform at rest.
-// During a drag the mate solve does not re-run per frame; the group instead
-// carries the pointer's offset from the seed pose, which lands the part exactly
-// where the pointer put it without re-meshing anything.
+// During a drag the group carries the last solved drag delta from the seed pose,
+// which lands the part at the solved pose without re-meshing anything.
 
 import type { AssemblyDoc, PartResult, PartInstance, Transform3D } from '@/types/cad'
 import type { PartRenderItem } from '@/utils/partRender'
@@ -143,8 +142,8 @@ export interface AssemblyGroupView {
 /**
  * `manipulation` offsets only the part being dragged; everything else keeps its
  * solved pose. The offset is measured against the session seed rather than the
- * solved transform, so the part tracks the pointer by exactly the drag delta
- * even when a mate had pulled it off its seed.
+ * baked transform, so the part is drawn where the solver returned it even when
+ * a mate had pulled it off its seed.
  *
  * `settlingOffsets` are the same offsets for drags already committed but not yet
  * re-meshed by a solve. Dropping a part's offset the instant the pointer came up

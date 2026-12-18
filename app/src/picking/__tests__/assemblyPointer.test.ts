@@ -14,7 +14,7 @@ import { createAssemblyPointerAdapter, gestureAllowsSelect, missClearPlan, type 
 import { dialCounterRotation, dialSpoke, dialTicks, nearestTickIndex } from '@/utils/angleDialGeometry'
 import { signedAngleAbout, type Ray } from '@/utils/gizmoMath'
 import { GIZMO_AXES, GIZMO_PIXELS, RING_RADIUS, type GizmoAxisDef, type GizmoAxisName } from '@/utils/gizmoPickGeometry'
-import { manipulationDelta } from '@/utils/partManipulation'
+import { manipulationDelta, triadTargetPose } from '@/utils/partManipulation'
 import {
   composeTransforms, IDENTITY_TRANSFORM, quatMultiply, rotateVector, transformQuat, type Quat, type Vec3,
 } from '@/utils/transform3d'
@@ -36,7 +36,17 @@ function docWith(...instances: PartInstance[]): AssemblyDoc {
 
 /** Stands in for the AssemblyEditor: owns the doc, counts re-solves. */
 function mountHost(initial: AssemblyDoc) {
-  const requestSolve = vi.fn()
+  // A triad live solve against a free part returns the requested target; the
+  // harness folds that pose in the way useAssemblySolve's live branch does. Body
+  // grabs stay manual so their tests drive the solved pose explicitly.
+  const requestSolve = vi.fn(() => {
+    const state = useAssemblyStore.getState()
+    const manipulation = state.manipulation
+    if (manipulation?.poseObjective && !manipulation.dragObjective) {
+      const target = triadTargetPose(manipulation, state.settledPose(manipulation.handle))
+      useAssemblyStore.getState().setDragSolvedPose(target)
+    }
+  })
   const host = { doc: initial }
   setAssemblyCallbacks({
     mutateDoc: (_label, mutation) => { host.doc = applyAssemblyWire(host.doc, mutation); return true },

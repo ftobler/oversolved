@@ -200,6 +200,71 @@ describe('useAssemblySolve staleness', () => {
     useAssemblyStore.getState().cancelPartManipulation()
   })
 
+  it('cancelling a body grab before its first tick drops the tick and moves no follower', async () => {
+    const doc = docWith(instance('p1'), instance('p2'))
+    useAssemblyStore.getState().setSnapshot({
+      ...DEFAULT_ASSEMBLY_EDITOR_DATA,
+      doc,
+      transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
+    })
+
+    const dragResponse = {
+      id: 1,
+      kind: 'solveAssembly' as const,
+      ok: true as const,
+      payload: {
+        transforms: { p1: { ...IDENTITY_TRANSFORM, tx: 5 }, p2: { ...IDENTITY_TRANSFORM, tx: 7 } },
+        bodies: { p1: [meshPayload()], p2: [meshPayload()] },
+      },
+    }
+    const restoredResponse = {
+      id: 1,
+      kind: 'solveAssembly' as const,
+      ok: true as const,
+      payload: {
+        transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
+        bodies: { p1: [meshPayload()], p2: [meshPayload()] },
+      },
+    }
+    let releaseA!: () => void
+    const gateA = new Promise<void>(r => { releaseA = r })
+    let releaseB!: () => void
+    const gateB = new Promise<void>(r => { releaseB = r })
+    h.solveAssemblyViaWorker
+      .mockImplementationOnce(async () => { await gateA; return dragResponse })
+      .mockImplementationOnce(async () => { await gateB; return restoredResponse })
+
+    const { result } = renderHook(() => useAssemblySolve('asm-1', doc))
+    setAssemblyCallbacks({
+      mutateDoc: () => true,
+      mutateDocSession: () => true,
+      requestSolve: result.current.requestSolve,
+    })
+
+    await act(async () => {
+      expect(useAssemblyStore.getState().beginPartDrag('p1', [0, 0, 0])).toBe(true)
+      useAssemblyStore.getState().setDragTarget([5, 0, 0])
+    })
+    expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1)
+    expect(h.solveAssemblyViaWorker.mock.calls[0][4]).toBe(true)
+
+    act(() => { useAssemblyStore.getState().cancelPartManipulation() })
+    expect(useAssemblyStore.getState().manipulation).toBeNull()
+
+    // The cancelled drag's tick resolves late: it must be dropped, not paint
+    // its moved follower. The cancel's restore solve queues behind it.
+    await act(async () => { releaseA(); await gateA })
+    await act(async () => {})
+    expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2)
+    expect(h.solveAssemblyViaWorker.mock.calls[1][4]).toBe(false)
+    expect(useAssemblyStore.getState().transforms.p2.tx).toBe(0)
+    expect(useAssemblyStore.getState().parts[assemblyPartId('p2', 0)]).toBeUndefined()
+
+    await act(async () => { releaseB(); await gateB })
+    await act(async () => {})
+    expect(useAssemblyStore.getState().transforms.p2.tx).toBe(0)
+  })
+
   it('mid-drag undo nulls the session and a later pointer-up cannot commit it', () => {
     const docA = docWith(instance('p1'))  // the doc undo restores
     const docB = docWith(instance('p1'), instance('p2'))  // the doc being dragged
