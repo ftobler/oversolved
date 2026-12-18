@@ -41,7 +41,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three') || id.includes('node_modules/@react-three')) return 'three'
-          if (id.includes('node_modules/@mui') || id.includes('node_modules/@emotion')) return 'mui'
           if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) return 'vendor'
         },
       },

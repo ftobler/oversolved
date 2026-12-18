@@ -25,8 +25,14 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type ReactNode,
 } from 'react'
-import Alert from '@mui/material/Alert'
-import Box from '@mui/material/Box'
+import { Icon } from '@/components/shared/Icon'
+import '@/components/layout/Glass.css'
+import '@/contexts/ToastContext.css'
+import closeIcon from '@/assets/icons/dialog-cancel.svg'
+import errorIcon from '@/assets/icons/status-error.svg'
+import warningIcon from '@/assets/icons/status-warning.svg'
+import infoIcon from '@/assets/icons/status-info.svg'
+import successIcon from '@/assets/icons/status-success.svg'
 
 export type ToastSeverity = 'success' | 'error' | 'info' | 'warning'
 
@@ -70,6 +76,13 @@ const DURATION_MS: Record<ToastSeverity, number> = {
 // Three fit above the tallest editor chrome; a fourth would start covering the
 // toolbar, and two pending refusals are the common burst.
 const MAX_VISIBLE = 3
+
+const LEVEL_ICONS: Record<ToastSeverity, string> = {
+  error: errorIcon,
+  warning: warningIcon,
+  info: infoIcon,
+  success: successIcon,
+}
 
 const ToastContext = createContext<ToastApi | null>(null)
 
@@ -131,28 +144,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <Box
-        data-testid="toast-stack"
-        sx={{
-          position: 'fixed',
-          bottom: 24,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 9999,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 1,
-          maxWidth: '90vw',
-          // The stack is positioning-only between the cards, so the canvas
-          // stays reachable through the gaps.
-          pointerEvents: 'none',
-        }}
-      >
+      <div data-testid="toast-stack" className="toast-stack">
         {toasts.map(toast => (
           <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} />
         ))}
-      </Box>
+      </div>
     </ToastContext.Provider>
   )
 }
@@ -175,24 +171,29 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
 
   const isError = toast.severity === 'error'
   return (
-    <Box sx={{ pointerEvents: 'auto', width: 'min(440px, 90vw)' }}>
-      <Alert
-        severity={toast.severity}
-        variant="filled"
-        role={isError ? 'alert' : 'status'}
-        onClose={() => onDismiss(toast.id)}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
-        sx={{ width: '100%' }}
-      >
-        <Box component="span" sx={{ display: 'block' }}>{toast.message}</Box>
+    <div
+      className={`glass-panel toast toast--${toast.severity}`}
+      role={isError ? 'alert' : 'status'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+    >
+      <Icon className={`toast-icon toast-icon--${toast.severity}`} src={LEVEL_ICONS[toast.severity]} />
+      <div className="toast-content">
+        <span className="toast-message">{toast.message}</span>
         {toast.detail !== undefined && (
-          <Box component="span" sx={{ display: 'block', fontSize: '0.85em', opacity: 0.9, mt: 0.5 }}>
-            {toast.detail}
-          </Box>
+          <span className="toast-detail">{toast.detail}</span>
         )}
-      </Alert>
-    </Box>
+      </div>
+      <button
+        type="button"
+        className="toast-close"
+        onClick={() => onDismiss(toast.id)}
+        aria-label="Close"
+        title="Close"
+      >
+        <Icon src={closeIcon} />
+      </button>
+    </div>
   )
 }
 

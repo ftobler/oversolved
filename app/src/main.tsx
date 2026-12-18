@@ -1,8 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import { ThemeProvider, createTheme } from '@mui/material/styles'
-import CssBaseline from '@mui/material/CssBaseline'
 import '@fontsource/roboto/400.css'
 import '@fontsource/roboto/500.css'
 // The cube gizmo paints its face labels with `bold` (700) via canvas fillText.
@@ -32,13 +30,6 @@ import { installHotUpdateTracking } from '@/recovery/hotUpdates'
 import { warmSolverWorker } from '@/kernel/worker/solverClient'
 import { warmAnchorSolverWorker } from '@/kernel/worker/anchorSolverClient'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
-
-// The toast's close button is the one MUI control in the app. Its keyboard
-// focus pulses a ripple, MUI's focus ring; off, like every ring (index.css).
-const theme = createTheme({
-  palette: { mode: 'dark', background: { default: '#111' } },
-  components: { MuiIconButton: { defaultProps: { disableFocusRipple: true } } },
-})
 
 initializeTools()
 // Uncaught throws and unhandled rejections become local crash reports (stack,
@@ -78,13 +69,10 @@ syncViewOptionsFromPreferences()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <ToastProvider>
-        <BrowserRouter basename={import.meta.env.BASE_URL}>
-          <App />
-        </BrowserRouter>
-      </ToastProvider>
-    </ThemeProvider>
+    <ToastProvider>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <App />
+      </BrowserRouter>
+    </ToastProvider>
   </StrictMode>,
 )

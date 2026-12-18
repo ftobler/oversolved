@@ -333,6 +333,34 @@ def status_error(ctx):
     ctx.fill()
 
 
+@icon("app/src/assets/icons/status-info.svg")
+def status_info(ctx):
+    """Info disc for a status message. The same single-ink disc family as the
+    error and warning marks, so the toast's CSS supplies the level colour."""
+    ctx.arc(0.5, 0.5, 0.4, 0, 2 * math.pi)
+    stroke(ctx, 1.5)
+
+    ctx.move_to(0.5, 0.42)
+    ctx.line_to(0.5, 0.69)
+    stroke(ctx, 2)
+
+    ctx.arc(0.5, 0.30, px(2), 0, 2 * math.pi)
+    ctx.fill()
+
+
+@icon("app/src/assets/icons/status-success.svg")
+def status_success(ctx):
+    """Success disc for a completed action: a check inside the same disc the
+    other status icons use."""
+    ctx.arc(0.5, 0.5, 0.4, 0, 2 * math.pi)
+    stroke(ctx, 1.5)
+
+    ctx.move_to(0.31, 0.51)
+    ctx.line_to(0.44, 0.64)
+    ctx.line_to(0.69, 0.37)
+    stroke(ctx, 2)
+
+
 @icon("app/src/assets/icons/info.svg")
 def icon_info(ctx):
     """Icon for the quick-doc toggle: a circled lowercase i."""

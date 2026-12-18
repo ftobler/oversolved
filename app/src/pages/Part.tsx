@@ -363,8 +363,8 @@ export default function Part() {
   // structured report is the document-scope FailurePanel's job (it keeps the
   // raw text), so it is not repeated here. A store-level save or rename failure
   // is sticky (it must not vanish after the toast life and is not a rejected
-  // action); a solve failure is a warning that the next solve withdraws; an
-  // autosave failure is sticky until dismissed. The document keeps its own
+  // action); a solve failure is an error toast that the next solve withdraws;
+  // an autosave failure is sticky until dismissed. The document keeps its own
   // per-feature marks either way.
   const loadFailureRef = useRef(loadFailure)
   loadFailureRef.current = loadFailure
@@ -390,7 +390,7 @@ export default function Part() {
     if (solveError !== null) {
       const message = `Solver error: ${solveError}`
       shownSolveError.current = message
-      toast.warn(message)
+      toast.reject(message)
       return
     }
     if (shownSolveError.current !== null) {

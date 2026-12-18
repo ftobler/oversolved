@@ -267,6 +267,17 @@ describe('AssemblyEditor (Stage 6b)', () => {
     await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2))
   })
 
+  it('shows a solve failure as an error toast and withdraws it when a later solve succeeds', async () => {
+    h.solveAssemblyViaWorker.mockRejectedValueOnce(new Error('mates broke'))
+    await renderLoaded()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Solver error: mates broke')
+
+    await insertPart('Bracket')
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('inserts a part created after the editor mounted', async () => {
     h.list = [{ uuid: 'part-1', name: 'Bracket', kind: 'part', meta: { rev: 5 } }]
     await renderLoaded()
@@ -1438,7 +1449,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   }, 10000)
 
-  it('keeps an overconstrained verdict as an ordinary timed warning toast', async () => {
+  it('keeps an overconstrained verdict as an ordinary timed error toast', async () => {
     await renderLoaded()
     await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalled())
     vi.useFakeTimers()
@@ -1451,8 +1462,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
         })
       })
       const message = 'Solver error: The mates cannot all be satisfied.'
-      expect(screen.getByText(message)).toBeInTheDocument()
-      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
       await act(async () => { await vi.advanceTimersByTimeAsync(7001) })
       expect(screen.queryByText(message)).toBeNull()
     } finally {

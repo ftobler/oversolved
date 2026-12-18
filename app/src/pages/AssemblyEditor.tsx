@@ -1100,7 +1100,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // The mate rows carry their own marks, so the toast is the notice for what
   // they cannot show: a solver failure that left every row unchanged, or a
   // conflict whose rows are marked but whose whole reason only lives here.
-  // Overconstrained and not_converged are timed warnings; failed and
+  // Overconstrained and not_converged are timed error toasts; failed and
   // unavailable blame no mate, so their toast persists until the verdict clears.
   const verdict = assemblyVerdict(solveStatus, mateNameFor, mateSolveSubject)
   const shownVerdict = useRef<{ message: string; verdict: string } | null>(null)
@@ -1113,7 +1113,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       if (verdict.verdict === 'failed' || verdict.verdict === 'unavailable') {
         toast.reject(message, { persist: true })
       } else {
-        toast.warn(message)
+        toast.reject(message)
       }
       return
     }

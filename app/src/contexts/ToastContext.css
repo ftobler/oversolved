@@ -1,0 +1,104 @@
+/* The transient toast stack and its own glass cards. The stack is
+   positioning-only between the cards, so the canvas stays reachable through
+   the gaps; each card opts back into pointer events through .glass-panel. */
+.toast-stack {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 90vw;
+  pointer-events: none;
+}
+
+/* The docked status card's compact grid and frost, at the toast's fixed
+   reading width. */
+.toast {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: min(440px, 90vw);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  font: var(--text-body);
+}
+
+/* Error and warning wear the status card's level tint and text colour, laid
+   over the frost with two classes so they win over .glass-panel whatever the
+   sheet order. Info and success stay on the plain glass. */
+.toast.toast--error {
+  background: linear-gradient(var(--error-bg), var(--error-bg)), var(--glass-bg);
+  color: var(--error-text);
+}
+
+.toast.toast--warning {
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--glass-bg);
+  color: var(--warn);
+}
+
+.toast-icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.toast--error .toast-icon {
+  color: var(--error-text);
+}
+
+.toast--warning .toast-icon {
+  color: var(--warn);
+}
+
+.toast-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.toast-message {
+  display: block;
+}
+
+/* The detail is always secondary, even on a tinted card, so it keeps the
+   muted second-line colour rather than inheriting the level colour. */
+.toast-detail {
+  display: block;
+  font: var(--text-small);
+  color: var(--text-2);
+}
+
+/* The app's neutral icon button: the close cross is chrome, not a verdict. */
+.toast-close {
+  flex: none;
+  width: var(--h-sm);
+  height: var(--h-sm);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control-sm);
+  background: transparent;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.toast-close .icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  display: block;
+}

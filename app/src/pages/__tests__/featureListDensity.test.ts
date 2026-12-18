@@ -109,10 +109,10 @@ describe('side panel height split', () => {
   // narrowChrome.test.ts, because they are the model's other input: the header
   // is its 36px buttons plus 8px padding each side (52px), and the docked tool
   // band is its 36px tools plus the 4px strip under them (40px) in both
-  // editors, the part editor's mode switch being the tools' size. CssBaseline
-  // (main.tsx) makes border-box global, so those heights already include the
-  // padding. A test that counted the viewport as the column would allow floors
-  // the real column cannot hold.
+  // editors, the part editor's mode switch being the tools' size. The global
+  // reset (index.css) makes border-box global, so those heights already include
+  // the padding. A test that counted the viewport as the column would allow
+  // floors the real column cannot hold.
   const APP_HEADER = 52
   const TOOL_BAND = 40
 

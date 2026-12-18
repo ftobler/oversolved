@@ -33,13 +33,10 @@
     "mcp": "node --experimental-strip-types --import=./scripts/driveCli.register.mjs scripts/mcpServer.ts"
   },
   "dependencies": {
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.1",
     "@fontsource/material-icons": "^5.2.7",
     "@fontsource/material-icons-outlined": "^5.2.6",
     "@fontsource/roboto": "^5.2.10",
     "@fontsource/roboto-mono": "^5.2.8",
-    "@mui/material": "^7.3.9",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
     "jszip": "^3.10.1",
