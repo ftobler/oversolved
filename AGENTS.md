@@ -268,10 +268,11 @@ When the user asks to plan a feature but mentions of making it light or quick:
 An kanban board or a index, not a history. Its job is to be scannable in seconds. Rules:
 
 - One line per entry, always. No continuation lines, no paragraph prose.
-- Every entry starts with its state: `pending`, `in_flight`, `shipped`, or `deferred`. In special circumstances states as `review`, `merge`, `blocked` are allowed but should be avoided.
+- Every entry starts with its state: `pending`, `in_flight`, `merging`, `shipped`, or `deferred`. In special circumstances states as `review`, `blocked` are allowed but should be avoided.
 - Findings, rationale and detail live in the plan, the review file, or git, never here. A plan file is deleted once shipped, so the one-liner is all that remains.
 - Pending: `- [pending] topic (feature/<topic>.md): one-line intent.`
 - In Flight: `- [in_flight] topic (feature/<topic>.md): one-line intent.` Some agent is working on this. Agents are ephemeral and have no name to track. Whoever creates the worktree must update this.
+- Merging: `- [merging] feature/<topic> topic (feature/<topic>.md): one-line outcome.` Only when the user asks for the implementation but explicitly not the merge to `dev`. The implementation is done and committed on its feature branch, which is pushed to `origin` (`git push -u origin feature/<topic>`); the entry names that branch where a shipped entry names its hash. The branch is not merged to `dev` and the plan file stays until it is. Whoever merges it later turns the entry into `shipped` with the merge hash and does the shipped cleanup.
 - Shipped: `- [shipped] <hash> topic (~~feature/<topic>.md~~): one-line outcome.` The hash is the main-repo tip commit, or the batch tip for a multi-commit entry. In this state the worktree is removed and the branch merged to `dev`. The cleanup is the responsibility of whoever merges it.
 - Deferred: `- [deferred] topic (feature/<topic>.md): one-line note.`
 - Agents auto-prune: on every touch, collapse the file back to one line per entry and move anything that needs a second sentence into the plan, the review file, or git.
