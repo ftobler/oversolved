@@ -1,7 +1,7 @@
 // The assembly's remaining degrees of freedom as a quiet readout beside the
 // measurement text. An underconstrained assembly is normal while it moves, so
 // it is neither a warning nor a banner; a fully constrained or errored solve
-// says nothing here (the tree banner already carries the errors).
+// says nothing here (the mate rows and the solver toast carry the errors).
 
 import { useAssemblyStore } from '@/stores/assemblyStore'
 

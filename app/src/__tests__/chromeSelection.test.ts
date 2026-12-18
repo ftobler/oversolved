@@ -23,7 +23,6 @@ const TEXT_EXCEPTIONS = [
   '.status-message',
   '.status',
   '.feature-status-panel',
-  '.assembly-verdict-message',
   '.mate-param-error',
   '.failure-panel',
   '.bug-report-error',

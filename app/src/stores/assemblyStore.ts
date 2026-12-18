@@ -337,7 +337,7 @@ export function sameInstances(a: readonly PartInstance[], b: readonly PartInstan
 // Fields owned exclusively by the store (not overwritten by setSnapshot). The
 // solve lifecycle fields belong here because their writer is the async solve in
 // useAssemblySolve, not page state a snapshot mirrors: a snapshot landing
-// mid-solve must not clear a running flag or resurrect a banner just retired.
+// mid-solve must not clear a running flag or resurrect a solver verdict just retired.
 // The undo stacks are the History's read mirror, written only by the engine's
 // publish; the page spreads the current store into every setSnapshot, so they
 // would survive anyway, but naming them here keeps setSnapshot's

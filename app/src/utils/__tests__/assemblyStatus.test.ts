@@ -102,6 +102,11 @@ describe('assemblyVerdict', () => {
       ref_b: { part: '', anchor: '' },
     }
     const after: MateFeatureDef = { ...before, ref_b: { part: 'h2', anchor: 'b' } }
+    const other: MateFeatureDef = {
+      kind: 'fixed',
+      ref_a: { part: 'h3', anchor: 'c' },
+      ref_b: { part: 'h4', anchor: 'd' },
+    }
     const status = stub({
       verdict: 'overconstrained',
       mates: {
@@ -110,10 +115,19 @@ describe('assemblyVerdict', () => {
       },
     })
     const mark = assemblyVerdict(status, undefined, id => (
-      id === 'm1' ? { id: 'm1', ...after } : undefined
+      id === 'm1' ? { id: 'm1', ...after } : id === 'm2' ? { id: 'm2', ...other } : undefined
     ))
     expect(mark.message).not.toContain('m1')
     expect(mark.message).toContain('m2')
+  })
+
+  it('excludes a deleted mate from the conflict when the caller supplies current mates', () => {
+    const mark = assemblyVerdict(
+      stub({ verdict: 'overconstrained', mates: { gone: { stale: false } } }),
+      undefined,
+      () => undefined,
+    )
+    expect(mark.message).toBe('The mates cannot all be satisfied.')
   })
 
   it('pluralizes the remaining degrees of freedom', () => {
@@ -299,6 +313,50 @@ describe('mateFailure', () => {
     expect(mateFailure('m1', status)).toMatchObject({
       failed: true, level: 'error', message: 'The mate is not holding to tolerance.',
     })
+  })
+
+  it('marks every mate named by an overconstrained verdict even at a small residual', () => {
+    const status = stub({
+      verdict: 'overconstrained',
+      mates: {
+        m1: { stale: false, residual: 1e-9 },
+        m2: { stale: false, residual: 0 },
+        stale: { stale: true, residual: 1e-9 },
+      },
+    })
+    expect(mateFailure('m1', status, undefined, {
+      nameFor: id => (id === 'm2' ? 'Fixed 2' : undefined),
+    })).toEqual({
+      failed: true,
+      level: 'error',
+      cause: 'error',
+      message: 'This mate conflicts with: Fixed 2.',
+    })
+    expect(mateFailure('m2', status, undefined, { nameFor: () => 'Fixed 1' })).toMatchObject({
+      failed: true, level: 'error', cause: 'error',
+      message: 'This mate conflicts with: Fixed 1.',
+    })
+    // A stale mate is not named by the verdict, so it stays out of the conflict
+    // mark and keeps its own re-pick cause.
+    expect(mateFailure('stale', status).message).toContain('re-pick')
+  })
+
+  it('marks every mate assemblyVerdict names, including one at a bound', () => {
+    const status = stub({
+      verdict: 'overconstrained',
+      mates: {
+        m1: { stale: false, residual: 1e-9 },
+        m2: { stale: false, limit: 'max' },
+        m3: { stale: false, residual: 1e-3 },
+      },
+    })
+    for (const id of ['m1', 'm2', 'm3']) {
+      expect(mateFailure(id, status)).toMatchObject({ failed: true, level: 'error', cause: 'error' })
+    }
+    const message = assemblyVerdict(status).message
+    expect(message).toContain('m1')
+    expect(message).toContain('m2')
+    expect(message).toContain('m3')
   })
 
   it('is no mark for a healthy or absent mate', () => {

@@ -13,14 +13,13 @@
   user-select: none;
 }
 
-/* What a person copies out of the chrome: typed values, a verdict or a status
-   line, the measured numbers, the debug dump, and a raw document. */
+/* What a person copies out of the chrome: typed values, a status line, the
+   measured numbers, the debug dump, and a raw document. */
 input,
 textarea,
 .status,
 .status-message,
 .feature-status-panel,
-.assembly-verdict-message,
 .mate-param-error,
 .failure-panel,
 .bug-report-error,

@@ -9,7 +9,7 @@ import {
 } from 'react'
 import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { mateFailure, partFailure, assemblyVerdict } from '@/utils/core/assemblyStatus'
+import { mateFailure, partFailure } from '@/utils/core/assemblyStatus'
 import { RowIcon } from '@/components/layout/RowIcon'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
 import { readSelection, readRowSelection, primaryRowSelection, type AssemblyRowSelection, type AssemblySubject } from '@/utils/assemblySelection'
@@ -397,8 +397,8 @@ export function AssemblyTree({
   )
 
   // The same display name each mate row shows (stored label, or the bare kind
-  // label for a legacy mate), so the verdict banner names the mates the user
-  // sees instead of their raw solve ids.
+  // label for a legacy mate), so an overconstrained mate's conflict mark names
+  // the mates the user sees instead of their raw solve ids.
   const mateNames = useMemo(() => {
     const names = new Map<string, string>()
     for (const { id, mate } of mates) names.set(id, mate.label || MATE_KIND_LABELS[mate.kind])
@@ -410,11 +410,6 @@ export function AssemblyTree({
     for (const { id, mate } of mates) subjects.set(id, { id, ...mate })
     return subjects
   }, [mates])
-
-  // The whole-assembly verdict, shown on a root row: overconstrained is a hard
-  // error, underconstrained a warning that the assembly is valid but still has
-  // freedom. Fully constrained and trivial solves carry no mark.
-  const verdictMark = assemblyVerdict(status ?? null, id => mateNames.get(id), id => mateSolveSubjects.get(id))
 
   // One sub-assembly's children, folded behind its chevron. A child is owned by
   // the child document: it can be selected, its view eye toggled and it can be
@@ -528,17 +523,6 @@ export function AssemblyTree({
             />
           )}
         </div>
-        {verdictMark.level && (
-          <div
-            className={`assembly-verdict assembly-verdict-${verdictMark.level}`}
-            role="status"
-            title={verdictMark.message}
-            data-verdict={verdictMark.verdict}
-          >
-            <span className="assembly-verdict-name">Assembly</span>
-            <span className="assembly-verdict-message">{verdictMark.message}</span>
-          </div>
-        )}
         <ul
           className={`features-list${partsReorder.pressing ? ' features-list--dragging' : ''}`}
           ref={partsListRef}
@@ -762,7 +746,10 @@ export function AssemblyTree({
             const name = mate.label || MATE_KIND_LABELS[mate.kind]
             // The mate's refs travel with the status: an unpicked slot is the
             // document's own "not finished yet", which the solve never sees.
-            const mateMark = mateFailure(id, status ?? null, mate)
+            const mateMark = mateFailure(id, status ?? null, mate, {
+              nameFor: other => mateNames.get(other),
+              mateFor: other => mateSolveSubjects.get(other),
+            })
             const selected = selectedMates.has(id)
             const related = relatedIds.has(id)
             const editing = editingMateId === id

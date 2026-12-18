@@ -198,6 +198,21 @@ describe('AssemblyEditPanel', () => {
     expect(line.textContent).toBe("unsupported mate kind 'worm_gear'")
   })
 
+  it('shows the overconstrained conflict reason in the open mate card', () => {
+    const conflictMates: MateFeature[] = [
+      ...mates,
+      { id: 'm3', mate: { kind: 'fixed', label: 'Slot', ref_a: { part: 'p1', anchor: 'a2' }, ref_b: { part: 'p2', anchor: 'b2' } } },
+    ]
+    const { container } = renderPanel({
+      editing: { kind: 'mate', id: 'm1' },
+      mates: conflictMates,
+      status: status({ verdict: 'overconstrained', mates: { m1: { stale: false }, m3: { stale: false } } }),
+    })
+    const line = container.querySelector('.status-message') as HTMLElement
+    expect(line.className).toContain('status-message--error')
+    expect(line.textContent).toBe('This mate conflicts with: Slot.')
+  })
+
   it('marks an open mate with no picks as incomplete', () => {
     const { container } = renderPanel({ editing: { kind: 'mate', id: 'm2' } })
     const line = container.querySelector('.status-message') as HTMLElement
