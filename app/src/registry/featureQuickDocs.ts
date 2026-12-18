@@ -570,6 +570,122 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'An instance name comes from its part document; the card has no label to rename.',
     ],
   },
+  sheet: {
+    label: 'Sheet',
+    category: 'drawing',
+    summary: 'A drawing sheet with a size, orientation, scale and title block.',
+    steps: [
+      'Choose the sheet Size or Custom and enter its Width and Height.',
+      'Choose Orientation Landscape or Portrait and set Scale.',
+      'Fill the title block fields: title, number, revision, material, drawn by, checked by, date and company.',
+    ],
+    notes: [
+      'Custom sheet sizes are in millimetres.',
+      'Sheet scale is the default for views that use sheet scale; each view can override it.',
+      'The sheet owns its views and notes; changing it moves their paper.',
+    ],
+  },
+  base_view: {
+    label: 'Base view',
+    category: 'drawing',
+    summary: 'A projected drawing view of a part or assembly placed on a sheet.',
+    steps: [
+      'Pick the source Part document with the Part chip.',
+      'Choose a named Orientation or Custom and enter Direction and Up vectors.',
+      'Set Scale and configure Hidden lines, Tangent edges and Algorithm.',
+    ],
+    notes: [
+      'Custom orientation takes direction and up vectors; named views use standard projections.',
+      'Hidden lines show or hide occluded edges; Tangent edges chooses Hidden, Thin or Visible.',
+      'Exact HLR follows analytic curves; Polygonal is faster.',
+      'No part or assembly notice means the workspace has nothing to view yet.',
+    ],
+  },
+  projected_view: {
+    label: 'Projected view',
+    category: 'drawing',
+    summary: 'A view projected from a parent view on one side.',
+    steps: [
+      'Choose the parent view and projection side when creating the view.',
+      'Edit Hidden lines and Tangent edges in the card.',
+    ],
+    notes: [
+      'The parent and From side are fixed at creation; re-create the view to change them.',
+      'The projected view follows its parent and sheet placement.',
+    ],
+  },
+  section_view: {
+    label: 'Section view',
+    category: 'drawing',
+    summary: 'A cut view of a parent view along a section line.',
+    steps: [
+      'Choose the parent view and section line orientation when creating the view.',
+      'Choose the From side, set a Letter and toggle Hidden lines.',
+    ],
+    notes: [
+      'Parent and Line are read-only here; re-create the view to change the cut.',
+      'Letter tags the section view; leave it empty for the default.',
+      'Hidden lines is off unless enabled.',
+    ],
+  },
+  detail_view: {
+    label: 'Detail view',
+    category: 'drawing',
+    summary: 'A magnified view of a circular region of a parent view.',
+    steps: [
+      'Choose the parent view, centre and radius when creating the detail.',
+      'Set Radius, Scale, Position X/Y and Letter.',
+    ],
+    notes: [
+      'Radius and centre pick the parent region; Position places the detail on the sheet.',
+      'Scale overrides the sheet scale for this detail.',
+      'Parent is read-only here; re-create the view to change it.',
+    ],
+  },
+  note: {
+    label: 'Note',
+    category: 'drawing',
+    summary: 'A text note placed on a sheet or view, optionally with a leader.',
+    steps: [
+      'Type the note Text and set its Height.',
+      'When a leader exists, use Re-pick to retarget it or Remove to drop it.',
+    ],
+    notes: [
+      'A newly placed note opens with its text selected for typing.',
+      'Attached to names the sheet or owning view.',
+      'A leader points at an anchor element; re-pick it if the target changes.',
+    ],
+  },
+  dimension: {
+    label: 'Dimension',
+    category: 'drawing',
+    summary: 'A measured drawing dimension bound to one or two anchors in a view.',
+    steps: [
+      'Create a dimension by picking one or two anchors in a view and placing its text.',
+      'Optionally enter Text to override the measured value, and set Decimals.',
+      'If the reference is lost, Re-pick A or B and then click the element in the view.',
+    ],
+    notes: [
+      'A dimension stays in one view; both anchors must belong to it.',
+      'Text overrides the measured value when set; Decimals sets the display precision.',
+      'Re-pick A or B, then click the element in the view, to repair a lost reference.',
+      'Dimension rename and per-dimension hide stay on MCP only.',
+    ],
+  },
+  centre_mark: {
+    label: 'Centre mark',
+    category: 'drawing',
+    summary: 'A centre cross or centre line attached to a view element.',
+    steps: [
+      'Create a centre mark with the Centre mark tool on a face-on circle (cross) or side-on cylinder edge (line).',
+      'Use Re-pick to retarget the mark if its anchor changes.',
+    ],
+    notes: [
+      'The anchor role chooses a centre mark or a centre line.',
+      'Kind and View are read-only; the mark is stored under its view.',
+      'Re-pick opens the reattach flow for the target.',
+    ],
+  },
 }
 
 export function quickDocFor(kind: string): FeatureQuickDoc | undefined {

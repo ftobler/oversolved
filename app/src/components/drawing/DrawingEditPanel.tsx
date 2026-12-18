@@ -620,7 +620,6 @@ export function DrawingEditPanel({
                 )}
               </div>
             </div>
-            <p className="feature-field-hint">Re-pick A or B, then click the element in the view.</p>
           </>
         )}
       </div>,

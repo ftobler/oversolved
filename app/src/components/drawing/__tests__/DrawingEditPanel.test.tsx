@@ -5,11 +5,13 @@
 // `.drawing-field*` markup survives. Each control still issues the same
 // drawing-session mutation the card issued before the restyle.
 
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingDimensionRow } from '@/drawing/engine'
+import { QUICK_DOCS } from '@/registry/featureQuickDocs'
+import { useQuickDocStore } from '@/stores/quickDocStore'
 import { DrawingEditPanel } from '../DrawingEditPanel'
 
 const EMPTY_TITLE_BLOCK = {
@@ -142,6 +144,10 @@ function renderPanel(feature: DrawingFeature, dimensionRows: DrawingDimensionRow
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
   return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote, onRepickCentreMark }
 }
+
+beforeEach(() => {
+  useQuickDocStore.setState({ open: false })
+})
 
 // The shared row invariant the restyle is for.
 function expectSharedRows(panel: HTMLElement): void {
@@ -369,6 +375,19 @@ describe('DrawingEditPanel property rows', () => {
     expect(within(panel).queryByLabelText('Text')).toBeNull()
     fireEvent.click(within(panel).getByText('Re-pick'))
     expect(onRepickCentreMark).toHaveBeenCalledWith('m1')
+  })
+
+  it('docks the quick doc under the drawing edit card', () => {
+    const { panel } = renderPanel(NOTE)
+    const button = within(panel).getByRole('button', { name: 'Quick doc' })
+    fireEvent.click(button)
+    const about = panel.nextElementSibling as HTMLElement
+    expect(about.classList.contains('feature-quick-doc-panel')).toBe(true)
+    expect(about.getAttribute('aria-label')).toBe('About Note')
+    expect(about.textContent).toContain(QUICK_DOCS.note.summary)
+    expect(about.textContent).toContain(QUICK_DOCS.note.steps[0])
+    fireEvent.click(button)
+    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
   })
 
   it('offers only the A anchor chip on a one-anchor dimension', () => {
