@@ -116,8 +116,8 @@
   color: var(--text);
 }
 
-/* A text action (a dimension's Flip side) keeps the neutral button's palette
-   without the 28px icon-button box. */
+/* A text action (a value dialog's extra action without an icon) keeps the
+   neutral button's palette without the 28px icon-button box. */
 .feature-neutral-btn--text {
   display: inline-flex;
   width: auto;

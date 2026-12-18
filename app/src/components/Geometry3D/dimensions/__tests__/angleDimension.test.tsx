@@ -53,7 +53,7 @@ type Dim = React.ComponentProps<typeof AngleDimension>['dim']
 type Interaction = NonNullable<React.ComponentProps<typeof AngleDimension>['interaction']>
 
 const INTERACTION: Interaction = {
-  featureId: 'S1', entityId: 'L1', constraintId: 'c1', promptLabel: 'angle in degrees',
+  featureId: 'S1', entityId: 'L1', constraintId: 'c1', promptLabel: 'angle',
 }
 
 // Two perpendicular rays from the origin: line A along +X, line B along +Y.

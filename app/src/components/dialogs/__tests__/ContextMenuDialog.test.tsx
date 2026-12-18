@@ -91,6 +91,10 @@ describe('ContextMenuDialog validation', () => {
   })
     render(<ContextMenuDialog />)
 
+    // Without an icon the action stays a text button.
+    const flip = screen.getByRole('button', { name: 'Flip side' })
+    expect(flip).toHaveClass('feature-neutral-btn--text')
+    expect(flip.querySelector('.icon')).toBeNull()
     fireEvent.click(screen.getByText('Flip side'))
 
     expect(onFlip).toHaveBeenCalledTimes(1)
@@ -102,6 +106,88 @@ describe('ContextMenuDialog validation', () => {
     openWith(vi.fn())
     render(<ContextMenuDialog />)
     expect(screen.queryByText('Flip side')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Flip side' })).toBeNull()
+  })
+
+  it('renders an extra action with an icon as an icon-only button named by its label', () => {
+    const onConfirm = vi.fn()
+    const onFlip = vi.fn()
+    useSketchUiStore.setState({
+      pendingDialog: {
+        position: [0, 0],
+        label: 'dimension',
+        defaultValue: '10',
+        quantity: 'length',
+        onConfirm,
+        extraAction: { label: 'Flip side', onClick: onFlip, icon: '/icons/dimension-flip.svg' },
+      },
+    })
+    render(<ContextMenuDialog />)
+
+    const flip = screen.getByRole('button', { name: 'Flip side' })
+    expect(flip).toHaveClass('feature-neutral-btn')
+    expect(flip).not.toHaveClass('feature-neutral-btn--text')
+    expect(flip.getAttribute('title')).toBe('Flip side')
+    expect(iconMaskSrc(flip.querySelector('.icon'))).toBe('/icons/dimension-flip.svg')
+    // No visible words: the name comes from the icon's label alone.
+    expect(screen.queryByText('Flip side')).toBeNull()
+    // It sits with the value it flips, so OK/Cancel stay the row's last pair.
+    const row = document.querySelector('.context-menu-dialog')!
+    const buttons = Array.from(row.querySelectorAll('button'))
+    expect(buttons.at(-2)).toHaveClass('feature-ok-btn')
+    expect(buttons.at(-1)).toHaveClass('feature-cancel-btn')
+    expect(screen.getByRole('textbox').closest('.field-unit-box')!.nextElementSibling).toBe(flip)
+
+    fireEvent.click(flip)
+    expect(onFlip).toHaveBeenCalledTimes(1)
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(useSketchUiStore.getState().pendingDialog).toBeNull()
+  })
+
+  it('docks the toggle hint as a red notice card under the row, not inside it', () => {
+    const hint = 'Already set by the existing constraints; this dimension can only measure.'
+    useSketchUiStore.setState({
+      pendingDialog: {
+        position: [0, 0],
+        label: 'angle',
+        defaultValue: '73.74',
+        quantity: 'angle',
+        onConfirm: vi.fn(),
+        toggle: { label: 'Driven', value: true, locked: true, hint, onChange: vi.fn() },
+      },
+    })
+    render(<ContextMenuDialog />)
+
+    const row = document.querySelector('.context-menu-dialog')!
+    const notice = document.querySelector('.feature-status-panel')!
+    expect(notice).toHaveClass('feature-status-panel--error')
+    expect(notice).toHaveClass('glass-panel')
+    expect(notice.textContent).toBe(hint)
+    expect(notice.querySelector('.feature-status-icon--error')).not.toBeNull()
+    // A sibling after the row inside the one positioned stack.
+    expect(row.nextElementSibling).toBe(notice)
+    expect(notice.parentElement).toHaveClass('context-menu-dialog-stack')
+    expect(row.textContent).not.toContain(hint)
+    expect(document.querySelector('.context-menu-toggle-hint')).toBeNull()
+  })
+
+  it('renders no notice card when the toggle has no hint, or there is no toggle', () => {
+    useSketchUiStore.setState({
+      pendingDialog: {
+        position: [0, 0],
+        label: 'dimension',
+        defaultValue: '10',
+        onConfirm: vi.fn(),
+        toggle: { label: 'Driven', value: false, onChange: () => true },
+      },
+    })
+    const first = render(<ContextMenuDialog />)
+    expect(document.querySelector('.feature-status-panel')).toBeNull()
+    first.unmount()
+
+    openWith(vi.fn())
+    render(<ContextMenuDialog />)
+    expect(document.querySelector('.feature-status-panel')).toBeNull()
   })
 
   it('renders the driven toggle, shows its hint, and lets an unlocked switch call back', () => {
@@ -124,7 +210,7 @@ describe('ContextMenuDialog validation', () => {
     const toggle = screen.getByRole('switch', { name: 'Driven' })
     expect(toggle).not.toBeChecked()
     expect(toggle.closest('label')?.getAttribute('title')).toBe('Only measures; does not constrain.')
-    expect(screen.getByText('Only measures; does not constrain.')).toBeInTheDocument()
+    expect(screen.getByText('Only measures; does not constrain.').closest('.feature-status-panel')).not.toBeNull()
     const input = screen.getByRole('textbox') as HTMLInputElement
     expect(input.readOnly).toBe(false)
 
@@ -620,8 +706,9 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
     } as DOMRect)
     try {
       render(<ContextMenuDialog />)
-      const root = document.querySelector('.context-menu-dialog') as HTMLElement
-      // The anchor is 980 + 12 = 992 and the measured row is 300 wide; the
+      // The stack is what is positioned, so the row and its notice move as one.
+      const root = document.querySelector('.context-menu-dialog-stack') as HTMLElement
+      // The anchor is 980 + 12 = 992 and the measured stack is 300 wide; the
       // window is 1024, so it flips to 992 - 300 = 692.
       expect(root.style.left).toBe('692px')
       expect(root.style.top).toBe('28px')
@@ -676,7 +763,7 @@ describe('ContextMenuDialog paints above the editor cards', () => {
 
   it('renders its root as a child of document.body, not of the mounting tree', () => {
     const { container } = render(<div className="viewport-stand-in"><ContextMenuDialog /></div>)
-    const root = document.querySelector('.context-menu-dialog')!
+    const root = document.querySelector('.context-menu-dialog-stack')!
     expect(root.parentElement).toBe(document.body)
     expect(container.querySelector('.context-menu-dialog')).toBeNull()
   })
@@ -687,5 +774,24 @@ describe('ContextMenuDialog paints above the editor cards', () => {
     fireEvent.pointerDown(document.querySelector('.context-menu-dialog')!)
     fireEvent.pointerDown(screen.getByDisplayValue('10'))
     expect(paneDown).not.toHaveBeenCalled()
+  })
+
+  it('a press on the docked notice does not reach the mounting pane either', () => {
+    act(() => {
+      useSketchUiStore.setState({
+        pendingDialog: {
+          position: [0, 0], label: 'dimension', defaultValue: '10', onConfirm: vi.fn(),
+          toggle: { label: 'Driven', value: true, locked: true, hint: 'Only measures.' },
+        },
+      })
+    })
+    const paneDown = vi.fn()
+    const paneClick = vi.fn()
+    render(<div onPointerDown={paneDown} onClick={paneClick}><ContextMenuDialog /></div>)
+    const notice = document.querySelector('.feature-status-panel')!
+    fireEvent.pointerDown(notice)
+    fireEvent.click(notice)
+    expect(paneDown).not.toHaveBeenCalled()
+    expect(paneClick).not.toHaveBeenCalled()
   })
 })

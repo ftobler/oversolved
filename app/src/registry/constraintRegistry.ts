@@ -569,7 +569,8 @@ export function dimensionPromptLabel(renderKind: string): string {
   switch (renderKind) {
     case 'dim_radius': return 'radius'
     case 'dim_diameter': return 'diameter'
-    case 'dim_angle': return 'angle in degrees'
+    // The box already states the unit (`deg`), so the words do not repeat it.
+    case 'dim_angle': return 'angle'
     default: return 'dimension'
   }
 }

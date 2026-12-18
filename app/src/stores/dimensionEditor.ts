@@ -173,7 +173,9 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
       opts.afterConfirm?.()
       placement?.onCommit()
     },
-    ...(opts.onFlip && { extraAction: { label: 'Flip side', onClick: opts.onFlip } }),
+    ...(opts.onFlip && {
+      extraAction: { label: 'Flip side', onClick: opts.onFlip, icon: iconUrl('dimension-flip') },
+    }),
     ...(opts.onDrivenChange !== undefined || opts.driven === true
       ? {
           toggle: {

@@ -44,8 +44,9 @@ export interface DialogState {
   validate?: (val: string) => string | null
   // Optional secondary action rendered as an extra button (e.g. "Flip side" on
   // a directional dimension). Runs its handler and closes the dialog; it does
-  // not go through `validate`/`onConfirm`.
-  extraAction?: { label: string; onClick: () => void }
+  // not go through `validate`/`onConfirm`. With an `icon` it is an icon-only
+  // button whose accessible name and tip stay `label`.
+  extraAction?: { label: string; onClick: () => void; icon?: string }
   // A reference-dimension switch between the value box and the verdict buttons.
   // A locked switch reports the measurement's fixed role without letting the
   // user turn it off. The dialog makes the value box read-only whenever the
@@ -54,6 +55,9 @@ export interface DialogState {
     label: string
     value: boolean
     locked?: boolean
+    // Why the switch cannot move (the locked Driven reason). The dialog shows
+    // it as a red error notice docked under the row, so it is not for plain
+    // informational text.
     hint?: string
     // Returning false reverts the switch (used when un-driving would
     // overconstrain the sketch).

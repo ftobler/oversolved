@@ -13,6 +13,7 @@ import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { Icon } from '@/components/shared/Icon'
 import { Switch } from '@/components/shared/Switch'
+import { StatusPanel } from '@/components/shared/StatusPanel'
 import '@/components/layout/Glass.css'
 import '@/components/dialogs/ContextMenuDialog.css'
 
@@ -63,8 +64,9 @@ export default function ContextMenuDialog() {
     if (dialog) setPos([dialog.position[0] + 12, dialog.position[1] + 8])
   }
 
-  // Measure the rendered row and clamp it before paint. jsdom reports a zero
-  // rect, where the anchors already fit, so the raw anchor stands there.
+  // Measure the rendered stack (the row and its notice) and clamp it before
+  // paint. jsdom reports a zero rect, where the anchors already fit, so the raw
+  // anchor stands there.
   useLayoutEffect(() => {
     if (!dialog || !owned) return
     const element = rootRef.current
@@ -161,100 +163,122 @@ export default function ContextMenuDialog() {
     }
   }
 
+  // The extra action skips validate/onConfirm but still stands down when the
+  // edit that opened the dialog has ended since this render.
+  const runExtraAction = () => {
+    if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+      closeDialog()
+      return
+    }
+    dialog.extraAction!.onClick()
+    closeDialog()
+  }
+
   // Portaled to the body: the Viewport that mounts this is an `isolation:
   // isolate` stacking context, so its z-index only ordered it inside the
   // Viewport and the floating edit cards (siblings at z-index 5) painted over
   // it. `position: fixed` does not escape a stacking context; a portal does.
+  // The row and the toggle's notice are two cards in one positioned stack, so
+  // the notice docks under the row the way the feature editor's StatusPanel
+  // docks under the edit card, and both clamp and move as one.
   return createPortal(
     <div
       ref={rootRef}
-      className="context-menu-dialog glass-panel"
+      className="context-menu-dialog-stack"
       style={{ left: pos[0], top: pos[1] }}
       // Synthetic events still bubble through the React tree out of a portal,
-      // so these stops are what keep a press on the dialog from reaching the
-      // Viewport's pointer handlers and the canvas behind them.
+      // so these stops are what keep a press on the dialog or its notice from
+      // reaching the Viewport's pointer handlers and the canvas behind them.
       onPointerDown={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}
     >
-      {dialog.icon && <Icon className="feature-icon" src={dialog.icon} />}
-      <span className="feature-field-label context-menu-label">{dialog.label}</span>
-      <UnitBox quantity={dialog.quantity ?? 'none'} lengthUnit={lengthUnit} grow={false}>
-        <input
-          key={dialog.defaultValue}
-          ref={wheelRef}
-          type="text"
-          inputMode="decimal"
-          defaultValue={dialog.defaultValue ?? ''}
-          onKeyDown={handleKeyDown}
-          onChange={() => { if (error) setError(null) }}
-          className={error
-            ? 'feature-field-input context-menu-input feature-field-input--error'
-            : 'feature-field-input context-menu-input'}
-          aria-label={fieldAccessibleName(dialog.label, dialog.quantity ?? 'none', lengthUnit)}
-          aria-invalid={error !== null}
-          aria-description={error ?? undefined}
-          title={error ?? undefined}
-          readOnly={readOnly}
-        />
-      </UnitBox>
-      {dialog.toggle && (
-        <label className="context-menu-toggle" title={dialog.toggle.hint}>
-          <span>{dialog.toggle.label}</span>
-          <Switch
-            label={dialog.toggle.label}
-            checked={toggleValue}
-            disabled={dialog.toggle.locked}
-            onChange={(next) => {
-              // The toggle writes a mutation (set_constraint_driven), so a
-              // click racing an edit exit must stand down like confirm does.
-              if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
-                closeDialog()
-                return
-              }
-              // A refused un-drive leaves the switch where it was: the value
-              // box stays read-only and the user sees why through the hint.
-              if (dialog.toggle!.onChange?.(next) === false) return
-              if (next && inputRef.current && dialog.defaultValue !== undefined) {
-                // Turning on a reference discards a typed value: the box now
-                // shows the measurement again.
-                inputRef.current.value = dialog.defaultValue
-                if (error) setError(null)
-              }
-              setToggleValue(next)
-            }}
+      <div className="context-menu-dialog glass-panel">
+        {dialog.icon && <Icon className="feature-icon" src={dialog.icon} />}
+        <span className="feature-field-label context-menu-label">{dialog.label}</span>
+        <UnitBox quantity={dialog.quantity ?? 'none'} lengthUnit={lengthUnit} grow={false}>
+          <input
+            key={dialog.defaultValue}
+            ref={wheelRef}
+            type="text"
+            inputMode="decimal"
+            defaultValue={dialog.defaultValue ?? ''}
+            onKeyDown={handleKeyDown}
+            onChange={() => { if (error) setError(null) }}
+            className={error
+              ? 'feature-field-input context-menu-input feature-field-input--error'
+              : 'feature-field-input context-menu-input'}
+            aria-label={fieldAccessibleName(dialog.label, dialog.quantity ?? 'none', lengthUnit)}
+            aria-invalid={error !== null}
+            aria-description={error ?? undefined}
+            title={error ?? undefined}
+            readOnly={readOnly}
           />
-        </label>
-      )}
-      <button className="feature-ok-btn" onClick={handleConfirm} title="OK"><Icon src={okIcon} label="OK" /></button>
-      <button
-        className="feature-cancel-btn"
-        onClick={() => {
-          if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
-            closeDialog()
-            return
-          }
-          dialog.onCancel?.()
-          closeDialog()
-        }}
-        title="Cancel"
-      ><Icon src={cancelIcon} label="Cancel" /></button>
-      {dialog.extraAction && (
+        </UnitBox>
+        {/* The extra action sits with the value it acts on (Flip side flips
+            that dimension), so the verdict pair stays the row's last control. */}
+        {dialog.extraAction && (dialog.extraAction.icon
+          ? (
+            <button
+              type="button"
+              className="feature-neutral-btn context-menu-btn-extra"
+              onClick={runExtraAction}
+              title={dialog.extraAction.label}
+            ><Icon src={dialog.extraAction.icon} label={dialog.extraAction.label} /></button>
+          )
+          : (
+            <button
+              type="button"
+              className="feature-neutral-btn feature-neutral-btn--text context-menu-btn-extra"
+              onClick={runExtraAction}
+            >
+              {dialog.extraAction.label}
+            </button>
+          ))}
+        {dialog.toggle && (
+          <label className="context-menu-toggle" title={dialog.toggle.hint}>
+            <span>{dialog.toggle.label}</span>
+            <Switch
+              label={dialog.toggle.label}
+              checked={toggleValue}
+              disabled={dialog.toggle.locked}
+              onChange={(next) => {
+                // The toggle writes a mutation (set_constraint_driven), so a
+                // click racing an edit exit must stand down like confirm does.
+                if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
+                  closeDialog()
+                  return
+                }
+                // A refused un-drive leaves the switch where it was: the value
+                // box stays read-only and the user sees why through the hint.
+                if (dialog.toggle!.onChange?.(next) === false) return
+                if (next && inputRef.current && dialog.defaultValue !== undefined) {
+                  // Turning on a reference discards a typed value: the box now
+                  // shows the measurement again.
+                  inputRef.current.value = dialog.defaultValue
+                  if (error) setError(null)
+                }
+                setToggleValue(next)
+              }}
+            />
+          </label>
+        )}
+        <button className="feature-ok-btn" onClick={handleConfirm} title="OK"><Icon src={okIcon} label="OK" /></button>
         <button
-          type="button"
-          className="feature-neutral-btn feature-neutral-btn--text context-menu-btn-extra"
+          className="feature-cancel-btn"
           onClick={() => {
             if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) {
               closeDialog()
               return
             }
-            dialog.extraAction!.onClick()
+            dialog.onCancel?.()
             closeDialog()
           }}
-        >
-          {dialog.extraAction.label}
-        </button>
-      )}
-      {dialog.toggle?.hint && <span className="context-menu-toggle-hint">{dialog.toggle.hint}</span>}
+          title="Cancel"
+        ><Icon src={cancelIcon} label="Cancel" /></button>
+      </div>
+      {/* The toggle's hint is why the switch cannot move (a locked driven
+          dimension), so it reads as the row's error notice, docked below. */}
+      {dialog.toggle?.hint && <StatusPanel mark={{ level: 'error', message: dialog.toggle.hint }} />}
     </div>,
     document.body,
   )
