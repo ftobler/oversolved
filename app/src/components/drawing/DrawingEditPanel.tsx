@@ -22,6 +22,7 @@ import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
 import { TabsField } from '@/components/editors/widgets/TabsField'
+import { InlineFieldHint } from '@/components/editors/widgets/InlineFieldHint'
 import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
@@ -466,7 +467,11 @@ export function DrawingEditPanel({
           options={ALGO_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'algo', value: value as HlrAlgo })}
         />
-        {parts.length === 0 && <p className="feature-field-hint">No part or assembly is available in this workspace.</p>}
+        {parts.length === 0 && (
+          <div className="feature-field-row feature-field-row--stacked">
+            <InlineFieldHint text="No part or assembly is available in this workspace." />
+          </div>
+        )}
       </div>,
     )
   }

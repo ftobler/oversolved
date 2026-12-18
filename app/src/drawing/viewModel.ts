@@ -97,17 +97,21 @@ export function takenFrom(doc: DrawingDoc, parentId: string): Set<Side> {
   return out
 }
 
+/** The human name of every drawing feature kind, keyed by the generated union
+ *  so a new kind fails the type check until it is named here. */
+export const DRAWING_FEATURE_KIND_NAMES: Record<DrawingFeature['kind'], string> = {
+  sheet: 'Sheet',
+  base_view: 'Base view',
+  projected_view: 'Projected view',
+  section_view: 'Section view',
+  detail_view: 'Detail view',
+  note: 'Note',
+  dimension: 'Dimension',
+  centre_mark: 'Centre mark',
+}
+
 export function featureKindName(feature: DrawingFeature): string {
-  switch (feature.kind) {
-    case 'sheet': return 'Sheet'
-    case 'base_view': return 'Base view'
-    case 'projected_view': return 'Projected view'
-    case 'section_view': return 'Section view'
-    case 'detail_view': return 'Detail view'
-    case 'note': return 'Note'
-    case 'dimension': return 'Dimension'
-    case 'centre_mark': return 'Centre mark'
-  }
+  return DRAWING_FEATURE_KIND_NAMES[feature.kind]
 }
 
 /** A feature's display name: its authored label, else its kind and 1-based

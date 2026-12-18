@@ -416,7 +416,7 @@ export function MateEditor({
         const empty = isMateRefEmpty(mate[field])
         return (
           // Stacked like the part editor's pick fields: a reference string is far
-          // wider than the 80px label column leaves room for.
+          // wider than the shared label-column token leaves room for.
           <div key={field} className="feature-field-row feature-field-row--stacked">
             <span className="feature-field-label">{REF_TITLES[field]}</span>
             {/* Two sibling buttons inside an unlabelled shell: the arming

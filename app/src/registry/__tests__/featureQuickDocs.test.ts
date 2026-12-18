@@ -4,26 +4,20 @@
 // hints left in a schema.
 import { describe, it, expect } from 'vitest'
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
+import { DRAWING_FEATURE_KIND_NAMES } from '@/drawing/viewModel'
 import { QUICK_DOCS, quickDocFor } from '@/registry/featureQuickDocs'
-import { MATE_KINDS, MATE_PARAM_LABELS, mateParamLabel } from '@/utils/mateKinds'
+import { MATE_KINDS, MATE_PARAM_LABELS, mateParamLabel, mateRefLabel } from '@/utils/mateKinds'
+import {
+  FIELD_EMPTY_TEXT_BUDGET, FIELD_LABEL_BUDGET, STATIC_HINT_BUDGET,
+} from '@/testing/fieldBudgets'
 import type { EditorFieldDef } from '@/components/editors/widgets/fieldTypes'
-
-const DRAWING_EDIT_KINDS = [
-  'sheet', 'base_view', 'projected_view', 'section_view',
-  'detail_view', 'note', 'dimension', 'centre_mark',
-] as const
-
-const STATIC_HINT_BUDGET = 60
-// The chip takes about 260px at 12px; the wrap target's rule line is 45 chars.
-const EMPTY_TEXT_BUDGET = 48
-const LABEL_BUDGET = 15
 
 function knownQuickDocKinds(): string[] {
   return [
     ...Object.keys(EDITOR_SCHEMAS),
     'sketch', 'plane',
     ...MATE_KINDS,
-    ...DRAWING_EDIT_KINDS,
+    ...Object.keys(DRAWING_FEATURE_KIND_NAMES),
     'part_instance',
   ]
 }
@@ -63,6 +57,16 @@ describe('feature quick docs', () => {
     expect(QUICK_DOCS.instance_pattern.notes?.join(' ')).toContain('no centroid default')
   })
 
+  it('uses the current field labels in the quick-doc prose', () => {
+    const prose = JSON.stringify(QUICK_DOCS)
+    expect(prose).not.toContain('Height from reference')
+    expect(prose).not.toContain('Thread designation')
+    expect(prose).not.toContain('Open closed loops with')
+    expect(QUICK_DOCS.helix.notes?.join(' ')).toContain('From reference')
+    expect(QUICK_DOCS.hole.steps.join(' ')).toContain('pick a Thread and')
+    expect(QUICK_DOCS.sheet_metal_start.notes?.join(' ')).toContain('Rips opens closed loops')
+  })
+
   it('keeps no static schema hint longer than one line, and no static prose hint on the swept fields', () => {
     const tooLong: string[] = []
     for (const { kind, field } of fieldDefs()) {
@@ -91,7 +95,7 @@ describe('feature quick docs', () => {
     const over: string[] = []
     for (const { kind, field } of fieldDefs()) {
       if (field.type !== 'pick' || field.emptyText === undefined) continue
-      if (field.emptyText.length > EMPTY_TEXT_BUDGET) {
+      if (field.emptyText.length > FIELD_EMPTY_TEXT_BUDGET) {
         over.push(`${kind}.${field.key}: "${field.emptyText}" (${field.emptyText.length})`)
       }
     }
@@ -101,19 +105,25 @@ describe('feature quick docs', () => {
   it('keeps every field label within the label-column budget', () => {
     const over: string[] = []
     for (const { kind, field } of fieldDefs()) {
-      if (field.label.length > LABEL_BUDGET) {
+      if (field.label.length > FIELD_LABEL_BUDGET) {
         over.push(`${kind}.${field.key}: "${field.label}" (${field.label.length})`)
       }
     }
     for (const label of Object.values(MATE_PARAM_LABELS)) {
-      if (label.length > LABEL_BUDGET) over.push(`mate param: "${label}"`)
+      if (label.length > FIELD_LABEL_BUDGET) over.push(`mate param: "${label}"`)
     }
     for (const kind of MATE_KINDS) {
       for (const param of ['limit_min', 'limit_max'] as const) {
         const label = mateParamLabel(kind, param)
-        if (label.length > LABEL_BUDGET) over.push(`mate ${kind}.${param}: "${label}"`)
+        if (label.length > FIELD_LABEL_BUDGET) over.push(`mate ${kind}.${param}: "${label}"`)
       }
     }
     expect(over).toEqual([])
+  })
+
+  it('keeps the empty mate reference prompt within the chip placeholder budget', () => {
+    const prompt = mateRefLabel(undefined)
+    expect(prompt).toBe('Pick a reference')
+    expect(prompt.length).toBeLessThanOrEqual(FIELD_EMPTY_TEXT_BUDGET)
   })
 })

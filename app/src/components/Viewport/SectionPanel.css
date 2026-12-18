@@ -25,10 +25,10 @@
   margin: 0;
 }
 
-/* The phone card is 240px wide, so an 80px label column leaves each of the
-   four plane buttons about 30px: "Right" clips. Drop the label above the strip
-   and the buttons get the whole row. The editor's phone breakpoint is width or
-   landscape height, the same pair Part.css uses. */
+/* The phone card is 240px wide, so the shared label-column token (96px) leaves
+   each of the four plane buttons too little room: "Right" clips. Drop the label
+   above the strip and the buttons get the whole row. The editor's phone
+   breakpoint is width or landscape height, the same pair Part.css uses. */
 @media (max-width: 768px), (max-height: 480px) {
   .feature-field-row.section-panel-plane-row {
     flex-direction: column;

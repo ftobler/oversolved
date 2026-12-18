@@ -190,8 +190,8 @@
 
 /* The card's field primitives are shared too: the value dialog, the assembly
    editor's mate cards and every feature form use them, and none may depend on
-   pages/Part.css. Layout that is specific to the card (the 80px label column in
-   a row, the stacked variants) stays in Part.css. */
+   pages/Part.css. Layout that is specific to the card (the token label column
+   in a row, the stacked variants) stays in Part.css. */
 .feature-icon {
   width: var(--icon-size);
   height: var(--icon-size);

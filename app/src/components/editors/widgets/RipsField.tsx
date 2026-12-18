@@ -18,6 +18,7 @@ import { usePickField } from '@/hooks/usePickField'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { refusalHintOf } from '@/kernel/errors'
 import type { NumberFieldDef, RipsFieldDef, SchemaData, SelectFieldDef } from './fieldTypes'
+import { InlineFieldHint } from './InlineFieldHint'
 import { NumberFieldWidget } from './NumberField'
 import { SelectFieldWidget } from './SelectField'
 
@@ -101,12 +102,15 @@ export function RipsFieldWidget({
             batch([], [index])
             pickState.activate()
           }}
-          emptyText="(pick the bend face to rip)"
+          emptyText="(pick bend face)"
           features={features}
         />
         {suggested.length > 0 && (
-          <div className="feature-field-hint">
-            Suggested by the closed loop:{' '}
+          <InlineFieldHint
+            className="feature-field-hint--actions"
+            text={`Suggested by the closed loop: ${suggested.map((_, i) => `Rip target ${i + 1}`).join(', ')}`}
+          >
+            <span>Suggested by the closed loop:</span>
             {suggested.map((query, i) => (
               <button
                 key={query}
@@ -117,7 +121,7 @@ export function RipsFieldWidget({
                 Rip target {i + 1}
               </button>
             ))}
-          </div>
+          </InlineFieldHint>
         )}
       </div>
       <NumberFieldWidget

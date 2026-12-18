@@ -283,7 +283,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Set Diameter, Depth mode and Depth, and choose the drill Direction.',
       'Choose Style: Simple, Counterbore or Countersink and set the mouth fields it shows.',
       'For a blind hole choose Bottom Flat or Drill point and set Point angle.',
-      'Toggle Threaded, pick a Thread designation and set Thread depth or Full depth.',
+      'Toggle Threaded, pick a Thread and set Thread depth or Full depth.',
     ],
     notes: [
       'All locations must lie on one sketch; that sketch sets the drill axis and plane.',
@@ -362,9 +362,9 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
     notes: [
       'A helix sits on a cylinder face, circular edge, circle, line or plane; flat, cone, sphere and torus faces and ellipses are refused.',
-      'Height from reference measures the height from the picked reference face instead of the profile start.',
+      'From reference measures the height from the picked reference face instead of the profile start.',
       'Right and Left set the winding; Direction flips the axis.',
-      'When the reference is a cylinder face, Height from reference is offered alongside the height fields.',
+      'When the reference is a cylinder face, From reference is offered alongside the height fields.',
     ],
   },
   sheet_metal_start: {
@@ -380,7 +380,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'Thickness and bend radius show the last solve\'s deduced values as placeholders; entering a value overrides them.',
       'K-factor is the neutral-axis ratio between 0 and 1.',
-      'Open closed loops with Rips or Convert cannot unfold them; suggested rip targets appear after a closed-loop refusal.',
+      'Rips opens closed loops that Convert cannot unfold; suggested rip targets appear after a closed-loop refusal.',
       'Flat view shows the unfolded blank.',
     ],
   },

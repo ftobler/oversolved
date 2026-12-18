@@ -52,7 +52,8 @@ export const EXTRUDE_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'sketch', label: 'Profile', multi: true,
       addMutationType: 'add_extrude_profile', addValueKey: 'sketchQuery',
-      removeMutationType: 'remove_extrude_profile', validatePick: profilePickRefusal },
+      removeMutationType: 'remove_extrude_profile', validatePick: profilePickRefusal,
+      emptyText: '(pick profiles)' },
     { type: 'select', key: 'termination', label: 'Termination', default: 'blind',
       options: [
         { value: 'blind', label: 'Blind' },
@@ -117,7 +118,8 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'sketch', label: 'Profile', multi: true,
       addMutationType: 'add_revolve_profile', addValueKey: 'sketchQuery',
-      removeMutationType: 'remove_revolve_profile', validatePick: profilePickRefusal },
+      removeMutationType: 'remove_revolve_profile', validatePick: profilePickRefusal,
+      emptyText: '(pick profiles)' },
     { type: 'number', key: 'angle', label: 'Angle', default: 360, quantity: 'angle', validate: positive },
     // Revolve's two value rows mirror extrude's, so the sibling panels do not
     // disagree about how the same two choices are made.
@@ -144,11 +146,13 @@ export const SWEEP_SCHEMA: FeatureEditorSchema = {
   fields: [
     { type: 'pick', key: 'path', label: 'Path', multi: true,
       addMutationType: 'add_sweep_path', addValueKey: 'pathQuery',
-      removeMutationType: 'remove_sweep_path', transform: stripSelectionWrapper },
+      removeMutationType: 'remove_sweep_path', transform: stripSelectionWrapper,
+      emptyText: '(pick path)' },
     { type: 'pick', key: 'sketch', label: 'Profile', multi: true,
       addMutationType: 'add_sweep_profile', addValueKey: 'sketchQuery',
       removeMutationType: 'remove_sweep_profile', transform: stripSelectionWrapper,
-      validatePick: sketchOnlyProfilePickRefusal },
+      validatePick: sketchOnlyProfilePickRefusal,
+      emptyText: '(pick profiles)' },
     // Off by default: with it on, each outer loop is a section the path pierces
     // and the body is blended between them, so a same-plane multi-profile sweep
     // keeps its old body until the user opts in.
@@ -181,7 +185,8 @@ export const FILLET_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_fillet_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_fillet_edge',
-      validatePick: namedEdgePickRefusal },
+      validatePick: namedEdgePickRefusal,
+      emptyText: '(pick edges)' },
     { type: 'number', key: 'radius', label: 'Radius', default: 1, quantity: 'length', validate: positive },
   ],
 }
@@ -200,7 +205,8 @@ export const CHAMFER_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_chamfer_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_chamfer_edge',
-      validatePick: namedEdgePickRefusal },
+      validatePick: namedEdgePickRefusal,
+      emptyText: '(pick edges)' },
     { type: 'select', key: 'kind', label: 'Kind', default: 'distance',
       options: [
         { value: 'distance', label: 'Distance' },
@@ -249,7 +255,8 @@ export const DELETE_FACE_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'faces', label: 'Faces', multi: true,
       addMutationType: 'add_delete_face_ref', addValueKey: 'faceQuery',
       removeMutationType: 'remove_delete_face_ref',
-      validatePick: facePickRefusal },
+      validatePick: facePickRefusal,
+      emptyText: '(pick faces)' },
   ],
 }
 
@@ -261,7 +268,8 @@ export const SHELL_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'faces', label: 'Open Faces', multi: true,
       addMutationType: 'add_shell_face', addValueKey: 'faceQuery',
       removeMutationType: 'remove_shell_face',
-      validatePick: facePickRefusal },
+      validatePick: facePickRefusal,
+      emptyText: '(pick open faces)' },
     { type: 'number', key: 'thickness', label: 'Thickness', default: 1, validate: positive, quantity: 'length' },
     { type: 'select', key: 'direction', label: 'Direction', default: 'inward',
       options: [{ value: 'inward', label: 'Inward' }, { value: 'outward', label: 'Outward' }] },
@@ -282,7 +290,8 @@ export const WRAP_SCHEMA: FeatureEditorSchema = {
   defaults: { sketch: '', height: DEFAULT_WRAP_HEIGHT, operation: 'add' },
   fields: [
     { type: 'pick', key: 'sketch', label: 'Profile', transform: stripSelectionWrapper,
-      validatePick: sketchOnlyProfilePickRefusal },
+      validatePick: sketchOnlyProfilePickRefusal,
+      emptyText: '(pick profile)' },
     // Two picks and a number: the target's own axis is the datum, so there is
     // nothing to place. The kernel refuses a planar or freeform face by name;
     // the chip only insists on a named face.
@@ -317,7 +326,8 @@ export const MOVE_FACE_SCHEMA: FeatureEditorSchema = {
         return id.endsWith(':face')
           ? 'move face only moves analytic faces (plane, cylinder, cone, sphere, torus)'
           : null
-      } },
+      },
+      emptyText: '(pick faces)' },
     // Signed: positive adds material, negative removes, 0 is the identity, so
     // there is no `> 0` validator (the kernel refuses a non-finite value).
     { type: 'number', key: 'distance', label: 'Distance', default: 5, quantity: 'length' },
@@ -614,7 +624,8 @@ export const TRANSFORM_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'rotation_euler', label: 'Euler Y', arrayField: 'rotation_euler', arrayIndex: 1, default: 0, quantity: 'angle' },
     { type: 'number', key: 'rotation_euler', label: 'Euler Z', arrayField: 'rotation_euler', arrayIndex: 2, default: 0, quantity: 'angle' },
     { type: 'number', key: 'scale', label: 'Factor', default: 1, quantity: 'none' },
-    { type: 'pick', key: 'scale_center_from', label: 'Origin', transform: stripSelectionWrapper },
+    { type: 'pick', key: 'scale_center_from', label: 'Origin', transform: stripSelectionWrapper,
+      emptyText: '(pick origin)' },
   ],
 }
 
@@ -629,7 +640,8 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
     // document written before the feature subject existed is a body mirror).
     { type: 'select', key: 'subject', label: 'Subject', default: 'body', presentation: 'tabs',
       options: [{ value: 'body', label: 'Part' }, { value: 'feature', label: 'Feature' }] },
-    { type: 'pick', key: 'body', label: 'Part', names: 'body', showWhen: (d) => d.subject !== 'feature' },
+    { type: 'pick', key: 'body', label: 'Part', names: 'body', showWhen: (d) => d.subject !== 'feature',
+      emptyText: '(pick part)' },
     // The mirrored features are feature rows; each source's own add or cut is
     // reapplied reflected inside the part it shaped, in feature-log order. A
     // viewport face or edge click maps to the feature that made it. The chip's
@@ -643,7 +655,8 @@ export const MIRROR_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
       showWhen: (d) => d.subject === 'feature', emptyText: '(pick target part)' },
     { type: 'pick', key: 'plane', label: 'Mirror Plane', transform: stripSelectionWrapper,
-      validatePick: planePickRefusal },
+      validatePick: planePickRefusal,
+      emptyText: '(pick plane)' },
     // The source's own operation is reapplied in the same body, so these two
     // whole-body modes have no meaning on a feature mirror (the drive and the
     // kernel refuse them by name). The editor hides them.
@@ -667,7 +680,8 @@ export const SPLIT_SCHEMA: FeatureEditorSchema = {
       removeMutationType: 'remove_split_body',
       emptyText: '(pick parts)' },
     { type: 'pick', key: 'plane', label: 'Split Plane', transform: stripSelectionWrapper,
-      validatePick: planePickRefusal },
+      validatePick: planePickRefusal,
+      emptyText: '(pick plane)' },
     { type: 'select', key: 'keep', label: 'Keep', default: 'both',
       options: [
         { value: 'above', label: 'Above' },
@@ -1225,7 +1239,8 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_sheet_edge_flange_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_sheet_edge_flange_edge',
-      validatePick: namedEdgePickRefusal },
+      validatePick: namedEdgePickRefusal,
+      emptyText: '(pick outline edges)' },
     { type: 'number', key: 'length', label: 'Length', default: 10, quantity: 'length', validate: positive },
     // The tangent option makes the angle irrelevant; above 90 the outer and
     // inner refs measure to the skin tangent instead of the virtual sharp.

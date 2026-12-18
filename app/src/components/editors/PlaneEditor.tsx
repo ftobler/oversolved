@@ -21,6 +21,20 @@ interface PlaneEditorProps {
   laterVariables?: Record<string, number>
 }
 
+// The short noun phrase each plane pick row shows while its chip is empty.
+const PLANE_PICK_PLACEHOLDERS: Record<string, string> = {
+  plane: '(pick plane)',
+  plane2: '(pick second plane)',
+  point: '(pick point)',
+  p1: '(pick point)',
+  p2: '(pick point)',
+  p3: '(pick point)',
+  line: '(pick line)',
+  edge: '(pick line)',
+  face: '(pick face)',
+  origin: '(pick origin)',
+}
+
 export function PlaneEditor({
   feature, featureDef, onMutation, features, partLabels, lengthUnit = 'mm',
   variables, laterVariables,
@@ -54,6 +68,7 @@ export function PlaneEditor({
         isPicking={isPicking}
         onActivate={() => setActivePickField(isPicking ? null : { featureId: fid, field })}
         onRemove={() => onMutation({ type: 'set_plane_definition_field', featureId: fid, field, value: '' })}
+        emptyText={PLANE_PICK_PLACEHOLDERS[field]}
         features={features}
         partLabels={partLabels}
       />

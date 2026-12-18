@@ -129,8 +129,8 @@
   box-shadow: inset 0 0 0 1px var(--error);
 }
 
-/* The 80px label column of the shared field grammar is more than the abbreviated
-   captions need, and here every pixel of it comes out of the value boxes. */
+/* The shared label-column token (96px) is wider than the abbreviated captions
+   need, and here every pixel of it comes out of the value boxes. */
 .instance-editor .feature-field-label {
   width: 46px;
 }

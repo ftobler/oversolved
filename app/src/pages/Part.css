@@ -1350,6 +1350,19 @@
   text-overflow: ellipsis;
 }
 
+/* A hint that offers action buttons (the rips closed-loop suggestion) keeps
+   its one-line input-column slot and lays the text and buttons out in a row. */
+.feature-field-hint--actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.feature-field-hint--actions .feature-pick-clear {
+  margin-left: 0;
+  flex: none;
+}
+
 /* Relative so the tooltips anchor to the pair. The pair is one flex child of
    the header side, so it does not inherit the side's gap and restates it. */
 .undo-redo-btn-group {
