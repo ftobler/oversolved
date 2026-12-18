@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useIdBufferPointerDispatch } from '../useIdBufferPointerDispatch'
 import { registerDimCallbacks } from '../dimensionLabelCallbacks'
+import { pressHitFor } from '../pressHit'
 import { DIMENSION_LABEL_LAYER_NAME, FACE_LAYER_NAME } from '@/picking'
 import { registerDimensionLabelElement, resetDimensionLabelDomBoxesForTest } from '@/picking/dimensionLabelDom'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -103,6 +104,43 @@ describe('useIdBufferPointerDispatch dimension label DOM box', () => {
 
     expect(onClick).not.toHaveBeenCalled()
     expect(useSketchEditorStore.getState().normalSelection.has('@b/face/0')).toBe(true)
+  })
+
+  // The press record is what the pane's band gate reads: a press on the label
+  // must name the label layer for that very event, so the box select cannot
+  // open beside the label drag the dispatcher armed.
+  it('a press on the label box notes the dimension label layer for that event', async () => {
+    const onPointerDown = vi.fn()
+    registerDimCallbacks('c1', {
+      onOver: () => {}, onOut: () => {}, onClick: () => {},
+      onDoubleClick: () => {}, onPointerDown,
+    })
+    mount()
+    const press = new MouseEvent('pointerdown', { button: 0, clientX: 175, clientY: 60 })
+    await act(async () => { canvas.dispatchEvent(press) })
+
+    expect(onPointerDown).toHaveBeenCalled()
+    expect(pressHitFor(press)).toBe(DIMENSION_LABEL_LAYER_NAME)
+  })
+
+  it('a press over nothing on a clean buffer notes a resolved miss', async () => {
+    pipeline.resolveSync = vi.fn().mockReturnValue(null)
+    pipeline.target.markClean()
+    mount()
+    const press = new MouseEvent('pointerdown', { button: 0, clientX: 10, clientY: 10 })
+    await act(async () => { canvas.dispatchEvent(press) })
+
+    expect(pressHitFor(press)).toBeNull()
+  })
+
+  it('a miss on a mid-rebuild buffer leaves no record, so the gate falls back to hover', async () => {
+    pipeline.resolveSync = vi.fn().mockReturnValue(null)
+    pipeline.target.markDirty()
+    mount()
+    const press = new MouseEvent('pointerdown', { button: 0, clientX: 10, clientY: 10 })
+    await act(async () => { canvas.dispatchEvent(press) })
+
+    expect(pressHitFor(press)).toBeUndefined()
   })
 
   it('leaving the glyphs returns hover to the ID-buffer resolve', async () => {

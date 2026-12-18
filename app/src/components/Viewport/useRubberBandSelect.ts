@@ -95,10 +95,11 @@ export function useRubberBandSelect(
   const onPointerDown = useCallback((e: React.PointerEvent): boolean => {
     // Only left-click on empty space starts a box drag.
     if (e.button !== 0) return false
-    // Mouse only: band-start reads the async hover state as its geometry
-    // guard, and touch/pen first contact has no hover resolved yet, so a
-    // finger landing on a body would open a box over geometry instead of
-    // selecting it. Touch keeps tap gestures; revisit with a sync resolve.
+    // Mouse only: touch and pen keep tap gestures. The pane's gate now reads
+    // the dispatcher's synchronous resolve of the press (idDispatch/pressHit)
+    // and falls back to the async hover only for an unresolved press, so a
+    // finger landing on a body could be told apart from empty space; opening
+    // the band to touch on that basis is a backlog item, not done yet.
     if (e.pointerType !== 'mouse') return false
 
     // don't start during camera rotation or context

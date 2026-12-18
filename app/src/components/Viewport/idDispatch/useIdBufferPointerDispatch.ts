@@ -17,6 +17,7 @@ import { findEdgeKindForQuery } from '@/picking/partDispatchCallbacks'
 import { dispatchSketchClick } from './dispatchSketchClick'
 import { takeDrawToolClickConsumed } from './drawToolClickGuard'
 import { takeBandClickConsumed } from './bandClickGuard'
+import { notePressHit } from './pressHit'
 import { createHandleGestureOwner } from './handleGestureOwner'
 import type { PointerClaims } from '@/viewport/pointerClaim'
 import { missClearsNormalSelection } from '@/components/Viewport/emptyClickClear'
@@ -223,7 +224,8 @@ const hoverAdapters: Record<string, ((entityKey: string, pickKey?: string) => vo
   [ORIGIN_LAYER_NAME]: originAdapter.onHover,
   [DIMENSION_LABEL_LAYER_NAME]: undefined,  // handled separately
   // Handle hover rides hoveredSelectionId: the arrow derives its highlight
-  // from the store key, and a hovered handle blocks the rubber-band start.
+  // from the store key. A press on a handle refuses the rubber band through the
+  // press record (pressHit); the hover blocks it only for an unresolved press.
   [FEATURE_HANDLE_LAYER_NAME]: setSelectionIdOnHover,
 }
 
@@ -815,6 +817,13 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       // right-button orbit press eat a live left-drag claim.
       pointerClaims?.clear()
       const hit = resolveSync(e, attached)
+      // Hand the pane's band gate this press's owner. Only an answer that can be
+      // trusted is recorded: a miss on a mid-rebuild buffer, or no renderer or
+      // pipeline at all, leaves no record so the gate falls back to hover.
+      const pipeline = getLivePipeline()
+      if (glRef.current && pipeline && (hit !== null || !pipeline.isDirty())) {
+        notePressHit(e, hit?.layer ?? null)
+      }
       // The press starts the gesture: ownership comes from this hit only (a miss
       // clears it), before the adapter runs so a refusing handle still owns the
       // gesture it was pressed on.
