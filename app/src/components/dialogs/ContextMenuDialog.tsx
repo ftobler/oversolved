@@ -1,4 +1,5 @@
 import { useRef, useEffect, useLayoutEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useSketchUiStore } from '@/stores/sketchEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -160,12 +161,18 @@ export default function ContextMenuDialog() {
     }
   }
 
-  return (
+  // Portaled to the body: the Viewport that mounts this is an `isolation:
+  // isolate` stacking context, so its z-index only ordered it inside the
+  // Viewport and the floating edit cards (siblings at z-index 5) painted over
+  // it. `position: fixed` does not escape a stacking context; a portal does.
+  return createPortal(
     <div
       ref={rootRef}
       className="context-menu-dialog glass-panel"
       style={{ left: pos[0], top: pos[1] }}
-      // Prevent clicks from propagating to canvas
+      // Synthetic events still bubble through the React tree out of a portal,
+      // so these stops are what keep a press on the dialog from reaching the
+      // Viewport's pointer handlers and the canvas behind them.
       onPointerDown={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}
     >
@@ -248,6 +255,7 @@ export default function ContextMenuDialog() {
         </button>
       )}
       {dialog.toggle?.hint && <span className="context-menu-toggle-hint">{dialog.toggle.hint}</span>}
-    </div>
+    </div>,
+    document.body,
   )
 }
