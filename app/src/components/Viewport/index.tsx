@@ -43,11 +43,11 @@ import UserDefinedPlane from '@/components/Viewport/UserDefinedPlane'
 import HelixCurve from '@/components/Viewport/HelixCurve'
 import { collectThreadSites, threadSitesFromKey, threadSitesKey } from '@/components/Geometry3D/threadShading'
 import { lengthUnitOf } from '@/utils/lengthUnit'
-import { DEFAULT_PLANE_SIZE } from '@/components/Viewport/planeConstants'
 import { BUILTIN_PLANE_ROTATIONS } from '@/utils/builtinPlanes'
 import { VIEWPORT_BACKGROUND_CSS } from '@/components/Viewport/viewportColor'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
-import { calculatePlaneSize, getActiveSketchPlane } from '@/components/Viewport/viewportPlaneSizing'
+import { calculatePlaneSize, getActiveSketchPlane, sketchBoundsInPlane, sketchPlaneRect } from '@/components/Viewport/viewportPlaneSizing'
+import { builtinPlaneTransform } from '@/utils/geometry/partSnapProjection'
 import { SketchPlaneDisplay } from '@/components/Viewport/SketchPlaneDisplay'
 import ContextMenuDialog from '@/components/dialogs/ContextMenuDialog'
 import { IdPickingDriver } from '@/picking'
@@ -889,18 +889,28 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           const sketchPlaneQuery = getActiveSketchPlane(activeFeatureId, features)
           if (!sketchPlaneQuery) return null
 
-          // The active sketch plane has no sized geometry behind it, so it uses
-          // the shared default rather than the model-extent path.
-          const planeSize = DEFAULT_PLANE_SIZE
-
           const sketchFeature = features?.find(f => f.id === activeFeatureId)
           const sketchLabel = sketchFeature?.label || activeFeatureId
+
+          // The quad covers the solved sketch plus a margin, and never shrinks
+          // below the default square (all it shows before the first solve). It
+          // updates per solve, not per drag frame: the drag preview lives
+          // inside Geometry3D.
+          const quad = builtinPlaneTransform(sketchPlaneQuery)
+          const authored = featureDefs?.find(fd => fd.id === activeFeatureId)
+          const solveResult = activeFeatureId ? solveResults?.[activeFeatureId] : undefined
+          const frame = authored?.kind === 'sketch' && activeFeatureId
+            ? sketchFrame(solveResult, sketchFrames?.[activeFeatureId], authored.plane, authored.edit_frame, editingFeatureId === activeFeatureId)
+            : undefined
+          const bounds = quad && frame && solveResult?.solved
+            ? sketchBoundsInPlane(solveResult.solved, frame.plane_transform, quad)
+            : null
 
           return (
             <SketchPlaneDisplay
               key="sketch-plane"
               planeQuery={sketchPlaneQuery}
-              size={planeSize}
+              rect={sketchPlaneRect(bounds, lengthUnit)}
               sketchLabel={sketchLabel}
             />
           )

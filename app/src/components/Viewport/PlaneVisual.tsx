@@ -73,10 +73,13 @@ export function PlaneLabel({ x, y, children }: PlaneLabelProps) {
   )
 }
 
-export function planeBorderPoints(size: number): [number, number, number][] {
-  const ph = size / 2
+// A centred `size` x `height` outline; square unless a height is given (the
+// active sketch plane grows into a rectangle).
+export function planeBorderPoints(size: number, height = size): [number, number, number][] {
+  const pw = size / 2
+  const ph = height / 2
   return [
-    [-ph, -ph, 0], [ph, -ph, 0], [ph, ph, 0], [-ph, ph, 0], [-ph, -ph, 0],
+    [-pw, -ph, 0], [pw, -ph, 0], [pw, ph, 0], [-pw, ph, 0], [-pw, -ph, 0],
   ]
 }
 
@@ -95,6 +98,8 @@ export function planeSurfaceStyle(state: PlaneState, selectionHue: string): Plan
 
 interface PlaneSurfaceProps {
   size: number
+  // Defaults to `size`: only the active sketch plane is not square.
+  height?: number
   state?: PlaneState
   // @internal
   borderWidth?: never
@@ -106,8 +111,8 @@ interface PlaneSurfaceProps {
 const BORDER_WIDTH = 1
 const BORDER_OPACITY = 0.5
 
-export function PlaneSurface({ size, state = 'default', hideMesh }: PlaneSurfaceProps) {
-  const points = planeBorderPoints(size)
+export function PlaneSurface({ size, height = size, state = 'default', hideMesh }: PlaneSurfaceProps) {
+  const points = planeBorderPoints(size, height)
   // Only the part viewport selects a plane (PlaneBody); the assembly's builtin
   // planes stay in the default state, so the part's edit state is the one
   // that decides the selected hue.
@@ -122,7 +127,7 @@ export function PlaneSurface({ size, state = 'default', hideMesh }: PlaneSurface
         // size themselves as const/zoom, so measuring them would make the fit a
         // moving target that oscillates on repeated Home presses.
         <mesh userData={{ fitBounds: true }}>
-          <planeGeometry args={[size, size]} />
+          <planeGeometry args={[size, height]} />
           <meshBasicMaterial color={fillColor} transparent opacity={fillOpacity} side={THREE.DoubleSide} depthWrite={false} wireframe={false} />
         </mesh>
       )}
