@@ -277,6 +277,16 @@ An kanban board or a index, not a history. Its job is to be scannable in seconds
 - Deferred: `- [deferred] topic (feature/<topic>.md): one-line note.`
 - Agents auto-prune: on every touch, collapse the file back to one line per entry and move anything that needs a second sentence into the plan, the review file, or git.
 
+## feature/flaky.md
+
+A test that fails and then passes on an unchanged tree is flaky. Every agent
+and subagent that meets one notes it in `feature/flaky.md`, one line per test,
+and goes on (rerun it, do not weaken it); an orchestrator tells its subagents
+to report flakes so it can write the lines. The file's own header holds the
+line format. A test already listed gets its count bumped and its last-seen date
+updated, never a second line. Fixing a flake is a plan like any bug; its line
+goes when the fix ships.
+
 ## knowledge base
 
 There is a knowledge base in `feature/knowledgebase.agent.md` and `feature/knowledgebase.user.md`.
