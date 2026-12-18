@@ -413,6 +413,22 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Sketch edits commit per entity or constraint, unlike a feature card that commits on OK.',
     ],
   },
+  plane: {
+    label: 'plane',
+    category: 'part',
+    summary: 'A datum plane placed from another plane, points, a line, a face or an origin and rotation.',
+    steps: [
+      'Choose Type: Offset from plane, Mid plane, Plane through point, Three-point plane, Rotate on line, Line and point, On face, or Origin and rotation.',
+      'Pick the reference plane, line, face, points or origin the Type asks for.',
+      'Set Offset, Angle or Rotation where the Type shows them.',
+    ],
+    notes: [
+      'Offset is a signed distance along the reference plane\'s normal; Mid plane sits halfway between two planes.',
+      'Three-point plane fits a plane through P1, P2 and P3; Line and point rotates a line through a point.',
+      'Origin and rotation takes an X, Y or Z axis letter and an Angle; a vector axis authored through drive shows as vector and is left untouched.',
+      'A built-in plane has no editor; only authored planes open this card.',
+    ],
+  },
 }
 
 export function quickDocFor(kind: string): FeatureQuickDoc | undefined {
