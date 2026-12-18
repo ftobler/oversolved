@@ -661,3 +661,31 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
     expect(input.closest('.field-unit-box')).toHaveClass('field-unit-box--with-unit')
   })
 })
+
+// The Viewport that mounts the dialog is an `isolation: isolate` stacking
+// context, which painted the dialog under the floating edit card. The portal
+// lifts it out; the pointer stop keeps the Viewport's handlers off it.
+describe('ContextMenuDialog paints above the editor cards', () => {
+  beforeEach(() => {
+    act(() => {
+      useSketchUiStore.setState({
+        pendingDialog: { position: [0, 0], label: 'dimension', defaultValue: '10', onConfirm: vi.fn() },
+      })
+    })
+  })
+
+  it('renders its root as a child of document.body, not of the mounting tree', () => {
+    const { container } = render(<div className="viewport-stand-in"><ContextMenuDialog /></div>)
+    const root = document.querySelector('.context-menu-dialog')!
+    expect(root.parentElement).toBe(document.body)
+    expect(container.querySelector('.context-menu-dialog')).toBeNull()
+  })
+
+  it('a pointer-down on the dialog does not reach the mounting pane', () => {
+    const paneDown = vi.fn()
+    render(<div onPointerDown={paneDown}><ContextMenuDialog /></div>)
+    fireEvent.pointerDown(document.querySelector('.context-menu-dialog')!)
+    fireEvent.pointerDown(screen.getByDisplayValue('10'))
+    expect(paneDown).not.toHaveBeenCalled()
+  })
+})
