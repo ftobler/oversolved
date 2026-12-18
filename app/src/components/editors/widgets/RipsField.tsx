@@ -114,7 +114,7 @@ export function RipsFieldWidget({
             {suggested.map((query, i) => (
               <button
                 key={query}
-                className="feature-pick-clear"
+                className="feature-field-hint-action"
                 title={query}
                 onClick={() => batch([query], [])}
               >

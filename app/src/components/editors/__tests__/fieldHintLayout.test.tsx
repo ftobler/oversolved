@@ -57,6 +57,6 @@ describe('inline field hint layout', () => {
     expect(text).toMatch(/overflow:\s*hidden/)
     expect(text).toMatch(/white-space:\s*nowrap/)
     expect(text).toMatch(/text-overflow:\s*ellipsis/)
-    expect(PART_CSS).toMatch(/\.feature-field-hint--actions \.feature-pick-clear\s*\{[^}]*flex:\s*none/)
+    expect(PART_CSS).toMatch(/\.feature-field-hint--actions \.feature-field-hint-action\s*\{[^}]*flex:\s*none/)
   })
 })

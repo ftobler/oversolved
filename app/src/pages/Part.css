@@ -1367,9 +1367,22 @@
   text-overflow: ellipsis;
 }
 
-.feature-field-hint--actions .feature-pick-clear {
+.feature-field-hint--actions .feature-field-hint-action {
   margin-left: 0;
   flex: none;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.feature-field-hint--actions .feature-field-hint-action:hover {
+  color: var(--text);
 }
 
 /* Relative so the tooltips anchor to the pair. The pair is one flex child of
