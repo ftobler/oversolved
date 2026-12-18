@@ -398,6 +398,21 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Leave Sheet start blank when only one tracked sheet exists; an ambiguous part needs the start named.',
     ],
   },
+  sketch: {
+    label: 'sketch',
+    category: 'part',
+    summary: 'A 2D profile drawn on a plane or flat face; 3D features use it as their footprint.',
+    steps: [
+      'Pick the sketch plane: a datum plane or a flat face.',
+      'Edit the sketch to draw geometry and constraints in 2D.',
+      'Leave the sketch edit before adding a 3D feature that uses it.',
+    ],
+    notes: [
+      'A sketch should be fully constrained; an underconstrained sketch is a build warning, never a failed export.',
+      'Suppressed or hidden sketches are not drawn and do not pick.',
+      'Sketch edits commit per entity or constraint, unlike a feature card that commits on OK.',
+    ],
+  },
 }
 
 export function quickDocFor(kind: string): FeatureQuickDoc | undefined {

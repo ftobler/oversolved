@@ -540,6 +540,15 @@ describe('FeatureEditPanel quick doc', () => {
     expect(panel.textContent).toContain(QUICK_DOCS.mirror.steps[0])
   })
 
+  it('offers the sketch quick doc on the sketch card', () => {
+    const sketch: PartFeature = { id: 'sk1', kind: 'sketch', label: 'Sketch 1', plane: '@builtin_plane_top' }
+    renderPanel([sketch], 'sk1', {}, { version: 1, kind: 'part', features: [sketch] })
+    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
+    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
+    expect(panel.getAttribute('aria-label')).toBe('About sketch')
+    expect(panel.textContent).toContain(QUICK_DOCS.sketch.summary)
+  })
+
   it('docks after the status card when both show', () => {
     seedStores([wrapFeature])
     usePartEditorStore.setState({
