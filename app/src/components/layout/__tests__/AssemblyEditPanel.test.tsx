@@ -3,11 +3,13 @@
 // renders here, mirroring the part editor's FeatureEditPanel. Presentational:
 // the subject, its doc data and both editor bodies arrive as props, so this
 // suite needs no viewport and no store.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { AssemblyEditPanel, type AssemblyEditPanelProps } from '@/components/layout/AssemblyEditPanel'
 import { PartInstanceEditor } from '@/components/layout/PartInstanceEditor'
 import { MateEditor } from '@/components/layout/MateEditor'
+import { QUICK_DOCS } from '@/registry/featureQuickDocs'
+import { useQuickDocStore } from '@/stores/quickDocStore'
 import type { MateFeature, PartInstance } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
@@ -67,6 +69,10 @@ function renderPanel(overrides: Partial<AssemblyEditPanelProps> = {}) {
   const props = makeProps(overrides)
   return { ...render(<AssemblyEditPanel {...props} />), props }
 }
+
+beforeEach(() => {
+  useQuickDocStore.setState({ open: false })
+})
 
 describe('AssemblyEditPanel', () => {
   it('renders nothing while no subject is open', () => {
@@ -138,7 +144,7 @@ describe('AssemblyEditPanel', () => {
 
     const header = container.querySelector('.card-header') as HTMLElement
     const titles = Array.from(header.querySelectorAll('button')).map(b => b.getAttribute('title'))
-    expect(titles).toEqual(['Rename', 'OK', 'Cancel'])
+    expect(titles).toEqual(['Rename', 'Quick doc', 'OK', 'Cancel'])
 
     const rename = screen.getByRole('button', { name: 'Rename' })
     expect(rename.getAttribute('class')).toBe('feature-rename-btn')
@@ -227,6 +233,20 @@ describe('AssemblyEditPanel', () => {
 
     const instanceRow = renderPanel({ editing: { kind: 'instance', handle: 'p1' } })
     expect(instanceRow.container.querySelector('.feature-status-panel')).toBeNull()
+  })
+
+  it('docks the mate and instance quick docs under the edit card', () => {
+    const mateView = renderPanel({ editing: { kind: 'mate', id: 'm1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
+    const mateAbout = mateView.container.querySelector('.feature-quick-doc-panel') as HTMLElement
+    expect(mateAbout.getAttribute('aria-label')).toBe('About Rotating')
+    expect(mateAbout.textContent).toContain(QUICK_DOCS.rotating.summary)
+    mateView.unmount()
+
+    const instanceView = renderPanel({ editing: { kind: 'instance', handle: 'p1' } })
+    const instanceAbout = instanceView.container.querySelector('.feature-quick-doc-panel') as HTMLElement
+    expect(instanceAbout.getAttribute('aria-label')).toBe('About Part instance')
+    expect(instanceAbout.textContent).toContain(QUICK_DOCS.part_instance.summary)
   })
 
   it('renders nothing for a subject the document no longer holds', () => {

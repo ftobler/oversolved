@@ -429,6 +429,147 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'A built-in plane has no editor; only authored planes open this card.',
     ],
   },
+  fixed: {
+    label: 'Fixed',
+    category: 'assembly',
+    summary: 'Locks B to A at the picked references, fixing all relative translation and rotation.',
+    steps: [
+      'Pick Reference A and Reference B, each a face, edge, vertex or frame anchor.',
+      'Set the Offset vector in A\'s local frame.',
+      'Optionally set Angle and Flip.',
+    ],
+    notes: [
+      'Offset is a 3D vector in A\'s local frame; a legacy scalar box is distance along A\'s axis, and clearing it switches to the X/Y/Z boxes.',
+      'Angle sets the absolute roll in degrees; leave it empty for a free roll.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  sliding: {
+    label: 'Sliding',
+    category: 'assembly',
+    summary: 'Lets B slide along A\'s axis with one free translation.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Optionally set Flip, an absolute roll Angle, and Min and Max distance bounds.',
+    ],
+    notes: [
+      'Sliding does not read Offset; use the Min and Max distance bounds to limit travel.',
+      'Leave a bound empty for an open end; Min must not exceed Max.',
+      'Bounds are distances along A\'s axis in document units.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  rotating: {
+    label: 'Rotating',
+    category: 'assembly',
+    summary: 'A hinge that rotates B about A\'s axis.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Set the signed Offset along A\'s axis.',
+      'Optionally set an Angle lock, Flip, and Min and Max angle bounds.',
+    ],
+    notes: [
+      'Offset is a signed distance along A\'s axis.',
+      'Leave Angle empty for a free hinge, or set it to lock the roll at that angle.',
+      'Bounds are signed degrees in (-180, 180] about the canonical roll zero; leave a bound empty for an open end.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  sliding_rotating: {
+    label: 'Sliding + Rotating',
+    category: 'assembly',
+    summary: 'A cylindrical joint that lets B slide and rotate about A\'s axis.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Use Flip when the axes point opposite ways.',
+    ],
+    notes: [
+      'It has two degrees of freedom and no offset, angle or limit boxes.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  spherical: {
+    label: 'Spherical',
+    category: 'assembly',
+    summary: 'A ball joint that holds a point of B on a point of A while leaving rotation free.',
+    steps: [
+      'Pick point-like references such as vertices, the origin or frame anchors on both sides.',
+    ],
+    notes: [
+      'It has no parameters; it removes three translation degrees of freedom.',
+      'Pick a vertex or frame origin rather than a face or edge, which carry no single point.',
+    ],
+  },
+  parallel: {
+    label: 'Parallel',
+    category: 'assembly',
+    summary: 'Makes B\'s axis parallel to A\'s axis.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Toggle Flip when the axes point opposite ways.',
+    ],
+    notes: [
+      'It constrains direction only; use Parallel at distance for a separation.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  parallel_plane_distance: {
+    label: 'Parallel at distance',
+    category: 'assembly',
+    summary: 'Keeps B parallel to A at a measured offset distance.',
+    steps: [
+      'Pick plane or face references A and B.',
+      'Set the signed Offset along A\'s normal.',
+      'Toggle Flip if the separation needs the other side.',
+    ],
+    notes: [
+      'Offset is a single signed distance along A\'s normal; positive moves B along A\'s axis from A.',
+      'A vector authored on this kind uses only the component along A\'s axis; clearing the scalar switches to the X/Y/Z boxes.',
+      'Flip swaps which side of A\'s axis B sits on.',
+    ],
+  },
+  tangential: {
+    label: 'Tangential',
+    category: 'assembly',
+    summary: 'Brings B into tangency with A with an optional clearance offset and radius fallback.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Set Offset for added clearance and Radius when an anchor carries none.',
+    ],
+    notes: [
+      'Offset is a single signed clearance along A\'s axis; positive widens the gap between the surfaces.',
+      'A vector authored on this kind uses only the component along A\'s axis.',
+      'Radius is the mate-side fallback when an anchor has no radius; point and sphere anchor pairs use a point-only contact.',
+    ],
+  },
+  copy_rotation: {
+    label: 'Copy rotation',
+    category: 'assembly',
+    summary: 'Copies A\'s rotation onto B, scaled by a ratio.',
+    steps: [
+      'Pick Reference A and Reference B.',
+      'Set Ratio to scale the copied rotation; leave it empty for the unscaled copy.',
+    ],
+    notes: [
+      'Ratio is a true ratio with no unit.',
+      'The axes of the two references set the rotation frame.',
+    ],
+  },
+  part_instance: {
+    label: 'Part instance',
+    category: 'assembly',
+    summary: 'Places a part document in the assembly with fixed, position and rotation settings.',
+    steps: [
+      'Use Part to replace or rebind the document; a missing document is marked and can be re-picked.',
+      'Toggle Fixed to stop the triad gizmo from moving the part.',
+      'Edit Position X/Y/Z and Rotation X/Y/Z; rotation is extrinsic XYZ degrees.',
+    ],
+    notes: [
+      'Position and Rotation edit the posed transform on screen, not just the placement seed.',
+      'A fixed instance refuses the triad gizmo, so these rotation boxes are its orientation control.',
+      'An instance name comes from its part document; the card has no label to rename.',
+    ],
+  },
 }
 
 export function quickDocFor(kind: string): FeatureQuickDoc | undefined {
