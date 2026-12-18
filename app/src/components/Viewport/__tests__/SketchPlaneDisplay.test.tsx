@@ -19,7 +19,7 @@ vi.mock('@react-three/fiber', () => ({
   useThree: () => ({ camera: {} }),
 }))
 
-
+const SQUARE = { minX: -50, maxX: 50, minY: -50, maxY: 50 }
 
 describe('SketchPlaneDisplay', () => {
   beforeEach(() => {
@@ -30,7 +30,7 @@ describe('SketchPlaneDisplay', () => {
     render(
       <SketchPlaneDisplay
         planeQuery="@builtin_plane_front"
-        size={100}
+        rect={SQUARE}
         sketchLabel="Sketch 1"
       />
     )
@@ -44,7 +44,7 @@ describe('SketchPlaneDisplay', () => {
     render(
       <SketchPlaneDisplay
         planeQuery="@builtin_plane_front"
-        size={100}
+        rect={SQUARE}
       />
     )
 
@@ -55,7 +55,7 @@ describe('SketchPlaneDisplay', () => {
     const { container } = render(
       <SketchPlaneDisplay
         planeQuery="@feature_123"
-        size={100}
+        rect={SQUARE}
         sketchLabel="Custom"
       />
     )
@@ -65,7 +65,7 @@ describe('SketchPlaneDisplay', () => {
 
   it('renders the top builtin plane with its -90deg X rotation', () => {
     const { container } = render(
-      <SketchPlaneDisplay planeQuery="@builtin_plane_top" size={100} />
+      <SketchPlaneDisplay planeQuery="@builtin_plane_top" rect={SQUARE} />
     )
     const group = container.querySelector('group')
     expect(group).not.toBeNull()
@@ -74,7 +74,7 @@ describe('SketchPlaneDisplay', () => {
 
   it('renders the right builtin plane with its 90deg Y rotation', () => {
     const { container } = render(
-      <SketchPlaneDisplay planeQuery="@builtin_plane_right" size={100} />
+      <SketchPlaneDisplay planeQuery="@builtin_plane_right" rect={SQUARE} />
     )
     const group = container.querySelector('group')
     expect(group).not.toBeNull()
@@ -83,8 +83,24 @@ describe('SketchPlaneDisplay', () => {
 
   it('returns null for a query without an @ selector', () => {
     const { container } = render(
-      <SketchPlaneDisplay planeQuery="builtin_plane_top" size={100} />
+      <SketchPlaneDisplay planeQuery="builtin_plane_top" rect={SQUARE} />
     )
     expect(container.innerHTML).toBe('')
+  })
+
+  it('sizes and centres the surface on the rect and hangs the label off its top-left', () => {
+    const { container } = render(
+      <SketchPlaneDisplay
+        planeQuery="@builtin_plane_front"
+        rect={{ minX: -50, maxX: 220, minY: -60, maxY: 50 }}
+        sketchLabel="Sketch 1"
+      />
+    )
+    // jsdom renders the R3F intrinsics as plain elements with stringified props.
+    expect(container.querySelector('planegeometry')!.getAttribute('args')).toBe('270,110')
+    const groups = container.querySelectorAll('group')
+    expect(groups[1].getAttribute('position')).toBe('85,-5,0')
+    // PlaneLabel nudges its anchor by (+1, +0.03) off the corner it is given.
+    expect(groups[2].getAttribute('position')).toBe('-49,50.03,0.001')
   })
 })
