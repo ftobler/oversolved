@@ -69,6 +69,7 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } from '@/stores/assemblyStore'
+import { triadTargetPose } from '@/utils/partManipulation'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
@@ -127,6 +128,16 @@ describe('AssemblyViewport non-primary pointer-up', () => {
 
     act(() => { fireEvent.pointerMove(el, { clientX: 60, clientY: 32, buttons: 1, pointerId: 1 }) })
     expect(useAssemblyStore.getState().manipulation).not.toBeNull()
+    // The live solve lands on the requested target, so the session has a moved
+    // pose for the release to commit (current only moves on a solved tick).
+    act(() => {
+      const live = useAssemblyStore.getState().manipulation!
+      useAssemblyStore.getState().setDragSolvedPose(
+        triadTargetPose(live, useAssemblyStore.getState().settledPose('p1')),
+      )
+    })
+    expect(useAssemblyStore.getState().manipulation!.current)
+      .not.toEqual(useAssemblyStore.getState().manipulation!.seed)
 
     // The foreign release must not end the gesture or touch the doc.
     act(() => { fireEvent.pointerUp(el, { button: 2, isPrimary: true, pointerId: 1, clientX: 60, clientY: 32 }) })

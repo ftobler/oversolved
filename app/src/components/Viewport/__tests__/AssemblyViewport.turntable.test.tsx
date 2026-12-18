@@ -75,7 +75,8 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport, { type AssemblyViewportHandle } from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } from '@/stores/assemblyStore'
-import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+import { triadTargetPose } from '@/utils/partManipulation'
+import { IDENTITY_TRANSFORM, transformsEqual } from '@/utils/transform3d'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 installPointerEventStub('touch')
@@ -189,7 +190,17 @@ describe('AssemblyViewport turntable', () => {
 
     const session = useAssemblyStore.getState().manipulation
     expect(session).not.toBeNull()
-    expect(session!.current).not.toEqual(session!.seed)
+    // The pointer move writes the requested delta; the single-writer model
+    // moves `current` only when the live solve lands.
+    expect(transformsEqual(session!.poseObjective!.delta, IDENTITY_TRANSFORM)).toBe(false)
+    expect(session!.current).toEqual(session!.seed)
+    act(() => {
+      useAssemblyStore.getState().setDragSolvedPose(
+        triadTargetPose(session!, useAssemblyStore.getState().settledPose('p1')),
+      )
+    })
+    const moved = useAssemblyStore.getState().manipulation!
+    expect(transformsEqual(moved.current, moved.seed)).toBe(false)
     expect({ position: h.camera!.position.toArray(), quaternion: h.camera!.quaternion.toArray() }).toEqual(before)
 
     act(() => {
