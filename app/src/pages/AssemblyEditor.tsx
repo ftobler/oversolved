@@ -1097,23 +1097,40 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     const row = mates.find(m => m.id === id)
     return row ? { id: row.id, ...row.mate } : undefined
   }, [mates])
-  // The tree's root row already badges a failed solve persistently, so the
-  // toast is the transient notice the old banner gave: a solver failure that
-  // left every row unchanged must still say why.
+  // The mate rows carry their own marks, so the toast is the notice for what
+  // they cannot show: a solver failure that left every row unchanged, or a
+  // conflict whose rows are marked but whose whole reason only lives here.
+  // Overconstrained and not_converged are timed warnings; failed and
+  // unavailable blame no mate, so their toast persists until the verdict clears.
   const verdict = assemblyVerdict(solveStatus, mateNameFor, mateSolveSubject)
-  const shownVerdict = useRef<string | null>(null)
+  const shownVerdict = useRef<{ message: string; verdict: string } | null>(null)
   useEffect(() => {
     if (verdict.failed) {
       const message = `Solver error: ${verdict.message}`
-      shownVerdict.current = message
-      toast.warn(message)
+      if (shownVerdict.current?.message === message && shownVerdict.current.verdict === verdict.verdict) return
+      if (shownVerdict.current !== null) toast.dismiss(shownVerdict.current.message)
+      shownVerdict.current = { message, verdict: verdict.verdict }
+      if (verdict.verdict === 'failed' || verdict.verdict === 'unavailable') {
+        toast.reject(message, { persist: true })
+      } else {
+        toast.warn(message)
+      }
       return
     }
     if (shownVerdict.current !== null) {
-      toast.dismiss(shownVerdict.current)
+      toast.dismiss(shownVerdict.current.message)
       shownVerdict.current = null
     }
-  }, [verdict.failed, verdict.message, toast])
+  }, [verdict.failed, verdict.message, verdict.verdict, toast])
+  // Navigation unmounts the editor while the toast host stays up, so the
+  // sticky solver-down toast must withdraw with the page instead of hanging
+  // over the next document.
+  useEffect(() => () => {
+    if (shownVerdict.current !== null) {
+      toast.dismiss(shownVerdict.current.message)
+      shownVerdict.current = null
+    }
+  }, [toast])
 
   if (loading) {
     return <div className="document-viewer"><LoadingState label="Loading..." /></div>

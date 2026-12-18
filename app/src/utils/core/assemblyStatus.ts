@@ -1,9 +1,10 @@
 /**
  * The one place "what did the assembly solve decide?" is read for display.
  *
- * The assembly counterpart of `featureFailure.ts`. Every row mark and the one
- * banner ask these pure predicates, so no consumer re-derives failure from a
- * partial signal (`stale`, a throw, solveError) the way the tree used to.
+ * The assembly counterpart of `featureFailure.ts`. Every row mark, the status
+ * cards and the solver toast ask these pure predicates, so no consumer
+ * re-derives failure from a partial signal (`stale`, a throw, solveError) the
+ * way the tree used to.
  *
  * `AssemblySolveStatus` already carries the whole verdict: the Rust overall
  * status, the per-mate marks and the per-part bundle marks. These functions
@@ -59,6 +60,32 @@ export function currentMateResult(
 }
 
 /**
+ * The mates an overconstrained verdict names: every current, non-stale mate in
+ * the solve result. Both the whole-assembly wording and the per-mate conflict
+ * mark read this list, so the toast and the row badges cannot disagree on who
+ * is in the conflict.
+ */
+export function overconstrainedMateIds(
+  status: AssemblySolveStatus | null,
+  mateFor?: (id: string) => ({ id: string } & MateSolveKeyInput) | undefined,
+): string[] {
+  if (status?.verdict !== 'overconstrained') return []
+  return Object.keys(status.mates ?? {}).filter(id => {
+    // When the caller supplies current definitions, an id missing from them was
+    // deleted from the document and cannot be named in the conflict; without
+    // them the solve result itself is the only membership list.
+    if (!mateFor) {
+      const result = status.mates[id]
+      return result !== undefined && !result.stale
+    }
+    const mate = mateFor(id)
+    if (!mate) return false
+    const result = currentMateResult(status, mate)
+    return result !== undefined && !result.stale
+  })
+}
+
+/**
  * Whether mate `id` failed in the last solve, and why.
  *
  * A model cause wins over a stale reference: a solver trap or an unsupported
@@ -76,11 +103,21 @@ export function currentMateResult(
  * actually fine. An empty part is skipped in that check: its frame anchors
  * still solve, and a ref into its geometry already reports stale on its own.
  * The result is read through `currentMateResult`, so a verdict computed for
- * older refs or params is pending rather than a failure. */
+ * older refs or params is pending rather than a failure.
+ *
+ * Under an overconstrained verdict a named mate always carries an error mark,
+ * even when its own residual is under tolerance: the conflict has no other
+ * persistent surface once the toast fades, and opening the mate shows why it is
+ * part of it. `nameFor` and `mateFor` word that conflict with the display
+ * labels and current definitions the caller already has. */
 export function mateFailure(
   id: string,
   status: AssemblySolveStatus | null,
   mate?: MateFeatureDef,
+  options?: {
+    nameFor?: (id: string) => string | undefined
+    mateFor?: (id: string) => ({ id: string } & MateSolveKeyInput) | undefined
+  },
 ): AssemblyMark {
   if (mate) {
     const missingA = isMateRefEmpty(mate.ref_a)
@@ -141,6 +178,27 @@ export function mateFailure(
     }
   }
 
+  // A participating mate at a small residual still belongs to the conflict: the
+  // verdict names it, so its row must carry an error badge and its status card
+  // must say what it conflicts with. This outranks a limit warning because the
+  // mate is past being a resting stop.
+  if (status?.verdict === 'overconstrained') {
+    const named = overconstrainedMateIds(status, options?.mateFor)
+    if (named.includes(id)) {
+      const others = named
+        .filter(other => other !== id)
+        .map(other => options?.nameFor?.(other) ?? other)
+      return {
+        failed: true,
+        level: 'error',
+        message: others.length > 0
+          ? `This mate conflicts with: ${others.join(', ')}.`
+          : 'This mate conflicts with the rest of the assembly.',
+        cause: 'error',
+      }
+    }
+  }
+
   // A joint resting on an authored bound is a valid solve, so this is a warning
   // that has not failed. What the user needs to know is which bound the joint
   // is against, which the residual cannot say at a stop reached exactly.
@@ -186,7 +244,8 @@ export function partFailure(handle: string, status: AssemblySolveStatus | null):
 }
 
 /**
- * The overall solve verdict as one mark for the assembly root row and banner.
+ * The overall solve verdict as one mark for the solver toast and the drive
+ * reply; the mate rows carry their own marks through `mateFailure`.
  *
  * Overconstrained, failed and unavailable are hard errors. Underconstrained is
  * informational: the assembly is valid, it just still has freedom, which is
@@ -208,14 +267,9 @@ export function assemblyVerdict(
 
   if (verdict === 'overconstrained') {
     // Name the mates that participated: every one that is not itself stale is
-    // part of the conflict the user has to resolve.
-    const ids = Object.keys(status?.mates ?? {}).filter(id => {
-      const mate = mateFor?.(id)
-      const result = mate ? currentMateResult(status, mate) : status?.mates[id]
-      // A pending result has no current verdict, so it is not named as part of
-      // the conflict; only a result that matches and is not stale participates.
-      return result !== undefined && !result.stale
-    })
+    // part of the conflict the user has to resolve. A pending result has no
+    // current verdict, so it is not named, matching `mateFailure`'s badges.
+    const ids = overconstrainedMateIds(status, mateFor)
     const names = ids.map(id => nameFor?.(id) ?? id)
     const which = names.length > 0 ? `: ${names.join(', ')}` : ''
     return {

@@ -78,9 +78,13 @@ function kindLabel(kind: string): string {
  */
 export function mateProblems(doc: AssemblyDoc, status: AssemblySolveStatus): MateProblem[] {
   const problems: MateProblem[] = []
+  const mateFor = (id: string) => {
+    const found = mateFeatures(doc).find(row => row.id === id)
+    return found ? { id: found.id, ...found.mate } : undefined
+  }
   for (const { id, mate } of mateFeatures(doc)) {
     const result = currentMateResult(status, { id, ...mate })
-    const mark = mateFailure(id, status, mate)
+    const mark = mateFailure(id, status, mate, { mateFor })
     if (!mark.failed) continue
     // The predicate owns "is this a problem"; the word below says which cause
     // it is, from the same mark and per-mate result it read. A mate with no
@@ -101,10 +105,7 @@ export function mateProblems(doc: AssemblyDoc, status: AssemblySolveStatus): Mat
       message,
     })
   }
-  const verdict = assemblyVerdict(status, undefined, id => {
-    const found = mateFeatures(doc).find(row => row.id === id)
-    return found ? { id: found.id, ...found.mate } : undefined
-  })
+  const verdict = assemblyVerdict(status, undefined, mateFor)
   if (verdict.verdict === 'overconstrained') {
     problems.push({ id: '*', kind: 'assembly', status: 'overconstrained', message: verdict.message })
   }

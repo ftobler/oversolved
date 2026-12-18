@@ -200,24 +200,33 @@ describe('AssemblyTree solve-status marks', () => {
     expect(screen.getByRole('menuitem', { name: 'Rebind part' })).toBeInTheDocument()
   })
 
-  it('badges the assembly root row for overconstrained, not for underconstrained', () => {
-    const over = renderTree(status({ verdict: 'overconstrained', mates: { m1: { stale: false } } }))
-    const overRow = over.container.querySelector('.assembly-verdict')
-    expect(overRow).not.toBeNull()
-    expect(overRow!.className).toContain('assembly-verdict-error')
-    expect(overRow!.getAttribute('data-verdict')).toBe('overconstrained')
-    // The banner names the mate the user sees, not its raw solve id.
-    expect(overRow!.textContent).toContain('Fixed 1')
-    expect(overRow!.textContent).not.toContain('m1')
+  it('marks every mate named by an overconstrained verdict and renders no banner', () => {
+    const overMates: MateFeature[] = [
+      ...mates,
+      { id: 'm3', mate: { kind: 'fixed', label: 'Fixed 2', ref_a: { part: 'hGood', anchor: 'a2' }, ref_b: { part: 'hEmpty', anchor: 'b2' } } },
+    ]
+    // Both named mates have no failing residual of their own, so the verdict
+    // itself has to badge them: the toast is transient and the banner is gone.
+    const over = renderTree(
+      status({ verdict: 'overconstrained', mates: { m1: { stale: false }, m3: { stale: false } } }),
+      noop,
+      { mates: overMates },
+    )
+    expect(over.container.querySelector('.assembly-verdict')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByText(/^Assembly$/)).toBeNull()
+    expect(healthOf(over.container, 'Fixed 1')).toBe('Error')
+    expect(nameByName(over.container, 'Fixed 1').getAttribute('title')).toBe('This mate conflicts with: Fixed 2.')
+    expect(healthOf(over.container, 'Fixed 2')).toBe('Error')
+    expect(nameByName(over.container, 'Fixed 2').getAttribute('title')).toBe('This mate conflicts with: Fixed 1.')
     over.unmount()
 
     const under = renderTree(status({ verdict: 'underconstrained', dof: 3 }))
-    // Informational: the viewport's DOF readout says how much freedom is left,
-    // the tree carries no banner for it.
+    // Informational: the viewport's DOF readout says how much freedom is left.
     expect(under.container.querySelector('.assembly-verdict')).toBeNull()
   })
 
-  it('shows no assembly root row for a fully constrained or trivial verdict', () => {
+  it('renders no banner for a fully constrained or trivial verdict', () => {
     expect(renderTree(status()).container.querySelector('.assembly-verdict')).toBeNull()
     expect(renderTree(status({ verdict: 'fully_constrained' })).container.querySelector('.assembly-verdict')).toBeNull()
   })

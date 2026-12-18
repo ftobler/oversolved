@@ -133,7 +133,8 @@ describeReal('solveAssembly with the real mate solver', () => {
   // least-squares compromise in silence. Two fixed mates demand incompatible
   // offsets (0 and 10 along A's axis) between the same pair, so no pose
   // satisfies both; the Rust solve returns the overconstrained verdict and a
-  // positive residual, and the pure predicate turns that into a banner.
+  // positive residual, and the pure predicate turns that into an error mark
+  // for the mate rows and the toast.
   it('reports an overconstrained verdict for conflicting fixed mates', async () => {
     const parts = [
       { handle: 'pa', doc_id: 'doc-a', transform: identity(), fixed: true },

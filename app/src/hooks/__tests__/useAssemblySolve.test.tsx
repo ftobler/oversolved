@@ -709,10 +709,10 @@ describe('useAssemblySolve', () => {
     'anchor solver worker crashed (backoff)',
     'solver worker crashed',
     'solver worker crashed (backoff)',
-  ])('treats the infrastructure failure "%s" as benign (no error banner)', async (reason) => {
+  ])('treats the infrastructure failure "%s" as benign (no solver error)', async (reason) => {
     // A worker trap and its cooldown backoff are crash noise, not document
-    // failures: they must not paint a raw internal string in the banner. The
-    // part hook's benign set already covers them; the assembly hook must match.
+    // failures: they must not record a raw internal string as the solver error.
+    // The part hook's benign set already covers them; the assembly hook must match.
     useAssemblyStore.setState({ solveStatus: null })
     h.solveAssemblyViaWorker.mockRejectedValue(new Error(reason))
     const { result } = renderHook(() => useAssemblySolve('asm-1', docWith(instance('p1'))))
@@ -723,7 +723,7 @@ describe('useAssemblySolve', () => {
     expect(useSolverStore.getState().isSolving).toBe(false)
   })
 
-  it('stores an overconstrained verdict from the payload so the banner predicate is true', async () => {
+  it('stores an overconstrained verdict from the payload so assemblyVerdict reports it', async () => {
     h.solveAssemblyViaWorker.mockResolvedValue({
       id: 1, kind: 'solveAssembly' as const, ok: true as const,
       payload: {
@@ -849,7 +849,7 @@ describe('useAssemblySolve', () => {
     expect(h.solveAssemblyViaWorker.mock.calls[1][4]).toBe(false)
   })
 
-  it('a live drag tick strips the verdict so a per-frame overconstrained cannot flicker the banner', async () => {
+  it('a live drag tick strips the verdict so a per-frame overconstrained cannot flicker the toast', async () => {
     setAssemblyCallbacks(null)
     useAssemblyStore.getState().setSnapshot({
       ...DEFAULT_ASSEMBLY_EDITOR_DATA,
@@ -865,7 +865,7 @@ describe('useAssemblySolve', () => {
         transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
         bodies: { p1: [meshPayload()], p2: [meshPayload()] },
         // The solver calls the mid-drag preview overconstrained; the tick still
-        // must not raise the banner.
+        // must not raise the solver toast.
         status: {
           verdict: 'overconstrained', residualNorm: 0.5, rank: 0, dof: 0, iters: 1,
           mates: { m1: { stale: false } }, parts: {},

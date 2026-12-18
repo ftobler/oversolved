@@ -151,56 +151,6 @@
   width: auto;
 }
 
-/* The assembly root row: the whole-solve verdict, above the part rows. An
-   overconstrained assembly is a hard error, an underconstrained one a warning;
-   both are informational and never block editing. */
-.assembly-verdict {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0 8px 4px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  border: 1px solid transparent;
-}
-
-.assembly-verdict-name {
-  flex-shrink: 0;
-  font-weight: 600;
-  color: #888;
-}
-
-/* The verdict is a status line, not a row: its words take the level colour,
-   as the editor's status message does. */
-.assembly-verdict-message {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.assembly-verdict-error .assembly-verdict-message {
-  color: var(--error-text);
-}
-
-.assembly-verdict-warning .assembly-verdict-message {
-  color: var(--warn);
-}
-
-.assembly-verdict-error {
-  border-color: #5a2a2a;
-  /* The verdict sits on the frosted Parts card, so its tint stays at alpha:
-     the opaque palette colour would mask the blur behind it. */
-  background: rgba(42, 20, 20, 0.55);
-}
-
-.assembly-verdict-warning {
-  border-color: #5a4a1a;
-  background: rgba(42, 36, 16, 0.55);
-}
-
 /* A sub-assembly is a directory row: one disclosure chevron after the name,
    the assembly glyph at the shared icon column, and children indented under
    the parent's list. A leaf row has no disclosure slot at all, so every icon

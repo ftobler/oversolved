@@ -27,9 +27,8 @@ describe('assembly glass twins', () => {
     expect(ASSEMBLY_CSS).not.toMatch(/\.feature-item\.(?:related|selected)/)
   })
 
-  it('keeps the verdict row tints at alpha over the frosted Parts card', () => {
-    expect(rulePart(ASSEMBLY_CSS, '.assembly-verdict-error')).toMatch(/background:\s*rgba\(42, 20, 20, 0\.55\)/)
-    expect(rulePart(ASSEMBLY_CSS, '.assembly-verdict-warning')).toMatch(/background:\s*rgba\(42, 36, 16, 0\.55\)/)
+  it('has no assembly verdict banner left in the sheet', () => {
+    expect(ASSEMBLY_CSS).not.toMatch(/\.assembly-verdict/)
   })
 
   it('drops the row divider from the editor bodies now the card header separates them', () => {

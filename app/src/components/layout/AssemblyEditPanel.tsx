@@ -144,12 +144,20 @@ export function AssemblyEditPanel({
     // The title and the rename seed are the same expression, so the dialog
     // always opens on the name the card shows (an unlabeled mate reads by kind).
     const title = mate.mate.label || MATE_KIND_LABELS[mate.mate.kind]
+    const nameFor = (id: string) => {
+      const row = mates.find(m => m.id === id)
+      return row ? row.mate.label || MATE_KIND_LABELS[row.mate.kind] : undefined
+    }
+    const mateFor = (id: string) => {
+      const row = mates.find(m => m.id === id)
+      return row ? { id: row.id, ...row.mate } : undefined
+    }
     return (
       <EditCard
         icon={MATE_KIND_ICONS[mate.mate.kind]}
         alt={mate.mate.kind}
         title={title}
-        mark={mateFailure(mate.id, status ?? null, mate.mate)}
+        mark={mateFailure(mate.id, status ?? null, mate.mate, { nameFor, mateFor })}
         onCommit={onCommitMate}
         onCancel={onCancelMate}
         onRename={onRenameMate && (() => onRenameMate(mate.id, title))}

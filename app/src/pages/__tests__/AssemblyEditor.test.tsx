@@ -105,6 +105,7 @@ import { backendBundle } from '@/adapters/backend'
 import { MAX_STEP_IMPORT_BYTES } from '@/persistence/stepImport'
 import { findMate } from '@/utils/assemblyMutations'
 import { tick, renderEditor, installSessionFromList, insertPart, pickerItem, rowAction, cardAction } from './AssemblyEditor.harness'
+import { ToastProvider } from '@/contexts/ToastContext'
 
 // A document a partial import leaves behind: the instance names a part the
 // workspace does not hold, which is the state the picker exists to repair.
@@ -1390,4 +1391,72 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(screen.getByText('Bracket')).toBeTruthy()
     expect(screen.getByText('Bracket (2)')).toBeTruthy()
   })
+
+  it('raises a persistent error toast for failed and unavailable verdicts and withdraws it when the verdict clears', async () => {
+    await renderLoaded()
+    await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalled())
+    vi.useFakeTimers()
+    try {
+      for (const [verdict, error] of [
+        ['failed', 'bad magic'],
+        ['unavailable', 'Mate solver not available.'],
+      ] as const) {
+        act(() => {
+          useAssemblyStore.setState({
+            solveStatus: {
+              verdict, error, residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: {}, parts: {},
+            },
+          })
+        })
+        const alert = screen.getByRole('alert')
+        expect(alert).toHaveTextContent(`Solver error: ${error}`)
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+        expect(screen.getByRole('alert')).toHaveTextContent(`Solver error: ${error}`)
+        act(() => { useAssemblyStore.setState({ solveStatus: null }) })
+        expect(screen.queryByRole('alert')).toBeNull()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 10000)
+
+  it('dismisses the sticky solver-error toast when the editor unmounts', async () => {
+    const view = renderEditor()
+    await tick()
+    await tick()
+    await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalled())
+    act(() => {
+      useAssemblyStore.setState({
+        solveStatus: {
+          verdict: 'unavailable', error: 'Mate solver not available.',
+          residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: {}, parts: {},
+        },
+      })
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Solver error: Mate solver not available.')
+    view.rerender(<ToastProvider><div /></ToastProvider>)
+    expect(screen.queryByRole('alert')).toBeNull()
+  }, 10000)
+
+  it('keeps an overconstrained verdict as an ordinary timed warning toast', async () => {
+    await renderLoaded()
+    await waitFor(() => expect(h.solveAssemblyViaWorker).toHaveBeenCalled())
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        useAssemblyStore.setState({
+          solveStatus: {
+            verdict: 'overconstrained', residualNorm: 0.5, rank: 0, dof: 0, iters: 0, mates: {}, parts: {},
+          },
+        })
+      })
+      const message = 'Solver error: The mates cannot all be satisfied.'
+      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(7001) })
+      expect(screen.queryByText(message)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 10000)
 })

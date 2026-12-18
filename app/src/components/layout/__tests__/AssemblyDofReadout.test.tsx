@@ -44,7 +44,7 @@ describe('AssemblyDofReadout', () => {
     expect(show(status({ verdict: 'failed', dof: 2 })).container.textContent).toBe('')
   })
 
-  it('shows nothing for an error verdict, the tree banner has it', () => {
+  it('shows nothing for an error verdict, the mate rows and toast have it', () => {
     const { container } = show(status({ verdict: 'overconstrained', dof: 2 }))
     expect(container.textContent).toBe('')
   })
