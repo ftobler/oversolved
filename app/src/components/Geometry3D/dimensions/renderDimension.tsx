@@ -32,7 +32,15 @@ export function renderDimension(
   switch (r.kind) {
     case 'dim_linear': {
       const dim = r as { kind: string; dimKind?: string; p1: [number, number]; p2: [number, number]; normal: [number, number]; value: number; pos?: [number, number] }
-      return <LinearDimension key={cid} cid={cid} dim={dim} dimOffset={dimOffset} interaction={interactionFor(base, cid, dimensionPromptLabel('dim_linear'))} planeTransform={planeTransform} />
+      // A linear-style diameter edits with the diameter's words. Its measured
+      // points sit on the circle's axis, so a row with no `pos` (a script add)
+      // takes the default offset from the circle's edge, not from its middle.
+      const isDiameter = dim.dimKind === 'diameter'
+      const prompt = dimensionPromptLabel(isDiameter ? 'dim_diameter' : 'dim_linear')
+      const offset = isDiameter
+        ? dimOffset + Math.hypot(dim.p2[0] - dim.p1[0], dim.p2[1] - dim.p1[1]) / 2
+        : dimOffset
+      return <LinearDimension key={cid} cid={cid} dim={dim} dimOffset={offset} interaction={interactionFor(base, cid, prompt)} planeTransform={planeTransform} />
     }
     case 'dim_radius': {
       const dim = r as { kind: string; p1: [number, number]; p2: [number, number]; value: number; pos?: [number, number] }

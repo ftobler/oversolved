@@ -1,4 +1,4 @@
-import type { Mutation, PartDoc } from '@/types/cad'
+import type { LinearAxis, Mutation, PartDoc } from '@/types/cad'
 import type { DragMember } from '@/types/drag'
 import { warn, allFinite, findSketchFeature, pointDistanceZeroProblem, MutationRefusal } from './helpers'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
@@ -155,6 +155,9 @@ export function applyAddConstraint(
   // A geometric row kept even though it is locally redundant and satisfied.
   // Explicit only: the authoring probe decides it, never this applier.
   hold?: true,
+  // A diameter drawn as a linear dimension along this sketch axis; the reducer
+  // refuses it on any other kind.
+  linearAxis?: LinearAxis,
 ): AddConstraintOutcome {
   // A non-finite pos or sign is never stored, exactly as if it were absent; a
   // value keeps its meaning (see authoredNumber).
@@ -164,6 +167,7 @@ export function applyAddConstraint(
     ...(value !== undefined ? { value: authoredNumber(value) } : {}),
     ...(finitePos ? { pos } : {}),
     ...(sign !== undefined && Number.isFinite(sign) ? { sign } : {}),
+    ...(linearAxis !== undefined ? { linear_axis: linearAxis } : {}),
     ...(id !== undefined ? { id } : {}),
     ...(driven === true ? { driven } : {}),
     ...(hold === true ? { hold } : {}),

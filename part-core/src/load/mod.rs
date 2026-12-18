@@ -329,6 +329,40 @@ mod tests {
     }
 
     #[test]
+    fn a_linear_axis_loads_only_as_x_or_y_on_a_diameter() {
+        let doc = |constraint: Value| {
+            json!({
+                "version": 10, "kind": "part",
+                "features": [{
+                    "id": "sk1", "kind": "sketch", "plane": "@builtin_plane_front",
+                    "entities": [{ "id": "c1", "kind": "circle" }, { "id": "l1", "kind": "line" }],
+                    "initial": { "c1": [0, 0, 5], "l1": [0, 0, 10, 0] },
+                    "constraints": [constraint],
+                }],
+            })
+        };
+        let ok = load(
+            doc(
+                json!({ "id": "d", "kind": "diameter", "target": "$c1", "value": 10, "linear_axis": "x" }),
+            ),
+            DocKind::Part,
+        );
+        assert!(ok.is_ok(), "a linear diameter loads");
+        let bad = load(
+            doc(json!({ "id": "d", "kind": "diameter", "target": "$c1", "value": 10, "linear_axis": "z" })),
+            DocKind::Part,
+        )
+        .expect_err("x or y only");
+        assert_eq!(bad.field, "features[0].constraints[0].linear_axis");
+        let wrong_kind = load(
+            doc(json!({ "id": "l", "kind": "length", "target": "$l1", "value": 10, "linear_axis": "x" })),
+            DocKind::Part,
+        )
+        .expect_err("a diameter's style only");
+        assert_eq!(wrong_kind.field, "features[0].constraints[0].linear_axis");
+    }
+
+    #[test]
     fn a_fixed_mate_whose_refs_were_never_picked_loads_as_an_incomplete_mate() {
         // The shape `append_mate` writes through `empty_mate_ref()`: a mate
         // added before its picks. It must open (empty strings are valid refs to

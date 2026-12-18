@@ -4,7 +4,7 @@ import { resolveDimension, dimensionTargets } from '@/registry'
 import { parseTarget } from '@/utils/yamlMutations/helpers'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { computeNaturalDimensionValue, computeAnchorRelativePos } from '@/utils/geometry/dimensionNaturalValue'
-import { placedDimensionKind } from '@/utils/geometry/pointDistanceKind'
+import { placedDimensionStyle } from '@/utils/geometry/dimensionPlacementRegion'
 import type {
   PartConstraint, PlaneTransform, Sketch,
 } from '@/types/cad'
@@ -43,9 +43,9 @@ export function DimensionPreview({
     const resolved = resolveDimension(dimensionPicks, sketch, featureId)
     if (!resolved) return null
     const targets = dimensionTargets(dimensionPicks)
-    // The kind the click would insert here, through the helper
-    // finalizeDimensionPlacement uses, so the ghost never shows another kind.
-    const kind = placedDimensionKind(
+    // The kind and style the click would insert here, through the helper
+    // finalizeDimensionPlacement uses, so the ghost never shows another one.
+    const { kind, linearAxis } = placedDimensionStyle(
       resolved.constraintKind, targets, sketch, featureId, cursorWorld, originLocal,
     )
 
@@ -54,6 +54,7 @@ export function DimensionPreview({
     // Build a fake PartConstraint to feed through computeConstraintRender.
     const refs = targets.map(t => parseTarget(t, featureId))
     const c: PartConstraint = { id: '__dim-preview__', kind, value }
+    if (linearAxis) c.linear_axis = linearAxis
     if (kind === 'length' || kind === 'radius' || kind === 'diameter') {
       c.target = refs[0]
     } else {

@@ -49,7 +49,7 @@ vi.mock('../Angle', () => ({
 }))
 
 import { DimensionPreview } from '../Preview'
-import { pointDistanceKindAt } from '@/utils/geometry/pointDistanceKind'
+import { pointDistanceKindAt } from '@/utils/geometry/dimensionPlacementRegion'
 import { useEditorState } from '@/hooks/useEditorState'
 
 const SKETCH = {} as Sketch
@@ -221,6 +221,37 @@ describe('DimensionPreview point_distance mode switching', () => {
     for (const c of [[7, 20], [-5, 5], [7, 5], [20, -5]] as [number, number][]) {
       expect(renderPointDistance(c).kind).toBe(pointDistanceKindAt(A, B, c))
     }
+  })
+})
+
+describe('DimensionPreview circle diameter style', () => {
+  // Centre (0, 0), radius 5: the radial render spans (-5, 0)..(5, 0); an axis
+  // diameter renders linearly, as geometryMapping does.
+  function renderCircle(cursor: [number, number]) {
+    spies.resolveDimension.mockReturnValue({ constraintKind: 'diameter' })
+    spies.dimensionTargets.mockReturnValue(['entity:S1:C1'])
+    spies.computeConstraintRender.mockImplementation((c: { linear_axis?: string }) => (c.linear_axis
+      ? { kind: 'dim_linear', dimKind: 'diameter', p1: [-5, 0], p2: [5, 0], normal: [0, 1], value: 10 }
+      : { kind: 'dim_diameter', p1: [-5, 0], p2: [5, 0], value: 10 }))
+    useEditorState.setState({
+      dimensionCursorWorld: cursor,
+    })
+    renderPreview().unmount()
+    return spies.computeConstraintRender.mock.calls.at(-1)![0] as { kind: string, linear_axis?: string }
+  }
+
+  it('above the box previews a horizontal linear diameter', () => {
+    expect(renderCircle([0, 9])).toMatchObject({ kind: 'diameter', linear_axis: 'x' })
+    expect(spies.linear).toHaveBeenCalled()
+  })
+
+  it('beside the box previews a vertical linear diameter', () => {
+    expect(renderCircle([9, 0])).toMatchObject({ kind: 'diameter', linear_axis: 'y' })
+  })
+
+  it('a corner previews the radial diameter', () => {
+    expect(renderCircle([9, 9]).linear_axis).toBeUndefined()
+    expect(spies.diameter).toHaveBeenCalled()
   })
 })
 

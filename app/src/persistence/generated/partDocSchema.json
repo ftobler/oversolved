@@ -374,6 +374,10 @@
         "axis": {
           "$ref": "#/$defs/ConstraintOperand"
         },
+        "linear_axis": {
+          "description": "A diameter drawn as a linear dimension across the circle along this\nsketch axis, chosen at placement; absent draws it radially.",
+          "$ref": "#/$defs/LinearAxis"
+        },
         "sign": {
           "description": "+1 or -1: which side a signed directional dimension measures.",
           "type": "number"
@@ -470,6 +474,14 @@
       ]
     },
     "ConstraintOperand": {},
+    "LinearAxis": {
+      "description": "The sketch axis a linear-style diameter measures along: `x` spans the\ncircle's left and right extremes, `y` its bottom and top.",
+      "type": "string",
+      "enum": [
+        "x",
+        "y"
+      ]
+    },
     "TrueLiteral": {
       "const": true
     },

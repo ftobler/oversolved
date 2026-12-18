@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 
 use doc_core::refusal::Refusal;
 
+use crate::doc::sketch_data::LinearAxis;
 use crate::load::tables::{
     is_drivable_constraint_kind, is_holdable_constraint_kind, is_point_like_entity_kind,
     resolve_vertex_ref,
@@ -78,6 +79,8 @@ pub(crate) struct ConstraintAdd<'a> {
     pub value: Option<ConstraintValue>,
     pub pos: Option<[f64; 2]>,
     pub sign: Option<f64>,
+    /// A diameter's linear drawing style; any other kind refuses it.
+    pub linear_axis: Option<LinearAxis>,
     pub id: Option<&'a str>,
     pub driven: bool,
     pub hold: bool,
@@ -92,6 +95,7 @@ impl<'a> ConstraintAdd<'a> {
             value: None,
             pos: None,
             sign: None,
+            linear_axis: None,
             id: None,
             driven: false,
             hold: false,
@@ -471,6 +475,11 @@ pub(crate) fn add_constraint(
             "add_constraint: {kind} cannot be held; only valueless geometric constraints can hold a configuration"
         )));
     }
+    if add.linear_axis.is_some() && kind != "diameter" {
+        return Err(Refusal::refused(format!(
+            "add_constraint: {kind} cannot take linear_axis; only a diameter can be drawn as a linear dimension"
+        )));
+    }
     if let Some(zero) = add
         .value
         .as_ref()
@@ -514,6 +523,22 @@ pub(crate) fn add_constraint(
         let features = features_of(doc).map_or(&[][..], Vec::as_slice);
         let targets = plan.targets.clone();
         let detail = json!({ "featureId": feature_id, "kind": kind, "targets": targets });
+        // The linear drawing spans the circle's extremes; an arc may not reach
+        // them, so only a whole circle takes it.
+        if add.linear_axis.is_some() {
+            let wire = targets
+                .first()
+                .and_then(|target| parse_target(target, feature_id).ok());
+            let target_kind = wire
+                .as_deref()
+                .and_then(|target| target.strip_prefix('$'))
+                .and_then(|id| facts.kind_of(id));
+            if target_kind != Some("circle") {
+                return Err(Refusal::refused(
+                    "add_constraint: linear_axis needs a circle; an arc's diameter is drawn radially",
+                ));
+            }
+        }
         if let Some(problem) = constraint_shape_problem(
             &facts,
             kind,
@@ -648,6 +673,12 @@ pub(crate) fn add_constraint(
             c.insert(
                 "sign".to_string(),
                 Value::from(if sign < 0.0 { -1 } else { 1 }),
+            );
+        }
+        if let Some(axis) = add.linear_axis {
+            c.insert(
+                "linear_axis".to_string(),
+                serde_json::to_value(axis).expect("a unit enum serializes"),
             );
         }
         if add.driven {

@@ -30,7 +30,7 @@ mod tests {
     use crate::doc::features::transform::*;
     use crate::doc::features::{FeatureBase, PartFeature};
     use crate::doc::plane::{PlaneDef, PlaneOrigin, PlaneRotationAxis};
-    use crate::doc::sketch_data::{PartConstraint, PartEntityDef, ProjectionCast};
+    use crate::doc::sketch_data::{LinearAxis, PartConstraint, PartEntityDef, ProjectionCast};
     use crate::doc::view::{CurvatureKind, ViewBlock};
     use crate::doc::{PartDoc, PartStyleEntry, PlaneTransform};
     use crate::kinds::*;
@@ -167,6 +167,7 @@ mod tests {
             PlaneTransform,
             PartEntityDef,
             PartConstraint,
+            LinearAxis,
             ProjectionCast,
             ViewBlock,
             PartStyleEntry,

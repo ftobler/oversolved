@@ -284,6 +284,11 @@ circle?: string, line?: string, arc?: string, point?: string, point_a?: string, 
  */
 host?: string, x?: number, y?: number, axis?: string,
 /**
+ * A diameter drawn as a linear dimension across the circle along this
+ * sketch axis, chosen at placement; absent draws it radially.
+ */
+linear_axis?: LinearAxis,
+/**
  * +1 or -1: which side a signed directional dimension measures.
  */
 sign?: number,
@@ -330,6 +335,12 @@ cast?: { [key in string]: ProjectionCast },
  * geometry is free until it does.
  */
 dormant?: true, };
+
+/**
+ * The sketch axis a linear-style diameter measures along: `x` spans the
+ * circle's left and right extremes, `y` its bottom and top.
+ */
+export type LinearAxis = "x" | "y";
 
 /**
  * A face projection's last good member geometry, keyed by the same

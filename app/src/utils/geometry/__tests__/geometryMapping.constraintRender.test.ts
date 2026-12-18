@@ -479,3 +479,28 @@ describe('computeConstraintRender (invalid origin operands stay selectable)', ()
     expect(r.entities).toEqual(['circ1'])
   })
 })
+
+describe('computeConstraintRender: a diameter with a linear axis', () => {
+  // circ1 sits at (4, 4) with radius 2.
+  const diameter = (extra: Partial<PartConstraint>): PartConstraint =>
+    ({ id: 'd1', kind: 'diameter', target: '$circ1', value: 4, ...extra })
+
+  it('axis x is a linear dimension across the left and right extremes', () => {
+    const r = computeConstraintRender(diameter({ linear_axis: 'x', pos: [0, 6] }), makeSketch()) as DimLinearRender
+    expect(r).toMatchObject({
+      kind: 'dim_linear', dimKind: 'diameter', p1: [2, 4], p2: [6, 4], normal: [0, 1],
+      value: 4, entity: 'circ1', pos: [0, 6],
+    })
+  })
+
+  it('axis y is a linear dimension across the bottom and top extremes', () => {
+    const r = computeConstraintRender(diameter({ linear_axis: 'y' }), makeSketch()) as DimLinearRender
+    expect(r).toMatchObject({
+      kind: 'dim_linear', dimKind: 'diameter', p1: [4, 2], p2: [4, 6], normal: [1, 0], entity: 'circ1',
+    })
+  })
+
+  it('no axis stays the radial diameter', () => {
+    expect(computeConstraintRender(diameter({}), makeSketch()).kind).toBe('dim_diameter')
+  })
+})

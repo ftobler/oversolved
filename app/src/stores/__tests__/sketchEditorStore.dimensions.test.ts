@@ -914,6 +914,38 @@ describe('sketchEditorStore', () => {
       setSketchCallback('getSketch', null)
     })
 
+    it('finalizeDimensionPlacement: a circle diameter takes its drawing axis from the region of the circle box', () => {
+      // Centre (0, 0), radius 5. Above the box draws a horizontal linear
+      // diameter, right of it a vertical one, a corner the radial diameter.
+      const cases: [[number, number], 'x' | 'y' | undefined][] = [
+        [[0, 9], 'x'],
+        [[9, 0], 'y'],
+        [[9, 9], undefined],
+      ]
+      setSketchCallback('getSketch', () => ({
+        C1: { center: [0, 0], radius: 5 },
+      } as never))
+      for (const [cursor, axis] of cases) {
+        const handler = vi.fn()
+        setSketchCallback('onMutation', handler)
+        useEditorState.setState({
+          activeOriginLocal: [0, 0],
+          dimensionPicks: [{ isVertex: false, target: 'entity:S1:C1', entityKind: 'circle' }],
+          dimensionCursorWorld: cursor,
+        })
+        useSketchEditorStore.getState().finalizeDimensionPlacement([0, 0])
+        const insert = handler.mock.calls[0][0] as { kind: string, value: number, linear_axis?: string, pos?: number[] }
+        expect(insert.kind).toBe('diameter')
+        expect(insert.value).toBeCloseTo(10, 9)
+        expect(insert.linear_axis).toBe(axis)
+        // The label sits where the click landed, relative to the centre in
+        // either style.
+        expect(insert.pos).toEqual(cursor)
+        useSketchUiStore.getState().pendingDialog!.onCancel?.()
+      }
+      setSketchCallback('getSketch', null)
+    })
+
     it('finalizeDimensionPlacement: the insert carries the exact measured value and an unchanged confirm writes nothing', () => {
       const handler = vi.fn()
       setSketchCallback('onMutation', handler)

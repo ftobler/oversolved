@@ -176,7 +176,7 @@ type MirrorFeatureDefKeys = Expect<Equal<
 type PartConstraintKeys = Expect<Equal<
   keyof Generated.PartConstraint,
   | 'id' | 'kind' | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
-  | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'sign' | 'pos'
+  | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'linear_axis' | 'sign' | 'pos'
   | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'supplement' | 'hold'
   | 'cast' | 'dormant'
 >>
@@ -187,7 +187,7 @@ type ProjectionCastKeys = Expect<Equal<
 type PartConstraintOptional = Expect<Equal<
   OptionalKeys<Generated.PartConstraint>,
   | 'value' | 'target' | 'a' | 'b' | 'refs' | 'circle' | 'line' | 'arc'
-  | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'sign' | 'pos'
+  | 'point' | 'point_a' | 'point_b' | 'host' | 'x' | 'y' | 'axis' | 'linear_axis' | 'sign' | 'pos'
   | 'source' | 'members' | 'excluded' | 'construction' | 'driven' | 'supplement' | 'hold'
   | 'cast' | 'dormant'
 >>

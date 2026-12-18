@@ -4369,6 +4369,10 @@
           "sign": {
             "type": "number"
           },
+          "linear_axis": {
+            "description": "A diameter drawn as a linear dimension along this sketch axis,\nspelled as the stored row spells it.",
+            "$ref": "#/$defs/LinearAxis"
+          },
           "id": {
             "type": "string"
           },
@@ -5413,6 +5417,14 @@
       "enum": [
         "start",
         "end"
+      ]
+    },
+    "LinearAxis": {
+      "description": "The sketch axis a linear-style diameter measures along: `x` spans the\ncircle's left and right extremes, `y` its bottom and top.",
+      "type": "string",
+      "enum": [
+        "x",
+        "y"
       ]
     },
     "FilletCornerPick": {

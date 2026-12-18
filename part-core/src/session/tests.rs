@@ -49,6 +49,7 @@ fn add_length(id: &str) -> PartMutation {
         value: Some(crate::mutations::ConstraintValue::Number(10.0)),
         pos: None,
         sign: None,
+        linear_axis: None,
         id: Some(id.to_string()),
         driven: None,
         hold: None,
