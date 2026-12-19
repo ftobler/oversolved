@@ -1,0 +1,49 @@
+{
+  "origin": {
+    "kind": "real_doc",
+    "ref": "feature/hole-build-speed.md",
+    "date": "2026-12-19"
+  },
+  "license": "own",
+  "severity": "hard",
+  "what": "the user's profiling example: a 60 x 40 x 30 chamfered block with a five-site through counterbore hole (3.3 mm bore, 6 x 3 counterbore) and one swallowed centre site removed by delete_face",
+  "features": {
+    "default": "ok",
+    "except": {
+      "Origin": "exception",
+      "Top": "exception",
+      "Front": "exception",
+      "Right": "exception",
+      "ZBNaee7JHHPKM_uidYh_3G9K": "fully_constrained",
+      "hlJxq_IOF60ILg8gRwkDLPVm": "fully_constrained",
+      "juJLc5kBvbw85H6b71AAuNDn": "fully_constrained",
+      "Mib-BkrwD9nZ9V9zdfw88WGD": "fully_constrained"
+    }
+  },
+  "tolerance": {
+    "rel": 0.000001,
+    "abs": 0.000001
+  },
+  "topology": "strict",
+  "measures": {
+    "bodies": 1,
+    "volume": 35622.603822172285,
+    "area": 10889.348520764344,
+    "centroid": [
+      -0.8155104566908369,
+      9.769654266561261,
+      -0.44467775977245894
+    ],
+    "bbox": [
+      -30,
+      0,
+      -20,
+      29.999999999999993,
+      30.000000000000004,
+      20
+    ],
+    "faces": 28,
+    "edges": 66
+  },
+  "snapshot": true
+}

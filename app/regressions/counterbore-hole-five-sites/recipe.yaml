@@ -1,0 +1,647 @@
+features:
+  - id: Origin
+    kind: origin
+  - id: Top
+    kind: plane
+    visible: false
+  - id: Front
+    kind: plane
+    visible: false
+  - id: Right
+    kind: plane
+    visible: false
+  - id: ZBNaee7JHHPKM_uidYh_3G9K
+    kind: sketch
+    label: sketch 1
+    plane: "@builtin_plane_top"
+    initial:
+      1x_qT9Z6_7C9vgTq:
+        - -30
+        - 20
+        - 30
+        - 20
+      aHLxJAwoc7gBH8RH:
+        - 30
+        - 20
+        - 30
+        - -20
+      pj3RYEnGn2zgL0li:
+        - 30
+        - -20
+        - -30
+        - -20
+      deJvg2RzFSqLgz05:
+        - -30
+        - -20
+        - -30
+        - 20
+      mrPo3PWNX-iO-doE:
+        - 0
+        - 0
+    entities:
+      - id: 1x_qT9Z6_7C9vgTq
+        kind: line
+      - id: aHLxJAwoc7gBH8RH
+        kind: line
+      - id: pj3RYEnGn2zgL0li
+        kind: line
+      - id: deJvg2RzFSqLgz05
+        kind: line
+      - id: mrPo3PWNX-iO-doE
+        kind: point
+    constraints:
+      - id: c_coincident_OodgtxCE
+        kind: coincident
+        a: $1x_qT9Z6_7C9vgTqend
+        b: $aHLxJAwoc7gBH8RHstart
+      - id: c_coincident_qNM0av4Q
+        kind: coincident
+        a: $aHLxJAwoc7gBH8RHend
+        b: $pj3RYEnGn2zgL0listart
+      - id: c_coincident_W-DSYHgt
+        kind: coincident
+        a: $pj3RYEnGn2zgL0liend
+        b: $deJvg2RzFSqLgz05start
+      - id: c_coincident_9bioEB7l
+        kind: coincident
+        a: $deJvg2RzFSqLgz05end
+        b: $1x_qT9Z6_7C9vgTqstart
+      - id: c_equal_length_IDdoUC-C
+        kind: equal_length
+        a: $1x_qT9Z6_7C9vgTq
+        b: $pj3RYEnGn2zgL0li
+      - id: c_equal_length_cTdHiExn
+        kind: equal_length
+        a: $aHLxJAwoc7gBH8RH
+        b: $deJvg2RzFSqLgz05
+      - id: c_horizontal_Iv10iHRE
+        kind: horizontal
+        target: $1x_qT9Z6_7C9vgTq
+      - id: c_vertical_wEsSVyZT
+        kind: vertical
+        target: $aHLxJAwoc7gBH8RH
+      - id: c_midpoint_GljkCFAM
+        kind: midpoint
+        point_a: $1x_qT9Z6_7C9vgTqstart
+        point_b: $pj3RYEnGn2zgL0listart
+        point: $mrPo3PWNX-iO-doExy
+      - id: c_coincident_kUa5SCLA
+        kind: coincident
+        a: $mrPo3PWNX-iO-doExy
+        b: "@builtin_origin"
+      - id: c_length_keCX-9Aj
+        kind: length
+        target: $1x_qT9Z6_7C9vgTq
+        value: 60
+        pos:
+          - -0.539422
+          - 2.813452
+      - id: c_length_0h82SNFV
+        kind: length
+        target: $aHLxJAwoc7gBH8RH
+        value: 40
+        pos:
+          - 2.002503
+          - 0.487499
+    edit_frame:
+      rotation:
+        - 1
+        - 0
+        - 0
+        - 0
+        - 0
+        - -1
+        - 0
+        - 1
+        - 0
+      origin:
+        - 0
+        - 0
+        - 0
+  - id: DJLCviLHWoYen_heqz06T_AM
+    kind: extrude
+    label: extrude 1
+    extrude:
+      sketch:
+        - ?2a,2a,2a,2a,9,19;@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@ZBNaee7JHHPKM_uidYh_3G9K/deJvg2RzFSqLgz05@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0lisurface:0@ZBNaee7JHHPKM_uidYh_3G9K:flatface
+      distance: 30
+      direction: normal
+      operation: new
+  - id: hlJxq_IOF60ILg8gRwkDLPVm
+    kind: sketch
+    label: sketch 2
+    plane: ?15,19,1e,2a,2a,2a,2a,7;@u|u_82a6124ed151181d@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@ZBNaee7JHHPKM_uidYh_3G9K/deJvg2RzFSqLgz05@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_yp:flatface
+    initial:
+      Zd_SOtDIgh8YTI-6:
+        - 30
+        - 20
+        - -30
+        - 20
+      FlivbRXxWW4iE0xb:
+        - -30
+        - -20
+        - 30
+        - -20
+      nL8XAVvWESPb9Ozg:
+        - -20
+        - 20
+        - 20
+        - 20
+      M2ewqcYc0zoC6mV2:
+        - 20
+        - 20
+        - 20
+        - -20
+      N6HovcB157zreXtp:
+        - 20
+        - -20
+        - -20
+        - -20
+      QgyX2tRiOYWtkb8W:
+        - -20
+        - -20
+        - -20
+        - 20
+      7nvxJrYzxPEONzGY:
+        - 30
+        - -20
+        - 30
+        - 20
+      ZIUnzi8Z1HbUdjQ-:
+        - 0
+        - -20
+      ZWZR1HDDFfek-KWZ:
+        - -30
+        - -20
+        - 30
+        - -20
+      Enxn6ezHVagKBsM7:
+        - 0
+        - 0
+    edit_frame:
+      rotation:
+        - 1
+        - 0
+        - 0
+        - 0
+        - 0
+        - -1
+        - 0
+        - 1
+        - 0
+      origin:
+        - -1.776356839400251e-15
+        - 20
+        - -6.93889390390723e-17
+    entities:
+      - id: Zd_SOtDIgh8YTI-6
+        kind: line
+      - id: FlivbRXxWW4iE0xb
+        kind: line
+      - id: nL8XAVvWESPb9Ozg
+        kind: line
+      - id: M2ewqcYc0zoC6mV2
+        kind: line
+      - id: N6HovcB157zreXtp
+        kind: line
+      - id: QgyX2tRiOYWtkb8W
+        kind: line
+      - id: 7nvxJrYzxPEONzGY
+        kind: line
+      - id: ZIUnzi8Z1HbUdjQ-
+        kind: point
+      - id: ZWZR1HDDFfek-KWZ
+        kind: line
+      - id: Enxn6ezHVagKBsM7
+        kind: point
+    constraints:
+      - id: proj_Zd_SOtDIgh8YTI-6
+        kind: projection
+        target: $Zd_SOtDIgh8YTI-6
+        source: ?15,19,1e,2a,7,7;@u|e_4b0fd13f2e380532@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@cls_yp@cls_zn:straightedge
+      - id: proj_FlivbRXxWW4iE0xb
+        kind: projection
+        target: $FlivbRXxWW4iE0xb
+        source: ?15,19,1e,2a,7,7;@u|e_316ce8ca93fcad03@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_yp@cls_zp:straightedge
+      - id: c_coincident_0JyLPUa4
+        kind: coincident
+        a: $nL8XAVvWESPb9Ozgend
+        b: $M2ewqcYc0zoC6mV2start
+      - id: c_coincident_E6veCaBw
+        kind: coincident
+        a: $M2ewqcYc0zoC6mV2end
+        b: $N6HovcB157zreXtpstart
+      - id: c_coincident_YWQvWJId
+        kind: coincident
+        a: $N6HovcB157zreXtpend
+        b: $QgyX2tRiOYWtkb8Wstart
+      - id: c_coincident_LjIhnAAm
+        kind: coincident
+        a: $QgyX2tRiOYWtkb8Wend
+        b: $nL8XAVvWESPb9Ozgstart
+      - id: c_equal_length_jKTnqlSi
+        kind: equal_length
+        a: $nL8XAVvWESPb9Ozg
+        b: $N6HovcB157zreXtp
+      - id: c_equal_length_rUN2uvWO
+        kind: equal_length
+        a: $M2ewqcYc0zoC6mV2
+        b: $QgyX2tRiOYWtkb8W
+      - id: c_horizontal_eacaJFjh
+        kind: horizontal
+        target: $nL8XAVvWESPb9Ozg
+      - id: c_vertical_HB5e6dT5
+        kind: vertical
+        target: $M2ewqcYc0zoC6mV2
+      - id: c_coincident_3wqTItQD
+        kind: coincident
+        a: $nL8XAVvWESPb9Ozgstart
+        b: $Zd_SOtDIgh8YTI-6
+      - id: c_coincident_5Axc9DNf
+        kind: coincident
+        a: $N6HovcB157zreXtpstart
+        b: $FlivbRXxWW4iE0xb
+      - id: proj_7nvxJrYzxPEONzGY
+        kind: projection
+        target: $7nvxJrYzxPEONzGY
+        source: ?15,19,1e,2a,7,7;@u|e_b4cabb5d25f6c4b7@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@cls_xp@cls_yp:straightedge
+      - id: c_line_distance_FplLIK8O
+        kind: line_distance
+        a: $M2ewqcYc0zoC6mV2
+        b: $7nvxJrYzxPEONzGY
+        value: 10
+        pos:
+          - 9.749734
+          - 12.656194
+        sign: 1
+      - id: c_coincident_hw9zTJs0
+        kind: coincident
+        a: $ZIUnzi8Z1HbUdjQ-xy
+        b: $N6HovcB157zreXtp
+      - id: c_midpoint_I1FkRlRK
+        kind: midpoint
+        line: $N6HovcB157zreXtp
+        point: $ZIUnzi8Z1HbUdjQ-xy
+      - id: proj_ZWZR1HDDFfek-KWZ
+        kind: projection
+        target: $ZWZR1HDDFfek-KWZ
+        source: ?15,19,1e,2a,7,7;@u|e_64387a86a8b6cf78@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_yn@cls_zp:straightedge
+      - id: c_coincident_hhmzqfpV
+        kind: coincident
+        a: $ZIUnzi8Z1HbUdjQ-xy
+        b: $ZWZR1HDDFfek-KWZ
+      - id: proj_Enxn6ezHVagKBsM7
+        kind: projection
+        target: $Enxn6ezHVagKBsM7
+        source: "@builtin_origin"
+      - id: c_vertical_zYU_pcYL
+        kind: vertical
+        a: $ZIUnzi8Z1HbUdjQ-xy
+        b: $Enxn6ezHVagKBsM7xy
+    frame_rule: legacy
+  - id: diRWq_sAABUmudS9kPf1nYwB
+    kind: extrude
+    label: extrude 2
+    extrude:
+      sketch:
+        - ?2a,2a,2a,2a,9,19;@hlJxq_IOF60ILg8gRwkDLPVm/FlivbRXxWW4iE0xb@hlJxq_IOF60ILg8gRwkDLPVm/M2ewqcYc0zoC6mV2@hlJxq_IOF60ILg8gRwkDLPVm/QgyX2tRiOYWtkb8W@hlJxq_IOF60ILg8gRwkDLPVm/Zd_SOtDIgh8YTI-6surface:1@hlJxq_IOF60ILg8gRwkDLPVm:flatface
+      distance: 20
+      direction: reverse
+      operation: cut
+  - id: juJLc5kBvbw85H6b71AAuNDn
+    kind: sketch
+    label: sketch 3
+    plane: ?15,19,1e,2a,7;@u|u_9d2129f298e73007@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/deJvg2RzFSqLgz05@cls_xn:flatface
+    initial:
+      WXybGACIsCzNfdw1:
+        - 5
+        - 0
+        - 5
+      TSQYS1LJltxiICEC:
+        - -15
+        - 0
+      aELSwTfcotM3mgaq:
+        - 15
+        - -20
+        - 15
+        - 20
+    edit_frame:
+      rotation:
+        - 0
+        - 1
+        - 0
+        - 0
+        - 0
+        - -1
+        - -1
+        - 0
+        - 0
+      origin:
+        - -30
+        - 15
+        - -2.775557561562892e-17
+    entities:
+      - id: WXybGACIsCzNfdw1
+        kind: circle
+      - id: TSQYS1LJltxiICEC
+        kind: point
+      - id: aELSwTfcotM3mgaq
+        kind: line
+    constraints:
+      - id: proj_TSQYS1LJltxiICEC
+        kind: projection
+        target: $TSQYS1LJltxiICEC
+        source: "@builtin_origin"
+      - id: c_horizontal_YKECUo0Y
+        kind: horizontal
+        a: $WXybGACIsCzNfdw1center
+        b: $TSQYS1LJltxiICECxy
+      - id: c_diameter_jTAN8JdA
+        kind: diameter
+        target: $WXybGACIsCzNfdw1
+        value: 10
+        pos:
+          - 5.656705
+          - -6.612036
+      - id: proj_aELSwTfcotM3mgaq
+        kind: projection
+        target: $aELSwTfcotM3mgaq
+        source: ?15,19,1e,2a,7,7;@u|e_b3f9c393821fee09@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@cls_xp@cls_yp:straightedge
+      - id: c_line_distance_aSotaeAt
+        kind: line_distance
+        a: $aELSwTfcotM3mgaq
+        b: $WXybGACIsCzNfdw1center
+        value: 10
+        pos:
+          - 0.377405
+          - -9.903856
+        sign: 1
+    frame_rule: legacy
+  - id: NQJ3zBVpsEGDsmtSCIUe_5z9
+    kind: extrude
+    label: extrude 2
+    extrude:
+      sketch:
+        - entity:juJLc5kBvbw85H6b71AAuNDn:WXybGACIsCzNfdw1
+      direction: reverse
+      termination: blind
+      operation: cut
+      distance: 25.75
+  - id: 2a-M1eulSTTJs_Ic_1c4OqZV
+    kind: chamfer
+    label: chamfer 2
+    chamfer:
+      edges:
+        - ?15,19,1e,2a,7,7,7;@u|e_a4cbf56ad385a47c@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@cls_xn@cls_yp@cls_zn:straightedge
+        - ?15,19,1e,2a,7,7,7;@u|e_0bd5b5c0f52624b8@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@cls_xp@cls_yp@cls_zn:straightedge
+        - ?15,19,1e,2a,7,7,7;@u|e_163648e941ac9bfc@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yp@cls_zp:straightedge
+        - ?15,19,1e,2a,7,7,7;@u|e_b9eb019bd643b82b@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xn@cls_yp@cls_zp:straightedge
+      distance: 7.3
+      kind: distance
+      angle: 45
+      distance2: 7.3
+      reverse: false
+  - id: Mib-BkrwD9nZ9V9zdfw88WGD
+    kind: sketch
+    label: sketch 4
+    plane: ?15,19,1e,2a,2a,2a,2a;@u|u_3a08ddebf44274a5@diRWq_sAABUmudS9kPf1nYwB@body_DJLCviLHWoYen_heqz06T_AM@hlJxq_IOF60ILg8gRwkDLPVm/FlivbRXxWW4iE0xb@hlJxq_IOF60ILg8gRwkDLPVm/M2ewqcYc0zoC6mV2@hlJxq_IOF60ILg8gRwkDLPVm/QgyX2tRiOYWtkb8W@hlJxq_IOF60ILg8gRwkDLPVm/Zd_SOtDIgh8YTI-6:flatface
+    initial:
+      mdi9FiGVzEtKNQam:
+        - -12.5
+        - -12.5
+        - 12.5
+        - -12.5
+      jQiVYsU6NLz2oWhF:
+        - 12.5
+        - -12.5
+        - 12.5
+        - 12.5
+      Yf7LGf-flOBZ9iLi:
+        - 12.5
+        - 12.5
+        - -12.5
+        - 12.5
+      YbPabT5uYx3LNe7j:
+        - -12.5
+        - 12.5
+        - -12.5
+        - -12.5
+      fGKcqmnHnskUZ7nL:
+        - 0
+        - 0
+      A1V10UTsmEB77_TQ:
+        - -12.5
+        - 12.5
+      IR7SfM_EkkkXD83D:
+        - -12.5
+        - -12.5
+      6nCw1tdTd7O6Sy6A:
+        - 12.5
+        - -12.5
+      wB-F5NTeBj6QxGJW:
+        - 12.5
+        - 12.5
+    edit_frame:
+      rotation:
+        - 1
+        - 0
+        - 0
+        - 0
+        - 0
+        - -1
+        - 0
+        - 1
+        - 0
+      origin:
+        - -1.1546319456101626e-15
+        - 10
+        - 5.227300074276779e-16
+    entities:
+      - id: mdi9FiGVzEtKNQam
+        kind: line
+        construction: true
+      - id: jQiVYsU6NLz2oWhF
+        kind: line
+        construction: true
+      - id: Yf7LGf-flOBZ9iLi
+        kind: line
+        construction: true
+      - id: YbPabT5uYx3LNe7j
+        kind: line
+        construction: true
+      - id: fGKcqmnHnskUZ7nL
+        kind: point
+      - id: A1V10UTsmEB77_TQ
+        kind: point
+      - id: IR7SfM_EkkkXD83D
+        kind: point
+      - id: 6nCw1tdTd7O6Sy6A
+        kind: point
+      - id: wB-F5NTeBj6QxGJW
+        kind: point
+    constraints:
+      - id: c_coincident_UUG0f9F5
+        kind: coincident
+        a: $mdi9FiGVzEtKNQamend
+        b: $jQiVYsU6NLz2oWhFstart
+      - id: c_coincident_BZ9YEZT9
+        kind: coincident
+        a: $jQiVYsU6NLz2oWhFend
+        b: $Yf7LGf-flOBZ9iListart
+      - id: c_coincident_NymhtxeZ
+        kind: coincident
+        a: $Yf7LGf-flOBZ9iLiend
+        b: $YbPabT5uYx3LNe7jstart
+      - id: c_coincident_Je3IxxSW
+        kind: coincident
+        a: $YbPabT5uYx3LNe7jend
+        b: $mdi9FiGVzEtKNQamstart
+      - id: c_equal_length_-tHroKOS
+        kind: equal_length
+        a: $mdi9FiGVzEtKNQam
+        b: $Yf7LGf-flOBZ9iLi
+      - id: c_equal_length_MJeNpXBh
+        kind: equal_length
+        a: $jQiVYsU6NLz2oWhF
+        b: $YbPabT5uYx3LNe7j
+      - id: c_horizontal_NJgjnENc
+        kind: horizontal
+        target: $mdi9FiGVzEtKNQam
+      - id: c_vertical_VxpOprKy
+        kind: vertical
+        target: $jQiVYsU6NLz2oWhF
+      - id: c_midpoint_xCpzWCwd
+        kind: midpoint
+        point_a: $mdi9FiGVzEtKNQamstart
+        point_b: $Yf7LGf-flOBZ9iListart
+        point: $fGKcqmnHnskUZ7nLxy
+      - id: c_coincident_PhC4H8eq
+        kind: coincident
+        a: $fGKcqmnHnskUZ7nLxy
+        b: "@builtin_origin"
+      - id: c_equal_length_MewvBpI6
+        kind: equal_length
+        a: $Yf7LGf-flOBZ9iLi
+        b: $YbPabT5uYx3LNe7j
+      - id: c_length_SMOFF1uY
+        kind: length
+        target: $Yf7LGf-flOBZ9iLi
+        value: 25
+        pos:
+          - -0.062008
+          - 13.574914
+      - id: c_coincident_rqevwanc
+        kind: coincident
+        a: $A1V10UTsmEB77_TQxy
+        b: $YbPabT5uYx3LNe7jstart
+      - id: c_coincident_xdv4qQIr
+        kind: coincident
+        a: $IR7SfM_EkkkXD83Dxy
+        b: $YbPabT5uYx3LNe7jend
+      - id: c_coincident_DjcOTMul
+        kind: coincident
+        a: $6nCw1tdTd7O6Sy6Axy
+        b: $jQiVYsU6NLz2oWhFstart
+      - id: c_coincident_HhEEFRmL
+        kind: coincident
+        a: $wB-F5NTeBj6QxGJWxy
+        b: $Yf7LGf-flOBZ9iListart
+    frame_rule: legacy
+  - id: 8ydcnV9orlQx9yqSAYjpv0lf
+    kind: hole
+    label: hole 2
+    hole:
+      sketch:
+        - "@Mib-BkrwD9nZ9V9zdfw88WGD"
+      diameter: 3.3
+      depth_mode: through_all
+      depth: 20
+      direction: reverse
+      style: counterbore
+      cb_diameter: 6
+      cb_depth: 3
+  - id: Ea9pw1o18jB3186j-2-0bIAM
+    kind: delete_face
+    label: delete_face 2
+    delete_face:
+      faces:
+        - ?15,19,1e,2a,7;@u|u_579d2dd69a2e1309@8ydcnV9orlQx9yqSAYjpv0lf@body_DJLCviLHWoYen_heqz06T_AM@Mib-BkrwD9nZ9V9zdfw88WGD/fGKcqmnHnskUZ7nL@cls_yn:cylinderface
+        - ?15,19,1e,2a,7;@u|u_4141a1e2140909cd@8ydcnV9orlQx9yqSAYjpv0lf@body_DJLCviLHWoYen_heqz06T_AM@Mib-BkrwD9nZ9V9zdfw88WGD/fGKcqmnHnskUZ7nL@cls_yn:flatface
+        - ?15,19,1e,2a;@u|u_e87595b617934cb9@8ydcnV9orlQx9yqSAYjpv0lf@body_DJLCviLHWoYen_heqz06T_AM@Mib-BkrwD9nZ9V9zdfw88WGD/fGKcqmnHnskUZ7nL:cylinderface
+  - id: in2fLFbsbCrMXIORa2MqLtRW
+    kind: mirror
+    label: mirror 2
+    mirror:
+      subject: feature
+      body: ""
+      plane: "@builtin_plane_right"
+      target_body: ?15,19,1e,2a,2a,2a,2a;@u|u_3a08ddebf44274a5@diRWq_sAABUmudS9kPf1nYwB@body_DJLCviLHWoYen_heqz06T_AM@hlJxq_IOF60ILg8gRwkDLPVm/FlivbRXxWW4iE0xb@hlJxq_IOF60ILg8gRwkDLPVm/M2ewqcYc0zoC6mV2@hlJxq_IOF60ILg8gRwkDLPVm/QgyX2tRiOYWtkb8W@hlJxq_IOF60ILg8gRwkDLPVm/Zd_SOtDIgh8YTI-6:flatface
+      source_features:
+        - "@NQJ3zBVpsEGDsmtSCIUe_5z9"
+  - id: xnRkkxQdbN1TlmYMau0BSnt6
+    kind: split
+    label: split 2
+    split:
+      bodies:
+        - ?15,19,1e,2a,2a,2a,2a,7,7;@u|u_a270de8a184bf5d0@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@ZBNaee7JHHPKM_uidYh_3G9K/deJvg2RzFSqLgz05@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yp:flatface
+      plane: ?15,19,1e,2a,2a,2a,2a;@u|u_3a08ddebf44274a5@diRWq_sAABUmudS9kPf1nYwB@body_DJLCviLHWoYen_heqz06T_AM@hlJxq_IOF60ILg8gRwkDLPVm/FlivbRXxWW4iE0xb@hlJxq_IOF60ILg8gRwkDLPVm/M2ewqcYc0zoC6mV2@hlJxq_IOF60ILg8gRwkDLPVm/QgyX2tRiOYWtkb8W@hlJxq_IOF60ILg8gRwkDLPVm/Zd_SOtDIgh8YTI-6:flatface
+      keep: both
+  - id: lwquu-gLffh8-ezgVai6xLvh
+    kind: boolean
+    label: boolean 4
+    boolean:
+      operation: union
+      target: ?15,19,1e,2a,7;@u|u_24f3a001dd318925@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_zp:flatface
+      tools:
+        - ?15,19,20,2a,7;@u|u_55acd360f075b26d@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM_1@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_zp:flatface
+        - ?15,19,20,2a,7;@u|u_6110042f4bed2f90@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM_2@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_zp:flatface
+      keep_tools: false
+  - id: wDhlr7QpzwXw8EmKkziUYOBt
+    kind: plane
+    label: plane 1
+    definition:
+      mode: mid_plane
+      plane: ?15,19,1e,2a,7;@u|u_1f4ab3b94bc784a5@diRWq_sAABUmudS9kPf1nYwB@body_DJLCviLHWoYen_heqz06T_AM@hlJxq_IOF60ILg8gRwkDLPVm/M2ewqcYc0zoC6mV2@cls_xp:flatface
+      plane2: ?15,19,1e,2a,7;@u|u_dc8afe372c43b45a@diRWq_sAABUmudS9kPf1nYwB@body_DJLCviLHWoYen_heqz06T_AM@hlJxq_IOF60ILg8gRwkDLPVm/QgyX2tRiOYWtkb8W@cls_xn:flatface
+      rotation: 0
+    visible: false
+    frame_rule: legacy
+  - id: PaU33eOF3XvC6TgN00zneCG3
+    kind: split
+    label: split 2
+    split:
+      bodies:
+        - ?15,19,1e,2a,7;@u|u_24f3a001dd318925@lwquu-gLffh8-ezgVai6xLvh@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_zp:flatface
+      plane: "@wDhlr7QpzwXw8EmKkziUYOBt"
+      keep: above
+  - id: JrHkdqYD1275QqJcDiv5eg7j
+    kind: mirror
+    label: mirror 2
+    mirror:
+      subject: body
+      body: ?15,19,1e,2a,2a,2a,2a;@u|u_3a08ddebf44274a5@diRWq_sAABUmudS9kPf1nYwB@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@ZBNaee7JHHPKM_uidYh_3G9K/deJvg2RzFSqLgz05@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li:flatface
+      plane: ?15,19,1e,2a,2a,2a,2a,7,7;@u|u_7fa46968cd043699@PaU33eOF3XvC6TgN00zneCG3@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@ZBNaee7JHHPKM_uidYh_3G9K/aHLxJAwoc7gBH8RH@ZBNaee7JHHPKM_uidYh_3G9K/deJvg2RzFSqLgz05@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yn:flatface
+      keep_original: true
+      merge: true
+  - id: 72crhfE00zLNtJQ3zKbtp4JN
+    kind: move_face
+    label: move_face 2
+    move_face:
+      faces:
+        - ?15,19,1e,2a,7,7,7;@u|u_0cca85540cd709e1@JrHkdqYD1275QqJcDiv5eg7j@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yp@cls_zp:flatface
+      distance: -6.79
+part_style:
+  body_DJLCviLHWoYen_heqz06T_AM:
+    name: part 1
+    color: "#6AB59B"
+    created_by: DJLCviLHWoYen_heqz06T_AM
+  body_DJLCviLHWoYen_heqz06T_AM_1:
+    name: part 2
+    color: "#A8D5FF"
+    created_by: DJLCviLHWoYen_heqz06T_AM
+  body_DJLCviLHWoYen_heqz06T_AM_2:
+    name: part 3
+    color: "#B8E8C8"
+    created_by: DJLCviLHWoYen_heqz06T_AM
+    visible: true
+version: 12

@@ -66,6 +66,7 @@ import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import type { PlaneLike } from './shared/planes'
 import { NeedsPickError, swallowUnlessTrap } from '../errors'
 import { noProgress } from '../occ/defaultArgs'
+import { timePhase } from '../occ/phaseTimer'
 import { OCC_CONFUSION, TOL_LENGTH_SLACK, TOL_VOLUME_DEGENERATE } from '../solverConstants'
 
 type Dict = Record<string, unknown>
@@ -441,40 +442,42 @@ function buildCutter(
   coneHeight: number,
   tipHeight: number,
 ): Cutter {
-  const bore = makeCylinderWithFaces(oc, scope, start, boreAxis, radius, boreLength)
-  let cutter: Cutter = { shape: bore.shape, roles: cylinderRoles(bore.faces, 'bore', 'floor') }
-  if (tipHeight > 0) {
-    // The cone's base is the bore's end disc, so the fuse drops both and the
-    // flat floor gives way to the point.
-    const tip = makeCone(oc, scope, backAlong(start, boreAxis, -boreLength), boreAxis, radius, 0, tipHeight)
-    const lateral = coneLateral(oc, scope, tip)
-    const roles = new SubShapeMap<HoleFaceRole>()
-    if (lateral !== null) roles.set(lateral, 'tip')
-    cutter = fuseCutter(oc, scope, cutter, { shape: tip, roles })
-  }
-  // The widened mouth is measured from the entry FACE, which is airGap below
-  // the sketch plane; the overhang carries it back past the plane.
-  const reach = overhang + airGap
-  if (style === 'counterbore') {
-    const stepStart = backAlong(mouth, mouthAxis, overhang)
-    const step = makeCylinderWithFaces(oc, scope, stepStart, mouthAxis, cbRadius, reach + cbDepth)
-    cutter = fuseCutter(oc, scope, cutter, {
-      shape: step.shape,
-      roles: cylinderRoles(step.faces, 'step_wall', 'step_floor'),
-    })
-  } else if (style === 'countersink') {
-    // The cone widens away from the material, so reaching back to the face
-    // means starting further back at a correspondingly wider r1: the slope is
-    // fixed by the distance the cone covers between the two radii.
-    const slope = (cbRadius - radius) / coneHeight
-    const coneStart = backAlong(mouth, mouthAxis, overhang)
-    const cone = makeCone(oc, scope, coneStart, mouthAxis, cbRadius + reach * slope, radius, coneHeight + reach)
-    const lateral = coneLateral(oc, scope, cone)
-    const roles = new SubShapeMap<HoleFaceRole>()
-    if (lateral !== null) roles.set(lateral, 'sink')
-    cutter = fuseCutter(oc, scope, cutter, { shape: cone, roles })
-  }
-  return { shape: scope.track(cutter.shape), roles: cutter.roles }
+  return timePhase('hole.cutter', () => {
+    const bore = makeCylinderWithFaces(oc, scope, start, boreAxis, radius, boreLength)
+    let cutter: Cutter = { shape: bore.shape, roles: cylinderRoles(bore.faces, 'bore', 'floor') }
+    if (tipHeight > 0) {
+      // The cone's base is the bore's end disc, so the fuse drops both and the
+      // flat floor gives way to the point.
+      const tip = makeCone(oc, scope, backAlong(start, boreAxis, -boreLength), boreAxis, radius, 0, tipHeight)
+      const lateral = coneLateral(oc, scope, tip)
+      const roles = new SubShapeMap<HoleFaceRole>()
+      if (lateral !== null) roles.set(lateral, 'tip')
+      cutter = fuseCutter(oc, scope, cutter, { shape: tip, roles })
+    }
+    // The widened mouth is measured from the entry FACE, which is airGap below
+    // the sketch plane; the overhang carries it back past the plane.
+    const reach = overhang + airGap
+    if (style === 'counterbore') {
+      const stepStart = backAlong(mouth, mouthAxis, overhang)
+      const step = makeCylinderWithFaces(oc, scope, stepStart, mouthAxis, cbRadius, reach + cbDepth)
+      cutter = fuseCutter(oc, scope, cutter, {
+        shape: step.shape,
+        roles: cylinderRoles(step.faces, 'step_wall', 'step_floor'),
+      })
+    } else if (style === 'countersink') {
+      // The cone widens away from the material, so reaching back to the face
+      // means starting further back at a correspondingly wider r1: the slope is
+      // fixed by the distance the cone covers between the two radii.
+      const slope = (cbRadius - radius) / coneHeight
+      const coneStart = backAlong(mouth, mouthAxis, overhang)
+      const cone = makeCone(oc, scope, coneStart, mouthAxis, cbRadius + reach * slope, radius, coneHeight + reach)
+      const lateral = coneLateral(oc, scope, cone)
+      const roles = new SubShapeMap<HoleFaceRole>()
+      if (lateral !== null) roles.set(lateral, 'sink')
+      cutter = fuseCutter(oc, scope, cutter, { shape: cone, roles })
+    }
+    return { shape: scope.track(cutter.shape), roles: cutter.roles }
+  })
 }
 
 /** `point` moved `distance` back along `axis` (toward the air side). */
@@ -629,35 +632,37 @@ function cutterReaches(
  *  untouched. A failed probe is not evidence of disjointness (mirror partOps),
  *  so the cut proceeds and surfaces its own failure. */
 function intersects(oc: OccModule, shape: OccShape, tool: OccShape): boolean {
-  const probe = new DisposeScope()
-  try {
-    const algo = probe.track(new oc.BRepAlgoAPI_Common_1())
-    const args = probe.track(new oc.TopTools_ListOfShape_1())
-    args.Append_1(shape)
-    const tools = probe.track(new oc.TopTools_ListOfShape_1())
-    tools.Append_1(tool)
-    algo.SetArguments(args)
-    algo.SetTools(tools)
-    algo.SetToFillHistory(false)
-    algo.Build(noProgress(oc))
-    if (!algo.IsDone()) return true
-    const inter = algo.Shape()
-    probe.track(inter)
-    // Budget relative to the tool's own volume: a real hit is a piece of the
-    // tool, and OCC integrates it with error that scales with the shape, so a
-    // 1000x copy of the same probe clears the same fraction of itself. A tool
-    // that integrates to zero mass clears only a floored budget: the bare
-    // fraction would read 0 >= 0 as a hit for a degenerate probe, and a failed
-    // Common already reads as a hit elsewhere.
-    const toolVolume = Math.abs(volumeOf(oc, probe, tool))
-    const floor = TOL_VOLUME_DEGENERATE * TOL_VOLUME_DEGENERATE  // breaks the 0 >= 0 tie only
-    return volumeOf(oc, probe, inter) >= Math.max(TOL_VOLUME_DEGENERATE * toolVolume, floor)
-  } catch (e) {
-    swallowUnlessTrap(e)
-    return true
-  } finally {
-    probe.dispose()
-  }
+  return timePhase('hole.probe', () => {
+    const probe = new DisposeScope()
+    try {
+      const algo = probe.track(new oc.BRepAlgoAPI_Common_1())
+      const args = probe.track(new oc.TopTools_ListOfShape_1())
+      args.Append_1(shape)
+      const tools = probe.track(new oc.TopTools_ListOfShape_1())
+      tools.Append_1(tool)
+      algo.SetArguments(args)
+      algo.SetTools(tools)
+      algo.SetToFillHistory(false)
+      algo.Build(noProgress(oc))
+      if (!algo.IsDone()) return true
+      const inter = algo.Shape()
+      probe.track(inter)
+      // Budget relative to the tool's own volume: a real hit is a piece of the
+      // tool, and OCC integrates it with error that scales with the shape, so a
+      // 1000x copy of the same probe clears the same fraction of itself. A tool
+      // that integrates to zero mass clears only a floored budget: the bare
+      // fraction would read 0 >= 0 as a hit for a degenerate probe, and a failed
+      // Common already reads as a hit elsewhere.
+      const toolVolume = Math.abs(volumeOf(oc, probe, tool))
+      const floor = TOL_VOLUME_DEGENERATE * TOL_VOLUME_DEGENERATE  // breaks the 0 >= 0 tie only
+      return volumeOf(oc, probe, inter) >= Math.max(TOL_VOLUME_DEGENERATE * toolVolume, floor)
+    } catch (e) {
+      swallowUnlessTrap(e)
+      return true
+    } finally {
+      probe.dispose()
+    }
+  })
 }
 
 /**
@@ -1368,9 +1373,9 @@ export function solveHole(
       continue
     }
     names ??= readPartNames(oc, scope, currentShape, targetPart)
-    const res = booleanWithDiff(oc, scope, currentShape, cyl, 'cut', {
+    const res = timePhase('hole.cut', () => booleanWithDiff(oc, scope, currentShape, cyl, 'cut', {
       unifyFaces: !targetPart.imported, precision: targetPart.precision ?? null,
-    })
+    }))
     // A drilled face keeps its own name, and the cutter's faces carry theirs from
     // the drill site onto the bore and floor they leave behind. The cutter is
     // dropped after the cut and reaches this one body, so nothing else holds its

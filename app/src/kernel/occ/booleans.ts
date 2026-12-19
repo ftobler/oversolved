@@ -37,6 +37,7 @@ import { OCC_CONFUSION } from '../solverConstants'
 import { mergeTolerance, type KernelPrecision, type MergeTolerance } from '../precision'
 import { markFeatureProgress } from '../featureProgress'
 import { noProgress } from './defaultArgs'
+import { timePhase } from './phaseTimer'
 
 // The clean lives in the cleanup layer now; the boolean, prism and test paths
 // keep importing it from here.
@@ -93,17 +94,19 @@ function buildCommon(
   target: OccShape,
   tool: OccShape,
 ): OccShape | null {
-  const algo = scope.track(new oc.BRepAlgoAPI_Common_1())
-  const args = scope.track(new oc.TopTools_ListOfShape_1())
-  args.Append_1(target)
-  const tools = scope.track(new oc.TopTools_ListOfShape_1())
-  tools.Append_1(tool)
-  algo.SetArguments(args)
-  algo.SetTools(tools)
-  algo.SetToFillHistory(false)
-  algo.Build(noProgress(oc))
-  if (!algo.IsDone()) return null
-  return scope.track(algo.Shape())
+  return timePhase('boolean.common', () => {
+    const algo = scope.track(new oc.BRepAlgoAPI_Common_1())
+    const args = scope.track(new oc.TopTools_ListOfShape_1())
+    args.Append_1(target)
+    const tools = scope.track(new oc.TopTools_ListOfShape_1())
+    tools.Append_1(tool)
+    algo.SetArguments(args)
+    algo.SetTools(tools)
+    algo.SetToFillHistory(false)
+    algo.Build(noProgress(oc))
+    if (!algo.IsDone()) return null
+    return scope.track(algo.Shape())
+  })
 }
 
 /**
@@ -279,7 +282,7 @@ export function booleanWithHistoryMany(
   algo.SetArguments(args)
   algo.SetTools(tools)
   algo.SetToFillHistory(true)
-  algo.Build(noProgress(oc))
+  timePhase('boolean.run', () => algo.Build(noProgress(oc)))
   if (!algo.IsDone()) throw new Error(`boolean ${op} did not complete`)
 
   // Track the result until it is handed to the caller: on any throw during
@@ -782,7 +785,7 @@ export function booleanResultProblem(
       }
       return null
     }
-    let { vr, vt, vsum, vmax, vtools } = measureWith(volumeOfDefault)
+    let { vr, vt, vsum, vmax, vtools } = timePhase('sound.read.default', () => measureWith(volumeOfDefault))
     const firstProblem = finiteProblem(vr, vt, vsum)
     if (firstProblem !== null) return firstProblem
     const tolFor = (targetVolume: number, toolSum: number) =>
@@ -841,7 +844,7 @@ export function booleanResultProblem(
         ? Math.min(Math.abs(vr - bound), Math.abs(vr - (vt + vsum)))
         : Math.abs(vr - bound)
     if (!freeform && margin <= 10 * tol) {
-      ({ vr, vt, vsum, vmax, vtools } = measureWith(volumeOf))
+      ({ vr, vt, vsum, vmax, vtools } = timePhase('sound.read.adaptive', () => measureWith(volumeOf)))
       const retryProblem = finiteProblem(vr, vt, vsum)
       if (retryProblem !== null) return retryProblem
     }
