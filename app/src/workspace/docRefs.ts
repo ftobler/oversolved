@@ -25,21 +25,25 @@ export interface SpecRefs {
   files: string[]
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+// A parsed document spec at the YAML boundary is untyped JSON; one alias keeps
+// the loose read in a single place.
+type DocumentSpec = Record<string, unknown>
+
+function isRecord(value: unknown): value is DocumentSpec {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function featuresOf(spec: Record<string, unknown>): Record<string, unknown>[] {
+function featuresOf(spec: DocumentSpec): DocumentSpec[] {
   const features = spec.features
   if (!Array.isArray(features)) return []
   return features.filter(isRecord)
 }
 
 function parentOf(
-  feature: Record<string, unknown>,
+  feature: DocumentSpec,
   path: readonly string[],
-): Record<string, unknown> | undefined {
-  let cursor: Record<string, unknown> = feature
+): DocumentSpec | undefined {
+  let cursor: DocumentSpec = feature
   for (const segment of path.slice(0, -1)) {
     const next = cursor[segment]
     if (!isRecord(next)) return undefined
@@ -50,7 +54,7 @@ function parentOf(
 
 // Every entry id the spec references, split by whether it names a document or
 // a file entry, sorted and deduped.
-export function refsInSpec(spec: Record<string, unknown>): SpecRefs {
+export function refsInSpec(spec: DocumentSpec): SpecRefs {
   const documents = new Set<string>()
   const files = new Set<string>()
   for (const feature of featuresOf(spec)) {
@@ -71,7 +75,7 @@ export function refsInSpec(spec: Record<string, unknown>): SpecRefs {
 // the map is left as written. Returns true when a field changed, so a caller
 // can keep the original text when nothing did.
 export function rewriteRefs(
-  spec: Record<string, unknown>,
+  spec: DocumentSpec,
   idMap: ReadonlyMap<string, string>,
 ): boolean {
   let changed = false
