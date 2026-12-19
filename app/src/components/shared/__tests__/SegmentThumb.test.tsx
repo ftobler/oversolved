@@ -4,7 +4,7 @@
 // stylesheet, so segment offsets are stubbed on the prototype and the CSS is
 // read from the sheet.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { readFileSync } from 'node:fs'
@@ -29,12 +29,13 @@ type BoxProperty = keyof typeof BOX_KEYS
 interface TrackHarnessProps {
   activeIndex: number
   selector?: string
+  resetKey?: string
   children?: ReactNode
 }
 
-function TrackHarness({ activeIndex, selector, children }: TrackHarnessProps) {
+function TrackHarness({ activeIndex, selector, resetKey, children }: TrackHarnessProps) {
   const trackRef = useRef<HTMLDivElement>(null)
-  useSegmentThumb(trackRef, activeIndex, selector)
+  useSegmentThumb(trackRef, activeIndex, selector, resetKey)
   return (
     <div ref={trackRef} data-testid="track" className="segment-track">
       <SegmentThumb />
@@ -43,6 +44,7 @@ function TrackHarness({ activeIndex, selector, children }: TrackHarnessProps) {
           key={i}
           type="button"
           role="tab"
+          className="segment-item"
           data-left={box.left}
           data-top={box.top}
           data-width={box.width}
@@ -141,12 +143,47 @@ describe('SegmentThumb', () => {
     expect(frames.size).toBe(0)
   })
 
-  it('hides the thumb when no segment is chosen', () => {
+  it('hides the thumb when no segment is chosen and places the first choice without a transition', () => {
     const { rerender } = render(<TrackHarness activeIndex={-1} />)
-    expect(trackStyle().track.dataset.thumbVisible).toBe('false')
+    const { track } = trackStyle()
+    expect(track.dataset.thumbVisible).toBe('false')
+    expect(track.hasAttribute('data-thumb-ready')).toBe(false)
+    expect(frames.size).toBe(0)
 
     rerender(<TrackHarness activeIndex={2} />)
-    expect(trackStyle().track.dataset.thumbVisible).toBe('true')
+    expect(track.dataset.thumbVisible).toBe('true')
+    expect(track.hasAttribute('data-thumb-ready')).toBe(false)
+    expect(trackStyle()).toMatchObject({ x: '0px', y: '28px', w: '50px', h: '28px' })
+    expect(frames.size).toBe(1)
+
+    act(() => flushFrames())
+    expect(track.dataset.thumbReady).toBe('true')
+
+    rerender(<TrackHarness activeIndex={-1} />)
+    expect(track.hasAttribute('data-thumb-ready')).toBe(false)
+    rerender(<TrackHarness activeIndex={1} />)
+    expect(track.hasAttribute('data-thumb-ready')).toBe(false)
+    act(() => flushFrames())
+    expect(track.dataset.thumbReady).toBe('true')
+  })
+
+  it('snaps without a transition when a reused track changes logical control', () => {
+    const { rerender } = render(<TrackHarness activeIndex={0} resetKey="f1" />)
+    act(() => flushFrames())
+    const { track } = trackStyle()
+    expect(track.dataset.thumbReady).toBe('true')
+
+    rerender(<TrackHarness activeIndex={1} resetKey="f2" />)
+    expect(track.hasAttribute('data-thumb-ready')).toBe(false)
+    expect(trackStyle().x).toBe('40px')
+    expect(frames.size).toBe(1)
+    act(() => flushFrames())
+    expect(track.dataset.thumbReady).toBe('true')
+
+    rerender(<TrackHarness activeIndex={2} resetKey="f2" />)
+    expect(track.dataset.thumbReady).toBe('true')
+    expect(trackStyle().y).toBe('28px')
+    expect(frames.size).toBe(0)
   })
 
   it('stays aria-hidden and leaves the tab and radio roles unchanged', () => {
@@ -193,26 +230,48 @@ describe('SegmentThumb', () => {
     expect(trackStyle()).toMatchObject({ x: '40px', y: '0px', w: '30px', h: '28px' })
   })
 
-  it('dims the thumb when the chosen segment is disabled', () => {
-    const { rerender } = render(
+  it('dims the thumb when the selected segment toggles disabled without an index change', async () => {
+    const track = (disabled: boolean) => (
       <TrackHarness activeIndex={0}>
-        <button type="button" disabled data-left="0" data-width="30" data-height="28">One</button>
-        <button type="button" data-left="30" data-width="30" data-height="28">Two</button>
-      </TrackHarness>,
+        <button type="button" className="segment-item" disabled={disabled} data-left="0" data-width="30" data-height="28">
+          One
+        </button>
+        <button type="button" className="segment-item" data-left="30" data-width="30" data-height="28">
+          Two
+        </button>
+      </TrackHarness>
     )
-    expect(trackStyle().track.dataset.thumbDisabled).toBe('true')
+    const { rerender } = render(track(false))
+    expect(trackStyle().track.dataset.thumbDisabled).toBe('false')
 
-    rerender(
+    rerender(track(true))
+    await waitFor(() => expect(trackStyle().track.dataset.thumbDisabled).toBe('true'))
+
+    rerender(track(false))
+    await waitFor(() => expect(trackStyle().track.dataset.thumbDisabled).toBe('false'))
+  })
+
+  it('follows a disabled radio inside the chosen label without an index change', async () => {
+    const track = (disabled: boolean) => (
       <TrackHarness activeIndex={0}>
-        <label data-left="0" data-width="30" data-height="28">
-          <input type="radio" name="choice" disabled />
+        <label className="segment-item" data-left="0" data-width="30" data-height="28">
+          <input type="radio" name="choice" disabled={disabled} />
+          <span>One</span>
         </label>
-        <label data-left="30" data-width="30" data-height="28">
+        <label className="segment-item" data-left="30" data-width="30" data-height="28">
           <input type="radio" name="choice" />
+          <span>Two</span>
         </label>
-      </TrackHarness>,
+      </TrackHarness>
     )
-    expect(trackStyle().track.dataset.thumbDisabled).toBe('true')
+    const { rerender } = render(track(false))
+    expect(trackStyle().track.dataset.thumbDisabled).toBe('false')
+
+    rerender(track(true))
+    await waitFor(() => expect(trackStyle().track.dataset.thumbDisabled).toBe('true'))
+
+    rerender(track(false))
+    await waitFor(() => expect(trackStyle().track.dataset.thumbDisabled).toBe('false'))
   })
 
   it('re-measures from the track observer when the layout changes', () => {
@@ -259,9 +318,10 @@ describe('SegmentThumb CSS', () => {
   })
 
   it('keeps segments above the thumb and fades their label colour in 0.2s', () => {
-    const segment = rule('.segment-track > :not(.segment-thumb)')
+    const segment = rule('.segment-track > .segment-item')
     expect(segment).toMatch(/position:\s*relative/)
     expect(segment).toMatch(/transition:\s*color 0\.2s ease/)
+    expect(CSS).not.toContain(':not(.segment-thumb)')
   })
 
   it('only turns the slide transition on after the ready attribute', () => {
@@ -281,6 +341,6 @@ describe('SegmentThumb CSS', () => {
     const reduced = CSS.slice(start)
     expect(reduced).toMatch(/transition:\s*none/)
     expect(reduced).toContain(".segment-track[data-thumb-ready='true'] > .segment-thumb")
-    expect(reduced).toContain('.segment-track > :not(.segment-thumb)')
+    expect(reduced).toContain('.segment-track > .segment-item')
   })
 })

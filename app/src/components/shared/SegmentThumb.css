@@ -19,7 +19,7 @@
   pointer-events: none;
 }
 
-.segment-track > :not(.segment-thumb) {
+.segment-track > .segment-item {
   position: relative;
   transition: color 0.2s ease;
 }
@@ -44,7 +44,7 @@
 @media (prefers-reduced-motion: reduce) {
   .segment-track[data-thumb-ready='true'] > .segment-thumb,
   .segment-track > .segment-thumb,
-  .segment-track > :not(.segment-thumb) {
+  .segment-track > .segment-item {
     transition: none;
   }
 }

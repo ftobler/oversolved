@@ -146,7 +146,7 @@ function FormatTabs({
           ref={element => { tabRefs.current[index] = element }}
           type="button"
           role="tab"
-          className="export-dialog-tab"
+          className="segment-item export-dialog-tab"
           aria-label={FORMAT_LABEL[option]}
           aria-selected={format === option}
           aria-controls={tabPanelId}
@@ -190,7 +190,7 @@ function SegmentedChoices<T extends string>({
     <div ref={trackRef} className="segment-track export-dialog-choices">
       <SegmentThumb />
       {options.map(option => (
-        <label className="export-dialog-choice" key={option.value}>
+        <label className="segment-item export-dialog-choice" key={option.value}>
           <input
             type="radio"
             name={name}

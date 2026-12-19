@@ -27,7 +27,7 @@ export function TabsField({
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([])
   const trackRef = useRef<HTMLDivElement>(null)
   const activeIndex = options.findIndex((o) => o.value === shown)
-  useSegmentThumb(trackRef, activeIndex)
+  useSegmentThumb(trackRef, activeIndex, undefined, fid)
 
   if (prevShown !== shown) {
     setPrevShown(shown)
@@ -72,7 +72,7 @@ export function TabsField({
             aria-pressed={valueRow ? active : undefined}
             tabIndex={i === focusIndex ? 0 : -1}
             title={o.label}
-            className={`feature-field-tab${active ? ' active' : ''}`}
+            className={`segment-item feature-field-tab${active ? ' active' : ''}`}
             ref={(el) => { buttonsRef.current[i] = el }}
             onClick={(e) => {
               e.stopPropagation()

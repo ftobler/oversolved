@@ -308,5 +308,7 @@ describe('SectionPanel plane track', () => {
     expect(track.firstElementChild).toBe(thumbs[0])
     expect(thumbs[0]).toHaveAttribute('aria-hidden', 'true')
     expect(track.querySelectorAll('.feature-field-tab')).toHaveLength(3)
+    expect(screen.getByRole('button', { name: 'Front' })).toHaveClass('segment-item')
+    expect(screen.getByRole('button', { name: 'Pick' })).not.toHaveClass('segment-item')
   })
 })

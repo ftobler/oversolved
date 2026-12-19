@@ -118,7 +118,8 @@ function SelectRow({ label, value, options, onChange }: {
 // The segmented look comes from the part editor's TabsField; it builds a part
 // feature mutation, so the adapter reads back the chosen value and lets the
 // drawing card issue its own drawing-session mutation.
-function SegmentedRow({ label, value, options, onChange }: {
+function SegmentedRow({ featureId, label, value, options, onChange }: {
+  featureId: string
   label: string
   value: string
   options: readonly SelectMenuOption[]
@@ -138,7 +139,7 @@ function SegmentedRow({ label, value, options, onChange }: {
       field={field}
       value={value}
       data={{}}
-      fid={key}
+      fid={featureId}
       mutationType="drawing_field"
       onMutation={(mutation) => {
         if ('value' in mutation && typeof mutation.value === 'string') onChange(mutation.value)
@@ -364,6 +365,7 @@ export function DrawingEditPanel({
           </>
         )}
         <SegmentedRow
+          featureId={feature.id}
           label="Orientation"
           value={sheet.orientation}
           options={ORIENTATION_OPTIONS}
@@ -456,12 +458,14 @@ export function DrawingEditPanel({
           onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
         />
         <SegmentedRow
+          featureId={feature.id}
           label="Tangent edges"
           value={view.tangent_edges ?? 'thin'}
           options={TANGENT_EDGES_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
         />
         <SegmentedRow
+          featureId={feature.id}
           label="Algorithm"
           value={view.algo ?? 'exact'}
           options={ALGO_OPTIONS}

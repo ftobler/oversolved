@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
 import type { FeatureEditorSchema } from '@/components/editors/FeatureEditor'
 import { EXTRUDE_SCHEMA, FILLET_SCHEMA, CHAMFER_SCHEMA, VARIABLE_SCHEMA, BOOLEAN_SCHEMA, EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
@@ -162,6 +162,41 @@ describe('FeatureEditor select field', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Mode' }))
     fireEvent.click(screen.getByRole('option', { name: 'B' }))
     expect(onMutation).toHaveBeenCalledWith({ type: 'set_test_field', featureId: 'f1', field: 'mode', value: 'b' })
+  })
+})
+
+describe('FeatureEditor segmented field across features', () => {
+  const schema: FeatureEditorSchema = {
+    mutationPrefix: 'set_test', subKey: 'test', defaults: { operation: 'add' },
+    fields: [{
+      type: 'select', key: 'operation', label: 'Operation', default: 'add',
+      presentation: 'segmented',
+      options: [
+        { value: 'add', label: 'Add' },
+        { value: 'cut', label: 'Cut' },
+      ],
+    }],
+  }
+  const feature = (id: string, operation: string) => ({
+    id, kind: 'test', test: { operation },
+  }) as unknown as PartFeature
+
+  it('snaps the reused thumb without a transition when the edited feature changes', async () => {
+    const props = (id: string, operation: string) => ({
+      feature: feature(id, operation),
+      onMutation: vi.fn(),
+      schema,
+    })
+    const { container, rerender } = render(<FeatureEditor {...props('f1', 'add')} />)
+    const track = container.querySelector('.segment-track')!
+    expect(track.firstElementChild).toHaveClass('segment-thumb')
+    await waitFor(() => expect(track).toHaveAttribute('data-thumb-ready', 'true'))
+
+    rerender(<FeatureEditor {...props('f2', 'cut')} />)
+    expect(container.querySelector('.segment-track')).toBe(track)
+    expect(track).not.toHaveAttribute('data-thumb-ready')
+    expect(screen.getByRole('button', { name: 'Cut' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(track).toHaveAttribute('data-thumb-ready', 'true'))
   })
 })
 

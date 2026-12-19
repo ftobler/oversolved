@@ -80,7 +80,7 @@ function SectionPlaneTrack({
           <button
             key={id}
             type="button"
-            className={`feature-field-tab${active ? ' active' : ''}`}
+            className={`segment-item feature-field-tab${active ? ' active' : ''}`}
             aria-pressed={active}
             onClick={() => onPick(id)}
           >
