@@ -128,7 +128,10 @@ pub fn default_decimals(standard: Standard, unit: LengthUnit, value: f64) -> u8 
 /// An outline or sewn silhouette piece draws as VISIBLE when visible and HIDDEN
 /// (when hidden lines are on) otherwise, ahead of the smooth bit: HLR can mark a
 /// silhouette that coincides with a seam or a tangent join as smooth, and that
-/// piece is a real outline, not a tangent edge. The smooth bit therefore
+/// piece is a real outline, not a tangent edge. When HLR leaves the outline bit
+/// off a visible tangent piece whose face meets the viewer edge-on along it, the
+/// producer (`projectViews.ts`, `edgeOnSilhouette`) adds the bit, so an edge-on
+/// face proves an outline even then. The smooth bit therefore
 /// governs only a pure tangent piece, whose treatment is the view's tangent-edge
 /// option; a hidden tangent is always dropped. A hidden sharp edge is HIDDEN
 /// when hidden lines are on.
@@ -362,5 +365,18 @@ mod tests {
             assert_eq!(segment_style(0x14, no_hidden), None);
             assert_eq!(segment_style(0x0c, no_hidden), None);
         }
+    }
+
+    #[test]
+    fn a_tangent_join_relabelled_as_outline_draws_under_hidden_tangents() {
+        // The producer adds the outline bit to a visible tangent join whose face
+        // meets the viewer edge-on (a rounded lip's wall seen from above). The
+        // relabelled class 1|4|16 draws VISIBLE and is no longer a tangent edge,
+        // while the same piece without the bit stays a deliberate drop.
+        let default = options(true, TangentEdges::Hidden);
+        assert_eq!(segment_style(0x05, default), None);
+        assert!(is_tangent_edge(0x05));
+        assert_eq!(segment_style(0x15, default), Some(VISIBLE));
+        assert!(!is_tangent_edge(0x15));
     }
 }

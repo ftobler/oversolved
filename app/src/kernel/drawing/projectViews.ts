@@ -31,8 +31,6 @@ import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../s
 import { projectShapes, type HlrRaw } from '../occ/hlr'
 import type { OccShape } from '../occ/occTypes'
 import type { KernelPrecision } from '../precision'
-import type { EdgeData } from '../../types/cad'
-import type { FaceFact } from '../occ/faceFacts'
 import { resolveAnchors, resolveAssemblyAnchors, type InstanceQuerySource } from './resolveAnchors'
 import {
   sourceTableForBody,
@@ -59,14 +57,15 @@ import { poseSites, threadRowsForTable } from './threadRows'
 import {
   HLR_OUTLINE,
   HLR_SEWN,
+  HLR_SMOOTH,
   HLR_VISIBLE,
   type AssemblyProjectionSource,
   type ProjectionNote,
   type ProjectViewsResult,
   type RequestAnchor,
-  type Vec3,
   type ViewFrame,
 } from './types'
+import { edgeOnSilhouette } from './silhouetteGeometry'
 
 /** The final checkpoint's repository snapshot, or an empty repo. */
 function finalRepoSnapshot(state: BuildState): Record<string, unknown> {
@@ -220,193 +219,6 @@ function canonByRender(table: BodySourceTable): Int32Array {
 
 // ─── The seam-coincident silhouette relabel ───
 
-/** How close a face normal must be to the view plane for the seam to count as
- *  a silhouette. OCC's analytic normals are exact to far below this. */
-const SEAM_SILHOUETTE_TOL = 1e-6
-
-function vecSub(a: readonly number[], b: readonly number[]): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-function vecDot(a: readonly number[], b: readonly number[]): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-function vecCross(a: readonly number[], b: readonly number[]): Vec3 {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ]
-}
-
-function vecScale(a: readonly number[], k: number): Vec3 {
-  return [a[0] * k, a[1] * k, a[2] * k]
-}
-
-function vecLength(a: readonly number[]): number {
-  return Math.hypot(a[0], a[1], a[2])
-}
-
-function vecUnit(a: readonly number[]): Vec3 | null {
-  const length = vecLength(a)
-  return length <= 0 ? null : vecScale(a, 1 / length)
-}
-
-/** The viewer's up axis, matching the helper's `toViewer x xDir`. */
-function viewY(frame: ViewFrame): Vec3 {
-  return vecCross(vecScale(frame.dir, -1), frame.x_dir)
-}
-
-function projectPoint(point: readonly number[], frame: ViewFrame): [number, number] {
-  const d = vecSub(point, frame.origin)
-  return [vecDot(d, frame.x_dir), vecDot(d, viewY(frame))]
-}
-
-/** Up to nine points along a real edge, in model space. */
-function edgeSamples(edge: EdgeData): Vec3[] {
-  switch (edge.kind) {
-    case 'line':
-      return [
-        edge.start,
-        [(edge.start[0] + edge.end[0]) / 2, (edge.start[1] + edge.end[1]) / 2, (edge.start[2] + edge.end[2]) / 2],
-        edge.end,
-      ]
-    case 'circle':
-    case 'arc': {
-      const axis = vecUnit(edge.axis)
-      const x = vecUnit(edge.x_axis)
-      if (axis === null || x === null) return []
-      const y = vecCross(axis, x)
-      let sweep = edge.angle_end - edge.angle_start
-      if (sweep <= 0) sweep += Math.PI * 2
-      const out: Vec3[] = []
-      for (let i = 0; i <= 8; i++) {
-        const angle = edge.angle_start + (sweep * i) / 8
-        const radial = vecScale(x, Math.cos(angle) * edge.radius)
-        const along = vecScale(y, Math.sin(angle) * edge.radius)
-        out.push([
-          edge.center[0] + radial[0] + along[0],
-          edge.center[1] + radial[1] + along[1],
-          edge.center[2] + radial[2] + along[2],
-        ])
-      }
-      return out
-    }
-    case 'ellipse': {
-      const axis = vecUnit(edge.axis)
-      const x = vecUnit(edge.x_axis)
-      if (axis === null || x === null) return []
-      const y = vecCross(axis, x)
-      let sweep = edge.angle_end - edge.angle_start
-      if (sweep <= 0) sweep += Math.PI * 2
-      const out: Vec3[] = []
-      for (let i = 0; i <= 8; i++) {
-        const angle = edge.angle_start + (sweep * i) / 8
-        const radial = vecScale(x, Math.cos(angle) * edge.a)
-        const along = vecScale(y, Math.sin(angle) * edge.b)
-        out.push([
-          edge.center[0] + radial[0] + along[0],
-          edge.center[1] + radial[1] + along[1],
-          edge.center[2] + radial[2] + along[2],
-        ])
-      }
-      return out
-    }
-    case 'spline':
-      return edge.points
-  }
-}
-
-/**
- * The surface normal at `point`, from the face's analytic facts, or null when
- * the point is on a degenerate offset (a cone apex, a torus axis). A cone's
- * signed slope is read off the sampled points because the stored semi angle is
- * a magnitude: the radius change per unit axial travel recovers the sign.
- */
-function surfaceNormalAt(
-  fact: FaceFact,
-  point: Vec3,
-  coneSlope: number,
-): Vec3 | null {
-  const surface = fact.surfaceFrame
-  if (surface === null) return null
-  if (fact.surfaceType === 'sphereface') return vecSub(point, surface.origin)
-  const axis = vecUnit(surface.axis)
-  if (axis === null) return null
-  const offset = vecSub(point, surface.origin)
-  const axial = vecDot(offset, axis)
-  const radial = vecSub(offset, vecScale(axis, axial))
-  if (fact.surfaceType === 'cylinderface') {
-    return vecLength(radial) <= SEAM_SILHOUETTE_TOL ? null : radial
-  }
-  if (fact.surfaceType === 'coneface') {
-    const radialUnit = vecUnit(radial)
-    if (radialUnit === null) return null
-    return vecSub(radialUnit, vecScale(axis, coneSlope))
-  }
-  if (fact.surfaceType === 'torusface') {
-    const radialUnit = vecUnit(radial)
-    if (radialUnit === null || surface.radius === undefined) return null
-    const tubeCentre = [
-      surface.origin[0] + radialUnit[0] * surface.radius,
-      surface.origin[1] + radialUnit[1] * surface.radius,
-      surface.origin[2] + radialUnit[2] * surface.radius,
-    ]
-    return vecSub(point, tubeCentre)
-  }
-  return null
-}
-
-function coneSlopeOf(fact: FaceFact, samples: readonly Vec3[]): number {
-  const surface = fact.surfaceFrame
-  if (surface === null || surface.radius === undefined) return 0
-  const axis = vecUnit(surface.axis)
-  if (axis === null) return 0
-  for (const sample of samples) {
-    const offset = vecSub(sample, surface.origin)
-    const axial = vecDot(offset, axis)
-    if (Math.abs(axial) <= SEAM_SILHOUETTE_TOL) continue
-    const radial = vecSub(offset, vecScale(axis, axial))
-    return (vecLength(radial) - surface.radius) / axial
-  }
-  return 0
-}
-
-/**
- * Whether a sewn seam really lies on its face's silhouette in this view: the
- * face meets the viewer edge-on all along it, so the seam projects onto the
- * outline instead of across the face. A seam seen face-on (a sphere's meridian
- * diameter in an axial view) or one that projects to a point (a cylinder seam
- * down the view axis) is not a silhouette and must stay dropped.
- */
-function seamOnSilhouette(edge: EdgeData, fact: FaceFact, frame: ViewFrame): boolean {
-  if (fact.surfaceFrame === null) return false
-  if (fact.surfaceType !== 'sphereface' && fact.surfaceType !== 'cylinderface'
-    && fact.surfaceType !== 'coneface' && fact.surfaceType !== 'torusface') {
-    return false
-  }
-  const samples = edgeSamples(edge)
-  if (samples.length === 0) return false
-  // A seam that projects to a point or a hair has no outline to restore.
-  const projected = samples.map(sample => projectPoint(sample, frame))
-  let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity
-  for (const [x, y] of projected) {
-    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
-    minY = Math.min(minY, y); maxY = Math.max(maxY, y)
-  }
-  if (maxX - minX <= SEAM_SILHOUETTE_TOL && maxY - minY <= SEAM_SILHOUETTE_TOL) return false
-  const coneSlope = fact.surfaceType === 'coneface' ? coneSlopeOf(fact, samples) : 0
-  for (const sample of samples) {
-    const normal = surfaceNormalAt(fact, sample, coneSlope)
-    if (normal === null) return false
-    const scale = vecLength(normal)
-    if (scale <= 0) return false
-    if (Math.abs(vecDot(normal, frame.dir)) > SEAM_SILHOUETTE_TOL * scale) return false
-  }
-  return true
-}
-
 /** How a sewn seam piece relates to its face's outline in this view. */
 interface SeamVerdict {
   // The seam is HLR's own visible silhouette (or geometrically lies on the
@@ -451,11 +263,34 @@ function seamVerdict(
     const periodic = fact.surfaceType === 'sphereface' || fact.surfaceType === 'cylinderface'
       || fact.surfaceType === 'coneface' || fact.surfaceType === 'torusface'
     if (periodic && fallbackRow < 0 && row >= 0) fallbackRow = row
-    if (!seamOnSilhouette(geometry, fact, frame)) continue
+    if (!edgeOnSilhouette(geometry, fact, frame)) continue
     if (row >= 0) return { silhouette: true, faceRow: row }
   }
   if (outlineMarked) return { silhouette: true, faceRow: fallbackRow }
   return { silhouette: false, faceRow: -1 }
+}
+
+// ─── The tangent-edge outline relabel ───
+
+/**
+ * Whether a visible pure tangent piece is really the outline in this view.
+ * HLR marks the tangent join between a wall and a rounded lip smooth, and when
+ * the wall (or the blend) meets the viewer edge-on along that join, the join is
+ * the body's outline there: the default "tangent edges hidden" option would
+ * delete real outline. The proof is the same geometric one as the seam's: one
+ * of the edge's own faces is edge-on all along it. The piece keeps its edge row
+ * (it is a real edge, unlike a seam); only its class gains the outline bit.
+ */
+function tangentOnOutline(table: BodySourceTable, edge: number, frame: ViewFrame): boolean {
+  for (const canon of table.edgeFaces[edge] ?? []) {
+    const fact = table.faceFacts[canon]
+    if (fact !== undefined && edgeOnSilhouette(table.edges[edge], fact, frame)) return true
+  }
+  return false
+}
+
+function isPureTangent(cls: number): boolean {
+  return (cls & HLR_SMOOTH) !== 0 && (cls & (HLR_SEWN | HLR_OUTLINE)) === 0
 }
 
 /**
@@ -588,10 +423,10 @@ function encodeFrame(
   for (let i = 0; i < raw.segClass.length; i++) {
     const table = tables[raw.segShape[i]]
     if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
-    const cls = raw.segClass[i]
+    let cls = raw.segClass[i]
     const srcKind = raw.segSourceKind[i]
     const source = raw.segSource[i]
-    const isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
+    let isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
     let row: number
     let outKind: 0 | 1 = srcKind === 1 ? 1 : 0
     if (srcKind === 0) {
@@ -638,6 +473,13 @@ function encodeFrame(
       } else {
         row = edgeRowByBodyEdge[table.bodyIndex][edge]
         if (row < 0) throw new Error(`projection: body ${table.bodyId} edge ${edge} has no DVP row`)
+        // A visible tangent join that an edge-on face proves to be outline
+        // gains the outline bit, so the default tangent option keeps it. A
+        // hidden tangent stays dropped, as every hidden tangent is.
+        if ((cls & HLR_VISIBLE) !== 0 && isPureTangent(cls) && tangentOnOutline(table, edge, frame)) {
+          cls |= HLR_OUTLINE
+          isSilhouetteClass = true
+        }
       }
     } else if (srcKind === 1) {
       const face = table.faceByCanon[source]

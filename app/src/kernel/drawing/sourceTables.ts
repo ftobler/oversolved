@@ -14,8 +14,8 @@
  */
 
 import type { DisposeScope } from '../occ/disposeScope'
-import type { OccModule, OccShape } from '../occ/occTypes'
-import { canonicalEdges, canonicalFaces } from '../occ/partNames'
+import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
+import { canonicalEdges, canonicalFaces, canonicalIndex } from '../occ/partNames'
 import { readFaceFacts, type FaceFact } from '../occ/faceFacts'
 import { readSolidVertices } from '../occ/primitives'
 import { renderEdgeRows, renderFaceRows } from '../occ/tessellation'
@@ -49,6 +49,10 @@ export interface BodySourceTable {
   // A seam is the face meeting itself, so one edge can belong to two faces; the
   // encoder tries each candidate when it asks whether the seam is a silhouette.
   seamFaces: ReadonlyMap<string, readonly number[]>
+  // Render edge index -> the canonical indices of the faces it bounds (into
+  // `faceFacts`). The tangent-outline relabel asks whether one of them meets
+  // the viewer edge-on along the edge.
+  edgeFaces: readonly (readonly number[])[]
 }
 
 /** The body fields the table reads, as the solve response carries them. */
@@ -109,6 +113,34 @@ function canonToRender(rows: readonly { canon: number }[], canonicalCount: numbe
     byCanon[row.canon] = index
   })
   return byCanon
+}
+
+/**
+ * Edge-face adjacency read off the shape itself: each canonical face's edges,
+ * looked up in the canonical edge index, give every render edge the canonical
+ * faces it bounds. Read on the shape the HLR runs on, so a placed or cut body
+ * gets its own adjacency.
+ */
+export function edgeFaceAdjacency(
+  oc: OccModule,
+  scope: DisposeScope,
+  solid: OccShape,
+  edgeByCanon: Int32Array,
+  renderEdgeCount: number,
+): number[][] {
+  const edgeCanon = canonicalIndex(canonicalEdges(oc, scope, solid))
+  const out: number[][] = Array.from({ length: renderEdgeCount }, () => [])
+  canonicalFaces(oc, scope, solid).forEach((face, faceCanon) => {
+    const explorer = scope.track(new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
+    for (; explorer.More(); explorer.Next()) {
+      const edge = scope.track(oc.TopoDS.Edge_1(scope.track(explorer.Current()))) as OccSubShape
+      const canon = edgeCanon.get(edge)
+      const render = canon >= 0 ? edgeByCanon[canon] : -1
+      if (render < 0 || render >= renderEdgeCount) continue
+      if (!out[render].includes(faceCanon)) out[render].push(faceCanon)
+    }
+  })
+  return out
 }
 
 function renderToCanon(rows: readonly { canon: number }[]): Int32Array {
@@ -240,6 +272,7 @@ export function sourceTableForBody(
     // canonical index into the render row that carries them.
     faceFacts: readFaceFacts(oc, solid),
     seamFaces,
+    edgeFaces: edgeFaceAdjacency(oc, scope, solid, edgeByCanon, edges.length),
   }
 }
 

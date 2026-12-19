@@ -27,7 +27,7 @@ import { swallowUnlessTrap } from '../errors'
 import type { EdgeData } from '../../types/cad'
 import type { KernelPrecision } from '../precision'
 import type { ViewFrame, Vec3 } from './types'
-import type { BodySourceTable } from './sourceTables'
+import { edgeFaceAdjacency, type BodySourceTable } from './sourceTables'
 import type { DvpRegion, DvpRegionCurve, DvpRegionLoop } from './dvpCodec'
 
 /** One cut body set and its regions, ready for the HLR run. */
@@ -140,6 +140,7 @@ function sourceTableForCutShape(
     // A cut face is a new face; the source body's seam lists do not describe
     // its boundary, so the seam relabel only runs on an uncut view.
     seamFaces: new Map(),
+    edgeFaces: edgeFaceAdjacency(oc, scope, cutShape, edgeByCanon, edges.length),
   }
 }
 

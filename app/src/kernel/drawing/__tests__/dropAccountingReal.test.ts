@@ -19,6 +19,7 @@ import { sourceTableForBody, type BodySourceTable } from '../sourceTables'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
 import { canonicalArcParams } from '../canonicalArc'
+import { HLR_OUTLINE, HLR_SMOOTH } from '../types'
 import { FOUR_VIEWS, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 
 const CORPUS = fileURLToPath(new URL('../../../wasm-kernel/regression-baseline.json', import.meta.url))
@@ -45,7 +46,11 @@ function rawKeys(raw: HlrRaw): Map<string, number[]> {
 function dvpKeys(segments: ReturnType<typeof decodeDvp>['segments']): Map<string, number> {
   const keys = new Map<string, number>()
   for (const segment of segments) {
-    const key = pieceKey(segment.cls, segment.curve, segment.params)
+    // The tangent-outline relabel adds the outline bit to an edge-sourced
+    // smooth piece (HLR itself outlines only face sources), so the emitted copy
+    // is keyed with the class the raw piece carried.
+    const promoted = segment.sourceKind === 0 && (segment.cls & HLR_SMOOTH) !== 0 && (segment.cls & HLR_OUTLINE) !== 0
+    const key = pieceKey(promoted ? segment.cls & ~HLR_OUTLINE : segment.cls, segment.curve, segment.params)
     keys.set(key, (keys.get(key) ?? 0) + 1)
   }
   return keys

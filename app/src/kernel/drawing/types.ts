@@ -95,6 +95,9 @@ export interface ProjectViewsResult {
 // A segment may be several of these; a sharp edge has none of the display
 // classes, and VISIBLE is clear exactly for a hidden line.
 export const HLR_VISIBLE = 1
+// Rg1 continuity: a tangent join. A pure tangent (no sewn, no outline bit) is
+// the view's tangent-edge option, hidden by default.
+export const HLR_SMOOTH = 4
 export const HLR_SEWN = 8
 export const HLR_OUTLINE = 16
 
