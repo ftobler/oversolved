@@ -215,7 +215,9 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
   it('duplicate carries the trash through the id remap', async () => {
     const store = new IdbWorkspaceStore()
     const source = treeWith([
-      documentEntry('a', 'A', { text: 'kind: part\n' }),
+      documentEntry('a', 'A', {
+        text: 'kind: part\nfeatures:\n  - id: is1\n    kind: import_step\n    file_id: b\n',
+      }),
       fileEntry('b', 'b.step', bytesOf([1, 2, 3])),
     ], 'source-ws')
     addReference(source, 'a', 'b')
