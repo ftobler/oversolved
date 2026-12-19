@@ -63,10 +63,10 @@ describe('Export dialog CSS', () => {
     expect(input).toMatch(/opacity:\s*0/)
   })
 
-  it('keeps the note as a filled block with no border', () => {
+  it('keeps the note as a filled one-line well with no border', () => {
     const note = rule(EXPORT, '.export-dialog-note')
     expect(note).toMatch(NO_BORDER)
-    expect(note).toMatch(/border-radius:\s*var\(--radius-block\)/)
+    expect(note).toMatch(/border-radius:\s*var\(--radius-control\)/)
     expect(note).toMatch(/background:/)
   })
 

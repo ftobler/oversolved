@@ -8,6 +8,7 @@ A single-line text or number input: a flat, darker `well` at `radius-control`: n
 - **Invalid**: a 1px inset `error` ring plus an `error-text` caption under the field saying what's needed. This is the only time a field shows a line.
 - **Mono**: only for code-like values (filenames, expressions). Labels and menus stay sans.
 - **Multi-line**: a textarea is more than one line tall, so it takes `radius-block` (16px), still filled `well`.
+- **Note**: a one-line filled note beside a field is a `well` at `radius-control`, no border, so the boxes beside the fields share their corner.
 
 Sizes: `h-md` in panels and dialogs, `h-lg` for the library search. Horizontal padding is 10px; the 9px corner barely touches text, so narrow fields (X/Y/Z groups) keep their space.
 

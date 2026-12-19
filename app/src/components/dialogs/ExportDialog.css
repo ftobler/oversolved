@@ -114,11 +114,12 @@
   color: var(--text-3);
 }
 
-/* A multi-line block inside the surface: the block radius, filled, no border. */
+/* A one-line well beside the fields: shares their control radius, filled, no
+   border. */
 .export-dialog-note {
   padding: var(--space-3) var(--space-4);
   border: none;
-  border-radius: var(--radius-block);
+  border-radius: var(--radius-control);
   background: var(--well);
 }
 
