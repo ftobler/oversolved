@@ -14,12 +14,22 @@ import { fakeDirectory } from '@/testing/fakeFileSystemDirectory'
 // the round-trip. The old hole was that the folder/single-file carriers wrote
 // document text only; the zip carrier writes every entry now.
 
+const SOURCE_TEXT = [
+  'kind: part',
+  '# body',
+  'features:',
+  '  - id: is1',
+  '    kind: import_step',
+  '    file_id: b',
+  '',
+].join('\n')
+
 describe('export/import round-trip keeps file bytes', () => {
   beforeEach(resetWorkspaceIdb)
 
   function source(): ReturnType<typeof treeWith> {
     const tree = treeWith([
-      documentEntry('a', 'Bracket', { text: 'kind: part\n# body\n' }),
+      documentEntry('a', 'Bracket', { text: SOURCE_TEXT }),
       fileEntry('b', 'b.step', bytesOf([1, 2, 3, 4, 5]), 'application/step'),
     ])
     addReference(tree, 'a', 'b')
@@ -40,7 +50,7 @@ describe('export/import round-trip keeps file bytes', () => {
   it('a zip written and read back preserves every payload byte', async () => {
     const opened = await readZipTree(await buildZipBytes(source()))
     expect(opened.contents.get('b')?.bytes).toEqual(bytesOf([1, 2, 3, 4, 5]))
-    expect(opened.contents.get('a')?.text).toBe('kind: part\n# body\n')
+    expect(opened.contents.get('a')?.text).toBe(SOURCE_TEXT)
   })
 
   // The source of an import is forgotten at the end of the gesture, so no later
