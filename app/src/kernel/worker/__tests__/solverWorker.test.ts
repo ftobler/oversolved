@@ -4,7 +4,7 @@ import { markFeatureStart } from '../../featureProgress'
 import { reportOccCompiling, reportOccDownload, reportOccReady, resetOccLoadProgress } from '../../occ/loadProgress'
 import type { SolveRequest, ExportRequest, ExportAssemblyRequest, BundleRequest, SolveResponse, BundleResponse, SolverReply, WorkerRequest } from '../solverProtocol'
 import { SUPERSEDED_ERROR } from '../solverProtocol'
-import { solveLocally, exportLocally, exportAssemblyLocally } from '../../solveLocally'
+import { solveLocally, exportLocally, exportAssemblyLocally, runEphemeralBuild, type EphemeralBuild } from '../../solveLocally'
 import type { BuildResponse } from '../../builder'
 import type { BuildState } from '../../types3d'
 import type { Transform3D } from '../../../types/cad'
@@ -17,6 +17,7 @@ vi.mock('../../solveLocally', () => ({
   solveLocally: vi.fn(),
   exportLocally: vi.fn(),
   exportAssemblyLocally: vi.fn(),
+  runEphemeralBuild: vi.fn(),
   setOccLoader: vi.fn(),
 }))
 
@@ -312,8 +313,12 @@ describe('typed-array mesh producer hardening', () => {
 describe('handleBundleRequest', () => {
   const BUNDLE_REQ: BundleRequest = { id: 4, kind: 'buildBundle', spec: { id: 'doc1' }, doc_id: 'abc', content_hash: 'h3' }
 
-  it('converts solve output to a PartBundle with typed arrays', async () => {
-    const res = await handleBundleRequest(BUNDLE_REQ, async () => ({
+  function ephemeralReturning(response: BuildResponse): Parameters<typeof handleBundleRequest>[1] {
+    return async (_spec, _files, fn) => fn({ response } as EphemeralBuild)
+  }
+
+  it('converts ephemeral build output to a PartBundle with typed arrays', async () => {
+    const res = await handleBundleRequest(BUNDLE_REQ, ephemeralReturning({
       solve_ms: 1,
       result: { ok: true },
       bodies: {
@@ -342,7 +347,7 @@ describe('handleBundleRequest', () => {
   })
 
   it('collects vertex, index, and faceId buffers as transferables', async () => {
-    const res = await handleBundleRequest(BUNDLE_REQ, async () => ({
+    const res = await handleBundleRequest(BUNDLE_REQ, ephemeralReturning({
       solve_ms: 1,
       result: {},
       bodies: {
@@ -363,7 +368,7 @@ describe('handleBundleRequest', () => {
     expect(transfer.every((b) => b instanceof ArrayBuffer)).toBe(true)
   })
 
-  it('forwards a null engine result as an error response', async () => {
+  it('forwards a null ephemeral build result as an error response', async () => {
     const res = await handleBundleRequest(BUNDLE_REQ, async () => null)
     expect(res).toEqual({ id: 4, ok: false, error: 'OCC.js unavailable' })
     expect(bundleTransferables(res)).toEqual([])
@@ -377,24 +382,29 @@ describe('handleBundleRequest', () => {
     expect(bundleTransferables(res)).toEqual([])
   })
 
-  it('passes spec and options to the engine, returns PartBundle with correct doc_id/content_hash', async () => {
+  it('passes spec and files to the ephemeral builder and returns PartBundle with correct doc_id/content_hash', async () => {
     let seen: unknown[] = []
-    await handleBundleRequest({ id: 5, kind: 'buildBundle', spec: { id: 'z' }, doc_id: 'd99', content_hash: 'h7' }, async (spec, options) => {
-      seen = [spec, options]
-      return {
-        solve_ms: 0, result: {},
-        bodies: { b1: { id: 'b1', created_by: 'e', modified_by: [], mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } } },
-        _build_state: DUMMY_STATE,
-      }
-    })
-    // The empty options object is load-bearing, not a placeholder. solveLocally
-    // reads `options.prevState !== undefined ? options.prevState : lastBuildState`,
-    // so an ABSENT key is what lets a bundle build reuse the engine's checkpoint
-    // cache. Setting `prevState: null` here for symmetry with the other call
-    // sites would cost a full stack rebuild on every part edit; measured at
-    // ~52 ms per feature (see knowledgebase, "bundle-rev invalidation cost",
-    // and kernel/bundleRebuildCost.test.ts).
-    expect(seen).toEqual([{ id: 'z' }, {}])
+    const files = new Map<string, Uint8Array>()
+    const res = await handleBundleRequest(
+      { id: 5, kind: 'buildBundle', spec: { id: 'z' }, doc_id: 'd99', content_hash: 'h7' },
+      async (spec, passedFiles, fn) => {
+        seen = [spec, passedFiles]
+        return fn({
+          response: {
+            solve_ms: 0, result: {},
+            bodies: { b1: { id: 'b1', created_by: 'e', modified_by: [], mesh: { vertices: [[0, 0, 0]], faces: [[0, 0, 0]] } } },
+            _build_state: DUMMY_STATE,
+          },
+        } as unknown as EphemeralBuild)
+      },
+      files,
+    )
+    expect(seen).toEqual([{ id: 'z' }, files])
+    expect(res.ok).toBe(true)
+    if (res.ok) {
+      expect(res.payload.doc_id).toBe('d99')
+      expect(res.payload.content_hash).toBe('h7')
+    }
   })
 })
 
@@ -526,7 +536,8 @@ describe('dispatcher', () => {
   })
 
   it('routes a buildBundle message to a one-shot job that posts typed bundle buffers', async () => {
-    vi.mocked(solveLocally).mockResolvedValue({
+    vi.mocked(solveLocally).mockClear()
+    const response: BuildResponse = {
       solve_ms: 1,
       result: {},
       bodies: {
@@ -536,7 +547,8 @@ describe('dispatcher', () => {
         },
       },
       _build_state: DUMMY_STATE,
-    })
+    }
+    vi.mocked(runEphemeralBuild).mockImplementation(async (_spec, _files, fn) => fn({ response } as EphemeralBuild))
     const actor = new WorkerActor()
     const submitSpy = vi.spyOn(actor, 'submit').mockImplementation(() => {})
     const posted: Array<{ message: SolverReply; transfer: Transferable[] }> = []
@@ -551,7 +563,8 @@ describe('dispatcher', () => {
     expect(job.lane).toBeNull()
     // A bundle build is never asked to stop: its options carry no abort probe.
     await job.run({ superseded: true })
-    expect(vi.mocked(solveLocally)).toHaveBeenCalledWith({ id: 'doc1' }, { files: fileCacheForTest() })
+    expect(vi.mocked(runEphemeralBuild)).toHaveBeenCalledWith({ id: 'doc1' }, fileCacheForTest(), expect.any(Function))
+    expect(vi.mocked(solveLocally)).not.toHaveBeenCalled()
     const bundle = posted[0].message as BundleResponse
     expect(bundle.ok).toBe(true)
     expect(bundle.ok && bundle.payload.doc_id).toBe('d1')
@@ -603,7 +616,7 @@ describe('per-generation import file cache', () => {
     let seen: ReadonlyMap<string, Uint8Array> | undefined
     await handleBundleRequest(
       { id: 4, kind: 'buildBundle', spec: {}, doc_id: 'd', content_hash: 'h1' },
-      async (_spec, options) => { seen = options?.files; return null },
+      async (_spec, files) => { seen = files; return null },
       fileCacheForTest(),
     )
     expect(seen?.get('f1')).toEqual(FILES.f1)

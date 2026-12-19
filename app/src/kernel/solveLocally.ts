@@ -617,6 +617,9 @@ async function solveLocallyGuarded(
 
   // A document switch invalidates every cached checkpoint handle: drop them
   // before solving the new doc so its handles do not pile up behind the old.
+  // This cache belongs to the open editor's document; a one-off build of
+  // another document (a bundle, projection or any derivable artifact) must go
+  // through runEphemeralBuild instead of switching the cache's document.
   const docId = typeof spec.id === 'string' ? spec.id : null
   if (docId !== lastDocId) {
     resetLocalSolveCache()
@@ -690,7 +693,7 @@ async function solveLocallyGuarded(
     // The flat mesh depends on this build's mesh revisions and sheet state; a
     // cached one from the previous generation could name a face that moved.
     flatMeshCache.clear()
-    response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
+    attachSheetResults(response)
     // The token moves with the state: the previous generation's geometry is now
     // a clean prefix of this build's, and only this state's snapshots are live.
     bumpGeneration()
@@ -1119,10 +1122,26 @@ export interface EphemeralBuild {
  * without disturbing the cross-solve cache.
  *
  * `fn` runs synchronously while the handles are alive and must return plain
- * data. A kernel trap recovers the module exactly as the export paths do, and
- * the trapped generation is never disposed on the corrupt heap.
+ * data. A kernel trap recovers the module and the throwaway generation the same
+ * way a live solve does (retrying once on the fresh module, which may rerun
+ * `fn`), and the trapped generation is never disposed on the corrupt heap.
  */
 export async function runEphemeralBuild<T>(
+  spec: Record<string, unknown>,
+  files: ReadonlyMap<string, Uint8Array> | undefined,
+  fn: (built: EphemeralBuild) => T,
+): Promise<T | null> {
+  try {
+    return await runEphemeralBuildOnce(spec, files, fn)
+  } catch (e) {
+    if (!(e instanceof KernelFault)) throw e
+    // The trap discarded the module and the throwaway generation. One retry on
+    // the fresh module matches solveLocally's recovery (and may rerun `fn`).
+    return await runEphemeralBuildOnce(spec, files, fn)
+  }
+}
+
+async function runEphemeralBuildOnce<T>(
   spec: Record<string, unknown>,
   files: ReadonlyMap<string, Uint8Array> | undefined,
   fn: (built: EphemeralBuild) => T,
@@ -1134,7 +1153,7 @@ export async function runEphemeralBuild<T>(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const response = attachSheetResults(build(spec, { prevState: null }, buildDeps(oc, scope, table, files)))
     const store = finalPartStoreOf(response._build_state) ?? {}
     return fn({ oc, scope, table, response, store })
   } catch (e) {
@@ -1186,6 +1205,14 @@ function finalPartStoreOf(state: BuildState): Record<string, PartSolid> | null {
   const last = state.feature_order[state.feature_order.length - 1]
   if (last === undefined) return {}
   return state.checkpoints[last]?.body_store_snapshot ?? {}
+}
+
+/** Attach the post-build per-body sheet summaries. Shared by the live solve,
+ *  the measurement build and the ephemeral build so every response carries the
+ *  same `sheets` map (the bundle and drawing consumers read it). */
+function attachSheetResults(response: BuildResponse): BuildResponse {
+  response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
+  return response
 }
 
 /** The final render results of a build, the bodies the pick path indexes. */
@@ -1561,8 +1588,7 @@ export async function buildAndMeasureLocally(
     // same state a synchronous build produces, and this path never aborts.
     const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files), NEVER_ABORT)
     if ('aborted' in built) throw new Error('buildAndMeasureLocally: the build aborted without being asked to')
-    const response = built
-    response.sheets = sheetsOfStore(finalPartStoreOf(response._build_state) ?? {})
+    const response = attachSheetResults(built)
     const order = response._build_state.feature_order
     const lastCp = order.length > 0 ? response._build_state.checkpoints[order[order.length - 1]] : undefined
     const parts = lastCp?.body_store_snapshot ?? {}

@@ -13,7 +13,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { loadOcc } from '../occ/loadOcc'
-import { setSolveLocalsForTest, solveLocally, measureAssemblyLocally } from '../solveLocally'
+import { runEphemeralBuild, setSolveLocalsForTest, measureAssemblyLocally } from '../solveLocally'
 import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadPkgNodeExport, PKG_MATE } from '@/wasm-kernel/loadPkgNode'
@@ -86,7 +86,7 @@ function bundleReq(doc_id: string, content_hash: string, spec: Record<string, un
 }
 
 async function buildBundle(doc: PartDoc, doc_id: string): Promise<PartBundle> {
-  const res = await handleBundleRequest(bundleReq(doc_id, `hash-${doc_id}`, partSolvePayload(doc, doc_id)), solveLocally)
+  const res = await handleBundleRequest(bundleReq(doc_id, `hash-${doc_id}`, partSolvePayload(doc, doc_id)), runEphemeralBuild)
   if (!res.ok) throw new Error(`bundle build failed: ${res.error}`)
   return res.payload
 }

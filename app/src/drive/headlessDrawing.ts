@@ -53,7 +53,7 @@ import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '@/kernel/drawing/dvpCodec'
 import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
 import { getMateSolver } from '@/drive/headlessAssembly'
-import { solveLocally } from '@/kernel/solveLocally'
+import { runEphemeralBuild } from '@/kernel/solveLocally'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { scaleBundleToMillimetres, toPartBundle, type PartBundle } from '@/kernel/partBundle'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
@@ -396,14 +396,17 @@ function assemblySolveFor(
         const doc = partDocs.get(docId)
         if (doc === undefined) throw new Error(`the part '${docId}' is not bound`)
         const payload = partSolvePayload(doc, docId)
-        const response = await solveLocally(payload, {
-          rollbackPosition: payload.rollback_position,
+        const bundle = await runEphemeralBuild(payload, undefined, (ephemeral) => {
+          const response = ephemeral.response
+          return scaleBundleToMillimetres(
+            toPartBundle(
+              docId, docHashOf(doc), response.bodies as never,
+              doc.part_style, response.sheets,
+            ),
+            partToAssemblyScale(doc),
+          )
         })
-        if (!response) throw new Error('local solver unavailable (OCC.js is not provisioned)')
-        const bundle = scaleBundleToMillimetres(
-          toPartBundle(docId, docHashOf(doc), response.bodies as never, doc.part_style, response.sheets),
-          partToAssemblyScale(doc),
-        )
+        if (!bundle) throw new Error('local solver unavailable (OCC.js is not provisioned)')
         bundles.set(key, bundle)
         return bundle
       },

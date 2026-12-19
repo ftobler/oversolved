@@ -1,8 +1,8 @@
 // @vitest-environment node
 //
 // Timing probe for the bundle-rev invalidation question: what does an assembly
-// pay, per part-document edit, for rebuilding that part's bundle instead of
-// reusing the part editor's incremental checkpoint cache?
+// pay, per part-document edit, for rebuilding that part's bundle, now that a
+// bundle build is ephemeral and no longer shares the part editor's cache?
 //
 // Log-only on purpose. `bundleRebuildCost.test.ts` next door owns the
 // structural assertions; a wall-clock threshold in the suite would flake on a
@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadOcc } from '../occ/loadOcc'
-import { solveLocally, setSolveLocalsForTest } from '../solveLocally'
+import { solveLocally, runEphemeralBuild, setSolveLocalsForTest } from '../solveLocally'
 import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { handleBundleRequest } from '../worker/solverWorker'
@@ -119,14 +119,13 @@ describe.skipIf(!oc || !solveBytes || !enabled)('bundle rebuild cost (real OCC +
   })
 
   /**
-   * One sweep over a part fixture. The three timings are the plan's a/b/c:
+   * One sweep over a part fixture. The three timings are:
    *   a  part editor incremental re-solve of the edit,
-   *   b  the bundle path for the same edit, with another document's bundle
-   *      built in between (an assembly whose other part also missed),
-   *   c  the bundle path for the same edit with nothing in between.
-   * b and c differ only in whether `solveLocally`'s doc-keyed cache survived,
-   * which is the whole finding: `handleBundleRequest` passes `{}`, and `{}`
-   * leaves `prevState` undefined, which falls back to `lastBuildState`.
+   *   b  the ephemeral bundle path for the same edit, with another document's
+   *      bundle built in between,
+   *   c  the ephemeral bundle path for the same edit with nothing in between.
+   * The bundle path is now a cold full build on its own throwaway handle table
+   * either way, so b and c measure the same ephemeral cost.
    */
   async function sweep(
     name: string,
@@ -147,19 +146,21 @@ describe.skipIf(!oc || !solveBytes || !enabled)('bundle rebuild cost (real OCC +
     const a = await timed('a  part editor incremental re-solve', () =>
       solveLocally(make(`${name}-a`, 7)))
 
+    // b runs after another bundle build; c runs back to back. Both timed
+    // regions are one ephemeral bundle request, so neither can reuse a cache.
     // b: bundle build with a foreign document built in between.
-    await handleBundleRequest(bundleReq(make(`${name}-b`, 6), 'h1'), solveLocally, STEP_FILES)
-    await handleBundleRequest(bundleReq(other, 'h1'), solveLocally, STEP_FILES)
-    const b = await timed('b  bundle rebuild, doc switched in between', () =>
-      handleBundleRequest(bundleReq(make(`${name}-b`, 7), 'h2'), solveLocally, STEP_FILES))
+    await handleBundleRequest(bundleReq(make(`${name}-b`, 6), 'h1'), runEphemeralBuild, STEP_FILES)
+    await handleBundleRequest(bundleReq(other, 'h1'), runEphemeralBuild, STEP_FILES)
+    const b = await timed('b  ephemeral bundle, one other build before', () =>
+      handleBundleRequest(bundleReq(make(`${name}-b`, 7), 'h2'), runEphemeralBuild, STEP_FILES))
 
     // c: bundle build with nothing in between.
-    await handleBundleRequest(bundleReq(make(`${name}-c`, 6), 'h1'), solveLocally, STEP_FILES)
-    const c = await timed('c  bundle rebuild, same doc back to back', () =>
-      handleBundleRequest(bundleReq(make(`${name}-c`, 7), 'h2'), solveLocally, STEP_FILES))
+    await handleBundleRequest(bundleReq(make(`${name}-c`, 6), 'h1'), runEphemeralBuild, STEP_FILES)
+    const c = await timed('c  ephemeral bundle, back to back', () =>
+      handleBundleRequest(bundleReq(make(`${name}-c`, 7), 'h2'), runEphemeralBuild, STEP_FILES))
 
-    console.log(`  ${'b - a (cost of the doc switch)'.padEnd(46)} ${(b - a).toFixed(0).padStart(7)} ms`)
-    console.log(`  ${'c - a (cost of the bundle path itself)'.padEnd(46)} ${(c - a).toFixed(0).padStart(7)} ms`)
+    console.log(`  ${'b - a (extra cost over editor incremental)'.padEnd(46)} ${(b - a).toFixed(0).padStart(7)} ms`)
+    console.log(`  ${'c - b (same ephemeral path, noise only)'.padEnd(46)} ${(c - b).toFixed(0).padStart(7)} ms`)
   }
 
   it('native part, by feature count', async () => {
