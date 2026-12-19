@@ -214,6 +214,7 @@ const INTERFACE_CLASSES: Record<string, string[] | null> = {
   OccCircle2d: ['gp_Circ2d'],
   OccCurve2dAdaptor: ['BRepAdaptor_Curve2d'],
   OccWireExplorer: ['BRepTools_WireExplorer'],
+  OccAx2: ['gp_Ax2'],
   OccAx3: ['gp_Ax3'],
   OccPln: ['gp_Pln'],
   OccSLProps: ['BRepLProp_SLProps'],
