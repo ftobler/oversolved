@@ -24,7 +24,7 @@ import {
   type RebuildValidation,
 } from './builderTypes'
 import { stableJson, hashCheckpointSpec, hashResultDict, diffRepoSnapshot } from './builderHash'
-import { laterVariablesAt } from './features/variable'
+import { laterVariablesAt, namedDimensionValuesOf } from './features/variable'
 import { resolveTouchWarnings } from './resolveTouchWarnings'
 import {
   RESTORE_OWNER,
@@ -89,6 +89,18 @@ function variableValueOf(
   if (typeof value !== 'number' || !isFinite(value)) return null
   const name = String(feature.label ?? feature.id ?? '')
   return name ? { name, value } : null
+}
+
+/** Publish one feature's solved names into the live variable scope: a variable
+ *  feature's value and a sketch's named dimensions. */
+function publishFeatureValues(
+  feature: Parameters<typeof variableValueOf>[0],
+  result: Parameters<typeof variableValueOf>[1],
+  context: Record<string, number>,
+): void {
+  const vv = variableValueOf(feature, result)
+  if (vv) context[vv.name] = vv.value
+  Object.assign(context, namedDimensionValuesOf(feature, result))
 }
 
 /**
@@ -513,14 +525,18 @@ export function* buildSteps(
 
   const featuresById = Object.fromEntries(allFeatures.map((f) => [String(f.id ?? ''), f]))
 
-  // Accumulate named-variable values in feature order. Seed from the restored
-  // clean prefix (those variables are not re-solved this build) so a dirty
-  // downstream feature still resolves a variable defined before the dirty point.
+  // Accumulate named-variable and named-dimension values in feature order. Seed
+  // from the restored clean prefix (those features are not re-solved this build)
+  // so a dirty downstream feature still resolves a name defined before the dirty
+  // point.
   const variableContext: Record<string, number> = {}
   for (let i = 0; i < firstDirty && i < features.length; i++) {
     const f = features[i]
-    const vv = variableValueOf(f, result[String(f.id ?? '')] as Record<string, unknown> | undefined)
-    if (vv) variableContext[vv.name] = vv.value
+    publishFeatureValues(
+      f,
+      result[String(f.id ?? '')] as Record<string, unknown> | undefined,
+      variableContext,
+    )
   }
 
   // Snapshot mapper: retain the live shape under the checkpoint's owner so it
@@ -604,8 +620,7 @@ export function* buildSteps(
       featureResult.solve_ms = performance.now() - t0
       deps.postRegister(globalRepo, fid, feature, featureResult, featuresById)
       result[fid] = featureResult
-      const vv = variableValueOf(feature, featureResult)
-      if (vv) variableContext[vv.name] = vv.value
+      publishFeatureValues(feature, featureResult, variableContext)
     } catch (e) {
       // A WASM trap is not a feature verdict. Recording it as `exception` used
       // to swallow it here, leaving the solve on a corrupt heap and reporting a

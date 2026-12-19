@@ -229,7 +229,8 @@ impl Mutation<PartDocument> for PartMutation {
                 }
                 PartMutation::SetConstraintValue { constraint_id, .. }
                 | PartMutation::SetConstraintSign { constraint_id, .. }
-                | PartMutation::SetConstraintDriven { constraint_id, .. } => {
+                | PartMutation::SetConstraintDriven { constraint_id, .. }
+                | PartMutation::SetConstraintName { constraint_id, .. } => {
                     if !constraint_ids.contains(constraint_id) {
                         return false;
                     }
@@ -272,7 +273,8 @@ impl Mutation<PartDocument> for PartMutation {
                 // inserted its row keeps the insert's name.
                 PartMutation::SetConstraintValue { .. }
                 | PartMutation::SetConstraintSign { .. }
-                | PartMutation::SetConstraintDriven { .. } => {
+                | PartMutation::SetConstraintDriven { .. }
+                | PartMutation::SetConstraintName { .. } => {
                     let inserted =
                         matches!(gesture.mutation, Some(PartMutation::AddConstraint { .. }));
                     if !inserted {

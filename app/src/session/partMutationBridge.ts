@@ -145,6 +145,7 @@ export const PORTED_MUTATION_TYPES = {
   set_constraint_sign: true,
   set_constraint_value: true,
   set_constraint_driven: true,
+  set_constraint_name: true,
   move_vertex: true,
   move_entity: true,
   move_sketch_group: true,
@@ -252,6 +253,7 @@ export const PORTED_IDEMPOTENT_TYPES = {
   set_constraint_sign: true,
   set_constraint_value: true,
   set_constraint_driven: true,
+  set_constraint_name: true,
   set_fit_spline_handle: true,
   // sketch copies and imports
   import_dxf: true,

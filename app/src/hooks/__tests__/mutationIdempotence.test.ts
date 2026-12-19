@@ -64,6 +64,7 @@ const GUARDED = [
   'set_constraint_pos',
   'set_constraint_sign',
   'set_constraint_driven',
+  'set_constraint_name',
   'set_rollback',
   'set_length_unit',
   'set_view_option',

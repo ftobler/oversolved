@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use crate::mutations::{feature_id, feature_kind, feature_label};
+use crate::mutations::{feature_id, feature_kind, feature_label, features_of};
 
 /// Kind words whose stored spelling differs from the words the UI uses.
 fn feature_kind_word(kind: &str) -> String {
@@ -269,15 +269,62 @@ fn invalid_variable_name_problem(name: &str) -> String {
     )
 }
 
-/// Why `name` cannot be variable `feature_id`'s new label, or None when it can.
-pub(crate) fn variable_rename_problem(
-    features: &[Value],
-    feature_id_value: &str,
-    name: &str,
-) -> Option<String> {
+/// Which document element a name is being given to, so the duplicate check can
+/// exclude the element being renamed and a clear can detect references.
+#[derive(Clone, Copy)]
+pub(crate) enum NameOwner<'a> {
+    Expression(&'a str),
+    Dimension {
+        feature_id: &'a str,
+        constraint_id: &'a str,
+    },
+}
+
+/// Why `name` cannot be given to `owner`, or None when it can. Expressions and
+/// named dimensions share one namespace: both kinds of collision are checked
+/// from every owner, and a cleared dimension name is refused while any
+/// expression still references it.
+pub(crate) fn name_problem(doc: &Value, owner: NameOwner<'_>, name: &str) -> Option<String> {
+    let features = features_of(doc).map(Vec::as_slice).unwrap_or(&[]);
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Some("An expression needs a name.".to_string());
+        return match owner {
+            NameOwner::Expression(_) => Some("An expression needs a name.".to_string()),
+            NameOwner::Dimension {
+                feature_id: feature_id_value,
+                constraint_id,
+            } => {
+                let old = features
+                    .iter()
+                    .find(|feature| feature_id(feature) == Some(feature_id_value))
+                    .and_then(|feature| {
+                        feature
+                            .get("constraints")
+                            .and_then(Value::as_array)
+                            .and_then(|rows| {
+                                rows.iter().find_map(|row| {
+                                    (row.get("id").and_then(Value::as_str) == Some(constraint_id))
+                                        .then(|| row.get("name").and_then(Value::as_str))
+                                        .flatten()
+                                })
+                            })
+                    })
+                    .map(str::trim)
+                    .filter(|old| !old.is_empty());
+                let old = old?;
+                first_reference_feature(
+                    doc,
+                    old,
+                    Some((feature_id_value, constraint_id)),
+                )
+                .map(|index| {
+                    format!(
+                        "The name \"{old}\" is used by {}; remove that reference before clearing it.",
+                        feature_display_name(Some(&features[index]), features)
+                    )
+                })
+            }
+        };
     }
     if !is_identifier(trimmed) {
         if trimmed.starts_with(|c: char| c.is_ascii_digit()) {
@@ -288,19 +335,323 @@ pub(crate) fn variable_rename_problem(
         return Some(invalid_variable_name_problem(trimmed));
     }
     if RESERVED.contains(&trimmed) {
+        let phrase = match owner {
+            NameOwner::Expression(_) => "an expression",
+            NameOwner::Dimension { .. } => "a dimension",
+        };
         return Some(format!(
-            "\"{trimmed}\" is a built-in constant and cannot name an expression."
+            "\"{trimmed}\" is a built-in constant and cannot name {phrase}."
         ));
     }
-    let collision = features.iter().any(|feature| {
-        feature_id(feature) != Some(feature_id_value)
-            && feature_kind(feature) == Some("variable")
+    let expression_collision = features.iter().any(|feature| {
+        feature_kind(feature) == Some("variable")
             && feature_label(feature) == Some(trimmed)
+            && !matches!(owner, NameOwner::Expression(id) if feature_id(feature) == Some(id))
     });
-    if collision {
+    if expression_collision {
         return Some(format!("An expression named \"{trimmed}\" already exists."));
     }
+    let dimension_collision = features.iter().any(|feature| {
+        if feature_kind(feature) != Some("sketch") {
+            return false;
+        }
+        feature
+            .get("constraints")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| {
+                rows.iter().any(|row| {
+                    if row.get("name").and_then(Value::as_str) != Some(trimmed) {
+                        return false;
+                    }
+                    !matches!(
+                        owner,
+                        NameOwner::Dimension { feature_id, constraint_id }
+                            if feature.get("id").and_then(Value::as_str) == Some(feature_id)
+                                && row.get("id").and_then(Value::as_str) == Some(constraint_id)
+                    )
+                })
+            })
+    });
+    if dimension_collision {
+        return Some(format!("A dimension named \"{trimmed}\" already exists."));
+    }
     None
+}
+
+/// Why `name` cannot be variable `feature_id`'s new label, or None when it can.
+/// Kept as the slice-shaped entry older callers and tests read; the rule itself
+/// lives in `name_problem`.
+pub(crate) fn variable_rename_problem(
+    features: &[Value],
+    feature_id_value: &str,
+    name: &str,
+) -> Option<String> {
+    let doc = serde_json::json!({ "features": features });
+    name_problem(&doc, NameOwner::Expression(feature_id_value), name)
+}
+
+/// The expression-capable payload of a feature kind: its sub-dictionary key
+/// (empty for a feature-level field) and the fields that may hold expressions.
+/// Mirrors `EXPR_FIELDS_BY_KIND` in `app/src/kernel/evalExpr.ts`.
+fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match kind {
+        "variable" => ("variable", &["expression"]),
+        "extrude" => ("extrude", &["distance", "taper", "twist", "up_to_offset"]),
+        "revolve" => ("revolve", &["angle"]),
+        "wrap" => ("wrap", &["height"]),
+        "fillet" => ("fillet", &["radius"]),
+        "chamfer" => ("chamfer", &["distance", "angle", "distance2"]),
+        "shell" => ("shell", &["thickness"]),
+        "move_face" => ("move_face", &["distance"]),
+        "hole" => (
+            "hole",
+            &[
+                "diameter",
+                "depth",
+                "cb_diameter",
+                "cb_depth",
+                "cs_angle",
+                "tip_angle",
+                "thread_depth",
+            ],
+        ),
+        "linear_pattern" => (
+            "linear_pattern",
+            &[
+                "count",
+                "pitch",
+                "count_2",
+                "pitch_2",
+                "direction",
+                "direction_2",
+            ],
+        ),
+        "circular_pattern" => ("circular_pattern", &["count", "angle"]),
+        "curve_pattern" => ("curve_pattern", &["count", "distance"]),
+        "transform" => ("transform", &["rotation_angle", "scale"]),
+        "plane" => (
+            "definition",
+            &["offset", "angle", "rotation", "rotation_angle"],
+        ),
+        "helix" => (
+            "helix",
+            &[
+                "radius",
+                "pitch",
+                "turns",
+                "height",
+                "helix_angle",
+                "offset",
+                "start_angle",
+            ],
+        ),
+        "import_step" => ("", &["scale"]),
+        "boolean" => ("boolean", &["clearance"]),
+        _ => return None,
+    })
+}
+
+fn is_identifier_start(byte: u8) -> bool {
+    byte.is_ascii_alphabetic() || byte == b'_' || byte == b'$'
+}
+
+fn is_identifier_continue(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
+}
+
+/// Replace (or, without a replacement, detect) whole identifier tokens in a
+/// math expression. Quoted strings are left alone.
+fn map_identifiers(expr: &str, name: &str, replacement: Option<&str>) -> (String, bool) {
+    let bytes = expr.as_bytes();
+    let mut out = String::with_capacity(expr.len());
+    let mut changed = false;
+    let mut i = 0;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if let Some(open) = quote {
+            let ch = expr[i..]
+                .chars()
+                .next()
+                .expect("byte index is a char boundary");
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == open {
+                quote = None;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        if byte == b'\'' || byte == b'"' {
+            quote = Some(byte as char);
+            out.push(byte as char);
+            i += 1;
+            continue;
+        }
+        if is_identifier_start(byte) {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && is_identifier_continue(bytes[i]) {
+                i += 1;
+            }
+            let token = &expr[start..i];
+            let is_function_callee = expr[i..]
+                .chars()
+                .find(|c| !c.is_whitespace())
+                .is_some_and(|c| c == '(');
+            if token == name && !is_function_callee {
+                changed = true;
+                out.push_str(replacement.unwrap_or(token));
+            } else {
+                out.push_str(token);
+            }
+            continue;
+        }
+        let ch = expr[i..]
+            .chars()
+            .next()
+            .expect("byte index is a char boundary");
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    (out, changed)
+}
+
+fn expression_references(expr: &str, name: &str) -> bool {
+    map_identifiers(expr, name, None).1
+}
+
+fn rewrite_expression_value(value: &mut Value, from: &str, to: &str) -> bool {
+    match value {
+        Value::String(text) => {
+            let (next, changed) = map_identifiers(text, from, Some(to));
+            if changed {
+                *text = next;
+            }
+            changed
+        }
+        Value::Array(items) => {
+            let mut changed = false;
+            for item in items {
+                changed |= rewrite_expression_value(item, from, to);
+            }
+            changed
+        }
+        _ => false,
+    }
+}
+
+fn value_references(value: &Value, name: &str) -> bool {
+    match value {
+        Value::String(text) => expression_references(text, name),
+        Value::Array(items) => items.iter().any(|item| value_references(item, name)),
+        _ => false,
+    }
+}
+
+fn rewrite_feature_expression_names(feature: &mut Value, from: &str, to: &str) -> bool {
+    let Some(kind) = feature_kind(feature).map(str::to_string) else {
+        return false;
+    };
+    if kind == "sketch" {
+        let Some(rows) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
+            return false;
+        };
+        let mut changed = false;
+        for row in rows {
+            if let Some(value) = row.as_object_mut().and_then(|row| row.get_mut("value")) {
+                changed |= rewrite_expression_value(value, from, to);
+            }
+        }
+        return changed;
+    }
+    let Some((subkey, fields)) = expression_fields(&kind) else {
+        return false;
+    };
+    let mut changed = false;
+    let rewrite_map = |map: &mut serde_json::Map<String, Value>, changed: &mut bool| {
+        for field in fields {
+            if let Some(value) = map.get_mut(*field) {
+                *changed |= rewrite_expression_value(value, from, to);
+            }
+        }
+    };
+    if !subkey.is_empty() {
+        if let Some(map) = feature.get_mut(subkey).and_then(Value::as_object_mut) {
+            rewrite_map(map, &mut changed);
+        }
+    }
+    if let Some(map) = feature.as_object_mut() {
+        rewrite_map(map, &mut changed);
+    }
+    changed
+}
+
+/// Rewrite every feature expression that names `from` as a whole identifier to
+/// `to`, returning whether anything changed. Covers variable expressions, all
+/// expression-capable feature fields and sketch dimension values.
+pub(crate) fn rewrite_expression_name(doc: &mut Value, from: &str, to: &str) -> bool {
+    if from.is_empty() || from == to {
+        return false;
+    }
+    let Some(features) = doc.get_mut("features").and_then(Value::as_array_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    for feature in features {
+        changed |= rewrite_feature_expression_names(feature, from, to);
+    }
+    changed
+}
+
+fn feature_references_name(feature: &Value, name: &str, skip: Option<(&str, &str)>) -> bool {
+    let Some(kind) = feature_kind(feature) else {
+        return false;
+    };
+    if kind == "sketch" {
+        let Some(rows) = feature.get("constraints").and_then(Value::as_array) else {
+            return false;
+        };
+        return rows.iter().any(|row| {
+            if let Some((feature_id_value, constraint_id)) = skip {
+                if feature_id(feature) == Some(feature_id_value)
+                    && row.get("id").and_then(Value::as_str) == Some(constraint_id)
+                {
+                    return false;
+                }
+            }
+            row.get("value")
+                .is_some_and(|value| value_references(value, name))
+        });
+    }
+    let Some((subkey, fields)) = expression_fields(kind) else {
+        return false;
+    };
+    let map_references = |map: &serde_json::Map<String, Value>| {
+        fields.iter().any(|field| {
+            map.get(*field)
+                .is_some_and(|value| value_references(value, name))
+        })
+    };
+    if !subkey.is_empty()
+        && feature
+            .get(subkey)
+            .and_then(Value::as_object)
+            .is_some_and(map_references)
+    {
+        return true;
+    }
+    feature.as_object().is_some_and(map_references)
+}
+
+fn first_reference_feature(doc: &Value, name: &str, skip: Option<(&str, &str)>) -> Option<usize> {
+    features_of(doc)?
+        .iter()
+        .position(|feature| feature_references_name(feature, name, skip))
 }
 
 #[cfg(test)]
@@ -434,5 +785,145 @@ mod tests {
             Some("An expression named \"width\" already exists.".to_string())
         );
         assert_eq!(variable_rename_problem(&features, "v1", "width"), None);
+    }
+
+    #[test]
+    fn expressions_and_dimensions_share_one_name_namespace() {
+        let doc = json!({
+            "features": [
+                {
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "d1", "kind": "length", "name": "slot_len" }],
+                },
+                {
+                    "id": "v1", "kind": "variable", "label": "width",
+                    "variable": { "expression": 3 },
+                },
+            ],
+        });
+        assert_eq!(
+            name_problem(&doc, NameOwner::Expression("v1"), "slot_len",),
+            Some("A dimension named \"slot_len\" already exists.".to_string())
+        );
+        assert_eq!(
+            name_problem(
+                &doc,
+                NameOwner::Dimension {
+                    feature_id: "sk1",
+                    constraint_id: "d1",
+                },
+                "width",
+            ),
+            Some("An expression named \"width\" already exists.".to_string())
+        );
+        assert_eq!(
+            name_problem(
+                &doc,
+                NameOwner::Dimension {
+                    feature_id: "sk1",
+                    constraint_id: "d1",
+                },
+                "slot_len",
+            ),
+            None
+        );
+        assert_eq!(
+            name_problem(
+                &doc,
+                NameOwner::Dimension {
+                    feature_id: "sk1",
+                    constraint_id: "d1",
+                },
+                "pi",
+            ),
+            Some("\"pi\" is a built-in constant and cannot name a dimension.".to_string())
+        );
+    }
+
+    #[test]
+    fn a_reference_scan_skips_strings_and_function_callees() {
+        let doc = json!({
+            "features": [
+                {
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "d1", "kind": "length", "name": "slot_len" }],
+                },
+                {
+                    "id": "ex1", "kind": "extrude", "label": "side",
+                    "extrude": { "distance": "max(1, 2) + 'slot_len'", "taper": 3 },
+                },
+            ],
+        });
+        let owner = NameOwner::Dimension {
+            feature_id: "sk1",
+            constraint_id: "d1",
+        };
+        assert_eq!(name_problem(&doc, owner, ""), None);
+
+        let called = json!({
+            "features": [
+                {
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [{ "id": "d1", "kind": "length", "name": "slot_len" }],
+                },
+                {
+                    "id": "ex1", "kind": "extrude", "label": "side",
+                    "extrude": { "distance": "max(slot_len, 2)", "taper": 3 },
+                },
+            ],
+        });
+        assert_eq!(
+            name_problem(&called, owner, ""),
+            Some(
+                "The name \"slot_len\" is used by extrude 'side'; remove that reference before clearing it."
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_rename_rewrites_whole_identifier_tokens_only() {
+        let mut doc = json!({
+            "features": [
+                {
+                    "id": "sk1", "kind": "sketch",
+                    "constraints": [
+                        { "id": "d1", "kind": "length", "name": "slot_len", "value": "slot_len_2+slot_len" },
+                    ],
+                },
+                {
+                    "id": "ex1", "kind": "extrude",
+                    "extrude": { "distance": "sqrt(slot_len) + 'slot_len' + slot_len / 2", "taper": 3 },
+                },
+            ],
+        });
+        assert!(rewrite_expression_name(&mut doc, "slot_len", "slot"));
+        assert_eq!(
+            doc["features"][0]["constraints"][0]["value"],
+            "slot_len_2+slot"
+        );
+        assert_eq!(
+            doc["features"][1]["extrude"]["distance"],
+            "sqrt(slot) + 'slot_len' + slot / 2"
+        );
+        assert_eq!(doc["features"][1]["extrude"]["taper"], 3);
+
+        let mut function_name = json!({
+            "features": [
+                {
+                    "id": "v1", "kind": "variable", "label": "max",
+                    "variable": { "expression": 1 },
+                },
+                {
+                    "id": "ex1", "kind": "extrude",
+                    "extrude": { "distance": "max(1, 2) + max" },
+                },
+            ],
+        });
+        assert!(rewrite_expression_name(&mut function_name, "max", "limit"));
+        assert_eq!(
+            function_name["features"][1]["extrude"]["distance"],
+            "max(1, 2) + limit"
+        );
     }
 }

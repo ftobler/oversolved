@@ -8,7 +8,8 @@ import { useFileMeta } from '@/hooks/useFileMeta'
 import { formatBytes } from '@/utils/formatBytes'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { lengthUnitOf } from '@/utils/lengthUnit'
-import { variableScopeAt, laterVariablesAt } from '@/kernel/features/variable'
+import { variableScopeAt, laterVariablesAt, type SolveResultsByFeature } from '@/kernel/features/variable'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 
 interface FeatureItemEditorsProps {
   feature: PartFeature
@@ -21,6 +22,9 @@ interface FeatureItemEditorsProps {
   partLabels: Record<string, string>
   // The feature's last solve result, for an editor row that shows a solved value.
   solved?: unknown
+  // Solve results of the document's features, so preceding sketches publish
+  // their named dimensions to expression fields.
+  solveResults?: SolveResultsByFeature
 }
 
 // The row is its own component because useFileMeta is a hook: FeatureItemEditors
@@ -63,10 +67,12 @@ export function FeatureItemEditors(props: FeatureItemEditorsProps) {
  */
 function ScopedEditor(props: FeatureItemEditorsProps) {
   const { feature, features } = props
+  const storeSolveResults = usePartEditorStore(s => s.solveResults) as SolveResultsByFeature
+  const solveResults = props.solveResults ?? storeSolveResults
   const index = features.findIndex(f => f.id === feature.id)
   const variables = useMemo(
-    () => (index < 0 ? {} : variableScopeAt(features, index)),
-    [features, index],
+    () => (index < 0 ? {} : variableScopeAt(features, index, solveResults)),
+    [features, index, solveResults],
   )
   const laterVariables = useMemo(
     () => (index < 0 ? {} : laterVariablesAt(features, index, variables)),

@@ -406,12 +406,13 @@ export const mutationHandlers: MutationHandlers = {
   resize_circle: (next, m) =>
     applyResizeCircle(next, m.featureId, m.entityId, m.radius, m.solvedGeometry),
   add_constraint: (next, m) => {
-    applyAddConstraint(next, m.featureId, m.kind, m.targets, m.value, m.pos, m.sign, m.id, m.driven, m.hold, m.linear_axis)
+    applyAddConstraint(next, m.featureId, m.kind, m.targets, m.value, m.pos, m.sign, m.id, m.driven, m.hold, m.linear_axis, m.name)
   },
   set_constraint_value: (next, m) =>
     applySetConstraintValue(next, m.featureId, m.constraintId, m.value, m.rescale_about),
   set_constraint_driven: (next, m) =>
     applySetConstraintDriven(next, m.featureId, m.constraintId, m.driven, m.value),
+  set_constraint_name: (next, m) => applyPortedMutation(next, m),
   set_constraint_pos: (next, m) =>
     applySetConstraintPos(next, m.featureId, m.constraintId, m.pos),
   set_constraint_sign: (next, m) =>

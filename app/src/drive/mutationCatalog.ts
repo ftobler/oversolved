@@ -25,6 +25,7 @@ import { MAX_REPORTED_CREATED_IDS } from '@/drive/scriptRunner'
 import { MAX_PATTERN_INSTANCES, MAX_SKETCH_ENTITIES } from '@/utils/geometry/sketchPattern'
 import { MAX_TEXT_ENTITIES } from '@/utils/geometry/textExpand'
 import { PART_MUTATION_BRANCHES } from './partMutationCatalog'
+import type { SolveResultsByFeature } from '@/kernel/features/variable'
 
 export type FieldType =
   | 'string'
@@ -81,6 +82,8 @@ const optNullableStr = (note?: string) =>
 const optNullableQueryOrSelector = (note: string) =>
   ({ type: 'queryOrSelector', required: false, nullable: true, note } as const)
 const nullableStr = () => ({ type: 'string', required: false, nullable: true } as const)
+const requiredNullableStr = (note?: string) =>
+  ({ type: 'string', required: true, nullable: true, ...(note !== undefined && { note }) } as const)
 const num = (note?: string) => ({ type: 'number', required: true, ...(note !== undefined && { note }) } as const)
 const optNum = (note?: string) => ({ type: 'number', required: false, ...(note !== undefined && { note }) } as const)
 const optObj = () => ({ type: 'object', required: false } as const)
@@ -1471,6 +1474,7 @@ export const MUTATION_CATALOG = {
       id: optStr('A caller-supplied constraint id (the editor names the row it opens for the value it just placed); omitted mints a unique one.'),
       driven: optBool('True authors a reference dimension; only drivable dimension kinds accept it.'),
       hold: optBool('True keeps a satisfied, locally redundant geometric row as a hold row and driver; never inferred.'),
+      name: optStr('An expression name for a dimension; only dimension kinds accept it. The name shares one namespace with expression features, and its value publishes to features after the sketch.'),
     },
   },
   set_constraint_value: {
@@ -1501,6 +1505,15 @@ export const MUTATION_CATALOG = {
       constraintId: str(),
       driven: bool(),
       value: optNum('The measured value the toggle writes when making the dimension driving.'),
+    },
+  },
+  set_constraint_name: {
+    summary: 'Set or clear one dimension\'s expression name.',
+    note: 'The name shares one namespace with expression features: an identifier, not a reserved mathjs constant, unique across both. Renaming rewrites expressions that use the old name in the same mutation; clearing a name that is still referenced is refused. Only dimension kinds can be named.',
+    fields: {
+      featureId: str(),
+      constraintId: str(),
+      name: requiredNullableStr('The name, or null to clear it.'),
     },
   },
   freeze_projection: {
@@ -2810,6 +2823,7 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   set_constraint_pos: 'sketch',
   set_constraint_sign: 'sketch',
   set_constraint_driven: 'sketch',
+  set_constraint_name: 'sketch',
   delete: 'sketch',
   freeze_projection: 'sketch',
   add_entity: 'sketch',
@@ -2968,6 +2982,9 @@ export interface MutationValidationOptions {
   // the check and refuses the `file` spelling by name: the browser bridge has
   // no files map to resolve it against.
   fileIds?: ReadonlySet<string> | null
+  // The last solve's per-feature results, so a constraint expression can read
+  // a driven named dimension from an earlier sketch.
+  solveResults?: SolveResultsByFeature
 }
 
 function fail(code: MutationValidationErrorCode, message: string): MutationValidation {
@@ -3166,6 +3183,7 @@ export function validateMutation(raw: unknown, options: MutationValidationOption
     const violation = mutationValueViolation(type as Mutation['type'], raw, {
       doc: options.doc ?? null,
       fileIds: options.fileIds ?? null,
+      ...(options.solveResults !== undefined && { solveResults: options.solveResults }),
       fieldSchema: setterFieldSchema,
       fieldRequired: setterFieldRequired,
     })

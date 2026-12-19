@@ -707,6 +707,45 @@ fn a_diameter_stores_its_linear_axis_and_the_row_round_trips() {
 }
 
 #[test]
+fn add_constraint_stores_a_dimension_name_and_refuses_it_on_geometric_kinds() {
+    let mut doc = sample();
+    let mut add = ConstraintAdd::plain("length", targets(&["entity:sk:l1"]));
+    add.value = Some(ConstraintValue::Number(10.0));
+    add.name = Some("slot_len");
+    let (outcome, warnings) = run(&mut doc, add);
+    assert_eq!(outcome, Outcome::Added);
+    assert!(warnings.is_empty());
+    assert_eq!(rows(&doc)[0]["name"], "slot_len");
+
+    let mut source = IdSource::new(1);
+    let mut mint = |bytes: usize| source.mint(bytes);
+    let mut warnings = Vec::new();
+    let brep: Vec<String> = Vec::new();
+    let mut env = AddEnv {
+        brep_operands: &brep,
+        mint: &mut mint,
+        warnings: &mut warnings,
+    };
+    let mut horizontal = ConstraintAdd::plain("horizontal", targets(&["entity:sk:l1"]));
+    horizontal.name = Some("bad");
+    let error = add_constraint(&mut doc, "sk", horizontal, &mut env).unwrap_err();
+    assert!(
+        error.message.contains("cannot be named"),
+        "{}",
+        error.message
+    );
+
+    let mut colliding = ConstraintAdd::plain("radius", targets(&["entity:sk:c1"]));
+    colliding.value = Some(ConstraintValue::Number(3.0));
+    colliding.name = Some("slot_len");
+    let error = add_constraint(&mut doc, "sk", colliding, &mut env).unwrap_err();
+    assert_eq!(
+        error.message,
+        "A dimension named \"slot_len\" already exists."
+    );
+}
+
+#[test]
 fn a_radial_diameter_stores_no_linear_axis() {
     let mut doc = sample();
     let mut add = ConstraintAdd::plain("diameter", targets(&["entity:sk:c1"]));

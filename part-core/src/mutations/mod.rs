@@ -1586,6 +1586,15 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<f64>,
     },
+    /// Set or clear one dimension's expression name.
+    SetConstraintName {
+        feature_id: String,
+        constraint_id: String,
+        // Required: null is the "clear the name" spelling, never an absent key.
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[cfg_attr(test, schemars(required))]
+        name: Option<String>,
+    },
     /// Drop one sketch point onto a position.
     MoveVertex {
         feature_id: String,
@@ -1723,6 +1732,8 @@ pub enum PartMutation {
         driven: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hold: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// Add a sketch entity and pin one of its vertices to a snap target.
     AddEntityWithConstraint {
@@ -2037,6 +2048,7 @@ impl PartMutation {
             | Self::SetConstraintSign { .. }
             | Self::SetConstraintValue { .. }
             | Self::SetConstraintDriven { .. }
+            | Self::SetConstraintName { .. }
             | Self::RemoveExtrudeProfile { .. }
             | Self::RemoveRevolveProfile { .. }
             | Self::RemoveHoleLocation { .. }
@@ -2244,6 +2256,7 @@ impl PartMutation {
                 id,
                 driven,
                 hold,
+                name,
             } => {
                 let mut warnings = Vec::new();
                 let mut env = sketch::add_constraint::AddEnv {
@@ -2261,6 +2274,7 @@ impl PartMutation {
                     id: id.as_deref(),
                     driven: *driven == Some(true),
                     hold: *hold == Some(true),
+                    name: name.as_deref(),
                 };
                 let outcome =
                     sketch::add_constraint::add_constraint(doc, feature_id, add, &mut env)?;
@@ -2759,6 +2773,11 @@ impl PartMutation {
                 driven,
                 value,
             } => sketch::set_constraint_driven(doc, feature_id, constraint_id, *driven, *value),
+            Self::SetConstraintName {
+                feature_id,
+                constraint_id,
+                name,
+            } => sketch::set_constraint_name(doc, feature_id, constraint_id, name.as_deref()),
             Self::MoveVertex {
                 feature_id,
                 entity_id,

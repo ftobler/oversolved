@@ -1038,12 +1038,15 @@ export type Mutation =
   // lands where the drag showed.
   | { type: 'move_sketch_group'; featureId: string; members: DragMember[]; delta: Point; solvedGeometry?: Record<string, number[]> }
   | { type: 'resize_circle'; featureId: string; entityId: string; radius: number; solvedGeometry?: Record<string, number[]> }
-  | { type: 'add_constraint'; featureId: string; kind: string; targets: string[]; value?: number | string; pos?: Point; sign?: number; linear_axis?: LinearAxis; id?: string; driven?: true; hold?: true }
+  | { type: 'add_constraint'; featureId: string; kind: string; targets: string[]; value?: number | string; pos?: Point; sign?: number; linear_axis?: LinearAxis; id?: string; driven?: true; hold?: true; name?: string }
   | { type: 'set_constraint_value'; featureId: string; constraintId: string; value: number | string; rescale_about?: [number, number] }
   // Toggle a dimension between a driver and a reference measurement. The
   // optional value is the current measurement the toggle writes when it makes
   // the dimension driving again, so the sketch does not jump.
   | { type: 'set_constraint_driven'; featureId: string; constraintId: string; driven: boolean; value?: number }
+  // Set a dimension's expression name, or clear it with null; a rename rewrites
+  // referencing expressions in the same mutation.
+  | { type: 'set_constraint_name'; featureId: string; constraintId: string; name: string | null }
   | { type: 'set_constraint_pos'; featureId: string; constraintId: string; pos: Point }
   | { type: 'set_constraint_sign'; featureId: string; constraintId: string; sign: number }
   | { type: 'delete'; targets: string[]; materialize?: ProjectionMemberEntityData[] }

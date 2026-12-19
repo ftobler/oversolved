@@ -22,6 +22,8 @@ export function describeMutation(m: Mutation): string {
       return `flip ${m.constraintId} side in ${m.featureId}`
     case 'set_constraint_driven':
       return `set ${m.constraintId} ${m.driven ? 'driven' : 'driving'} in ${m.featureId}`
+    case 'set_constraint_name':
+      return `set ${m.constraintId} name in ${m.featureId}`
     case 'delete':
       return `delete ${m.targets.length} element(s)`
     case 'freeze_projection':

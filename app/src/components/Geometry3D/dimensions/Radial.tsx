@@ -1,4 +1,5 @@
 import { Line } from '@react-three/drei'
+import { dimensionLabelText } from '@/utils/geometry/dimensionMeasure'
 import { isPointInsideRadius } from '@/utils/geometry/dimensionRenderLayout'
 import { dimensionRenderLayer } from '@/components/Geometry3D/constants'
 import { Arrowhead, ArrowTail } from './primitives'
@@ -60,7 +61,8 @@ export function RadiusDimension({ cid, dim, interaction, planeTransform }: {
   const isInside = isPointInsideRadius(labelX, labelY, cx, cy, r)
 
   const valueText = `R${dim.value % 1 === 0 ? dim.value : dim.value.toFixed(2)}`
-  const label = driven ? `(${valueText})` : valueText
+  const label = dimensionLabelText(interaction?.name, valueText, driven)
+  const labelTitle = interaction?.name?.trim() && !interaction?.atExtreme ? label : title
 
   const onPointerDown = useDimLabelPointerDown(cid, interaction, resetDragMoved, cx, cy, labelX, labelY)
   useDimLabelRegistration({ cid, interaction, isDragged, labelX, labelY, planeTransform, onClick, onOver, onOut, onDoubleClick, onPointerDown })
@@ -85,7 +87,7 @@ export function RadiusDimension({ cid, dim, interaction, planeTransform }: {
       <DimensionLabel
         cid={cid} enabled={!!interaction}
         x={labelX} y={labelY} label={label} color={color}
-        title={title}
+        title={labelTitle}
         hovered={hovered}
         isDragged={isDragged}
       />
@@ -139,7 +141,8 @@ export function DiameterDimension({ cid, dim, interaction, planeTransform }: {
   const udirY = diamLen > 0 ? (ep2y - ep1y) / diamLen : 0
 
   const valueText = `Ø${dim.value % 1 === 0 ? dim.value : dim.value.toFixed(2)}`
-  const label = driven ? `(${valueText})` : valueText
+  const label = dimensionLabelText(interaction?.name, valueText, driven)
+  const labelTitle = interaction?.name?.trim() && !interaction?.atExtreme ? label : title
 
   const onPointerDown = useDimLabelPointerDown(cid, interaction, resetDragMoved, anchorX, anchorY, labelX, labelY)
   useDimLabelRegistration({ cid, interaction, isDragged, labelX, labelY, planeTransform, onClick, onOver, onOut, onDoubleClick, onPointerDown })
@@ -168,7 +171,7 @@ export function DiameterDimension({ cid, dim, interaction, planeTransform }: {
       <DimensionLabel
         cid={cid} enabled={!!interaction}
         x={labelX} y={labelY} label={label} color={color}
-        title={title}
+        title={labelTitle}
         hovered={hovered}
         isDragged={isDragged}
       />

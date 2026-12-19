@@ -60,6 +60,7 @@ import { DxfImportError, dxfImportReply, parseDxfProfile, type DxfImportReply, t
 import { lengthUnitOf } from '@/utils/lengthUnit'
 import { hasSheetMetal } from '@/utils/sheetMetalPart'
 import { setIdSource } from '@/utils/yamlMutations'
+import type { SolveResultsByFeature } from '@/kernel/features/variable'
 
 /** The most solves one headless flush may spend on the settle: the first on the
  *  requested document, then one per pass whose write-back installed fresh
@@ -721,7 +722,13 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
           // is a named step failure and the doc stays as it was. The live doc lets
           // the value rules refuse a duplicate id or a delete target that names
           // nothing instead of reporting an ok that changed nothing.
-          const validated = validateMutation(resolved.mutation, { doc: docBox.current, fileIds })
+          const validated = validateMutation(resolved.mutation, {
+            doc: docBox.current,
+            fileIds,
+            ...(responseBox.current !== null && {
+              solveResults: responseBox.current.result as SolveResultsByFeature,
+            }),
+          })
           if (!validated.ok) return { ok: false, code: validated.error.code, message: validated.error.message }
           // A `file` is resolved after the boundary checked the id against this
           // call's map, and before the session: the journal and undo see the same

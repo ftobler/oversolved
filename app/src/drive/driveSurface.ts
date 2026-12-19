@@ -23,6 +23,7 @@ import { throughAllDistanceNote } from './throughAllNote'
 import { expandTrimSugar, trimStepNote } from './trimSugar'
 import { expandExtendSugar, extendStepNote } from './extendSugar'
 import type { JournalEntry, ReproPayload } from './journal'
+import type { SolveResultsByFeature } from '@/kernel/features/variable'
 
 // The registry failures plus the bridge's own guard for an executor that
 // throws: a bug in a command body must still come back as a Result.
@@ -157,6 +158,9 @@ export interface DriveSurfaceDeps {
   // The live document, so the boundary's doc-aware value rules (a delete target
   // that names nothing, a duplicate entity id) can run in the browser too.
   doc?: () => PartDoc | null
+  // The last solve's per-feature results, so a constraint expression can read
+  // a driven named dimension from an earlier sketch.
+  solveResults?: () => SolveResultsByFeature | undefined
   screenshot?: () => Promise<string | null>
   journal?: DriveJournalDeps
 }
@@ -328,7 +332,10 @@ export function createDriveSurface(deps: DriveSurfaceDeps): DriveSurface {
     if (!trimmed.ok) return { ok: false, code: trimmed.code, message: trimmed.message }
     const extended = expandExtendSugar(trimmed.mutation, before, () => null)
     if (!extended.ok) return { ok: false, code: extended.code, message: extended.message }
-    const validated = validateMutation(extended.mutation, { doc: before })
+    const validated = validateMutation(extended.mutation, {
+      doc: before,
+      ...(deps.solveResults !== undefined && { solveResults: deps.solveResults() }),
+    })
     if (!validated.ok) {
       return { ok: false, code: validated.error.code, message: validated.error.message }
     }

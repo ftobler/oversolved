@@ -20,7 +20,7 @@
 import type { EntityKind, FeatureKind, FilletCorner, Mutation, PartDoc, PatternKind, Point, SketchPatternMode, TrimCut } from '@/types/cad'
 import { patternSubOf } from '@/types/cad'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
-import { CONSTRAINT_BY_KIND, isDrivableConstraintKind, isHoldableConstraintKind } from '@/registry/constraintRegistry'
+import { CONSTRAINT_BY_KIND, isDimensionKind, isDrivableConstraintKind, isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import { BUILTIN_PLANES, resolveBarePlaneId } from '@/kernel/solverConstants'
 import { mirrorAxisFromLineParams, mirrorsToItself } from '@/utils/geometry/mirrorSketch'
 import { planFilletCorners } from '@/utils/yamlMutations/sketchFillet'
@@ -41,7 +41,7 @@ import { classifyBrepOperand } from '@/tools/operandProjection'
 import { dimensionSizeProblem, entitySizeProblem } from '@/utils/entitySizeProblems'
 import { evalExpr, exprRefusal } from '@/kernel/evalExpr'
 import { cannotEvaluate } from '@/utils/core/valueRules'
-import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
+import { laterVariablesAt, nameProblem, variableScopeAt, type SolveResultsByFeature } from '@/kernel/features/variable'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { isVertexPointKey } from '@/types/vertexKeys'
 import { lengthUnitOf } from '@/utils/lengthUnit'
@@ -97,6 +97,9 @@ export interface ValueContext {
   // schema, so a null clear would delete it. Absent means nothing is known
   // required (a shape-only caller).
   fieldRequired?: (type: Mutation['type'], field: string) => boolean
+  // The last solve's per-feature results, so a constraint expression can read
+  // a driven named dimension from an earlier sketch.
+  solveResults?: SolveResultsByFeature
 }
 
 export type ValueRule = 'none' | ((raw: RawStep, ctx: ValueContext) => ValueViolation | null)
@@ -588,7 +591,7 @@ function authoredConstraintValue(
   if (text === '') return { value: undefined, problem: 'value must be a non-empty expression' }
   const features = ctx.doc?.features ?? []
   const index = typeof featureId === 'string' ? features.findIndex(f => f.id === featureId) : -1
-  const variables = index >= 0 ? variableScopeAt(features, index) : {}
+  const variables = index >= 0 ? variableScopeAt(features, index, ctx.solveResults) : {}
   const laterVariables = index >= 0 ? laterVariablesAt(features, index, variables) : {}
   const failure = exprRefusal(text, variables, laterVariables)
   if (failure !== null) return { value: undefined, problem: cannotEvaluate(text, variables, laterVariables) }
@@ -627,6 +630,21 @@ function addConstraint(raw: RawStep, ctx: ValueContext): ValueViolation | null {
     if (raw.hold !== true) return invalid('hold must be true when present; omit it for an ordinary driver')
     if (typeof kind === 'string' && !isHoldableConstraintKind(kind)) {
       return invalid(`${kind} cannot be held; only valueless geometric constraints can hold a configuration`)
+    }
+  }
+  if (raw.name !== undefined) {
+    if (typeof raw.name !== 'string') return invalid(`name must be a string, got ${json(raw.name)}`)
+    const trimmed = raw.name.trim()
+    if (trimmed !== '') {
+      if (typeof kind === 'string' && !isDimensionKind(kind)) {
+        return invalid(`${kind} cannot be named; only dimension constraints can carry a name`)
+      }
+      const problem = nameProblem(
+        ctx.doc,
+        { kind: 'dimension', featureId: typeof raw.featureId === 'string' ? raw.featureId : '', constraintId: '' },
+        raw.name,
+      )
+      if (problem !== null) return invalid(problem)
     }
   }
   const targets = raw.targets
@@ -799,6 +817,34 @@ function setConstraintDriven(raw: RawStep, ctx: ValueContext): ValueViolation | 
     return invalid(`${constraint.kind} cannot be driven; only dimension constraints can measure without constraining`)
   }
   return null
+}
+
+function setConstraintName(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const rawName = raw.name
+  if (rawName === undefined) {
+    return invalid('set_constraint_name requires a name; send null to clear it')
+  }
+  if (rawName !== null && typeof rawName !== 'string') {
+    return invalid(`name must be a string or null, got ${json(rawName)}`)
+  }
+  const featureId = typeof raw.featureId === 'string' ? raw.featureId : ''
+  const constraintId = typeof raw.constraintId === 'string' ? raw.constraintId : ''
+  if (ctx.doc !== null) {
+    if (featureId === '' || constraintId === '') return null
+    const constraint = sketchOf(ctx.doc, featureId)?.constraints
+      ?.find(c => c.id === constraintId)
+    if (constraint === undefined) return null
+    if (!isDimensionKind(constraint.kind)) {
+      return invalid(`${constraint.kind} cannot be named; only dimension constraints can carry a name`)
+    }
+  }
+  const name = rawName ?? ''
+  const problem = nameProblem(
+    ctx.doc,
+    { kind: 'dimension', featureId, constraintId },
+    name,
+  )
+  return problem === null ? null : invalid(problem)
 }
 
 const DELETE_FORMS =
@@ -3175,6 +3221,7 @@ export const MUTATION_VALUE_RULES = {
   add_constraint: addConstraint,
   set_constraint_value: setConstraintValue,
   set_constraint_driven: setConstraintDriven,
+  set_constraint_name: setConstraintName,
   set_constraint_pos: setConstraintPos,
   set_constraint_sign: 'none',
   delete: deleteRule,

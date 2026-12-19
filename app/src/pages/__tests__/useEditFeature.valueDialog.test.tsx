@@ -81,7 +81,7 @@ describe('useEditFeature closes the value dialog on exit', () => {
       })
     })
     expect(useSketchUiStore.getState().pendingDialog?.ownerFeatureId).toBe('sk1')
-    const input = screen.getByRole('textbox')
+    const input = screen.getByRole('textbox', { name: /Length/ })
     fireEvent.change(input, { target: { value: '25' } })
     expect(input).toHaveValue('25')
     // The draft wrote live into the placement gesture as it was typed; what

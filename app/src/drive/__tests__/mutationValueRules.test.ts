@@ -118,6 +118,7 @@ describe('value rules cover the catalog', () => {
     ['set_constraint_value', { type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c_dist', value: 2, rescale_about: [1] }, pointDistanceDoc()],
     ['set_constraint_value', { type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c_dist', value: 2, rescale_about: [0, Infinity] }, pointDistanceDoc()],
     ['set_constraint_driven', { type: 'set_constraint_driven', featureId: 'sk1', constraintId: 'c1', driven: false, value: Infinity }],
+    ['set_constraint_name', { type: 'set_constraint_name', featureId: 'sk1', constraintId: 'c1', name: 'my-name' }],
     ['delete', { type: 'delete', targets: ['sk1/l1'] }],
     ['freeze_projection', { type: 'freeze_projection', featureId: 'sk1', target: '' }],
     ['freeze_projection', { type: 'freeze_projection', featureId: 'sk1', target: 'e1', mode: 'pinned' }],

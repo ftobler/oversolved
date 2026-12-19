@@ -10,10 +10,12 @@
 use serde_json::{json, Map, Value};
 
 use crate::kinds::LengthUnit;
-use crate::mutations::names::{entity_display_name, feature_display_name, variable_rename_problem};
+use crate::mutations::names::{
+    entity_display_name, feature_display_name, rewrite_expression_name, variable_rename_problem,
+};
 use crate::mutations::{
-    default_plane_definition, existing_features_mut, feature_id, feature_kind, features_mut,
-    features_of, non_empty, round_stored, stored_number, PartContext,
+    default_plane_definition, existing_features_mut, feature_id, feature_kind, feature_label,
+    features_mut, features_of, non_empty, round_stored, stored_number, PartContext,
 };
 
 use doc_core::refusal::Refusal;
@@ -331,12 +333,16 @@ pub(crate) fn rename_feature(
         return Ok(());
     };
     if feature_kind(feature) == Some("variable") {
+        let old_name = feature_label(feature).unwrap_or("").trim().to_string();
         let features = features_of(doc).map(Vec::as_slice).unwrap_or(&[]);
         if let Some(problem) = variable_rename_problem(features, feature_id_value, trimmed) {
             return Err(Refusal::refused(problem));
         }
         if let Some(feature) = find_feature_mut(doc, feature_id_value) {
             set_string(feature, "label", Some(trimmed.to_string()));
+        }
+        if !old_name.is_empty() && old_name != trimmed {
+            rewrite_expression_name(doc, &old_name, trimmed);
         }
         return Ok(());
     }

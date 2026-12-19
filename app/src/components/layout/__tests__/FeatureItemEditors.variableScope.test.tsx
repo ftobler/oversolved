@@ -6,7 +6,7 @@
  * `width` and a later variable reads as a forward reference.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { FeatureItemEditors } from '../FeatureItemEditors'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
@@ -100,6 +100,35 @@ describe('FeatureItemEditors variable scope', () => {
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_variable_field', featureId: 'w', field: 'expression', value: 1,
     })
+  })
+
+  it('resolves a named dimension from a preceding sketch and refuses one below', () => {
+    const sketch: PartFeature = {
+      id: 'sk1', kind: 'sketch',
+      constraints: [{ id: 'c1', kind: 'length', name: 'slot_len', value: 7 }],
+    }
+    const features = [sketch, extrude('slot_len / 2')]
+    usePartEditorStore.setState({
+      solveResults: {
+        sk1: {
+          status: 'fully_constrained',
+          constraints: {
+            c1: {
+              residual: 0,
+              render: { kind: 'dim_linear', p1: [0, 0], p2: [7, 0], normal: [0, 1], value: 7 },
+            },
+          },
+        },
+      },
+    })
+    renderFeature(features[1], features)
+    expect(screen.getByText('= 3.5')).toBeInTheDocument()
+    cleanup()
+
+    const above = [extrude('slot_len / 2'), sketch]
+    renderFeature(above[0], above)
+    const input = screen.getByDisplayValue('slot_len / 2')
+    expect(input.title).toContain('name "slot_len" is defined below this feature')
   })
 
   it('does not leak a variable into its own scope', () => {

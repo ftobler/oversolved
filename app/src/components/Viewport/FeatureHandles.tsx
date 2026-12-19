@@ -140,8 +140,8 @@ export default function FeatureHandles() {
     ? -1
     : features.findIndex(f => f.id === editingFeatureId)
   const variables = useMemo(
-    () => (features === undefined || index < 0 ? {} : variableScopeAt(features, index)),
-    [features, index],
+    () => (features === undefined || index < 0 ? {} : variableScopeAt(features, index, solveResults)),
+    [features, index, solveResults],
   )
   const laterVariables = useMemo(
     () => (features === undefined || index < 0 ? {} : laterVariablesAt(features, index, variables)),

@@ -101,7 +101,7 @@ function solvedWidth(doc: PartDoc | null): number {
 function openLabel(interaction: DimInteraction, value: number) {
   const { result } = renderHook(() => useDimInteraction(interaction.constraintId, value, interaction, true, undefined, 'length'))
   act(() => result.current.onDoubleClick({ stopPropagation: vi.fn(), clientX: 10, clientY: 10 }))
-  return screen.getByRole('textbox') as HTMLInputElement
+  return screen.getByRole('textbox', { name: /Length/ }) as HTMLInputElement
 }
 
 describe.skipIf(!solveBytes)('the dimension dialog solves live (real session and solver)', () => {
@@ -174,6 +174,24 @@ describe.skipIf(!solveBytes)('the dimension dialog solves live (real session and
 
     expect(h.session.undo()).toBe(true)
     expect(valueOf(h.doc.current, 'w')).toBe(18)
+  })
+
+  it('OK writes a changed value and a new name as one undo entry', () => {
+    const h = makeHarness()
+    const input = openLabel(WIDTH, 18)
+    const nameInput = screen.getByPlaceholderText('name') as HTMLInputElement
+    act(() => { fireEvent.change(input, { target: { value: '14' } }) })
+    act(() => { fireEvent.change(nameInput, { target: { value: 'slot_len' } }) })
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+
+    const width = () => sketchOf(h.doc.current).constraints?.find(c => c.id === 'w')
+    expect(valueOf(h.doc.current, 'w')).toBe(14)
+    expect(width()?.name).toBe('slot_len')
+    expect(h.session.historyEntries().undo).toHaveLength(1)
+    expect(h.session.transactions()).toEqual([])
+    expect(h.session.undo()).toBe(true)
+    expect(valueOf(h.doc.current, 'w')).toBe(18)
+    expect(width()?.name).toBeUndefined()
   })
 
   it('a refused draft keeps the last valid preview on the row', () => {

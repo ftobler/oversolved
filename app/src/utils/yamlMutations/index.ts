@@ -14,6 +14,7 @@ export {
   applySetConstraintPos,
   applySetConstraintSign,
   applySetConstraintDriven,
+  applySetConstraintName,
   applyAddEntity,
   applyAddProjectedEntity,
   resolveAddProjectedEntity,

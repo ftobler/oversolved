@@ -2,7 +2,7 @@
 // label's double-click open the same dialog: the label, the expression input,
 // the kind's value rule, the displayed angle supplement and Flip side all come
 // from here, so the two entry points cannot drift apart.
-import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
+import { laterVariablesAt, nameProblem, variableScopeAt, type SolveResultsByFeature } from '@/kernel/features/variable'
 import type { Quantity } from '@/utils/fieldUnit'
 import { refusalText } from '@/utils/core/statusMark'
 import { expressionRefusal, positive } from '@/utils/core/valueRules'
@@ -11,6 +11,7 @@ import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { CONSTRAINT_BY_KIND, DIMENSION_TOOL_ICON } from '@/registry/constraintRegistry'
 import { iconUrl } from '@/utils/core/iconUrl'
 import { getSketchCallback } from './sketchEditorCallbacks'
+import { usePartEditorStore } from './partEditorStore'
 import type { DialogState } from './sketchEditorTypes'
 import { failLoud } from './stateInvariants'
 
@@ -52,6 +53,8 @@ export interface DimensionEditorOptions {
   kind?: string
   label: string
   quantity: Quantity
+  // The dimension's current expression name, if it has one.
+  name?: string
   // False for a dimension whose value may be zero (the angle, a radial gap).
   validatePositive?: boolean
   // Directional dimensions only: swaps the side the value pins.
@@ -99,7 +102,8 @@ function expressionScope(featureId: string): {
   const features = doc.features ?? []
   const index = features.findIndex(f => f.id === featureId)
   if (index < 0) return null
-  const context = variableScopeAt(features, index)
+  const solveResults = usePartEditorStore.getState().solveResults as SolveResultsByFeature
+  const context = variableScopeAt(features, index, solveResults)
   return { context, later: laterVariablesAt(features, index, context) }
 }
 
@@ -172,6 +176,7 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
   // follows once, on confirm: hopping on the "1" of "14" would disorient, and a
   // cancel rewinds the scale with no camera move at all.
   let scaledBy: number | null = null
+  let writtenName = (opts.name ?? '').trim()
   const restoreValue = originalValue(opts)
   const writeDraft = (input: string) => {
     if (input === lastWritten) return
@@ -193,6 +198,22 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
     const factor = scaledFactorOf(result)
     if (factor !== null) scaledBy = (scaledBy ?? 1) * factor
   }
+  const writeName = (input: string) => {
+    const trimmed = input.trim()
+    if (trimmed === writtenName) return
+    const problem = nameProblem(
+      getSketchCallback('getDoc')?.(),
+      { kind: 'dimension', featureId: opts.featureId, constraintId: opts.cid },
+      input,
+    )
+    if (problem !== null) return
+    placement?.onBeforeWrite?.()
+    getSketchCallback('onMutation')?.({
+      type: 'set_constraint_name', featureId: opts.featureId, constraintId: opts.cid,
+      name: trimmed === '' ? null : trimmed,
+    })
+    writtenName = trimmed
+  }
   // Hands the accumulated scale to the camera once, on whichever path banks
   // the gesture.
   const followScale = () => {
@@ -211,15 +232,28 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
       const scope = expressionScope(opts.featureId)
       return refusalText('Value', expressionRefusal(input, rule, scope?.context, scope?.later))
     },
+    name: {
+      defaultValue: opts.name ?? '',
+      placeholder: 'name',
+      validate: input => refusalText(
+        'Name',
+        nameProblem(
+          getSketchCallback('getDoc')?.(),
+          { kind: 'dimension', featureId: opts.featureId, constraintId: opts.cid },
+          input,
+        ),
+      ),
+    },
     onPreview: input => {
       if (!isDriven) writeDraft(input)
     },
-    onConfirm: input => {
+    onConfirm: (input, nameInput) => {
       // The previews already wrote the accepted draft; this write is only the
       // safety net for a path that skipped them. An unchanged confirm writes
       // nothing, so opening and accepting never moves a satisfied dimension by
       // the display rounding.
       if (!isDriven) writeDraft(input)
+      if (nameInput !== undefined) writeName(nameInput)
       followScale()
       opts.afterConfirm?.()
       placement?.onCommit()

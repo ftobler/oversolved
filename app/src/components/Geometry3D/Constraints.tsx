@@ -307,6 +307,7 @@ export function ConstraintOverlays({ constraints, sketch, extent, featureId, pla
           ? { redundant: true } : {}),
         ...(c.culprit ? { culprit: true } : {}),
         ...(c.driven ? { driven: true } : {}),
+        ...(authoredById.get(cid)?.name !== undefined ? { name: authoredById.get(cid)!.name } : {}),
         ...(c.at_extreme ? {
           // The hook paints at-extreme over the redundant dim: a row that only
           // repeats the radius is a different, more specific finding.

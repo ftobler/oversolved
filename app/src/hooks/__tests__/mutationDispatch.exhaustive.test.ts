@@ -11,6 +11,7 @@ const ALL_MUTATION_TYPES = [
   'set_constraint_pos',
   'set_constraint_sign',
   'set_constraint_driven',
+  'set_constraint_name',
   'delete',
   'freeze_projection',
   'add_entity',

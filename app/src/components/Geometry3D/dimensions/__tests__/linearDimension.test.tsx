@@ -241,6 +241,15 @@ describe('LinearDimension label text', () => {
     renderDim({ value: 10.5 })
     expect(spies.Label.mock.calls[0][0].label).toBe('10.50')
   })
+
+  it('shows a named dimension as name = value and a driven one in parentheses', () => {
+    renderDim({ value: 7 }, { interaction: { ...INTERACTION, name: 'slot_len' } })
+    expect(lastLabel()).toMatchObject({ label: 'slot_len = 7', title: 'slot_len = 7' })
+
+    spies.Label.mockClear()
+    renderDim({ value: 7 }, { interaction: { ...INTERACTION, name: 'slot_len', driven: true } })
+    expect(lastLabel()).toMatchObject({ label: '(slot_len = 7)', title: '(slot_len = 7)' })
+  })
 })
 
 describe('LinearDimension render layer', () => {

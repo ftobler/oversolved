@@ -18,7 +18,7 @@ import { duplicateConstraintOf } from '@/utils/constraintProblems'
 import { isHoldableConstraintKind } from '@/registry/constraintRegistry'
 import type { ProjectionMemberEntity } from './projectionMembers'
 import { probeRedundantConstraintDetail } from './sketch'
-import { laterVariablesAt, variableScopeAt } from './variable'
+import { laterVariablesAt, variableScopeAt, type SolveResultsByFeature } from './variable'
 import { emitWire, local } from '@/kernel/query'
 import { overconstrainReason } from '@/utils/core/constraintRefusals'
 
@@ -149,6 +149,7 @@ export function classifyPendingAdd(
   pending: PendingConstraintAdd,
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: readonly ProjectionMemberEntity[],
+  solveResults?: SolveResultsByFeature,
 ): PendingConstraintVerdict {
   if (!doc) return 'ok'
   const feature = (doc.features ?? []).find((f) => f.id === pending.featureId)
@@ -172,7 +173,7 @@ export function classifyPendingAdd(
   if (drafted.status === 'duplicate') return 'redundant'
   const features = doc.features ?? []
   const index = features.findIndex((f) => f.id === pending.featureId)
-  const variables = index >= 0 ? variableScopeAt(features, index) : {}
+  const variables = index >= 0 ? variableScopeAt(features, index, solveResults) : {}
   const laterVariables = index >= 0 ? laterVariablesAt(features, index, variables) : {}
   const detail = probeRedundantConstraintDetail(
     drafted.probeFeature, drafted.draft.id, resolvedKinds, derivedMembers, { variables, laterVariables },
@@ -220,6 +221,7 @@ export function redundantWithoutConstraint(
   constraintId: string,
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: readonly ProjectionMemberEntity[],
+  solveResults?: SolveResultsByFeature,
 ): boolean {
   const feature = (doc?.features ?? []).find(f => f.id === featureId)
   if (doc === null || feature?.kind !== 'sketch') return false
@@ -244,7 +246,7 @@ export function redundantWithoutConstraint(
     ...(c.value !== undefined && { value: c.value }),
     ...(c.pos && { pos: c.pos }),
     ...(c.sign !== undefined && { sign: c.sign }),
-  }, resolvedKinds, derivedMembers)
+  }, resolvedKinds, derivedMembers, solveResults)
   return verdict === 'redundant' || verdict === 'redundant_satisfied'
 }
 
@@ -260,8 +262,9 @@ export function decideUnDrive(
   constraintId: string,
   resolvedKinds?: Readonly<Record<string, string>>,
   derivedMembers?: readonly ProjectionMemberEntity[],
+  solveResults?: SolveResultsByFeature,
 ): { allowed: boolean; reason?: string } {
-  if (!redundantWithoutConstraint(doc, featureId, constraintId, resolvedKinds, derivedMembers)) {
+  if (!redundantWithoutConstraint(doc, featureId, constraintId, resolvedKinds, derivedMembers, solveResults)) {
     return { allowed: true }
   }
   const feature = (doc?.features ?? []).find(f => f.id === featureId)

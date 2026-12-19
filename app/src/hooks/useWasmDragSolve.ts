@@ -38,7 +38,8 @@ import {
 } from '@/kernel/features/sketch'
 import { setLastDragSolve, clearLastDragSolveFor } from '@/utils/geometry/dragSolveRegistry'
 import { getSketchCallback } from '@/stores/sketchEditorCallbacks'
-import { laterVariablesAt, variableScopeAt } from '@/kernel/features/variable'
+import { laterVariablesAt, variableScopeAt, type SolveResultsByFeature } from '@/kernel/features/variable'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import type { CircleDragMode } from '@/kernel/features/circleDragMode'
 import type { ProjectionMemberEntity } from '@/kernel/features/projectionMembers'
 
@@ -134,7 +135,8 @@ export function useWasmDragSolve(
     const index = features?.findIndex(candidate => candidate.id === featureId) ?? -1
     let solveContext: { variables: Record<string, number>; laterVariables: Record<string, number> } | undefined
     if (features !== undefined && index >= 0) {
-      const variables = variableScopeAt(features, index)
+      const solveResults = usePartEditorStore.getState().solveResults as SolveResultsByFeature
+      const variables = variableScopeAt(features, index, solveResults)
       solveContext = { variables, laterVariables: laterVariablesAt(features, index, variables) }
     }
     return solveContext === undefined
