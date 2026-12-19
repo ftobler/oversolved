@@ -1339,6 +1339,11 @@ fn the_dimensioned_sheet_writes_pdf_and_dxf() {
     assert!(dxf.contains("2\nVISIBLE\n"));
     assert!(dxf.contains("2\nHIDDEN\n"));
     assert!(dxf.contains("2\nCENTER\n"));
+    assert!(
+        dxf.contains("2\nCENTER_SYMBOL\n"),
+        "the symbol's centre lines carry their own scaled linetype"
+    );
+    assert!(dxf.contains("6\nCENTER_SYMBOL\n"));
     assert!(dxf.contains("2\nDIM\n"));
     assert!(dxf.contains("0\nSOLID\n"), "the arrowheads are filled");
     assert!(dxf.contains("0\nTEXT\n"), "the dimension text prints");
