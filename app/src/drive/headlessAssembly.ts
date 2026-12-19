@@ -26,7 +26,7 @@ import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
 import { findInstance, findMate, partInstances } from '@/utils/assemblyMutations'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
-import { solveLocally, splitStepLocally } from '@/kernel/solveLocally'
+import { runEphemeralBuild, splitStepLocally } from '@/kernel/solveLocally'
 import { KernelFault } from '@/kernel/errors'
 import { scaleBundleToMillimetres, toPartBundle, type Anchor, type PartBundle } from '@/kernel/partBundle'
 import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
@@ -81,7 +81,7 @@ export interface HeadlessAssemblyOptions {
   /**
    * Test seam: produce a part's bundle without OCC, the way the browser relay
    * hands a pre-built one. Production leaves it undefined and every part builds
-   * through solveLocally.
+   * through runEphemeralBuild on a throwaway handle table.
    */
   bundleSource?: (docId: string, partDoc: PartDoc) => Promise<InjectedBundle | null>
   // When given, every document-changing apply is recorded into it (and
@@ -314,28 +314,28 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
         partOutcomes[docId] = entry.outcome
         return entry
       }
-      const response = await solveLocally(payload, {
-        rollbackPosition: payload.rollback_position,
-        files,
+      const built = await runEphemeralBuild(payload, files, (ephemeral) => {
+        const response = ephemeral.response
+        const bundle = scaleBundleToMillimetres(
+          toPartBundle(
+            docId, docHashOf(partDoc), response.bodies as Record<string, PartResult>,
+            partDoc.part_style, response.sheets,
+            response.result as Record<string, SketchData>, lengthUnitOf(partDoc.length_unit),
+          ),
+          partToAssemblyScale(partDoc),
+        )
+        const notes = buildNotes(response.result)
+        return {
+          bundle,
+          index: buildPartAnchorIndex(bundle, response.bodies as Record<string, PartResult>),
+          outcome: {
+            features: featureProblems(partDoc, readSolveOutcomes(response.result)),
+            ...(notes.length > 0 && { notes }),
+          },
+        }
       })
-      if (!response) throw new Error('local solver unavailable (OCC.js is not provisioned)')
-      const bundle = scaleBundleToMillimetres(
-        toPartBundle(
-          docId, docHashOf(partDoc), response.bodies as Record<string, PartResult>,
-          partDoc.part_style, response.sheets,
-          response.result as Record<string, SketchData>, lengthUnitOf(partDoc.length_unit),
-        ),
-        partToAssemblyScale(partDoc),
-      )
-      const notes = buildNotes(response.result)
-      const entry = remember(key, {
-        bundle,
-        index: buildPartAnchorIndex(bundle, response.bodies as Record<string, PartResult>),
-        outcome: {
-          features: featureProblems(partDoc, readSolveOutcomes(response.result)),
-          ...(notes.length > 0 && { notes }),
-        },
-      })
+      if (!built) throw new Error('local solver unavailable (OCC.js is not provisioned)')
+      const entry = remember(key, built)
       partOutcomes[docId] = entry.outcome
       return entry
     } catch (e) {

@@ -15,7 +15,7 @@
  * here persists state the host cannot rebuild from it.
  */
 
-import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally } from '../solveLocally'
+import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally, runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
 import { projectViews } from '../drawing/projectViews'
 import type { WarmUpState } from '../occ/warmUp'
 import { loadSolverWasm } from '../../wasm-kernel/solverWasm'
@@ -45,7 +45,7 @@ import type {
 } from './solverProtocol'
 import { onFeatureStart } from '../featureProgress'
 import { MEASURE_SUPERSEDED, PROJECTION_SUPERSEDED, SUPERSEDED_ERROR } from './solverProtocol'
-import { scaleBundleToMillimetres, toPartBundle } from '../partBundle'
+import { scaleBundleToMillimetres, toPartBundle, type PartBundle } from '../partBundle'
 import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import type { PartResult, PartStyleEntry, SketchData } from '../../types/cad'
 
@@ -312,32 +312,43 @@ export async function handleExportAssemblyRequest(
 }
 
 // ─── bundle builder ───
-// Builds a PartBundle from a PartDoc spec by running solveLocally and
-// extracting per-body meshes + edge curves and the per-body anchor dicts.
+// Builds a PartBundle from a PartDoc spec on a throwaway handle table
+// (runEphemeralBuild), so an assembly's or drawing's part build never evicts
+// the open editor's cross-solve checkpoint cache.
+
+/** The engine signature [[handleBundleRequest]] depends on (production:
+ *  solveLocally.runEphemeralBuild), narrowed to the one artifact type it builds. */
+type BundleBuildEngine = (
+  spec: Record<string, unknown>,
+  files: ReadonlyMap<string, Uint8Array> | undefined,
+  fn: (built: EphemeralBuild) => PartBundle,
+) => Promise<PartBundle | null>
 
 export async function handleBundleRequest(
   req: BundleRequest,
-  solve: SolveEngine,
+  buildEphemeral: BundleBuildEngine,
   files?: ReadonlyMap<string, Uint8Array>,
 ): Promise<BundleResponse> {
   try {
-    const response = await solve(req.spec, files ? { files } : {})
-    if (!response) {
+    const bundle = await buildEphemeral(req.spec, files, (built) => {
+      const response = built.response
+      return scaleBundleToMillimetres(
+        toPartBundle(
+          req.doc_id,
+          req.content_hash,
+          response.bodies as Record<string, PartResult>,
+          // The spec is the whole part document, so its body colours ride along.
+          (req.spec as { part_style?: Record<string, PartStyleEntry> }).part_style,
+          response.sheets,
+          response.result as Record<string, SketchData>,
+          lengthUnitOf((req.spec as { length_unit?: unknown }).length_unit),
+        ),
+        partToAssemblyScale(req.spec),
+      )
+    })
+    if (!bundle) {
       return { id: req.id, ok: false, error: 'OCC.js unavailable' }
     }
-    const bundle = scaleBundleToMillimetres(
-      toPartBundle(
-        req.doc_id,
-        req.content_hash,
-        response.bodies as Record<string, PartResult>,
-        // The spec is the whole part document, so its body colours ride along.
-        (req.spec as { part_style?: Record<string, PartStyleEntry> }).part_style,
-        response.sheets,
-        response.result as Record<string, SketchData>,
-        lengthUnitOf((req.spec as { length_unit?: unknown }).length_unit),
-      ),
-      partToAssemblyScale(req.spec),
-    )
     return { id: req.id, ok: true, payload: bundle }
   } catch (e) {
     return { id: req.id, ok: false, error: extractErrorMessage(e) }
@@ -716,7 +727,7 @@ export function handleWorkerMessage(
     ))
   } else if (msg.kind === 'buildBundle') {
     actor.submit(oneShot(
-      () => handleBundleRequest(msg, solveLocally, fileCache),
+      () => handleBundleRequest(msg, runEphemeralBuild, fileCache),
       (res) => { post(res, bundleTransferables(res)) },
     ))
   } else if (msg.kind === 'projectViews') {

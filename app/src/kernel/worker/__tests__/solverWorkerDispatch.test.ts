@@ -8,6 +8,7 @@ const engines = vi.hoisted(() => ({
   solveLocally: vi.fn(),
   exportLocally: vi.fn(),
   exportAssemblyLocally: vi.fn(),
+  runEphemeralBuild: vi.fn(),
   measureGeneration: vi.fn(),
   splitStepLocally: vi.fn(),
 }))
@@ -16,6 +17,7 @@ vi.mock('../../solveLocally', () => ({
   solveLocally: (...args: unknown[]) => engines.solveLocally(...args),
   exportLocally: (...args: unknown[]) => engines.exportLocally(...args),
   exportAssemblyLocally: (...args: unknown[]) => engines.exportAssemblyLocally(...args),
+  runEphemeralBuild: (...args: unknown[]) => engines.runEphemeralBuild(...args),
   measureGeneration: (...args: unknown[]) => engines.measureGeneration(...args),
   splitStepLocally: (...args: unknown[]) => engines.splitStepLocally(...args),
   setOccLoader: vi.fn(),
@@ -134,8 +136,12 @@ describe('handleWorkerMessage dispatch', () => {
     expect(String((posted[0].res as { error?: string }).error)).toContain('local solver unavailable')
   })
 
-  it('routes a bundle message to solveLocally and posts a PartBundle', async () => {
-    engines.solveLocally.mockResolvedValueOnce({ bodies: {} })
+  it('routes a bundle message to runEphemeralBuild and posts a PartBundle', async () => {
+    engines.runEphemeralBuild.mockImplementationOnce(
+      async (_spec: unknown, _files: unknown, fn: (built: unknown) => unknown) => fn({
+        response: { bodies: {}, result: {} },
+      }),
+    )
     const actor = new WorkerActor()
     const { posted, post } = postInto()
 
@@ -146,7 +152,8 @@ describe('handleWorkerMessage dispatch', () => {
     )
     await flush()
 
-    expect(engines.solveLocally).toHaveBeenCalledWith({ id: 'd' }, { files: expect.any(Map) })
+    expect(engines.runEphemeralBuild).toHaveBeenCalledWith({ id: 'd' }, expect.any(Map), expect.any(Function))
+    expect(engines.solveLocally).not.toHaveBeenCalled()
     const res = posted[0].res as BundleResponse
     expect(res).toMatchObject({ id: 7, ok: true })
     if (res.ok) expect(res.payload).toMatchObject({ doc_id: 'doc', content_hash: 'h1' })

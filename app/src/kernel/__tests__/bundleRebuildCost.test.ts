@@ -1,12 +1,11 @@
 // @vitest-environment node
 //
 // Guards for the assembly side of the bundle-rev invalidation question: after a
-// part document's rev bumps, only the part whose rev moved is rebuilt. That is
-// what keeps a realistic assembly on the warm side of the engine's one-slot
-// document cache. The engine half (the incremental bundle rebuild and the
-// doc-id cache reset) is in bundleRebuildCostReal.test.ts; the timing sweep is
-// bundleRebuildCostBenchReal.test.ts (log-only), and the numbers are recorded
-// in `feature/knowledgebase.agent.md`.
+// part document's rev bumps, only the part whose rev moved is rebuilt. Bundle
+// builds are ephemeral now (each changed part pays a fresh full build, never
+// evicting the open editor's cache); the engine half is pinned in
+// bundleEphemeralReal.test.ts, and the timing sweep is
+// bundleRebuildCostBenchReal.test.ts (log-only).
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
@@ -70,9 +69,8 @@ describe('assembly bundle invalidation scope', () => {
     }))
     await solveAssembly(parts, { 'doc-a': 'h3', 'doc-b': 'h4', 'doc-c': 'h3' }, [], relay, null)
 
-    // One rebuild, and it is doc-b's. This is what keeps the engine's one-slot
-    // document cache warm across a user's edit loop: with a single miss per
-    // solve, spec.id never changes and the incremental path survives.
+    // One rebuild, and it is doc-b's: the assembly never asks for the parts
+    // whose content hash already matches the cache.
     expect(relay.requestBuildBundle).toHaveBeenCalledTimes(1)
     expect(relay.requestBuildBundle).toHaveBeenCalledWith('doc-b', 'h4', { kind: 'part', features: [] })
   })
