@@ -689,6 +689,11 @@ export interface OccSubShape extends OccDisposable {
   HashCode?(upperBound: number): number
 }
 
+/** gp_Ax2 coordinate frame: location, main direction and its X direction. */
+export interface OccAx2 extends OccDisposable {
+  XDirection(): OccXYZ
+}
+
 /** gp_Ax1 read accessors (gp_Circle/gp_Ellipse .Axis()/.XAxis()). By-value
  *  embind return: the proxy owns WASM memory and must be deleted. */
 export interface OccAxisDir extends OccDisposable {
@@ -939,7 +944,7 @@ export interface OccModule extends OccBaseModule {
   gp_Lin_3: new (location: OccPnt, direction: OccXYZ) => OccDisposable
   IntCurvesFace_ShapeIntersector: new () => OccShapeIntersector
   // gp_Ax2(location, N): `_3` is the unbound gp_Dir::D form.
-  gp_Ax2_4: new (origin: OccPnt, normal: OccXYZ) => OccDisposable
+  gp_Ax2_4: new (origin: OccPnt, normal: OccXYZ) => OccAx2
   // gp_Pln(location, normal): a plane primitive. Bound in the build (probed
   // by moveFaceTweakSpikeReal) although the typed slice once omitted it; the
   // direct move-face builds a moved planar neighbour face with it.

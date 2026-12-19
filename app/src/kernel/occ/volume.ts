@@ -27,10 +27,13 @@
  * and after a topology-only step, so the default rule's correlated error
  * cancels in the difference, while an adaptive read's independent refinements
  * can flip the verdict (fuzz seed 235). `booleanResultProblem` also reads it
- * first, as the cheap read, and only re-reads adaptively near a bound, unless
- * an operand carries a freeform (B-spline/Bezier) surface: there the default
- * rule's error is unbounded (measured 14.6% on one half of the Ex010 body), so
- * that set is read with the accurate rule when it shows lost material.
+ * first, as the cheap read, and re-reads adaptively only where the verdict can
+ * change: on the exact-law path when the margin to the exact volume reaches
+ * the law budget minus ten cheap reads, on the loose-bound path within ten
+ * cheap reads of the bound. An operand set with a freeform (B-spline/Bezier)
+ * surface is the exception: there the default rule's error is unbounded
+ * (measured 14.6% on one half of the Ex010 body), so it is read with the
+ * accurate rule when it shows lost material.
  */
 
 import type { DisposeScope } from './disposeScope'

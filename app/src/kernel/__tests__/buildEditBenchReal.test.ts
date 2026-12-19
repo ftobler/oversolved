@@ -52,8 +52,9 @@ import { startPhaseTiming, stopPhaseTiming, type PhaseTotal } from '../occ/phase
 import { handleSolveRequest } from '../worker/solverWorker'
 import { labelAppendEdit, labelAppendSweepIndices, type BenchFeature } from '../builderTestUtils'
 import { listRegressionCases } from '@/regressions/corpus'
-import { partSpecFromText } from '@/utils/partExport'
+import { partExportSpec, partSpecFromText } from '@/utils/partExport'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
+import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import type { SolveRequest, SolveRequestOptions } from '../worker/solverProtocol'
 
 // The gate is read first so collection never compiles OCC for `just app`.
@@ -85,7 +86,9 @@ interface BenchDoc {
 function corpusDocs(): BenchDoc[] {
   const docs: BenchDoc[] = []
   for (const regressionCase of listRegressionCases()) {
-    const spec = partSpecFromText(regressionCase.recipe)
+    // Production strips the display-only builtins before the worker sees the
+    // document, so the sweep measures the same feature list as the app.
+    const spec = partExportSpec(partSpecFromText(regressionCase.recipe))
     // A stable per-document id keeps the engine's cross-solve cache on one doc
     // for a whole sweep and drops it when the next one starts.
     spec.id = `bench-${regressionCase.name}`
@@ -106,7 +109,7 @@ function envDocs(): BenchDoc[] {
       console.log(`[build bench] BUILD_BENCH_DOCS: ${rel} is missing; skipped`)
       continue
     }
-    const spec = partSpecFromText(readFileSync(path, 'utf8'))
+    const spec = partExportSpec(partSpecFromText(readFileSync(path, 'utf8')))
     spec.id = `bench-${basename(rel)}`
     docs.push({ name: basename(rel), spec, label: rel })
   }
@@ -175,6 +178,9 @@ function countParts(parts: Record<string, unknown>): { partCount: number; faces:
 
 /** One solve through the real Worker handler, charged from solve to packed reply. */
 async function run(label: string, spec: Record<string, unknown>, options: SolveRequestOptions): Promise<Run> {
+  // The kernel is synchronous WASM behind async signatures; hand the event
+  // loop a macrotask between builds so the stall watchdog sees live turns.
+  await yieldToEventLoop()
   const req: SolveRequest = { id: nextRequestId++, spec, options }
   startPhaseTiming()
   const start = performance.now()

@@ -28,7 +28,7 @@
 // leaving the far wall intact. Sampling the edges (the cap circles) recovers
 // the true extent, matching Python's Bnd_Box-sized cylinder.
 
-import { DisposeScope } from '../occ/disposeScope'
+import { DisposeScope, drainList } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape, OccXYZ } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
@@ -47,14 +47,17 @@ import { entityDisplayName, featureRows, sketchDisplayName } from '@/utils/core/
 import { resolvePart } from './shared/partResolution'
 import { mergeBrepDiff } from './shared/brepDiff'
 import {
-  makeCylinder, makeCylinderWithFaces, makeCone, faceSurfaceType, type CylinderFaces, type Vec3,
+  makeCylinder, makeCylinderWithFaces, makeLineEdge, makeWire, makeFaceFromWire,
+  type CylinderFaces, type Vec3,
 } from '../occ/primitives'
+import { makeAxis } from '../occ/prismLineage'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { holeFacePath, mintFaceUuid, splitFacePath, type HoleFaceRole } from '../constructionName'
 import { absolute, emitWire } from '../query'
 import { partSpanAlong, projectedRadius } from './shared/partExtent'
 import { sameEnum } from '../occ/enumValue'
 import { booleanWithDiff, volumeOf } from '../occ/booleans'
+import { volumeOfDefault } from '../occ/volume'
 import { precisionCeilingWarning } from '../precision'
 import { resplitPart } from './partSplit'
 import { transferBooleanNames } from './booleanLineage'
@@ -66,6 +69,7 @@ import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import type { PlaneLike } from './shared/planes'
 import { NeedsPickError, swallowUnlessTrap } from '../errors'
 import { noProgress } from '../occ/defaultArgs'
+import { timePhase } from '../occ/phaseTimer'
 import { OCC_CONFUSION, TOL_LENGTH_SLACK, TOL_VOLUME_DEGENERATE } from '../solverConstants'
 
 type Dict = Record<string, unknown>
@@ -352,15 +356,14 @@ function cutterNames(
 }
 
 /** One cutter's face roles, keyed by the primitive's faces before the cut. */
-interface Cutter {
+export interface Cutter {
   shape: OccShape
   roles: SubShapeMap<HoleFaceRole>
 }
 
 /** The bore cylinder's roles: its wall and end disc, plus the start disc as the
- *  mouth. A counterbore/step or countersink cone reuses `mouth`; the fuse maps
- *  only the surviving disc. A drill-point tip fused under the bore drops the
- *  end disc, so its `floor` maps to nothing. */
+ *  mouth. Kept for a simple hole with no drill point, which stays the plain
+ *  cylinder primitive. */
 function cylinderRoles(faces: CylinderFaces, wall: HoleFaceRole, end: HoleFaceRole): SubShapeMap<HoleFaceRole> {
   const roles = new SubShapeMap<HoleFaceRole>()
   roles.set(faces.lateral as OccSubShape, wall)
@@ -369,47 +372,37 @@ function cylinderRoles(faces: CylinderFaces, wall: HoleFaceRole, end: HoleFaceRo
   return roles
 }
 
-/** The lateral (conical) face of a `makeCone` shape. This OCC build exposes no
- *  `BRepPrim_Cone`, so the one curved face IS the cone wall. */
-function coneLateral(oc: OccModule, scope: DisposeScope, cone: OccShape): OccSubShape | null {
-  const E = oc.TopAbs_ShapeEnum
-  const exp = scope.track(new oc.TopExp_Explorer_2(cone, E.TopAbs_FACE, E.TopAbs_SHAPE))
-  for (; exp.More(); exp.Next()) {
-    const face = scope.track(oc.TopoDS.Face_1(scope.track(exp.Current()))) as OccSubShape
-    if (faceSurfaceType(oc, scope, face) === 'coneface') return face
-  }
-  return null
+/** The X direction `gp_Ax2(location, axis)` picks in `cylinderBuilder`
+ *  (`occ/primitives.ts`), so a revolved cutter's cylinder seams land in the
+ *  same axial half-plane as the fused cutter's cylinder seams did. */
+function cylinderFrameX(oc: OccModule, scope: DisposeScope, origin: Vec3, axis: Vec3): Vec3 {
+  const ax2 = scope.track(new oc.gp_Ax2_4(
+    scope.track(new oc.gp_Pnt_3(origin[0], origin[1], origin[2])),
+    scope.track(new oc.gp_Dir_5(axis[0], axis[1], axis[2])),
+  ))
+  const x = scope.track(ax2.XDirection())
+  return [x.X(), x.Y(), x.Z()]
+}
+
+function dot3(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+function unit3(v: Vec3): Vec3 {
+  const len = Math.hypot(v[0], v[1], v[2])
+  return [v[0] / len, v[1] / len, v[2] / len]
 }
 
 /**
- * Fuse a widened mouth onto the bore so the hole still cuts in ONE boolean (the
- * lineage stays one operation). The fused tool's faces are new shapes, so each
- * is named by the operand face the fuse's own history says it came from; a role
- * the union dropped simply has no output. One role maps to at most one output:
- * the operands' coplanar start discs are one mouth.
- */
-function fuseCutter(oc: OccModule, scope: DisposeScope, target: Cutter, tool: Cutter): Cutter {
-  const fused = booleanWithDiff(oc, scope, target.shape, tool.shape, 'fuse')
-  const roles = new SubShapeMap<HoleFaceRole>()
-  const assigned = new Set<HoleFaceRole>()
-  for (const origin of fused.faceOrigin) {
-    const sourceRoles = origin.fromTool ? tool.roles : target.roles
-    const role = sourceRoles.get(origin.source)
-    if (role === undefined || assigned.has(role)) continue
-    assigned.add(role)
-    roles.set(origin.output, role)
-  }
-  scope.release(target.shape)
-  scope.release(tool.shape)
-  return { shape: fused.shape, roles }
-}
-
-/**
- * One site's whole cut tool. A simple hole is the bore cylinder; a counterbore
- * fuses the bore with a wider, short cylinder at the mouth; a countersink fuses
- * it with a cone whose included angle is `csAngle` (the cone runs from the wide
- * mouth radius down to the bore radius, so no separate floor is introduced).
- * A drill-point tip is fused first, at the bore's far end.
+ * One site's whole cut tool. A simple hole with no drill point is the plain
+ * bore cylinder. Every other style is ONE closed half-profile through the
+ * drill axis, revolved 360 degrees: from the far end its segments are the tip
+ * cone or floor, the bore wall, then for a counterbore the step floor annulus
+ * and step wall, or for a countersink the sink cone, and finally the mouth
+ * disc. Building it as a revolve avoids the boolean fuse the old cutter ran
+ * per site; the revolve's own `Generated(profileEdge)` history names each face
+ * with its `HoleFaceRole`. The profile plane is spanned by the axis and the
+ * same X direction the bore cylinder's `gp_Ax2` picks, so cylinder seams match.
  *
  * `start` and `boreAxis` place the bore (backed off across any air gap for a
  * through hole); `mouth` and `mouthAxis` place the widened mouth, measured from
@@ -420,11 +413,11 @@ function fuseCutter(oc: OccModule, scope: DisposeScope, target: Cutter, tool: Cu
  * depth measured from there. Both are zero for a blind hole, whose mouth is on
  * the face, and for a through hole whose plane already touches the material.
  *
- * `tipHeight` is a blind bore's drill-point cone, fused under the bore's end so
- * the depth stays measured to the shoulder (the full-diameter part) and the
- * point reaches past it; zero keeps the flat floor.
+ * `tipHeight` is a blind bore's drill-point cone, extending past the bore's end
+ * so the depth stays measured to the shoulder (the full-diameter part); zero
+ * keeps the flat floor.
  */
-function buildCutter(
+export function buildCutter(
   oc: OccModule,
   scope: DisposeScope,
   style: string,
@@ -441,40 +434,216 @@ function buildCutter(
   coneHeight: number,
   tipHeight: number,
 ): Cutter {
-  const bore = makeCylinderWithFaces(oc, scope, start, boreAxis, radius, boreLength)
-  let cutter: Cutter = { shape: bore.shape, roles: cylinderRoles(bore.faces, 'bore', 'floor') }
-  if (tipHeight > 0) {
-    // The cone's base is the bore's end disc, so the fuse drops both and the
-    // flat floor gives way to the point.
-    const tip = makeCone(oc, scope, backAlong(start, boreAxis, -boreLength), boreAxis, radius, 0, tipHeight)
-    const lateral = coneLateral(oc, scope, tip)
-    const roles = new SubShapeMap<HoleFaceRole>()
-    if (lateral !== null) roles.set(lateral, 'tip')
-    cutter = fuseCutter(oc, scope, cutter, { shape: tip, roles })
-  }
-  // The widened mouth is measured from the entry FACE, which is airGap below
-  // the sketch plane; the overhang carries it back past the plane.
-  const reach = overhang + airGap
-  if (style === 'counterbore') {
-    const stepStart = backAlong(mouth, mouthAxis, overhang)
-    const step = makeCylinderWithFaces(oc, scope, stepStart, mouthAxis, cbRadius, reach + cbDepth)
-    cutter = fuseCutter(oc, scope, cutter, {
-      shape: step.shape,
-      roles: cylinderRoles(step.faces, 'step_wall', 'step_floor'),
-    })
-  } else if (style === 'countersink') {
-    // The cone widens away from the material, so reaching back to the face
-    // means starting further back at a correspondingly wider r1: the slope is
-    // fixed by the distance the cone covers between the two radii.
-    const slope = (cbRadius - radius) / coneHeight
-    const coneStart = backAlong(mouth, mouthAxis, overhang)
-    const cone = makeCone(oc, scope, coneStart, mouthAxis, cbRadius + reach * slope, radius, coneHeight + reach)
-    const lateral = coneLateral(oc, scope, cone)
-    const roles = new SubShapeMap<HoleFaceRole>()
-    if (lateral !== null) roles.set(lateral, 'sink')
-    cutter = fuseCutter(oc, scope, cutter, { shape: cone, roles })
-  }
-  return { shape: scope.track(cutter.shape), roles: cutter.roles }
+  return timePhase('hole.cutter', () => {
+    if (style === 'simple' && tipHeight <= 0) {
+      const bore = makeCylinderWithFaces(oc, scope, start, boreAxis, radius, boreLength)
+      return { shape: scope.track(bore.shape), roles: cylinderRoles(bore.faces, 'bore', 'floor') }
+    }
+    const dir = unit3(boreAxis)
+    const xDir = cylinderFrameX(oc, scope, start, boreAxis)
+    const pointAt = (u: number, v: number): Vec3 => [
+      start[0] + dir[0] * v + xDir[0] * u,
+      start[1] + dir[1] * v + xDir[1] * u,
+      start[2] + dir[2] * v + xDir[2] * u,
+    ]
+    const widenedStart = backAlong(mouth, mouthAxis, overhang)
+    const vMouth = dot3([widenedStart[0] - start[0], widenedStart[1] - start[1], widenedStart[2] - start[2]], dir)
+    const reach = overhang + airGap
+    const hasTip = tipHeight > 0
+    const vStep = vMouth + reach + cbDepth
+    const vJoin = vMouth + coneHeight + reach
+    if (hasTip) {
+      // The drill point sits at the bore's end; a widened mouth that reaches
+      // the shoulder would leave no bore wall and make the profile self-cross.
+      const pastShoulder = style === 'counterbore'
+        ? vStep >= boreLength - OCC_CONFUSION
+        : style === 'countersink' && vJoin >= boreLength - OCC_CONFUSION
+      if (pastShoulder) {
+        throw new Error('hole: a drill-point cutter needs its widened mouth above the bore shoulder')
+      }
+    }
+    // Profile points are (radius from the axis, distance along the axis from
+    // the bore's start); the last edge closes the loop along the axis.
+    const points: Array<[number, number]> = []
+    const roles: Array<HoleFaceRole | null> = []
+    const push = (u: number, v: number): void => { points.push([u, v]) }
+
+    if (style === 'counterbore') {
+      if (!hasTip && vStep >= boreLength) {
+        // The wider step reaches at least the bore's far end, so the union is
+        // the step cylinder alone and its end is one full step_floor disc.
+        push(0, vStep)
+        push(cbRadius, vStep)
+        push(cbRadius, vMouth)
+        push(0, vMouth)
+        roles.push('step_floor', 'step_wall', 'mouth', null)
+      } else {
+        if (hasTip) {
+          push(0, boreLength + tipHeight)
+          push(radius, boreLength)
+          roles.push('tip')
+        } else {
+          push(0, boreLength)
+          push(radius, boreLength)
+          roles.push('floor')
+        }
+        push(radius, vStep)
+        roles.push('bore')
+        push(cbRadius, vStep)
+        roles.push('step_floor')
+        push(cbRadius, vMouth)
+        roles.push('step_wall')
+        push(0, vMouth)
+        roles.push('mouth', null)
+      }
+    } else if (style === 'countersink') {
+      const slope = (cbRadius - radius) / coneHeight
+      const rMouth = cbRadius + reach * slope
+      if (!hasTip && vJoin >= boreLength) {
+        // The sink cone reaches or runs past the bore's far end, so the union
+        // is the cone frustum alone; at exact equality its far disc is the
+        // bore's floor, past it the unnamed end of the cone.
+        const farRole: HoleFaceRole | null = Math.abs(vJoin - boreLength) <= OCC_CONFUSION ? 'floor' : null
+        push(0, vJoin)
+        push(radius, vJoin)
+        push(rMouth, vMouth)
+        push(0, vMouth)
+        roles.push(farRole, 'sink', 'mouth', null)
+      } else {
+        if (hasTip) {
+          push(0, boreLength + tipHeight)
+          push(radius, boreLength)
+          roles.push('tip')
+        } else {
+          push(0, boreLength)
+          push(radius, boreLength)
+          roles.push('floor')
+        }
+        push(radius, vJoin)
+        roles.push('bore')
+        push(rMouth, vMouth)
+        roles.push('sink')
+        push(0, vMouth)
+        roles.push('mouth', null)
+      }
+    } else {
+      // A simple hole whose only extra shape is the drill point.
+      push(0, boreLength + tipHeight)
+      push(radius, boreLength)
+      push(radius, 0)
+      push(0, 0)
+      roles.push('tip', 'bore', 'mouth', null)
+    }
+
+    // Wind the profile counterclockwise in its plane: the revolved faces then
+    // carry the same orientation (and seam-edge traversal direction) as the
+    // cylinder primitives the old fused cutter used, so edge geometry
+    // fingerprints stay unchanged.
+    const n = points.length
+    const reversedPoints = points.slice().reverse()
+    const reversedRoles = roles.map((_, i) => roles[(2 * n - 2 - i) % n])
+    points.length = 0
+    points.push(...reversedPoints)
+    roles.length = 0
+    roles.push(...reversedRoles)
+    const edges: OccSubShape[] = []
+    for (let i = 0; i < points.length; i++) {
+      const a = pointAt(points[i][0], points[i][1])
+      const next = points[(i + 1) % points.length]
+      const b = pointAt(next[0], next[1])
+      edges.push(scope.track(makeLineEdge(oc, scope, a, b)) as OccSubShape)
+    }
+    const wire = scope.track(makeWire(oc, scope, edges, { requireClosed: true }))
+    const face = scope.track(makeFaceFromWire(oc, scope, wire))
+    const axle = makeAxis(oc, scope, start, dir)
+    const builder = scope.track(new oc.BRepPrimAPI_MakeRevol_1(face, axle, 2 * Math.PI, true))
+    if (!builder.IsDone()) throw new Error('hole: the cutter revolve did not complete')
+    const shape = scope.track(builder.Shape())
+
+    // Roles come from the revolve's own history: every profile edge except the
+    // axis closes one face. Read the face's edges so an orientation fix cannot
+    // leave the queried edges detached from the face builder kept.
+    const E = oc.TopAbs_ShapeEnum
+    const solidFaces: OccSubShape[] = []
+    const faceExp = scope.track(new oc.TopExp_Explorer_2(shape, E.TopAbs_FACE, E.TopAbs_SHAPE))
+    for (; faceExp.More(); faceExp.Next()) {
+      const raw = scope.track(faceExp.Current())
+      solidFaces.push(scope.track(oc.TopoDS.Face_1(raw)) as OccSubShape)
+    }
+    const faceEdges: OccShape[] = []
+    const edgeExp = scope.track(new oc.TopExp_Explorer_2(face, E.TopAbs_EDGE, E.TopAbs_SHAPE))
+    for (; edgeExp.More(); edgeExp.Next()) {
+      const raw = scope.track(edgeExp.Current())
+      faceEdges.push(scope.track(oc.TopoDS.Edge_1(raw)))
+    }
+    // ShapeFix_Face may rebuild the wire's edges, so a face edge need not be
+    // the same proxy as the profile edge that made it; match by its endpoints
+    // in the profile instead.
+    const edgeEnds = (edge: OccShape): [Vec3, Vec3] | null => {
+      const verts: Vec3[] = []
+      const exp = scope.track(new oc.TopExp_Explorer_2(edge, E.TopAbs_VERTEX, E.TopAbs_SHAPE))
+      for (; exp.More(); exp.Next()) {
+        const v = scope.track(oc.TopoDS.Vertex_1(scope.track(exp.Current())))
+        const p = scope.track(oc.BRep_Tool.Pnt(v))
+        verts.push([p.X(), p.Y(), p.Z()])
+      }
+      if (verts.length < 2) return null
+      return [verts[0], verts[verts.length - 1]]
+    }
+    const d2 = (a: Vec3, b: Vec3): number =>
+      (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+    const profileA: Vec3[] = []
+    const profileB: Vec3[] = []
+    for (let i = 0; i < points.length; i++) {
+      const a = pointAt(points[i][0], points[i][1])
+      const next = points[(i + 1) % points.length]
+      profileA.push(a)
+      profileB.push(pointAt(next[0], next[1]))
+    }
+    const matchTol2 = (OCC_CONFUSION * 10) ** 2
+    const expectedRoles = new Set(roles.filter((role): role is HoleFaceRole => role !== null))
+    const mappedRoles = new Set<HoleFaceRole>()
+    const roleMap = new SubShapeMap<HoleFaceRole>()
+    for (const edge of faceEdges) {
+      const ends = edgeEnds(edge)
+      let role: HoleFaceRole | null = null
+      let best = Number.POSITIVE_INFINITY
+      if (ends !== null) {
+        for (let i = 0; i < points.length; i++) {
+          const dist = Math.min(
+            d2(ends[0], profileA[i]) + d2(ends[1], profileB[i]),
+            d2(ends[0], profileB[i]) + d2(ends[1], profileA[i]),
+          )
+          if (dist < best) {
+            best = dist
+            role = roles[i]
+          }
+        }
+      }
+      if (best > matchTol2 || role === null) continue
+      const generated = drainList(scope, builder.Generated(edge))
+      let mapped = false
+      for (const g of generated) {
+        const gExp = scope.track(new oc.TopExp_Explorer_2(g, E.TopAbs_FACE, E.TopAbs_SHAPE))
+        for (; gExp.More(); gExp.Next()) {
+          const raw = scope.track(gExp.Current())
+          const genFace = scope.track(oc.TopoDS.Face_1(raw)) as OccSubShape
+          const solidFace = solidFaces.find((candidate) => candidate.IsSame(genFace))
+          if (solidFace === undefined) {
+            throw new Error(`hole: the cutter revolve's ${role} face is not on the solid`)
+          }
+          roleMap.set(solidFace, role)
+          mappedRoles.add(role)
+          mapped = true
+        }
+      }
+      if (!mapped) throw new Error(`hole: the cutter revolve generated no face for the ${role} role`)
+    }
+    for (const role of expectedRoles) {
+      if (!mappedRoles.has(role)) throw new Error(`hole: the cutter revolve mapped no face for the ${role} role`)
+    }
+    return { shape, roles: roleMap }
+  })
 }
 
 /** `point` moved `distance` back along `axis` (toward the air side). */
@@ -561,7 +730,7 @@ function probeHits(
 ): boolean {
   if (!(length > TOL_LENGTH_SLACK)) return false
   const probe = makeCylinder(oc, scope, mouth, dir, radius, length)
-  const hit = intersects(oc, shape, probe)
+  const { hit } = intersects(oc, shape, probe)
   scope.release(probe)
   return hit
 }
@@ -615,49 +784,58 @@ function cutterReaches(
   const probe = buildCutter(
     oc, scope, style, mouth, axis, mouth, axis, 0, 0, radius, depth, cbRadius, cbDepth, coneHeight, tipHeight,
   )
-  const hit = intersects(oc, shape, probe.shape)
+  const { hit } = intersects(oc, shape, probe.shape)
   scope.release(probe.shape)
   return hit
 }
 
-/** True when `tool` shares any volume with `shape`.
+/** Whether `tool` shares any volume with `shape`, and the shared volume read.
  *
  *  The same bare BRepAlgoAPI_Common probe partOps and boolean run before a cut
  *  to skip disjoint tools. The cut's BrepDiff cannot decide this: a disjoint
  *  cut still writes a NON-empty diff because OCC's history marks the whole
  *  tool as deleted, which reads as "material removed" even though the body is
  *  untouched. A failed probe is not evidence of disjointness (mirror partOps),
- *  so the cut proceeds and surfaces its own failure. */
-function intersects(oc: OccModule, shape: OccShape, tool: OccShape): boolean {
-  const probe = new DisposeScope()
-  try {
-    const algo = probe.track(new oc.BRepAlgoAPI_Common_1())
-    const args = probe.track(new oc.TopTools_ListOfShape_1())
-    args.Append_1(shape)
-    const tools = probe.track(new oc.TopTools_ListOfShape_1())
-    tools.Append_1(tool)
-    algo.SetArguments(args)
-    algo.SetTools(tools)
-    algo.SetToFillHistory(false)
-    algo.Build(noProgress(oc))
-    if (!algo.IsDone()) return true
-    const inter = algo.Shape()
-    probe.track(inter)
-    // Budget relative to the tool's own volume: a real hit is a piece of the
-    // tool, and OCC integrates it with error that scales with the shape, so a
-    // 1000x copy of the same probe clears the same fraction of itself. A tool
-    // that integrates to zero mass clears only a floored budget: the bare
-    // fraction would read 0 >= 0 as a hit for a degenerate probe, and a failed
-    // Common already reads as a hit elsewhere.
-    const toolVolume = Math.abs(volumeOf(oc, probe, tool))
-    const floor = TOL_VOLUME_DEGENERATE * TOL_VOLUME_DEGENERATE  // breaks the 0 >= 0 tie only
-    return volumeOf(oc, probe, inter) >= Math.max(TOL_VOLUME_DEGENERATE * toolVolume, floor)
-  } catch (e) {
-    swallowUnlessTrap(e)
-    return true
-  } finally {
-    probe.dispose()
-  }
+ *  so the cut proceeds and surfaces its own failure; its `shared` read is null
+ *  then, so a caller never hands the gate a value from a failed probe.
+ *
+ *  `shared` is the same `volumeOf(Common(shape, tool))` the soundness gate's
+ *  cheap read computes, so a cut can pass it back as `knownShared` instead of
+ *  building the Common twice. The tool volume only scales a tiny relative hit
+ *  threshold, never a material verdict, so it uses the default rule. */
+function intersects(oc: OccModule, shape: OccShape, tool: OccShape): { hit: boolean; shared: number | null } {
+  return timePhase('hole.probe', () => {
+    const probe = new DisposeScope()
+    try {
+      const algo = probe.track(new oc.BRepAlgoAPI_Common_1())
+      const args = probe.track(new oc.TopTools_ListOfShape_1())
+      args.Append_1(shape)
+      const tools = probe.track(new oc.TopTools_ListOfShape_1())
+      tools.Append_1(tool)
+      algo.SetArguments(args)
+      algo.SetTools(tools)
+      algo.SetToFillHistory(false)
+      algo.Build(noProgress(oc))
+      if (!algo.IsDone()) return { hit: true, shared: null }
+      const inter = algo.Shape()
+      probe.track(inter)
+      // Budget relative to the tool's own volume: a real hit is a piece of the
+      // tool, and OCC integrates it with error that scales with the shape, so a
+      // 1000x copy of the same probe clears the same fraction of itself. A tool
+      // that integrates to zero mass clears only a floored budget: the bare
+      // fraction would read 0 >= 0 as a hit for a degenerate probe, and a failed
+      // Common already reads as a hit elsewhere.
+      const toolVolume = Math.abs(volumeOfDefault(oc, probe, tool))
+      const floor = TOL_VOLUME_DEGENERATE * TOL_VOLUME_DEGENERATE  // breaks the 0 >= 0 tie only
+      const shared = Math.abs(volumeOf(oc, probe, inter))
+      return { hit: shared >= Math.max(TOL_VOLUME_DEGENERATE * toolVolume, floor), shared }
+    } catch (e) {
+      swallowUnlessTrap(e)
+      return { hit: true, shared: null }
+    } finally {
+      probe.dispose()
+    }
+  })
 }
 
 /**
@@ -1326,7 +1504,8 @@ export function solveHole(
       site.radius, h, cbRadius, cbDepth, countersinkDepth, tipHeight,
     )
     const cyl = cutter.shape
-    if (!intersects(oc, currentShape, cyl)) {
+    const hitProbe = intersects(oc, currentShape, cyl)
+    if (!hitProbe.hit) {
       // The cutter does not reach the body: a drill site that removes nothing.
       // Skipping the cut keeps it out of accumulatedDiff, so the body's stored
       // diff never gains a "whole tool deleted" entry for a miss.
@@ -1368,9 +1547,11 @@ export function solveHole(
       continue
     }
     names ??= readPartNames(oc, scope, currentShape, targetPart)
-    const res = booleanWithDiff(oc, scope, currentShape, cyl, 'cut', {
-      unifyFaces: !targetPart.imported, precision: targetPart.precision ?? null,
-    })
+    const res = timePhase('hole.cut', () => booleanWithDiff(oc, scope, currentShape, cyl, 'cut', {
+      unifyFaces: !targetPart.imported,
+      precision: targetPart.precision ?? null,
+      ...(hitProbe.shared !== null && { knownShared: [hitProbe.shared] }),
+    }))
     // A drilled face keeps its own name, and the cutter's faces carry theirs from
     // the drill site onto the bore and floor they leave behind. The cutter is
     // dropped after the cut and reaches this one body, so nothing else holds its

@@ -37,6 +37,7 @@ import { OCC_CONFUSION } from '../solverConstants'
 import { mergeTolerance, type KernelPrecision, type MergeTolerance } from '../precision'
 import { markFeatureProgress } from '../featureProgress'
 import { noProgress } from './defaultArgs'
+import { timePhase } from './phaseTimer'
 
 // The clean lives in the cleanup layer now; the boolean, prism and test paths
 // keep importing it from here.
@@ -93,17 +94,19 @@ function buildCommon(
   target: OccShape,
   tool: OccShape,
 ): OccShape | null {
-  const algo = scope.track(new oc.BRepAlgoAPI_Common_1())
-  const args = scope.track(new oc.TopTools_ListOfShape_1())
-  args.Append_1(target)
-  const tools = scope.track(new oc.TopTools_ListOfShape_1())
-  tools.Append_1(tool)
-  algo.SetArguments(args)
-  algo.SetTools(tools)
-  algo.SetToFillHistory(false)
-  algo.Build(noProgress(oc))
-  if (!algo.IsDone()) return null
-  return scope.track(algo.Shape())
+  return timePhase('boolean.common', () => {
+    const algo = scope.track(new oc.BRepAlgoAPI_Common_1())
+    const args = scope.track(new oc.TopTools_ListOfShape_1())
+    args.Append_1(target)
+    const tools = scope.track(new oc.TopTools_ListOfShape_1())
+    tools.Append_1(tool)
+    algo.SetArguments(args)
+    algo.SetTools(tools)
+    algo.SetToFillHistory(false)
+    algo.Build(noProgress(oc))
+    if (!algo.IsDone()) return null
+    return scope.track(algo.Shape())
+  })
 }
 
 /**
@@ -279,7 +282,7 @@ export function booleanWithHistoryMany(
   algo.SetArguments(args)
   algo.SetTools(tools)
   algo.SetToFillHistory(true)
-  algo.Build(noProgress(oc))
+  timePhase('boolean.run', () => algo.Build(noProgress(oc)))
   if (!algo.IsDone()) throw new Error(`boolean ${op} did not complete`)
 
   // Track the result until it is handed to the caller: on any throw during
@@ -497,6 +500,12 @@ export interface BooleanOptions {
   // merge ceiling; a body carries what its producing sketches reported
   // (kernel/precision.ts). Absent reads as the contract.
   precision?: KernelPrecision | null
+  // Per tool, the `volumeOf` read of Common(target, tool) for exactly these
+  // handles, when the caller already probed it (the hole's cut probe). Only the
+  // soundness gate's cheap shared-material read uses it; its freeform path and
+  // the retry after a failed check recompute, so a refusal never rests on a
+  // caller-supplied value.
+  knownShared?: readonly number[]
 }
 
 /** The raw boolean + cylinder canonicalization, shared by the adopt and fallback paths. */
@@ -690,6 +699,7 @@ function sharedMaterialOf(
   target: OccShape,
   tools: readonly OccShape[],
   accurate: boolean,
+  knownShared?: readonly number[],
 ): number | null {
   if (tools.length === 0 || tools.length > EXACT_LAW_MAX_TOOLS) return null
   for (let i = 0; i < tools.length; i++) {
@@ -699,7 +709,12 @@ function sharedMaterialOf(
   }
   let shared = 0
   try {
-    for (const tool of tools) shared += commonVolume(oc, scope, target, tool, accurate)
+    for (let i = 0; i < tools.length; i++) {
+      // The caller's probe value is the cheap read only: the accurate re-read
+      // and the retry both come through here without it.
+      const known = accurate ? undefined : knownShared?.[i]
+      shared += known !== undefined ? known : commonVolume(oc, scope, target, tools[i], accurate)
+    }
   } catch (e) {
     swallowUnlessTrap(e)
     // The strict law needs the shared term; a Common the kernel cannot build
@@ -748,16 +763,21 @@ export function booleanResultProblem(
   op: BooleanOp,
   result: OccShape,
   alreadyValid = false,
+  knownShared?: readonly number[],
 ): string | null {
   try {
-    // Read the default rule first and pay the adaptive re-read only when the
-    // verdict is borderline. The array-cut corpus (count 3) takes minutes
+    // Read the default rule first and pay the adaptive re-read only where it
+    // can change the verdict. The array-cut corpus (count 3) takes minutes
     // inside GK's first read on a shape whose volume is nowhere near a bound,
-    // so an unconditional adaptive read is not affordable here. Ten times the
-    // budget is the borderline band: outside it the default rule's read error
-    // (about 2e-6 of the body on a BSPLINE-trimmed face, up to 2.8e-5 on a
-    // BSPLINE surface) cannot change the verdict, and inside it the adaptive
-    // read decides.
+    // so an unconditional adaptive read is not affordable here. The two margins
+    // measure different distances: on the exact-law path `margin` is the
+    // distance to the exact inclusion-exclusion volume, so a sound result sits
+    // at ~0 and only a cheap refusal or the band within ten cheap reads of the
+    // law budget can be moved across it; on the loose-bound path `margin` is
+    // the distance to the bound the verdict compares against, so the band is
+    // within 10 * tol of that bound. Outside either band the default rule's
+    // read error (about 2e-6 of the body on a BSPLINE-trimmed face, up to
+    // 2.8e-5 on a BSPLINE surface) cannot change the verdict.
     const measureWith = (read: typeof volumeOfDefault) => {
       let vsum = 0
       let vmax = 0
@@ -782,7 +802,7 @@ export function booleanResultProblem(
       }
       return null
     }
-    let { vr, vt, vsum, vmax, vtools } = measureWith(volumeOfDefault)
+    let { vr, vt, vsum, vmax, vtools } = timePhase('sound.read.default', () => measureWith(volumeOfDefault))
     const firstProblem = finiteProblem(vr, vt, vsum)
     if (firstProblem !== null) return firstProblem
     const tolFor = (targetVolume: number, toolSum: number) =>
@@ -807,8 +827,11 @@ export function booleanResultProblem(
       volumeForMeasure(readOc, readScope, shape)
     const lawTolFor = (targetVolume: number, toolSum: number) =>
       1e-4 * Math.max(targetVolume, toolSum, 1)
+    // A caller's cheap shared value is not trusted on the freeform path even
+    // for the accurate re-read's trigger: recompute so neither the trigger nor
+    // the verdict can rest on a value the caller passed in.
     let shared = closedOperands && op !== 'common'
-      ? sharedMaterialOf(oc, scope, target, tools, false)
+      ? sharedMaterialOf(oc, scope, target, tools, false, freeform ? undefined : knownShared)
       : null
     if (shared !== null && !Number.isFinite(shared)) {
       return `the shared volume is not finite (${shared})`
@@ -840,8 +863,11 @@ export function booleanResultProblem(
       : op === 'fuse'
         ? Math.min(Math.abs(vr - bound), Math.abs(vr - (vt + vsum)))
         : Math.abs(vr - bound)
-    if (!freeform && margin <= 10 * tol) {
-      ({ vr, vt, vsum, vmax, vtools } = measureWith(volumeOf))
+    const borderline = firstExact !== null
+      ? margin >= lawTolFor(vt, vsum) - 10 * tol
+      : margin <= 10 * tol
+    if (!freeform && borderline) {
+      ({ vr, vt, vsum, vmax, vtools } = timePhase('sound.read.adaptive', () => measureWith(volumeOf)))
       const retryProblem = finiteProblem(vr, vt, vsum)
       if (retryProblem !== null) return retryProblem
     }
@@ -1049,7 +1075,7 @@ export function booleanWithDiffMany(
   // check must not run it a second time. A folded, rejected or raw-fallback
   // attempt carries no validated handle and pays the check itself.
   const problem = booleanResultProblem(
-    oc, scope, target, tools, op, attempt.shape, attempt.validated === attempt.shape,
+    oc, scope, target, tools, op, attempt.shape, attempt.validated === attempt.shape, opts.knownShared,
   )
   markFeatureProgress()
   if (problem === null) return { shape: attempt.shape, diff: attempt.diff, faceOrigin: attempt.faceOrigin }
