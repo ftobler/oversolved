@@ -263,7 +263,9 @@ function seamVerdict(
     const periodic = fact.surfaceType === 'sphereface' || fact.surfaceType === 'cylinderface'
       || fact.surfaceType === 'coneface' || fact.surfaceType === 'torusface'
     if (periodic && fallbackRow < 0 && row >= 0) fallbackRow = row
-    if (!edgeOnSilhouette(geometry, fact, frame)) continue
+    // Only a periodic face has a seam; the shared edge-on proof also accepts
+    // planes (for tangent joins), which must not adopt a seam here.
+    if (!periodic || !edgeOnSilhouette(geometry, fact, frame)) continue
     if (row >= 0) return { silhouette: true, faceRow: row }
   }
   if (outlineMarked) return { silhouette: true, faceRow: fallbackRow }

@@ -109,7 +109,8 @@ function sourceTableForCutShape(
   }
 
   const faceRows = renderFaceRows(oc, scope, cutShape)
-  const faceByCanon = new Int32Array(canonicalFaces(oc, scope, cutShape).length).fill(-1)
+  const cutFaceCanon = canonicalFaces(oc, scope, cutShape)
+  const faceByCanon = new Int32Array(cutFaceCanon.length).fill(-1)
   const faceQueries: string[] = []
   for (const row of faceRows) {
     faceByCanon[row.canon] = faceQueries.length
@@ -140,7 +141,7 @@ function sourceTableForCutShape(
     // A cut face is a new face; the source body's seam lists do not describe
     // its boundary, so the seam relabel only runs on an uncut view.
     seamFaces: new Map(),
-    edgeFaces: edgeFaceAdjacency(oc, scope, cutShape, edgeByCanon, edges.length),
+    edgeFaces: edgeFaceAdjacency(oc, scope, cutEdgeCanon, cutFaceCanon, edgeByCanon, edges.length),
   }
 }
 

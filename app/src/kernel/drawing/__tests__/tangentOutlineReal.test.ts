@@ -96,6 +96,24 @@ describe.skipIf(!oc || !solveBytes)('tangent edges on the outline (real OCC)', (
     })
   }
 
+  it('promotes a fillet join only where its wall is edge-on and visible', async () => {
+    // The fillet block's r3 round sits on its x = 0, y = 0 vertical edge. Seen
+    // from below (viewer at -Y) the join on the x = 0 wall is visible, the
+    // wall is edge-on, and the join is the view's left outline at sheet x = 0;
+    // the join on the y = 0 floor is seen face-on and stays a pure tangent.
+    const { spec } = (await fixtureSpecs())['fillet-block']
+    const bottom: ViewFrame = { origin: [0, 0, 0], dir: [0, 1, 0], x_dir: [1, 0, 0] }
+    const projection = await project(spec, bottom)
+    const pieces = promoted(projection)
+    expect(pieces.length, 'exactly the wall-side join is promoted').toBe(1)
+    const geom = projection.edges[pieces[0].source].geom
+    expect(geom.kind).toBe('line')
+    if (geom.kind !== 'line') return
+    expect(Math.abs(geom.start[0]) + Math.abs(geom.end[0]), 'the join on the x = 0 wall').toBeLessThan(1e-6)
+    expect(pieces[0].params[0]).toBeCloseTo(0, 6)
+    expect(pieces[0].params[2]).toBeCloseTo(0, 6)
+  })
+
   it('leaves a fillet blend seen face-on and in iso a pure tangent', async () => {
     const { spec } = (await fixtureSpecs())['fillet-block']
     for (const frame of [FRAMES.front, FRAMES.iso]) {

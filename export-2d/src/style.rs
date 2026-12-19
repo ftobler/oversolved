@@ -69,8 +69,8 @@ impl StyleDef {
 
     /// ISO 128: a continuous line has a round cap, a dashed line a butt cap, so
     /// a hidden line still ends where it is drawn and the dash pattern keeps
-    /// its lengths. Every join is round. The SVG and PDF writers both read
-    /// this, so the screen, the SVG export and the PDF cannot drift apart.
+    /// its lengths. The SVG and PDF writers both read this, so the screen, the
+    /// SVG export and the PDF cannot drift apart; both write every join round.
     pub fn round_cap(&self) -> bool {
         self.dash.is_none()
     }

@@ -124,13 +124,14 @@ function canonToRender(rows: readonly { canon: number }[], canonicalCount: numbe
 export function edgeFaceAdjacency(
   oc: OccModule,
   scope: DisposeScope,
-  solid: OccShape,
+  canonEdges: readonly OccSubShape[],
+  canonFaces: readonly OccSubShape[],
   edgeByCanon: Int32Array,
   renderEdgeCount: number,
 ): number[][] {
-  const edgeCanon = canonicalIndex(canonicalEdges(oc, scope, solid))
+  const edgeCanon = canonicalIndex(canonEdges)
   const out: number[][] = Array.from({ length: renderEdgeCount }, () => [])
-  canonicalFaces(oc, scope, solid).forEach((face, faceCanon) => {
+  canonFaces.forEach((face, faceCanon) => {
     const explorer = scope.track(new oc.TopExp_Explorer_2(face, oc.TopAbs_ShapeEnum.TopAbs_EDGE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
     for (; explorer.More(); explorer.Next()) {
       const edge = scope.track(oc.TopoDS.Edge_1(scope.track(explorer.Current()))) as OccSubShape
@@ -185,9 +186,11 @@ export function sourceTableForBody(
   const sourceSolid = options.sourceSolid ?? solid
   const geometryEdgeRows = renderEdgeRows(oc, scope, solid)
   const sourceEdgeRows = sourceSolid === solid ? geometryEdgeRows : renderEdgeRows(oc, scope, sourceSolid)
+  const solidEdges = canonicalEdges(oc, scope, solid)
+  const solidFaces = canonicalFaces(oc, scope, solid)
   const edgeByCanon = canonToRender(
     geometryEdgeRows,
-    canonicalEdges(oc, scope, solid).length,
+    solidEdges.length,
     `projection: body ${part.id} edge`,
   )
   const sourceEdgeByCanon = sourceSolid === solid
@@ -218,7 +221,7 @@ export function sourceTableForBody(
   const sourceFaceRows = sourceSolid === solid ? geometryFaceRows : renderFaceRows(oc, scope, sourceSolid)
   const faceByCanon = canonToRender(
     geometryFaceRows,
-    canonicalFaces(oc, scope, solid).length,
+    solidFaces.length,
     `projection: body ${part.id} face`,
   )
   const sourceFaceByCanon = sourceSolid === solid
@@ -272,7 +275,7 @@ export function sourceTableForBody(
     // canonical index into the render row that carries them.
     faceFacts: readFaceFacts(oc, solid),
     seamFaces,
-    edgeFaces: edgeFaceAdjacency(oc, scope, solid, edgeByCanon, edges.length),
+    edgeFaces: edgeFaceAdjacency(oc, scope, solidEdges, solidFaces, edgeByCanon, edges.length),
   }
 }
 
