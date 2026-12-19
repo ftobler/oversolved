@@ -6,7 +6,7 @@
 // drawing-session mutation the card issued before the restyle.
 
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingDimensionRow } from '@/drawing/engine'
@@ -443,5 +443,37 @@ describe('DrawingEditPanel property rows', () => {
     const { panel } = renderPanel(oneAnchor, [row])
     expect(within(panel).getByText('Re-pick A')).toBeInTheDocument()
     expect(within(panel).queryByText('Re-pick B')).toBeNull()
+  })
+
+  it('snaps the reused segmented thumb without a transition when the edited feature changes', async () => {
+    const sheet2: DrawingFeature = { ...SHEET, id: 's2' }
+    const session = {
+      execute: vi.fn(),
+      handle: { dimensions: () => [] },
+    } as unknown as DrawingSession
+    const props = (feature: DrawingFeature) => ({
+      doc: docWith(feature),
+      editingId: feature.id,
+      session,
+      statuses: [],
+      parts: [{ id: 'part-1', name: 'Bracket' }],
+      nameOf: () => 'Bracket',
+      onPickPart: vi.fn(),
+      onRename: vi.fn(),
+      onCommit: vi.fn(),
+      onCancel: vi.fn(),
+      onRepick: vi.fn(),
+      onRepickNote: vi.fn(),
+      onRepickCentreMark: vi.fn(),
+    })
+    const { container, rerender } = render(<DrawingEditPanel {...props(SHEET)} />)
+    const track = container.querySelector('.segment-track')!
+    expect(track.firstElementChild).toHaveClass('segment-thumb')
+    await waitFor(() => expect(track).toHaveAttribute('data-thumb-ready', 'true'))
+
+    rerender(<DrawingEditPanel {...props(sheet2)} />)
+    expect(container.querySelector('.segment-track')).toBe(track)
+    expect(track).not.toHaveAttribute('data-thumb-ready')
+    await waitFor(() => expect(track).toHaveAttribute('data-thumb-ready', 'true'))
   })
 })

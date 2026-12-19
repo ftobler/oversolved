@@ -109,6 +109,16 @@ describe('TabsFieldWidget', () => {
     expect(screen.queryByRole('group')).toBeNull()
     expect(screen.queryByText('Subject')).toBeNull()
   })
+
+  it('puts one shared sliding thumb first on the track, hidden from assistive tech', () => {
+    render(<TabsField {...baseProps} onMutation={vi.fn()} />)
+    const track = screen.getByRole('tablist', { name: 'Subject' })
+    const thumbs = [...track.children].filter(child => child.classList.contains('segment-thumb'))
+    expect(thumbs).toHaveLength(1)
+    expect(track.firstElementChild).toBe(thumbs[0])
+    expect(thumbs[0]).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
+  })
 })
 
 describe('TabsFieldWidget labelled value row', () => {
@@ -127,8 +137,12 @@ describe('TabsFieldWidget labelled value row', () => {
   it('wears the value track class inside a field row', () => {
     render(<TabsField {...valueProps} onMutation={vi.fn()} />)
     const track = screen.getByRole('group', { name: 'Operation' })
-    expect(track).toHaveClass('feature-field-tabs', 'feature-field-tabs--value')
+    expect(track).toHaveClass('segment-track', 'feature-field-tabs', 'feature-field-tabs--value')
     expect(track.parentElement).toHaveClass('feature-field-row')
+    const thumbs = [...track.children].filter(child => child.classList.contains('segment-thumb'))
+    expect(thumbs).toHaveLength(1)
+    expect(track.firstElementChild).toBe(thumbs[0])
+    expect(thumbs[0]).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('names the group through the visible label with a stable id', () => {

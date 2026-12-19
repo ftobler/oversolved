@@ -544,3 +544,68 @@ describe('ExportDialog drawing formats', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
   })
 })
+
+function expectOneThumbFirst(container: HTMLElement) {
+  const tracks = [...container.querySelectorAll('.segment-track')]
+  expect(tracks.length).toBeGreaterThan(0)
+  for (const track of tracks) {
+    const children = [...track.children]
+    const thumbs = children.filter(child => child.classList.contains('segment-thumb'))
+    expect(thumbs, track.className).toHaveLength(1)
+    expect(track.firstElementChild).toBe(thumbs[0])
+    expect(thumbs[0]).toHaveAttribute('aria-hidden', 'true')
+  }
+}
+
+describe('ExportDialog segmented tracks', () => {
+  it('puts one shared thumb first on the format tabs and every choice group', () => {
+    const { container } = render(
+      <ExportDialog
+        isOpen
+        defaultName="part"
+        documentUnit="mm"
+        parts={[{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }]}
+        onDownload={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(container.querySelectorAll('.segment-track')).toHaveLength(4)
+    expectOneThumbFirst(container)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'STL' }))
+    expect(container.querySelectorAll('.segment-track')).toHaveLength(5)
+    expectOneThumbFirst(container)
+  })
+
+  it('gives the sheet body and sheet choices the same shared thumb', () => {
+    const flat = render(
+      <ExportDialog
+        isOpen
+        defaultName="part"
+        formats={['dxf_flat']}
+        sheetParts={[
+          { id: 'b1', name: 'Body 1', status: 'ended_final' },
+          { id: 'b2', name: 'Body 2', status: 'ended_final' },
+        ]}
+        onDownload={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(flat.container.querySelectorAll('.segment-track')).toHaveLength(2)
+    expectOneThumbFirst(flat.container)
+    flat.unmount()
+
+    const drawing = render(
+      <ExportDialog
+        isOpen
+        defaultName="bracket"
+        formats={['svg', 'pdf', 'dxf']}
+        sheets={[{ id: 's1', name: 'Sheet 1' }, { id: 's2', name: 'Sheet 2' }]}
+        onDownload={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    )
+    expect(drawing.container.querySelectorAll('.segment-track')).toHaveLength(2)
+    expectOneThumbFirst(drawing.container)
+  })
+})

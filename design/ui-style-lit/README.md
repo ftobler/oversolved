@@ -61,7 +61,7 @@ What makes the lift work is the shadow underneath, not the gradient: a 1px conta
 Rules:
 - **Never an outer outline**, and never two rings. The inner ring is 5% white and sits inside the control.
 - **Wells are not 3D.** Fields and tracks are plain shades; the highlight belongs to the selected thing, not its background.
-- **The segmented thumb is full height**: the track is exactly as tall as every other control (`h-md`), and the selected segment covers it top to bottom with the same radius.
+- **The segmented thumb is full height**: the track is exactly as tall as every other control (`h-md`), and the selected segment covers it top to bottom with the same radius. Selecting another segment slides the lit thumb to it in 0.2s ease; reduced motion turns the transition off.
 - **Disabled** is flat `raised` with `text-disabled`; a disabled primary loses its gradient and shadow.
 - **Hover brightens** the whole control (`filter: brightness`).
 - If you are adding the finish somewhere new, you are probably overdoing it. It looks tacky much sooner than flat does.

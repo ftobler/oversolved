@@ -1,0 +1,50 @@
+/* The shared sliding thumb for a Lit segmented track. The track owns the
+   geometry; the hook writes the chosen segment's box onto the track as custom
+   properties, and the thumb follows it. Segments sit above the thumb and only
+   fade their label colour, the same motion as the mode switch. */
+.segment-track {
+  position: relative;
+}
+
+.segment-track > .segment-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(var(--thumb-x, 0px), var(--thumb-y, 0px));
+  width: var(--thumb-w, 0px);
+  height: var(--thumb-h, 0px);
+  border-radius: inherit;
+  background: linear-gradient(var(--control-top), var(--control-bottom));
+  box-shadow: var(--shadow-lit);
+  pointer-events: none;
+}
+
+.segment-track > .segment-item {
+  position: relative;
+  transition: color 0.2s ease;
+}
+
+/* The thumb is placed on mount without motion; sliding starts only once the
+   next frame marks the track ready, so an opening dialog does not sweep it in
+   from the corner. */
+.segment-track[data-thumb-ready='true'] > .segment-thumb {
+  transition: transform 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+
+/* -1 (no chosen segment) hides the thumb until a segment is chosen. */
+.segment-track[data-thumb-visible='false'] > .segment-thumb {
+  visibility: hidden;
+}
+
+/* A disabled chosen segment dims the thumb the same way it dims its label. */
+.segment-track[data-thumb-disabled='true'] > .segment-thumb {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segment-track[data-thumb-ready='true'] > .segment-thumb,
+  .segment-track > .segment-thumb,
+  .segment-track > .segment-item {
+    transition: none;
+  }
+}
