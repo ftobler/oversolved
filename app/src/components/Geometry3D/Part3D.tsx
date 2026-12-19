@@ -52,6 +52,7 @@ import { HighlightIndex, orFlags, type ActiveHighlight } from '@/picking/selecti
 import { selectActiveFrom, hoverActiveFrom, EMPTY_CLAIM_MAP } from '@/picking/highlightActive'
 import { HintIndex, edgeCreatorsOf, faceCreatorsOf } from '@/picking/relationHint'
 import { usePartRelationHints } from '@/hooks/useRelationHint'
+import { useEditReferences } from '@/hooks/useEditReferences'
 import { topoFallbackQuery } from '@/utils/query/selectionId'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
 import { partMaterialProps } from '@/components/Geometry3D/partMaterial'
@@ -158,6 +159,9 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   const hintedFeatureIds = relationHints.viewport
   const pickedHintQueries = relationHints.picked
   const failedPickHintQueries = relationHints.failedPicks
+  // The open feature editor's held picks, highlighted whether or not a chip is
+  // armed. They ride the same selection framing below, never normalSelection.
+  const editReferences = useEditReferences()
 
   // The curvature row needs an attribute on the geometry, so it is read here
   // rather than at render time only. The auto range is published by the
@@ -215,7 +219,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   // Selection, as the user means it: a doomed body's chip mirror does not
   // count, so the surface and the wireframe answer from one decision.
   const isPartSelected = partMarkSelected({
-    partId, normalSelection, chipOwnedSelection, doomed,
+    partId, normalSelection, chipOwnedSelection, editReferences, doomed,
   })
 
   // The selection hue, as authored for the shaded face tint and as a mark
@@ -233,8 +237,8 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   // primitive produce identical highlight flags (the symmetry this refactor
   // enforces). Hover is just a transient selection of size <= 1.
   const selectActive = useMemo<ActiveHighlight>(
-    () => selectActiveFrom(selectedPicks, normalSelection),
-    [selectedPicks, normalSelection],
+    () => selectActiveFrom(selectedPicks, normalSelection, editReferences),
+    [selectedPicks, normalSelection, editReferences],
   )
   const hoverActive = useMemo<ActiveHighlight>(
     () => hoverActiveFrom(hoveredPickKey, hoveredSelectionId),

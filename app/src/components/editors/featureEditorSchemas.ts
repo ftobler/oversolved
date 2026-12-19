@@ -1,5 +1,6 @@
 import type { FeatureEditorSchema } from './FeatureEditor'
 import type { EditorFieldDef, HintContext, ReadonlyFieldDef, TextFieldDef } from './widgets/fieldTypes'
+import { schemaBagOf } from './schemaBag'
 import {
   normalizeRefList,
   DEFAULT_EXTRUDE_DISTANCE,
@@ -1306,4 +1307,14 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   sheet_metal_start: SHEET_METAL_START_SCHEMA,
   sheet_edge_flange: SHEET_EDGE_FLANGE_SCHEMA,
   sheet_metal_end: SHEET_METAL_END_SCHEMA,
+}
+
+/** The normalized schema data a feature editor reads for a feature: its kind's
+ *  sub-dict with defaults and normalize applied. The arming rule and the
+ *  edit-reference reader share this one reader. */
+export function featureSchemaData(feature: { kind: string }): SchemaData {
+  const schema = EDITOR_SCHEMAS[feature.kind]
+  if (!schema) return {}
+  const raw = schemaBagOf(feature)[schema.subKey] ?? schema.defaults
+  return schema.normalize ? schema.normalize(raw) : raw
 }

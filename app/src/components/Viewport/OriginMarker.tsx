@@ -6,10 +6,13 @@ import { useMarkColor } from '@/components/Viewport/markColor'
 import { Dot } from '@/components/Geometry3D/VertexDots'
 import { useOriginMarkerIdRegistration } from '@/picking'
 import { getToolPickConfig } from '@/registry/toolPickConfig'
+import { useEditReferences } from '@/hooks/useEditReferences'
 
 export default function OriginMarker() {
   const selId = builtinSelectionId('Origin')
+  const editReferences = useEditReferences()
   const selected = useSketchEditorStore(s => s.normalSelection.has(selId))
+    || editReferences.has(selId)
   const hoveredSelectionId = useSketchEditorStore(s => s.hoveredSelectionId)
   const activeTool = useSketchEditorStore(s => s.activeTool)
 

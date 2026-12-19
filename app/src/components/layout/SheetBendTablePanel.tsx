@@ -7,7 +7,8 @@ import { sheetTargetFor } from '@/utils/sheetView'
 import { BendTableCard } from '@/components/shared/BendTableCard'
 
 /** The sheet card in the right overlay stack, after the feature card: shown for
- *  the sheet the open feature backs or the tracked body the selection names. */
+ *  the sheet the open feature backs, or, with no editor open, the tracked body
+ *  the selection names. */
 export function SheetBendTablePanel() {
   const sheets = usePartEditorStore(s => s.sheets)
   const parts = usePartEditorStore(s => s.parts)

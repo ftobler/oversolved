@@ -1,5 +1,4 @@
-import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
-import { schemaBagOf } from '@/components/editors/schemaBag'
+import { EDITOR_SCHEMAS, featureSchemaData } from '@/components/editors/featureEditorSchemas'
 import type { SchemaData } from '@/components/editors/widgets/fieldTypes'
 import type { PartFeature } from '@/types/cad'
 import { mirrorSubject } from '@/utils/core/mirrorSubject'
@@ -93,14 +92,6 @@ function topLevelFirstPick(feature: PartFeature): { field: string; value: unknow
   }
 }
 
-/** The normalized schema data the editor form reads for a feature. */
-function storedSchemaData(feature: PartFeature): SchemaBag {
-  const schema = EDITOR_SCHEMAS[feature.kind]
-  if (!schema) return {}
-  const raw = schemaBagOf(feature)[schema.subKey] ?? schema.defaults
-  return schema.normalize ? schema.normalize(raw) : raw
-}
-
 /** A pick field holds nothing when it is absent, a blank string, an empty
  *  object, or a list whose every entry is blank (a hand-written doc can store
  *  nulls). An empty object is the editor's default bag, not a stored value. */
@@ -122,7 +113,7 @@ function holdsNoPick(value: unknown): boolean {
  */
 export function firstEmptyPickField(feature: PartFeature): FirstPickField | undefined {
   const topLevel = topLevelFirstPick(feature)
-  const data = topLevel === undefined ? storedSchemaData(feature) : undefined
+  const data = topLevel === undefined ? featureSchemaData(feature) : undefined
   const firstPick = firstPickField(feature.kind, data)
   if (!firstPick) return undefined
   if (topLevel !== undefined && topLevel.field !== firstPick.field) return undefined

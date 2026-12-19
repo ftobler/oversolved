@@ -29,11 +29,34 @@ export interface SheetViewFeature {
   suppressed?: boolean
 }
 
-/** The sheet a toggle or the bend table acts on: the one the open feature backs,
- *  else the one part the selection names. Several selected parts or an untracked
- *  one is no target rather than a guess.
+/** The sheet the bend table card acts on. While a feature editor is open the
+ *  card follows only the feature's own sheet (a Convert start); the selection
+ *  does not open it, because an armed chip mirrors its held picks into the
+ *  selection and the card must not appear under the edit card. With no editor
+ *  open the single selected tracked body names the sheet. Several selected
+ *  parts or an untracked one is no target rather than a guess.
  */
 export function sheetTargetFor(
+  sheets: Record<string, SheetViewEntry>,
+  editingFeatureId: string | null,
+  selectedPart: string | null,
+): { partId: string; start: string } | undefined {
+  if (editingFeatureId !== null) {
+    const open = Object.entries(sheets).find(([, entry]) => entry.start === editingFeatureId)
+    return open === undefined ? undefined : { partId: open[0], start: open[1].start }
+  }
+  if (selectedPart !== null && sheets[selectedPart] !== undefined) {
+    return { partId: selectedPart, start: sheets[selectedPart].start }
+  }
+  return undefined
+}
+
+/** The flat-view toggle's target, separate from the bend table card: the sheet
+ *  the open feature backs, else the tracked body the selection names. The
+ *  toggle keeps its selection fallback during an edit even though the card
+ *  ignores the selection then.
+ */
+export function sheetToggleTarget(
   sheets: Record<string, SheetViewEntry>,
   editingFeatureId: string | null,
   selectedPart: string | null,
