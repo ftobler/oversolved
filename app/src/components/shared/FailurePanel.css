@@ -109,7 +109,8 @@
 /* The viewport crash is not a block pasted into the 3D area: the stage keeps
    its chrome and the crash is one compact strip on a dimmed, empty canvas. The
    dim wrapper is click-through so the floating cards beside it stay live; only
-   the strip itself takes a pointer. */
+   the strip itself takes a pointer. The strip is one line tall and floats over
+   the stage like the docked status message, so it takes the panel radius. */
 .failure-panel-viewport {
   position: absolute;
   inset: 0;
@@ -131,7 +132,7 @@
   max-width: min(92%, 760px);
   padding: 8px 12px;
   border: 1px solid var(--well);
-  border-radius: var(--radius-block);
+  border-radius: var(--radius-panel);
   background: var(--surface);
   box-shadow: var(--shadow-float);
 }
