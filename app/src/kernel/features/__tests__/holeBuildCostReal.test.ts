@@ -70,10 +70,11 @@ describe.skipIf(!oc || !solveBytes)('one hole\'s build cost (real OCC + Rust sol
     expect(calls('hole.cutter')).toBe(5)
     expect(calls('hole.probe')).toBe(15)
     expect(calls('boolean.run')).toBe(10)
-    // Every boolean's soundness gate reads the default rule and, until phase 1,
-    // re-reads adaptively on the exact-law path as well.
+    // Every boolean's soundness gate reads the default rule; these sound
+    // results sit near zero margin on the exact-law path, so none re-reads
+    // adaptively.
     expect(calls('sound.read.default')).toBe(10)
-    expect(calls('sound.read.adaptive')).toBe(10)
+    expect(calls('sound.read.adaptive')).toBe(0)
     // Per site: the cut gate's Common and the counterbore fuse gate's Common,
     // both through booleans.ts's buildCommon (the 10 side-vote probes build
     // their own bare Common inside hole.intersects, charged to hole.probe).

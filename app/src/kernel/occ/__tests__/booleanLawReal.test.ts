@@ -17,6 +17,7 @@ import { describe, it, expect } from 'vitest'
 import { loadOcc } from '../loadOcc'
 import { DisposeScope } from '../disposeScope'
 import { booleanResultProblem, booleanWithDiff, booleanWithDiffMany, volumeOf } from '../booleans'
+import { startPhaseTiming, stopPhaseTiming } from '../phaseTimer'
 import { makeBoxAt } from '../primitives'
 import type { OccShape } from '../occTypes'
 import type { Vec3 } from '../primitives'
@@ -142,6 +143,69 @@ describe.skipIf(!oc)('the boolean material law (real OCC)', () => {
       const problem = booleanResultProblem(oc!, scope, target, [tool], 'fuse', stubbed)
       expect(problem).not.toBeNull()
       expect(problem).toContain('volume')
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('accepts a sound fuse and cut on the cheap read without an adaptive re-read', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const tool = box(scope, [5, 0, 0])
+      startPhaseTiming()
+      const fused = booleanWithDiff(oc!, scope, target, tool, 'fuse')
+      const fusePhases = stopPhaseTiming()
+      expect(volumeOf(oc!, scope, fused.shape)).toBeCloseTo(1500, 6)
+      expect(fusePhases.get('sound.read.default')?.calls).toBe(1)
+      expect(fusePhases.get('sound.read.adaptive')?.calls ?? 0).toBe(0)
+
+      startPhaseTiming()
+      const cut = booleanWithDiff(oc!, scope, target, tool, 'cut')
+      const cutPhases = stopPhaseTiming()
+      expect(volumeOf(oc!, scope, cut.shape)).toBeCloseTo(500, 6)
+      expect(cutPhases.get('sound.read.default')?.calls).toBe(1)
+      expect(cutPhases.get('sound.read.adaptive')?.calls ?? 0).toBe(0)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('re-reads adaptively in the boundary band and passes a result at 0.95 of the law budget', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const tool = box(scope, [5, 0, 0])
+      const lawTol = 1e-4 * Math.max(1000, 500, 1)
+      const offset = 0.95 * lawTol
+      // Volume 1500 - offset, inside the law budget but within the band where
+      // the cheap read's error could move the verdict.
+      const stubbed = box(scope, [0, 0, 0], 10, 10, (1500 - offset) / 100)
+      startPhaseTiming()
+      const problem = booleanResultProblem(oc!, scope, target, [tool], 'fuse', stubbed)
+      const phases = stopPhaseTiming()
+      expect(problem).toBeNull()
+      expect(phases.get('sound.read.default')?.calls).toBe(1)
+      expect(phases.get('sound.read.adaptive')?.calls).toBe(1)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('re-reads adaptively once before refusing a result 1 percent below the law', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const tool = box(scope, [5, 0, 0])
+      // 10 x 10 x 14.85 = 1485, one percent under 1500.
+      const stubbed = box(scope, [0, 0, 0], 10, 10, 14.85)
+      startPhaseTiming()
+      const problem = booleanResultProblem(oc!, scope, target, [tool], 'fuse', stubbed)
+      const phases = stopPhaseTiming()
+      expect(problem).not.toBeNull()
+      expect(problem).toContain('volume')
+      expect(phases.get('sound.read.default')?.calls).toBe(1)
+      expect(phases.get('sound.read.adaptive')?.calls).toBe(1)
     } finally {
       scope.dispose()
     }

@@ -753,14 +753,18 @@ export function booleanResultProblem(
   alreadyValid = false,
 ): string | null {
   try {
-    // Read the default rule first and pay the adaptive re-read only when the
-    // verdict is borderline. The array-cut corpus (count 3) takes minutes
+    // Read the default rule first and pay the adaptive re-read only where it
+    // can change the verdict. The array-cut corpus (count 3) takes minutes
     // inside GK's first read on a shape whose volume is nowhere near a bound,
-    // so an unconditional adaptive read is not affordable here. Ten times the
-    // budget is the borderline band: outside it the default rule's read error
-    // (about 2e-6 of the body on a BSPLINE-trimmed face, up to 2.8e-5 on a
-    // BSPLINE surface) cannot change the verdict, and inside it the adaptive
-    // read decides.
+    // so an unconditional adaptive read is not affordable here. The two margins
+    // measure different distances: on the exact-law path `margin` is the
+    // distance to the exact inclusion-exclusion volume, so a sound result sits
+    // at ~0 and only a cheap refusal or the band within ten cheap reads of the
+    // law budget can be moved across it; on the loose-bound path `margin` is
+    // the distance to the bound the verdict compares against, so the band is
+    // within 10 * tol of that bound. Outside either band the default rule's
+    // read error (about 2e-6 of the body on a BSPLINE-trimmed face, up to
+    // 2.8e-5 on a BSPLINE surface) cannot change the verdict.
     const measureWith = (read: typeof volumeOfDefault) => {
       let vsum = 0
       let vmax = 0
@@ -843,7 +847,10 @@ export function booleanResultProblem(
       : op === 'fuse'
         ? Math.min(Math.abs(vr - bound), Math.abs(vr - (vt + vsum)))
         : Math.abs(vr - bound)
-    if (!freeform && margin <= 10 * tol) {
+    const borderline = firstExact !== null
+      ? margin >= lawTolFor(vt, vsum) - 10 * tol
+      : margin <= 10 * tol
+    if (!freeform && borderline) {
       ({ vr, vt, vsum, vmax, vtools } = timePhase('sound.read.adaptive', () => measureWith(volumeOf)))
       const retryProblem = finiteProblem(vr, vt, vsum)
       if (retryProblem !== null) return retryProblem
