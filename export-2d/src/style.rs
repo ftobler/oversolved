@@ -42,6 +42,9 @@ pub struct StyleDef {
     pub width_mm: f64,
     /// Dash lengths alternate ink and gap, starting and ending with ink.
     pub dash: Option<Vec<f64>>,
+    /// An explicit DXF linetype name when this style shares a layer with a
+    /// different dash pattern; absent means the layer's usual name.
+    pub linetype: Option<String>,
     pub layer: String,
     pub fill: Fill,
 }
@@ -52,6 +55,7 @@ impl StyleDef {
             id,
             width_mm,
             dash: None,
+            linetype: None,
             layer: layer.into(),
             fill: Fill::None,
         }
@@ -59,6 +63,11 @@ impl StyleDef {
 
     pub fn with_dash(mut self, dash: impl IntoIterator<Item = f64>) -> StyleDef {
         self.dash = Some(dash.into_iter().collect());
+        self
+    }
+
+    pub fn with_linetype(mut self, linetype: impl Into<String>) -> StyleDef {
+        self.linetype = Some(linetype.into());
         self
     }
 

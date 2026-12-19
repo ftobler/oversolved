@@ -162,22 +162,26 @@ impl<'a> Writer<'a> {
         StyleDef::new(0, 0.25, layer)
     }
 
-    fn dashed_linetypes(&self) -> Vec<(&'static str, Vec<f64>)> {
-        let mut out: Vec<(&'static str, Vec<f64>)> = Vec::new();
+    fn dashed_linetypes(&self) -> Vec<(String, Vec<f64>)> {
+        let mut out: Vec<(String, Vec<f64>)> = Vec::new();
         if let Some(styles) = &self.drawing.styles {
             for def in styles.defs() {
                 let Some(dash) = &def.dash else {
                     continue;
                 };
-                let name = linetype_name(def);
-                if !out.iter().any(|(known, _)| *known == name) {
+                let name = linetype_name(def).to_string();
+                if !out.iter().any(|(known, _)| known == &name) {
                     out.push((name, dash.clone()));
                 }
             }
         }
         // DASHED first, then CENTER, so the table order is stable even when a
         // caller declared its styles the other way round.
-        out.sort_by_key(|(name, _)| if *name == "CENTER" { 1 } else { 0 });
+        out.sort_by_key(|(name, _)| match name.as_str() {
+            "DASHED" => 0,
+            "CENTER" => 1,
+            _ => 2,
+        });
         out
     }
 
@@ -602,7 +606,7 @@ impl<'a> Writer<'a> {
             .cloned()
             .unwrap_or_else(|| "Continuous".to_string());
         let entity_linetype = linetype_name(def);
-        if entity_linetype != layer_linetype {
+        if entity_linetype != layer_linetype.as_str() {
             pair(out, 6, entity_linetype);
         }
         out.push_str("100\n");
@@ -664,8 +668,12 @@ fn push_layer(out: &mut Vec<String>, layer: &str) {
 }
 
 /// A layer or entity linetype name. A solid style is Continuous; a dashed one
-/// names the pattern the style table carries for the drawing's two dash layers.
-fn linetype_name(def: &StyleDef) -> &'static str {
+/// names the pattern the style table carries (CENTER on the centre layer unless
+/// it names its own, as the symbol's scaled pattern does).
+fn linetype_name(def: &StyleDef) -> &str {
+    if let Some(name) = &def.linetype {
+        return name;
+    }
     match &def.dash {
         None => "Continuous",
         Some(_) if def.layer.eq_ignore_ascii_case("CENTER") => "CENTER",

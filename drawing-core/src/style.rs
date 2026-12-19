@@ -24,6 +24,10 @@ pub const HIT: u32 = 9;
 /// A centre mark's cross, on the `CENTER` layer but solid: a dashed cross is
 /// gapped exactly where the mark must meet the circle.
 pub const CENTER_MARK: u32 = 10;
+/// The projection symbol's centre lines, on the `CENTER` layer with a
+/// dash-dot pattern scaled to fit the 14 mm and 28 mm lines inside the title
+/// cell.
+pub const CENTER_SYMBOL: u32 = 11;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
@@ -31,11 +35,11 @@ pub const LAYERS: [&str; 9] = [
     "VISIBLE", "HIDDEN", "THIN", "CENTER", "DIM", "TEXT", "HATCH", "FRAME", "TITLE",
 ];
 
-/// The layer a style id writes on. `CENTER_MARK` shares `CENTER`; every other
-/// id is its own layer index.
+/// The layer a style id writes on. `CENTER_MARK` and `CENTER_SYMBOL` share
+/// `CENTER`; every other id is its own layer index.
 pub fn layer(id: u32) -> &'static str {
     match id {
-        CENTER_MARK => "CENTER",
+        CENTER_MARK | CENTER_SYMBOL => "CENTER",
         other => LAYERS[other as usize],
     }
 }
@@ -200,6 +204,14 @@ fn iso_table() -> StyleTable {
         StyleDef::new(TITLE, 0.35, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
         StyleDef::new(CENTER_MARK, 0.25, "CENTER"),
+        // The 12 mm ISO long-dash is longer than half the 14 mm vertical
+        // symbol line, so the symbol gets its own shorter dash-dot pattern
+        // (6, 1, 1, 1), which leaves gaps and inks both overshoot ends on the
+        // 14 mm and 28 mm lines. The named linetype keeps DXF from falling
+        // back to the full-size CENTER linetype on the shared layer.
+        StyleDef::new(CENTER_SYMBOL, 0.25, "CENTER")
+            .with_dash([6.0, 1.0, 1.0, 1.0])
+            .with_linetype("CENTER_SYMBOL"),
     ])
 }
 
@@ -218,6 +230,11 @@ fn ansi_table() -> StyleTable {
         StyleDef::new(TITLE, 0.3, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
         StyleDef::new(CENTER_MARK, 0.3, "CENTER"),
+        // Same short symbol pattern as ISO: the ANSI 19 mm long-dash is longer
+        // than the whole 14 mm vertical symbol line.
+        StyleDef::new(CENTER_SYMBOL, 0.3, "CENTER")
+            .with_dash([6.0, 1.0, 1.0, 1.0])
+            .with_linetype("CENTER_SYMBOL"),
     ])
 }
 
@@ -298,6 +315,22 @@ mod tests {
             assert!(mark.dash.is_none(), "a cross is never gapped");
             assert!(table.get(CENTER).expect("the centre line").dash.is_some());
             assert_eq!(layer(CENTER_MARK), "CENTER");
+        }
+    }
+
+    #[test]
+    fn the_symbol_centre_style_is_scaled_on_the_centre_layer() {
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let table = table(standard);
+            let symbol = table.get(CENTER_SYMBOL).expect("the symbol centre style");
+            assert_eq!(symbol.layer, "CENTER");
+            assert_eq!(layer(CENTER_SYMBOL), "CENTER");
+            assert_eq!(symbol.dash, Some(vec![6.0, 1.0, 1.0, 1.0]));
+            assert_eq!(symbol.linetype.as_deref(), Some("CENTER_SYMBOL"));
+            assert_ne!(
+                symbol.dash,
+                table.get(CENTER).expect("the full-size centre line").dash
+            );
         }
     }
 

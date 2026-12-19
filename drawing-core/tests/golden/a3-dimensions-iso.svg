@@ -36,13 +36,14 @@
 <polygon points="230,10 410,10 410,21 230,21" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(231.5 12) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">COMPANY</text>
 <text x="0" y="0" transform="translate(231.5 16.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Oversolved</text>
-<line x1="382" y1="45" x2="392" y2="48.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="392" y1="48.5" x2="392" y2="53.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="392" y1="53.5" x2="382" y2="57" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="382" y1="57" x2="382" y2="45" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="400" cy="51" r="2.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="400" cy="51" r="5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="380" y1="51" x2="407" y2="51" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="383" y1="48.5" x2="393" y2="46" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="393" y1="46" x2="393" y2="56" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="393" y1="56" x2="383" y2="53.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="383" y1="53.5" x2="383" y2="48.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="402" cy="51" r="2.5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="402" cy="51" r="5" fill="none" stroke="#000000" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="381" y1="51" x2="409" y2="51" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="6 1 1 1"/>
+<line x1="402" y1="44" x2="402" y2="58" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="6 1 1 1"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="180" y1="135" x2="220" y2="135" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>

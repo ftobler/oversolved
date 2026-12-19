@@ -58,13 +58,15 @@ pub struct TitleCell {
 /// The projection symbol's geometry, relative to the sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProjectionSymbol {
-    /// The side view of the truncated cone: large end, small end, small end,
-    /// large end, counter-clockwise.
+    /// The side view of the truncated cone: small end, large end, large end,
+    /// small end, counter-clockwise.
     pub trapezoid: [P2; 4],
-    /// Outer and inner circle of the front view.
+    /// The end view's inner and outer circles.
     pub circles: [(P2, f64); 2],
-    /// The symbol's horizontal centre line.
+    /// The horizontal centre line through both views.
     pub axis: [P2; 2],
+    /// The vertical centre line through the two-circle end view.
+    pub centre_v: [P2; 2],
     pub angle: ProjectionAngle,
 }
 
@@ -340,28 +342,36 @@ fn cell(
     }
 }
 
-/// The ISO 5457 / ISO 128 projection symbol: the truncated cone's side view
-/// beside its two-circle front view. First angle puts the side view left of the
-/// front view; third angle mirrors that.
+/// The ISO 5456-2 / ISO 128 projection symbol: the truncated cone seen from its
+/// small end beside the two-circle end view. First angle puts the end view on
+/// the far side of the small end, so the cone widens toward the circles; third
+/// angle mirrors it.
 fn projection_symbol(cell: Rect, angle: ProjectionAngle) -> ProjectionSymbol {
     let centre = cell.centre();
     let mirror = match angle {
         ProjectionAngle::FirstAngle => 1.0,
         ProjectionAngle::ThirdAngle => -1.0,
     };
-    let at = |dx: f64, dy: f64| -> P2 { [centre[0] + mirror * dx, centre[1] + dy] };
+    // The outline and its 2 mm centre-line overshoots run from -16 to 12 about
+    // the local origin, so shift the pair 2 mm toward the circles to sit
+    // centred in the 30 mm title cell with 1 mm clearance each side.
+    let at = |dx: f64, dy: f64| -> P2 { [centre[0] + mirror * (dx + 2.0), centre[1] + dy] };
+    // ISO 5456-2: the large end D = 10 matches the outer circle, the small end
+    // d = 5 matches the inner circle, and the 10 mm length leaves a 4 mm gap.
     let trapezoid = [
-        at(-13.0, -6.0),
-        at(-3.0, -2.5),
-        at(-3.0, 2.5),
-        at(-13.0, 6.0),
+        at(-14.0, -2.5),
+        at(-4.0, -5.0),
+        at(-4.0, 5.0),
+        at(-14.0, 2.5),
     ];
     let circles = [(at(5.0, 0.0), 2.5), (at(5.0, 0.0), 5.0)];
-    let axis = [at(-15.0, 0.0), at(12.0, 0.0)];
+    let axis = [at(-16.0, 0.0), at(12.0, 0.0)];
+    let centre_v = [at(5.0, -7.0), at(5.0, 7.0)];
     ProjectionSymbol {
         trapezoid,
         circles,
         axis,
+        centre_v,
         angle,
     }
 }
@@ -416,7 +426,7 @@ pub fn primitives(
             ));
         }
     }
-    out.extend(symbol_primitives(layout.symbol, style::TITLE));
+    out.extend(symbol_primitives(layout.symbol));
     out
 }
 
@@ -476,20 +486,21 @@ fn scale_text(ratio: Ratio) -> String {
     format!("{}:{}", ratio.0, ratio.1)
 }
 
-fn symbol_primitives(symbol: ProjectionSymbol, style_id: u32) -> Vec<Primitive> {
+fn symbol_primitives(symbol: ProjectionSymbol) -> Vec<Primitive> {
     let mut out = Vec::new();
     let t = symbol.trapezoid;
     for pair in [[t[0], t[1]], [t[1], t[2]], [t[2], t[3]], [t[3], t[0]]] {
-        out.push(line(pair, style_id, None));
+        out.push(line(pair, style::TITLE, None));
     }
     for (centre, radius) in symbol.circles {
         out.push(Primitive::Circle {
             centre,
             radius,
-            style: Style::new(style_id, style::LAYERS[style_id as usize]),
+            style: Style::new(style::TITLE, style::layer(style::TITLE)),
         });
     }
-    out.push(line(symbol.axis, style_id, None));
+    out.push(line(symbol.axis, style::CENTER_SYMBOL, None));
+    out.push(line(symbol.centre_v, style::CENTER_SYMBOL, None));
     out
 }
 
@@ -497,7 +508,7 @@ fn line(points: [P2; 2], style_id: u32, pick: Option<String>) -> Primitive {
     Primitive::Line {
         a: points[0],
         b: points[1],
-        style: Style::new(style_id, style::LAYERS[style_id as usize]).with_pick(pick),
+        style: Style::new(style_id, style::layer(style_id)).with_pick(pick),
     }
 }
 
@@ -656,11 +667,221 @@ mod tests {
             symbol_circle_side(&third) < 0.0,
             "third angle: circles left"
         );
-        assert_eq!(first.circles.len(), 2);
-        assert_eq!(first.trapezoid.len(), 4);
-        // The trapezoid's large end is 12 mm tall and its small end 5 mm.
-        assert!((first.trapezoid[3][1] - first.trapezoid[0][1] - 12.0).abs() < 1e-12);
-        assert!((first.trapezoid[2][1] - first.trapezoid[1][1] - 5.0).abs() < 1e-12);
+        for (name, symbol) in [("first", first), ("third", third)] {
+            assert_eq!(symbol.circles.len(), 2, "{name}");
+            assert_eq!(symbol.trapezoid.len(), 4, "{name}");
+            let t = symbol.trapezoid;
+            assert!(
+                (t[3][0] - t[0][0]).abs() < 1e-12,
+                "{name}: small end is vertical"
+            );
+            assert!(
+                (t[2][0] - t[1][0]).abs() < 1e-12,
+                "{name}: large end is vertical"
+            );
+            let small_height = (t[3][1] - t[0][1]).abs();
+            let large_height = (t[2][1] - t[1][1]).abs();
+            assert!((small_height - 5.0).abs() < 1e-12, "{name}: small end 5 mm");
+            assert!(
+                (large_height - 10.0).abs() < 1e-12,
+                "{name}: large end 10 mm"
+            );
+            let circle_x = symbol.circles[0].0[0];
+            assert_eq!(symbol.circles[0].0, symbol.circles[1].0);
+            assert!(
+                (t[1][0] - circle_x).abs() < (t[0][0] - circle_x).abs(),
+                "{name}: the large end is nearer the circles"
+            );
+            let mut radii = [symbol.circles[0].1, symbol.circles[1].1];
+            radii.sort_by(|a, b| a.total_cmp(b));
+            assert!(
+                (radii[0] * 2.0 - small_height).abs() < 1e-12,
+                "{name}: inner circle equals the small end"
+            );
+            assert!(
+                (radii[1] * 2.0 - large_height).abs() < 1e-12,
+                "{name}: outer circle equals the large end"
+            );
+        }
+    }
+
+    #[test]
+    fn the_projection_symbol_outline_is_title_and_centre_lines_are_center_symbol() {
+        let cell = Rect {
+            x0: 380.0,
+            y0: 42.0,
+            x1: 410.0,
+            y1: 60.0,
+        };
+        let symbol = projection_symbol(cell, ProjectionAngle::FirstAngle);
+        let primitives = symbol_primitives(symbol);
+        let mut outline = 0;
+        let mut centres = Vec::new();
+        for primitive in &primitives {
+            match primitive {
+                Primitive::Line { a, b, style, .. } => match style.id {
+                    style::TITLE => outline += 1,
+                    style::CENTER_SYMBOL => centres.push([*a, *b]),
+                    other => panic!("unexpected symbol line style {other}"),
+                },
+                Primitive::Circle { style, .. } => {
+                    assert_eq!(style.id, style::TITLE, "a circle is outline");
+                    outline += 1;
+                }
+                other => panic!("unexpected symbol primitive {other:?}"),
+            }
+        }
+        assert_eq!(outline, 6, "four trapezoid edges and two circles");
+        assert_eq!(centres.len(), 2, "horizontal and vertical centre lines");
+        assert!(centres.contains(&symbol.axis));
+        assert!(centres.contains(&symbol.centre_v));
+        let table = style::table(Standard::Iso);
+        assert_eq!(
+            table.get(style::CENTER_SYMBOL).expect("symbol style").layer,
+            "CENTER"
+        );
+        assert_eq!(style::layer(style::CENTER_SYMBOL), "CENTER");
+    }
+
+    #[test]
+    fn the_projection_symbol_centre_lines_pass_through_and_past_the_views() {
+        let cell = Rect {
+            x0: 380.0,
+            y0: 42.0,
+            x1: 410.0,
+            y1: 60.0,
+        };
+        for angle in [ProjectionAngle::FirstAngle, ProjectionAngle::ThirdAngle] {
+            let symbol = projection_symbol(cell, angle);
+            let centre = symbol.circles[0].0;
+            let outer = symbol.circles[0].1.max(symbol.circles[1].1);
+            let [v0, v1] = symbol.centre_v;
+            assert!((v0[0] - centre[0]).abs() < 1e-12);
+            assert!((v1[0] - centre[0]).abs() < 1e-12);
+            assert!(
+                v0[1] < centre[1] - outer && v1[1] > centre[1] + outer,
+                "{angle:?}: vertical centre line extends past the outer circle"
+            );
+            let [h0, h1] = symbol.axis;
+            assert!((h0[1] - centre[1]).abs() < 1e-12);
+            assert!((h1[1] - centre[1]).abs() < 1e-12);
+            let cone_min = symbol
+                .trapezoid
+                .iter()
+                .map(|p| p[0])
+                .fold(f64::INFINITY, f64::min);
+            let cone_max = symbol
+                .trapezoid
+                .iter()
+                .map(|p| p[0])
+                .fold(f64::NEG_INFINITY, f64::max);
+            let shape_min = cone_min.min(centre[0] - outer);
+            let shape_max = cone_max.max(centre[0] + outer);
+            let axis_min = h0[0].min(h1[0]);
+            let axis_max = h0[0].max(h1[0]);
+            assert!(
+                axis_min < shape_min,
+                "{angle:?}: horizontal centre line extends past the cone's small end"
+            );
+            assert!(
+                axis_max > shape_max,
+                "{angle:?}: horizontal centre line extends past the outer circle"
+            );
+        }
+    }
+
+    #[test]
+    fn the_projection_symbol_fits_its_title_cell() {
+        for standard in [Standard::Iso, Standard::Ansi] {
+            for angle in [ProjectionAngle::FirstAngle, ProjectionAngle::ThirdAngle] {
+                let laid_out = layout([420.0, 297.0], standard, &SheetSize::A3, angle);
+                let cell = match standard {
+                    Standard::Iso => iso_cells(laid_out.title_block).1,
+                    Standard::Ansi => ansi_cells(laid_out.title_block).1,
+                };
+                let symbol = laid_out.symbol;
+                let mut min = [f64::INFINITY, f64::INFINITY];
+                let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+                let mut include = |point: P2| {
+                    min[0] = min[0].min(point[0]);
+                    min[1] = min[1].min(point[1]);
+                    max[0] = max[0].max(point[0]);
+                    max[1] = max[1].max(point[1]);
+                };
+                for point in symbol.trapezoid {
+                    include(point);
+                }
+                for (centre, radius) in symbol.circles {
+                    include([centre[0] - radius, centre[1] - radius]);
+                    include([centre[0] + radius, centre[1] + radius]);
+                }
+                for point in symbol.axis.into_iter().chain(symbol.centre_v) {
+                    include(point);
+                }
+                assert!(
+                    min[0] >= cell.x0 && min[1] >= cell.y0,
+                    "{standard:?} {angle:?}: {min:?} outside {cell:?}"
+                );
+                assert!(
+                    max[0] <= cell.x1 && max[1] <= cell.y1,
+                    "{standard:?} {angle:?}: {max:?} outside {cell:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_symbol_center_dash_leaves_gaps_and_inks_the_overshoots_in_both_standards() {
+        let cell = Rect {
+            x0: 380.0,
+            y0: 42.0,
+            x1: 410.0,
+            y1: 60.0,
+        };
+        let symbol = projection_symbol(cell, ProjectionAngle::FirstAngle);
+        let horizontal = ((symbol.axis[1][0] - symbol.axis[0][0]).powi(2)
+            + (symbol.axis[1][1] - symbol.axis[0][1]).powi(2))
+        .sqrt();
+        let vertical = ((symbol.centre_v[1][0] - symbol.centre_v[0][0]).powi(2)
+            + (symbol.centre_v[1][1] - symbol.centre_v[0][1]).powi(2))
+        .sqrt();
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let table = style::table(standard);
+            let symbol_style = table
+                .get(style::CENTER_SYMBOL)
+                .expect("the symbol CENTER style");
+            let dash = symbol_style
+                .dash
+                .as_ref()
+                .expect("a dash-dot symbol pattern");
+            assert_eq!(symbol_style.layer, "CENTER");
+            assert_eq!(symbol_style.linetype.as_deref(), Some("CENTER_SYMBOL"));
+            let ink_at = |x: f64| {
+                let cycle: f64 = dash.iter().sum();
+                let mut position = x.rem_euclid(cycle);
+                let mut ink = true;
+                for segment in dash {
+                    if position < *segment {
+                        return ink;
+                    }
+                    position -= segment;
+                    ink = !ink;
+                }
+                true
+            };
+            for (name, length) in [("horizontal", horizontal), ("vertical", vertical)] {
+                assert!(ink_at(0.0), "{standard:?} {name}: starts with ink");
+                let gap_at = dash[0] + dash[1] * 0.5;
+                assert!(
+                    length > gap_at && !ink_at(gap_at),
+                    "{standard:?} {name}: the line is long enough to show a gap"
+                );
+                assert!(
+                    ink_at(length - 1e-9),
+                    "{standard:?} {name}: ends with ink on the overshoot"
+                );
+            }
+        }
     }
 
     #[test]
