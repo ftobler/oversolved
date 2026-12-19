@@ -29,7 +29,13 @@ function useClickAfterDragSuppression() {
  *  and pointer-down initiates a drag to reposition the label. */
 export interface DimInteraction {
   featureId: string
+  /** The pick and drag owner, one entity. Hover does not read it while
+   *  `highlightIds` names the operands. */
   entityId: string
+  /** Every id hovering the label lights, from the rule the constraint tiles
+   *  use (`constraintHighlightIds`): each operand entity and each point operand
+   *  as `entity:vertexKey`. Absent or empty falls back to `entityId`. */
+  highlightIds?: readonly string[]
   constraintId: string
   promptLabel: string
   /** The solve flagged this constraint redundant: its label drops to the
@@ -86,7 +92,10 @@ export function useDimInteraction(
   const onOver = useCallback((ev: { stopPropagation: () => void }) => {
     ev.stopPropagation()
     setHovered(true)
-    if (interaction) setHoveredConstraintEntities(new Set([interaction.entityId]))
+    if (interaction) {
+      const ids = interaction.highlightIds?.length ? interaction.highlightIds : [interaction.entityId]
+      setHoveredConstraintEntities(new Set(ids))
+    }
   }, [interaction, setHoveredConstraintEntities])
   const onOut = useCallback(() => {
     setHovered(false)

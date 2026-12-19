@@ -17,12 +17,16 @@ import { VertexDot } from '@/components/Geometry3D/VertexDots'
 
 // jsdom stringifies an unknown element's props; React's own props object is
 // what R3F would apply in the real scene.
-function materialColor(container: HTMLElement): THREE.Color {
+function rawColor(container: HTMLElement): unknown {
   const element = container.querySelector('meshbasicmaterial')
   if (!element) throw new Error('no material rendered')
   const key = Object.getOwnPropertyNames(element).find(name => name.startsWith('__reactProps'))
   if (!key) throw new Error('material carries no React props')
-  const color = (element as unknown as Record<string, Record<string, unknown>>)[key].color
+  return (element as unknown as Record<string, Record<string, unknown>>)[key].color
+}
+
+function materialColor(container: HTMLElement): THREE.Color {
+  const color = rawColor(container)
   expect(color).toBeInstanceOf(THREE.Color)
   return color as THREE.Color
 }
@@ -57,6 +61,27 @@ describe('VertexDot constraint hover', () => {
     // A mark, drawn past the output transform: a plain hex would tone-map to
     // another hue and stop matching the tile fill.
     expect(materialColor(container).equals(new THREE.Color(COLOR_CONSTRAINT_HOVER))).toBe(false)
+  })
+
+  it('lights the drawn leader when the hover names a hidden coincident partner', () => {
+    useEditorState.setState({ hoveredConstraintEntityIds: new Set(['l2:end']) })
+    const standIns = new Map([['vertex:sk1:l1:start', ['l2:end']]])
+    const { container } = render(
+      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" featureId="sk1" entityId="l1" vertexKey="start" vertexStandIns={standIns} />,
+    )
+    expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(true)
+  })
+
+  it('a line endpoint ignores its bare line id; a sketch point answers to its own id', () => {
+    useEditorState.setState({ hoveredConstraintEntityIds: new Set(['l1', 'p1']) })
+    const line = renderStartDot()
+    // The idle dot passes its base colour through as the plain hex string.
+    expect(rawColor(line.container)).toBe('#aaaaaa')
+    cleanup()
+    const { container } = render(
+      <VertexDot x={0} y={0} px={4} baseColor="#aaaaaa" featureId="sk1" entityId="p1" vertexKey="xy" />,
+    )
+    expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(true)
   })
 
   it('keeps the selection violet when the vertex is selected under a hovered tile', () => {
