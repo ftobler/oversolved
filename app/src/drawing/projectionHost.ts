@@ -10,9 +10,8 @@
 // longer matches the workspace is dropped, never applied (R10, R5).
 
 import { sha256Hex } from '@/kernel/sha256'
-import { partBundleKey } from '@/workspace/contentHash'
 import { docLoadErrorMessage, loadAssemblyDocText, loadPartDocText } from '@/persistence/docSchema'
-import { fileIdsInSpec } from '@/persistence/fileRegistry/resolve'
+import { closureKey, refsInSpec, workspaceDocGraph, type DocGraph } from '@/workspace/docRefs'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
 import { PROJECTION_BUILD_FINGERPRINT } from '@/kernel/drawing/fingerprint'
 import {
@@ -24,7 +23,6 @@ import {
 } from '@/kernel/drawing/types'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import {
-  assemblyContentKey,
   assemblyPoses,
   type AssemblyPoseResult,
   type AssemblyPoseSource,
@@ -213,16 +211,18 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
 
   const state = (): ProjectionHostState => ({ revision, errors, missing, notes })
 
+  const graphFor = (entries: readonly EntryMeta[]): DocGraph =>
+    workspaceDocGraph(entries, id => workspace!.readEntry(id))
+
   async function partBuild(
     entry: EntryMeta,
     entries: readonly EntryMeta[],
-  ): Promise<{ spec: PartDoc & { id: string }; files?: Record<string, Uint8Array>; fileHashes: string[] }> {
+  ): Promise<{ spec: PartDoc & { id: string }; files?: Record<string, Uint8Array> }> {
     const record = await workspace!.readEntry(entry.id)
     const loaded = loadPartDocText(record.text ?? '', { name: record.name })
     if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
     const spec = { ...loaded.doc, id: entry.id }
-    const fileIds = fileIdsInSpec(spec).sort()
-    const fileHashes: string[] = []
+    const fileIds = refsInSpec(spec).files
     const files: Record<string, Uint8Array> = {}
     for (const id of fileIds) {
       const fileEntry = entries.find(row => row.id === id)
@@ -232,10 +232,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       }
       const bytes = await workspace!.resolveFile(id)
       if (!bytes) throw new Error(`the source '${entry.name}' is missing its file '${fileEntry.name}'`)
-      fileHashes.push(fileEntry.contentHash)
       files[id] = bytes
     }
-    return { spec, fileHashes, files: fileIds.length > 0 ? files : undefined }
+    return { spec, files: fileIds.length > 0 ? files : undefined }
   }
 
   /** The relay the anchor Worker needs while a drawing solves an assembly. The
@@ -252,7 +251,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         return loaded.doc
       },
       buildBundle: async (docId, contentHash, spec) => {
-        const ids = fileIdsInSpec(spec)
+        const ids = refsInSpec(spec).files
         let files: Record<string, Uint8Array> | undefined
         if (ids.length > 0) {
           files = {}
@@ -274,7 +273,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   interface AssemblyInput {
     doc: AssemblyDoc
     source: AssemblyPoseSource
-    partBuilds: Map<string, { spec: PartDoc & { id: string }; files?: Record<string, Uint8Array>; fileHashes: string[] }>
+    partBuilds: Map<string, { spec: PartDoc & { id: string }; files?: Record<string, Uint8Array> }>
   }
 
   async function loadAssemblyInput(
@@ -287,18 +286,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     const doc = loaded.doc
     const partDocs = new Map<string, PartDoc>()
     const childDocs = new Map<string, AssemblyDoc>()
-    const partBuilds = new Map<string, { spec: PartDoc & { id: string }; files?: Record<string, Uint8Array>; fileHashes: string[] }>()
+    const partBuilds = new Map<string, { spec: PartDoc & { id: string }; files?: Record<string, Uint8Array> }>()
+    const graph = graphFor(entries)
 
     const source: AssemblyPoseSource = {
-      entry: (docId) => {
-        const row = entries.find(candidate => candidate.id === docId)
-        if (!row?.contentHash) return null
-        if (row.docKind === 'assembly') {
-          return { kind: 'assembly', contentHash: row.contentHash }
-        }
-        const build = partBuilds.get(docId)
-        return { kind: 'part', contentHash: row.contentHash, fileHashes: build?.fileHashes }
-      },
+      entry: docId => graph.entry(docId),
+      spec: docId => graph.spec(docId),
       readAssembly: async (docId) => {
         if (childDocs.has(docId)) return childDocs.get(docId) ?? null
         const row = entries.find(candidate => candidate.id === docId)
@@ -355,11 +348,15 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       : await withRelay(entries, run)
 
     for (const [path, label] of poses.labels) knownInstanceLabels.set(path, label)
+    const closure = await closureKey(source, entry.id)
+    if (closure === undefined) {
+      throw new Error(`the assembly '${entry.name}' references an entry whose content cannot be resolved`)
+    }
     const files: Record<string, Uint8Array> = {}
     for (const build of partBuilds.values()) Object.assign(files, build.files ?? {})
     knownNames.set(entry.id, entry.name)
     return {
-      generation: sha256Hex([poses.key, fingerprint].join('|')),
+      generation: sha256Hex([closure, fingerprint].join('|')),
       spec: {},
       source: { kind: 'assembly', parts: poses.parts },
       files: Object.keys(files).length > 0 ? files : undefined,
@@ -380,7 +377,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     if (entry.docKind === 'assembly') return readAssemblySource(entry, entries)
     if (entry.docKind !== 'part') throw new Error(`the source '${entry.name}' is not a part`)
     const built = await partBuild(entry, entries)
-    const closure = partBundleKey(entry.contentHash, built.fileHashes)
+    const closure = await closureKey(graphFor(entries), sourceDocId)
+    if (closure === undefined) {
+      throw new Error(`the source '${entry.name}' references an entry whose content cannot be resolved`)
+    }
     knownNames.set(sourceDocId, entry.name)
     return {
       generation: sha256Hex([closure, fingerprint].join('|')),
@@ -398,10 +398,11 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
     if (entry.kind !== 'document' || !entry.contentHash) {
       throw new Error(`the source '${entry.name}' is not a document with a content hash`)
     }
-    if (entry.docKind !== 'assembly') return (await readSource(sourceDocId, entries)).generation
-    const { doc, source } = await loadAssemblyInput(entry, entries)
-    const key = await assemblyContentKey(entry.id, doc, source)
-    return sha256Hex([key, fingerprint].join('|'))
+    const closure = await closureKey(graphFor(entries), sourceDocId)
+    if (closure === undefined) {
+      throw new Error(`the source '${entry.name}' references an entry whose content cannot be resolved`)
+    }
+    return sha256Hex([closure, fingerprint].join('|'))
   }
 
   function cacheKeyFor(request: DrawingProjectionRequest, generation: string): string {

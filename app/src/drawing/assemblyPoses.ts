@@ -1,6 +1,6 @@
 // The drawing host's assembly poses: the leaves of an assembly at the world
-// transforms the assembly editor would show, keyed by their recursive content
-// closure.
+// transforms the assembly editor would show, with every reachable document
+// keyed by its recursive content closure.
 //
 // The drawing never solves mates itself and never stores a pose (R2). This
 // module reuses the assembly solve the editor uses: rigid sub-assemblies are
@@ -10,8 +10,8 @@
 // `top/child/...` is the identity a drawing anchor names.
 
 import type { AssemblyDoc, PartDoc, Transform3D } from '@/types/cad'
-import { assemblyBundleKey } from '@/workspace/contentHash'
-import { assemblyHashes, type AssemblyGraphSource } from '@/kernel/assemblyGraph'
+import type { DocGraph } from '@/workspace/docRefs'
+import { assemblyHashes } from '@/kernel/assemblyGraph'
 import { createCompositeMemo, resolveSubassemblyBundles, type CompositeSolvePayload } from '@/kernel/assemblyComposite'
 import { partInstances } from '@/utils/assemblyMutations'
 import { mateSpecs, partSpecs } from '@/utils/assemblySolveInput'
@@ -29,8 +29,6 @@ export interface AssemblyPoseLeaf {
 }
 
 export interface AssemblyPoseResult {
-  // Recursive content closure, the projection cache's invalidation key.
-  key: string
   // The visible leaves as the projection request's placed parts.
   parts: AssemblyProjectionPart[]
   leaves: AssemblyPoseLeaf[]
@@ -42,8 +40,7 @@ export interface AssemblyPoseResult {
 }
 
 /** The workspace facts the walk needs, all bound to one document graph. */
-export interface AssemblyPoseSource {
-  entry(docId: string): { kind: 'part' | 'assembly'; contentHash: string; fileHashes?: string[] } | null
+export interface AssemblyPoseSource extends DocGraph {
   readAssembly(docId: string): Promise<AssemblyDoc | null>
   partDoc(docId: string): PartDoc | undefined
   nameOf(docId: string): string
@@ -58,42 +55,6 @@ export interface AssemblyPoseContext {
     hashes: Record<string, string>,
   ): Promise<CompositeSolvePayload | null>
   memo?: ReturnType<typeof createCompositeMemo>
-}
-
-function graphSource(source: AssemblyPoseSource): AssemblyGraphSource {
-  return {
-    entry(docId) {
-      const entry = source.entry(docId)
-      if (entry === null) return null
-      return entry.kind === 'part'
-        ? { kind: 'part', contentHash: entry.contentHash, fileHashes: entry.fileHashes ?? [] }
-        : { kind: 'assembly', contentHash: entry.contentHash }
-    },
-    readAssembly: docId => source.readAssembly(docId),
-  }
-}
-
-/**
- * The projection cache's closure for one assembly, computed without solving:
- * the recursive content key over every part, sub-assembly and file hash.
- */
-export async function assemblyContentKey(
-  assemblyId: string,
-  doc: AssemblyDoc,
-  source: AssemblyPoseSource,
-): Promise<string> {
-  const entry = source.entry(assemblyId)
-  if (entry === null || entry.kind !== 'assembly') {
-    throw new Error(`the assembly '${source.nameOf(assemblyId)}' is missing`)
-  }
-  const { hashes, complete } = await assemblyHashes(partInstances(doc), graphSource(source))
-  if (!complete) {
-    const missing = await unresolvedInstances(doc, source)
-    throw new Error(missing.length > 0
-      ? `cannot resolve the instance${missing.length === 1 ? '' : 's'} ${missing.join(', ')}`
-      : 'the assembly references an instance whose content cannot be resolved')
-  }
-  return assemblyBundleKey(entry.contentHash, Object.values(hashes))
 }
 
 /** The solve verdict as the view note the plan names. */
@@ -117,15 +78,18 @@ export async function assemblyPoses(
   ctx: AssemblyPoseContext,
 ): Promise<AssemblyPoseResult> {
   const entry = ctx.source.entry(assemblyId)
-  if (entry === null || entry.kind !== 'assembly') {
+  if (entry === null || entry.trashed || entry.kind !== 'assembly') {
     throw new Error(`the assembly '${ctx.source.nameOf(assemblyId)}' is missing`)
   }
-  const graph = graphSource(ctx.source)
-  const { hashes, complete } = await assemblyHashes(partInstances(doc), graph)
+  const { hashes, complete } = await assemblyHashes(partInstances(doc), ctx.source)
 
   const memo = ctx.memo ?? createCompositeMemo()
   const resolution = await resolveSubassemblyBundles(doc, {
-    kindOf: (docId) => ctx.source.entry(docId)?.kind,
+    kindOf: (docId) => {
+      const child = ctx.source.entry(docId)
+      if (!child || child.trashed) return undefined
+      return child.kind === 'assembly' ? 'assembly' : 'part'
+    },
     readAssembly: docId => ctx.source.readAssembly(docId),
     contentHashOf: docId => ctx.source.entry(docId)?.contentHash,
     hashes,
@@ -192,7 +156,6 @@ export async function assemblyPoses(
   })
 
   return {
-    key: assemblyBundleKey(entry.contentHash, Object.values(hashes)),
     parts,
     leaves,
     labels,
@@ -209,7 +172,7 @@ async function unresolvedInstances(
 ): Promise<string[]> {
   for (const inst of partInstances(doc)) {
     const entry = source.entry(inst.doc_id)
-    if (entry === null) {
+    if (entry === null || entry.trashed) {
       out.push(source.nameOf(inst.doc_id) || inst.doc_id)
       continue
     }

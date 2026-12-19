@@ -10,18 +10,14 @@ interface FileResolver {
   resolveFile(fileId: string): Promise<Uint8Array | undefined>
 }
 
-// Every import_step file id a spec references, deduped. A missing id is simply
-// absent from the resolved map; the kernel handler owns the loud error.
-export function fileIdsInSpec(spec: Record<string, unknown>): string[] {
-  return refsInSpec(spec).files
-}
-
+// Every import_step file id the part specs reference, deduped. A missing id is
+// simply absent from the resolved map; the kernel handler owns the loud error.
 export function fileIdsInParts(parts: AssemblyExportPartSpec[]): string[] {
   const ids = new Set<string>()
   for (const part of parts) {
-    for (const id of fileIdsInSpec(part.spec)) ids.add(id)
+    for (const id of refsInSpec(part.spec).files) ids.add(id)
   }
-  return [...ids]
+  return [...ids].sort()
 }
 
 // Bytes by id, resolved on the main thread. The kernel receives this map; it

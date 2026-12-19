@@ -5,7 +5,8 @@
 import { exportViaWorker } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { getFileRegistry } from '@/persistence/fileRegistry'
-import { fileIdsInSpec, resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
+import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
+import { refsInSpec } from '@/workspace/docRefs'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
 
@@ -73,7 +74,7 @@ export async function exportPartBytes(
   options: PartExportOptions,
   resolver: FileResolver | null,
 ): Promise<Uint8Array> {
-  const fileIds = fileIdsMissingFromWorker(fileIdsInSpec(spec))
+  const fileIds = fileIdsMissingFromWorker(refsInSpec(spec).files)
   const files = fileIds.length ? await resolveFilesSessionFirst(resolver, getFileRegistry(), fileIds) : undefined
   const bytes = await exportViaWorker(spec, options, files)
   if (!bytes) throw new EmptyExportError()

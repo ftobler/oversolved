@@ -11,7 +11,7 @@ import type { WorkspaceTree } from '@/workspace/types'
 import { emptyManifest } from '@/workspace/manifest'
 import { createTree, addEntry } from '@/workspace/tree'
 import { addReference } from '@/workspace/refs'
-import { extractReferenceIds } from '@/workspace/import'
+import { parseDocumentSpec, refsInSpec } from '@/workspace/docRefs'
 import { buildZipBytes } from '@/workspace/zipCarrier'
 import { randomUuid } from '@/utils/randomUuid'
 
@@ -56,12 +56,15 @@ export function buildAssemblyWorkspaceTree(input: AssemblyZipInput): WorkspaceTr
     })
   }
   // The text is the only place an id reference lives, so read it back through
-  // the import path's own extractor: the archive's edges are exactly the ones
-  // an import would discover.
+  // the one reference table: the archive's edges are exactly the ones an import
+  // would discover.
   for (const [id, row] of Object.entries(tree.manifest.entries)) {
     if (row.kind !== 'document') continue
     const text = tree.contents.get(id)?.text ?? ''
-    for (const ref of extractReferenceIds(text)) {
+    const spec = parseDocumentSpec(text)
+    if (!spec) continue
+    const refs = refsInSpec(spec)
+    for (const ref of [...new Set([...refs.documents, ...refs.files])].sort()) {
       if (tree.manifest.entries[ref] !== undefined) addReference(tree, id, ref)
     }
   }

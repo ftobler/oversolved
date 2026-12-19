@@ -1,4 +1,4 @@
-import { parseDocument, parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { parseDocument, stringify as stringifyYaml } from 'yaml'
 import type {
   EntryContent,
   ManifestEntry,
@@ -13,7 +13,14 @@ import { emptyManifest, parseManifest, serializeManifest } from './manifest'
 import { addEntry, createTree } from './tree'
 import { addReference, canonicalizeReferences } from './refs'
 import { deserializeTree } from './serializer'
-import { REF_FIELDS, refsInSpec, rewriteRefs, type SpecRefs } from './docRefs'
+import {
+  REF_FIELDS,
+  parseDocumentSpec,
+  refsInSpec,
+  rewriteRefs,
+  type DocumentSpec,
+  type SpecRefs,
+} from './docRefs'
 import { readZipFiles } from './zipCarrier'
 import { buildStepContent } from '@/persistence/stepImport'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
@@ -486,7 +493,10 @@ function findUnattachedDocuments(tree: WorkspaceTree): string[] {
   for (const [id, row] of Object.entries(tree.manifest.entries)) {
     if (row.kind !== 'document') continue
     const text = tree.contents.get(id)?.text ?? ''
-    if (extractReferenceIds(text).some(ref => tree.manifest.entries[ref] === undefined)) {
+    const spec = parseDocumentSpec(text)
+    if (!spec) continue
+    const refs = refsInSpec(spec)
+    if ([...refs.documents, ...refs.files].some(ref => tree.manifest.entries[ref] === undefined)) {
       unattached.push(id)
     }
   }
@@ -504,11 +514,29 @@ function pairPreviews(
   return previews
 }
 
+// Loose documents land with minted ids, so their text references cannot be
+// resolved against the bag even when the ids match by accident; they still
+// become edges under the same text-derived rule the store uses, and the
+// unattached report names the targets the tree does not hold.
+function deriveLooseEdges(tree: WorkspaceTree): void {
+  for (const [id, row] of Object.entries(tree.manifest.entries)) {
+    if (row.kind !== 'document') continue
+    const spec = parseDocumentSpec(tree.contents.get(id)?.text ?? '')
+    if (!spec) continue
+    const refs = refsInSpec(spec)
+    for (const ref of refs.documents) addReference(tree, id, ref)
+    for (const ref of refs.files) {
+      if (tree.manifest.entries[ref]?.kind === 'file') addReference(tree, id, ref)
+    }
+  }
+}
+
 function readManifestlessTree(effective: BagItem[], skippedReserved: number): ImportedTree {
   const documentKinds = classifyLooseDocuments(effective)
   const documentPaths = new Set(documentKinds.keys())
   const tree = createTree(emptyManifest(randomUuid()))
   const adopted = adoptLooseItems(tree, effective, documentKinds, documentPaths)
+  deriveLooseEdges(tree)
   return {
     tree,
     manifestPresent: false,
@@ -533,25 +561,6 @@ function documentEntry(name: string, text: string, docKind: KnownDocKind): Works
     text,
     docKind,
   }
-}
-
-// A parsed loose document is untyped JSON at this edge; one alias keeps the
-// loose read in one place.
-type DocumentSpec = Record<string, unknown>
-
-// Every entry id a document's text points at, across the reference classes in
-// REF_FIELDS. A bag-wide remap cannot resolve them against freshly minted
-// entries, so they are reported.
-export function extractReferenceIds(text: string): string[] {
-  let raw: unknown
-  try {
-    raw = parseYaml(text)
-  } catch {
-    return []
-  }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return []
-  const refs = refsInSpec(raw as DocumentSpec)
-  return [...new Set([...refs.documents, ...refs.files])].sort()
 }
 
 // ─── the remap pass ───
@@ -652,12 +661,12 @@ function mapExtraEdges(edges: ReferenceEdges | undefined, idMap: ReadonlyMap<str
 }
 
 // Pure. Re-mint every entry id (when asked), then run trash and the workspace
-// cover through the resulting map. When ids are re-minted, every document's
-// text is rewritten through REF_FIELDS and the reference edges are derived from
-// that rewritten text; the manifest's own edges are not remapped on their own.
-// When ids are kept, the tree's text and edges travel unchanged. `extraEdges`
-// is merged after the remap so a caller can author an edge whose endpoints are
-// not yet in the tree.
+// cover through the resulting map. Every document's edges are derived from its
+// text through REF_FIELDS (and that text is rewritten when ids are re-minted);
+// the manifest's own edges are never remapped or trusted on their own. The
+// file targets must name an entry in the tree, matching adoptFiles and
+// edgesMatchText. `extraEdges` is merged after the remap so a caller can author
+// an edge whose endpoints are not yet in the tree.
 export function remapTree(tree: WorkspaceTree, opts: RemapOptions): RemapResult {
   const idMap = new Map<string, string>()
   for (const id of Object.keys(tree.manifest.entries)) {
@@ -685,6 +694,14 @@ export function remapTree(tree: WorkspaceTree, opts: RemapOptions): RemapResult 
       // still reported rather than silently carried.
       if (parseWorkspaceDocument(text) === null) unparseable.push(next)
       contents.set(next, { text })
+      const spec = parseDocumentSpec(text)
+      if (!spec) continue
+      const refs = refsInSpec(spec)
+      const targets = [...new Set([
+        ...refs.documents,
+        ...refs.files.filter(ref => entries[ref]?.kind === 'file'),
+      ])]
+      if (targets.length > 0) references[next] = targets
       continue
     }
     const rewritten = rewriteDocumentText(text, idMap)
@@ -693,23 +710,15 @@ export function remapTree(tree: WorkspaceTree, opts: RemapOptions): RemapResult 
       unparseable.push(next)
       continue
     }
-    const targets = [...new Set([...rewritten.refs.documents, ...rewritten.refs.files])]
+    const targets = [...new Set([
+      ...rewritten.refs.documents,
+      ...rewritten.refs.files.filter(ref => entries[ref]?.kind === 'file'),
+    ])]
     if (targets.length > 0) references[next] = targets
   }
 
-  if (opts.mintIds) {
-    for (const [from, targets] of Object.entries(mapExtraEdges(opts.extraEdges, idMap))) {
-      references[from] = [...(references[from] ?? []), ...targets]
-    }
-  } else {
-    const sources: ReferenceEdges = {}
-    for (const [from, targets] of Object.entries({ ...tree.manifest.references, ...opts.extraEdges })) {
-      sources[from] = [...(sources[from] ?? []), ...(targets ?? [])]
-    }
-    for (const [from, targets] of Object.entries(sources)) {
-      const mappedFrom = idMap.get(from) ?? from
-      references[mappedFrom] = targets.map(to => idMap.get(to) ?? to)
-    }
+  for (const [from, targets] of Object.entries(mapExtraEdges(opts.extraEdges, idMap))) {
+    references[from] = [...(references[from] ?? []), ...targets]
   }
 
   const trash = tree.manifest.trash

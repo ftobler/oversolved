@@ -10,9 +10,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AssemblyDoc } from '@/types/cad'
-import { docLoadErrorMessage, loadAssemblyDocText, loadPartDocText } from '@/persistence/docSchema'
+import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { refsInSpec } from '@/workspace/docRefs'
 import { buildEntityMateRefs, buildEntityRevealRefs, toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
 import { buildPickParts } from '@/utils/assemblyPick'
@@ -20,16 +21,15 @@ import { setRelayHandlers, clearRelayHandlers, solveAssemblyViaWorker, cancelAss
 import { buildBundleViaWorker } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { getFileRegistry } from '@/persistence/fileRegistry'
-import { fileIdsInSpec } from '@/persistence/fileRegistry/resolve'
 import { workspaceStoreRevision } from '@/workspace/storeEvents'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { dragTargetMate, dragTargetPoseMate } from '@/kernel/assemblyDrag'
 import { extractErrorMessage } from '@/kernel/errors'
 import { findInstance, partInstances } from '@/utils/assemblyMutations'
-import { assemblyHashes, type AssemblyGraphSource } from '@/kernel/assemblyGraph'
+import { assemblyHashes, workspaceAssemblySource } from '@/kernel/assemblyGraph'
 import { createCompositeMemo, resolveSubassemblyBundles } from '@/kernel/assemblyComposite'
-import type { EntryMeta, ReferenceEdges } from '@/workspace/types'
+import type { EntryMeta } from '@/workspace/types'
 import { triadTargetPose } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
@@ -77,78 +77,31 @@ export interface WorkspaceSolveIndex {
   // The entry list is what decides part vs assembly for the recursive walk, so
   // it travels with the hashes instead of being fetched a second time.
   entries: EntryMeta[]
-  edges: ReferenceEdges
-}
-
-/** The workspace reads the recursive walk needs. Kept separate from the hook
- *  so `currentHashes` stays the narrow hash contract the tests pin. */
-export function workspaceGraph(
-  readEntry: (id: string) => Promise<{ kind: string; text?: string; name: string }>,
-  entries: readonly EntryMeta[],
-  edges: ReferenceEdges,
-): { source: AssemblyGraphSource; contentHashOf: (id: string) => string | undefined } {
-  const byId = new Map(entries.map(entry => [entry.id, entry]))
-  return {
-    source: {
-      entry(docId) {
-        const entry = byId.get(docId)
-        if (!entry?.contentHash) return null
-        // Only an entry the workspace calls an assembly recurses. A part (or an
-        // older entry with no docKind) keeps the always-part behaviour.
-        if (entry.docKind === 'assembly') {
-          return { kind: 'assembly', contentHash: entry.contentHash }
-        }
-        const fileHashes: string[] = []
-        for (const fileId of edges[docId] ?? []) {
-          const file = byId.get(fileId)
-          // A target with no live content hash (a deleted, trashed or not yet
-          // adopted entry) is unknown input, so the whole part bypasses the
-          // cache. Keying it as an empty dependency list would serve a bundle
-          // built from bytes the worker still holds.
-          if (!file?.contentHash) return null
-          fileHashes.push(file.contentHash)
-        }
-        return { kind: 'part', contentHash: entry.contentHash, fileHashes }
-      },
-      async readAssembly(docId) {
-        try {
-          const entry = await readEntry(docId)
-          if (entry.kind !== 'document') return null
-          const loaded = loadAssemblyDocText(entry.text ?? '', { name: entry.name })
-          return loaded.ok ? loaded.doc : null
-        } catch {
-          // A missing or unreadable child is a refused placement, reported by
-          // the composite resolver; it must not take the whole solve down.
-          return null
-        }
-      },
-    },
-    contentHashOf: docId => byId.get(docId)?.contentHash,
-  }
 }
 
 /**
  * The content-hash keys per referenced document, the bundle cache's
  * invalidation signal. The instance's recorded `doc_rev` is only placement
- * provenance; the current content comes from the open workspace session, with a
- * part's one-level file dependencies folded in. A sub-assembly keys recursively
- * on its children, so a deep edit invalidates every ancestor.
+ * provenance; the current content comes from the open workspace session, and
+ * every document keys on its recursive text-derived closure. A sub-assembly
+ * keys on its children, so a deep edit invalidates every ancestor.
  *
- * A document whose hash is unknown (a store read failure) is omitted, which
- * bypasses the cache for it rather than ever risking a stale hit.
+ * A document whose key is unknown (a missing, trashed, unparsable or cyclic
+ * reference) is omitted, which bypasses the cache for it rather than ever
+ * risking a stale hit.
  */
 export async function currentWorkspaceIndex(doc: AssemblyDoc): Promise<WorkspaceSolveIndex> {
   const session = useWorkspaceSessionStore.getState().session
-  if (!session) return { hashes: {}, entries: [], edges: {} }
+  if (!session) return { hashes: {}, entries: [] }
   try {
-    const [entries, edges] = await Promise.all([session.listEntries(), session.referenceEdges()])
-    const graph = workspaceGraph(id => session.readEntry(id), entries, edges)
-    const { hashes } = await assemblyHashes(partInstances(doc), graph.source)
-    return { hashes, entries, edges }
+    const entries = await session.listEntries()
+    const graph = workspaceAssemblySource(entries, id => session.readEntry(id))
+    const { hashes } = await assemblyHashes(partInstances(doc), graph)
+    return { hashes, entries }
   } catch {
     // Store unreachable: no hashes means every document bypasses the cache and
     // cold-rebuilds uncached. Never fall back to a revision key.
-    return { hashes: {}, entries: [], edges: {} }
+    return { hashes: {}, entries: [] }
   }
 }
 
@@ -247,7 +200,7 @@ export function useAssemblySolve(
       // workspace has adopted it.
       buildBundle: async (doc_id, content_hash, spec) => {
         const session = useWorkspaceSessionStore.getState().session
-        const fileIds = fileIdsMissingFromWorker(fileIdsInSpec(spec))
+        const fileIds = fileIdsMissingFromWorker(refsInSpec(spec).files)
         let files: Record<string, Uint8Array> | undefined
         if (fileIds.length) {
           files = {}
@@ -351,7 +304,7 @@ export function useAssemblySolve(
         // classified as a part and fail red on the user's first action.
         burstHashes.current = null
         index = lastHashes.current
-          ? { hashes: {}, entries: lastHashes.current.index.entries, edges: lastHashes.current.index.edges }
+          ? { hashes: {}, entries: lastHashes.current.index.entries }
           : { ...(await currentWorkspaceIndex(current)), hashes: {} }
         lastHashes.current = null
       } else if (live && lastHashes.current?.key === key) {
@@ -370,18 +323,18 @@ export function useAssemblySolve(
       // edit misses by construction.
       const session = useWorkspaceSessionStore.getState().session
       const graph = session
-        ? workspaceGraph(id => session.readEntry(id), index.entries, index.edges)
+        ? workspaceAssemblySource(index.entries, id => session.readEntry(id))
         : null
       const resolutionStart = performance.now()
       const resolution = graph
         ? await resolveSubassemblyBundles(current, {
           kindOf: (docId) => {
-            const entry = index.entries.find(candidate => candidate.id === docId)
-            if (!entry) return undefined
-            return entry.docKind === 'assembly' ? 'assembly' : 'part'
+            const entry = graph.entry(docId)
+            if (!entry || entry.trashed) return undefined
+            return entry.kind === 'assembly' ? 'assembly' : 'part'
           },
-          readAssembly: graph.source.readAssembly,
-          contentHashOf: graph.contentHashOf,
+          readAssembly: graph.readAssembly,
+          contentHashOf: docId => graph.entry(docId)?.contentHash,
           hashes,
           memo: compositeMemoRef.current,
           solve: async (docId, childParts, childMates) => {

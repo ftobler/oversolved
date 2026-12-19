@@ -76,7 +76,9 @@ function installSession(): void {
     session: {
       workspace: 'asm-1',
       listEntries: (...args: unknown[]) => h.listEntries(...args),
-      readEntry: vi.fn(),
+      readEntry: vi.fn(async (id: string) => ({
+        id, kind: 'document', name: 'Bracket', docKind: 'part', text: 'kind: part\nfeatures: []\n',
+      })),
       writeEntry: vi.fn(),
       resolveFile: vi.fn(),
       referencesOf: vi.fn(),

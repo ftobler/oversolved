@@ -81,6 +81,19 @@ function docWith(...instances: PartInstance[]): AssemblyDoc {
   }
 }
 
+const PART_TEXT = 'kind: part\nfeatures: []\n'
+
+function stepPartText(fileId: string): string {
+  return [
+    'kind: part',
+    'features:',
+    '  - id: is1',
+    '    kind: import_step',
+    `    file_id: ${fileId}`,
+    '',
+  ].join('\n')
+}
+
 const okResponse = {
   id: 1,
   kind: 'solveAssembly' as const,
@@ -170,6 +183,7 @@ describe('currentHashes', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useWorkspaceSessionStore.setState({ session: null })
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'P1', text: PART_TEXT })
   })
 
   it('builds the bundle key from the workspace entry content hash', async () => {
@@ -181,6 +195,7 @@ describe('currentHashes', () => {
 
   it('folds referenced file content hashes into the part key', async () => {
     installSession()
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'P1', text: stepPartText('f1') })
     h.listEntries.mockResolvedValue([
       { id: 'doc-p1', kind: 'document', name: 'P1', contentHash: 'ch1' },
       { id: 'f1', kind: 'file', name: 'shaft.step', contentHash: 'fh1' },
@@ -193,6 +208,7 @@ describe('currentHashes', () => {
 
   it('changes the part key when a referenced file is replaced (replace-bytes)', async () => {
     installSession()
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'P1', text: stepPartText('f1') })
     h.referenceEdges.mockResolvedValue({ 'doc-p1': ['f1'] })
     h.listEntries.mockResolvedValueOnce([
       { id: 'doc-p1', kind: 'document', name: 'P1', contentHash: 'ch1' },
@@ -212,6 +228,7 @@ describe('currentHashes', () => {
   // would serve a bundle built from the old bytes the worker still holds.
   it('bypasses the cache when a referenced file entry is missing', async () => {
     installSession()
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'P1', text: stepPartText('f1') })
     h.listEntries.mockResolvedValue([{ id: 'doc-p1', kind: 'document', name: 'P1', contentHash: 'ch1' }])
     h.referenceEdges.mockResolvedValue({ 'doc-p1': ['f1'] })
     expect(await currentHashes(docWith(instance('p1')))).toEqual({})
@@ -240,6 +257,7 @@ describe('currentHashes', () => {
     // and cannot cache-hit the pre-edit geometry.
     installSession()
     h.referenceEdges.mockResolvedValue({})
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'P1', text: PART_TEXT })
     h.listEntries.mockResolvedValue([{ id: 'doc-p1', kind: 'document', name: 'P1', contentHash: 'ch-before' }])
     const asm = docWith(instance('p1', { doc_rev: 1 }))
     expect(await currentHashes(asm)).toEqual({ 'doc-p1': partBundleKey('ch-before', []) })
@@ -313,18 +331,71 @@ describe('sub-assembly keys', () => {
     installSession()
   })
 
+  function readDoc(id: string, assemblyText = childAssemblyText()): { kind: string; name: string; text: string } {
+    if (id === 'doc-sub') return { kind: 'document', name: 'Sub', text: assemblyText }
+    return { kind: 'document', name: id, text: PART_TEXT }
+  }
+
   it('keys a sub-assembly recursively on its children', async () => {
     h.listEntries.mockResolvedValue([
       { id: 'doc-sub', kind: 'document', name: 'Sub', docKind: 'assembly', contentHash: 'sub-h' },
       { id: 'doc-p1', kind: 'document', name: 'P1', contentHash: 'p1-h' },
     ])
     h.referenceEdges.mockResolvedValue({})
-    h.readEntry.mockResolvedValue({ kind: 'document', name: 'Sub', text: childAssemblyText() })
+    h.readEntry.mockImplementation(async (id: string) => readDoc(id))
 
     const hashes = await currentHashes(docWith(instance('sub', { doc_id: 'doc-sub' })))
     const childKey = partBundleKey('p1-h', [])
     expect(hashes['doc-p1']).toBe(childKey)
     expect(hashes['doc-sub']).toBe(assemblyBundleKey('sub-h', [childKey]))
+  })
+
+  it('re-keys a sub-assembly and its parent when a part two levels down changes', async () => {
+    const mid = (leafId: string) => [
+      'kind: assembly',
+      'features:',
+      '  - id: f1',
+      '    kind: part_instance',
+      '    instance:',
+      '      handle: leaf',
+      `      doc_id: ${leafId}`,
+      '      doc_rev: 0',
+      '      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+      '',
+    ].join('\n')
+    const sub = (midId: string) => [
+      'kind: assembly',
+      'features:',
+      '  - id: f1',
+      '    kind: part_instance',
+      '    instance:',
+      '      handle: mid',
+      `      doc_id: ${midId}`,
+      '      doc_rev: 0',
+      '      transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }',
+      '',
+    ].join('\n')
+    h.readEntry.mockImplementation(async (id: string) => {
+      if (id === 'doc-sub') return { kind: 'document', name: 'Sub', text: sub('doc-mid') }
+      if (id === 'doc-mid') return { kind: 'document', name: 'Mid', text: mid('doc-leaf') }
+      return { kind: 'document', name: id, text: PART_TEXT }
+    })
+    h.listEntries.mockResolvedValueOnce([
+      { id: 'doc-sub', kind: 'document', name: 'Sub', docKind: 'assembly', contentHash: 'sub-h' },
+      { id: 'doc-mid', kind: 'document', name: 'Mid', docKind: 'assembly', contentHash: 'mid-h' },
+      { id: 'doc-leaf', kind: 'document', name: 'Leaf', contentHash: 'leaf-h' },
+    ])
+    const first = await currentHashes(docWith(instance('sub', { doc_id: 'doc-sub' })))
+    h.listEntries.mockResolvedValueOnce([
+      { id: 'doc-sub', kind: 'document', name: 'Sub', docKind: 'assembly', contentHash: 'sub-h' },
+      { id: 'doc-mid', kind: 'document', name: 'Mid', docKind: 'assembly', contentHash: 'mid-h' },
+      { id: 'doc-leaf', kind: 'document', name: 'Leaf', contentHash: 'leaf-h2' },
+    ])
+    const second = await currentHashes(docWith(instance('sub', { doc_id: 'doc-sub' })))
+    expect(first['doc-leaf']).toBe(partBundleKey('leaf-h', []))
+    expect(second['doc-leaf']).toBe(partBundleKey('leaf-h2', []))
+    expect(second['doc-mid']).not.toBe(first['doc-mid'])
+    expect(second['doc-sub']).not.toBe(first['doc-sub'])
   })
 
   it('drops the assembly key when a child key is unknown, so the composite cannot cache-hit', async () => {
@@ -333,7 +404,7 @@ describe('sub-assembly keys', () => {
       { id: 'doc-p1', kind: 'document', name: 'P1' },
     ])
     h.referenceEdges.mockResolvedValue({})
-    h.readEntry.mockResolvedValue({ kind: 'document', name: 'Sub', text: childAssemblyText() })
+    h.readEntry.mockImplementation(async (id: string) => readDoc(id))
 
     const hashes = await currentHashes(docWith(instance('sub', { doc_id: 'doc-sub' })))
     expect(hashes['doc-sub']).toBeUndefined()
@@ -349,7 +420,11 @@ describe('useAssemblySolve sub-assemblies', () => {
       { id: 'doc-p1', kind: 'document', name: 'P1', contentHash: 'p1-h' },
     ])
     h.referenceEdges.mockResolvedValue({})
-    h.readEntry.mockResolvedValue({ kind: 'document', name: 'Sub', text: childAssemblyText() })
+    h.readEntry.mockImplementation(async (id: string) => (
+      id === 'doc-sub'
+        ? { kind: 'document', name: 'Sub', text: childAssemblyText() }
+        : { kind: 'document', name: id, text: PART_TEXT }
+    ))
     h.solveAssemblyViaWorker.mockResolvedValue(okResponse)
   })
 
@@ -505,6 +580,7 @@ describe('useAssemblySolve', () => {
     installSession()
     h.listEntries.mockResolvedValue([])
     h.referenceEdges.mockResolvedValue({})
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'Doc', text: PART_TEXT })
     h.solveAssemblyViaWorker.mockResolvedValue(okResponse)
   })
 

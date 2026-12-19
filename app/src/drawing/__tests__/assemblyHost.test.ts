@@ -123,6 +123,68 @@ function solved(status: AssemblySolveStatus = OK): (docId: string, parts: { hand
 }
 
 describe('assembly projection host', () => {
+  it('re-projects a sub-assembly view when a deep part changes', async () => {
+    const workspace = new FakeWorkspace()
+    workspace.setDoc('sub-asm', 'Sub', 'assembly', {
+      version: 7,
+      kind: 'assembly',
+      features: [{
+        id: 'i1', kind: 'part_instance',
+        instance: { handle: 'leaf', doc_id: 'part-a', doc_rev: 0, transform: IDENTITY, fixed: true },
+      }],
+    })
+    workspace.setDoc('machine', 'Machine', 'assembly', {
+      version: 7,
+      kind: 'assembly',
+      features: [{
+        id: 'i1', kind: 'part_instance',
+        instance: { handle: 'sub', doc_id: 'sub-asm', doc_rev: 0, transform: IDENTITY, fixed: true },
+      }],
+    })
+    const engine = new FakeEngine([request('v1')])
+    const jobs: ProjectionJob[] = []
+    const host = createProjectionHost({
+      engine,
+      workspace,
+      assemblySolve: async (docId, parts) => {
+        if (docId === 'sub-asm') {
+          return {
+            transforms: { leaf: IDENTITY },
+            bodies: {},
+            anchors: {},
+            leaves: { leaf: [{ doc_id: 'part-a', transform: IDENTITY, visible: true }] },
+            status: OK,
+          }
+        }
+        if (docId !== 'machine') return null
+        const handle = parts[0]?.handle ?? 'sub'
+        return {
+          transforms: { [handle]: IDENTITY },
+          bodies: {},
+          anchors: {},
+          leaves: { [handle]: [{ doc_id: 'part-a', transform: IDENTITY, visible: true, path: 'leaf' }] },
+          status: OK,
+        }
+      },
+      projector: async (job) => {
+        jobs.push(job)
+        return { projections: job.frames.map(() => Uint8Array.from([1])), resolutions: [], notes: [] }
+      },
+      fingerprint: 'assembly-host-1',
+      occPinTag: 'pin',
+    })
+    await host.refresh()
+    expect(jobs).toHaveLength(1)
+    expect(jobs[0].source?.parts.map(part => part.path)).toEqual(['sub/leaf'])
+    const generation = engine.projections[0].generation
+
+    workspace.setText('part-a', 'Bracket', 'part', partText('two'))
+    await host.refresh()
+    expect(jobs).toHaveLength(2)
+    expect(engine.projections[1].generation).not.toBe(generation)
+    expect(jobs[1].source?.parts.map(part => part.path)).toEqual(['sub/leaf'])
+  })
+
   it('re-runs exactly one assembly job after a deep part edit, not one per view', async () => {
     const workspace = new FakeWorkspace()
     const engine = new FakeEngine([request('v1'), request('v2')])

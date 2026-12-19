@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
-import { IdbWorkspaceStore } from '../store'
+import { IdbWorkspaceStore, edgesMatchText } from '../store'
 import { createWorkspaceSession } from '../session'
 import { buildZipBytes } from '../zipCarrier'
 import { readZipBag, importBag, remapTree } from '../import'
@@ -8,7 +8,7 @@ import { addReference } from '../refs'
 import { refsInSpec, type SpecRefs } from '../docRefs'
 import { treeWith, documentEntry, fileEntry, bytesOf } from './fixtures'
 import { resetWorkspaceIdb } from './idbHarness'
-import { getFileRegistry, fileIdsInSpec } from '@/persistence/fileRegistry'
+import { getFileRegistry } from '@/persistence/fileRegistry'
 import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
 import { appendPartInstance, emptyAssemblyDoc } from '@/utils/assemblyMutations'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
@@ -96,20 +96,8 @@ function refsOfText(text: string): SpecRefs {
   return refsInSpec(specOf(text))
 }
 
-function flatRefs(refs: SpecRefs): string[] {
-  return [...new Set([...refs.documents, ...refs.files])].sort()
-}
-
-function edgesOfText(text: string): string[] {
-  return flatRefs(refsOfText(text))
-}
-
-async function expectEdgesMatchText(store: IdbWorkspaceStore, workspace: string, ids: string[]): Promise<void> {
-  const tree = (await store.open(workspace)).tree
-  for (const id of ids) {
-    const text = (await store.readEntry(workspace, id)).text ?? ''
-    expect(tree.manifest.references[id] ?? []).toEqual(edgesOfText(text))
-  }
+async function expectEdgesMatchText(store: IdbWorkspaceStore, workspace: string): Promise<void> {
+  expect(await edgesMatchText(workspace, store)).toBe(true)
 }
 
 async function seedWorkspace(store: IdbWorkspaceStore, name: string): Promise<string> {
@@ -171,7 +159,7 @@ describe('remapping references in document text', () => {
       [drawing.id]: [plate.id],
       [stepPart.id]: [stepFile.id],
     })
-    await expectEdgesMatchText(store, copy, [plate.id, assembly.id, drawing.id, stepPart.id])
+    await expectEdgesMatchText(store, copy)
 
     // The assembly and drawing sources resolve to a live part entry in the copy,
     // and the rewritten drawing opens in the Rust engine.
@@ -190,7 +178,7 @@ describe('remapping references in document text', () => {
     // The flat staging registry is empty: the copy must find its own STEP bytes.
     expect(await getFileRegistry().getBytes(stepFile.id)).toBeUndefined()
     const session = createWorkspaceSession(copy, store)
-    const fileIds = fileIdsInSpec(specOf(stepSource))
+    const fileIds = refsInSpec(specOf(stepSource)).files
     expect(fileIds).toEqual([stepFile.id])
     const resolved = await resolveFilesSessionFirst(session, getFileRegistry(), fileIds)
     expect(Object.keys(resolved)).toEqual([stepFile.id])
@@ -237,9 +225,7 @@ describe('remapping references in document text', () => {
       [drawing.id]: [plate.id],
       [stepPart.id]: [stepFile.id],
     })
-    await expectEdgesMatchText(store, destination.workspace, [
-      own.id, plate.id, assembly.id, drawing.id, stepPart.id,
-    ])
+    await expectEdgesMatchText(store, destination.workspace)
     if (docWasm) {
       const opened = openDrawingSession(drawingSource)
       expect(opened.ok).toBe(true)
@@ -253,7 +239,7 @@ describe('remapping references in document text', () => {
     expect(await getFileRegistry().getBytes(stepFile.id)).toBeUndefined()
     const session = createWorkspaceSession(destination.workspace, store)
     const resolved = await resolveFilesSessionFirst(
-      session, getFileRegistry(), fileIdsInSpec(specOf(stepSource)),
+      session, getFileRegistry(), refsInSpec(specOf(stepSource)).files,
     )
     expect(Object.keys(resolved)).toEqual([stepFile.id])
     expect(Array.from(resolved[stepFile.id])).toEqual([1, 2, 3])
@@ -312,10 +298,7 @@ describe('remapping references in document text', () => {
       [copDrawing.id]: [copPlate.id],
       [copStepPart.id]: [copStepFile.id],
     })
-    await expectEdgesMatchText(store, workspace, [
-      ...original.filter(entry => entry.kind === 'document').map(entry => entry.id),
-      copPlate.id, copAssembly.id, copDrawing.id, copStepPart.id,
-    ])
+    await expectEdgesMatchText(store, workspace)
 
     // Each copy resolves its own file, and the original still resolves its own.
     expect(await getFileRegistry().getBytes(copStepFile.id)).toBeUndefined()

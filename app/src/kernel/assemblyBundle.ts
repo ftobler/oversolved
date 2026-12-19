@@ -3,8 +3,8 @@
 // unit. The child's own mates were solved inside its document, so the flattening
 // is a relabelling plus a path prefix, not another solve.
 //
-// The composite is keyed by its own recursive content key (contentHash.ts's
-// `assemblyBundleKey`), so editing a deep part invalidates every ancestor by
+// The composite is keyed by its own recursive content closure (`closureKey` in
+// workspace/docRefs.ts), so editing a deep part invalidates every ancestor by
 // pull, exactly like a part bundle. It is never written to IndexedDb: the leaf
 // part bundles it is built from are cached there, and the composite is a cheap
 // re-flatten of their solved output.

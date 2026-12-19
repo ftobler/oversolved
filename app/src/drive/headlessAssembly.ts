@@ -33,7 +33,7 @@ import { lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import { markFeatureStart } from '@/kernel/featureProgress'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
-import { partBundleKey } from '@/workspace/contentHash'
+import { closureHash } from '@/workspace/contentHash'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { stepSeedFor, seededIdSource } from '@/drive/seededIds'
 import { randomId, setIdSource } from '@/utils/yamlMutations'
@@ -269,7 +269,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   const filesKey = () => [...files.keys()].sort().join(',')
 
   function memoKey(partDoc: PartDoc): string {
-    return partBundleKey(docHashOf(partDoc), [filesKey()])
+    return closureHash('part', docHashOf(partDoc), [], [filesKey()])
   }
 
   function remember(key: string, entry: BundleMemoEntry): BundleMemoEntry {

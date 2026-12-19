@@ -7,6 +7,7 @@
 
 import { beforeAll, describe, expect, it } from 'vitest'
 import { assemblyPoses, type AssemblyPoseSource } from '@/drawing/assemblyPoses'
+import { parseDocumentSpec } from '@/workspace/docRefs'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
 import { boxDoc, FRAMES, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
@@ -40,10 +41,26 @@ function hash(value: unknown): string {
   return sha256Hex(JSON.stringify(value))
 }
 
+function specOf(value: unknown): Record<string, unknown> {
+  const parsed = parseDocumentSpec(JSON.stringify(value))
+  if (parsed === null) throw new Error('test document is not a spec')
+  return parsed
+}
+
 const SOURCE: AssemblyPoseSource = {
   entry: (docId) => {
-    if (docId === 'top' || docId === 'child-asm') return { kind: 'assembly', contentHash: hash(docId) }
-    if (docId === 'leaf-part') return { kind: 'part', contentHash: hash(LEAF_PART), fileHashes: [] }
+    if (docId === 'top' || docId === 'child-asm') {
+      return { kind: 'assembly', contentHash: hash(docId), trashed: false }
+    }
+    if (docId === 'leaf-part') {
+      return { kind: 'part', contentHash: hash(LEAF_PART), trashed: false }
+    }
+    return null
+  },
+  spec: async (docId) => {
+    if (docId === 'top') return specOf(TOP)
+    if (docId === 'child-asm') return specOf(CHILD)
+    if (docId === 'leaf-part') return specOf(LEAF_PART)
     return null
   },
   readAssembly: async (docId) => docId === 'child-asm' ? CHILD : null,
