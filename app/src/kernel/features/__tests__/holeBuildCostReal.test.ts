@@ -45,7 +45,7 @@ describe.skipIf(!oc || !solveBytes)('one hole\'s build cost (real OCC + Rust sol
 
   it('pins the hole\'s boolean, probe, cutter and adaptive-read call counts', async () => {
     const loaded = partExportSpec(partSpecFromText(recipe()))
-    const features = loaded.features as Array<Record<string, unknown>>
+    const features = loaded.features as Array<{ id?: unknown }>
     const holeAt = features.findIndex((feature) => feature.id === HOLE_ID)
     expect(holeAt).toBeGreaterThan(0)
     const withoutHole = { ...loaded, id: DOC_ID, features: features.slice(0, holeAt) }

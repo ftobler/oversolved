@@ -502,9 +502,9 @@ export interface BooleanOptions {
   precision?: KernelPrecision | null
   // Per tool, the `volumeOf` read of Common(target, tool) for exactly these
   // handles, when the caller already probed it (the hole's cut probe). Only the
-  // soundness gate's cheap shared-material read uses it; its freeform accurate
-  // re-read and the retry after a failed check recompute, so a refusal never
-  // rests on a caller-supplied value.
+  // soundness gate's cheap shared-material read uses it; its freeform path and
+  // the retry after a failed check recompute, so a refusal never rests on a
+  // caller-supplied value.
   knownShared?: readonly number[]
 }
 
@@ -827,8 +827,11 @@ export function booleanResultProblem(
       volumeForMeasure(readOc, readScope, shape)
     const lawTolFor = (targetVolume: number, toolSum: number) =>
       1e-4 * Math.max(targetVolume, toolSum, 1)
+    // A caller's cheap shared value is not trusted on the freeform path even
+    // for the accurate re-read's trigger: recompute so neither the trigger nor
+    // the verdict can rest on a value the caller passed in.
     let shared = closedOperands && op !== 'common'
-      ? sharedMaterialOf(oc, scope, target, tools, false, knownShared)
+      ? sharedMaterialOf(oc, scope, target, tools, false, freeform ? undefined : knownShared)
       : null
     if (shared !== null && !Number.isFinite(shared)) {
       return `the shared volume is not finite (${shared})`

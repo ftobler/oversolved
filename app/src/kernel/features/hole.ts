@@ -29,7 +29,7 @@
 // the true extent, matching Python's Bnd_Box-sized cylinder.
 
 import { DisposeScope, drainList } from '../occ/disposeScope'
-import type { OccDisposable, OccModule, OccShape, OccSubShape, OccXYZ } from '../occ/occTypes'
+import type { OccModule, OccShape, OccSubShape, OccXYZ } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
 import type { Repository } from '../query'
@@ -379,7 +379,7 @@ function cylinderFrameX(oc: OccModule, scope: DisposeScope, origin: Vec3, axis: 
   const ax2 = scope.track(new oc.gp_Ax2_4(
     scope.track(new oc.gp_Pnt_3(origin[0], origin[1], origin[2])),
     scope.track(new oc.gp_Dir_5(axis[0], axis[1], axis[2])),
-  ) as OccDisposable & { XDirection(): OccXYZ })
+  ))
   const x = scope.track(ax2.XDirection())
   return [x.X(), x.Y(), x.Z()]
 }
@@ -450,6 +450,18 @@ export function buildCutter(
     const vMouth = dot3([widenedStart[0] - start[0], widenedStart[1] - start[1], widenedStart[2] - start[2]], dir)
     const reach = overhang + airGap
     const hasTip = tipHeight > 0
+    const vStep = vMouth + reach + cbDepth
+    const vJoin = vMouth + coneHeight + reach
+    if (hasTip) {
+      // The drill point sits at the bore's end; a widened mouth that reaches
+      // the shoulder would leave no bore wall and make the profile self-cross.
+      const pastShoulder = style === 'counterbore'
+        ? vStep >= boreLength - OCC_CONFUSION
+        : style === 'countersink' && vJoin >= boreLength - OCC_CONFUSION
+      if (pastShoulder) {
+        throw new Error('hole: a drill-point cutter needs its widened mouth above the bore shoulder')
+      }
+    }
     // Profile points are (radius from the axis, distance along the axis from
     // the bore's start); the last edge closes the loop along the axis.
     const points: Array<[number, number]> = []
@@ -457,7 +469,6 @@ export function buildCutter(
     const push = (u: number, v: number): void => { points.push([u, v]) }
 
     if (style === 'counterbore') {
-      const vStep = vMouth + reach + cbDepth
       if (!hasTip && vStep >= boreLength) {
         // The wider step reaches at least the bore's far end, so the union is
         // the step cylinder alone and its end is one full step_floor disc.
@@ -488,15 +499,16 @@ export function buildCutter(
     } else if (style === 'countersink') {
       const slope = (cbRadius - radius) / coneHeight
       const rMouth = cbRadius + reach * slope
-      const vJoin = vMouth + coneHeight + reach
-      if (!hasTip && vJoin > boreLength) {
-        // The sink cone runs past the bore's far end, so the union is the cone
-        // frustum alone; its narrow end is the unnamed far disc.
+      if (!hasTip && vJoin >= boreLength) {
+        // The sink cone reaches or runs past the bore's far end, so the union
+        // is the cone frustum alone; at exact equality its far disc is the
+        // bore's floor, past it the unnamed end of the cone.
+        const farRole: HoleFaceRole | null = Math.abs(vJoin - boreLength) <= OCC_CONFUSION ? 'floor' : null
         push(0, vJoin)
         push(radius, vJoin)
         push(rMouth, vMouth)
         push(0, vMouth)
-        roles.push(null, 'sink', 'mouth', null)
+        roles.push(farRole, 'sink', 'mouth', null)
       } else {
         if (hasTip) {
           push(0, boreLength + tipHeight)
@@ -588,6 +600,9 @@ export function buildCutter(
       profileA.push(a)
       profileB.push(pointAt(next[0], next[1]))
     }
+    const matchTol2 = (OCC_CONFUSION * 10) ** 2
+    const expectedRoles = new Set(roles.filter((role): role is HoleFaceRole => role !== null))
+    const mappedRoles = new Set<HoleFaceRole>()
     const roleMap = new SubShapeMap<HoleFaceRole>()
     for (const edge of faceEdges) {
       const ends = edgeEnds(edge)
@@ -605,7 +620,7 @@ export function buildCutter(
           }
         }
       }
-      if (best > 1e-12 || role === null) continue
+      if (best > matchTol2 || role === null) continue
       const generated = drainList(scope, builder.Generated(edge))
       let mapped = false
       for (const g of generated) {
@@ -613,11 +628,19 @@ export function buildCutter(
         for (; gExp.More(); gExp.Next()) {
           const raw = scope.track(gExp.Current())
           const genFace = scope.track(oc.TopoDS.Face_1(raw)) as OccSubShape
-          roleMap.set(solidFaces.find((solidFace) => solidFace.IsSame(genFace)) ?? genFace, role)
+          const solidFace = solidFaces.find((candidate) => candidate.IsSame(genFace))
+          if (solidFace === undefined) {
+            throw new Error(`hole: the cutter revolve's ${role} face is not on the solid`)
+          }
+          roleMap.set(solidFace, role)
+          mappedRoles.add(role)
           mapped = true
         }
       }
       if (!mapped) throw new Error(`hole: the cutter revolve generated no face for the ${role} role`)
+    }
+    for (const role of expectedRoles) {
+      if (!mappedRoles.has(role)) throw new Error(`hole: the cutter revolve mapped no face for the ${role} role`)
     }
     return { shape, roles: roleMap }
   })

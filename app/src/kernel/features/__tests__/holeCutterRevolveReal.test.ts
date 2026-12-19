@@ -107,6 +107,8 @@ interface StyleCase {
 }
 
 const CASES: StyleCase[] = [
+  { name: 'simple', style: 'simple', tipHeight: 0, overhang: 0, airGap: 0,
+    roles: ['bore', 'floor', 'mouth'] },
   { name: 'simple+tip', style: 'simple', tipHeight: TIP_HEIGHT, overhang: 0, airGap: 0,
     roles: ['bore', 'mouth', 'tip'] },
   { name: 'counterbore', style: 'counterbore', tipHeight: 0, overhang: 1, airGap: 0.5,
@@ -130,7 +132,8 @@ describe.skipIf(!oc)('hole cutter revolve (real OCC)', () => {
           RADIUS, BORE_LENGTH, CB_RADIUS, CB_DEPTH, CONE_HEIGHT, c.tipHeight,
         )
         const expected = expectedVolume(c.style, c.tipHeight, c.overhang + c.airGap)
-        const volume = Math.abs(volumeOf(oc!, scope, cutter.shape))
+        const volume = volumeOf(oc!, scope, cutter.shape)
+        expect(volume).toBeGreaterThan(0)
         expect(Math.abs(volume - expected) / expected).toBeLessThan(1e-9)
 
         expect(scope.track(new oc!.BRepCheck_Analyzer(cutter.shape, true, false, false)).IsValid_2()).toBe(true)
@@ -145,6 +148,7 @@ describe.skipIf(!oc)('hole cutter revolve (real OCC)', () => {
         expect(onSolid.filter((role): role is HoleFaceRole => role !== undefined).sort()).toEqual([...c.roles].sort())
 
         const reference = makeCylinderWithFaces(oc!, scope, START, AXIS, RADIUS, BORE_LENGTH)
+        scope.track(reference.shape)
         const referenceDir = seamRadialDirection(oc!, scope, reference.faces.lateral, START, AXIS)
         for (const role of ['bore', 'step_wall'] as const) {
           const face = faceOfRole(roles, role)
@@ -159,4 +163,90 @@ describe.skipIf(!oc)('hole cutter revolve (real OCC)', () => {
       }
     })
   }
+
+  it('through counterbore whose step passes the far end is the step cylinder alone', () => {
+    const scope = new DisposeScope()
+    try {
+      const mouth = scaled(START, 1)
+      const cutter = buildCutter(
+        oc!, scope, 'counterbore', START, AXIS, mouth, AXIS, 0.5, 1,
+        RADIUS, 2, CB_RADIUS, CB_DEPTH, CONE_HEIGHT, 0,
+      )
+      const stepLength = 1 + 0.5 + CB_DEPTH
+      const expected = Math.PI * CB_RADIUS * CB_RADIUS * stepLength
+      const volume = volumeOf(oc!, scope, cutter.shape)
+      expect(volume).toBeGreaterThan(0)
+      expect(Math.abs(volume - expected) / expected).toBeLessThan(1e-9)
+      expect(scope.track(new oc!.BRepCheck_Analyzer(cutter.shape, true, false, false)).IsValid_2()).toBe(true)
+      const roles = [...cutter.roles.values()].sort()
+      expect(roles).toEqual(['mouth', 'step_floor', 'step_wall'])
+      expect(exploreFaces(oc!, scope, cutter.shape).length).toBe(3)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('through countersink whose cone passes the far end is the cone frustum alone', () => {
+    const scope = new DisposeScope()
+    try {
+      const mouth = scaled(START, 1)
+      const cutter = buildCutter(
+        oc!, scope, 'countersink', START, AXIS, mouth, AXIS, 0.5, 1,
+        RADIUS, 2, CB_RADIUS, CB_DEPTH, CONE_HEIGHT, 0,
+      )
+      const height = 1 + 0.5 + CONE_HEIGHT
+      const slope = (CB_RADIUS - RADIUS) / CONE_HEIGHT
+      const rMouth = CB_RADIUS + 1.5 * slope
+      const expected = (Math.PI * height / 3) * (rMouth * rMouth + rMouth * RADIUS + RADIUS * RADIUS)
+      const volume = volumeOf(oc!, scope, cutter.shape)
+      expect(volume).toBeGreaterThan(0)
+      expect(Math.abs(volume - expected) / expected).toBeLessThan(1e-9)
+      expect(scope.track(new oc!.BRepCheck_Analyzer(cutter.shape, true, false, false)).IsValid_2()).toBe(true)
+      expect([...cutter.roles.values()].sort()).toEqual(['mouth', 'sink'])
+      // The unnamed far disc is the third face.
+      expect(exploreFaces(oc!, scope, cutter.shape).length).toBe(3)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('countersink at exact bore-end equality has no zero-length edge and keeps the floor role', () => {
+    const scope = new DisposeScope()
+    try {
+      const mouth = scaled(START, 1)
+      const boreLength = 1 + 0.5 + CONE_HEIGHT
+      const cutter = buildCutter(
+        oc!, scope, 'countersink', START, AXIS, mouth, AXIS, 0.5, 1,
+        RADIUS, boreLength, CB_RADIUS, CB_DEPTH, CONE_HEIGHT, 0,
+      )
+      const slope = (CB_RADIUS - RADIUS) / CONE_HEIGHT
+      const rMouth = CB_RADIUS + 1.5 * slope
+      const expected = (Math.PI * boreLength / 3) *
+        (rMouth * rMouth + rMouth * RADIUS + RADIUS * RADIUS)
+      const volume = volumeOf(oc!, scope, cutter.shape)
+      expect(volume).toBeGreaterThan(0)
+      expect(Math.abs(volume - expected) / expected).toBeLessThan(1e-9)
+      expect(scope.track(new oc!.BRepCheck_Analyzer(cutter.shape, true, false, false)).IsValid_2()).toBe(true)
+      expect([...cutter.roles.values()].sort()).toEqual(['floor', 'mouth', 'sink'])
+      expect(exploreFaces(oc!, scope, cutter.shape).length).toBe(3)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('rejects a drill-point cutter whose widened mouth reaches the bore shoulder', () => {
+    const scope = new DisposeScope()
+    try {
+      expect(() => buildCutter(
+        oc!, scope, 'counterbore', START, AXIS, START, AXIS, 0, 0,
+        RADIUS, 2, CB_RADIUS, CB_DEPTH, CONE_HEIGHT, TIP_HEIGHT,
+      )).toThrow(/drill-point cutter needs its widened mouth above the bore shoulder/)
+      expect(() => buildCutter(
+        oc!, scope, 'countersink', START, AXIS, START, AXIS, 0, 0,
+        RADIUS, CONE_HEIGHT, CB_RADIUS, CB_DEPTH, CONE_HEIGHT, TIP_HEIGHT,
+      )).toThrow(/drill-point cutter needs its widened mouth above the bore shoulder/)
+    } finally {
+      scope.dispose()
+    }
+  })
 })
