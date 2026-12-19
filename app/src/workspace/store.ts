@@ -34,6 +34,7 @@ import { pathFor } from './paths'
 import { resolveCoverEntry } from './cover'
 import { serializeTree } from './serializer'
 import { remapTree } from './import'
+import { refsInSpec } from './docRefs'
 import { EntryMoveRefusedError, EntryReferencedError, type EntryReferrer } from './errors'
 import { planEntryMove, sameMovePlan, type EntryMovePlan, type EntryMovePlanResult, type EntryMoveReport, type EntryMoveReportRow } from './entryMove'
 import { canonicalizeReferences } from './refs'
@@ -118,7 +119,7 @@ export interface WorkspaceStore {
   // automatic pick. Workspace metadata, written at once and outside the
   // checkpoint, so it never lights the dirty dot and Discard does not revert it.
   setCover(workspace: string, entry: string | null): Promise<void>
-  duplicate(workspace: string, name?: string): Promise<{ workspace: string }>
+  duplicate(workspace: string, name?: string): Promise<{ workspace: string; unparseable: string[] }>
   // The only reorder API: remove the workspace from the custom list, then put
   // it at `toIndex`. Does not touch any meta row, so Date order is unchanged.
   moveWorkspace(workspace: string, toIndex: number): Promise<void>
@@ -347,13 +348,13 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   // A whole-workspace copy under a fresh id. Entry ids are re-minted and the
   // internal reference edges and trash are remapped through the id map, so a
   // duplicated assembly still resolves its parts. The remap pass is import.ts's.
-  async duplicate(workspace: string, name?: string): Promise<{ workspace: string }> {
+  async duplicate(workspace: string, name?: string): Promise<{ workspace: string; unparseable: string[] }> {
     const meta = await this.requireMeta(workspace)
     const carrier = this.carrier(workspace)
     const tree = await carrier.open()
     await materializeFiles(id => carrier.readPayload(id), tree)
     const nextWorkspace = randomUuid()
-    const { tree: copy, idMap } = remapTree(tree, {
+    const { tree: copy, idMap, unparseable } = remapTree(tree, {
       workspace: nextWorkspace,
       mintIds: true,
     })
@@ -388,7 +389,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     // suggested name is already decided, so seed it.
     seedName(nextWorkspace, nextMeta.name)
     bumpWorkspaceStoreRevision()
-    return { workspace: nextWorkspace }
+    return { workspace: nextWorkspace, unparseable }
   }
 
   async moveWorkspace(workspace: string, toIndex: number): Promise<void> {
@@ -672,7 +673,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   }
 
   // Membership write-through and the edge set the document's text implies. Any
-  // file id the document's import_step features name is copied from C1's flat
+  // file id REF_FIELDS finds on an import_step feature is copied from C1's flat
   // registry into the workspace under the same id; every part_instance.doc_id
   // and drawing base_view.source.doc_id is a document-to-document edge. The edges are returned rather
   // than written, so the caller lands them in the same transaction as the text
@@ -790,29 +791,7 @@ type DocumentSpec = Record<string, unknown>
 // anyway: an edge is a legal format state (C3's mint branch), and the mutation
 // site owns the outward-link refusal.
 function partDocIdsInSpec(spec: DocumentSpec): string[] {
-  const features = spec.features
-  if (!Array.isArray(features)) return []
-  const ids = new Set<string>()
-  for (const f of features) {
-    if (!f || typeof f !== 'object') continue
-    const feature = f as DocumentSpec
-    if (feature.kind === 'part_instance') {
-      const instance = feature.instance
-      if (!instance || typeof instance !== 'object') continue
-      const id = (instance as DocumentSpec).doc_id
-      if (typeof id === 'string' && id) ids.add(id)
-      continue
-    }
-    if (feature.kind === 'base_view') {
-      const view = feature.base_view
-      if (!view || typeof view !== 'object') continue
-      const source = (view as DocumentSpec).source
-      if (!source || typeof source !== 'object') continue
-      const id = (source as DocumentSpec).doc_id
-      if (typeof id === 'string' && id) ids.add(id)
-    }
-  }
-  return [...ids]
+  return refsInSpec(spec).documents
 }
 
 // Fill in the file payloads an open tree left unloaded, so serializeTree can

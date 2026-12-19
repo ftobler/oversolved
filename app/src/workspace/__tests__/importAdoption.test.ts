@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import JSZip from 'jszip'
+import { parse as parseYaml } from 'yaml'
+import { refsInSpec } from '../docRefs'
 import { IdbWorkspaceStore } from '../store'
 import { IdbCarrier } from '../idbCarrier'
 import { buildZipBytes } from '../zipCarrier'
@@ -195,7 +197,9 @@ describe('adoption: manifest present', () => {
 
   function sourceTree() {
     const tree = treeWith([
-      documentEntry('a', 'A', { text: 'kind: part\n' }),
+      documentEntry('a', 'A', {
+        text: 'kind: part\nfeatures:\n  - id: is1\n    kind: import_step\n    file_id: b\n',
+      }),
       fileEntry('b', 'b.step', bytesOf([1, 2, 3]), 'application/step'),
     ], 'source-ws')
     addReference(tree, 'a', 'b')
@@ -212,7 +216,7 @@ describe('adoption: manifest present', () => {
     expect(ids).toEqual(['a', 'b'])
   })
 
-  it('joining a live workspace re-mints every id and remaps the reference edges', async () => {
+  it('joining a live workspace re-mints every id and remaps the text and reference edges', async () => {
     const store = new IdbWorkspaceStore()
     const { workspace } = await store.create('Destination', { docKind: 'assembly' })
     const bytes = await buildZipBytes(sourceTree())
@@ -224,6 +228,14 @@ describe('adoption: manifest present', () => {
     expect(source).toHaveLength(2)
     expect(source.map(entry => entry.id)).not.toContain('a')
     expect(source.map(entry => entry.id)).not.toContain('b')
+    const doc = source.find(entry => entry.name === 'A')!
+    const file = source.find(entry => entry.name === 'b.step')!
+    const text = (await store.readEntry(workspace, doc.id)).text ?? ''
+    expect(refsInSpec(parseYaml(text) as Record<string, unknown>)).toEqual({
+      documents: [], files: [file.id],
+    })
+    expect(extractReferenceIds(text)).toEqual([file.id])
+    expect(await new IdbCarrier(workspace).referencesOf(doc.id)).toEqual([file.id])
   })
 
   it('importing an archive into its origin yields two of everything, not a no-op', async () => {

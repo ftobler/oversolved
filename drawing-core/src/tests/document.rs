@@ -403,6 +403,55 @@ fn validation_names_a_bad_offset() {
 }
 
 #[test]
+fn a_rewritten_base_view_source_loads_clean() {
+    // A workspace id remap rewrites base_view.source.doc_id in place; the
+    // rewritten drawing must still load with the new source id and no findings.
+    let rewritten = r#"{
+        "oversolved": 1,
+        "kind": "drawing",
+        "standard": "iso",
+        "features": [
+            {
+                "id": "s1",
+                "kind": "sheet",
+                "sheet": {
+                    "size": "A3",
+                    "orientation": "landscape",
+                    "scale": [1, 1],
+                    "title_block": {
+                        "title": "",
+                        "number": "",
+                        "revision": "",
+                        "material": "",
+                        "drawn_by": "",
+                        "checked_by": "",
+                        "date": ""
+                    }
+                }
+            },
+            {
+                "id": "v1",
+                "kind": "base_view",
+                "base_view": {
+                    "sheet": "@s1",
+                    "source": {"doc_id": "part-remapped", "kind": "part"},
+                    "orientation": {"named": "front"},
+                    "at": [100.0, 100.0]
+                }
+            }
+        ]
+    }"#;
+    let value: Value = serde_json::from_str(rewritten).expect("the rewritten document parses");
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the rewritten drawing loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    let DrawingFeature::BaseView { base_view, .. } = &loaded.doc.features[1] else {
+        panic!("the second feature is a base view");
+    };
+    assert_eq!(base_view.source.doc_id, "part-remapped");
+}
+
+#[test]
 fn validation_names_an_empty_source() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     let mut view = base_view("v1", "s1");
