@@ -1,0 +1,140 @@
+// The view drag gesture: one preview transaction for the selection's movable
+// view roots and any selected notes that do not ride a moving view. Every move
+// is one delta from the drag-start snapshot so previews never accumulate. The
+// page keeps selection, the edit card transaction and the canvas wiring.
+
+import { useCallback, useMemo, useRef } from 'react'
+import type { DrawingDoc } from '@/types/generated/drawing'
+import type { DrawingSession } from '@/drawing/session'
+import { bareRef, featureById, noteTarget, viewPlacement } from '@/drawing/viewModel'
+import {
+  replace,
+  viewMoveRoots,
+  viewsMovedByRoots,
+  type DrawingSelection,
+} from '@/drawing/selection'
+
+/** One view drag's snapshot: the preview transaction, the dragged view's start
+ *  centre, the selection's movable view roots and selected notes that do not
+ *  ride a moving view. Captured at drag start so every preview is one delta
+ *  from the same baseline, never accumulating across pointer moves. */
+interface ViewDragState {
+  viewId: string
+  startAt: [number, number]
+  roots: Array<{ id: string; at: [number, number] }>
+  notes: Array<{ id: string; at: [number, number] }>
+  label: string
+}
+
+export interface ViewDragOptions {
+  session: DrawingSession | null
+  doc: DrawingDoc | null
+  selectionRef: { current: DrawingSelection }
+  setSelection: (next: DrawingSelection) => void
+  editingIdRef: { current: string | null }
+  setEditingId: (id: string | null) => void
+  editTxnRef: { current: string | null }
+  closeEdit: (commit: boolean) => void
+  viewCenter: (viewId: string) => [number, number] | null
+  reject: (message: string) => void
+}
+
+export interface ViewDrag {
+  onDragStart(viewId: string): void
+  onDragMove(to: [number, number]): void
+  onDragEnd(moved: boolean): void
+}
+
+export function useViewDrag(options: ViewDragOptions): ViewDrag {
+  const {
+    session, doc, selectionRef, setSelection, editingIdRef, setEditingId,
+    editTxnRef, closeEdit, viewCenter, reject,
+  } = options
+  const dragRef = useRef<ViewDragState | null>(null)
+
+  const onDragStart = useCallback((viewId: string) => {
+    if (!session || !doc) return
+    if (editingIdRef.current !== null) closeEdit(true)
+    const current = selectionRef.current.includes(viewId)
+      ? selectionRef.current
+      : replace(viewId)
+    const roots: Array<{ id: string; at: [number, number] }> = []
+    for (const id of viewMoveRoots(doc, current)) {
+      const at = viewPlacement(doc, id)
+      if (at !== null) roots.push({ id, at })
+    }
+    const movedViews = viewsMovedByRoots(doc, roots.map(root => root.id))
+    const notes: Array<{ id: string; at: [number, number] }> = []
+    for (const id of current) {
+      const feature = featureById(doc, id)
+      if (feature === undefined || feature.kind !== 'note') continue
+      const attach = bareRef(noteTarget(feature))
+      if (movedViews.has(attach)) continue
+      notes.push({ id: feature.id, at: feature.note.at })
+    }
+    const startAt = viewCenter(viewId) ?? viewPlacement(doc, viewId)
+    if (startAt === null) return
+    const started = session.beginPreview()
+    if (!started.ok || started.id === undefined) {
+      reject(started.ok ? 'The view could not be moved.' : started.message)
+      return
+    }
+    editTxnRef.current = started.id
+    editingIdRef.current = null
+    setEditingId(null)
+    if (current !== selectionRef.current) {
+      selectionRef.current = current
+      setSelection(current)
+    }
+    dragRef.current = {
+      viewId,
+      startAt,
+      roots,
+      notes,
+      label: roots.length + notes.length > 1 ? 'move views' : 'move view',
+    }
+  }, [session, doc, selectionRef, setSelection, editingIdRef, setEditingId, editTxnRef, closeEdit, viewCenter, reject])
+
+  const onDragMove = useCallback((to: [number, number]) => {
+    const txn = editTxnRef.current
+    const drag = dragRef.current
+    if (!session || txn === null || drag === null) return
+    const dx = to[0] - drag.startAt[0]
+    const dy = to[1] - drag.startAt[1]
+    for (const root of drag.roots) {
+      session.preview({
+        type: 'move_view',
+        target: `@${root.id}`,
+        to: [root.at[0] + dx, root.at[1] + dy],
+      })
+    }
+    for (const note of drag.notes) {
+      session.preview({
+        type: 'set_note_field',
+        target: `@${note.id}`,
+        field: 'at',
+        value: [note.at[0] + dx, note.at[1] + dy],
+      })
+    }
+  }, [session, editTxnRef])
+
+  const onDragEnd = useCallback((moved: boolean) => {
+    const txn = editTxnRef.current
+    const drag = dragRef.current
+    editTxnRef.current = null
+    dragRef.current = null
+    if (!session || txn === null) return
+    if (moved) {
+      const result = session.commitPreview(txn, drag?.label ?? 'move view')
+      if (!result.ok) reject(result.message)
+    } else {
+      session.cancelPreview(txn)
+    }
+  }, [session, editTxnRef, reject])
+
+  return useMemo<ViewDrag>(() => ({
+    onDragStart,
+    onDragMove,
+    onDragEnd,
+  }), [onDragStart, onDragMove, onDragEnd])
+}

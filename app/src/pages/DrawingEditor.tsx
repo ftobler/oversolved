@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { Anchor, DimKind, DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
 import type { DocLoadError } from '@/persistence/docSchema'
@@ -23,7 +23,6 @@ import { cryptoGenerationSeed } from '@/drive/seededIds'
 import { CommandRegistryProvider, useCommandRegistryWithContext, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { executeCommand } from '@/hooks/commandRegistry'
 import type {
-  DrawingAnchorResult,
   DrawingEngineGroup,
   DrawingEngineStatus,
   DrawingPickInfo,
@@ -61,13 +60,10 @@ import {
   replace,
   targetOfPick,
   toggle,
-  viewMoveRoots,
-  viewsMovedByRoots,
   type DrawingSelection,
   type SelectRegion,
 } from '@/drawing/selection'
 import {
-  hasViewOnSheet,
   projectedFromForSheetSide,
   sheetSideOfOffset,
   type DrawingCommandContext,
@@ -75,7 +71,9 @@ import {
 } from '@/session/drawingCommandSpecs'
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
 import { useNoteTool } from '@/pages/hooks/useNoteTool'
-import { CENTRE_MARK_REJECT, useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
+import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
+import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
+import { useViewDrag } from '@/pages/hooks/useViewDrag'
 import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
 import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
 import type { FitObstruction } from '@/components/drawing/viewBox'
@@ -97,64 +95,6 @@ type Placement =
 type PickerState =
   | { kind: 'base' }
   | { kind: 'rebind'; viewId: string; currentDocId: string }
-
-/** One anchor the dimension tool has collected, with its sheet point. */
-interface AnchorPick {
-  anchor: Anchor
-  view: string
-  point?: [number, number]
-  shape?: string
-  origin?: [number, number]
-}
-
-/** Two anchors waiting for the text placement that decides the kind. */
-interface ArmedDimension {
-  view: string
-  a: Anchor
-  b?: Anchor
-  aPoint?: [number, number]
-  bPoint?: [number, number]
-  fixedKind?: DimKind
-  origin: [number, number]
-}
-
-/** What the canvas re-pick gesture repairs: one dimension slot, a note leader
- *  or a centre mark target. */
-type RepickState =
-  | { kind: 'dimension'; id: string; view: string; which: 'a' | 'b' }
-  | { kind: 'note'; id: string; view: string }
-  | { kind: 'centre_mark'; id: string; view: string }
-
-/** One view drag's snapshot: the preview transaction, the dragged view's start
- *  centre, the selection's movable view roots and selected notes that do not
- *  ride a moving view. Captured at drag start so every preview is one delta
- *  from the same baseline, never accumulating across pointer moves. */
-interface ViewDragState {
-  viewId: string
-  startAt: [number, number]
-  roots: Array<{ id: string; at: [number, number] }>
-  notes: Array<{ id: string; at: [number, number] }>
-  label: string
-}
-
-/** The kind a text point names: a perpendicular drag reads linear, a diagonal
- *  drag reads aligned, the same rule the sketch dimension tool uses. */
-function kindForPlacement(
-  a: [number, number] | undefined,
-  b: [number, number] | undefined,
-  text: [number, number],
-): DimKind {
-  if (a === undefined || b === undefined) return 'aligned'
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const midpoint: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  const ox = text[0] - midpoint[0]
-  const oy = text[1] - midpoint[1]
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return Math.abs(oy) >= Math.abs(ox) ? 'linear_h' : 'aligned'
-  }
-  return Math.abs(ox) >= Math.abs(oy) ? 'linear_v' : 'aligned'
-}
 
 const EMPTY_HOST_STATE: ProjectionHostState = {
   revision: 0,
@@ -224,12 +164,6 @@ export default function DrawingEditor({
   const [placement, setPlacement] = useState<Placement | null>(null)
   const [hoveredPick, setHoveredPick] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [dimensionMode, setDimensionMode] = useState(false)
-  const [dimensionPlacing, setDimensionPlacing] = useState(false)
-  // The hint advances once one line anchor is collected, before the second
-  // pick tells the user the one-view rule.
-  const [dimensionPicked, setDimensionPicked] = useState(false)
-  const [repick, setRepick] = useState<RepickState | null>(null)
   // The phone drawer's open flag, the part and assembly editors' twin: below
   // the breakpoint Part.css hides the left card until the toolbar toggle
   // opens it as a drawer. Above it the flag is inert.
@@ -242,17 +176,6 @@ export default function DrawingEditor({
   const editTxnRef = useRef<string | null>(null)
   const editingIdRef = useRef<string | null>(null)
   const selectionRef = useRef<DrawingSelection>([])
-  const viewDragRef = useRef<ViewDragState | null>(null)
-  const dimensionPicksRef = useRef<AnchorPick[]>([])
-  const dimensionArmedRef = useRef<ArmedDimension | null>(null)
-  const dimensionTxnRef = useRef<{ txn: string; id: string; view: string; kind: DimKind } | null>(null)
-  const dimensionDragRef = useRef<{
-    txn: string
-    id: string
-    view: string
-    origin: [number, number]
-    grab: [number, number]
-  } | null>(null)
   const noteDragRef = useRef<{ txn: string; id: string; at: [number, number] } | null>(null)
   const placementRef = useRef<Placement | null>(null)
   placementRef.current = placement
@@ -588,18 +511,6 @@ export default function DrawingEditor({
     beginEdit(id)
   }, [beginEdit])
 
-  const cancelDimension = useCallback(() => {
-    const txn = dimensionTxnRef.current
-    if (session && txn) session.cancelPreview(txn.txn)
-    dimensionTxnRef.current = null
-    dimensionArmedRef.current = null
-    dimensionPicksRef.current = []
-    setDimensionPicked(false)
-    setDimensionPlacing(false)
-    setDimensionMode(false)
-    setRepick(null)
-  }, [session])
-
   const reject = useCallback((message: string) => toast.reject(message), [toast])
   const seedNoteAnchor = useCallback((view: string, anchor: Anchor) => {
     hostRef.current?.seedAnchors(view, [{
@@ -619,300 +530,57 @@ export default function DrawingEditor({
     seedAnchors: seedNoteAnchor,
     reject,
   })
+  const selectOnly = useCallback((id: string) => setSelection(replace(id)), [])
+  const dimensionTool = useDimensionTool({
+    session,
+    doc,
+    sheetId,
+    seedAnchors: seedNoteAnchor,
+    labelOf,
+    closeEdit,
+    select: selectOnly,
+    reject,
+  })
+  const dimensionCancel = dimensionTool.cancel
+  const dimensionStart = dimensionTool.start
+  const dimensionActive = dimensionTool.active
+  const dimensionPlacing = dimensionTool.placing
+  const onDimensionPlace = dimensionTool.onPlace
+  const canvasViewCenter = useCallback(
+    (viewId: string) => canvasRef.current?.viewCenter(viewId) ?? null,
+    [],
+  )
+  const viewDrag = useViewDrag({
+    session,
+    doc,
+    selectionRef,
+    setSelection,
+    editingIdRef,
+    setEditingId,
+    editTxnRef,
+    closeEdit,
+    viewCenter: canvasViewCenter,
+    reject,
+  })
 
   const startCentreMark = useCallback(() => {
     if (!session) return
-    cancelDimension()
+    dimensionCancel()
     noteTool.cancel()
     closeEdit(true)
     setPlacement(null)
     centreMarkTool.start()
-  }, [session, cancelDimension, noteTool, closeEdit, centreMarkTool])
+  }, [session, dimensionCancel, noteTool, closeEdit, centreMarkTool])
 
   const startDimension = useCallback(() => {
     // One entry point: any preview, anchor collection or re-pick in flight is
     // dropped first.
-    cancelDimension()
+    dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
-    if (!hasViewOnSheet(doc, sheetId)) {
-      toast.reject('add a view to dimension')
-      return
-    }
-    closeEdit(true)
+    if (!dimensionStart()) return
     setPlacement(null)
-    setRepick(null)
-    dimensionPicksRef.current = []
-    dimensionArmedRef.current = null
-    setDimensionPicked(false)
-    setDimensionPlacing(false)
-    setDimensionMode(true)
-  }, [doc, sheetId, closeEdit, cancelDimension, noteTool, centreMarkTool, toast])
-
-  const armDimension = useCallback((armed: ArmedDimension) => {
-    dimensionArmedRef.current = armed
-    dimensionPicksRef.current = []
-    setDimensionPicked(false)
-    setDimensionMode(false)
-    setDimensionPlacing(true)
-  }, [])
-
-  // The first text point opens the preview: one undo entry for the whole
-  // gesture, and the kind comes from where the text was dragged.
-  const ensureDimensionTxn = useCallback(
-    (at: [number, number]): { txn: string; id: string; view: string; kind: DimKind } | null => {
-      if (!session) return null
-      const armed = dimensionArmedRef.current
-      if (armed === null) return null
-      const local: [number, number] = [at[0] - armed.origin[0], at[1] - armed.origin[1]]
-      // The kind follows the final text point. A move that changes it replaces
-      // the still-uncommitted preview: nothing was recorded, so the gesture
-      // still banks one entry. The anchor points are absolute sheet points, so
-      // the deciding point is too; only the stored text is view-local.
-      const kind = armed.fixedKind ?? kindForPlacement(armed.aPoint, armed.bPoint, at)
-      const existing = dimensionTxnRef.current
-      if (existing !== null) {
-        if (existing.kind === kind) return existing
-        session.cancelPreview(existing.txn)
-        dimensionTxnRef.current = null
-      }
-      const started = session.beginPreview()
-      if (!started.ok || started.id === undefined) {
-        toast.reject(started.ok ? 'The dimension could not be placed.' : started.message)
-        return null
-      }
-      const added = session.preview({
-        type: 'add_dimension',
-        view: `@${armed.view}`,
-        kind,
-        a: armed.a,
-        ...(armed.b !== undefined ? { b: armed.b } : {}),
-        text_at: local,
-      })
-      if (!added.ok || added.createdIds[0] === undefined) {
-        session.cancelPreview(started.id)
-        toast.reject(added.ok ? 'The dimension could not be placed.' : added.message)
-        dimensionArmedRef.current = null
-        setDimensionPlacing(false)
-        return null
-      }
-      const info = { txn: started.id, id: added.createdIds[0], view: armed.view, kind }
-      dimensionTxnRef.current = info
-      return info
-    },
-    [session, toast],
-  )
-
-  const onDimensionTextMove = useCallback((at: [number, number]) => {
-    if (!session) return
-    const info = ensureDimensionTxn(at)
-    const armed = dimensionArmedRef.current
-    if (!info || armed === null) return
-    session.preview({
-      type: 'move_dimension_text',
-      target: `@${info.id}`,
-      to: [at[0] - armed.origin[0], at[1] - armed.origin[1]],
-    })
-  }, [session, ensureDimensionTxn])
-
-  const placeDimension = useCallback((at: [number, number]) => {
-    if (!session) return
-    const info = ensureDimensionTxn(at)
-    if (info === null) {
-      cancelDimension()
-      return
-    }
-    const committed = session.commitPreview(info.txn, 'add dimension')
-    dimensionTxnRef.current = null
-    dimensionArmedRef.current = null
-    setDimensionPlacing(false)
-    if (!committed.ok) {
-      toast.reject(committed.message)
-      return
-    }
-    setSelection(replace(info.id))
-  }, [session, ensureDimensionTxn, cancelDimension, toast])
-
-  const handleAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
-    if (!session) return
-    if (repick !== null) {
-      if (pick === null) return
-      const result = session.handle.anchorAt(pick, at[0], at[1])
-      if (result === null) {
-        toast.reject('That element cannot be anchored.')
-        return
-      }
-      if (result.view !== repick.view) {
-        toast.reject(repick.kind === 'note'
-          ? "Re-pick an element in the note's view."
-          : repick.kind === 'centre_mark'
-            ? "Re-pick an element in the centre mark's view."
-            : 'Re-pick an element in the dimension own view.')
-        return
-      }
-      if (repick.kind === 'centre_mark') {
-        const anchor = result.centre_mark
-          ?? (result.shape === 'circle' ? { ...result.anchor, role: 'center' as const } : null)
-        if (anchor === null) {
-          toast.reject(CENTRE_MARK_REJECT)
-          return
-        }
-        hostRef.current?.seedAnchors(result.view, [{
-          query: anchor.ref,
-          ...(anchor.instance !== undefined && { instance: anchor.instance }),
-        }])
-        const done = session.execute({
-          type: 'reattach_anchor',
-          target: `@${repick.id}`,
-          anchor,
-        })
-        if (!done.ok) {
-          toast.reject(done.message)
-          return
-        }
-        setRepick(null)
-        return
-      }
-      hostRef.current?.seedAnchors(result.view, [{
-        query: result.anchor.ref,
-        ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
-      }])
-      const done = session.execute(repick.kind === 'note'
-        ? {
-            type: 'reattach_anchor',
-            target: `@${repick.id}`,
-            which: 'a',
-            anchor: result.anchor,
-          }
-        : {
-            type: 'reattach_anchor',
-            target: `@${repick.id}`,
-            which: repick.which,
-            anchor: result.anchor,
-          })
-      if (!done.ok) {
-        toast.reject(done.message)
-        return
-      }
-      setRepick(null)
-      return
-    }
-    const picks = dimensionPicksRef.current
-    if (pick === null) {
-      // An empty click after one line anchor finishes the pick set; a circle
-      // finished on its own.
-      if (picks.length === 1 && picks[0].origin !== undefined) {
-        armDimension({
-          view: picks[0].view,
-          a: picks[0].anchor,
-          aPoint: picks[0].point,
-          fixedKind: 'aligned',
-          origin: picks[0].origin,
-        })
-      } else {
-        dimensionPicksRef.current = []
-        setDimensionPicked(false)
-        setDimensionMode(false)
-      }
-      return
-    }
-    const result: DrawingAnchorResult | null = session.handle.anchorAt(pick, at[0], at[1])
-    if (result === null || result.origin === undefined) {
-      toast.reject('That element cannot be dimensioned.')
-      return
-    }
-    if (picks.length === 0) {
-      hostRef.current?.seedAnchors(result.view, [{
-        query: result.anchor.ref,
-        ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
-      }])
-      if (result.shape === 'circle') {
-        armDimension({
-          view: result.view,
-          a: result.anchor,
-          fixedKind: 'diameter',
-          origin: result.origin,
-        })
-        return
-      }
-      dimensionPicksRef.current = [{
-        anchor: result.anchor,
-        view: result.view,
-        ...(result.point !== undefined && { point: result.point }),
-        ...(result.shape !== undefined && { shape: result.shape }),
-        origin: result.origin,
-      }]
-      setDimensionPicked(true)
-      return
-    }
-    const first = picks[0]
-    if (result.view !== first.view) {
-      toast.reject(`A dimension stays in one view: pick in ${labelOf(first.view)}.`)
-      return
-    }
-    hostRef.current?.seedAnchors(result.view, [{
-      query: result.anchor.ref,
-      ...(result.anchor.instance !== undefined && { instance: result.anchor.instance }),
-    }])
-    armDimension({
-      view: first.view,
-      a: first.anchor,
-      b: result.anchor,
-      ...(first.point !== undefined && { aPoint: first.point }),
-      ...(result.point !== undefined && { bPoint: result.point }),
-      origin: first.origin ?? result.origin,
-    })
-  }, [session, repick, armDimension, toast, labelOf])
-
-  const onDimensionDragStart = useCallback((id: string, at: [number, number]) => {
-    if (!session || !doc) return
-    const feature = featureById(doc, id)
-    if (feature === undefined || feature.kind !== 'dimension') return
-    const view = dimensionView(feature)
-    const origin = session.handle.viewOrigin(view)
-    if (origin === null) return
-    closeEdit(true)
-    const started = session.beginPreview()
-    if (!started.ok || started.id === undefined) {
-      toast.reject(started.ok ? 'The dimension could not be moved.' : started.message)
-      return
-    }
-    // Keep the grab offset: the pointer can land anywhere on the glyph, and
-    // the text must not jump under it.
-    const textAt = feature.dimension.text_at
-    dimensionDragRef.current = {
-      txn: started.id,
-      id,
-      view,
-      origin,
-      grab: [origin[0] + textAt[0] - at[0], origin[1] + textAt[1] - at[1]],
-    }
-    setSelection(replace(id))
-  }, [session, doc, closeEdit, toast])
-
-  const onDimensionDragMove = useCallback((at: [number, number]) => {
-    if (!session) return
-    const drag = dimensionDragRef.current
-    if (drag === null) return
-    session.preview({
-      type: 'move_dimension_text',
-      target: `@${drag.id}`,
-      to: [at[0] + drag.grab[0] - drag.origin[0], at[1] + drag.grab[1] - drag.origin[1]],
-    })
-  }, [session])
-
-  const onDimensionDragEnd = useCallback((moved: boolean) => {
-    if (!session) return
-    const drag = dimensionDragRef.current
-    dimensionDragRef.current = null
-    if (drag === null) return
-    if (moved) {
-      const result = session.commitPreview(drag.txn, 'move dimension text')
-      if (!result.ok) toast.reject(result.message)
-    } else {
-      session.cancelPreview(drag.txn)
-    }
-  }, [session, toast])
+  }, [dimensionCancel, dimensionStart, noteTool, centreMarkTool])
 
   // A note drag moves only the note's own `at`. A view note's `at` is relative
   // to its view's annotation origin, which does not move during the gesture, so
@@ -990,24 +658,17 @@ export default function DrawingEditor({
     if (canvasRef.current?.cancelLasso()) return
     if (centreMarkTool.cancel()) return
     if (noteTool.cancel()) return
-    if (
-      dimensionMode
-      || dimensionArmedRef.current !== null
-      || dimensionTxnRef.current !== null
-      || repick !== null
-    ) {
-      cancelDimension()
+    if (dimensionActive) {
+      dimensionCancel()
       return
     }
     if (placementRef.current !== null) {
       setPlacement(null)
       return
     }
-    setDimensionMode(false)
-    setRepick(null)
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [closeEdit, cancelDimension, dimensionMode, repick, noteTool, centreMarkTool])
+  }, [closeEdit, dimensionActive, dimensionCancel, noteTool, centreMarkTool])
 
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
@@ -1068,32 +729,32 @@ export default function DrawingEditor({
 
   const startNote = useCallback(() => {
     if (!session || sheetId === null) return
-    cancelDimension()
+    dimensionCancel()
     centreMarkTool.cancel()
     closeEdit(true)
     setPlacement(null)
     noteTool.start()
-  }, [session, sheetId, cancelDimension, centreMarkTool, closeEdit, noteTool])
+  }, [session, sheetId, dimensionCancel, centreMarkTool, closeEdit, noteTool])
 
   const addSheet = useCallback(() => {
     if (!session) return
-    cancelDimension()
+    dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
     closeEdit(true)
     setPlacement(null)
     const result = executeCommand('add_sheet')
     if (!result.ok) toast.reject(result.message)
-  }, [session, cancelDimension, noteTool, centreMarkTool, closeEdit, toast])
+  }, [session, dimensionCancel, noteTool, centreMarkTool, closeEdit, toast])
 
   const startProjectedView = useCallback(() => {
     if (selectedView === null) return
-    cancelDimension()
+    dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
     closeEdit(true)
     setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView, closeEdit, cancelDimension, noteTool, centreMarkTool])
+  }, [selectedView, closeEdit, dimensionCancel, noteTool, centreMarkTool])
 
 
 
@@ -1144,11 +805,11 @@ export default function DrawingEditor({
   const pickPart = useCallback((mode: PickerState) => {
     // Opening any picker leaves the in-progress tool gesture: a preview must
     // never be banked by the next, unrelated mutation.
-    cancelDimension()
+    dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
     setPicker(mode)
-  }, [cancelDimension, noteTool, centreMarkTool])
+  }, [dimensionCancel, noteTool, centreMarkTool])
 
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
@@ -1169,8 +830,8 @@ export default function DrawingEditor({
       noteTool.onPlace(at)
       return
     }
-    if (dimensionArmedRef.current !== null) {
-      placeDimension(at)
+    if (dimensionPlacing) {
+      onDimensionPlace(at)
       return
     }
     const current = placementRef.current
@@ -1207,7 +868,7 @@ export default function DrawingEditor({
       return
     }
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
-  }, [doc, beginEdit, closeEdit, placeDimension, noteTool, toast])
+  }, [doc, beginEdit, closeEdit, dimensionPlacing, onDimensionPlace, noteTool, toast])
 
   const onPick = useCallback((_pick: string, info: DrawingPickInfo | null, additive = false) => {
     const feature = targetOfPick(info)
@@ -1228,86 +889,6 @@ export default function DrawingEditor({
     if (additive) applySelection(replace([...selectionRef.current, ...ids]))
     else applySelection(replace(ids))
   }, [applySelection])
-
-  const onViewDragStart = useCallback((viewId: string) => {
-    if (!session || !doc) return
-    if (editingIdRef.current !== null) closeEdit(true)
-    const current = selectionRef.current.includes(viewId)
-      ? selectionRef.current
-      : replace(viewId)
-    const roots: Array<{ id: string; at: [number, number] }> = []
-    for (const id of viewMoveRoots(doc, current)) {
-      const at = viewPlacement(doc, id)
-      if (at !== null) roots.push({ id, at })
-    }
-    const movedViews = viewsMovedByRoots(doc, roots.map(root => root.id))
-    const notes: Array<{ id: string; at: [number, number] }> = []
-    for (const id of current) {
-      const feature = featureById(doc, id)
-      if (feature === undefined || feature.kind !== 'note') continue
-      const attach = bareRef(noteTarget(feature))
-      if (movedViews.has(attach)) continue
-      notes.push({ id: feature.id, at: feature.note.at })
-    }
-    const startAt = canvasRef.current?.viewCenter(viewId) ?? viewPlacement(doc, viewId)
-    if (startAt === null) return
-    const started = session.beginPreview()
-    if (!started.ok || started.id === undefined) {
-      toast.reject(started.ok ? 'The view could not be moved.' : started.message)
-      return
-    }
-    editTxnRef.current = started.id
-    editingIdRef.current = null
-    setEditingId(null)
-    if (current !== selectionRef.current) {
-      selectionRef.current = current
-      setSelection(current)
-    }
-    viewDragRef.current = {
-      viewId,
-      startAt,
-      roots,
-      notes,
-      label: roots.length + notes.length > 1 ? 'move views' : 'move view',
-    }
-  }, [session, doc, closeEdit, toast])
-
-  const onViewDragMove = useCallback((to: [number, number]) => {
-    const txn = editTxnRef.current
-    const drag = viewDragRef.current
-    if (!session || txn === null || drag === null) return
-    const dx = to[0] - drag.startAt[0]
-    const dy = to[1] - drag.startAt[1]
-    for (const root of drag.roots) {
-      session.preview({
-        type: 'move_view',
-        target: `@${root.id}`,
-        to: [root.at[0] + dx, root.at[1] + dy],
-      })
-    }
-    for (const note of drag.notes) {
-      session.preview({
-        type: 'set_note_field',
-        target: `@${note.id}`,
-        field: 'at',
-        value: [note.at[0] + dx, note.at[1] + dy],
-      })
-    }
-  }, [session])
-
-  const onViewDragEnd = useCallback((moved: boolean) => {
-    const txn = editTxnRef.current
-    const drag = viewDragRef.current
-    editTxnRef.current = null
-    viewDragRef.current = null
-    if (!session || txn === null) return
-    if (moved) {
-      const result = session.commitPreview(txn, drag?.label ?? 'move view')
-      if (!result.ok) toast.reject(result.message)
-    } else {
-      session.cancelPreview(txn)
-    }
-  }, [session, toast])
 
   const handleDeleteConfirm = useCallback(() => {
     const target = deleteTarget
@@ -1433,12 +1014,12 @@ export default function DrawingEditor({
                 onPick={onPick}
                 onBackgroundPick={onBackgroundPick}
                 onLassoSelect={onLassoSelect}
-                onViewDragStart={onViewDragStart}
-                onViewDragMove={onViewDragMove}
-                onViewDragEnd={onViewDragEnd}
-                onDimensionDragStart={onDimensionDragStart}
-                onDimensionDragMove={onDimensionDragMove}
-                onDimensionDragEnd={onDimensionDragEnd}
+                onViewDragStart={viewDrag.onDragStart}
+                onViewDragMove={viewDrag.onDragMove}
+                onViewDragEnd={viewDrag.onDragEnd}
+                onDimensionDragStart={dimensionTool.onDragStart}
+                onDimensionDragMove={dimensionTool.onDragMove}
+                onDimensionDragEnd={dimensionTool.onDragEnd}
                 onNoteDragStart={onNoteDragStart}
                 onNoteDragMove={onNoteDragMove}
                 onNoteDragEnd={onNoteDragEnd}
@@ -1449,13 +1030,13 @@ export default function DrawingEditor({
                   ? noteTool.onAnchorPick
                   : centreMarkTool.armed
                     ? centreMarkTool.onAnchorPick
-                    : dimensionMode || repick !== null
-                      ? handleAnchorPick
+                    : dimensionTool.mode || dimensionTool.repick !== null
+                      ? dimensionTool.onAnchorPick
                       : undefined}
                 placingText={dimensionPlacing || noteTool.placing}
                 onTextMove={(at) => {
                   if (noteTool.placing) noteTool.onTextMove(at)
-                  else onDimensionTextMove(at)
+                  else dimensionTool.onTextMove(at)
                 }}
                 ghost={ghost}
                 onPlace={onPlace}
@@ -1469,20 +1050,16 @@ export default function DrawingEditor({
                     noteTool.cancel()
                     return
                   }
-                  if (dimensionMode || dimensionArmedRef.current !== null || dimensionTxnRef.current !== null) {
-                    cancelDimension()
+                  if (dimensionTool.mode || dimensionPlacing) {
+                    dimensionCancel()
                     return
                   }
                   setPlacement(null)
                 }}
               />
-              {(noteTool.prompt !== null || centreMarkTool.prompt !== null || dimensionMode || dimensionPlacing) && (
+              {(noteTool.prompt !== null || centreMarkTool.prompt !== null || dimensionTool.prompt !== null) && (
                 <div className="drawing-tool-hint" role="status">
-                  {noteTool.prompt ?? centreMarkTool.prompt ?? (dimensionPlacing
-                    ? 'Place the dimension text'
-                    : dimensionPicked
-                      ? 'Pick a second element in the same view, or click empty paper for its length'
-                      : 'Pick an edge or point in a view')}
+                  {noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt}
                 </div>
               )}
               {/* Both overlay columns are positioning-only and click-through,
@@ -1538,21 +1115,21 @@ export default function DrawingEditor({
                       if (feature === undefined || feature.kind !== 'dimension') return
                       noteTool.cancel()
                       centreMarkTool.cancel()
-                      setRepick({ kind: 'dimension', id, view: dimensionView(feature), which })
+                      dimensionTool.startRepick('dimension', id, dimensionView(feature), which)
                     }}
                     onRepickNote={(id) => {
                       const feature = doc ? featureById(doc, id) : undefined
                       if (feature === undefined || feature.kind !== 'note' || noteTargetIsSheet(feature)) return
                       noteTool.cancel()
                       centreMarkTool.cancel()
-                      setRepick({ kind: 'note', id, view: bareRef(noteTarget(feature)) })
+                      dimensionTool.startRepick('note', id, bareRef(noteTarget(feature)))
                     }}
                     onRepickCentreMark={(id) => {
                       const feature = doc ? featureById(doc, id) : undefined
                       if (feature === undefined || feature.kind !== 'centre_mark') return
                       noteTool.cancel()
                       centreMarkTool.cancel()
-                      setRepick({ kind: 'centre_mark', id, view: centreMarkView(feature) })
+                      dimensionTool.startRepick('centre_mark', id, centreMarkView(feature))
                     }}
                     selectText={selectTextId === shownEditingId}
                   />
