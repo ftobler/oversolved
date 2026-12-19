@@ -126,6 +126,12 @@ pub struct FaceRow {
 
 /// A projected curve, in view-2D coordinates (millimetres after the frame's
 /// unit scale is applied by the derive).
+///
+/// Circle and ellipse pieces run counter-clockwise from the first angle to the
+/// second: `angle_end >= angle_start` and `t1 >= t0`. The producer
+/// (`projectViews.ts` `canonicalArcParams`, `sectionCut.ts` `projectEdge`)
+/// guarantees it, so every reader may normalise with a counter-clockwise
+/// `rem_euclid` sweep and never needs a signed one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Curve2d {
     Line {

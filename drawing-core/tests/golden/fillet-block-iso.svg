@@ -4,11 +4,11 @@
 <line x1="212.12132" y1="146.775255" x2="224.142136" y2="139.835034" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 <line x1="224.142136" y1="139.835034" x2="210" y2="131.670068" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="197.979185" y1="138.610289" x2="210" y2="131.670068" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<path d="M 212.12132 146.775255 A 3 1.732051 -60 1 1 210 150.44949" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
+<path d="M 210 150.44949 A 3 1.732051 -60 0 1 212.12132 146.775255" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 <line x1="224.142136" y1="139.835034" x2="224.142136" y2="156.164966" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="210" y1="164.329932" x2="210" y2="150.44949" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="miter" stroke-dasharray="3 0.75"/>
 <line x1="224.142136" y1="156.164966" x2="210" y2="164.329932" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
-<path d="M 197.979185 138.610289 A 3 1.732051 -60 1 1 195.857864 142.284524" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M 195.857864 142.284524 A 3 1.732051 -60 0 1 197.979185 138.610289" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="224.142136" y1="156.164966" x2="210" y2="148" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="210" y1="131.670068" x2="210" y2="148" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>
 <line x1="195.857864" y1="156.164966" x2="195.857864" y2="142.284524" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="butt" stroke-linejoin="miter"/>

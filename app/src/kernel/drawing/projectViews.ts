@@ -40,6 +40,7 @@ import {
   type BodySourceTable,
 } from './sourceTables'
 import { cutSection, type SectionCut } from './sectionCut'
+import { canonicalArcParams } from './canonicalArc'
 import {
   encodeDvp,
   type DvpBody,
@@ -652,12 +653,13 @@ function encodeFrame(
     else if ((cls & HLR_VISIBLE) !== 0) otherVisible++
     const start = raw.segParamStart[i]
     const end = raw.segParamStart[i + 1]
+    const curve = raw.segCurve[i]
     segments.push({
       cls,
       sourceKind: outKind,
       source: row,
-      curve: raw.segCurve[i],
-      params: Array.from(raw.params.subarray(start, end)),
+      curve,
+      params: canonicalArcParams(curve, Array.from(raw.params.subarray(start, end))),
     })
   }
   const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)

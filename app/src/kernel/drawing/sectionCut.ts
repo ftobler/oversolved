@@ -173,6 +173,12 @@ function direction2(axes: { x: Vec3; y: Vec3 }, direction: readonly number[]): [
   return [dot(direction, axes.x), dot(direction, axes.y)]
 }
 
+/** Whether a conic's axis points away from the viewer: the view's toViewer
+ *  direction is `x cross y` of the sheet axes. */
+function facesAway(axis: readonly number[], axes: { x: Vec3; y: Vec3 }): boolean {
+  return dot(axis, cross(axes.x, axes.y)) < 0
+}
+
 /** One edge's DVP 2D curve, or null when its kind has no closed form. */
 function projectEdge(
   ed: EdgeData,
@@ -186,6 +192,16 @@ function projectEdge(
       const centre = project(axes, ed.center)
       const x2 = direction2(axes, ed.x_axis)
       const base = Math.atan2(x2[1], x2[0])
+      // The 3D sweep runs counter-clockwise about `axis`. When the axis points
+      // away from the viewer the circle frame's y axis projects flipped, so a
+      // 3D angle t sits at `base - t` on the sheet; the pair is written in
+      // reverse to stay counter-clockwise (the DVP arc contract, dvpCodec.ts).
+      if (facesAway(ed.axis, axes)) {
+        return {
+          curve: 1,
+          params: [centre[0], centre[1], ed.radius, base - ed.angle_end, base - ed.angle_start],
+        }
+      }
       return {
         curve: 1,
         params: [centre[0], centre[1], ed.radius, base + ed.angle_start, base + ed.angle_end],
@@ -194,9 +210,18 @@ function projectEdge(
     case 'ellipse': {
       const centre = project(axes, ed.center)
       const x2 = direction2(axes, ed.x_axis)
+      const rotation = Math.atan2(x2[1], x2[0])
+      // Same flip as the circle: the eccentric parameter negates about the
+      // projected major axis when the ellipse's axis faces away.
+      if (facesAway(ed.axis, axes)) {
+        return {
+          curve: 2,
+          params: [centre[0], centre[1], ed.a, ed.b, rotation, -ed.angle_end, -ed.angle_start],
+        }
+      }
       return {
         curve: 2,
-        params: [centre[0], centre[1], ed.a, ed.b, Math.atan2(x2[1], x2[0]), ed.angle_start, ed.angle_end],
+        params: [centre[0], centre[1], ed.a, ed.b, rotation, ed.angle_start, ed.angle_end],
       }
     }
     case 'spline': {

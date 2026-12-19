@@ -60,7 +60,10 @@ export interface DvpSegment {
   sourceKind: 0 | 1
   // Index into `edges` or `faces`.
   source: number
-  // 0 line, 1 circle arc, 2 ellipse arc, 3 polyline.
+  // 0 line, 1 circle arc, 2 ellipse arc, 3 polyline. Circle and ellipse
+  // pieces run counter-clockwise from the first angle to the second (a1 >= a0,
+  // t1 >= t0); `canonicalArcParams` enforces it at the producer, and every
+  // reader (TS and Rust) assumes it.
   curve: number
   params: number[]
 }

@@ -18,6 +18,7 @@ import type { PartResult } from '../../../types/cad'
 import { sourceTableForBody, type BodySourceTable } from '../sourceTables'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
+import { canonicalArcParams } from '../canonicalArc'
 import { FOUR_VIEWS, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 
 const CORPUS = fileURLToPath(new URL('../../../wasm-kernel/regression-baseline.json', import.meta.url))
@@ -30,7 +31,10 @@ function pieceKey(cls: number, curve: number, params: ArrayLike<number>): string
 function rawKeys(raw: HlrRaw): Map<string, number[]> {
   const keys = new Map<string, number[]>()
   for (let i = 0; i < raw.segClass.length; i++) {
-    const key = pieceKey(raw.segClass[i], raw.segCurve[i], raw.params.subarray(raw.segParamStart[i], raw.segParamStart[i + 1]))
+    // The DVP stores every conic counter-clockwise, so a raw clockwise piece is
+    // keyed in that same canonical form to match its emitted copy.
+    const params = Array.from(raw.params.subarray(raw.segParamStart[i], raw.segParamStart[i + 1]))
+    const key = pieceKey(raw.segClass[i], raw.segCurve[i], canonicalArcParams(raw.segCurve[i], params))
     const rows = keys.get(key)
     if (rows === undefined) keys.set(key, [i])
     else rows.push(i)

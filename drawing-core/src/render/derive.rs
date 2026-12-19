@@ -1129,4 +1129,43 @@ mod tests {
         assert!(out.drops.is_empty());
         assert_eq!(out.drops.lost(), 0);
     }
+
+    #[test]
+    fn a_canonical_arc_piece_draws_its_authored_sweep() {
+        // The DVP arc contract (`Curve2d`): a piece runs counter-clockwise from
+        // its first angle to its second. A 270 degree piece must draw as 270
+        // degrees, never as the 90 degree complement a clockwise reading gives.
+        let start = 30f64.to_radians();
+        let end = 300f64.to_radians();
+        let segment = Segment {
+            class: 0x01,
+            source_kind: 0,
+            source: 0,
+            curve: Curve2d::Arc {
+                center: [0.0, 0.0],
+                radius: 5.0,
+                angle_start: start,
+                angle_end: end,
+            },
+        };
+        let out = geometry(
+            &placement(shown()),
+            Some(&projection(vec![segment], vec![edge()], Vec::new())),
+            false,
+        );
+        assert_eq!(out.primitives.len(), 1);
+        match &out.primitives[0] {
+            Primitive::Arc {
+                start_angle,
+                end_angle,
+                ccw,
+                ..
+            } => {
+                assert!(*ccw);
+                assert!((start_angle - start).abs() < 1e-12);
+                assert!((end_angle - start_angle - (end - start)).abs() < 1e-12);
+            }
+            other => panic!("expected an arc, got {other:?}"),
+        }
+    }
 }
