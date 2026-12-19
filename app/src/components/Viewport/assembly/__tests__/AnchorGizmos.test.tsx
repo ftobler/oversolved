@@ -1,8 +1,8 @@
 // Each assembly anchor is one small shaded checker ball, drawn as a single
-// sphere mesh oriented by the anchor display frame, with colour-only aimed and
-// hovered states on its light octants. These tests pin the shape, the frame
-// quaternion, the octant alternation rule and the size relation between the
-// drawn ball and its click radius.
+// sphere mesh oriented by the anchor display frame, with a colour-only aimed
+// state and a white-on-accent flat hover state. These tests pin the shape, the
+// frame quaternion, the octant alternation rule, the state tones and the size
+// relation between the drawn ball and its click radius.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
 import * as THREE from 'three'
@@ -16,8 +16,8 @@ import AnchorGizmos, {
   anchorBallQuaternion, octantSign,
 } from '@/components/Viewport/assembly/AnchorGizmos'
 import {
-  COLOR_ANCHOR_DARK, COLOR_ANCHOR_LIGHT, COLOR_HOVER, COLOR_SELECTED_EDITING,
-  RENDER_ORDER_HIGHLIGHT,
+  COLOR_ANCHOR_DARK, COLOR_ANCHOR_HOVER_ACCENT, COLOR_ANCHOR_LIGHT, COLOR_HOVER,
+  COLOR_SELECTED_EDITING, RENDER_ORDER_HIGHLIGHT,
 } from '@/components/Geometry3D/constants'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import {
@@ -128,6 +128,7 @@ describe('AnchorGizmos state colours', () => {
     const material = materialOf(container)
     expect(colorProp(material, 'uDark').equals(new THREE.Color(COLOR_ANCHOR_DARK))).toBe(true)
     expect(colorProp(material, 'uLight').equals(new THREE.Color(COLOR_ANCHOR_LIGHT))).toBe(true)
+    expect(material.uniforms.uFlat.value).toBe(0)
   })
 
   it('turns the light octants to the selection colour when aimed and leaves dark unchanged', () => {
@@ -135,18 +136,20 @@ describe('AnchorGizmos state colours', () => {
     const material = materialOf(container)
     expect(colorProp(material, 'uLight').equals(new THREE.Color(COLOR_SELECTED_EDITING))).toBe(true)
     expect(colorProp(material, 'uDark').equals(new THREE.Color(COLOR_ANCHOR_DARK))).toBe(true)
+    expect(material.uniforms.uFlat.value).toBe(0)
   })
 
-  it('turns the light octants to COLOR_HOVER when hovered and leaves dark unchanged', () => {
+  it('turns the hovered ball white on the hover accent and flat', () => {
     const { container } = render(
       <AnchorGizmos gizmos={[gizmo()]} hoveredKey="p1|a1" />,
     )
     const material = materialOf(container)
     expect(colorProp(material, 'uLight').equals(new THREE.Color(COLOR_HOVER))).toBe(true)
-    expect(colorProp(material, 'uDark').equals(new THREE.Color(COLOR_ANCHOR_DARK))).toBe(true)
+    expect(colorProp(material, 'uDark').equals(new THREE.Color(COLOR_ANCHOR_HOVER_ACCENT))).toBe(true)
+    expect(material.uniforms.uFlat.value).toBe(1)
   })
 
-  it('lets aimed win over hovered while keeping dark unchanged', () => {
+  it('lets aimed win over hovered while keeping its dark tone and shading', () => {
     const { container } = render(
       <AnchorGizmos gizmos={[gizmo({ aimed: true })]} hoveredKey="p1|a1" />,
     )
@@ -155,6 +158,7 @@ describe('AnchorGizmos state colours', () => {
     expect(light.equals(new THREE.Color(COLOR_SELECTED_EDITING))).toBe(true)
     expect(light.equals(new THREE.Color(COLOR_HOVER))).toBe(false)
     expect(colorProp(material, 'uDark').equals(new THREE.Color(COLOR_ANCHOR_DARK))).toBe(true)
+    expect(material.uniforms.uFlat.value).toBe(0)
   })
 })
 

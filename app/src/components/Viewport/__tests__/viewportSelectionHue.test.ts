@@ -12,10 +12,10 @@ import { join } from 'node:path'
 import { act, renderHook } from '@testing-library/react'
 import * as THREE from 'three'
 import {
-  COLOR_CONSTRAINT_HOVER, COLOR_ERROR, COLOR_HINT, COLOR_HOVER, COLOR_MATE_REF_B,
-  COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED, COLOR_PREVIEW_EDGE, COLOR_SELECTED,
-  COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH, HINT_COLOR_MIN_DISTANCE,
-  REMOVED_COLOR_MIN_DISTANCE, selectionColor,
+  COLOR_ANCHOR_HOVER_ACCENT, COLOR_CONSTRAINT_HOVER, COLOR_ERROR, COLOR_HINT,
+  COLOR_HOVER, COLOR_MATE_REF_B, COLOR_PART_EDGE_SEL, COLOR_PART_REMOVED,
+  COLOR_PREVIEW_EDGE, COLOR_SELECTED, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH,
+  HINT_COLOR_MIN_DISTANCE, REMOVED_COLOR_MIN_DISTANCE, selectionColor,
 } from '@/components/Geometry3D/constants'
 import { PART_COLOR_PALETTE } from '@/utils/core/partColors'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
@@ -62,6 +62,11 @@ describe('selection colour roles', () => {
     // The user's ask: a selected sketch line is the same violet as the preview
     // outline, so the sketch reads as one family and the token stays one value.
     expect(COLOR_SELECTED_SKETCH).toBe(COLOR_PREVIEW_EDGE)
+  })
+
+  it('keeps the anchor hover accent apart from selection and mate reference B', () => {
+    expect(COLOR_ANCHOR_HOVER_ACCENT).not.toBe(COLOR_SELECTED)
+    expect(COLOR_ANCHOR_HOVER_ACCENT).not.toBe(COLOR_MATE_REF_B)
   })
 
   it('mirrors the tokens the panels draw the same roles with', () => {

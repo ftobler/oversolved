@@ -125,6 +125,9 @@ export const RENDER_ORDER_HIGHLIGHT = 999
 // fills between the bodies and the highlights, manipulators draw over the
 // highlight they sit inside, and their held-handle emphasis sits one above.
 export const RENDER_ORDER_SECTION_CAP = 150
+// The latched anchor ball draws one band above the resting orbs it overlaps
+// at a corner, while staying below the manipulators beside it.
+export const RENDER_ORDER_ANCHOR_HOVER = 999.5
 export const RENDER_ORDER_GIZMO = 1000
 export const RENDER_ORDER_GIZMO_EMPHASIS = 1001
 // The collision/ID debug pass is the last word, above every overlay.

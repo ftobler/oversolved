@@ -65,6 +65,7 @@ export {
   RENDER_ORDER_DEFAULT,
   RENDER_ORDER_EDITING,
   RENDER_ORDER_HIGHLIGHT,
+  RENDER_ORDER_ANCHOR_HOVER,
   RENDER_ORDER_SKETCH_FILL,
   RENDER_ORDER_SECTION_CAP,
   RENDER_ORDER_GIZMO,
@@ -76,9 +77,12 @@ export {
 // ─── anchor ball tones ───
 // The assembly anchor ball is a small checkered sphere (user, 2026-12-15), not
 // an RGB triad. Its eight octants alternate these two tones in the shader,
-// which takes them as uniforms; no shader source hard-codes a hex.
+// which takes them as uniforms; no shader source hard-codes a hex. The latched
+// orb under the cursor swaps its dark octants for the hover accent and draws
+// unshaded, so its hover pop is its own token, never the selection colour.
 export const COLOR_ANCHOR_DARK = '#2a2a2a'
 export const COLOR_ANCHOR_LIGHT = '#d8d8d8'
+export const COLOR_ANCHOR_HOVER_ACCENT = '#ff7a1a'
 
 // ─── highlight precedence ───
 // The one question every highlight painter asks: which of the live states claims
