@@ -156,15 +156,21 @@ describe('remapping references in document text', () => {
 
     const assemblySource = (await store.readEntry(copy, assembly.id)).text ?? ''
     expect(refsOfText(assemblySource)).toEqual({ documents: [plate.id], files: [] })
-    expect(assemblySource).not.toContain('part-1')
+    const assemblyLines = assemblySource.split('\n').map(line => line.trim())
+    expect(assemblyLines).toContain(`doc_id: ${plate.id}`)
+    expect(assemblyLines).not.toContain('doc_id: part-1')
 
     const drawingSource = (await store.readEntry(copy, drawing.id)).text ?? ''
     expect(refsOfText(drawingSource)).toEqual({ documents: [plate.id], files: [] })
-    expect(drawingSource).not.toContain('part-1')
+    const drawingLines = drawingSource.split('\n').map(line => line.trim())
+    expect(drawingLines).toContain(`doc_id: ${plate.id}`)
+    expect(drawingLines).not.toContain('doc_id: part-1')
 
     const stepSource = (await store.readEntry(copy, stepPart.id)).text ?? ''
     expect(refsOfText(stepSource)).toEqual({ documents: [], files: [stepFile.id] })
-    expect(stepSource).not.toContain('step-file')
+    const stepLines = stepSource.split('\n').map(line => line.trim())
+    expect(stepLines).toContain(`file_id: ${stepFile.id}`)
+    expect(stepLines).not.toContain('file_id: step-file')
 
     expect((await store.open(copy)).tree.manifest.references).toEqual({
       [assembly.id]: [plate.id],

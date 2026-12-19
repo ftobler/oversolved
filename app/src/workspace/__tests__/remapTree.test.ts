@@ -76,11 +76,15 @@ describe('remapTree', () => {
 
     const assembly = tree.contents.get(mappedC)?.text ?? ''
     expect(refsInSpec(specOf(assembly))).toEqual({ documents: [mappedA], files: [] })
-    expect(assembly).not.toContain('doc_id: a')
+    const assemblyLines = assembly.split('\n').map(line => line.trim())
+    expect(assemblyLines).toContain(`doc_id: ${mappedA}`)
+    expect(assemblyLines).not.toContain('doc_id: a')
 
     const stepPart = tree.contents.get(mappedD)?.text ?? ''
     expect(refsInSpec(specOf(stepPart))).toEqual({ documents: [], files: [mappedB] })
-    expect(stepPart).not.toContain('file_id: b')
+    const stepLines = stepPart.split('\n').map(line => line.trim())
+    expect(stepLines).toContain(`file_id: ${mappedB}`)
+    expect(stepLines).not.toContain('file_id: b')
   })
 
   it('merges extraEdges before remapping so both endpoints resolve', () => {
