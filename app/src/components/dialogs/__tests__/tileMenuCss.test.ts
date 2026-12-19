@@ -60,6 +60,8 @@ describe('tile menu CSS', () => {
     expect(declaration('.tile-menu', 'gap')).toBe('2px')
     expect(declaration('.tile-menu-tile', 'width')).toBe('40px')
     expect(declaration('.tile-menu-tile', 'height')).toBe('40px')
+    expect(declaration('.tile-menu-empty', 'width')).toBe('40px')
+    expect(declaration('.tile-menu-empty', 'height')).toBe('40px')
     expect(declaration('.tile-menu-tile .icon', 'width')).toBe('20px')
     expect(declaration('.tile-menu-tile .icon', 'height')).toBe('20px')
   })

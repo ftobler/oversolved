@@ -363,7 +363,7 @@ export function AssemblyTree({
   // delete from another surface); nothing is drawn then. The visibility command
   // resolves from the row-selection set, so a range's menu writes the range and
   // a menu on a row outside it writes that row alone.
-  const menuItems = menu
+  const menuRows = menu
     ? assemblyMenuItems(menu.subject, {
         instances, mates, status, flatAvailable, flatInstances,
         selectedHandles: [...selectedParts],
@@ -867,9 +867,9 @@ export function AssemblyTree({
         </ul>
       </div>
 
-      {menu && menuItems && (
+      {menu && menuRows && (
         <TileMenu
-          items={menuItems}
+          rows={menuRows}
           position={menu.position}
           onClose={() => setMenu(null)}
         />

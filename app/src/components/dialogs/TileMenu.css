@@ -2,7 +2,8 @@
    menu in the app, the context menus, the row ⋮ menus and the workspace
    import menu. A frosted small surface holding a grid of 40px icon tiles,
    7px tile corners in 5px padding so the corners nest in the 12px menu
-   radius. TileMenu.tsx sets --tile-columns (four, or fewer for a short menu). */
+   radius. TileMenu.tsx sets --tile-columns (four for a flat list, fewer for a
+   short menu, or the longest row of an explicit rows layout). */
 .tile-menu {
   position: fixed;
   z-index: 9999;
@@ -50,6 +51,13 @@
 
 .tile-menu-tile--danger:not(:disabled) {
   color: var(--error-text);
+}
+
+/* A padded grid slot holds a tile's footprint so rows stay aligned, with no
+   hover fill, label or focus. */
+.tile-menu-empty {
+  width: 40px;
+  height: 40px;
 }
 
 .tile-menu-tile .icon {
