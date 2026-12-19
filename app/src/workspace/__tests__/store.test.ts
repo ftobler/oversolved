@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { parse as parseYaml } from 'yaml'
-import { IdbWorkspaceStore } from '../store'
+import { IdbWorkspaceStore, edgesMatchText } from '../store'
 import { refsInSpec } from '../docRefs'
 import { IdbCarrier, readWorkspaceMeta } from '../idbCarrier'
 import { deserializeTree, serializeTree } from '../serializer'
@@ -126,6 +126,7 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
     const cloneId = await store.cloneEntry(workspace, workspace)
     expect(cloneId).not.toBe(workspace)
     expect(await carrier.referencesOf(cloneId)).toEqual([file.id])
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 
   // A clone reads its source, so an invalid document is refused by field here
@@ -158,6 +159,7 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
     })).resolves.toBeUndefined()
 
     expect(await new IdbCarrier(workspace).referencesMap()).toEqual({})
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 
   it('writes a document whose body does not parse without adopting edges', async () => {
@@ -179,6 +181,7 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
       id: workspace, kind: 'document', name: 'Broken', docKind: 'part', text: '- a\n- b\n',
     })
     expect(await new IdbCarrier(workspace).referencesMap()).toEqual({})
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 
   it('duplicate copies the workspace under fresh ids and remaps text and edges', async () => {
@@ -203,6 +206,7 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
       documents: [], files: [copyFile.id],
     })
     expect(await new IdbCarrier(copy).referencesOf(copyDoc.id)).toEqual([copyFile.id])
+    expect(await edgesMatchText(copy, store)).toBe(true)
   })
 
   // duplicate's id remap has to carry the trash through the same map as the

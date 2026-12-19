@@ -34,7 +34,7 @@ import { pathFor } from './paths'
 import { resolveCoverEntry } from './cover'
 import { serializeTree } from './serializer'
 import { remapTree } from './import'
-import { refsInSpec } from './docRefs'
+import { parseDocumentSpec, refsInSpec, type DocumentSpec } from './docRefs'
 import { EntryMoveRefusedError, EntryReferencedError, type EntryReferrer } from './errors'
 import { planEntryMove, sameMovePlan, type EntryMovePlan, type EntryMovePlanResult, type EntryMoveReport, type EntryMoveReportRow } from './entryMove'
 import { canonicalizeReferences } from './refs'
@@ -42,7 +42,6 @@ import { hashRecord } from './contentHash'
 import { randomUuid } from '@/utils/randomUuid'
 import { docLoadErrorMessage, loadDocText } from '@/persistence/docSchema'
 import { getFileRegistry } from '@/persistence/fileRegistry'
-import { fileIdsInSpec } from '@/persistence/fileRegistry/resolve'
 import { getPreviewStore } from '@/persistence/previewStore'
 import { copyPreview, copyWorkspacePreviews } from '@/persistence/previewStore/capture'
 import { bumpWorkspaceStoreRevision } from './storeEvents'
@@ -318,7 +317,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     // not move an entry.
     if (metas.length === 1 && metas[0].kind === 'document') {
       const current = await carrier.read(metas[0].id)
-      await carrier.write({ ...current, name })
+      await this.writeRecord(workspace, { ...current, name })
     }
     await writeWorkspaceMeta({ ...meta, name, updatedAt: Date.now() })
     // A rename is the one write that changes a name, so overwrite the crumb's
@@ -485,14 +484,15 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   }
 
   async renameEntry(workspace: string, entry: string, name: string): Promise<void> {
-    const carrier = this.carrier(workspace)
-    const current = await carrier.read(entry)
-    await carrier.write({ ...current, name })
+    const current = await this.readEntry(workspace, entry)
+    await this.writeRecord(workspace, { ...current, name })
     bumpWorkspaceStoreRevision()
   }
 
   // Clone carries the source's outgoing reference edges, which are uuid to uuid
   // and do not need remapping: the cloned part still names the same STEP file.
+  // The edges are derived from the clone's own text, so a stale source edge set
+  // does not travel into the copy.
   async cloneEntry(workspace: string, entry: string, name?: string): Promise<string> {
     const carrier = this.carrier(workspace)
     // A clone reads its source document, so it crosses the same boundary as an
@@ -513,9 +513,10 @@ export class IdbWorkspaceStore implements WorkspaceStore {
         if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
       }
     }
-    const references = await carrier.referencesOf(entry)
     const cloneId = await carrier.clone(entry, name)
-    for (const to of references) await carrier.addReference(cloneId, to)
+    const clone = await carrier.read(cloneId)
+    const references = await this.adoptFiles(workspace, clone)
+    if (references !== null) await carrier.writeWithReferences(clone, references)
     // The clone row sits beside its source, so it should look like it.
     await copyPreview(workspace, entry, workspace, cloneId)
     bumpWorkspaceStoreRevision()
@@ -672,31 +673,38 @@ export class IdbWorkspaceStore implements WorkspaceStore {
     return carrier
   }
 
-  // Membership write-through and the edge set the document's text implies. Any
-  // file id REF_FIELDS finds on an import_step feature is copied from C1's flat
-  // registry into the workspace under the same id; every part_instance.doc_id
-  // and drawing base_view.source.doc_id is a document-to-document edge. The edges are returned rather
-  // than written, so the caller lands them in the same transaction as the text
-  // they describe; an edit or undo that removes a reference then removes the
-  // edge with the write that stored it. Deriving the assembly edges from the
-  // text rather than recording them at the mutation site is what keeps undo
-  // consistent for free. Null when the entry carries no document text, which is
-  // a plain record write with nothing to reconcile.
+  // Membership write-through and the edge set the document's text implies. One
+  // refsInSpec read is the only source: any file id REF_FIELDS finds on an
+  // import_step feature is copied from C1's flat registry into the workspace
+  // under the same id, and every document id it names (part_instance.doc_id,
+  // base_view.source.doc_id) is a document-to-document edge. The edges are
+  // returned rather than written, so the caller lands them in the same
+  // transaction as the text they describe; an edit or undo that removes a
+  // reference then removes the edge with the write that stored it. A text that
+  // does not parse contributes no edges, which clears stale ones on that write.
+  // Null when the entry carries no document text, which is a plain record write
+  // with nothing to reconcile.
   private async adoptFiles(workspace: string, entry: WorkspaceEntry): Promise<string[] | null> {
     if (entry.kind !== 'document' || entry.text === undefined) return null
-    let parsed: unknown
-    try {
-      parsed = parseYaml(entry.text)
-    } catch {
-      return null
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
-    const spec = parsed as DocumentSpec
+    const spec = parseDocumentSpec(entry.text)
     const carrier = this.carrier(workspace)
     const desired = new Set<string>()
-    for (const id of fileIdsInSpec(spec)) {
-      let present = await carrier.hasEntry(id)
-      if (!present) {
+    if (spec) {
+      const refs = refsInSpec(spec)
+      for (const id of refs.documents) desired.add(id)
+      for (const id of refs.files) {
+        if (await carrier.hasEntry(id)) {
+          // A file ref naming a document entry is malformed; do not record it
+          // as a file edge or shadow the document with an adopted file.
+          let existing: WorkspaceEntry | undefined
+          try {
+            existing = await carrier.readPayload(id)
+          } catch {
+            existing = undefined
+          }
+          if (existing?.kind === 'file') desired.add(id)
+          continue
+        }
         const file = await getFileRegistry().get(id)
         if (!file) continue  // the kernel owns the loud missing-reference error
         await carrier.add({
@@ -707,11 +715,9 @@ export class IdbWorkspaceStore implements WorkspaceStore {
           fileKind: file.kind,
           bytes: new Uint8Array(file.bytes),
         })
-        present = true
+        desired.add(id)
       }
-      if (present) desired.add(id)
     }
-    for (const id of partDocIdsInSpec(spec)) desired.add(id)
     return [...desired].sort()
   }
 
@@ -780,18 +786,35 @@ function drawingCloneProblem(name: string, text: string): string | null {
     : `Drawing "${name}" does not carry kind: drawing`
 }
 
-// A parsed document is untyped JSON at this edge; one alias keeps the loose
-// read in a single place.
-type DocumentSpec = Record<string, unknown>
-
-// Every document id a parsed document references, deduped. An assembly names a
-// part_instance.doc_id; a drawing names a base_view.source.doc_id. This is the
-// document-to-document half of the edge set, and it is read from the text so an
-// edit or undo moves the edges with the content. A dangling id is recorded
-// anyway: an edge is a legal format state (C3's mint branch), and the mutation
-// site owns the outward-link refusal.
-function partDocIdsInSpec(spec: DocumentSpec): string[] {
-  return refsInSpec(spec).documents
+// A dev/test consistency check: every live document's stored manifest edges
+// equal the references its own text names. File ids that name no workspace entry
+// are not edges (adoptFiles only adopts files it can resolve), while dangling
+// document ids are recorded because a document reference is an edge even before
+// its target lands.
+export async function edgesMatchText(
+  workspace: string,
+  store: WorkspaceStore = getWorkspaceStore(),
+): Promise<boolean> {
+  const tree = (await store.open(workspace)).tree
+  const trashed = new Set(tree.manifest.trash)
+  const fileIds = new Set(Object.entries(tree.manifest.entries)
+    .filter(([, row]) => row.kind === 'file')
+    .map(([id]) => id))
+  for (const [id, row] of Object.entries(tree.manifest.entries)) {
+    if (row.kind !== 'document' || trashed.has(id)) continue
+    const text = tree.contents.get(id)?.text ?? ''
+    const spec = parseDocumentSpec(text)
+    const refs = spec ? refsInSpec(spec) : { documents: [], files: [] }
+    const expected = [...new Set([
+      ...refs.documents,
+      ...refs.files.filter(ref => fileIds.has(ref)),
+    ])].sort()
+    const stored = tree.manifest.references[id] ?? []
+    if (stored.length !== expected.length || stored.some((ref, index) => ref !== expected[index])) {
+      return false
+    }
+  }
+  return true
 }
 
 // Fill in the file payloads an open tree left unloaded, so serializeTree can

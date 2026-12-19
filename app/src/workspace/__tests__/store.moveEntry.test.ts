@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { STORE_WORKSPACE_META } from '@/persistence/idb'
 import { getPreviewStore } from '@/persistence/previewStore'
-import { IdbWorkspaceStore } from '../store'
+import { IdbWorkspaceStore, edgesMatchText } from '../store'
 import { IdbCarrier } from '../idbCarrier'
 import { EntryMoveRefusedError } from '../errors'
 import { resetWorkspaceIdb } from './idbHarness'
@@ -61,6 +61,8 @@ describe('IdbWorkspaceStore.moveEntry', () => {
     // A hard removal: not listed, and not in the trash either.
     expect(await ids(store, from, true)).toEqual([from])
     expect(await new IdbCarrier(from).referencesOf('p')).toEqual([])
+    expect(await edgesMatchText(from, store)).toBe(true)
+    expect(await edgesMatchText(to, store)).toBe(true)
   })
 
   it('moves an assembly with its exclusive part, copies the shared one, and resolves in the target', async () => {
@@ -83,6 +85,8 @@ describe('IdbWorkspaceStore.moveEntry', () => {
       expect(opened.tree.manifest.entries[target]).toBeDefined()
     }
     expect(opened.tree.contents.get('frame')?.text).toBe(assemblyText('plate', 'stud'))
+    expect(await edgesMatchText(from, store)).toBe(true)
+    expect(await edgesMatchText(to, store)).toBe(true)
   })
 
   it('refuses a part an assembly uses, by name, and changes nothing', async () => {

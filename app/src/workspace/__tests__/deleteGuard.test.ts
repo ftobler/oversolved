@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { IdbWorkspaceStore } from '../store'
+import { IdbWorkspaceStore, edgesMatchText } from '../store'
 import { EntryReferencedError } from '../errors'
 import { resetWorkspaceIdb } from './idbHarness'
 
@@ -17,6 +17,7 @@ describe('entry delete guard', () => {
     await store.addEntry(workspace, {
       id: 'asm-1', kind: 'document', name: 'Gearbox', docKind: 'assembly', text: assemblyText(workspace),
     })
+    expect(await edgesMatchText(workspace, store)).toBe(true)
 
     let thrown: unknown
     try {
@@ -49,6 +50,8 @@ describe('entry delete guard', () => {
 
     // Trash the referrer first, then the part is no longer live-referenced.
     await store.removeEntry(workspace, 'asm-1')
+    expect(await edgesMatchText(workspace, store)).toBe(true)
     await expect(store.removeEntry(workspace, workspace)).resolves.toBeUndefined()
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 })

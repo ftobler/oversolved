@@ -75,6 +75,7 @@ describe('useAssemblySolve rebuild', () => {
     vi.clearAllMocks()
     installSession()
     h.listEntries.mockResolvedValue([PART_ENTRY])
+    h.readEntry.mockResolvedValue({ kind: 'document', name: 'P1', text: 'kind: part\nfeatures: []\n' })
     h.referenceEdges.mockResolvedValue({})
     h.solveAssemblyViaWorker.mockResolvedValue(okResponse)
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)

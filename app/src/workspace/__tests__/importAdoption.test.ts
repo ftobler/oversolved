@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import JSZip from 'jszip'
 import { parse as parseYaml } from 'yaml'
-import { refsInSpec } from '../docRefs'
-import { IdbWorkspaceStore } from '../store'
+import { parseDocumentSpec, refsInSpec } from '../docRefs'
+import { IdbWorkspaceStore, edgesMatchText } from '../store'
 import { IdbCarrier } from '../idbCarrier'
 import { buildZipBytes } from '../zipCarrier'
 import { serializeTree } from '../serializer'
-import { readZipBag, readBagTree, readDirectoryBag, importBag, extractReferenceIds, type ImportBag } from '../import'
+import { readZipBag, readBagTree, readDirectoryBag, importBag, type ImportBag } from '../import'
 import { addReference } from '../refs'
 import { TRASH_DIR } from '../paths'
 import { bytesOf, documentEntry, fileEntry, treeWith } from './fixtures'
@@ -27,6 +27,13 @@ function bag(path: string, bytes: Uint8Array | string): ImportBag {
   return {
     items: [{ path, bytes: typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes }],
   }
+}
+
+function flatReferenceIds(text: string): string[] {
+  const spec = parseDocumentSpec(text)
+  if (!spec) return []
+  const refs = refsInSpec(spec)
+  return [...new Set([...refs.documents, ...refs.files])].sort()
 }
 
 const ASSEMBLY = [
@@ -97,8 +104,9 @@ describe('adoption: manifest absent', () => {
     const part = entries.find(entry => entry.name === 'bracket')!
     // The id the synthesized part's text names must be the file entry that
     // landed, not a bag id the join re-minted away underneath it.
-    expect(extractReferenceIds((await store.readEntry(workspace, part.id)).text ?? '')).toEqual([file.id])
+    expect(flatReferenceIds((await store.readEntry(workspace, part.id)).text ?? '')).toEqual([file.id])
     expect(await new IdbCarrier(workspace).referencesOf(part.id)).toEqual([file.id])
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 
   it('an unrecognized kind adopts as a file under its mime, not a coerced part', async () => {
@@ -169,7 +177,8 @@ describe('adoption: manifest absent', () => {
   })
 
   it('reads no references out of unparseable text instead of throwing', () => {
-    expect(extractReferenceIds('[unparseable\n')).toEqual([])
+    expect(parseDocumentSpec('[unparseable\n')).toBeNull()
+    expect(flatReferenceIds('[unparseable\n')).toEqual([])
   })
 })
 
@@ -214,6 +223,7 @@ describe('adoption: manifest present', () => {
     expect(result.workspace).not.toBe('source-ws')
     const ids = (await store.listEntries(result.workspace)).map(entry => entry.id).sort()
     expect(ids).toEqual(['a', 'b'])
+    expect(await edgesMatchText(result.workspace, store)).toBe(true)
   })
 
   it('joining a live workspace re-mints every id and remaps the text and reference edges', async () => {
@@ -234,8 +244,9 @@ describe('adoption: manifest present', () => {
     expect(refsInSpec(parseYaml(text) as Record<string, unknown>)).toEqual({
       documents: [], files: [file.id],
     })
-    expect(extractReferenceIds(text)).toEqual([file.id])
+    expect(flatReferenceIds(text)).toEqual([file.id])
     expect(await new IdbCarrier(workspace).referencesOf(doc.id)).toEqual([file.id])
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 
   it('importing an archive into its origin yields two of everything, not a no-op', async () => {

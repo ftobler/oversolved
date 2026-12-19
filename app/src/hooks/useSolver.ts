@@ -18,7 +18,8 @@ import { solveViaWorker, cancelSolver } from '@/kernel/worker/solverClient'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { SUPERSEDED_ERROR } from '@/kernel/worker/solverProtocol'
 import { getFileRegistry } from '@/persistence/fileRegistry'
-import { fileIdsInSpec, resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
+import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
+import { refsInSpec } from '@/workspace/docRefs'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useDevSettingsStore } from '@/stores/devSettingsStore'
 import { isDevBuild } from '@/kernel/isDevBuild'
@@ -700,7 +701,7 @@ export function useSolver(
       // live worker already holds are skipped, so a drag burst reads each file
       // once per generation rather than per tick.
       const session = useWorkspaceSessionStore.getState().session
-      const fileIds = fileIdsMissingFromWorker(fileIdsInSpec(solvePayload))
+      const fileIds = fileIdsMissingFromWorker(refsInSpec(solvePayload).files)
       const files = fileIds.length ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds) : undefined
       if (isStale() || cancelledRef.current) return
       const local = await solveViaWorker(solvePayload, {

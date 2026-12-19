@@ -131,8 +131,11 @@ const RATCHETS: Ratchet[] = [
     // 363: builder validation (both the synchronous and stepped paths) shares
     // one helper and takes `BuildResponse['result']`/`BuildSpec` instead of
     // re-spelling loose records.
+    // 360: workspace/store.ts and workspace/import.ts reuse docRefs'
+    // `DocumentSpec` alias instead of each spelling their own loose record,
+    // and the deleted fileIdsInSpec signature no longer spells one.
     token: 'Record<string, unknown>',
-    baseline: 363,
+    baseline: 360,
   },
 ]
 

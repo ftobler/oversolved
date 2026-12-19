@@ -1,33 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fileIdsInParts, fileIdsInSpec, resolveFiles, resolveFilesSessionFirst } from '../resolve'
+import { fileIdsInParts, resolveFiles, resolveFilesSessionFirst } from '../resolve'
 import { MemoryFileRegistry } from '../memoryFileRegistry'
-
-describe('fileIdsInSpec', () => {
-  it('finds only import_step ids', () => {
-    const ids = fileIdsInSpec({ features: [
-      { id: 'a', kind: 'sketch' },
-      { id: 'b', kind: 'import_step', file_id: 'file-b' },
-      { id: 'c', kind: 'extrude' },
-    ] })
-    expect(ids).toEqual(['file-b'])
-  })
-
-  it('dedupes repeated references to the same file', () => {
-    const ids = fileIdsInSpec({ features: [
-      { id: 'b', kind: 'import_step', file_id: 'file-b' },
-      { id: 'c', kind: 'import_step', file_id: 'file-b' },
-    ] })
-    expect(ids).toEqual(['file-b'])
-  })
-
-  it('ignores an empty or absent file_id and a missing features array', () => {
-    expect(fileIdsInSpec({})).toEqual([])
-    expect(fileIdsInSpec({ features: [
-      { id: 'b', kind: 'import_step' },
-      { id: 'c', kind: 'import_step', file_id: '' },
-    ] })).toEqual([])
-  })
-})
+import { refsInSpec } from '@/workspace/docRefs'
 
 describe('fileIdsInParts', () => {
   it('unions and dedupes every part spec', () => {
@@ -36,6 +10,20 @@ describe('fileIdsInParts', () => {
       { spec: { features: [{ kind: 'import_step', file_id: 'f1' }, { kind: 'import_step', file_id: 'f2' }] }, transform: {} },
     ] as unknown as Parameters<typeof fileIdsInParts>[0]
     expect(new Set(fileIdsInParts(parts))).toEqual(new Set(['f1', 'f2']))
+  })
+
+  it('reads the same file ids as refsInSpec', () => {
+    const spec = {
+      features: [
+        { id: 'a', kind: 'sketch' },
+        { id: 'b', kind: 'import_step', file_id: 'file-b' },
+        { id: 'c', kind: 'import_step', file_id: 'file-b' },
+        { id: 'd', kind: 'import_step' },
+        { id: 'e', kind: 'import_step', file_id: '' },
+      ],
+    }
+    const parts = [{ spec, transform: {} }] as unknown as Parameters<typeof fileIdsInParts>[0]
+    expect(fileIdsInParts(parts)).toEqual(refsInSpec(spec).files)
   })
 })
 

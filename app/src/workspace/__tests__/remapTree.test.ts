@@ -112,6 +112,26 @@ describe('remapTree', () => {
     expect(mapped.manifest.references).toEqual({ [idMap.get('c')!]: [idMap.get('a')!] })
   })
 
+  it('derives the edges from the text when ids are kept and drops stale manifest edges', () => {
+    const tree = treeWith([
+      documentEntry('a', 'A', { text: 'kind: part\n' }),
+      documentEntry('c', 'C', { docKind: 'assembly', text: assemblyRefText('a') }),
+    ], 'ws')
+    addReference(tree, 'c', 'b')  // stale: b is not in the tree and not in the text
+    addReference(tree, 'a', 'c')  // stale: a's text names nothing
+    const { tree: mapped } = remapTree(tree, { workspace: 'ws2', mintIds: false })
+    expect(mapped.manifest.references).toEqual({ c: ['a'] })
+  })
+
+  it('omits a dangling file target from the edges but keeps a dangling document target', () => {
+    const tree = treeWith([
+      documentEntry('d', 'D', { docKind: 'part', text: stepRefText('no-such-file') }),
+      documentEntry('a', 'A', { docKind: 'assembly', text: assemblyRefText('outside-doc') }),
+    ], 'ws')
+    const { tree: mapped, idMap } = remapTree(tree, { workspace: 'ws2', mintIds: true })
+    expect(mapped.manifest.references).toEqual({ [idMap.get('a')!]: ['outside-doc'] })
+  })
+
   it('copies a document with no references byte-identically', () => {
     const text = 'kind: part\n# odd   spacing\nscale: [1, 1]\n'
     const tree = treeWith([documentEntry('a', 'A', { text })], 'ws')

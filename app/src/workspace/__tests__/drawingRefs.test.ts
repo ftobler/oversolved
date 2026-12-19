@@ -1,8 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { IdbWorkspaceStore } from '../store'
+import { IdbWorkspaceStore, edgesMatchText } from '../store'
 import { IdbCarrier } from '../idbCarrier'
 import { EntryReferencedError } from '../errors'
-import { extractReferenceIds } from '../import'
+import { parseDocumentSpec, refsInSpec } from '../docRefs'
 import { resetWorkspaceIdb } from './idbHarness'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { installDrawingWasm } from '@/drawing/engine'
@@ -51,8 +51,11 @@ describe('drawing reference edges', () => {
     resetWorkspaceIdb()
   })
 
-  it('reads a drawing base view source as a loose-import reference', () => {
-    expect(extractReferenceIds(drawingText('part-1'))).toEqual(['part-1'])
+  it('reads a drawing base view source as a reference', () => {
+    const spec = parseDocumentSpec(drawingText('part-1'))
+    expect(spec).not.toBeNull()
+    const refs = refsInSpec(spec ?? {})
+    expect([...new Set([...refs.documents, ...refs.files])].sort()).toEqual(['part-1'])
   })
 
   it('records a base view source as an outgoing edge and drops it with the text', async () => {
@@ -63,12 +66,14 @@ describe('drawing reference edges', () => {
       id: 'dwg-1', kind: 'document', name: 'Sheet', docKind: 'drawing', text: drawingText(workspace),
     })
     expect(await carrier.referencesOf('dwg-1')).toEqual([workspace])
+    expect(await edgesMatchText(workspace, store)).toBe(true)
 
     await store.writeEntry(workspace, {
       id: 'dwg-1', kind: 'document', name: 'Sheet', docKind: 'drawing',
       text: drawingText(workspace).replace(/ {2}- id: v1[\s\S]*$/, ''),
     })
     expect(await carrier.referencesOf('dwg-1')).toEqual([])
+    expect(await edgesMatchText(workspace, store)).toBe(true)
   })
 
   it('refuses to delete a part a live drawing references and names the drawing', async () => {

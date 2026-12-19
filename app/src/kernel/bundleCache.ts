@@ -5,9 +5,9 @@
 //
 // The key is a content hash, not a revision (A11): a revision cannot express
 // "the content is back to a state that was already built", which is exactly the
-// undo case this re-key exists to win. The hash folds in the content hashes of
-// the part document's one-level file dependencies, so replacing a referenced
-// STEP's bytes also invalidates.
+// undo case this re-key exists to win. The key is the recursive text-derived
+// closureKey (workspace/docRefs.ts), so replacing a referenced STEP's bytes or
+// editing a document reachable through the reference DAG also invalidates.
 //
 // Anchor ids are deterministic from an element's stable geom_hash
 // (anchorIdFor, partBundle.ts), so a cold rebuild mints the same ids and mate
