@@ -1437,6 +1437,72 @@ describe('the placement transaction', () => {
   })
 })
 
+// A label edit's value dialog writes every valid draft live. The gesture it
+// opens adopts the existing row, so the burst is one entry or none.
+describe('the adopting placement (label edit)', () => {
+  const dimensionedDoc = () => makeDoc(makeSketch('sk1', {
+    entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
+    initial: { l1: [0, 0, 18, 0], l2: [0, 1, 10, 1] },
+    constraints: [
+      { id: 'c1', kind: 'length', target: '$l1', value: 18 },
+      { id: 'c2', kind: 'length', target: '$l2', value: 10 },
+    ],
+  }))
+
+  const setValue = (value: number, constraintId = 'c1'): Mutation => ({
+    type: 'set_constraint_value', featureId: 'sk1', constraintId, value,
+  })
+
+  const valueOf = (doc: PartDoc | null, id: string) =>
+    ((doc?.features?.find(f => f.id === 'sk1') as { constraints?: { id: string; value?: number }[] })
+      .constraints ?? []).find(c => c.id === id)?.value
+
+  const openId = (session: DocSession): string => session.transactions()[0].id
+
+  it('banks three live writes as one entry labelled like the value set', () => {
+    const h = makeSession(dimensionedDoc())
+    h.session.begin('placement', { adopt: ['c1'] })
+    for (const value of [1, 14, 12]) h.session.execute(setValue(value))
+    expect(h.session.historyEntries().undo).toHaveLength(0)
+    expect(valueOf(h.doc.current, 'c1')).toBe(12)
+
+    h.session.commit(openId(h.session))
+    expect(h.session.historyEntries().undo.map(e => e.label)).toEqual(['set c1 value in sk1'])
+    expect(h.session.undo()).toBe(true)
+    expect(valueOf(h.doc.current, 'c1')).toBe(18)
+  })
+
+  it('cancels back to the opening document with no entry', () => {
+    const h = makeSession(dimensionedDoc())
+    const baseline = structuredClone(h.doc.current)
+    h.session.begin('placement', { adopt: ['c1'] })
+    h.session.execute(setValue(14))
+    h.session.cancel(openId(h.session))
+    expect(h.session.historyEntries().undo).toHaveLength(0)
+    expect(h.doc.current).toEqual(baseline)
+  })
+
+  it('pushes nothing when the draft is typed away and back', () => {
+    const h = makeSession(dimensionedDoc())
+    h.session.begin('placement', { adopt: ['c1'] })
+    h.session.execute(setValue(14))
+    h.session.execute(setValue(18))
+    h.session.commit(openId(h.session))
+    expect(h.session.historyEntries().undo).toHaveLength(0)
+    expect(h.session.transactions()).toEqual([])
+  })
+
+  it('a write on another constraint commits the gesture first', () => {
+    const h = makeSession(dimensionedDoc())
+    h.session.begin('placement', { adopt: ['c1'] })
+    h.session.execute(setValue(14))
+    h.session.execute(setValue(20, 'c2'))
+    expect(h.session.historyEntries().undo.map(e => e.label))
+      .toEqual(['set c1 value in sk1', 'set c2 value in sk1'])
+    expect(h.session.transactions()).toEqual([])
+  })
+})
+
 describe('add_three_point_arc reply', () => {
   const arcSketchDoc = () => makeDoc(makeSketch('sk1', { entities: [], initial: {} }))
 

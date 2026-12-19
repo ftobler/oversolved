@@ -1870,6 +1870,39 @@ mod tests {
     }
 
     #[test]
+    fn successive_rescaling_writes_compose_like_one_write() {
+        // The live value box writes every valid keystroke: typing "14" over
+        // 31.7 writes 1 then 14, and the sketch must land where one write of
+        // 14 puts it. The factors compose exactly; the coordinates only up to
+        // the stored 1e-6 rounding of the intermediate sketch, magnified by the
+        // second factor (here 14), so the bound is that and not float noise.
+        let write = |doc: &mut Value, value: f64| {
+            set_constraint_value(
+                doc,
+                "Sketch1",
+                "c9",
+                &ConstraintValue::Number(value),
+                Some([3.0, 2.0]),
+            )
+            .unwrap()
+        };
+        let mut live = rectangle_doc();
+        let first = write(&mut live, 1.0).expect("the first keystroke scales");
+        let second = write(&mut live, 14.0).expect("the second keystroke scales");
+        let mut once = rectangle_doc();
+        let single = write(&mut once, 14.0).expect("one write scales");
+        assert!((first * second - single).abs() < 1e-9);
+        for id in ["bottom", "right", "top", "left"] {
+            let composed = entity_params(&live, id);
+            let direct = entity_params(&once, id);
+            for (a, b) in composed.iter().zip(&direct) {
+                assert!((a - b).abs() < 1e-5, "{id}: {composed:?} vs {direct:?}");
+            }
+        }
+        assert_eq!(constraint(&live, "c9")["value"], 14);
+    }
+
+    #[test]
     fn driven_flips_and_refuses_a_geometric_kind() {
         let mut doc = doc_with(
             json!([

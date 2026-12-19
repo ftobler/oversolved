@@ -266,6 +266,19 @@ impl Mutation<PartDocument> for PartMutation {
                         gesture.constraint_ids.extend(created.iter().cloned());
                     }
                 }
+                // An adopted row (a label edit) has no insert to name the
+                // entry, so its latest write does, reading like the single
+                // write the dialog banked before it wrote live. A gesture that
+                // inserted its row keeps the insert's name.
+                PartMutation::SetConstraintValue { .. }
+                | PartMutation::SetConstraintSign { .. }
+                | PartMutation::SetConstraintDriven { .. } => {
+                    let inserted =
+                        matches!(gesture.mutation, Some(PartMutation::AddConstraint { .. }));
+                    if !inserted {
+                        gesture.mutation = Some(mutation.clone());
+                    }
+                }
                 _ => {}
             }
         }

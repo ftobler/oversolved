@@ -42,6 +42,12 @@ export interface DialogState {
   // Return an error message to reject the input (dialog stays open and shows
   // it); return null to accept. Omit to accept any input.
   validate?: (val: string) => string | null
+  // Live preview: runs on every keystroke and wheel notch that leaves a draft
+  // `validate` accepts, so the caller can write it and re-solve while the
+  // dialog is still open. A refused draft runs nothing and shows nothing; the
+  // last accepted one stays applied until the next, and the red border stays a
+  // confirm-time verdict. Omit for a confirm-only prompt.
+  onPreview?: (val: string) => void
   // Optional secondary action rendered as an extra button (e.g. "Flip side" on
   // a directional dimension). Runs its handler and closes the dialog; it does
   // not go through `validate`/`onConfirm`.
@@ -358,6 +364,10 @@ export interface SketchEditorState {
   // the sketch, arming a pick) read it together with the projection ids, since
   // a sketch-only placement has no projection to notice.
   pendingPlacementConstraintId: string | null
+  // True while that marker names a row a label edit adopted rather than one a
+  // placement inserted. A label is double-clicked under any tool, so only an
+  // inserting gesture is bound to the dimension tool.
+  pendingPlacementAdopted: boolean
   // Abandons the open placement: rewinds the transaction (its constraint and
   // every scratch projection go with no undo entries), drops the pick/commit
   // bookkeeping and closes the editor. Used when the gesture ends without a
@@ -365,6 +375,11 @@ export interface SketchEditorState {
   cancelPlacementGesture: () => void
   // Commits the open placement as one undo entry, then drops the bookkeeping.
   commitPlacementGesture: () => void
+  // Opens the gesture a dimension label's value dialog writes live into: banks
+  // any open placement first, then begins a placement that adopts the existing
+  // row, so the dialog's writes land as one entry on commit and rewind on
+  // cancel through the same funnels a fresh placement uses.
+  beginValueEditGesture: (constraintId: string) => void
   // Drops the placement bookkeeping without touching the doc. Used where the
   // doc is already being replaced (undo), so a compensating rewind is unwanted.
   clearPlacementState: () => void

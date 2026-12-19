@@ -264,6 +264,7 @@ fn a_suppressed_edit_folds_into_one_entry_on_commit() {
             BeginOptions {
                 suppressed: true,
                 baseline: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -291,6 +292,7 @@ fn a_suppressed_edit_cancel_rewinds() {
             BeginOptions {
                 suppressed: true,
                 baseline: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -339,6 +341,31 @@ fn transaction_refusals_use_the_session_codes() {
 }
 
 #[test]
+fn an_adopting_placement_never_joins_and_is_never_joined() {
+    // An adopted gesture is a label edit: it does not join an armed (empty)
+    // placement, and a plain begin after it does not join it either, since
+    // its adopted rows make it a finished gesture to bank.
+    let mut session = session();
+    let armed = session.begin(TransactionKind::Placement).unwrap();
+    let adopting = session
+        .begin_with(
+            TransactionKind::Placement,
+            BeginOptions {
+                adopt: vec!["c1".to_string()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_ne!(adopting, armed);
+    assert_eq!(session.transactions().len(), 1);
+    let plain = session.begin(TransactionKind::Placement).unwrap();
+    assert_ne!(plain, adopting);
+    assert_eq!(session.transactions().len(), 1);
+    // Neither gesture changed the document, so nothing banked.
+    assert!(session.undo_labels().is_empty());
+}
+
+#[test]
 fn begin_edit_resolves_an_open_preview_first() {
     let mut session = session();
     let preview = session.begin(TransactionKind::Preview).unwrap();
@@ -360,6 +387,7 @@ fn an_unchanged_suppressed_edit_survives_a_dead_undo() {
             BeginOptions {
                 suppressed: true,
                 baseline: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -378,6 +406,7 @@ fn undo_commits_a_changed_suppressed_edit_before_moving() {
             BeginOptions {
                 suppressed: true,
                 baseline: None,
+                ..Default::default()
             },
         )
         .unwrap();

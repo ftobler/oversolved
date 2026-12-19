@@ -193,6 +193,7 @@ impl AssemblyEngine {
                 doc_core::session::BeginOptions {
                     suppressed: true,
                     baseline: None,
+                    ..Default::default()
                 },
             ),
             other => {

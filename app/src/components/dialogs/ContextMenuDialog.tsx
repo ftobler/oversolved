@@ -32,15 +32,34 @@ export default function ContextMenuDialog() {
   const [error, setError] = useState<string | null>(null)
   const [seenDialog, setSeenDialog] = useState(dialog)
   const [toggleValue, setToggleValue] = useState(dialog?.toggle?.value ?? false)
+  // Counts dialog openings, so each new dialog remounts its uncontrolled box.
+  // Keying on the default text alone let a second label with the same number
+  // keep the first box's typed draft, which the live preview then wrote.
+  const [openCount, setOpenCount] = useState(0)
   // The dialog hangs from the label's point while it fits, and flips or pins to
   // the window margin when the wider glass row would push OK/Cancel off screen.
   const [pos, setPos] = useState<[number, number]>([0, 0])
 
-  // Hover wheel stepping on the dimension entry. The box is uncontrolled, so the
-  // wheel writes straight to the DOM value and leaves the confirm/Enter commit
-  // to own the mutation; no per-notch validation, matching the dialog's own
-  // confirm-time gate. The hook attaches to the existing `inputRef`.
   const readOnly = dialog?.readOnly === true || (dialog?.toggle !== undefined && toggleValue)
+
+  // The live preview of a draft: a caller with `onPreview` sees every draft its
+  // own `validate` accepts, as it is typed or stepped. A refused draft is
+  // silent (the border stays a confirm-time verdict) and leaves the last
+  // accepted preview applied. No debounce: the solve scheduler drops a
+  // superseded result, so a burst costs at most the running solve and the
+  // newest one.
+  const previewDraft = (text: string) => {
+    if (!dialog?.onPreview || readOnly) return
+    // A preview writes a mutation, so it stands down like confirm does when an
+    // edit exit has landed since this render.
+    if (useEditorState.getState().editingFeatureId !== (dialog.ownerFeatureId ?? null)) return
+    if ((dialog.validate?.(text) ?? null) !== null) return
+    dialog.onPreview(text)
+  }
+
+  // Hover wheel stepping on the dimension entry. The box is uncontrolled, so the
+  // wheel writes straight to the DOM value, then previews it like a keystroke.
+  // The hook attaches to the existing `inputRef`.
   const wheelRef = useWheelStep({
     readText: () => inputRef.current?.value ?? '',
     inputRef,
@@ -48,8 +67,10 @@ export default function ContextMenuDialog() {
     // not step a value the user cannot author anyway.
     enabled: !readOnly,
     onStep: (next) => {
-      if (inputRef.current) inputRef.current.value = String(next)
+      const text = String(next)
+      if (inputRef.current) inputRef.current.value = text
       if (error) setError(null)
+      previewDraft(text)
     },
   })
 
@@ -58,6 +79,7 @@ export default function ContextMenuDialog() {
   // its own anchor before the layout pass measures it.
   if (dialog !== seenDialog) {
     setSeenDialog(dialog)
+    setOpenCount(count => count + 1)
     setError(null)
     setToggleValue(dialog?.toggle?.value ?? false)
     if (dialog) setPos([dialog.position[0] + 12, dialog.position[1] + 8])
@@ -180,13 +202,16 @@ export default function ContextMenuDialog() {
       <span className="feature-field-label context-menu-label">{dialog.label}</span>
       <UnitBox quantity={dialog.quantity ?? 'none'} lengthUnit={lengthUnit} grow={false}>
         <input
-          key={dialog.defaultValue}
+          key={openCount}
           ref={wheelRef}
           type="text"
           inputMode="decimal"
           defaultValue={dialog.defaultValue ?? ''}
           onKeyDown={handleKeyDown}
-          onChange={() => { if (error) setError(null) }}
+          onChange={(e) => {
+            if (error) setError(null)
+            previewDraft(e.target.value)
+          }}
           className={error
             ? 'feature-field-input context-menu-input feature-field-input--error'
             : 'feature-field-input context-menu-input'}

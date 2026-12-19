@@ -80,9 +80,9 @@ export function useEditFeature({
   // runs, in the undo teardown's order: clearPlacementState first so the commit
   // cannot carry a half-open placement, then closeDialog. Never call the
   // dialog's onCancel here: a placement cancel issues its own mutation, which
-  // must not land after (or race) the session commit. The placed dimension
-  // keeps the value it was created with; only the typed-but-unconfirmed number
-  // is dropped.
+  // must not land after (or race) the session commit. The dialog writes every
+  // valid draft live into its gesture, so a sketch OK banks the last valid
+  // draft with that gesture and a sketch Cancel drops it with the session.
   const dropEditDialog = useCallback(() => {
     useSketchEditorStore.getState().clearPlacementState()
     useSketchUiStore.getState().closeDialog()

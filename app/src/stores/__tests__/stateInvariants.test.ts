@@ -744,6 +744,16 @@ describe('validateSketchEditorState', () => {
       const state = { ...defaultState(), ...withTool('dimension'), pendingPlacementConstraintId: 'c_len_1' }
       expect(() => validateSketchEditorState(state)).not.toThrow()
     })
+
+    it('passes when a label edit adopted the row under another tool', () => {
+      // A label is double-clicked under any tool; only an inserting placement
+      // belongs to the dimension tool.
+      const state = {
+        ...defaultState(), ...withTool('drag'),
+        pendingPlacementConstraintId: 'c_len_1', pendingPlacementAdopted: true,
+      }
+      expect(() => validateSketchEditorState(state)).not.toThrow()
+    })
   })
 
   describe('multiple violations', () => {

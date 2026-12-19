@@ -233,6 +233,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
   dimensionPicks: [],
   pendingBrepProjectionIds: [],
   pendingPlacementConstraintId: null,
+  pendingPlacementAdopted: false,
   dimensionCursorWorld: null,
   splitPreview: null,
   splitPending: null,
@@ -1208,16 +1209,18 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // prompt was measuring, so a prompt that survived would let Enter address a
     // constraint the doc no longer has. Closed without running its onCancel:
     // this action IS that cancel for the dimension dialog, and re-entering it
-    // from here would cancel the transaction twice. The other producers
-    // (apply_offset, the feature-handle value editor, a dim label's edit prompt)
-    // own no gesture state to unwind, so dropping the prompt whole is all they
-    // need. The port is optional by design: a headless abort with no dialog open
-    // is a no-op, not a fault.
+    // from here would cancel the transaction twice; a dim label's edit prompt
+    // owns an adopting gesture and is the same case. The other producers
+    // (apply_offset, the feature-handle value editor) own no gesture state to
+    // unwind, so dropping the prompt whole is all they need. The port is
+    // optional by design: a headless abort with no dialog open is a no-op, not
+    // a fault.
     sketchCallbacks.closeDialog?.()
     set({
       dimensionPicks: [],
       pendingBrepProjectionIds: [],
       pendingPlacementConstraintId: null,
+      pendingPlacementAdopted: false,
     })
   },
 
@@ -1228,7 +1231,22 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // store no longer names. The dialog shell's own confirm already closes it;
     // closeDialog is idempotent.
     sketchCallbacks.closeDialog?.()
-    set({ pendingBrepProjectionIds: [], pendingPlacementConstraintId: null })
+    set({ pendingBrepProjectionIds: [], pendingPlacementConstraintId: null, pendingPlacementAdopted: false })
+  },
+
+  beginValueEditGesture: (constraintId) => {
+    // A placement whose prompt is still up owns the one dialog slot: resolve it
+    // as accepted before the label edit takes that slot. The commit also
+    // closes its prompt.
+    if (get().pendingPlacementConstraintId !== null) get().commitPlacementGesture()
+    // The bare id is enough, as it is for an inserted row: the gesture lives
+    // inside the one open sketch and resolves before any other sketch can be
+    // edited, so no write naming the id elsewhere can reach it.
+    sketchCallbacks.beginPlacement?.({ adopt: [constraintId] })
+    // The marker is what every abandon funnel (a tool switch, leaving the
+    // sketch, arming a pick, undo) reads to resolve the gesture, so a label
+    // edit is torn down exactly like a fresh placement.
+    set({ pendingPlacementConstraintId: constraintId, pendingPlacementAdopted: true })
   },
 
   // Drops the placement bookkeeping without touching the doc: used where the
@@ -1237,6 +1255,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
   clearPlacementState: () => set({
     pendingBrepProjectionIds: [],
     pendingPlacementConstraintId: null,
+    pendingPlacementAdopted: false,
   }),
 
   setDimensionCursorWorld: (p) => set({ dimensionCursorWorld: p }),
@@ -1272,6 +1291,10 @@ export const editorState = createStore<EditorState>((set, get) => ({
       failLoud('[editorState] finalizeDimensionPlacement: no openDialog port registered, the value dialog cannot open (import stores/sketchEditorStore in the editor build)')
       return
     }
+    // A label edit still open is a finished edit of its own: bank it before
+    // anything below can abort this placement through cancelPlacementGesture,
+    // which would otherwise rewind the label's live writes with it.
+    if (get().pendingPlacementAdopted) get().commitPlacementGesture()
     const featureId = activeFeatureId
     let constraintKind = resolved.constraintKind
     // Canonicalise before the natural value, the sign and the placement all
@@ -1419,7 +1442,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       return
     }
     const effectiveCid = created !== null && !created.includes(cid) ? (created[0] ?? cid) : cid
-    set({ pendingPlacementConstraintId: effectiveCid })
+    set({ pendingPlacementConstraintId: effectiveCid, pendingPlacementAdopted: false })
 
     // A directional dimension's Flip side swaps the side the value pins, then
     // commits the placement: the prompt closes on the click, so the gesture
@@ -1640,6 +1663,7 @@ export const editorState = createStore<EditorState>((set, get) => ({
       extendPreview: null,
       pendingBrepProjectionIds: [],
       pendingPlacementConstraintId: null,
+      pendingPlacementAdopted: false,
       // Derived from the open document, so it belongs to the wipe for the same
       // reason the selection does: a remount or a fresh harness must not read
       // the previous document's entity kinds.

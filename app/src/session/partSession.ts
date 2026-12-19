@@ -140,7 +140,7 @@ export class PartSessionHandle {
     return { direction: raw.direction, entry: raw.entry, inSession: raw.in_session }
   }
 
-  begin(kind: 'preview' | 'edit' | 'placement', options: { baseline?: PartDoc; suppressed?: boolean } = {}): string {
+  begin(kind: 'preview' | 'edit' | 'placement', options: { baseline?: PartDoc; suppressed?: boolean; adopt?: string[] } = {}): string {
     const payload = JSON.stringify(options)
     return this.engine.begin(kind, payload === '{}' ? undefined : payload)
   }

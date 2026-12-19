@@ -84,6 +84,10 @@ describe('useEditFeature closes the value dialog on exit', () => {
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '25' } })
     expect(input).toHaveValue('25')
+    // The draft wrote live into the placement gesture as it was typed; what
+    // follows is about the exit, which must write nothing of its own.
+    expect(onMutation).toHaveBeenCalledWith(expect.objectContaining({ type: 'set_constraint_value', value: 25 }))
+    onMutation.mockClear()
     const ok = screen.getByRole('button', { name: 'OK' })
 
     let atCommit: {
