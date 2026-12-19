@@ -1,8 +1,9 @@
 // PURE LOGIC -- no React, no store, no three.js.
 //
-// The assembly editor's context menus, one builder per row kind. The tree's
-// tridot, a tree row's right-click and the viewport's right-click all ask these
-// builders, so the three surfaces show the same items and cannot drift.
+// The assembly editor's context menus, one layout builder per row kind. The
+// tree's tridot, a tree row's right-click and the viewport's right-click all
+// ask these builders, so the three surfaces show the same items and cannot
+// drift.
 //
 // A menu remembers its SUBJECT, not a prebuilt item list: the items are
 // re-resolved on every render, so a Fix toggled from another surface while a
@@ -113,43 +114,27 @@ export interface ChildMenuCallbacks {
 }
 
 /**
- * A part instance's menu: Rebind (failed rows only), Open, Duplicate,
- * Hide/Show, Show all parts, Fix/Unfix and Delete. `fixed` is the instance's
- * authored pin, not a mate, and the toggle word follows it. The visibility item
- * writes every resolved target in one step; the Show all slot rides the same
- * callback and is greyed rather than dropped when nothing is hidden.
+ * A part instance's menu as two rows: the view row (Open, Hide/Show, Show all
+ * parts, and Show flat/folded for a sheet part) over the change row (Duplicate,
+ * Fix/Unfix, Delete, with Rebind first for a failed part). `fixed` is the
+ * instance's authored pin, not a mate, and the toggle word follows it. The
+ * visibility item writes every resolved target in one step; the Show all slot
+ * rides the same callback and is greyed rather than dropped when nothing is
+ * hidden. Delete always ends the change row.
  */
-export function partMenuItems(
+export function partMenuRows(
   inst: PartInstance,
   ctx: PartMenuContext,
   callbacks: PartMenuCallbacks,
-): ContextMenuItem[] {
+): ContextMenuItem[][] {
   const visibility = ctx.visibility ?? { handles: [inst.handle], clickedVisible: ctx.visible }
   const count = visibility.handles.length
   const hidden = ctx.hiddenHandles ?? []
-  return [
-    // A failed part is the one row with a repair action of its own: it opens the
-    // shared picker directly, without asking the user to open an editor whose
-    // other fields cannot fix the reference.
-    ...(ctx.failed
-      ? [{
-          label: 'Rebind part',
-          icon: featurePartIcon,
-          onClick: () => {
-            if (callbacks.onRebindInstance) callbacks.onRebindInstance(inst.handle)
-            else callbacks.onEditInstance(inst.handle)
-          },
-        }]
-      : []),
+  const view: ContextMenuItem[] = [
     {
       label: 'Open in new tab',
       icon: featurePartIcon,
       onClick: () => callbacks.onOpenPartNewTab(inst.handle, inst.doc_id),
-    },
-    {
-      label: 'Duplicate',
-      icon: contextDuplicateIcon,
-      onClick: () => callbacks.onDuplicateInstance(inst.handle),
     },
     {
       label: `${visibility.clickedVisible ? 'Hide' : 'Show'}${count > 1 ? ` ${count} items` : ''}`,
@@ -174,6 +159,26 @@ export function partMenuItems(
           onClick: () => callbacks.onToggleFlat?.(inst.handle),
         }]
       : []),
+  ]
+  const change: ContextMenuItem[] = [
+    // A failed part is the one row with a repair action of its own: it opens the
+    // shared picker directly, without asking the user to open an editor whose
+    // other fields cannot fix the reference.
+    ...(ctx.failed
+      ? [{
+          label: 'Rebind part',
+          icon: featurePartIcon,
+          onClick: () => {
+            if (callbacks.onRebindInstance) callbacks.onRebindInstance(inst.handle)
+            else callbacks.onEditInstance(inst.handle)
+          },
+        }]
+      : []),
+    {
+      label: 'Duplicate',
+      icon: contextDuplicateIcon,
+      onClick: () => callbacks.onDuplicateInstance(inst.handle),
+    },
     {
       label: inst.fixed ? 'Unfix' : 'Fix',
       icon: constraintFixedIcon,
@@ -186,6 +191,7 @@ export function partMenuItems(
       onClick: () => callbacks.onDeleteInstance(inst.handle),
     },
   ]
+  return [view, change]
 }
 
 /** A mate row's menu. Mates have no viewport glyph, so this is tree-only. */
@@ -265,28 +271,29 @@ export function viewportMenuItems(
 }
 
 /**
- * The item list an open menu shows, or null when its subject no longer exists
- * (an undo or a delete removed it). Resolving here rather than storing the items
- * is what keeps a Fix/Unfix or a Hide/Show label honest behind an open menu.
+ * The rows an open menu shows, or null when its subject no longer exists (an
+ * undo or a delete removed it). Resolving here rather than storing the items is
+ * what keeps a Fix/Unfix or a Hide/Show label honest behind an open menu. Only
+ * the part menu owns a multi-row layout; the other boards are one row.
  */
 export function assemblyMenuItems(
   subject: AssemblyMenuSubject,
   data: AssemblyMenuData,
   callbacks: AssemblyMenuCallbacks,
-): ContextMenuItem[] | null {
-  if (subject.kind === 'viewport') return viewportMenuItems(data.instances, callbacks)
-  if (subject.kind === 'child') return childMenuItems(subject.topHandle, subject, callbacks)
+): ContextMenuItem[][] | null {
+  if (subject.kind === 'viewport') return [viewportMenuItems(data.instances, callbacks)]
+  if (subject.kind === 'child') return [childMenuItems(subject.topHandle, subject, callbacks)]
   if (subject.kind === 'mate') {
     const found = data.mates.find(({ id }) => id === subject.id)
     if (!found) return null
-    return mateMenuItems(
+    return [mateMenuItems(
       { id: found.id, name: found.mate.label || MATE_KIND_LABELS[found.mate.kind] },
       callbacks,
-    )
+    )]
   }
   const inst = data.instances.find(({ handle }) => handle === subject.handle)
   if (!inst) return null
-  return partMenuItems(inst, {
+  return partMenuRows(inst, {
     visible: inst.visible !== false,
     failed: partFailure(inst.handle, data.status ?? null).failed,
     flatAvailable: data.flatAvailable?.has(inst.handle) === true,

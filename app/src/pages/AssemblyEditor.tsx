@@ -993,7 +993,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // right-click inside a range writes the range and one outside it (the
   // viewport selects the part it names) writes that part alone. A null list
   // means the subject vanished while the menu was open.
-  const viewportMenuItems = useMemo(() => (contextMenu
+  const viewportMenuRows = useMemo(() => (contextMenu
     // The builders store these callbacks; they run from the menu's own click
     // handlers, never during this render. The doc refs they read are read on
     // that event path, which is what the rule cannot see through a value.
@@ -1318,9 +1318,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       />
       {/* One menu for the page-owned surfaces. The tree draws its own beside
           its rows; both resolve their items through the shared builders. */}
-      {contextMenu && viewportMenuItems && (
+      {contextMenu && viewportMenuRows && (
         <TileMenu
-          items={viewportMenuItems}
+          rows={viewportMenuRows}
           position={contextMenu.position}
           onClose={closeContextMenu}
         />

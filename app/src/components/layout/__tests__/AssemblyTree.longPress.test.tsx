@@ -138,7 +138,7 @@ describe('AssemblyTree long press', () => {
     expect(row).toHaveClass('dragging')
     fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
 
-    expect(openLabels()).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Show all parts', 'Fix', 'Delete'])
+    expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
     expect(onSelectPart).toHaveBeenCalledWith('p1')
   })
 
@@ -281,6 +281,6 @@ describe('AssemblyTree long press', () => {
     expect(row).not.toHaveClass('dragging')
     fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
 
-    expect(openLabels()).toEqual(['Open in new tab', 'Duplicate', 'Hide', 'Show all parts', 'Fix', 'Delete'])
+    expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
   })
 })
