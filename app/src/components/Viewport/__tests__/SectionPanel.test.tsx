@@ -295,3 +295,18 @@ describe('SectionPanel reverse', () => {
     expect(useSectionStore.getState().flipped).toBe(false)
   })
 })
+
+describe('SectionPanel plane track', () => {
+  it('puts one shared sliding thumb first on the plane track, hidden from assistive tech', () => {
+    useSectionStore.setState({ enabled: true })
+    render(<SectionPanel />)
+
+    const track = screen.getByRole('group', { name: 'Section plane' })
+    expect(track).toHaveClass('segment-track')
+    const thumbs = [...track.children].filter(child => child.classList.contains('segment-thumb'))
+    expect(thumbs).toHaveLength(1)
+    expect(track.firstElementChild).toBe(thumbs[0])
+    expect(thumbs[0]).toHaveAttribute('aria-hidden', 'true')
+    expect(track.querySelectorAll('.feature-field-tab')).toHaveLength(3)
+  })
+})

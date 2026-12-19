@@ -1166,12 +1166,10 @@
   color: var(--text);
 }
 
-/* The chosen segment wears the one lit finish, grey rather than pink: the
-   panel title and the chips carry the open edit, the controls stay neutral. */
+/* The chosen segment turns its label lit; the shared sliding thumb draws the
+   one lit finish on the track (shared/SegmentThumb.css). */
 .feature-field-tab.active {
   color: var(--text);
-  background: linear-gradient(var(--control-top), var(--control-bottom));
-  box-shadow: var(--shadow-lit);
 }
 
 /* A property row is its h-sm control plus 1px above and below, so rows step

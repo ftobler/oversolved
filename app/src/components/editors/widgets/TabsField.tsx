@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
 import { InlineFieldHint } from './InlineFieldHint'
+import { SegmentThumb, useSegmentThumb } from '@/components/shared/SegmentThumb'
 
 export type TabsFieldProps = SelectFieldWidgetProps
 
@@ -24,6 +25,9 @@ export function TabsField({
   })
   const [prevShown, setPrevShown] = useState(shown)
   const buttonsRef = useRef<(HTMLButtonElement | null)[]>([])
+  const trackRef = useRef<HTMLDivElement>(null)
+  const activeIndex = options.findIndex((o) => o.value === shown)
+  useSegmentThumb(trackRef, activeIndex)
 
   if (prevShown !== shown) {
     setPrevShown(shown)
@@ -47,7 +51,8 @@ export function TabsField({
 
   const track = (
     <div
-      className={`feature-field-tabs${valueRow ? ' feature-field-tabs--value' : ''}`}
+      ref={trackRef}
+      className={`segment-track feature-field-tabs${valueRow ? ' feature-field-tabs--value' : ''}`}
       role={valueRow ? 'group' : 'tablist'}
       // The value row's visible label names its group; naming the group twice
       // (label text plus aria-label) would make a screen reader say it twice.
@@ -55,6 +60,7 @@ export function TabsField({
       aria-label={valueRow ? undefined : field.label}
       onClick={(e) => e.stopPropagation()}
     >
+      <SegmentThumb />
       {options.map((o, i) => {
         const active = o.value === shown
         return (

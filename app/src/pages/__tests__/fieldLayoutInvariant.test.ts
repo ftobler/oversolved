@@ -31,7 +31,9 @@ describe('field layout invariant', () => {
     const tabs = /\n\.feature-field-tabs\s*\{([^}]*)\}/.exec(PART_CSS)![1]
     expect(tabs).toMatch(/height:\s*var\(--h-sm\)/)
     expect(tabs).toMatch(/background:\s*var\(--track\)/)
-    expect(/\n\.feature-field-tab\.active\s*\{([^}]*)\}/.exec(PART_CSS)![1]).toMatch(/box-shadow:\s*var\(--shadow-lit\)/)
+    const active = /\n\.feature-field-tab\.active\s*\{([^}]*)\}/.exec(PART_CSS)![1]
+    expect(active).toMatch(/color:\s*var\(--text\)/)
+    expect(active).not.toMatch(/\b(?:background|box-shadow)\s*:/)
   })
 
   it('fills a labelled segmented value row without a left margin', () => {

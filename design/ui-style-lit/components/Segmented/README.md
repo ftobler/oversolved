@@ -7,6 +7,7 @@ One component replaces four current ones: the STEP/STL/YAML switch, the radio pi
 - **Text** or **icon** items; icon items are square at `h-md` (36px).
 - **Width hugs the content.** A segmented control is only as wide as its items, even inside a column or panel that is wider. To fill a row (e.g. Operation in the edit panel), add `.os-seg--fill`: the items then share the width equally.
 - The selected item is `control` with `text`; the others are `text-2`.
+- **The selected thumb slides** to the chosen item in 0.2s ease; reduced motion turns the transition off.
 - **Mode switch**: neutral in part mode. While a sketch is being edited the Sketch item takes `mutation` fill (`.is-mutation`), because sketch mode is an open edit. It is never pink at rest.
 - Use `role="group"` and `aria-pressed` on each button.
 

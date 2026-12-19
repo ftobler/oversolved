@@ -5,9 +5,10 @@
 // no Mutation, no undo entry and no edit session, and Exit only turns the
 // section off. That is also why the card has no OK/Cancel pair: there is
 // nothing to commit or discard.
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import type { LengthUnit } from '@/types/cad'
 import { BUILTIN_SECTION_PLANES } from '@/viewport/sectionPlane'
+import type { BuiltinSectionPlaneId } from '@/viewport/sectionTypes'
 import {
   SECTION_PICK_HINT,
   SECTION_PICK_UNAVAILABLE_NOTE,
@@ -23,6 +24,7 @@ import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusMessage } from '@/components/shared/StatusMessage'
 import { Switch } from '@/components/shared/Switch'
+import { SegmentThumb, useSegmentThumb } from '@/components/shared/SegmentThumb'
 import '@/components/layout/Glass.css'
 import '@/components/Viewport/SectionPanel.css'
 import sectionIcon from '@/assets/icons/feature-section.svg'
@@ -44,6 +46,65 @@ const DEG = Math.PI / 180
 /** The store keeps radians; the box reads and writes degrees, one decimal. */
 function tiltDegrees(radians: number): number {
   return Math.round((radians / DEG) * 10) / 10
+}
+
+interface SectionPlaneTrackProps {
+  chosen: BuiltinSectionPlaneId | null
+  picking: boolean
+  pickedLabel: string | null
+  allowPick: boolean
+  onPick: (id: BuiltinSectionPlaneId) => void
+  onTogglePick: () => void
+}
+
+// The track mounts only while the section is enabled, so its own hook sees the
+// first layout instead of measuring nothing in the disabled card.
+function SectionPlaneTrack({
+  chosen, picking, pickedLabel, allowPick, onPick, onTogglePick,
+}: SectionPlaneTrackProps) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  const activeIndex = chosen === null ? -1 : BUILTIN_SECTION_PLANES.indexOf(chosen)
+  // The pick button shares the track but is not a plane segment.
+  useSegmentThumb(trackRef, activeIndex, '.feature-field-tab')
+  return (
+    <div
+      ref={trackRef}
+      className="segment-track feature-field-tabs section-panel-planes"
+      role="group"
+      aria-label="Section plane"
+    >
+      <SegmentThumb />
+      {BUILTIN_SECTION_PLANES.map(id => {
+        const active = chosen === id
+        return (
+          <button
+            key={id}
+            type="button"
+            className={`feature-field-tab${active ? ' active' : ''}`}
+            aria-pressed={active}
+            onClick={() => onPick(id)}
+          >
+            {PLANE_LABELS[id]}
+          </button>
+        )
+      })}
+      {allowPick && (
+        <button
+          type="button"
+          className="feature-field-select section-panel-pick"
+          aria-pressed={picking}
+          title={picking
+            ? 'Cancel the viewport pick'
+            : pickedLabel === null
+              ? 'Pick a face or plane in the viewport'
+              : 'Pick another face or plane'}
+          onClick={onTogglePick}
+        >
+          {picking ? 'Cancel pick' : pickedLabel ?? 'Pick'}
+        </button>
+      )}
+    </div>
+  )
 }
 
 export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPanelProps) {
@@ -151,37 +212,14 @@ export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPan
           <>
             <div className="feature-field-row section-panel-plane-row">
               <span className="feature-field-label section-panel-plane-label">Plane</span>
-              <div className="feature-field-tabs section-panel-planes" role="group" aria-label="Section plane">
-                {BUILTIN_SECTION_PLANES.map(id => {
-                  const chosen = plane.kind === 'builtin' && plane.id === id
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`feature-field-tab${chosen ? ' active' : ''}`}
-                      aria-pressed={chosen}
-                      onClick={() => setPlane({ kind: 'builtin', id })}
-                    >
-                      {PLANE_LABELS[id]}
-                    </button>
-                  )
-                })}
-                {allowPick && (
-                  <button
-                    type="button"
-                    className="feature-field-select section-panel-pick"
-                    aria-pressed={picking}
-                    title={picking
-                      ? 'Cancel the viewport pick'
-                      : pickedLabel === null
-                        ? 'Pick a face or plane in the viewport'
-                        : 'Pick another face or plane'}
-                    onClick={togglePick}
-                  >
-                    {picking ? 'Cancel pick' : pickedLabel ?? 'Pick'}
-                  </button>
-                )}
-              </div>
+              <SectionPlaneTrack
+                chosen={plane.kind === 'builtin' ? plane.id : null}
+                picking={picking}
+                pickedLabel={pickedLabel}
+                allowPick={allowPick}
+                onPick={id => setPlane({ kind: 'builtin', id })}
+                onTogglePick={togglePick}
+              />
             </div>
 
             {!allowPick && (

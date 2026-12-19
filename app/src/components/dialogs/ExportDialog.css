@@ -55,10 +55,10 @@
   color: var(--text);
 }
 
+/* The chosen segment only changes its label colour; the shared sliding thumb
+   is the one lit fill on the track (shared/SegmentThumb.css). */
 .export-dialog-tab[aria-selected='true'],
 .export-dialog-choice:has(input:checked) {
-  background: linear-gradient(var(--control-top), var(--control-bottom));
-  box-shadow: var(--shadow-lit);
   color: var(--text);
 }
 

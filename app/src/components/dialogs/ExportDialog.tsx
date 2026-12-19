@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import Dialog from '@/components/dialogs/Dialog'
 import { Spinner } from '@/components/shared/Spinner'
+import { SegmentThumb, useSegmentThumb } from '@/components/shared/SegmentThumb'
 import { defaultExportFileName, ensureExtension, sanitizeBaseName, swapExtension } from '@/utils/core/exportFileName'
 import { LENGTH_UNIT_LABEL, lengthUnitOf } from '@/utils/lengthUnit'
 import type { LengthUnit } from '@/types/cad'
@@ -115,6 +116,97 @@ const FORMAT_EXTENSION: Record<ExportFormat, string> = {
 }
 const PRESET_LABEL: Record<TessellationPreset, string> = { fine: 'Fine', normal: 'Normal', coarse: 'Coarse' }
 const BUNDLE_LABEL: Record<ExportBundle, string> = { consolidated: 'One file', zip: 'ZIP archive' }
+
+interface FormatTabsProps {
+  formats: readonly ExportFormat[]
+  format: ExportFormat
+  disabled: boolean
+  tabRefs: { current: Array<HTMLButtonElement | null> }
+  tabPanelId: string
+  onSelect: (format: ExportFormat) => void
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, index: number) => void
+}
+
+function FormatTabs({
+  formats, format, disabled, tabRefs, tabPanelId, onSelect, onKeyDown,
+}: FormatTabsProps) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  useSegmentThumb(trackRef, formats.findIndex(option => option === format))
+  return (
+    <div
+      ref={trackRef}
+      className="segment-track export-dialog-tabs"
+      role="tablist"
+      aria-label="Export format"
+    >
+      <SegmentThumb />
+      {formats.map((option, index) => (
+        <button
+          key={option}
+          ref={element => { tabRefs.current[index] = element }}
+          type="button"
+          role="tab"
+          className="export-dialog-tab"
+          aria-label={FORMAT_LABEL[option]}
+          aria-selected={format === option}
+          aria-controls={tabPanelId}
+          id={`${tabPanelId}-tab-${option}`}
+          tabIndex={format === option ? 0 : -1}
+          disabled={disabled}
+          onClick={() => onSelect(option)}
+          onKeyDown={event => onKeyDown(event, index)}
+        >
+          {FORMAT_LABEL[option]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+interface SegmentedChoiceOption<T extends string> {
+  value: T
+  label: string
+  ariaLabel?: string
+  disabled?: boolean
+  trailing?: ReactNode
+}
+
+interface SegmentedChoicesProps<T extends string> {
+  name: string
+  value: T
+  options: readonly SegmentedChoiceOption<T>[]
+  disabled?: boolean
+  onChange: (value: T) => void
+}
+
+// One radio group on the shared sliding-thumb track. It mounts with the group
+// it draws, so a group that appears with a format starts without motion.
+function SegmentedChoices<T extends string>({
+  name, value, options, disabled = false, onChange,
+}: SegmentedChoicesProps<T>) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  useSegmentThumb(trackRef, options.findIndex(option => option.value === value))
+  return (
+    <div ref={trackRef} className="segment-track export-dialog-choices">
+      <SegmentThumb />
+      {options.map(option => (
+        <label className="export-dialog-choice" key={option.value}>
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            aria-label={option.ariaLabel}
+            checked={option.value === value}
+            disabled={disabled || (option.disabled ?? false)}
+            onChange={() => onChange(option.value)}
+          />
+          <span>{option.label}</span>
+          {option.trailing}
+        </label>
+      ))}
+    </div>
+  )
+}
 
 export default function ExportDialog({
   isOpen,
@@ -313,27 +405,15 @@ export default function ExportDialog({
       confirmDisabled={nothingToExport}
       className="export-dialog"
     >
-      <div className="export-dialog-tabs" role="tablist" aria-label="Export format">
-        {formats.map((option, index) => (
-          <button
-            key={option}
-            ref={element => { tabRefs.current[index] = element }}
-            type="button"
-            role="tab"
-            className="export-dialog-tab"
-            aria-label={FORMAT_LABEL[option]}
-            aria-selected={format === option}
-            aria-controls={tabPanelId}
-            id={`${tabPanelId}-tab-${option}`}
-            tabIndex={format === option ? 0 : -1}
-            disabled={isExporting}
-            onClick={() => handleFormatChange(option)}
-            onKeyDown={event => handleTabKeyDown(event, index)}
-          >
-            {FORMAT_LABEL[option]}
-          </button>
-        ))}
-      </div>
+      <FormatTabs
+        formats={formats}
+        format={format}
+        disabled={isExporting}
+        tabRefs={tabRefs}
+        tabPanelId={tabPanelId}
+        onSelect={handleFormatChange}
+        onKeyDown={handleTabKeyDown}
+      />
 
       <div
         className="export-dialog-panel"
@@ -345,21 +425,13 @@ export default function ExportDialog({
           <div className="export-dialog-section">
             <span className="export-dialog-label">Sheet body</span>
             {sheetParts.length > 1 ? (
-              <div className="export-dialog-choices">
-                {sheetParts.map(part => (
-                  <label className="export-dialog-choice" key={part.id}>
-                    <input
-                      type="radio"
-                      name="export-sheet-body"
-                      value={part.id}
-                      checked={sheetPart?.id === part.id}
-                      disabled={isExporting}
-                      onChange={() => handleSheetPartChange(part.id)}
-                    />
-                    <span>{part.name}</span>
-                  </label>
-                ))}
-              </div>
+              <SegmentedChoices
+                name="export-sheet-body"
+                value={sheetPart?.id ?? ''}
+                disabled={isExporting}
+                options={sheetParts.map(part => ({ value: part.id, label: part.name }))}
+                onChange={handleSheetPartChange}
+              />
             ) : (
               <p className="export-dialog-note">{sheetPart?.name ?? 'no sheet body'}</p>
             )}
@@ -378,21 +450,13 @@ export default function ExportDialog({
             <div className="export-dialog-section">
               <span className="export-dialog-label">Sheet</span>
               {sheets.length > 1 ? (
-                <div className="export-dialog-choices">
-                  {sheets.map(option => (
-                    <label className="export-dialog-choice" key={option.id}>
-                      <input
-                        type="radio"
-                        name="export-sheet"
-                        value={option.id}
-                        checked={sheet?.id === option.id}
-                        disabled={isExporting}
-                        onChange={() => setSheetId(option.id)}
-                      />
-                      <span>{option.name}</span>
-                    </label>
-                  ))}
-                </div>
+                <SegmentedChoices
+                  name="export-sheet"
+                  value={sheet?.id ?? ''}
+                  disabled={isExporting}
+                  options={sheets.map(option => ({ value: option.id, label: option.name }))}
+                  onChange={setSheetId}
+                />
               ) : (
                 <p className="export-dialog-note">{sheet?.name ?? 'no sheet'}</p>
               )}
@@ -416,21 +480,16 @@ export default function ExportDialog({
             {documentUnit !== undefined && (
               <div className="export-dialog-section">
                 <span className="export-dialog-label">Length unit</span>
-                <div className="export-dialog-choices">
-                  {(['mm', 'inch'] as const).map(option => (
-                    <label className="export-dialog-choice" key={option}>
-                      <input
-                        type="radio"
-                        name="export-length-unit"
-                        value={option}
-                        checked={unit === option}
-                        disabled={isExporting}
-                        onChange={() => setUnit(option)}
-                      />
-                      <span>{LENGTH_UNIT_LABEL[option]}</span>
-                    </label>
-                  ))}
-                </div>
+                <SegmentedChoices
+                  name="export-length-unit"
+                  value={unit}
+                  disabled={isExporting}
+                  options={(['mm', 'inch'] as const).map(option => ({
+                    value: option,
+                    label: LENGTH_UNIT_LABEL[option],
+                  }))}
+                  onChange={setUnit}
+                />
                 <p className="export-dialog-hint">
                   A document property: the stored numbers keep their values and are read in this
                   unit. Downloading exports the file and switches the document to this unit; undo
@@ -442,54 +501,40 @@ export default function ExportDialog({
             {format === 'stl' && (
               <div className="export-dialog-section">
                 <span className="export-dialog-label">Tessellation</span>
-                <div className="export-dialog-choices">
-                  {TESSELLATION_PRESET_ORDER.map(preset => (
-                    <label className="export-dialog-choice" key={preset}>
-                      <input
-                        type="radio"
-                        name="tessellation"
-                        value={preset}
-                        checked={tessellation === preset}
-                        disabled={isExporting}
-                        onChange={() => setTessellation(preset)}
-                      />
-                      <span>{PRESET_LABEL[preset]}</span>
-                    </label>
-                  ))}
-                </div>
+                <SegmentedChoices
+                  name="tessellation"
+                  value={tessellation}
+                  disabled={isExporting}
+                  options={TESSELLATION_PRESET_ORDER.map(preset => ({
+                    value: preset,
+                    label: PRESET_LABEL[preset],
+                  }))}
+                  onChange={setTessellation}
+                />
               </div>
             )}
 
             {showScope && (
               <div className="export-dialog-section">
                 <span className="export-dialog-label">Parts</span>
-                <div className="export-dialog-choices">
-                  <label className="export-dialog-choice">
-                    <input
-                      type="radio"
-                      name="export-scope"
-                      value="all"
-                      aria-label="All Parts"
-                      checked={scope === 'all'}
-                      disabled={isExporting}
-                      onChange={() => setSelection(prev => ({ ...prev, scope: 'all' }))}
-                    />
-                    <span>All Parts</span>
-                  </label>
-                  <label className="export-dialog-choice">
-                    <input
-                      type="radio"
-                      name="export-scope"
-                      value="selected"
-                      aria-label="Selected Parts"
-                      checked={scope === 'selected'}
-                      disabled={isExporting || selectedCount === 0}
-                      onChange={() => setSelection(prev => ({ ...prev, scope: 'selected' }))}
-                    />
-                    <span>Selected Parts</span>
-                    <span className="export-dialog-count" aria-hidden="true">{selectedCount}</span>
-                  </label>
-                </div>
+                <SegmentedChoices
+                  name="export-scope"
+                  value={scope}
+                  disabled={isExporting}
+                  options={[
+                    { value: 'all', label: 'All Parts', ariaLabel: 'All Parts' },
+                    {
+                      value: 'selected',
+                      label: 'Selected Parts',
+                      ariaLabel: 'Selected Parts',
+                      disabled: selectedCount === 0,
+                      trailing: (
+                        <span className="export-dialog-count" aria-hidden="true">{selectedCount}</span>
+                      ),
+                    },
+                  ] as const}
+                  onChange={value => setSelection(prev => ({ ...prev, scope: value }))}
+                />
                 {selectedCount === 0 && (
                   <p className="export-dialog-hint">Select parts in the document before opening Export.</p>
                 )}
@@ -499,22 +544,17 @@ export default function ExportDialog({
             {showBundle && (
               <div className="export-dialog-section">
                 <span className="export-dialog-label">Output</span>
-                <div className="export-dialog-choices">
-                  {(Object.keys(BUNDLE_LABEL) as ExportBundle[]).map(option => (
-                    <label className="export-dialog-choice" key={option}>
-                      <input
-                        type="radio"
-                        name="export-bundle"
-                        value={option}
-                        aria-label={BUNDLE_LABEL[option]}
-                        checked={bundle === option}
-                        disabled={isExporting}
-                        onChange={() => setSelection(prev => ({ ...prev, bundle: option }))}
-                      />
-                      <span>{BUNDLE_LABEL[option]}</span>
-                    </label>
-                  ))}
-                </div>
+                <SegmentedChoices
+                  name="export-bundle"
+                  value={bundle}
+                  disabled={isExporting}
+                  options={(Object.keys(BUNDLE_LABEL) as ExportBundle[]).map(option => ({
+                    value: option,
+                    label: BUNDLE_LABEL[option],
+                    ariaLabel: BUNDLE_LABEL[option],
+                  }))}
+                  onChange={value => setSelection(prev => ({ ...prev, bundle: value }))}
+                />
                 <p className="export-dialog-hint">
                   One file holds every chosen part. ZIP downloads one archive with an entry per part.
                 </p>

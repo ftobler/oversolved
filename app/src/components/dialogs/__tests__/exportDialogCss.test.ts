@@ -46,12 +46,11 @@ describe('Export dialog CSS', () => {
     }
   })
 
-  it('marks the chosen segment with the lit thumb, never an outline', () => {
+  it('leaves the chosen segment unlit; the shared sliding thumb owns the finish', () => {
     for (const chosen of [".export-dialog-tab[aria-selected='true']", '.export-dialog-choice:has(input:checked)']) {
       const declarations = rule(EXPORT, chosen)
-      expect(declarations).toMatch(/background:\s*linear-gradient\(var\(--control-top\),\s*var\(--control-bottom\)\)/)
-      expect(declarations).toMatch(/box-shadow:\s*var\(--shadow-lit\)/)
-      expect(declarations).not.toMatch(/\b(?:border|outline)\s*:/)
+      expect(declarations).toMatch(/color:\s*var\(--text\)/)
+      expect(declarations).not.toMatch(/\b(?:background|box-shadow|border|outline)\s*:/)
     }
   })
 
