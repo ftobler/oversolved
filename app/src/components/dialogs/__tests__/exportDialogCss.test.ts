@@ -73,8 +73,8 @@ describe('Export dialog CSS', () => {
   it('leaves the file field box and face to the shell', () => {
     const input = rule(EXPORT, FILENAME_INPUT)
     expect(input).toMatch(/flex:\s*1/)
-    expect(input).not.toMatch(/font-family/)
-    expect(input).not.toMatch(/--font-mono|monospace/i)
+    expect(input).not.toMatch(/font(?:-family)?\s*:/)
+    expect(input).not.toMatch(/--font-mono|--text-mono|monospace/i)
     expect(input).not.toMatch(/\b(?:background|border|border-radius|height|padding)\s*:/)
   })
 })
