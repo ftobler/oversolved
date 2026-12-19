@@ -7,7 +7,7 @@
  * When OCC.js is unavailable it returns ``null``.
  */
 
-import { build, buildAbortable, NEVER_ABORT, RESTORE_OWNER, type BuildDeps, type BuildResponse } from './builder'
+import { build, buildAbortable, NEVER_ABORT, RESTORE_OWNER, type BuildDeps, type BuildResponse, type BuildSpec } from './builder'
 import { MeshReuseMismatchError } from './builderMeshReuse'
 import { featuresWithImportDigests, type ImportFeatureShape } from './importFileBytes'
 import { isDevBuild } from './isDevBuild'
@@ -1142,7 +1142,7 @@ export async function runEphemeralBuild<T>(
 }
 
 async function runEphemeralBuildOnce<T>(
-  spec: Record<string, unknown>,
+  spec: BuildSpec,
   files: ReadonlyMap<string, Uint8Array> | undefined,
   fn: (built: EphemeralBuild) => T,
 ): Promise<T | null> {

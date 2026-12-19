@@ -263,7 +263,7 @@ describe.skipIf(!oc || !solveBytes)('ephemeral bundle builds (real OCC + Rust so
     const sheetRes = await handleBundleRequest(bundleReq('sheet-check', 'h3', { ...sheetDoc, id: 'sheet-check' }), runEphemeralBuild)
     expect(sheetRes.ok).toBe(true)
     if (sheetRes.ok) {
-      expect(sheetRes.payload.bodies.some(body => body.sheet !== undefined)).toBe(true)
+      expect(sheetRes.payload.bodies.some(part => part.sheet !== undefined)).toBe(true)
     }
     const importRes = await handleBundleRequest(
       bundleReq('import-check', 'h4', { ...importDoc, id: 'import-check' }),
