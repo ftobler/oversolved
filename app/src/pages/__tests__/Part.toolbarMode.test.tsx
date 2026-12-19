@@ -81,7 +81,7 @@ function editSketch(label: string) {
 
 /** A tree row by the kind icon it draws, for rows whose label is generated. */
 function featureRow(kind: string): HTMLElement {
-  const icon = document.querySelector(`.feature-item .icon[aria-label="${kind}"]`)
+  const icon = document.querySelector(`.feature-item .icon[aria-label="${kind.replace(/_/g, ' ')}"]`)
   expect(icon).not.toBeNull()
   return icon!.closest('.feature-item') as HTMLElement
 }

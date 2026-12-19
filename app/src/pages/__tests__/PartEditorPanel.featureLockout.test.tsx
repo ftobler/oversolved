@@ -26,7 +26,7 @@ const FEATURE_TITLES = [
   'Add Fillet', 'Add Chamfer', 'Add Shell', 'Move Face', 'Delete Face',
   'Add Hole', 'Add Boolean', 'Add Transform', 'Add Mirror', 'Add Split',
   'Add Linear Pattern', 'Add Circular Pattern', 'Add Curve Pattern',
-  'Add Instance Pattern', 'Delete Part', 'Add Variable',
+  'Add Instance Pattern', 'Delete Part', 'Add Expression',
 ]
 const SHEET_TITLES = [
   'Convert to sheet metal', 'Edge flange', 'End sheet metal', 'Toggle flat view',

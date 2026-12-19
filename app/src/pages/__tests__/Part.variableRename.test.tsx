@@ -48,7 +48,7 @@ function renameFromCard(name: string) {
   fireEvent.click(within(box).getByRole('button', { name: 'Rename' }))
 }
 
-async function openEditor(kind: 'variable' | 'extrude') {
+async function openEditor(kind: 'expression' | 'extrude') {
   await waitFor(() => expect(screen.getByTitle('Feature mode')).toBeInTheDocument())
   fireEvent.click(screen.getByTitle('Feature mode'))
   fireEvent.click(screen.getByTitle(`Edit ${kind}`))
@@ -70,7 +70,7 @@ describe('Part - rename normalization per target kind', () => {
   it('commits a variable rename with spaces folded and undoable as one mutation', async () => {
     partDocStoreMock({ content: DOC })
     renderPart()
-    await openEditor('variable')
+    await openEditor('expression')
 
     renameFromCard('wall thickness')
 
@@ -100,7 +100,7 @@ describe('Part - rename normalization per target kind', () => {
   it('still refuses a variable name the validator rejects after normalization', async () => {
     partDocStoreMock({ content: DOC })
     renderPart()
-    await openEditor('variable')
+    await openEditor('expression')
 
     fireEvent.click(cardButton('.feature-rename-btn'))
     const box = document.querySelector('.dialog-component') as HTMLElement

@@ -67,7 +67,7 @@ describe('variable build integration', () => {
     expect(failed.ex1).toMatchObject({
       status: 'exception',
       exception:
-        "distance: variable 'width' is defined after this feature (at index 1); "
+        "distance: name 'width' is defined after this feature (at index 1); "
         + 'move it up with reorder_features',
     })
 

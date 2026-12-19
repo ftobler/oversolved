@@ -68,7 +68,7 @@ describe('FeatureItemEditors variable scope', () => {
     const input = screen.getByDisplayValue('5')
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'width' } })
-    expect(input.title).toContain('variable "width" is defined below this feature')
+    expect(input.title).toContain('name "width" is defined below this feature')
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
@@ -109,7 +109,7 @@ describe('FeatureItemEditors variable scope', () => {
     renderFeature(features[0], features)
     const input = screen.getByDisplayValue('w+1')
     expect(input.className).toContain('feature-field-input--error')
-    expect(input.title).toContain('unknown variable "w"')
+    expect(input.title).toContain('unknown name "w"')
   })
 })
 

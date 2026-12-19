@@ -59,25 +59,25 @@ export function variableRenameProblem(
   name: string,
 ): string | null {
   const trimmed = name.trim()
-  if (!trimmed) return 'A variable needs a name.'
+  if (!trimmed) return 'An expression needs a name.'
   if (!IDENTIFIER.test(trimmed)) {
     if (/^[0-9]/.test(trimmed)) {
-      return `"${trimmed}" is not a valid variable name: it must start with a letter or _.`
+      return `"${trimmed}" is not a valid name: it must start with a letter or _.`
     }
     return invalidVariableNameProblem(trimmed)
   }
   if (RESERVED.has(trimmed)) {
-    return `"${trimmed}" is a built-in constant and cannot name a variable.`
+    return `"${trimmed}" is a built-in constant and cannot name an expression.`
   }
   const collision = features.some(
     f => f.id !== featureId && f.kind === 'variable' && f.label === trimmed,
   )
-  if (collision) return `A variable named "${trimmed}" already exists.`
+  if (collision) return `An expression named "${trimmed}" already exists.`
   return null
 }
 
 function invalidVariableNameProblem(name: string): string {
-  return `"${name}" is not a valid variable name: use letters, digits and _ only `
+  return `"${name}" is not a valid name: use letters, digits and _ only `
     + `(a - reads as minus in an expression). Try "${sanitizeIdentifier(name)}".`
 }
 
@@ -102,10 +102,10 @@ export function solveVariable(
   // Defense in depth: the mutation layer refuses an invalid or colliding rename
   // with a message, but a hand-edited or imported doc can still carry one.
   if (!isValidVariableName(varName)) {
-    return { status: 'exception', exception: `Invalid variable name: "${varName}". Must be a valid identifier.` }
+    return { status: 'exception', exception: `Invalid expression name: "${varName}". Must be a valid identifier.` }
   }
   if (varName in context) {
-    return { status: 'exception', exception: `Duplicate variable name: "${varName}". Variable names must be unique.` }
+    return { status: 'exception', exception: `Duplicate expression name: "${varName}". Expression names must be unique.` }
   }
 
   const variable = feature.variable
@@ -113,7 +113,7 @@ export function solveVariable(
   // A plain number is a legal expression (stored numerically); coerce for eval.
   const exprStr = typeof expression === 'number' ? String(expression) : expression
   if (typeof exprStr !== 'string' || exprStr.trim() === '') {
-    return { status: 'exception', exception: 'Variable has no expression' }
+    return { status: 'exception', exception: 'Expression is empty' }
   }
 
   const value = evalExpr(exprStr, context)
@@ -123,7 +123,7 @@ export function solveVariable(
       return {
         status: 'exception',
         exception:
-          `expression: variable '${later.name}' is defined after this feature (at index ${later.index}); ` +
+          `expression: name '${later.name}' is defined after this feature (at index ${later.index}); ` +
           'move it up with reorder_features',
       }
     }

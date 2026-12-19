@@ -58,14 +58,14 @@ describe('variableRenameProblem', () => {
 
   it('names the minus rule and suggests the sanitized name', () => {
     expect(variableRenameProblem(renameFeatures(), 'v1', 'my-var')).toBe(
-      '"my-var" is not a valid variable name: use letters, digits and _ only '
+      '"my-var" is not a valid name: use letters, digits and _ only '
         + '(a - reads as minus in an expression). Try "my_var".',
     )
   })
 
   it('names the leading-digit rule', () => {
     expect(variableRenameProblem(renameFeatures(), 'v1', '2x')).toBe(
-      '"2x" is not a valid variable name: it must start with a letter or _.',
+      '"2x" is not a valid name: it must start with a letter or _.',
     )
   })
 
@@ -75,23 +75,23 @@ describe('variableRenameProblem', () => {
 
   it('refuses a mathjs constant by name', () => {
     expect(variableRenameProblem(renameFeatures(), 'v1', 'pi')).toBe(
-      '"pi" is a built-in constant and cannot name a variable.',
+      '"pi" is a built-in constant and cannot name an expression.',
     )
     expect(variableRenameProblem(renameFeatures(), 'v1', 'e')).toBe(
-      '"e" is a built-in constant and cannot name a variable.',
+      '"e" is a built-in constant and cannot name an expression.',
     )
   })
 
   it('requires a name', () => {
     for (const name of ['', '   ']) {
-      expect(variableRenameProblem(renameFeatures(), 'v1', name)).toBe('A variable needs a name.')
+      expect(variableRenameProblem(renameFeatures(), 'v1', name)).toBe('An expression needs a name.')
     }
   })
 
-  it('refuses another variable\'s name, but not its own', () => {
+  it('refuses another expression\'s name, but not its own', () => {
     const features = renameFeatures()
     expect(variableRenameProblem(features, 'v1', 'height')).toBe(
-      'A variable named "height" already exists.',
+      'An expression named "height" already exists.',
     )
     expect(variableRenameProblem(features, 'v1', 'width')).toBeNull()
   })
@@ -162,7 +162,7 @@ describe('solveVariable', () => {
     // label ?? id ?? '' -> '' -> fails the identifier check.
     const r = solveVariable({ kind: 'variable', variable: { expression: '5' } })
     expect(r.status).toBe('exception')
-    expect(String(r.exception)).toContain('Invalid variable name')
+    expect(String(r.exception)).toContain('Invalid expression name')
   })
 
   it('accepts a stored number and an old stored string alike', () => {

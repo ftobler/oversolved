@@ -111,7 +111,7 @@ describe.skipIf(!solveBytes)('sketch dimension expressions (real Rust solver)', 
     } as unknown as PartDoc
     const { out } = solveAt(doc, 0)
     const dropped = out.dropped_constraints?.find(row => row.id === 'c_len')
-    expect(dropped?.reason).toContain('unknown variable "width"')
+    expect(dropped?.reason).toContain('unknown name "width"')
     expect(out.geometry?.l1).toBeDefined()
   })
 

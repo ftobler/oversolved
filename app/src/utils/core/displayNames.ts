@@ -103,6 +103,8 @@ export function constraintDisplayName(sketch: SketchNamingSource | undefined, ci
 const FEATURE_KIND_WORDS: Readonly<Record<string, string>> = {
   // The UI says part; "body" is the stored key, never the word a person reads.
   delete_body: 'delete part',
+  // The UI says expression; `variable` is the stored kind and field key.
+  variable: 'expression',
 }
 
 /** The word a user reads for a feature kind, `linear pattern` / `sketch`. */
@@ -148,16 +150,16 @@ const DEFAULT_LABEL_ALIASES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /**
- * The title-cased prefix the toolbar add path writes into a generated label for
- * a kind whose name is more than one word. `pages/Part.tsx` reads the same
- * table, so the generated `Linear Pattern 5` is recognised as the default shape
- * here and the tree shows `linear pattern N` instead of quoting it.
+ * The generated label prefix the toolbar add path writes for a kind whose UI
+ * word differs from the stored kind or is more than one word (`Linear
+ * Pattern`, `expression`). `pages/Part.tsx` reads the same table.
  */
 export const DEFAULT_LABEL_PREFIXES: Readonly<Record<string, string>> = {
   linear_pattern: 'Linear Pattern',
   circular_pattern: 'Circular Pattern',
   curve_pattern: 'Curve Pattern',
   instance_pattern: 'Instance Pattern',
+  variable: 'expression',
 }
 
 /**

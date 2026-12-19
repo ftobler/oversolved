@@ -330,7 +330,7 @@ describe('FeatureHandles double-click edit', () => {
     // The shared value rules' words, the same as a schema field's, and the
     // variable scope of the edited feature: no variable is defined above it.
     expect(validate('abc')).toBe(
-      'Value refused: unknown variable "abc"; no variables are defined above this feature',
+      'Value refused: unknown name "abc"; no names are defined above this feature',
     )
     expect(validate('0')).toBe('Value refused: must be greater than 0')
     expect(validate('-2')).toBe('Value refused: must be greater than 0')
@@ -353,7 +353,7 @@ describe('FeatureHandles double-click edit', () => {
     expect(validate('width')).toBeNull()
     expect(validate('width/2')).toBeNull()
     expect(validate('nope')).toBe(
-      'Value refused: unknown variable "nope"; defined above this feature: width',
+      'Value refused: unknown name "nope"; defined above this feature: width',
     )
   })
 

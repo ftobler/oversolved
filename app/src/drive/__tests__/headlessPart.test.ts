@@ -125,7 +125,7 @@ describe('createHeadlessPart', () => {
     expect(outcome.steps).toHaveLength(1)
     expect(outcome.steps[0]).toMatchObject({ ok: false, error: { code: 'refused' } })
     expect(outcome.steps[0].error?.message).toBe(
-      '"my-var" is not a valid variable name: use letters, digits and _ only '
+      '"my-var" is not a valid name: use letters, digits and _ only '
         + '(a - reads as minus in an expression). Try "my_var".',
     )
     const feature = part.getDoc()?.features?.[0] as { label?: string } | undefined

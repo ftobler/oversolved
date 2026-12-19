@@ -36,15 +36,15 @@ export function cannotEvaluate(
   if (failure === null) return `cannot evaluate "${shown}"`
   switch (failure.kind) {
     case 'later':
-      return `variable "${failure.name}" is defined below this feature; move it above this one`
+      return `name "${failure.name}" is defined below this feature; move it above this one`
     case 'unknown': {
       const names = Object.keys(context)
       return names.length === 0
-        ? `unknown variable "${failure.name}"; no variables are defined above this feature`
-        : `unknown variable "${failure.name}"; defined above this feature: ${names.join(', ')}`
+        ? `unknown name "${failure.name}"; no names are defined above this feature`
+        : `unknown name "${failure.name}"; defined above this feature: ${names.join(', ')}`
     }
     case 'syntax':
-      return `cannot evaluate "${shown}": write a variable by its bare name, e.g. width*2`
+      return `cannot evaluate "${shown}": write the name on its own, e.g. width*2`
   }
 }
 

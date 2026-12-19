@@ -78,35 +78,35 @@ describe('shared value rules', () => {
 })
 
 describe('cannotEvaluate with a variable scope', () => {
-  it('names the unknown variable and the ones the field can use', () => {
+  it('names the unknown name and the ones the field can use', () => {
     expect(cannotEvaluate('foo*2', { width: 40, height: 10 }))
-      .toBe('unknown variable "foo"; defined above this feature: width, height')
+      .toBe('unknown name "foo"; defined above this feature: width, height')
   })
 
-  it('says so when no variable is defined above the feature', () => {
+  it('says so when no name is defined above the feature', () => {
     expect(cannotEvaluate('width', {}))
-      .toBe('unknown variable "width"; no variables are defined above this feature')
+      .toBe('unknown name "width"; no names are defined above this feature')
   })
 
   it('names a forward reference as defined below, not unknown', () => {
     expect(exprRefusal('width*2', {}, { width: 3 })).toEqual({ kind: 'later', name: 'width', index: 3 })
     expect(cannotEvaluate('width*2', {}, { width: 3 }))
-      .toBe('variable "width" is defined below this feature; move it above this one')
+      .toBe('name "width" is defined below this feature; move it above this one')
   })
 
-  it('names the unknown variable when a forward reference sits beside it', () => {
+  it('names the unknown name when a forward reference sits beside it', () => {
     expect(cannotEvaluate('width + tpyo', { height: 5 }, { width: 3 }))
-      .toBe('unknown variable "tpyo"; defined above this feature: height')
+      .toBe('unknown name "tpyo"; defined above this feature: height')
   })
 
   it('gives a bare-name hint for a parse error or a non-number result', () => {
-    const hint = 'write a variable by its bare name, e.g. width*2'
+    const hint = 'write the name on its own, e.g. width*2'
     expect(cannotEvaluate('#var', {})).toBe(`cannot evaluate "#var": ${hint}`)
     expect(cannotEvaluate('{var}', {})).toBe(`cannot evaluate "{var}": ${hint}`)
   })
 
-  it('reads $var as an unknown variable name, as the evaluator does', () => {
-    expect(cannotEvaluate('$var', {})).toBe('unknown variable "$var"; no variables are defined above this feature')
+  it('reads $var as an unknown name, as the evaluator does', () => {
+    expect(cannotEvaluate('$var', {})).toBe('unknown name "$var"; no names are defined above this feature')
   })
 
   it('leaves mathjs constants alone', () => {

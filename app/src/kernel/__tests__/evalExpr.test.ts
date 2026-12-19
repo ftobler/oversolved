@@ -135,7 +135,7 @@ describe('evalFeatureParams', () => {
     evalFeatureParams(sub, ['distance'], {}, { width: 7 })
     expect(sub.distance).toBe('width*2')
     expect(sub.distance_error).toBe(
-      "distance: variable 'width' is defined after this feature (at index 7); "
+      "distance: name 'width' is defined after this feature (at index 7); "
       + 'move it up with reorder_features',
     )
   })

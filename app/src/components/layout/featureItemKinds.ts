@@ -26,7 +26,7 @@ export const EDIT_LABELS: Record<string, string> = {
   transform: 'transform',
   mirror: 'mirror',
   split: 'split',
-  variable: 'variable',
+  variable: 'expression',
   helix: 'helix',
   sheet_metal_start: 'convert to sheet metal',
   sheet_edge_flange: 'edge flange',

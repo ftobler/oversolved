@@ -128,7 +128,7 @@ describe.skipIf(!ready)('inline move_face, variable and helix adds (real OCC + R
     })
     expect(built.ok).toBe(true)
     expect(rowMessage(built.features, 'v1')).toBe(
-      "expression: variable 'b' is defined after this feature (at index 1); move it up with reorder_features",
+      "expression: name 'b' is defined after this feature (at index 1); move it up with reorder_features",
     )
   }, 120_000)
 

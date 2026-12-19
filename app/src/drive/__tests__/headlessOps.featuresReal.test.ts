@@ -274,7 +274,7 @@ describe.skipIf(!ready)('headless feature problems (real OCC + Rust solver)', ()
     const forward = built.features.find(feature => feature.id === 'ex1')
     expect(forward).toBeDefined()
     expect(forward!.message).toBe(
-      "distance: variable 'width' is defined after this feature (at index 2); "
+      "distance: name 'width' is defined after this feature (at index 2); "
       + 'move it up with reorder_features',
     )
 

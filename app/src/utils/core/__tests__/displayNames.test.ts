@@ -135,6 +135,15 @@ describe('featureDisplayName', () => {
     expect(featureDisplayName({ id: 'd1', kind: 'delete_body' })).toBe('the delete part')
   })
 
+  it('calls a stored variable feature an expression', () => {
+    expect(featureDisplayName({ id: 'v1', kind: 'variable' })).toBe('the expression')
+    const rows = [
+      { id: 'v1', kind: 'variable', label: 'width' },
+      { id: 'v2', kind: 'variable' },
+    ]
+    expect(featureDisplayName(rows[1], rows)).toBe('expression 2')
+  })
+
   it('names a sketch from its id and the ordered rows', () => {
     expect(sketchDisplayName('sk2', features)).toBe('sketch 2')
     expect(sketchDisplayName('sk9', features)).toBe('the sketch')
@@ -165,10 +174,10 @@ describe('featureRowName', () => {
     expect(featureRowName(rows[4], rows)).toBe('extrude 2')
   })
 
-  it('names a variable by its own label, not the quoted feature rule', () => {
+  it('names a variable by its own label and calls its kind expression', () => {
     expect(featureRowName(rows[6], rows)).toBe('width')
     // An unlabelled variable still takes the kind ordinal.
-    expect(featureRowName(rows[7], rows)).toBe('variable 2')
+    expect(featureRowName(rows[7], rows)).toBe('expression 2')
   })
 
   it('follows featureDisplayName for every other row', () => {

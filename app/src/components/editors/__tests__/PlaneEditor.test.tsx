@@ -82,7 +82,7 @@ describe('PlaneEditor expression scope', () => {
     fireEvent.focus(offset)
     fireEvent.change(offset, { target: { value: 'nope' } })
     expect(offset.title).toContain(
-      'unknown variable "nope"; no variables are defined above this feature',
+      'unknown name "nope"; no names are defined above this feature',
     )
     expect(offset).toHaveAttribute('aria-invalid', 'true')
     expect(screen.queryByRole('status')).toBeNull()

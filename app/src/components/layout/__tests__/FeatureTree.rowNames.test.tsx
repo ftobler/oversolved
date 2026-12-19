@@ -52,6 +52,8 @@ describe('feature tree row names', () => {
     expect(rowName('ex2')).toBe('extrude 2')
     // No solved value in this fixture, so the variable row is its own label.
     expect(rowName('v1')).toBe('width')
+    expect(rowName('v2')).toBe('expression 2')
+    expect(document.querySelector('.feature-item .icon[aria-label="expression"]')).not.toBeNull()
     expect(rowName('Origin')).toBe('Origin')
   })
 })

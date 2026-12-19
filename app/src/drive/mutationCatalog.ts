@@ -2652,7 +2652,7 @@ export const MUTATION_CATALOG = {
     summary: 'Add a variable feature, optionally with its expression in the same call.',
     note:
       'A variable must precede every feature that names it: an expression naming a variable defined later is refused with ' +
-      '"<field>: variable \'<name>\' is defined after this feature (at index N); move it up with reorder_features". ' +
+      '"<field>: name \'<name>\' is defined after this feature (at index N); move it up with reorder_features". ' +
       'N is the index among the solved (non-builtin) features. `insertAt` and reorder_features.toIndex count the seeded ' +
       'plane rows, so the first user slot is usually 4; a smaller N clamps there. ' + VARIABLE_INLINE_NOTE + ' ' +
       VARIABLE_NAME_NOTE,

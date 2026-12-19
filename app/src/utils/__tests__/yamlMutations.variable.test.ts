@@ -100,7 +100,7 @@ describe('applyRenameFeature variable guard', () => {
     applyAddVariable(doc, 'v1', 'width')
     const refusal = refusalOf(() => applyRenameFeature(doc, 'v1', 'my-var'))
     expect(refusal.message).toBe(
-      '"my-var" is not a valid variable name: use letters, digits and _ only '
+      '"my-var" is not a valid name: use letters, digits and _ only '
         + '(a - reads as minus in an expression). Try "my_var".',
     )
     expect(doc.features?.[0].label).toBe('width')
@@ -110,7 +110,7 @@ describe('applyRenameFeature variable guard', () => {
     const doc = emptyDoc()
     applyAddVariable(doc, 'v1', 'width')
     const refusal = refusalOf(() => applyRenameFeature(doc, 'v1', 'pi'))
-    expect(refusal.message).toBe('"pi" is a built-in constant and cannot name a variable.')
+    expect(refusal.message).toBe('"pi" is a built-in constant and cannot name an expression.')
     expect(doc.features?.[0].label).toBe('width')
   })
 
@@ -119,7 +119,7 @@ describe('applyRenameFeature variable guard', () => {
     applyAddVariable(doc, 'v1', 'width')
     applyAddVariable(doc, 'v2', 'height')
     const refusal = refusalOf(() => applyRenameFeature(doc, 'v2', 'width'))
-    expect(refusal.message).toBe('A variable named "width" already exists.')
+    expect(refusal.message).toBe('An expression named "width" already exists.')
     expect(doc.features?.[1].label).toBe('height')
   })
 

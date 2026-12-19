@@ -1,6 +1,6 @@
 /* A reading page inside the docs shell: unlike the registry's wide tables,
    this one carries prose, so it keeps a centred reading column. */
-.variables-page {
+.expressions-page {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -8,7 +8,7 @@
   padding: 24px;
 }
 
-.variables-content {
+.expressions-content {
   max-width: 720px;
   color: #ccc;
   line-height: 1.6;
@@ -16,7 +16,7 @@
 
 /* The size was the Vite template's global `h1`; this is the one page title
    that still read it, so it lives here now. */
-.variables-content h1 {
+.expressions-content h1 {
   margin: 0 0 32px;
   font-size: 56px;
   color: #eee;
@@ -26,20 +26,20 @@
   }
 }
 
-.variables-content h2 {
+.expressions-content h2 {
   margin-top: 28px;
   color: #eee;
   font-size: 16px;
 }
 
-.variables-content code {
+.expressions-content code {
   background: #111111;
   border-radius: 3px;
   padding: 1px 4px;
   font-size: 13px;
 }
 
-.variables-example {
+.expressions-example {
   background: #111111;
   border-radius: 4px;
   padding: 12px 16px;
@@ -47,12 +47,12 @@
   overflow-x: auto;
 }
 
-.variables-steps,
-.variables-mistakes {
+.expressions-steps,
+.expressions-mistakes {
   padding-left: 20px;
 }
 
-.variables-steps li,
-.variables-mistakes li {
+.expressions-steps li,
+.expressions-mistakes li {
   margin: 6px 0;
 }

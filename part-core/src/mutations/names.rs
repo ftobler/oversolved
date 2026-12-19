@@ -263,7 +263,7 @@ pub(crate) fn sanitize_identifier(text: &str) -> String {
 
 fn invalid_variable_name_problem(name: &str) -> String {
     format!(
-        "\"{name}\" is not a valid variable name: use letters, digits and _ only \
+        "\"{name}\" is not a valid name: use letters, digits and _ only \
          (a - reads as minus in an expression). Try \"{}\".",
         sanitize_identifier(name)
     )
@@ -277,19 +277,19 @@ pub(crate) fn variable_rename_problem(
 ) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Some("A variable needs a name.".to_string());
+        return Some("An expression needs a name.".to_string());
     }
     if !is_identifier(trimmed) {
         if trimmed.starts_with(|c: char| c.is_ascii_digit()) {
             return Some(format!(
-                "\"{trimmed}\" is not a valid variable name: it must start with a letter or _."
+                "\"{trimmed}\" is not a valid name: it must start with a letter or _."
             ));
         }
         return Some(invalid_variable_name_problem(trimmed));
     }
     if RESERVED.contains(&trimmed) {
         return Some(format!(
-            "\"{trimmed}\" is a built-in constant and cannot name a variable."
+            "\"{trimmed}\" is a built-in constant and cannot name an expression."
         ));
     }
     let collision = features.iter().any(|feature| {
@@ -298,7 +298,7 @@ pub(crate) fn variable_rename_problem(
             && feature_label(feature) == Some(trimmed)
     });
     if collision {
-        return Some(format!("A variable named \"{trimmed}\" already exists."));
+        return Some(format!("An expression named \"{trimmed}\" already exists."));
     }
     None
 }
@@ -411,30 +411,27 @@ mod tests {
         let features = vec![variable];
         assert_eq!(
             variable_rename_problem(&features, "v1", "  "),
-            Some("A variable needs a name.".to_string())
+            Some("An expression needs a name.".to_string())
         );
         assert_eq!(
             variable_rename_problem(&features, "v1", "2x"),
-            Some(
-                "\"2x\" is not a valid variable name: it must start with a letter or _."
-                    .to_string()
-            )
+            Some("\"2x\" is not a valid name: it must start with a letter or _.".to_string())
         );
         assert_eq!(
             variable_rename_problem(&features, "v1", "a-b"),
             Some(
-                "\"a-b\" is not a valid variable name: use letters, digits and _ only \
+                "\"a-b\" is not a valid name: use letters, digits and _ only \
                  (a - reads as minus in an expression). Try \"a_b\"."
                     .to_string()
             )
         );
         assert_eq!(
             variable_rename_problem(&features, "v1", "pi"),
-            Some("\"pi\" is a built-in constant and cannot name a variable.".to_string())
+            Some("\"pi\" is a built-in constant and cannot name an expression.".to_string())
         );
         assert_eq!(
             variable_rename_problem(&features, "v2", "width"),
-            Some("A variable named \"width\" already exists.".to_string())
+            Some("An expression named \"width\" already exists.".to_string())
         );
         assert_eq!(variable_rename_problem(&features, "v1", "width"), None);
     }
