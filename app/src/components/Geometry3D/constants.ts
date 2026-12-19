@@ -234,6 +234,7 @@ export function partMarkSelected({
   normalSelection,
   chipOwnedSelection,
   editReferences,
+  editReferenceBodies,
   doomed = false,
 }: {
   partId: string
@@ -242,11 +243,15 @@ export function partMarkSelected({
   // The open feature's derived pick set. A body it names highlights like an
   // armed chip's mirror, so the doomed rule treats it the same way.
   editReferences?: ReadonlySet<string>
+  // The same references resolved through the body stores, so a feature-level
+  // ref such as `@ex1` lights every body that feature made.
+  editReferenceBodies?: ReadonlySet<string>
   doomed?: boolean
 }): boolean {
   const id = '@' + partId
   if (normalSelection.has(id)) return !(doomed && chipOwnedSelection.has(id))
-  return editReferences?.has(id) === true && !doomed
+  if (doomed) return false
+  return editReferences?.has(id) === true || editReferenceBodies?.has(partId) === true
 }
 
 // ─── body surface look ───

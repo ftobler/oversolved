@@ -102,6 +102,19 @@ describe('HelixCurve colour', () => {
     await renderHelix()
     expect(lineProps().color).toBe(COLOR_INACTIVE)
   })
+
+  it('highlights when an open sweep editor holds it as a path with no chip armed', async () => {
+    usePartEditorStore.setState({
+      features: [
+        { id: HELIX_ID, kind: 'helix', helix: {} },
+        { id: 'sw1', kind: 'sweep', sweep: { sketch: '@sk1', path: `@${HELIX_ID}` } },
+      ],
+      parts: {},
+    })
+    resetStore({ editingFeatureId: 'sw1', activePickField: null })
+    await renderHelix()
+    expect(lineProps().color).toEqual(markColor(COLOR_SELECTED_EDITING))
+  })
 })
 
 describe('HelixCurve render layer', () => {

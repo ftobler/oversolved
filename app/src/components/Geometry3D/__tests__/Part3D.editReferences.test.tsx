@@ -3,7 +3,7 @@
 // chip changes nothing visible for its own values.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import type { EdgeData, Mesh3D, PartFeature } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -12,6 +12,8 @@ import { paletteRGB } from '@/components/Geometry3D/useHighlightColors'
 import { markColor } from '@/components/Viewport/markColor'
 import {
   COLOR_HINT,
+  COLOR_PART_EDGE_SEL,
+  COLOR_PART_SELECTED,
   COLOR_SELECTED_EDITING,
 } from '@/components/Geometry3D/constants'
 import type { HighlightPalette } from '@/components/Geometry3D/highlightColorPainter'
@@ -61,10 +63,14 @@ const flange: PartFeature = {
   id: 'ef1', kind: 'sheet_edge_flange',
   sheet_edge_flange: { edges: [edgeOne, edgeTwo], length: 10, length_ref: 'outer', angle: 90, direction: 'up', position: 'bend_outside' },
 }
+const fillet: PartFeature = {
+  id: 'fi1', kind: 'fillet',
+  fillet: { edges: [edgeTwo], radius: 2 },
+}
 
 beforeEach(() => {
   calls.length = 0
-  usePartEditorStore.setState({ features: [flange], parts: {} })
+  usePartEditorStore.setState({ features: [flange], parts: {}, pickParts: {} })
   useEditorState.setState({
     editingFeatureId: 'ef1',
     activeSketchFeatureId: null,
@@ -139,5 +145,43 @@ describe('Part3D highlights the open feature\'s references', () => {
     useEditorState.setState({ activePickField: null })
     await renderPart()
     expect(useSketchEditorStore.getState().normalSelection.size).toBe(0)
+  })
+
+  it('switches the highlighted references when another feature editor opens', async () => {
+    usePartEditorStore.setState({ features: [flange, fillet], parts: {}, pickParts: {} })
+    await renderPart()
+    expect(edgePaint().selected).toEqual([true, true])
+
+    act(() => { useEditorState.setState({ editingFeatureId: 'fi1' }) })
+    expect(edgePaint().selected).toEqual([false, true])
+  })
+
+  it('highlights a body named by a feature-level ref through the body store', async () => {
+    const delPart: PartFeature = {
+      id: 'db1', kind: 'delete_body',
+      delete_body: { bodies: ['@ex1'] },
+    }
+    const body = { id: 'body_ex1', created_by: 'ex1', modified_by: [] }
+    usePartEditorStore.setState({
+      features: [delPart],
+      parts: { body_ex1: body },
+      pickParts: { body_ex1: body },
+    })
+    useEditorState.setState({ editingFeatureId: 'db1' })
+    await renderPart()
+    expect(facePaint().palette?.base).toEqual(paletteRGB(COLOR_PART_SELECTED))
+    expect(edgePaint().palette?.base).toEqual(paletteRGB(COLOR_PART_EDGE_SEL))
+  })
+
+  it('highlights a held face with the chip palette while no chip is armed', async () => {
+    const shell: PartFeature = {
+      id: 'sh1', kind: 'shell',
+      shell: { faces: ['face-ex1'], thickness: 2, direction: 'inward', join: 'sharp' },
+    }
+    usePartEditorStore.setState({ features: [shell], parts: {}, pickParts: {} })
+    useEditorState.setState({ editingFeatureId: 'sh1' })
+    await renderPart()
+    expect(facePaint().selected).toEqual([true])
+    expect(facePaint().palette?.selected).toEqual(paletteRGB(COLOR_SELECTED_EDITING))
   })
 })

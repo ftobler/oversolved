@@ -12,8 +12,23 @@
 import { EDITOR_SCHEMAS, featureSchemaData } from '@/components/editors/featureEditorSchemas'
 import type { SchemaData, PickFieldDef } from '@/components/editors/widgets/fieldTypes'
 import type { PartFeature } from '@/types/cad'
+import { partIdsOfPick } from '@/utils/query/partIdOfPick'
 
 export const EMPTY_EDIT_REFERENCES: ReadonlySet<string> = new Set<string>()
+
+/** Schema pick fields with a transform store the always-absolute form
+ *  (`@sketch/entity` or `@sketch/entity/vertex`), while the sketch highlighters
+ *  key on the viewport selection ids (`entity:` / `vertex:`). Convert one back
+ *  when it names a sketch in the document; every other query passes through. */
+function canonicalSketchRef(value: string, sketchIds: ReadonlySet<string>): string {
+  if (!value.startsWith('@')) return value
+  const parts = value.slice(1).split('/')
+  if (parts.length !== 2 && parts.length !== 3) return value
+  const [sketchId, eid, sub] = parts
+  if (!sketchIds.has(sketchId) || eid === '') return value
+  if (parts.length === 2) return `entity:${sketchId}:${eid}`
+  return sub === '' ? value : `vertex:${sketchId}:${eid}:${sub}`
+}
 
 function pickValuesFor(field: PickFieldDef, data: SchemaData): string[] {
   const raw = data[field.key]
@@ -70,5 +85,27 @@ export function editReferencesFor(
       values.push(...pickValuesFor(field, data))
     }
   }
-  return values.length === 0 ? EMPTY_EDIT_REFERENCES : new Set(values)
+  if (values.length === 0) return EMPTY_EDIT_REFERENCES
+  const sketchIds = new Set(
+    features.filter((candidate) => candidate.kind === 'sketch').map((candidate) => candidate.id),
+  )
+  return new Set(values.map((value) => canonicalSketchRef(value, sketchIds)))
+}
+
+/** The body ids an edit-reference set names directly or through a feature ref
+ *  (`@ex1` in Delete Part or a pattern source). Face/edge queries stay with the
+ *  primitive highlighters and are not widened to their whole body. */
+export function editReferenceBodyIds(
+  editReferences: ReadonlySet<string>,
+  stores: ReadonlyArray<Record<string, { created_by: string }> | null | undefined>,
+): ReadonlySet<string> {
+  const ids = new Set<string>()
+  for (const value of editReferences) {
+    const ref = value.startsWith('body:') ? '@' + value.slice('body:'.length) : value
+    if (!ref.startsWith('@') || ref.includes('/') || ref.length < 2) continue
+    for (const store of stores) {
+      for (const id of partIdsOfPick(ref, store)) ids.add(id)
+    }
+  }
+  return ids.size === 0 ? EMPTY_EDIT_REFERENCES : ids
 }

@@ -68,10 +68,16 @@ describe('SheetBendTablePanel', () => {
     expect(screen.getByRole('region', { name: 'Sheet' })).toBeInTheDocument()
   })
 
-  it('renders nothing for an edge flange editor even with its sheet edge selected', () => {
+  it('renders nothing for an edge flange editor with its sheet edge chip-mirrored', () => {
+    // An armed flange chip mirrors its held outline-edge query into the normal
+    // selection; the edge's ancestry names the tracked sheet body. The card
+    // must still stay closed under the edit card.
+    const edgeQuery = '?1;@u|outline@body_ex1:straightedge'
     useEditorState.setState({
       editingFeatureId: 'ef1',
-      normalSelection: new Set(['@body_ex1']),
+      activePickField: { featureId: 'ef1', field: 'edges', multi: true },
+      normalSelection: new Set([edgeQuery]),
+      chipOwnedSelection: new Set([edgeQuery]),
     })
     const { container } = render(<SheetBendTablePanel />)
     expect(container).toBeEmptyDOMElement()

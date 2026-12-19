@@ -1,4 +1,3 @@
-import type { PartResult } from '@/types/cad'
 import { resolvePartIds } from '@/kernel/features/shared/partResolution'
 
 // UI-side twin of the kernel's `resolvePartIds` (kernel/features/shared/
@@ -15,19 +14,19 @@ import { resolvePartIds } from '@/kernel/features/shared/partResolution'
 
 export function partIdsOfPick(
   query: string,
-  parts: Record<string, PartResult> | null | undefined,
+  parts: Record<string, { created_by: string }> | null | undefined,
 ): string[] {
   if (!query) return []
   // Shared with the kernel's `resolvePartIds` (kernel/features/shared/
   // partResolution.ts) so the chip's body resolution cannot drift from the
   // solve's. The kernel resolver is pure store lookup with no OCC, so
   // importing it here is safe.
-  return resolvePartIds(query, (parts ?? {}) as Record<string, { created_by: string }>)
+  return resolvePartIds(query, parts ?? {})
 }
 
 export function partIdOfPick(
   query: string,
-  parts: Record<string, PartResult> | null | undefined,
+  parts: Record<string, { created_by: string }> | null | undefined,
 ): string | null {
   const ids = partIdsOfPick(query, parts)
   return ids.length === 1 ? ids[0] : null

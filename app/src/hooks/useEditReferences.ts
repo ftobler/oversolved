@@ -1,6 +1,7 @@
 // React binding for the open feature's edit-reference set. Derived from the
-// editor state and the feature list; closing the editor (OK, cancel, or
-// switching features) clears it because `editingFeatureId` leaves the feature.
+// editor state and the feature list; closing the editor (OK or cancel) sets
+// `editingFeatureId` to null and switching features changes it, so both clear
+// the previous editor's set.
 
 import { useMemo } from 'react'
 import { useEditorState } from '@/hooks/useEditorState'

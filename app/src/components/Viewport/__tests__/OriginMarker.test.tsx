@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 
-import { COLOR_HOVER, COLOR_SELECTED, COLOR_INACTIVE } from '@/components/Geometry3D/constants'
+import {
+  COLOR_HOVER, COLOR_INACTIVE, COLOR_SELECTED, COLOR_SELECTED_EDITING,
+} from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import { markColor } from '@/components/Viewport/markColor'
 
 const MockDot = vi.fn((_props: Record<string, unknown>) => null)
@@ -29,6 +32,7 @@ vi.mock('@/picking', () => ({
 beforeEach(() => {
   MockDot.mockClear()
   registerOrigin.mockClear()
+  usePartEditorStore.setState({ features: [], parts: {} })
   useEditorState.setState({
     normalSelection: new Set(),
     hoveredSelectionId: null,
@@ -85,6 +89,21 @@ describe('OriginMarker render order', () => {
     render(<OriginMarker />)
     const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
     expect(props.color).toBe(COLOR_INACTIVE)
+  })
+
+  it('uses the pick colour when an open plane editor holds the origin with no chip armed', async () => {
+    usePartEditorStore.setState({
+      features: [{
+        id: 'pl1', kind: 'plane',
+        definition: { mode: 'origin_rotation', origin: '@builtin_origin' },
+      } as never],
+      parts: {},
+    })
+    useEditorState.setState({ editingFeatureId: 'pl1', activePickField: null })
+    const { default: OriginMarker } = await import('@/components/Viewport/OriginMarker')
+    render(<OriginMarker />)
+    const props = MockDot.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(props.color).toEqual(markColor(COLOR_SELECTED_EDITING))
   })
 })
 
