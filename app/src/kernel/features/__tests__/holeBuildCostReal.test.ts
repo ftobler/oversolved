@@ -64,21 +64,20 @@ describe.skipIf(!oc || !solveBytes)('one hole\'s build cost (real OCC + Rust sol
     expect(phases.get('build.feature')?.calls).toBe(1)
 
     const calls = (name: string): number => phases.get(name)?.calls ?? 0
-    // Five sites: five cut booleans, five cutter fuses (counterbore step), and
-    // one hit probe plus two side-vote probes per site.
+    // Five sites: five cut booleans (the cutters are revolved, never fused),
+    // and one hit probe plus two side-vote probes per site.
     expect(calls('hole.cut')).toBe(5)
     expect(calls('hole.cutter')).toBe(5)
     expect(calls('hole.probe')).toBe(15)
-    expect(calls('boolean.run')).toBe(10)
+    expect(calls('boolean.run')).toBe(5)
     // Every boolean's soundness gate reads the default rule; these sound
     // results sit near zero margin on the exact-law path, so none re-reads
     // adaptively.
-    expect(calls('sound.read.default')).toBe(10)
+    expect(calls('sound.read.default')).toBe(5)
     expect(calls('sound.read.adaptive')).toBe(0)
-    // Per site: the cut gate reuses the hit probe's shared volume, so only the
-    // counterbore fuse gate still builds a Common through booleans.ts (the 10
-    // side-vote probes build their own bare Common inside hole.intersects,
-    // charged to hole.probe).
-    expect(calls('boolean.common')).toBe(5)
+    // The gate's shared volume comes from the hit probe, so no gate Common is
+    // built (the 10 side-vote probes build their own bare Common inside
+    // hole.intersects, charged to hole.probe).
+    expect(calls('boolean.common')).toBe(0)
   }, 120_000)
 })
