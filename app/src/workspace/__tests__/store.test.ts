@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { parse as parseYaml } from 'yaml'
 import { IdbWorkspaceStore } from '../store'
+import { refsInSpec } from '../docRefs'
 import { IdbCarrier, readWorkspaceMeta } from '../idbCarrier'
 import { deserializeTree, serializeTree } from '../serializer'
 import { readZipBag, importBag } from '../import'
@@ -179,7 +181,7 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
     expect(await new IdbCarrier(workspace).referencesMap()).toEqual({})
   })
 
-  it('duplicate copies the workspace under fresh ids and remaps edges', async () => {
+  it('duplicate copies the workspace under fresh ids and remaps text and edges', async () => {
     const store = new IdbWorkspaceStore()
     const file = await getFileRegistry().create({ name: 'b.step', kind: 'step', mime: 'application/step', bytes: bytesOf([1, 2, 3]) })
     const { workspace } = await store.create('Asm', { docKind: 'assembly' })
@@ -194,6 +196,12 @@ describe('IdbWorkspaceStore (degenerate workspace)', () => {
     const copyFile = copied.find(entry => entry.kind === 'file')!
     expect(copyDoc.id).not.toBe(workspace)
     expect(copyFile.id).not.toBe(file.id)
+    const copiedText = (await store.readEntry(copy, copyDoc.id)).text ?? ''
+    expect(copiedText).toContain(`file_id: ${copyFile.id}`)
+    expect(copiedText).not.toContain(file.id)
+    expect(refsInSpec(parseYaml(copiedText) as Record<string, unknown>)).toEqual({
+      documents: [], files: [copyFile.id],
+    })
     expect(await new IdbCarrier(copy).referencesOf(copyDoc.id)).toEqual([copyFile.id])
   })
 

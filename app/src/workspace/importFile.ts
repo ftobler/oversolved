@@ -77,6 +77,7 @@ async function importStepAssembly(
       synthesizedParts: imported.parts.length,
       skippedReserved: 0,
       unattached: [],
+      unparseable: [],
       unknownFiles: [],
       missingPayloads: [],
       step: {

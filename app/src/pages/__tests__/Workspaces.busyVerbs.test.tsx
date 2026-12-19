@@ -38,8 +38,8 @@ describe('Workspaces slow verbs', () => {
   it('disables a duplicate while it runs and re-enables it after', async () => {
     await seedStore().create('Alpha', { docKind: 'part' })
     const store = seedStore()
-    let resolveDuplicate: (value: { workspace: string }) => void = () => {}
-    const pending = new Promise<{ workspace: string }>(resolve => { resolveDuplicate = resolve })
+    let resolveDuplicate: (value: { workspace: string; unparseable: string[] }) => void = () => {}
+    const pending = new Promise<{ workspace: string; unparseable: string[] }>(resolve => { resolveDuplicate = resolve })
     vi.spyOn(store, 'duplicate').mockReturnValueOnce(pending)
 
     renderWorkspaces()
@@ -54,7 +54,7 @@ describe('Workspaces slow verbs', () => {
     fireEvent.click(duplicate)
     expect(store.duplicate).toHaveBeenCalledTimes(1)
 
-    resolveDuplicate({ workspace: 'copy' })
+    resolveDuplicate({ workspace: 'copy', unparseable: [] })
     await waitFor(() => expect(duplicate).toBeEnabled())
     expect(duplicate.querySelector('.material-icons')?.textContent).toBe('content_copy')
   })

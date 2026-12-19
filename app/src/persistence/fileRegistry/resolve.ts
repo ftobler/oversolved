@@ -1,5 +1,6 @@
 import type { FileBytes } from '@/kernel/worker/solverProtocol'
 import type { AssemblyExportPartSpec } from '@/kernel/worker/solverProtocol'
+import { refsInSpec } from '@/workspace/docRefs'
 import type { FileRegistry } from './types'
 
 // The session-first resolution seam: prefers the open workspace's entry, falls
@@ -12,17 +13,7 @@ interface FileResolver {
 // Every import_step file id a spec references, deduped. A missing id is simply
 // absent from the resolved map; the kernel handler owns the loud error.
 export function fileIdsInSpec(spec: Record<string, unknown>): string[] {
-  const features = spec.features
-  if (!Array.isArray(features)) return []
-  const ids = new Set<string>()
-  for (const f of features) {
-    if (!f || typeof f !== 'object') continue
-    const feature = f as Record<string, unknown>
-    if (feature.kind !== 'import_step') continue
-    const id = feature.file_id
-    if (typeof id === 'string' && id) ids.add(id)
-  }
-  return [...ids]
+  return refsInSpec(spec).files
 }
 
 export function fileIdsInParts(parts: AssemblyExportPartSpec[]): string[] {

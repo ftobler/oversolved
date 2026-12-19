@@ -1,4 +1,4 @@
-import { parse as parseYaml } from 'yaml'
+import { parseDocument, parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import type {
   EntryContent,
   ManifestEntry,
@@ -13,6 +13,7 @@ import { emptyManifest, parseManifest, serializeManifest } from './manifest'
 import { addEntry, createTree } from './tree'
 import { addReference, canonicalizeReferences } from './refs'
 import { deserializeTree } from './serializer'
+import { REF_FIELDS, refsInSpec, rewriteRefs, type SpecRefs } from './docRefs'
 import { readZipFiles } from './zipCarrier'
 import { buildStepContent } from '@/persistence/stepImport'
 import { ensurePartLoadWasm } from '@/persistence/partWasm'
@@ -49,6 +50,9 @@ export interface ImportResult {
   synthesizedParts: number
   skippedReserved: number
   unattached: string[]
+  // Document entries whose text could not be parsed while the id remap
+  // rewrote references; they are copied verbatim and listed here by new id.
+  unparseable: string[]
   // Non-reserved bag paths the manifest did not name. They are adopted as
   // orphan file entries and listed here, never silently dropped.
   unknownFiles: string[]
@@ -90,6 +94,9 @@ export interface RemapOptions {
 export interface RemapResult {
   tree: WorkspaceTree
   idMap: Map<string, string>
+  // Document entry ids in the remapped tree whose text did not parse and was
+  // therefore copied verbatim.
+  unparseable: string[]
 }
 
 export interface ImportOptions {
@@ -532,10 +539,9 @@ function documentEntry(name: string, text: string, docKind: KnownDocKind): Works
 // loose read in one place.
 type DocumentSpec = Record<string, unknown>
 
-// Every uuid a document's content points at, across the reference classes a
-// loose document can carry: an `import_step` file id, a part instance's
-// `doc_id` and a drawing base view's `source.doc_id`. The bag-wide remap cannot
-// resolve any of them against freshly minted entries, so they are reported.
+// Every entry id a document's text points at, across the reference classes in
+// REF_FIELDS. A bag-wide remap cannot resolve them against freshly minted
+// entries, so they are reported.
 export function extractReferenceIds(text: string): string[] {
   let raw: unknown
   try {
@@ -544,35 +550,114 @@ export function extractReferenceIds(text: string): string[] {
     return []
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return []
-  const features = (raw as DocumentSpec).features
-  if (!Array.isArray(features)) return []
-  const ids = new Set<string>()
-  for (const value of features) {
-    if (!value || typeof value !== 'object') continue
-    const feature = value as DocumentSpec
-    if (feature.kind === 'import_step' && typeof feature.file_id === 'string' && feature.file_id) {
-      ids.add(feature.file_id)
-    }
-    if (feature.kind === 'part_instance' && feature.instance && typeof feature.instance === 'object') {
-      const docId = (feature.instance as DocumentSpec).doc_id
-      if (typeof docId === 'string' && docId) ids.add(docId)
-    }
-    if (feature.kind === 'base_view' && feature.base_view && typeof feature.base_view === 'object') {
-      const source = (feature.base_view as DocumentSpec).source
-      if (source && typeof source === 'object') {
-        const docId = (source as DocumentSpec).doc_id
-        if (typeof docId === 'string' && docId) ids.add(docId)
-      }
-    }
-  }
-  return [...ids]
+  const refs = refsInSpec(raw as DocumentSpec)
+  return [...new Set([...refs.documents, ...refs.files])].sort()
 }
 
 // ─── the remap pass ───
 
-// Pure. Re-mint every entry id (when asked), then run references and trash
-// through the resulting map in one pass. `extraEdges` is merged before the remap
-// so a caller can author an edge whose endpoints are not yet in the tree.
+const NO_REFS: SpecRefs = { documents: [], files: [] }
+
+type ParsedDocument = ReturnType<typeof parseDocument>
+
+// Null when the YAML text does not parse. The document AST is what preserves
+// comments and formatting on a rewrite, so malformed text is refused here
+// before any node is touched.
+function parseWorkspaceDocument(text: string): ParsedDocument | null {
+  let doc: ParsedDocument
+  try {
+    doc = parseDocument(text)
+  } catch {
+    return null
+  }
+  return doc.errors.length > 0 ? null : doc
+}
+
+interface TextSplice {
+  start: number
+  end: number
+  text: string
+}
+
+// Collect one source splice per reference scalar whose id is in `idMap`. The
+// untouched bytes of the document, including formatting, comments and key
+// order, are never reserialised; only the existing serialiser formats the new
+// scalar value itself.
+function documentRefSplices(
+  doc: ParsedDocument,
+  spec: DocumentSpec,
+  idMap: ReadonlyMap<string, string>,
+): TextSplice[] {
+  const splices: TextSplice[] = []
+  const features = spec.features
+  if (!Array.isArray(features)) return splices
+  features.forEach((value, index) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return
+    const feature = value as DocumentSpec
+    if (typeof feature.kind !== 'string') return
+    for (const field of REF_FIELDS) {
+      if (feature.kind !== field.kind) continue
+      const path = ['features', index, ...field.path]
+      const current = doc.getIn(path)
+      if (typeof current !== 'string' || current.length === 0) continue
+      const next = idMap.get(current)
+      if (next === undefined || next === current) continue
+      const node = doc.getIn(path, true) as { range?: unknown } | undefined
+      if (typeof node !== 'object' || node === null || !Array.isArray(node.range)) continue
+      const [start, end] = node.range as unknown[]
+      if (typeof start !== 'number' || typeof end !== 'number' || end < start) continue
+      splices.push({ start, end, text: stringifyYaml(next).replace(/\n$/, '') })
+    }
+  })
+  return splices
+}
+
+function spliceText(text: string, splices: readonly TextSplice[]): string {
+  let out = text
+  for (const splice of [...splices].sort((a, b) => b.start - a.start)) {
+    out = `${out.slice(0, splice.start)}${splice.text}${out.slice(splice.end)}`
+  }
+  return out
+}
+
+// Parse, rewrite the REF_FIELDS values through `idMap`, and splice only the
+// changed scalars so a document with no remapped reference keeps its bytes.
+function rewriteDocumentText(
+  text: string,
+  idMap: ReadonlyMap<string, string>,
+): { text: string; refs: SpecRefs; parsed: boolean } {
+  const doc = parseWorkspaceDocument(text)
+  if (doc === null) return { text, refs: NO_REFS, parsed: false }
+  const raw = doc.toJS()
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { text, refs: NO_REFS, parsed: true }
+  }
+  const spec = raw as DocumentSpec
+  const changed = rewriteRefs(spec, idMap)
+  const splices = changed ? documentRefSplices(doc, spec, idMap) : []
+  return {
+    text: splices.length > 0 ? spliceText(text, splices) : changed ? doc.toString() : text,
+    refs: refsInSpec(spec),
+    parsed: true,
+  }
+}
+
+function mapExtraEdges(edges: ReferenceEdges | undefined, idMap: ReadonlyMap<string, string>): ReferenceEdges {
+  const mapped: ReferenceEdges = {}
+  for (const [from, targets] of Object.entries(edges ?? {})) {
+    const mappedFrom = idMap.get(from) ?? from
+    mapped[mappedFrom] = [...(mapped[mappedFrom] ?? []), ...(targets ?? []).map(to => idMap.get(to) ?? to)]
+  }
+  return mapped
+}
+
+// Pure. Re-mint every entry id (when asked), then run trash and the workspace
+// cover through the resulting map. When ids are re-minted, every document's
+// text is rewritten through REF_FIELDS and the reference edges are derived from
+// that rewritten text; the manifest's own edges are not remapped on their own.
+// When ids are kept, the tree's text and edges travel unchanged. `extraEdges`
+// is merged after the remap so a caller can author an edge whose endpoints are
+// not yet in the tree.
 export function remapTree(tree: WorkspaceTree, opts: RemapOptions): RemapResult {
   const idMap = new Map<string, string>()
   for (const id of Object.keys(tree.manifest.entries)) {
@@ -585,22 +670,46 @@ export function remapTree(tree: WorkspaceTree, opts: RemapOptions): RemapResult 
   }
 
   const contents = new Map<string, EntryContent>()
+  const references: ReferenceEdges = {}
+  const unparseable: string[] = []
   for (const [id, content] of tree.contents) {
     const next = idMap.get(id)
     if (!next) continue
-    contents.set(next, content.bytes !== undefined
-      ? { bytes: new Uint8Array(content.bytes) }
-      : { text: content.text })
+    if (content.bytes !== undefined) {
+      contents.set(next, { bytes: new Uint8Array(content.bytes) })
+      continue
+    }
+    const text = content.text ?? ''
+    if (!opts.mintIds) {
+      // Ids are kept, so the text is not rewritten; a malformed document is
+      // still reported rather than silently carried.
+      if (parseWorkspaceDocument(text) === null) unparseable.push(next)
+      contents.set(next, { text })
+      continue
+    }
+    const rewritten = rewriteDocumentText(text, idMap)
+    contents.set(next, { text: rewritten.text })
+    if (!rewritten.parsed) {
+      unparseable.push(next)
+      continue
+    }
+    const targets = [...new Set([...rewritten.refs.documents, ...rewritten.refs.files])]
+    if (targets.length > 0) references[next] = targets
   }
 
-  const sources: ReferenceEdges = {}
-  for (const [from, targets] of Object.entries({ ...tree.manifest.references, ...opts.extraEdges })) {
-    sources[from] = [...(sources[from] ?? []), ...(targets ?? [])]
-  }
-  const references: ReferenceEdges = {}
-  for (const [from, targets] of Object.entries(sources)) {
-    const mappedFrom = idMap.get(from) ?? from
-    references[mappedFrom] = targets.map(to => idMap.get(to) ?? to)
+  if (opts.mintIds) {
+    for (const [from, targets] of Object.entries(mapExtraEdges(opts.extraEdges, idMap))) {
+      references[from] = [...(references[from] ?? []), ...targets]
+    }
+  } else {
+    const sources: ReferenceEdges = {}
+    for (const [from, targets] of Object.entries({ ...tree.manifest.references, ...opts.extraEdges })) {
+      sources[from] = [...(sources[from] ?? []), ...(targets ?? [])]
+    }
+    for (const [from, targets] of Object.entries(sources)) {
+      const mappedFrom = idMap.get(from) ?? from
+      references[mappedFrom] = targets.map(to => idMap.get(to) ?? to)
+    }
   }
 
   const trash = tree.manifest.trash
@@ -619,7 +728,7 @@ export function remapTree(tree: WorkspaceTree, opts: RemapOptions): RemapResult 
   // take it: mergeTrees leaves the destination's own choice standing.
   const cover = tree.manifest.cover === undefined ? undefined : idMap.get(tree.manifest.cover)
   if (cover !== undefined) manifest.cover = cover
-  return { tree: { manifest, contents }, idMap }
+  return { tree: { manifest, contents }, idMap, unparseable }
 }
 
 // ─── landing ───
@@ -650,7 +759,9 @@ function countEntries(tree: WorkspaceTree): { documents: number; files: number }
   }
 }
 
-function importResult(imported: ImportedTree, workspace: string, mode: 'new' | 'join'): ImportResult {
+function importResult(
+  imported: ImportedTree, workspace: string, mode: 'new' | 'join', unparseable: string[],
+): ImportResult {
   return {
     workspace,
     mode,
@@ -658,16 +769,17 @@ function importResult(imported: ImportedTree, workspace: string, mode: 'new' | '
     synthesizedParts: imported.synthesizedParts,
     skippedReserved: imported.skippedReserved,
     unattached: imported.unattached,
+    unparseable,
     unknownFiles: imported.unknownFiles,
     missingPayloads: imported.missingPayloads,
   }
 }
 
 // Join an existing workspace. A manifest-present source re-mints its ids: they
-// could collide with the destination. A manifest-less pile had every id minted
-// fresh by this very read, so it cannot collide, and re-minting would only
-// strand the references its synthesized documents carry in their TEXT (a STEP's
-// part names its file by id there), which the remap does not rewrite.
+// could collide with the destination, and remapTree rewrites the references in
+// every document's text through the same id map before deriving the edges. A
+// manifest-less pile had every id minted fresh by this very read, so it cannot
+// collide and needs no re-mint.
 async function joinWorkspace(
   workspace: string,
   imported: ImportedTree,
@@ -681,7 +793,7 @@ async function joinWorkspace(
   mergeTrees(destination.tree, remapped.tree)
   await store.save(workspace, destination.tree)
   await seedPreviews(workspace, imported, remapped.idMap)
-  return importResult(imported, workspace, 'join')
+  return importResult(imported, workspace, 'join', remapped.unparseable)
 }
 
 // The copy lands in the permanent store and the source is forgotten: the
@@ -699,7 +811,7 @@ async function createWorkspace(
     })
     await store.land(workspace, remapped.tree)
     await seedPreviews(workspace, imported, remapped.idMap)
-    return importResult(imported, workspace, 'new')
+    return importResult(imported, workspace, 'new', remapped.unparseable)
   } catch (e) {
     // The workspace row was the first write; a failed landing must not leave it
     // as an empty tile. Cleanup is best effort and never hides the real error.
