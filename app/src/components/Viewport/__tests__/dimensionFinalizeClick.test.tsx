@@ -167,7 +167,7 @@ describe('dimension finalize click reaches the dispatcher', () => {
     // The policy declines a band start for a pending placement, so the pane
     // never calls rubberBand.onPointerDown even when the cursor drifts during
     // the click. The trailing click therefore reaches the dispatcher.
-    expect(shouldOpenRubberBand({ activeTool: 'dimension', dimensionPickCount: 1, hasHover: false })).toBe(false)
+    expect(shouldOpenRubberBand({ activeTool: 'dimension', dimensionPickCount: 1, hasHover: false, pressHit: null })).toBe(false)
     const h = await setup([{ isVertex: false, target: 'entity:feat1:l1' }])
     pipeline = h.pipeline
     const spy = vi.spyOn(useSketchEditorStore.getState(), 'finalizeDimensionPlacement')

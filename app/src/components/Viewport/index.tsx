@@ -66,6 +66,7 @@ import {
 import { clearAllHover } from '@/components/Viewport/idDispatch/brepAdapters'
 import { useRubberBandSelect } from '@/components/Viewport/useRubberBandSelect'
 import { shouldOpenRubberBand } from '@/components/Viewport/bandStartPolicy'
+import { pressHitFor } from '@/components/Viewport/idDispatch/pressHit'
 import { missClearsNormalSelection } from '@/components/Viewport/emptyClickClear'
 import { DEFAULT_PART_ROUGHNESS } from '@/components/Geometry3D/constants'
 import { createClickGestureTracker, isStationaryPrimaryClick } from '@/utils/clickGesture'
@@ -557,10 +558,14 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
       // dimension pick means the next empty-space click finalises the
       // dimension; opening a box there would swallow that click (bandClickGuard)
       // and replace the selection, so the pane must not start a band then.
+      // The dispatcher's own resolve of this press (pressHitFor) outranks the
+      // lagging hover: a press on a dimension label is the label's drag even
+      // when no hover reached it yet.
       if (shouldOpenRubberBand({
         activeTool: s.activeTool,
         dimensionPickCount: s.dimensionPicks.length,
         hasHover,
+        pressHit: pressHitFor(e.nativeEvent),
       })) {
         // Capture is NOT taken here. Everything interactive in this pane -- the R3F
         // event source, the id-buffer canvas, the cube gizmo overlay -- is a
