@@ -12,7 +12,7 @@ import {
 } from './commandFixtures'
 
 // The completeness proof, headless: every COMMAND_NAMES entry is a spec in
-// exactly one editor (the three shared names in both), its enabled predicate
+// exactly one editor (the three shared names and view_home in more than one), its enabled predicate
 // answers with true or a reason, and its run body executes with minimal valid
 // params and comes back as a Result. Programmatic execution must never open a
 // dialog, so the value-dialog port is spied across the whole enumeration.

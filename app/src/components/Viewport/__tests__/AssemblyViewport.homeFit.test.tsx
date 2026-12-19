@@ -1,13 +1,16 @@
 // The Home control in the assembly viewport: a press on the view cube's Home
-// corner re-frames the parts in the current view direction. The assembly has no
-// camera handle for the editor, so this is the only way back to a framing after
-// the load fit. Camera-only: no document change, no undo entry.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+// corner re-frames the parts in the current view direction, through the
+// view_home command the `f` key also runs. Camera-only: no document change, no
+// undo entry.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRef, useEffect } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import AssemblyViewport, { type AssemblyViewportHandle } from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { dispatchKey } from '@/hooks/commandRegistry'
+import { useEditorModeStore } from '@/stores/editorModeStore'
+import { installHomeCommand } from './homeCommand'
 
 // One camera and one scene for the module's life, published the way the Canvas
 // and SceneController publish them.
@@ -101,7 +104,18 @@ function moveCameraAway() {
   testCamera.updateMatrixWorld()
 }
 
+// The one handle every test mounts with, so the installed command reaches the
+// mounted viewport the way AssemblyEditor's context does.
+const viewportRef = createRef<AssemblyViewportHandle>()
+let uninstallHome: () => void = () => {}
+
+afterEach(() => {
+  uninstallHome()
+  useEditorModeStore.getState().setActiveEditor(null)
+})
+
 beforeEach(() => {
+  uninstallHome = installHomeCommand('assembly', () => viewportRef.current?.homeView())
   testScene.clear()
   testCamera.position.set(0, 0, 1000)
   testCamera.quaternion.identity()
@@ -115,7 +129,7 @@ beforeEach(() => {
 describe('AssemblyViewport Home control', () => {
   it('re-frames the parts after the load fit and the user has moved the camera', () => {
     useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
-    const ref = createRef<AssemblyViewportHandle>()
+    const ref = viewportRef
     render(<AssemblyViewport ref={ref} />)
     // The load fit landed, so anything Home changes from here is the press.
     const fittedZoom = testCamera.zoom
@@ -138,7 +152,7 @@ describe('AssemblyViewport Home control', () => {
 
   it('zooms out to fit a camera that was zoomed in too far', () => {
     useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
-    const ref = createRef<AssemblyViewportHandle>()
+    const ref = viewportRef
     render(<AssemblyViewport ref={ref} />)
     expect(testCamera.zoom).not.toBe(1)
 
@@ -156,7 +170,7 @@ describe('AssemblyViewport Home control', () => {
 
   it('frames the reference planes when the assembly has no parts yet, and keeps the load fit armed', () => {
     addPlaneToScene()
-    const ref = createRef<AssemblyViewportHandle>()
+    const ref = viewportRef
     render(<AssemblyViewport ref={ref} />)
     moveCameraAway()
 
@@ -179,7 +193,7 @@ describe('AssemblyViewport Home control', () => {
   })
 
   it('retires the load fit once it has framed the parts itself', () => {
-    const ref = createRef<AssemblyViewportHandle>()
+    const ref = viewportRef
     useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
     render(<AssemblyViewport ref={ref} />)
     expect(testCamera.zoom).not.toBe(1)
@@ -196,5 +210,29 @@ describe('AssemblyViewport Home control', () => {
     })
 
     expect(testCamera.zoom).toBeCloseTo(homeZoom)
+  })
+
+  it('frames on the f key exactly as a Home press does, and not while typing in an input', () => {
+    useAssemblyStore.setState({ parts: partsAround([0, 0, 0], 10) } as never)
+    useEditorModeStore.getState().setActiveEditor('assembly')
+    render(<AssemblyViewport ref={viewportRef} />)
+
+    moveCameraAway()
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+    const pressed = { zoom: testCamera.zoom, position: testCamera.position.clone() }
+
+    // Typing f into a field is text, never a camera move.
+    moveCameraAway()
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    const typed = new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true })
+    Object.defineProperty(typed, 'target', { value: input })
+    expect(dispatchKey(typed)).toBe(false)
+    expect(testCamera.zoom).toBe(1)
+    input.remove()
+
+    expect(dispatchKey(new KeyboardEvent('keydown', { key: 'f' }))).toBe(true)
+    expect(testCamera.zoom).toBeCloseTo(pressed.zoom)
+    expect(testCamera.position.distanceTo(pressed.position)).toBeCloseTo(0)
   })
 })

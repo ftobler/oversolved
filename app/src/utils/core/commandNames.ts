@@ -13,6 +13,7 @@ export const COMMAND_NAMES = [
   'toggle_construction',
   'toggle_sketch_plane_visibility',
   'toggle_plane_visibility',
+  'view_home',
   'add_extrude',
   'add_hole',
   'add_transform',

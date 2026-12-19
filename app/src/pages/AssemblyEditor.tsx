@@ -936,6 +936,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     redo: handleRedo,
     deleteSelected: handleDeleteSelected,
     cancelEdit: handleCancelEdit,
+    homeView: () => viewportRef.current?.homeView(),  // camera-only; intentional no-op when the viewport is absent
     openInsertPart: openPicker,
     openExport,
     mintMateId: mintFeatureId,

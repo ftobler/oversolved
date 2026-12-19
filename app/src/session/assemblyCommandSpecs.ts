@@ -19,6 +19,7 @@ const ASSEMBLY_FIXED_COMMAND_NAMES = [
   'redo',
   'delete_selected',
   'cancel_edit',
+  'view_home',
   'export_assembly',
   'insert_part_instance',
   'add_part',
@@ -49,8 +50,8 @@ export const ASSEMBLY_COMMAND_NAMES: readonly AssemblyCommandName[] = [
 
 /**
  * Which assembly operation each mutating command resolves to. UI-only commands
- * (undo/redo/delete_selected/delete_part/delete_mate/cancel_edit/export/
- * insert_part_instance) are absent: they either touch no document, open a picker
+ * (undo/redo/delete_selected/delete_part/delete_mate/cancel_edit/view_home/
+ * export/insert_part_instance) are absent: they either touch no document, open a picker
  * before the operation runs, or route through the store's one delete action.
  * This is the map the coverage test reads, so a new operation without a command
  * fails to be reachable.
@@ -94,6 +95,9 @@ export interface AssemblyCommandContext extends CommandContext {
   redo: () => void
   deleteSelected: () => void
   cancelEdit: () => void
+  // Fit the assembly in view, the view cube's Home. Camera-only: a context with
+  // no viewport (headless) has nothing to frame and does nothing.
+  homeView: () => void
   openInsertPart: () => void
   openExport: () => void
   // A fresh mate's feature id and the editor side effects after its append.
@@ -253,6 +257,18 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
     undoable: false,
     run: ctx => {
       ctx.cancelEdit()
+      return okResult()
+    },
+  }),
+  // The view cube's Home button and the `f` key are this one command; it moves
+  // only the camera, so it records nothing.
+  spec({
+    id: 'view_home',
+    label: 'Home view',
+    params: noParams(),
+    undoable: false,
+    run: ctx => {
+      ctx.homeView()
       return okResult()
     },
   }),

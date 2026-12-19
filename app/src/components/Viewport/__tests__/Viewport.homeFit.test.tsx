@@ -1,15 +1,18 @@
 // The Home control in the part viewport: a press on the view cube's Home corner
-// frames the content in the current view direction through the forced
-// autoZoomToFit path. The camera is the only thing it may touch: no document
-// change, no undo entry.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+// runs the view_home command (the `f` key's command too), which frames the
+// content in the current view direction through the forced autoZoomToFit path.
+// The camera is the only thing it may touch: no document change, no undo entry.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { createRef, useEffect } from 'react'
 import * as THREE from 'three'
 import Viewport, { type ViewportHandle } from '@/components/Viewport'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useEditorState } from '@/hooks/useEditorState'
+import { useSketchEditorStore } from '@/stores/sketchEditorStore'
+import { dispatchKey } from '@/hooks/commandRegistry'
 import type { Feature, PartResult } from '@/types/cad'
+import { installHomeCommand } from './homeCommand'
 
 const h = vi.hoisted(() => ({
   invalidate: vi.fn(),
@@ -110,13 +113,23 @@ function moveCameraAway() {
   testCamera.updateMatrixWorld()
 }
 
+// The one handle every test mounts with, so the installed command reaches the
+// mounted viewport the way Part.tsx's context does.
+const viewportRef = createRef<ViewportHandle>()
+let uninstallHome: () => void = () => {}
+
 function mount() {
-  const ref = createRef<ViewportHandle>()
-  render(<Viewport ref={ref} />)
-  return ref
+  render(<Viewport ref={viewportRef} />)
+  return viewportRef
 }
 
+afterEach(() => {
+  uninstallHome()
+  useSketchEditorStore.getState().setActiveFeatureId(null)
+})
+
 beforeEach(() => {
+  uninstallHome = installHomeCommand('part', () => viewportRef.current?.autoZoomToFit(true))
   testScene.clear()
   testCamera.position.set(0, 0, 1000)
   testCamera.quaternion.identity()
@@ -219,5 +232,41 @@ describe('Viewport Home control', () => {
 
     expect(usePartEditorStore.getState().parts).toBe(before.parts)
     expect(usePartEditorStore.getState().undoStack.length).toBe(undoDepth)
+  })
+
+  it('frames on the f key exactly as a Home press does, outside and inside a sketch edit', () => {
+    usePartEditorStore.setState({ parts: partWithVertices() })
+    mount()
+
+    moveCameraAway()
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+    const pressed = { zoom: testCamera.zoom, position: testCamera.position.clone() }
+
+    moveCameraAway()
+    expect(dispatchKey(new KeyboardEvent('keydown', { key: 'f' }))).toBe(true)
+    expect(testCamera.zoom).toBeCloseTo(pressed.zoom)
+    expect(testCamera.position.distanceTo(pressed.position)).toBeCloseTo(0)
+
+    // A sketch edit no longer gives f to the Fixed constraint.
+    useSketchEditorStore.getState().setActiveFeatureId('sk1')
+    useEditorState.setState({ activeSketchFeatureId: 'sk1' })
+    moveCameraAway()
+    expect(dispatchKey(new KeyboardEvent('keydown', { key: 'f' }))).toBe(true)
+    expect(testCamera.zoom).toBeCloseTo(pressed.zoom)
+  })
+
+  it('does not frame when f is typed into an input', () => {
+    usePartEditorStore.setState({ parts: partWithVertices() })
+    mount()
+    moveCameraAway()
+
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    const typed = new KeyboardEvent('keydown', { key: 'f', bubbles: true, cancelable: true })
+    Object.defineProperty(typed, 'target', { value: input })
+    expect(dispatchKey(typed)).toBe(false)
+    input.remove()
+
+    expect(testCamera.zoom).toBe(1)
   })
 })

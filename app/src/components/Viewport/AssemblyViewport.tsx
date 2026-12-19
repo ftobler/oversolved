@@ -75,6 +75,7 @@ import { readRowSelection, readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit } from '@/utils/assemblyHitDecision'
 import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
 import { useLongPress } from '@/hooks/useLongPress'
+import { executeCommand } from '@/hooks/commandRegistry'
 import { HoverScheduler } from '@/picking/HoverScheduler'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import type { Ray } from '@/utils/gizmoMath'
@@ -132,6 +133,8 @@ export interface AssemblyViewportHandle {
   // before the fit landed.
   whenFramed: (onFramed: () => void) => void
   cancelGesture: () => void
+  // The view cube's Home: the editor's view_home command reaches the fit here.
+  homeView: () => void
 }
 
 export interface AssemblyViewportProps {
@@ -267,23 +270,6 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // The first-solve preview's waiter for that fit, if the editor asked for one
   // before the geometry or the camera was live.
   const frameWaiterRef = useRef<(() => void) | null>(null)
-
-  useImperativeHandle(ref, () => ({
-    captureScreenshotForSaving: () => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),
-    whenFramed: (onFramed: () => void) => {
-      if (framedRef.current) onFramed()
-      else if (!fittedRef.current) frameWaiterRef.current = onFramed
-    },
-    // The same teardown the Escape and unmount effects run: adapter.cancel()
-    // clears the pointer machine and the store's manipulation and gizmoDrag, so
-    // a drag abandoned from outside the viewport cannot linger as a live gesture.
-    // The camera claim goes with it, or an Undo-cancelled touch drag would hold
-    // the pointer forever and leave `anyClaimed()` true.
-    cancelGesture: () => {
-      adapter.cancel()
-      pointerClaims.clear()
-    },
-  }), [adapter, pointerClaims])
 
   // The subject's part half as a set, which is what the render groups take so a
   // future multi-part subject widens in the one accessor rather than here. It
@@ -487,6 +473,25 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     frameWaiterRef.current = null
     framed?.()
   }, [parts])
+
+  // Below homeFit, which the handle hands to the editor's view_home command.
+  useImperativeHandle(ref, () => ({
+    captureScreenshotForSaving: () => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),
+    whenFramed: (onFramed: () => void) => {
+      if (framedRef.current) onFramed()
+      else if (!fittedRef.current) frameWaiterRef.current = onFramed
+    },
+    // The same teardown the Escape and unmount effects run: adapter.cancel()
+    // clears the pointer machine and the store's manipulation and gizmoDrag, so
+    // a drag abandoned from outside the viewport cannot linger as a live gesture.
+    // The camera claim goes with it, or an Undo-cancelled touch drag would hold
+    // the pointer forever and leave `anyClaimed()` true.
+    cancelGesture: () => {
+      adapter.cancel()
+      pointerClaims.clear()
+    },
+    homeView: homeFit,
+  }), [adapter, pointerClaims, homeFit])
 
   // A drag continues while the pointer is outside the pane, so the move/up
   // listeners live on the wrapper (which captures the pointer), not on the
@@ -1091,7 +1096,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       </Canvas>
 
       <div className="viewport-hud">
-        <GizmoFrame viewOptions={viewOptions} onHome={homeFit}>
+        {/* Home and the `f` key are one path: view_home comes back to homeFit
+            through the handle. */}
+        <GizmoFrame viewOptions={viewOptions} onHome={() => executeCommand('view_home')}>
           <CubeGizmoCanvas
             canvasRef={canvasRef}
             pvRef={pvRef}

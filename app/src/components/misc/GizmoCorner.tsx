@@ -2,6 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type CSSProperties, type ReactNo
 import homeIcon from '@/assets/icons/gizmo-home.svg'
 import { Icon } from '@/components/shared/Icon'
 import { GIZMO_COLOR_FACE, GIZMO_COLOR_HOVER } from '@/components/misc/gizmoColors'
+import { CORE_KEYBINDINGS } from '@/utils/core/keymaps'
 import './GizmoCorner.css'
 
 // The two glyph buttons in the view cube's corner row are one control: a 24px
@@ -36,10 +37,13 @@ export interface GizmoCornerButtonProps extends Omit<ButtonHTMLAttributes<HTMLBu
   // buttons look exactly alike, and what they do is the only difference.
   label: string
   icon: string
+  // The bound key, shown in the tip only ("Home (F)"), the "Fit sheet (F)"
+  // convention: the accessible name stays the plain word.
+  shortcut?: string
 }
 
 export const GizmoCornerButton = forwardRef<HTMLButtonElement, GizmoCornerButtonProps>(
-  function GizmoCornerButton({ label, icon, className, style, onKeyDown, ...rest }, ref) {
+  function GizmoCornerButton({ label, icon, shortcut, className, style, onKeyDown, ...rest }, ref) {
     return (
       <button
         {...rest}
@@ -50,7 +54,7 @@ export const GizmoCornerButton = forwardRef<HTMLButtonElement, GizmoCornerButton
         // TooltipLayer anchors on [data-tip]; the aria-label is the same word
         // for a reader that never sees the tip. No title: the native tip must
         // not draw beside the styled one.
-        data-tip={label}
+        data-tip={shortcut ? `${label} (${shortcut})` : label}
         aria-label={label}
         onKeyDown={e => {
           onKeyDown?.(e)
@@ -67,6 +71,10 @@ export const GizmoCornerButton = forwardRef<HTMLButtonElement, GizmoCornerButton
     )
   },
 )
+
+// Read from the keymap so the tip cannot name a key the dispatcher does not
+// bind. The part and assembly tables bind view_home to the same key.
+const HOME_KEY = CORE_KEYBINDINGS.find(b => b.command === 'view_home')?.key.toUpperCase()
 
 interface GizmoFrameProps {
   // Frames the content in the current view direction. The canvas no longer has
@@ -92,7 +100,7 @@ export function GizmoFrame({ onHome, viewOptions, children }: GizmoFrameProps) {
     <div className="gizmo-frame">
       {children}
       <div className="gizmo-corner" onPointerDown={stop} onPointerUp={stop} onClick={stop}>
-        <GizmoCornerButton label="Home" icon={homeIcon} onClick={onHome} />
+        <GizmoCornerButton label="Home" icon={homeIcon} shortcut={HOME_KEY} onClick={onHome} />
         {viewOptions}
       </div>
     </div>

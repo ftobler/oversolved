@@ -301,7 +301,8 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
     renderKind: 'symbol_fixed',
     symbolIcon: 'constraint-fixed',
     toolbarIcon: 'constraint-fixed',
-    shortcut: 'f',
+    // No key: `f` is Home in every part mode (user decision), so Fixed is the
+    // toolbar button only.
     showInToolbar: true,
   },
   {

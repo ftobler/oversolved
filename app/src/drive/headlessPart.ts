@@ -553,6 +553,9 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     },
     toggleSketchPlaneVisibility: () => { session.execute({ type: 'toggle_sketch_plane_visibility' }) },
     togglePlaneVisibility: () => { session.execute({ type: 'toggle_plane_visibility' }) },
+    // No camera headlessly, so Home has nothing to frame; the drawing fit_sheet
+    // context does the same.
+    homeView: () => {},
     toggleSheetView: () => {
       const doc = session.getDoc()
       const starts = (doc?.features ?? []).filter(f => f.kind === 'sheet_metal_start')

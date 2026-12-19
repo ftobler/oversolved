@@ -1413,6 +1413,7 @@ export default function Part() {
     deleteSelectedFeatures: handleDeleteSelectedFeatures,
     toggleSketchPlaneVisibility: handleToggleSketchPlaneVisibility,
     togglePlaneVisibility: handleTogglePlaneVisibility,
+    homeView: () => viewportRef.current?.autoZoomToFit(true),  // camera-only; intentional no-op when Viewport absent
     toggleSheetView: handleToggleSheetView,
     hasTrackedSheet: () =>
       Object.values(usePartEditorStore.getState().sheets).some(sheet => sheet.status === 'tracked'),
