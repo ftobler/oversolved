@@ -67,7 +67,7 @@ import { attachAutosave, registerRecoveryEditor, useAutosaveStore } from '@/reco
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
 import type { CommandResult } from '@/utils/core/commandSpec'
 import { errorResult, okResult, type SessionFailure } from '@/session/result'
-import { sheetTargetFor } from '@/utils/sheetView'
+import { sheetToggleTarget } from '@/utils/sheetView'
 import { hasSheetMetal, sheetEditToClose, sheetMetalGate } from '@/utils/sheetMetalPart'
 import { partFeatureToolGate } from '@/utils/sketchTool'
 import type { SessionJournalSink } from '@/session/DocSession'
@@ -1222,16 +1222,17 @@ export default function Part() {
     handleMutation({ type: 'toggle_plane_visibility' })
   }, [handleMutation])
 
-  // The flat-view command's target: the open feature's sheet or the single
-  // selected tracked body. The page owns this because it alone reads the
-  // selection and the solve's sheets map.
+  // The flat-view command's target: the open feature's sheet, else the single
+  // selected tracked body. It keeps the selection fallback while an edit is
+  // open, unlike the bend table card. The page owns this because it alone reads
+  // the selection and the solve's sheets map.
   const handleToggleSheetView = useCallback((): CommandResult => {
     const sheets = usePartEditorStore.getState().sheets
     const editingFeatureId = useEditorState.getState().editingFeatureId
     const selection = useSketchEditorStore.getState().normalSelection
     const partResults = usePartEditorStore.getState().parts
     const selectedPart = selection.size === 1 ? partIdOfPick([...selection][0], partResults) : null
-    const target = sheetTargetFor(sheets, editingFeatureId, selectedPart)
+    const target = sheetToggleTarget(sheets, editingFeatureId, selectedPart)
     if (target === undefined) {
       return { ok: false, code: 'unsupported', message: 'no sheet to toggle; convert a part first' }
     }
@@ -2152,8 +2153,8 @@ export default function Part() {
             <div className="right-overlay-stack">
               <FeatureEditPanel />
               {/* The sheet card, after the feature card: shown for the sheet
-                  the open feature backs or the tracked body the selection
-                  names. */}
+                  the open feature backs, or with no editor open the tracked
+                  body the selection names. */}
               <SheetBendTablePanel />
               {/* Its own card: the section is viewer state, so it stays open
                   and independent while a feature editor is open beside it. */}

@@ -8,6 +8,7 @@ import type { LineSegment, PartFeature, Sketch } from '@/types/cad'
 import {
   COLOR_CONSTRAINT_HOVER,
   COLOR_SELECTED,
+  COLOR_SELECTED_EDITING,
   COLOR_SELECTED_SKETCH,
   RENDER_ORDER_DEFAULT,
 } from '@/components/Geometry3D/constants'
@@ -112,5 +113,21 @@ describe('EntityLines relation hint', () => {
     await renderLines()
     expect(lastLineProps().color).toEqual(markColor(COLOR_SELECTED_SKETCH))
     expect(lastLineProps().color).not.toEqual(markColor(COLOR_CONSTRAINT_HOVER))
+  })
+
+  it('highlights an open feature\'s stored absolute sketch ref with no chip armed', async () => {
+    const hole: PartFeature = {
+      id: 'h1', kind: 'hole',
+      hole: { sketch: ['@sk1/l1'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse', style: 'simple' },
+    }
+    usePartEditorStore.setState({ features: [sk1, hole], parts: {} })
+    useEditorState.setState({
+      normalSelection: new Set(),
+      activePickField: null,
+      editingFeatureId: 'h1',
+      activeSketchFeatureId: null,
+    })
+    await renderLines()
+    expect(lastLineProps().color).toEqual(markColor(COLOR_SELECTED_EDITING))
   })
 })

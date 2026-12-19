@@ -26,13 +26,26 @@ export const EMPTY_CLAIM_MAP: ReadonlyMap<string, ReadonlySet<string>> = new Map
  * that check needs the query the claim was recorded under. This is the ONE
  * builder Part3D uses for the selection highlight, so the memo that wraps it and
  * the symmetry test both exercise identical wiring.
+ *
+ * `editReferences` is the open feature editor's derived pick set, fed as extra
+ * durable queries into the same framing. It carries no pick claims (each value
+ * is a stored query, not a live primitive click), so it highlights by query
+ * membership exactly like a persisted selection, in the same colour and through
+ * the same precedence as an armed chip's mirrored values.
  */
 export function selectActiveFrom(
   selectedPicks: ReadonlyMap<string, ReadonlySet<string>>,
   normalSelection: ReadonlySet<string>,
+  editReferences: ReadonlySet<string> = EMPTY_STRING_SET,
 ): ActiveHighlight {
-  if (selectedPicks.size === 0) return { pickKeys: EMPTY_CLAIM_MAP, queries: normalSelection }
-  return { pickKeys: selectedPicks, queries: normalSelection }
+  let queries = normalSelection
+  if (editReferences.size > 0) {
+    const merged = new Set(normalSelection)
+    for (const query of editReferences) merged.add(query)
+    queries = merged
+  }
+  if (selectedPicks.size === 0) return { pickKeys: EMPTY_CLAIM_MAP, queries }
+  return { pickKeys: selectedPicks, queries }
 }
 
 /**

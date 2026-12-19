@@ -11,6 +11,7 @@ import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, hig
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
+import { useEditReferences } from '@/hooks/useEditReferences'
 
 interface EntityItemProps {
   entity: Entity
@@ -24,16 +25,18 @@ interface EntityItemProps {
   /** Per drawn cluster leader, the hover keys of the hidden partners it
    *  stands in for (`coincidentVertexStandIns`). */
   vertexStandIns?: ReadonlyMap<string, readonly string[]>
+  // The open feature's held picks, highlighted like a selection.
+  editReferences?: ReadonlySet<string>
 }
 
-export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth = 1, isEditing = false, hinted = false, suppressedVertexIds, vertexStandIns }: EntityItemProps) {
+export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth = 1, isEditing = false, hinted = false, suppressedVertexIds, vertexStandIns, editReferences }: EntityItemProps) {
   const entId = `entity:${featureId}:${entityId}`
 
   // Store reads for selection display and hover.
   const constraintHovered = useSketchEditorStore(s => s.hoveredConstraintEntityIds.has(entityId))
   const hoveredSelectionId = useSketchEditorStore(s => s.hoveredSelectionId)
   const normalSelection = useSketchEditorStore(s => s.normalSelection)
-  const selected = normalSelection.has(entId)
+  const selected = normalSelection.has(entId) || editReferences?.has(entId) === true
 
   // Hover state is driven by the ID-buffer dispatcher.
   const hovered = hoveredSelectionId === entId
@@ -68,9 +71,9 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
             ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
-        <VertexDot x={arc.start[0]} y={arc.start[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start"  isEditing={isEditing} />
-        <VertexDot x={arc.end[0]} y={arc.end[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end"  isEditing={isEditing} />
-        <VertexDot x={arc.center[0]} y={arc.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} />
+        <VertexDot x={arc.start[0]} y={arc.start[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start"  isEditing={isEditing} editReferences={editReferences} />
+        <VertexDot x={arc.end[0]} y={arc.end[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end"  isEditing={isEditing} editReferences={editReferences} />
+        <VertexDot x={arc.center[0]} y={arc.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} editReferences={editReferences} />
       </>
     )
   } else if ('start' in e) {
@@ -87,14 +90,14 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
             ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
-        <VertexDot x={line.start[0]} y={line.start[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start"  isEditing={isEditing} />
-        <VertexDot x={line.end[0]} y={line.end[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end"  isEditing={isEditing} />
+        <VertexDot x={line.start[0]} y={line.start[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start"  isEditing={isEditing} editReferences={editReferences} />
+        <VertexDot x={line.end[0]} y={line.end[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end"  isEditing={isEditing} editReferences={editReferences} />
       </>
     )
   } else if ('x' in e) {
     const pt = e as PointEntity
     if (!allFinite(pt.x, pt.y)) return null
-    return <VertexDot x={pt.x} y={pt.y} px={SKETCH_POINT_DOT_RADIUS_PX} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="xy"  isEditing={isEditing} />
+    return <VertexDot x={pt.x} y={pt.y} px={SKETCH_POINT_DOT_RADIUS_PX} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="xy"  isEditing={isEditing} editReferences={editReferences} />
   } else if ('a' in e) {
     const el = e as Ellipse
     if (!allFinite(el.center[0], el.center[1], el.a, el.b, el.theta)) return null
@@ -107,9 +110,9 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
             ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
-        <VertexDot x={el.center[0]} y={el.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} />
+        <VertexDot x={el.center[0]} y={el.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} editReferences={editReferences} />
         {ELLIPSE_AXIS_KEYS.map(key => (
-          <VertexDot key={key} x={ap[key][0]} y={ap[key][1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey={key} isEditing={isEditing} />
+          <VertexDot key={key} x={ap[key][0]} y={ap[key][1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey={key} isEditing={isEditing} editReferences={editReferences} />
         ))}
       </>
     )
@@ -132,13 +135,13 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
           {fs.handleStart ? handleLine(fs.points[0], fs.handleStart) : null}
           {fs.handleEnd ? handleLine(fs.points[fs.points.length - 1], fs.handleEnd) : null}
         </group>
-        <VertexDot x={fs.points[0][0]} y={fs.points[0][1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start" isEditing={isEditing} />
+        <VertexDot x={fs.points[0][0]} y={fs.points[0][1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start" isEditing={isEditing} editReferences={editReferences} />
         {fs.points.slice(1, -1).map((p, i) => (
-          <VertexDot key={i} x={p[0]} y={p[1]} px={3.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey={`fit${i + 1}`} isEditing={isEditing} />
+          <VertexDot key={i} x={p[0]} y={p[1]} px={3.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey={`fit${i + 1}`} isEditing={isEditing} editReferences={editReferences} />
         ))}
-        <VertexDot x={fs.points[fs.points.length - 1][0]} y={fs.points[fs.points.length - 1][1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end" isEditing={isEditing} />
-        {fs.handleStart ? <VertexDot x={fs.handleStart[0]} y={fs.handleStart[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c1" isEditing={isEditing} /> : null}
-        {fs.handleEnd ? <VertexDot x={fs.handleEnd[0]} y={fs.handleEnd[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c2" isEditing={isEditing} /> : null}
+        <VertexDot x={fs.points[fs.points.length - 1][0]} y={fs.points[fs.points.length - 1][1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end" isEditing={isEditing} editReferences={editReferences} />
+        {fs.handleStart ? <VertexDot x={fs.handleStart[0]} y={fs.handleStart[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c1" isEditing={isEditing} editReferences={editReferences} /> : null}
+        {fs.handleEnd ? <VertexDot x={fs.handleEnd[0]} y={fs.handleEnd[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c2" isEditing={isEditing} editReferences={editReferences} /> : null}
       </>
     )
   } else if ('p1' in e) {
@@ -152,10 +155,10 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
             ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
-        <VertexDot x={sp.p1[0]} y={sp.p1[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start" isEditing={isEditing} />
-        <VertexDot x={sp.p2[0]} y={sp.p2[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c1"    isEditing={isEditing} />
-        <VertexDot x={sp.p3[0]} y={sp.p3[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c2"    isEditing={isEditing} />
-        <VertexDot x={sp.p4[0]} y={sp.p4[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end"   isEditing={isEditing} />
+        <VertexDot x={sp.p1[0]} y={sp.p1[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="start" isEditing={isEditing} editReferences={editReferences} />
+        <VertexDot x={sp.p2[0]} y={sp.p2[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c1"    isEditing={isEditing} editReferences={editReferences} />
+        <VertexDot x={sp.p3[0]} y={sp.p3[1]} px={3} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="c2"    isEditing={isEditing} editReferences={editReferences} />
+        <VertexDot x={sp.p4[0]} y={sp.p4[1]} px={4} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="end"   isEditing={isEditing} editReferences={editReferences} />
       </>
     )
   } else {
@@ -170,7 +173,7 @@ export function EntityItem({ entity, entityId, featureId, baseColor, lineWidth =
             ? <DashedLine points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />
             : <Line points={pts} color={color} lineWidth={lw} depthTest={depthTest} transparent={transparent} renderOrder={renderOrder} />}
         </group>
-        <VertexDot x={circ.center[0]} y={circ.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} />
+        <VertexDot x={circ.center[0]} y={circ.center[1]} px={2.5} baseColor={baseColor} featureId={featureId} entityId={entityId} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} vertexKey="center"  isEditing={isEditing} editReferences={editReferences} />
       </>
     )
   }
@@ -192,6 +195,9 @@ export function EntityLines({ sketch, featureId, color, lineWidth = 1, isEditing
   // with the ordinary look rather than the hint colour. One hook read, one
   // boolean for every entity of the sketch.
   const hinted = useHintedFeatureIds().has(featureId)
+  // The open feature's held picks ride selection highlighting too, so a hole's
+  // location or an extrude's profile stays lit while its editor is open.
+  const editReferences = useEditReferences()
   // Coincident-bonded partners collapse to one drawn handle. Constraint-backed
   // only: points that merely overlap stay separate. Pick registration hides the
   // same ids so selection/hover lands on the surviving leader.
@@ -209,7 +215,7 @@ export function EntityLines({ sketch, featureId, color, lineWidth = 1, isEditing
     <>
       {Object.entries(sketch)
         .map(([id, entity]) => (
-          <EntityItem key={id} entity={entity as Entity} entityId={id} featureId={featureId} baseColor={getColor(id)} lineWidth={lineWidth} isEditing={isEditing} hinted={hinted} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} />
+          <EntityItem key={id} entity={entity as Entity} entityId={id} featureId={featureId} baseColor={getColor(id)} lineWidth={lineWidth} isEditing={isEditing} editReferences={editReferences} hinted={hinted} suppressedVertexIds={suppressedVertexIds} vertexStandIns={vertexStandIns} />
         ))}
     </>
   )

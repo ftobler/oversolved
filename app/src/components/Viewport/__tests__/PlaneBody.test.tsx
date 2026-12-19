@@ -3,6 +3,7 @@ import { render, act } from '@testing-library/react'
 import { type VertexOrEdgeDrag } from '@/stores/sketchEditorStore'
 import PlaneBody from '../PlaneBody'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 
 /**
  * PlaneBody is the shared visual/behaviour body for reference and user-defined
@@ -32,10 +33,13 @@ beforeEach(() => {
   seams.regPlane.mockClear()
   seams.surfaceProps.mockClear()
   seams.labelProps.mockClear()
+  usePartEditorStore.setState({ features: [], parts: {} })
   useEditorState.setState({
     normalSelection: new Set(),
     hoveredSelectionId: null,
     drag: null,
+    editingFeatureId: null,
+    activePickField: null,
   })
 })
 
@@ -62,6 +66,16 @@ describe('PlaneBody', () => {
     normalSelection: new Set(['p']),
   })
     render(<PlaneBody selId="p" size={10} rotation={ROT} label="L" />)
+    expect(seams.surfaceProps.mock.calls.at(-1)![0]).toMatchObject({ state: 'selected' })
+  })
+
+  it('is selected when the open feature editor holds this plane with no chip armed', () => {
+    usePartEditorStore.setState({
+      features: [{ id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front' }],
+      parts: {},
+    })
+    useEditorState.setState({ editingFeatureId: 'sk1', activePickField: null })
+    render(<PlaneBody selId="@builtin_plane_front" size={10} rotation={ROT} label="Front" />)
     expect(seams.surfaceProps.mock.calls.at(-1)![0]).toMatchObject({ state: 'selected' })
   })
 

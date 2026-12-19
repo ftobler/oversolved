@@ -84,6 +84,10 @@ describe('useEditFeature arms an empty first pick field on open', () => {
 
     expect(useEditorState.getState().editingFeatureId).toBe('fil2')
     expect(useEditorState.getState().activePickField).toBeNull()
+    // The edit-reference highlight is derived; opening the editor must not
+    // mirror its held picks into the selection.
+    expect(useEditorState.getState().normalSelection.size).toBe(0)
+    expect(useEditorState.getState().chipOwnedSelection.size).toBe(0)
   })
 
   it('arms the plane of a sketch that has none when entered through the sketch path', () => {

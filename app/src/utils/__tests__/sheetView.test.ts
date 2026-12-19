@@ -3,7 +3,7 @@
 // folded body instead of blanking it.
 
 import { describe, expect, it } from 'vitest'
-import { partsWithFlatSwap, sheetTargetFor, sheetViewOf } from '@/utils/sheetView'
+import { partsWithFlatSwap, sheetTargetFor, sheetToggleTarget, sheetViewOf } from '@/utils/sheetView'
 import type { SheetViewEntry } from '@/utils/sheetView'
 import type { PartRenderItem } from '@/utils/partRender'
 import type { FlatMeshPayload } from '@/kernel/sheet/flatMesh'
@@ -30,6 +30,36 @@ describe('sheetTargetFor', () => {
     expect(sheetTargetFor(sheets, 'ex1', null)).toBeUndefined()
     expect(sheetTargetFor(sheets, null, 'body_plain')).toBeUndefined()
     expect(sheetTargetFor(sheets, null, null)).toBeUndefined()
+  })
+
+  it('ignores the selection while a non-sheet feature editor is open', () => {
+    // An armed flange chip mirrors its picked edge into normalSelection, whose
+    // body is this tracked sheet; the card must not open under the edit card.
+    expect(sheetTargetFor(sheets, 'ef1', 'body_ex1')).toBeUndefined()
+  })
+})
+
+describe('sheetToggleTarget', () => {
+  const sheets = {
+    body_ex1: { start: 'sm1', status: 'tracked' as const },
+    body_other: { start: 'sm2', status: 'ended_frozen' as const },
+  }
+
+  it('names the sheet the open feature backs', () => {
+    expect(sheetToggleTarget(sheets, 'sm2', null)).toEqual({ partId: 'body_other', start: 'sm2' })
+  })
+
+  it('keeps the selection fallback while another feature editor is open', () => {
+    expect(sheetToggleTarget(sheets, 'ef1', 'body_ex1')).toEqual({ partId: 'body_ex1', start: 'sm1' })
+  })
+
+  it('falls back to the selected tracked body with no editor open', () => {
+    expect(sheetToggleTarget(sheets, null, 'body_ex1')).toEqual({ partId: 'body_ex1', start: 'sm1' })
+  })
+
+  it('is no target without a matching sheet or selection', () => {
+    expect(sheetToggleTarget(sheets, 'ef1', null)).toBeUndefined()
+    expect(sheetToggleTarget(sheets, null, 'body_plain')).toBeUndefined()
   })
 })
 

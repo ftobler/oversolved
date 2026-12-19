@@ -2,6 +2,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { PlaneLabel, PlaneSurface, type PlaneState } from '@/components/Viewport/PlaneVisual'
 import { usePlaneIdRegistration } from '@/picking'
 import { highlightState } from '@/components/Geometry3D/constants'
+import { useEditReferences } from '@/hooks/useEditReferences'
 
 /**
  * Shared body for plane visuals (reference planes and user-defined planes):
@@ -26,7 +27,9 @@ export default function PlaneBody({
   // replaced on every pointermove tick, so subscribing to `s.drag` would
   // re-render every plane on every tick.
   const isDragging = useSketchEditorStore(s => s.drag !== null)
+  const editReferences = useEditReferences()
   const selected = useSketchEditorStore(s => s.normalSelection.has(selId))
+    || editReferences.has(selId)
 
   usePlaneIdRegistration({ selectionId: selId, size, rotation, origin })
 

@@ -6,6 +6,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { COLOR_INACTIVE, COLOR_HOVER, COLOR_ERROR, highlightState, sketchFillRenderLayer } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { buildSurfaceShapes } from '@/components/Geometry3D/surfaceShapes'
+import { useEditReferences } from '@/hooks/useEditReferences'
 
 // 'inactive' = another sketch is being edited (this one is dimmed, no events)
 // 'editing'  = this sketch is being edited (ID buffer owns entity/vertex events)
@@ -17,6 +18,8 @@ interface SurfaceMeshProps {
   query: string
   mode: TopologyMode
   buildable?: boolean
+  // The open feature's held picks, highlighted like a selection.
+  editReferences?: ReadonlySet<string>
 }
 
 // Fill color/opacity for a sketch area, given selection/hover state. Selection
@@ -49,13 +52,13 @@ export function surfaceFillStyle(
   return { color: 'white', opacity: 0.10 }
 }
 
-export function SurfaceMesh({ shape, query, mode, buildable = true }: SurfaceMeshProps) {
+export function SurfaceMesh({ shape, query, mode, buildable = true, editReferences }: SurfaceMeshProps) {
   const normalSelection = useSketchEditorStore(s => s.normalSelection)
   const hoveredSelectionId = useSketchEditorStore(s => s.hoveredSelectionId)
 
   // Selection/hover keys are the raw ancestral query, identical to what the
   // collision-id buffer stores (no wrapping) -- same convention as B-rep faces.
-  const isSelected = normalSelection.has(query)
+  const isSelected = normalSelection.has(query) || editReferences?.has(query) === true
   const isHovered = hoveredSelectionId === query
   const selectedColor = usePartSelectionColor()
   const { color, opacity } = surfaceFillStyle(selectedColor, mode, isSelected, isHovered, buildable)
@@ -98,6 +101,7 @@ interface TopologySurfacesProps {
 
 export function TopologySurfaces({ topology, isEditing, activeFeatureId }: TopologySurfacesProps) {
   const surfaces = useMemo(() => buildSurfaceShapes(topology), [topology])
+  const editReferences = useEditReferences()
   const mode: TopologyMode = activeFeatureId !== undefined ? (isEditing ? 'editing' : 'inactive') : 'view'
   return (
     <>
@@ -108,6 +112,7 @@ export function TopologySurfaces({ topology, isEditing, activeFeatureId }: Topol
           query={s.query}
           mode={mode}
           buildable={s.buildable}
+          editReferences={editReferences}
         />
       ))}
     </>

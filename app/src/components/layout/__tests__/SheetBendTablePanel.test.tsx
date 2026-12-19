@@ -1,5 +1,6 @@
-// The sheet card panel: visible for the sheet the open feature backs or the
-// one selected tracked body, and it carries the flat refusal exactly once.
+// The sheet card panel: visible for the sheet the open feature backs, or with
+// no editor open the one selected tracked body, and it carries the flat refusal
+// exactly once.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { SheetBendTablePanel } from '@/components/layout/SheetBendTablePanel'
@@ -33,7 +34,7 @@ function sheet(): SheetResult {
 beforeEach(() => {
   usePartEditorStore.setState({
     sheets: { body_ex1: sheet() },
-    parts: {},
+    parts: { body_ex1: { id: 'body_ex1', created_by: 'ex1', modified_by: [] } },
     doc: { length_unit: 'mm' } as never,
     flatRefusals: {},
   })
@@ -57,6 +58,27 @@ describe('SheetBendTablePanel', () => {
   })
 
   it('renders nothing when no sheet is targeted', () => {
+    const { container } = render(<SheetBendTablePanel />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('renders the card for a selected tracked body with no editor open', () => {
+    useEditorState.setState({ normalSelection: new Set(['@body_ex1']) })
+    render(<SheetBendTablePanel />)
+    expect(screen.getByRole('region', { name: 'Sheet' })).toBeInTheDocument()
+  })
+
+  it('renders nothing for an edge flange editor with its sheet edge chip-mirrored', () => {
+    // An armed flange chip mirrors its held outline-edge query into the normal
+    // selection; the edge's ancestry names the tracked sheet body. The card
+    // must still stay closed under the edit card.
+    const edgeQuery = '?1;@u|outline@body_ex1:straightedge'
+    useEditorState.setState({
+      editingFeatureId: 'ef1',
+      activePickField: { featureId: 'ef1', field: 'edges', multi: true },
+      normalSelection: new Set([edgeQuery]),
+      chipOwnedSelection: new Set([edgeQuery]),
+    })
     const { container } = render(<SheetBendTablePanel />)
     expect(container).toBeEmptyDOMElement()
   })

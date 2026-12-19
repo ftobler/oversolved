@@ -3,10 +3,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import * as THREE from 'three'
-import { COLOR_CONSTRAINT_HOVER, COLOR_SELECTED_SKETCH } from '@/components/Geometry3D/constants'
+import {
+  COLOR_CONSTRAINT_HOVER, COLOR_SELECTED_EDITING, COLOR_SELECTED_SKETCH,
+} from '@/components/Geometry3D/constants'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { markColor } from '@/components/Viewport/markColor'
+import { editReferencesFor } from '@/utils/editReferences'
+import type { PartFeature } from '@/types/cad'
 
 vi.mock('@react-three/fiber', () => ({
   useThree: () => ({ camera: {} }),
@@ -39,6 +44,7 @@ function renderStartDot() {
 
 beforeEach(() => {
   useViewOptionsStore.setState({ brightness: 1 })
+  usePartEditorStore.setState({ features: [], parts: {} })
   useEditorState.setState({
     normalSelection: new Set(),
     hoveredSelectionId: null,
@@ -93,6 +99,32 @@ describe('VertexDot constraint hover', () => {
     })
     const { container } = renderStartDot()
     expect(materialColor(container).equals(markColor(COLOR_SELECTED_SKETCH))).toBe(true)
+    expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(false)
+  })
+
+  it('paints an open feature\'s stored absolute vertex ref with no chip armed', () => {
+    const sk1: PartFeature = { id: 'sk1', kind: 'sketch' }
+    const hole: PartFeature = {
+      id: 'h1', kind: 'hole',
+      hole: { sketch: ['@sk1/l1/start'], diameter: 10, depth_mode: 'blind', depth: 20, direction: 'reverse', style: 'simple' },
+    }
+    const features = [sk1, hole]
+    usePartEditorStore.setState({ features, parts: {} })
+    useEditorState.setState({
+      normalSelection: new Set(),
+      activePickField: null,
+      editingFeatureId: 'h1',
+      activeSketchFeatureId: null,
+    })
+    const editReferences = editReferencesFor('h1', features)
+    const { container } = render(
+      <VertexDot
+        x={0} y={0} px={4} baseColor="#aaaaaa"
+        featureId="sk1" entityId="l1" vertexKey="start"
+        editReferences={editReferences}
+      />,
+    )
+    expect(materialColor(container).equals(markColor(COLOR_SELECTED_EDITING))).toBe(true)
     expect(materialColor(container).equals(markColor(COLOR_CONSTRAINT_HOVER))).toBe(false)
   })
 })
