@@ -186,6 +186,7 @@ describe('shader warm-up manifest', () => {
     expect(ball.toneMapped).toBe(false)
     expect(ball.transparent).toBe(true)
     expect(ball.depthTest).toBe(false)
+    expect(ball.uniforms.uFlat.value).toBe(0)
     expect(set.scene.children.some(object => (object as THREE.Mesh).material === ball)).toBe(true)
     // The assembly draws directly to the canvas, so the load set is not target-bound.
     expect(set.targetBound).toBe(false)

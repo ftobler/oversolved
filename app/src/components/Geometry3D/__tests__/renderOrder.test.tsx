@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
-  RENDER_ORDER_DEFAULT, RENDER_ORDER_EDITING, RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS,
-  RENDER_ORDER_HIGHLIGHT, RENDER_ORDER_ID_DEBUG, RENDER_ORDER_SECTION_CAP, RENDER_ORDER_SKETCH_FILL,
+  RENDER_ORDER_ANCHOR_HOVER, RENDER_ORDER_DEFAULT, RENDER_ORDER_EDITING,
+  RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS, RENDER_ORDER_HIGHLIGHT,
+  RENDER_ORDER_ID_DEBUG, RENDER_ORDER_SECTION_CAP, RENDER_ORDER_SKETCH_FILL,
 } from '@/utils/core/partColors'
 import * as geomConstants from '@/components/Geometry3D/constants'
 import { entityRenderLayer, dimensionRenderLayer, sketchFillRenderLayer } from '@/components/Geometry3D/constants'
@@ -36,6 +37,8 @@ describe('render order constants', () => {
     // not stated order, so every band has to be distinct.
     expect(RENDER_ORDER_SECTION_CAP).toBeGreaterThan(RENDER_ORDER_DEFAULT)
     expect(RENDER_ORDER_SECTION_CAP).toBeLessThan(RENDER_ORDER_HIGHLIGHT)
+    expect(RENDER_ORDER_ANCHOR_HOVER).toBeGreaterThan(RENDER_ORDER_HIGHLIGHT)
+    expect(RENDER_ORDER_ANCHOR_HOVER).toBeLessThan(RENDER_ORDER_GIZMO)
     expect(RENDER_ORDER_GIZMO).toBeGreaterThan(RENDER_ORDER_HIGHLIGHT)
     expect(RENDER_ORDER_GIZMO_EMPHASIS).toBeGreaterThan(RENDER_ORDER_GIZMO)
     expect(RENDER_ORDER_ID_DEBUG).toBeGreaterThan(RENDER_ORDER_GIZMO_EMPHASIS)
@@ -45,6 +48,7 @@ describe('render order constants', () => {
     expect(geomConstants.RENDER_ORDER_DEFAULT).toBe(0)
     expect(geomConstants.RENDER_ORDER_EDITING).toBe(10)
     expect(geomConstants.RENDER_ORDER_HIGHLIGHT).toBe(999)
+    expect(geomConstants.RENDER_ORDER_ANCHOR_HOVER).toBe(RENDER_ORDER_ANCHOR_HOVER)
     expect(geomConstants.RENDER_ORDER_SKETCH_FILL).toBe(-1)
     expect(geomConstants.RENDER_ORDER_GIZMO).toBe(RENDER_ORDER_GIZMO)
     expect(geomConstants.RENDER_ORDER_GIZMO_EMPHASIS).toBe(RENDER_ORDER_GIZMO_EMPHASIS)

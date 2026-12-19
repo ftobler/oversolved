@@ -19,6 +19,7 @@ export const ANCHOR_BALL_VERTEX_SHADER = `
 export const ANCHOR_BALL_FRAGMENT_SHADER = `
   uniform vec3 uDark;
   uniform vec3 uLight;
+  uniform float uFlat;
   varying vec3 vLocalPosition;
   varying vec3 vViewNormal;
   void main() {
@@ -27,8 +28,10 @@ export const ANCHOR_BALL_FRAGMENT_SHADER = `
     vec3 base = (vLocalPosition.x * vLocalPosition.y * vLocalPosition.z < 0.0) ? uDark : uLight;
     // A fixed head-light from the view-space normal, slightly up and left of
     // the view direction, so the ball shades the same under any scene light.
+    // uFlat lifts the hovered orb to full brightness with no dark side.
     vec3 lightDir = normalize(vec3(-0.4, 0.5, 1.0));
-    float shade = 0.55 + 0.45 * max(dot(normalize(vViewNormal), lightDir), 0.0);
+    float lit = 0.55 + 0.45 * max(dot(normalize(vViewNormal), lightDir), 0.0);
+    float shade = mix(lit, 1.0, uFlat);
     gl_FragColor = vec4(base * shade, 1.0);
     #include <colorspace_fragment>
   }
@@ -42,6 +45,7 @@ export function buildAnchorBallMaterial(): THREE.ShaderMaterial {
     uniforms: {
       uDark: { value: new THREE.Color(COLOR_ANCHOR_DARK) },
       uLight: { value: new THREE.Color(COLOR_ANCHOR_LIGHT) },
+      uFlat: { value: 0 },
     },
     vertexShader: ANCHOR_BALL_VERTEX_SHADER,
     fragmentShader: ANCHOR_BALL_FRAGMENT_SHADER,
@@ -49,4 +53,14 @@ export function buildAnchorBallMaterial(): THREE.ShaderMaterial {
     depthTest: false,
     transparent: true,
   })
+}
+
+/** Writes one orb's tones and shading state into its cloned material. */
+export function setAnchorBallState(
+  material: THREE.ShaderMaterial,
+  state: { light: string; dark: string; flat: boolean },
+): void {
+  material.uniforms.uLight.value.set(state.light)
+  material.uniforms.uDark.value.set(state.dark)
+  material.uniforms.uFlat.value = state.flat ? 1 : 0
 }

@@ -11,18 +11,22 @@
 // derived display axes (utils/anchorGizmos.ts) carry no solve meaning and only
 // orient the ball with the part. A ball rests in its dark and light tones, its
 // light octants take the selected colour when aimed (a reference a mate chip
-// would commit, or a committed reference of an open mate editor), and
-// COLOR_HOVER when it is the latched orb under the cursor; aimed wins over
+// would commit, or a committed reference of an open mate editor), and when it
+// is the latched orb under the cursor it turns white on the hover accent, goes
+// unshaded and draws above the resting orbs it overlaps; aimed wins over
 // hovered, and reference B of an open mate editor uses COLOR_MATE_REF_B. There
 // is no centre dot.
 
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import {
-  COLOR_ANCHOR_LIGHT, COLOR_HOVER, COLOR_MATE_REF_B, RENDER_ORDER_HIGHLIGHT,
+  COLOR_ANCHOR_DARK, COLOR_ANCHOR_HOVER_ACCENT, COLOR_ANCHOR_LIGHT, COLOR_HOVER,
+  COLOR_MATE_REF_B, RENDER_ORDER_ANCHOR_HOVER, RENDER_ORDER_HIGHLIGHT,
 } from '@/components/Geometry3D/constants'
 import { useAssemblySelectionColor } from '@/components/Viewport/assembly/assemblySelectionColor'
-import { buildAnchorBallMaterial } from '@/components/Viewport/assembly/anchorBallMaterial'
+import {
+  buildAnchorBallMaterial, setAnchorBallState,
+} from '@/components/Viewport/assembly/anchorBallMaterial'
 import { useScreenScale } from '@/components/Geometry3D/useScreenScale'
 import { ANCHOR_BALL_PX, type AnchorGizmo } from '@/utils/anchorGizmos'
 import type { Vec3 } from '@/utils/transform3d'
@@ -66,13 +70,15 @@ function AnchorBall({ gizmo, hovered }: { gizmo: AnchorGizmo; hovered: boolean }
   // Aimed wins over the latched-orb hover cue, the same precedence a mate pick
   // keeps, so the aimed reference never changes colour under the cursor. The
   // aimed slot decides pink versus violet-blue.
+  const hoverCue = hovered && !gizmo.aimed
   const lightHex = gizmo.aimed
     ? (gizmo.slot === 'b' ? COLOR_MATE_REF_B : selectedHex)
-    : hovered ? COLOR_HOVER : COLOR_ANCHOR_LIGHT
+    : hoverCue ? COLOR_HOVER : COLOR_ANCHOR_LIGHT
+  const darkHex = hoverCue ? COLOR_ANCHOR_HOVER_ACCENT : COLOR_ANCHOR_DARK
 
   useEffect(() => {
-    material.uniforms.uLight.value.set(lightHex)
-  }, [material, lightHex])
+    setAnchorBallState(material, { light: lightHex, dark: darkHex, flat: hoverCue })
+  }, [material, lightHex, darkHex, hoverCue])
 
   useEffect(() => () => material.dispose(), [material])
 
@@ -82,7 +88,7 @@ function AnchorBall({ gizmo, hovered }: { gizmo: AnchorGizmo; hovered: boolean }
         geometry={ANCHOR_BALL_GEOMETRY}
         material={material}
         quaternion={quaternion}
-        renderOrder={RENDER_ORDER_HIGHLIGHT}
+        renderOrder={hoverCue ? RENDER_ORDER_ANCHOR_HOVER : RENDER_ORDER_HIGHLIGHT}
       />
     </group>
   )
