@@ -56,7 +56,7 @@ describe('renderDimension dispatch', () => {
     const el = element(renderDimension('a1', angle, 10, BASE))
 
     expect(el.type).toBe(AngleDimension)
-    expect(el.props.interaction?.promptLabel).toBe('angle in degrees')
+    expect(el.props.interaction?.promptLabel).toBe('angle')
   })
 
   it('returns null for a dim_angle block missing an endpoint', () => {

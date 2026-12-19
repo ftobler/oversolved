@@ -58,6 +58,40 @@ def dialog_cancel(ctx):
     _draw_x(ctx)
 
 
+@icon("app/src/assets/icons/dimension-flip.svg")
+def dimension_flip(ctx):
+    """Flip side of a dimension: two parallel diagonal strokes with opposed half
+    arrowheads, point-symmetric about the centre, after the user's sketch."""
+    r = math.sqrt(0.5)
+    d = (r, -r)  # along the strokes, lower left to upper right (y runs down)
+    n = (-r, -r)  # across them, towards the upper left
+    offset, half_len, head_len, barb = 0.09, 0.45, 0.22, 0.13
+    shaft_half = px(2) / 2
+
+    def half_arrow(sign):
+        # sign +1 is the upper stroke (head at its upper-right tip), -1 the
+        # lower one (head at its lower-left tip); the barb always sits on the
+        # outer side, away from the other stroke.
+        cx = 0.5 + sign * offset * n[0]
+        cy = 0.5 + sign * offset * n[1]
+        tip = (cx + sign * half_len * d[0], cy + sign * half_len * d[1])
+        base = (tip[0] - sign * head_len * d[0], tip[1] - sign * head_len * d[1])
+        tail = (cx - sign * half_len * d[0], cy - sign * half_len * d[1])
+        ctx.move_to(*tail)
+        ctx.line_to(*base)
+        stroke(ctx, 2)
+        # The head's inner edge carries on from the shaft's inner edge, so the
+        # stroke and its barb read as one half arrow.
+        ctx.move_to(*tip)
+        ctx.line_to(base[0] - sign * shaft_half * n[0], base[1] - sign * shaft_half * n[1])
+        ctx.line_to(base[0] + sign * barb * n[0], base[1] + sign * barb * n[1])
+        ctx.close_path()
+        ctx.fill()
+
+    half_arrow(1)
+    half_arrow(-1)
+
+
 @icon("app/src/assets/icons/bug-report.svg")
 def bug_report(ctx):
     """Icon for Report a bug: a beetle silhouette, so the card's white tint

@@ -233,6 +233,7 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
           followScale()
           opts.onFlip?.()
         },
+        icon: iconUrl('dimension-flip'),
       },
     }),
     ...(opts.onDrivenChange !== undefined || opts.driven === true

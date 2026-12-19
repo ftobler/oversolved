@@ -209,22 +209,8 @@
 }
 
 /* The open editor and its status mark are two cards in the right column's
-   flow (components/shared/StatusPanel), so a mark pushes the cards below down
-   rather than covering them, and the panel's own box never changes when a
-   mark comes or goes. */
-.feature-status-panel {
-  display: flex;
-  align-items: flex-start;
-  /* The header's icon-to-title gap, so the mark reads as this card's icon. */
-  gap: var(--space-2);
-  /* The panel grid: the icon in the header's 12px column, the text 40px in. */
-  padding: var(--space-2) var(--space-3);
-  /* The message stays whole; when the column runs out of room the editor body
-     gives up height and scrolls instead. */
-  flex-shrink: 0;
-}
-
-/* Docked: space-1 under the edit panel instead of the column's gap, so it
+   flow; the mark's own look lives with it (components/shared/StatusPanel.css).
+   Docked: space-1 under the edit panel instead of the column's gap, so it
    reads as the panel's own message. */
 .feature-edit-panel + .feature-status-panel {
   margin-top: calc(var(--space-1) - var(--right-stack-gap));
@@ -235,53 +221,6 @@
 .feature-edit-panel + .feature-quick-doc-panel,
 .feature-status-panel + .feature-quick-doc-panel {
   margin-top: calc(var(--space-1) - var(--right-stack-gap));
-}
-
-/* The level's tint laid over the frost. Two classes, so it wins over the
-   `.glass-panel` fill whatever order the sheets load in. */
-.feature-status-panel.feature-status-panel--warning {
-  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--glass-bg);
-}
-
-.feature-status-panel.feature-status-panel--error {
-  background: linear-gradient(var(--error-bg), var(--error-bg)), var(--glass-bg);
-}
-
-/* The mark shares the card header's icon size. No top nudge: the message's
-   first line box is the same height, so the two centres meet on that line even
-   when the message wraps below it. */
-.feature-status-icon {
-  width: var(--icon-size);
-  height: var(--icon-size);
-  flex-shrink: 0;
-}
-
-/* The drawings are single-colour; the level's colour comes from here, the same
-   colour as the message text beside it (.status-message--*): icon and text
-   always match (user, 2026-12-05). */
-.feature-status-icon--error {
-  color: var(--error-text);
-}
-
-.feature-status-icon--warning {
-  color: var(--warn);
-}
-
-/* The card's content starts beside the mark's icon; the mark is the card's
-   only content. */
-.feature-status-content {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* The mark fills the card beside the icon instead of being sized by its text. */
-.feature-status-panel .status-message {
-  flex: 1 1 auto;
-  padding: 0;
-  /* Scope the line box to the card; field refusals keep their compact lines. */
-  line-height: var(--icon-size);
 }
 
 /* The sheet card sits in its own glass card after the feature card, so it can

@@ -2,6 +2,7 @@ import type { StatusMark } from '@/utils/core/statusMark'
 import { StatusMessage } from '@/components/shared/StatusMessage'
 import { Icon } from '@/components/shared/Icon'
 import '@/components/layout/Glass.css'
+import '@/components/shared/StatusPanel.css'
 import errorIcon from '@/assets/icons/status-error.svg'
 import warningIcon from '@/assets/icons/status-warning.svg'
 

@@ -1,10 +1,37 @@
-/* The value dialog is one compact row positioned at the label. Its surface,
-   verdict buttons and field look come from the shared stylesheets (Glass.css
-   and the feature card's field rules); only the row layout and the input's
-   width live here. */
-.context-menu-dialog {
+/* The value dialog is one compact row positioned at the label, with an
+   optional notice card docked under it. Its surface, verdict buttons, field
+   look and the notice card come from the shared stylesheets (Glass.css, the
+   feature card's field rules, StatusPanel.css); only the stack, the row layout
+   and the input's width live here. */
+
+/* The positioned, unstyled stack: the row card and the notice move and clamp
+   as one. It is as wide as the row, so the notice wraps to the row's width
+   instead of widening it. */
+.context-menu-dialog-stack {
   position: fixed;
   z-index: 20000000;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: max-content;
+  pointer-events: all;
+}
+
+/* A zero width keeps the notice out of the stack's max-content width; the
+   min-width then stretches it back to the row's. */
+.context-menu-dialog-stack > .feature-status-panel {
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Docked space-1 under the row, as the feature editor's notice docks under
+   its edit card. */
+.context-menu-dialog + .feature-status-panel {
+  margin-top: var(--space-1);
+}
+
+.context-menu-dialog {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -51,11 +78,4 @@
   gap: 6px;
   color: var(--text-2);
   user-select: none;
-}
-
-.context-menu-toggle-hint {
-  font-size: 12px;
-  color: #9aa0a6;
-  white-space: normal;
-  max-width: 220px;
 }

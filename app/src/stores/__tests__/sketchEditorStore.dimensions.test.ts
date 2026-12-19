@@ -4,6 +4,8 @@ import type { Mutation } from '@/types/cad'
 import { installSketchStoreSetup } from './helpers/sketchEditorStoreTestSetup'
 import { useEditorState } from '@/hooks/useEditorState'
 import { dimensionEditorIcon } from '@/stores/dimensionEditor'
+import { iconUrl } from '@/utils/core/iconUrl'
+import { fieldAccessibleName } from '@/utils/fieldUnit'
 import { followSketchScale } from '@/components/Viewport/followSketchScale'
 
 describe('sketchEditorStore', () => {
@@ -646,7 +648,11 @@ describe('sketchEditorStore', () => {
         targets: ['entity:S1:L1', 'entity:S1:L2'],
       })
       const dialog = useSketchUiStore.getState().pendingDialog!
-      expect(dialog.label).toBe('angle in degrees')
+      // The box states the unit, so the words do not; the accessible name
+      // still says it (fieldAccessibleName adds it from the quantity).
+      expect(dialog.label).toBe('angle')
+      expect(dialog.quantity).toBe('angle')
+      expect(fieldAccessibleName(dialog.label, dialog.quantity!)).toBe('angle, degrees')
       // The angular dimension is the one kind with its own editor glyph.
       expect(dialog.icon).toBe(dimensionEditorIcon('angle'))
       dialog.onConfirm('45')
@@ -1348,6 +1354,10 @@ describe('sketchEditorStore', () => {
       expect(insert.sign).toBe(1)
       const dialog = useSketchUiStore.getState().pendingDialog!
       expect(dialog.extraAction?.label).toBe('Flip side')
+      // The flip is an icon button with the two half-arrows glyph.
+      expect(dialog.extraAction?.icon).toBe(iconUrl('dimension-flip'))
+      // iconUrl answers '' for a missing SVG, so the equality alone would pass.
+      expect(dialog.extraAction?.icon).toBeTruthy()
 
       dialog.extraAction!.onClick()
 
