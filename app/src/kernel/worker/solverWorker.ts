@@ -319,7 +319,7 @@ export async function handleExportAssemblyRequest(
 /** The engine signature [[handleBundleRequest]] depends on (production:
  *  solveLocally.runEphemeralBuild), narrowed to the one artifact type it builds. */
 type BundleBuildEngine = (
-  spec: Record<string, unknown>,
+  spec: BundleRequest['spec'],
   files: ReadonlyMap<string, Uint8Array> | undefined,
   fn: (built: EphemeralBuild) => PartBundle,
 ) => Promise<PartBundle | null>
