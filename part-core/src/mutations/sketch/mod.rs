@@ -9,7 +9,8 @@ use serde_json::{Map, Value};
 
 use doc_core::refusal::Refusal;
 
-use crate::load::tables::is_drivable_constraint_kind;
+use crate::load::tables::{is_dimension_constraint_kind, is_drivable_constraint_kind};
+use crate::mutations::names::{name_problem, rewrite_expression_name, NameOwner};
 use crate::mutations::{round_stored, ConstraintValue};
 
 pub(crate) mod add_constraint;
@@ -706,6 +707,63 @@ pub(crate) fn set_constraint_driven(
             crate::mutations::defs::num(round_stored(stored)),
         );
         constraint.shift_remove("supplement");
+    }
+    Ok(())
+}
+
+/// `set_constraint_name`: give a dimension an optional expression name, or
+/// clear it with null/empty. Renaming rewrites every expression that names the
+/// old name in the same mutation; clearing a still-referenced name is refused
+/// by the shared name rule. Refusals happen before any write.
+pub(crate) fn set_constraint_name(
+    doc: &mut Value,
+    feature_id: &str,
+    constraint_id: &str,
+    name: Option<&str>,
+) -> Result<(), Refusal> {
+    let Some(feature) = find_sketch(doc, feature_id) else {
+        return Ok(());
+    };
+    let Some(constraint) = constraint_row(feature, constraint_id) else {
+        return Ok(());
+    };
+    let kind = constraint.get("kind").and_then(Value::as_str).unwrap_or("");
+    if !is_dimension_constraint_kind(kind) {
+        return Err(Refusal::refused(format!(
+            "set_constraint_name: {kind} cannot be named; only dimension constraints can carry a name"
+        )));
+    }
+    let old_name = constraint
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|old| !old.is_empty())
+        .map(str::to_string);
+    let trimmed = name.map(str::trim).unwrap_or("");
+    if let Some(problem) = name_problem(
+        doc,
+        NameOwner::Dimension {
+            feature_id,
+            constraint_id,
+        },
+        trimmed,
+    ) {
+        return Err(Refusal::refused(problem));
+    }
+    let Some(feature) = find_sketch_mut(doc, feature_id) else {
+        return Ok(());
+    };
+    if let Some(constraint) = constraint_row_mut(feature, constraint_id) {
+        if trimmed.is_empty() {
+            constraint.shift_remove("name");
+        } else {
+            constraint.insert("name".to_string(), Value::String(trimmed.to_string()));
+        }
+    }
+    if let Some(old) = old_name {
+        if !trimmed.is_empty() && old != trimmed {
+            rewrite_expression_name(doc, &old, trimmed);
+        }
     }
     Ok(())
 }
@@ -2176,6 +2234,65 @@ mod tests {
         assert_eq!(
             doc["features"][0]["constraints"][0]["cast"]["u|e_abc"]["params"],
             json!([1, 2, 4.25])
+        );
+    }
+
+    #[test]
+    fn set_constraint_name_sets_renames_rewrites_and_clears() {
+        let mut doc = json!({
+            "features": [
+                {
+                    "id": "Sketch1",
+                    "kind": "sketch",
+                    "constraints": [
+                        { "id": "d1", "kind": "length", "value": "7" },
+                        { "id": "d2", "kind": "radius", "value": 3 },
+                        { "id": "h1", "kind": "horizontal" },
+                    ],
+                },
+                { "id": "var1", "kind": "variable", "label": "width", "variable": { "expression": 40 } },
+                { "id": "ex1", "kind": "extrude", "label": "side", "extrude": { "distance": "slot_len / 2" } },
+            ],
+        });
+        set_constraint_name(&mut doc, "Sketch1", "d1", Some("slot_len")).unwrap();
+        assert_eq!(doc["features"][0]["constraints"][0]["name"], "slot_len");
+        set_constraint_name(&mut doc, "Sketch1", "d1", Some("slot")).unwrap();
+        assert_eq!(doc["features"][0]["constraints"][0]["name"], "slot");
+        assert_eq!(doc["features"][2]["extrude"]["distance"], "slot / 2");
+        // Clearing a name still referenced by an expression is refused with
+        // the referencing feature named and leaves the row untouched.
+        let error = set_constraint_name(&mut doc, "Sketch1", "d1", None).unwrap_err();
+        assert!(
+            error.message.contains("extrude 'side'"),
+            "{}",
+            error.message
+        );
+        assert_eq!(doc["features"][0]["constraints"][0]["name"], "slot");
+        // Clearing an unreferenced dimension removes the key.
+        set_constraint_name(&mut doc, "Sketch1", "d2", Some("radius")).unwrap();
+        set_constraint_name(&mut doc, "Sketch1", "d2", None).unwrap();
+        assert!(doc["features"][0]["constraints"][1].get("name").is_none());
+
+        // Refusals: non-dimension row, invalid identifier, reserved name,
+        // another entry's name (expression or dimension).
+        let non_dimension = set_constraint_name(&mut doc, "Sketch1", "h1", Some("ok")).unwrap_err();
+        assert!(non_dimension.message.contains("cannot be named"));
+        let invalid = set_constraint_name(&mut doc, "Sketch1", "d1", Some("my-name")).unwrap_err();
+        assert!(invalid.message.contains("is not a valid name"));
+        let reserved = set_constraint_name(&mut doc, "Sketch1", "d1", Some("pi")).unwrap_err();
+        assert!(reserved.message.contains("built-in constant"));
+        let taken_by_expression =
+            set_constraint_name(&mut doc, "Sketch1", "d1", Some("width")).unwrap_err();
+        assert_eq!(
+            taken_by_expression.message,
+            "An expression named \"width\" already exists."
+        );
+        set_constraint_name(&mut doc, "Sketch1", "d2", Some("other")).unwrap();
+        let taken_by_dimension =
+            set_constraint_name(&mut doc, "Sketch1", "d1", Some("other")).unwrap_err();
+        assert_eq!(
+            taken_by_dimension.message,
+            "A dimension named \"other\" already exists."
         );
     }
 }

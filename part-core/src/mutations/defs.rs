@@ -984,17 +984,25 @@ const VARIABLE_FIELDS: [&str; 3] = ["expression", "value", "unit"];
 /// `_2`, `_3`, ...: the label is the downstream reference name.
 fn unique_variable_name(base: &str, doc: &Value) -> String {
     let name = sanitize_identifier(base);
-    let used: Vec<&str> = doc
-        .get("features")
-        .and_then(Value::as_array)
-        .map(|features| {
-            features
-                .iter()
-                .filter(|feature| feature_kind(feature) == Some("variable"))
-                .filter_map(|feature| feature.get("label").and_then(Value::as_str))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut used: Vec<&str> = Vec::new();
+    if let Some(features) = doc.get("features").and_then(Value::as_array) {
+        for feature in features {
+            if feature_kind(feature) == Some("variable") {
+                if let Some(label) = feature.get("label").and_then(Value::as_str) {
+                    used.push(label);
+                }
+            }
+            if feature_kind(feature) == Some("sketch") {
+                if let Some(rows) = feature.get("constraints").and_then(Value::as_array) {
+                    for row in rows {
+                        if let Some(name) = row.get("name").and_then(Value::as_str) {
+                            used.push(name);
+                        }
+                    }
+                }
+            }
+        }
+    }
     if !used.contains(&name.as_str()) {
         return name;
     }

@@ -12,8 +12,11 @@
  * in, so this stays trivially unit-testable.
  */
 
-import type { PartFeature } from '@/types/cad'
-import { evalExpr, laterVariableRef } from '../evalExpr'
+import type { ConstraintRender, PartFeature } from '@/types/cad'
+import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
+import { featureDisplayName } from '@/utils/core/displayNames'
+import { evalExpr, EXPR_FIELDS_BY_KIND, isExprFieldKind, laterVariableRef } from '../evalExpr'
+import { EXPR_SUBKEY_BY_KIND } from '../featureExpressions'
 
 // mathjs constants that would shadow a builtin if used as a variable name.
 const RESERVED = new Set(['pi', 'e', 'i', 'Infinity', 'NaN', 'true', 'false', 'null'])
@@ -50,6 +53,156 @@ export function variableNameInput(input: string): string {
   return input.replace(/ /g, '_')
 }
 
+/** Which document element a name is being given to. */
+export type NameOwner =
+  | { kind: 'expression'; featureId: string }
+  | { kind: 'dimension'; featureId: string; constraintId: string }
+
+type LooseFeature = { [key: string]: unknown }
+
+function looseFeature(feature: unknown): LooseFeature | null {
+  return typeof feature === 'object' && feature !== null ? feature as LooseFeature : null
+}
+
+function constraintRowsOf(feature: unknown): LooseFeature[] {
+  const bag = looseFeature(feature)
+  const rows = bag?.constraints
+  if (!Array.isArray(rows)) return []
+  return rows.map(looseFeature).filter((row): row is LooseFeature => row !== null)
+}
+
+function isIdentifierStartChar(ch: string): boolean {
+  return /[A-Za-z_$]/.test(ch)
+}
+
+function isIdentifierPartChar(ch: string): boolean {
+  return /[A-Za-z0-9_$]/.test(ch)
+}
+
+/** Whether a math expression reads `name` as a variable: whole identifier
+ *  tokens outside quoted strings, excluding a function callee and its name. */
+function expressionReferencesName(expr: string, name: string): boolean {
+  let i = 0
+  while (i < expr.length) {
+    const ch = expr[i]
+    if (ch === '"' || ch === "'") {
+      const open = ch
+      i++
+      while (i < expr.length) {
+        if (expr[i] === '\\') {
+          i += 2
+          continue
+        }
+        if (expr[i] === open) {
+          i++
+          break
+        }
+        i++
+      }
+      continue
+    }
+    if (isIdentifierStartChar(ch)) {
+      const start = i
+      i++
+      while (i < expr.length && isIdentifierPartChar(expr[i])) i++
+      if (expr.slice(start, i) === name) {
+        let after = i
+        while (after < expr.length && /\s/.test(expr[after])) after++
+        if (expr[after] !== '(') return true
+      }
+      continue
+    }
+    i++
+  }
+  return false
+}
+
+function expressionValueReferences(value: unknown, name: string): boolean {
+  if (typeof value === 'string') return expressionReferencesName(value, name)
+  if (Array.isArray(value)) return value.some(item => expressionValueReferences(item, name))
+  return false
+}
+
+function featureReferencesName(
+  feature: PartFeature,
+  name: string,
+  skip: { featureId: string; constraintId: string } | null,
+): boolean {
+  if (feature.kind === 'sketch') {
+    for (const row of constraintRowsOf(feature)) {
+      if (skip !== null && feature.id === skip.featureId && row.id === skip.constraintId) continue
+      if (expressionValueReferences(row.value, name)) return true
+    }
+    return false
+  }
+  if (feature.kind === 'variable') {
+    const variable = looseFeature(looseFeature(feature)?.variable)
+    return expressionValueReferences(variable?.expression, name)
+  }
+  if (!isExprFieldKind(feature.kind)) return false
+  const fields = EXPR_FIELDS_BY_KIND[feature.kind]
+  const subkey = EXPR_SUBKEY_BY_KIND[feature.kind]
+  const bag = looseFeature(feature)
+  if (bag === null) return false
+  if (subkey === '' && fields.some(field => expressionValueReferences(bag[field], name))) return true
+  if (subkey !== '') {
+    const sub = looseFeature(bag[subkey])
+    if (sub !== null && fields.some(field => expressionValueReferences(sub[field], name))) return true
+  }
+  return fields.some(field => expressionValueReferences(bag[field], name))
+}
+
+/** Why `name` cannot be given to `owner`, or null when it can. Expressions and
+ *  named dimensions share one namespace: each side collides with the other,
+ *  and clearing a dimension name still referenced by an expression is refused
+ *  with the referencing feature named. */
+export function nameProblem(
+  doc: { features?: readonly PartFeature[] } | null | undefined,
+  owner: NameOwner,
+  name: string,
+): string | null {
+  const features = doc?.features ?? []
+  const trimmed = name.trim()
+  if (!trimmed) {
+    if (owner.kind === 'expression') return 'An expression needs a name.'
+    const target = features.find(feature => feature.id === owner.featureId)
+    if (target?.kind !== 'sketch') return null
+    const row = target.constraints?.find(constraint => constraint.id === owner.constraintId)
+    const old = row?.name?.trim() ?? ''
+    if (!old) return null
+    const referencing = features.find(feature =>
+      featureReferencesName(feature, old, { featureId: owner.featureId, constraintId: owner.constraintId }))
+    if (!referencing) return null
+    return `The name "${old}" is used by ${featureDisplayName(referencing, features)}; remove that reference before clearing it.`
+  }
+  if (!IDENTIFIER.test(trimmed)) {
+    if (/^[0-9]/.test(trimmed)) {
+      return `"${trimmed}" is not a valid name: it must start with a letter or _.`
+    }
+    return invalidVariableNameProblem(trimmed)
+  }
+  if (RESERVED.has(trimmed)) {
+    return owner.kind === 'dimension'
+      ? `"${trimmed}" is a built-in constant and cannot name a dimension.`
+      : `"${trimmed}" is a built-in constant and cannot name an expression.`
+  }
+  const expressionCollision = features.some(feature =>
+    feature.kind === 'variable'
+    && feature.label === trimmed
+    && !(owner.kind === 'expression' && feature.id === owner.featureId))
+  if (expressionCollision) return `An expression named "${trimmed}" already exists.`
+  const dimensionCollision = features.some(feature => {
+    if (feature.kind !== 'sketch') return false
+    return (feature.constraints ?? []).some(row =>
+      row.name === trimmed
+      && !(owner.kind === 'dimension'
+        && feature.id === owner.featureId
+        && row.id === owner.constraintId))
+  })
+  if (dimensionCollision) return `A dimension named "${trimmed}" already exists.`
+  return null
+}
+
 /** Why `name` cannot be variable `featureId`'s new label, or null when it can.
  *  The rename applier, the rename dialog and the MCP reply all read this one
  *  sentence, so the user sees the same words wherever the rename is refused. */
@@ -58,22 +211,7 @@ export function variableRenameProblem(
   featureId: string,
   name: string,
 ): string | null {
-  const trimmed = name.trim()
-  if (!trimmed) return 'An expression needs a name.'
-  if (!IDENTIFIER.test(trimmed)) {
-    if (/^[0-9]/.test(trimmed)) {
-      return `"${trimmed}" is not a valid name: it must start with a letter or _.`
-    }
-    return invalidVariableNameProblem(trimmed)
-  }
-  if (RESERVED.has(trimmed)) {
-    return `"${trimmed}" is a built-in constant and cannot name an expression.`
-  }
-  const collision = features.some(
-    f => f.id !== featureId && f.kind === 'variable' && f.label === trimmed,
-  )
-  if (collision) return `An expression named "${trimmed}" already exists.`
-  return null
+  return nameProblem({ features }, { kind: 'expression', featureId }, name)
 }
 
 function invalidVariableNameProblem(name: string): string {
@@ -132,52 +270,176 @@ export function solveVariable(
   return { status: 'ok', value, expression: exprStr }
 }
 
+/** What a solve result needs to publish a sketch's named dimensions. */
+export interface SketchSolveResultLike {
+  status?: unknown
+  constraints?: unknown
+  dropped_constraints?: unknown
+}
+
+/** Solve results keyed by feature id, as the editor store publishes them. */
+export type SolveResultsByFeature = Readonly<Record<string, SketchSolveResultLike | undefined>>
+
+/** What `namedDimensionValuesOf` reads from a feature row. */
+export interface NamedDimensionFeature {
+  kind?: unknown
+  id?: unknown
+  constraints?: unknown
+}
+
+const DIMENSION_KIND_NAMES: ReadonlySet<string> = new Set([
+  'length',
+  'radius',
+  'diameter',
+  'point_distance',
+  'point_distance_x',
+  'point_distance_y',
+  'line_distance',
+  'angle',
+  'radius_difference',
+])
+
+/** The named, satisfied dimension values one solved sketch publishes to the
+ *  variable scope: driving rows publish their evaluated value, driven rows the
+ *  measurement from solved geometry, and angles the degrees their label shows.
+ *  A dropped, culprit or unsatisfied row publishes nothing. */
+export function namedDimensionValuesOf(
+  feature: NamedDimensionFeature,
+  result: SketchSolveResultLike | undefined,
+): Record<string, number> {
+  if (feature.kind !== 'sketch' || result === undefined) return {}
+  const solved = looseFeature(result.constraints)
+  if (solved === null) return {}
+  const dropped = new Set<string>()
+  if (Array.isArray(result.dropped_constraints)) {
+    for (const entry of result.dropped_constraints) {
+      const row = looseFeature(entry)
+      if (typeof row?.id === 'string') dropped.add(row.id)
+    }
+  }
+  const out: Record<string, number> = {}
+  for (const row of constraintRowsOf(feature)) {
+    const name = typeof row.name === 'string' ? row.name.trim() : ''
+    if (name === '') continue
+    const kind = typeof row.kind === 'string' ? row.kind : ''
+    if (!DIMENSION_KIND_NAMES.has(kind)) continue
+    const id = typeof row.id === 'string' ? row.id : ''
+    if (id === '' || dropped.has(id)) continue
+    const entry = looseFeature(solved[id])
+    if (entry === null || entry.culprit === true) continue
+    const residual = entry.residual
+    if (typeof residual === 'number' && (!Number.isFinite(residual) || residual !== 0)) continue
+    const render = entry.render
+    if (looseFeature(render) === null || typeof looseFeature(render)?.kind !== 'string') continue
+    const value = displayedDimensionValue(render as ConstraintRender)
+    if (value === null || !Number.isFinite(value)) continue
+    out[name] = value
+  }
+  return out
+}
+
+/** The static fallback when no solve result is in hand: driving rows evaluate
+ *  their stored value against the scope, driven rows are absent. An expression
+ *  angle stores its label-space value, so evaluating it matches the label; a
+ *  plain numeric angle in a supplement wedge stores theta with no wedge flag,
+ *  so without solved geometry its supplement cannot be recovered and the
+ *  stored theta stands. */
+function staticNamedDimensionValues(
+  feature: NamedDimensionFeature,
+  scope: Record<string, number>,
+): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const row of constraintRowsOf(feature)) {
+    if (row.driven === true) continue
+    const name = typeof row.name === 'string' ? row.name.trim() : ''
+    if (name === '') continue
+    const kind = typeof row.kind === 'string' ? row.kind : ''
+    if (!DIMENSION_KIND_NAMES.has(kind)) continue
+    const raw = row.value
+    const value = typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string'
+        ? evalExpr(raw.trim(), scope)
+        : NaN
+    if (!Number.isFinite(value)) continue
+    out[name] = value
+  }
+  return out
+}
+
 /** What the forward-reference scan needs from a log row: the builder hands it
  *  its wider raw-record shape, the editor hands it typed features. */
 export interface VariableScopeFeature {
   kind?: unknown
   label?: unknown
   id?: unknown
+  constraints?: unknown
 }
 
 /** The variable values visible to the feature at `index` in the log (or to a
  *  feature being inserted there): every unsuppressed variable before it,
- *  evaluated in order against the scope built so far. Pure, no OCC. The editor
- *  reads the same scope the builder loop gives the solve, and both use
- *  `solveVariable`, so the two cannot disagree on a failed or duplicate name. */
+ *  evaluated in order, plus each named dimension of a preceding sketch (from
+ *  its solve result when supplied, or a driving row's stored value statically).
+ *  Pure, no OCC. The editor reads the same scope the builder loop gives the
+ *  solve, and both use `solveVariable`, so the two cannot disagree on a failed
+ *  or duplicate name. */
 export function variableScopeAt(
   features: readonly PartFeature[],
   index: number,
+  solveResults?: SolveResultsByFeature,
 ): Record<string, number> {
   const scope: Record<string, number> = {}
   const end = Math.max(0, Math.min(index, features.length))
   for (let i = 0; i < end; i++) {
     const feature = features[i]
-    if (feature.kind !== 'variable' || feature.suppressed) continue
-    // The fold is the builder's: solveVariable adds nothing on failure, so a
-    // failed variable leaves no name behind for a later one to read.
-    const result = solveVariable(feature, scope)
-    if (result.status === 'ok' && typeof result.value === 'number') {
-      scope[String(feature.label ?? feature.id ?? '')] = result.value
+    if (feature.suppressed) continue
+    if (feature.kind === 'variable') {
+      // The fold is the builder's: solveVariable adds nothing on failure, so a
+      // failed variable leaves no name behind for a later one to read.
+      const result = solveVariable(feature, scope)
+      if (result.status === 'ok' && typeof result.value === 'number') {
+        scope[String(feature.label ?? feature.id ?? '')] = result.value
+      }
+      continue
+    }
+    if (feature.kind === 'sketch') {
+      const result = solveResults?.[feature.id]
+      Object.assign(
+        scope,
+        result !== undefined
+          ? namedDimensionValuesOf(feature, result)
+          : staticNamedDimensionValues(feature, scope),
+      )
     }
   }
   return scope
 }
 
-/** Variables defined after `index`, by name and log position. A name already in
- *  `context` is an earlier definition, never the forward reference an
- *  expression could complain about. Shared with the builder loop. */
+/** Variables and named dimensions defined after `index` (and a sketch's own
+ *  named dimensions when the expression being judged lives inside that same
+ *  sketch), by name and log position. A name already in `context` is an earlier
+ *  definition, never the forward reference an expression could complain about.
+ *  Shared with the builder loop. */
 export function laterVariablesAt(
   features: readonly VariableScopeFeature[],
   index: number,
   context: Record<string, number> = {},
 ): Record<string, number> {
   const later: Record<string, number> = {}
-  for (let i = index + 1; i < features.length; i++) {
+  for (let i = Math.max(0, index); i < features.length; i++) {
     const feature = features[i]
-    if (feature.kind !== 'variable') continue
-    const name = String(feature.label ?? feature.id ?? '')
-    if (name !== '' && !(name in context)) later[name] = i
+    if (feature.kind === 'variable') {
+      if (i <= index) continue
+      const name = String(feature.label ?? feature.id ?? '')
+      if (name !== '' && !(name in context)) later[name] = i
+      continue
+    }
+    if (feature.kind === 'sketch') {
+      for (const row of constraintRowsOf(feature)) {
+        const name = typeof row.name === 'string' ? row.name.trim() : ''
+        if (name !== '' && !(name in context)) later[name] = i
+      }
+    }
   }
   return later
 }

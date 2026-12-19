@@ -594,6 +594,10 @@ const EXAMPLES: &[(&str, &str)] = &[
         r#"{"type":"set_constraint_driven","featureId":"sk1","constraintId":"c9","driven":true}"#,
     ),
     (
+        "set_constraint_name",
+        r#"{"type":"set_constraint_name","featureId":"sk1","constraintId":"c9","name":"plate_len"}"#,
+    ),
+    (
         "move_vertex",
         r#"{"type":"move_vertex","featureId":"sk3","entityId":"line1","vertexKey":"start","to":[0,1]}"#,
     ),

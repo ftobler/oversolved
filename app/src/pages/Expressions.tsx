@@ -46,6 +46,12 @@ sqrt(width)`}</pre>
           that expression up to use it. An expression's own Expression box reads
           the names above it, never itself.
         </p>
+        <p>
+          A named sketch dimension is an expression too. Set its name in the
+          dimension value dialog, and every feature after that sketch can use the
+          name: a driving dimension publishes its value, a driven dimension its
+          measured value. Inside the same sketch the name is not usable.
+        </p>
 
         <h2>Names that do not work</h2>
         <ul className="expressions-mistakes">

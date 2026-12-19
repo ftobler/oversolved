@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import type { Camera, Matrix4 } from 'three'
 import type { Line2 } from 'three-stdlib'
 import { getSketchCallback } from '@/stores/sketchEditorStore'
+import { dimensionLabelText } from '@/utils/geometry/dimensionMeasure'
 import { angleDimensionSign } from '@/utils/geometry/dimensionNaturalValue'
 import { sampleArc } from '@/utils/geometry/sketchHelpers'
 import { dimensionRenderLayer } from '@/components/Geometry3D/constants'
@@ -86,7 +87,8 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
 
   const { color, driven, hovered, title, onOver, onOut, onClick, onDoubleClick, resetDragMoved, isDragged } =
     useDimInteraction(cid, displayedValue, interaction, false, onFlip, 'angle', 'angle')
-  const label = driven ? `(${valueText})` : valueText
+  const label = dimensionLabelText(interaction?.name, valueText, driven)
+  const labelTitle = interaction?.name?.trim() && !interaction?.atExtreme ? label : title
 
   // Arc endpoint ray directions (radians) for arrowhead tangents.
   const angle1 = a0deg * DEG
@@ -233,7 +235,7 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
       <DimensionLabel
         cid={cid} enabled={!!interaction}
         x={labelX} y={labelY} label={label} color={color}
-        title={title}
+        title={labelTitle}
         hovered={hovered}
         isDragged={isDragged}
         onTextElement={onTextElement}

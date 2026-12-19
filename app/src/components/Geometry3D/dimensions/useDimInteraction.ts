@@ -54,6 +54,9 @@ export interface DimInteraction {
    *  in parentheses and neutral grey, and its edit dialog opens with the toggle
    *  already on. */
   driven?: boolean
+  /** The dimension's optional expression name, shown on the label and edited
+   *  in the value dialog's Name box. */
+  name?: string
 }
 
 export function useDimInteraction(
@@ -139,9 +142,11 @@ export function useDimInteraction(
     }
     const doc = getSketchCallback('getDoc')?.()
     const authored = doc?.features?.find(f => f.id === interaction.featureId)
-    const storedValue = authored?.kind === 'sketch'
-      ? authored.constraints?.find(c => c.id === cid)?.value
+    const authoredRow = authored?.kind === 'sketch'
+      ? authored.constraints?.find(c => c.id === cid)
       : undefined
+    const storedValue = authoredRow?.value
+    const authoredName = interaction.name ?? authoredRow?.name
     openDimensionEditor({
       featureId: interaction.featureId,
       cid,
@@ -151,6 +156,7 @@ export function useDimInteraction(
       kind: constraintKind,
       label: interaction.promptLabel,
       quantity,
+      ...(authoredName !== undefined && { name: authoredName }),
       validatePositive,
       // Flip side closes the prompt, so the sign write commits the gesture
       // with it, as a placement's Flip side does.

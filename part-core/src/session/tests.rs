@@ -53,6 +53,7 @@ fn add_length(id: &str) -> PartMutation {
         id: Some(id.to_string()),
         driven: None,
         hold: None,
+        name: None,
     }
 }
 

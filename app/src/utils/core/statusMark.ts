@@ -41,6 +41,6 @@ export const NO_MARK: StatusMark = { failed: false, level: null, message: '' }
 /** A field refusal as its full sentence: the hover title and accessible
  *  description of a red value field, and the text the viewport value dialogs'
  *  `validate` returns (null accepts). */
-export function refusalText(kind: 'Value', reason: string | null): string | null {
+export function refusalText(kind: 'Value' | 'Name', reason: string | null): string | null {
   return reason === null ? null : `${kind} refused: ${reason}`
 }

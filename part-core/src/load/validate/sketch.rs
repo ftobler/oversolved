@@ -11,8 +11,9 @@ use super::super::checks::{
     check_string_opt, fail, js_json, MAX_FEATURE_LIST, MAX_FIT_POINTS, MAX_INITIAL_PARAMS, R,
 };
 use super::super::tables::{
-    derive_member_ids, entity_point_keys, is_document_constraint_kind, is_drivable_constraint_kind,
-    is_face_projection_source, is_holdable_constraint_kind, resolve_vertex_ref,
+    derive_member_ids, entity_point_keys, is_dimension_constraint_kind,
+    is_document_constraint_kind, is_drivable_constraint_kind, is_face_projection_source,
+    is_holdable_constraint_kind, resolve_vertex_ref,
 };
 
 const HANDLE_MODES: [&str; 3] = ["start", "end", "both"];
@@ -201,6 +202,27 @@ pub(super) fn check_constraint(value: &Value, field: &str) -> R<()> {
             return fail(
                 field,
                 format!("is not allowed on {kind}; only dimension constraints can be driven"),
+            );
+        }
+        Ok(())
+    })?;
+    check_optional(constraint, "name", field, |value, field| {
+        let Some(name) = value.as_str() else {
+            return fail(
+                field,
+                format!(
+                    "must be a string, got {}",
+                    super::super::checks::kind_of(value)
+                ),
+            );
+        };
+        if name.trim().is_empty() {
+            return fail(field, "must not be empty");
+        }
+        if !is_dimension_constraint_kind(kind) {
+            return fail(
+                field,
+                format!("is only valid on a dimension constraint, not {kind}"),
             );
         }
         Ok(())

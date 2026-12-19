@@ -115,6 +115,57 @@ describe('dimension value expressions', () => {
   })
 })
 
+describe('dimension name field', () => {
+  it('validates the name with the shared rule and writes value plus name on confirm', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const captured: { current: DialogState | null } = { current: null }
+    setSketchCallback('openDialog', (state) => { captured.current = state })
+    setSketchCallback('getDoc', () => expressionDoc())
+    openDimensionEditor({
+      featureId: 'sk1', cid: 'c1', clientPos: [0, 0],
+      value: 20, kind: 'length', label: 'Length', quantity: 'length',
+    })
+    const dialog = captured.current!
+    expect(dialog.name).toBeDefined()
+    expect(dialog.name!.defaultValue).toBe('')
+    expect(dialog.name!.validate!('my-var')).toBe(
+      'Name refused: "my-var" is not a valid name: use letters, digits and _ only '
+        + '(a - reads as minus in an expression). Try "my_var".',
+    )
+    expect(dialog.name!.validate!('width')).toBe(
+      'Name refused: An expression named "width" already exists.',
+    )
+    expect(dialog.name!.validate!('slot_len')).toBeNull()
+    dialog.onConfirm('width/2', 'slot_len')
+    expect(handler.mock.calls.map(call => call[0])).toEqual([
+      { type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c1', value: 'width/2' },
+      { type: 'set_constraint_name', featureId: 'sk1', constraintId: 'c1', name: 'slot_len' },
+    ])
+  })
+
+  it('writes nothing for an unchanged name and clears with null', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const captured: { current: DialogState | null } = { current: null }
+    setSketchCallback('openDialog', (state) => { captured.current = state })
+    setSketchCallback('getDoc', () => expressionDoc())
+    openDimensionEditor({
+      featureId: 'sk1', cid: 'c1', clientPos: [0, 0],
+      value: 20, storedValue: 20, kind: 'length', label: 'Length', quantity: 'length',
+      name: 'slot_len',
+    })
+    const dialog = captured.current!
+    expect(dialog.name!.defaultValue).toBe('slot_len')
+    dialog.onConfirm('20', 'slot_len')
+    expect(handler).not.toHaveBeenCalled()
+    dialog.onConfirm('20', '')
+    expect(handler).toHaveBeenLastCalledWith({
+      type: 'set_constraint_name', featureId: 'sk1', constraintId: 'c1', name: null,
+    })
+  })
+})
+
 describe('dimensionEditorIcon', () => {
   const toolIcon = iconUrl(TOOL_DEFS.dimension.icon)
 

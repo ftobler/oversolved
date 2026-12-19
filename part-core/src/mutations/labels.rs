@@ -189,6 +189,9 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
                 "driving"
             }
         ),
+        "set_constraint_name" => {
+            format!("set {} name in {feature}", text(payload, "constraintId"))
+        }
         "delete" => format!("delete {} element(s)", count(payload, "targets")),
         "freeze_projection" => {
             format!("freeze projection {} in {feature}", text(payload, "target"))

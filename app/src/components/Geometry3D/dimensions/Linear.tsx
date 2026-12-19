@@ -3,6 +3,7 @@ import { Line } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import type { Line2 } from 'three-stdlib'
 import { getSketchCallback } from '@/stores/sketchEditorStore'
+import { dimensionLabelText } from '@/utils/geometry/dimensionMeasure'
 import { linearDimensionSign, lineDistanceSign } from '@/utils/geometry/dimensionNaturalValue'
 import { computeLinearArrowLayout, dimensionLineGap, evalExtensionLine } from '@/utils/geometry/dimensionRenderLayout'
 import { buildPlaneMatrix } from '@/picking/idRegistrationUtils'
@@ -104,7 +105,8 @@ export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransfo
   const valueText = dimKind === 'diameter' ? `Ø${number}` : number
   // Parentheses are the drafting convention for a reference dimension: the
   // number is a measurement, not a value the geometry must satisfy.
-  const label = driven ? `(${valueText})` : valueText
+  const label = dimensionLabelText(interaction?.name, valueText, driven)
+  const labelTitle = interaction?.name?.trim() && !interaction?.atExtreme ? label : title
 
   // Extension-line evaluation: each side is evaluated independently. When an
   // entity segment is provided (ext1_line / ext2_line) the extension line is
@@ -271,7 +273,7 @@ export function LinearDimension({ cid, dim, dimOffset, interaction, planeTransfo
       <DimensionLabel
         cid={cid} enabled={!!interaction}
         x={labelX} y={labelY} label={label} color={color}
-        title={title}
+        title={labelTitle}
         hovered={hovered}
         isDragged={isDragged}
         angleDeg={angleDeg}

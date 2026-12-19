@@ -943,7 +943,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
           // scope lets a pre-solve expression label show its value.
           const scopeFeatures = featureDefs ?? []
           const scopeIndex = scopeFeatures.findIndex(feature => feature.id === f.id)
-          const variables = scopeIndex >= 0 ? variableScopeAt(scopeFeatures, scopeIndex) : {}
+          const variables = scopeIndex >= 0 ? variableScopeAt(scopeFeatures, scopeIndex, solveResults) : {}
           const { sketch, constraints } = sketchForRender(
             solveResults?.[f.id], fullFeatureDef, variables, frame?.originLocal,
           )

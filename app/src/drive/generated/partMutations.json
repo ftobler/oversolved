@@ -3937,6 +3937,36 @@
       }
     },
     {
+      "type": "set_constraint_name",
+      "description": "Set or clear one dimension's expression name.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "constraintId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "constraintId",
+          "name"
+        ]
+      },
+      "example": {
+        "type": "set_constraint_name",
+        "featureId": "sk1",
+        "constraintId": "c9",
+        "name": "plate_len"
+      }
+    },
+    {
       "type": "move_vertex",
       "description": "Drop one sketch point onto a position.",
       "schema": {
@@ -4409,6 +4439,9 @@
           },
           "hold": {
             "type": "boolean"
+          },
+          "name": {
+            "type": "string"
           }
         },
         "additionalProperties": false,

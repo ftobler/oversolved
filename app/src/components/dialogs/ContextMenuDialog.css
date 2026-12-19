@@ -66,6 +66,13 @@
   flex: none;
 }
 
+/* Compact beside the value box; the row stays one line. */
+.context-menu-dialog .context-menu-name-input {
+  width: 10ch;
+  min-width: 10ch;
+  flex: none;
+}
+
 .context-menu-btn-extra {
   white-space: nowrap;
 }

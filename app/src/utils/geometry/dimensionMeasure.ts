@@ -31,6 +31,18 @@ export function dimensionValueFromRender(render: ConstraintRender): number | nul
   return null
 }
 
+/** The label text for a dimension: `name = 7` when named, with a driven
+ *  reference keeping its drafting parentheses `(name = 7)`. */
+export function dimensionLabelText(
+  name: string | undefined,
+  valueText: string,
+  driven: boolean,
+): string {
+  const trimmed = name?.trim() ?? ''
+  const named = trimmed === '' ? valueText : `${trimmed} = ${valueText}`
+  return driven ? `(${named})` : named
+}
+
 /**
  * The number the label shows for a solved dimension render. All kinds show the
  * render value except an angle in a supplement wedge, which shows 180 - theta.

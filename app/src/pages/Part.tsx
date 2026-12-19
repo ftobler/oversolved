@@ -13,7 +13,7 @@ import { frameFromPlaneTransform } from '@/kernel/types3d'
 import { classifyPendingAdd, redundantWithoutConstraint, decideUnDrive } from '@/kernel/features/constraintProbe'
 import { isDrivableConstraintKind } from '@/registry/constraintRegistry'
 import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
-import { variableRenameProblem, variableNameInput } from '@/kernel/features/variable'
+import { variableRenameProblem, variableNameInput, type SolveResultsByFeature } from '@/kernel/features/variable'
 import { PROJECTION_NOT_FROZEN_TITLE, projectionNotFrozenMessage } from '@/kernel/features/projectionMembers'
 import { projectedSelectionTargets } from '@/utils/yamlMutations/freezeProjection'
 import { executeCommand } from '@/hooks/commandRegistry'
@@ -1270,7 +1270,7 @@ export default function Part() {
     const derivedMembers = projectionMembers === undefined
       ? undefined
       : Object.values(projectionMembers).flatMap(report => report.entities)
-    const verdict = classifyPendingAdd(docRef.current, pending, resolvedKinds, derivedMembers)
+    const verdict = classifyPendingAdd(docRef.current, pending, resolvedKinds, derivedMembers, solveResults)
     return verdict === 'redundant' ? true
       : verdict === 'conflict' ? 'conflict'
         : verdict === 'redundant_satisfied' ? 'hold'
@@ -1286,7 +1286,7 @@ export default function Part() {
     const derivedMembers = projectionMembers === undefined
       ? undefined
       : Object.values(projectionMembers).flatMap(report => report.entities)
-    return redundantWithoutConstraint(docRef.current, featureId, constraintId, resolvedKinds, derivedMembers)
+    return redundantWithoutConstraint(docRef.current, featureId, constraintId, resolvedKinds, derivedMembers, solveResults)
   }, [docRef, solveResults])
 
   useEffect(() => {
@@ -1484,6 +1484,7 @@ export default function Part() {
       // session.execute leaves undone.
       executeMutation: mutation => handleMutation(mutation),
       doc: () => session.getDoc(),
+      solveResults: () => usePartEditorStore.getState().solveResults as SolveResultsByFeature,
       screenshot: () => viewportRef.current?.captureScreenshotForSaving() ?? Promise.resolve(null),
       journal: { repro: () => getCommandJournal().repro() },
     })
@@ -1993,7 +1994,7 @@ export default function Part() {
           const derivedMembers = projectionMembers === undefined
             ? undefined
             : Object.values(projectionMembers).flatMap(report => report.entities)
-          const decision = decideUnDrive(docRef.current, featureId, constraintId, resolvedKinds, derivedMembers)
+          const decision = decideUnDrive(docRef.current, featureId, constraintId, resolvedKinds, derivedMembers, solveResults)
           if (!decision.allowed) {
             toast.reject(decision.reason!)
             setContextMenu(null)

@@ -207,6 +207,23 @@ pub(crate) fn is_drivable_constraint_kind(kind: &str) -> bool {
     )
 }
 
+/// The registry's dimensional category: the constraint kinds that carry a
+/// numeric value. Only these may be named; the drivable subset may be driven.
+pub(crate) fn is_dimension_constraint_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "length"
+            | "radius"
+            | "diameter"
+            | "point_distance"
+            | "point_distance_x"
+            | "point_distance_y"
+            | "line_distance"
+            | "angle"
+            | "radius_difference"
+    )
+}
+
 pub(crate) fn is_holdable_constraint_kind(kind: &str) -> bool {
     matches!(
         kind,

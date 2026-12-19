@@ -357,6 +357,10 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
     makeDoc: drivenDoc,
     mutation: { type: 'set_constraint_driven', featureId: 'sk1', constraintId: 'c1', driven: true },
   },
+  set_constraint_name: {
+    makeDoc: drivenDoc,
+    mutation: { type: 'set_constraint_name', featureId: 'sk1', constraintId: 'c1', name: 'span' },
+  },
   delete: {
     makeDoc: sketchDoc,
     mutation: { type: 'delete', targets: ['entity:sk1:l2'] },

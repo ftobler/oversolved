@@ -19,7 +19,7 @@ type FeatureOf<K extends FeatureKind> = Extract<PartFeature, { kind: K }>
  */
 type ExprSubKey<K extends ExprFieldKind> = '' | Extract<keyof FeatureOf<K>, string>
 
-const EXPR_SUBKEY_BY_KIND: { [K in ExprFieldKind]: ExprSubKey<K> } = {
+export const EXPR_SUBKEY_BY_KIND: { [K in ExprFieldKind]: ExprSubKey<K> } = {
   extrude: 'extrude',
   revolve: 'revolve',
   wrap: 'wrap',

@@ -154,8 +154,10 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // seed 4 is now the first to reach 50 with no drop. The first seed to draw
 // set_rollback also moved from 15 to 12. set_part_finish re-rolled it once
 // more: seed 4 no longer reaches 50 with no drop, and seed 2 is now the first
-// to reach it; the first set_rollback seed stays 12.
-const CAP_SEED = 2
+// to reach it; the first set_rollback seed stays 12. The named-dimension
+// mutations re-rolled it again: seed 2 stops at 48, and seed 4 is now the first
+// to reach 50 with no drop; the first set_rollback seed stays 12.
+const CAP_SEED = 4
 const CAP_STEPS = 100
 
 const REGRESSION_SEEDS: readonly { seed: number; steps: number; note: string }[] = [

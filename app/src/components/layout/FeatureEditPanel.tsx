@@ -132,6 +132,7 @@ export function FeatureEditPanel() {
             features={features}
             partLabels={partLabels}
             solved={solved}
+            solveResults={solveResults as Parameters<typeof FeatureItemEditors>[0]['solveResults']}
           />
         </div>
       </div>

@@ -29,8 +29,10 @@ export default function ContextMenuDialog() {
   // so the box follows the document without the callers having to thread it.
   const lengthUnit = lengthUnitOf(usePartEditorStore(s => s.doc)?.length_unit)
   const inputRef = useRef<HTMLInputElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const [nameError, setNameError] = useState<string | null>(null)
   const [seenDialog, setSeenDialog] = useState(dialog)
   const [toggleValue, setToggleValue] = useState(dialog?.toggle?.value ?? false)
   // Counts dialog openings, so each new dialog remounts its uncontrolled box.
@@ -82,6 +84,7 @@ export default function ContextMenuDialog() {
     setSeenDialog(dialog)
     setOpenCount(count => count + 1)
     setError(null)
+    setNameError(null)
     setToggleValue(dialog?.toggle?.value ?? false)
     if (dialog) setPos([dialog.position[0] + 12, dialog.position[1] + 8])
   }
@@ -157,13 +160,25 @@ export default function ContextMenuDialog() {
       return
     }
     const value = inputRef.current?.value ?? ''
+    const nameValue = nameRef.current?.value ?? dialog.name?.defaultValue ?? ''
+    // The name is independent of the driven switch: a reference dimension can
+    // be named too. Reject an invalid name in place before writing anything.
+    const nameErr = dialog.name?.validate?.(nameValue) ?? null
+    if (nameErr !== null) {
+      setNameError(nameErr)
+      return
+    }
+    const confirm = (nextValue: string) => {
+      if (dialog.name !== undefined) dialog.onConfirm(nextValue, nameValue)
+      else dialog.onConfirm(nextValue)
+    }
     // A read-only box shows a measurement, not an authored value: there is
     // nothing to validate, and a measured zero (an angle) is legal.
     if (readOnly) {
       // The box shows a measurement, never what the user typed before the switch
       // flipped. Confirmed against the exact default, an unchanged accept cannot
       // write a stale value onto the driven row.
-      dialog.onConfirm(dialog.defaultValue ?? value)
+      confirm(dialog.defaultValue ?? value)
       closeDialog()
       return
     }
@@ -174,7 +189,7 @@ export default function ContextMenuDialog() {
       setError(err)
       return
     }
-    dialog.onConfirm(value)
+    confirm(value)
     closeDialog()
   }
 
@@ -217,6 +232,26 @@ export default function ContextMenuDialog() {
       <div className="context-menu-dialog glass-panel">
         {dialog.icon && <Icon className="feature-icon" src={dialog.icon} />}
         <span className="feature-field-label context-menu-label">{dialog.label}</span>
+        {dialog.name && (
+          <input
+            key={`name-${openCount}`}
+            ref={nameRef}
+            type="text"
+            defaultValue={dialog.name.defaultValue ?? ''}
+            placeholder={dialog.name.placeholder ?? 'name'}
+            onKeyDown={handleKeyDown}
+            onChange={() => {
+              if (nameError) setNameError(null)
+            }}
+            className={nameError
+              ? 'feature-field-input context-menu-name-input feature-field-input--error'
+              : 'feature-field-input context-menu-name-input'}
+            aria-label="Name"
+            aria-invalid={nameError !== null}
+            aria-description={nameError ?? undefined}
+            title={nameError ?? undefined}
+          />
+        )}
         <UnitBox quantity={dialog.quantity ?? 'none'} lengthUnit={lengthUnit} grow={false}>
           <input
             key={openCount}

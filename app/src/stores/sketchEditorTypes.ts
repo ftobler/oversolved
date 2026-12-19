@@ -37,8 +37,15 @@ export interface DialogState {
   // dimension editor picks it per kind). Absent keeps the plain look the other
   // dialogs opened through this shell have always had.
   icon?: string
-  onConfirm: (val: string) => void
+  onConfirm: (val: string, name?: string) => void
   onCancel?: () => void
+  // The optional compact name box beside the value (a sketch dimension's
+  // expression name). Its refusal is border-only like the value's.
+  name?: {
+    defaultValue?: string
+    placeholder?: string
+    validate?: (value: string) => string | null
+  }
   // Return an error message to reject the input (dialog stays open and shows
   // it); return null to accept. Omit to accept any input.
   validate?: (val: string) => string | null

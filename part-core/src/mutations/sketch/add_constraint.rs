@@ -20,9 +20,10 @@ use doc_core::refusal::Refusal;
 
 use crate::doc::sketch_data::LinearAxis;
 use crate::load::tables::{
-    is_drivable_constraint_kind, is_holdable_constraint_kind, is_point_like_entity_kind,
-    resolve_vertex_ref,
+    is_dimension_constraint_kind, is_drivable_constraint_kind, is_holdable_constraint_kind,
+    is_point_like_entity_kind, resolve_vertex_ref,
 };
+use crate::mutations::names::{name_problem, NameOwner};
 use crate::mutations::{features_of, round_stored, ConstraintValue, IdMint};
 
 use super::angle::angle_stored_value;
@@ -84,6 +85,8 @@ pub(crate) struct ConstraintAdd<'a> {
     pub id: Option<&'a str>,
     pub driven: bool,
     pub hold: bool,
+    /// An optional expression name; dimension kinds only.
+    pub name: Option<&'a str>,
 }
 
 impl<'a> ConstraintAdd<'a> {
@@ -99,6 +102,7 @@ impl<'a> ConstraintAdd<'a> {
             id: None,
             driven: false,
             hold: false,
+            name: None,
         }
     }
 }
@@ -480,6 +484,24 @@ pub(crate) fn add_constraint(
             "add_constraint: {kind} cannot take linear_axis; only a diameter can be drawn as a linear dimension"
         )));
     }
+    let name = add.name.map(str::trim).filter(|name| !name.is_empty());
+    if let Some(name) = name {
+        if !is_dimension_constraint_kind(kind) {
+            return Err(Refusal::refused(format!(
+                "add_constraint: {kind} cannot be named; only dimension constraints can carry a name"
+            )));
+        }
+        if let Some(problem) = name_problem(
+            doc,
+            NameOwner::Dimension {
+                feature_id,
+                constraint_id: "",
+            },
+            name,
+        ) {
+            return Err(Refusal::refused(problem));
+        }
+    }
     if let Some(zero) = add
         .value
         .as_ref()
@@ -686,6 +708,9 @@ pub(crate) fn add_constraint(
         }
         if add.hold {
             c.insert("hold".to_string(), Value::Bool(true));
+        }
+        if let Some(name) = name {
+            c.insert("name".to_string(), Value::String(name.to_string()));
         }
         c
     };

@@ -158,6 +158,8 @@ export function applyAddConstraint(
   // A diameter drawn as a linear dimension along this sketch axis; the reducer
   // refuses it on any other kind.
   linearAxis?: LinearAxis,
+  // A dimension's optional expression name.
+  name?: string,
 ): AddConstraintOutcome {
   // A non-finite pos or sign is never stored, exactly as if it were absent; a
   // value keeps its meaning (see authoredNumber).
@@ -171,6 +173,7 @@ export function applyAddConstraint(
     ...(id !== undefined ? { id } : {}),
     ...(driven === true ? { driven } : {}),
     ...(hold === true ? { hold } : {}),
+    ...(name !== undefined ? { name } : {}),
   }
   // The spelled value is the one field wider than the typed union; Rust's
   // `ConstraintValue` reads it.
@@ -291,6 +294,15 @@ export function applySetConstraintDriven(
     type: 'set_constraint_driven', featureId, constraintId, driven,
     ...(safeValue !== undefined ? { value: safeValue } : {}),
   })
+}
+
+export function applySetConstraintName(
+  doc: PartDoc,
+  featureId: string,
+  constraintId: string,
+  name: string | null,
+): void {
+  applyPortedMutation(doc, { type: 'set_constraint_name', featureId, constraintId, name })
 }
 
 export function applyAddEntity(

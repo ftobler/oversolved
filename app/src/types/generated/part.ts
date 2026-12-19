@@ -270,7 +270,12 @@ handles?: Handles, };
  * One authored constraint. The operand fields are query strings, so they keep
  * the `$` spelling a sketch uses internally.
  */
-export type PartConstraint = { id: string, kind: string, value?: NumberOrExpr, target?: string, a?: string, b?: string,
+export type PartConstraint = { id: string, kind: string, value?: NumberOrExpr,
+/**
+ * An optional expression name for a dimension; its value publishes to the
+ * expression scope of every feature after the owning sketch.
+ */
+name?: string, target?: string, a?: string, b?: string,
 /**
  * N-ary refs used by sugar constructions such as `ngon`.
  */

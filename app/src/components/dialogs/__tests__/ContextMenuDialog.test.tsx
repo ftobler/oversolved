@@ -855,6 +855,46 @@ describe('ContextMenuDialog looks like the sketch property card', () => {
   })
 })
 
+describe('ContextMenuDialog name box', () => {
+  beforeEach(() => {
+    act(() => { useSketchUiStore.setState({ pendingDialog: null }) })
+  })
+  afterEach(() => {
+    act(() => { useSketchUiStore.setState({ pendingDialog: null }) })
+  })
+
+  it('refuses an invalid name border-only and confirms value plus name', () => {
+    const onConfirm = vi.fn()
+    render(<ContextMenuDialog />)
+    act(() => {
+      useSketchUiStore.setState({
+        pendingDialog: {
+          position: [0, 0], label: 'Length', defaultValue: '10', quantity: 'length',
+          validate: (v: string) => (Number(v) > 0 ? null : 'Must be greater than 0'),
+          name: {
+            defaultValue: '',
+            placeholder: 'name',
+            validate: (value: string) => (value.includes('-') ? 'Name refused: invalid name' : null),
+          },
+          onConfirm,
+        },
+      })
+    })
+    const nameInput = screen.getByPlaceholderText('name') as HTMLInputElement
+    fireEvent.change(nameInput, { target: { value: 'bad-name' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(nameInput.className).toContain('feature-field-input--error')
+    expect(nameInput.getAttribute('title')).toBe('Name refused: invalid name')
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    fireEvent.change(nameInput, { target: { value: 'slot_len' } })
+    expect(nameInput.className).not.toContain('feature-field-input--error')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(onConfirm).toHaveBeenCalledWith('10', 'slot_len')
+  })
+})
+
 // The Viewport that mounts the dialog is an `isolation: isolate` stacking
 // context, which painted the dialog under the floating edit card. The portal
 // lifts it out; the pointer stop keeps the Viewport's handlers off it.

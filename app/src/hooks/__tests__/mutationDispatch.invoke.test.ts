@@ -202,6 +202,24 @@ describe('mutationHandlers forward sketch mutations', () => {
     expect(sketch1(doc).constraints!.find(c => c.kind === 'parallel')?.hold).toBe(true)
   })
 
+  it('add_constraint and set_constraint_name forward the dimension name', () => {
+    const doc = sketchDoc()
+    mutationHandlers.add_constraint(doc, {
+      type: 'add_constraint', featureId: 'S1', kind: 'length',
+      targets: ['$l2'], value: 7, name: 'slot_len',
+    })
+    const added = sketch1(doc).constraints!.find(c => c.kind === 'length' && c.name === 'slot_len')
+    expect(added?.name).toBe('slot_len')
+    mutationHandlers.set_constraint_name(doc, {
+      type: 'set_constraint_name', featureId: 'S1', constraintId: added!.id, name: 'slot',
+    })
+    expect(sketch1(doc).constraints!.find(c => c.id === added!.id)?.name).toBe('slot')
+    mutationHandlers.set_constraint_name(doc, {
+      type: 'set_constraint_name', featureId: 'S1', constraintId: added!.id, name: null,
+    })
+    expect(sketch1(doc).constraints!.find(c => c.id === added!.id)?.name).toBeUndefined()
+  })
+
   it('set_constraint_value updates the value', () => {
     const doc = sketchDoc()
     mutationHandlers.set_constraint_value(doc, {
