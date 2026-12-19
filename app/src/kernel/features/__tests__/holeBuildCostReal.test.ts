@@ -75,9 +75,10 @@ describe.skipIf(!oc || !solveBytes)('one hole\'s build cost (real OCC + Rust sol
     // adaptively.
     expect(calls('sound.read.default')).toBe(10)
     expect(calls('sound.read.adaptive')).toBe(0)
-    // Per site: the cut gate's Common and the counterbore fuse gate's Common,
-    // both through booleans.ts's buildCommon (the 10 side-vote probes build
-    // their own bare Common inside hole.intersects, charged to hole.probe).
-    expect(calls('boolean.common')).toBe(10)
+    // Per site: the cut gate reuses the hit probe's shared volume, so only the
+    // counterbore fuse gate still builds a Common through booleans.ts (the 10
+    // side-vote probes build their own bare Common inside hole.intersects,
+    // charged to hole.probe).
+    expect(calls('boolean.common')).toBe(5)
   }, 120_000)
 })

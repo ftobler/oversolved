@@ -500,6 +500,12 @@ export interface BooleanOptions {
   // merge ceiling; a body carries what its producing sketches reported
   // (kernel/precision.ts). Absent reads as the contract.
   precision?: KernelPrecision | null
+  // Per tool, the `volumeOf` read of Common(target, tool) for exactly these
+  // handles, when the caller already probed it (the hole's cut probe). Only the
+  // soundness gate's cheap shared-material read uses it; its freeform accurate
+  // re-read and the retry after a failed check recompute, so a refusal never
+  // rests on a caller-supplied value.
+  knownShared?: readonly number[]
 }
 
 /** The raw boolean + cylinder canonicalization, shared by the adopt and fallback paths. */
@@ -693,6 +699,7 @@ function sharedMaterialOf(
   target: OccShape,
   tools: readonly OccShape[],
   accurate: boolean,
+  knownShared?: readonly number[],
 ): number | null {
   if (tools.length === 0 || tools.length > EXACT_LAW_MAX_TOOLS) return null
   for (let i = 0; i < tools.length; i++) {
@@ -702,7 +709,12 @@ function sharedMaterialOf(
   }
   let shared = 0
   try {
-    for (const tool of tools) shared += commonVolume(oc, scope, target, tool, accurate)
+    for (let i = 0; i < tools.length; i++) {
+      // The caller's probe value is the cheap read only: the accurate re-read
+      // and the retry both come through here without it.
+      const known = accurate ? undefined : knownShared?.[i]
+      shared += known !== undefined ? known : commonVolume(oc, scope, target, tools[i], accurate)
+    }
   } catch (e) {
     swallowUnlessTrap(e)
     // The strict law needs the shared term; a Common the kernel cannot build
@@ -751,6 +763,7 @@ export function booleanResultProblem(
   op: BooleanOp,
   result: OccShape,
   alreadyValid = false,
+  knownShared?: readonly number[],
 ): string | null {
   try {
     // Read the default rule first and pay the adaptive re-read only where it
@@ -815,7 +828,7 @@ export function booleanResultProblem(
     const lawTolFor = (targetVolume: number, toolSum: number) =>
       1e-4 * Math.max(targetVolume, toolSum, 1)
     let shared = closedOperands && op !== 'common'
-      ? sharedMaterialOf(oc, scope, target, tools, false)
+      ? sharedMaterialOf(oc, scope, target, tools, false, knownShared)
       : null
     if (shared !== null && !Number.isFinite(shared)) {
       return `the shared volume is not finite (${shared})`
@@ -1059,7 +1072,7 @@ export function booleanWithDiffMany(
   // check must not run it a second time. A folded, rejected or raw-fallback
   // attempt carries no validated handle and pays the check itself.
   const problem = booleanResultProblem(
-    oc, scope, target, tools, op, attempt.shape, attempt.validated === attempt.shape,
+    oc, scope, target, tools, op, attempt.shape, attempt.validated === attempt.shape, opts.knownShared,
   )
   markFeatureProgress()
   if (problem === null) return { shape: attempt.shape, diff: attempt.diff, faceOrigin: attempt.faceOrigin }

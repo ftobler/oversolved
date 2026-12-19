@@ -55,6 +55,7 @@ import { absolute, emitWire } from '../query'
 import { partSpanAlong, projectedRadius } from './shared/partExtent'
 import { sameEnum } from '../occ/enumValue'
 import { booleanWithDiff, volumeOf } from '../occ/booleans'
+import { volumeOfDefault } from '../occ/volume'
 import { precisionCeilingWarning } from '../precision'
 import { resplitPart } from './partSplit'
 import { transferBooleanNames } from './booleanLineage'
@@ -564,7 +565,7 @@ function probeHits(
 ): boolean {
   if (!(length > TOL_LENGTH_SLACK)) return false
   const probe = makeCylinder(oc, scope, mouth, dir, radius, length)
-  const hit = intersects(oc, shape, probe)
+  const { hit } = intersects(oc, shape, probe)
   scope.release(probe)
   return hit
 }
@@ -618,20 +619,26 @@ function cutterReaches(
   const probe = buildCutter(
     oc, scope, style, mouth, axis, mouth, axis, 0, 0, radius, depth, cbRadius, cbDepth, coneHeight, tipHeight,
   )
-  const hit = intersects(oc, shape, probe.shape)
+  const { hit } = intersects(oc, shape, probe.shape)
   scope.release(probe.shape)
   return hit
 }
 
-/** True when `tool` shares any volume with `shape`.
+/** Whether `tool` shares any volume with `shape`, and the shared volume read.
  *
  *  The same bare BRepAlgoAPI_Common probe partOps and boolean run before a cut
  *  to skip disjoint tools. The cut's BrepDiff cannot decide this: a disjoint
  *  cut still writes a NON-empty diff because OCC's history marks the whole
  *  tool as deleted, which reads as "material removed" even though the body is
  *  untouched. A failed probe is not evidence of disjointness (mirror partOps),
- *  so the cut proceeds and surfaces its own failure. */
-function intersects(oc: OccModule, shape: OccShape, tool: OccShape): boolean {
+ *  so the cut proceeds and surfaces its own failure; its `shared` read is null
+ *  then, so a caller never hands the gate a value from a failed probe.
+ *
+ *  `shared` is the same `volumeOf(Common(shape, tool))` the soundness gate's
+ *  cheap read computes, so a cut can pass it back as `knownShared` instead of
+ *  building the Common twice. The tool volume only scales a tiny relative hit
+ *  threshold, never a material verdict, so it uses the default rule. */
+function intersects(oc: OccModule, shape: OccShape, tool: OccShape): { hit: boolean; shared: number | null } {
   return timePhase('hole.probe', () => {
     const probe = new DisposeScope()
     try {
@@ -644,7 +651,7 @@ function intersects(oc: OccModule, shape: OccShape, tool: OccShape): boolean {
       algo.SetTools(tools)
       algo.SetToFillHistory(false)
       algo.Build(noProgress(oc))
-      if (!algo.IsDone()) return true
+      if (!algo.IsDone()) return { hit: true, shared: null }
       const inter = algo.Shape()
       probe.track(inter)
       // Budget relative to the tool's own volume: a real hit is a piece of the
@@ -653,12 +660,13 @@ function intersects(oc: OccModule, shape: OccShape, tool: OccShape): boolean {
       // that integrates to zero mass clears only a floored budget: the bare
       // fraction would read 0 >= 0 as a hit for a degenerate probe, and a failed
       // Common already reads as a hit elsewhere.
-      const toolVolume = Math.abs(volumeOf(oc, probe, tool))
+      const toolVolume = Math.abs(volumeOfDefault(oc, probe, tool))
       const floor = TOL_VOLUME_DEGENERATE * TOL_VOLUME_DEGENERATE  // breaks the 0 >= 0 tie only
-      return volumeOf(oc, probe, inter) >= Math.max(TOL_VOLUME_DEGENERATE * toolVolume, floor)
+      const shared = Math.abs(volumeOf(oc, probe, inter))
+      return { hit: shared >= Math.max(TOL_VOLUME_DEGENERATE * toolVolume, floor), shared }
     } catch (e) {
       swallowUnlessTrap(e)
-      return true
+      return { hit: true, shared: null }
     } finally {
       probe.dispose()
     }
@@ -1331,7 +1339,8 @@ export function solveHole(
       site.radius, h, cbRadius, cbDepth, countersinkDepth, tipHeight,
     )
     const cyl = cutter.shape
-    if (!intersects(oc, currentShape, cyl)) {
+    const hitProbe = intersects(oc, currentShape, cyl)
+    if (!hitProbe.hit) {
       // The cutter does not reach the body: a drill site that removes nothing.
       // Skipping the cut keeps it out of accumulatedDiff, so the body's stored
       // diff never gains a "whole tool deleted" entry for a miss.
@@ -1374,7 +1383,9 @@ export function solveHole(
     }
     names ??= readPartNames(oc, scope, currentShape, targetPart)
     const res = timePhase('hole.cut', () => booleanWithDiff(oc, scope, currentShape, cyl, 'cut', {
-      unifyFaces: !targetPart.imported, precision: targetPart.precision ?? null,
+      unifyFaces: !targetPart.imported,
+      precision: targetPart.precision ?? null,
+      ...(hitProbe.shared !== null && { knownShared: [hitProbe.shared] }),
     }))
     // A drilled face keeps its own name, and the cutter's faces carry theirs from
     // the drill site onto the bore and floor they leave behind. The cutter is

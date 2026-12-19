@@ -278,4 +278,38 @@ describe.skipIf(!oc)('the boolean material law (real OCC)', () => {
       scope.dispose()
     }
   })
+
+  it('uses a caller-known shared volume instead of a Common in the cheap gate read', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const tool = box(scope, [5, 0, 0])
+      startPhaseTiming()
+      const result = booleanWithDiff(oc!, scope, target, tool, 'cut', { knownShared: [500] })
+      const phases = stopPhaseTiming()
+      expect(volumeOf(oc!, scope, result.shape)).toBeCloseTo(500, 6)
+      expect(phases.get('boolean.common')?.calls ?? 0).toBe(0)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('recomputes the shared volume on the retry when the caller-known value was wrong', () => {
+    const scope = new DisposeScope()
+    try {
+      const target = box(scope, [0, 0, 0])
+      const tool = box(scope, [5, 0, 0])
+      // The true shared volume is 500; half of it makes the cheap gate refuse
+      // the sound cut, and the retry must recompute rather than trust it.
+      startPhaseTiming()
+      const result = booleanWithDiff(oc!, scope, target, tool, 'cut', { knownShared: [250] })
+      const phases = stopPhaseTiming()
+      expect(volumeOf(oc!, scope, result.shape)).toBeCloseTo(500, 6)
+      // One Common from the post-refusal settle probe and one from the retry
+      // gate's recomputed shared volume.
+      expect(phases.get('boolean.common')?.calls).toBe(2)
+    } finally {
+      scope.dispose()
+    }
+  })
 })
