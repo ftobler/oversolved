@@ -560,7 +560,7 @@ const NO_REFS: SpecRefs = { documents: [], files: [] }
 
 type ParsedDocument = ReturnType<typeof parseDocument>
 
-// Null when the YAML text does not parse. The document AST is what preserves
+// Null when the YAML text does not parse. The parsed document is what preserves
 // comments and formatting on a rewrite, so malformed text is refused here
 // before any node is touched.
 function parseWorkspaceDocument(text: string): ParsedDocument | null {
