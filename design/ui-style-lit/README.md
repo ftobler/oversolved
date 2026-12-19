@@ -125,7 +125,7 @@ The rule: **inside an edit, what you pick is pink; outside, selection is orange.
 
 ## Typography
 
-One family, Roboto (as the app uses today; assumed from screenshots), regular and medium only. Mono (Roboto Mono) is only for code-like values: filenames, expressions, YAML, `x=` variables. The context menu currently renders in mono; it should be sans.
+One family, Roboto (as the app uses today; assumed from screenshots), regular and medium only. Mono (Roboto Mono) is only for code-like values: expressions, YAML, `x=` variables. The context menu currently renders in mono; it should be sans.
 
 **Three sizes, no more**: 16px for titles, 14px for everything that is read, 12px for small print. Hierarchy comes from weight (400 / 500) and color (`text` / `text-2` / `text-3`), not from more sizes. A field label and its value are both 14px; the label is `text-2`, the value `text`.
 

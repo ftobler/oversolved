@@ -128,10 +128,8 @@
   gap: var(--space-3);
 }
 
-/* A filename is a code-like value, so the shell's field takes the mono face. */
 .export-dialog-filename .export-dialog-filename-input {
   flex: 1;
-  font-family: var(--font-mono);
 }
 
 .export-dialog-spinner {

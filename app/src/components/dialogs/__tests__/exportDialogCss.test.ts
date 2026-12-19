@@ -1,7 +1,7 @@
 // jsdom applies no stylesheet, so the export dialog's chrome is pinned against
 // its own sheet: the format tabs and the radio groups are the Lit Segmented
 // control (a borderless h-md track, the chosen item a lit thumb), and the file
-// field leaves its box to the dialog shell.
+// field leaves its box and face to the dialog shell.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -70,9 +70,11 @@ describe('Export dialog CSS', () => {
     expect(note).toMatch(/background:/)
   })
 
-  it('leaves the file field box to the shell and only sets its face', () => {
+  it('leaves the file field box and face to the shell', () => {
     const input = rule(EXPORT, FILENAME_INPUT)
-    expect(input).toMatch(/font-family:\s*var\(--font-mono\)/)
+    expect(input).toMatch(/flex:\s*1/)
+    expect(input).not.toMatch(/font-family/)
+    expect(input).not.toMatch(/--font-mono|monospace/i)
     expect(input).not.toMatch(/\b(?:background|border|border-radius|height|padding)\s*:/)
   })
 })

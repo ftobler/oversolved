@@ -105,5 +105,5 @@
   --text-body-strong: 500 14px/20px var(--font-sans); /* Buttons, segment labels, status message titles, choice-card titles. */
   --text-small: 400 12px/16px var(--font-sans); /* Help text under a control, units (mm, deg), timings (31ms); the app's 11px and 10px fold into it (user, 2026-12-05). */
   --text-small-strong: 500 12px/16px var(--font-sans); /* Section labels: sentence case, text-3, left-aligned. Never all caps. */
-  --text-mono: 400 14px/20px var(--font-mono); /* Only for code-like values: filenames, expressions, YAML, x= variables. Same size as body; never for menus or labels. */
+  --text-mono: 400 14px/20px var(--font-mono); /* Only for code-like values: expressions, YAML, x= variables. Same size as body; never for menus or labels. */
 }
