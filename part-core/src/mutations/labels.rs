@@ -140,7 +140,7 @@ fn feature_word(kind: &str) -> &'static str {
         "add_transform" | "set_transform_field" => "transform",
         "add_mirror" | "set_mirror_field" => "mirror",
         "add_split" | "set_split_field" => "split",
-        "add_variable" | "set_variable_field" => "variable",
+        "add_variable" | "set_variable_field" => "expression",
         "add_helix" | "set_helix_field" => "helix",
         "add_sheet_metal_start" | "set_sheet_metal_start_field" => "sheet metal start",
         "add_sheet_edge_flange" | "set_sheet_edge_flange_field" => "edge flange",

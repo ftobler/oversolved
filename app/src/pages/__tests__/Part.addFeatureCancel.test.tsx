@@ -136,10 +136,13 @@ describe('Part - Cancel on a just-added feature reverts the add', () => {
     expect(userFeatures().filter(f => f.kind === 'extrude')).toHaveLength(1)
   })
 
-  it('Add Variable opens the standard expression field seeded with the numeric default', async () => {
-    await addFeatureAndWait('Add Variable')
+  it('Add Expression opens the standard expression field seeded with the numeric default', async () => {
+    await addFeatureAndWait('Add Expression')
+    expect(screen.getByRole('img', { name: 'Add Expression' })).toBeInTheDocument()
     const added = userFeatures()[0]
     if (added.kind !== 'variable') throw new Error('expected a variable feature')
+    // The kind and its fields stay stored under `variable`; only the UI word changed.
+    expect(added.label).toBe('expression_1')
     // The add seeds what the number field would commit: a plain number, not the
     // old text "0".
     expect(added.variable.expression).toBe(0)
@@ -153,6 +156,15 @@ describe('Part - Cancel on a just-added feature reverts the add', () => {
       if (current.kind !== 'variable') throw new Error('expected a variable feature')
       expect(current.variable.expression).toBe(1)
     })
+  })
+
+  it('names two sequentially added expressions expression_1 and expression_2', async () => {
+    await addFeatureAndWait('Add Expression')
+    expect(userFeatures().map(f => f.label)).toEqual(['expression_1'])
+
+    await act(async () => { fireEvent.click(screen.getByTitle('Add Expression')) })
+    await waitFor(() => expect(userFeatures()).toHaveLength(2))
+    expect(userFeatures().map(f => f.label)).toEqual(['expression_1', 'expression_2'])
   })
 
   it('Ctrl+Z while a just-added extrude editor is open removes the just-added feature', async () => {

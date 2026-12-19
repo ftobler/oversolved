@@ -238,12 +238,12 @@ describe('ExpressionInput', () => {
     expect(onChange).toHaveBeenCalledWith('width/2')
   })
 
-  it('names an unknown variable and the ones the field can use', () => {
+  it('names an unknown name and the ones the field can use', () => {
     const { input, onChange } = renderInput({ value: 10, context: { width: 40, height: 5 } })
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'width/2 + depth' } })
     expect(input.title).toBe(
-      'Value refused: unknown variable "depth"; defined above this feature: width, height',
+      'Value refused: unknown name "depth"; defined above this feature: width, height',
     )
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(screen.queryByRole('status')).toBeNull()
@@ -258,7 +258,7 @@ describe('ExpressionInput', () => {
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'depth*2' } })
     expect(input.title).toBe(
-      'Value refused: variable "depth" is defined below this feature; move it above this one',
+      'Value refused: name "depth" is defined below this feature; move it above this one',
     )
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(screen.queryByRole('status')).toBeNull()

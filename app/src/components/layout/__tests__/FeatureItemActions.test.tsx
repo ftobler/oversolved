@@ -91,11 +91,16 @@ describe('FeatureItemActions click isolation', () => {
   })
 
   it.each(['extrude', 'variable'])('reserves the slot on a %s row but offers no eye', (featureKind) => {
-    // A body is shown from the Parts card and a variable draws nothing, so the
-    // row still reserves the eye slot to keep the tridot aligned.
+    // A body is shown from the Parts card and an expression draws nothing, so
+    // the row still reserves the eye slot to keep the tridot aligned.
     renderRow({ featureKind }, makeHandlers())
     expect(document.querySelector('.feature-visibility-btn')).toBeNull()
     expect(document.querySelector('.feature-visibility-placeholder')).not.toBeNull()
+  })
+
+  it('titles the edit button on a stored variable row Edit expression', () => {
+    renderRow({ featureKind: 'variable' }, makeHandlers())
+    expect(document.querySelector('.feature-edit-btn')?.getAttribute('title')).toBe('Edit expression')
   })
 
   it('trades the pencil and the eye for unsuppress on a suppressed row', () => {

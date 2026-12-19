@@ -53,10 +53,10 @@ export const FEATURE_VISIBILITY_BY_KIND = {
   transform: { toggle: false, reason: PART_REASON },
   mirror: { toggle: false, reason: PART_REASON },
   split: { toggle: false, reason: PART_REASON },
-  // A variable is a value, not a shape: its row has no overlay to show.
+  // An expression is a value, not a shape: its row has no overlay to show.
   variable: {
     toggle: false,
-    reason: 'a variable draws no geometry; it is a value the features read, not a shape',
+    reason: 'an expression draws no geometry; it is a value the features read, not a shape',
   },
   import_step: { toggle: false, reason: PART_REASON },
   // Convert builds no geometry of its own; the body it tracks stays visible

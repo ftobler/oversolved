@@ -488,15 +488,15 @@ describe('Part page actions', () => {
 
     const box = document.querySelector('.dialog-component') as HTMLElement
     const input = within(box).getByRole('textbox')
-    expect(within(box).getByText('Rename Variable')).toBeInTheDocument()
+    expect(within(box).getByText('Rename Expression')).toBeInTheDocument()
     expect(input).toHaveValue('width')
 
     fireEvent.change(input, { target: { value: 'my-var' } })
-    expect(within(box).getByText(/is not a valid variable name/)).toBeInTheDocument()
+    expect(within(box).getByText(/is not a valid name/)).toBeInTheDocument()
     expect(within(box).getByRole('button', { name: 'Rename' })).toBeDisabled()
 
     fireEvent.change(input, { target: { value: 'my_var' } })
-    expect(within(box).queryByText(/is not a valid variable name/)).toBeNull()
+    expect(within(box).queryByText(/is not a valid name/)).toBeNull()
     fireEvent.click(within(box).getByRole('button', { name: 'Rename' }))
 
     expect(h.handleMutation).toHaveBeenCalledWith({ type: 'rename_feature', featureId: 'var1', label: 'my_var' })

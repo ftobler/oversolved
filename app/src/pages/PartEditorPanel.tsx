@@ -169,7 +169,7 @@ export default function PartEditorPanel({
               <button className="editor-btn" title="Add Curve Pattern" disabled={partEditLocked} onClick={() => handleAddFeature('curve_pattern', { pathQuery: '' })}><Icon src={featureCurvePatternIcon} label="Add Curve Pattern" /></button>
               <button className="editor-btn" title="Add Instance Pattern" disabled={partEditLocked} onClick={() => handleAddFeature('instance_pattern')}><Icon src={featureInstancePatternIcon} label="Add Instance Pattern" /></button>
               <button className="editor-btn" title="Delete Part" disabled={partEditLocked} onClick={() => handleAddFeature('delete_body')}><Icon src={featureDeleteBodyIcon} label="Delete Part" /></button>
-              <button className="editor-btn" title="Add Variable" disabled={partEditLocked} onClick={() => handleAddFeature('variable')}><Icon src={featureVariableIcon} label="Add Variable" /></button>
+              <button className="editor-btn" title="Add Expression" disabled={partEditLocked} onClick={() => handleAddFeature('variable')}><Icon src={featureVariableIcon} label="Add Expression" /></button>
             </>
           )}
           {mode === 'sheet' && (

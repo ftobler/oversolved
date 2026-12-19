@@ -107,11 +107,11 @@ describe('dimension value expressions', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
-  it('refuses an unknown variable in the box', () => {
+  it('refuses an unknown name in the box', () => {
     const dialog = openEditor()
     // The dialog's own contract: the UI calls validate before onConfirm, so a
     // refusal here is what keeps the mutation from being dispatched.
-    expect(dialog.validate!('depth')).toContain('unknown variable "depth"')
+    expect(dialog.validate!('depth')).toContain('unknown name "depth"')
   })
 })
 

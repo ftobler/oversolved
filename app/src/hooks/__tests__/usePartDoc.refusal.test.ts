@@ -123,10 +123,10 @@ describe('usePartDoc reports an applier refusal', () => {
     })
     expect(outcome).toMatchObject({ ok: false, code: 'refused' })
     expect((outcome as { message: string }).message).toBe(
-      '"my-var" is not a valid variable name: use letters, digits and _ only '
+      '"my-var" is not a valid name: use letters, digits and _ only '
         + '(a - reads as minus in an expression). Try "my_var".',
     )
-    expect(refusals).toEqual([expect.stringContaining('is not a valid variable name')])
+    expect(refusals).toEqual([expect.stringContaining('is not a valid name')])
     expect(docRef.current).toEqual(before)
     expect(result.current.undoStack).toHaveLength(0)
   })

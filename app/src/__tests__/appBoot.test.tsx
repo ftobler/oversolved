@@ -87,6 +87,20 @@ describe('app boot', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Registry', level: 1 })).toBeInTheDocument())
   })
+
+  it('renders the expressions reference page at its route', async () => {
+    boot('/docs/expressions')
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Expressions', level: 1 })).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'Expressions' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Variables' })).toBeNull()
+  })
+
+  it('redirects the old variables docs path to expressions', async () => {
+    boot('/docs/variables')
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Expressions', level: 1 })).toBeInTheDocument())
+  })
   it('shows the splash and defers the workspace tile when the kernel is warming', async () => {
     await getWorkspaceStore().create('Bracket', { docKind: 'part' })
     markSolverStarted()

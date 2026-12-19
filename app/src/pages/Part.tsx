@@ -106,6 +106,24 @@ import { danglingCleanupPlan, hasDanglingContentInDoc } from '@/utils/yamlMutati
 
 const BUILT_IN_IDS = new Set(BUILTIN_FEATURE_DEFAULTS.map(f => f.id))
 
+/**
+ * The next free generated name for a new expression row. Expression labels are
+ * scope names, so count the variable features' own names rather than the
+ * solved bodies: two expressions added before any body would otherwise both
+ * start at 1 and collide.
+ */
+function nextExpressionLabel(features: readonly PartFeature[]): string {
+  const prefix = DEFAULT_LABEL_PREFIXES.variable ?? 'expression'
+  const used = new Set(
+    features
+      .filter(feature => feature.kind === 'variable')
+      .map(feature => (feature.label ?? feature.id).trim()),
+  )
+  let ordinal = 1
+  while (used.has(`${prefix}_${ordinal}`)) ordinal++
+  return `${prefix} ${ordinal}`
+}
+
 type PartColorPopoverState = {
   // The clicked part, whose stored style seeds the popover's drafts.
   partId: string
@@ -861,7 +879,9 @@ export default function Part() {
     // and the Delete key label a new row the same way.
     const label = kind === 'delete_body'
       ? undefined
-      : `${DEFAULT_LABEL_PREFIXES[kind] ?? kind} ${Object.keys(bodies).length + 1}`
+      : kind === 'variable'
+        ? nextExpressionLabel(features)
+        : `${DEFAULT_LABEL_PREFIXES[kind] ?? kind} ${Object.keys(bodies).length + 1}`
     const insertAt = newFeatureInsertIndex(features, editorState.getState().rollbackPosition)
     const store = editorState.getState()
     // Start the edit session against the PRE-add doc and let it suppress the
@@ -2154,7 +2174,7 @@ export default function Part() {
         isOpen={renameTarget !== null}
         title={renameTarget?.kind === 'body'
           ? 'Rename Part'
-          : renameIsVariable ? 'Rename Variable' : 'Rename Feature'}
+          : renameIsVariable ? 'Rename Expression' : 'Rename Feature'}
         currentName={renameTarget?.currentName ?? ''}
         validate={renameFeatureId !== null && renameIsVariable
           ? name => variableRenameProblem(features, renameFeatureId, name)

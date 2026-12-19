@@ -612,7 +612,7 @@ describe('FeatureEditor expression scope', () => {
     const input = screen.getByDisplayValue('5')
     fireEvent.focus(input)
     fireEvent.change(input, { target: { value: 'width*2' } })
-    expect(input.title).toContain('variable "width" is defined below this feature')
+    expect(input.title).toContain('name "width" is defined below this feature')
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(screen.queryByRole('status')).toBeNull()
     fireEvent.blur(input)
@@ -631,9 +631,9 @@ describe('FeatureEditor expression scope', () => {
     )
     const input = screen.getByDisplayValue('5')
     const cases: [string, string][] = [
-      ['#var', 'cannot evaluate "#var": write a variable by its bare name, e.g. width*2'],
-      ['{var}', 'cannot evaluate "{var}": write a variable by its bare name, e.g. width*2'],
-      ['$var', 'unknown variable "$var"; defined above this feature: width'],
+      ['#var', 'cannot evaluate "#var": write the name on its own, e.g. width*2'],
+      ['{var}', 'cannot evaluate "{var}": write the name on its own, e.g. width*2'],
+      ['$var', 'unknown name "$var"; defined above this feature: width'],
     ]
     for (const [text, reason] of cases) {
       fireEvent.focus(input)

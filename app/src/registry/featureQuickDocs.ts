@@ -337,16 +337,16 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
   },
   variable: {
-    label: 'variable',
+    label: 'expression',
     category: 'part',
-    summary: 'Defines a named number that later number fields can use in expressions.',
+    summary: 'Defines a named value or formula that later number fields can use in expressions.',
     steps: [
-      'Add Variable and name it in the tree.',
-      'Type an Expression over numbers and variables defined above it.',
+      'Add Expression and name it in the tree.',
+      'Type an Expression over numbers and names defined above it.',
       'Optionally add a unit word for the tree display.',
     ],
     notes: [
-      'A variable may be zero or negative; it adds no geometry.',
+      'An expression may be zero or negative; it adds no geometry.',
       'Later number fields read it by bare name; a forward reference is refused as defined below.',
       'The tree shows the evaluated value beside the name, and the document keeps the expression.',
     ],

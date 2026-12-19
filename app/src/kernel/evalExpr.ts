@@ -226,7 +226,7 @@ export function evalFeatureParams(
     const later = laterVariableRef(expr, laterVariables)
     return later === null
       ? `${slot}: Cannot evaluate "${expr}"`
-      : `${slot}: variable '${later.name}' is defined after this feature (at index ${later.index}); `
+      : `${slot}: name '${later.name}' is defined after this feature (at index ${later.index}); `
         + 'move it up with reorder_features'
   }
   for (const key of exprFields) {
@@ -248,7 +248,7 @@ export function evalFeatureParams(
       const later = laterVariableRef(val, laterVariables)
       sub[`${key}_error`] = later === null
         ? `Cannot evaluate "${val}"`
-        : `${key}: variable '${later.name}' is defined after this feature (at index ${later.index}); `
+        : `${key}: name '${later.name}' is defined after this feature (at index ${later.index}); `
           + 'move it up with reorder_features'
       continue
     }

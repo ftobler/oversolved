@@ -67,6 +67,12 @@ describe('feature quick docs', () => {
     expect(QUICK_DOCS.sheet_metal_start.notes?.join(' ')).toContain('Rips opens closed loops')
   })
 
+  it('words the variable kind as expression in its quick doc', () => {
+    expect(QUICK_DOCS.variable.label).toBe('expression')
+    expect(JSON.stringify(QUICK_DOCS.variable)).not.toMatch(/\bvariable\b/i)
+    expect(QUICK_DOCS.variable.steps[0]).toContain('Add Expression')
+  })
+
   it('keeps no static schema hint longer than one line, and no static prose hint on the swept fields', () => {
     const tooLong: string[] = []
     for (const { kind, field } of fieldDefs()) {

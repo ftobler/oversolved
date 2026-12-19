@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { featureFailure } from '@/utils/core/featureFailure'
-import { featureRowName } from '@/utils/core/displayNames'
+import { featureKindWord, featureRowName } from '@/utils/core/displayNames'
 import type { PartFeature } from '@/types/cad'
 import { RowIcon } from '@/components/layout/RowIcon'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -342,13 +342,13 @@ export function FeatureTree() {
                 <RowIcon level={feature.suppressed ? null : mark.level}>
                   <Icon
                     src={getFeatureIcon(feature.kind)}
-                    label={feature.kind || 'feature'}
+                    label={feature.kind ? featureKindWord(feature.kind) : 'feature'}
                     className="feature-icon"
                   />
                 </RowIcon>
                 {(() => {
-                  // Variables surface their solved value inline: `width = 100`
-                  // and `angle = 45 deg` when the variable carries a unit hint.
+                  // Expression rows surface their solved value inline: `width = 100`
+                  // and `angle = 45 deg` when the expression carries a unit hint.
                   // The store holds results as `unknown`, hence the cast.
                   const varValue = feature.kind === 'variable' && !mark.failed
                     ? (solveResults?.[feature.id] as { value?: number } | undefined)?.value : undefined

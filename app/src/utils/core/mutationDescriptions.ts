@@ -253,7 +253,7 @@ export function describeMutation(m: Mutation): string {
     case 'remove_split_body':
       return `remove split part at index ${m.index}`
     case 'add_variable':
-      return `add variable ${m.label ?? m.featureId}`
+      return `add expression ${m.label ?? m.featureId}`
     case 'add_sheet_metal_start':
       return `add sheet metal start ${m.label ?? m.featureId}`
     case 'set_sheet_metal_start_field':
@@ -273,7 +273,7 @@ export function describeMutation(m: Mutation): string {
     case 'set_sheet_metal_end_field':
       return `set sheet metal end ${m.field} to ${m.value}`
     case 'set_variable_field':
-      return `set variable ${m.field} to ${m.value}`
+      return `set expression ${m.field} to ${m.value}`
     case 'add_helix':
       return `add helix ${m.label ?? m.featureId}`
     case 'set_helix_field':
