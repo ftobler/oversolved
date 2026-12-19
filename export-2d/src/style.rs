@@ -66,6 +66,14 @@ impl StyleDef {
         self.fill = fill;
         self
     }
+
+    /// ISO 128: a continuous line has a round cap, a dashed line a butt cap, so
+    /// a hidden line still ends where it is drawn and the dash pattern keeps
+    /// its lengths. Every join is round. The SVG and PDF writers both read
+    /// this, so the screen, the SVG export and the PDF cannot drift apart.
+    pub fn round_cap(&self) -> bool {
+        self.dash.is_none()
+    }
 }
 
 /// A style id to definition table, in declaration order.
@@ -108,5 +116,18 @@ impl StyleTable {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_continuous_line_has_a_round_cap_and_a_dashed_line_a_butt_cap() {
+        assert!(StyleDef::new(1, 0.5, "VISIBLE").round_cap());
+        assert!(!StyleDef::new(2, 0.35, "HIDDEN")
+            .with_dash([3.0, 1.5, 3.0])
+            .round_cap());
     }
 }

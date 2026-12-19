@@ -327,9 +327,8 @@ struct TextSink<'a> {
 
 fn stroke_style(out: &mut String, def: &StyleDef) {
     out.push_str(&format!("{} w\n", num(pt(def.width_mm))));
-    // ISO 128: a continuous line has a round cap, a dashed line a butt cap, so
-    // a hidden line still ends where it is drawn.
-    out.push_str(if def.dash.is_some() { "0 J\n" } else { "1 J\n" });
+    // The ISO 128 cap rule lives on `StyleDef::round_cap`, shared with SVG.
+    out.push_str(if def.round_cap() { "1 J\n" } else { "0 J\n" });
     out.push_str("1 j\n");
     match &def.dash {
         Some(dash) => {

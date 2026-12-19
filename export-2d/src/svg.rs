@@ -299,11 +299,14 @@ fn fill_attr(fill: &Fill, mode: Mode) -> String {
 }
 
 fn stroke_attrs(out: &mut String, def: &StyleDef, pick: Option<&str>, mode: Mode) {
+    // The cap and join follow the shared ISO 128 rule (`StyleDef::round_cap`),
+    // the same one the PDF writer uses.
     out.push_str(&format!(
-        " fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"",
+        " fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{}\" stroke-linejoin=\"round\"",
         fill_attr(&def.fill, mode),
         ink(mode),
-        number(def.width_mm)
+        number(def.width_mm),
+        if def.round_cap() { "round" } else { "butt" }
     ));
     // A zero-width, unfilled shape is the invisible hit area a title block cell
     // uses; `pointer-events` makes it pickable even though nothing is painted.
@@ -510,9 +513,9 @@ mod tests {
         let export = write_group("view:v1", 10.0, &primitives, &table, Mode::Export);
         let expected = concat!(
             "<g transform=\"matrix(1 0 0 -1 0 10)\">\n",
-            "<line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"5\" fill=\"none\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"/>\n",
+            "<line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"5\" fill=\"none\" stroke=\"#000000\" stroke-width=\"0.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",
             "<text x=\"0\" y=\"0\" transform=\"translate(5 5) scale(1 -1)\" font-family=\"Helvetica, Arial, 'Liberation Sans', sans-serif\" font-size=\"4.874652\" fill=\"#000000\">Bracket</text>\n",
-            "<polygon points=\"0,0 3,0 1.5,1\" fill=\"#000000\" stroke=\"#000000\" stroke-width=\"0.25\" stroke-linecap=\"butt\" stroke-linejoin=\"miter\"/>\n",
+            "<polygon points=\"0,0 3,0 1.5,1\" fill=\"#000000\" stroke=\"#000000\" stroke-width=\"0.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",
             "</g>"
         );
         assert_eq!(export, expected);
@@ -565,6 +568,12 @@ mod tests {
         let group = write_group("view:v1", 10.0, &[hidden], &styles(), Mode::Export);
         assert!(group.contains("stroke-width=\"0.25\""));
         assert!(group.contains("stroke-dasharray=\"3 0.75\""));
+        // ISO 128: a dashed line keeps butt caps so its dashes keep their
+        // lengths; the join is round like every stroke.
+        assert!(
+            group.contains("stroke-linecap=\"butt\" stroke-linejoin=\"round\""),
+            "{group}"
+        );
     }
 
     #[test]
