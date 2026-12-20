@@ -199,6 +199,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         reject(added.ok ? 'The dimension could not be placed.' : added.message)
         armedRef.current = null
         setPlacing(false)
+        setAnchorHover(null)
+        setArmedPick(null)
         return null
       }
       const info: DimensionTxn = { txn: started.id, id: added.createdIds[0], view: armed.view, kind }

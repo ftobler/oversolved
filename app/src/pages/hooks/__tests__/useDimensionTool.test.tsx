@@ -415,4 +415,35 @@ describe('useDimensionTool', () => {
     act(() => result.current.cancel())
     expect(result.current.anchorHover).toBeNull()
   })
+
+  it('clears the armed pick and hover when the preview add is refused', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    const preview = vi.spyOn(session, 'preview').mockReturnValueOnce({
+      ok: false,
+      code: 'refused',
+      message: 'That dimension cannot be placed.',
+    })
+    const cancelPreview = vi.spyOn(session, 'cancelPreview')
+    const { result, reject } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    expect(result.current.placing).toBe(true)
+    expect(result.current.armedPick).toBe('e:v1:a')
+
+    act(() => result.current.onTextMove([150, 140]))
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: 'add_dimension' }))
+    expect(cancelPreview).toHaveBeenCalledTimes(1)
+    expect(reject).toHaveBeenCalledWith('That dimension cannot be placed.')
+    expect(result.current.placing).toBe(false)
+    expect(result.current.armedPick).toBeNull()
+    expect(result.current.anchorHover).toBeNull()
+  })
 })
