@@ -53,7 +53,7 @@ const facts = {
   parent_uuid: [],
   shape_tol: 0,
   imported: false,
-  seed: { fixed_face: null, k: 0.44, thickness: null, default_radius: null, rips: [], bend_k: [], previous: { panels: [], bends: [] } },
+  seed: { fixed_face: null, k: 0.44, thickness: null, default_radius: null, rips: [], previous: { panels: [], bends: [] } },
 } as unknown as SheetFacts
 
 describe('sheet core lifecycle', () => {

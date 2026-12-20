@@ -46,9 +46,13 @@ import { drawingStatuses, missingSourceMessage } from '@/drawing/status'
 import { sheetOfView as canonicalSheetOfView } from '@/drawing/viewModel'
 import {
   MAX_GENERATIONS_PER_SOURCE,
+  MAX_PROJECTION_BYTES,
   MAX_PROJECTION_SOURCES,
   type ProjectionCacheEntry,
+  type ProjectionCacheGetOptions,
+  type ProjectionCachePutOptions,
 } from '@/drawing/projectionCache'
+import { estimatePayloadBytes } from '@/utils/core/payloadSize'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '@/kernel/drawing/dvpCodec'
 import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
@@ -220,64 +224,114 @@ export interface BoundedMemoryProjectionCache extends ProjectionCache {
   generationCount(source: string): number
 }
 
-/** An in-memory cache with the host's two calls and the editor cache's bounds:
- *  3 generations per source and 32 sources, least recently used first out. A
+/** An in-memory cache with the host's calls and the editor cache's rules: 3
+ *  generations per source, recency refreshed on use, a byte budget with the
+ *  source count only as a backstop, and the refresh's working set pinned. A
  *  whole drawing run shares one across calls in the MCP worker; a test may keep
  *  its own. */
 export function memoryProjectionCache(): BoundedMemoryProjectionCache {
-  // Map insertion order is recency order.
-  const entries = new Map<string, ProjectionCacheEntry>()
-  const sources = new Map<string, string[]>()
-
-  const touch = (key: string): void => {
-    const entry = entries.get(key)
-    if (entry === undefined) return
-    entries.delete(key)
-    entries.set(key, entry)
+  interface EntryRow {
+    entry: ProjectionCacheEntry
+    size: number
+  }
+  interface SourceRow {
+    generations: string[]
+    bytes: number
+    lastUsed: number
+  }
+  const entries = new Map<string, EntryRow>()
+  const sources = new Map<string, SourceRow>()
+  let clock = 0
+  const nextClock = (): number => {
+    clock = Math.max(clock + 1, Date.now())
+    return clock
   }
 
   const dropSource = (source: string): void => {
-    for (const [key, entry] of entries) {
-      if (entry.source === source) entries.delete(key)
+    for (const [key, row] of entries) {
+      if (row.entry.source === source) entries.delete(key)
     }
     sources.delete(source)
   }
 
-  return {
-    async get(cacheKey) {
-      const entry = entries.get(cacheKey)
-      if (entry === undefined) return undefined
-      touch(cacheKey)
-      const generations = sources.get(entry.source)
-      if (generations !== undefined) {
-        sources.delete(entry.source)
-        sources.set(entry.source, generations)
+  const evict = (keepSource: string, pinned?: Iterable<string>): void => {
+    const protectedIds = new Set(pinned ?? [])
+    protectedIds.add(keepSource)
+    let pinnedCount = 0
+    let pinnedBytes = 0
+    let totalBytes = 0
+    for (const [source, row] of sources) {
+      totalBytes += row.bytes
+      if (protectedIds.has(source)) {
+        pinnedCount++
+        pinnedBytes += row.bytes
       }
-      return entry
+    }
+    const targetCount = Math.max(MAX_PROJECTION_SOURCES, pinnedCount)
+    const targetBytes = Math.max(MAX_PROJECTION_BYTES, pinnedBytes)
+    if (sources.size <= targetCount && totalBytes <= targetBytes) return
+    const candidates = [...sources.entries()]
+      .filter(([source]) => !protectedIds.has(source))
+      .sort((a, b) => a[1].lastUsed - b[1].lastUsed || (a[0] < b[0] ? -1 : 1))
+    let count = sources.size
+    for (const [source, row] of candidates) {
+      if (count <= targetCount && totalBytes <= targetBytes) break
+      dropSource(source)
+      count--
+      totalBytes -= row.bytes
+    }
+  }
+
+  return {
+    async get(cacheKey: string, options?: ProjectionCacheGetOptions) {
+      const row = entries.get(cacheKey)
+      if (row === undefined) return undefined
+      if (options?.touch !== false) {
+        const sourceRow = sources.get(row.entry.source)
+        if (sourceRow !== undefined) sourceRow.lastUsed = nextClock()
+      }
+      return row.entry
     },
-    async put(entry) {
-      entries.delete(entry.cacheKey)
-      entries.set(entry.cacheKey, entry)
-      const generations = (sources.get(entry.source) ?? []).filter(generation => generation !== entry.generation)
-      generations.push(entry.generation)
-      const evicted = generations.length > MAX_GENERATIONS_PER_SOURCE
-        ? generations.splice(0, generations.length - MAX_GENERATIONS_PER_SOURCE)
-        : []
-      sources.delete(entry.source)
-      sources.set(entry.source, generations)
-      for (const generation of evicted) {
-        for (const [key, row] of entries) {
-          if (row.source === entry.source && row.generation === generation) entries.delete(key)
+    async put(entry: ProjectionCacheEntry, options?: ProjectionCachePutOptions) {
+      const size = estimatePayloadBytes(entry)
+      const previous = entries.get(entry.cacheKey)
+      if (previous !== undefined) {
+        entries.delete(entry.cacheKey)
+        const previousSource = sources.get(previous.entry.source)
+        if (previousSource !== undefined) {
+          previousSource.bytes = Math.max(0, previousSource.bytes - previous.size)
         }
       }
-      while (sources.size > MAX_PROJECTION_SOURCES) {
-        const oldest = [...sources.keys()].find(source => source !== entry.source)
-        if (oldest === undefined) break
-        dropSource(oldest)
+      entries.set(entry.cacheKey, { entry, size })
+      const sourceRow = sources.get(entry.source) ?? { generations: [], bytes: 0, lastUsed: 0 }
+      sourceRow.bytes += size
+      sourceRow.generations = [
+        ...sourceRow.generations.filter(generation => generation !== entry.generation),
+        entry.generation,
+      ]
+      const evicted = sourceRow.generations.length > MAX_GENERATIONS_PER_SOURCE
+        ? sourceRow.generations.splice(0, sourceRow.generations.length - MAX_GENERATIONS_PER_SOURCE)
+        : []
+      for (const generation of evicted) {
+        for (const [key, row] of entries) {
+          if (row.entry.source === entry.source && row.entry.generation === generation) {
+            entries.delete(key)
+            sourceRow.bytes = Math.max(0, sourceRow.bytes - row.size)
+          }
+        }
+      }
+      sourceRow.lastUsed = nextClock()
+      sources.set(entry.source, sourceRow)
+      evict(entry.source, options?.pinned)
+    },
+    async touch(sourceIds: readonly string[]) {
+      for (const source of sourceIds) {
+        const row = sources.get(source)
+        if (row !== undefined) row.lastUsed = nextClock()
       }
     },
     sourceCount: () => sources.size,
-    generationCount: source => sources.get(source)?.length ?? 0,
+    generationCount: source => sources.get(source)?.generations.length ?? 0,
   }
 }
 

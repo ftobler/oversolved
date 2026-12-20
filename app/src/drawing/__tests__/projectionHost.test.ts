@@ -320,4 +320,65 @@ describe('projection host', () => {
     expect(project.mock.calls[0][0].anchors).toEqual([{ query: 'stale' }])
     expect(host.state().errors.size).toBe(0)
   })
+
+  it('keeps a 40-source working set warm across refreshes and rebuilds only an edited source', async () => {
+    const entries: EntryMeta[] = Array.from({ length: 40 }, (_, index) => ({
+      id: `source-${index}`,
+      path: `documents/source-${index}.yaml`,
+      kind: 'document',
+      name: `Source ${index}`,
+      docKind: 'part',
+      rev: 1,
+      contentHash: sha256Hex(PART_TEXT),
+    }))
+    const texts = new Map(entries.map(entry => [entry.id, PART_TEXT]))
+    const workspace: ProjectionWorkspace = {
+      async listEntries() {
+        return entries.map(entry => ({ ...entry }))
+      },
+      async readEntry(id: string) {
+        const entry = entries.find(row => row.id === id)
+        if (!entry) throw new Error(`missing ${id}`)
+        return { ...entry, text: texts.get(id) ?? '' }
+      },
+      async resolveFile() {
+        return undefined
+      },
+    }
+    const requests: DrawingProjectionRequest[] = entries.map((entry, index) => ({
+      key: `key-${index}`,
+      view: `view-${index}`,
+      source: { doc_id: entry.id, kind: 'part' },
+      frame: { origin: [0, 0, 0], dir: [0, 0, -1], x_dir: [1, 0, 0] },
+      options: { hidden: true, smooth: true, algo: 'exact' },
+      anchors: [],
+    }))
+    const project = vi.fn(async (job: ProjectionJob) => ({
+      projections: job.frames.map(() => Uint8Array.from([1, 2, 3])),
+      resolutions: [],
+      notes: [],
+    }))
+    const host = createProjectionHost({
+      engine: new FakeEngine(requests),
+      workspace,
+      projector: project,
+      fingerprint: FINGERPRINT,
+      occPinTag: PIN,
+    })
+    await host.refresh()
+    expect(project).toHaveBeenCalledTimes(40)
+    project.mockClear()
+    await host.refresh()
+    expect(project).not.toHaveBeenCalled()
+    await host.refresh()
+    expect(project).not.toHaveBeenCalled()
+
+    const edited = entries[7]
+    texts.set(edited.id, PART_TEXT_2)
+    edited.contentHash = sha256Hex(PART_TEXT_2)
+    project.mockClear()
+    await host.refresh()
+    expect(project).toHaveBeenCalledTimes(1)
+    expect(project.mock.calls[0][0].sourceDocId).toBe(edited.id)
+  })
 })

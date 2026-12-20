@@ -40,9 +40,10 @@ import type { Quat, Vec3 } from '@/utils/transform3d'
 // THREE.LineBasicMaterial's `linewidth` is ignored by most WebGL backends, so a
 // real 2px-on-screen line needs drei's <Line>, which keeps its own
 // LineMaterial/Line2 instead (see Geometry3D/constants.ts). depthTest stays off
-// on every piece: the triad sits at the part's origin, usually inside the
-// solid, so it must draw over the body to stay grabbable. Every drawn object
-// also states RENDER_ORDER_GIZMO: depthTest off only skips the depth test, and
+// on every piece: the triad sits at the part's box centre (assemblyRender's
+// `gizmoFrame`), inside the solid, so it must draw over the body to stay
+// grabbable. Every drawn object also states RENDER_ORDER_GIZMO: depthTest off
+// only skips the depth test, and
 // three would otherwise order the triad against the body by material.id, i.e.
 // by whichever was created last. A body remounted after the triad (Hide/Show, a
 // shading toggle, a section) then paints over half of it. See the band table in

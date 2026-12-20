@@ -15,6 +15,7 @@ import { canonicalFaces } from '../occ/partNames'
 import { buildFaceIndex, resolveFacesByQuery } from '../features/shared/faceResolution'
 import type { PartSolid } from '../types3d'
 import { flatSeed, recognizeBody } from './recognizeBody'
+import { DEFAULT_K_FACTOR } from './defaultKFactor'
 import { resolveFlatOnRequest } from './finalFlat'
 import { noteText, refusalText, type SheetLabels } from './sheetMessages'
 import type {
@@ -323,9 +324,9 @@ export function flattenPart(
       },
     }
   }
-  const seed = flatSeed(found.faceUuid, args.k ?? 0.44, args.thickness)
-  // A tracked body already holds the model Convert derived (its own K, rips and
-  // per-bend overrides); re-recognizing with a default seed would answer a
+  const seed = flatSeed(found.faceUuid, args.k ?? DEFAULT_K_FACTOR, args.thickness)
+  // A tracked body already holds the model Convert derived (its own K and
+  // rips); re-recognizing with a default seed would answer a
   // different flat. An ended-final body has no model until this request, so the
   // one producer recognizes the finished body with the seed End kept. The one
   // reply contract is unchanged.

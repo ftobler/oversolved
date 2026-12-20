@@ -1,7 +1,6 @@
 // The edge flange leaf: resolve the picked outline edges against the tracked
 // sheet, build one bend zone and flange prism per edge, name them by
-// construction, fuse every delta in one boolean, and return the seed patch the
-// transaction applies before it recognizes the result. It never recognizes or
+// construction, and fuse every delta in one boolean. It never recognizes or
 // writes `sheet` (K1, K4).
 
 import type { DisposeScope } from '../occ/disposeScope'
@@ -14,8 +13,8 @@ import { edgeToGeom } from '../occ/primitives'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { resolvePartRefKeys } from './shared/partResolution'
 import { makeEdgeIndexCache, resolveEdgesWithIndex } from './filletChamfer'
-import { requireTracked, sheetParams, fuseSheetDelta, applySeedPatch } from '../sheet/sheetFeature'
-import type { SeedPatch, SheetFuseContext } from '../sheet/sheetFeature'
+import { requireTracked, sheetParams, fuseSheetDelta } from '../sheet/sheetFeature'
+import type { SheetFuseContext } from '../sheet/sheetFeature'
 import {
   buildFlangePiece,
   nearestOutlineHint,
@@ -144,11 +143,14 @@ export function solveSheetEdgeFlange(
     throw new Error('Edge flange: length reference must be outer, inner or tangent')
   }
   const direction = (params.direction === 'down' ? 'down' : 'up')
+  if (params.k !== undefined && params.k !== null && params.k !== '') {
+    throw new Error('Edge flange: K-factor is set on Convert (sheet_metal_start), not on an edge flange')
+  }
   const startOffset = optionalNumber(params, 'start_offset') ?? 0
   const endOffset = optionalNumber(params, 'end_offset') ?? 0
   if (startOffset < 0) throw new Error('Edge flange: start offset must be 0 or more')
   if (endOffset < 0) throw new Error('Edge flange: end offset must be 0 or more')
-  const shared = sheetParams(sheet, { radius: params.radius, k: params.k })
+  const shared = sheetParams(sheet, { radius: params.radius })
   const flangeParams: EdgeFlangeParams = {
     length,
     lengthRef,
@@ -160,7 +162,6 @@ export function solveSheetEdgeFlange(
     startOffset,
     endOffset,
   }
-  const authoredK = optionalNumber(params, 'k')
 
   const shapes: OccShape[] = []
   const names: ProducedNames = {
@@ -171,21 +172,13 @@ export function solveSheetEdgeFlange(
     faceOwner: {},
     edgeOwner: null,
   }
-  const bendK: { bend_id: string; k: number }[] = []
   const edgeStarts: [number, number, number][] = []
   for (const pick of picks) {
     const piece = buildFlangePiece(oc, scope, partShape, sheet, featureId, pick, flangeParams)
     shapes.push(...piece.shapes)
     mergeNames(names, piece.names)
     edgeStarts.push(piece.startMarker)
-    if (authoredK !== undefined) bendK.push({ bend_id: piece.bendId, k: authoredK })
   }
-
-  const seedPatch: SeedPatch = bendK.length > 0 ? { bend_k: bendK } : {}
-  // The patch is checked here too, so a feature that minted a colliding bend id
-  // refuses before it fuses anything (the transaction checks it again against
-  // the seed it actually recognizes with).
-  applySeedPatch(sheet.seed, seedPatch, 'Edge flange')
 
   const ctx: SheetFuseContext = { oc, scope, table, store: partStore, featureId }
   const ids = fuseSheetDelta(ctx, part, shapes, names)
@@ -193,7 +186,6 @@ export function solveSheetEdgeFlange(
     status: 'ok',
     body_id: part.id,
     body_ids: ids,
-    seedPatch,
     label: 'Edge flange',
     edge_starts: edgeStarts,
     // The form shows this as the deduced radius when its field is empty; with

@@ -17,7 +17,6 @@ export interface BendTableRowView {
   angle: string
   radius: string
   direction: string
-  k: string
   ba: string
   bd: string
   ossb: string
@@ -31,7 +30,6 @@ export function bendTableRows(sheet: SheetResult): BendTableRowView[] {
     angle: `${row.angle_deg.toFixed(1)}°`,
     radius: bendNumber(row.inner_radius),
     direction: row.direction === 'up' ? 'Up' : 'Down',
-    k: row.k.toFixed(2),
     ba: bendNumber(row.ba),
     bd: bendNumber(row.bend_deduction),
     ossb: bendNumber(row.outer_setback),
@@ -44,7 +42,6 @@ export function bendTableRows(sheet: SheetResult): BendTableRowView[] {
       angle: '-',
       radius: '-',
       direction: kind === 'lanced' ? 'Lanced' : 'Closed',
-      k: '-',
       ba: '-',
       bd: '-',
       ossb: '-',
@@ -70,10 +67,10 @@ export function flatArea(sheet: SheetResult, lengthUnit: LengthUnit): string {
  *  shop can paste the schedule straight into a spreadsheet. */
 export function bendTableTsv(sheet: SheetResult, lengthUnit: LengthUnit = 'mm'): string {
   const unit = LENGTH_UNIT_LABEL[lengthUnit]
-  const header = ['Type', 'Angle', `Inner radius (${unit})`, 'Direction', 'K',
+  const header = ['Type', 'Angle', `Inner radius (${unit})`, 'Direction',
     `BA (${unit})`, `BD (${unit})`, `OSSB (${unit})`].join('\t')
   const lines = bendTableRows(sheet).map((row) => [
-    row.label, row.angle, row.radius, row.direction, row.k, row.ba, row.bd, row.ossb,
+    row.label, row.angle, row.radius, row.direction, row.ba, row.bd, row.ossb,
   ].join('\t'))
   return [header, ...lines].join('\n')
 }
