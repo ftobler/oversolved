@@ -16,8 +16,8 @@ import type { FunctionNode, MathNode, SymbolNode } from 'mathjs'
 import type {
   BooleanFeatureDef, ChamferFeatureDef, CircularPatternDef, CurvePatternDef,
   ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
-  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetEdgeFlangeFeatureDef,
-  SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
+  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef,
+  SheetEdgeFlangeFeatureDef, SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
   TransformFeatureDef, MoveFaceFeatureDef,
 } from '@/types/cad'
 
@@ -110,7 +110,7 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath
   import_step: ['scale'],
   boolean: ['clearance'],
   sheet_metal_start: ['thickness', 'k_factor', 'default_radius', 'rips.gap'],
-  sheet_edge_flange: ['length', 'angle', 'radius'],
+  sheet_edge_flange: ['length', 'angle', 'radius', 'start_offset', 'end_offset'],
   variable: ['expression'],
 }
 

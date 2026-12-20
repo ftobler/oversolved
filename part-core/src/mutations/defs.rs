@@ -1113,13 +1113,15 @@ const SHEET_METAL_START_FIELDS: [&str; 5] = [
     "default_radius",
     "rips",
 ];
-const EDGE_FLANGE_FIELDS: [&str; 6] = [
+const EDGE_FLANGE_FIELDS: [&str; 8] = [
     "edges",
     "length",
     "length_ref",
     "angle",
     "direction",
     "radius",
+    "start_offset",
+    "end_offset",
 ];
 const SHEET_METAL_END_FIELDS: [&str; 2] = ["start", "flat"];
 

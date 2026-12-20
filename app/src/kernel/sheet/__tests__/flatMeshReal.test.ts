@@ -237,14 +237,19 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
       }
       const outlineCount = state.flat.outer.length + state.flat.holes.reduce((n, hole) => n + hole.length, 0)
       expect(mapped.size).toBeGreaterThanOrEqual(outlineCount * 2)
-      // Both skins' outlines are their own folded edges, not one skin's source
-      // reused for the other.
+      // Both skins' outlines map to their own folded edges, not one skin's
+      // source reused for the other; side-to-side corners are thickness edges,
+      // so the A and B outline totals need not match.
       const roleByUuid = new Map(state.roles.edge_roles.map((row) => [row.edge, row.role]))
       const mappedRoles = [...mapped].map((index) => roleByUuid.get(foldedEdges.edge_uuids?.[index] ?? '') ?? '')
       const outlineA = mappedRoles.filter((role) => role === 'outline_a').length
       const outlineB = mappedRoles.filter((role) => role === 'outline_b').length
+      const roleTotal = (role: string): number =>
+        state.roles.edge_roles.filter((row) => row.role === role).length
       expect(outlineA).toBeGreaterThan(0)
-      expect(outlineB).toBe(outlineA)
+      expect(outlineB).toBeGreaterThan(0)
+      expect(outlineA).toBe(roleTotal('outline_a'))
+      expect(outlineB).toBe(roleTotal('outline_b'))
     } finally {
       table.disposeAll()
       scope.dispose()
