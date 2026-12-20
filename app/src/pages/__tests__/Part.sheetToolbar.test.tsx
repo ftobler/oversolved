@@ -1,9 +1,9 @@
 // The Sheet tab's flat view goes through the command registry like every other
-// part action. A no-sheet refusal is a command Result, which no button reads on
-// its own, so the page surfaces it in the self-clearing refusal toast: this pins
-// that the refusal appears and clears, and that it leaves the general error
-// banner alone. The tools that need a sheet-metal body are locked on a part that
-// is not sheet metal, so their click never reaches the command.
+// part action. A refusal is a command Result, which no button reads on its own,
+// so the page surfaces it in the self-clearing refusal toast: this pins that
+// the several-sheets refusal appears and clears, and that it leaves the general
+// error banner alone. The tools that need a sheet-metal body are locked on a
+// part that is not sheet metal, so their click never reaches the command.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -41,7 +41,7 @@ function solveReply(sheets: Record<string, unknown> = {}) {
 }
 
 // A Convert makes the part sheet metal before any build lands; the solve mock
-// reports no tracked sheet, which is the state the toggle refuses in.
+// decides which tracked sheets the toggle sees.
 const SHEET_DOC = `version: 1
 kind: part
 features:

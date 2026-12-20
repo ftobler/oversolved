@@ -136,13 +136,15 @@ export interface PartCommandContext {
   // Fit the model in view, the view cube's Home. Camera-only: a context with no
   // viewport (headless) has nothing to frame and does nothing.
   homeView(): void
-  // The flat view's one command: flip the sheet start the open feature or the
-  // single selected tracked body names. A context with no sheet returns the
-  // failure the registry shows instead of an ok that changed nothing.
+  // The flat view's one command: flip the sheet the open feature works on,
+  // the single selected tracked body, or the only tracked sheet. A context
+  // with no sheet returns the failure the registry shows instead of an ok that
+  // changed nothing.
   toggleSheetView(): CommandResult | void
   // Whether a tracked sheet body exists in the live solve, so "End sheet
-  // metal" is offered only when it can name one. A context that cannot answer
-  // (a headless run) leaves it armed; the leaf refuses by name.
+  // metal" and the flat-view toggle are offered only when they can name one.
+  // A context that cannot answer (a headless run) leaves them armed; the leaf
+  // or page refuses by name.
   hasTrackedSheet?(): boolean
   // Whether the authored part is sheet metal, so the tools that need a body
   // report the same lock the toolbar shows. A context that cannot answer (the
