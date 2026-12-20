@@ -127,9 +127,9 @@ export interface PartSolid {
    * Runtime only: never persisted, out of `partVersion`, every geometry hash and
    * the mesh-reuse stamp, like `split_from`. The sheet transaction re-derives
    * it on every build from this body's B-rep and its seed, so suppression and
-   * rollback work for free; only `status: 'tracked'` arms the transaction for a
-   * later feature. Never inherited by a split sibling or a copy (both are
-   * refused while tracking).
+   * rollback work for free; any sheet entry arms the transaction for a later
+   * feature, and an End removes it. Never inherited by a split sibling or a
+   * copy (both are refused while tracking).
    */
   sheet?: SheetState
 }

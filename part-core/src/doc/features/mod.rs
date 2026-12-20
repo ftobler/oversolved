@@ -1,4 +1,4 @@
-//! Part features: the base fields, the 28 payload structs and the union the
+//! Part features: the base fields, the 29 payload structs and the union the
 //! document stores.
 
 pub mod derive;
@@ -14,7 +14,10 @@ use serde::{Deserialize, Serialize};
 pub use derive::DerivePartDef;
 pub use hole::{HoleFeatureDef, ThreadSpec};
 pub use patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
-pub use sheet::{SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef, SheetMetalStartFeatureDef};
+pub use sheet::{
+    SheetBendFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef,
+    SheetMetalStartFeatureDef,
+};
 pub use structs::*;
 pub use swept::{
     BooleanFeatureDef, ChamferFeatureDef, DeleteFaceFeatureDef, DeletePartFeatureDef,
@@ -81,6 +84,7 @@ pub enum PartFeature {
     ImportStep(ImportStepFeature),
     SheetMetalStart(SheetMetalStartFeature),
     SheetEdgeFlange(SheetEdgeFlangeFeature),
+    SheetBend(SheetBendFeature),
     SheetMetalEnd(SheetMetalEndFeature),
 }
 
@@ -141,6 +145,7 @@ impl<'de> Deserialize<'de> for PartFeature {
             "import_step" => ImportStep(ImportStepFeature),
             "sheet_metal_start" => SheetMetalStart(SheetMetalStartFeature),
             "sheet_edge_flange" => SheetEdgeFlange(SheetEdgeFlangeFeature),
+            "sheet_bend" => SheetBend(SheetBendFeature),
             "sheet_metal_end" => SheetMetalEnd(SheetMetalEndFeature),
         )
     }

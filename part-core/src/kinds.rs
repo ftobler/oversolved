@@ -187,11 +187,22 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// Which side of the bend line stays put.
+    SheetBendFixedSide { Left, Right }
+}
+
+wire_enum! {
+    /// Where the bend zone sits relative to the line.
+    SheetBendLinePosition { Start, Middle, End }
+}
+
+wire_enum! {
     SheetRipRelief { Round, Square }
 }
 
 wire_enum! {
-    SheetMetalEndFlat { Frozen, Final }
+    /// How an End leaves the body: bent as tracked, or its flat solid.
+    SheetMetalEndResult { Bent, Flat }
 }
 
 wire_enum! {
@@ -268,4 +279,5 @@ feature_kind!(HelixFeatureKind => Helix);
 feature_kind!(ImportStepFeatureKind => ImportStep);
 feature_kind!(SheetMetalStartFeatureKind => SheetMetalStart);
 feature_kind!(SheetEdgeFlangeFeatureKind => SheetEdgeFlange);
+feature_kind!(SheetBendFeatureKind => SheetBend);
 feature_kind!(SheetMetalEndFeatureKind => SheetMetalEnd);

@@ -169,6 +169,30 @@ describe('PartExportImport worker export', () => {
     expect(exportViaWorker.mock.calls[0][1]).not.toHaveProperty('bodyIds')
   })
 
+  it('offers flat DXF only when the solve reports a tracked sheet body', () => {
+    usePartEditorStore.setState({
+      ...DEFAULT_PART_EDITOR_DATA,
+      doc: DOC,
+      parts: { body_a: TWO_PARTS.body_a },
+      sheets: {},
+    })
+    const ref = renderDialog()
+    act(() => ref.current!.openExport(null, 'bracket'))
+    expect(screen.queryByLabelText('DXF flat')).toBeNull()
+  })
+
+  it('offers flat DXF once a tracked sheet body exists', () => {
+    usePartEditorStore.setState({
+      ...DEFAULT_PART_EDITOR_DATA,
+      doc: DOC,
+      parts: { body_a: TWO_PARTS.body_a },
+      sheets: { body_a: {} as never },
+    })
+    const ref = renderDialog()
+    act(() => ref.current!.openExport(null, 'bracket'))
+    expect(screen.getByLabelText('DXF flat')).toBeInTheDocument()
+  })
+
   it('exports the bodies selected in the document as one compound file', async () => {
     usePartEditorStore.setState({
       ...DEFAULT_PART_EDITOR_DATA,

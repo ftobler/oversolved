@@ -21,7 +21,7 @@ import type { FlatPattern, SheetModelByUuid, Vec3 } from '@/kernel/sheet/sheetTy
 import { SHEET_FIXTURES } from '@/kernel/sheet/__fixtures__/sheetParts'
 import { bodyOf, buildFixture, type BuiltFixture } from '@/kernel/sheet/__fixtures__/harness'
 import { canonicalEdges, canonicalFaces } from '@/kernel/occ/partNames'
-import { edgeToGeom, faceCentroid, faceNormal, shapeBndBox } from '@/kernel/occ/primitives'
+import { edgeToGeom, faceCentroid, faceNormal, faceSurfaceType, shapeBndBox } from '@/kernel/occ/primitives'
 import { volumeOfDefault } from '@/kernel/occ/volume'
 
 const oc = occInstalled() ? await loadOcc() : null
@@ -47,7 +47,6 @@ function recognized(fixtureName: string): Recognized {
   if (!result.ok) throw new Error(`${fixtureName} refused: ${JSON.stringify(result.refusal)}`)
   const state: RecognizedSheetState = {
     start: 'sm1',
-    status: 'tracked',
     seed: { ...built.seed, previous: { panels: [], bends: [] } },
     model: result.model as SheetModelByUuid,
     flat: result.flat as FlatPattern,
@@ -65,6 +64,13 @@ function topFaces(scope: DisposeScope, shape: OccShape, normal: Vec3): number {
     const n = faceNormal(oc!, scope, face)
     return n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] > 0.999
   }).length
+}
+
+function flatPaths(flat: ReturnType<typeof buildFlatSolid>): void {
+  expect(flat.facePath).toHaveLength(flat.faceSource.length)
+  expect(flat.facePath.every((path) => path !== '')).toBe(true)
+  expect(new Set(flat.facePath).size).toBe(flat.facePath.length)
+  expect(flat.faceSource.every((source) => source !== '')).toBe(true)
 }
 
 function planeNormal(state: RecognizedSheetState): Vec3 {
@@ -124,6 +130,14 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
         for (const source of flat.faceSource) {
           if (source !== '') expect(known.has(source), source).toBe(true)
         }
+        // Every flat face also carries a stable symbolic role path, unique per
+        // face, so an End can name the faces whose folded UUID is empty or shared
+        // by a split piece without ever using a canonical index.
+        expect(flat.facePath).toHaveLength(flat.faceSource.length)
+        expect(flat.facePath.every((path) => path !== '')).toBe(true)
+        expect(new Set(flat.facePath).size).toBe(flat.facePath.length)
+        expect(flat.faceSource.filter((source) => source !== '').length).toBeGreaterThan(0)
+        expect(flat.faceSource.some((source) => source === '')).toBe(false)
 
         // The solid's own box equals the flat's 2D box mapped through the fixed
         // frame and extruded by the thickness along -A.
@@ -167,6 +181,21 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
         expect(volumeOfDefault(oc!, scope, flat.shape)).toBeCloseTo(
           state.flat.area * state.model.thickness, 6,
         )
+        flatPaths(flat)
+        if (name === 'l90Hole') {
+          // The hole wall keeps its folded UUID on the flat cylinder face,
+          // not another wall's UUID swapped in by face-edge traversal order.
+          const holeUuids = state.roles.face_roles
+            .filter((row) => row.role === 'hole_wall' && row.face !== null)
+            .map((row) => row.face as string)
+          expect(holeUuids).toHaveLength(1)
+          const faces = canonicalFaces(oc!, scope, flat.shape)
+          const cylinders = faces
+            .map((face, index) => ({ face, index }))
+            .filter(({ face }) => faceSurfaceType(oc!, scope, face) === 'cylinderface')
+          expect(cylinders).toHaveLength(1)
+          expect(flat.faceSource[cylinders[0].index]).toBe(holeUuids[0])
+        }
       } finally {
         scope.dispose()
       }
@@ -197,6 +226,7 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
     try {
       const { state, shape } = recognized('dimple')
       const flat = buildFlatSolid(oc!, scope, { sheet: state, foldedShape: shape })
+      flatPaths(flat)
       expect(volumeOfDefault(oc!, scope, flat.shape)).toBeCloseTo(
         state.flat.area * state.model.thickness, 6,
       )

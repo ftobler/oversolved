@@ -131,7 +131,9 @@ export function buildAssemblyBundle(
   for (const inst of instances) {
     const handle = inst.handle
     if (inst.visible !== false) {
-      for (const mesh of child.bodies[handle] ?? []) {
+      const childMeshes = child.bodies[handle] ?? []
+      for (let meshIndex = 0; meshIndex < childMeshes.length; meshIndex++) {
+        const mesh = childMeshes[meshIndex]
         meshes.push({
           mesh: {
             vertices: mesh.vertices,
@@ -142,14 +144,18 @@ export function buildAssemblyBundle(
           edgeVertices: mesh.edgeVertices,
           hiddenEdges: mesh.hiddenEdges,
           hiddenVertices: mesh.hiddenVertices,
-          // A nested composite already carries its own inner path; prefix it
+          // A nested composite already carries its inner path; prefix it
           // with this handle so the tree key is the full path from the parent.
           leafPath: mesh.leafPath === undefined ? handle : `${handle}/${mesh.leafPath}`,
+          // The composite body's own leaf body index: an inner composite keeps
+          // the innermost value, a direct part child starts at its body index.
+          leafBody: mesh.leafBody ?? meshIndex,
           ...(mesh.color !== undefined && { color: mesh.color }),
           ...(mesh.finish !== undefined && { finish: mesh.finish }),
           ...(mesh.sheet !== undefined && { sheet: mesh.sheet }),
           // Already posed in the child frame, which is the composite's part
           // frame, so the faces carry over with no transform.
+          ...(mesh.faces !== undefined && { faces: mesh.faces }),
           ...(mesh.threads !== undefined && { threads: mesh.threads }),
           entityAnchors: prefixEntityAnchors(handle, mesh.entityAnchors),
         })
@@ -206,9 +212,19 @@ export function buildAssemblyBundle(
     }
   }
 
+  const childWarnings = [
+    ...new Set(
+      Object.values(child.status?.parts ?? {}).flatMap(part => {
+        if (part.warning !== undefined) return [part.warning]
+        if (part.failed) return [`part failed: ${part.error ?? 'unknown'}`]
+        return []
+      }),
+    ),
+  ]
   const warnings = [
     subassemblyWarning(child.status),
     subassemblyEmptyWarning(meshes.length, child.status),
+    ...childWarnings,
   ].filter((warning): warning is string => warning !== undefined)
 
   return {

@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { DocHandleStore, DOC_HANDLE_CAPACITY, assemblyHandleOf } from '../docHandleStore'
 import { docHashOf } from '../docHash'
+import { closureHash } from '@/workspace/contentHash'
 import { requirePartDoc, resolveDoc, runReply, selectReply, summarizeDoc } from '../mcpDocRef'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import type { SelectResult } from '@/kernel/select'
@@ -324,12 +325,12 @@ describe('selectReply', () => {
 describe('resolveDoc for assemblies', () => {
   const rail = doc('rail')
 
-  function assembly(handle = 'left'): AssemblyDoc {
+  function assembly(handle = 'left', docId = 'rail'): AssemblyDoc {
     return {
       version: 1,
       kind: 'assembly',
       features: [{ id: `inst_${handle}`, kind: 'part_instance', instance: {
-        handle, doc_id: 'rail', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+        handle, doc_id: docId, doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
       } }],
     }
   }
@@ -350,7 +351,14 @@ describe('resolveDoc for assemblies', () => {
     // The loader returns its own migrated copy, so the bound part is the stored,
     // stamped one, not the fixture object the caller passed.
     const boundRail = { ...rail, version: CURRENT_DOC_VERSION }
-    expect(resolved.docHash).toBe(assemblyHandleOf({ ...assembly(), version: CURRENT_DOC_VERSION }, { rail: boundRail }))
+    expect(resolved.docHash).toBe(assemblyHandleOf(
+      { ...assembly(), version: CURRENT_DOC_VERSION },
+      { rail: boundRail },
+    ))
+    expect(resolved.docHash).toBe(docHashOf({
+      assembly: { ...assembly(), version: CURRENT_DOC_VERSION },
+      parts: { rail: closureHash('part', docHashOf(boundRail), [], []) },
+    }))
     expect(store.getEntry(resolved.docHash)).toMatchObject({ kind: 'assembly' })
   })
 
@@ -366,14 +374,108 @@ describe('resolveDoc for assemblies', () => {
     expect(merged.parts.rail).toEqual({ ...edited, version: CURRENT_DOC_VERSION })
   })
 
-  it('refuses a bound hash that names an assembly', () => {
+  it('accepts a bound assembly docHash and merges its stored binding', () => {
     const store = new DocHandleStore()
     const inner = resolveDoc({ doc: assembly(), parts: { rail: { doc: rail } } }, store)
     if (!inner.ok) throw new Error('unreachable')
-    const outer = resolveDoc({ doc: assembly('right'), parts: { rail: inner.docHash } }, store)
-    expect(outer.ok).toBe(false)
-    if (outer.ok) throw new Error('unreachable')
-    expect(outer.error).toContain('an assembly cannot be a part')
+    const outer = resolveDoc({ doc: assembly('right', 'sub'), parts: { sub: inner.docHash } }, store)
+    expect(outer).toMatchObject({ ok: true, kind: 'assembly' })
+    if (!outer.ok || outer.kind !== 'assembly') throw new Error('unreachable')
+    expect(outer.parts.sub).toMatchObject({ kind: 'assembly', version: CURRENT_DOC_VERSION })
+    expect(outer.parts.rail).toEqual({ ...rail, version: CURRENT_DOC_VERSION })
+    expect(outer.docHash).toBe(assemblyHandleOf(
+      { ...assembly('right', 'sub'), version: CURRENT_DOC_VERSION },
+      { sub: outer.parts.sub, rail: outer.parts.rail },
+    ))
+  })
+
+  it('accepts an inline assembly doc and validates it strictly', () => {
+    const store = new DocHandleStore()
+    const inlineAssembly = { ...assembly('child'), version: CURRENT_DOC_VERSION }
+    const resolved = resolveDoc({
+      doc: assembly('right', 'sub'),
+      parts: { sub: { doc: inlineAssembly }, rail: { doc: rail } },
+    }, store)
+    expect(resolved).toMatchObject({ ok: true, kind: 'assembly' })
+    if (!resolved.ok || resolved.kind !== 'assembly') throw new Error('unreachable')
+    expect(resolved.parts.sub.kind).toBe('assembly')
+
+    const bad = { ...inlineAssembly, featurs: [] }
+    const refused = resolveDoc({
+      doc: assembly('right', 'sub'),
+      parts: { sub: { doc: bad }, rail: { doc: rail } },
+    }, store)
+    expect(refused.ok).toBe(false)
+    if (refused.ok) throw new Error('unreachable')
+    expect(refused.error).toContain('featurs')
+  })
+
+  it('refuses one doc_id bound to two different contents by name', () => {
+    const store = new DocHandleStore()
+    const inner = resolveDoc({ doc: assembly(), parts: { rail: { doc: rail } } }, store)
+    if (!inner.ok) throw new Error('unreachable')
+    const other = doc('rail-other')
+    const resolved = resolveDoc({
+      doc: assembly('right', 'sub'),
+      parts: { rail: { doc: other }, sub: inner.docHash },
+    }, store)
+    expect(resolved.ok).toBe(false)
+    if (resolved.ok) throw new Error('unreachable')
+    expect(resolved.error).toContain('parts.rail: bound to two different documents')
+    expect(resolved.error).toContain('from parts.rail and the binding of parts.sub')
+  })
+
+  it('refuses a name cycle with its path and accepts a diamond', () => {
+    const store = new DocHandleStore()
+    const docA = assembly('instB', 'b')
+    const docB = assembly('instA', 'a')
+    const cyclic = resolveDoc({
+      doc: assembly('top', 'a'),
+      parts: { a: { doc: docA }, b: { doc: docB } },
+    }, store)
+    expect(cyclic.ok).toBe(false)
+    if (cyclic.ok) throw new Error('unreachable')
+    expect(cyclic.error).toBe('circular assembly: a > b > a')
+
+    const child = assembly('railInst', 'rail')
+    const diamond = resolveDoc({
+      doc: {
+        version: 1,
+        kind: 'assembly',
+        features: [
+          { id: 'inst_s1', kind: 'part_instance', instance: {
+            handle: 's1', doc_id: 'sub', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+          } },
+          { id: 'inst_s2', kind: 'part_instance', instance: {
+            handle: 's2', doc_id: 'sub', doc_rev: 0, transform: { tx: 10, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+          } },
+        ],
+      },
+      parts: { sub: { doc: child }, rail: { doc: rail } },
+    }, store)
+    expect(diamond).toMatchObject({ ok: true, kind: 'assembly' })
+  })
+
+  it('reports a nested unbound doc_id with the level it came from', () => {
+    const store = new DocHandleStore()
+    const resolved = resolveDoc({
+      doc: assembly('top', 'sub'),
+      parts: { sub: { doc: assembly('childInst', 'missing') } },
+    }, store)
+    expect(resolved.ok).toBe(false)
+    if (resolved.ok) throw new Error('unreachable')
+    expect(resolved.error).toContain('missing (from sub)')
+  })
+
+  it('refuses a binding that reaches the host by its reserved id', () => {
+    const store = new DocHandleStore()
+    const resolved = resolveDoc({
+      doc: assembly('top', 'sub'),
+      parts: { sub: { doc: assembly('back', '__host') } },
+    }, store)
+    expect(resolved.ok).toBe(false)
+    if (resolved.ok) throw new Error('unreachable')
+    expect(resolved.error).toContain('circular assembly: __host > sub > __host')
   })
 
   it('refuses parts on a part document', () => {

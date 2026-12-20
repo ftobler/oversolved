@@ -19,7 +19,7 @@ export function estimatePayloadBytes(value: unknown, seen = new Set<object>()): 
     return total
   }
   let total = 0
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+  for (const [key, child] of Object.entries(value)) {
     total += key.length * 2 + estimatePayloadBytes(child, seen)
   }
   return total

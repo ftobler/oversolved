@@ -20,6 +20,7 @@ import Part3D from '@/components/Geometry3D/Part3D'
 import PreviewEdgeOverlay from '@/components/Geometry3D/PreviewEdgeOverlay'
 import OriginMarker from '@/components/Viewport/OriginMarker'
 import FeatureHandles from '@/components/Viewport/FeatureHandles'
+import { FlangeStartMarkers } from '@/components/Viewport/FlangeStartMarkers'
 import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
 import ReferencePlane from '@/components/Viewport/ReferencePlane'
 import SceneController from '@/components/Viewport/SceneController'
@@ -1010,6 +1011,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
 
         {/* Draggable editing arrow for the feature open in the editor panel. */}
         <FeatureHandles />
+        {/* The open edge flange editor marks each picked edge's start end. */}
+        <FlangeStartMarkers />
         {/* The section plane's faint outline and its offset drag arrow. Only
             mounted while a section is on: it owns the same screen-scaled arrow
             machinery as a feature handle, which needs a live camera. */}

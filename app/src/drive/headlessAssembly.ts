@@ -2,10 +2,10 @@
 // assembly command table and the Rust mate solver, with no browser stores.
 //
 // The browser editor's parts live in a workspace session and its bundles in
-// IndexedDB; headlessly there is no workspace and no IndexedDB. The binding
-// (`parts: doc_id -> PartDoc`) travels with the call, and the bundle memo below
-// is the in-worker replacement for the cache: it dies with the worker, which is
-// the point (D7).
+// IndexedDB; headlessly there is no workspace and no IndexedDB. The flat binding
+// (`parts: doc_id -> BoundDoc`, part or sub-assembly) travels with the call,
+// and the bundle memo below is the in-worker replacement for the cache: it dies
+// with the worker, which is the point (D7).
 //
 // Solved poses are never written back into the document (D6): the reply carries
 // `instances[].pose`, and the doc keeps its authored seeds. A bake-flagged
@@ -25,7 +25,8 @@ import { ASSEMBLY_UNDO_LABELS } from '@/utils/core/assemblyUndoLabels'
 import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
 import { findInstance, findMate, partInstances } from '@/utils/assemblyMutations'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
-import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
+import { solveAssembly, type AssemblyBuildResponse, type MateSpec } from '@/kernel/solveAssembly'
+import type { PartInputSpec, RelayService } from '@/kernel/worker/solverProtocol'
 import { runEphemeralBuild, splitStepLocally } from '@/kernel/solveLocally'
 import { KernelFault } from '@/kernel/errors'
 import { scaleBundleToMillimetres, toPartBundle, type Anchor, type PartBundle } from '@/kernel/partBundle'
@@ -34,6 +35,16 @@ import { markFeatureStart } from '@/kernel/featureProgress'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
 import { closureHash } from '@/workspace/contentHash'
+import type { DocGraph, DocumentSpec } from '@/workspace/docRefs'
+import type { ReferenceEdges } from '@/workspace/types'
+import { assemblyHashes, type AssemblyGraphSource } from '@/kernel/assemblyGraph'
+import {
+  createCompositeMemo,
+  resolveSubassemblyBundles,
+  type CompositeResolution,
+} from '@/kernel/assemblyComposite'
+import type { AssemblyBundle } from '@/kernel/assemblyBundle'
+import { HOST_ASSEMBLY_ID, isAssemblyDoc, isPartDoc, type BoundDoc } from '@/drive/boundDoc'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { stepSeedFor, seededIdSource } from '@/drive/seededIds'
 import { randomId, setIdSource } from '@/utils/yamlMutations'
@@ -45,7 +56,7 @@ import { expandPartPattern } from '@/drive/assemblyPatternExpand'
 import { captureMateAtSeeds, seedAnchorTable } from '@/drive/assemblyCapture'
 import { featureProblems, readSolveOutcomes, type FeatureProblem } from '@/drive/featureOutcome'
 import { addPartInput, validateAssemblyMutation } from '@/drive/assemblyMutationCatalog'
-import { buildPartAnchorIndex, resolveDriveRef, type DriveMateRef, type PartAnchorIndex, type ResolvedDriveRef } from '@/drive/assemblyRefs'
+import { buildPartAnchorIndex, resolveDriveRef, type DriveMateRef, type LeafAnchorIndex, type PartAnchorIndex, type ResolvedDriveRef } from '@/drive/assemblyRefs'
 
 /** The Rust mate solver entry point; null when the mate package is absent. */
 export type MateSolveFn = (input: Uint8Array) => Uint8Array
@@ -74,8 +85,9 @@ export function emptyDriveAssemblyDoc(): AssemblyDoc {
 
 export interface HeadlessAssemblyOptions {
   doc: AssemblyDoc
-  // The binding: which part content each instance's doc_id means.
-  parts: ReadonlyMap<string, PartDoc>
+  // The flat binding: which part or sub-assembly document each instance's
+  // doc_id means. One namespace is shared by every level of the tree.
+  parts: ReadonlyMap<string, BoundDoc>
   // The solve file map for parts with import_step: file_id -> bytes.
   files?: ReadonlyMap<string, Uint8Array>
   /**
@@ -133,7 +145,7 @@ export interface HeadlessAssembly {
   partOutcomes(): Record<string, PartOutcome>
   // The binding after the run: a STEP import grows it, so a caller minting a
   // composite handle must read this rather than the input map.
-  boundParts(): Record<string, PartDoc>
+  boundParts(): Record<string, BoundDoc>
   // The file bytes this session solved with, including the per-solid STEP files
   // a split import wrote. A caller that measures or exports after the run must
   // pass them on: the derived ids are not in the call's own files map.
@@ -234,6 +246,119 @@ function uiOnlyRefusal(command: string): ScriptFailure | null {
   return hint === undefined ? null : failure('unsupported', `${command} is a UI command; ${hint}`)
 }
 
+export interface HeadlessCompositeSolver {
+  relay: RelayService
+  solve(
+    docId: string,
+    parts: PartInputSpec[],
+    mates: MateSpec[],
+    hashes: Record<string, string>,
+  ): Promise<AssemblyBuildResponse>
+}
+
+async function buildLeafPartBundle(
+  docId: string,
+  doc: PartDoc,
+  files: ReadonlyMap<string, Uint8Array>,
+): Promise<PartBundle> {
+  const payload = partSolvePayload(doc, docId)
+  const built = await runEphemeralBuild(payload, files, (ephemeral) => {
+    const response = ephemeral.response
+    return scaleBundleToMillimetres(
+      toPartBundle(
+        docId, docHashOf(doc), response.bodies as Record<string, PartResult>,
+        doc.part_style, response.sheets,
+        response.result as Record<string, SketchData>, lengthUnitOf(doc.length_unit),
+      ),
+      partToAssemblyScale(doc),
+    )
+  })
+  if (!built) throw new Error('local solver unavailable (OCC.js is not provisioned)')
+  return built
+}
+
+/**
+ * The leaf-part relay and child solve shared by the headless assembly session
+ * and the headless drawing's assembly source. The binding is the flat doc_id
+ * namespace; only leaf parts reach the relay because a sub-assembly instance
+ * arrives at solveAssembly with its composite bundle already built.
+ */
+export function headlessCompositeSolver(
+  binding: ReadonlyMap<string, BoundDoc>,
+  files: ReadonlyMap<string, Uint8Array> = new Map(),
+  buildPart?: (docId: string, doc: PartDoc, contentHash: string) => Promise<PartBundle>,
+): HeadlessCompositeSolver {
+  const defaultBundles = buildPart === undefined ? new Map<string, Promise<PartBundle>>() : null
+  const boundPartDoc = (docId: string): PartDoc => {
+    const bound = binding.get(docId)
+    if (!bound) {
+      throw new Error(`part "${docId}" is not bound; bound parts: ${[...binding.keys()].sort().join(', ') || 'none'}`)
+    }
+    if (isAssemblyDoc(bound)) throw new Error(`"${docId}" is an assembly document, not a part`)
+    return bound
+  }
+  const buildBundle = async (docId: string, contentHash: string): Promise<PartBundle> => {
+    const doc = boundPartDoc(docId)
+    if (buildPart !== undefined) return buildPart(docId, doc, contentHash)
+    const key = `${docId}\u0000${contentHash}`
+    let pending = defaultBundles!.get(key)
+    if (pending === undefined) {
+      pending = buildLeafPartBundle(docId, doc, files)
+      defaultBundles!.set(key, pending)
+      pending.catch(() => defaultBundles!.delete(key))
+    }
+    return pending
+  }
+  const relay: RelayService = {
+    requestPartDoc: async (docId: string) => ({ ...boundPartDoc(docId) }),
+    requestBuildBundle: async (docId: string, contentHash: string) => buildBundle(docId, contentHash),
+  }
+  return {
+    relay,
+    solve: async (_docId, parts, mates, hashes) => solveAssembly(parts, hashes, mates, relay, mateSolver),
+  }
+}
+
+/** The DocGraph and assembly reader over one flat binding. The host document
+ *  answers under the reserved `__host` id so a binding that reaches back to it
+ *  is caught by the cycle guard and depth cap. */
+function bindingAssemblySource(
+  binding: ReadonlyMap<string, BoundDoc>,
+  files: ReadonlyMap<string, Uint8Array>,
+  host: { id: string; doc: AssemblyDoc },
+): AssemblyGraphSource {
+  const filesKey = (): string => [...files.keys()].sort().join(',')
+  const graph: DocGraph = {
+    entry(id) {
+      if (id === host.id) return { kind: 'assembly', contentHash: docHashOf(host.doc), trashed: false }
+      const bound = binding.get(id)
+      if (bound !== undefined) {
+        return {
+          kind: isAssemblyDoc(bound) ? 'assembly' : 'part',
+          contentHash: docHashOf(bound),
+          trashed: false,
+        }
+      }
+      if (files.has(id)) return { kind: 'file', contentHash: filesKey(), trashed: false }
+      return null
+    },
+    async spec(id) {
+      if (id === host.id) return host.doc as DocumentSpec
+      const bound = binding.get(id)
+      return bound === undefined ? null : bound as DocumentSpec
+    },
+  }
+  return {
+    entry: id => graph.entry(id),
+    spec: id => graph.spec(id),
+    async readAssembly(docId) {
+      if (docId === host.id) return host.doc
+      const bound = binding.get(docId)
+      return bound !== undefined && isAssemblyDoc(bound) ? bound : null
+    },
+  }
+}
+
 export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessAssembly {
   // Each drive session owns its own Rust handle: the app's module singleton is
   // the editor's and must never see a headless run's document.
@@ -248,12 +373,15 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
   const docNow = (): AssemblyDoc => history.doc() ?? opts.doc
   // A STEP import binds a part mid-run, so the binding is this session's own
   // map rather than the caller's read-only input.
-  const binding = new Map<string, PartDoc>(opts.parts)
+  const binding = new Map<string, BoundDoc>(opts.parts)
   // This session's solve file map. A split import grows it with the per-solid
   // STEP bytes it wrote, so a later step in the same run finds them.
   const files = new Map<string, Uint8Array>(opts.files ?? [])
   const fileIds = opts.files === undefined ? null : new Set(opts.files.keys())
   const partOutcomes: Record<string, PartOutcome> = {}
+  const compositeMemo = createCompositeMemo()
+  let lastComposites: Record<string, AssemblyBundle> = {}
+  let lastCompositeFailures: Record<string, string> = {}
   let last: AssemblyBuildResponse | null = null
   // The doc reference the last solve ran against. Solving does not change the
   // document (D6), so equality is the whole staleness test.
@@ -357,33 +485,111 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     if (!part) {
       throw new Error(`part "${docId}" is not bound; bound parts: ${[...binding.keys()].sort().join(', ') || 'none'}`)
     }
+    if (isAssemblyDoc(part)) throw new Error(`"${docId}" is an assembly document, not a part`)
     return part
   }
 
-  // Build every instance's part before a step validates its refs, so the
-  // synchronous resolver has an index in hand. Memoized, so only the first step
-  // pays.
+  const composite = headlessCompositeSolver(
+    binding,
+    files,
+    async (docId, partDoc) => (await bundleFor(docId, partDoc)).bundle,
+  )
+
+  async function resolveComposites(doc: AssemblyDoc): Promise<{
+    hashes: Record<string, string>
+    resolution: CompositeResolution
+  }> {
+    const source = bindingAssemblySource(binding, files, { id: HOST_ASSEMBLY_ID, doc })
+    const { hashes } = await assemblyHashes(
+      partInstances(doc),
+      source,
+      new Set([HOST_ASSEMBLY_ID]),
+      0,
+    )
+    const resolution = await resolveSubassemblyBundles(doc, {
+      kindOf: (docId) => {
+        const entry = source.entry(docId)
+        if (entry === null || entry.kind === 'file') return undefined
+        return entry.kind === 'assembly' ? 'assembly' : 'part'
+      },
+      readAssembly: docId => source.readAssembly(docId),
+      contentHashOf: docId => source.entry(docId)?.contentHash,
+      hashes,
+      memo: compositeMemo,
+      solve: (docId, parts, mates) => composite.solve(docId, parts, mates, hashes),
+    }, new Set([HOST_ASSEMBLY_ID]), 0)
+    lastComposites = resolution.overrides
+    lastCompositeFailures = resolution.failures
+    return { hashes, resolution }
+  }
+
+  // Build every instance's part and composite before a step validates its
+  // refs, so the synchronous resolver has an index in hand. Memoized, so only
+  // the first step pays.
   async function ensureBundles(): Promise<void> {
-    for (const instance of partInstances(docNow())) {
-      const part = binding.get(instance.doc_id)
-      if (!part) continue
-      await bundleFor(instance.doc_id, part)
+    const doc = docNow()
+    for (const instance of partInstances(doc)) {
+      const bound = binding.get(instance.doc_id)
+      if (bound === undefined || isAssemblyDoc(bound)) continue
+      await bundleFor(instance.doc_id, bound)
     }
+    await resolveComposites(doc)
   }
 
   function indexFor(handle: string): PartAnchorIndex | Error {
     const instance = partInstances(docNow()).find(candidate => candidate.handle === handle)
     if (!instance) return new Error(`no instance "${handle}"`)
-    const part = binding.get(instance.doc_id)
-    if (!part) return new Error(`part "${instance.doc_id}" is not bound`)
-    const entry = bundleMemo.get(memoKey(part))
+    const bound = binding.get(instance.doc_id)
+    if (!bound) return new Error(`part "${instance.doc_id}" is not bound`)
+    if (isAssemblyDoc(bound)) {
+      const compositeBundle = lastComposites[handle]
+      if (!compositeBundle) {
+        return new Error(lastCompositeFailures[handle] ?? `sub-assembly "${instance.doc_id}" has not been solved`)
+      }
+      return { anchors: compositeBundle.anchors, byQuery: new Map(), parts: {} }
+    }
+    const entry = bundleMemo.get(memoKey(bound))
     if (!entry) return new Error(`part "${instance.doc_id}" has not been built`)
     if (entry.outcome.error !== undefined) return new Error(entry.outcome.error)
     return entry.index
   }
 
+  function leafPathsFor(handle: string): string[] {
+    const compositeBundle = lastComposites[handle]
+    if (!compositeBundle) return []
+    return compositeBundle.leaves
+      .map(leaf => leaf.path)
+      .filter((path): path is string => path !== undefined)
+  }
+
+  function leafIndexFor(handle: string, leafPath: string): LeafAnchorIndex | Error {
+    const compositeBundle = lastComposites[handle]
+    if (!compositeBundle) {
+      return new Error(lastCompositeFailures[handle] ?? `sub-assembly "${handle}" has not been solved`)
+    }
+    const leaf = compositeBundle.leaves.find(candidate => candidate.path === leafPath)
+    if (!leaf) {
+      return new Error(`leaf "${leafPath}" is not a leaf of "${handle}"; leaves: ${leafPathsFor(handle).join(', ') || 'none'}`)
+    }
+    const bound = binding.get(leaf.doc_id)
+    if (!bound) return new Error(`leaf part "${leaf.doc_id}" is not bound`)
+    if (isAssemblyDoc(bound)) return new Error(`leaf "${leafPath}" names an assembly, not a part`)
+    const entry = bundleMemo.get(memoKey(bound))
+    if (!entry) return new Error(`leaf part "${leaf.doc_id}" has not been built`)
+    if (entry.outcome.error !== undefined) return new Error(entry.outcome.error)
+    return { index: entry.index, docId: leaf.doc_id, path: leafPath }
+  }
+
   function resolveRef(ref: DriveMateRef): ResolvedDriveRef {
-    return resolveDriveRef(ref, docNow(), indexFor)
+    return resolveDriveRef(ref, docNow(), indexFor, {
+      isAssembly: (handle) => {
+        const instance = partInstances(docNow()).find(candidate => candidate.handle === handle)
+        const bound = instance === undefined ? undefined : binding.get(instance.doc_id)
+        return bound !== undefined && isAssemblyDoc(bound)
+      },
+      leafPaths: leafPathsFor,
+      leafIndex: leafIndexFor,
+    })
   }
 
   // A part's local bundle anchors for the seed table, or nothing when its
@@ -449,19 +655,38 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
 
   function solve(): Promise<AssemblyBuildResponse> {
     const doc = docNow()
-    const relay = {
-      // The relay's spec is ignored: the binding is the one source of part
-      // content, so the bundle key and the build use the same document.
-      requestPartDoc: async (docId: string) => ({ ...boundPart(docId) }),
-      requestBuildBundle: async (docId: string, _hash: string, _spec: Record<string, unknown>) => {
-        return (await bundleFor(docId, boundPart(docId))).bundle
-      },
-    }
-    return solveAssembly(partSpecs(doc), {}, mateSpecs(doc), relay, mateSolver).then((response) => {
-      last = response
-      lastSolvedDoc = docNow()
-      needsSolve = false
-      return response
+    return resolveComposites(doc).then(({ hashes, resolution }) => {
+      const parts = partSpecs(doc)
+      const solveParts = Object.keys(resolution.overrides).length === 0
+        ? parts
+        : parts.map(part => (
+          resolution.overrides[part.handle] === undefined
+            ? part
+            : { ...part, bundle: resolution.overrides[part.handle] }
+        ))
+      return composite.solve(HOST_ASSEMBLY_ID, solveParts, mateSpecs(doc), hashes).then((response) => {
+        // A sub-assembly that could not be resolved at all is a named failure
+        // on its instance row, even though the solve also tried to load the
+        // assembly document as a part and failed it with its own message.
+        if (Object.keys(resolution.failures).length > 0) {
+          response.status = {
+            ...response.status,
+            parts: {
+              ...response.status.parts,
+              ...Object.fromEntries(
+                Object.entries(resolution.failures).map(([handle, reason]) => [
+                  handle,
+                  { failed: true, error: reason },
+                ]),
+              ),
+            },
+          }
+        }
+        last = response
+        lastSolvedDoc = docNow()
+        needsSolve = false
+        return response
+      })
     })
   }
 
@@ -473,13 +698,37 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     return previewing ? history.previewApply(mutation) : history.oneShot(mutation)
   }
 
+  function referenceEdges(): ReferenceEdges {
+    const references: ReferenceEdges = {}
+    const edgesOf = (assembly: AssemblyDoc): string[] => (
+      [...new Set(partInstances(assembly).map(instance => instance.doc_id))]
+    )
+    const hostEdges = edgesOf(docNow())
+    if (hostEdges.length > 0) references[HOST_ASSEMBLY_ID] = hostEdges
+    for (const [docId, bound] of binding) {
+      if (isPartDoc(bound)) continue
+      const edges = edgesOf(bound)
+      if (edges.length > 0) references[docId] = edges
+    }
+    return references
+  }
+
   function host(): AssemblyOperationHost {
+    const knownPartIds = new Set<string>()
+    const knownAssemblyIds = new Set<string>()
+    for (const [docId, bound] of binding) {
+      if (isAssemblyDoc(bound)) knownAssemblyIds.add(docId)
+      else knownPartIds.add(docId)
+    }
     return {
       doc: docNow(),
       liveDoc: docNow,
       transforms: last?.transforms ?? {},
       moved: new Set(last?.movedParts ?? []),
-      knownPartIds: new Set(binding.keys()),
+      knownPartIds,
+      knownAssemblyIds,
+      references: referenceEdges(),
+      assemblyDocId: HOST_ASSEMBLY_ID,
       applySession: applyMutation,
       applyOneShot: applyMutation,
       requestSolve: () => { needsSolve = true },
@@ -620,7 +869,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     }
     const docId = stepPartDocId(fileId)
     const existing = binding.get(docId)
-    if (existing !== undefined && !importsFile(existing, fileId)) {
+    if (existing !== undefined && (isAssemblyDoc(existing) || !importsFile(existing, fileId))) {
       return failure('unknown-target', `the STEP binding "${docId}" already names a part document that does not import `
         + `file "${fileId}"; bind the STEP under a fresh file id`)
     }
@@ -659,7 +908,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
       const solidFile = `${request.file}#${suffix}`
       const docId = stepPartDocId(solidFile)
       const existing = binding.get(docId)
-      if (existing !== undefined && !importsFile(existing, solidFile)) {
+      if (existing !== undefined && (isAssemblyDoc(existing) || !importsFile(existing, solidFile))) {
         return failure('unknown-target', `the STEP binding "${docId}" already names a part document that does not import `
           + `file "${solidFile}"; bind the STEP under a fresh file id`)
       }

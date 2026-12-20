@@ -41,18 +41,22 @@ import { resolveMeasurePick } from './measurePick'
 import { flattenPart, resolveSheetFixedFace } from './sheet/flatReply'
 import { previousIdMap, sheetsOfStore, type RecognizedSheetState } from './sheet/sheetState'
 import { buildFlatSolid } from './sheet/flatSolid'
-import { resolveFlatOnRequest } from './sheet/finalFlat'
 import { refusalText } from './sheet/sheetMessages'
 import { flatDxfBytes } from './sheet/flatDxf'
 import { flatSeed, recognizeBody } from './sheet/recognizeBody'
 import { DEFAULT_K_FACTOR } from './sheet/defaultKFactor'
 import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
+import { isEndedSheetMetal, type SheetFeatureLike } from '@/utils/sheetMetalPart'
 import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
 import { stableJson } from './builderHash'
+import { AssemblyMeasureBuildCache, liveMeasureSolids, type CachedAssemblyBuild } from './assemblyMeasureCache'
+import { refsInSpec } from '@/workspace/docRefs'
+import { docHashOf } from '@/drive/docHash'
+import { sha256HexBytes } from './sha256'
 import { measureSelectionResolved } from '@/utils/measure/measureSelection'
 import { OCC_CONFUSION } from './solverConstants'
-import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
+import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyElementPick, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
 import { MM_PER_LENGTH_UNIT, lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import type { OccHandle } from './occ/handleTable'
 import type { OccModule, OccShape, OccTrsf } from './occ/occTypes'
@@ -84,6 +88,11 @@ let lastDocId: string | null = null
 // The flat view's lazy meshes (spine, K7): never a build product, so they live
 // beside the build state and die with the build that supersedes them.
 const flatMeshCache = new FlatMeshCache()
+// Assembly kernel measurements reuse built part solids across requests. This
+// cache has its own long-lived handle tables, so it survives the open editor's
+// cross-solve cache resets and drops on a trap.
+const assemblyMeasureCache = new AssemblyMeasureBuildCache()
+let assemblyMeasureBuildCount = 0
 
 // ─── solve generation ───
 // The token a measurement request names, so the worker can refuse a request
@@ -200,8 +209,8 @@ function recoverLocalKernel(): boolean {
   lastBuildState = null
   lastDocId = null
   lastPickPartStore = null
-  // The cached source shapes live in the same trapped module heap: drop the
-  // cache with the rest of the kernel state, never disposing the corrupt heap.
+  // The measurement builds and cached source shapes point into the dead module too.
+  assemblyMeasureCache.clear(false)
   resetDerivedSourceCache({ dispose: false })
   // The trapped heap is gone, so nothing a measurement named survives.
   bumpGeneration()
@@ -254,11 +263,32 @@ export function setSolveLocalsForTest(
   loader: (() => Promise<OccModule | null>) | null,
   reset: (() => void) | null = null,
 ): void {
+  assemblyMeasureCache.clear()
   setOccLoader(loader, reset)
   resetLocalSolveCache()
   resetDerivedSourceCache({ dispose: true })
   solveInFlight = false
   sketchReloadRequired = false
+}
+
+/** @internal test-only: drop the assembly measure build cache and its handles. */
+export function clearAssemblyMeasureCacheForTest(): void {
+  assemblyMeasureCache.clear()
+}
+
+/** @internal test-only: how many assembly measure part builds have run. */
+export function assemblyMeasureBuildCountForTest(): number {
+  return assemblyMeasureBuildCount
+}
+
+/** @internal test-only: reset the assembly measure build counter. */
+export function resetAssemblyMeasureBuildCountForTest(): void {
+  assemblyMeasureBuildCount = 0
+}
+
+/** @internal test-only: total live handles held by the assembly measure cache. */
+export function assemblyMeasureCacheLiveHandlesForTest(): number {
+  return assemblyMeasureCache.liveHandleCount()
 }
 
 /** @internal test-only: the persistent cross-solve HandleTable, so leak-gate
@@ -912,6 +942,21 @@ export async function exportLocallyInspect(
   }
 }
 
+const ENDED_SHEET_FLAT_REFUSAL = 'this part is not a sheet metal part: its sheet has ended; convert it again to flatten'
+
+/** Refuse the on-request flat paths on a document whose last Convert was ended:
+ *  the ended body keeps no sheet, and the generic untracked flatten is for
+ *  parts that were never sheet metal. */
+function refuseEndedSheetFlat(spec: { features?: unknown; rollback_position?: unknown }): void {
+  const all = Array.isArray(spec.features) ? spec.features as SheetFeatureLike[] : []
+  // The build solves only the rollback prefix; an End parked past the bar is
+  // not applied, so the sheet is still tracked there.
+  const limit = typeof spec.rollback_position === 'number'
+    ? Math.max(0, Math.min(Math.trunc(spec.rollback_position), all.length))
+    : all.length
+  if (isEndedSheetMetal(all.slice(0, limit))) throw new Error(ENDED_SHEET_FLAT_REFUSAL)
+}
+
 /** A flat export request: the sheet body, or a fixed face on an untracked one. */
 export interface LocalFlatExportOptions {
   bodyId?: string | null
@@ -940,7 +985,6 @@ function recognizedSheetState(
 ): RecognizedSheetState {
   return {
     start,
-    status: 'tracked',
     seed: { ...seed, previous: previousIdMap(result.model) },
     model: result.model,
     flat: result.flat,
@@ -951,10 +995,8 @@ function recognizedSheetState(
   }
 }
 
-/** The one sheet a flat export resolves: the tracked or ended body the id names,
- *  or the body a fixed face names, recognized on request with a default seed. A
- *  final body is recognized as the flat view does, in place, so a second export
- *  reuses it. */
+/** The one sheet a flat export resolves: the tracked body the id names, or
+ *  the body a fixed face names, recognized on request with a default seed. */
 function flatExportBuild(
   oc: OccModule,
   scope: DisposeScope,
@@ -969,11 +1011,9 @@ function flatExportBuild(
     if (found.faceUuid === null) throw new Error('this face has no stable name; pick another')
     const tracked = found.part.sheet
     if (tracked !== undefined) {
-      const resolved = resolveFlatOnRequest(oc, scope, found.part, found.shape, tracked)
-      if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
       return {
         oc, scope, table, response,
-        partId: found.partId, shape: found.shape, sheet: resolved.sheet,
+        partId: found.partId, shape: found.shape, sheet: tracked,
       }
     }
     const seed = flatSeed(found.faceUuid, opts.k ?? DEFAULT_K_FACTOR, opts.thickness)
@@ -997,9 +1037,7 @@ function flatExportBuild(
   const initial = part.sheet
   if (initial === undefined) throw new Error('the body is not a sheet; convert it or pass `face`')
   const shape = table.get<OccShape>(part.shape)
-  const resolved = resolveFlatOnRequest(oc, scope, part, shape, initial)
-  if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
-  return { oc, scope, table, response, partId, shape, sheet: resolved.sheet }
+  return { oc, scope, table, response, partId, shape, sheet: initial }
 }
 
 /** One flat pattern as DXF bytes, from a fresh build of a document. The same
@@ -1016,6 +1054,7 @@ export async function exportFlatDxfLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    refuseEndedSheetFlat(spec)
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files, {
       ...context,
       lengthUnit: context.lengthUnit ?? lengthUnitOf(spec.length_unit),
@@ -1059,6 +1098,7 @@ export async function exportFlatStepLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    refuseEndedSheetFlat(spec)
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files, {
       ...context,
       lengthUnit: context.lengthUnit ?? lengthUnitOf(spec.length_unit),
@@ -1486,10 +1526,8 @@ function finalPartResultsOf(state: BuildState): Record<string, Partial<PartResul
 /**
  * Build (or reuse) one body's flat mesh from the solve the worker still holds
  * (spine, K7). This is the only producer of a flat 3D body: no build calls it,
- * and it never enters the body store. An ended-final body is recognized here on
- * request, from the seed the End kept, and the result is cached on the runtime
- * sheet state; a refusal is the Worker's sentence and the caller keeps the
- * folded body.
+ * and it never enters the body store. A tracked body carries its recognized
+ * state; an ended or plain body is not a sheet.
  */
 export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> {
   const state = lastBuildState
@@ -1499,21 +1537,12 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
   const store = finalPartStoreOf(state) ?? {}
   const part = store[partId]
   if (part === undefined || part.shape === null) throw new Error('the flat view names no body of the last solve')
-  const initial = part.sheet
-  if (initial === undefined) throw new Error('the body is not a sheet; convert it first')
+  const sheet = part.sheet
+  if (sheet === undefined) throw new Error('the body is not a sheet; convert it first')
   const folded = finalPartResultsOf(state)[partId] ?? {}
   const oc = await ensureOcc()
   if (oc === null) throw new Error('the flat view needs the OCC kernel')
   const shape = table.get<OccShape>(part.shape as OccHandle)
-  const resolveScope = new DisposeScope()
-  let sheet: RecognizedSheetState
-  try {
-    const resolved = resolveFlatOnRequest(oc, resolveScope, part, shape, initial)
-    if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
-    sheet = resolved.sheet
-  } finally {
-    resolveScope.dispose()
-  }
   const key = flatMeshKey({
     meshRev: String(folded.mesh_rev ?? ''),
     seed: stableJson(sheet.seed),
@@ -1536,10 +1565,8 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
 }
 
 /**
- * One flat pattern as DXF bytes from the solve the Worker still holds. The same
- * on-request pass as the flat mesh resolves an ended-final body first; a
- * refusal is the Worker's error sentence. The file is pure data, so no OCC
- * handle outlives this call.
+ * One flat pattern as DXF bytes from the solve the Worker still holds. The file
+ * is pure data, so no OCC handle outlives this call.
  */
 export async function flatDxfLocally(
   partId: string,
@@ -1552,20 +1579,10 @@ export async function flatDxfLocally(
   const store = finalPartStoreOf(state) ?? {}
   const part = store[partId]
   if (part === undefined || part.shape === null) throw new Error('the flat export names no body of the last solve')
-  const initial = part.sheet
-  if (initial === undefined) throw new Error('the body is not a sheet; convert it first')
+  const sheet = part.sheet
+  if (sheet === undefined) throw new Error('the body is not a sheet; convert it first')
   const oc = await ensureOcc()
   if (oc === null) throw new Error('the flat export needs the OCC kernel')
-  const shape = table.get<OccShape>(part.shape as OccHandle)
-  const resolveScope = new DisposeScope()
-  let sheet: RecognizedSheetState
-  try {
-    const resolved = resolveFlatOnRequest(oc, resolveScope, part, shape, initial)
-    if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
-    sheet = resolved.sheet
-  } finally {
-    resolveScope.dispose()
-  }
   return flatDxfBytes({
     sheet,
     partName: opts.partName,
@@ -1847,6 +1864,7 @@ export async function buildAndMeasureLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    if (flatArgs !== undefined) refuseEndedSheetFlat(spec)
     // The stepper yields a macrotask between features, so a heavy document does
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the
@@ -1964,7 +1982,7 @@ function measureFeatureCheckpoints(
         volume += measured.volume
         bbox = unionBbox(bbox, measured.bbox)
         const sheet = body.sheet
-        const sheetDetail = sheet?.model != null && sheet.flat != null
+        const sheetDetail = sheet !== undefined
           ? {
               sheet: {
                 bends: sheet.model.bends.length,
@@ -2185,15 +2203,32 @@ export async function measureAssemblyPicksLocally(
   if (!oc) return { ok: false, error: MEASURE_UNRESOLVED }
 
   const scope = new DisposeScope()
-  const table = new HandleTable()
   let faulted = false
   try {
-    const instances = buildPlacedAssemblyParts(oc, scope, table, parts, files)
+    const instances = buildPlacedAssemblyParts(oc, scope, parts, files)
     const shapes: OccShape[] = []
     for (const pick of picks) {
+      if (pick.kind === 'group') {
+        const members: OccShape[] = []
+        const seen = new Set<string>()
+        for (const handle of pick.handles) {
+          if (seen.has(handle)) continue
+          seen.add(handle)
+          const instance = instances.get(handle)
+          if (!instance) return { ok: false, error: MEASURE_UNRESOLVED }
+          const pickedParts = instancePickShapes(oc, scope, instance, { handle, kind: 'body' })
+          if (pickedParts === null || pickedParts.length === 0) return { ok: false, error: MEASURE_UNRESOLVED }
+          members.push(...pickedParts)
+        }
+        if (members.length === 0) return { ok: false, error: MEASURE_UNRESOLVED }
+        const shape = members.length === 1 ? members[0] : compoundOf(oc, scope, members)
+        if (!shape) return { ok: false, error: MEASURE_UNRESOLVED }
+        shapes.push(shape)
+        continue
+      }
       const instance = instances.get(pick.handle)
       if (!instance) return { ok: false, error: MEASURE_UNRESOLVED }
-      const picked = instancePickShapes(oc, scope, table, instance, pick)
+      const picked = instancePickShapes(oc, scope, instance, pick)
       if (picked === null || picked.length === 0) return { ok: false, error: MEASURE_UNRESOLVED }
       // A whole instance with several bodies is one compound, so a volume or a
       // clearance answers for the instance, not for whichever body came first.
@@ -2205,60 +2240,123 @@ export async function measureAssemblyPicksLocally(
   } catch (e) {
     if (isKernelTrap(e)) {
       faulted = true
+      // The module is gone; drop the cache without disposing dead handles.
+      assemblyMeasureCache.clear(false)
       recoverTrap(e)
     }
     return { ok: false, error: MEASURE_UNRESOLVED }
   } finally {
     if (!faulted) cleanupKernel(() => {
       scope.dispose()
-      table.disposeAll()
+      assemblyMeasureCache.trim()
     })
   }
 }
 
-/** One built shape of an instance: its id and the local solid the pick resolves in. */
-interface PlacedSolid {
-  bodyId: string
-  solid: PartSolid
-}
-
 /** One instance's solids in solve order, plus the placement that puts them in assembly space. */
 interface PlacedInstance {
-  solids: PlacedSolid[]
+  solids: CachedAssemblyBuild['solids']
+  // The long-lived table owning the cached part's solid handles. Placement and
+  // pick sub-shapes go in the per-call scope instead.
+  table: HandleTable
   placement: OccTrsf
 }
 
+/** A byte digest cached per file buffer, so a repeat ask hashes no STEP bytes twice. */
+const fileDigestCache = new WeakMap<Uint8Array, string>()
+
+function fileDigest(bytes: Uint8Array): string {
+  let digest = fileDigestCache.get(bytes)
+  if (digest === undefined) {
+    digest = sha256HexBytes(bytes)
+    fileDigestCache.set(bytes, digest)
+  }
+  return digest
+}
+
+/** Content key: the part spec's canonical hash plus the file bytes it references. */
+function measureBuildKey(
+  spec: BuildSpec,
+  files?: ReadonlyMap<string, Uint8Array>,
+): string {
+  const refs = refsInSpec(spec).files
+  const filesKey = refs.map((id) => {
+    const bytes = files?.get(id)
+    return bytes === undefined ? `${id}:missing` : `${id}:${fileDigest(bytes)}`
+  }).join(',')
+  return `${docHashOf(spec)}|${filesKey}`
+}
+
+/** Build one part into a fresh long-lived table, disposing its build scope. */
+function buildMeasuredPart(
+  oc: OccModule,
+  spec: BuildSpec,
+  files?: ReadonlyMap<string, Uint8Array>,
+): CachedAssemblyBuild {
+  assemblyMeasureBuildCount++
+  const table = new HandleTable()
+  const buildScope = new DisposeScope()
+  let faulted = false
+  try {
+    let built: CachedAssemblyBuild
+    try {
+      const response = build(spec, { prevState: null }, buildDeps(oc, buildScope, table, files))
+      const store = finalPartStoreOf(response._build_state) ?? {}
+      const solids = liveMeasureSolids(store)
+      const kept = new Set<OccHandle>()
+      for (const { solid } of solids) {
+        if (solid.shape != null) kept.add(solid.shape)
+      }
+      // The build's checkpoints hold intermediate generations in this table;
+      // keep only the final solids the cache will measure.
+      table.retainOnly(kept)
+      built = { table, solids }
+    } catch (e) {
+      if (isKernelTrap(e)) {
+        faulted = true
+        throw e
+      }
+      cleanupKernel(() => table.disposeAll())
+      throw e
+    }
+    return built
+  } finally {
+    if (!faulted) cleanupKernel(() => buildScope.dispose())
+  }
+}
+
 /**
- * Build every distinct part doc once (deduped on `spec.id`, the same key the
- * export path uses) and give every instance its own placement transform. The
- * list keeps the build's own order, including an entry with no shape, because
- * `partIndex` in an assembly entity key is a position in that order.
+ * Borrow or build every distinct part spec once and give every instance its own
+ * placement transform. The cache key is the spec's content hash plus its
+ * referenced file bytes, so an unchanged part answers from the long-lived table
+ * and an edit rebuilds it. An entry with no shape is skipped by `liveMeasureSolids`,
+ * matching the rendered bodies order `partIndex` names.
  */
 function buildPlacedAssemblyParts(
   oc: OccModule,
   scope: DisposeScope,
-  table: HandleTable,
   parts: readonly MeasureAssemblyPart[],
   files?: ReadonlyMap<string, Uint8Array>,
 ): Map<string, PlacedInstance> {
-  const built = new Map<string, PlacedSolid[]>()
   const instances = new Map<string, PlacedInstance>()
-  for (const part of parts) {
-    const key = typeof part.spec.id === 'string' ? part.spec.id : null
-    let solids = key === null ? undefined : built.get(key)
-    if (!solids) {
-      const response = build(part.spec, { prevState: null }, buildDeps(oc, scope, table, files))
-      const store = finalPartStoreOf(response._build_state) ?? {}
-      solids = Object.entries(store).map(([bodyId, solid]) => ({ bodyId, solid }))
-      if (key !== null) built.set(key, solids)
-    }
+  const keys = parts.map(part => measureBuildKey(part.spec, files))
+  // Pin every key this request names: eviction may not dispose a table another
+  // pick in the same request still resolves against. `trim` after the request.
+  const pinned = new Set(keys)
+  parts.forEach((part, index) => {
+    const key = keys[index]
+    const entry = assemblyMeasureCache.getOrBuild(
+      key,
+      () => buildMeasuredPart(oc, part.spec, files),
+      pinned,
+    )
     // The assembly frame is millimetres: an inch part is scaled before the rigid
     // placement, the same order `placeAssemblyParts` uses.
     const placement = makeRigidTrsf(oc, scope, part.transform)
     const unitScale = partToAssemblyScale(part.spec)
     if (unitScale !== 1) placement.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
-    instances.set(part.handle, { solids, placement })
-  }
+    instances.set(part.handle, { solids: entry.solids, table: entry.table, placement })
+  })
   return instances
 }
 
@@ -2270,9 +2368,8 @@ function buildPlacedAssemblyParts(
 function instancePickShapes(
   oc: OccModule,
   scope: DisposeScope,
-  table: HandleTable,
   instance: PlacedInstance,
-  pick: MeasureAssemblyPick,
+  pick: MeasureAssemblyElementPick,
 ): OccShape[] | null {
   const placed = (shape: OccShape): OccShape =>
     scope.track(transformCopy(oc, scope, shape, instance.placement))
@@ -2281,8 +2378,8 @@ function instancePickShapes(
     const shapes: OccShape[] = []
     for (const entry of instance.solids) {
       if (entry.solid.shape == null) continue
-      const shape = resolveMeasurePick(oc, scope, table, { [entry.bodyId]: entry.solid }, {
-        bodyId: entry.bodyId,
+      const shape = resolveMeasurePick(oc, scope, instance.table, { [entry.partId]: entry.solid }, {
+        bodyId: entry.partId,
         kind: 'body',
       })
       if (shape) shapes.push(placed(shape))
@@ -2292,8 +2389,8 @@ function instancePickShapes(
 
   const entry = pick.partIndex === undefined ? undefined : instance.solids[pick.partIndex]
   if (!entry || entry.solid.shape == null || pick.index === undefined) return null
-  const shape = resolveMeasurePick(oc, scope, table, { [entry.bodyId]: entry.solid }, {
-    bodyId: entry.bodyId,
+  const shape = resolveMeasurePick(oc, scope, instance.table, { [entry.partId]: entry.solid }, {
+    bodyId: entry.partId,
     kind: pick.kind,
     index: pick.index,
   })

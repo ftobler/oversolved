@@ -57,7 +57,7 @@ describe.skipIf(!oc || !solveBytes)('the view toggle is volatile (real kernel)',
       // costs no leaf solve (and mesh reuse keeps the folded mesh too).
       expect(harness.lastSolved).toEqual([])
       expect((second.bodies[partId] as Record<string, unknown>).mesh).toBe(firstPart.mesh)
-      expect(second.sheets?.[partId]?.status).toBe('tracked')
+      expect(second.sheets?.[partId]).toBeDefined()
     } finally {
       harness.table.disposeAll()
     }
@@ -98,7 +98,7 @@ describe('the view toggle undo', () => {
   const renderView = (doc: PartDoc | null): string => sheetViewOf(
     (doc?.features ?? []).map(f => ({ id: f.id, kind: f.kind, sheet_view: (f as { sheet_view?: string }).sheet_view })),
     { body1: {} },
-    { body1: { start: 'sm1', status: 'tracked' } },
+    { body1: { start: 'sm1' } },
   ).body1
 
   it('undo reverts the document field and the render selection together', () => {

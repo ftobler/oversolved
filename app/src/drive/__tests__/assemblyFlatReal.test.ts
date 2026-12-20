@@ -71,6 +71,21 @@ describe.skipIf(!ready)('assembly flat measure (real OCC)', () => {
     expect(result.flat.bend_table.length).toBe(1)
   }, 240_000)
 
+  it('refuses to flatten an instance whose part has ended its sheet', async () => {
+    const face = fixedFaceQuery(oc!, L_DOC())
+    const ended = trackedL(face)
+    ended.features = [
+      ...(ended.features ?? []),
+      { id: 'end1', kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start: '@sm1', result: 'bent' } },
+    ]
+    const doc = assemblyWith('bracket', 'L')
+    const parts = new Map<string, PartDoc>([['L', ended]])
+    await expect(measureAssemblyFlatHeadless(doc, parts, { instance: 'bracket' }))
+      .rejects.toThrow(/not a tracked sheet/)
+    await expect(measureAssemblyFlatHeadless(doc, parts, { instance: 'bracket', face }))
+      .rejects.toThrow(/not a tracked sheet/)
+  }, 240_000)
+
   it('flattens an add_step_part instance from a picked face', async () => {
     // A foreign flat STEP: the L's flat solid written out, then re-imported as
     // an untracked body. It has no sheet state, so the face is the only way in.
@@ -89,11 +104,13 @@ describe.skipIf(!ready)('assembly flat measure (real OCC)', () => {
     const bound = run.binding
     const docId = Object.keys(bound).find(id => id.startsWith('step_'))
     expect(docId).toBeDefined()
+    const boundPart = bound[docId!] as PartDoc | undefined
+    if (boundPart === undefined) throw new Error('the imported part must be bound')
     const partDoc = {
       // The synthesized import gets a random feature id; pin it so the body id
       // (and therefore the face query) is stable across the test's two builds.
-      ...bound[docId!],
-      features: (bound[docId!].features ?? []).map(feature =>
+      ...boundPart,
+      features: (boundPart.features ?? []).map(feature =>
         feature.kind === 'import_step' ? { ...feature, id: 'imp1' } : feature),
     }
     const files = new Map([['plate.step', bytes]])

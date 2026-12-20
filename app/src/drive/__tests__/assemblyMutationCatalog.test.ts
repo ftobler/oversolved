@@ -294,7 +294,21 @@ describe('validateAssemblyMutation refusals', () => {
 describe('the catalog examples', () => {
   for (const example of ASSEMBLY_MUTATION_EXAMPLES) {
     it(`validates and applies every step of ${example.name}`, () => {
-      const boundPartIds = new Set(Object.keys(example.parts))
+      const boundPartIds = new Set([
+        ...Object.keys(example.parts),
+        ...Object.keys(example.assemblies ?? {}),
+      ])
+      for (const [name, assemblySteps] of Object.entries(example.assemblies ?? {})) {
+        let nested: AssemblyDoc = { ...EMPTY, features: [] }
+        for (const [index, step] of assemblySteps.entries()) {
+          const validated = validateAssemblyMutation(step.mutation, { doc: nested, boundPartIds, resolveRef: stubResolver })
+          expect(validated.ok, `${example.name}.${name} step ${index}: ${validated.ok ? '' : validated.error.message}`).toBe(true)
+          if (!validated.ok || 'macro' in validated) throw new Error('unreachable')
+          const plan = planAssemblyOperation(validated.operation, validated.input as never, { doc: nested, transforms: {} })
+          expect(plan).not.toBeNull()
+          nested = plan!.doc
+        }
+      }
       let doc: AssemblyDoc = { ...EMPTY, features: [] }
       for (const [index, step] of example.steps.entries()) {
         const validated = validateAssemblyMutation(step.mutation, { doc, boundPartIds, resolveRef: stubResolver })

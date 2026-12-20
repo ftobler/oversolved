@@ -46,6 +46,7 @@ export const FEATURE_DEF_SUBKEY = {
   plane: 'definition',
   sheet_metal_start: 'sheet_metal_start',
   sheet_edge_flange: 'sheet_edge_flange',
+  sheet_bend: 'sheet_bend',
 } as const satisfies { [K in FeatureKind]?: Extract<keyof FeatureOf<K>, string> }
 
 export type SubDefKind = keyof typeof FEATURE_DEF_SUBKEY

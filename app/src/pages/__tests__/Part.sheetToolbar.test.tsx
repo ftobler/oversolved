@@ -97,12 +97,15 @@ describe('part editor sheet toolbar', () => {
     await openSheetTab()
 
     const flange = screen.getByTitle('Edge flange')
+    const bend = screen.getByTitle('Bend')
     const flat = screen.getByTitle('Toggle flat view')
     expect(flange).toBeDisabled()
+    expect(bend).toBeDisabled()
     expect(flat).toBeDisabled()
 
     // A click on a disabled button is inert: no tool starts, no toast fires.
     fireEvent.click(flange)
+    fireEvent.click(bend)
     fireEvent.click(flat)
     expect(screen.queryByText(/no sheet to toggle/)).toBeNull()
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
@@ -111,8 +114,8 @@ describe('part editor sheet toolbar', () => {
   it('shows the several-sheets refusal as a self-clearing toast, not the top banner', async () => {
     partDocStoreMock({ content: SHEET_DOC })
     solveMock.mockResolvedValue(solveReply({
-      body_a: { start: 'sm1', status: 'tracked' },
-      body_b: { start: 'sm2', status: 'tracked' },
+      body_a: { start: 'sm1' },
+      body_b: { start: 'sm2' },
     }))
     renderPart()
     await openSheetTab()
@@ -133,11 +136,11 @@ describe('part editor sheet toolbar', () => {
   it('toggles the only tracked sheet with an empty selection through the command registry', async () => {
     partDocStoreMock({ content: SHEET_DOC })
     solveMock.mockResolvedValue(solveReply({
-      body_ex1: { start: 'sm1', status: 'tracked' },
+      body_ex1: { start: 'sm1' },
     }))
     renderPart()
     await openSheetTab()
-    await waitFor(() => expect(usePartEditorStore.getState().sheets.body_ex1?.status).toBe('tracked'))
+    await waitFor(() => expect(usePartEditorStore.getState().sheets.body_ex1?.start).toBe('sm1'))
     const flat = screen.getByTitle('Toggle flat view')
     await waitFor(() => expect(flat).toBeEnabled())
     expect(useEditorState.getState().normalSelection.size).toBe(0)

@@ -584,8 +584,8 @@ describe('ExportDialog segmented tracks', () => {
         defaultName="part"
         formats={['dxf_flat']}
         sheetParts={[
-          { id: 'b1', name: 'Body 1', status: 'ended_final' },
-          { id: 'b2', name: 'Body 2', status: 'ended_final' },
+          { id: 'b1', name: 'Body 1' },
+          { id: 'b2', name: 'Body 2' },
         ]}
         onDownload={vi.fn()}
         onCancel={vi.fn()}

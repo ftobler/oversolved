@@ -139,6 +139,9 @@
           "$ref": "#/$defs/SheetEdgeFlangeFeature"
         },
         {
+          "$ref": "#/$defs/SheetBendFeature"
+        },
+        {
           "$ref": "#/$defs/SheetMetalEndFeature"
         }
       ]
@@ -2770,7 +2773,7 @@
       "type": "object",
       "properties": {
         "edges": {
-          "description": "Straight outline edges of panels, A or B skin.",
+          "description": "Straight outline edges of panels (A or B skin), or straight sketch lines\nlying on them.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Ref"
@@ -2792,6 +2795,14 @@
         },
         "radius": {
           "description": "Defaults to the seed's default radius, else the recognized model's.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "start_offset": {
+          "description": "Length trimmed from the picked edge's start (the end the panel outline\nreaches first counter-clockwise seen from the A skin); absent means 0.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "end_offset": {
+          "description": "Length trimmed from the picked edge's end (the end the outline reaches\nlast); absent means 0.",
           "$ref": "#/$defs/NumberOrExpr"
         }
       },
@@ -2815,6 +2826,89 @@
       "enum": [
         "up",
         "down"
+      ]
+    },
+    "SheetBendFeature": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/SheetBendFeatureKind"
+        },
+        "sheet_bend": {
+          "$ref": "#/$defs/SheetBendFeatureDef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "sheet_bend"
+      ]
+    },
+    "SheetBendFeatureKind": {
+      "type": "string",
+      "const": "sheet_bend"
+    },
+    "SheetBendFeatureDef": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "description": "One straight sketch line lying in a panel's A or B skin plane.",
+          "$ref": "#/$defs/Ref"
+        },
+        "angle": {
+          "description": "Deflection angle in degrees, never the included angle; absent means 90.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "direction": {
+          "description": "Relative to the A skin: up makes A the bend's inner surface.",
+          "$ref": "#/$defs/SheetDirection"
+        },
+        "radius": {
+          "description": "Defaults to the seed's default radius, else the recognized model's.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "fixed_side": {
+          "description": "Which side of the line stays put; left is seen from the A skin.",
+          "$ref": "#/$defs/SheetBendFixedSide"
+        },
+        "line_position": {
+          "description": "Where the bend zone sits relative to the line.",
+          "$ref": "#/$defs/SheetBendLinePosition"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "line"
+      ]
+    },
+    "SheetBendFixedSide": {
+      "description": "Which side of the bend line stays put.",
+      "type": "string",
+      "enum": [
+        "left",
+        "right"
+      ]
+    },
+    "SheetBendLinePosition": {
+      "description": "Where the bend zone sits relative to the line.",
+      "type": "string",
+      "enum": [
+        "start",
+        "middle",
+        "end"
       ]
     },
     "SheetMetalEndFeature": {
@@ -2857,21 +2951,23 @@
           "description": "The start feature whose tracked body this ends.",
           "$ref": "#/$defs/Ref"
         },
-        "flat": {
-          "$ref": "#/$defs/SheetMetalEndFlat"
+        "result": {
+          "description": "The B-rep the part continues with; bent when absent.",
+          "default": "bent",
+          "$ref": "#/$defs/SheetMetalEndResult"
         }
       },
       "additionalProperties": false,
       "required": [
-        "start",
-        "flat"
+        "start"
       ]
     },
-    "SheetMetalEndFlat": {
+    "SheetMetalEndResult": {
+      "description": "How an End leaves the body: bent as tracked, or its flat solid.",
       "type": "string",
       "enum": [
-        "frozen",
-        "final"
+        "bent",
+        "flat"
       ]
     },
     "PartStyleEntry": {

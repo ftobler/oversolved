@@ -460,6 +460,7 @@ fn no_op_on_equal(mutation: &PartMutation) -> bool {
             | PartMutation::AddHelix { .. }
             | PartMutation::AddSheetMetalStart { .. }
             | PartMutation::AddSheetEdgeFlange { .. }
+            | PartMutation::AddSheetBend { .. }
             | PartMutation::AddSheetMetalEnd { .. }
     )
 }

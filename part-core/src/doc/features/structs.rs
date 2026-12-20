@@ -1,4 +1,4 @@
-//! The 28 feature structs. Each carries the four base fields itself rather than
+//! The 29 feature structs. Each carries the four base fields itself rather than
 //! flattening them, because `deny_unknown_fields` and `flatten` cannot combine.
 
 use serde::{Deserialize, Serialize};
@@ -12,16 +12,20 @@ use crate::kinds::{
     DeleteFaceFeatureKind, DeletePartFeatureKind, DerivePartFeatureKind, ExtrudeFeatureKind,
     FilletFeatureKind, FrameRule, HelixFeatureKind, HoleFeatureKind, ImportStepFeatureKind,
     InstancePatternFeatureKind, LinearPatternFeatureKind, MirrorFeatureKind, MoveFaceFeatureKind,
-    OriginFeatureKind, PlaneFeatureKind, RevolveFeatureKind, SheetEdgeFlangeFeatureKind,
-    SheetMetalEndFeatureKind, SheetMetalStartFeatureKind, ShellFeatureKind, SketchFeatureKind,
-    SplitFeatureKind, SweepFeatureKind, TransformFeatureKind, VariableFeatureKind, WrapFeatureKind,
+    OriginFeatureKind, PlaneFeatureKind, RevolveFeatureKind, SheetBendFeatureKind,
+    SheetEdgeFlangeFeatureKind, SheetMetalEndFeatureKind, SheetMetalStartFeatureKind,
+    ShellFeatureKind, SketchFeatureKind, SplitFeatureKind, SweepFeatureKind, TransformFeatureKind,
+    VariableFeatureKind, WrapFeatureKind,
 };
 use crate::shared::{NumberOrExpr, Ref};
 
 use super::derive::DerivePartDef;
 use super::hole::HoleFeatureDef;
 use super::patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
-use super::sheet::{SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef, SheetMetalStartFeatureDef};
+use super::sheet::{
+    SheetBendFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef,
+    SheetMetalStartFeatureDef,
+};
 use super::swept::{
     BooleanFeatureDef, ChamferFeatureDef, DeleteFaceFeatureDef, DeletePartFeatureDef,
     ExtrudeFeatureDef, FilletFeatureDef, MoveFaceFeatureDef, RevolveFeatureDef, ShellFeatureDef,
@@ -252,6 +256,7 @@ pub struct SheetMetalStartFeature {
 }
 
 payload_feature!(SheetEdgeFlangeFeature, SheetEdgeFlangeFeatureKind, sheet_edge_flange: SheetEdgeFlangeFeatureDef);
+payload_feature!(SheetBendFeature, SheetBendFeatureKind, sheet_bend: SheetBendFeatureDef);
 payload_feature!(SheetMetalEndFeature, SheetMetalEndFeatureKind, sheet_metal_end: SheetMetalEndFeatureDef);
 
 // The feature union. Untagged on purpose: each struct's own single-variant

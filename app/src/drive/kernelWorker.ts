@@ -20,6 +20,7 @@ import { setMateSolver } from '@/drive/headlessAssembly'
 import { installAssemblyWasm } from '@/session/assemblyEngine'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
+import type { BoundDoc } from '@/drive/boundDoc'
 import type { Selector } from '@/kernel/select'
 import type { TranslationReference } from '@/translations/corpus'
 import type { ScriptStep } from '@/drive/scriptRunner'
@@ -101,7 +102,7 @@ export interface KernelSelectArgs extends DocArgs {
 
 interface AssemblyDocArgs {
   doc: AssemblyDoc
-  parts: Record<string, PartDoc>
+  parts: Record<string, BoundDoc>
   files?: ReadonlyMap<string, Uint8Array>
 }
 export interface KernelAssemblyRunArgs extends AssemblyDocArgs {
@@ -222,7 +223,7 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
       return result
     }
     case 'assemblyMeasureFlat': {
-      const a = req.args as { doc: AssemblyDoc; parts: Record<string, PartDoc>; flat: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean }; files?: ReadonlyMap<string, Uint8Array> }
+      const a = req.args as { doc: AssemblyDoc; parts: Record<string, BoundDoc>; flat: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean }; files?: ReadonlyMap<string, Uint8Array> }
       return measureAssemblyFlatHeadless(a.doc, new Map(Object.entries(a.parts)), a.flat, { files: a.files })
     }
     case 'assemblyMeasure': {

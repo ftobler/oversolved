@@ -15,8 +15,13 @@ import type { PartSolid } from '../types3d'
 import type { RefusalHint } from '../errors'
 import { constructionUuidToken, makeAncestryQuery } from '../query'
 import { snapshotParts } from '../builderSnapshot'
-import { splitSolids } from '../features/partSplit'
+import { resplitPart, splitSolids } from '../features/partSplit'
 import { resolvePart } from '../features/shared/partResolution'
+import { canonicalFaces } from '../occ/partNames'
+import { deriveEdgeNames } from '../occ/constructionLineage'
+import { SubShapeMap } from '../occ/subshapeIdentity'
+import { mintFaceUuid, sheetEndFacePath } from '../constructionName'
+import { buildFlatSolid } from './flatSolid'
 import { recognizeBody } from './recognizeBody'
 import { DEFAULT_K_FACTOR } from './defaultKFactor'
 import { applySeedPatch, type SeedPatch } from './sheetFeature'
@@ -80,11 +85,108 @@ export interface SheetTxContext {
  *  sheet feature joins this set so its own refusal runs under the transaction's
  *  rollback even when its body is not tracked. */
 const SHEET_KINDS: ReadonlySet<string> = new Set([
-  'sheet_metal_start', 'sheet_metal_end', 'sheet_edge_flange',
+  'sheet_metal_start', 'sheet_metal_end', 'sheet_edge_flange', 'sheet_bend',
 ])
 
 function trackedParts(store: Record<string, PartSolid>): boolean {
-  return Object.values(store).some((part) => part.sheet?.status === 'tracked')
+  return Object.values(store).some((part) => part.sheet !== undefined)
+}
+
+/** Replace the body's shape with the flat solid an End with `result: flat`
+ *  leaves behind, registering faces and edges by construction. Faces keep
+ *  their folded UUID where a flat face carries one, while a split piece whose
+ *  folded UUID is already taken (and a face with no source) mints an End-scoped
+ *  role UUID. Edge names still derive from the folded face identities so a
+ *  former folded edge keeps its UUID. */
+function installFlatEnd(
+  ctx: SheetTxContext,
+  partId: string,
+  record: PartSolid,
+  state: SheetState,
+): void {
+  const { oc, scope, table, store, featureId } = ctx
+  if (record.shape === null) throw new Error('the sheet has no solid to flatten')
+  const foldedShape = table.get<OccShape>(record.shape)
+  const flat = buildFlatSolid(oc, scope, { sheet: state, foldedShape })
+  const faces = canonicalFaces(oc, scope, flat.shape)
+  if (flat.faceSource.length !== faces.length || flat.facePath.length !== faces.length) {
+    throw new Error('the flat result does not match its face names')
+  }
+  const oldFaceAncestry = record.face_ancestry ?? {}
+  const oldEdgeAncestry = record.edge_ancestry ?? {}
+  const oldFaceCapAncestry = record.face_cap_ancestry ?? {}
+  const oldFaceOwner = record.face_owner ?? {}
+  const oldEdgeOwner = record.edge_owner ?? {}
+  const faceNames = new SubShapeMap<string>()
+  const sourceNames = new SubShapeMap<string>()
+  const derivedFaceOwner: Record<string, string> = {}
+  const derivedFaceAncestry: Record<string, string[]> = {}
+  const faceAncestry: Record<string, string[]> = {}
+  const faceCapAncestry: Record<string, string[]> = {}
+  const faceOwner: Record<string, string> = {}
+  const used = new Set<string>()
+  const prefer = new Set<string>()
+  faces.forEach((face, index) => {
+    const source = flat.faceSource[index] ?? ''
+    const path = flat.facePath[index] ?? ''
+    let uuid: string
+    if (source !== '' && !used.has(source)) {
+      uuid = source
+    } else {
+      const rolePath = path !== '' ? path : source !== '' ? `split|${source}` : 'flat'
+      uuid = mintFaceUuid(sheetEndFacePath(featureId, rolePath))
+      if (used.has(uuid)) {
+        throw new Error(`the flat result has two faces with the same role path: ${rolePath}`)
+      }
+      prefer.add(uuid)
+    }
+    used.add(uuid)
+    faceNames.set(face, uuid)
+    // Edges derive from the folded face identity when there is one, so all
+    // split pieces of a folded side face still derive the folded edges.
+    const sourceName = source !== '' ? source : uuid
+    sourceNames.set(face, sourceName)
+    if (source !== '' && oldFaceAncestry[source] !== undefined) {
+      faceAncestry[uuid] = [...oldFaceAncestry[source]]
+      derivedFaceAncestry[source] = [...oldFaceAncestry[source]]
+    }
+    if (source !== '' && oldFaceCapAncestry[source] !== undefined) {
+      faceCapAncestry[uuid] = [...oldFaceCapAncestry[source]]
+    }
+    if (source !== '' && oldFaceOwner[source] !== undefined) {
+      faceOwner[uuid] = oldFaceOwner[source]
+      derivedFaceOwner[source] = oldFaceOwner[source]
+    } else if (prefer.has(uuid)) {
+      faceOwner[uuid] = featureId
+      derivedFaceOwner[uuid] = featureId
+    }
+  })
+  const derived = deriveEdgeNames(oc, scope, flat.shape, sourceNames, derivedFaceAncestry, {
+    faceOwner: derivedFaceOwner,
+    prefer,
+  })
+  const edgeOwner = { ...derived.edgeOwner }
+  const edgeAncestry: Record<string, string[]> = {}
+  for (const uuid of derived.edgeNames.values()) {
+    if (oldEdgeOwner[uuid] !== undefined) edgeOwner[uuid] = oldEdgeOwner[uuid]
+    if (oldEdgeAncestry[uuid] !== undefined) edgeAncestry[uuid] = [...oldEdgeAncestry[uuid]]
+    else if (derived.edgeAncestry[uuid] !== undefined) edgeAncestry[uuid] = [...derived.edgeAncestry[uuid]]
+  }
+  record.modified_by.push(featureId)
+  record.brep_diff = null
+  record.brep_new = null
+  const ids = resplitPart(oc, scope, table, store, record, flat.shape, featureId, {
+    faceNames,
+    edgeNames: derived.edgeNames,
+    faceAncestry,
+    edgeAncestry,
+    capAncestry: faceCapAncestry,
+    faceOwner,
+    edgeOwner,
+  })
+  if (ids.length !== 1 || ids[0] !== partId) {
+    throw new Error(`the flat result split the sheet into ${ids.length || 0} bodies`)
+  }
 }
 
 /** The body ids a feature's own refs name, and how each took part. Resolving a
@@ -207,9 +309,8 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
   // own feature ref names it, or that vanished, plus the start's target.
   const touched: { id: string; role: SheetRole }[] = []
   for (const [id, record] of Object.entries(before)) {
-    // Only a tracked sheet is re-checked. An ended sheet (phase 5) is a finished
-    // body: a later feature may edit it without converting it back to tracked.
-    if (record.sheet?.status !== 'tracked') continue
+    // Only a tracked sheet is re-checked; an ended body carries no sheet.
+    if (record.sheet === undefined) continue
     const now = store[id]
     const role = roles.get(id)
     if (now === undefined) {
@@ -229,10 +330,8 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
 
   const notes: string[] = []
   const nextStates: [string, SheetState][] = []
-  // End commits a status, not a geometry change: the leaf named the tracked
-  // body and the mode, and no recognition runs (K4). A frozen sheet keeps the
-  // model and flat as of End; a final one drops them and the stored seed keeps
-  // enough to recognize the finished body on request.
+  // End converts the sheet back into an ordinary part: pick the B-rep the
+  // body continues with, then remove the sheet state (K4). No recognition runs.
   const endSheet = isDict(result.endSheet) ? result.endSheet : undefined
   try {
     if (endSheet !== undefined) {
@@ -244,16 +343,8 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
       }
       const decision = SHEET_POLICY[ctx.kind as keyof typeof SHEET_POLICY]
       if (decision === 'refused') throw new Error(sheetPolicyRefusal(ctx.kind, ctx.params))
-      const final = endSheet.flat === 'final'
-      nextStates.push([
-        partId,
-        {
-          ...state,
-          status: final ? 'ended_final' : 'ended_frozen',
-          model: final ? null : state.model,
-          flat: final ? null : state.flat,
-        },
-      ])
+      if (endSheet.result === 'flat') installFlatEnd(ctx, partId, record, state)
+      delete record.sheet
     }
     for (const { id, role } of touched) {
       const record = store[id]
@@ -293,7 +384,6 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
       const ripFaces = (result.rip_faces as RipFaces[] | undefined) ?? record.sheet?.rip_faces
       const state: SheetState = {
         start: record.sheet?.start ?? ctx.featureId,
-        status: 'tracked',
         seed: { ...seed, previous: previousIdMap(recognition.model) },
         model: recognition.model,
         flat: recognition.flat,
@@ -327,7 +417,7 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
     // The tree row reads its own field: a sheet note is a valid build with a
     // named workaround, so it gets the yellow mark while remaining informational
     // in the drive reply (which reads `solver_note`). A leaf's own `sheet_note`
-    // (the End row's final-flat refusal) is kept beside the recognition notes.
+    // is kept beside the recognition notes.
     const leafNote = typeof result.sheet_note === 'string' && result.sheet_note !== ''
       ? [result.sheet_note]
       : []

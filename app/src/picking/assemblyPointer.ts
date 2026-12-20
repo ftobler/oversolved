@@ -49,7 +49,7 @@ export interface AssemblyPointerStore {
   rotatePartGizmo: (axis: Vec3, angle: number, pivot?: Vec3) => void
   endPartManipulation: () => void
   cancelPartManipulation: () => void
-  selectPart: (handle: string | null) => void
+  selectPart: (handle: string | null, options?: { leafPath?: string; from?: 'tree' | 'viewport' }) => void
   // Ending a session clears this store-side; the adapter only ever sets it.
   setGizmoDrag: (drag: GizmoDragState | null) => void
 }
@@ -203,7 +203,9 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
     // Refuse a foreign pointer before any store write: otherwise a second touch
     // would overwrite the live session before the machine could reject it.
     if (!machine.canOpen(pointer)) return false
-    store.selectPart(handle)
+    // A viewport pick selects the entity and arms the triad/row, but it must
+    // not tint the whole body as a tree subject does.
+    store.selectPart(handle, { from: 'viewport' })
     if (!store.beginPartDrag(handle, grab)) return false
     return openGesture({ kind: 'bodyDrag', grab, normal: viewNormal }, 'body', pointer)
   }

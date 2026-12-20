@@ -6,7 +6,7 @@
 import type { AssemblyDoc } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { MeasureRecord } from '@/kernel/occ/measure'
-import type { AssemblyPartProblem, InstancePose, MateFrame, MateProblem } from '@/drive/assemblyOutcome'
+import type { AssemblyPartProblem, InstanceLeafPose, InstancePose, MateFrame, MateProblem } from '@/drive/assemblyOutcome'
 import { mateFeatures } from '@/utils/assemblyMutations'
 import { round } from '@/utils/yamlMutations/helpers'
 
@@ -38,7 +38,20 @@ type ShapedState = Partial<Omit<AssemblyDetailState, 'solve'>> & { solve: unknow
 
 function samePose(a: InstancePose, b: InstancePose): boolean {
   const same = (x: number[], y: number[]) => x.length === y.length && x.every((v, i) => round(v) === round(y[i]!))
-  return a.fixed === b.fixed && a.part === b.part && same(a.position, b.position) && same(a.quaternion, b.quaternion)
+  const sameLeaves = (left: readonly InstanceLeafPose[] = [], right: readonly InstanceLeafPose[] = []) => (
+    left.length === right.length && left.every((leaf, index) => {
+      const other = right[index]
+      return other !== undefined
+        && leaf.path === other.path
+        && leaf.doc_id === other.doc_id
+        && same(leaf.pose.position, other.pose.position)
+        && same(leaf.pose.quaternion, other.pose.quaternion)
+    })
+  )
+  return a.fixed === b.fixed && a.part === b.part
+    && a.kind === b.kind
+    && same(a.position, b.position) && same(a.quaternion, b.quaternion)
+    && sameLeaves(a.leaves, b.leaves)
 }
 
 /** The instances that are new or whose solved pose differs from the baseline at

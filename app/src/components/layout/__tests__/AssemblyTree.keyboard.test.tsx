@@ -58,7 +58,7 @@ describe('AssemblyTree keyboard reachability', () => {
 
   it('selects the part on Enter and reflects aria-selected', () => {
     const onSelectPart = vi.fn()
-    const { container } = renderTree({ onSelectPart, subject: { kind: 'part', handle: 'p1' } })
+    const { container } = renderTree({ onSelectPart, subject: { kind: 'part', handle: 'p1', from: 'tree' } })
     const partRow = container.querySelector('[role="option"]') as HTMLElement
     expect(partRow.getAttribute('aria-selected')).toBe('true')
     partRow.focus()

@@ -179,6 +179,32 @@ const namedEdgePickRefusal = (id: string): string | null => {
   return /^@[^/]+\/edge\/\d+$/.test(id) ? 'this edge has no named query' : 'pick an edge'
 }
 
+/** The edge flange's Edges gate: outline edge queries and straight sketch
+ *  lines are admitted; an arc or spline is refused by name at the click, the
+ *  same sentence the leaf would build with. */
+export const edgeFlangePickRefusal = (
+  id: string,
+  features?: readonly PartFeature[],
+): string | null => {
+  if (id.startsWith('?')) return null
+  if (/^@[^/]+\/edge\/\d+$/.test(id)) return 'this edge has no named query'
+  if (!id.startsWith('entity:') && !id.startsWith('vertex:') && !id.startsWith('@')) {
+    return 'pick an edge or a sketch line'
+  }
+  if (id.startsWith('vertex:')) return 'a flange runs along a straight line'
+  if (features === undefined) return null
+  const sketchIds = new Set(features.filter((feature) => feature.kind === 'sketch').map((feature) => feature.id))
+  const location = parseSketchLocationRef(id, sketchIds)
+  if (location === null) return 'pick an edge or a sketch line'
+  if (location.kind === 'vertex') return 'a flange runs along a straight line'
+  if (location.kind === 'sketch') return 'pick an edge or a sketch line'
+  const sketch = features.find((feature) => feature.id === location.sketchId)
+  if (sketch === undefined || sketch.kind !== 'sketch') return 'pick an edge or a sketch line'
+  const entity = sketch.entities?.find((candidate) => candidate.id === location.entityId)
+  if (entity === undefined) return null
+  return entity.kind === 'line' ? null : 'a flange runs along a straight line'
+}
+
 export const FILLET_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_fillet',
   subKey: 'fillet',
@@ -1243,9 +1269,14 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_sheet_edge_flange_edge', addValueKey: 'edgeQuery',
       removeMutationType: 'remove_sheet_edge_flange_edge',
-      validatePick: namedEdgePickRefusal,
+      transform: resolveAxisQuery,
+      validatePick: edgeFlangePickRefusal,
       emptyText: '(pick outline edges)' },
     { type: 'number', key: 'length', label: 'Length', default: 10, quantity: 'length', validate: positive },
+    { type: 'number', key: 'start_offset', label: 'Start offset', quantity: 'length',
+      validate: nonNegative, min: 0, placeholder: '0' },
+    { type: 'number', key: 'end_offset', label: 'End offset', quantity: 'length',
+      validate: nonNegative, min: 0, placeholder: '0' },
     // The tangent option makes the angle irrelevant; above 90 the outer and
     // inner refs measure to the skin tangent instead of the virtual sharp.
     { type: 'select', key: 'length_ref', label: 'Length from', default: 'outer', presentation: 'tabs',
@@ -1265,19 +1296,68 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
+/** A sheet-bend line pick: a straight sketch line. A body edge/face query is
+ *  refused at the chip, and a known arc or spline names its kind. */
+const sheetBendLinePickRefusal = (
+  id: string,
+  features?: readonly PartFeature[],
+): string | null => {
+  if (id.startsWith('?') || id.startsWith('edge:') || id.startsWith('face:') || id.startsWith('body:')) {
+    return 'pick a sketch line'
+  }
+  if (features === undefined) return null
+  const sketches = new Map(
+    features.filter(feature => feature.kind === 'sketch').map(feature => [feature.id, feature]),
+  )
+  const picked = parseSketchLocationRef(id, new Set(sketches.keys()))
+  if (picked === null || picked.kind === 'sketch') return null
+  const sketch = sketches.get(picked.sketchId)
+  if (sketch === undefined) return null
+  const entities = (sketch.entities ?? []) as { id?: string; kind?: string }[]
+  const entity = entities.find(row => row.id === picked.entityId)
+  if (entity === undefined) return null
+  const kind = String(entity.kind ?? '')
+  if (kind === 'line') return null
+  return `the bend line must be a straight line, not ${entityKindPhrase(kind) ?? 'that'}`
+}
+
+export const SHEET_BEND_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_sheet_bend',
+  subKey: 'sheet_bend',
+  defaults: { line: '', angle: 90, direction: 'up', fixed_side: 'left', line_position: 'middle' },
+  fields: [
+    { type: 'pick', key: 'line', label: 'Line', transform: resolveAxisQuery,
+      validatePick: sheetBendLinePickRefusal,
+      emptyText: '(pick sketch line)' },
+    { type: 'number', key: 'angle', label: 'Angle', default: 90, quantity: 'angle', validate: between(0, 180) },
+    { type: 'select', key: 'direction', label: 'Direction', default: 'up', presentation: 'segmented',
+      options: [{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }] },
+    { type: 'number', key: 'radius', label: 'Radius', quantity: 'length', validate: positive,
+      deduced: (solved) => deducedNumber((solved as { bend_radius?: unknown } | null)?.bend_radius) },
+    { type: 'select', key: 'fixed_side', label: 'Fixed side', default: 'left', presentation: 'segmented',
+      options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] },
+    { type: 'select', key: 'line_position', label: 'Line is', default: 'middle', presentation: 'segmented',
+      options: [
+        { value: 'start', label: 'Start' },
+        { value: 'middle', label: 'Middle' },
+        { value: 'end', label: 'End' },
+      ] },
+  ],
+}
+
 export const SHEET_METAL_END_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_sheet_metal_end',
   subKey: 'sheet_metal_end',
-  defaults: { start: '', flat: 'frozen' },
+  defaults: { start: '', result: 'bent' },
   fields: [
     // The start row's feature id, with or without the `@` ref prefix. Empty
     // means "the one tracked sheet"; the leaf refuses an ambiguous part.
     { type: 'text', key: 'start', label: 'Sheet start',
       placeholder: 'the only tracked sheet' },
-    // Frozen keeps the model and flat as of End. Final drops them and lets the
-    // recognizer re-read the finished body when a flat is first requested.
-    { type: 'select', key: 'flat', label: 'Flat',
-      options: [{ value: 'frozen', label: 'Frozen at End' }, { value: 'final', label: 'From the final part' }] },
+    // Bent keeps the folded B-rep; Flat installs the flat solid as the part's
+    // shape. Either way the sheet state is gone after End.
+    { type: 'select', key: 'result', label: 'Result', default: 'bent', presentation: 'segmented',
+      options: [{ value: 'bent', label: 'Bent' }, { value: 'flat', label: 'Flat' }] },
   ],
 }
 
@@ -1336,6 +1416,7 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   helix: HELIX_SCHEMA,
   sheet_metal_start: SHEET_METAL_START_SCHEMA,
   sheet_edge_flange: SHEET_EDGE_FLANGE_SCHEMA,
+  sheet_bend: SHEET_BEND_SCHEMA,
   sheet_metal_end: SHEET_METAL_END_SCHEMA,
 }
 

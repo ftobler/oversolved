@@ -251,10 +251,9 @@ export async function handleFlatMeshRequest(
 type FlatDxfEngine = typeof flatDxfLocally
 
 /**
- * Answer one flat DXF request from the solve the Worker still holds. An
- * ended-final body is recognized on this request before the writer runs; a
- * refusal is the ordinary error arm, so the dialog shows the recognizer's
- * sentence and keeps the document untouched.
+ * Answer one flat DXF request from the solve the Worker still holds. A tracked
+ * body's sheet is read directly; a refusal is the ordinary error arm, so the
+ * dialog shows the sentence and keeps the document untouched.
  */
 export async function handleFlatDxfRequest(
   req: FlatDxfRequest,

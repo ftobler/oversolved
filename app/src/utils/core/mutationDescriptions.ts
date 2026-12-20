@@ -278,6 +278,10 @@ export function describeMutation(m: Mutation): string {
       return `add edge flange edge ${m.edgeQuery}`
     case 'remove_sheet_edge_flange_edge':
       return `remove edge flange edge at index ${m.index}`
+    case 'add_sheet_bend':
+      return `add sheet bend ${m.label ?? m.featureId}`
+    case 'set_sheet_bend_field':
+      return `set sheet bend ${m.field} to ${m.value}`
     case 'set_sheet_view':
       return `set sheet view to ${m.view}`
     case 'add_sheet_metal_end':

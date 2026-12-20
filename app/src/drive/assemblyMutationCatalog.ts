@@ -179,7 +179,11 @@ const REF_NOTE =
   + '(Origin, Top, Front, Right are always available; Origin and Front face +Z, Top +Y, Right +X; a frame '
   + 'anchor\'s point is its part origin, local to that part), '
   + 'or the assembly frame {part: "__assembly", anchor: "AssemblyTop"} '
-  + '(AssemblyOrigin, AssemblyTop, AssemblyFront, AssemblyRight). The selector is an authoring aid and is never stored.'
+  + '(AssemblyOrigin, AssemblyTop, AssemblyFront, AssemblyRight). A sub-assembly instance accepts a composite '
+  + 'anchor {part: <sub handle>, anchor: <childHandle>/<anchorId>} (or its four frame anchors), or names one '
+  + 'leaf with leaf: "<childHandle>[/<grandchild>...]" plus query or selector; the leaf resolves on its own '
+  + 'part index and the stored anchor id is prefixed with the leaf path. A query or selector on a sub-assembly '
+  + 'without leaf is refused. The selector is an authoring aid and is never stored.'
 
 // How `flip` reads, for every row that takes it: the axes as `select` lists
 // them, not an idealised face normal, because a circle edge's axis carries the
@@ -237,13 +241,13 @@ const BAKE_NOTE =
 
 export const ASSEMBLY_MUTATION_CATALOG = {
   add_part: {
-    summary: 'Place a bound part document as an instance with an explicit handle.',
-    note: '`part` is a doc_id the run call bound; the feature id is derived as `inst_<handle>`. '
+    summary: 'Place a bound part or assembly document as an instance with an explicit handle.',
+    note: '`part` is a doc_id the run call bound, a part or a sub-assembly; the feature id is derived as `inst_<handle>`. '
       + 'The step result\'s `createdIds` names it. '
       + '`doc_rev` is recorded as 0: the headless binding has no revision. ' + POSITION_NOTE + ' ' + ROTATION_NOTE,
     fields: {
       handle: str('The instance handle, unique in this assembly and never "__assembly".'),
-      part: str('The bound part doc_id, for example rail_400.'),
+      part: str('The bound part or assembly doc_id, for example rail_400.'),
       position: optVec3(POSITION_NOTE),
       rotation: optVec3(ROTATION_NOTE),
       fixed: optBool(),
@@ -337,8 +341,8 @@ export const ASSEMBLY_MUTATION_CATALOG = {
       + 'rather than having its refs rewritten. '
       + 'Refusal asymmetry: this row checks `part` against the call\'s binding (`boundPartIds`); a shape-only '
       + 'validation with no binding skips that check, and the operation\'s own throw then surfaces headless '
-      + 'as `thrown`. The self/cycle refusal lives only in the operation layer, because an assembly id can '
-      + 'never be a bound parts entry.',
+      + 'as `thrown`. The self/cycle refusal lives only in the operation layer, which checks the binding graph '
+      + 'and the host assembly id.',
     fields: {
       handle: str('The instance to rebind.'),
       part: str('The bound part doc_id the instance should point at.'),
@@ -577,8 +581,11 @@ function refShapeProblem(value: unknown, label: string): string | null {
   if (form === 'anchor' && (typeof value.anchor !== 'string' || value.anchor === '')) {
     return `${label}.anchor must be a non-empty anchor id`
   }
+  if (value.leaf !== undefined && (typeof value.leaf !== 'string' || value.leaf === '')) {
+    return `${label}.leaf must be a non-empty leaf path`
+  }
   for (const key of Object.keys(value)) {
-    if (!['part', 'query', 'selector', 'anchor'].includes(key)) return `${label} has no field ${json(key)}`
+    if (!['part', 'query', 'selector', 'anchor', 'leaf'].includes(key)) return `${label} has no field ${json(key)}`
   }
   return null
 }

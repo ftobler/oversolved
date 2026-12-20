@@ -10,62 +10,36 @@
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
-import { SubShapeMap } from '../occ/subshapeIdentity'
 import {
   canonicalFaces,
   canonicalEdges,
 } from '../occ/partNames'
 import {
-  faceCentroid,
   faceNormal,
-  faceSurfaceFrame,
-  makeFaceFromWire,
-  makeLineEdge,
   makePrism,
-  makeWire,
 } from '../occ/primitives'
 import { mintFaceUuid, sheetFacePath } from '../constructionName'
-import { makeAxis } from '../occ/prismLineage'
 import type { ProducedNames } from '../features/partSplit'
 import type { TrackedSheet } from './sheetFeature'
 import type { SheetLengthRef } from '@/types/cad'
 import { constructionUuidToken, makeAncestryQuery } from '../query'
-
-type Vec3 = [number, number, number]
-
-const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-const scale = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s]
-const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-const cross = (a: Vec3, b: Vec3): Vec3 => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-]
-const length = (a: Vec3): number => Math.hypot(a[0], a[1], a[2])
-const unit = (a: Vec3): Vec3 => {
-  const l = length(a)
-  if (l < 1e-12) throw new Error('Edge flange: a direction collapsed to zero')
-  return scale(a, 1 / l)
-}
-const mid = (a: Vec3, b: Vec3): Vec3 => scale(add(a, b), 0.5)
-
-function rotateAroundAxis(p: Vec3, origin: Vec3, axis: Vec3, angle: number): Vec3 {
-  const r = sub(p, origin)
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
-  // Rodrigues' rotation about a unit axis.
-  return add(origin, add(
-    add(scale(r, c), scale(cross(axis, r), s)),
-    scale(axis, dot(axis, r) * (1 - c)),
-  ))
-}
-
-function rectangle(oc: OccModule, scope: DisposeScope, corners: readonly Vec3[]): OccShape {
-  const edges = corners.map((corner, i) => makeLineEdge(oc, scope, corner, corners[(i + 1) % corners.length]))
-  const wire = makeWire(oc, scope, edges, { requireClosed: true })
-  return makeFaceFromWire(oc, scope, wire)
-}
+import {
+  add,
+  sub,
+  scale,
+  dot,
+  cross,
+  length,
+  unit,
+  mid,
+  rotateAroundAxis,
+  rectangle,
+  revolveBendProfile,
+  bendTangentDirs,
+  nameSheetPiece,
+  type Vec3,
+} from './bendRevolve'
+import { outlineStartEnd } from './flangeOutline'
 
 function lineEnds(oc: OccModule, scope: DisposeScope, edge: OccShape): { start: Vec3; end: Vec3 } {
   const adaptor = scope.track(new oc.BRepAdaptor_Curve_2(edge))
@@ -148,8 +122,20 @@ export function flangeFlatLength(
 export interface FlangeEdgeSpec {
   edge: OccShape
   edgeUuid: string
+  // The naming key: the outline edge UUID for an edge pick, or
+  // `<sketchId>/<entityId>` for a flange built from a sketch line.
+  key: string
   role: 'outline_a' | 'outline_b'
   panel: number
+  // One-based position among the feature's picked edges, for refusal text.
+  ordinal: number
+  // The base span along the panel outline direction before offsets, in
+  // millimetres from its stable start. Absent means the whole picked edge.
+  // A sketch line narrows the span to the line's own endpoints.
+  span?: [number, number]
+  // The sketch line's display label for offset refusals; absent names an
+  // outline edge by its ordinal instead.
+  label?: string
 }
 
 export interface EdgeFlangeParams {
@@ -160,6 +146,8 @@ export interface EdgeFlangeParams {
   radius: number
   k: number
   thickness: number
+  startOffset: number
+  endOffset: number
 }
 
 export interface EdgeFlangePiece {
@@ -167,80 +155,12 @@ export interface EdgeFlangePiece {
   names: ProducedNames
   bendId: string
   edgeUuid: string
+  // The picked edge's start vertex under the outline rule, for the edit preview.
+  startMarker: Vec3
 }
 
-/** Name the faces of one bend zone or one flange. Geometry decides only
- *  *role*: a cylinder's radius says inner or outer, a plane's normal or radial
- *  distance says skin or side. The name strings themselves are symbolic, so
- *  the same feature re-derives the same UUIDs after a resize. */
-function namePiece(
-  oc: OccModule,
-  scope: DisposeScope,
-  shape: OccShape,
-  piece: 'bend' | 'flange',
-  spec: FlangeEdgeSpec,
-  params: EdgeFlangeParams,
-  featureId: string,
-  axisOrigin: Vec3,
-  axisDir: Vec3,
-  tangentStart: Vec3,
-  tangentEnd: Vec3,
-  edgeDir: Vec3,
-): ProducedNames {
-  const faceNames = new SubShapeMap<string>()
-  const faceAncestry: Record<string, string[]> = {}
-  const faceOwner: Record<string, string> = {}
-  const key = spec.edgeUuid
-  const up = params.direction === 'up'
-  const edgeMid = edgeMidpoint(oc, scope, spec.edge)
-  for (const face of canonicalFaces(oc, scope, shape)) {
-    const frame = faceSurfaceFrame(oc, scope, face)
-    let role: string | null = null
-    let suffix = ''
-    if (frame !== null && frame.radius !== undefined) {
-      // The delta's only cylinders are the bend skins.
-      const inner = Math.abs(frame.radius - params.radius) <= 1e-4
-      role = inner ? 'bend_inner' : 'bend_outer'
-    } else {
-      const normal = faceNormal(oc, scope, face)
-      const centroid = faceCentroid(oc, scope, face)
-      const radial = sub(centroid, axisOrigin)
-      const radialLen = length(sub(radial, scale(axisDir, dot(radial, axisDir))))
-      const nearInner = Math.abs(radialLen - params.radius) <= 1e-4
-      const nearOuter = Math.abs(radialLen - (params.radius + sheetThicknessOf(params))) <= 1e-4
-      if (Math.abs(dot(normal, edgeDir)) > 0.99) {
-        // The flange's two lateral faces.
-        role = 'flange_side'
-        suffix = `|${dot(sub(centroid, edgeMid), edgeDir) < 0 ? 'start' : 'end'}`
-      } else if (Math.abs(dot(normal, tangentEnd)) > 0.99) {
-        role = 'flange_side'
-        suffix = piece === 'flange' ? '|free' : '|bend_end'
-      } else if (Math.abs(dot(normal, tangentStart)) > 0.99) {
-        role = 'flange_side'
-        suffix = piece === 'flange' ? '|near' : '|bend_start'
-      } else if (nearInner || nearOuter) {
-        // A skin face: the near-axis skin is A when the bend goes up.
-        role = (nearInner === up) ? 'flange_a' : 'flange_b'
-      } else {
-        // A planar cap a weird angle left on the bend. Geometry still gives it
-        // a stable end name; it is a side face to the recognizer.
-        role = 'flange_side'
-        suffix = `|${piece}_cap`
-      }
-    }
-    const uuid = mintFaceUuid(sheetFacePath(featureId, role as never, `${key}${suffix}`))
-    faceNames.set(face, uuid)
-    faceAncestry[uuid] = []
-    faceOwner[uuid] = featureId
-  }
-  return { faceNames, faceAncestry, faceOwner, edgeNames: null, edgeAncestry: null }
-}
-
-/** `namePiece` needs the sheet thickness for the outer-skin radius test; the
- *  caller has it on the params-adjacent sheet, but the signature stays small by
- *  reading it back from the two radii the bend carries. */
-function sheetThicknessOf(params: EdgeFlangeParams): number {
-  return params.thickness
+function mm(value: number): string {
+  return String(Number(value.toFixed(4)))
 }
 
 /** Build one picked outline edge's bend zone and flange prism. Both are
@@ -259,9 +179,36 @@ export function buildFlangePiece(
   if (panel === undefined) throw new Error('Edge flange: the picked edge names no panel')
   const t = sheet.model.thickness
   const nA = unit(panel.normal)
-  const ends = lineEnds(oc, scope, spec.edge)
-  const edgeDir = unit(sub(ends.end, ends.start))
-  const edgeMid = mid(ends.start, ends.end)
+  const rawEnds = lineEnds(oc, scope, spec.edge)
+  const oriented = outlineStartEnd(panel, rawEnds.start, rawEnds.end)
+  if (oriented === null) {
+    throw new Error('Edge flange: the picked edge is not on its panel outline')
+  }
+  // The panel's own loop defines which end is the start, so a flipped OCC edge
+  // direction can never swap the offsets or the lateral face names.
+  const outlineDir = unit(sub(oriented.end, oriented.start))
+  const outlineLength = length(sub(oriented.end, oriented.start))
+  const [lo, hi] = spec.span ?? [0, outlineLength]
+  if (!(hi > lo)) throw new Error('Edge flange: the flange span has no length')
+  const fullLength = hi - lo
+  const baseStart = add(oriented.start, scale(outlineDir, lo))
+  const baseEnd = add(oriented.start, scale(outlineDir, hi))
+  if (!(params.startOffset >= 0) || !(params.endOffset >= 0)) {
+    throw new Error('Edge flange: offsets must be 0 or more')
+  }
+  if (params.startOffset + params.endOffset >= fullLength) {
+    const subject = spec.label ?? `edge ${spec.ordinal}`
+    const measure = spec.label === undefined ? 'edge' : 'line'
+    throw new Error(
+      `Edge flange: the offsets leave no flange on ${subject}: ` +
+        `${mm(fullLength)} mm ${measure}, ${mm(params.startOffset)} + ${mm(params.endOffset)} mm offsets`,
+    )
+  }
+  const trimDir = unit(sub(baseEnd, baseStart))
+  const trimmedStart = add(baseStart, scale(trimDir, params.startOffset))
+  const trimmedEnd = sub(baseEnd, scale(trimDir, params.endOffset))
+  const edgeDir = trimDir
+  const edgeMid = mid(trimmedStart, trimmedEnd)
   const dOut = outwardOfEdge(oc, scope, partShape, spec.edge, nA)
   const u = unit(cross(nA, dOut))
   const up = params.direction === 'up'
@@ -276,38 +223,35 @@ export function buildFlangePiece(
   const center = up
     ? add(edgeMid, scale(nA, axisOffset))
     : sub(edgeMid, scale(nA, axisOffset))
-  const aPoint = spec.role === 'outline_b' ? add(ends.start, scale(nA, t)) : ends.start
-  const bPoint = spec.role === 'outline_b' ? ends.start : sub(ends.start, scale(nA, t))
-  const aEnd = spec.role === 'outline_b' ? add(ends.end, scale(nA, t)) : ends.end
-  const bEnd = spec.role === 'outline_b' ? ends.end : sub(ends.end, scale(nA, t))
+  const aPoint = spec.role === 'outline_b' ? add(trimmedStart, scale(nA, t)) : trimmedStart
+  const bPoint = spec.role === 'outline_b' ? trimmedStart : sub(trimmedStart, scale(nA, t))
+  const aEnd = spec.role === 'outline_b' ? add(trimmedEnd, scale(nA, t)) : trimmedEnd
+  const bEnd = spec.role === 'outline_b' ? trimmedEnd : sub(trimmedEnd, scale(nA, t))
   // Orient the side rectangle so its face normal points outward (dOut). The
-  // profile's orientation decides which side of the face the revolve fills; an
-  // edge whose parametric direction happens to run the other way would
-  // otherwise sweep the bend into the panel instead of beyond it.
+  // profile's orientation decides which side of the face the revolve fills, so
+  // the order follows the stable edge direction (a0 -> b0 -> b1 -> a1 for an A
+  // normal and that direction); OCC's own edge parameter direction is never
+  // consulted, so a flipped parameter cannot sweep the bend into the panel.
   const side = [aPoint, aEnd, bEnd, bPoint]
   const sideFace = rectangle(oc, scope, side)
   const angleRad = (params.angleDeg * Math.PI) / 180
   if (!(angleRad > 0 && angleRad < Math.PI)) {
     throw new Error('Edge flange: angle must be between 0 and 180 degrees')
   }
-  const bendBuilder = scope.track(new oc.BRepPrimAPI_MakeRevol_1(
-    sideFace, makeAxis(oc, scope, center, axisDir), angleRad, true,
-  ))
-  if (!bendBuilder.IsDone()) throw new Error('Edge flange: the bend revolve did not complete')
-  const bend = bendBuilder.Shape()
+  const bend = revolveBendProfile(oc, scope, sideFace, center, axisDir, angleRad, 'Edge flange')
   const endCorners = side.map((corner) => rotateAroundAxis(corner, center, axisDir, angleRad))
-  const radial = sub(edgeMid, center)
-  const tangentStart = unit(cross(axisDir, sub(radial, scale(axisDir, dot(radial, axisDir)))))
-  const tangentEnd = unit(rotateAroundAxis(tangentStart, [0, 0, 0], axisDir, angleRad))
+  const { tangentStart, tangentEnd } = bendTangentDirs(center, axisDir, edgeMid, angleRad)
   const endFace = rectangle(oc, scope, endCorners)
   const lFlat = flangeFlatLength(params.length, params.lengthRef, params.angleDeg, params.radius, t)
   const flange = makePrism(oc, scope, endFace, tangentEnd, lFlat)
 
-  const bendNames = namePiece(
-    oc, scope, bend, 'bend', spec, params, featureId, center, axisDir, tangentStart, tangentEnd, edgeDir,
+  const bendNames = nameSheetPiece(
+    oc, scope, bend, 'bend', spec.key, edgeMid, params, featureId,
+    center, axisDir, tangentStart, tangentEnd, edgeDir,
   )
-  const flangeNames = namePiece(
-    oc, scope, flange, 'flange', spec, params, featureId, center, axisDir, tangentStart, tangentEnd, edgeDir,
+  const flangeNames = nameSheetPiece(
+    oc, scope, flange, 'flange', spec.key, edgeMid, params, featureId,
+    center, axisDir, tangentStart, tangentEnd, edgeDir,
   )
   const names: ProducedNames = {
     faceNames: bendNames.faceNames,
@@ -322,8 +266,9 @@ export function buildFlangePiece(
   return {
     shapes: [bend, flange],
     names,
-    bendId: mintFaceUuid(sheetFacePath(featureId, 'bend_inner', spec.edgeUuid)),
+    bendId: mintFaceUuid(sheetFacePath(featureId, 'bend_inner', spec.key)),
     edgeUuid: spec.edgeUuid,
+    startMarker: baseStart,
   }
 }
 

@@ -24,7 +24,9 @@ import {
   makeFaceFromWire,
   makeLineEdge,
   makeWire,
+  faceCentroid,
   faceNormal,
+  faceSurfaceType,
   edgeToGeom,
 } from '../occ/primitives'
 import { buildIncidence } from '../occ/incidence'
@@ -32,6 +34,7 @@ import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
 import { SubShapeMap, SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
+import { splitFacePath } from '../constructionName'
 import type { RecognizedSheetState } from './sheetState'
 import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
 
@@ -50,6 +53,11 @@ export interface FlatSolid {
   // construction named none (an internal side face a fuse removed, or a tangent
   // edge shared by two A skins).
   faceSource: string[]
+  // Parallel to `faceSource`: a symbolic role path for each face built from its
+  // piece and source curve, never a canonical index. It names a face whose
+  // source is empty or already carried by another split piece of the same
+  // folded face.
+  facePath: string[]
   // Canonical flat-edge index -> the folded edge UUID it stands for, '' when
   // its adjacent folded faces do not pair to a single folded edge (an imprint
   // edge, or an ambiguous pair).
@@ -62,6 +70,8 @@ interface PieceCurve {
   // The folded side face adjacent to this curve's source edge, or ''. A tangent
   // edge (both neighbours are skins) and a zone line carry no side face.
   sideUuid: string
+  // The stable symbolic role of the side face this curve extrudes.
+  sidePath: string
 }
 
 interface PieceLoop {
@@ -74,6 +84,8 @@ interface Piece {
   // Faces of this piece and the folded UUID each stands for. SubShapeMap is
   // keyed by topological identity, so the fuse history can read it.
   uuidOf: SubShapeMap<string>
+  // Faces of this piece and their symbolic role paths.
+  pathOf: SubShapeMap<string>
 }
 
 const TOL = 1e-6
@@ -162,7 +174,7 @@ function panelRegions(loops: readonly FlatLoop[], isFormLoop: (loop: FlatLoop) =
   usable.forEach((loop, i) => {
     if (depth[i] % 2 !== 0) return
     regionOf.set(i, regions.length)
-    regions.push([{ curves: loop.map((curve) => ({ curve, sideUuid: '' })), hole: false }])
+    regions.push([{ curves: loop.map((curve) => ({ curve, sideUuid: '', sidePath: '' })), hole: false }])
   })
   usable.forEach((loop, i) => {
     if (depth[i] % 2 === 0) return
@@ -178,7 +190,7 @@ function panelRegions(loops: readonly FlatLoop[], isFormLoop: (loop: FlatLoop) =
     }
     const region = regionOf.get(owner)
     if (region !== undefined) {
-      regions[region].push({ curves: loop.map((curve) => ({ curve, sideUuid: '' })), hole: true })
+      regions[region].push({ curves: loop.map((curve) => ({ curve, sideUuid: '', sidePath: '' })), hole: true })
     }
   })
   return regions
@@ -264,6 +276,39 @@ function sideFaceByEdge(
     if (uuidOfWall !== null) out.set(uuid, uuidOfWall)
   })
   return out
+}
+
+/** A stable symbolic key for one folded element: its construction UUID, else
+ *  the first UUID of its face set, never its position in the model. */
+function elementKey(primary: string | null, faces: readonly (string | null)[][]): string {
+  if (primary !== null && primary !== '') return primary
+  for (const list of faces) {
+    const found = list.find((uuid): uuid is string => uuid !== null && uuid !== '')
+    if (found !== undefined) return found
+  }
+  return 'unnamed'
+}
+
+/** The symbolic key of one flat curve for a face path: its folded source edge
+ *  when it has one, else a description of the curve's own geometry. */
+function curveKey(curve: FlatCurve): string {
+  if (curve.source_edge !== null) return `edge:${curve.source_edge}`
+  if (curve.kind === 'line') {
+    return `line:${curve.a[0]},${curve.a[1]}-${curve.b[0]},${curve.b[1]}`
+  }
+  if (curve.kind === 'arc') {
+    return `arc:${curve.centre[0]},${curve.centre[1]}:${curve.radius}:${curve.start_angle}-${curve.end_angle}`
+  }
+  const first = curve.poles[0]
+  const last = curve.poles[curve.poles.length - 1]
+  return `spline:${first?.[0]},${first?.[1]}-${last?.[0]},${last?.[1]}`
+}
+
+/** A panel region's stable path component: its outer loop's source edges. */
+function regionKey(region: readonly PieceLoop[]): string {
+  const outer = region.find((loop) => !loop.hole)
+  if (outer === undefined || outer.curves.length === 0) return 'region'
+  return outer.curves.map((entry) => curveKey(entry.curve)).join('+')
 }
 
 function facePairKey(a: string, b: string): string {
@@ -450,9 +495,12 @@ function wireOfLoop(
       edgeCurves.push(entry)
     }
   }
-  // The wire holds its own copies of the edges, so both ride the scope.
+  // The wire holds its own copies of the edges, so both ride the scope. Read
+  // the edges back off the wire: those are the shapes the prism face carries,
+  // and Generated has to be asked on the face's own edges.
   const wire = scope.track(makeWire(oc, scope, edges, { requireClosed: true }))
-  return { wire, edges, edgeCurves }
+  const wireEdges = canonicalEdges(oc, scope, wire)
+  return { wire, edges: wireEdges.length === edgeCurves.length ? wireEdges : edges, edgeCurves }
 }
 
 /**
@@ -731,13 +779,16 @@ function shapeMatchesCurve(actual: EdgeShape, expected: FlatCurveShape): boolean
   return (vecNear(a0, e0) && vecNear(a1, e1)) || (vecNear(a0, e1) && vecNear(a1, e0))
 }
 
-/** One extruded piece, with every face it made mapped to its folded UUID. */
+/** One extruded piece, with every face it made mapped to its folded UUID and
+ *  stable role path. */
 function buildPiece(
   oc: OccModule,
   scope: DisposeScope,
   loops: readonly PieceLoop[],
   topUuid: string,
   bottomUuid: string,
+  topPath: string,
+  bottomPath: string,
   thickness: number,
   normal: Vec3,
   xAxis: Vec3,
@@ -760,6 +811,7 @@ function buildPiece(
   const shape = scope.track(builder.Shape())
 
   const uuidOf = new SubShapeMap<string>()
+  const pathOf = new SubShapeMap<string>()
   // The prism copies the fixed face's edges, so Generated() must be asked
   // about the face's own edge copies, not the wire edges used to build it.
   // Match each face edge back to its curve by geometry, then name the side
@@ -783,8 +835,8 @@ function buildPiece(
       const entry = curveEntries.find(({ points: entryPoints }) =>
         entryPoints !== null && sameEdgePoints(points, entryPoints))
       if (entry === undefined) continue
-      const sideUuid = entry.curve.sideUuid
-      if (sideUuid === '') continue
+      const { sideUuid, sidePath } = entry.curve
+      if (sideUuid === '' && sidePath === '') continue
       let generated = drainList(scope, builder.Generated(faceEdge)) as OccShape[]
       if (generated.length === 0) {
         generated = drainList(scope, builder.Generated(entry.edge)) as OccShape[]
@@ -792,7 +844,9 @@ function buildPiece(
       for (const generatedShape of generated) {
         const exp = scope.track(new oc.TopExp_Explorer_2(generatedShape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
         for (; exp.More(); exp.Next()) {
-          uuidOf.set(scope.track(oc.TopoDS.Face_1(scope.track(exp.Current()))) as OccSubShape, sideUuid)
+          const side = scope.track(oc.TopoDS.Face_1(scope.track(exp.Current()))) as OccSubShape
+          if (sideUuid !== '') uuidOf.set(side, sideUuid)
+          if (sidePath !== '') pathOf.set(side, sidePath)
         }
       }
     }
@@ -802,9 +856,15 @@ function buildPiece(
   sideOfEdge()
 
   const caps = capFaces(oc, scope, builder, shape, normal)
-  if (caps.top !== null && topUuid !== '') uuidOf.set(caps.top as OccSubShape, topUuid)
-  if (caps.bottom !== null && bottomUuid !== '') uuidOf.set(caps.bottom as OccSubShape, bottomUuid)
-  return { shape, uuidOf }
+  if (caps.top !== null) {
+    if (topUuid !== '') uuidOf.set(caps.top as OccSubShape, topUuid)
+    if (topPath !== '') pathOf.set(caps.top as OccSubShape, topPath)
+  }
+  if (caps.bottom !== null) {
+    if (bottomUuid !== '') uuidOf.set(caps.bottom as OccSubShape, bottomUuid)
+    if (bottomPath !== '') pathOf.set(caps.bottom as OccSubShape, bottomPath)
+  }
+  return { shape, uuidOf, pathOf }
 }
 
 /** The UUID each result face stands for, composed through the fuse history. */
@@ -812,13 +872,16 @@ function fusePieces(
   oc: OccModule,
   scope: DisposeScope,
   pieces: readonly Piece[],
-): { shape: OccShape; faceSource: string[] } {
+): { shape: OccShape; faceSource: string[]; facePath: string[] } {
   if (pieces.length === 0) throw new Error('flat view: the model has no pieces')
   const target = pieces[0]
   if (pieces.length === 1) {
-    const faceSource = canonicalFaces(oc, scope, target.shape)
-      .map((face) => target.uuidOf.get(face as OccSubShape) ?? '')
-    return { shape: target.shape, faceSource }
+    const faces = canonicalFaces(oc, scope, target.shape)
+    return {
+      shape: target.shape,
+      faceSource: faces.map((face) => target.uuidOf.get(face as OccSubShape) ?? ''),
+      facePath: faces.map((face) => target.pathOf.get(face as OccSubShape) ?? ''),
+    }
   }
   const { shape: fusedShape, faceOrigin } = booleanWithHistoryMany(
     oc, scope, target.shape, pieces.slice(1).map((piece) => piece.shape), 'fuse',
@@ -826,16 +889,25 @@ function fusePieces(
   // The fuse result is handed back untracked; the caller's scope owns it now.
   const shape = scope.track(fusedShape)
   const uuidOfInput = new SubShapeMap<string>()
+  const pathOfInput = new SubShapeMap<string>()
   for (const piece of pieces) {
     for (const [source, uuid] of piece.uuidOf.entries()) uuidOfInput.set(source, uuid)
+    for (const [source, path] of piece.pathOf.entries()) pathOfInput.set(source, path)
   }
   const uuidOfOutput = new SubShapeMap<string>()
+  const pathOfOutput = new SubShapeMap<string>()
   for (const origin of faceOrigin) {
     const uuid = uuidOfInput.get(origin.source as OccSubShape)
     if (uuid !== undefined) uuidOfOutput.set(origin.output as OccSubShape, uuid)
+    const path = pathOfInput.get(origin.source as OccSubShape)
+    if (path !== undefined) pathOfOutput.set(origin.output as OccSubShape, path)
   }
-  const faceSource = canonicalFaces(oc, scope, shape).map((face) => uuidOfOutput.get(face as OccSubShape) ?? '')
-  return { shape, faceSource }
+  const faces = canonicalFaces(oc, scope, shape)
+  return {
+    shape,
+    faceSource: faces.map((face) => uuidOfOutput.get(face as OccSubShape) ?? ''),
+    facePath: faces.map((face) => pathOfOutput.get(face as OccSubShape) ?? ''),
+  }
 }
 
 /** Imprint each form's footprint on the top face, marked rather than cut. The
@@ -846,44 +918,90 @@ function imprintForms(
   scope: DisposeScope,
   shape: OccShape,
   faceSource: string[],
+  facePath: string[],
   sheet: RecognizedSheetState,
   toWorld: ToWorld,
   normal: Vec3,
   xAxis: Vec3,
-): { shape: OccShape; faceSource: string[] } {
+): { shape: OccShape; faceSource: string[]; facePath: string[] } {
   const forms = sheet.flat.forms
-  if (forms.length === 0) return { shape, faceSource }
+  if (forms.length === 0) return { shape, faceSource, facePath }
   const tools: OccShape[] = []
   for (const form of forms) {
     // A form the recognizer grouped but could not bound has no footprint to
     // imprint; the marker still draws its centre alone.
     if (form.footprint.length === 0) continue
-    const loop: PieceCurve[] = form.footprint.map((curve) => ({ curve, sideUuid: '' }))
+    const loop: PieceCurve[] = form.footprint.map((curve) => ({ curve, sideUuid: '', sidePath: '' }))
     tools.push(wireOfLoop(oc, scope, loop, toWorld, normal, xAxis).wire)
   }
-  if (tools.length === 0) return { shape, faceSource }
+  if (tools.length === 0) return { shape, faceSource, facePath }
   const uuidBySource = new SubShapeMap<string>()
+  const pathBySource = new SubShapeMap<string>()
   canonicalFaces(oc, scope, shape).forEach((face, index) => {
     if (faceSource[index] !== '') uuidBySource.set(face as OccSubShape, faceSource[index])
+    if (facePath[index] !== '') pathBySource.set(face as OccSubShape, facePath[index])
   })
   const split = splitWithHistory(oc, scope, shape, tools)
   const out: string[] = []
-  const byOutput = new SubShapeMap<string>()
+  const outPath: string[] = []
+  const uuidByOutput = new SubShapeMap<string>()
+  const pathByOutput = new SubShapeMap<string>()
   for (const origin of split.faceOrigin) {
     const uuid = uuidBySource.get(origin.source as OccSubShape)
-    if (uuid !== undefined) byOutput.set(origin.output as OccSubShape, uuid)
+    if (uuid !== undefined) uuidByOutput.set(origin.output as OccSubShape, uuid)
+    const path = pathBySource.get(origin.source as OccSubShape)
+    if (path !== undefined) pathByOutput.set(origin.output as OccSubShape, path)
   }
   for (const face of canonicalFaces(oc, scope, split.shape)) {
-    out.push(byOutput.get(face as OccSubShape) ?? '')
+    out.push(uuidByOutput.get(face as OccSubShape) ?? '')
+    outPath.push(pathByOutput.get(face as OccSubShape) ?? '')
   }
   // The splitter hands its result back untracked; it rides the caller's scope.
-  return { shape: scope.track(split.shape), faceSource: out }
+  return { shape: scope.track(split.shape), faceSource: out, facePath: outPath }
+}
+
+/** Make every face's role path unique. A fuse or form-split can hand one
+ *  source path to several result faces, and an unnamed element can repeat its
+ *  fallback; the split siblings are ordered by their centroids in world space
+ *  (stable for a rebuild of the same shape) and the later ones get
+ *  `splitFacePath` children. No canonical face index enters a path. */
+function uniqueFacePaths(
+  oc: OccModule,
+  scope: DisposeScope,
+  shape: OccShape,
+  facePath: readonly string[],
+): string[] {
+  const faces = canonicalFaces(oc, scope, shape)
+  const paths = faces.map((_face, index) => facePath[index] ?? '')
+  const groups = new Map<string, number[]>()
+  paths.forEach((path, index) => {
+    const group = groups.get(path)
+    if (group === undefined) groups.set(path, [index])
+    else group.push(index)
+  })
+  const out = [...paths]
+  for (const [path, indices] of groups) {
+    if (path !== '' && indices.length === 1) continue
+    const ordered = [...indices].sort((a, b) => {
+      const ca = faceCentroid(oc, scope, faces[a])
+      const cb = faceCentroid(oc, scope, faces[b])
+      for (let axis = 0; axis < 3; axis++) {
+        if (ca[axis] !== cb[axis]) return ca[axis] - cb[axis]
+      }
+      return 0
+    })
+    ordered.forEach((index, rank) => {
+      const base = path !== '' ? path : `flat|${faceSurfaceType(oc, scope, faces[index])}`
+      out[index] = rank === 0 ? base : splitFacePath(base, rank - 1)
+    })
+  }
+  return out
 }
 
 /**
  * Build the flat solid for one tracked body. Throws with a user-facing sentence
- * when the sheet cannot supply a flat (the ended-final case and an unnamed
- * model); the worker turns that into the request's refusal.
+ * when the sheet cannot supply a flat (an unnamed model); the worker turns that
+ * into the request's refusal.
  */
 export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSolidInput): FlatSolid {
   const { sheet, foldedShape } = input
@@ -910,13 +1028,20 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
   model.panels.forEach((panel, panelIndex) => {
     const regions = panelRegions(panel.loops, isFormLoop)
     const skinsOfPanel = skins.panel[panelIndex] ?? { a: '', b: '' }
+    const panelKey = elementKey(panel.id, [panel.a_faces, panel.b_faces])
     for (const region of regions) {
+      const pieceKey = `panel|${panelKey}|region|${regionKey(region)}`
       const loops = region.map((loop) => ({
         hole: loop.hole,
-        curves: loop.curves.map((entry) => ({ curve: entry.curve, sideUuid: sideFor(entry.curve) })),
+        curves: loop.curves.map((entry) => ({
+          curve: entry.curve,
+          sideUuid: sideFor(entry.curve),
+          sidePath: `${pieceKey}|side|${curveKey(entry.curve)}`,
+        })),
       }))
       const piece = buildPiece(
         oc, scope, loops, skinsOfPanel.a, skinsOfPanel.b,
+        `${pieceKey}|a`, `${pieceKey}|b`,
         model.thickness, normal, xAxis, toWorld,
       )
       if (piece !== null) pieces.push(piece)
@@ -925,30 +1050,36 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
 
   model.bends.forEach((bend, bendIndex) => {
     const [near, far] = bend.zone
+    const bendKey = `bend|${elementKey(bend.id, [bend.inner_faces, bend.outer_faces])}`
+    const runCurve = (curve: FlatCurve, tag: string): PieceCurve => ({
+      curve,
+      sideUuid: sideFor(curve),
+      sidePath: `${bendKey}|side|${curve.source_edge !== null ? curveKey(curve) : tag}`,
+    })
+    const zoneCurve = (a: Vec2, b: Vec2): FlatCurve => ({ kind: 'line', a, b, source_edge: null })
     const runs: PieceCurve[][] = []
     const runA = outerRun(flat.outer, near.a, far.a)
     const runB = outerRun(flat.outer, near.b, far.b)
     if (runA !== null && runB !== null) {
-      runs.push(runA.map((curve) => ({ curve, sideUuid: sideFor(curve) })))
-      runs.push(runB.map((curve) => ({ curve, sideUuid: sideFor(curve) })))
+      runs.push(runA.map((curve) => runCurve(curve, `run|a|${curve.kind}`)))
+      runs.push(runB.map((curve) => runCurve(curve, `run|b|${curve.kind}`)))
     }
-    const zoneCurve = (a: Vec2, b: Vec2): FlatCurve => ({ kind: 'line', a, b, source_edge: null })
     const loop: PieceCurve[] = []
     if (runA !== null && runB !== null) {
       // near.a -> near.b, the far side's outline, far.b -> far.a, the near
       // side's outline, closing at near.a.
-      loop.push({ curve: zoneCurve(near.a, near.b), sideUuid: '' })
+      loop.push({ curve: zoneCurve(near.a, near.b), sideUuid: '', sidePath: `${bendKey}|side|zone|near` })
       loop.push(...runs[1])
-      loop.push({ curve: zoneCurve(far.b, far.a), sideUuid: '' })
+      loop.push({ curve: zoneCurve(far.b, far.a), sideUuid: '', sidePath: `${bendKey}|side|zone|far` })
       loop.push(...runs[0])
     } else {
       // A zone line whose ends are not on the flat outline (a tangent chain's
       // inner line, or a model the legacy pass could not chain): the strip is
       // still the quad between the two zone lines.
-      loop.push({ curve: zoneCurve(near.a, near.b), sideUuid: '' })
-      loop.push({ curve: zoneCurve(near.b, far.b), sideUuid: '' })
-      loop.push({ curve: zoneCurve(far.b, far.a), sideUuid: '' })
-      loop.push({ curve: zoneCurve(far.a, near.a), sideUuid: '' })
+      loop.push({ curve: zoneCurve(near.a, near.b), sideUuid: '', sidePath: `${bendKey}|side|zone|near` })
+      loop.push({ curve: zoneCurve(near.b, far.b), sideUuid: '', sidePath: `${bendKey}|side|quad|b` })
+      loop.push({ curve: zoneCurve(far.b, far.a), sideUuid: '', sidePath: `${bendKey}|side|zone|far` })
+      loop.push({ curve: zoneCurve(far.a, near.a), sideUuid: '', sidePath: `${bendKey}|side|quad|a` })
     }
     // Holes the bend strip carries (a hole in the bend) are the flat holes
     // whose first point falls inside the strip; the panel loops never hold them.
@@ -959,7 +1090,11 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
       if (!pointInPolygon(probe, strip)) continue
       holes.push({
         hole: true,
-        curves: hole.map((curve) => ({ curve, sideUuid: sideFor(curve) })),
+        curves: hole.map((curve) => ({
+          curve,
+          sideUuid: sideFor(curve),
+          sidePath: `${bendKey}|side|hole|${curveKey(curve)}`,
+        })),
       })
     }
     const skinsOfBend = skins.bend[bendIndex] ?? { a: '', b: '' }
@@ -967,6 +1102,7 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
       oc, scope,
       [{ hole: false, curves: loop }, ...holes],
       skinsOfBend.a, skinsOfBend.b,
+      `${bendKey}|a`, `${bendKey}|b`,
       model.thickness, normal, xAxis, toWorld,
     )
     if (piece !== null) pieces.push(piece)
@@ -974,12 +1110,16 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
 
   const fused = fusePieces(oc, scope, pieces)
   const imprinted = imprintForms(
-    oc, scope, fused.shape, fused.faceSource, sheet, toWorld, normal, xAxis,
+    oc, scope, fused.shape, fused.faceSource, fused.facePath, sheet, toWorld, normal, xAxis,
   )
   const edgeSource = flatEdgeSources(
     oc, scope, sheet, foldedShape, imprinted.shape, imprinted.faceSource,
   )
   // The top face count is panels plus bends only before the form imprints; the
   // test that pins it uses a form-free fixture.
-  return { ...imprinted, edgeSource }
+  return {
+    ...imprinted,
+    edgeSource,
+    facePath: uniqueFacePaths(oc, scope, imprinted.shape, imprinted.facePath),
+  }
 }

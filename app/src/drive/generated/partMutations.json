@@ -3466,7 +3466,7 @@
     },
     {
       "type": "add_sheet_edge_flange",
-      "description": "Add an edge flange to a tracked sheet: outline edges, length, angle and direction.",
+      "description": "Add an edge flange to a tracked sheet: outline edges or sketch lines\nlying on them, length, angle and direction.",
       "schema": {
         "type": "object",
         "properties": {
@@ -3495,6 +3495,12 @@
             "$ref": "#/$defs/Given"
           },
           "radius": {
+            "$ref": "#/$defs/Given"
+          },
+          "start_offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "end_offset": {
             "$ref": "#/$defs/Given"
           }
         },
@@ -3593,6 +3599,86 @@
         "type": "remove_sheet_edge_flange_edge",
         "featureId": "sef1",
         "index": 0
+      }
+    },
+    {
+      "type": "add_sheet_bend",
+      "description": "Bend a tracked sheet panel along a straight sketch line crossing it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "line": {
+            "$ref": "#/$defs/Given"
+          },
+          "angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "radius": {
+            "$ref": "#/$defs/Given"
+          },
+          "fixed_side": {
+            "$ref": "#/$defs/Given"
+          },
+          "line_position": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_sheet_bend",
+        "featureId": "sbd2",
+        "label": "Bend",
+        "line": "@sk1/bottom",
+        "angle": 90,
+        "direction": "up",
+        "fixed_side": "left",
+        "line_position": "middle"
+      }
+    },
+    {
+      "type": "set_sheet_bend_field",
+      "description": "Set one bend field, e.g. angle, direction, radius or fixed_side.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_sheet_bend_field",
+        "featureId": "sbd1",
+        "field": "angle",
+        "value": 45
       }
     },
     {
@@ -3696,7 +3782,7 @@
     },
     {
       "type": "add_sheet_metal_end",
-      "description": "End a tracked sheet, frozen at End or recognized on the final body.",
+      "description": "End a tracked sheet, keeping a bent or flat B-rep as an ordinary part.",
       "schema": {
         "type": "object",
         "properties": {
@@ -3712,7 +3798,7 @@
           "start": {
             "$ref": "#/$defs/Given"
           },
-          "flat": {
+          "result": {
             "$ref": "#/$defs/Given"
           }
         },
@@ -3730,7 +3816,7 @@
     },
     {
       "type": "set_sheet_metal_end_field",
-      "description": "Set one End field, e.g. flat.",
+      "description": "Set one End field, e.g. result.",
       "schema": {
         "type": "object",
         "properties": {
@@ -3754,8 +3840,8 @@
       "example": {
         "type": "set_sheet_metal_end_field",
         "featureId": "sme1",
-        "field": "flat",
-        "value": "final"
+        "field": "result",
+        "value": "flat"
       }
     },
     {

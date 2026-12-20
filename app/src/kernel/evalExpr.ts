@@ -16,9 +16,9 @@ import type { FunctionNode, MathNode, SymbolNode } from 'mathjs'
 import type {
   BooleanFeatureDef, ChamferFeatureDef, CircularPatternDef, CurvePatternDef,
   DerivePartDef, ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
-  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetEdgeFlangeFeatureDef,
-  SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
-  TransformFeatureDef, MoveFaceFeatureDef,
+  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetBendFeatureDef,
+  SheetEdgeFlangeFeatureDef, SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef,
+  WrapFeatureDef, TransformFeatureDef, MoveFaceFeatureDef,
 } from '@/types/cad'
 
 const math = create(all, {})
@@ -69,6 +69,7 @@ interface ExprPayloads {
   helix: HelixFeatureDef
   import_step: ImportStepFeature
   boolean: BooleanFeatureDef
+  sheet_bend: SheetBendFeatureDef
   sheet_metal_start: SheetMetalStartFeatureDef
   sheet_edge_flange: SheetEdgeFlangeFeatureDef
   variable: VariableFeatureDef
@@ -111,8 +112,9 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath
   helix: ['radius', 'pitch', 'turns', 'height', 'helix_angle', 'offset', 'start_angle'],
   import_step: ['scale'],
   boolean: ['clearance'],
+  sheet_bend: ['angle', 'radius'],
   sheet_metal_start: ['thickness', 'k_factor', 'default_radius', 'rips.gap'],
-  sheet_edge_flange: ['length', 'angle', 'radius'],
+  sheet_edge_flange: ['length', 'angle', 'radius', 'start_offset', 'end_offset'],
   variable: ['expression'],
 }
 

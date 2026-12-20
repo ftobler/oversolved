@@ -162,6 +162,10 @@ export interface PartMesh {
   // A rigid sub-assembly's leaf path inside the composite (`child` or
   // `child/grandchild`). Absent for an ordinary part bundle.
   leafPath?: string
+  // The composite body's body index in its own leaf part build, the index the
+  // worker's measure rebuild uses. Absent for a direct part (its bundle body
+  // order already is the part's own), and innermost for a nested composite.
+  leafBody?: number
   // The body's display colour (`#rrggbb`): its part document's part_style
   // colour, else the colour its STEP file gave it. Absent leaves the assembly
   // default; the selection colour always wins over it.
@@ -169,9 +173,7 @@ export interface PartMesh {
   // The body's procedural surface finish from its part document's part_style.
   // Absent is smooth; a bundle cached before schema 10 reads no finish.
   finish?: PartFinish
-  // A tracked or ended-frozen body's flat pattern (phase 5). An ended-final
-  // body has no flat at build time and carries none; the assembly flatten asks
-  // the OCC worker for one explicitly.
+  // A tracked body's flat pattern (phase 5). An ended body carries no sheet.
   sheet?: BundleSheet
   // The body's tapped bore faces (cosmetic thread shading). Absent when the body
   // has none, and for a bundle cached before schema 9.
@@ -716,12 +718,11 @@ function bundleThreadFaces(part: PartResult, sites: ThreadSiteIndex | null): Bun
   return out
 }
 
-/** The flat a sheet body contributes: only a tracked or frozen body has one at
- *  build time. The arrays and curves are copied so the bundle owns them: it is
- *  transferred to the anchor worker. */
+/** The flat a sheet body contributes: a tracked body has one; an ended body
+ *  carries none. The arrays and curves are copied so the bundle owns them: it
+ *  is transferred to the anchor worker. */
 function bundleSheetOf(sheet: SheetResult | undefined): BundleSheet | undefined {
-  if (sheet === undefined || sheet.status === 'ended_final') return undefined
-  if (sheet.model === null || sheet.flat === null) return undefined
+  if (sheet === undefined) return undefined
   return {
     flat: sheet.flat,
     bend_table: sheet.flat.bend_table.map((row) => ({ ...row })),

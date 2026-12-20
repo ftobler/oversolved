@@ -29,8 +29,9 @@ import type {
   PlaneDef,
   RevolveDirection,
   RevolveFeatureDef,
+  SheetBendFeatureDef,
   SheetEdgeFlangeFeatureDef,
-  SheetMetalEndFlat,
+  SheetMetalEndResult,
   SheetMetalStartFeatureDef,
   SheetView,
   ShellDirection,
@@ -136,12 +137,16 @@ export type {
   RevolveDirection,
   RevolveFeature,
   RevolveFeatureDef,
+  SheetBendFeature,
+  SheetBendFeatureDef,
+  SheetBendFixedSide,
+  SheetBendLinePosition,
   SheetEdgeFlangeFeature,
   SheetEdgeFlangeFeatureDef,
   SheetLengthRef,
   SheetMetalEndFeature,
   SheetMetalEndFeatureDef,
-  SheetMetalEndFlat,
+  SheetMetalEndResult,
   SheetMetalRipDef,
   SheetMetalStartFeature,
   SheetMetalStartFeatureDef,
@@ -393,6 +398,10 @@ export interface PartResult {
   // solved body this is (`child` or `child/grandchild`). Absent for a direct
   // part instance. The tree's view-only eye and leaf highlight key on it.
   leaf_path?: string
+  // Assembly only: the body's index in its leaf part's own body order (the
+  // worker measure rebuild's partIndex), carried beside leaf_path; innermost
+  // for a nested composite.
+  leaf_body?: number
   // The body colour a STEP import read from its file (`#rrggbb`, sRGB). The
   // write-back seeds a NEW part_style entry with it instead of the palette;
   // an existing entry is never changed (utils/core/partStyle.ts).
@@ -529,6 +538,9 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // A hole's cosmetic thread: metadata plus the tapped bores.
   thread?: ThreadDisplayData
+  // An edge flange's picked-edge start vertices under the panel outline rule,
+  // drawn by the editor preview and dropped when the editor closes.
+  edge_starts?: [number, number, number][]
 }
 
 // ─── UI / Rendering Types ───
@@ -961,6 +973,9 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // A hole's cosmetic thread: metadata plus the tapped bores.
   thread?: ThreadDisplayData
+  // An edge flange's picked-edge start vertices under the panel outline rule,
+  // drawn by the editor preview and dropped when the editor closes.
+  edge_starts?: [number, number, number][]
 }
 
 export type EntityStatus = Record<string, ConstraintStatus>
@@ -1259,9 +1274,9 @@ export type Mutation =
       fixed_face?: PickInput
     } & Omit<Partial<SheetMetalStartFeatureDef>, 'fixed_face'> & FeatureInsertion)
   | { type: 'set_sheet_metal_start_field'; featureId: string; field: string; value: unknown }
-  // End sheet metal: the start it ends and whether the flat freezes at End or
-  // is re-recognized on the final body when requested.
-  | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; flat?: SheetMetalEndFlat } & FeatureInsertion)
+  // End sheet metal: the start it ends and the B-rep the part continues with
+  // (bent keeps the folded body; flat installs the flat solid).
+  | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; result?: SheetMetalEndResult } & FeatureInsertion)
   | { type: 'set_sheet_metal_end_field'; featureId: string; field: string; value: unknown }
   // Edge flange: the picked outline edges carry selector aids too; the rest is
   // the flange spec. A later length or angle edit goes through the nested
@@ -1273,6 +1288,13 @@ export type Mutation =
   | { type: 'set_sheet_edge_flange_field'; featureId: string; field: string; value: unknown }
   | { type: 'add_sheet_edge_flange_edge'; featureId: string; edgeQuery: string | SelectorRef }
   | { type: 'remove_sheet_edge_flange_edge'; featureId: string; index: number }
+  // Sheet bend: one straight sketch line across a panel, bent by a deflection
+  // angle with the chosen side fixed.
+  | ({
+      type: 'add_sheet_bend'; featureId: string; label?: string
+      line?: PickInput
+    } & Omit<Partial<SheetBendFeatureDef>, 'line'> & FeatureInsertion)
+  | { type: 'set_sheet_bend_field'; featureId: string; field: string; value: unknown }
   // The view toggle is a top-level document field (never the kernel's), so it
   // has its own mutation rather than the nested setter.
   | { type: 'set_sheet_view'; featureId: string; view: SheetView }

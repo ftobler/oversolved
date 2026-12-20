@@ -85,8 +85,8 @@ export interface ExportDialogProps {
   documentUnit?: LengthUnit
   /**
    * The sheet bodies a "Flat pattern (DXF)" can name. Empty/absent hides the
-   * format; one body needs no picker and several do. A body still tracked or
-   * ended (frozen or final) is listed; an untracked body has no flat.
+   * format; one body needs no picker and several do. A tracked sheet is
+   * listed; an ended or untracked body has no flat.
    */
   sheetParts?: readonly ExportSheetPart[]
   // A drawing's sheets, in document order. The SVG and DXF tabs offer the
@@ -104,7 +104,6 @@ export interface ExportSheetOption {
 export interface ExportSheetPart {
   id: string
   name: string
-  status: 'tracked' | 'ended_frozen' | 'ended_final'
 }
 
 const ALL_FORMATS: readonly ExportFormat[] = ['step', 'stl', 'yaml']
@@ -437,8 +436,7 @@ export default function ExportDialog({
             )}
             <p className="export-dialog-hint">
               A DXF of the flat pattern on OUTLINE, HOLES, BEND_UP, BEND_DOWN, BEND_CENTRE,
-              FORMS and RIPS layers. An End set to final is recognized on the finished body
-              when this file is written.
+              FORMS and RIPS layers.
             </p>
           </div>
         ) : isDrawing ? (

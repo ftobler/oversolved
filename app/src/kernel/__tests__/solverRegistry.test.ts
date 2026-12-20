@@ -32,6 +32,7 @@ describe('PORTED_FEATURE_KINDS', () => {
       'move_face', 'delete_face',
       'sheet_metal_start',
       'sheet_edge_flange',
+      'sheet_bend',
       'sheet_metal_end',
     ]
     expect(PORTED_FEATURE_KINDS.size).toBe(expected.length)

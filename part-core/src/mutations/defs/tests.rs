@@ -699,6 +699,37 @@ fn a_split_stores_both_by_default_and_keeps_an_explicit_side() {
 }
 
 #[test]
+fn an_edge_flange_stores_and_clears_offsets() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({
+            "type": "add_sheet_edge_flange", "featureId": "fl1", "edges": ["?e1"],
+            "length": 10, "start_offset": 2, "end_offset": "3+1",
+        }),
+    );
+    let flange = &last(&doc)["sheet_edge_flange"];
+    assert_eq!(flange["start_offset"], json!(2));
+    assert_eq!(flange["end_offset"], json!("3+1"));
+    run(
+        &mut doc,
+        json!({
+            "type": "set_sheet_edge_flange_field", "featureId": "fl1",
+            "field": "start_offset", "value": null,
+        }),
+    );
+    assert_eq!(last(&doc)["sheet_edge_flange"].get("start_offset"), None);
+    run(
+        &mut doc,
+        json!({
+            "type": "set_sheet_edge_flange_field", "featureId": "fl1",
+            "field": "end_offset", "value": 4.5,
+        }),
+    );
+    assert_eq!(last(&doc)["sheet_edge_flange"]["end_offset"], json!(4.5));
+}
+
+#[test]
 fn the_sheet_view_writes_beside_the_params() {
     let mut doc = base();
     run(
@@ -715,6 +746,35 @@ fn the_sheet_view_writes_beside_the_params() {
         json!({ "type": "set_sheet_view", "featureId": "m1", "view": "sideways" }),
     );
     assert_eq!(last(&doc)["sheet_view"], json!("flat"));
+}
+
+#[test]
+fn a_sheet_bend_add_stores_defaults_and_a_setter_clears_the_radius() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_sheet_bend", "featureId": "sb1", "line": "@sk1/line1" }),
+    );
+    assert_eq!(
+        last(&doc),
+        &json!({
+            "id": "sb1", "kind": "sheet_bend", "label": "Sheet bend",
+            "sheet_bend": {
+                "line": "@sk1/line1", "angle": 90, "direction": "up",
+                "fixed_side": "left", "line_position": "middle"
+            }
+        })
+    );
+    run(
+        &mut doc,
+        json!({ "type": "set_sheet_bend_field", "featureId": "sb1", "field": "radius", "value": 2 }),
+    );
+    assert_eq!(last(&doc)["sheet_bend"]["radius"], json!(2));
+    run(
+        &mut doc,
+        json!({ "type": "set_sheet_bend_field", "featureId": "sb1", "field": "radius", "value": null }),
+    );
+    assert_eq!(last(&doc)["sheet_bend"].get("radius"), None);
 }
 
 #[test]

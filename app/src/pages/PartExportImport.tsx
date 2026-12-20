@@ -73,13 +73,12 @@ const PartExportImport = forwardRef<PartExportImportHandle, PartExportImportProp
         setExportSelectedIds(partId ? [partId] : selectedPartIds(useSketchEditorStore.getState().normalSelection, parts))
         setExportDefaultScope(partId ? 'selected' : 'all')
         setExportDefaultName(name)
-        // The sheets map is the solve's live sheet bodies; a body carries its
-        // status, so an ended one is still exportable.
+        // The sheets map is the solve's tracked sheet bodies; an ended body has
+        // no sheet and is not a flat export target.
         setExportSheetParts(
-          Object.entries(usePartEditorStore.getState().sheets).map(([id, sheet]) => ({
+          Object.entries(usePartEditorStore.getState().sheets).map(([id]) => ({
             id,
             name: partDisplayName(id, labels, Object.keys(solveParts)),
-            status: sheet.status,
           })),
         )
         setExportDialogOpen(true)

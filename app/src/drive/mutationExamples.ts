@@ -367,9 +367,9 @@ const SHEET_EDGE_FLANGE_STEPS: ScriptStep[] = [
   },
 ]
 
-// End freezes the sheet at that point: a later add builds because tracking is
-// gone, and the flat the End kept stays readable.
-const SHEET_METAL_END_FROZEN_STEPS: ScriptStep[] = [
+// End leaves sheet mode with a plain B-rep: bent keeps the folded body, while
+// flat installs the flat body as the part's real shape.
+const SHEET_METAL_END_BENT_STEPS: ScriptStep[] = [
   ...BOX_STEPS,
   {
     mutation: {
@@ -378,14 +378,14 @@ const SHEET_METAL_END_FROZEN_STEPS: ScriptStep[] = [
   },
   {
     mutation: {
-      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'frozen',
+      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', result: 'bent',
     },
   },
 ]
 
-// End final drops the model and flat; a later cut still builds, and the flat is
-// recognized from the finished body when a flat is requested.
-const SHEET_METAL_END_FINAL_STEPS: ScriptStep[] = [
+// End flat hands the part the flat solid; a later cut is an ordinary feature
+// on that B-rep and no sheet remains.
+const SHEET_METAL_END_FLAT_STEPS: ScriptStep[] = [
   ...BOX_STEPS,
   {
     mutation: {
@@ -394,7 +394,7 @@ const SHEET_METAL_END_FINAL_STEPS: ScriptStep[] = [
   },
   {
     mutation: {
-      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'final',
+      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', result: 'flat',
     },
   },
   { mutation: { type: 'add_sketch', featureId: 'skend', label: 'Corner cut', plane: '@builtin_plane_top' } },
@@ -408,6 +408,48 @@ const SHEET_METAL_END_FINAL_STEPS: ScriptStep[] = [
     mutation: {
       type: 'add_extrude', featureId: 'exend', label: 'Corner cut',
       sketchQuery: '$skend', distance: 20, direction: 'normal', operation: 'cut',
+    },
+  },
+]
+
+// A 60 x 20 x 1 plate with a straight sketch line across it at x = 30, then a
+// 90 degree sheet bend along that line. The line lies on the plate's B skin
+// plane (the front plane the plate was extruded from) and runs past both long
+// edges, so the bend clips it to the panel outline.
+const SHEET_BEND_STEPS: ScriptStep[] = [
+  { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'Plate', plane: '@builtin_plane_front' } },
+  {
+    mutation: {
+      type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [60, 20],
+      p0Ref: '@builtin_origin', dimensions: true,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_extrude', featureId: 'ex1', label: 'Plate', sketchQuery: '$sk1',
+      distance: 1, operation: 'new',
+    },
+  },
+  { mutation: { type: 'add_sketch', featureId: 'skline', label: 'Bend line', plane: '@builtin_plane_front' } },
+  {
+    mutation: {
+      type: 'add_entity', featureId: 'skline', kind: 'line',
+      params: [30, -5, 30, 25], entityId: 'line1',
+    },
+  },
+  { mutation: { type: 'add_constraint', featureId: 'skline', kind: 'fixed', targets: ['vertex:skline:line1:start'] } },
+  { mutation: { type: 'add_constraint', featureId: 'skline', kind: 'fixed', targets: ['vertex:skline:line1:end'] } },
+  {
+    mutation: {
+      type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert',
+      fixed_face: { selector: { kind: 'face', where: { extreme: { axis: 'z', side: 'max' } } } },
+      default_radius: 1,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_sheet_bend', featureId: 'sb1', label: 'Bend',
+      line: '@skline/line1', angle: 90, direction: 'up', fixed_side: 'left', line_position: 'middle',
     },
   },
 ]
@@ -459,14 +501,14 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     steps: WRAP_ON_CYLINDER_STEPS,
   },
   {
-    name: 'sheet-metal-end-frozen',
-    summary: 'The plate converted and ended frozen: tracking stops and the flat at End stays readable.',
-    steps: SHEET_METAL_END_FROZEN_STEPS,
+    name: 'sheet-metal-end-bent',
+    summary: 'The plate converted and ended bent: the folded body becomes an ordinary part with no sheet.',
+    steps: SHEET_METAL_END_BENT_STEPS,
   },
   {
-    name: 'sheet-metal-end-final',
-    summary: 'The plate ended final, then a corner cut: the flat is re-recognized from the finished body on request.',
-    steps: SHEET_METAL_END_FINAL_STEPS,
+    name: 'sheet-metal-end-flat',
+    summary: 'The plate ended flat, then a corner cut: the flat solid is the part and the cut is an ordinary feature.',
+    steps: SHEET_METAL_END_FLAT_STEPS,
   },
   {
     name: 'sheet-metal-start',
@@ -477,5 +519,10 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     name: 'sheet-edge-flange',
     summary: 'A 46 x 40 plate converted, two 90 degree edge flanges on adjacent outline edges selected by sheet role and extreme, then a hole in one flange.',
     steps: SHEET_EDGE_FLANGE_STEPS,
+  },
+  {
+    name: 'sheet-bend',
+    summary: 'A 60 x 20 x 1 plate converted and bent 90 degrees along a straight sketch line across it; the flat stays the original 60 x 20 blank.',
+    steps: SHEET_BEND_STEPS,
   },
 ]

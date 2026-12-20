@@ -142,6 +142,8 @@ const ALL_MUTATION_TYPES = [
   'set_sheet_edge_flange_field',
   'add_sheet_edge_flange_edge',
   'remove_sheet_edge_flange_edge',
+  'add_sheet_bend',
+  'set_sheet_bend_field',
   'set_sheet_view',
   'reorder_features',
   'reorder_pick_field',

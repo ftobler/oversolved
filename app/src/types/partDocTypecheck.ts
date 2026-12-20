@@ -90,9 +90,13 @@ type ReExportPairs = {
   SheetView: [Cad.SheetView, Generated.SheetView]
   SheetMetalStartFeature: [Cad.SheetMetalStartFeature, Generated.SheetMetalStartFeature]
   SheetLengthRef: [Cad.SheetLengthRef, Generated.SheetLengthRef]
+  SheetBendFixedSide: [Cad.SheetBendFixedSide, Generated.SheetBendFixedSide]
+  SheetBendLinePosition: [Cad.SheetBendLinePosition, Generated.SheetBendLinePosition]
+  SheetBendFeatureDef: [Cad.SheetBendFeatureDef, Generated.SheetBendFeatureDef]
+  SheetBendFeature: [Cad.SheetBendFeature, Generated.SheetBendFeature]
   SheetEdgeFlangeFeatureDef: [Cad.SheetEdgeFlangeFeatureDef, Generated.SheetEdgeFlangeFeatureDef]
   SheetEdgeFlangeFeature: [Cad.SheetEdgeFlangeFeature, Generated.SheetEdgeFlangeFeature]
-  SheetMetalEndFlat: [Cad.SheetMetalEndFlat, Generated.SheetMetalEndFlat]
+  SheetMetalEndResult: [Cad.SheetMetalEndResult, Generated.SheetMetalEndResult]
   SheetMetalEndFeatureDef: [Cad.SheetMetalEndFeatureDef, Generated.SheetMetalEndFeatureDef]
   SheetMetalEndFeature: [Cad.SheetMetalEndFeature, Generated.SheetMetalEndFeature]
   PartFeature: [Cad.PartFeature, Generated.PartFeature]
@@ -241,6 +245,7 @@ type FeatureKindsHold =
   | Expect<Equal<Generated.ImportStepFeature['kind'], 'import_step'>>
   | Expect<Equal<Generated.SheetMetalStartFeature['kind'], 'sheet_metal_start'>>
   | Expect<Equal<Generated.SheetEdgeFlangeFeature['kind'], 'sheet_edge_flange'>>
+  | Expect<Equal<Generated.SheetBendFeature['kind'], 'sheet_bend'>>
   | Expect<Equal<Generated.SheetMetalEndFeature['kind'], 'sheet_metal_end'>>
 
 type FeatureKindHolds = Expect<Equal<Cad.FeatureKind, Generated.PartFeature['kind']>>

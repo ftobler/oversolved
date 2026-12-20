@@ -58,6 +58,7 @@ const GUARDED = [
   'set_helix_field',
   'set_sheet_metal_start_field',
   'set_sheet_edge_flange_field',
+  'set_sheet_bend_field',
   'set_sheet_view',
   'set_sheet_metal_end_field',
   'set_constraint_value',

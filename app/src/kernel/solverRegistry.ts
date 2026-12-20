@@ -48,6 +48,7 @@ import { solveVariable } from './features/variable'
 import { solveSheetMetalStart } from './features/sheetMetalStart'
 import { solveDerivePart } from './features/derivePart'
 import { solveSheetEdgeFlange } from './features/sheetEdgeFlange'
+import { solveSheetBend } from './features/sheetBend'
 import { solveSheetMetalEnd } from './features/sheetMetalEnd'
 import { nestedFeatureParams } from './features/shared/featureParams'
 import { FEATURE_DEF_SUBKEY, type SubDefKind } from './features/shared/featureParams'
@@ -140,6 +141,7 @@ const KIND_SOLVER: SolverTable = {
   variable: (_oc, _scope, _table, feature) => solveVariable(feature, {}),
   sheet_metal_start: solveSheetMetalStart,
   sheet_edge_flange: solveSheetEdgeFlange,
+  sheet_bend: solveSheetBend,
   sheet_metal_end: solveSheetMetalEnd,
 }
 

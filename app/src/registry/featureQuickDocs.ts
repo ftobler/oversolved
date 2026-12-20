@@ -138,17 +138,37 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   sheet_edge_flange: {
     label: 'edge flange',
     category: 'part',
-    summary: 'Adds a flange along picked outline edges of a sheet-metal panel.',
+    summary: 'Adds a flange along picked outline edges of a sheet-metal panel, or along straight sketch lines lying on them.',
     steps: [
-      'Pick one or more outline edges of a panel, on either skin.',
+      'Pick one or more outline edges of a panel, on either skin, or a straight sketch line lying on one.',
       'Set the length, angle, direction and radius.',
+      'Optionally trim the Start offset and End offset from each picked edge.',
       'Choose how Length from measures the flange: Outer, Inner or Tangent.',
     ],
     notes: [
-      'Pick outline edges of a panel, on either skin. A bend line or a thickness edge is refused with the nearest outline edge offered.',
+      'Pick outline edges of a panel, on either skin, or a straight sketch line on an outline edge. A bend line or a thickness edge is refused with the nearest outline edge offered.',
+      'A sketch line gives a flange exactly its span; its names follow the sketch entity, so moving the line keeps them. An arc or spline is refused.',
+      'The Start offset trims the end the panel outline reaches first walking counter-clockwise seen from the A skin (a sketch line trims from its own ends); the End offset trims the other end.',
       'Outer and inner use the virtual sharp up to 90 degrees; above 90 they measure to the outer or inner skin tangent. Tangent measures from the tangent at any angle.',
       'Up is A inner and Down is A outer.',
       'Radius left empty uses the deduced value.',
+    ],
+  },
+  sheet_bend: {
+    label: 'sheet bend',
+    category: 'part',
+    summary: 'Bends a sheet-metal panel along a straight sketch line that crosses it, without adding material.',
+    steps: [
+      'Pick a straight sketch line lying on a panel skin that crosses the panel from edge to edge.',
+      'Set Angle, Direction (Up makes A the inner surface), Radius and Fixed side.',
+      'Choose where the line sits in the bend zone: Start, Middle or End.',
+    ],
+    notes: [
+      'The line is clipped to the panel outline and must cross it completely; an arc or spline is refused.',
+      'Left and Right are seen from the A skin along the line as drawn; the fixed side stays put and the other side rotates.',
+      'Line is Start, Middle or End places the bend zone from the line toward the moving side, straddling it, or from the fixed side to the line.',
+      'Radius left empty uses Convert\'s default bend radius; the flat pattern is preserved.',
+      'The bend zone may not cross a hole, form, rip or existing bend, and the panel must be long enough for the strip.',
     ],
   },
   extrude: {
@@ -405,14 +425,14 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   sheet_metal_end: {
     label: 'end sheet metal',
     category: 'part',
-    summary: 'Marks the end of a tracked sheet-metal model and chooses how the flat keeps its state.',
+    summary: 'Leaves sheet-metal mode and keeps a plain B-rep, either bent or flat.',
     steps: [
       'Optionally name the Sheet start feature; leave it blank when one tracked sheet exists.',
-      'Choose Flat: Frozen at End or From the final part.',
+      'Choose Result: Bent keeps the folded body; Flat installs the flat body.',
     ],
     notes: [
-      'Frozen at End keeps the model and flat as of End.',
-      'From the final part lets the recognizer re-read the finished body when a flat is first requested.',
+      'After End the part has no sheet state: no bend table, flat view or sheet tools.',
+      'Bent keeps the folded B-rep; Flat makes the flat pattern the part itself.',
       'Leave Sheet start blank when only one tracked sheet exists; an ambiguous part needs the start named.',
     ],
   },

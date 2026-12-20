@@ -31,6 +31,7 @@ import featureVariableIcon from '@/assets/icons/feature-variable.svg'
 import featureHelixIcon from '@/assets/icons/feature-helix.svg'
 import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import featureEdgeFlangeIcon from '@/assets/icons/feature-edge-flange.svg'
+import featureSheetBendIcon from '@/assets/icons/feature-sheet-bend.svg'
 import featureSheetMetalEndIcon from '@/assets/icons/feature-sheet-metal-end.svg'
 import featureSheetFlatIcon from '@/assets/icons/feature-sheet-flat.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
@@ -116,6 +117,7 @@ export default function PartEditorPanel({
   // command registry reports, so a greyed button and its command agree; the
   // tip stays the action name, never the reason it is greyed.
   const edgeFlange = toolButtonState('Edge flange', sheetGate)
+  const sheetBend = toolButtonState('Bend', sheetGate)
   const endSheet = toolButtonState('End sheet metal', sheetGate)
   const flatView = toolButtonState('Toggle flat view', sheetGate)
 
@@ -180,6 +182,7 @@ export default function PartEditorPanel({
             <>
               <button className="editor-btn" title="Convert to sheet metal" disabled={partEditLocked} onClick={() => handleAddFeature('sheet_metal_start')}><Icon src={featureSheetMetalIcon} label="Convert to sheet metal" /></button>
               <button className="editor-btn" title={edgeFlange.title} disabled={partEditLocked || edgeFlange.disabled} onClick={() => handleAddFeature('sheet_edge_flange')}><Icon src={featureEdgeFlangeIcon} label="Edge flange" /></button>
+              <button className="editor-btn" title={sheetBend.title} disabled={partEditLocked || sheetBend.disabled} onClick={() => handleAddFeature('sheet_bend')}><Icon src={featureSheetBendIcon} label="Bend" /></button>
               <button className="editor-btn" title={endSheet.title} disabled={partEditLocked || endSheet.disabled || !canAddSheetEnd} onClick={() => handleAddFeature('sheet_metal_end')}><Icon src={featureSheetMetalEndIcon} label="End sheet metal" /></button>
 
               <div className="toolbar-group-gap" />

@@ -1443,7 +1443,8 @@ pub enum PartMutation {
     },
     /// Remove a split part by index.
     RemoveSplitBody { feature_id: String, index: Lenient },
-    /// Add an edge flange to a tracked sheet: outline edges, length, angle and direction.
+    /// Add an edge flange to a tracked sheet: outline edges or sketch lines
+    /// lying on them, length, angle and direction.
     #[serde(rename_all = "snake_case")]
     AddSheetEdgeFlange {
         #[serde(rename = "featureId")]
@@ -1464,6 +1465,10 @@ pub enum PartMutation {
         direction: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         radius: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        start_offset: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        end_offset: Given,
     },
     /// Set one edge-flange field, e.g. length, angle or direction.
     SetSheetEdgeFlangeField {
@@ -1478,6 +1483,34 @@ pub enum PartMutation {
     },
     /// Remove an edge-flange edge by index.
     RemoveSheetEdgeFlangeEdge { feature_id: String, index: Lenient },
+    /// Bend a tracked sheet panel along a straight sketch line crossing it.
+    #[serde(rename_all = "snake_case")]
+    AddSheetBend {
+        #[serde(rename = "featureId")]
+        feature_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, rename = "insertAt", skip_serializing_if = "Option::is_none")]
+        insert_at: Option<f64>,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        line: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        angle: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        direction: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        radius: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        fixed_side: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        line_position: Given,
+    },
+    /// Set one bend field, e.g. angle, direction, radius or fixed_side.
+    SetSheetBendField {
+        feature_id: String,
+        field: String,
+        value: Lenient,
+    },
     /// Convert a body to sheet metal from a fixed face.
     #[serde(rename_all = "snake_case")]
     AddSheetMetalStart {
@@ -1506,7 +1539,7 @@ pub enum PartMutation {
     },
     /// Set the Convert view (folded or flat).
     SetSheetView { feature_id: String, view: String },
-    /// End a tracked sheet, frozen at End or recognized on the final body.
+    /// End a tracked sheet, keeping a bent or flat B-rep as an ordinary part.
     AddSheetMetalEnd {
         feature_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1516,9 +1549,9 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Given::absent")]
         start: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
-        flat: Given,
+        result: Given,
     },
-    /// Set one End field, e.g. flat.
+    /// Set one End field, e.g. result.
     SetSheetMetalEndField {
         feature_id: String,
         field: String,
@@ -2083,6 +2116,7 @@ impl PartMutation {
             | Self::SetHelixField { .. }
             | Self::SetSheetMetalStartField { .. }
             | Self::SetSheetEdgeFlangeField { .. }
+            | Self::SetSheetBendField { .. }
             | Self::SetSheetView { .. }
             | Self::SetSheetMetalEndField { .. }
             | Self::SetConstraintPos { .. }
@@ -2156,6 +2190,7 @@ impl PartMutation {
             | Self::AddSplitBody { .. }
             | Self::AddSheetEdgeFlange { .. }
             | Self::AddSheetEdgeFlangeEdge { .. }
+            | Self::AddSheetBend { .. }
             | Self::AddSheetMetalStart { .. }
             | Self::AddSheetMetalEnd { .. }
             | Self::AddVariable { .. }

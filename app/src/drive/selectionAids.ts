@@ -190,6 +190,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_split: [pick('plane', 'single', PLANE_PICK)],
   add_sheet_metal_start: [pick('fixed_face', 'single', FACE_PICK)],
   add_sheet_edge_flange: [pick('edges', 'list', EDGE_LIST)],
+  add_sheet_bend: [pick('line', 'single', ANY_PICK)],
   add_plane: [
     pick(['definition', 'face'], 'single', FACE_PICK),
     ...PLANE_EDGE_FIELDS.map(field => pick(['definition', field], 'single', EDGE_PICK)),
@@ -224,6 +225,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   set_split_field: [setter('plane', 'single', PLANE_PICK)],
   set_sheet_metal_start_field: [setter('fixed_face', 'single', FACE_PICK)],
   set_sheet_edge_flange_field: [setter('edges', 'list', EDGE_LIST)],
+  set_sheet_bend_field: [setter('line', 'single', ANY_PICK)],
   set_plane_definition_field: [
     setter('face', 'single', FACE_PICK),
     ...PLANE_EDGE_FIELDS.map(field => setter(field, 'single', EDGE_PICK)),

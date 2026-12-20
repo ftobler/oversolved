@@ -1273,27 +1273,48 @@ cuts it. Delete the body (or cut all of it away) to end tracking with it. The
 `measure` reply lists a tracked body under `sheets`, and `select`'s `sheet`
 predicate names its panels, bends and outline edges by role.
 
+### sheet_bend
+
+A bend along a straight sketch line lying in a tracked panel's A or B skin
+plane. The line is clipped to the panel outline and must cross it completely;
+the panel stays otherwise intact. Angle is the deflection between the panel
+normals (absent means 90), `direction` is relative to the A skin (`up` makes A
+the bend's inner surface), `radius` defaults to Convert's default bend radius,
+`fixed_side` picks the side of the line that stays put (seen from the A skin),
+and `line_position` places the bend zone at the line's start, straddling it, or
+ending at it from the fixed side. Every bend uses Convert's K-factor.
+
+```yaml
+- id: sb1
+  kind: sheet_bend
+  label: Bend
+  sheet_bend:
+    line: "@skline/line1"
+    angle: 90
+    direction: up
+    radius: 1.5
+    fixed_side: left
+    line_position: middle
+```
+
 ### sheet_metal_end
 
-End the tracked sheet a Convert started. The `start` reference names the
+Leave sheet-metal mode and keep a plain B-rep. The `start` reference names the
 Convert row; an empty value means "the one tracked sheet", and a part with
-several refuses until one is named. `flat: frozen` (the default) keeps the
-model and flat as of End, so later features may edit the body while the flat
-can still name folded faces they removed; `flat: final` drops both and runs the
-recognizer on the finished body the first time a flat is requested (the flat
-view, `export dxf_flat`, or `measure`). The assembly bundle carries a flat only
-for a tracked or frozen body; an ended-final body is recognized through those
-part-level requests. A final body that is no
-longer a clean sheet reports the recognizer's refusal at that request and stays
-folded. A second End for one start, or an End placed before its start, is
-refused because no tracked body is left to end.
+several refuses until one is named. `result: bent` (the default) keeps the
+folded body; `result: flat` builds the flat solid and installs it as the part's
+shape. Either way the body loses all sheet state: no flat view, bend table,
+DXF flat, assembly or drawing flatten, and its former face and edge picks
+resolve through the flat result where they still exist. A later Convert starts
+a fresh sheet. A second End for one start, or an End placed before its start,
+is refused because no tracked body is left to end.
 
 ```yaml
 - id: end1
   kind: sheet_metal_end
   sheet_metal_end:
     start: '@sm1'
-    flat: frozen            # frozen | final
+    result: bent            # bent | flat
 ```
 
 ### sheet_edge_flange

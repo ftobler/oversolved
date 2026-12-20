@@ -229,6 +229,9 @@ export interface MeshPayload {
   // The child handle path inside a rigid sub-assembly, carried through so the
   // tree's view filter and leaf highlight can address one leaf of a composite.
   leafPath?: string
+  // The body's index in its own leaf part build, the partIndex the measure
+  // worker resolves against; absent for a direct part. Innermost for nesting.
+  leafBody?: number
   // The body's display colour from its bundle (PartMesh.color).
   color?: string
   // The body's surface finish from its bundle (PartMesh.finish).
@@ -1188,6 +1191,7 @@ export async function solveAssembly(
       hiddenEdges: m.hiddenEdges,
       hiddenVertices: m.hiddenVertices,
       leafPath: m.leafPath,
+      leafBody: m.leafBody,
       ...(m.color !== undefined && { color: m.color }),
       ...(m.finish !== undefined && { finish: m.finish }),
       ...(m.sheet !== undefined && { sheet: m.sheet }),

@@ -51,9 +51,8 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const response = h.run(withStart(PLATE_DOC(), startFeature(face)))
     const sheet = response.sheets?.body_ex1
     expect(sheet).toBeDefined()
-    expect(sheet!.status).toBe('tracked')
-    expect(sheet!.model!.panels).toHaveLength(1)
-    expect(sheet!.model!.bends).toHaveLength(0)
+    expect(sheet!.model.panels).toHaveLength(1)
+    expect(sheet!.model.bends).toHaveLength(0)
     expect(sheet!.model!.thickness).toBeCloseTo(2, 6)
     expect(h.res(response, 'sm1').status).toBe('ok')
   }, 240_000)
@@ -165,7 +164,7 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     }, startFeature(face, 'sm1', { thickness: 'wall' }))
     const response = h.run(doc)
     expect(h.res(response, 'sm1'), JSON.stringify(h.res(response, 'sm1'))).toMatchObject({ status: 'ok' })
-    expect(response.sheets?.body_ex1.status).toBe('tracked')
+    expect(response.sheets?.body_ex1).toBeDefined()
     expect(response.sheets?.body_ex1.model?.thickness).toBeCloseTo(2, 6)
   }, 240_000)
 
