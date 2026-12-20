@@ -52,23 +52,70 @@ export function sheetTargetFor(
 }
 
 /** The flat-view toggle's target, separate from the bend table card: the sheet
- *  the open feature backs, else the tracked body the selection names. The
- *  toggle keeps its selection fallback during an edit even though the card
- *  ignores the selection then.
+ *  the open feature works on (the Convert start itself, or the tracked body an
+ *  edge flange, bend or End acts on), else the tracked body the single
+ *  selection names, else the only tracked sheet. Only tracked sheets count, so
+ *  an ended or rolled-back body is never a target. The toggle keeps its
+ *  selection fallback during an edit even though the card ignores the selection
+ *  then. The refusal names the true reason when none of the three picks one.
  */
+export const NO_SHEET_TO_TOGGLE = 'no sheet metal here; convert a part first'
+export const SEVERAL_SHEETS_TO_TOGGLE = 'several sheets; select the one to toggle'
+
+export interface SheetToggleInput {
+  editingFeatureId: string | null
+  // The open feature's kind and the body its last build acted on, so an edge
+  // flange, bend or End names its own sheet. A Convert names it by start id.
+  editingFeatureKind?: string | null
+  editingFeatureBodyId?: string | null
+  selectedPart: string | null
+}
+
+export type SheetToggleOutcome =
+  | { ok: true; partId: string; start: string }
+  | { ok: false; reason: 'no-sheet' | 'several-sheets'; message: string }
+
+const SHEET_BODY_FEATURE_KINDS: ReadonlySet<string> = new Set([
+  'sheet_edge_flange', 'sheet_bend', 'sheet_metal_end',
+])
+
+function trackedSheetTarget(
+  sheets: Record<string, SheetViewEntry>,
+  partId: string,
+): { ok: true; partId: string; start: string } | null {
+  const entry = sheets[partId]
+  return entry !== undefined && entry.status === 'tracked'
+    ? { ok: true, partId, start: entry.start }
+    : null
+}
+
 export function sheetToggleTarget(
   sheets: Record<string, SheetViewEntry>,
-  editingFeatureId: string | null,
-  selectedPart: string | null,
-): { partId: string; start: string } | undefined {
-  if (editingFeatureId !== null) {
-    const open = Object.entries(sheets).find(([, entry]) => entry.start === editingFeatureId)
-    if (open !== undefined) return { partId: open[0], start: open[1].start }
+  input: SheetToggleInput,
+): SheetToggleOutcome {
+  if (input.editingFeatureId !== null) {
+    const openStart = Object.entries(sheets)
+      .find(([, entry]) => entry.start === input.editingFeatureId && entry.status === 'tracked')
+    if (openStart !== undefined) return { ok: true, partId: openStart[0], start: openStart[1].start }
+    if (
+      input.editingFeatureKind != null
+      && SHEET_BODY_FEATURE_KINDS.has(input.editingFeatureKind)
+      && input.editingFeatureBodyId != null
+    ) {
+      const bodyTarget = trackedSheetTarget(sheets, input.editingFeatureBodyId)
+      if (bodyTarget !== null) return bodyTarget
+    }
   }
-  if (selectedPart !== null && sheets[selectedPart] !== undefined) {
-    return { partId: selectedPart, start: sheets[selectedPart].start }
+  if (input.selectedPart !== null) {
+    const selectedTarget = trackedSheetTarget(sheets, input.selectedPart)
+    if (selectedTarget !== null) return selectedTarget
   }
-  return undefined
+  const tracked = Object.entries(sheets).filter(([, entry]) => entry.status === 'tracked')
+  if (tracked.length === 1) return { ok: true, partId: tracked[0][0], start: tracked[0][1].start }
+  if (tracked.length === 0) {
+    return { ok: false, reason: 'no-sheet', message: NO_SHEET_TO_TOGGLE }
+  }
+  return { ok: false, reason: 'several-sheets', message: SEVERAL_SHEETS_TO_TOGGLE }
 }
 
 /**

@@ -226,10 +226,11 @@ export default function Part() {
   // A refused mutation is the user's next instruction, not a crash: the same
   // toast the editor uses for a refused pick.
   const notifyRefusal = useCallback((message: string) => toast.reject(message), [toast])
-  // End sheet metal is offered only while a tracked sheet exists to end: on a
-  // part without one its row could never solve. The command carries the same
-  // predicate for non-toolbar callers.
-  const canAddSheetEnd = usePartEditorStore(s =>
+  // End sheet metal and Toggle flat view are offered only while a tracked
+  // sheet exists to act on: on a part without one End could never solve and
+  // Toggle has no target. The command carries the same predicate for
+  // non-toolbar callers.
+  const hasTrackedSheet = usePartEditorStore(s =>
     Object.values(s.sheets).some(sheet => sheet.status === 'tracked'))
   // rollbackPosition is owned by the L2 editor-state store (single source of
   // truth). Read here for memos / props; mutate via its setters.
@@ -1223,26 +1224,36 @@ export default function Part() {
   }, [handleMutation])
 
   // The flat-view command's target: the open feature's sheet, else the single
-  // selected tracked body. It keeps the selection fallback while an edit is
-  // open, unlike the bend table card. The page owns this because it alone reads
-  // the selection and the solve's sheets map.
+  // selected tracked body, else the only tracked sheet. It keeps the selection
+  // fallback while an edit is open, unlike the bend table card. The page owns
+  // this because it alone reads the selection and the solve's sheets map.
   const handleToggleSheetView = useCallback((): CommandResult => {
     const sheets = usePartEditorStore.getState().sheets
     const editingFeatureId = useEditorState.getState().editingFeatureId
     const selection = useSketchEditorStore.getState().normalSelection
     const partResults = usePartEditorStore.getState().parts
     const selectedPart = selection.size === 1 ? partIdOfPick([...selection][0], partResults) : null
-    const target = sheetToggleTarget(sheets, editingFeatureId, selectedPart)
-    if (target === undefined) {
-      return { ok: false, code: 'unsupported', message: 'no sheet to toggle; convert a part first' }
+    const editingFeature = editingFeatureId === null
+      ? undefined
+      : features.find(f => f.id === editingFeatureId)
+    const editingResult = editingFeatureId === null ? undefined : solveResults?.[editingFeatureId]
+    const editingFeatureBodyId = editingResult?.body_id ?? editingResult?.body_ids?.[0] ?? null
+    const outcome = sheetToggleTarget(sheets, {
+      editingFeatureId,
+      editingFeatureKind: editingFeature?.kind ?? null,
+      editingFeatureBodyId,
+      selectedPart,
+    })
+    if (!outcome.ok) {
+      return { ok: false, code: 'unsupported', message: outcome.message }
     }
-    const start = features.find(f => f.id === target.start)
+    const start = features.find(f => f.id === outcome.start)
     const view = start !== undefined && start.kind === 'sheet_metal_start' && start.sheet_view === 'flat'
       ? 'folded'
       : 'flat'
-    handleMutation({ type: 'set_sheet_view', featureId: target.start, view })
+    handleMutation({ type: 'set_sheet_view', featureId: outcome.start, view })
     return okResult()
-  }, [features, handleMutation])
+  }, [features, handleMutation, solveResults])
 
   // The Sheet tab's flat-view button runs the command through the registry so
   // the button and the drive surface share one path. A click does not inspect a
@@ -2126,7 +2137,8 @@ export default function Part() {
           planeSelectionFeatureId={planeSelectionFeatureId}
           handleAddFeature={handleAddFeature}
           onToggleFlatView={handleToggleFlatView}
-          canAddSheetEnd={canAddSheetEnd}
+          canAddSheetEnd={hasTrackedSheet}
+          canToggleFlatView={hasTrackedSheet}
           sheetGate={sheetGate}
           handleAddSketch={handleAddSketch}
           handleAddPlane={handleAddPlane}
