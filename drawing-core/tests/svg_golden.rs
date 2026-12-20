@@ -3,8 +3,9 @@
 //! Every fixture view is one A3 page without the sheet frame; the two sheet
 //! twins are full A3 drawings with the frame and title block. Regenerate
 //! deliberately with `UPDATE_GOLDEN=1 cargo test -p drawing-core --test
-//! svg_golden`, then read the diff. The visual check against ISO 5457 and ASME
-//! Y14.1 is a user step; the structural numbers are asserted below.
+//! svg_golden`, then read the diff. The visual check compares against the
+//! even-margin goldens (the user chose an even frame over the ISO 5457 / ASME
+//! filing margin on 2026-12-18); the structural numbers are asserted below.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

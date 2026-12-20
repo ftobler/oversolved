@@ -3,8 +3,7 @@
 //! The border has even margins: 10 mm on every side for ISO and one width per
 //! size for ANSI (the user chose an even frame over the ISO 5457 / ASME filing
 //! margin, 2026-12-18). The title block is one layout per standard, bottom
-//! right, with the projection symbol drawn as ordinary primitives so it prints
-//! and picks like everything else.
+//! right; the projection symbol is ordinary primitives so it prints and picks.
 
 use export_2d::{Primitive, Style, P2};
 
@@ -59,8 +58,7 @@ pub struct TitleCell {
 /// The projection symbol's geometry, relative to the sheet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProjectionSymbol {
-    /// The side view of the truncated cone: small end, large end, large end,
-    /// small end, counter-clockwise.
+    /// The truncated cone's side view, counter-clockwise from the small end.
     pub trapezoid: [P2; 4],
     /// The end view's inner and outer circles.
     pub circles: [(P2, f64); 2],
@@ -83,8 +81,8 @@ pub struct SheetLayout {
     pub symbol: ProjectionSymbol,
 }
 
-/// The title block width shared by both standards; the layouts differ in their
-/// rows, not their footprint.
+/// The title block width shared by both standards; the layouts differ in rows,
+/// not footprint.
 pub const TITLE_BLOCK_WIDTH_MM: f64 = 180.0;
 pub const TITLE_BLOCK_HEIGHT_MM: f64 = 50.0;
 
@@ -100,21 +98,20 @@ pub fn margins(standard: Standard, size: &SheetSize) -> Margins {
             bottom: 10.0,
         },
         // ASME Y14.1 margin widths, reconstructed from the commonly published
-        // table and NOT verified against a primary copy of the standard in this
-        // tree: 0.25 in for A and B, 0.375 in for C, 0.50 in for D and E. A
-        // custom sheet takes the A format's margins. Verify these widths against
-        // the current edition before release.
+        // table and NOT verified against a primary copy here: 0.25 in for A and
+        // B, 0.375 in for C, 0.50 in for D and E. A custom sheet takes the A
+        // format's margins; verify these widths against the current edition.
         Standard::Ansi => match size {
-            SheetSize::A0 | SheetSize::AnsiE => ansi(12.7),
-            SheetSize::A1 | SheetSize::AnsiD => ansi(12.7),
-            SheetSize::A2 | SheetSize::AnsiC => ansi(9.525),
-            SheetSize::A3 | SheetSize::AnsiB => ansi(6.35),
-            SheetSize::A4 | SheetSize::AnsiA | SheetSize::Custom { .. } => ansi(6.35),
+            SheetSize::A0 | SheetSize::AnsiE => ansi_margin(12.7),
+            SheetSize::A1 | SheetSize::AnsiD => ansi_margin(12.7),
+            SheetSize::A2 | SheetSize::AnsiC => ansi_margin(9.525),
+            SheetSize::A3 | SheetSize::AnsiB => ansi_margin(6.35),
+            SheetSize::A4 | SheetSize::AnsiA | SheetSize::Custom { .. } => ansi_margin(6.35),
         },
     }
 }
 
-fn ansi(width: f64) -> Margins {
+fn ansi_margin(width: f64) -> Margins {
     Margins {
         left: width,
         right: width,
@@ -326,19 +323,17 @@ fn cell(
     }
 }
 
-/// The ISO 5456-2 / ISO 128 projection symbol: the truncated cone seen from its
-/// small end beside the two-circle end view. First angle puts the end view on
-/// the far side of the small end, so the cone widens toward the circles; third
-/// angle mirrors it.
+/// The ISO 5456-2 / ISO 128 projection symbol: the truncated cone from its small
+/// end beside the two-circle end view. First angle puts the end view on the far
+/// side of the small end, so the cone widens toward the circles; third mirrors it.
 fn projection_symbol(cell: Rect, angle: ProjectionAngle) -> ProjectionSymbol {
     let centre = cell.centre();
     let mirror = match angle {
         ProjectionAngle::FirstAngle => 1.0,
         ProjectionAngle::ThirdAngle => -1.0,
     };
-    // The outline and its 2 mm centre-line overshoots run from -16 to 12 about
-    // the local origin, so shift the pair 2 mm toward the circles to sit
-    // centred in the 30 mm title cell with 1 mm clearance each side.
+    // The outline and its 2 mm overshoots run from -16 to 12 about the local
+    // origin, so shift the pair 2 mm toward the circles to centre in the cell.
     let at = |dx: f64, dy: f64| -> P2 { [centre[0] + mirror * (dx + 2.0), centre[1] + dy] };
     // ISO 5456-2: the large end D = 10 matches the outer circle, the small end
     // d = 5 matches the inner circle, and the 10 mm length leaves a 4 mm gap.
@@ -427,8 +422,7 @@ fn cell_border(sheet_id: &str, cell: &TitleCell) -> Primitive {
 }
 
 /// The cell's pickable area: an unpainted closed outline over the whole cell, so
-/// an empty field is still selectable. The SVG writer marks it
-/// `pointer-events="all"` in interactive mode; it is invisible in export.
+/// an empty field is still selectable; the SVG writer marks it interactive-only.
 fn cell_hit_area(sheet_id: &str, cell: &TitleCell) -> Primitive {
     polyline(
         &[
@@ -444,8 +438,7 @@ fn cell_hit_area(sheet_id: &str, cell: &TitleCell) -> Primitive {
     )
 }
 
-/// The text a title block cell shows. Scale and sheet number are derived; the
-/// authored fields come straight from the block.
+/// The text a title block cell shows; scale and sheet number are derived.
 fn value_of(field: &str, sheet: &SheetDef, sheet_number: usize, sheet_count: usize) -> String {
     let block: &TitleBlock = &sheet.title_block;
     match field {
@@ -538,7 +531,7 @@ pub fn sheet_number(doc: &crate::doc::DrawingDoc, sheet_id: &str) -> Option<(usi
 }
 
 /// The half-turn of the projection symbol, exposed for the sheet golden's
-/// structural check: the circles sit on the front-view side.
+/// structural check.
 pub fn symbol_circle_side(symbol: &ProjectionSymbol) -> f64 {
     symbol.circles[0].0[0] - (symbol.trapezoid[0][0] + symbol.trapezoid[1][0]) * 0.5
 }
