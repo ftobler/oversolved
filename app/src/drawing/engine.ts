@@ -172,6 +172,26 @@ export interface DrawingAnchorHover {
   result: DrawingAnchorResult
 }
 
+/** Pointer modifiers and sheet scale a text move carries for snapping. */
+export interface DrawingSnapOptions {
+  alt: boolean
+  mmPerPx: number
+}
+
+/** What snapped a proposed dimension text point. Grid carries the snapped
+ *  distance from the outermost anchor in whole sheet millimetres. */
+export type DrawingSnapKind =
+  | { grid: { steps: number } }
+  | { align: { other: string } }
+
+/** The engine's answer for one proposed dimension text point: the point to
+ *  write, what snapped it and the sheet-millimetre overlay guide segment. */
+export interface DrawingSnapResult {
+  at: [number, number]
+  kind: DrawingSnapKind | null
+  guide: [[number, number], [number, number]] | null
+}
+
 /** What a picked element projects to, so a tool can tell a circle from a line. */
 export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'outline' | 'axis' | 'section_edge'
 
@@ -266,6 +286,14 @@ export interface DrawingHandle {
   // What a canvas click on a view element anchors to, or null when the pick
   // names no anchor.
   anchorAt(pick: string, sheetX: number, sheetY: number): DrawingAnchorResult | null
+  // Snap a proposed dimension text point in sheet millimetres within a soft
+  // tolerance; pending, errored or hidden dimensions return it free.
+  snapDimensionText(
+    id: string,
+    sheetX: number,
+    sheetY: number,
+    tolMm: number,
+  ): DrawingSnapResult
   // The topmost placed view on the sheet whose box contains the point, or null.
   viewAt(sheet: string, sheetX: number, sheetY: number): DrawingViewAt | null
   // The anchors a predicate matches in one view, ready for add_dimension.
@@ -512,6 +540,8 @@ function wrap(
     notes: () => JSON.parse(engine.notes()) as DrawingNoteRow[],
     anchorAt: (pick, sheetX, sheetY) =>
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
+    snapDimensionText: (id, sheetX, sheetY, tolMm) =>
+      JSON.parse(engine.snap_dimension_text(id, sheetX, sheetY, tolMm)) as DrawingSnapResult,
     viewAt: (sheet, sheetX, sheetY) =>
       JSON.parse(engine.view_at(sheet, sheetX, sheetY)) as DrawingViewAt | null,
     selectAnchors: (view, predicate) =>

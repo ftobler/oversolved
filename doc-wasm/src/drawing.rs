@@ -553,6 +553,23 @@ impl DrawingEngine {
         .expect("the anchor answer serialises")
     }
 
+    /// Snap a proposed sheet point for dimension `id` before the editor writes
+    /// its text move. The document already includes any open preview add;
+    /// pending, errored or hidden dimensions return the request point free.
+    pub fn snap_dimension_text(&self, id: &str, sheet_x: f64, sheet_y: f64, tol_mm: f64) -> String {
+        let result = drawing_core::render::snap_dimension_text(
+            self.session.doc(),
+            id,
+            &self.projections,
+            &self.resolutions,
+            annotate::SnapRequest {
+                at: [sheet_x, sheet_y],
+                tol_mm,
+            },
+        );
+        serde_json::to_string(&result).expect("a snap result serialises")
+    }
+
     /// The sheet point a view's annotation origin sits at, so a text drag can
     /// convert a sheet point into the view-local position the document stores.
     pub fn view_origin(&mut self, view: &str) -> String {

@@ -1,0 +1,693 @@
+//! Paper-grid and alignment snapping for a dimension's text point.
+//!
+//! The rule is pure geometry over already measured dimensions: the engine
+//! builds one `SnapGeometry` per drawn dimension from the current document and
+//! calls `snap_text` with the proposed sheet point. A snap only changes the
+//! `text_at` the editor writes; MCP and headless mutations keep taking exact
+//! numbers.
+
+use serde::Serialize;
+
+use crate::doc::features::DimensionDef;
+use crate::layout::Placement;
+
+use super::draw::outermost_anchor;
+use super::value::Measurement;
+use super::{DimensionContext, DimensionStatus};
+
+/// The spacing of the paper grid in sheet millimetres.
+pub const SNAP_GRID_MM: f64 = 5.0;
+/// The half-length of the overlay tick drawn for a grid snap.
+const GUIDE_TICK_HALF_MM: f64 = 2.0;
+/// Two dimension lines with parallel normals within this cross product are
+/// aligned candidates.
+const PARALLEL_TOL: f64 = 1e-6;
+/// Two radial-angle dimensions share a vertex within this sheet millimetre
+/// distance.
+const SAME_VERTEX_MM: f64 = 1e-6;
+
+/// A proposed text point in sheet millimetres and the soft snap tolerance
+/// converted from eight screen pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapRequest {
+    pub at: [f64; 2],
+    pub tol_mm: f64,
+}
+
+/// What made a snap active. Grid carries the snapped distance from the
+/// outermost anchor in whole millimetres (always a positive multiple of 5, so
+/// 10 displays as "10"); align names the matched dimension.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapKind {
+    Grid { steps: u32 },
+    Align { other: String },
+}
+
+/// The snapped text point, what snapped it and the overlay guide segment in
+/// sheet millimetres.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SnapResult {
+    pub at: [f64; 2],
+    pub kind: Option<SnapKind>,
+    pub guide: Option<[[f64; 2]; 2]>,
+}
+
+impl SnapResult {
+    pub fn free(at: [f64; 2]) -> Self {
+        Self {
+            at,
+            kind: None,
+            guide: None,
+        }
+    }
+}
+
+/// Which offset rule a measured dimension snaps by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapGeometryKind {
+    Linear,
+    Circle,
+    Angle,
+}
+
+/// One measured dimension's sheet-space geometry for snapping.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapGeometry {
+    pub id: String,
+    pub kind: SnapGeometryKind,
+    /// The linear family's anchor points in sheet millimetres.
+    pub anchors: Vec<[f64; 2]>,
+    /// The unit dimension normal of a linear family dimension.
+    pub normal: [f64; 2],
+    pub centre: Option<[f64; 2]>,
+    pub radius: Option<f64>,
+    pub vertex: Option<[f64; 2]>,
+    /// The current signed offset of the dimension line (linear), the leader's
+    /// reach beyond the circle (circle) or the arc radius (angle).
+    pub offset: f64,
+    /// The current text point in sheet millimetres.
+    pub text: [f64; 2],
+}
+
+/// Measure one dimension and build its snap geometry, or `None` when it is not
+/// `ok` or its measurement has no grid rule.
+pub(crate) fn dimension_geometry(context: &DimensionContext<'_>) -> Option<SnapGeometry> {
+    let value = super::value::measure(context);
+    if value.status != DimensionStatus::Ok {
+        return None;
+    }
+    geometry_from_measurement(
+        context.id,
+        context.def,
+        value.measurement.as_ref()?,
+        context.placement,
+    )
+}
+
+/// Turn one measurement into sheet-space snap geometry. The anchor points go
+/// through `Placement::model_to_sheet` exactly as the draw step does, so the
+/// snap and the drawn dimension share a normal and an outermost anchor.
+pub(crate) fn geometry_from_measurement(
+    id: &str,
+    def: &DimensionDef,
+    measurement: &Measurement,
+    placement: &Placement,
+) -> Option<SnapGeometry> {
+    let text = placement.to_sheet(def.text_at);
+    match measurement {
+        Measurement::TwoPoints { a, b, axis } => {
+            let pa = placement.model_to_sheet(*a);
+            let pb = placement.model_to_sheet(*b);
+            let normal = super::draw::two_points_normal(pa, pb, *axis);
+            Some(linear_geometry(id, vec![pa, pb], normal, text))
+        }
+        Measurement::LineExtent { span, axis } => {
+            let pa = placement.model_to_sheet(span[0]);
+            let pb = placement.model_to_sheet(span[1]);
+            let normal = super::draw::two_points_normal(pa, pb, Some(*axis));
+            Some(linear_geometry(id, vec![pa, pb], normal, text))
+        }
+        Measurement::PointLine { point, line } => {
+            let p = placement.model_to_sheet(*point);
+            let base = placement.model_to_sheet(line.point);
+            let dir = unit(line.dir).unwrap_or([1.0, 0.0]);
+            let normal = [-dir[1], dir[0]];
+            let along = (p[0] - base[0]) * dir[0] + (p[1] - base[1]) * dir[1];
+            let foot = [base[0] + dir[0] * along, base[1] + dir[1] * along];
+            Some(linear_geometry(id, vec![p, foot], normal, text))
+        }
+        Measurement::ParallelLines { .. } => {
+            // `ParallelLines` carries only the two lines, not the ends of their
+            // visible extent, so there is no station to measure a grid snap
+            // from; leave this kind unsnapped until the derive supplies one.
+            None
+        }
+        Measurement::Circle { centre, radius, .. } => {
+            let c = placement.model_to_sheet(*centre);
+            let r = radius * placement.scale;
+            Some(SnapGeometry {
+                id: id.to_string(),
+                kind: SnapGeometryKind::Circle,
+                anchors: Vec::new(),
+                normal: [0.0, 0.0],
+                centre: Some(c),
+                radius: Some(r),
+                vertex: None,
+                offset: distance(text, c) - r,
+                text,
+            })
+        }
+        Measurement::Angle { vertex, .. } => {
+            let v = placement.model_to_sheet(*vertex);
+            Some(SnapGeometry {
+                id: id.to_string(),
+                kind: SnapGeometryKind::Angle,
+                anchors: Vec::new(),
+                normal: [0.0, 0.0],
+                centre: None,
+                radius: None,
+                vertex: Some(v),
+                offset: distance(text, v),
+                text,
+            })
+        }
+    }
+}
+
+fn linear_geometry(
+    id: &str,
+    anchors: Vec<[f64; 2]>,
+    normal: [f64; 2],
+    text: [f64; 2],
+) -> SnapGeometry {
+    let offset = linear_offset(&anchors, normal, text);
+    SnapGeometry {
+        id: id.to_string(),
+        kind: SnapGeometryKind::Linear,
+        anchors,
+        normal,
+        centre: None,
+        radius: None,
+        vertex: None,
+        offset,
+        text,
+    }
+}
+
+/// Snap a proposed text point against its own geometry and every other drawn
+/// dimension on the same sheet. Alignment beats the grid when both are in
+/// reach; outside `tol_mm` the request point is returned unchanged.
+pub fn snap_text(own: &SnapGeometry, others: &[SnapGeometry], req: SnapRequest) -> SnapResult {
+    let free = SnapResult::free(req.at);
+    let tol = if req.tol_mm.is_finite() {
+        req.tol_mm.max(0.0)
+    } else {
+        return free;
+    };
+    let Some(offset) = offset_at(own, req.at) else {
+        return free;
+    };
+
+    let mut best: Option<(f64, f64, &SnapGeometry)> = None;
+    for other in others {
+        if other.id == own.id {
+            continue;
+        }
+        let Some(target) = alignment_target(own, &req.at, other) else {
+            continue;
+        };
+        let delta = (target - offset).abs();
+        if delta > tol {
+            continue;
+        }
+        let best_improves = match best {
+            None => true,
+            Some((best_delta, _, best_other)) => {
+                delta < best_delta || (delta == best_delta && other.id < best_other.id)
+            }
+        };
+        if best_improves {
+            best = Some((delta, target, other));
+        }
+    }
+    if let Some((_, target, other)) = best {
+        let at = point_for_offset(own, req.at, target);
+        let guide = alignment_guide(own, other, req.at, target);
+        return SnapResult {
+            at,
+            kind: Some(SnapKind::Align {
+                other: other.id.clone(),
+            }),
+            guide,
+        };
+    }
+
+    let (snapped, steps) = grid_offset(offset);
+    if (snapped - offset).abs() <= tol {
+        let at = point_for_offset(own, req.at, snapped);
+        let guide = grid_guide(own, req.at, snapped);
+        return SnapResult {
+            at,
+            kind: Some(SnapKind::Grid { steps }),
+            guide,
+        };
+    }
+    free
+}
+
+fn offset_at(geometry: &SnapGeometry, at: [f64; 2]) -> Option<f64> {
+    match geometry.kind {
+        SnapGeometryKind::Linear => {
+            if geometry.anchors.is_empty() {
+                return None;
+            }
+            Some(linear_offset(&geometry.anchors, geometry.normal, at))
+        }
+        SnapGeometryKind::Circle => {
+            let centre = geometry.centre?;
+            let radius = geometry.radius?;
+            Some(distance(at, centre) - radius)
+        }
+        SnapGeometryKind::Angle => {
+            let vertex = geometry.vertex?;
+            Some(distance(at, vertex))
+        }
+    }
+}
+
+fn linear_offset(anchors: &[[f64; 2]], normal: [f64; 2], text: [f64; 2]) -> f64 {
+    let outer = outermost_anchor(anchors, normal, text);
+    (text[0] - outer[0]) * normal[0] + (text[1] - outer[1]) * normal[1]
+}
+
+fn grid_offset(offset: f64) -> (f64, u32) {
+    let sign = if offset < 0.0 { -1.0 } else { 1.0 };
+    let steps = (offset.abs() / SNAP_GRID_MM).round().max(1.0);
+    let mm = steps * SNAP_GRID_MM;
+    (sign * mm, mm as u32)
+}
+
+fn point_for_offset(geometry: &SnapGeometry, at: [f64; 2], target: f64) -> [f64; 2] {
+    match geometry.kind {
+        SnapGeometryKind::Linear => {
+            let current = linear_offset(&geometry.anchors, geometry.normal, at);
+            let shift = target - current;
+            [
+                at[0] + geometry.normal[0] * shift,
+                at[1] + geometry.normal[1] * shift,
+            ]
+        }
+        SnapGeometryKind::Circle => {
+            let centre = geometry.centre.unwrap_or(at);
+            let radius = geometry.radius.unwrap_or(0.0);
+            let dir = radial_dir(centre, at);
+            [
+                centre[0] + dir[0] * (radius + target),
+                centre[1] + dir[1] * (radius + target),
+            ]
+        }
+        SnapGeometryKind::Angle => {
+            let vertex = geometry.vertex.unwrap_or(at);
+            let dir = radial_dir(vertex, at);
+            [vertex[0] + dir[0] * target, vertex[1] + dir[1] * target]
+        }
+    }
+}
+
+fn alignment_target(own: &SnapGeometry, at: &[f64; 2], other: &SnapGeometry) -> Option<f64> {
+    match (own.kind, other.kind) {
+        (SnapGeometryKind::Linear, SnapGeometryKind::Linear) => {
+            let cross = own.normal[0] * other.normal[1] - own.normal[1] * other.normal[0];
+            if cross.abs() > PARALLEL_TOL {
+                return None;
+            }
+            let own_outer = outermost_anchor(&own.anchors, own.normal, *at);
+            let other_outer = outermost_anchor(&other.anchors, other.normal, other.text);
+            let other_line = [
+                other_outer[0] + other.normal[0] * other.offset,
+                other_outer[1] + other.normal[1] * other.offset,
+            ];
+            Some(
+                (other_line[0] - own_outer[0]) * own.normal[0]
+                    + (other_line[1] - own_outer[1]) * own.normal[1],
+            )
+        }
+        (SnapGeometryKind::Circle, SnapGeometryKind::Circle) => Some(other.offset),
+        (SnapGeometryKind::Angle, SnapGeometryKind::Angle) => {
+            let own_vertex = own.vertex?;
+            let other_vertex = other.vertex?;
+            if distance(own_vertex, other_vertex) > SAME_VERTEX_MM {
+                return None;
+            }
+            Some(other.offset)
+        }
+        _ => None,
+    }
+}
+
+fn alignment_guide(
+    own: &SnapGeometry,
+    other: &SnapGeometry,
+    at: [f64; 2],
+    target: f64,
+) -> Option<[[f64; 2]; 2]> {
+    match own.kind {
+        SnapGeometryKind::Linear => {
+            let own_outer = outermost_anchor(&own.anchors, own.normal, at);
+            let other_outer = outermost_anchor(&other.anchors, other.normal, other.text);
+            let own_line = [
+                own_outer[0] + own.normal[0] * target,
+                own_outer[1] + own.normal[1] * target,
+            ];
+            let other_line = [
+                other_outer[0] + other.normal[0] * other.offset,
+                other_outer[1] + other.normal[1] * other.offset,
+            ];
+            Some([other_line, own_line])
+        }
+        SnapGeometryKind::Circle => Some([other.text, point_for_offset(own, at, target)]),
+        SnapGeometryKind::Angle => Some([other.text, point_for_offset(own, at, target)]),
+    }
+}
+
+fn grid_guide(own: &SnapGeometry, at: [f64; 2], target: f64) -> Option<[[f64; 2]; 2]> {
+    let (center, tangent) = match own.kind {
+        SnapGeometryKind::Linear => {
+            if own.anchors.is_empty() {
+                return None;
+            }
+            let outer = outermost_anchor(&own.anchors, own.normal, at);
+            let center = [
+                outer[0] + own.normal[0] * target,
+                outer[1] + own.normal[1] * target,
+            ];
+            (center, [-own.normal[1], own.normal[0]])
+        }
+        SnapGeometryKind::Circle => {
+            let centre = own.centre?;
+            let radius = own.radius?;
+            let dir = radial_dir(centre, at);
+            let center = [
+                centre[0] + dir[0] * (radius + target),
+                centre[1] + dir[1] * (radius + target),
+            ];
+            (center, [-dir[1], dir[0]])
+        }
+        SnapGeometryKind::Angle => {
+            let vertex = own.vertex?;
+            let dir = radial_dir(vertex, at);
+            let center = [vertex[0] + dir[0] * target, vertex[1] + dir[1] * target];
+            (center, [-dir[1], dir[0]])
+        }
+    };
+    Some([
+        [
+            center[0] - tangent[0] * GUIDE_TICK_HALF_MM,
+            center[1] - tangent[1] * GUIDE_TICK_HALF_MM,
+        ],
+        [
+            center[0] + tangent[0] * GUIDE_TICK_HALF_MM,
+            center[1] + tangent[1] * GUIDE_TICK_HALF_MM,
+        ],
+    ])
+}
+
+fn radial_dir(origin: [f64; 2], at: [f64; 2]) -> [f64; 2] {
+    unit([at[0] - origin[0], at[1] - origin[1]]).unwrap_or([1.0, 0.0])
+}
+
+fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {
+    let length = (vector[0] * vector[0] + vector[1] * vector[1]).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        None
+    } else {
+        Some([vector[0] / length, vector[1] / length])
+    }
+}
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(actual: f64, expected: f64) {
+        assert!(
+            (actual - expected).abs() <= 1e-9,
+            "expected {expected}, got {actual}"
+        );
+    }
+
+    fn close_point(actual: [f64; 2], expected: [f64; 2]) {
+        close(actual[0], expected[0]);
+        close(actual[1], expected[1]);
+    }
+
+    fn linear(id: &str, anchors: [[f64; 2]; 2], normal: [f64; 2], text: [f64; 2]) -> SnapGeometry {
+        linear_geometry(id, anchors.to_vec(), normal, text)
+    }
+
+    #[test]
+    fn a_linear_h_text_snaps_to_the_grid_from_the_outermost_anchor() {
+        let own = linear("d1", [[10.0, 0.0], [10.0, 3.0]], [0.0, 1.0], [10.0, 12.6]);
+        let snapped = snap_text(
+            &own,
+            &[],
+            SnapRequest {
+                at: [10.0, 12.6],
+                tol_mm: 1.0,
+            },
+        );
+        close_point(snapped.at, [10.0, 13.0]);
+        assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 10 }));
+        let guide = snapped.guide.expect("a grid tick");
+        assert_eq!(guide.len(), 2);
+        close((guide[0][1] + guide[1][1]) * 0.5, 13.0);
+
+        let free = snap_text(
+            &own,
+            &[],
+            SnapRequest {
+                at: [10.0, 11.2],
+                tol_mm: 1.0,
+            },
+        );
+        assert_eq!(free.kind, None);
+        assert_eq!(free.at, [10.0, 11.2]);
+        assert_eq!(free.guide, None);
+    }
+
+    #[test]
+    fn below_the_part_the_offset_is_measured_from_y_zero_downward() {
+        let own = linear("d1", [[10.0, 0.0], [10.0, 3.0]], [0.0, 1.0], [10.0, -7.4]);
+        let snapped = snap_text(
+            &own,
+            &[],
+            SnapRequest {
+                at: [10.0, -7.4],
+                tol_mm: 3.0,
+            },
+        );
+        close_point(snapped.at, [10.0, -5.0]);
+        assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 5 }));
+    }
+
+    #[test]
+    fn a_grid_snap_never_lands_on_zero() {
+        let own = linear("d1", [[10.0, 0.0], [10.0, 0.0]], [0.0, 1.0], [10.0, 2.4]);
+        let snapped = snap_text(
+            &own,
+            &[],
+            SnapRequest {
+                at: [10.0, 2.4],
+                tol_mm: 3.0,
+            },
+        );
+        close_point(snapped.at, [10.0, 5.0]);
+        assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 5 }));
+    }
+
+    #[test]
+    fn an_aligned_dimension_snaps_along_its_rotated_normal_only() {
+        let root = std::f64::consts::FRAC_1_SQRT_2;
+        let normal = [-root, root];
+        let along = [root, root];
+        let at = [
+            normal[0] * 9.6 + along[0] * 3.2,
+            normal[1] * 9.6 + along[1] * 3.2,
+        ];
+        let own = linear("d1", [[0.0, 0.0], [1.0, 1.0]], normal, at);
+        let snapped = snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 });
+        assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 10 }));
+        close(snapped.at[0] * along[0] + snapped.at[1] * along[1], 3.2);
+        close(snapped.at[0] * normal[0] + snapped.at[1] * normal[1], 10.0);
+    }
+
+    #[test]
+    fn a_circle_snaps_its_reach_and_keeps_its_direction() {
+        let dir = [0.6, 0.8];
+        let radius = 10.0;
+        let at = [dir[0] * 17.3, dir[1] * 17.3];
+        let own = SnapGeometry {
+            id: "d1".to_string(),
+            kind: SnapGeometryKind::Circle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: Some([0.0, 0.0]),
+            radius: Some(radius),
+            vertex: None,
+            offset: 7.3,
+            text: at,
+        };
+        let five = snap_text(&own, &[], SnapRequest { at, tol_mm: 3.0 });
+        assert_eq!(five.kind, Some(SnapKind::Grid { steps: 5 }));
+        close_point(five.at, [dir[0] * 15.0, dir[1] * 15.0]);
+        let free = snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 });
+        assert_eq!(free.kind, None);
+
+        let farther = [dir[0] * 17.6, dir[1] * 17.6];
+        let ten = snap_text(
+            &own,
+            &[],
+            SnapRequest {
+                at: farther,
+                tol_mm: 3.0,
+            },
+        );
+        assert_eq!(ten.kind, Some(SnapKind::Grid { steps: 10 }));
+        close_point(ten.at, [dir[0] * 20.0, dir[1] * 20.0]);
+    }
+
+    #[test]
+    fn an_angle_snaps_its_radius() {
+        let vertex = [5.0, 6.0];
+        let at = [vertex[0] + 19.0, vertex[1]];
+        let own = SnapGeometry {
+            id: "d1".to_string(),
+            kind: SnapGeometryKind::Angle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: None,
+            radius: None,
+            vertex: Some(vertex),
+            offset: 19.0,
+            text: at,
+        };
+        let snapped = snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 });
+        assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 20 }));
+        close_point(snapped.at, [vertex[0] + 20.0, vertex[1]]);
+    }
+
+    #[test]
+    fn a_parallel_dimension_aligns_and_beats_the_grid() {
+        let own = linear("own", [[10.0, 0.0], [10.0, 3.0]], [0.0, 1.0], [10.0, 18.0]);
+        let other = linear(
+            "other",
+            [[40.0, 0.0], [40.0, 3.0]],
+            [0.0, 1.0],
+            [40.0, 17.5],
+        );
+        let snapped = snap_text(
+            &own,
+            &[other],
+            SnapRequest {
+                at: [10.0, 18.0],
+                tol_mm: 1.0,
+            },
+        );
+        close_point(snapped.at, [10.0, 17.5]);
+        assert_eq!(
+            snapped.kind,
+            Some(SnapKind::Align {
+                other: "other".to_string()
+            })
+        );
+        assert!(snapped.guide.is_some());
+
+        // A perpendicular dimension never attracts.
+        let vertical = linear(
+            "vertical",
+            [[50.0, 0.0], [50.0, 30.0]],
+            [1.0, 0.0],
+            [67.0, 10.0],
+        );
+        let not_aligned = snap_text(
+            &own,
+            &[vertical],
+            SnapRequest {
+                at: [10.0, 17.9],
+                tol_mm: 1.0,
+            },
+        );
+        assert!(matches!(not_aligned.kind, Some(SnapKind::Grid { .. })));
+    }
+
+    #[test]
+    fn two_angles_on_one_vertex_share_a_radius_but_another_vertex_does_not() {
+        let own = SnapGeometry {
+            id: "own".to_string(),
+            kind: SnapGeometryKind::Angle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: None,
+            radius: None,
+            vertex: Some([0.0, 0.0]),
+            offset: 19.5,
+            text: [19.5, 0.0],
+        };
+        let same = SnapGeometry {
+            id: "same".to_string(),
+            kind: SnapGeometryKind::Angle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: None,
+            radius: None,
+            vertex: Some([0.0, 0.0]),
+            offset: 19.0,
+            text: [0.0, 19.0],
+        };
+        let snapped = snap_text(
+            &own,
+            std::slice::from_ref(&same),
+            SnapRequest {
+                at: [19.5, 0.0],
+                tol_mm: 1.0,
+            },
+        );
+        assert_eq!(
+            snapped.kind,
+            Some(SnapKind::Align {
+                other: "same".to_string()
+            })
+        );
+        close(snapped.at[0], 19.0);
+
+        let other_vertex = SnapGeometry {
+            vertex: Some([50.0, 0.0]),
+            text: [50.0 + 19.0, 0.0],
+            ..same.clone()
+        };
+        let not_aligned = snap_text(
+            &own,
+            &[other_vertex],
+            SnapRequest {
+                at: [19.5, 0.0],
+                tol_mm: 1.0,
+            },
+        );
+        assert_eq!(not_aligned.kind, Some(SnapKind::Grid { steps: 20 }));
+    }
+
+    #[test]
+    fn nothing_in_reach_returns_the_request_point() {
+        let own = linear("d1", [[10.0, 0.0], [10.0, 3.0]], [0.0, 1.0], [10.0, 19.5]);
+        let at = [10.4, 19.5];
+        let free = snap_text(&own, &[], SnapRequest { at, tol_mm: 0.2 });
+        assert_eq!(free.kind, None);
+        assert_eq!(free.at, at);
+        assert_eq!(free.guide, None);
+    }
+}

@@ -9,7 +9,13 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import type { DrawingAnchorHover, DrawingEngineGroup, DrawingPickInfo } from '@/drawing/engine'
+import type {
+  DrawingAnchorHover,
+  DrawingEngineGroup,
+  DrawingPickInfo,
+  DrawingSnapOptions,
+  DrawingSnapResult,
+} from '@/drawing/engine'
 import type { ProjectionAngle } from '@/types/generated/drawing'
 import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import {
@@ -87,19 +93,21 @@ export interface DrawingCanvasProps {
   onViewDragEnd?: (moved: boolean) => void
   // A placement gesture: the ghost follows the pointer and a click commits.
   ghost?: DrawingGhost | null
-  onPlace?: (at: [number, number]) => void
+  onPlace?: (at: [number, number], options: DrawingSnapOptions) => void
   // Anchor collection for the dimension tool: a click reports the pick and its
   // sheet point instead of selecting or dragging.
   onAnchorPick?: (pick: string | null, at: [number, number]) => void
   // Text placement: a click reports its point, and a move reports the cursor so
   // the dimension follows it.
   placingText?: boolean
-  onTextMove?: (at: [number, number]) => void
+  onTextMove?: (at: [number, number], options: DrawingSnapOptions) => void
+  // The active dimension snap guide, drawn in the overlay while a snap holds.
+  snapGuide?: DrawingSnapResult | null
   // A dimension text drag, the mirror of the view drag. The move reports the
   // absolute pointer position in sheet millimetres; the page keeps the grab
   // offset against the text's own start point.
   onDimensionDragStart?: (dimensionId: string, at: [number, number]) => void
-  onDimensionDragMove?: (at: [number, number]) => void
+  onDimensionDragMove?: (at: [number, number], options: DrawingSnapOptions) => void
   onDimensionDragEnd?: (moved: boolean) => void
   // A note drag. The move reports the sheet-space delta from the press, so the
   // page adds it to the note's own start point in whichever frame it lives.
@@ -319,6 +327,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onAnchorPick,
     placingText,
     onTextMove,
+    snapGuide,
     onDimensionDragStart,
     onDimensionDragMove,
     onDimensionDragEnd,
@@ -356,6 +365,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const placingTextRef = useRef(placingText)
   const textMoveRef = useRef(onTextMove)
   const fitInsetsRef = useRef(fitInsets)
+
+  const snapOptions = useCallback((event: { altKey?: boolean }): DrawingSnapOptions => {
+    const size = sizeRef.current
+    return {
+      alt: event.altKey === true,
+      mmPerPx: size && size.width > 0 ? viewBoxRef.current.w / size.width : 0,
+    }
+  }, [])
 
   // Ends the gesture in progress without banking it, by the kind it started as.
   const endDrag = useCallback((drag: DragState, moved: boolean) => {
@@ -601,11 +618,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         return
       }
       if (placingTextRef.current) {
-        onPlace?.(clientToSheet(event.clientX, event.clientY))
+        onPlace?.(clientToSheet(event.clientX, event.clientY), snapOptions(event))
         return
       }
       if (ghostRef.current) {
-        onPlace?.(clientToSheet(event.clientX, event.clientY))
+        onPlace?.(clientToSheet(event.clientX, event.clientY), snapOptions(event))
         return
       }
       const pick = pointerPick(event)
@@ -784,7 +801,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       const sheet = clientToSheet(event.clientX, event.clientY)
       if (drag.kind === 'dimension') {
-        onDimensionDragMove?.(sheet)
+        onDimensionDragMove?.(sheet, snapOptions(event))
         return
       }
       if (drag.kind === 'note') {
@@ -804,7 +821,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (placingTextRef.current) {
       const at = clientToSheet(event.clientX, event.clientY)
       setCursor(at)
-      textMoveRef.current?.(at)
+      textMoveRef.current?.(at, snapOptions(event))
       return
     }
     if (ghostRef.current) {
@@ -1010,6 +1027,33 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
             vectorEffect="non-scaling-stroke"
           />
         </g>
+      )}
+      {snapGuide?.guide !== null && snapGuide?.guide !== undefined && (
+        <g className="drawing-snap-guide" transform={`translate(0 ${paper[1]}) scale(1 -1)`}>
+          <line
+            className="drawing-snap-guide-line"
+            x1={snapGuide.guide[0][0]}
+            y1={snapGuide.guide[0][1]}
+            x2={snapGuide.guide[1][0]}
+            y2={snapGuide.guide[1][1]}
+            fill="none"
+            strokeWidth="0.35"
+            strokeDasharray={snapGuide.kind !== null && 'align' in snapGuide.kind ? '4 3' : undefined}
+            vectorEffect="non-scaling-stroke"
+            pointerEvents="none"
+          />
+        </g>
+      )}
+      {snapGuide?.guide !== null && snapGuide?.guide !== undefined
+        && snapGuide.kind !== null && 'grid' in snapGuide.kind && (
+        <text
+          className="drawing-snap-guide-label"
+          x={snapGuide.guide[0][0]}
+          y={paper[1] - snapGuide.guide[0][1] - 1.5}
+          pointerEvents="none"
+        >
+          {snapGuide.kind.grid.steps}
+        </text>
       )}
     </svg>
   )

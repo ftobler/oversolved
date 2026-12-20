@@ -261,6 +261,139 @@ fn section_request(
     })
 }
 
+/// Snap a proposed dimension text point against the dimension's measured
+/// geometry and every other `ok` dimension on the same sheet. Pure over the
+/// current document and projection store; it never mutates either.
+pub fn snap_dimension_text(
+    doc: &DrawingDoc,
+    id: &str,
+    store: &ProjectionStore,
+    resolutions: &ResolutionStore,
+    request: crate::annotate::SnapRequest,
+) -> crate::annotate::SnapResult {
+    let free = crate::annotate::SnapResult::free(request.at);
+    let Some(DrawingFeature::Dimension {
+        dimension, visible, ..
+    }) = doc.feature(id)
+    else {
+        return free;
+    };
+    if *visible == Some(false) {
+        return free;
+    }
+    let own_view = dimension.view.target();
+    let Some(own_sheet) = doc.view_sheet(own_view) else {
+        return free;
+    };
+    let requests = projection_requests_with_store(doc, store, resolutions);
+    let key_by_view: HashMap<String, String> = requests
+        .into_iter()
+        .map(|request| (request.view, request.key))
+        .collect();
+    let mut projection_map: HashMap<String, &Projection> = HashMap::new();
+    for (view, key) in &key_by_view {
+        if let Some(slot) = store.for_view(view, key) {
+            projection_map.insert(view.clone(), &slot.projection);
+        }
+    }
+    let placements = plan_views(doc, &projection_map);
+    let Some(own_placement) = placements.iter().find(|placement| placement.id == own_view) else {
+        return free;
+    };
+    // Measuring the own dimension with the proposed text point keeps an angle
+    // sector on the side the gesture's pointer is actually on.
+    let mut proposed = dimension.clone();
+    proposed.text_at = [
+        request.at[0] - own_placement.origin_on_sheet[0],
+        request.at[1] - own_placement.origin_on_sheet[1],
+    ];
+    let own_context = snap_context(
+        doc,
+        id,
+        &proposed,
+        own_placement,
+        &key_by_view,
+        store,
+        resolutions,
+    );
+    let Some(own_geometry) = crate::annotate::dimension_geometry(&own_context) else {
+        return free;
+    };
+    let mut others = Vec::new();
+    for feature in &doc.features {
+        let DrawingFeature::Dimension {
+            id: other_id,
+            visible,
+            dimension,
+            ..
+        } = feature
+        else {
+            continue;
+        };
+        if other_id == id || *visible == Some(false) {
+            continue;
+        }
+        let view = dimension.view.target();
+        if doc.view_sheet(view).as_deref() != Some(own_sheet.as_str()) {
+            continue;
+        }
+        let Some(placement) = placements.iter().find(|placement| placement.id == view) else {
+            continue;
+        };
+        let context = snap_context(
+            doc,
+            other_id,
+            dimension,
+            placement,
+            &key_by_view,
+            store,
+            resolutions,
+        );
+        if let Some(geometry) = crate::annotate::dimension_geometry(&context) {
+            others.push(geometry);
+        }
+    }
+    crate::annotate::snap_text(&own_geometry, &others, request)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn snap_context<'a>(
+    doc: &'a DrawingDoc,
+    id: &'a str,
+    def: &'a crate::doc::features::DimensionDef,
+    placement: &'a Placement,
+    key_by_view: &HashMap<String, String>,
+    store: &'a ProjectionStore,
+    resolutions: &'a ResolutionStore,
+) -> crate::annotate::DimensionContext<'a> {
+    let key = key_by_view
+        .get(&placement.projection_view)
+        .map(String::as_str)
+        .unwrap_or("");
+    let slot = store.for_view(&placement.projection_view, key);
+    let used_fallback = slot.map(|slot| slot.key != key).unwrap_or(false);
+    let generation = if used_fallback {
+        None
+    } else {
+        slot.map(|slot| slot.generation.as_str())
+    };
+    crate::annotate::DimensionContext {
+        id,
+        def,
+        projection: slot.map(|slot| &slot.projection),
+        generation,
+        source_doc_id: placement.source.doc_id.as_str(),
+        resolutions,
+        placement,
+        standard: doc.standard,
+        unit: doc
+            .length_unit
+            .unwrap_or(crate::doc::features::LengthUnit::Mm),
+        dimension_label: doc.label_for(id),
+        view_label: doc.label_for(&placement.id),
+    }
+}
+
 /// The opaque anchor queries a view's dimensions, centre marks and note leaders
 /// name, deduped in order. The host resolves exactly these against the source
 /// build.

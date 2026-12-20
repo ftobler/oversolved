@@ -3,6 +3,8 @@
 // document lives in Rust; these tests only observe snapshots and results.
 
 import { beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import type { DrawingHandle, DrawingJournalChange, DrawingTransactionKind } from '../engine'
@@ -11,6 +13,7 @@ import { saveDrawingYaml } from '../persist'
 
 const wasm = loadDocWasmNode()
 const describeWasm = wasm ? describe : describe.skip
+const boxFront = readFileSync(resolve(process.cwd(), '../drawing-core/tests/fixtures/box-front.dvp'))
 
 const ADD_VIEW = {
   type: 'add_base_view',
@@ -285,6 +288,62 @@ describeWasm('drawing engine boundary', () => {
     handle.render('interactive')
     expect(handle.version()).toBe(version)
     expect(handle.hash()).toBe(hash)
+    handle.dispose()
+  })
+
+  it('snaps a dimension text to an aligned dimension and frees a pending one', () => {
+    const handle = openDefault()
+    expect(handle.execute(ADD_VIEW).ok).toBe(true)
+    const request = handle.projectionRequests()[0]!
+    expect(handle.setProjection(request.key, 'g1', new Uint8Array(boxFront)).ok).toBe(true)
+    const left = handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_min' })
+    const right = handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_max' })
+    if (!Array.isArray(left) || !Array.isArray(right) || left[0] === undefined || right[0] === undefined) {
+      throw new Error('the box-front fixture has no left and right vertical edges')
+    }
+    const anchors = [left[0], right[0]]
+    expect(handle.setResolutions('part-demo', 'g1', anchors.map(anchor => ({
+      query: anchor.ref,
+      status: 'resolved' as const,
+      minted: anchor.ref,
+      ...(anchor.instance !== undefined && { instance: anchor.instance }),
+    }))).ok).toBe(true)
+    const origin = handle.viewOrigin('v1')
+    expect(origin).not.toBeNull()
+    if (origin === null) return
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      a: left[0], b: right[0], text_at: [20, -20],
+    }).ok).toBe(true)
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear_h',
+      a: left[0], b: right[0], text_at: [80, -25],
+    }).ok).toBe(true)
+    expect(handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 24.4, 0.8)).toMatchObject({
+      at: [expect.closeTo(origin[0] + 30, 9), expect.closeTo(origin[1] - 25, 9)],
+      kind: { align: { other: 'd2' } },
+      guide: [expect.any(Array), expect.any(Array)],
+    })
+
+    expect(handle.execute({ ...ADD_VIEW, id: 'v2', at: [250, 100] }).ok).toBe(true)
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd3', view: '@v2', kind: 'linear_h',
+      a: { ref: 'missing-query', role: 'whole' }, text_at: [10, 10],
+    }).ok).toBe(true)
+    expect(handle.snapDimensionText('d3', 12.3, 45.6, 2)).toEqual({
+      at: [12.3, 45.6],
+      kind: null,
+      guide: null,
+    })
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd4', view: '@v1', kind: 'linear_h',
+      a: { ref: 'missing-query', role: 'whole' }, text_at: [10, 10],
+    }).ok).toBe(true)
+    expect(handle.snapDimensionText('d4', 33.3, 44.4, 2)).toEqual({
+      at: [33.3, 44.4],
+      kind: null,
+      guide: null,
+    })
     handle.dispose()
   })
 

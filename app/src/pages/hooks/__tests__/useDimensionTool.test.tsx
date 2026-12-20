@@ -5,7 +5,7 @@
 
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import type { DrawingAnchorResult } from '@/drawing/engine'
+import type { DrawingAnchorResult, DrawingSnapResult } from '@/drawing/engine'
 import { installDrawingWasm } from '@/drawing/engine'
 import { newDrawingSession, type DrawingSession } from '@/drawing/session'
 import { featureById, featureLabel } from '@/drawing/viewModel'
@@ -414,6 +414,158 @@ describe('useDimensionTool', () => {
     expect(result.current.anchorHover?.pick).toBe('e:v1:hole')
     act(() => result.current.cancel())
     expect(result.current.anchorHover).toBeNull()
+  })
+
+  it('snaps a placement move, writes the snapped text_at and clears the guide on commit', () => {
+    const session = newSession()
+    const undoBefore = session.history().undo.length
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    const snap = vi.fn((): DrawingSnapResult => ({
+      at: [150, 145],
+      kind: { grid: { steps: 5 } },
+      guide: [[150, 143], [150, 147]],
+    }))
+    session.handle.snapDimensionText = snap
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    act(() => result.current.onTextMove([150, 140], { alt: false, mmPerPx: 0.25 }))
+
+    expect(snap).toHaveBeenCalledWith(expect.any(String), 150, 140, expect.closeTo(2, 9))
+    expect(result.current.snapGuide?.kind).toEqual({ grid: { steps: 5 } })
+    let dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([50, 45])
+
+    act(() => result.current.onPlace([150, 140], { alt: false, mmPerPx: 0.25 }))
+    expect(result.current.snapGuide).toBeNull()
+    dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([50, 45])
+    expect(session.history().undo).toHaveLength(undoBefore + 1)
+    expect(session.history().undo.at(-1)).toBe('add dimension')
+  })
+
+  it('writes the raw point while Alt is held and clears the guide', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    const snap = vi.fn((): DrawingSnapResult => ({
+      at: [150, 145],
+      kind: { grid: { steps: 5 } },
+      guide: [[150, 143], [150, 147]],
+    }))
+    session.handle.snapDimensionText = snap
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    act(() => result.current.onTextMove([150, 140], { alt: false, mmPerPx: 0.25 }))
+    expect(result.current.snapGuide).not.toBeNull()
+    expect(snap).toHaveBeenCalledTimes(1)
+
+    act(() => result.current.onTextMove([150, 140], { alt: true, mmPerPx: 0.25 }))
+    expect(snap).toHaveBeenCalledTimes(1)
+    expect(result.current.snapGuide).toBeNull()
+    act(() => result.current.onPlace([150, 140], { alt: true, mmPerPx: 0.25 }))
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([50, 40])
+  })
+
+  it('keeps the kind decided from the raw point when the snap crosses a kind boundary', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    session.handle.snapDimensionText = vi.fn((): DrawingSnapResult => ({
+      at: [190, 90],
+      kind: { align: { other: 'd2' } },
+      guide: [[190, 100], [190, 90]],
+    }))
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    // The raw point reads linear_h (above the midpoint); the snapped point
+    // [190, 90] would read aligned. The raw point decides.
+    act(() => result.current.onTextMove([190, 160], { alt: false, mmPerPx: 0.25 }))
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind !== 'dimension') return
+    expect(dimension.dimension.kind).toBe('linear_h')
+    expect(dimension.dimension.text_at).toEqual([90, -10])
+  })
+
+  it('snaps an existing dimension drag, keeps the grab offset and banks one entry', () => {
+    const session = newSession()
+    const added = session.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      a: { ref: 'edge-a', role: 'mid' }, b: { ref: 'edge-b', role: 'mid' },
+      text_at: [50, 40],
+    })
+    expect(added.ok).toBe(true)
+    const undoBefore = session.history().undo.length
+    const snap = vi.fn((): DrawingSnapResult => ({
+      at: [220, 225],
+      kind: { grid: { steps: 10 } },
+      guide: [[218, 225], [222, 225]],
+    }))
+    session.handle.snapDimensionText = snap
+    const { result } = mount(session)
+
+    // The grab offset is ten millimetres from the text on both axes.
+    act(() => result.current.onDragStart('d1', [200, 210]))
+    act(() => result.current.onDragMove([215, 218], { alt: false, mmPerPx: 0.5 }))
+    expect(snap).toHaveBeenCalledWith('d1', 225, 228, 4)
+    expect(result.current.snapGuide).not.toBeNull()
+    let dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([60, 45])
+
+    act(() => result.current.onDragEnd(true))
+    expect(result.current.snapGuide).toBeNull()
+    dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([60, 45])
+    expect(session.history().undo).toHaveLength(undoBefore + 1)
+    expect(session.history().undo.at(-1)).toBe('move dimension text')
+  })
+
+  it('clears the snap guide on cancel', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    session.handle.snapDimensionText = vi.fn((): DrawingSnapResult => ({
+      at: [150, 145],
+      kind: { grid: { steps: 5 } },
+      guide: [[150, 143], [150, 147]],
+    }))
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    act(() => result.current.onTextMove([150, 140], { alt: false, mmPerPx: 0.25 }))
+    expect(result.current.snapGuide).not.toBeNull()
+    act(() => { result.current.cancel() })
+    expect(result.current.snapGuide).toBeNull()
   })
 
   it('clears the armed pick and hover when the preview add is refused', () => {

@@ -197,6 +197,17 @@ impl DrawingEngine {
         self.inner.anchor_at(pick, sheet_x, sheet_y)
     }
 
+    #[wasm_bindgen(js_name = snap_dimension_text)]
+    pub fn snap_dimension_text(
+        &mut self,
+        id: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+        tol_mm: f64,
+    ) -> String {
+        self.inner.snap_dimension_text(id, sheet_x, sheet_y, tol_mm)
+    }
+
     #[wasm_bindgen(js_name = view_origin)]
     pub fn view_origin(&mut self, view: &str) -> String {
         self.inner.view_origin(view)

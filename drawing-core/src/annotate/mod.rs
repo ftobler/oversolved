@@ -14,6 +14,7 @@
 
 pub(crate) mod anchor;
 mod draw;
+mod snap;
 pub(crate) mod thread;
 mod tool;
 mod value;
@@ -27,11 +28,16 @@ use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
 pub(crate) use draw::{body_shown, centre_cross, centre_line};
+pub use snap::{
+    snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,
+};
 pub use tool::{
     anchor_at, anchor_at_with_geometry, centre_mark_anchor_at, select_anchors, AnchorAt,
     AnchorPredicate, AnchorSource, AxisOrientation,
 };
 pub use value::{DimensionValue, Label, Measurement};
+
+pub(crate) use snap::dimension_geometry;
 
 /// One dimension's three-valued render state. It is the same vocabulary the
 /// resolution states use: a pending dimension is grey, never a failure.

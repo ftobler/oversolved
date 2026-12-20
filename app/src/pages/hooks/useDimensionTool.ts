@@ -11,7 +11,12 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor, DimKind, DrawingDoc } from '@/types/generated/drawing'
-import type { DrawingAnchorHover, DrawingAnchorResult } from '@/drawing/engine'
+import type {
+  DrawingAnchorHover,
+  DrawingAnchorResult,
+  DrawingSnapOptions,
+  DrawingSnapResult,
+} from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import { kindForPlacement } from '@/drawing/dimensionPlacement'
 import { dimensionView, featureById } from '@/drawing/viewModel'
@@ -21,6 +26,30 @@ import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
 export const DIMENSION_PICK_PROMPT = 'Pick an edge or point in a view'
 export const DIMENSION_PICK_SECOND_PROMPT = 'Pick a second element in the same view, or click empty paper for its length'
 export const DIMENSION_PLACING_PROMPT = 'Place the dimension text'
+
+/** Soft snapping reaches this many screen pixels around the proposed text. */
+export const DIMENSION_SNAP_PIXELS = 8
+
+function samePoint(a: readonly [number, number], b: readonly [number, number]): boolean {
+  return Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9
+}
+
+function sameGuide(a: DrawingSnapResult | null, b: DrawingSnapResult | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  if (!samePoint(a.at, b.at)) return false
+  if (a.kind === null || b.kind === null) {
+    if (a.kind !== b.kind) return false
+  } else if ('grid' in a.kind && 'grid' in b.kind) {
+    if (a.kind.grid.steps !== b.kind.grid.steps) return false
+  } else if ('align' in a.kind && 'align' in b.kind) {
+    if (a.kind.align.other !== b.kind.align.other) return false
+  } else {
+    return false
+  }
+  if (a.guide === null || b.guide === null) return a.guide === b.guide
+  return samePoint(a.guide[0], b.guide[0]) && samePoint(a.guide[1], b.guide[1])
+}
 
 /** One anchor the dimension tool has collected, with its sheet point. */
 interface AnchorPick {
@@ -55,6 +84,9 @@ interface DimensionTxn {
   id: string
   view: string
   kind: DimKind
+  // The view-local text point last written into the preview, so an unchanged
+  // move does not write a second mutation for the same position.
+  written: [number, number]
 }
 
 interface DimensionDrag {
@@ -89,15 +121,17 @@ export interface DimensionTool {
   // The first anchor pick of a dimension gesture, kept lit until it commits or
   // is cancelled.
   armedPick: string | null
+  // The active snap guide while placing or dragging dimension text.
+  snapGuide: DrawingSnapResult | null
   start(): boolean
   cancel(): boolean
   onAnchorHover(pick: string | null, at?: [number, number]): void
   onAnchorPick(pick: string | null, at: [number, number]): void
-  onTextMove(at: [number, number]): void
-  onPlace(at: [number, number]): void
+  onTextMove(at: [number, number], options?: DrawingSnapOptions): void
+  onPlace(at: [number, number], options?: DrawingSnapOptions): void
   startRepick(kind: RepickState['kind'], id: string, view: string, which?: 'a' | 'b'): void
   onDragStart(id: string, at: [number, number]): void
-  onDragMove(at: [number, number]): void
+  onDragMove(at: [number, number], options?: DrawingSnapOptions): void
   onDragEnd(moved: boolean): void
 }
 
@@ -111,12 +145,34 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   const [repick, setRepick] = useState<RepickState | null>(null)
   const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
   const [armedPick, setArmedPick] = useState<string | null>(null)
+  const [snapGuide, setSnapGuide] = useState<DrawingSnapResult | null>(null)
   const modeRef = useRef(false)
   const repickRef = useRef<RepickState | null>(null)
   const picksRef = useRef<AnchorPick[]>([])
   const armedRef = useRef<ArmedDimension | null>(null)
   const txnRef = useRef<DimensionTxn | null>(null)
   const dragRef = useRef<DimensionDrag | null>(null)
+  const snapGuideRef = useRef<DrawingSnapResult | null>(null)
+
+  const updateGuide = useCallback((next: DrawingSnapResult | null) => {
+    if (sameGuide(snapGuideRef.current, next)) return
+    snapGuideRef.current = next
+    setSnapGuide(next)
+  }, [])
+
+  // The snap runs in Rust over the measured anchors; Alt or a zero scale
+  // bypasses it and a free answer leaves no guide.
+  const snapSheetPoint = useCallback((
+    id: string,
+    sheet: [number, number],
+    options?: DrawingSnapOptions,
+  ): DrawingSnapResult | null => {
+    if (!session || !options || options.alt) return null
+    if (!Number.isFinite(options.mmPerPx) || options.mmPerPx <= 0) return null
+    const tol = options.mmPerPx * DIMENSION_SNAP_PIXELS
+    const result = session.handle.snapDimensionText(id, sheet[0], sheet[1], tol)
+    return result.kind === null ? null : result
+  }, [session])
 
   const cancel = useCallback((): boolean => {
     const wasActive = modeRef.current || armedRef.current !== null || txnRef.current !== null || repickRef.current !== null
@@ -133,8 +189,9 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     setRepick(null)
     setAnchorHover(null)
     setArmedPick(null)
+    updateGuide(null)
     return wasActive
-  }, [session])
+  }, [session, updateGuide])
 
   const start = useCallback((): boolean => {
     cancel()
@@ -160,7 +217,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     setMode(false)
     setPlacing(true)
     setAnchorHover(null)
-  }, [])
+    updateGuide(null)
+  }, [updateGuide])
 
   // The first text point opens the preview: one undo entry for the whole
   // gesture, and the kind comes from where the text was dragged.
@@ -201,34 +259,56 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         setPlacing(false)
         setAnchorHover(null)
         setArmedPick(null)
+        updateGuide(null)
         return null
       }
-      const info: DimensionTxn = { txn: started.id, id: added.createdIds[0], view: armed.view, kind }
+      const info: DimensionTxn = { txn: started.id, id: added.createdIds[0], view: armed.view, kind, written: local }
       txnRef.current = info
       return info
     },
-    [session, reject],
+    [session, reject, updateGuide],
   )
 
-  const onTextMove = useCallback((at: [number, number]) => {
+  const onTextMove = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
     if (!session) return
     const info = ensureDimensionTxn(at)
     const armed = armedRef.current
     if (!info || armed === null) return
+    const snapped = snapSheetPoint(info.id, at, options)
+    updateGuide(snapped)
+    const target = snapped?.at ?? at
+    const local: [number, number] = [target[0] - armed.origin[0], target[1] - armed.origin[1]]
+    if (samePoint(local, info.written)) return
     session.preview({
       type: 'move_dimension_text',
       target: `@${info.id}`,
-      to: [at[0] - armed.origin[0], at[1] - armed.origin[1]],
+      to: local,
     })
-  }, [session, ensureDimensionTxn])
+    info.written = local
+  }, [session, ensureDimensionTxn, snapSheetPoint, updateGuide])
 
-  const onPlace = useCallback((at: [number, number]) => {
+  const onPlace = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
     if (!session) return
     const info = ensureDimensionTxn(at)
     if (info === null) {
       cancel()
       return
     }
+    const armed = armedRef.current
+    if (armed !== null) {
+      const snapped = snapSheetPoint(info.id, at, options)
+      const target = snapped?.at ?? at
+      const local: [number, number] = [target[0] - armed.origin[0], target[1] - armed.origin[1]]
+      if (!samePoint(local, info.written)) {
+        session.preview({
+          type: 'move_dimension_text',
+          target: `@${info.id}`,
+          to: local,
+        })
+        info.written = local
+      }
+    }
+    updateGuide(null)
     const committed = session.commitPreview(info.txn, 'add dimension')
     txnRef.current = null
     armedRef.current = null
@@ -239,7 +319,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     select(info.id)
-  }, [session, ensureDimensionTxn, cancel, reject, select])
+  }, [session, ensureDimensionTxn, snapSheetPoint, updateGuide, cancel, reject, select])
 
   const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
     if (!session || pick === null || at === undefined || (!modeRef.current && repickRef.current === null)) {
@@ -424,21 +504,27 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       origin,
       grab: [origin[0] + textAt[0] - at[0], origin[1] + textAt[1] - at[1]],
     }
+    updateGuide(null)
     select(id)
-  }, [session, doc, closeEdit, reject, select])
+  }, [session, doc, closeEdit, reject, select, updateGuide])
 
-  const onDragMove = useCallback((at: [number, number]) => {
+  const onDragMove = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
     if (!session) return
     const drag = dragRef.current
     if (drag === null) return
+    const raw: [number, number] = [at[0] + drag.grab[0], at[1] + drag.grab[1]]
+    const snapped = snapSheetPoint(drag.id, raw, options)
+    updateGuide(snapped)
+    const target = snapped?.at ?? raw
     session.preview({
       type: 'move_dimension_text',
       target: `@${drag.id}`,
-      to: [at[0] + drag.grab[0] - drag.origin[0], at[1] + drag.grab[1] - drag.origin[1]],
+      to: [target[0] - drag.origin[0], target[1] - drag.origin[1]],
     })
-  }, [session])
+  }, [session, snapSheetPoint, updateGuide])
 
   const onDragEnd = useCallback((moved: boolean) => {
+    updateGuide(null)
     if (!session) return
     const drag = dragRef.current
     dragRef.current = null
@@ -449,7 +535,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     } else {
       session.cancelPreview(drag.txn)
     }
-  }, [session, reject])
+  }, [session, reject, updateGuide])
 
   return useMemo<DimensionTool>(() => ({
     mode,
@@ -466,6 +552,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
           : null,
     anchorHover,
     armedPick,
+    snapGuide,
     start,
     cancel,
     onAnchorHover,
@@ -477,7 +564,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     onDragMove,
     onDragEnd,
   }), [
-    mode, placing, picked, repick, anchorHover, armedPick,
+    mode, placing, picked, repick, anchorHover, armedPick, snapGuide,
     start, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace,
     startRepick, onDragStart, onDragMove, onDragEnd,
   ])

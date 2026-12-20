@@ -27,6 +27,7 @@ import type {
   DrawingEngineStatus,
   DrawingPickInfo,
   DrawingRewindReason,
+  DrawingSnapOptions,
 } from '@/drawing/engine'
 import { ensureDrawingWasm } from '@/drawing/newDocument'
 import { openDrawingSession, type DrawingSession } from '@/drawing/session'
@@ -926,13 +927,13 @@ export default function DrawingEditor({
     if (!result.ok) toast.reject(result.message)
   }, [entries, picker, session, toast])
 
-  const onPlace = useCallback((at: [number, number]) => {
+  const onPlace = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
     if (noteTool.placing) {
       noteTool.onPlace(at)
       return
     }
     if (dimensionPlacing) {
-      onDimensionPlace(at)
+      onDimensionPlace(at, options)
       return
     }
     const current = placementRef.current
@@ -1146,9 +1147,10 @@ export default function DrawingEditor({
                 noteTips={noteTips}
                 onAnchorPick={activeAnchorTool?.onAnchorPick}
                 placingText={dimensionPlacing || noteTool.placing}
-                onTextMove={(at) => {
+                snapGuide={dimensionTool.snapGuide}
+                onTextMove={(at, options) => {
                   if (noteTool.placing) noteTool.onTextMove(at)
-                  else dimensionTool.onTextMove(at)
+                  else dimensionTool.onTextMove(at, options)
                 }}
                 ghost={ghost}
                 onPlace={onPlace}

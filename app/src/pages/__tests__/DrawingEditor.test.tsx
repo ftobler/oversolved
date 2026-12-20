@@ -2123,6 +2123,32 @@ describe('drawing dimension tool and card', () => {
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
+  it('shows the snap guide during a dimension text drag and clears it on release and Escape', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-group-id="dimensions:v1"] text')?.textContent).toBe('40')
+    })
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const first = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
+    fireEvent(first, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
+    await waitFor(() => expect(container.querySelector('.drawing-snap-guide-line')).not.toBeNull())
+    const label = container.querySelector('.drawing-snap-guide-label')?.textContent ?? ''
+    expect(label).toMatch(/^\d+$/)
+    expect(label).not.toBe('0')
+    fireEvent(svg, mouse('pointerup', { clientX: 140, clientY: 100 }))
+    await waitFor(() => expect(container.querySelector('.drawing-snap-guide-line')).toBeNull())
+
+    const second = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
+    fireEvent(second, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 120, clientY: 100, buttons: 1 }))
+    await waitFor(() => expect(container.querySelector('.drawing-snap-guide-line')).not.toBeNull())
+    expect(pressEscapeOnce()).toBe(1)
+    await waitFor(() => expect(container.querySelector('.drawing-snap-guide-line')).toBeNull())
+  })
+
   it('cancels a dimension text drag and releases the canvas when undo runs mid-drag', async () => {
     backend.content = drawingYamlWithDimension()
     const { container } = renderEditor()

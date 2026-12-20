@@ -60,6 +60,20 @@
   pointer-events: none;
 }
 
+/* Snap guides use the same brightened ink as hover, never a new hue. */
+.drawing-snap-guide-line {
+  stroke: var(--text);
+  filter: brightness(1.5);
+  pointer-events: none;
+}
+
+.drawing-snap-guide-label {
+  fill: var(--text);
+  filter: brightness(1.5);
+  font: var(--text-small);
+  pointer-events: none;
+}
+
 /* The point-anchor hover dot uses the same brightened ink as a hovered edge. */
 .drawing-anchor-dot {
   fill: var(--text);

@@ -225,11 +225,7 @@ impl<'a> Pen<'a> {
         let direction = unit([pb[0] - pa[0], pb[1] - pa[1]]).unwrap_or([1.0, 0.0]);
         // The dimension line is parallel to the measured direction and passes
         // through the text point; the extension lines run perpendicular.
-        let normal = match axis {
-            Some(0) => [0.0, 1.0],
-            Some(_) => [1.0, 0.0],
-            None => [-direction[1], direction[0]],
-        };
+        let normal = two_points_normal(pa, pb, axis);
         let offset = |point: [f64; 2]| {
             let shift = (centre[0] - point[0]) * normal[0] + (centre[1] - point[1]) * normal[1];
             [point[0] + normal[0] * shift, point[1] + normal[1] * shift]
@@ -384,6 +380,44 @@ impl<'a> Pen<'a> {
             self.text(place(offset, -small * 1.3), small, below, angle);
         }
     }
+}
+
+/// The dimension normal `Pen::two_points` draws against, shared with text
+/// snapping so both pick the same perpendicular direction.
+pub(crate) fn two_points_normal(pa: [f64; 2], pb: [f64; 2], axis: Option<usize>) -> [f64; 2] {
+    let direction = unit([pb[0] - pa[0], pb[1] - pa[1]]).unwrap_or([1.0, 0.0]);
+    match axis {
+        Some(0) => [0.0, 1.0],
+        Some(_) => [1.0, 0.0],
+        None => [-direction[1], direction[0]],
+    }
+}
+
+/// The anchor farthest toward `text` along `normal`: the one a linear
+/// dimension line's offset is measured from.
+pub(crate) fn outermost_anchor(anchors: &[[f64; 2]], normal: [f64; 2], text: [f64; 2]) -> [f64; 2] {
+    let first = anchors.first().copied().unwrap_or([0.0, 0.0]);
+    let count = anchors.len();
+    if count <= 1 {
+        return first;
+    }
+    let mean = anchors.iter().fold([0.0, 0.0], |sum, point| {
+        [sum[0] + point[0], sum[1] + point[1]]
+    });
+    let mean = [mean[0] / count as f64, mean[1] / count as f64];
+    let toward_text = (text[0] - mean[0]) * normal[0] + (text[1] - mean[1]) * normal[1] >= 0.0;
+    let mut best = first;
+    let mut best_projection = best[0] * normal[0] + best[1] * normal[1];
+    for anchor in anchors.iter().skip(1) {
+        let projection = anchor[0] * normal[0] + anchor[1] * normal[1];
+        if (toward_text && projection > best_projection)
+            || (!toward_text && projection < best_projection)
+        {
+            best = *anchor;
+            best_projection = projection;
+        }
+    }
+    best
 }
 
 /// A red or grey dimension still draws its text point, so a broken dimension
