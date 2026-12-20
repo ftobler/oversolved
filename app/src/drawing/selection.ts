@@ -135,6 +135,17 @@ export function deleteRoots(doc: DrawingDoc, ids: readonly string[]): string[] {
   })
 }
 
+/** Every feature a delete of `roots` removes, its cascade included. */
+export function deleteCascade(doc: DrawingDoc, roots: readonly string[]): Set<string> {
+  const removal = new Set<string>()
+  for (const id of roots) {
+    const set = removalSetFor(doc, id)
+    if (set === null) continue
+    for (const member of set) removal.add(member)
+  }
+  return removal
+}
+
 /**
  * True when moving `ancestorId` carries `viewId` without its own move_view.
  * Projected and section views derive their placement from the parent chain;

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import {
   clear,
+  deleteCascade,
   deleteRoots,
   lassoSelect,
   prune,
@@ -109,6 +110,15 @@ describe('deleteRoots', () => {
     expect(deleteRoots(DOC, ['n1', 'v1', 'd1'])).toEqual(['n1', 'v1'])
     expect(deleteRoots(DOC, ['v1', 'd1'])).toEqual(['v1'])
     expect(deleteRoots(DOC, ['s1', 'gone'])).toEqual(['s1'])
+  })
+})
+
+describe('deleteCascade', () => {
+  it('names every feature and dependent a delete removes', () => {
+    expect([...deleteCascade(DOC, ['s1'])].sort()).toEqual(['d1', 'n1', 's1', 'v1', 'v2'])
+    expect([...deleteCascade(DOC, ['v1'])].sort()).toEqual(['d1', 'v1'])
+    expect([...deleteCascade(DOC, ['n1'])]).toEqual(['n1'])
+    expect([...deleteCascade(DOC, ['gone'])]).toEqual([])
   })
 })
 
