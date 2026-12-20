@@ -214,6 +214,42 @@ describe('useDimensionTool', () => {
     expect(result.current.placing).toBe(true)
   })
 
+  it('refuses an ellipse second pick while keeping the first line pick', () => {
+    const session = newSession()
+    const undoBefore = session.history().undo.length
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:rim') {
+        return {
+          anchor: { ref: 'rim', role: 'whole' },
+          view: 'v1',
+          source: 'part-1',
+          generation: 'g1',
+          shape: 'ellipse',
+          point: [150, 100],
+          origin: [100, 100],
+        }
+      }
+      return null
+    }
+    const beginPreview = vi.spyOn(session, 'beginPreview')
+    const { result, reject, seedAnchors } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    expect(result.current.picked).toBe(true)
+    expect(seedAnchors).toHaveBeenCalledTimes(1)
+    act(() => result.current.onAnchorPick('e:v1:rim', [150, 100]))
+    expect(reject).toHaveBeenCalledWith(DIAMETER_FACE_ON_REJECT)
+    expect(result.current.mode).toBe(true)
+    expect(result.current.picked).toBe(true)
+    expect(result.current.placing).toBe(false)
+    expect(seedAnchors).toHaveBeenCalledTimes(1)
+    expect(beginPreview).not.toHaveBeenCalled()
+    expect(session.doc().features.filter(feature => feature.kind === 'dimension')).toHaveLength(0)
+    expect(session.history().undo).toHaveLength(undoBefore)
+  })
+
   it('refuses an ellipse re-pick on an existing dimension', () => {
     const session = newSession()
     const added = session.execute({

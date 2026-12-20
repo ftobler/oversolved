@@ -27,7 +27,8 @@ pub struct AnchorAt {
 }
 
 /// The role a click on an edge names: an end within two sheet millimetres is
-/// Start or End, the midpoint is Mid, a circle's centre is Center, and any
+/// Start or End, the midpoint is Mid, a face-on circle's centre is Center (an
+/// edge-on circle's projected centre is a Mid point on its line), and any
 /// other click names the whole edge.
 pub fn anchor_at(
     pick: &PickTarget,

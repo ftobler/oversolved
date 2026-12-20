@@ -391,6 +391,66 @@ fn an_edge_on_circle_pick_behaves_like_a_whole_line() {
 }
 
 #[test]
+fn an_edge_on_circle_pick_exposes_its_line_and_point_roles() {
+    use crate::annotate::anchor::AnchorClass;
+    let projection = fixture("box-hole-top");
+    let edge = projection
+        .edges
+        .iter()
+        .position(|row| matches!(row.geom, EdgeGeom::Circle { .. }))
+        .expect("a circle edge");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Top);
+    let pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: minted(&projection, edge),
+        instance: None,
+    };
+    let whole = annotate::anchor_at(&pick, &placement, &projection, [0.0, 0.0]).expect("anchor");
+    assert_eq!(whole.anchor.role, AnchorRole::Whole);
+    let geometry = whole.geometry.expect("geometry");
+    assert_eq!(geometry.class, AnchorClass::Line);
+    let line = geometry.line.expect("an edge-on circle carries a line");
+    let model_span = geometry.span.expect("the projected diameter");
+    assert!((line.point[0] - model_span[0][0]).abs() < 1e-12);
+    assert!((line.point[1] - model_span[0][1]).abs() < 1e-12);
+    let dx = model_span[1][0] - model_span[0][0];
+    let dy = model_span[1][1] - model_span[0][1];
+    let length = (dx * dx + dy * dy).sqrt();
+    assert!((line.dir[0] - dx / length).abs() < 1e-12);
+    assert!((line.dir[1] - dy / length).abs() < 1e-12);
+
+    let sheet_span = whole.span.expect("a whole edge-on circle carries its span");
+    let sheet_mid = [
+        (sheet_span[0][0] + sheet_span[1][0]) * 0.5,
+        (sheet_span[0][1] + sheet_span[1][1]) * 0.5,
+    ];
+    let model_mid = [
+        (model_span[0][0] + model_span[1][0]) * 0.5,
+        (model_span[0][1] + model_span[1][1]) * 0.5,
+    ];
+    for (label, click, role, expected_point) in [
+        ("start", sheet_span[0], AnchorRole::Start, model_span[0]),
+        ("end", sheet_span[1], AnchorRole::End, model_span[1]),
+        ("mid", sheet_mid, AnchorRole::Mid, model_mid),
+    ] {
+        let hit = annotate::anchor_at(&pick, &placement, &projection, click)
+            .unwrap_or_else(|| panic!("{label} anchor"));
+        assert_eq!(hit.anchor.role, role, "{label}");
+        assert_eq!(hit.span, None, "{label}");
+        let role_geometry = hit.geometry.expect("role geometry");
+        assert!(role_geometry.line.is_some(), "{label}");
+        assert!(
+            (role_geometry.point[0] - expected_point[0]).abs() < 1e-12,
+            "{label}"
+        );
+        assert!(
+            (role_geometry.point[1] - expected_point[1]).abs() < 1e-12,
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn a_cylinder_diameter_across_its_two_outlines_reads_ten() {
     let projection = fixture("cylinder-front");
     let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
