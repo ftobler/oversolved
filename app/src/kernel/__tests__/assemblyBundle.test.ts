@@ -107,6 +107,21 @@ describe('buildAssemblyBundle', () => {
     expect(bundle.bodies[1].faces).toBeUndefined()
   })
 
+  it('keeps a body-less child body in the composite array order', () => {
+    const payload = childPayload()
+    const empty = {
+      vertices: new Float32Array(),
+      indices: new Uint32Array(),
+      faceIdsPerTriangle: new Uint32Array(),
+      edges: [],
+    }
+    payload.bodies.left = [empty, mesh(10)]
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies.map(entry => [entry.leafPath, entry.leafBody])).toEqual([
+      ['left', 0], ['left', 1], ['right', 0],
+    ])
+  })
+
   it('sets leafBody from the child body index when a direct part has no inner identity', () => {
     const payload = childPayload()
     payload.bodies.left = [mesh(10), mesh(11)]

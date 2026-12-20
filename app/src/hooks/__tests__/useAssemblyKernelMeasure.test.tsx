@@ -59,6 +59,9 @@ describe('useAssemblyKernelMeasure', () => {
       leaves: {},
       parts: {},
       hiddenLeafPaths: new Set(),
+      transforms: {},
+      pickGeometryPose: {},
+      manipulation: null,
     })
   })
 
@@ -116,6 +119,43 @@ describe('useAssemblyKernelMeasure', () => {
     expect(parts.map((part: { handle: string }) => part.handle)).toEqual(['sub/left', 'sub/right'])
     expect(parts.map((part: { transform: Transform3D }) => part.transform)).toEqual([at(100), at(200)])
     expect(picks).toEqual([{ kind: 'group', handles: ['sub/left', 'sub/right'] }])
+  })
+
+  it('composes the top-level settling delta onto a composite leaf pose', async () => {
+    measureMock.mockResolvedValue({ value: 6000 })
+    useAssemblyStore.setState({
+      leaves: {
+        sub: [{ doc_id: 'doc-left', transform: at(100, 0, 10), visible: true, path: 'left' }],
+      },
+      parts: { 'sub:body_0': compositePart('left', 1) },
+      pickGeometryPose: { sub: at(500) },
+    })
+    const ask = { op: 'area' as const, picks: [{ handle: 'sub', partIndex: 0, kind: 'face' as const, index: 2 }] }
+    const { result } = renderHook(() =>
+      useAssemblyKernelMeasure(ask, DOC, { sub: at(560) }),
+    )
+    await afterDebounce()
+
+    expect(result.current.lines).toEqual(['area 6000.000 mm²'])
+    const [parts] = measureMock.mock.calls[0]
+    expect(parts[0].transform).toEqual(at(160, 0, 10))
+  })
+
+  it('reads nothing for a worker refusal rather than writing the refusal into the row', async () => {
+    measureMock.mockRejectedValueOnce(new Error('measure unresolved'))
+    useAssemblyStore.setState({
+      leaves: {
+        sub: [{ doc_id: 'doc-left', transform: at(100), visible: true, path: 'left' }],
+      },
+      parts: { 'sub:body_0': compositePart('left', 0) },
+    })
+    const ask = { op: 'area' as const, picks: [{ handle: 'sub', partIndex: 0, kind: 'face' as const, index: 0 }] }
+    const { result } = renderHook(() =>
+      useAssemblyKernelMeasure(ask, DOC, { sub: at(500) }),
+    )
+    await afterDebounce()
+
+    expect(result.current).toEqual({ pending: false, lines: [] })
   })
 
   it('fails the row by name when a leaf document cannot be read', async () => {

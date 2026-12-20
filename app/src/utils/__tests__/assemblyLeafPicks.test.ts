@@ -120,6 +120,24 @@ describe('resolveLeafPick', () => {
     })
   })
 
+  it('carries a settling top-level delta onto direct and composite leaf poses', () => {
+    const ctx = context({
+      transforms: { direct: at(45), sub: at(560), top: at(700) },
+      baseTransforms: { direct: at(40), sub: at(500), top: at(700) },
+      hiddenLeafPaths: new Set(['sub/right']),
+    })
+    const direct = resolveLeafPick({ handle: 'direct', partIndex: 0, kind: 'face', index: 0 }, ctx)
+    expect(direct).toMatchObject({ transform: at(45) })
+    const element = resolveLeafPick({ handle: 'sub', partIndex: 0, kind: 'face', index: 4 }, ctx)
+    expect(element).toMatchObject({ transform: at(160, 0, 10) })
+    const group = resolveLeafPick({ handle: 'sub', kind: 'body' }, ctx)
+    expect(group).toMatchObject({
+      kind: 'group',
+      handles: ['sub/left'],
+      leaves: [{ handle: 'sub/left', transform: at(160, 0, 10) }],
+    })
+  })
+
   it('refuses a composite element whose body or leaf does not resolve', () => {
     expect(resolveLeafPick({ handle: 'sub', partIndex: 9, kind: 'face', index: 0 }, context())).toBeNull()
     expect(resolveLeafPick({ handle: 'ghost', kind: 'body' }, context())).toBeNull()

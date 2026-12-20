@@ -92,6 +92,7 @@ export function useAssemblyKernelMeasure(
   const leaves = useAssemblyStore(s => s.leaves ?? {})
   const parts = useAssemblyStore(s => s.parts)
   const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
+  const baseTransforms = useAssemblyStore(s => s.pickGeometryPose)
 
   // Composite part -> leaf identity, keyed like the store's solved parts.
   const leafIdentities = useMemo(() => {
@@ -109,9 +110,13 @@ export function useAssemblyKernelMeasure(
   const plan = useMemo(() => {
     if (ask === null) return null
     return planLeafPicks(ask.picks, {
-      transforms: drawn, leaves, identities: leafIdentities, hiddenLeafPaths,
+      transforms: drawn,
+      baseTransforms,
+      leaves,
+      identities: leafIdentities,
+      hiddenLeafPaths,
     })
-  }, [ask, drawn, leaves, leafIdentities, hiddenLeafPaths])
+  }, [ask, drawn, baseTransforms, leaves, leafIdentities, hiddenLeafPaths])
 
   const resolvable = ask !== null && doc !== null && plan !== null
 
@@ -128,26 +133,30 @@ export function useAssemblyKernelMeasure(
   const request = ask === null || plan === null || doc === null
     ? null
     : async (): Promise<AssemblyKernelReply | null> => {
+        let loaded: Awaited<ReturnType<typeof loadLeafSpecs>>
         try {
-          const { instances, parts: placed } = await loadLeafSpecs(plan.parts)
-          if (placed.length !== instances.length) {
-            return { ok: false, error: 'cannot read a leaf part' }
-          }
-          const session = useWorkspaceSessionStore.getState().session
-          const fileIds = fileIdsMissingFromWorker(collectExportFileIds(placed))
-          const files = fileIds.length
-            ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds)
-            : undefined
-          const reply = await measureAssemblyViaWorker(
-            placed.map(({ handle, spec, transform }) => ({ handle, spec, transform })),
-            ask.op,
-            plan.picks,
-            files,
-          )
-          return reply === null ? null : { ok: true, reply }
+          loaded = await loadLeafSpecs(plan.parts)
         } catch (e) {
+          // Only a leaf that cannot be read is named in the row; a worker
+          // refusal stays silent like the part editor's kernel cell.
           return { ok: false, error: e instanceof Error ? e.message : String(e) }
         }
+        const { instances, parts: placed } = loaded
+        if (placed.length !== instances.length) {
+          return { ok: false, error: 'cannot read a leaf part' }
+        }
+        const session = useWorkspaceSessionStore.getState().session
+        const fileIds = fileIdsMissingFromWorker(collectExportFileIds(placed))
+        const files = fileIds.length
+          ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds)
+          : undefined
+        const reply = await measureAssemblyViaWorker(
+          placed.map(({ handle, spec, transform }) => ({ handle, spec, transform })),
+          ask.op,
+          plan.picks,
+          files,
+        )
+        return reply === null ? null : { ok: true, reply }
       }
 
   return useKernelAsk(key, request, (result) => {

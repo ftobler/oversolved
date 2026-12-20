@@ -10,6 +10,7 @@
 import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
 import type { MeasureAssemblyPick } from '@/kernel/worker/solverProtocol'
 import type { Transform3D } from '@/types/cad'
+import { composeTransforms, relativeTransform } from '@/utils/transform3d'
 
 /** One leaf part the Worker must build and place: its own handle and world pose. */
 export interface LeafPickTarget {
@@ -29,6 +30,10 @@ export interface LeafPickContext {
   transforms: Readonly<Record<string, Transform3D>>
   // Per top-level handle, the solved leaves at WORLD poses (`assemblyStore.leaves`).
   leaves: Readonly<Record<string, readonly AssemblyLeaf[]>>
+  // The solved poses the leaves and baked geometry were taken at
+  // (`assemblyStore.pickGeometryPose`): the delta onto `transforms` carries a
+  // settling offset or live drag onto every leaf under that handle.
+  baseTransforms?: Readonly<Record<string, Transform3D>>
   // Composite element identities keyed like the store's parts (`<handle>:body_<i>`).
   // Direct part entries carry no leaf identity.
   identities?: Readonly<Record<string, CompositeLeafIdentity | undefined>>
@@ -64,6 +69,24 @@ function leafHandle(topHandle: string, leaf: AssemblyLeaf): string {
   return leaf.path === undefined ? topHandle : `${topHandle}/${leaf.path}`
 }
 
+function drawnDelta(
+  handle: string,
+  ctx: LeafPickContext,
+): Transform3D | null {
+  const base = ctx.baseTransforms?.[handle]
+  const drawn = ctx.transforms[handle]
+  return base !== undefined && drawn !== undefined ? relativeTransform(drawn, base) : null
+}
+
+function leafTransform(
+  handle: string,
+  leaf: AssemblyLeaf,
+  ctx: LeafPickContext,
+): Transform3D {
+  const delta = drawnDelta(handle, ctx)
+  return delta === null ? leaf.transform : composeTransforms(delta, leaf.transform)
+}
+
 /**
  * Resolve one assembly measurement pick to the leaf part(s) its kernel cell
  * needs. A direct part pick passes through with the same handle, part index,
@@ -85,10 +108,13 @@ export function resolveLeafPick(
 
   if (!composite) {
     const leaf = topLeaves[0]
+    const delta = drawnDelta(pick.handle, ctx)
     const direct: ResolvedLeafPick = {
       handle: pick.handle,
       doc_id: leaf.doc_id,
-      transform: ctx.transforms[pick.handle] ?? leaf.transform,
+      transform: delta === null
+        ? (ctx.transforms[pick.handle] ?? leaf.transform)
+        : composeTransforms(delta, leaf.transform),
       kind: pick.kind,
       ...(pick.partIndex !== undefined && { partIndex: pick.partIndex }),
       ...(pick.index !== undefined && { index: pick.index }),
@@ -104,7 +130,7 @@ export function resolveLeafPick(
       if (leaf.path !== undefined && ctx.hiddenLeafPaths?.has(`${pick.handle}/${leaf.path}`)) continue
       const handle = leafHandle(pick.handle, leaf)
       handles.push(handle)
-      leaves.push({ handle, doc_id: leaf.doc_id, transform: leaf.transform })
+      leaves.push({ handle, doc_id: leaf.doc_id, transform: leafTransform(pick.handle, leaf, ctx) })
     }
     if (handles.length === 0) return null
     return { kind: 'group', handles, leaves }
@@ -118,7 +144,7 @@ export function resolveLeafPick(
   return {
     handle: `${pick.handle}/${identity.leafPath}`,
     doc_id: leaf.doc_id,
-    transform: leaf.transform,
+    transform: leafTransform(pick.handle, leaf, ctx),
     partIndex: identity.leafBody,
     kind: pick.kind,
     ...(pick.index !== undefined && { index: pick.index }),

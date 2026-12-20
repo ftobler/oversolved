@@ -22,6 +22,17 @@ export interface CachedAssemblyBuild {
   solids: CachedMeasureSolid[]
 }
 
+/**
+ * The live solids of one built part, in the same order the solve response and
+ * part bundle list their bodies: an entry with no shape contributes nothing, so
+ * `partIndex` in an assembly pick stays a position in the rendered body list.
+ */
+export function liveMeasureSolids(store: Readonly<Record<string, PartSolid>>): CachedMeasureSolid[] {
+  return Object.entries(store)
+    .filter(([, solid]) => solid.shape != null)
+    .map(([partId, solid]) => ({ partId, solid }))
+}
+
 export class AssemblyMeasureBuildCache {
   private readonly entries = new Map<string, CachedAssemblyBuild>()
   private readonly capacity: number
@@ -44,26 +55,47 @@ export class AssemblyMeasureBuildCache {
   }
 
   // Store one entry, refreshing an existing key, and dispose the evicted ones.
-  put(key: string, entry: CachedAssemblyBuild): CachedAssemblyBuild {
+  // Keys in `pinned` are in use by the current request, so they are never
+  // evicted mid-request; `trim` brings the cache back to capacity afterwards.
+  put(key: string, entry: CachedAssemblyBuild, pinned?: ReadonlySet<string>): CachedAssemblyBuild {
     const previous = this.entries.get(key)
     if (previous !== undefined) {
       this.entries.delete(key)
       previous.table.disposeAll()
     }
     this.entries.set(key, entry)
-    while (this.entries.size > this.capacity) {
-      const oldest = this.entries.keys().next()
-      if (oldest.done) break
-      const evicted = this.entries.get(oldest.value)
-      this.entries.delete(oldest.value)
-      evicted?.table.disposeAll()
-    }
+    this.evict(pinned)
     return entry
   }
 
+  private evict(pinned?: ReadonlySet<string>): void {
+    while (this.entries.size > this.capacity) {
+      let oldestKey: string | undefined
+      for (const candidate of this.entries.keys()) {
+        if (!pinned?.has(candidate)) {
+          oldestKey = candidate
+          break
+        }
+      }
+      if (oldestKey === undefined) break
+      const evicted = this.entries.get(oldestKey)
+      this.entries.delete(oldestKey)
+      evicted?.table.disposeAll()
+    }
+  }
+
   // Return the cached build or run `build` once for a miss.
-  getOrBuild(key: string, build: () => CachedAssemblyBuild): CachedAssemblyBuild {
-    return this.get(key) ?? this.put(key, build())
+  getOrBuild(
+    key: string,
+    build: () => CachedAssemblyBuild,
+    pinned?: ReadonlySet<string>,
+  ): CachedAssemblyBuild {
+    return this.get(key) ?? this.put(key, build(), pinned)
+  }
+
+  // Drop entries over capacity once a request no longer pins any of them.
+  trim(): void {
+    this.evict()
   }
 
   // Drop every entry. `dispose` is false after a kernel trap: deleting handles
@@ -73,5 +105,12 @@ export class AssemblyMeasureBuildCache {
       for (const entry of this.entries.values()) entry.table.disposeAll()
     }
     this.entries.clear()
+  }
+
+  // Live handles across every cached entry's long-lived table (diagnostics).
+  liveHandleCount(): number {
+    let count = 0
+    for (const entry of this.entries.values()) count += entry.table.liveCount()
+    return count
   }
 }

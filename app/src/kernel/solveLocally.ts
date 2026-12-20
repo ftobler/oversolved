@@ -49,7 +49,7 @@ import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
 import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
 import { stableJson } from './builderHash'
-import { AssemblyMeasureBuildCache, type CachedAssemblyBuild } from './assemblyMeasureCache'
+import { AssemblyMeasureBuildCache, liveMeasureSolids, type CachedAssemblyBuild } from './assemblyMeasureCache'
 import { refsInSpec } from '@/workspace/docRefs'
 import { docHashOf } from '@/drive/docHash'
 import { sha256HexBytes } from './sha256'
@@ -271,6 +271,11 @@ export function assemblyMeasureBuildCountForTest(): number {
 /** @internal test-only: reset the assembly measure build counter. */
 export function resetAssemblyMeasureBuildCountForTest(): void {
   assemblyMeasureBuildCount = 0
+}
+
+/** @internal test-only: total live handles held by the assembly measure cache. */
+export function assemblyMeasureCacheLiveHandlesForTest(): number {
+  return assemblyMeasureCache.liveHandleCount()
 }
 
 /** @internal test-only: the persistent cross-solve HandleTable, so leak-gate
@@ -1989,6 +1994,7 @@ export async function measureAssemblyPicksLocally(
   } finally {
     if (!faulted) cleanupKernel(() => {
       scope.dispose()
+      assemblyMeasureCache.trim()
     })
   }
 }
@@ -2042,10 +2048,15 @@ function buildMeasuredPart(
     try {
       const response = build(spec, { prevState: null }, buildDeps(oc, buildScope, table, files))
       const store = finalPartStoreOf(response._build_state) ?? {}
-      built = {
-        table,
-        solids: Object.entries(store).map(([partId, solid]) => ({ partId, solid })),
+      const solids = liveMeasureSolids(store)
+      const kept = new Set<OccHandle>()
+      for (const { solid } of solids) {
+        if (solid.shape != null) kept.add(solid.shape)
       }
+      // The build's checkpoints hold intermediate generations in this table;
+      // keep only the final solids the cache will measure.
+      table.retainOnly(kept)
+      built = { table, solids }
     } catch (e) {
       if (isKernelTrap(e)) {
         faulted = true
@@ -2064,9 +2075,8 @@ function buildMeasuredPart(
  * Borrow or build every distinct part spec once and give every instance its own
  * placement transform. The cache key is the spec's content hash plus its
  * referenced file bytes, so an unchanged part answers from the long-lived table
- * and an edit rebuilds it. The list keeps the build's own order, including an
- * entry with no shape, because `partIndex` in an assembly entity key is a
- * position in that order.
+ * and an edit rebuilds it. An entry with no shape is skipped by `liveMeasureSolids`,
+ * matching the rendered bodies order `partIndex` names.
  */
 function buildPlacedAssemblyParts(
   oc: OccModule,
@@ -2075,10 +2085,16 @@ function buildPlacedAssemblyParts(
   files?: ReadonlyMap<string, Uint8Array>,
 ): Map<string, PlacedInstance> {
   const instances = new Map<string, PlacedInstance>()
-  for (const part of parts) {
+  const keys = parts.map(part => measureBuildKey(part.spec, files))
+  // Pin every key this request names: eviction may not dispose a table another
+  // pick in the same request still resolves against. `trim` after the request.
+  const pinned = new Set(keys)
+  parts.forEach((part, index) => {
+    const key = keys[index]
     const entry = assemblyMeasureCache.getOrBuild(
-      measureBuildKey(part.spec, files),
+      key,
       () => buildMeasuredPart(oc, part.spec, files),
+      pinned,
     )
     // The assembly frame is millimetres: an inch part is scaled before the rigid
     // placement, the same order `placeAssemblyParts` uses.
@@ -2086,7 +2102,7 @@ function buildPlacedAssemblyParts(
     const unitScale = partToAssemblyScale(part.spec)
     if (unitScale !== 1) placement.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
     instances.set(part.handle, { solids: entry.solids, table: entry.table, placement })
-  }
+  })
   return instances
 }
 
