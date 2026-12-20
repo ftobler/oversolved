@@ -6,6 +6,8 @@
 import type { AssemblyDoc, MateRef } from '@/types/cad'
 import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { Transform3D } from '@/types/cad'
+import type { AssemblyLeaf } from '@/kernel/assemblyBundle'
+import { isAssemblyDoc, isPartDoc, type BoundDoc } from '@/drive/boundDoc'
 import { poseAnchor } from '@/kernel/anchorPose'
 import type { AnchorPose } from '@/kernel/partBundle'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
@@ -32,6 +34,20 @@ export interface AssemblyPartProblem {
   docHash: string
   features: FeatureProblem[]
   error?: string
+  // A sub-assembly whose own solve finished with a warning (overconstrained,
+  // failed or unavailable); its leaves still entered at their last poses.
+  warning?: string
+}
+
+/** One leaf part under a sub-assembly instance, at its composed world pose. */
+export interface InstanceLeafPose {
+  path: string
+  doc_id: string
+  pose: {
+    position: number[]
+    rotation: number[]
+    quaternion: number[]
+  }
 }
 
 export interface InstancePose {
@@ -43,6 +59,9 @@ export interface InstancePose {
   // Extrinsic XYZ degrees, the editor's RX/RY/RZ boxes.
   rotation: number[]
   quaternion: number[]
+  // Present only on a sub-assembly instance; a part row is unchanged.
+  kind?: 'assembly'
+  leaves?: InstanceLeafPose[]
 }
 
 export interface MateFrameSide {
@@ -117,11 +136,29 @@ export function mateProblems(doc: AssemblyDoc, status: AssemblySolveStatus): Mat
   return problems
 }
 
-/** The bound parts whose build reported problems, in binding order. */
+function boundGet(
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc> | undefined,
+  docId: string,
+): BoundDoc | undefined {
+  if (binding === undefined) return undefined
+  if (typeof (binding as ReadonlyMap<string, BoundDoc>).get === 'function') {
+    return (binding as ReadonlyMap<string, BoundDoc>).get(docId)
+  }
+  const record = binding as Record<string, BoundDoc>
+  return Object.hasOwn(record, docId) ? record[docId] : undefined
+}
+
+/** The bound parts whose build reported problems, in binding order. A child
+ *  assembly is keyed by its own doc_id and carries its solve verdict as a
+ *  warning, or its resolution failure as an error. */
 export function partProblems(
   doc: AssemblyDoc,
   outcomes: Record<string, { features: FeatureProblem[]; error?: string }>,
   docHashes: ReadonlyMap<string, string>,
+  context?: {
+    binding?: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>
+    status?: AssemblySolveStatus
+  },
 ): AssemblyPartProblem[] {
   const seen = new Set<string>()
   const problems: AssemblyPartProblem[] = []
@@ -129,12 +166,29 @@ export function partProblems(
     const docId = instance.doc_id
     if (seen.has(docId)) continue
     seen.add(docId)
+    const docHash = docHashes.get(docId) ?? ''
+    const bound = boundGet(context?.binding, docId)
+    if (bound !== undefined && isAssemblyDoc(bound)) {
+      const row = context?.status
+        ? partInstances(doc)
+          .filter(candidate => candidate.doc_id === docId)
+          .map(candidate => context.status!.parts[candidate.handle])
+          .find(candidate => candidate !== undefined && (candidate.failed || candidate.warning !== undefined))
+        : undefined
+      if (row === undefined) continue
+      if (row.failed) {
+        problems.push({ docId, docHash, features: [], error: row.error ?? 'the sub-assembly could not be resolved' })
+      } else if (row.warning !== undefined) {
+        problems.push({ docId, docHash, features: [], warning: row.warning })
+      }
+      continue
+    }
     const outcome = outcomes[docId]
     if (!outcome) continue
     if (outcome.features.length === 0 && outcome.error === undefined) continue
     problems.push({
       docId,
-      docHash: docHashes.get(docId) ?? '',
+      docHash,
       features: outcome.features,
       ...(outcome.error !== undefined && { error: outcome.error }),
     })
@@ -146,19 +200,50 @@ function quatOf(t: Transform3D): [number, number, number, number] {
   return [t.qx, t.qy, t.qz, t.qw]
 }
 
+function poseFields(t: Transform3D): { position: number[]; rotation: number[]; quaternion: number[] } {
+  const [rx, ry, rz] = quatToEulerXyz(quatOf(t))
+  return {
+    position: [t.tx, t.ty, t.tz].map(round),
+    rotation: [(rx * 180) / Math.PI, (ry * 180) / Math.PI, (rz * 180) / Math.PI].map(round),
+    quaternion: quatOf(t).map(round),
+  }
+}
+
 /** Every instance's solved pose. The document keeps its authored seeds (D6),
- *  so this is the only place the solved placement is reported. */
-export function instancePoses(doc: AssemblyDoc, transforms: Record<string, Transform3D>): InstancePose[] {
+ *  so this is the only place the solved placement is reported. A sub-assembly
+ *  row also names its kind and every leaf at its composed world pose. */
+export function instancePoses(
+  doc: AssemblyDoc,
+  transforms: Record<string, Transform3D>,
+  context?: {
+    binding?: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>
+    leaves?: Record<string, AssemblyLeaf[]>
+  },
+): InstancePose[] {
   return partInstances(doc).map((instance) => {
     const solved = transforms[instance.handle] ?? instance.transform
-    const [rx, ry, rz] = quatToEulerXyz(quatOf(solved))
+    const pose = poseFields(solved)
+    const bound = boundGet(context?.binding, instance.doc_id)
+    if (bound === undefined || isPartDoc(bound)) {
+      return {
+        handle: instance.handle,
+        part: instance.doc_id,
+        fixed: instance.fixed === true,
+        ...pose,
+      }
+    }
+    const leaves = (context?.leaves?.[instance.handle] ?? []).map((leaf): InstanceLeafPose => ({
+      path: leaf.path === undefined ? instance.handle : `${instance.handle}/${leaf.path}`,
+      doc_id: leaf.doc_id,
+      pose: poseFields(leaf.transform),
+    }))
     return {
       handle: instance.handle,
       part: instance.doc_id,
       fixed: instance.fixed === true,
-      position: [solved.tx, solved.ty, solved.tz].map(round),
-      rotation: [(rx * 180) / Math.PI, (ry * 180) / Math.PI, (rz * 180) / Math.PI].map(round),
-      quaternion: quatOf(solved).map(round),
+      ...pose,
+      kind: 'assembly',
+      leaves,
     }
   })
 }
@@ -230,7 +315,7 @@ export function summarizeAssembly(
     : `${verdict.verdict}${verdict.verdict === 'underconstrained' ? ` (dof ${status.dof})` : ''}`
   const problems = [
     ...mates.map(problem => `${problem.id} (${problem.kind}) ${problem.status}: ${problem.message}`),
-    ...parts.map(problem => `${problem.docId} (part) ${problem.error ?? 'problems'}`),
+    ...parts.map(problem => `${problem.docId} (part) ${problem.error ?? problem.warning ?? 'problems'}`),
   ]
   return `instances: ${instances.join(', ') || 'none'}; `
     + `mates: ${mateList.join(', ') || 'none'}; `

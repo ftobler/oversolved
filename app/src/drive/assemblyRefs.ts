@@ -20,9 +20,24 @@ import { findInstance } from '@/utils/assemblyMutations'
  *  The selector is raw JSON: it is validated where it is resolved, exactly like
  *  the `select` tool's argument, so the sugar and refusals cannot drift. */
 export type DriveMateRef =
-  | { part: string; query: string }
-  | { part: string; selector: unknown }
-  | { part: string; anchor: string }
+  | { part: string; query: string; leaf?: string }
+  | { part: string; selector: unknown; leaf?: string }
+  | { part: string; anchor: string; leaf?: string }
+
+/** The leaf part index and its path relative to the sub-assembly instance. */
+export interface LeafAnchorIndex {
+  index: PartAnchorIndex
+  docId: string
+  path: string
+}
+
+/** What a ref resolve needs to reach a sub-assembly: whether an instance is an
+ *  assembly, its leaf paths, and the leaf part's own index. */
+export interface DriveRefContext {
+  isAssembly(handle: string): boolean
+  leafPaths(handle: string): readonly string[]
+  leafIndex(handle: string, leaf: string): LeafAnchorIndex | Error
+}
 
 /**
  * Everything a ref resolve needs about one part instance, built once per memo
@@ -121,21 +136,13 @@ function anchorRef(part: string, id: string, anchor: Anchor): ResolvedDriveRef {
   return { ok: true, ref: { part, anchor: id, anchor_descriptor: anchorDescriptor(anchor) } }
 }
 
-/**
- * A bare frame name on a part ref (`{part, anchor: "Origin"}`). The frame is
- * intrinsic to the part document, so its geometry comes from
- * PART_FRAME_ANCHORS; a bundle that carries the anchor is preferred only
- * because it is the same data. The stored id is deterministic, so the next
- * solve re-finds the element even with no cache.
- */
-function frameRef(part: string, name: string, index: PartAnchorIndex): ResolvedDriveRef | undefined {
-  const frame = PART_FRAME_ANCHORS[name]
-  if (frame === undefined) return undefined
-  const id = partFrameAnchorId(name)!
-  return anchorRef(part, id, index.anchors[id] ?? frame)
-}
-
-function queryRef(part: string, query: string, index: PartAnchorIndex, docId: string): ResolvedDriveRef {
+function queryRef(
+  part: string,
+  query: string,
+  index: PartAnchorIndex,
+  docId: string,
+  prefix = '',
+): ResolvedDriveRef {
   const ids = index.byQuery.get(query)
   if (ids === undefined) {
     return {
@@ -160,7 +167,8 @@ function queryRef(part: string, query: string, index: PartAnchorIndex, docId: st
   if (!anchor) {
     return { ok: false, code: 'unresolved-ref', message: `query "${query}" names anchor ${ids[0]}, which the bundle does not carry` }
   }
-  return { ok: true, ref: { part, anchor: ids[0], anchor_descriptor: anchorDescriptor(anchor) } }
+  const stored = prefix === '' ? ids[0] : `${prefix}/${ids[0]}`
+  return { ok: true, ref: { part, anchor: stored, anchor_descriptor: anchorDescriptor(anchor) } }
 }
 
 /** Every query a selector names in one part's build. Structural validation
@@ -202,15 +210,52 @@ function selectorQuery(ref: { selector: unknown }, index: PartAnchorIndex): { ok
   return { ok: true, query: queries[0] }
 }
 
+function resolveOnIndex(
+  ref: DriveMateRef,
+  index: PartAnchorIndex,
+  docId: string,
+  prefix: string,
+  assembly: boolean,
+): ResolvedDriveRef {
+  if ('selector' in ref) {
+    const selected = selectorQuery(ref, index)
+    if (!('query' in selected)) return selected
+    return queryRef(ref.part, selected.query, index, docId, prefix)
+  }
+  if ('query' in ref) return queryRef(ref.part, ref.query, index, docId, prefix)
+  const frame = PART_FRAME_ANCHORS[ref.anchor]
+  if (frame !== undefined) {
+    const id = partFrameAnchorId(ref.anchor)!
+    const anchor = index.anchors[id] ?? frame
+    return anchorRef(ref.part, prefix === '' ? id : `${prefix}/${id}`, anchor)
+  }
+  const anchor = index.anchors[ref.anchor]
+  if (!anchor) {
+    return {
+      ok: false,
+      code: 'unresolved-ref',
+      message: assembly
+        ? `assembly "${docId}" has no anchor "${ref.anchor}"; use a frame anchor `
+          + `(${PART_FRAME_NAMES.join(', ')}), a path-prefixed leaf anchor <leaf>/<anchor>, or pass leaf with a query or selector`
+        : `part "${docId}" has no anchor "${ref.anchor}"; name one of the part frame anchors `
+          + `(${PART_FRAME_NAMES.join(', ')}), use a query from select, or pass an anchor id the bundle reports`,
+    }
+  }
+  return anchorRef(ref.part, prefix === '' ? ref.anchor : `${prefix}/${ref.anchor}`, anchor)
+}
+
 /**
  * Resolve one authored ref against the document and the part's build index.
  * `indexFor` returns the index for an instance handle, or the build error that
- * made it unavailable.
+ * made it unavailable. A ref into a sub-assembly either names a composite
+ * anchor (path-prefixed or a frame anchor), or names a `leaf` and resolves on
+ * that leaf part's own index with the anchor id prefixed by the leaf path.
  */
 export function resolveDriveRef(
   ref: DriveMateRef,
   doc: AssemblyDoc,
   indexFor: (handle: string) => PartAnchorIndex | Error,
+  context?: DriveRefContext,
 ): ResolvedDriveRef {
   if (ref.part === ASSEMBLY_HANDLE) return builtinRef(ref)
   const instance = findInstance(doc, ref.part)
@@ -224,26 +269,41 @@ export function resolveDriveRef(
       message: `part "${ref.part}" is not an instance of this assembly; instances: ${handles.join(', ') || 'none'}`,
     }
   }
+  const assembly = context?.isAssembly(ref.part) === true
+  if (ref.leaf !== undefined) {
+    if (!assembly || context === undefined) {
+      return {
+        ok: false,
+        code: 'unknown-target',
+        message: `part "${ref.part}" is not an assembly; leaf applies to a sub-assembly instance`,
+      }
+    }
+    const paths = context.leafPaths(ref.part)
+    if (!paths.includes(ref.leaf)) {
+      return {
+        ok: false,
+        code: 'unknown-target',
+        message: `leaf "${ref.leaf}" is not a leaf of assembly "${instance.doc_id}"; leaves: ${paths.join(', ') || 'none'}`,
+      }
+    }
+    const leaf = context.leafIndex(ref.part, ref.leaf)
+    if (leaf instanceof Error) {
+      return { ok: false, code: 'unresolved-ref', message: `could not resolve leaf "${ref.leaf}" of "${instance.doc_id}": ${leaf.message}` }
+    }
+    return resolveOnIndex(ref, leaf.index, leaf.docId, leaf.path, false)
+  }
+  if (assembly && ('query' in ref || 'selector' in ref)) {
+    const paths = context?.leafPaths(ref.part) ?? []
+    return {
+      ok: false,
+      code: 'unresolved-ref',
+      message: `part "${instance.doc_id}" is an assembly; name one of its leaves with leaf: "<leaf path>" `
+        + `(leaves: ${paths.join(', ') || 'none'}) or use a path-prefixed anchor id`,
+    }
+  }
   const index = indexFor(ref.part)
   if (index instanceof Error) {
     return { ok: false, code: 'unresolved-ref', message: `could not build part "${instance.doc_id}": ${index.message}` }
   }
-  if ('selector' in ref) {
-    const selected = selectorQuery(ref, index)
-    if (!('query' in selected)) return selected
-    return queryRef(ref.part, selected.query, index, instance.doc_id)
-  }
-  if ('query' in ref) return queryRef(ref.part, ref.query, index, instance.doc_id)
-  const frame = frameRef(ref.part, ref.anchor, index)
-  if (frame !== undefined) return frame
-  const anchor = index.anchors[ref.anchor]
-  if (!anchor) {
-    return {
-      ok: false,
-      code: 'unresolved-ref',
-      message: `part "${instance.doc_id}" has no anchor "${ref.anchor}"; name one of the part frame anchors `
-        + `(${PART_FRAME_NAMES.join(', ')}, always available), use a query from select, or pass an anchor id the bundle reports`,
-    }
-  }
-  return anchorRef(ref.part, ref.anchor, anchor)
+  return resolveOnIndex(ref, index, instance.doc_id, '', assembly)
 }

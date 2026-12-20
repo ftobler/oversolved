@@ -8,17 +8,18 @@ import { describe, it, expect } from 'vitest'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import { DocHandleStore, DOC_HANDLE_CAPACITY, assemblyHandleOf } from '../docHandleStore'
 import { docHashOf } from '../docHash'
+import { closureHash } from '@/workspace/contentHash'
 
 function doc(label: string): PartDoc {
   return { version: 1, kind: 'part', features: [{ id: label, kind: 'sketch' }] } as PartDoc
 }
 
-function assembly(handle: string): AssemblyDoc {
+function assembly(handle: string, docId = 'rail'): AssemblyDoc {
   return {
     version: 1,
     kind: 'assembly',
     features: [{ id: `inst_${handle}`, kind: 'part_instance', instance: {
-      handle, doc_id: 'rail', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+      handle, doc_id: docId, doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
     } }],
   }
 }
@@ -93,13 +94,32 @@ describe('DocHandleStore', () => {
 describe('DocHandleStore assembly entries', () => {
   const rail = doc('rail')
 
-  it('hashes an assembly as the assembly document plus its part hashes', () => {
+  it('hashes an assembly as the assembly document plus its kind-folded part hashes', () => {
     const store = new DocHandleStore()
     const hash = store.putAssembly(assembly('left'), { rail })
-    expect(hash).toBe(docHashOf({ assembly: assembly('left'), parts: { rail: docHashOf(rail) } }))
+    expect(hash).toBe(docHashOf({
+      assembly: assembly('left'),
+      parts: { rail: closureHash('part', docHashOf(rail), [], []) },
+    }))
     expect(store.getEntry(hash)).toMatchObject({ kind: 'assembly', parts: { rail } })
     // The part is readable at its own hash.
     expect(store.get(docHashOf(rail))).toEqual(rail)
+  })
+
+  it('folds the kind so a part and an assembly with the same content cannot collide', () => {
+    const same = { version: 1, features: [] }
+    const part = { ...same, kind: 'part' } as PartDoc
+    const nested = { ...same, kind: 'assembly' } as AssemblyDoc
+    const host: AssemblyDoc = {
+      version: 1,
+      kind: 'assembly',
+      features: [{ id: 'inst_child', kind: 'part_instance', instance: {
+        handle: 'child', doc_id: 'child', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+      } }],
+    }
+    const asPart = assemblyHandleOf(host, { child: part })
+    const asAssembly = assemblyHandleOf(host, { child: nested })
+    expect(asPart).not.toBe(asAssembly)
   })
 
   it('changes the handle when the bound part content changes', () => {
@@ -108,6 +128,25 @@ describe('DocHandleStore assembly entries', () => {
     const second = store.putAssembly(assembly('left'), { rail: doc('rail2') })
     expect(second).not.toBe(first)
     expect(assemblyHandleOf(assembly('left'), { rail })).toBe(first)
+  })
+
+  it('changes the composite handle when a nested part changes, and not for an unrelated binding entry', () => {
+    const store = new DocHandleStore()
+    const child = {
+      version: 1,
+      kind: 'assembly',
+      features: [{ id: 'inst_rail', kind: 'part_instance', instance: {
+        handle: 'rail', doc_id: 'rail', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 },
+      } }],
+    } as AssemblyDoc
+    const host = assembly('left', 'sub')
+    const first = store.putAssembly(host, { sub: child, rail })
+    const nestedChanged = store.putAssembly(host, { sub: child, rail: doc('rail2') })
+    expect(nestedChanged).not.toBe(first)
+    expect(assemblyHandleOf(host, { sub: child, rail })).toBe(first)
+    // An unrelated binding entry is outside the reachable closure, so the
+    // handle stays put.
+    expect(assemblyHandleOf(host, { sub: child, rail, extra: doc('extra') })).toBe(first)
   })
 
   it('re-puts the parts when an assembly is read', () => {

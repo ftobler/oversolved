@@ -3,9 +3,9 @@
 // replies. They live here, free of I/O, so the handle contract is unit-testable
 // without the kernel.
 //
-// An assembly handle is composite (D2): the binding (doc_id -> part content)
-// travels with it, and a `parts` merge on an existing handle overrides one
-// binding and yields a new hash.
+// An assembly handle is composite (D2): the binding (doc_id -> part or
+// sub-assembly document) travels with it, and a `parts` merge on an existing
+// handle overrides one binding and yields a new hash.
 
 import type { AssemblyDoc, LengthUnit, PartDoc } from '@/types/cad'
 import type { DrawingDoc } from '@/types/generated/drawing'
@@ -18,9 +18,13 @@ import {
   stampLoadedAssemblyDoc,
   stampLoadedDoc,
 } from '@/persistence/docSchema'
-import { DocHandleStore, DOC_HANDLE_CAPACITY, assemblyHandleOf } from '@/drive/docHandleStore'
+import { DocHandleStore, DOC_HANDLE_CAPACITY } from '@/drive/docHandleStore'
 import { docHashOf } from '@/drive/docHash'
 import { assemblyDocStrictProblem, partDocStrictProblem } from '@/drive/strictDoc'
+import { HOST_ASSEMBLY_ID, isAssemblyDoc, isPartDoc, type BoundDoc } from '@/drive/boundDoc'
+import { partInstances } from '@/utils/assemblyMutations'
+import { cyclePath } from '@/workspace/refs'
+import type { ReferenceEdges } from '@/workspace/types'
 import { formatFeatureProblem, type FeatureNote, type FeatureProblem } from '@/drive/featureOutcome'
 import type { FeatureDelta } from '@/drive/featureDeltas'
 import type { FeatureFrameMap } from '@/drive/featureFrames'
@@ -33,7 +37,7 @@ import { shapeAssemblyState, shapeSteps, type AssemblyDetail, type AssemblyDetai
 
 export type ResolvedDoc =
   | { ok: true; kind: 'part'; doc: PartDoc; docHash: string }
-  | { ok: true; kind: 'assembly'; doc: AssemblyDoc; parts: Record<string, PartDoc>; docHash: string }
+  | { ok: true; kind: 'assembly'; doc: AssemblyDoc; parts: Record<string, BoundDoc>; docHash: string }
   | { ok: true; kind: 'drawing'; doc: DrawingDoc; sources: Record<string, DrawingSourceDoc>; docHash: string }
   | { ok: false; error: string }
 
@@ -43,34 +47,80 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Resolve the `parts` binding: a part docHash or an inline `{doc}` per doc_id. */
+interface BindingEntry {
+  doc: BoundDoc
+  from: string
+}
+
+interface BindingAccumulator {
+  entries: Map<string, BindingEntry>
+  label: string
+}
+
+function addBinding(
+  acc: BindingAccumulator,
+  docId: string,
+  doc: BoundDoc,
+  from: string,
+): string | null {
+  if (docId === HOST_ASSEMBLY_ID) {
+    return `${acc.label}.${docId}: the id "${HOST_ASSEMBLY_ID}" is reserved for the host assembly`
+  }
+  const existing = acc.entries.get(docId)
+  if (existing !== undefined) {
+    if (existing.doc.kind !== doc.kind || docHashOf(existing.doc) !== docHashOf(doc)) {
+      return `${acc.label}.${docId}: bound to two different documents (from ${existing.from} and ${from})`
+    }
+    return null
+  }
+  acc.entries.set(docId, { doc, from })
+  return null
+}
+
+/** Resolve the `parts` binding: a part or assembly docHash, or an inline `{doc}` per doc_id. */
 function resolveBinding(
   raw: unknown,
   documents: DocHandleStore,
   label = 'parts',
-): { ok: true; parts: Record<string, PartDoc> } | { ok: false; error: string } {
+): { ok: true; parts: Record<string, BoundDoc> } | { ok: false; error: string } {
   if (raw === undefined) return { ok: true, parts: {} }
-  if (!isRecord(raw)) return { ok: false, error: `field "${label}" must be an object mapping doc_id to a part docHash or {doc}` }
-  const parts: Record<string, PartDoc> = {}
+  if (!isRecord(raw)) return { ok: false, error: `field "${label}" must be an object mapping doc_id to a part or assembly docHash or {doc}` }
+  const acc: BindingAccumulator = { entries: new Map(), label }
   for (const [docId, value] of Object.entries(raw)) {
     if (typeof value === 'string') {
       const entry = documents.getEntry(value)
       if (!entry) {
         return {
           ok: false,
-          error: `${label}.${docId}: unknown part docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass {doc} instead`,
+          error: `${label}.${docId}: unknown docHash (the server keeps the last ${DOC_HANDLE_CAPACITY} documents); pass {doc} instead`,
         }
-      }
-      if (entry.kind === 'assembly') {
-        return { ok: false, error: `${label}.${docId}: an assembly cannot be a part; sub-assemblies are not supported` }
       }
       if (entry.kind === 'drawing') {
         return { ok: false, error: `${label}.${docId}: a drawing cannot be a part source` }
       }
-      parts[docId] = entry.doc
+      if (entry.kind === 'assembly') {
+        const own = addBinding(acc, docId, entry.doc, `${label}.${docId}`)
+        if (own !== null) return { ok: false, error: own }
+        for (const [nestedId, nestedDoc] of Object.entries(entry.parts)) {
+          const problem = addBinding(acc, nestedId, nestedDoc, `the binding of ${label}.${docId}`)
+          if (problem !== null) return { ok: false, error: problem }
+        }
+        continue
+      }
+      const problem = addBinding(acc, docId, entry.doc, `${label}.${docId}`)
+      if (problem !== null) return { ok: false, error: problem }
       continue
     }
     if (isRecord(value) && value.doc !== undefined) {
+      if (isRecord(value.doc) && value.doc.kind === 'assembly') {
+        const loaded = loadAssemblyDoc(value.doc, { name: `${label}.${docId}` })
+        if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
+        const strict = assemblyDocStrictProblem(loaded.doc)
+        if (strict !== null) return { ok: false, error: `${label}.${docId}: ${strict}` }
+        const problem = addBinding(acc, docId, stampLoadedAssemblyDoc(loaded.doc), `${label}.${docId}`)
+        if (problem !== null) return { ok: false, error: problem }
+        continue
+      }
       const docHash = docHashOf(value.doc)
       const loaded = loadPartDoc(value.doc, { name: `${label}.${docId}` })
       if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
@@ -78,28 +128,84 @@ function resolveBinding(
       if (strict !== null) return { ok: false, error: `${label}.${docId}: ${strict}` }
       const doc = stampLoadedDoc(loaded.doc)
       documents.putAs(docHash, doc)
-      parts[docId] = doc
+      const problem = addBinding(acc, docId, doc, `${label}.${docId}`)
+      if (problem !== null) return { ok: false, error: problem }
       continue
     }
     return {
       ok: false,
-      error: `${label}.${docId} must be a part docHash string or an object with a "doc" field`,
+      error: `${label}.${docId} must be a part or assembly docHash string or an object with a "doc" field`,
     }
   }
+  const parts: Record<string, BoundDoc> = {}
+  for (const [docId, entry] of acc.entries) parts[docId] = entry.doc
   return { ok: true, parts }
 }
 
-function unboundProblem(doc: AssemblyDoc, parts: Record<string, PartDoc>): string | null {
-  const bound = new Set(Object.keys(parts))
+function bindingEntries(
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>,
+): [string, BoundDoc][] {
+  return typeof (binding as ReadonlyMap<string, BoundDoc>).get === 'function'
+    ? [...(binding as ReadonlyMap<string, BoundDoc>).entries()]
+    : Object.entries(binding as Record<string, BoundDoc>)
+}
+
+function bindingGet(
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>,
+  docId: string,
+): BoundDoc | undefined {
+  if (typeof (binding as ReadonlyMap<string, BoundDoc>).get === 'function') {
+    return (binding as ReadonlyMap<string, BoundDoc>).get(docId)
+  }
+  const record = binding as Record<string, BoundDoc>
+  return Object.hasOwn(record, docId) ? record[docId] : undefined
+}
+
+function unboundProblem(
+  doc: AssemblyDoc,
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>,
+): string | null {
+  const bound = new Set(bindingEntries(binding).map(([id]) => id))
   const unbound = new Set<string>()
-  for (const feature of doc.features ?? []) {
-    if (feature.kind === 'part_instance' && feature.instance && !bound.has(feature.instance.doc_id)) {
-      unbound.add(feature.instance.doc_id)
+  const walk = (current: AssemblyDoc, path: readonly string[]): void => {
+    for (const instance of partInstances(current)) {
+      const docId = instance.doc_id
+      const boundDoc = bindingGet(binding, docId)
+      if (boundDoc === undefined) {
+        unbound.add(path.length === 0 ? docId : `${docId} (from ${path.join(' > ')})`)
+        continue
+      }
+      if (isPartDoc(boundDoc) || path.includes(docId)) continue
+      walk(boundDoc, [...path, docId])
     }
   }
+  walk(doc, [])
   if (unbound.size === 0) return null
   return `the assembly references unbound part(s): ${[...unbound].sort().join(', ')}; `
     + `bound parts: ${[...bound].sort().join(', ') || 'none'}. Bind each doc_id with the run call's \`parts\` argument.`
+}
+
+/** The first assembly cycle reachable from the host, as the doc_id path
+ *  `host > ... > host`, or null when the binding is acyclic. */
+function assemblyCycle(
+  doc: AssemblyDoc,
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>,
+): string[] | null {
+  const references: ReferenceEdges = {}
+  const edgesOf = (assembly: AssemblyDoc): string[] => (
+    [...new Set(partInstances(assembly).map(instance => instance.doc_id))]
+  )
+  references[HOST_ASSEMBLY_ID] = edgesOf(doc)
+  for (const [docId, bound] of bindingEntries(binding)) {
+    if (isAssemblyDoc(bound)) references[docId] = edgesOf(bound)
+  }
+  for (const [node, children] of Object.entries(references)) {
+    for (const child of children) {
+      const path = cyclePath(references, node, child)
+      if (path !== null) return [node, ...path]
+    }
+  }
+  return null
 }
 
 export function resolveAssemblyDoc(
@@ -114,12 +220,13 @@ export function resolveAssemblyDoc(
   const doc = stampLoadedAssemblyDoc(loaded.doc)
   const binding = resolveBinding(rawParts, documents)
   if (!binding.ok) return binding
+  const cycle = assemblyCycle(doc, binding.parts)
+  if (cycle !== null) return { ok: false, error: `circular assembly: ${cycle.join(' > ')}` }
   const unbound = unboundProblem(doc, binding.parts)
   if (unbound !== null) return { ok: false, error: unbound }
-  documents.putAssembly(doc, binding.parts)
   // The stored handle is the composite one; the raw doc's hash only named the
   // payload the client sent and is not a valid handle for an assembly.
-  const handle = assemblyHandleOf(doc, binding.parts)
+  const handle = documents.putAssembly(doc, binding.parts)
   return { ok: true, kind: 'assembly', doc, parts: binding.parts, docHash: handle }
 }
 
@@ -197,7 +304,7 @@ function unboundDrawingSources(doc: DrawingDoc, sources: Record<string, DrawingS
       if (!('doc' in boundSource)) {
         return `sources.${source.doc_id} is a part, but the view projects an assembly`
       }
-      const problem = unboundProblem(boundSource.doc, Object.fromEntries(boundSource.parts))
+      const problem = unboundProblem(boundSource.doc, boundSource.parts)
       if (problem !== null) return `sources.${source.doc_id}: ${problem}`
     } else if ('doc' in boundSource) {
       return `sources.${source.doc_id} is an assembly, but the view projects a part`
@@ -275,6 +382,8 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
     const overrides = resolveBinding(req.parts, documents)
     if (!overrides.ok) return overrides
     const merged = { ...entry.parts, ...overrides.parts }
+    const cycle = assemblyCycle(entry.doc, merged)
+    if (cycle !== null) return { ok: false, error: `circular assembly: ${cycle.join(' > ')}` }
     const unbound = unboundProblem(entry.doc, merged)
     if (unbound !== null) return { ok: false, error: unbound }
     if (Object.keys(overrides.parts).length === 0) {
@@ -528,7 +637,7 @@ export interface AssemblyRunReplySource {
   outcome: { steps: unknown[] }
   doc: AssemblyDoc
   // The binding the run used, so the composite handle can be minted.
-  binding: ReadonlyMap<string, PartDoc> | Record<string, PartDoc>
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>
   solve: AssemblySolveStatus
   mates: MateProblem[]
   partProblems: AssemblyPartProblem[]

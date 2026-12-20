@@ -212,9 +212,17 @@ export function buildAssemblyBundle(
     }
   }
 
+  const childWarnings = [
+    ...new Set(
+      Object.values(child.status?.parts ?? {})
+        .map(part => part.warning)
+        .filter((warning): warning is string => warning !== undefined),
+    ),
+  ]
   const warnings = [
     subassemblyWarning(child.status),
     subassemblyEmptyWarning(meshes.length, child.status),
+    ...childWarnings,
   ].filter((warning): warning is string => warning !== undefined)
 
   return {

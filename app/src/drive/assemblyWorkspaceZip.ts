@@ -6,7 +6,9 @@
 // to a live part entry.
 
 import { stringify as stringifyYaml } from 'yaml'
-import type { AssemblyDoc, PartDoc } from '@/types/cad'
+import type { AssemblyDoc } from '@/types/cad'
+import type { BoundDoc } from '@/drive/boundDoc'
+import { isAssemblyDoc } from '@/drive/boundDoc'
 import type { WorkspaceTree } from '@/workspace/types'
 import { emptyManifest } from '@/workspace/manifest'
 import { createTree, addEntry } from '@/workspace/tree'
@@ -17,7 +19,8 @@ import { randomUuid } from '@/utils/randomUuid'
 
 export interface AssemblyZipInput {
   doc: AssemblyDoc
-  parts: Record<string, PartDoc>
+  // The flat binding: part and sub-assembly documents keyed by doc_id.
+  parts: Record<string, BoundDoc>
   // STEP bytes a part's import_step features need, keyed by file_id.
   files?: ReadonlyMap<string, Uint8Array>
 }
@@ -37,13 +40,13 @@ export function buildAssemblyWorkspaceTree(input: AssemblyZipInput): WorkspaceTr
     docKind: 'assembly',
     text: stringifyYaml(input.doc),
   })
-  for (const [docId, partDoc] of Object.entries(input.parts)) {
+  for (const [docId, boundDoc] of Object.entries(input.parts)) {
     addEntry(tree, {
       id: docId,
       kind: 'document',
       name: docId,
-      docKind: 'part',
-      text: stringifyYaml(partDoc),
+      docKind: isAssemblyDoc(boundDoc) ? 'assembly' : 'part',
+      text: stringifyYaml(boundDoc),
     })
   }
   for (const [fileId, bytes] of input.files ?? new Map<string, Uint8Array>()) {

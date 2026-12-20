@@ -15,6 +15,9 @@ export interface AssemblyMutationExample {
   summary: string
   // doc_id -> the part script that builds that document.
   parts: Record<string, ScriptStep[]>
+  // doc_id -> the assembly script that builds a nested sub-assembly from those
+  // parts; the doc_id is bound as one assembly document.
+  assemblies?: Record<string, Array<{ mutation: AssemblyWireMutation }>>
   steps: Array<{ mutation: AssemblyWireMutation }>
 }
 
@@ -98,4 +101,39 @@ const DOOR_FRAME: AssemblyMutationExample = {
   ],
 }
 
-export const ASSEMBLY_MUTATION_EXAMPLES: readonly AssemblyMutationExample[] = [PIN_ON_PLATE, DOOR_FRAME]
+const NESTED_SUBASSEMBLY: AssemblyMutationExample = {
+  name: 'nested_subassembly',
+  summary: 'A plate-and-pin sub-assembly bound under one doc_id, placed in the parent assembly and fixed to the '
+    + 'assembly frame by its composite Origin anchor.',
+  parts: PLATE_PARTS,
+  assemblies: {
+    sub: [
+      { mutation: { type: 'add_part', handle: 'plate', part: 'plate', fixed: true } },
+      { mutation: { type: 'add_part', handle: 'pin', part: 'pin', position: [30, 30, 10] } },
+      { mutation: {
+        type: 'add_mate',
+        featureId: 'm_sub',
+        kind: 'fixed',
+        ref_a: { part: 'plate', selector: FLAT_FACE('z', 'max') },
+        ref_b: { part: 'pin', selector: FLAT_FACE('z', 'min') },
+        flip: true,
+      } },
+    ],
+  },
+  steps: [
+    { mutation: { type: 'add_part', handle: 'sub', part: 'sub', position: [40, 0, 0] } },
+    { mutation: {
+      type: 'add_mate',
+      featureId: 'm_origin',
+      kind: 'fixed',
+      ref_a: { part: '__assembly', anchor: 'AssemblyOrigin' },
+      ref_b: { part: 'sub', anchor: 'Origin' },
+    } },
+  ],
+}
+
+export const ASSEMBLY_MUTATION_EXAMPLES: readonly AssemblyMutationExample[] = [
+  PIN_ON_PLATE,
+  DOOR_FRAME,
+  NESTED_SUBASSEMBLY,
+]

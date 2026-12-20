@@ -24,6 +24,7 @@ import readline from 'node:readline'
 import { Worker } from 'node:worker_threads'
 import type { PartDoc } from '@/types/cad'
 import type { DrawingDoc } from '@/types/generated/drawing'
+import type { DrawingSourceDoc } from '@/drive/headlessDrawing'
 import { createHeadlessPart } from '@/drive/headlessPart'
 import { emptyDriveDoc, type HeadlessDrawingSelectResult, type HeadlessMeasure, type HeadlessCompareResult, type HeadlessAssemblyMeasure, type HeadlessAssemblyCompare, type HeadlessAssemblyRunResult, type HeadlessExport, type HeadlessAssemblyExport } from '@/drive/headlessOps'
 import type { DrawingRunResult, DrawingMeasureResult, DrawingExportResult, DrawingScriptStep } from '@/drive/headlessDrawing'
@@ -43,6 +44,7 @@ import { buildAssemblyWorkspaceZip } from '@/drive/assemblyWorkspaceZip'
 import { drawingCommandCatalog } from '@/drive/headlessDrawing'
 import { assemblyBareOutNote, assemblyOutIsZip, assemblyOutPath } from '@/drive/assemblyOut'
 import { docHashOf } from '@/drive/docHash'
+import { isAssemblyDoc } from '@/drive/boundDoc'
 import type { ScriptStep, ScriptStepOutcome } from '@/drive/scriptRunner'
 import type { SelectResult } from '@/kernel/select'
 import { parseReference } from '@/translations/corpus'
@@ -213,7 +215,7 @@ function drawingFilesMessage(): string {
 
 async function drawingRun(
   req: McpRunRequest,
-  input: { doc: DrawingDoc | null; sources: Record<string, PartDoc>; inputDoc: DrawingDoc | null },
+  input: { doc: DrawingDoc | null; sources: Record<string, DrawingSourceDoc>; inputDoc: DrawingDoc | null },
   out: string | undefined,
 ): Promise<McpToolPayload> {
   const answer = await callKernel<DrawingRunResult>('drawingRun', {
@@ -305,7 +307,7 @@ const ops: McpCadOps = {
     if (entry === undefined) return null
     if (entry.kind === 'part' || entry.kind === 'drawing') return JSON.stringify(entry.doc)
     const parts: Record<string, string> = {}
-    for (const [docId, partDoc] of Object.entries(entry.parts)) parts[docId] = docHashOf(partDoc)
+    for (const [docId, boundDoc] of Object.entries(entry.parts)) parts[docId] = docHashOf(boundDoc)
     return JSON.stringify({ kind: 'assembly', assembly: entry.doc, parts })
   },
 
@@ -616,7 +618,7 @@ const ops: McpCadOps = {
         instance: flatMeasure.instance,
         part: flatMeasure.part,
         flat: flatMeasure.flat,
-        ...(partDoc !== undefined && replyUnits(partDoc)),
+        ...(partDoc !== undefined && !isAssemblyDoc(partDoc) && replyUnits(partDoc)),
       }
     }
     const answer = await callKernel<HeadlessAssemblyMeasure | null>('assemblyMeasure', {
