@@ -217,4 +217,23 @@ describeWasm('drawing session preview tracking', () => {
     expect(previewStates).toEqual([true, false])
     session.dispose()
   })
+
+  it('notifies version subscribers with the preview already closed when openEdit escapes it', () => {
+    const session = open()
+    const preview = beginPreview(session)
+    expect(session.preview(ADD_VIEW).ok).toBe(true)
+    const versionStates: boolean[] = []
+    const previewStates: boolean[] = []
+    session.subscribe(() => versionStates.push(session.inPreview()))
+    session.subscribePreview(() => previewStates.push(session.inPreview()))
+    const edit = session.openEdit()
+    if (!edit.ok || edit.id === undefined) throw new Error('edit did not open')
+    expect(versionStates).toEqual([false])
+    expect(previewStates).toEqual([false])
+    expect(session.inPreview()).toBe(false)
+    expect(session.commitEdit(edit.id, 'edit').ok).toBe(true)
+    expect(session.cancelPreview(preview).ok).toBe(false)
+    expect(session.inPreview()).toBe(false)
+    session.dispose()
+  })
 })

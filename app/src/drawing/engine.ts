@@ -444,8 +444,13 @@ function wrap(
     canUndo: () => engine.can_undo(),
     canRedo: () => engine.can_redo(),
     begin: kind => {
+      const before = version()
       try {
-        return { ok: true, id: engine.begin(kind), created: [], touched: [] }
+        const id = engine.begin(kind)
+        // Opening an edit over an open preview commits the preview first, so
+        // the version can move even though begin returns no result payload.
+        notify(before)
+        return { ok: true, id, created: [], touched: [] }
       } catch (error) {
         return failureFromThrown(error)
       }

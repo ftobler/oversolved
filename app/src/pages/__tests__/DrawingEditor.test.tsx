@@ -945,13 +945,15 @@ describe('drawing editor page', () => {
       fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
       fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
       fireEvent(svg, mouse('pointerup', { clientX: 140, clientY: 100 }))
+      // End the second drag where the first one stopped: the second preview's
+      // target is already the live view position, so closing it bumps no
+      // version and only the reactive preview state re-runs the refresh.
       const again = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
       fireEvent(again, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
       fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
-      fireEvent(svg, mouse('pointermove', { clientX: 100, clientY: 100, buttons: 1 }))
     })
     expect(workspace.listEntries.mock.calls.length).toBe(before)
-    fireEvent(svg, mouse('pointerup', { clientX: 100, clientY: 100 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 140, clientY: 100 }))
     await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
     expect(workspace.listEntries.mock.calls.length - before).toBe(1)
   })

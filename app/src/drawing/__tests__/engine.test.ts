@@ -181,6 +181,26 @@ describeWasm('drawing engine boundary', () => {
     handle.dispose()
   })
 
+  it('notifies version subscribers when beginning an edit commits an open preview', () => {
+    const handle = openDefault()
+    const started = handle.begin('preview')
+    if (!started.ok) throw new Error(started.message)
+    expect(handle.preview(ADD_VIEW).ok).toBe(true)
+    const before = handle.version()
+    let calls = 0
+    const seenVersions: number[] = []
+    handle.subscribe(() => {
+      calls++
+      seenVersions.push(handle.version())
+    })
+    const edit = handle.begin('edit')
+    expect(edit.ok).toBe(true)
+    expect(calls).toBe(1)
+    expect(seenVersions[0]).not.toBe(before)
+    expect(handle.version()).not.toBe(before)
+    handle.dispose()
+  })
+
   it('reports the id cursor and reseeds it', () => {
     const handle = openDefault()
     handle.reseed(11)

@@ -59,10 +59,15 @@ export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
     for (const listener of previewListeners) listener()
   }
   const begin = (kind: DrawingTransactionKind): Result & { id?: string } => {
-    const started = handle.begin(kind)
-    if (!started.ok) return errorResult(started.code, started.message)
     const was = previewOpen
+    // Beginning an edit over an open preview commits that preview and can bump
+    // the version, so the flag must already be false when subscribers run.
     previewOpen = kind === 'preview'
+    const started = handle.begin(kind)
+    if (!started.ok) {
+      previewOpen = was
+      return errorResult(started.code, started.message)
+    }
     announcePreview(was)
     return { ...okResult(started.created), id: started.id }
   }
