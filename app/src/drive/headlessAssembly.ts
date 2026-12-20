@@ -2,10 +2,10 @@
 // assembly command table and the Rust mate solver, with no browser stores.
 //
 // The browser editor's parts live in a workspace session and its bundles in
-// IndexedDB; headlessly there is no workspace and no IndexedDB. The binding
-// (`parts: doc_id -> PartDoc`) travels with the call, and the bundle memo below
-// is the in-worker replacement for the cache: it dies with the worker, which is
-// the point (D7).
+// IndexedDB; headlessly there is no workspace and no IndexedDB. The flat binding
+// (`parts: doc_id -> BoundDoc`, part or sub-assembly) travels with the call,
+// and the bundle memo below is the in-worker replacement for the cache: it dies
+// with the worker, which is the point (D7).
 //
 // Solved poses are never written back into the document (D6): the reply carries
 // `instances[].pose`, and the doc keeps its authored seeds. A bake-flagged
@@ -1061,9 +1061,7 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     files: () => Object.fromEntries(files),
     solve,
     run,
-    repro: () => opts.journal?.repro(
-      Object.fromEntries(Object.entries(Object.fromEntries(binding)).filter((entry): entry is [string, PartDoc] => isPartDoc(entry[1]))),
-    ) ?? null,
+    repro: () => opts.journal?.repro(Object.fromEntries(binding)) ?? null,
     dispose: () => history.close(),
   }
 }

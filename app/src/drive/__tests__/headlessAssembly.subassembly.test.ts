@@ -12,7 +12,7 @@ import type { BoundDoc } from '../boundDoc'
 import { partFrameAnchorId, toPartBundle, type Anchor, type PartBundle } from '@/kernel/partBundle'
 import { makeEchoSolver, makeTranslateSolver, makeWireStatusSolver } from '@/kernel/solveAssemblyTestUtils'
 import { createHeadlessAssembly, emptyDriveAssemblyDoc, setMateSolver, type AssemblyScriptStep, type InjectedBundle } from '../headlessAssembly'
-import { measureAssemblyFlatHeadless, runAssemblyHeadless } from '../headlessOps'
+import { exportAssemblyHeadless, measureAssemblyFlatHeadless, measureAssemblyHeadless, runAssemblyHeadless } from '../headlessOps'
 import { findMate } from '@/utils/assemblyMutations'
 
 const IDENTITY: Transform3D = { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
@@ -276,6 +276,20 @@ describe('headless sub-assemblies', () => {
     const error = withoutLeaf.outcome.steps[2].error!
     expect(error.code).toBe('unresolved-ref')
     expect(error.message).toContain('leaves: plate')
+  })
+
+  it('reports an unresolved sub-assembly in measure and export instead of throwing', async () => {
+    setMateSolver(makeEchoSolver())
+    const loop = assemblyDoc([instance('self', 'loop')])
+    const host = assemblyDoc([instance('sub', 'loop')])
+    const binding = new Map<string, BoundDoc>([['loop', loop]])
+    const measured = await measureAssemblyHeadless(host, binding)
+    expect(measured).not.toBeNull()
+    expect(measured!.state.parts.find(problem => problem.docId === 'loop')?.error).toContain('circular assembly reference')
+    const exported = await exportAssemblyHeadless(host, binding, { format: 'step', bodyId: null })
+    expect(exported).not.toBeNull()
+    expect(exported!.bytes).toBeNull()
+    expect(exported!.parts.find(problem => problem.docId === 'loop')?.error).toContain('circular assembly reference')
   })
 
   it('refuses flat on a sub-assembly instance by name', async () => {

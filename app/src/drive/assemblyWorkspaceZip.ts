@@ -1,9 +1,9 @@
-// The `.zip` hand-off: an assembly plus every part it binds and every file a
-// part references, written as a workspace archive. The user imports it into the
-// browser (the server never writes the user's IndexedDB), so the ids in the
-// archive are the doc_ids the assembly already names: the import path keeps
-// them when it lands a new workspace, and every `part_instance.doc_id` resolves
-// to a live part entry.
+// The `.zip` hand-off: an assembly plus every part and sub-assembly it binds
+// and every file a part references, written as a workspace archive. The user
+// imports it into the browser (the server never writes the user's IndexedDB),
+// so the ids in the archive are the doc_ids the assembly already names: the
+// import path keeps them when it lands a new workspace, and every
+// `part_instance.doc_id` resolves to a live part or assembly entry.
 
 import { stringify as stringifyYaml } from 'yaml'
 import type { AssemblyDoc } from '@/types/cad'

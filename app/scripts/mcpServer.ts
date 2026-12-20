@@ -33,7 +33,7 @@ import { commandCatalog } from '@/drive/commandCatalog'
 import { PART_COMMAND_SPECS } from '@/session/partCommandSpecs'
 import { ASSEMBLY_COMMAND_SPECS } from '@/session/assemblyCommandSpecs'
 import { createMcpServer, type McpCadOps, type McpExportRequest, type McpRunRequest, type McpToolPayload } from '@/drive/mcpServer'
-import { DocHandleStore } from '@/drive/docHandleStore'
+import { DocHandleStore, assemblyHandleOf } from '@/drive/docHandleStore'
 import { shapeAssemblyState, shapeAssemblyExport, shapeAssemblyMeasures, DEFAULT_ASSEMBLY_DETAIL } from '@/drive/assemblyDetail'
 import { drawingRunReply, drawingMeasureReply, drawingExportReply, DEFAULT_DRAWING_DETAIL } from '@/drive/drawingDetail'
 import { assemblyRunReply, FINAL_SOLVE_STEP_ID, replyUnits, requirePartDoc, resolveAssemblyDoc, resolveDoc, resolveSources, runReply, selectReply, type ResolvedDoc, type RunReplySource } from '@/drive/mcpDocRef'
@@ -307,7 +307,11 @@ const ops: McpCadOps = {
     if (entry === undefined) return null
     if (entry.kind === 'part' || entry.kind === 'drawing') return JSON.stringify(entry.doc)
     const parts: Record<string, string> = {}
-    for (const [docId, boundDoc] of Object.entries(entry.parts)) parts[docId] = docHashOf(boundDoc)
+    for (const [docId, boundDoc] of Object.entries(entry.parts)) {
+      parts[docId] = isAssemblyDoc(boundDoc)
+        ? assemblyHandleOf(boundDoc, entry.parts)
+        : docHashOf(boundDoc)
+    }
     return JSON.stringify({ kind: 'assembly', assembly: entry.doc, parts })
   },
 

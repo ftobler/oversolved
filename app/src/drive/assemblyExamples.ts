@@ -1,11 +1,12 @@
-// Two runnable assembly examples served by the `mutations` tool: the pin on a
-// plate (the smallest real mate) and the door frame (the door example's frame,
-// abridged). Both bind named part documents and author every mate in one step,
-// so a client can run them end to end after building the parts.
+// Three runnable assembly examples served by the `mutations` tool: the pin on a
+// plate (the smallest real mate), the door frame (the door example's frame,
+// abridged) and a nested sub-assembly fixed by its composite frame anchor. Each
+// binds named documents and authors its mates in one step, so a client can run
+// them end to end after building the parts.
 //
 // The part scripts are plain part mutations; the assembly steps are the wire
-// vocabulary from assemblyMutationCatalog.ts. The catalog test validates both
-// examples against a resolver, and the real-kernel suite runs the pin on a plate.
+// vocabulary from assemblyMutationCatalog.ts. The catalog test validates every
+// example against a resolver, and the real-kernel suite runs the pin on a plate.
 
 import type { ScriptStep } from '@/drive/scriptRunner'
 import type { AssemblyWireMutation } from './assemblyMutationCatalog'

@@ -334,7 +334,7 @@ An assembly repro is its own payload kind:
   "doc": { /* the baseline document */ },
   "seed": 1875250360,
   "idCursor": 0,
-  "parts": { /* the part binding the run solved with, when one was passed */ },
+  "parts": { /* the flat part and sub-assembly binding the run solved with, when one was passed */ },
   "journal": [
     { "mutation": { /* wire mutation */ }, "id_cursor": 0, "id_cursor_after": 2,
       "seed": 1875250360, "docHashBefore": "...", "docHashAfter": "..." }

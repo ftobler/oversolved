@@ -942,20 +942,21 @@ function readFiles(value: unknown): McpFileRef[] {
   })
 }
 
-// The assembly binding: doc_id -> a part docHash string or {doc}. The value's
-// document is validated by the loader in the op, but the shape is refused here
-// with the path, so a typo is invalid params rather than a tool error.
+// The assembly binding: doc_id -> a part or assembly docHash string or {doc}.
+// The value's document is validated by the loader in the op, but the shape is
+// refused here with the path, so a typo is invalid params rather than a tool
+// error.
 function readParts(value: unknown, label = 'parts'): Record<string, unknown> | undefined {
   if (value === undefined || value === null) return undefined
   const record = asObject(value, `field "${label}"`)
   for (const [docId, entry] of Object.entries(record)) {
     if (typeof entry === 'string') continue
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      throw new McpInvalidParams(`field "${label}.${docId}" must be a part docHash string or an object with a "doc" field`)
+      throw new McpInvalidParams(`field "${label}.${docId}" must be a part or assembly docHash string or an object with a "doc" field`)
     }
     const fields = Object.keys(entry)
     if (!('doc' in entry)) {
-      throw new McpInvalidParams(`field "${label}.${docId}" must be a part docHash string or an object with a "doc" field`)
+      throw new McpInvalidParams(`field "${label}.${docId}" must be a part or assembly docHash string or an object with a "doc" field`)
     }
     for (const key of fields) {
       if (key !== 'doc') throw new McpInvalidParams(`field "${label}.${docId}" has unknown field "${key}"`)

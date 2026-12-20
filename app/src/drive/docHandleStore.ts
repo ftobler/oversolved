@@ -53,6 +53,12 @@ function reachableBindingIds(doc: AssemblyDoc, parts: Record<string, BoundDoc>):
   return [...ids].sort()
 }
 
+function reachableBinding(doc: AssemblyDoc, parts: Record<string, BoundDoc>): Record<string, BoundDoc> {
+  const subset: Record<string, BoundDoc> = {}
+  for (const docId of reachableBindingIds(doc, parts)) subset[docId] = parts[docId]
+  return subset
+}
+
 /** The composite content hash of an assembly and its flat binding (D2). Each
  *  reachable binding entry folds its kind in the closureKey way, so a part and
  *  an assembly with byte-identical text cannot collide, and an unrelated
@@ -111,16 +117,32 @@ export class DocHandleStore {
   }
 
   /**
-   * Store an assembly and its binding. Every part is stored under its own hash
-   * first, so the part docs stay readable at their own handles; the assembly is
-   * stored last so the composite handle is the most recent entry.
+   * Store an assembly and its flat binding. Every reachable part is stored
+   * under its own hash, every nested assembly under its own composite handle,
+   * and the outer assembly last so its handle is the most recent entry.
    */
   putAssembly(doc: AssemblyDoc, parts: Record<string, BoundDoc>): string {
+    return this.storeAssemblyTree(doc, parts, new Set())
+  }
+
+  private storeAssemblyTree(
+    doc: AssemblyDoc,
+    parts: Record<string, BoundDoc>,
+    visiting: Set<string>,
+  ): string {
     const clonedParts: Record<string, BoundDoc> = {}
     for (const [docId, bound] of Object.entries(parts)) {
       const cloned = structuredClone(bound)
       clonedParts[docId] = cloned
       if (isPartDoc(cloned)) this.putAs(docHashOf(cloned), cloned)
+    }
+    const docKey = docHashOf(doc)
+    const next = new Set(visiting)
+    next.add(docKey)
+    for (const bound of Object.values(clonedParts)) {
+      if (!isAssemblyDoc(bound) || next.has(docHashOf(bound))) continue
+      const nestedParts = reachableBinding(bound, clonedParts)
+      this.storeAssemblyTree(bound, nestedParts, next)
     }
     const hash = assemblyHandleOf(doc, clonedParts)
     return this.remember(hash, { kind: 'assembly', doc: structuredClone(doc), parts: clonedParts })
@@ -151,6 +173,11 @@ export class DocHandleStore {
       const cloned = structuredClone(bound)
       parts[docId] = cloned
       if (isPartDoc(cloned)) this.putAs(docHashOf(cloned), cloned)
+    }
+    const visiting = new Set([docHashOf(entry.doc)])
+    for (const bound of Object.values(parts)) {
+      if (!isAssemblyDoc(bound)) continue
+      this.storeAssemblyTree(bound, reachableBinding(bound, parts), visiting)
     }
     this.remember(hash, entry)
     return { kind: 'assembly', doc: structuredClone(entry.doc), parts }

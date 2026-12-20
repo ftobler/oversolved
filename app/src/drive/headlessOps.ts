@@ -35,6 +35,7 @@ import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
 import { sheetMeasureRows } from '@/kernel/sheet/sheetState'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
+import { assemblyHandleOf } from '@/drive/docHandleStore'
 import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
 import type { ScriptRunOutcome, ScriptStep } from '@/drive/scriptRunner'
 import { createHeadlessAssembly, type AssemblyScriptStep, type InjectedBundle } from '@/drive/headlessAssembly'
@@ -738,35 +739,44 @@ function assemblyLeafSpecs(
 ): { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] {
   const instances = partInstances(doc)
   const flat = flattenExportLeaves(instances, response.leaves ?? {}, undefined, response.transforms)
-  const handles: string[] = []
+  const leafHandles: string[] = []
   for (const instance of instances) {
     if (instance.visible === false) continue
     const solved = response.leaves?.[instance.handle]
     if (!solved || solved.length === 0) {
-      handles.push(instance.handle)
+      leafHandles.push(instance.handle)
       continue
     }
     for (const leaf of solved) {
       if (leaf.visible === false) continue
-      handles.push(leaf.path === undefined ? instance.handle : `${instance.handle}/${leaf.path}`)
+      leafHandles.push(leaf.path === undefined ? instance.handle : `${instance.handle}/${leaf.path}`)
     }
   }
-  return flat.map((leaf, index) => {
+  const specs: { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] = []
+  flat.forEach((leaf, index) => {
     const doc = parts.get(leaf.doc_id)
-    if (!doc || isAssemblyDoc(doc)) throw new Error(`part "${leaf.doc_id}" is not bound`)
-    return {
-      handle: handles[index] ?? `${leaf.doc_id}_${index}`,
+    // An unresolved or empty sub-assembly falls back to its own assembly doc_id
+    // here; it has no leaf geometry to place, and its error row carries why.
+    if (doc !== undefined && isAssemblyDoc(doc)) return
+    if (doc === undefined) throw new Error(`part "${leaf.doc_id}" is not bound`)
+    specs.push({
+      handle: leafHandles[index] ?? `${leaf.doc_id}_${index}`,
       spec: partSolvePayload(doc, leaf.doc_id),
       transform: leaf.transform,
-    }
+    })
   })
+  return specs
 }
 
 function docHashesOf(binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>): Map<string, string> {
   const entries = typeof (binding as ReadonlyMap<string, BoundDoc>).get === 'function'
     ? [...(binding as ReadonlyMap<string, BoundDoc>).entries()]
     : Object.entries(binding as Record<string, BoundDoc>)
-  return new Map(entries.map(([docId, doc]) => [docId, docHashOf(doc)]))
+  const record = Object.fromEntries(entries)
+  return new Map(entries.map(([docId, doc]) => [
+    docId,
+    isAssemblyDoc(doc) ? assemblyHandleOf(doc, record) : docHashOf(doc),
+  ]))
 }
 
 export interface HeadlessAssemblyRunOptions {
@@ -867,7 +877,20 @@ export async function measureAssemblyHeadless(
   const response = await session.solve()
   const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts), parts)
   session.dispose()
-  const measures = await measureAssemblyLocally(assemblyLeafSpecs(doc, parts, response), opts.files)
+  const specs = assemblyLeafSpecs(doc, parts, response)
+  if (specs.length === 0 && partInstances(doc).length > 0) {
+    // Every instance was an unresolved or empty sub-assembly: there is no leaf
+    // geometry to place, but the reply still carries the state that says why.
+    return {
+      ok: !solveFailed(response.status),
+      measures: {
+        bodies: 0, volume: 0, area: 0, centroid: null, bbox: null,
+        faces: 0, edges: 0, vertices: 0, perBody: [],
+      },
+      state,
+    }
+  }
+  const measures = await measureAssemblyLocally(specs, opts.files)
   if (measures === null) return null
   return {
     ok: !solveFailed(response.status),
@@ -1086,7 +1109,10 @@ export async function exportAssemblyHeadless(
   const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts), parts)
   session.dispose()
   const { files, ...exportOpts } = opts
-  const bytes = await exportAssemblyLocally(assemblyLeafSpecs(doc, parts, response), exportOpts, files)
+  const specs = assemblyLeafSpecs(doc, parts, response)
+  const bytes = specs.length === 0 && partInstances(doc).length > 0
+    ? null
+    : await exportAssemblyLocally(specs, exportOpts, files)
   return {
     bytes,
     // A part's underconstrained sketch or ignored through_all distance is a

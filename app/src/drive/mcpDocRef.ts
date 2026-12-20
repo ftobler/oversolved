@@ -381,6 +381,19 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
     }
     const overrides = resolveBinding(req.parts, documents)
     if (!overrides.ok) return overrides
+    if (isRecord(req.parts)) {
+      const explicit = new Set(Object.keys(req.parts))
+      for (const [docId, doc] of Object.entries(overrides.parts)) {
+        if (explicit.has(docId)) continue
+        const existing = entry.parts[docId]
+        if (existing !== undefined && (existing.kind !== doc.kind || docHashOf(existing) !== docHashOf(doc))) {
+          return {
+            ok: false,
+            error: `parts.${docId}: bound to two different documents (from the binding of the assembly and parts)`,
+          }
+        }
+      }
+    }
     const merged = { ...entry.parts, ...overrides.parts }
     const cycle = assemblyCycle(entry.doc, merged)
     if (cycle !== null) return { ok: false, error: `circular assembly: ${cycle.join(' > ')}` }

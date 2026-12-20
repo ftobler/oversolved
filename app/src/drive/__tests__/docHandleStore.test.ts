@@ -147,6 +147,9 @@ describe('DocHandleStore assembly entries', () => {
     // An unrelated binding entry is outside the reachable closure, so the
     // handle stays put.
     expect(assemblyHandleOf(host, { sub: child, rail, extra: doc('extra') })).toBe(first)
+    // The nested assembly is readable at its own composite handle too.
+    const nestedHandle = assemblyHandleOf(child, { sub: child, rail })
+    expect(store.getEntry(nestedHandle)).toMatchObject({ kind: 'assembly', parts: { rail } })
   })
 
   it('re-puts the parts when an assembly is read', () => {

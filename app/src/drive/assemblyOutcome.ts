@@ -184,11 +184,29 @@ export function partProblems(
       continue
     }
     const outcome = outcomes[docId]
-    if (!outcome) continue
+    if (!outcome) {
+      const row = context?.status?.parts[instance.handle]
+      if (row?.failed) {
+        problems.push({ docId, docHash, features: [], error: row.error ?? 'the part could not be built' })
+      } else if (row?.warning !== undefined) {
+        problems.push({ docId, docHash, features: [], warning: row.warning })
+      }
+      continue
+    }
     if (outcome.features.length === 0 && outcome.error === undefined) continue
     problems.push({
       docId,
       docHash,
+      features: outcome.features,
+      ...(outcome.error !== undefined && { error: outcome.error }),
+    })
+  }
+  for (const [docId, outcome] of Object.entries(outcomes)) {
+    if (seen.has(docId)) continue
+    if (outcome.features.length === 0 && outcome.error === undefined) continue
+    problems.push({
+      docId,
+      docHash: docHashes.get(docId) ?? '',
       features: outcome.features,
       ...(outcome.error !== undefined && { error: outcome.error }),
     })
