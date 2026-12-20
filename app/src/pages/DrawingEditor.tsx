@@ -249,6 +249,10 @@ export default function DrawingEditor({
     useCallback((listener: () => void) => session?.subscribe(listener) ?? (() => {}), [session]),
     useCallback(() => session?.version() ?? 0, [session]),
   )
+  const previewOpen = useSyncExternalStore(
+    useCallback((listener: () => void) => session?.subscribePreview(listener) ?? (() => {}), [session]),
+    useCallback(() => session?.inPreview() ?? false, [session]),
+  )
   const doc = session ? session.doc() : null
   docRef.current = doc
 
@@ -352,10 +356,14 @@ export default function DrawingEditor({
 
   useEffect(() => {
     // A preview gesture moves geometry without changing which projections are
-    // requested; the host refreshes once the commit or cancel bumps the version.
-    if (session?.inPreview()) return
-    void hostRef.current?.refresh()
-  }, [session, version, workspaceRev, entries])
+    // requested. Reactive preview state is a dependency so a close that bumps no
+    // version (a move away and back, an unchanged cancel) re-runs this effect
+    // and refreshes once, and a new preview opening before the next effect
+    // leaves the next close to refresh instead of swallowing the pending work.
+    if (!hostRef.current) return
+    if (previewOpen || session?.inPreview()) return
+    void hostRef.current.refresh()
+  }, [session, version, workspaceRev, entries, previewOpen])
 
   const sheetOptions = useMemo(
     () => doc

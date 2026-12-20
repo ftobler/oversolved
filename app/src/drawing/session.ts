@@ -19,6 +19,7 @@ export interface DrawingSession {
   version(): number
   doc(): DrawingDoc
   subscribe(listener: () => void): () => void
+  subscribePreview(listener: () => void): () => void
   execute(mutation: unknown): Result
   // One all-or-nothing batch, one undo entry. Empty group is an ok no-op.
   executeGroup(mutations: readonly unknown[]): Result
@@ -52,57 +53,78 @@ function asResult(result: DrawingResult): Result {
 
 export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
   let previewOpen = false
+  const previewListeners = new Set<() => void>()
+  const announcePreview = (previous: boolean) => {
+    if (previewOpen === previous) return
+    for (const listener of previewListeners) listener()
+  }
   const begin = (kind: DrawingTransactionKind): Result & { id?: string } => {
     const started = handle.begin(kind)
     if (!started.ok) return errorResult(started.code, started.message)
+    const was = previewOpen
     previewOpen = kind === 'preview'
+    announcePreview(was)
     return { ...okResult(started.created), id: started.id }
   }
   // A commit or cancel notifies subscribers as the version settles, so the
-  // preview flag must already be false when that listener runs.
+  // preview flag must already be false when that listener runs. A failed call
+  // leaves the open transaction alone.
   const finish = (call: () => DrawingResult): Result => {
     const was = previewOpen
     previewOpen = false
     const result = asResult(call())
     if (!result.ok) previewOpen = was
+    announcePreview(was)
     return result
+  }
+  // An execute escapes an open preview before recording, except a dead or
+  // empty no-op that returns before the escape and leaves the preview open.
+  // A version move distinguishes the escape from those no-ops.
+  const executeWith = (call: () => DrawingResult): Result => {
+    const was = previewOpen
+    const before = handle.version()
+    previewOpen = false
+    const result = asResult(call())
+    if (was && (!result.ok || handle.version() === before)) previewOpen = true
+    announcePreview(was)
+    return result
+  }
+  // Undo and redo can close a preview without returning true, and can fail
+  // while leaving an unchanged preview open. A version move is the reliable
+  // sign the preview closed; when the version stayed put the preview remains.
+  const moveHistory = (undo: boolean): boolean => {
+    const was = previewOpen
+    const before = handle.version()
+    previewOpen = false
+    const moved = undo ? handle.undo() : handle.redo()
+    if (was && handle.version() === before) previewOpen = true
+    announcePreview(was)
+    return moved
   }
   return {
     handle,
     version: () => handle.version(),
     doc: () => handle.doc(),
     subscribe: listener => handle.subscribe(listener),
-    execute: mutation => {
-      // Any non-dead execute escapes an open preview before recording.
-      const escaped = previewOpen
-      previewOpen = false
-      const result = asResult(handle.execute(mutation))
-      if (!result.ok && escaped) previewOpen = true
-      return result
+    subscribePreview: listener => {
+      previewListeners.add(listener)
+      return () => previewListeners.delete(listener)
     },
-    executeGroup: mutations => {
-      const escaped = previewOpen
-      previewOpen = false
-      const result = asResult(handle.executeGroup([...mutations]))
-      if (!result.ok && escaped) previewOpen = true
-      return result
-    },
+    execute: mutation => executeWith(() => handle.execute(mutation)),
+    executeGroup: mutations => executeWith(() => handle.executeGroup([...mutations])),
     begin,
     preview: mutation => {
+      const was = previewOpen
+      previewOpen = true
       const result = asResult(handle.preview(mutation))
-      if (result.ok) previewOpen = true
+      if (!result.ok) previewOpen = was
+      announcePreview(was)
       return result
     },
     commit: (id, label) => finish(() => handle.commit(id, label)),
     cancel: id => finish(() => handle.cancel(id)),
-    undo: () => {
-      previewOpen = false
-      return handle.undo()
-    },
-    redo: () => {
-      previewOpen = false
-      return handle.redo()
-    },
+    undo: () => moveHistory(true),
+    redo: () => moveHistory(false),
     canUndo: () => handle.canUndo(),
     canRedo: () => handle.canRedo(),
     history: () => handle.history(),
@@ -116,6 +138,7 @@ export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
     dispose: () => {
       previewOpen = false
       handle.dispose()
+      previewListeners.clear()
     },
   }
 }

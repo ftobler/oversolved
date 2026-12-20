@@ -860,6 +860,102 @@ describe('drawing editor page', () => {
     expect(workspace.listEntries.mock.calls.length - before).toBe(1)
   })
 
+  it('refreshes once when a drag commits with the view moved away and back', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await screen.findByText('Base view 1')
+    const workspace = useWorkspaceSessionStore.getState().session as unknown as {
+      listEntries: ReturnType<typeof vi.fn>
+    }
+    await act(async () => { await Promise.resolve() })
+    const before = workspace.listEntries.mock.calls.length
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 100, clientY: 100, buttons: 1 }))
+    expect(workspace.listEntries.mock.calls.length).toBe(before)
+    fireEvent(svg, mouse('pointerup', { clientX: 100, clientY: 100 }))
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+  })
+
+  it('refreshes once when a drag cancelled back at its start moved nothing finally', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await screen.findByText('Base view 1')
+    const workspace = useWorkspaceSessionStore.getState().session as unknown as {
+      listEntries: ReturnType<typeof vi.fn>
+    }
+    await act(async () => { await Promise.resolve() })
+    const before = workspace.listEntries.mock.calls.length
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 100, clientY: 100, buttons: 1 }))
+    expect(workspace.listEntries.mock.calls.length).toBe(before)
+    fireEvent(svg, mouse('pointercancel', { clientX: 100, clientY: 100 }))
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+  })
+
+  it('refreshes once after Escape abandons a drag', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await screen.findByText('Base view 1')
+    const workspace = useWorkspaceSessionStore.getState().session as unknown as {
+      listEntries: ReturnType<typeof vi.fn>
+    }
+    await act(async () => { await Promise.resolve() })
+    const before = workspace.listEntries.mock.calls.length
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    for (let step = 1; step <= 10; step++) {
+      fireEvent(svg, mouse('pointermove', { clientX: 100 + step * 5, clientY: 100, buttons: 1 }))
+    }
+    expect(workspace.listEntries.mock.calls.length).toBe(before)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('does not let a following drag swallow the pending post-commit refresh', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await screen.findByText('Base view 1')
+    const workspace = useWorkspaceSessionStore.getState().session as unknown as {
+      listEntries: ReturnType<typeof vi.fn>
+    }
+    await act(async () => { await Promise.resolve() })
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const before = workspace.listEntries.mock.calls.length
+    act(() => {
+      const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+      fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointerup', { clientX: 140, clientY: 100 }))
+      const again = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+      fireEvent(again, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 100, clientY: 100, buttons: 1 }))
+    })
+    expect(workspace.listEntries.mock.calls.length).toBe(before)
+    fireEvent(svg, mouse('pointerup', { clientX: 100, clientY: 100 }))
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+  })
+
   it('never disables Undo during the preview moves of a view drag', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()

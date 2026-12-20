@@ -78,31 +78,67 @@ describe('drawing canvas dimension tip', () => {
     })
   })
 
-  it('does not rewalk the groups when only an unrelated prop changes', async () => {
-    const tips = new Map([['d1', 'Dimension 1 is broken']])
-    const { container, rerender } = renderCanvas(tips)
-    await waitFor(() => {
-      expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')?.getAttribute('title'))
-        .toBe('Dimension 1 is broken')
-    })
-    const svg = container.querySelector('svg')!
-    const spy = vi.spyOn(svg, 'querySelectorAll')
-    rerender(
+  it('keeps an unchanged group DOM and title while a changed group restamps', async () => {
+    const annotationSvg = '<g transform="matrix(1 0 0 -1 0 297)"><text data-pick="n:n1">N</text></g>'
+    const dimensionSvg = '<g transform="matrix(1 0 0 -1 0 297)"><text data-pick="d:d1">?</text></g>'
+    const dimensionTips = new Map([['d1', 'Dimension 1 is broken']])
+    const noteTips = new Map([['n1', 'Leader target lost']])
+    const initial = [
+      { key: 'dimensions:v1', rev: '1', svg: dimensionSvg },
+      { key: 'annotations:v1', rev: '1', svg: annotationSvg },
+    ]
+    const { container, rerender } = render(
       <DrawingCanvas
-        groups={GROUPS}
+        groups={initial}
         paper={[420, 297]}
         hovered={null}
-        selection={['v1']}
+        selection={[]}
         pickInfo={() => null}
         viewAt={() => null}
         onHover={() => {}}
         onPick={() => {}}
-        dimensionTips={tips}
+        dimensionTips={dimensionTips}
+        noteTips={noteTips}
       />,
     )
-    expect(spy).not.toHaveBeenCalledWith('[data-pick^="d:"], [data-pick^="n:"]')
-    expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')?.getAttribute('title'))
-      .toBe('Dimension 1 is broken')
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')?.getAttribute('title'))
+        .toBe('Dimension 1 is broken')
+      expect(container.querySelector('.drawing-visible [data-pick="n:n1"]')?.getAttribute('title'))
+        .toBe('Leader target lost')
+    })
+    const unchangedGroup = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')!
+    const unchangedNode = container.querySelector('.drawing-visible [data-pick="n:n1"]')!
+    const changedNodeBefore = container.querySelector('.drawing-visible [data-pick="d:d1"]')!
+    const spy = vi.spyOn(container.querySelector('svg')!, 'querySelectorAll')
+    const changed = [
+      { key: 'dimensions:v1', rev: '2', svg: '<g transform="matrix(1 0 0 -1 0 297)"><text data-pick="d:d1">42</text></g>' },
+      { key: 'annotations:v1', rev: '1', svg: annotationSvg },
+    ]
+    rerender(
+      <DrawingCanvas
+        groups={changed}
+        paper={[420, 297]}
+        hovered={null}
+        selection={[]}
+        pickInfo={() => null}
+        viewAt={() => null}
+        onHover={() => {}}
+        onPick={() => {}}
+        dimensionTips={dimensionTips}
+        noteTips={noteTips}
+      />,
+    )
+    await waitFor(() => {
+      const node = container.querySelector('.drawing-visible [data-pick="d:d1"]')
+      expect(node?.textContent).toBe('42')
+      expect(node?.getAttribute('title')).toBe('Dimension 1 is broken')
+    })
+    expect(spy).toHaveBeenCalledWith('[data-pick^="d:"], [data-pick^="n:"]')
+    expect(container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')).toBe(unchangedGroup)
+    expect(container.querySelector('.drawing-visible [data-pick="n:n1"]')).toBe(unchangedNode)
+    expect(unchangedNode.getAttribute('title')).toBe('Leader target lost')
+    expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')).not.toBe(changedNodeBefore)
   })
 
   it('puts a lost note leader sentence on every primitive carrying the note pick', async () => {

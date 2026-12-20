@@ -94,4 +94,127 @@ describeWasm('drawing session preview tracking', () => {
     expect(session.inPreview()).toBe(false)
     session.dispose()
   })
+
+  it('keeps an unchanged preview open across failed undo, redo, dead and empty executes', () => {
+    const session = open()
+    const id = beginPreview(session)
+    expect(session.undo()).toBe(false)
+    expect(session.inPreview()).toBe(true)
+    expect(session.redo()).toBe(false)
+    expect(session.inPreview()).toBe(true)
+    expect(session.executeGroup([]).ok).toBe(true)
+    expect(session.inPreview()).toBe(true)
+    expect(session.execute({
+      type: 'set_title_block_field', target: '@s1', field: 'title', value: '',
+    }).ok).toBe(true)
+    expect(session.inPreview()).toBe(true)
+    expect(session.executeGroup([{
+      type: 'set_title_block_field', target: '@s1', field: 'title', value: '',
+    }]).ok).toBe(true)
+    expect(session.inPreview()).toBe(true)
+    expect(session.execute({
+      type: 'delete_feature', target: '@missing', cascade: true,
+    }).ok).toBe(false)
+    expect(session.inPreview()).toBe(true)
+    expect(session.cancelPreview(id).ok).toBe(true)
+    expect(session.inPreview()).toBe(false)
+    session.dispose()
+  })
+
+  it('restores the preview flag when commit or cancel fails', () => {
+    const session = open()
+    const id = beginPreview(session)
+    expect(session.preview(ADD_VIEW).ok).toBe(true)
+    expect(session.commitPreview('txn-missing', 'place view').ok).toBe(false)
+    expect(session.inPreview()).toBe(true)
+    expect(session.cancelPreview('txn-missing').ok).toBe(false)
+    expect(session.inPreview()).toBe(true)
+    expect(session.commitPreview(id, 'place view').ok).toBe(true)
+    expect(session.inPreview()).toBe(false)
+    session.dispose()
+  })
+
+  it('closes the preview on a redo that returns false after committing it', () => {
+    const session = open()
+    expect(session.execute(ADD_VIEW).ok).toBe(true)
+    expect(session.execute({ ...ADD_VIEW, id: 'v2', at: [180, 100] }).ok).toBe(true)
+    expect(session.undo()).toBe(true)
+    expect(session.canRedo()).toBe(true)
+    const id = beginPreview(session)
+    expect(session.preview({ type: 'move_view', target: '@v1', to: [120, 100] }).ok).toBe(true)
+    expect(session.redo()).toBe(false)
+    expect(session.canRedo()).toBe(false)
+    expect(session.inPreview()).toBe(false)
+    expect(session.cancelPreview(id).ok).toBe(false)
+    session.dispose()
+  })
+
+  it('closes an unchanged preview on a successful redo', () => {
+    const session = open()
+    expect(session.execute(ADD_VIEW).ok).toBe(true)
+    expect(session.execute({ ...ADD_VIEW, id: 'v2', at: [180, 100] }).ok).toBe(true)
+    expect(session.undo()).toBe(true)
+    expect(session.canRedo()).toBe(true)
+    beginPreview(session)
+    expect(session.redo()).toBe(true)
+    expect(session.inPreview()).toBe(false)
+    session.dispose()
+  })
+
+  it('tracks edit sessions and their commit and cancel', () => {
+    const session = open()
+    const first = session.openEdit()
+    if (!first.ok || first.id === undefined) throw new Error('edit did not open')
+    expect(session.inPreview()).toBe(false)
+    expect(session.commitEdit(first.id, 'edit').ok).toBe(true)
+    expect(session.inPreview()).toBe(false)
+
+    const second = session.openEdit()
+    if (!second.ok || second.id === undefined) throw new Error('edit did not open')
+    expect(session.cancelEdit(second.id).ok).toBe(true)
+    expect(session.inPreview()).toBe(false)
+
+    const preview = beginPreview(session)
+    expect(session.preview(ADD_VIEW).ok).toBe(true)
+    const third = session.openEdit()
+    if (!third.ok || third.id === undefined) throw new Error('edit did not open')
+    expect(session.inPreview()).toBe(false)
+    expect(session.cancelEdit(third.id).ok).toBe(true)
+    expect(session.cancelPreview(preview).ok).toBe(false)
+    expect(session.inPreview()).toBe(false)
+    session.dispose()
+  })
+
+  it('clears the preview flag on dispose', () => {
+    const session = open()
+    beginPreview(session)
+    expect(session.inPreview()).toBe(true)
+    session.dispose()
+    expect(session.inPreview()).toBe(false)
+  })
+
+  it('publishes preview state to version and preview subscribers in the right order', () => {
+    const session = open()
+    const versionStates: boolean[] = []
+    const previewStates: boolean[] = []
+    session.subscribe(() => versionStates.push(session.inPreview()))
+    session.subscribePreview(() => previewStates.push(session.inPreview()))
+
+    const id = beginPreview(session)
+    expect(previewStates).toEqual([true])
+    expect(session.preview(ADD_VIEW).ok).toBe(true)
+    expect(versionStates).toEqual([true])
+    versionStates.length = 0
+    expect(session.commitPreview(id, 'place view').ok).toBe(true)
+    expect(versionStates.length).toBeGreaterThan(0)
+    expect(versionStates.every(open => !open)).toBe(true)
+    expect(previewStates).toEqual([true, false])
+
+    previewStates.length = 0
+    const second = beginPreview(session)
+    session.preview({ type: 'move_view', target: '@v1', to: [120, 120] })
+    expect(session.cancelPreview(second).ok).toBe(true)
+    expect(previewStates).toEqual([true, false])
+    session.dispose()
+  })
 })
