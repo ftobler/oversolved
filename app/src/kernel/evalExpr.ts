@@ -222,34 +222,34 @@ export function exprRefusal(
 }
 
 /** Read a payload field path; `rips.gap` descends into the nested object. */
-function readFieldPath(sub: Record<string, unknown>, key: string): unknown {
-  if (!key.includes('.')) return sub[key]
+function readFieldPath(sub: object, key: string): unknown {
+  if (!key.includes('.')) return Reflect.get(sub, key)
   let value: unknown = sub
   for (const part of key.split('.')) {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-    value = (value as Record<string, unknown>)[part]
+    value = Reflect.get(value, part)
   }
   return value
 }
 
 /** Write a payload field path. Nested containers are cloned on the way down so
  *  resolving a nested expression never mutates the caller's source object. */
-function writeFieldPath(sub: Record<string, unknown>, key: string, value: unknown): void {
+function writeFieldPath(sub: object, key: string, value: unknown): void {
   if (!key.includes('.')) {
-    sub[key] = value
+    Reflect.set(sub, key, value)
     return
   }
   const parts = key.split('.')
-  let cur = sub
+  let cur: object = sub
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i]
-    const next = cur[part]
+    const next = Reflect.get(cur, part)
     if (typeof next !== 'object' || next === null || Array.isArray(next)) return
-    const clone = { ...(next as Record<string, unknown>) }
-    cur[part] = clone
+    const clone: object = { ...next }
+    Reflect.set(cur, part, clone)
     cur = clone
   }
-  cur[parts[parts.length - 1]] = value
+  Reflect.set(cur, parts[parts.length - 1], value)
 }
 
 /** Evaluate the expression-capable fields of a feature's sub-dict in place.

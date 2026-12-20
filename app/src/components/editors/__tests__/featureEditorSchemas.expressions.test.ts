@@ -76,10 +76,10 @@ function rustExpressionTable(): Map<string, { subKey: string; fields: string[] }
   const end = source.indexOf('fn is_identifier_start', start)
   expect(start, 'names.rs has expression_fields').toBeGreaterThanOrEqual(0)
   expect(end, 'names.rs has is_identifier_start after expression_fields').toBeGreaterThan(start)
-  const body = source.slice(start, end)
+  const region = source.slice(start, end)
   const arms = new Map<string, { subKey: string; fields: string[] }>()
   const armRe = /"([a-z_]+)"\s*=>\s*\(\s*"([a-z_]*)"\s*,\s*&\[([^\]]*)\]/g
-  for (const match of body.matchAll(armRe)) {
+  for (const match of region.matchAll(armRe)) {
     const fields = [...match[3].matchAll(/"([^"]+)"/g)].map((field) => field[1])
     arms.set(match[1], { subKey: match[2], fields })
   }
