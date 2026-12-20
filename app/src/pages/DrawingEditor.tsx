@@ -26,6 +26,7 @@ import type {
   DrawingEngineGroup,
   DrawingEngineStatus,
   DrawingPickInfo,
+  DrawingRewindReason,
 } from '@/drawing/engine'
 import { ensureDrawingWasm } from '@/drawing/newDocument'
 import { openDrawingSession, type DrawingSession } from '@/drawing/session'
@@ -179,6 +180,10 @@ export default function DrawingEditor({
   const selectionRef = useRef<DrawingSelection>([])
   const noteDragRef = useRef<{ txn: string; id: string; at: [number, number] } | null>(null)
   const placementRef = useRef<Placement | null>(null)
+  // The session captures its onReset at open time; the ref reaches the latest
+  // teardown closure after the tools and canvas handles exist.
+  const onResetRef = useRef<(reason: DrawingRewindReason) => void>(() => {})
+  const gestureResetRef = useRef(false)
   placementRef.current = placement
   selectionRef.current = selection
 
@@ -210,7 +215,7 @@ export default function DrawingEditor({
         if (cancelled) return
         stored = data
         setDocName(data.name)
-        const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed(), onReset: resetEditState })
+        const opened = openDrawingSession(data.content, { seed: cryptoGenerationSeed(), onReset: reason => onResetRef.current(reason) })
         if (!opened.ok) throw new Error(opened.message)
         if (cancelled) {
           opened.session.dispose()
@@ -544,7 +549,6 @@ export default function DrawingEditor({
   })
   const dimensionCancel = dimensionTool.cancel
   const dimensionStart = dimensionTool.start
-  const dimensionActive = dimensionTool.active
   const dimensionPlacing = dimensionTool.placing
   const onDimensionPlace = dimensionTool.onPlace
   const canvasViewCenter = useCallback(
@@ -563,6 +567,65 @@ export default function DrawingEditor({
     viewCenter: canvasViewCenter,
     reject,
   })
+
+  // One teardown for every in-progress gesture: the canvas lasso or drag,
+  // each tool mode and preview, the placement ghost and the view-drag hook.
+  // An undo has already cancelled the engine preview when this runs, so tools
+  // and drag ends must tolerate a dead transaction (the refusal is ignored,
+  // never toasted).
+  const dropGestures = useCallback((): boolean => {
+    let any = false
+    if (canvasRef.current?.cancelGesture()) any = true
+    if (centreMarkTool.cancel()) any = true
+    if (noteTool.cancel()) any = true
+    if (dimensionCancel()) any = true
+    if (placementRef.current !== null) {
+      setPlacement(null)
+      any = true
+    }
+    if (viewDrag.cancel()) any = true
+    return any
+  }, [centreMarkTool, noteTool, dimensionCancel, viewDrag])
+
+  // A tool or drag cancel asks the engine to drop its preview, and the engine
+  // calls onReset back synchronously. The flag keeps that callback from
+  // re-entering the teardown that is already dropping the same gesture.
+  const cancelGestures = useCallback((): boolean => {
+    if (gestureResetRef.current) return false
+    gestureResetRef.current = true
+    try {
+      return dropGestures()
+    } finally {
+      gestureResetRef.current = false
+    }
+  }, [dropGestures])
+
+  // Undo and redo settle the engine's open placement before moving history
+  // and then call this: every gesture and the open edit card belong to the
+  // document the move replaced.
+  const resetHistoryState = useCallback(() => {
+    if (gestureResetRef.current) return
+    gestureResetRef.current = true
+    try {
+      resetEditState()
+      dropGestures()
+    } finally {
+      gestureResetRef.current = false
+    }
+  }, [resetEditState, dropGestures])
+  const handleSessionReset = useCallback((reason: DrawingRewindReason) => {
+    if (reason === 'history') {
+      resetHistoryState()
+      return
+    }
+    // A cancelled transaction is a gesture's own rewind: replacing a preview
+    // mid-gesture must keep that gesture running, and the cancel teardown
+    // already owns its local state. Only the card a rewind invalidated is
+    // reset here.
+    if (gestureResetRef.current) return
+    resetEditState()
+  }, [resetHistoryState, resetEditState])
+  onResetRef.current = handleSessionReset
 
   const startCentreMark = useCallback(() => {
     if (!session) return
@@ -653,23 +716,13 @@ export default function DrawingEditor({
   }, [engineStatuses])
 
   const cancelEditOrPlacement = useCallback(() => {
-    // An active lasso consumes Escape before the shared cancel path clears the
-    // selection behind it. The canvas owns the gesture state; this runs when
-    // the command listener wins the keydown race.
-    if (canvasRef.current?.cancelLasso()) return
-    if (centreMarkTool.cancel()) return
-    if (noteTool.cancel()) return
-    if (dimensionActive) {
-      dimensionCancel()
-      return
-    }
-    if (placementRef.current !== null) {
-      setPlacement(null)
-      return
-    }
+    // The cancel_edit command is Escape's only owner. A gesture owns the press
+    // when one is in progress and stops there; otherwise the card and then the
+    // selection answer it.
+    if (cancelGestures()) return
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [closeEdit, dimensionActive, dimensionCancel, noteTool, centreMarkTool])
+  }, [cancelGestures, closeEdit])
 
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
@@ -1056,21 +1109,6 @@ export default function DrawingEditor({
                 ghost={ghost}
                 onPlace={onPlace}
                 fitInsets={fitInsets}
-                onEscape={() => {
-                  if (centreMarkTool.active) {
-                    centreMarkTool.cancel()
-                    return
-                  }
-                  if (noteTool.active) {
-                    noteTool.cancel()
-                    return
-                  }
-                  if (dimensionTool.mode || dimensionPlacing) {
-                    dimensionCancel()
-                    return
-                  }
-                  setPlacement(null)
-                }}
               />
               {(noteTool.prompt !== null || centreMarkTool.prompt !== null || dimensionTool.prompt !== null) && (
                 <div className="drawing-tool-hint" role="status">

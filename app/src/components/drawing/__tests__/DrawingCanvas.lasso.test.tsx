@@ -7,7 +7,7 @@
 
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import type { DrawingPickInfo } from '@/drawing/engine'
 import type { SelectRegion } from '@/drawing/selection'
 import { DrawingCanvas, type DrawingCanvasHandle } from '@/components/drawing/DrawingCanvas'
@@ -165,16 +165,58 @@ describe('drawing canvas lasso', () => {
     expect(onLassoSelect).not.toHaveBeenCalled()
   })
 
-  it('cancels a lasso in progress on Escape', () => {
-    const { svg, container, onLassoSelect, onBackgroundPick } = renderCanvas()
+  it('clears an in-progress lasso through cancelGesture, not its own Escape listener', () => {
+    const { svg, container, ref, onLassoSelect, onBackgroundPick } = renderCanvas()
     fireEvent(svg, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
     fireEvent(svg, pointer('pointermove', { clientX: 220, clientY: 180, buttons: 1 }))
     expect(container.querySelector('.drawing-lasso')).not.toBeNull()
+    // Escape belongs to the page command; the canvas alone does not consume it.
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(container.querySelector('.drawing-lasso')).not.toBeNull()
+    let cancelled = false
+    act(() => { cancelled = ref.current!.cancelGesture() })
+    expect(cancelled).toBe(true)
     expect(container.querySelector('.drawing-lasso')).toBeNull()
     fireEvent(svg, pointer('pointerup', { clientX: 220, clientY: 180 }))
     expect(onLassoSelect).not.toHaveBeenCalled()
     expect(onBackgroundPick).not.toHaveBeenCalled()
+    act(() => { cancelled = ref.current!.cancelGesture() })
+    expect(cancelled).toBe(false)
+  })
+
+  it('abandons an active view drag through cancelGesture with moved false', () => {
+    const groups = [{
+      key: 'view',
+      rev: '1',
+      svg: '<g data-group="view:v1" data-pick="view:v1"><rect x="0" y="0" width="20" height="20" /></g>',
+    }]
+    const onViewDragStart = vi.fn<(viewId: string) => void>()
+    const onViewDragMove = vi.fn<(to: [number, number]) => void>()
+    const onViewDragEnd = vi.fn<(moved: boolean) => void>()
+    const { svg, container, ref } = renderCanvas({
+      groups,
+      pickInfo: pick => pick === 'view:v1' ? { kind: 'view', view: 'v1' } : null,
+      viewAt: id => id === 'v1' ? [100, 200] : null,
+      onViewDragStart,
+      onViewDragMove,
+      onViewDragEnd,
+    })
+    const pick = container.querySelector<SVGElement>('[data-pick="view:v1"]')!
+    fireEvent(pick, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, pointer('pointermove', { clientX: 140, clientY: 120, buttons: 1 }))
+    expect(onViewDragStart).toHaveBeenCalledWith('v1')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onViewDragEnd).not.toHaveBeenCalled()
+    let cancelled = false
+    act(() => { cancelled = ref.current!.cancelGesture() })
+    expect(cancelled).toBe(true)
+    expect(onViewDragEnd).toHaveBeenCalledTimes(1)
+    expect(onViewDragEnd).toHaveBeenCalledWith(false)
+    const moves = onViewDragMove.mock.calls.length
+    fireEvent(svg, pointer('pointermove', { clientX: 220, clientY: 160, buttons: 1 }))
+    expect(onViewDragMove).toHaveBeenCalledTimes(moves)
+    fireEvent(svg, pointer('pointerup', { clientX: 220, clientY: 160 }))
+    expect(onViewDragEnd).toHaveBeenCalledTimes(1)
   })
 
   it('passes Ctrl or Cmd additive on immediate note, title and dimension picks', () => {

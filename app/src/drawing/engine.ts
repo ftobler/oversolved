@@ -76,9 +76,13 @@ export interface DrawingOpenOptions {
   journal?: DrawingJournalSink
   /** A rewind (undo, redo or cancel) leaves a held journal suffix unreplayable,
    *  exactly as the part journal restarts its generation. Called only when the
-   *  rewind actually moved or closed something. */
-  onReset?: () => void
+   *  rewind actually moved or closed something. History moves pass 'history'
+   *  and drop every page gesture; a cancelled transaction is the gesture's
+   *  own rewind and only resets the edit card it may have invalidated. */
+  onReset?: (reason: DrawingRewindReason) => void
 }
+
+export type DrawingRewindReason = 'history' | 'cancel'
 
 /** One frame the OCC Worker must project, as Rust names it. */
 export interface DrawingProjectionRequest {
@@ -336,7 +340,7 @@ function noDocument(): DrawingOpenFailure {
 function wrap(
   engine: DrawingWasmEngine,
   journal?: DrawingJournalSink,
-  onReset?: () => void,
+  onReset?: (reason: DrawingRewindReason) => void,
 ): DrawingHandle {
   let cached: DrawingSnapshot | null = null
   const listeners = new Set<() => void>()
@@ -403,11 +407,15 @@ function wrap(
   const move = (undo: boolean): boolean => {
     const before = version()
     const moved = undo ? engine.undo() : engine.redo()
-    if (moved) {
+    // A history move can commit an open placement before finding no history
+    // entry to move; the document still changed, so the page must be told and
+    // its gesture state dropped either way.
+    const changed = moved || version() !== before
+    if (changed) {
       notify(before)
-      onReset?.()
+      onReset?.('history')
     }
-    return moved
+    return changed
   }
 
   const finish = (call: () => string): DrawingResult => {
@@ -443,7 +451,7 @@ function wrap(
     commit: (id, label) => finish(() => engine.commit(id, label)),
     cancel: id => {
       const result = finish(() => engine.cancel(id))
-      if (result.ok) onReset?.()
+      if (result.ok) onReset?.('cancel')
       return result
     },
     reseed: seed => engine.reseed(seed >>> 0),

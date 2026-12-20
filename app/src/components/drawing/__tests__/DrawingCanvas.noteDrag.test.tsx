@@ -3,10 +3,11 @@
 // A press on a note opens a note drag, never a view drag: the canvas reports
 // the sheet-space delta from the press and the page owns the preview.
 
+import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import type { DrawingPickInfo } from '@/drawing/engine'
-import { DrawingCanvas } from '@/components/drawing/DrawingCanvas'
+import { DrawingCanvas, type DrawingCanvasHandle } from '@/components/drawing/DrawingCanvas'
 
 const RECT = {
   left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}),
@@ -77,8 +78,10 @@ function renderCanvas() {
     onViewDragEnd: vi.fn(),
     onPick: vi.fn(),
   }
+  const ref = createRef<DrawingCanvasHandle>()
   const utils = render(
     <DrawingCanvas
+      ref={ref}
       groups={[{ key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">N</text></g>' }]}
       paper={[420, 297]}
       hovered={null}
@@ -92,7 +95,7 @@ function renderCanvas() {
   const svg = utils.container.querySelector<SVGSVGElement>('svg')!
   stubScreenCTM(svg)
   const note = utils.container.querySelector<SVGElement>('[data-pick="n:n1"]')!
-  return { ...handlers, svg, note }
+  return { ...handlers, svg, note, ref }
 }
 
 beforeEach(() => {
@@ -130,11 +133,15 @@ describe('drawing canvas note drag', () => {
     expect(h.onPick).toHaveBeenCalledWith('n:n1', INFO['n:n1'])
   })
 
-  it('abandons the drag on Escape without a commit', () => {
+  it('abandons the drag through cancelGesture without a commit', () => {
     const h = renderCanvas()
     fireEvent(h.note, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
     fireEvent(h.svg, pointer('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
     fireEvent.keyDown(window, { key: 'Escape' })
+    expect(h.onNoteDragEnd).not.toHaveBeenCalled()
+    let cancelled = false
+    act(() => { cancelled = h.ref.current!.cancelGesture() })
+    expect(cancelled).toBe(true)
     expect(h.onNoteDragEnd).toHaveBeenCalledWith(false)
     fireEvent(h.svg, pointer('pointerup', { clientX: 160, clientY: 100 }))
     expect(h.onNoteDragEnd).toHaveBeenCalledTimes(1)

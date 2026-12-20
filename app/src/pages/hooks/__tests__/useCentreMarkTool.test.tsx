@@ -4,7 +4,7 @@
 // and commits nothing; Escape disarms.
 
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingAnchorResult } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
@@ -111,7 +111,7 @@ describe('useCentreMarkTool', () => {
     expect(tool.current.armed).toBe(true)
   })
 
-  it('does nothing on an empty click and disarms on Escape', () => {
+  it('does nothing on an empty click and cancel disarms', () => {
     const fake = fakeSession(null)
     const options = toolOptions(fake.session)
     const { result: tool } = renderHook(() => useCentreMarkTool(options))
@@ -122,9 +122,9 @@ describe('useCentreMarkTool', () => {
     expect(options.reject).not.toHaveBeenCalled()
     expect(tool.current.armed).toBe(true)
 
-    act(() => {
-      fireEvent.keyDown(window, { key: 'Escape' })
-    })
+    let cancelled = false
+    act(() => { cancelled = tool.current.cancel() })
+    expect(cancelled).toBe(true)
     expect(tool.current.armed).toBe(false)
     expect(tool.current.active).toBe(false)
     expect(tool.current.prompt).toBeNull()

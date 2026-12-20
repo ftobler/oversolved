@@ -26,6 +26,7 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { ToastProvider } from '@/contexts/ToastContext'
+import { CommandRegistry } from '@/utils/core/commandSpec'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { fitViewBox } from '@/components/drawing/viewBox'
 import { iconMaskSrc } from '@/components/shared/iconMask'
@@ -518,6 +519,25 @@ function clickDimension(container: HTMLElement, clientX = 100, clientY = 100): v
   fireEvent(pick, mouse('pointerup', { clientX, clientY }))
 }
 
+// One Escape press as the keyboard dispatcher sees it, returning how many
+// times the cancel_edit command ran for that one keystroke.
+function pressEscapeOnce(): number {
+  const spy = vi.spyOn(CommandRegistry.prototype, 'execute')
+  try {
+    fireEvent.keyDown(window, { key: 'Escape' })
+    return spy.mock.calls.filter(([id]) => id === 'cancel_edit').length
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+function distinctPickCount(container: HTMLElement, prefix: 'd:' | 'n:' | 'm:'): number {
+  return new Set(
+    [...container.querySelectorAll(`.drawing-visible [data-pick^="${prefix}"]`)]
+      .map(element => element.getAttribute('data-pick')),
+  ).size
+}
+
 beforeAll(() => {
   installDrawingWasm(docWasm)
   const opened = newDrawingSession('iso', { seed: 1 })
@@ -711,12 +731,12 @@ describe('drawing editor page', () => {
 
     fireEvent.keyDown(window, { key: 'p' })
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pressEscapeOnce()).toBe(1)
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(false))
 
     fireEvent.keyDown(window, { key: 'c' })
     expect(screen.getByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pressEscapeOnce()).toBe(1)
     await waitFor(() => {
       expect(screen.queryByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeNull()
     })
@@ -809,6 +829,42 @@ describe('drawing editor page', () => {
     fireEvent(svg, mouse('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
     fireEvent(svg, mouse('pointercancel', { clientX: 160, clientY: 100 }))
     expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('cancels a view drag and releases the canvas when undo runs mid-drag', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const viewGroup = () => container.querySelector('.drawing-visible [data-group="view:v1"]')!
+    const beginDrag = (toX: number) => {
+      const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+      fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: toX, clientY: 100, buttons: 1 }))
+    }
+    beginDrag(120)
+    fireEvent(svg, mouse('pointerup', { clientX: 120, clientY: 100 }))
+    await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+    const afterFirst = viewGroup().innerHTML
+
+    beginDrag(220)
+    await waitFor(() => expect(viewGroup().innerHTML).not.toBe(afterFirst))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(viewGroup().innerHTML).toBe(afterFirst))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    // The canvas released the drag: a later move while the button is still held
+    // previews nothing and the release leaves the one entry in place.
+    fireEvent(svg, mouse('pointermove', { clientX: 320, clientY: 100, buttons: 1 }))
+    await act(async () => { await Promise.resolve() })
+    expect(viewGroup().innerHTML).toBe(afterFirst)
+    fireEvent(svg, mouse('pointerup', { clientX: 320, clientY: 100 }))
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
   })
 
   it('rewinds a field change when the edit card is cancelled', async () => {
@@ -1229,7 +1285,7 @@ describe('drawing editor page', () => {
     fireEvent(svg, mouse('pointermove', { clientX: 150, clientY: 120, buttons: 1 }))
     expect(container.querySelector('.drawing-lasso')).not.toBeNull()
 
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pressEscapeOnce()).toBe(1)
     expect(container.querySelector('.drawing-lasso')).toBeNull()
     expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
     expect(rowFor('Base view 2').classList.contains('selected')).toBe(true)
@@ -1445,7 +1501,7 @@ describe('drawing editor page', () => {
       const note = () => container.querySelector<SVGElement>('[data-pick="n:n1"]')!
       fireEvent(note(), mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
       fireEvent(svg, mouse('pointermove', { clientX: 300 + 10 * pxPerMm, clientY: 300, buttons: 1 }))
-      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(pressEscapeOnce()).toBe(1)
       fireEvent(svg, mouse('pointerup', { clientX: 300 + 10 * pxPerMm, clientY: 300 }))
       expect(screen.getByLabelText('Undo')).toBeDisabled()
       await waitFor(() => expect(noteX(container)).toBeCloseTo(x0, 6))
@@ -1455,6 +1511,40 @@ describe('drawing editor page', () => {
       fireEvent(svg, mouse('pointercancel', { clientX: 300, clientY: 300 }))
       expect(screen.getByLabelText('Undo')).toBeDisabled()
       await waitFor(() => expect(noteX(container)).toBeCloseTo(x0, 6))
+    })
+
+    it('cancels a note drag and releases the canvas when undo runs mid-drag', async () => {
+      const { container, svg, pxPerMm } = await setup(drawingYamlWithTwoViewsAndNote())
+      const x0 = noteX(container)
+      const y0 = noteY(container)
+      const note = () => container.querySelector<SVGElement>('[data-pick="n:n1"]')!
+      const beginDrag = (dxMm: number) => {
+        fireEvent(note(), mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }))
+        fireEvent(svg, mouse('pointermove', { clientX: 300 + dxMm * pxPerMm, clientY: 300, buttons: 1 }))
+      }
+      beginDrag(10)
+      fireEvent(svg, mouse('pointerup', { clientX: 300 + 10 * pxPerMm, clientY: 300 }))
+      await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+      const xAfterFirst = noteX(container)
+      expect(xAfterFirst - x0).toBeCloseTo(10, 6)
+
+      beginDrag(25)
+      await waitFor(() => expect(noteX(container) - xAfterFirst).toBeCloseTo(25, 6))
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(noteX(container)).toBeCloseTo(xAfterFirst, 6))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+      fireEvent(svg, mouse('pointermove', { clientX: 300 + 60 * pxPerMm, clientY: 300, buttons: 1 }))
+      await act(async () => { await Promise.resolve() })
+      expect(noteX(container)).toBeCloseTo(xAfterFirst, 6)
+      fireEvent(svg, mouse('pointerup', { clientX: 300 + 60 * pxPerMm, clientY: 300 }))
+      expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+      expect(noteX(container)).toBeCloseTo(x0, 6)
+      expect(noteY(container)).toBeCloseTo(y0, 6)
     })
   })
 
@@ -1551,6 +1641,47 @@ describe('drawing dimension tool and card', () => {
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
+  it('cancels an open dimension preview and drops the tool when undo runs mid-placement', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const placeAt = (clientX: number, clientY: number) => {
+      fireEvent.keyDown(window, { key: 'd' })
+      clickEdge(visibleEdges(container)[0]!, 100, 100)
+      clickEdge(visibleEdges(container)[1]!, 200, 100)
+      fireEvent(svg, mouse('pointermove', { clientX, clientY }))
+      fireEvent(svg, mouse('pointerdown', { button: 0, clientX, clientY }))
+    }
+    const dimensionIds = () => new Set(
+      [...container.querySelectorAll('.drawing-visible [data-pick^="d:"]')].map(el => el.getAttribute('data-pick')),
+    ).size
+    placeAt(300, 220)
+    await waitFor(() => expect(dimensionIds()).toBe(1))
+    const afterFirst = container.querySelector('.drawing-visible [data-group-id^="dimensions:"]')!.innerHTML
+
+    fireEvent.keyDown(window, { key: 'd' })
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    clickEdge(visibleEdges(container)[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 320, clientY: 240 }))
+    await waitFor(() => expect(dimensionIds()).toBe(2))
+    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => {
+      expect(screen.queryByText('Place the dimension text')).toBeNull()
+      expect(container.querySelector('.drawing-tool-hint')).toBeNull()
+      expect(distinctPickCount(container, 'd:')).toBe(1)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(container.querySelector('.drawing-visible [data-group-id^="dimensions:"]')?.innerHTML).toBe(afterFirst)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 320, clientY: 240 }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(distinctPickCount(container, 'd:')).toBe(1)
+  })
+
   it('places a centre mark from a circle pick, stays armed and keeps it off the tree', async () => {
     backend.content = drawingYaml(true)
     const circle = fixtureEdge(12)
@@ -1576,7 +1707,7 @@ describe('drawing dimension tool and card', () => {
     })
     expect(screen.getByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeInTheDocument()
     expect(container.querySelector('.drawing-tree-panel')?.textContent).not.toContain('Centre mark')
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pressEscapeOnce()).toBe(1)
     await waitFor(() => {
       expect(screen.queryByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeNull()
     })
@@ -1689,9 +1820,10 @@ describe('drawing dimension tool and card', () => {
     expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
     clickEdge(visibleEdges(container)[0]!, 100, 100)
     expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pressEscapeOnce()).toBe(1)
     expect(screen.queryByText('Pick a second element in the same view, or click empty paper for its length')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
     expect(screen.getByLabelText('Undo')).toBeDisabled()
 
     // Escape during text placement also drops the preview transaction.
@@ -1700,7 +1832,7 @@ describe('drawing dimension tool and card', () => {
     clickEdge(visibleEdges(container)[1]!, 200, 100)
     expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
-    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(pressEscapeOnce()).toBe(1)
     expect(screen.queryByText('Place the dimension text')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
     expect(screen.getByLabelText('Undo')).toBeDisabled()
@@ -1792,6 +1924,50 @@ describe('drawing dimension tool and card', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(rev()).toBe(before))
     expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('cancels a dimension text drag and releases the canvas when undo runs mid-drag', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-group-id="dimensions:v1"] text')?.textContent).toBe('40')
+    })
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const textX = (): number => {
+      const text = container.querySelector('.drawing-visible [data-group-id="dimensions:v1"] text')
+      const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(text?.getAttribute('transform') ?? '')
+      if (match === null) throw new Error('the dimension text has no translate')
+      return Number(match[1])
+    }
+    const beginDrag = (fromX: number, toX: number) => {
+      const pick = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
+      fireEvent(pick, mouse('pointerdown', { button: 0, clientX: fromX, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: toX, clientY: 100, buttons: 1 }))
+    }
+    const x0 = textX()
+    beginDrag(100, 140)
+    fireEvent(svg, mouse('pointerup', { clientX: 140, clientY: 100 }))
+    await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+    const xAfterFirst = textX()
+    expect(Math.abs(xAfterFirst - x0)).toBeGreaterThan(1)
+
+    beginDrag(100, 180)
+    await waitFor(() => expect(Math.abs(textX() - xAfterFirst)).toBeGreaterThan(1))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(Math.abs(textX() - xAfterFirst)).toBeLessThan(0.01))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    fireEvent(svg, mouse('pointermove', { clientX: 260, clientY: 100, buttons: 1 }))
+    await act(async () => { await Promise.resolve() })
+    expect(Math.abs(textX() - xAfterFirst)).toBeLessThan(0.01)
+    fireEvent(svg, mouse('pointerup', { clientX: 260, clientY: 100 }))
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+    expect(textX()).toBeCloseTo(x0, 6)
   })
 
   it('offers Re-pick A on a red dimension and restores it from the canvas', async () => {
@@ -2108,6 +2284,178 @@ describe('drawing dimension tool and card', () => {
     clickDimension(container)
     const panel = await editPanelKind()
     expect(within(panel).getByText('aligned')).toBeTruthy()
+  })
+})
+
+describe('drawing gesture reset and Escape order', () => {
+  it('cancels an open note preview and drops the note tool when undo runs mid-placement', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const [plainX, plainY] = clientForSheet(svg, 20, 280)
+    fireEvent.keyDown(window, { key: 'n' })
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: plainX, clientY: plainY }))
+    await waitFor(() => expect(distinctPickCount(container, 'n:')).toBe(1))
+    const afterFirst = container.querySelector('.drawing-visible')!.innerHTML
+
+    fireEvent.keyDown(window, { key: 'n' })
+    expect(screen.getByText('Click an edge to point at, or empty paper for a plain note.')).toBeInTheDocument()
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    expect(screen.getByText('Click to place the note')).toBeInTheDocument()
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    await waitFor(() => expect(distinctPickCount(container, 'n:')).toBe(2))
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => {
+      expect(screen.queryByText('Click to place the note')).toBeNull()
+      expect(container.querySelector('.drawing-tool-hint')).toBeNull()
+      expect(distinctPickCount(container, 'n:')).toBe(1)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(container.querySelector('.drawing-visible')!.innerHTML).toBe(afterFirst)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(distinctPickCount(container, 'n:')).toBe(1)
+  })
+
+  it('disarms the centre mark tool when undo removes the mark it just placed', async () => {
+    backend.content = drawingYaml(true)
+    const circle = fixtureEdge(12)
+    anchorStub.reply = () => ({
+      anchor: { ref: circle, role: 'whole' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'generation',
+      shape: 'circle',
+      centre_mark: { ref: circle, role: 'center' },
+      origin: [100, 100],
+    })
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'c' })
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    await waitFor(() => expect(distinctPickCount(container, 'm:')).toBe(1))
+    expect(screen.getByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => {
+      expect(distinctPickCount(container, 'm:')).toBe(0)
+      expect(screen.queryByText('Click a circle for a centre mark, or a cylinder edge for a centre line.')).toBeNull()
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('drops a stuck dimension tool when redo runs with its preview open', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointermove', { clientX: 120, clientY: 100, buttons: 1 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 120, clientY: 100 }))
+    await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+
+    fireEvent.keyDown(window, { key: 'd' })
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    clickEdge(visibleEdges(container)[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    await waitFor(() => expect(distinctPickCount(container, 'd:')).toBe(1))
+    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+    await waitFor(() => expect(screen.queryByText('Place the dimension text')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
+    const dimensions = distinctPickCount(container, 'd:')
+    fireEvent(svg, mouse('pointermove', { clientX: 340, clientY: 250 }))
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByText('Place the dimension text')).toBeNull()
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 340, clientY: 250 }))
+    await act(async () => { await Promise.resolve() })
+    expect(distinctPickCount(container, 'd:')).toBe(dimensions)
+  })
+
+  it('cancels the note tool preview once and leaves the selection', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.click(rowFor('Base view 1'))
+    fireEvent.keyDown(window, { key: 'n' })
+    clickEdge(visibleEdges(container)[0]!, 100, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    expect(screen.getByText('Click to place the note')).toBeInTheDocument()
+    await waitFor(() => expect(distinctPickCount(container, 'n:')).toBe(1))
+
+    expect(pressEscapeOnce()).toBe(1)
+    await waitFor(() => {
+      expect(screen.queryByText('Click to place the note')).toBeNull()
+      expect(distinctPickCount(container, 'n:')).toBe(0)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('clears the placement ghost once and leaves the selection', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(rowFor('Base view 1'))
+    fireEvent.click(screen.getByLabelText('Base View'))
+    const tile = await screen.findByText('Bracket')
+    fireEvent.doubleClick(tile.closest('button')!)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+
+    expect(pressEscapeOnce()).toBe(1)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(false))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('closes the open edit card once with nothing else open', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.doubleClick(rowFor('Base view 1'))
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).not.toBeNull())
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+
+    expect(pressEscapeOnce()).toBe(1)
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(false)
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('clears a plain selection once without touching history', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.click(rowFor('Base view 1'))
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+
+    expect(pressEscapeOnce()).toBe(1)
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 })
 

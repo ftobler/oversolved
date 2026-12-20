@@ -2,11 +2,10 @@
 // edge adds one authored centre mark and stays armed for the next click. Each
 // click is its own undo entry; Escape or another tool ends the mode.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingAnchorResult } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
-import { modalOwnsEscape } from '@/utils/core/modalEscape'
 
 export const CENTRE_MARK_TOOL_PROMPT = 'Click a circle for a centre mark, or a cylinder edge for a centre line.'
 export const CENTRE_MARK_REJECT = 'Click a circle or a cylinder edge.'
@@ -45,18 +44,6 @@ export function useCentreMarkTool(options: CentreMarkToolOptions): CentreMarkToo
     setArmed(false)
     return wasActive
   }, [])
-
-  useEffect(() => {
-    if (!armed) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || modalOwnsEscape()) return
-      event.preventDefault()
-      event.stopPropagation()
-      cancel()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [armed, cancel])
 
   const start = useCallback(() => {
     if (!session) return

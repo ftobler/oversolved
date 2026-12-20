@@ -3,10 +3,9 @@
 // a leader note with one undo entry. The hook owns the preview transaction;
 // the page owns selection, the edit card and the canvas wiring.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
-import { modalOwnsEscape } from '@/utils/core/modalEscape'
 
 export const NOTE_TOOL_PROMPT = 'Click an edge to point at, or empty paper for a plain note.'
 export const NOTE_PLACING_PROMPT = 'Click to place the note'
@@ -64,18 +63,6 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     setPlacing(false)
     return wasActive
   }, [clearPreview])
-
-  useEffect(() => {
-    if (!armed && !placing) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || modalOwnsEscape()) return
-      event.preventDefault()
-      event.stopPropagation()
-      cancel()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [armed, placing, cancel])
 
   const start = useCallback(() => {
     if (!session) return

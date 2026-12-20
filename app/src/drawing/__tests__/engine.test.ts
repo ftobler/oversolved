@@ -214,6 +214,24 @@ describeWasm('drawing engine boundary', () => {
     handle.dispose()
   })
 
+  it('reports a redo that commits an open preview as a change', () => {
+    const resets: string[] = []
+    const result = newDrawing('iso', { onReset: reason => resets.push(reason) })
+    if (!result.ok) throw new Error(result.message)
+    const handle = result.handle
+    handle.execute(ADD_VIEW)
+    expect(handle.undo()).toBe(true)
+    const id = begin(handle, 'preview')
+    handle.preview(ADD_VIEW)
+    const before = handle.version()
+    expect(handle.redo()).toBe(true)
+    expect(handle.version()).toBeGreaterThan(before)
+    expect(handle.doc().features).toHaveLength(2)
+    expect(handle.cancel(id).ok).toBe(false)
+    expect(resets).toEqual(['history', 'history'])
+    handle.dispose()
+  })
+
   it('resets the journal on undo, redo and cancel', () => {
     let resets = 0
     const result = newDrawing('iso', { onReset: () => resets++ })
