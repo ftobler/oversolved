@@ -71,6 +71,16 @@ pub struct SheetEdgeFlangeFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub k: Option<NumberOrExpr>,
+    /// Length trimmed from the picked edge's start (the end the panel outline
+    /// reaches first counter-clockwise seen from the A skin); absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub start_offset: Option<NumberOrExpr>,
+    /// Length trimmed from the picked edge's end (the end the outline reaches
+    /// last); absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub end_offset: Option<NumberOrExpr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub position: Option<SheetFlangePosition>,

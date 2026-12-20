@@ -521,6 +521,9 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // A hole's cosmetic thread: metadata plus the tapped bores.
   thread?: ThreadDisplayData
+  // An edge flange's picked-edge start vertices under the panel outline rule,
+  // drawn by the editor preview and dropped when the editor closes.
+  edge_starts?: [number, number, number][]
 }
 
 // ─── UI / Rendering Types ───
@@ -948,6 +951,9 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // A hole's cosmetic thread: metadata plus the tapped bores.
   thread?: ThreadDisplayData
+  // An edge flange's picked-edge start vertices under the panel outline rule,
+  // drawn by the editor preview and dropped when the editor closes.
+  edge_starts?: [number, number, number][]
 }
 
 export type EntityStatus = Record<string, ConstraintStatus>

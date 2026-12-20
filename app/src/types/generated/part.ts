@@ -722,7 +722,17 @@ radius?: NumberOrExpr,
 /**
  * Per-bend K override, stored under the minted bend id.
  */
-k?: NumberOrExpr, position?: SheetFlangePosition, };
+k?: NumberOrExpr,
+/**
+ * Length trimmed from the picked edge's start (the end the panel outline
+ * reaches first counter-clockwise seen from the A skin); absent means 0.
+ */
+start_offset?: NumberOrExpr,
+/**
+ * Length trimmed from the picked edge's end (the end the outline reaches
+ * last); absent means 0.
+ */
+end_offset?: NumberOrExpr, position?: SheetFlangePosition, };
 
 export type SheetMetalEndFeatureDef = {
 /**

@@ -1423,6 +1423,10 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Given::absent")]
         k: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
+        start_offset: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        end_offset: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
         position: Given,
     },
     /// Set one edge-flange field, e.g. length, angle or direction.

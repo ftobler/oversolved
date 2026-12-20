@@ -3337,6 +3337,12 @@
           "k": {
             "$ref": "#/$defs/Given"
           },
+          "start_offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "end_offset": {
+            "$ref": "#/$defs/Given"
+          },
           "position": {
             "$ref": "#/$defs/Given"
           }

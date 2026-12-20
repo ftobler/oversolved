@@ -130,7 +130,7 @@ export function solveSheetEdgeFlange(
         throw new Error('Edge flange: only a straight outline edge can take a flange')
       }
       seen.add(uuid)
-      picks.push({ edge, edgeUuid: uuid, role: role.role, panel: role.panel })
+      picks.push({ edge, edgeUuid: uuid, role: role.role, panel: role.panel, ordinal: picks.length + 1 })
     }
   }
   if (picks.length === 0) throw new NeedsPickError('Edge flange: pick at least one outline edge of a panel')
@@ -145,6 +145,10 @@ export function solveSheetEdgeFlange(
   }
   const direction = (params.direction === 'down' ? 'down' : 'up')
   const position = (typeof params.position === 'string' ? params.position : 'bend_outside') as SheetFlangePosition
+  const startOffset = optionalNumber(params, 'start_offset') ?? 0
+  const endOffset = optionalNumber(params, 'end_offset') ?? 0
+  if (startOffset < 0) throw new Error('Edge flange: start offset must be 0 or more')
+  if (endOffset < 0) throw new Error('Edge flange: end offset must be 0 or more')
   const shared = sheetParams(sheet, { radius: params.radius, k: params.k })
   const flangeParams: EdgeFlangeParams = {
     length,
@@ -155,6 +159,8 @@ export function solveSheetEdgeFlange(
     k: shared.k,
     thickness: shared.t,
     position,
+    startOffset,
+    endOffset,
   }
   const authoredK = optionalNumber(params, 'k')
 
@@ -168,10 +174,12 @@ export function solveSheetEdgeFlange(
     edgeOwner: null,
   }
   const bendK: { bend_id: string; k: number }[] = []
+  const edgeStarts: [number, number, number][] = []
   for (const pick of picks) {
     const piece = buildFlangePiece(oc, scope, partShape, sheet, featureId, pick, flangeParams)
     shapes.push(...piece.shapes)
     mergeNames(names, piece.names)
+    edgeStarts.push(piece.startMarker)
     if (authoredK !== undefined) bendK.push({ bend_id: piece.bendId, k: authoredK })
   }
 
@@ -189,5 +197,6 @@ export function solveSheetEdgeFlange(
     body_ids: ids,
     seedPatch,
     label: 'Edge flange',
+    edge_starts: edgeStarts,
   }
 }
