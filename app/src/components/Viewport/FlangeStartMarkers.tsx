@@ -33,7 +33,7 @@ export function FlangeStartMarkers() {
         >
           <span
             className="flange-start-marker"
-            style={{ color: COLOR_PREVIEW_EDGE, fontSize: 11, fontWeight: 600, lineHeight: 1 }}
+            style={{ color: COLOR_PREVIEW_EDGE, fontSize: 12, fontWeight: 600, lineHeight: 1 }}
           >
             S
           </span>

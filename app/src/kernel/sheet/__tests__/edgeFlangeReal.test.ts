@@ -184,7 +184,7 @@ function solidVolume(h: SharedHarness, response: Parameters<SharedHarness['res']
   }
 }
 
-function bodyFaceCentroid(
+function partFaceCentroid(
   response: Parameters<SharedHarness['res']>[0],
   uuid: string,
 ): [number, number, number] {
@@ -738,8 +738,8 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const uuid = flangeSideUuids('fl1', edge)
       expect(sheet.face_uuids).toContain(uuid.start)
       expect(sheet.face_uuids).toContain(uuid.end)
-      const startCentroid = bodyFaceCentroid(response, uuid.start)
-      const endCentroid = bodyFaceCentroid(response, uuid.end)
+      const startCentroid = partFaceCentroid(response, uuid.start)
+      const endCentroid = partFaceCentroid(response, uuid.end)
       expect(startCentroid[1]).toBeCloseTo(startY + dir * 5, 5)
       expect(endCentroid[1]).toBeCloseTo(endY - dir * 10, 5)
       expect(Math.abs(endCentroid[1] - startCentroid[1])).toBeCloseTo(25, 5)
@@ -780,8 +780,8 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
         expect(sheet.face_uuids).toContain(uuid.start)
         expect(sheet.face_uuids).toContain(uuid.end)
         placements.push({
-          start: bodyFaceCentroid(response, uuid.start)[1],
-          end: bodyFaceCentroid(response, uuid.end)[1],
+          start: partFaceCentroid(response, uuid.start)[1],
+          end: partFaceCentroid(response, uuid.end)[1],
         })
       }
       expect(placements[1].start).toBeCloseTo(placements[0].start, 5)
@@ -807,7 +807,7 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const startY = plateSideStartY(sheet)
       const dir = startY === 0 ? 1 : -1
       const uuid = flangeSideUuids('fl1', edge)
-      expect(bodyFaceCentroid(response, uuid.start)[1]).toBeCloseTo(startY + dir * 5, 5)
+      expect(partFaceCentroid(response, uuid.start)[1]).toBeCloseTo(startY + dir * 5, 5)
 
       // A rebuild with the same edge query keeps the named face on the same
       // physical side and preserves its UUID.
@@ -819,7 +819,7 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       })
       const rebuiltSheet = sheetOf(rebuilt)
       expect(rebuiltSheet.face_uuids).toContain(uuid.start)
-      expect(bodyFaceCentroid(rebuilt, uuid.start)[1]).toBeCloseTo(startY + dir * 5, 5)
+      expect(partFaceCentroid(rebuilt, uuid.start)[1]).toBeCloseTo(startY + dir * 5, 5)
     } finally {
       h.table.disposeAll()
     }
