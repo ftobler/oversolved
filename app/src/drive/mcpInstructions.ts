@@ -74,7 +74,7 @@ export const SERVER_INSTRUCTIONS = 'Drive the CAD document headlessly: commands 
   + 'sheet first". A tracked body is listed by `measure` under `sheets` without asking; `select`\'s '
   + '`sheet` predicate ({role, panel?, bend?}) names its panels, bends and outline edges by role; '
   + 'flatten any body (a foreign STEP included) with `measure flat`. A bend angle is a deflection. '
-  + 'Add an edge flange with add_sheet_edge_flange after Convert: pick straight outline edges on either skin, e.g. '
+  + 'Add an edge flange with add_sheet_edge_flange after Convert: pick straight outline edges on either skin (or sketch lines lying on them), e.g. '
   + 'select {kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}} and pass '
   + 'the returned queries (a {selector} may be used in the same call). Length is measured from outer/inner mold line up to 90 '
   + 'degrees and from the skin tangent above it, or from the tangent at any angle; direction is relative to the A skin; k overrides '

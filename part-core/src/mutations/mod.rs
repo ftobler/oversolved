@@ -1399,7 +1399,8 @@ pub enum PartMutation {
     },
     /// Remove a split part by index.
     RemoveSplitBody { feature_id: String, index: Lenient },
-    /// Add an edge flange to a tracked sheet: outline edges, length, angle and direction.
+    /// Add an edge flange to a tracked sheet: outline edges or sketch lines
+    /// lying on them, length, angle and direction.
     #[serde(rename_all = "snake_case")]
     AddSheetEdgeFlange {
         #[serde(rename = "featureId")]
@@ -1414,6 +1415,10 @@ pub enum PartMutation {
         length: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         length_ref: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        start_offset: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        end_offset: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         angle: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]

@@ -36,6 +36,8 @@ export const EXPR_SUBKEY_BY_KIND: { [K in ExprFieldKind]: ExprSubKey<K> } = {
   helix: 'helix',
   import_step: '',
   boolean: 'boolean',
+  sheet_metal_start: 'sheet_metal_start',
+  sheet_edge_flange: 'sheet_edge_flange',
 }
 
 /**

@@ -3303,7 +3303,7 @@
     },
     {
       "type": "add_sheet_edge_flange",
-      "description": "Add an edge flange to a tracked sheet: outline edges, length, angle and direction.",
+      "description": "Add an edge flange to a tracked sheet: outline edges or sketch lines\nlying on them, length, angle and direction.",
       "schema": {
         "type": "object",
         "properties": {
@@ -3323,6 +3323,12 @@
             "$ref": "#/$defs/Given"
           },
           "length_ref": {
+            "$ref": "#/$defs/Given"
+          },
+          "start_offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "end_offset": {
             "$ref": "#/$defs/Given"
           },
           "angle": {

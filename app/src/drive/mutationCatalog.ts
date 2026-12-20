@@ -2570,20 +2570,26 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), index: num() },
   },
   add_sheet_edge_flange: {
-    summary: 'Add an edge flange to a tracked sheet: outline edges, length, angle and direction.',
-    note: 'The picked edges must be straight outline edges of a panel on either skin. A bend line, a thickness edge or a hole edge is '
+    summary: 'Add an edge flange to a tracked sheet: outline edges or sketch lines on them, length, angle and direction.',
+    note: 'The picked edges must be straight outline edges of a panel on either skin, or straight sketch lines lying on one of them. '
+      + 'A sketch line gives a flange exactly its span at its place, keyed by the sketch entity so moving the line keeps its names; '
+      + 'an arc, spline or off-edge line is refused by name. A bend line, a thickness edge or a hole edge is '
       + 'refused with the nearest outline edge offered in `hint.queries`. Length is measured from the chosen reference: outer or inner '
       + 'uses the virtual sharp up to 90 degrees; above 90 degrees it measures to the outer or inner skin tangent, and `tangent` always '
       + 'measures from the tangent. Angle is the deflection between the panel normals (90 is a right-angle bend); direction is relative '
       + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; k overrides the '
-      + 'bend\'s K in the seed, keyed by the minted bend id. `bend_outside` keeps the panel outline and grows the bend beyond the picked '
+      + 'bend\'s K in the seed, keyed by the minted bend id. `start_offset` and `end_offset` trim the flange along its edge from the '
+      + 'stable counter-clockwise start end seen from the A skin (for a sketch line, from the line\'s own ends). '
+      + '`bend_outside` keeps the panel outline and grows the bend beyond the picked '
       + 'edge, so two adjacent flanges leave the corner open; material_inside and material_outside are reserved and refuse for now. '
       + 'Edges accept a selector, e.g. {selector:{kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}}}.',
     fields: {
       ...featureAddFields(),
-      edges: optArr('Outline edge queries, or {selector} edge aids, of the tracked sheet body.'),
+      edges: optArr('Outline edge queries (or {selector} edge aids) of the tracked sheet body, or straight sketch lines lying on an outline edge.'),
       length: optScalar('Flange length measured from the length_ref; defaults to 10.'),
       length_ref: optStr('outer | inner | tangent; absent means outer.'),
+      start_offset: optScalar('Trim from the flange\'s stable start end; defaults to 0.'),
+      end_offset: optScalar('Trim from the flange\'s stable end; defaults to 0.'),
       angle: optScalar('Deflection angle in degrees, between 0 and 180; absent means 90.'),
       direction: optStr('up | down relative to the A skin; absent means up.'),
       radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
@@ -2597,8 +2603,8 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), field: fieldOf('sheet edge flange', 'set_sheet_edge_flange_field'), value: setterValue('sheet_edge_flange') },
   },
   add_sheet_edge_flange_edge: {
-    summary: 'Add an outline edge to an edge flange (toggles an already-listed edge out).',
-    fields: { featureId: str(), edgeQuery: queryOrSelector('The edge query or {selector} aid. ' + SINGLE_PICK_SELECTOR_NOTE) },
+    summary: 'Add an outline edge or sketch line to an edge flange (toggles an already-listed edge out).',
+    fields: { featureId: str(), edgeQuery: queryOrSelector('The edge query, sketch line ref, or {selector} aid. ' + SINGLE_PICK_SELECTOR_NOTE) },
   },
   remove_sheet_edge_flange_edge: {
     summary: 'Remove an edge-flange edge by index.',

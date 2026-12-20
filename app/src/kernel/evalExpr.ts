@@ -16,7 +16,8 @@ import type { FunctionNode, MathNode, SymbolNode } from 'mathjs'
 import type {
   BooleanFeatureDef, ChamferFeatureDef, CircularPatternDef, CurvePatternDef,
   ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
-  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, ShellFeatureDef, WrapFeatureDef,
+  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, ShellFeatureDef,
+  SheetEdgeFlangeFeatureDef, SheetMetalStartFeatureDef, WrapFeatureDef,
   TransformFeatureDef, MoveFaceFeatureDef,
 } from '@/types/cad'
 
@@ -67,6 +68,8 @@ interface ExprPayloads {
   helix: HelixFeatureDef
   import_step: ImportStepFeature
   boolean: BooleanFeatureDef
+  sheet_metal_start: SheetMetalStartFeatureDef
+  sheet_edge_flange: SheetEdgeFlangeFeatureDef
 }
 
 export type ExprFieldKind = keyof ExprPayloads
@@ -95,6 +98,8 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly (keyof ExprPa
   helix: ['radius', 'pitch', 'turns', 'height', 'helix_angle', 'offset', 'start_angle'],
   import_step: ['scale'],
   boolean: ['clearance'],
+  sheet_metal_start: ['thickness', 'k_factor', 'default_radius'],
+  sheet_edge_flange: ['length', 'angle', 'radius', 'k', 'start_offset', 'end_offset'],
 }
 
 /** Whether `kind` is one of the kinds in the expression table. Narrowing a raw

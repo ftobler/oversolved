@@ -160,6 +160,14 @@ fn pair_planes(rec: &Recognition<'_>, c: &mut Classified, fixed_face: u32) -> Sh
             if !rec.tol.parallel(np, nq, -1.0) {
                 continue;
             }
+            // A panel thickness mismatch is a plane belonging to the same skin
+            // orientation the fixed panel started on; a perpendicular panel's
+            // side face can be parallel to a later flange's skin at a large
+            // gap and is not a second thickness of this face.
+            if !rec.tol.parallel(np, fixed_normal, 1.0) && !rec.tol.parallel(np, fixed_normal, -1.0)
+            {
+                continue;
+            }
             let gap = -plane_gap(op, oq, np);
             if gap > 0.0
                 && !rec.tol.length_eq(gap, t)
@@ -174,6 +182,32 @@ fn pair_planes(rec: &Recognition<'_>, c: &mut Classified, fixed_face: u32) -> Sh
     Ok(())
 }
 
+/// The extent of a face along an axis, from its boundary curves projected on
+/// the axis. Two concentric skins of one bend share a stretch of axis; skins of
+/// two separate partial bends on the same edge do not.
+fn axial_range(facts: &SheetFacts, face: u32, origin: P3, axis: P3) -> (f64, f64) {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for lp in &facts.faces[face as usize].loops {
+        for le in lp {
+            let curve = &facts.edges[le.edge as usize].curve;
+            let mut push = |p: P3| {
+                let t = dot(sub(p, origin), axis);
+                lo = lo.min(t);
+                hi = hi.max(t);
+            };
+            push(curve.start());
+            push(curve.end());
+            if let Curve::Sampled { points, .. } = curve {
+                for p in points {
+                    push(*p);
+                }
+            }
+        }
+    }
+    (lo, hi)
+}
+
 fn pair_cylinders(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<()> {
     let facts = rec.facts;
     let t = rec.thickness;
@@ -185,6 +219,7 @@ fn pair_cylinders(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<()> 
             continue;
         }
         let (op, ap, rp) = cylinder_of(&facts.faces[*p as usize]).unwrap();
+        let (p_lo, p_hi) = axial_range(facts, *p, op, ap);
         let mut found = None;
         for q in &cyls {
             if q == p || c.pair[*q as usize].is_some() || c.convex[*q as usize] != Some(true) {
@@ -197,10 +232,15 @@ fn pair_cylinders(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<()> 
             if norm(cross(sub(oq, op), ap)) > rec.tol.linear * 10.0 {
                 continue;
             }
-            if rec.tol.length_eq(rq - rp, t) {
-                found = Some(*q);
-                break;
+            if !rec.tol.length_eq(rq - rp, t) {
+                continue;
             }
+            let (q_lo, q_hi) = axial_range(facts, *q, op, ap);
+            if p_hi.min(q_hi) <= p_lo.max(q_lo) + rec.tol.linear {
+                continue;
+            }
+            found = Some(*q);
+            break;
         }
         if let Some(q) = found {
             c.pair[*p as usize] = Some(q);
@@ -373,7 +413,35 @@ fn group_bends(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<()> {
         });
     }
     // A bend split by a cut is still one bend: coaxial same-radius pairs merge
-    // even when the cut removed the shared edge between the halves.
+    // even when the cut removed the shared edge between the halves. Two separate
+    // bends on one panel edge (two partial flanges) are coaxial too, so only
+    // pieces touching the same panels are halves of one bend; a second bend on
+    // the same edge reaches a different far panel.
+    let mut bend_panels: Vec<Vec<usize>> = c
+        .bends
+        .iter()
+        .map(|bend| {
+            let mut out = Vec::new();
+            for edge in &facts.edges {
+                if !edge
+                    .faces
+                    .iter()
+                    .any(|f| bend.inner.contains(f) || bend.outer.contains(f))
+                {
+                    continue;
+                }
+                for f in &edge.faces {
+                    if let Some(pi) = c.panel_of_face.get(*f as usize).copied().flatten() {
+                        if !out.contains(&pi) {
+                            out.push(pi);
+                        }
+                    }
+                }
+            }
+            out.sort_unstable();
+            out
+        })
+        .collect();
     let mut i = 0;
     while i < c.bends.len() {
         let mut j = i + 1;
@@ -381,8 +449,10 @@ fn group_bends(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<()> {
             let same = {
                 let a = &c.bends[i];
                 let b = &c.bends[j];
-                (rec.tol.parallel(a.axis_dir, b.axis_dir, 1.0)
-                    || rec.tol.parallel(a.axis_dir, b.axis_dir, -1.0))
+                !bend_panels[i].is_empty()
+                    && bend_panels[i] == bend_panels[j]
+                    && (rec.tol.parallel(a.axis_dir, b.axis_dir, 1.0)
+                        || rec.tol.parallel(a.axis_dir, b.axis_dir, -1.0))
                     && (a.inner_radius - b.inner_radius).abs() <= rec.tol.linear
                     && norm(cross(sub(b.axis_origin, a.axis_origin), a.axis_dir))
                         <= rec.tol.linear * 10.0
@@ -393,6 +463,7 @@ fn group_bends(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<()> {
                 c.bends[i].inner.extend(moved_inner);
                 c.bends[i].outer.extend(moved_outer);
                 c.bends.remove(j);
+                bend_panels.remove(j);
             } else {
                 j += 1;
             }
