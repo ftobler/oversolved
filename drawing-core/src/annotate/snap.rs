@@ -812,6 +812,7 @@ mod tests {
                 centre: [1.0, 2.0],
                 radius: 5.0,
                 diameter: false,
+                span: None,
             },
             &origin,
         )

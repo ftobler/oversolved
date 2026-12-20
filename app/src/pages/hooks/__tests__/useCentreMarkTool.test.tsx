@@ -68,6 +68,27 @@ describe('useCentreMarkTool', () => {
     expect(tool.current.armed).toBe(true)
   })
 
+  it('falls back to the arc shape for a centre mark anchor', () => {
+    const result: DrawingAnchorResult = {
+      anchor: { ref: 'q2', role: 'whole' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'arc',
+      origin: [100, 100],
+    }
+    const fake = fakeSession(result)
+    const options = toolOptions(fake.session)
+    const { result: tool } = renderHook(() => useCentreMarkTool(options))
+    act(() => tool.current.start())
+    act(() => tool.current.onAnchorPick('e:v1:q2', [110, 120]))
+    expect(fake.execute).toHaveBeenCalledWith({
+      type: 'add_centre_mark',
+      view: '@v1',
+      anchor: { ref: 'q2', role: 'center' },
+    })
+  })
+
   it('adds a centre line from the engine-classified axial anchor', () => {
     const anchor: Anchor = { ref: 'q-face', role: 'axis' }
     const result: DrawingAnchorResult = {

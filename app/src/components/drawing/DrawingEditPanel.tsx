@@ -585,7 +585,24 @@ export function DrawingEditPanel({
       : row?.message ?? 'Not measured yet'
     return header(
       <div className="plane-editor">
-        <ReadOnlyRow label="Kind" value={dimension.kind.replace('_', ' ')} />
+        {dimension.kind === 'radius' || dimension.kind === 'diameter' ? (
+          <SelectRow
+            label="Kind"
+            value={dimension.kind}
+            options={[
+              { value: 'radius', label: 'Radius' },
+              { value: 'diameter', label: 'Diameter' },
+            ]}
+            onChange={value => execute({
+              type: 'set_dimension_field',
+              target,
+              field: 'kind',
+              value,
+            })}
+          />
+        ) : (
+          <ReadOnlyRow label="Kind" value={dimension.kind.replace('_', ' ')} />
+        )}
         <ReadOnlyRow label="Value" value={status} />
         <TextField
           label="Text"

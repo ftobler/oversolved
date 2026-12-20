@@ -692,11 +692,15 @@
       "enum": [
         "text",
         "precision",
-        "tolerance"
+        "tolerance",
+        "kind"
       ]
     },
     "DimensionFieldValue": {
       "anyOf": [
+        {
+          "$ref": "#/$defs/DimKind"
+        },
         {
           "type": "string"
         },
@@ -1619,7 +1623,7 @@
     },
     {
       "type": "set_dimension_field",
-      "description": "Set one dimension field: its text, precision or tolerance.",
+      "description": "Set one dimension field: its text, precision, tolerance or kind.",
       "schema": {
         "type": "object",
         "properties": {

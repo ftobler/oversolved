@@ -187,7 +187,7 @@ pub enum DrawingMutation {
     },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
-    /// Set one dimension field: its text, precision or tolerance.
+    /// Set one dimension field: its text, precision, tolerance or kind.
     SetDimensionField {
         target: String,
         field: DimensionField,
@@ -267,6 +267,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 DimensionField::Text => "set dimension text".to_string(),
                 DimensionField::Precision => "set dimension precision".to_string(),
                 DimensionField::Tolerance => "set dimension tolerance".to_string(),
+                DimensionField::Kind => "set dimension kind".to_string(),
             },
             Self::ReattachAnchor { .. } => "re-pick anchor".to_string(),
             Self::RenameFeature { .. } => "rename feature".to_string(),

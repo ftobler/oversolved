@@ -192,8 +192,8 @@ export interface DrawingSnapResult {
   guide: [[number, number], [number, number]] | null
 }
 
-/** What a picked element projects to, so a tool can tell a circle from a line. */
-export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'ellipse' | 'outline' | 'axis' | 'section_edge'
+/** What a picked element projects to, so a tool can tell a circle, an arc or a line. */
+export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'arc' | 'ellipse' | 'outline' | 'axis' | 'section_edge'
 
 /** The anchor search an MCP select or the dimension tool runs. */
 export interface DrawingAnchorPredicate {

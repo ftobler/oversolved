@@ -359,6 +359,7 @@ describe('DrawingEditPanel property rows', () => {
     expect(within(panel).queryByRole('button', { name: 'Rename' })).toBeNull()
     expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
       .toHaveTextContent('linear h')
+    expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
     expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
       .toHaveTextContent('lost its reference')
 
@@ -378,6 +379,31 @@ describe('DrawingEditPanel property rows', () => {
     expect(onRepick).toHaveBeenLastCalledWith('d1', 'a')
     fireEvent.click(within(chips[1] as HTMLElement).getByText('Re-pick B'))
     expect(onRepick).toHaveBeenLastCalledWith('d1', 'b')
+  })
+
+  it('swaps a radius dimension kind through the Kind select', () => {
+    const radius: DrawingFeature = {
+      kind: 'dimension',
+      id: 'd1',
+      dimension: {
+        view: '@v1',
+        kind: 'radius',
+        a: { ref: 'e:1', role: 'whole' },
+        text_at: [20, -20],
+      },
+    }
+    const row: DrawingDimensionRow = {
+      id: 'd1', view: 'v1', kind: 'radius', status: 'ok', value: 6, text: 'R6',
+    }
+    const { panel, execute } = renderPanel(radius, [row])
+    expectSharedRows(panel)
+    expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
+      .toHaveTextContent('R6')
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Kind' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Diameter' }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_dimension_field', target: '@d1', field: 'kind', value: 'diameter',
+    })
   })
 
   it('shows a selected centre mark card with its kind, view and Re-pick action', () => {

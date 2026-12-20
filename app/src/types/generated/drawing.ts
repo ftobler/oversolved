@@ -308,14 +308,14 @@ export type NoteField = "text" | "at" | "height" | "leader";
 
 export type NoteFieldValue = string | [number, number] | number | NoteLeader | Clear;
 
-export type DimensionField = "text" | "precision" | "tolerance";
+export type DimensionField = "text" | "precision" | "tolerance" | "kind";
 
 /**
  * Which end of the dimension a re-pick repairs.
  */
 export type AnchorSlot = "a" | "b";
 
-export type DimensionFieldValue = string | number | Tolerance | Clear;
+export type DimensionFieldValue = DimKind | string | number | Tolerance | Clear;
 
 /**
  * One replayable drawing change, tagged by `type`.

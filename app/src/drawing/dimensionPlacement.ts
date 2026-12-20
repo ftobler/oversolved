@@ -1,7 +1,18 @@
-// The dimension kind a placement text point names, independent of the editor
-// and the drawing session.
+// The dimension kind a placement text point or a radial first pick names,
+// independent of the editor and the drawing session.
 
+import type { DrawingAnchorShape } from '@/drawing/engine'
 import type { DimKind } from '@/types/generated/drawing'
+
+/** The radial kind a first pick arms: an arc by radius, a full circle by
+ *  diameter (ISO 129-1 drafting convention). */
+export function radialKindForAnchorShape(
+  shape: DrawingAnchorShape | undefined,
+): 'radius' | 'diameter' | null {
+  if (shape === 'arc') return 'radius'
+  if (shape === 'circle') return 'diameter'
+  return null
+}
 
 /** The kind a text point names: a perpendicular drag reads linear, a diagonal
  *  drag reads aligned, the same rule the sketch dimension tool uses. */

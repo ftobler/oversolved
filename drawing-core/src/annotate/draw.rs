@@ -38,7 +38,8 @@ pub(crate) fn dimension(context: &DimensionContext<'_>, value: &DimensionValue) 
             centre,
             radius,
             diameter,
-        } => pen.circle(label, *centre, *radius, *diameter),
+            span,
+        } => pen.circle(label, *centre, *radius, *diameter, *span),
         Measurement::Angle {
             vertex,
             r1,
@@ -297,7 +298,14 @@ impl<'a> Pen<'a> {
         self.stacked(label, centre, angle);
     }
 
-    fn circle(&mut self, label: &Label, centre: [f64; 2], radius: f64, diameter: bool) {
+    fn circle(
+        &mut self,
+        label: &Label,
+        centre: [f64; 2],
+        radius: f64,
+        diameter: bool,
+        span: Option<(f64, f64)>,
+    ) {
         let c = self.sheet(centre);
         let r = radius * self.placement.scale;
         let text = self.text_point();
@@ -312,9 +320,20 @@ impl<'a> Pen<'a> {
                 self.line(p2, text);
             }
         } else {
-            let edge = [c[0] + direction[0] * r, c[1] + direction[1] * r];
+            // A radius on an arc aims at the arc's nearest drawn end when the
+            // text sits outside its sweep, so the arrow never lands on empty
+            // space where the full circle would continue.
+            let leader = match span {
+                Some((start, end)) => {
+                    let angle = direction[1].atan2(direction[0]);
+                    let clamped = clamp_angle_into_span(angle, start, end);
+                    [clamped.cos(), clamped.sin()]
+                }
+                None => direction,
+            };
+            let edge = [c[0] + leader[0] * r, c[1] + leader[1] * r];
             self.line(c, edge);
-            self.arrow(edge, direction);
+            self.arrow(edge, leader);
             if distance(c, text) > r {
                 self.line(edge, text);
             }
@@ -545,5 +564,126 @@ fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {
         None
     } else {
         Some([vector[0] / length, vector[1] / length])
+    }
+}
+
+/// Clamp a direction angle into a counter-clockwise arc span `(start, end)`,
+/// picking the nearer arc end when the direction lies outside the sweep.
+fn clamp_angle_into_span(angle: f64, start: f64, end: f64) -> f64 {
+    let sweep = end - start;
+    if !sweep.is_finite() || sweep <= 0.0 {
+        return start;
+    }
+    let offset = (angle - start).rem_euclid(std::f64::consts::TAU);
+    if offset <= sweep + 1e-12 {
+        return angle;
+    }
+    if offset - sweep <= std::f64::consts::TAU - offset {
+        end
+    } else {
+        start
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::annotate::{DimensionContext, Label};
+    use crate::doc::features::{
+        Anchor, AnchorRole, DimKind, DimensionDef, NamedView, SourceKind, SourceRef, Standard,
+    };
+    use crate::doc::refs::Ref;
+    use crate::frames::ViewFrame;
+    use crate::layout::Placement;
+    use crate::resolutions::ResolutionStore;
+    use crate::style::LineOptions;
+
+    fn placement() -> Placement {
+        Placement {
+            id: "v1".to_string(),
+            projection_view: "v1".to_string(),
+            sheet: "s1".to_string(),
+            source: SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: SourceKind::Part,
+            },
+            frame: ViewFrame::named(NamedView::Front),
+            at: [100.0, 100.0],
+            scale: 2.0,
+            box_centre: [0.0, 0.0],
+            box_size: [20.0, 20.0],
+            origin_on_sheet: [90.0, 90.0],
+            options: LineOptions::default(),
+            algo: crate::doc::features::HlrAlgo::Exact,
+            bodies: None,
+            instances: None,
+        }
+    }
+
+    #[test]
+    fn a_radius_on_an_arc_clamps_its_arrow_to_the_arc_span() {
+        // A 0..90 degree arc centred on the view origin, with the text placed
+        // at 180 degrees, outside the arc and outside the circle.
+        let placement = placement();
+        let def = DimensionDef {
+            view: Ref::new("v1"),
+            kind: DimKind::Radius,
+            a: Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Whole,
+                instance: None,
+            },
+            b: None,
+            text_at: [-10.0, 10.0],
+            text: None,
+            precision: None,
+            tolerance: None,
+        };
+        let store = ResolutionStore::default();
+        let context = DimensionContext {
+            id: "d1",
+            def: &def,
+            projection: None,
+            generation: None,
+            source_doc_id: "part-demo",
+            resolutions: &store,
+            placement: &placement,
+            standard: Standard::Iso,
+            unit: crate::doc::features::LengthUnit::Mm,
+            dimension_label: "Dimension 1".to_string(),
+            view_label: "Front".to_string(),
+        };
+        let mut pen = Pen::new(&context);
+        let label = Label {
+            main: "R5".to_string(),
+            suffix: None,
+            above: None,
+            below: None,
+        };
+        pen.circle(&label, [0.0, 0.0], 5.0, false, Some((0.0, HALF_PI)));
+        assert_eq!(
+            pen.primitives.len(),
+            4,
+            "radius line, arrow, leader bend and text"
+        );
+        let arrow = pen
+            .primitives
+            .iter()
+            .find_map(|primitive| match primitive {
+                Primitive::LwPolyline { points, .. } => points.first().copied(),
+                _ => None,
+            })
+            .expect("the arrowhead");
+        // The arrow tip sits at the arc's 90 degree end, not at the 180
+        // degree text direction where the full circle would continue.
+        let tip = [100.0, 110.0];
+        assert!(
+            (arrow[0] - tip[0]).abs() < 1e-9 && (arrow[1] - tip[1]).abs() < 1e-9,
+            "expected the arc end {tip:?}, got {arrow:?}"
+        );
+        assert!(
+            (arrow[0] - 90.0).abs() > 1.0,
+            "the arrow did not stay at the 180 degree text direction"
+        );
     }
 }

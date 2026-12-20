@@ -30,8 +30,9 @@ export interface CentreMarkTool {
 function centreMarkAnchor(result: DrawingAnchorResult): Anchor | null {
   if (result.centre_mark !== undefined) return result.centre_mark
   // A fake or older engine answer without the classified anchor still names a
-  // circle by its shape; an outline axis cannot be known without the helper.
-  if (result.shape === 'circle') return { ...result.anchor, role: 'center' }
+  // circle or an arc by its shape; an outline axis cannot be known without the
+  // helper.
+  if (result.shape === 'circle' || result.shape === 'arc') return { ...result.anchor, role: 'center' }
   return null
 }
 

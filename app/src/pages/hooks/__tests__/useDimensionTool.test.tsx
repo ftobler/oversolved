@@ -167,6 +167,43 @@ describe('useDimensionTool', () => {
     expect(session.history().undo.at(-1)).toBe('add dimension')
   })
 
+  it('arms radius at once from an arc pick', () => {
+    const session = newSession()
+    const undoBefore = session.history().undo.length
+    session.handle.anchorAt = pick => pick === 'e:v1:fillet'
+      ? {
+          anchor: { ref: 'fillet', role: 'whole' },
+          view: 'v1',
+          source: 'part-1',
+          generation: 'g1',
+          shape: 'arc',
+          origin: [100, 100],
+        }
+      : null
+    const preview = vi.spyOn(session, 'preview')
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:fillet', [100, 100]))
+    expect(result.current.mode).toBe(false)
+    expect(result.current.placing).toBe(true)
+    expect(result.current.prompt).toBe(DIMENSION_PLACING_PROMPT)
+
+    act(() => result.current.onTextMove([130, 120]))
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'add_dimension',
+      kind: 'radius',
+      a: { ref: 'fillet', role: 'whole' },
+    }))
+    act(() => result.current.onPlace([130, 120]))
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind !== 'dimension') return
+    expect(dimension.dimension.kind).toBe('radius')
+    expect(session.history().undo).toHaveLength(undoBefore + 1)
+    expect(session.history().undo.at(-1)).toBe('add dimension')
+  })
+
   it('refuses an oblique circle pick without arming a dimension and still takes a face-on circle', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length
@@ -499,6 +536,35 @@ describe('useDimensionTool', () => {
     expect(result.current.armedPick).toBe('e:v1:a')
     act(() => result.current.cancel())
     expect(result.current.armedPick).toBeNull()
+  })
+
+  it('accepts an arc shape as a centre-mark re-pick fallback', () => {
+    const session = newSession()
+    const added = session.execute({
+      type: 'add_centre_mark', id: 'm1', view: '@v1',
+      anchor: { ref: 'q1', role: 'center' },
+    })
+    expect(added.ok).toBe(true)
+    const execute = vi.spyOn(session, 'execute')
+    session.handle.anchorAt = pick => pick === 'e:v1:fillet'
+      ? {
+          anchor: { ref: 'fillet', role: 'whole' },
+          view: 'v1',
+          source: 'part-1',
+          generation: 'g1',
+          shape: 'arc',
+          origin: [100, 100],
+        }
+      : null
+    const { result } = mount(session)
+
+    act(() => result.current.startRepick('centre_mark', 'm1', 'v1'))
+    act(() => result.current.onAnchorPick('e:v1:fillet', [100, 100]))
+    expect(execute).toHaveBeenCalledWith({
+      type: 'reattach_anchor',
+      target: '@m1',
+      anchor: { ref: 'fillet', role: 'center' },
+    })
   })
 
   it('resolves hover during a re-pick and clears it when the re-pick ends', () => {

@@ -1788,6 +1788,40 @@ mod dimension_tests {
     }
 
     #[test]
+    fn a_fillet_arc_answers_arc_and_still_takes_a_centre_mark() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "fillet-block-front");
+        let mut arcs = Vec::new();
+        for pick in rendered_picks(&mut engine, "e:v1:") {
+            let answer: Value =
+                serde_json::from_str(&engine.anchor_at(&pick, 0.0, 0.0)).expect("JSON");
+            if answer["shape"] == "arc" {
+                arcs.push(answer);
+            }
+        }
+        assert!(!arcs.is_empty(), "a fillet arc pick answers shape arc");
+        for answer in &arcs {
+            assert_eq!(answer["shape"], "arc", "{answer}");
+            assert_eq!(answer["centre_mark"]["role"], "center", "{answer}");
+            assert_eq!(
+                answer["centre_mark"]["ref"], answer["anchor"]["ref"],
+                "{answer}"
+            );
+        }
+        let selected: Value = serde_json::from_str(
+            &engine.select_anchors("v1", &json!({"source": "circle"}).to_string()),
+        )
+        .expect("the anchors are JSON");
+        let rows = selected.as_array().expect("a list");
+        assert_eq!(
+            rows.len(),
+            2,
+            "the select predicate still finds arcs: {selected}"
+        );
+    }
+
+    #[test]
     fn the_retired_centre_marks_view_field_is_an_unknown_mutation() {
         let mut engine = engine();
         add_view(&mut engine);

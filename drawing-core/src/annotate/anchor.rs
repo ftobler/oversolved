@@ -37,6 +37,7 @@ pub enum AnchorClass {
     Point,
     Line,
     Circle,
+    Arc,
     Ellipse,
     Outline,
     Axis,
@@ -49,6 +50,7 @@ impl AnchorClass {
             Self::Point => "point",
             Self::Line => "line",
             Self::Circle => "circle",
+            Self::Arc => "arc",
             Self::Ellipse => "ellipse",
             Self::Outline => "outline",
             Self::Axis => "axis",
@@ -69,6 +71,9 @@ pub struct AnchorGeometry {
     pub point: [f64; 2],
     pub line: Option<Line2>,
     pub circle: Option<Circle2>,
+    /// A partial circle's projected angular span in view 2D: start angle and
+    /// counter-clockwise sweep end. Absent for a full circle.
+    pub arc_span: Option<(f64, f64)>,
     /// A line edge's projected ends, for a one-anchor extent.
     pub span: Option<[[f64; 2]; 2]>,
     /// A circle or arc's 3D axis, kept even when off face on so the derive
@@ -176,6 +181,7 @@ fn lookup(
                 point: project(frame, vertex.point),
                 line: None,
                 circle: None,
+                arc_span: None,
                 span: None,
                 axis: None,
                 body: vertex.body,
@@ -230,6 +236,7 @@ pub(super) fn edge_geometry(
                 point,
                 line,
                 circle: None,
+                arc_span: None,
                 span: Some([p0, p1]),
                 axis: None,
                 body,
@@ -288,6 +295,7 @@ fn circle_geometry(
                 point,
                 line: line_between(span[0], span[1]),
                 circle: None,
+                arc_span: None,
                 span: Some(span),
                 axis: Some(axis),
                 body,
@@ -316,19 +324,44 @@ fn circle_geometry(
         _ => centre,
     };
     let face_on_view = face_on(axis, frame.n);
+    let full_turn = sweep >= std::f64::consts::TAU - 1e-9;
+    // The projected circle may run clockwise when the edge's axis points away
+    // from the viewer, so the span is re-expressed as a view 2D CCW interval.
+    let arc_span = if face_on_view && !full_turn {
+        let angle_of = |point: [f64; 2]| {
+            let radial = [point[0] - centre[0], point[1] - centre[1]];
+            radial[1].atan2(radial[0])
+        };
+        let u = projected_direction(frame, x_axis);
+        let v = projected_direction(frame, y_axis);
+        let ccw = u[0] * v[1] - u[1] * v[0] >= 0.0;
+        let start = if ccw {
+            angle_of(point_on(angle_start))
+        } else {
+            angle_of(point_on(angle_end))
+        }
+        .rem_euclid(std::f64::consts::TAU);
+        Some((start, start + sweep))
+    } else {
+        None
+    };
+    let class = if !face_on_view {
+        AnchorClass::Ellipse
+    } else if full_turn {
+        AnchorClass::Circle
+    } else {
+        AnchorClass::Arc
+    };
     AnchorAnswer::resolved(AnchorGeometry {
         point,
         line: None,
         circle: face_on_view.then_some(Circle2 { centre, radius }),
+        arc_span,
         span: None,
         axis: Some(axis),
         body,
         face: None,
-        class: if face_on_view {
-            AnchorClass::Circle
-        } else {
-            AnchorClass::Ellipse
-        },
+        class,
     })
 }
 
@@ -464,6 +497,7 @@ pub(super) fn outline(
                 _ => None,
             },
             circle: None,
+            arc_span: None,
             span: match curve {
                 Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
                 _ => None,
@@ -505,6 +539,7 @@ fn silhouette(
         point,
         line: None,
         circle: None,
+        arc_span: None,
         span: None,
         axis: None,
         body,
@@ -602,6 +637,17 @@ pub(crate) fn section_edge(
             }),
             _ => None,
         },
+        arc_span: match chosen {
+            Curve2d::Arc {
+                angle_start,
+                angle_end,
+                ..
+            } => Some((
+                *angle_start,
+                *angle_start + sweep_of(*angle_start, *angle_end),
+            )),
+            _ => None,
+        },
         span: match chosen {
             Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
             _ => None,
@@ -639,6 +685,7 @@ fn axis(
             dir,
         }),
         circle: None,
+        arc_span: None,
         span: None,
         axis: Some(axis),
         body: face.body,
@@ -781,5 +828,75 @@ fn sweep_of(start: f64, end: f64) -> f64 {
         std::f64::consts::TAU
     } else {
         sweep
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::features::NamedView;
+    use crate::frames::ViewFrame;
+
+    #[test]
+    fn a_face_on_full_circle_is_a_circle_and_a_partial_sweep_is_an_arc() {
+        let frame = ViewFrame::named(NamedView::Front);
+        let full = circle_geometry(
+            frame,
+            0,
+            [0.0, 0.0, 0.0],
+            5.0,
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            0.0,
+            std::f64::consts::TAU,
+            &AnchorRole::Whole,
+        )
+        .geometry
+        .expect("the circle geometry");
+        assert_eq!(full.class, AnchorClass::Circle);
+        assert!(full.circle.is_some());
+        assert_eq!(full.arc_span, None);
+
+        let arc = circle_geometry(
+            frame,
+            0,
+            [0.0, 0.0, 0.0],
+            5.0,
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+            &AnchorRole::Whole,
+        )
+        .geometry
+        .expect("the arc geometry");
+        assert_eq!(arc.class, AnchorClass::Arc);
+        assert!(arc.circle.is_some());
+        let (start, end) = arc.arc_span.expect("an arc span");
+        assert!((start - 0.0).abs() < 1e-12, "{start}");
+        assert!((end - std::f64::consts::FRAC_PI_2).abs() < 1e-12, "{end}");
+    }
+
+    #[test]
+    fn a_reversed_axis_arc_span_stays_counter_clockwise_in_view_2d() {
+        // The fillet arc in a front view has its axis pointing away from the
+        // viewer, so its parameter sweep runs clockwise on the sheet.
+        let frame = ViewFrame::named(NamedView::Front);
+        let arc = circle_geometry(
+            frame,
+            0,
+            [0.0, 0.0, 0.0],
+            5.0,
+            [0.0, 0.0, -1.0],
+            [0.0, -1.0, 0.0],
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+            &AnchorRole::Whole,
+        )
+        .geometry
+        .expect("the arc geometry");
+        let (start, end) = arc.arc_span.expect("an arc span");
+        assert!((start - std::f64::consts::PI).abs() < 1e-12, "{start}");
+        assert!((end - 1.5 * std::f64::consts::PI).abs() < 1e-12, "{end}");
     }
 }

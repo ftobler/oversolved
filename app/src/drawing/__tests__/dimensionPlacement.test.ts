@@ -2,7 +2,7 @@
 // text point.
 
 import { describe, expect, it } from 'vitest'
-import { kindForPlacement } from '../dimensionPlacement'
+import { kindForPlacement, radialKindForAnchorShape } from '../dimensionPlacement'
 
 describe('kindForPlacement', () => {
   it('reads a horizontal pair as linear_h on a perpendicular drag and aligned on a diagonal one', () => {
@@ -23,5 +23,15 @@ describe('kindForPlacement', () => {
     expect(kindForPlacement(undefined, [4, 4], [8, 8])).toBe('aligned')
     expect(kindForPlacement([4, 4], undefined, [8, 8])).toBe('aligned')
     expect(kindForPlacement(undefined, undefined, [8, 8])).toBe('aligned')
+  })
+})
+
+describe('radialKindForAnchorShape', () => {
+  it('arms radius for an arc, diameter for a full circle and nothing else', () => {
+    expect(radialKindForAnchorShape('arc')).toBe('radius')
+    expect(radialKindForAnchorShape('circle')).toBe('diameter')
+    expect(radialKindForAnchorShape('line')).toBeNull()
+    expect(radialKindForAnchorShape('ellipse')).toBeNull()
+    expect(radialKindForAnchorShape(undefined)).toBeNull()
   })
 })

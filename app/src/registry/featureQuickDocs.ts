@@ -669,6 +669,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
     notes: [
       'A dimension stays in one view; both anchors must belong to it.',
+      'A full circle defaults to diameter and an arc to radius; Kind swaps only between radius and diameter.',
       'Text overrides the measured value when set; Decimals sets the display precision.',
       'Re-pick A or B, then click the element in the view, to repair a lost reference.',
       'Dimension rename and per-dimension hide stay on MCP only.',

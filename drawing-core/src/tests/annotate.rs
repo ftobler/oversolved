@@ -262,6 +262,7 @@ fn a_circle_edge_class_follows_its_projection() {
         ("box-hole-front", NamedView::Front, AnchorClass::Circle),
         ("box-hole-top", NamedView::Top, AnchorClass::Line),
         ("box-hole-iso", NamedView::Iso, AnchorClass::Ellipse),
+        ("fillet-block-front", NamedView::Front, AnchorClass::Arc),
     ];
     for (name, named, expected) in cases {
         let projection = fixture(name);
@@ -286,7 +287,7 @@ fn a_circle_edge_class_follows_its_projection() {
         let geometry = answer.geometry.expect("resolved geometry");
         assert_eq!(geometry.class, expected, "{name}");
         match expected {
-            AnchorClass::Circle => {
+            AnchorClass::Circle | AnchorClass::Arc => {
                 assert!(geometry.circle.is_some(), "{name}");
                 assert!(geometry.span.is_none(), "{name}");
             }
@@ -305,6 +306,57 @@ fn a_circle_edge_class_follows_its_projection() {
             _ => {}
         }
     }
+}
+
+#[test]
+fn swapping_a_diameter_to_a_radius_halves_the_derived_value() {
+    let projection = fixture("box-hole-front");
+    let (mut doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let hole = minted(&projection, 12);
+    doc.features.push(DrawingFeature::Dimension {
+        id: "d1".to_string(),
+        label: None,
+        visible: None,
+        dimension: DimensionDef {
+            view: Ref::new("v1"),
+            kind: DimKind::Diameter,
+            a: anchor(&hole, AnchorRole::Whole),
+            b: None,
+            text_at: [0.0, 0.0],
+            text: None,
+            precision: None,
+            tolerance: None,
+        },
+    });
+    let mut session =
+        doc_core::session::Session::new(doc, crate::context::DrawingContext::standard(), 7);
+    let mutation: crate::mutations::DrawingMutation = serde_json::from_value(serde_json::json!({
+        "type": "set_dimension_field", "target": "@d1", "field": "kind", "value": "radius"
+    }))
+    .expect("the mutation parses");
+    session.execute(&mutation).expect("the swap is accepted");
+    let Some(DrawingFeature::Dimension { dimension, .. }) = session.doc().feature("d1") else {
+        panic!("the dimension is still there");
+    };
+    let mut store = ResolutionStore::default();
+    resolved(&mut store, &hole);
+    let context = DimensionContext {
+        id: "d1",
+        def: dimension,
+        projection: Some(&projection),
+        generation: Some(GENERATION),
+        source_doc_id: SOURCE,
+        resolutions: &store,
+        placement: &placement,
+        standard: Standard::Iso,
+        unit: LengthUnit::Mm,
+        dimension_label: "Dimension 1".to_string(),
+        view_label: "Front".to_string(),
+    };
+    let value = annotate::dimension(&context);
+    assert_eq!(value.status, DimensionStatus::Ok);
+    close(value.value, 4.0);
+    assert_eq!(value.text.as_deref(), Some("R4"));
 }
 
 #[test]
@@ -908,6 +960,18 @@ fn select_anchors_narrows_edges_circles_and_outlines() {
         },
     );
     assert_eq!(circles.len(), 2, "the hole's two circular edges");
+
+    // Arcs are circles for the select predicate: a fillet block has two arcs.
+    let arcs = annotate::select_anchors(
+        &fixture("fillet-block-front"),
+        crate::frames::ViewFrame::named(NamedView::Front),
+        &AnchorPredicate {
+            source: Some(AnchorSource::Circle),
+            radius: Some(3.0),
+            ..Default::default()
+        },
+    );
+    assert_eq!(arcs.len(), 2, "the fillet block's two arcs");
 
     let outline = annotate::select_anchors(
         &fixture("cylinder-front"),

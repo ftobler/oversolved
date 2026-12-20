@@ -1556,6 +1556,76 @@ fn set_dimension_field_sets_and_clears_the_three_fields() {
 }
 
 #[test]
+fn set_dimension_field_swaps_only_a_radial_kind() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "diameter",
+            "a": {"ref": "q1", "role": "whole"},
+            "text_at": [0, -10]
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": "kind", "value": "aligned"}),
+        ),
+        "only radius and diameter can be swapped; redraw the dimension for another kind"
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_dimension_field", "target": "@d1", "field": "kind", "value": "radius"}),
+    );
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            json!({
+                "kind": "dimension",
+                "id": "d1",
+                "dimension": {
+                    "view": "@v1",
+                    "kind": "radius",
+                    "a": {"ref": "q1", "role": "whole"},
+                    "text_at": [0.0, -10.0]
+                }
+            }),
+        ]),
+    );
+
+    let mut linear = view_with_dimension();
+    assert_eq!(
+        refusal(
+            &mut linear,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": "kind", "value": "diameter"}),
+        ),
+        "only radius and diameter can be swapped; redraw the dimension for another kind"
+    );
+
+    // A text override that happens to spell a kind is still stored as text.
+    let mut text = view_with_dimension();
+    exec_ok(
+        &mut text,
+        json!({"type": "set_dimension_field", "target": "@d1", "field": "text", "value": "radius"}),
+    );
+    let feature = text.doc().feature("d1").expect("the dimension");
+    let crate::doc::features::DrawingFeature::Dimension { dimension, .. } = feature else {
+        panic!("not a dimension");
+    };
+    assert_eq!(dimension.text.as_deref(), Some("radius"));
+}
+
+#[test]
 fn reattach_anchor_replaces_one_end() {
     let mut session = view_with_dimension();
     exec_ok(

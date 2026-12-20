@@ -197,7 +197,7 @@ pub fn centre_mark_anchor_at(
     let (anchor, geometry) = anchor_at_with_geometry(pick, placement, projection, click)?;
     let geometry = geometry?;
     match geometry.class {
-        AnchorClass::Circle => {
+        AnchorClass::Circle | AnchorClass::Arc => {
             let axis = geometry.axis?;
             if !face_on(axis, placement.frame.n) {
                 return None;

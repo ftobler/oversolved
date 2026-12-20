@@ -21,6 +21,7 @@ pub enum DimensionField {
     Text,
     Precision,
     Tolerance,
+    Kind,
 }
 
 /// Which end of the dimension a re-pick repairs.
@@ -37,6 +38,9 @@ pub enum AnchorSlot {
 #[serde(untagged)]
 #[cfg_attr(test, ts(untagged))]
 pub enum DimensionFieldValue {
+    // A string that spells a kind parses as Kind before Text, so the text arm
+    // also accepts Kind and stores its spelling to keep every override usable.
+    Kind(DimKind),
     Text(String),
     Precision(u8),
     Tolerance(Tolerance),
@@ -129,6 +133,11 @@ pub(crate) fn set_dimension_field(
                 dimension.text = Some(text.clone());
             }
         }
+        (DimensionField::Text, DimensionFieldValue::Kind(kind)) => {
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.text = Some(kind.as_str().to_string());
+            }
+        }
         (DimensionField::Text, DimensionFieldValue::Clear(_)) => {
             if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
                 dimension.text = None;
@@ -155,6 +164,22 @@ pub(crate) fn set_dimension_field(
         (DimensionField::Tolerance, DimensionFieldValue::Clear(_)) => {
             if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
                 dimension.tolerance = None;
+            }
+        }
+        (DimensionField::Kind, DimensionFieldValue::Kind(kind)) => {
+            let current = match doc.feature(&id) {
+                Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
+                _ => return Err(Refusal::refused("that dimension is not in the drawing")),
+            };
+            let radial =
+                |candidate: DimKind| matches!(candidate, DimKind::Radius | DimKind::Diameter);
+            if !radial(current) || !radial(*kind) {
+                return Err(Refusal::refused(
+                    "only radius and diameter can be swapped; redraw the dimension for another kind",
+                ));
+            }
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.kind = *kind;
             }
         }
         _ => return Err(Refusal::refused("that value is not valid for that field")),

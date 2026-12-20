@@ -1,8 +1,8 @@
 // The Drawing Dimension tool: arm through a view check, collect up to two
-// anchors (or one circle for a diameter), preview the dimension at the text
-// point and commit it as one undo entry for the gesture; a drag later moves
-// only its text. The hook owns the preview transaction; the page owns
-// selection, the edit card and the canvas wiring.
+// anchors (or one circle for a diameter, one arc for a radius), preview the
+// dimension at the text point and commit it as one undo entry for the gesture;
+// a drag later moves only its text. The hook owns the preview transaction; the
+// page owns selection, the edit card and the canvas wiring.
 //
 // Re-picking a note leader or a centre mark also lives here for now: it shares
 // one RepickState and one handleAnchorPick branch with a dimension's anchor
@@ -14,11 +14,12 @@ import type { Anchor, DimKind, DrawingDoc } from '@/types/generated/drawing'
 import type {
   DrawingAnchorHover,
   DrawingAnchorResult,
+  DrawingAnchorShape,
   DrawingSnapOptions,
   DrawingSnapResult,
 } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
-import { kindForPlacement } from '@/drawing/dimensionPlacement'
+import { kindForPlacement, radialKindForAnchorShape } from '@/drawing/dimensionPlacement'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
 import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
@@ -30,6 +31,10 @@ export const DIAMETER_FACE_ON_REJECT = 'A diameter needs the circle seen face on
 
 /** Soft snapping reaches this many screen pixels around the proposed text. */
 export const DIMENSION_SNAP_PIXELS = 8
+
+function isCircleOrArc(shape: DrawingAnchorShape | undefined): boolean {
+  return shape === 'circle' || shape === 'arc'
+}
 
 function samePoint(a: readonly [number, number], b: readonly [number, number]): boolean {
   return Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9
@@ -334,8 +339,9 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       setAnchorHover(null)
       return
     }
-    // A centre-mark re-pick refuses anything but a circle or a cylinder edge.
-    if (repickRef.current?.kind === 'centre_mark' && result.centre_mark === undefined && result.shape !== 'circle') {
+    // A centre-mark re-pick refuses anything but a circle, an arc or a
+    // cylinder edge.
+    if (repickRef.current?.kind === 'centre_mark' && result.centre_mark === undefined && !isCircleOrArc(result.shape)) {
       setAnchorHover(null)
       return
     }
@@ -362,7 +368,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       }
       if (activeRepick.kind === 'centre_mark') {
         const anchor = result.centre_mark
-          ?? (result.shape === 'circle' ? { ...result.anchor, role: 'center' as const } : null)
+          ?? (isCircleOrArc(result.shape) ? { ...result.anchor, role: 'center' as const } : null)
         if (anchor === null) {
           reject(CENTRE_MARK_REJECT)
           return
@@ -446,11 +452,12 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       }
       setArmedPick(pick)
       seedAnchors(result.view, result.anchor)
-      if (result.shape === 'circle') {
+      const radialKind = radialKindForAnchorShape(result.shape)
+      if (radialKind !== null) {
         armDimension({
           view: result.view,
           a: result.anchor,
-          fixedKind: 'diameter',
+          fixedKind: radialKind,
           origin: result.origin,
         })
         return

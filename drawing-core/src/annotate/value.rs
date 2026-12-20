@@ -83,11 +83,13 @@ pub enum Measurement {
     PointLine { point: [f64; 2], line: Line2 },
     /// Two parallel lines' separation.
     ParallelLines { first: Line2, second: Line2 },
-    /// A circle or arc, drawn as a radius or a diameter leader.
+    /// A circle or arc, drawn as a radius or a diameter leader. A radius on an
+    /// arc clamps its arrow to the arc's angular span.
     Circle {
         centre: [f64; 2],
         radius: f64,
         diameter: bool,
+        span: Option<(f64, f64)>,
     },
     /// Two lines meeting at a vertex, with the measured sweep in radians.
     Angle {
@@ -381,6 +383,7 @@ fn radial(
             centre: circle.centre,
             radius: circle.radius,
             diameter,
+            span: a.arc_span,
         },
         value,
     ))
