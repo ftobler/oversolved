@@ -406,6 +406,28 @@ describe('DrawingEditPanel property rows', () => {
     })
   })
 
+  it('keeps a two-anchor outline diameter Kind read-only', () => {
+    const outlineDiameter: DrawingFeature = {
+      kind: 'dimension',
+      id: 'd1',
+      dimension: {
+        view: '@v1',
+        kind: 'diameter',
+        a: { ref: 'f1', role: { outline: { extreme: 'x_min' } } },
+        b: { ref: 'f1', role: { outline: { extreme: 'x_max' } } },
+        text_at: [20, -20],
+      },
+    }
+    const row: DrawingDimensionRow = {
+      id: 'd1', view: 'v1', kind: 'diameter', status: 'ok', value: 10, text: 'Ø10',
+    }
+    const { panel } = renderPanel(outlineDiameter, [row])
+    expectSharedRows(panel)
+    expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
+      .toHaveTextContent('diameter')
+    expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
+  })
+
   it('shows a selected centre mark card with its kind, view and Re-pick action', () => {
     const { panel, onRepickCentreMark } = renderPanel(CENTRE_MARK)
     expectSharedRows(panel)

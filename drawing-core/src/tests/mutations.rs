@@ -1602,6 +1602,27 @@ fn set_dimension_field_swaps_only_a_radial_kind() {
             }),
         ]),
     );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_dimension_field", "target": "@d1", "field": "kind", "value": "diameter"}),
+    );
+    assert_doc(
+        &session,
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            json!({
+                "kind": "dimension",
+                "id": "d1",
+                "dimension": {
+                    "view": "@v1",
+                    "kind": "diameter",
+                    "a": {"ref": "q1", "role": "whole"},
+                    "text_at": [0.0, -10.0]
+                }
+            }),
+        ]),
+    );
 
     let mut linear = view_with_dimension();
     assert_eq!(
@@ -1623,6 +1644,35 @@ fn set_dimension_field_swaps_only_a_radial_kind() {
         panic!("not a dimension");
     };
     assert_eq!(dimension.text.as_deref(), Some("radius"));
+}
+
+#[test]
+fn set_dimension_field_refuses_radius_on_a_two_anchor_diameter() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "diameter",
+            "a": {"ref": "q1", "role": {"outline": {"extreme": "x_min"}}},
+            "b": {"ref": "q1", "role": {"outline": {"extreme": "x_max"}}},
+            "text_at": [0, -10]
+        }),
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_dimension_field", "target": "@d1", "field": "kind", "value": "radius"}),
+        ),
+        "a radius dimension takes one anchor"
+    );
 }
 
 #[test]

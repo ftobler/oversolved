@@ -167,8 +167,10 @@ pub(crate) fn set_dimension_field(
             }
         }
         (DimensionField::Kind, DimensionFieldValue::Kind(kind)) => {
-            let current = match doc.feature(&id) {
-                Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
+            let (current, has_second) = match doc.feature(&id) {
+                Some(DrawingFeature::Dimension { dimension, .. }) => {
+                    (dimension.kind, dimension.b.is_some())
+                }
                 _ => return Err(Refusal::refused("that dimension is not in the drawing")),
             };
             let radial =
@@ -177,6 +179,11 @@ pub(crate) fn set_dimension_field(
                 return Err(Refusal::refused(
                     "only radius and diameter can be swapped; redraw the dimension for another kind",
                 ));
+            }
+            // A radius takes one anchor; a two-anchor outline diameter cannot
+            // become a radius without redrawing it.
+            if *kind == DimKind::Radius && has_second {
+                return Err(Refusal::refused("a radius dimension takes one anchor"));
             }
             if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
                 dimension.kind = *kind;

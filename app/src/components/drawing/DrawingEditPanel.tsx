@@ -585,7 +585,7 @@ export function DrawingEditPanel({
       : row?.message ?? 'Not measured yet'
     return header(
       <div className="plane-editor">
-        {dimension.kind === 'radius' || dimension.kind === 'diameter' ? (
+        {(dimension.kind === 'radius' || (dimension.kind === 'diameter' && dimension.b === undefined)) ? (
           <SelectRow
             label="Kind"
             value={dimension.kind}
