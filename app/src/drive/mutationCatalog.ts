@@ -2580,8 +2580,7 @@ export const MUTATION_CATALOG = {
       + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; k overrides the '
       + 'bend\'s K in the seed, keyed by the minted bend id. `start_offset` and `end_offset` trim the flange along its edge from the '
       + 'stable counter-clockwise start end seen from the A skin (for a sketch line, from the line\'s own ends). '
-      + '`bend_outside` keeps the panel outline and grows the bend beyond the picked '
-      + 'edge, so two adjacent flanges leave the corner open; material_inside and material_outside are reserved and refuse for now. '
+      + 'The panel keeps its outline and the bend grows beyond the picked edge, so two adjacent flanges leave the corner open. '
       + 'Edges accept a selector, e.g. {selector:{kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}}}.',
     fields: {
       ...featureAddFields(),
@@ -2594,7 +2593,6 @@ export const MUTATION_CATALOG = {
       direction: optStr('up | down relative to the A skin; absent means up.'),
       radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
       k: optScalar('Per-bend K-factor override, 0..1, stored in the seed under the minted bend id.'),
-      position: optStr('bend_outside (v1) | material_inside | material_outside; the last two refuse until they land.'),
     },
   },
   set_sheet_edge_flange_field: {

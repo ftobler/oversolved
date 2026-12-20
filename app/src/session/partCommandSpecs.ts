@@ -18,6 +18,7 @@ import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/ya
 import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelection'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
+import { NO_SHEET_TO_TOGGLE } from '@/utils/sheetView'
 import { partFeatureToolGate, sketchToolGate } from '@/utils/sketchTool'
 import { isDrawingTool } from '@/registry/toolRegistry'
 import { gate, type ToolGate } from '@/utils/toolGate'
@@ -135,13 +136,15 @@ export interface PartCommandContext {
   // Fit the model in view, the view cube's Home. Camera-only: a context with no
   // viewport (headless) has nothing to frame and does nothing.
   homeView(): void
-  // The flat view's one command: flip the sheet start the open feature or the
-  // single selected tracked body names. A context with no sheet returns the
-  // failure the registry shows instead of an ok that changed nothing.
+  // The flat view's one command: flip the sheet the open feature works on,
+  // the single selected tracked body, or the only tracked sheet. A context
+  // with no sheet returns the failure the registry shows instead of an ok that
+  // changed nothing.
   toggleSheetView(): CommandResult | void
   // Whether a tracked sheet body exists in the live solve, so "End sheet
-  // metal" is offered only when it can name one. A context that cannot answer
-  // (a headless run) leaves it armed; the leaf refuses by name.
+  // metal" and the flat-view toggle are offered only when they can name one.
+  // A context that cannot answer (a headless run) leaves them armed; the leaf
+  // or page refuses by name.
   hasTrackedSheet?(): boolean
   // Whether the authored part is sheet metal, so the tools that need a body
   // report the same lock the toolbar shows. A context that cannot answer (the
@@ -396,29 +399,22 @@ const viewHomeSpec: PartCommandSpec = {
 }
 
 // The flat view's command, with no default key binding: it flips the sheet the
-// open feature or the single selected tracked body names. The page owns that
-// resolution (it reads the sheets map and the selection), so a headless context
-// answers unsupported rather than silently doing nothing. It writes the
-// persisted sheet view, so it is a part-level edit: a sketch edit locks it with
-// the same gate as the adds, and a part that is not sheet metal reports the
-// sheet-body lock the toolbar disables with.
+// open feature works on, the single selected tracked body, or the only tracked
+// sheet. The page owns that resolution (it reads the sheets map and the
+// selection), so a headless context answers unsupported rather than silently
+// doing nothing. It writes the persisted sheet view, so it is a part-level
+// edit: a sketch edit locks it with the same gate as the adds, and a part that
+// is not sheet metal reports the sheet-body lock the toolbar disables with.
+// A tracked sheet is required too; several tracked sheets stay enabled because
+// the click explains the choice.
 const toggleSheetViewSpec: PartCommandSpec = {
   id: 'toggle_sheet_view',
   label: 'Toggle flat view',
   shortcut: partShortcut('toggle_sheet_view'),
   params: noParams(),
   undoable: true,
-  enabled: ctx => {
-    const sketch = partFeatureVerdict(ctx)
-    return sketch === true ? sheetMetalVerdict(ctx) : sketch
-  },
-  run: ctx => {
-    const sketch = partFeatureRefusal(ctx)
-    if (sketch !== null) return sketch
-    const locked = sheetMetalRefusal(ctx)
-    if (locked !== null) return locked
-    return ctx.toggleSheetView() ?? okResult()
-  },
+  enabled: toggleSheetVerdict,
+  run: ctx => toggleSheetRefusal(ctx) ?? ctx.toggleSheetView() ?? okResult(),
 }
 
 // The store spells select mode `activeTool: null`, so this disarms rather
@@ -744,6 +740,25 @@ function sheetMetalVerdict(ctx: PartCommandContext): ToolGate {
  *  concern, so a refused command writes nothing and names the reason. */
 function sheetMetalRefusal(ctx: PartCommandContext): SessionFailure | null {
   const verdict = sheetMetalVerdict(ctx)
+  return verdict === true ? null : errorResult('refused', verdict)
+}
+
+/** The flat view's verdict: the sketch lock, then the sheet-metal identity
+ *  lock, then a tracked sheet to toggle. Several tracked sheets stay enabled;
+ *  the click explains the choice. A headless context that cannot answer stays
+ *  armed, like the sheet identity lock. */
+function toggleSheetVerdict(ctx: PartCommandContext): ToolGate {
+  const sketch = partFeatureVerdict(ctx)
+  if (sketch !== true) return sketch
+  const sheet = sheetMetalVerdict(ctx)
+  if (sheet !== true) return sheet
+  return ctx.hasTrackedSheet === undefined || ctx.hasTrackedSheet()
+    ? true
+    : NO_SHEET_TO_TOGGLE
+}
+
+function toggleSheetRefusal(ctx: PartCommandContext): SessionFailure | null {
+  const verdict = toggleSheetVerdict(ctx)
   return verdict === true ? null : errorResult('refused', verdict)
 }
 

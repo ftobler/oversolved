@@ -210,7 +210,7 @@ export async function handleSolveAssembly(
         transforms: result.transforms,
         movedParts: result.movedParts,
         bodies: result.bodies,
-        anchors: result.anchors,
+        localAnchors: result.localAnchors,
         leaves: result.leaves,
         anchorDescriptors: result.anchorDescriptors,
         status: result.status,

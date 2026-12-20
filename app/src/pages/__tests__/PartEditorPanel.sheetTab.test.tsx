@@ -23,7 +23,7 @@ const SHEET_TOOLS = [
 
 function renderPanel(
   mode: PartToolbarMode,
-  { canAddSheetEnd = true, isAutomatic = false, sheetGate = true as ToolGate } = {},
+  { canAddSheetEnd = true, canToggleFlatView = true, isAutomatic = false, sheetGate = true as ToolGate } = {},
 ) {
   const handleAddFeature = vi.fn()
   const onToggleFlatView = vi.fn()
@@ -44,6 +44,7 @@ function renderPanel(
       handleRightClick={vi.fn()}
       onToggleFlatView={onToggleFlatView}
       canAddSheetEnd={canAddSheetEnd}
+      canToggleFlatView={canToggleFlatView}
       sheetGate={sheetGate}
     />,
   )
@@ -117,6 +118,14 @@ describe('PartEditorPanel sheet metal tab', () => {
     // The other add tools do not depend on a tracked sheet.
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
     expect(screen.getByTitle('Edge flange')).toBeEnabled()
+  })
+
+  it('disables Toggle flat view until a tracked sheet exists', () => {
+    const { onToggleFlatView } = renderPanel('sheet', { canToggleFlatView: false })
+    const flat = screen.getByTitle('Toggle flat view')
+    expect(flat).toBeDisabled()
+    fireEvent.click(flat)
+    expect(onToggleFlatView).not.toHaveBeenCalled()
   })
 
   it('greys the tools that need a sheet-metal body on a plain part, keeping their names', () => {

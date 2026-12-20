@@ -267,6 +267,77 @@ describe('ExpressionInput', () => {
   })
 })
 
+describe('ExpressionInput deduced values', () => {
+  it('shows the deduced value in the eval slot when empty', () => {
+    const { input } = renderInput({ value: '', emptyValue: 1.5 })
+    expect(input.value).toBe('')
+    expect(screen.getByText('= 1.5')).toBeInTheDocument()
+  })
+
+  it('shows no eval slot for an empty box with no deduced value', () => {
+    renderInput({ value: '' })
+    expect(document.querySelector('.feature-field-eval')).toBeNull()
+  })
+
+  it('shows a typed expression result with or without a deduced value', () => {
+    const withDeduced = renderInput({ value: '', emptyValue: 1.5 })
+    fireEvent.focus(withDeduced.input)
+    fireEvent.change(withDeduced.input, { target: { value: '1+1' } })
+    expect(screen.getByText('= 2')).toBeInTheDocument()
+    expect(screen.queryByText('= 1.5')).toBeNull()
+    withDeduced.unmount()
+    const plain = renderInput({ value: '' })
+    fireEvent.focus(plain.input)
+    fireEvent.change(plain.input, { target: { value: '1+1' } })
+    expect(screen.getByText('= 2')).toBeInTheDocument()
+  })
+
+  it('shows no eval slot for a plain typed number', () => {
+    const { input } = renderInput({ value: '' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '3' } })
+    expect(document.querySelector('.feature-field-eval')).toBeNull()
+  })
+
+  it('clears a deduced field on blur when it was emptied', () => {
+    const { input, onChange } = renderInput({ value: 2, deduced: true, emptyValue: 1.5 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith(null)
+  })
+
+  it('does not emit a clear when a deduced field was already empty', () => {
+    const { input, onChange } = renderInput({ value: '', deduced: true, emptyValue: 1.5 })
+    fireEvent.focus(input)
+    fireEvent.blur(input)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('reverts a required field cleared to empty without emitting', () => {
+    const { input, onChange } = renderInput({ value: 10 })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(input.value).toBe('10')
+  })
+
+  it('reverts a deduced or required draft on Escape without emitting', () => {
+    for (const props of [{ deduced: true, emptyValue: 1.5, value: 2 }, { value: 10 }]) {
+      const { input, onChange, unmount } = renderInput(props)
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.keyDown(input, { key: 'Escape' })
+      fireEvent.blur(input)
+      expect(onChange).not.toHaveBeenCalled()
+      expect(input.value).toBe(String(props.value))
+      unmount()
+    }
+  })
+})
+
 describe('ExpressionInput wheel step', () => {
   it('wheel up over an unfocused field commits value plus one', () => {
     const { input, onChange } = renderInput({ value: 10 })

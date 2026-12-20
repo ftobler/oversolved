@@ -84,7 +84,9 @@ export function PlaneEditor({
         lengthUnit={lengthUnit}
         context={variables}
         laterVariables={laterVariables}
-        onChange={(v) => onMutation({ type: 'set_plane_definition_field', featureId: fid, field, value: v })}
+        onChange={(v) => {
+          if (v !== null) onMutation({ type: 'set_plane_definition_field', featureId: fid, field, value: v })
+        }}
       />
     </div>
   )

@@ -38,7 +38,7 @@ export const ASSEMBLY_BUILTIN_IDS = new Set(ASSEMBLY_BUILTIN_DEFAULTS.map(f => f
 // x_axis (the roll-capture frame, see AnchorPose) is derived rather than
 // hand-written: the frame is pinned at identity, so world == local and
 // canonicalPerp of the axis IS the posed frame. One rule, shared with the
-// per-part anchors solveAssembly poses.
+// per-part anchors (kernel/anchorPose.ts localAnchorPose).
 export const ASSEMBLY_BUILTIN_ANCHORS: Record<string, AnchorPose> = {
   [ASSEMBLY_ORIGIN_ID]: { kind: 'point', point: [0, 0, 0], axis: [0, 0, 1], x_axis: canonicalPerp([0, 0, 1]) },
   [ASSEMBLY_TOP_ID]:    { kind: 'plane', point: [0, 0, 0], axis: [0, 1, 0], x_axis: canonicalPerp([0, 1, 0]) },

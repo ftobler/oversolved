@@ -67,6 +67,7 @@ function renderPanel(mode: PartToolbarMode) {
         handleRightClick={vi.fn()}
         onToggleFlatView={vi.fn()}
         canAddSheetEnd={false}
+        canToggleFlatView={false}
         sheetGate={true}
       />
     </CommandRegistryProvider>,

@@ -111,7 +111,7 @@ function solved(offset: number): (
       transforms[part.handle] = transform
       leaves[part.handle] = [{ doc_id: part.doc_id, transform, visible: true }]
     }
-    return { transforms, bodies: {}, anchors: {}, leaves, status: STATUS }
+    return { transforms, bodies: {}, localAnchors: {}, leaves, status: STATUS }
   }
 }
 

@@ -9,7 +9,8 @@
 // travel to one orb and click it, and what is drawn can be clicked.
 //
 // Pure: no three.js, no store, no ID buffer. It maps resolver-ordered entity
-// hits to positioned anchor balls through the anchor table the solve shipped.
+// hits to positioned anchor balls through a posed anchor table: the viewport
+// poses the solve's part-local anchors at the drawn pose (kernel/anchorPose.ts).
 
 import type { AnchorPose } from '@/kernel/partBundle'
 import { anchorIdByDescriptor } from '@/kernel/partBundle'
@@ -47,7 +48,7 @@ export interface AnchorGizmo {
 }
 
 /**
- * The solved anchors plus the assembly's static built-in frame, under the
+ * The part anchors plus the assembly's static built-in frame, under the
  * reserved handle. Folding them into one table is what lets the pick and render
  * paths stay ignorant of which side of `ASSEMBLY_HANDLE` a reference came from.
  */
