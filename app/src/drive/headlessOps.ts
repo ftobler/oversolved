@@ -11,6 +11,9 @@
 // calls, which its stdio loop does by construction.
 
 import type { PartDoc, PartResult, AssemblyDoc, Transform3D } from '@/types/cad'
+import type { BoundDoc } from '@/drive/boundDoc'
+import { isAssemblyDoc } from '@/drive/boundDoc'
+import { flattenExportLeaves } from '@/utils/assemblyExport'
 import type { SolveSchedulerState } from '@/session/SolveScheduler'
 import { exportLocallyInspect, exportFlatDxfLocally, exportFlatStepLocally, solveLocally, buildAndMeasureLocally, measurePicksLocally, measureSolveFeatures, measureAssemblyLocally, measureAssemblyPicksLocally, exportAssemblyLocally, type FeatureMeasure, type LocalExportOptions, type LocalFlatExportOptions, type LocalPickMeasure } from '@/kernel/solveLocally'
 import { MM_PER_LENGTH_UNIT, lengthUnitOf } from '@/utils/lengthUnit'
@@ -32,9 +35,11 @@ import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
 import { sheetMeasureRows } from '@/kernel/sheet/sheetState'
 import { partSolvePayload } from '@/drive/solveWriteBack'
 import { docHashOf } from '@/drive/docHash'
+import { assemblyHandleOf } from '@/drive/docHandleStore'
 import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
 import type { ScriptRunOutcome, ScriptStep } from '@/drive/scriptRunner'
 import { createHeadlessAssembly, type AssemblyScriptStep, type InjectedBundle } from '@/drive/headlessAssembly'
+import { partInstances } from '@/utils/assemblyMutations'
 import { assemblySelectionResolved } from '@/utils/assemblyMeasurements'
 import { planLeafPicks, type CompositeLeafIdentity } from '@/utils/assemblyLeafPicks'
 import { buildEntityMateRefs, buildEntityRevealRefs, toEntityFacts } from '@/utils/assemblyBodies'
@@ -694,9 +699,10 @@ function assemblyState(
   response: AssemblyBuildResponse,
   outcomes: Record<string, { features: FeatureProblem[]; error?: string }>,
   docHashes: ReadonlyMap<string, string>,
+  binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>,
 ): AssemblyState {
   const mates = mateProblems(doc, response.status)
-  const parts = partProblems(doc, outcomes, docHashes)
+  const parts = partProblems(doc, outcomes, docHashes, { binding, status: response.status })
   const sheets: AssemblySheetRow[] = []
   for (const [instance, bodies] of Object.entries(response.sheets ?? {})) {
     bodies.forEach((sheet, part) => {
@@ -716,40 +722,66 @@ function assemblyState(
     solve: response.status,
     mates,
     parts,
-    instances: instancePoses(doc, response.transforms),
+    instances: instancePoses(doc, response.transforms, { binding, leaves: response.leaves }),
     mateFrames: mateFrames(doc, response),
     summary: summarizeAssembly(doc, response.status, mates, parts),
     ...(sheets.length > 0 && { sheets }),
   }
 }
 
-/** The binding as part specs plus hashes, the shape measure/export need. */
-function assemblySpecs(
+/** The flattened leaf parts at their composed world poses, the shape
+ *  measure/export need. Handles are the full leaf paths so per-body ids name
+ *  which sub-assembly instance each leaf came from. */
+function assemblyLeafSpecs(
   doc: AssemblyDoc,
-  parts: ReadonlyMap<string, PartDoc>,
-  transforms: Record<string, Transform3D>,
+  parts: ReadonlyMap<string, BoundDoc>,
+  response: AssemblyBuildResponse,
 ): { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] {
-  return (doc.features ?? [])
-    .filter(f => f.kind === 'part_instance' && f.instance)
-    .map((f) => {
-      const instance = f.instance!
-      const partDoc = parts.get(instance.doc_id)
-      if (!partDoc) throw new Error(`part "${instance.doc_id}" is not bound`)
-      return {
-        handle: instance.handle,
-        spec: partSolvePayload(partDoc, instance.doc_id),
-        transform: transforms[instance.handle] ?? instance.transform,
-      }
+  const instances = partInstances(doc)
+  const flat = flattenExportLeaves(instances, response.leaves ?? {}, undefined, response.transforms)
+  const leafHandles: string[] = []
+  for (const instance of instances) {
+    if (instance.visible === false) continue
+    const solved = response.leaves?.[instance.handle]
+    if (!solved || solved.length === 0) {
+      leafHandles.push(instance.handle)
+      continue
+    }
+    for (const leaf of solved) {
+      if (leaf.visible === false) continue
+      leafHandles.push(leaf.path === undefined ? instance.handle : `${instance.handle}/${leaf.path}`)
+    }
+  }
+  const specs: { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] = []
+  flat.forEach((leaf, index) => {
+    const doc = parts.get(leaf.doc_id)
+    // An unresolved or empty sub-assembly falls back to its own assembly doc_id
+    // here; it has no leaf geometry to place, and its error row carries why.
+    if (doc !== undefined && isAssemblyDoc(doc)) return
+    if (doc === undefined) throw new Error(`part "${leaf.doc_id}" is not bound`)
+    specs.push({
+      handle: leafHandles[index] ?? `${leaf.doc_id}_${index}`,
+      spec: partSolvePayload(doc, leaf.doc_id),
+      transform: leaf.transform,
     })
+  })
+  return specs
 }
 
-function docHashesOf(parts: ReadonlyMap<string, PartDoc>): Map<string, string> {
-  return new Map([...parts].map(([docId, partDoc]) => [docId, docHashOf(partDoc)]))
+function docHashesOf(binding: ReadonlyMap<string, BoundDoc> | Record<string, BoundDoc>): Map<string, string> {
+  const entries = typeof (binding as ReadonlyMap<string, BoundDoc>).get === 'function'
+    ? [...(binding as ReadonlyMap<string, BoundDoc>).entries()]
+    : Object.entries(binding as Record<string, BoundDoc>)
+  const record = Object.fromEntries(entries)
+  return new Map(entries.map(([docId, doc]) => [
+    docId,
+    isAssemblyDoc(doc) ? assemblyHandleOf(doc, record) : docHashOf(doc),
+  ]))
 }
 
 export interface HeadlessAssemblyRunOptions {
   doc: AssemblyDoc
-  parts: ReadonlyMap<string, PartDoc>
+  parts: ReadonlyMap<string, BoundDoc>
   steps: readonly AssemblyScriptStep[]
   files?: ReadonlyMap<string, Uint8Array>
   // Solve the starting document in a throwaway session so the reply can list
@@ -771,7 +803,7 @@ export interface HeadlessAssemblyRunResult extends AssemblyState {
   doc: AssemblyDoc
   // The binding after the run. A STEP import grows it, so the reply's composite
   // handle and the part problem hashes must read this, not the input map.
-  binding: Record<string, PartDoc>
+  binding: Record<string, BoundDoc>
   session: ReturnType<typeof createHeadlessAssembly>
 }
 
@@ -794,7 +826,8 @@ export async function runAssemblyHeadless(opts: HeadlessAssemblyRunOptions): Pro
         ...(opts.files && { files: opts.files }),
         ...(opts.bundleSource && { bundleSource: opts.bundleSource }),
       })
-      baselineInstances = instancePoses(opts.doc, (await start.solve()).transforms)
+      const response = await start.solve()
+      baselineInstances = instancePoses(opts.doc, response.transforms, { binding: opts.parts, leaves: response.leaves })
     } catch {
       baselineInstances = null
     } finally {
@@ -813,7 +846,7 @@ export async function runAssemblyHeadless(opts: HeadlessAssemblyRunOptions): Pro
   const response = session.lastSolve()
   if (response === null) throw new Error('the assembly run did not solve')
   const binding = session.boundParts()
-  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(new Map(Object.entries(binding))))
+  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(binding), binding)
   return {
     ok: outcome.ok && !solveFailed(response.status),
     outcome,
@@ -837,14 +870,27 @@ export interface HeadlessAssemblyMeasure {
  */
 export async function measureAssemblyHeadless(
   doc: AssemblyDoc,
-  parts: ReadonlyMap<string, PartDoc>,
+  parts: ReadonlyMap<string, BoundDoc>,
   opts: { files?: ReadonlyMap<string, Uint8Array> } = {},
 ): Promise<HeadlessAssemblyMeasure | null> {
   const session = createHeadlessAssembly({ doc, parts, ...(opts.files && { files: opts.files }) })
   const response = await session.solve()
-  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts))
+  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts), parts)
   session.dispose()
-  const measures = await measureAssemblyLocally(assemblySpecs(doc, parts, response.transforms), opts.files)
+  const specs = assemblyLeafSpecs(doc, parts, response)
+  if (specs.length === 0 && partInstances(doc).length > 0) {
+    // Every instance was an unresolved or empty sub-assembly: there is no leaf
+    // geometry to place, but the reply still carries the state that says why.
+    return {
+      ok: !solveFailed(response.status),
+      measures: {
+        bodies: 0, volume: 0, area: 0, centroid: null, bbox: null,
+        faces: 0, edges: 0, vertices: 0, perBody: [],
+      },
+      state,
+    }
+  }
+  const measures = await measureAssemblyLocally(specs, opts.files)
   if (measures === null) return null
   return {
     ok: !solveFailed(response.status),
@@ -871,7 +917,7 @@ export interface AssemblyFlatMeasure {
  */
 export async function measureAssemblyFlatHeadless(
   doc: AssemblyDoc,
-  parts: ReadonlyMap<string, PartDoc>,
+  parts: ReadonlyMap<string, BoundDoc>,
   request: { instance: string; face?: string; k?: number; thickness?: number; outline?: boolean },
   opts: { files?: ReadonlyMap<string, Uint8Array> } = {},
 ): Promise<AssemblyFlatMeasure | null> {
@@ -884,8 +930,12 @@ export async function measureAssemblyFlatHeadless(
         .flatMap(feature => (feature.kind === 'part_instance' && feature.instance ? [feature.instance.handle] : []))
         .join(', ') || 'none'}`)
   }
-  const partDoc = parts.get(instance.doc_id)
-  if (partDoc === undefined) throw new Error(`instance "${request.instance}" names no bound part document`)
+  const boundDoc = parts.get(instance.doc_id)
+  if (boundDoc === undefined) throw new Error(`instance "${request.instance}" names no bound part document`)
+  if (isAssemblyDoc(boundDoc)) {
+    throw new Error('flat applies to a part instance; name a part instance')
+  }
+  const partDoc = boundDoc
   const start = (partDoc.features ?? []).find(feature => feature.kind === 'sheet_metal_start')
   const sheetFace = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
   const face = request.face ?? (sheetFace !== '' ? sheetFace : undefined)
@@ -924,7 +974,7 @@ export async function measureAssemblyFlatHeadless(
  */
 export async function measureAssemblyBetweenHeadless(
   doc: AssemblyDoc,
-  parts: ReadonlyMap<string, PartDoc>,
+  parts: ReadonlyMap<string, BoundDoc>,
   between: readonly string[],
   opts: { files?: ReadonlyMap<string, Uint8Array> } = {},
 ): Promise<LocalPickMeasure | null> {
@@ -965,7 +1015,7 @@ export async function measureAssemblyBetweenHeadless(
   if (plan === null) throw new Error('measure: unresolved leaf pick')
   const leafSpecs = plan.parts.map((leaf) => {
     const partDoc = parts.get(leaf.doc_id)
-    if (!partDoc) throw new Error(`cannot read ${leaf.doc_id}`)
+    if (!partDoc || isAssemblyDoc(partDoc)) throw new Error(`cannot read ${leaf.doc_id}`)
     return {
       handle: leaf.handle,
       spec: partSolvePayload(partDoc, leaf.doc_id),
@@ -1002,7 +1052,7 @@ export interface HeadlessAssemblyCompare {
  *  row is data; only an unavailable or unsolved kernel is `ok: false`. */
 export async function compareAssemblyHeadless(
   doc: AssemblyDoc,
-  parts: ReadonlyMap<string, PartDoc>,
+  parts: ReadonlyMap<string, BoundDoc>,
   reference: TranslationReference,
   opts: { files?: ReadonlyMap<string, Uint8Array> } = {},
 ): Promise<HeadlessAssemblyCompare> {
@@ -1051,15 +1101,18 @@ export interface HeadlessAssemblyExport extends AssemblyState {
  */
 export async function exportAssemblyHeadless(
   doc: AssemblyDoc,
-  parts: ReadonlyMap<string, PartDoc>,
+  parts: ReadonlyMap<string, BoundDoc>,
   opts: HeadlessAssemblyExportOptions,
 ): Promise<HeadlessAssemblyExport | null> {
   const session = createHeadlessAssembly({ doc, parts, ...(opts.files && { files: opts.files }) })
   const response = await session.solve()
-  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts))
+  const state = assemblyState(doc, response, session.partOutcomes(), docHashesOf(parts), parts)
   session.dispose()
   const { files, ...exportOpts } = opts
-  const bytes = await exportAssemblyLocally(assemblySpecs(doc, parts, response.transforms), exportOpts, files)
+  const specs = assemblyLeafSpecs(doc, parts, response)
+  const bytes = specs.length === 0 && partInstances(doc).length > 0
+    ? null
+    : await exportAssemblyLocally(specs, exportOpts, files)
   return {
     bytes,
     // A part's underconstrained sketch or ignored through_all distance is a
