@@ -699,7 +699,8 @@ k_factor?: NumberOrExpr, default_radius?: NumberOrExpr, rips?: SheetMetalRipDef,
 
 export type SheetEdgeFlangeFeatureDef = {
 /**
- * Straight outline edges of panels, A or B skin.
+ * Straight outline edges of panels (A or B skin), or straight sketch lines
+ * lying on them.
  */
 edges: Array<Ref>, length: NumberOrExpr, length_ref?: SheetLengthRef,
 /**

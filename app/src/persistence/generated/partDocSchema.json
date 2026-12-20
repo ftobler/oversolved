@@ -2684,7 +2684,7 @@
       "type": "object",
       "properties": {
         "edges": {
-          "description": "Straight outline edges of panels, A or B skin.",
+          "description": "Straight outline edges of panels (A or B skin), or straight sketch lines\nlying on them.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Ref"

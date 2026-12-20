@@ -297,6 +297,21 @@ describe('queryLabel', () => {
       expect(queryLabel('entity:sk1', features)).toBe('entity:sk1')
       expect(queryLabel('entity:sk1:', features)).toBe('entity:sk1:')
     })
+
+    it('names an absolute sketch entity ref by its entity and sketch', () => {
+      const withEntities: PartFeature[] = [
+        { id: 'sk1', kind: 'sketch', entities: [] },
+        {
+          id: 'sk2', kind: 'sketch',
+          entities: [
+            { id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' },
+            { id: 'l3', kind: 'line' }, { id: 'a1', kind: 'arc' },
+          ],
+        },
+      ]
+      expect(queryLabel('@sk2/l3', withEntities)).toBe('line 3 of sketch 2')
+      expect(queryLabel('@sk2/a1', withEntities)).toBe('arc 1 of sketch 2')
+    })
   })
 
   describe('edge cases', () => {

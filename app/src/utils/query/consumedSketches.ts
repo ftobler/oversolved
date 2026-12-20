@@ -98,6 +98,11 @@ function collectConsumed(
     case 'wrap':
       queries = refList(feature.wrap?.sketch)
       break
+    case 'sheet_edge_flange':
+      // A sketch line on a sheet outline edge is a consumed input like an
+      // extrude profile: it hides once the flange exists.
+      queries = refList(feature.sheet_edge_flange?.edges)
+      break
   }
   for (const q of queries) {
     for (const id of sketchIdsInQuery(q, byId, known)) out.add(id)

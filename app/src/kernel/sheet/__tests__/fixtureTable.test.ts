@@ -39,6 +39,8 @@ const PLAN_ROWS = [
   'sphereCorners',
   'boxWithGaps',
   'panelThickness203',
+  'bentThickness203',
+  'twoTabs',
   'partialFlange',
 ]
 
@@ -65,6 +67,8 @@ const READY = [
   'closedBox',
   'boxWithGaps',
   'panelThickness203',
+  'bentThickness203',
+  'twoTabs',
   'partialFlange',
 ]
 

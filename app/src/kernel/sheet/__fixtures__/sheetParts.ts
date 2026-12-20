@@ -11,9 +11,8 @@
 
 import type { DisposeScope } from '../../occ/disposeScope'
 import type { OccModule, OccShape } from '../../occ/occTypes'
-import { makeBoxAt, makeCone, makeCylinder, makeFaceFromWire, makeLineEdge, makePrism, makeWire } from '../../occ/primitives'
+import { makeArcEdge, makeBoxAt, makeCone, makeCylinder, makeFaceFromWire, makeLineEdge, makePrism, makeWire } from '../../occ/primitives'
 import type { NoteCode, RefusalCode } from '../sheetTypes'
-
 import type { Piece } from './profiles'
 
 function roundedRing(side: number, rc: number): Piece[] {
@@ -115,6 +114,26 @@ function strip(
 ): OccShape {
   const face = stripProfile(oc, scope, filletPath(vertices, radii), t)
   return extrude(oc, scope, face, width)
+}
+
+/** One partial flange tab over `[x0, x0 + width]` on the y = 0 edge of a
+ *  40 x 20 x 2 plate, bent up 90 degrees with inner radius 2 and 26 mm flat. */
+function partialFlangeTab(oc: OccModule, scope: DisposeScope, x0: number, width: number): OccShape {
+  const flat = 26
+  const at = (y: number, z: number): [number, number, number] => [x0, y, z]
+  const arc = (radius: number, a0: number, a1: number) =>
+    makeArcEdge(oc, scope, [x0, 0, 4], [1, 0, 0], [0, 1, 0], radius, a0, a1)
+  const edges = [
+    makeLineEdge(oc, scope, at(0, 0), at(0, 2)),
+    arc(2, Math.PI, (3 * Math.PI) / 2),
+    makeLineEdge(oc, scope, at(-2, 4), at(-2, 4 + flat)),
+    makeLineEdge(oc, scope, at(-2, 4 + flat), at(-4, 4 + flat)),
+    makeLineEdge(oc, scope, at(-4, 4 + flat), at(-4, 4)),
+    arc(4, Math.PI, (3 * Math.PI) / 2),
+  ]
+  const wire = makeWire(oc, scope, edges, { requireClosed: true })
+  const face = makeFaceFromWire(oc, scope, wire)
+  return makePrism(oc, scope, face, [1, 0, 0], width)
 }
 
 export const SHEET_FIXTURES: SheetFixture[] = [
@@ -486,6 +505,47 @@ export const SHEET_FIXTURES: SheetFixture[] = [
         [makeBoxAt(oc, scope, [50, 0, 0], 50, 60, 2.03)],
       ),
     expected: { ok: false, code: 'thickness_mismatch' },
+  },
+  {
+    name: 'bentThickness203',
+    width: 60,
+    thickness: 2,
+    status: 'ready',
+    fixedAt: [25, 30, 2],
+    build: (oc, scope) =>
+      fuse(
+        oc,
+        scope,
+        makeBoxAt(oc, scope, [0, 0, 0], 50, 60, 2),
+        [
+          makeBoxAt(oc, scope, [50, 0, 0], 2, 30, 20),
+          makeBoxAt(oc, scope, [50, 30, 0], 2.03, 30, 20),
+        ],
+      ),
+    expected: { ok: false, code: 'thickness_mismatch' },
+  },
+  {
+    name: 'twoTabs',
+    width: 10,
+    thickness: 2,
+    status: 'ready',
+    fixedAt: [20, 10, 2],
+    build: (oc, scope) =>
+      fuse(
+        oc,
+        scope,
+        makeBoxAt(oc, scope, [0, 0, 0], 40, 20, 2),
+        [partialFlangeTab(oc, scope, 0, 10), partialFlangeTab(oc, scope, 20, 10)],
+      ),
+    expected: {
+      ok: true,
+      panels: 3,
+      bends: 2,
+      angles: [90, 90],
+      radii: [2, 2],
+      directions: ['up', 'up'],
+      area: 40 * 20 + 2 * 10 * ((Math.PI / 2) * (2 + 0.44 * 2) + 26),
+    },
   },
   {
     // A plate with a 20 mm wide flange tab along the middle of its 100 mm

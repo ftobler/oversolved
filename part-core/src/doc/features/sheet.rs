@@ -47,7 +47,8 @@ pub struct SheetMetalStartFeatureDef {
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SheetEdgeFlangeFeatureDef {
-    /// Straight outline edges of panels, A or B skin.
+    /// Straight outline edges of panels (A or B skin), or straight sketch lines
+    /// lying on them.
     pub edges: Vec<Ref>,
     pub length: NumberOrExpr,
     #[serde(default, skip_serializing_if = "Option::is_none")]

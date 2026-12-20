@@ -16,8 +16,8 @@ import type { FunctionNode, MathNode, SymbolNode } from 'mathjs'
 import type {
   BooleanFeatureDef, ChamferFeatureDef, CircularPatternDef, CurvePatternDef,
   ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
-  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetEdgeFlangeFeatureDef,
-  SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
+  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef,
+  SheetEdgeFlangeFeatureDef, SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
   TransformFeatureDef, MoveFaceFeatureDef,
 } from '@/types/cad'
 

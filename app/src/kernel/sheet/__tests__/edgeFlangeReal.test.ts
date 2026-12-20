@@ -22,7 +22,7 @@ import { mintFaceUuid, sheetFacePath } from '@/kernel/constructionName'
 import type { OccShape } from '@/kernel/occ/occTypes'
 import type { PartResult } from '@/types/cad'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
-import type { Vec2 } from '@/kernel/sheet/sheetTypes'
+import type { FlatLoop, Rigid3, Vec2, Vec3 } from '@/kernel/sheet/sheetTypes'
 import { applySeedPatch } from '@/kernel/sheet/sheetFeature'
 import type { SheetSeed } from '@/kernel/sheet/sheetTypes'
 import { lastStore, rectSketch, type Dict } from '@/kernel/sheet/__fixtures__/trackedParts'
@@ -39,8 +39,8 @@ if (oc && solveBytes) {
 const ready = oc !== null && solveBytes !== null
 
 /** A 46 x 40 x 2 plate: 46 plus R + t lands at the L fixture's 50. */
-function plateDoc(length = 46): Dict {
-  const sketch = rectSketch('sk1', length, 40)
+function plateDoc(length = 46, height = 40): Dict {
+  const sketch = rectSketch('sk1', length, height)
   return {
     features: [
       sketch,
@@ -231,6 +231,109 @@ function expectVolumeOracle(doc: Dict): void {
     }
   } finally {
     h.table.disposeAll()
+  }
+}
+
+function faceQueryAtZ(doc: Dict, side: 'max' | 'min'): string {
+  const h = new SharedHarness(oc!)
+  try {
+    const response = h.run(doc)
+    const parts = response.bodies as unknown as Record<string, PartResult>
+    const selection = selectByPredicate(
+      { kind: 'face', where: { extreme: { axis: [0, 0, 1], side } } },
+      parts,
+    )
+    if (selection.queries.length === 0) throw new Error('the plate has no face in z')
+    return selection.queries[0]
+  } finally {
+    h.table.disposeAll()
+  }
+}
+
+function edgeLineSketch(
+  id: string,
+  plane: string,
+  lines: { id: string; coords: [number, number, number, number] }[],
+  arcs: { id: string; coords: number[] }[] = [],
+): Dict {
+  return {
+    id,
+    kind: 'sketch',
+    label: 'Edge line',
+    plane,
+    entities: [
+      ...lines.map((line) => ({ id: line.id, kind: 'line' })),
+      ...arcs.map((arc) => ({ id: arc.id, kind: 'arc' })),
+    ],
+    initial: Object.fromEntries([
+      ...lines.map((line) => [line.id, line.coords]),
+      ...arcs.map((arc) => [arc.id, arc.coords]),
+    ]),
+    constraints: [],
+  }
+}
+
+function flatPoint(rigid: Rigid3, p: Vec3): [number, number] {
+  const r = rigid.rot
+  const t = rigid.trans
+  return [
+    r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + t[0],
+    r[3] * p[0] + r[4] * p[1] + r[5] * p[2] + t[1],
+  ]
+}
+
+function flatLoopPoints(loop: FlatLoop): [number, number][] {
+  const out: [number, number][] = []
+  for (const curve of loop) {
+    if (curve.kind === 'line') {
+      out.push(curve.a, curve.b)
+    } else if (curve.kind === 'arc') {
+      for (let i = 0; i <= 8; i++) {
+        const t = curve.start_angle + ((curve.end_angle - curve.start_angle) * i) / 8
+        out.push([curve.centre[0] + curve.radius * Math.cos(t), curve.centre[1] + curve.radius * Math.sin(t)])
+      }
+    } else {
+      for (const pole of curve.poles) out.push(pole)
+    }
+  }
+  return out
+}
+
+/** Every non-fixed panel's span along one flat-mapped outline edge, in the
+ *  stable start-to-end direction of the world edge endpoints. */
+function flangePanelSpans(sheet: TrackedSheetResult, edgeStart: Vec3, edgeEnd: Vec3): { start: number; end: number }[] {
+  const base = sheet.model.panels[sheet.model.fixed_panel]
+  const a = flatPoint(base.to_flat, edgeStart)
+  const b = flatPoint(base.to_flat, edgeEnd)
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const len = Math.hypot(dx, dy)
+  const ux = dx / len
+  const uy = dy / len
+  return sheet.model.panels
+    .filter((_, index) => index !== sheet.model.fixed_panel)
+    .map((panel) => {
+      const pts = panel.loops.flatMap(flatLoopPoints)
+      const ts = pts.map((p) => (p[0] - a[0]) * ux + (p[1] - a[1]) * uy)
+      return { start: Math.min(...ts), end: Math.max(...ts) }
+    })
+    .sort((left, right) => left.start - right.start)
+}
+
+function sketchFlangeFeatures(
+  base: Dict,
+  fixedFace: string,
+  sketch: Dict,
+  flangeId = 'fl1',
+  extra: Dict = {},
+): Dict {
+  return {
+    features: [
+      ...(base.features as Dict[]),
+      start(fixedFace, 'sm1', { default_radius: 2 }),
+      sketch,
+      flange(flangeId, [`@${sketch.id}/l1`], extra),
+    ],
   }
 }
 
@@ -963,6 +1066,40 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
+  it('builds a 25 mm flange starting 5 mm from the edge start from a sketch line on the A skin', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const sketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -10, 10, -10] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run(sketchFlangeFeatures(base, top, sketch, 'fl1', { length: 30 }))
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      expect(sheet.model.panels).toHaveLength(2)
+      expect(sheet.model.bends).toHaveLength(1)
+      const expectedId = mintFaceUuid(sheetFacePath('fl1', 'bend_inner', 'sk2/l1'))
+      expect(sheet.model.bends[0].id).toBe(expectedId)
+      expect(sheet.face_uuids).toContain(expectedId)
+      const faceIds = sheet.face_uuids.filter((uuid): uuid is string => uuid !== null)
+      expect(new Set(faceIds).size).toBe(faceIds.length)
+      expect(faceIds).toContain(mintFaceUuid(sheetFacePath('fl1', 'flange_side', 'sk2/l1|start')))
+      expect(faceIds).toContain(mintFaceUuid(sheetFacePath('fl1', 'flange_side', 'sk2/l1|end')))
+      const spans = flangePanelSpans(sheet, [0, 0, 2], [40, 0, 2])
+      expect(spans).toHaveLength(1)
+      expect(spans[0].start).toBeCloseTo(5, 6)
+      expect(spans[0].end).toBeCloseTo(30, 6)
+      expect(spans[0].end - spans[0].start).toBeCloseTo(25, 6)
+      const t = 2
+      const r = 2
+      const k = 0.44
+      const BA = (Math.PI / 2) * (r + k * t)
+      const flatLength = 30 - (r + t)
+      expect(sheet.flat.area).toBeCloseTo(40 * 20 + 25 * (BA + flatLength), 3)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
   it('reports the radius the flange actually built with', () => {
     // A Convert default radius is the deduction for an empty flange radius.
     {
@@ -1052,6 +1189,233 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       expect(b.flat.bbox[0][1]).toBeCloseTo(a.flat.bbox[0][1], 9)
       expect(b.flat.bbox[1][0]).toBeCloseTo(a.flat.bbox[1][0], 9)
       expect(b.flat.bbox[1][1]).toBeCloseTo(a.flat.bbox[1][1], 9)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('keeps a sketch-line flange names when the line moves and resizes', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const firstSketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -10, 10, -10] }])
+    const secondSketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-12, -10, 12, -10] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const first = h.run(sketchFlangeFeatures(base, top, firstSketch, 'fl1', { length: 30 }))
+      const firstSheet = sheetOf(first)
+      const second = h.run(sketchFlangeFeatures(base, top, secondSketch, 'fl1', { length: 30 }))
+      expect(row(h, second, 'fl1'), JSON.stringify(row(h, second, 'fl1'))).toMatchObject({ status: 'ok' })
+      const secondSheet = sheetOf(second)
+      expect(secondSheet.model.bends[0].id).toBe(firstSheet.model.bends[0].id)
+      expect([...secondSheet.face_uuids].sort()).toEqual([...firstSheet.face_uuids].sort())
+      const spans = flangePanelSpans(secondSheet, [0, 0, 2], [40, 0, 2])
+      expect(spans).toHaveLength(1)
+      expect(spans[0].start).toBeCloseTo(8, 6)
+      expect(spans[0].end).toBeCloseTo(32, 6)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('builds two flanges from two lines on one edge and refuses overlapping lines', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const two = edgeLineSketch('sk2', top, [
+      { id: 'l1', coords: [-20, -10, -10, -10] },
+      { id: 'l2', coords: [0, -10, 10, -10] },
+    ])
+    const h = new SharedHarness(oc!)
+    try {
+      const doc = sketchFlangeFeatures(base, top, two, 'fl1')
+      const features = (doc.features as Dict[]).map((entry) =>
+        entry.kind === 'sheet_edge_flange'
+          ? { ...entry, sheet_edge_flange: { ...(entry.sheet_edge_flange as Dict), edges: ['@sk2/l1', '@sk2/l2'] } }
+          : entry)
+      const response = h.run({ features })
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      expect(sheet.model.panels).toHaveLength(3)
+      expect(sheet.model.bends).toHaveLength(2)
+      const spans = flangePanelSpans(sheet, [0, 0, 2], [40, 0, 2])
+      expect(spans).toHaveLength(2)
+      expect(spans[0].start).toBeCloseTo(0, 6)
+      expect(spans[0].end).toBeCloseTo(10, 6)
+      expect(spans[1].start).toBeCloseTo(20, 6)
+      expect(spans[1].end).toBeCloseTo(30, 6)
+    } finally {
+      h.table.disposeAll()
+    }
+
+    const overlapping = edgeLineSketch('sk2', top, [
+      { id: 'l1', coords: [-20, -10, -10, -10] },
+      { id: 'l2', coords: [-15, -10, -5, -10] },
+    ])
+    const h2 = new SharedHarness(oc!)
+    try {
+      const doc = sketchFlangeFeatures(base, top, overlapping, 'fl1')
+      const features = (doc.features as Dict[]).map((entry) =>
+        entry.kind === 'sheet_edge_flange'
+          ? { ...entry, sheet_edge_flange: { ...(entry.sheet_edge_flange as Dict), edges: ['@sk2/l1', '@sk2/l2'] } }
+          : entry)
+      const response = h2.run({ features })
+      const result = row(h2, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('line 1 and line 2 overlap on the same edge')
+    } finally {
+      h2.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('refuses a line off the outline, a line past the edge end, and an arc by name', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const offOutline = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -5, 10, -5] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run(sketchFlangeFeatures(base, top, offOutline))
+      const result = row(h, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('the sketch line does not lie on an outline edge of the sheet')
+    } finally {
+      h.table.disposeAll()
+    }
+
+    const pastEnd = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [15, -10, 25, -10] }])
+    const h2 = new SharedHarness(oc!)
+    try {
+      const response = h2.run(sketchFlangeFeatures(base, top, pastEnd))
+      const result = row(h2, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('the sketch line runs 5 mm past the end of its edge')
+    } finally {
+      h2.table.disposeAll()
+    }
+
+    const arcSketch = edgeLineSketch('sk2', top, [], [{ id: 'l1', coords: [-10, -10, 5, 0, 90] }])
+    const h3 = new SharedHarness(oc!)
+    try {
+      const response = h3.run(sketchFlangeFeatures(base, top, arcSketch))
+      const result = row(h3, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('a flange runs along a straight line')
+    } finally {
+      h3.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('trims a sketch-line flange by its offsets from the line ends', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const sketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -10, 10, -10] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run(sketchFlangeFeatures(base, top, sketch, 'fl1', {
+        length: 30, start_offset: 2, end_offset: 3,
+      }))
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      const spans = flangePanelSpans(sheet, [0, 0, 2], [40, 0, 2])
+      expect(spans).toHaveLength(1)
+      expect(spans[0].start).toBeCloseTo(7, 6)
+      expect(spans[0].end).toBeCloseTo(27, 6)
+      const BA = (Math.PI / 2) * (2 + 0.44 * 2)
+      expect(sheet.flat.area).toBeCloseTo(40 * 20 + 20 * (BA + 26), 3)
+
+      const withExpr = h.run(sketchFlangeFeatures(base, top, sketch, 'fl1', {
+        length: 30, start_offset: '2+3', end_offset: '1+2',
+      }))
+      expect(row(h, withExpr, 'fl1'), JSON.stringify(row(h, withExpr, 'fl1'))).toMatchObject({ status: 'ok' })
+      const exprSheet = sheetOf(withExpr)
+      const exprSpans = flangePanelSpans(exprSheet, [0, 0, 2], [40, 0, 2])
+      expect(exprSpans).toHaveLength(1)
+      expect(exprSpans[0].start).toBeCloseTo(10, 6)
+      expect(exprSpans[0].end).toBeCloseTo(27, 6)
+      expect(exprSheet.flat.area).toBeCloseTo(40 * 20 + 17 * (BA + 26), 3)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('gives the same flange from a B-skin sketch line on the same side', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const bottom = faceQueryAtZ(base, 'min')
+    const aSketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -10, 10, -10] }])
+    const bSketch = edgeLineSketch('sk2', bottom, [{ id: 'l1', coords: [15, -10, -10, -10] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const aDoc = sketchFlangeFeatures(base, top, aSketch, 'fl1', { length: 30 })
+      const aResponse = h.run(aDoc)
+      expect(row(h, aResponse, 'fl1'), JSON.stringify(row(h, aResponse, 'fl1'))).toMatchObject({ status: 'ok' })
+      const aSheet = sheetOf(aResponse)
+      const bResponse = h.run(sketchFlangeFeatures(base, top, bSketch, 'fl1', { length: 30 }))
+      expect(row(h, bResponse, 'fl1'), JSON.stringify(row(h, bResponse, 'fl1'))).toMatchObject({ status: 'ok' })
+      const bSheet = sheetOf(bResponse)
+      expect(bSheet.model.panels).toHaveLength(2)
+      expect(bSheet.model.bends).toHaveLength(1)
+      expect(bSheet.model.bends[0].id).toBe(aSheet.model.bends[0].id)
+      expect([...bSheet.face_uuids].sort()).toEqual([...aSheet.face_uuids].sort())
+      expect(bSheet.flat.area).toBeCloseTo(aSheet.flat.area, 4)
+      const aSpans = flangePanelSpans(aSheet, [0, 0, 2], [40, 0, 2])
+      const bSpans = flangePanelSpans(bSheet, [0, 0, 2], [40, 0, 2])
+      expect(bSpans[0].start).toBeCloseTo(aSpans[0].start, 6)
+      expect(bSpans[0].end).toBeCloseTo(aSpans[0].end, 6)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('dedupes one sketch line picked by its stored and viewport spellings', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const sketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -10, 10, -10] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const doc = sketchFlangeFeatures(base, top, sketch)
+      const features = (doc.features as Dict[]).map((entry) =>
+        entry.kind === 'sheet_edge_flange'
+          ? { ...entry, sheet_edge_flange: { ...(entry.sheet_edge_flange as Dict), edges: ['@sk2/l1', 'entity:sk2:l1'] } }
+          : entry)
+      const response = h.run({ features })
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      expect(sheet.model.panels).toHaveLength(2)
+      expect(sheet.model.bends).toHaveLength(1)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('refuses a line spanning two collinear outline edges across a notch as running past them', () => {
+    const base = plateDoc(40, 20)
+    const slot = {
+      id: 'skcut', kind: 'sketch', label: 'Notch', plane: '@builtin_plane_front',
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [15, -10, 25, -10], r: [25, -10, 25, 6],
+        t: [25, 6, 15, 6], l: [15, 6, 15, -10],
+      },
+      constraints: [],
+    }
+    const notched: Dict = {
+      features: [
+        ...(base.features as Dict[]),
+        slot,
+        { id: 'cut1', kind: 'extrude', label: 'Notch cut', sketch: '$skcut', distance: 4, operation: 'cut' },
+      ],
+    }
+    const top = faceQueryAtZ(notched, 'max')
+    const sketch = edgeLineSketch('sk2', '@builtin_plane_front', [{ id: 'l1', coords: [10, 0, 30, 0] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run(sketchFlangeFeatures(notched, top, sketch))
+      const result = row(h, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('past the end of its edge')
+      expect(String(result.exception ?? '')).not.toContain('does not lie on an outline edge')
     } finally {
       h.table.disposeAll()
     }

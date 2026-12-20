@@ -225,6 +225,31 @@ fn the_refusals_name_the_right_code() {
     check_err("tubeRolled", RefusalCode::RolledSurface);
     check_err("coneRolled", RefusalCode::RolledSurface);
     check_err("wedge", RefusalCode::NotConstantThickness);
+    check_err("panelThickness203", RefusalCode::ThicknessMismatch);
+    check_err("bentThickness203", RefusalCode::ThicknessMismatch);
+}
+
+#[test]
+fn the_two_tabs_are_tracked_as_two_bends_with_two_flat_tabs() {
+    let area =
+        40.0 * 20.0 + 2.0 * 10.0 * ((std::f64::consts::FRAC_PI_2) * (2.0 + 0.44 * 2.0) + 26.0);
+    check_ok(
+        "twoTabs",
+        OkRow {
+            panels: 3,
+            bends: 2,
+            angles: vec![90.0, 90.0],
+            radii: vec![2.0, 2.0],
+            directions: vec![BendDirection::Up, BendDirection::Up],
+            area: Some(area),
+            bbox: None,
+        },
+    );
+    let f = load("twoTabs");
+    let (out, _) = sheet_core::recognize(&f.facts).expect("twoTabs recognizes");
+    // The flat outline is the plate plus two separate tabs, so it has more
+    // edges than the four plate sides.
+    assert!(out.flat.outer.len() > 4);
 }
 
 #[test]

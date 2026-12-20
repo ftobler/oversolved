@@ -445,8 +445,6 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
                 "start_angle",
             ],
         ),
-        "import_step" => ("", &["scale"]),
-        "boolean" => ("boolean", &["clearance"]),
         "sheet_metal_start" => (
             "sheet_metal_start",
             &["thickness", "k_factor", "default_radius", "rips.gap"],
@@ -455,6 +453,8 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
             "sheet_edge_flange",
             &["length", "angle", "radius", "start_offset", "end_offset"],
         ),
+        "import_step" => ("", &["scale"]),
+        "boolean" => ("boolean", &["clearance"]),
         _ => return None,
     })
 }
