@@ -155,7 +155,7 @@ describe('AssemblyViewport right-click menu', () => {
       position: [32, 32],
       subject: { kind: 'part', handle: 'p1' },
     })
-    expect(store.subject).toEqual({ kind: 'part', handle: 'p1' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p1', from: 'viewport' })
   })
 
   it('opens nothing for a right drag, which orbits the camera', () => {
@@ -172,7 +172,7 @@ describe('AssemblyViewport right-click menu', () => {
     rightClick(container.firstChild as Element)
     const store = useAssemblyStore.getState()
     expect(store.contextMenu).toEqual({ position: [32, 32], subject: { kind: 'viewport' } })
-    expect(store.subject).toEqual({ kind: 'part', handle: 'p1' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p1', from: 'tree' })
   })
 
   it('opens nothing when a gizmo handle is on top', () => {
@@ -203,7 +203,7 @@ describe('AssemblyViewport right-click menu', () => {
 
     const store = useAssemblyStore.getState()
     expect(store.contextMenu?.subject).toEqual({ kind: 'part', handle: 'p2' })
-    expect(store.subject).toEqual({ kind: 'part', handle: 'p2' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p2', from: 'tree' })
     expect(readRowSelection(store.rowSelection, 'part')).toEqual(new Set(['p1', 'p2']))
   })
 
@@ -217,7 +217,7 @@ describe('AssemblyViewport right-click menu', () => {
 
     const store = useAssemblyStore.getState()
     expect(store.contextMenu?.subject).toEqual({ kind: 'part', handle: 'p3' })
-    expect(store.subject).toEqual({ kind: 'part', handle: 'p3' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p3', from: 'viewport' })
     expect(readRowSelection(store.rowSelection, 'part')).toEqual(new Set(['p3']))
   })
 

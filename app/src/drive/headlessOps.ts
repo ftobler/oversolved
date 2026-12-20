@@ -36,6 +36,7 @@ import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
 import type { ScriptRunOutcome, ScriptStep } from '@/drive/scriptRunner'
 import { createHeadlessAssembly, type AssemblyScriptStep, type InjectedBundle } from '@/drive/headlessAssembly'
 import { assemblySelectionResolved } from '@/utils/assemblyMeasurements'
+import { planLeafPicks, type CompositeLeafIdentity } from '@/utils/assemblyLeafPicks'
 import { buildEntityMateRefs, buildEntityRevealRefs, toEntityFacts } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
 import { solvedAnchors } from '@/kernel/anchorPose'
@@ -946,10 +947,35 @@ export async function measureAssemblyBetweenHeadless(
     }
   }
   if (ask === null) throw new Error('measure: the pick or pick pair states no measurement')
+  const leafIdentities: Record<string, CompositeLeafIdentity> = {}
+  for (const [handle, meshes] of Object.entries(response.bodies)) {
+    meshes.forEach((mesh, index) => {
+      if (mesh.leafPath === undefined && mesh.leafBody === undefined) return
+      leafIdentities[`${handle}:body_${index}`] = {
+        ...(mesh.leafPath !== undefined && { leafPath: mesh.leafPath }),
+        ...(mesh.leafBody !== undefined && { leafBody: mesh.leafBody }),
+      }
+    })
+  }
+  const plan = planLeafPicks(ask.picks, {
+    transforms: response.transforms,
+    leaves: response.leaves ?? {},
+    identities: leafIdentities,
+  })
+  if (plan === null) throw new Error('measure: unresolved leaf pick')
+  const leafSpecs = plan.parts.map((leaf) => {
+    const partDoc = parts.get(leaf.doc_id)
+    if (!partDoc) throw new Error(`cannot read ${leaf.doc_id}`)
+    return {
+      handle: leaf.handle,
+      spec: partSolvePayload(partDoc, leaf.doc_id),
+      transform: leaf.transform,
+    }
+  })
   const measured = await measureAssemblyPicksLocally(
-    assemblySpecs(doc, parts, response.transforms),
+    leafSpecs,
     ask.op,
-    ask.picks,
+    plan.picks,
     opts.files,
   )
   if (!measured.ok) throw new Error(`measure: ${measured.error}`)

@@ -206,7 +206,7 @@ describe('assembly batch visibility menu', () => {
     clickRow(NAMES[0])
     clickRow(NAMES[2], true)
     // The clicked row is the primary subject; the range is the row layer.
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'c' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'c', from: 'tree' })
 
     act(() => { executeCommand('delete_selected') })
     await tick()

@@ -135,7 +135,7 @@ describe('assembly owned state reset on doc swap', () => {
       hoveredOrbKey: 'P|a1',
       entitySelection: new Set(['P|1|face|0']),
       hoveredEntity: 'P|1|face|0',
-      subject: { kind: 'part', handle: 'pA' },
+      subject: { kind: 'part', handle: 'pA', from: 'tree' },
       activeMateField: { featureId: 'm1', field: 'ref_a' },
       mateFieldDirty: true,
     })

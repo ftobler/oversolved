@@ -106,6 +106,24 @@ describe('HandleTable', () => {
     void hb
   })
 
+  it('retainOnly keeps the chosen handles fresh and finalizes the rest', () => {
+    const t = table()
+    const kept = new FakeShape('kept')
+    const dropped = new FakeShape('dropped')
+    const hk = t.register(kept, 'feat1')
+    t.retain(hk, 'feat2')
+    const hd = t.register(dropped, 'feat1')
+    t.retainOnly(new Set([hk]))
+    expect(t.liveCount()).toBe(1)
+    expect(t.has(hk)).toBe(true)
+    expect(t.has(hd)).toBe(false)
+    expect(dropped.deleted).toBe(1)
+    expect(kept.deleted).toBe(0)
+    // The kept handle is a fresh single claim: one release finalizes it.
+    t.release(hk)
+    expect(kept.deleted).toBe(1)
+  })
+
   it('a shape shared across owners survives until both evict', () => {
     const t = table()
     const s = new FakeShape('shared-by-lineage')

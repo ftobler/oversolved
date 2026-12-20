@@ -161,6 +161,10 @@ export interface PartMesh {
   // A rigid sub-assembly's leaf path inside the composite (`child` or
   // `child/grandchild`). Absent for an ordinary part bundle.
   leafPath?: string
+  // The composite body's body index in its own leaf part build, the index the
+  // worker's measure rebuild uses. Absent for a direct part (its bundle body
+  // order already is the part's own), and innermost for a nested composite.
+  leafBody?: number
   // The body's display colour (`#rrggbb`): its part document's part_style
   // colour, else the colour its STEP file gave it. Absent leaves the assembly
   // default; the selection colour always wins over it.

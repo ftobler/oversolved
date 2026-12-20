@@ -13,6 +13,7 @@ import {
   type AssemblyMeasureContext,
 } from '@/utils/assemblyMeasurements'
 import type { AssemblyEntityFacts } from '@/utils/assemblyBodies'
+import { toEntityFacts } from '@/utils/assemblyBodies'
 
 const TWO_PI = Math.PI * 2
 
@@ -139,6 +140,37 @@ describe('computeAssemblyMeasurements: singles', () => {
     expect(computeAssemblyHud(new Set([key('p1', 'edge', 0)]), spline).ask).toEqual({
       op: 'length',
       picks: [{ handle: 'p1', partIndex: 0, kind: 'edge', index: 0 }],
+    })
+  })
+
+  it('reads a composite face from body faces carried through toEntityFacts', () => {
+    const facts = toEntityFacts({
+      sub: [{
+        vertices: new Float32Array(),
+        indices: new Uint32Array(),
+        faceIdsPerTriangle: new Uint32Array(),
+        edges: [],
+        faces: [cylinderFace([0, 0, 0], [0, 0, 1], 4, 10)],
+        leafPath: 'pin',
+        leafBody: 0,
+      }],
+    })
+    const cylinder = ctxOf(facts)
+    expect(computeAssemblyMeasurements(new Set([key('sub', 'face', 0)]), cylinder))
+      .toEqual(['diameter 8.000 mm', 'length 10.000 mm'])
+
+    const flatFacts = toEntityFacts({
+      sub: [{
+        vertices: new Float32Array(),
+        indices: new Uint32Array(),
+        faceIdsPerTriangle: new Uint32Array(),
+        edges: [],
+        faces: [planeFace([0, 0, 0], [0, 0, 1])],
+      }],
+    })
+    expect(computeAssemblyHud(new Set([key('sub', 'face', 0)]), ctxOf(flatFacts)).ask).toEqual({
+      op: 'area',
+      picks: [{ handle: 'sub', partIndex: 0, kind: 'face', index: 0 }],
     })
   })
 
@@ -382,6 +414,96 @@ describe('computeAssemblyMeasurements: parity with the part adapter', () => {
     const partResult = measureOne(partPrimitive('?rim', { body_1: partEdge })!)
     if (partResult === null || isKernelAsk(partResult)) throw new Error('expected a readout')
     expect(computeAssemblyMeasurements(new Set([key('p1', 'edge', 0)]), assembly))
+      .toEqual(formatReadouts(partResult))
+  })
+
+  it('matches the part adapter class for class on ellipse, cone, torus and sphere faces', () => {
+    const ellipseEdge = {
+      kind: 'ellipse' as const, center: [1, 2, 3] as [number, number, number],
+      a: 4, b: 2, axis: [0, 0, 1] as [number, number, number],
+      x_axis: [1, 0, 0] as [number, number, number],
+      angle_start: 0, angle_end: TWO_PI,
+    }
+    const ellipsePart = partOf({ edges: [ellipseEdge], edge_queries: ['?ell'] })
+    const ellipseResult = measureOne(partPrimitive('?ell', { body_1: ellipsePart })!)
+    if (ellipseResult === null || isKernelAsk(ellipseResult)) throw new Error('expected a readout')
+    const ellipseAssembly = ctxForShape('sub', factsOf([{
+      id: 'e', kind: 'ellipse', point: [1, 2, 3], axis: [0, 0, 1], radius: 4,
+      endpoints: [[5, 2, 3], [5, 2, 3]], x_axis: [1, 0, 0], minor_radius: 2,
+      angle_start: 0, angle_end: TWO_PI,
+    }]))
+    expect(computeAssemblyMeasurements(new Set([key('sub', 'edge', 0)]), ellipseAssembly))
+      .toEqual(formatReadouts(ellipseResult))
+
+    const surfaces: Array<{
+      part: FaceData
+      fact: BundleFaceFact
+    }> = [
+      {
+        part: {
+          centroid: [0, 0, 0], normal: [1, 0, 0], surface_type: 'coneface',
+          surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 5, semi_angle: 0.5 },
+        },
+        fact: {
+          surface_type: 'coneface', centroid: [0, 0, 0], normal: [1, 0, 0],
+          frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 5, semi_angle: 0.5 },
+        },
+      },
+      {
+        part: {
+          centroid: [0, 0, 0], normal: [1, 0, 0], surface_type: 'torusface',
+          surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 10, minor_radius: 3 },
+        },
+        fact: {
+          surface_type: 'torusface', centroid: [0, 0, 0], normal: [1, 0, 0],
+          frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 10, minor_radius: 3 },
+        },
+      },
+      {
+        part: {
+          centroid: [0, 0, 0], normal: [1, 0, 0], surface_type: 'sphereface',
+          surface_frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 7 },
+        },
+        fact: {
+          surface_type: 'sphereface', centroid: [0, 0, 0], normal: [1, 0, 0],
+          frame: { origin: [0, 0, 0], axis: [0, 0, 1], radius: 7 },
+        },
+      },
+    ]
+    for (const { part: fd, fact } of surfaces) {
+      const part = partOf({
+        mesh: { vertices: [], faces: [], face_data: [fd], face_queries: ['?f'] },
+      })
+      const partResult = measureOne(partPrimitive('?f', { body_1: part })!)
+      if (partResult === null || isKernelAsk(partResult)) throw new Error('expected a readout')
+      const assembly = ctxForShape('sub', factsOf([], [fact]))
+      expect(computeAssemblyMeasurements(new Set([key('sub', 'face', 0)]), assembly))
+        .toEqual(formatReadouts(partResult))
+    }
+  })
+
+  it('matches the part adapter for a composite vertex paired with a face', () => {
+    const part = partOf({
+      vertices: [[1, 2, 7]],
+      vertex_queries: ['?v'],
+      mesh: {
+        vertices: [], faces: [],
+        face_data: [holeFaceData([0, 0, 0])],
+        face_queries: ['?face'],
+      },
+    })
+    const parts = { body_1: part }
+    // A cylinder face against the vertex uses the shared anchor/face path.
+    const partResult = measurePair(partPrimitive('?v', parts)!, partPrimitive('?face', parts)!)
+    if (partResult === null || isKernelAsk(partResult)) throw new Error('expected a readout')
+    const ctx: AssemblyMeasureContext = {
+      entityMateRefs: { [key('sub', 'vertex', 0)]: [{ part: 'sub', anchor: 'child/v0' }] },
+      anchors: { sub: { 'child/v0': { kind: 'point', point: [1, 2, 7], axis: [0, 0, 1] } } },
+      shapeFacts: {
+        [shapeKey('sub')]: factsOf([], [cylinderFace([0, 0, 0], [0, 0, 1], 4)]),
+      },
+    }
+    expect(computeAssemblyMeasurements(new Set([key('sub', 'vertex', 0), key('sub', 'face', 0)]), ctx))
       .toEqual(formatReadouts(partResult))
   })
 })

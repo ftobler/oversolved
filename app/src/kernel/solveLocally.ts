@@ -50,9 +50,13 @@ import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
 import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
 import { stableJson } from './builderHash'
+import { AssemblyMeasureBuildCache, liveMeasureSolids, type CachedAssemblyBuild } from './assemblyMeasureCache'
+import { refsInSpec } from '@/workspace/docRefs'
+import { docHashOf } from '@/drive/docHash'
+import { sha256HexBytes } from './sha256'
 import { measureSelectionResolved } from '@/utils/measure/measureSelection'
 import { OCC_CONFUSION } from './solverConstants'
-import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
+import { MEASURE_STALE, MEASURE_UNRESOLVED, type MeasureOp, type MeasurePickRef, type MeasureAssemblyElementPick, type MeasureAssemblyPick, type MeasureAssemblyPart } from './worker/solverProtocol'
 import { MM_PER_LENGTH_UNIT, lengthUnitOf, partToAssemblyScale } from '@/utils/lengthUnit'
 import type { OccHandle } from './occ/handleTable'
 import type { OccModule, OccShape, OccTrsf } from './occ/occTypes'
@@ -74,6 +78,11 @@ let lastDocId: string | null = null
 // The flat view's lazy meshes (spine, K7): never a build product, so they live
 // beside the build state and die with the build that supersedes them.
 const flatMeshCache = new FlatMeshCache()
+// Assembly kernel measurements reuse built part solids across requests. This
+// cache has its own long-lived handle tables, so it survives the open editor's
+// cross-solve cache resets and drops on a trap.
+const assemblyMeasureCache = new AssemblyMeasureBuildCache()
+let assemblyMeasureBuildCount = 0
 
 // ─── solve generation ───
 // The token a measurement request names, so the worker can refuse a request
@@ -190,6 +199,8 @@ function recoverLocalKernel(): boolean {
   lastBuildState = null
   lastDocId = null
   lastPickPartStore = null
+  // The measurement builds point into the dead module too.
+  assemblyMeasureCache.clear(false)
   // The trapped heap is gone, so nothing a measurement named survives.
   bumpGeneration()
   if (occLoaderReset) occLoaderReset()
@@ -241,10 +252,31 @@ export function setSolveLocalsForTest(
   loader: (() => Promise<OccModule | null>) | null,
   reset: (() => void) | null = null,
 ): void {
+  assemblyMeasureCache.clear()
   setOccLoader(loader, reset)
   resetLocalSolveCache()
   solveInFlight = false
   sketchReloadRequired = false
+}
+
+/** @internal test-only: drop the assembly measure build cache and its handles. */
+export function clearAssemblyMeasureCacheForTest(): void {
+  assemblyMeasureCache.clear()
+}
+
+/** @internal test-only: how many assembly measure part builds have run. */
+export function assemblyMeasureBuildCountForTest(): number {
+  return assemblyMeasureBuildCount
+}
+
+/** @internal test-only: reset the assembly measure build counter. */
+export function resetAssemblyMeasureBuildCountForTest(): void {
+  assemblyMeasureBuildCount = 0
+}
+
+/** @internal test-only: total live handles held by the assembly measure cache. */
+export function assemblyMeasureCacheLiveHandlesForTest(): number {
+  return assemblyMeasureCache.liveHandleCount()
 }
 
 /** @internal test-only: the persistent cross-solve HandleTable, so leak-gate
@@ -1918,15 +1950,32 @@ export async function measureAssemblyPicksLocally(
   if (!oc) return { ok: false, error: MEASURE_UNRESOLVED }
 
   const scope = new DisposeScope()
-  const table = new HandleTable()
   let faulted = false
   try {
-    const instances = buildPlacedAssemblyParts(oc, scope, table, parts, files)
+    const instances = buildPlacedAssemblyParts(oc, scope, parts, files)
     const shapes: OccShape[] = []
     for (const pick of picks) {
+      if (pick.kind === 'group') {
+        const members: OccShape[] = []
+        const seen = new Set<string>()
+        for (const handle of pick.handles) {
+          if (seen.has(handle)) continue
+          seen.add(handle)
+          const instance = instances.get(handle)
+          if (!instance) return { ok: false, error: MEASURE_UNRESOLVED }
+          const pickedParts = instancePickShapes(oc, scope, instance, { handle, kind: 'body' })
+          if (pickedParts === null || pickedParts.length === 0) return { ok: false, error: MEASURE_UNRESOLVED }
+          members.push(...pickedParts)
+        }
+        if (members.length === 0) return { ok: false, error: MEASURE_UNRESOLVED }
+        const shape = members.length === 1 ? members[0] : compoundOf(oc, scope, members)
+        if (!shape) return { ok: false, error: MEASURE_UNRESOLVED }
+        shapes.push(shape)
+        continue
+      }
       const instance = instances.get(pick.handle)
       if (!instance) return { ok: false, error: MEASURE_UNRESOLVED }
-      const picked = instancePickShapes(oc, scope, table, instance, pick)
+      const picked = instancePickShapes(oc, scope, instance, pick)
       if (picked === null || picked.length === 0) return { ok: false, error: MEASURE_UNRESOLVED }
       // A whole instance with several bodies is one compound, so a volume or a
       // clearance answers for the instance, not for whichever body came first.
@@ -1938,60 +1987,123 @@ export async function measureAssemblyPicksLocally(
   } catch (e) {
     if (isKernelTrap(e)) {
       faulted = true
+      // The module is gone; drop the cache without disposing dead handles.
+      assemblyMeasureCache.clear(false)
       recoverTrap(e)
     }
     return { ok: false, error: MEASURE_UNRESOLVED }
   } finally {
     if (!faulted) cleanupKernel(() => {
       scope.dispose()
-      table.disposeAll()
+      assemblyMeasureCache.trim()
     })
   }
 }
 
-/** One built shape of an instance: its id and the local solid the pick resolves in. */
-interface PlacedSolid {
-  bodyId: string
-  solid: PartSolid
-}
-
 /** One instance's solids in solve order, plus the placement that puts them in assembly space. */
 interface PlacedInstance {
-  solids: PlacedSolid[]
+  solids: CachedAssemblyBuild['solids']
+  // The long-lived table owning the cached part's solid handles. Placement and
+  // pick sub-shapes go in the per-call scope instead.
+  table: HandleTable
   placement: OccTrsf
 }
 
+/** A byte digest cached per file buffer, so a repeat ask hashes no STEP bytes twice. */
+const fileDigestCache = new WeakMap<Uint8Array, string>()
+
+function fileDigest(bytes: Uint8Array): string {
+  let digest = fileDigestCache.get(bytes)
+  if (digest === undefined) {
+    digest = sha256HexBytes(bytes)
+    fileDigestCache.set(bytes, digest)
+  }
+  return digest
+}
+
+/** Content key: the part spec's canonical hash plus the file bytes it references. */
+function measureBuildKey(
+  spec: Record<string, unknown>,
+  files?: ReadonlyMap<string, Uint8Array>,
+): string {
+  const refs = refsInSpec(spec).files
+  const filesKey = refs.map((id) => {
+    const bytes = files?.get(id)
+    return bytes === undefined ? `${id}:missing` : `${id}:${fileDigest(bytes)}`
+  }).join(',')
+  return `${docHashOf(spec)}|${filesKey}`
+}
+
+/** Build one part into a fresh long-lived table, disposing its build scope. */
+function buildMeasuredPart(
+  oc: OccModule,
+  spec: Record<string, unknown>,
+  files?: ReadonlyMap<string, Uint8Array>,
+): CachedAssemblyBuild {
+  assemblyMeasureBuildCount++
+  const table = new HandleTable()
+  const buildScope = new DisposeScope()
+  let faulted = false
+  try {
+    let built: CachedAssemblyBuild
+    try {
+      const response = build(spec, { prevState: null }, buildDeps(oc, buildScope, table, files))
+      const store = finalPartStoreOf(response._build_state) ?? {}
+      const solids = liveMeasureSolids(store)
+      const kept = new Set<OccHandle>()
+      for (const { solid } of solids) {
+        if (solid.shape != null) kept.add(solid.shape)
+      }
+      // The build's checkpoints hold intermediate generations in this table;
+      // keep only the final solids the cache will measure.
+      table.retainOnly(kept)
+      built = { table, solids }
+    } catch (e) {
+      if (isKernelTrap(e)) {
+        faulted = true
+        throw e
+      }
+      cleanupKernel(() => table.disposeAll())
+      throw e
+    }
+    return built
+  } finally {
+    if (!faulted) cleanupKernel(() => buildScope.dispose())
+  }
+}
+
 /**
- * Build every distinct part doc once (deduped on `spec.id`, the same key the
- * export path uses) and give every instance its own placement transform. The
- * list keeps the build's own order, including an entry with no shape, because
- * `partIndex` in an assembly entity key is a position in that order.
+ * Borrow or build every distinct part spec once and give every instance its own
+ * placement transform. The cache key is the spec's content hash plus its
+ * referenced file bytes, so an unchanged part answers from the long-lived table
+ * and an edit rebuilds it. An entry with no shape is skipped by `liveMeasureSolids`,
+ * matching the rendered bodies order `partIndex` names.
  */
 function buildPlacedAssemblyParts(
   oc: OccModule,
   scope: DisposeScope,
-  table: HandleTable,
   parts: readonly MeasureAssemblyPart[],
   files?: ReadonlyMap<string, Uint8Array>,
 ): Map<string, PlacedInstance> {
-  const built = new Map<string, PlacedSolid[]>()
   const instances = new Map<string, PlacedInstance>()
-  for (const part of parts) {
-    const key = typeof part.spec.id === 'string' ? part.spec.id : null
-    let solids = key === null ? undefined : built.get(key)
-    if (!solids) {
-      const response = build(part.spec, { prevState: null }, buildDeps(oc, scope, table, files))
-      const store = finalPartStoreOf(response._build_state) ?? {}
-      solids = Object.entries(store).map(([bodyId, solid]) => ({ bodyId, solid }))
-      if (key !== null) built.set(key, solids)
-    }
+  const keys = parts.map(part => measureBuildKey(part.spec, files))
+  // Pin every key this request names: eviction may not dispose a table another
+  // pick in the same request still resolves against. `trim` after the request.
+  const pinned = new Set(keys)
+  parts.forEach((part, index) => {
+    const key = keys[index]
+    const entry = assemblyMeasureCache.getOrBuild(
+      key,
+      () => buildMeasuredPart(oc, part.spec, files),
+      pinned,
+    )
     // The assembly frame is millimetres: an inch part is scaled before the rigid
     // placement, the same order `placeAssemblyParts` uses.
     const placement = makeRigidTrsf(oc, scope, part.transform)
     const unitScale = partToAssemblyScale(part.spec)
     if (unitScale !== 1) placement.Multiply(makeScaleTrsf(oc, scope, [0, 0, 0], unitScale))
-    instances.set(part.handle, { solids, placement })
-  }
+    instances.set(part.handle, { solids: entry.solids, table: entry.table, placement })
+  })
   return instances
 }
 
@@ -2003,9 +2115,8 @@ function buildPlacedAssemblyParts(
 function instancePickShapes(
   oc: OccModule,
   scope: DisposeScope,
-  table: HandleTable,
   instance: PlacedInstance,
-  pick: MeasureAssemblyPick,
+  pick: MeasureAssemblyElementPick,
 ): OccShape[] | null {
   const placed = (shape: OccShape): OccShape =>
     scope.track(transformCopy(oc, scope, shape, instance.placement))
@@ -2014,8 +2125,8 @@ function instancePickShapes(
     const shapes: OccShape[] = []
     for (const entry of instance.solids) {
       if (entry.solid.shape == null) continue
-      const shape = resolveMeasurePick(oc, scope, table, { [entry.bodyId]: entry.solid }, {
-        bodyId: entry.bodyId,
+      const shape = resolveMeasurePick(oc, scope, instance.table, { [entry.partId]: entry.solid }, {
+        bodyId: entry.partId,
         kind: 'body',
       })
       if (shape) shapes.push(placed(shape))
@@ -2025,8 +2136,8 @@ function instancePickShapes(
 
   const entry = pick.partIndex === undefined ? undefined : instance.solids[pick.partIndex]
   if (!entry || entry.solid.shape == null || pick.index === undefined) return null
-  const shape = resolveMeasurePick(oc, scope, table, { [entry.bodyId]: entry.solid }, {
-    bodyId: entry.bodyId,
+  const shape = resolveMeasurePick(oc, scope, instance.table, { [entry.partId]: entry.solid }, {
+    bodyId: entry.partId,
     kind: pick.kind,
     index: pick.index,
   })
