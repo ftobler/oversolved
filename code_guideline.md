@@ -11,7 +11,7 @@ Comprehensive coding standards for the Oversolved CAD system.
 - Tests live in `__tests__/` adjacent to module under test
 - Pure logic must have unit tests
 - No mocked store methods where Zustand works directly
-- App changes must pass `just app`
+- App changes must pass `just app` (which includes `just python`)
 - Python tooling changes must pass `just python`
 
 ## 2. Code Style

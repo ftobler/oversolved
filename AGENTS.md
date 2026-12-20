@@ -35,8 +35,9 @@ just pytest    # the tooling and docs/config tests
 ## App Commands
 from the justfile: `just app`
 
-`just app` chains six recipes: `icons-check` (fail on a stale SVG
-against `oversolved/icons.py`), `app-lint` (`npm run lint` plus `lint.py
+`just app` chains seven recipes: `icons-check` (fail on a stale SVG
+against `oversolved/icons.py`), `python` (the whole Python gate, because its
+docs/config tests break on changes that touch no `.py` file), `app-lint` (`npm run lint` plus `lint.py
 src scripts`), `typecheck` (`npx tsc -b`), `vitest` (`npx vitest run`),
 `licenses` (verify the checked-in notice bundles are current), and `build`
 (`npm run build`). Run from the project root; the aggregate tees to

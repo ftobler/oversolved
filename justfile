@@ -3,8 +3,8 @@
 # `just` command runner. Targets can be run with `just <target>`.
 #
 #   everyday   dev, build, serve
-#   gates      check (python + rust + app), python (mypy, ruff, lint-py,
-#              pytest), app (icons-check, app-lint, typecheck, vitest,
+#   gates      check (rust + app), python (mypy, ruff, lint-py, pytest),
+#              app (icons-check, python, app-lint, typecheck, vitest,
 #              licenses, build), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
@@ -84,7 +84,7 @@ serve:
 check:
     mkdir -p tmp
     . {{load_gate}} && load_check || exit 1
-    { just python && just rust && just app; } 2>&1 | tee tmp/just_check.log
+    { just rust && just app; } 2>&1 | tee tmp/just_check.log
 
 # Every Python gate. No Python runs at app runtime any more, so this covers only
 # the repo's own tooling: the icon generator under oversolved/ and the tests
@@ -130,11 +130,15 @@ pytest:
     mkdir -p tmp
     .venv/bin/python -m pytest tests/ 2>&1 | tee tmp/pytest.log
 
-# Every app gate (icons check + lint + typecheck + tests + licenses + build).
+# The Python gate rides along: its tests pin docs/config invariants that an app
+# change can break without touching a .py file, and run alone it was skipped
+# until CI caught it.
+
+# Every app gate (icons check + python + lint + typecheck + tests + licenses + build).
 app:
     mkdir -p tmp
     . {{load_gate}} && load_check || exit 1
-    { just icons-check && just app-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_app.log
+    { just icons-check && just python && just app-lint && just typecheck && just vitest && just licenses && just build; } 2>&1 | tee tmp/just_app.log
 
 # Regenerating the notices is a separate, deliberate act
 # (npm run licenses:generate).
