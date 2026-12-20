@@ -52,8 +52,10 @@ export interface DrawingEditPanelProps {
   onRepickNote: (noteId: string) => void
   // Re-pick a centre mark's target through the same reattach flow.
   onRepickCentreMark: (markId: string) => void
-  // A freshly placed note opens with its text selected for typing.
-  selectText?: boolean
+  // The field to focus and select: a note's 'text' (a freshly placed or
+  // double-clicked note), or a title-block field named by a double-clicked
+  // title cell. `seq` changes on every request, so a repeat still refocuses.
+  focus?: { field: string; seq: number } | null
 }
 
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
@@ -171,11 +173,31 @@ function SwitchRow({ label, checked, onChange }: {
   )
 }
 
-function TextField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+// Focuses and selects the field for each new focus request. The key is the
+// request's sequence number, so asking again for the field that already had
+// the focus (a second double-click on the same title cell) still refocuses it.
+function useFocusRequest<T extends HTMLInputElement | HTMLTextAreaElement>(focusKey: number | null) {
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    if (focusKey === null || !ref.current) return
+    ref.current.focus()
+    ref.current.select()
+  }, [focusKey])
+  return ref
+}
+
+function TextField({ label, value, onChange, focusKey = null }: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  focusKey?: number | null
+}) {
+  const ref = useFocusRequest<HTMLInputElement>(focusKey)
   return (
     <label className="feature-field-row">
       <span className="feature-field-label">{label}</span>
       <input
+        ref={ref}
         type="text"
         className="feature-field-input"
         value={value}
@@ -185,17 +207,12 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
   )
 }
 
-function NoteTextarea({ value, onChange, selectOnOpen }: {
+function NoteTextarea({ value, onChange, focusKey }: {
   value: string
   onChange: (value: string) => void
-  selectOnOpen: boolean
+  focusKey: number | null
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    if (!selectOnOpen || !ref.current) return
-    ref.current.focus()
-    ref.current.select()
-  }, [selectOnOpen])
+  const ref = useFocusRequest<HTMLTextAreaElement>(focusKey)
   return (
     <textarea
       ref={ref}
@@ -286,7 +303,7 @@ export function DrawingEditPanel({
   onRepick,
   onRepickNote,
   onRepickCentreMark,
-  selectText,
+  focus,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -383,6 +400,7 @@ export function DrawingEditPanel({
             key={field}
             label={field.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
             value={sheet.title_block[field] ?? ''}
+            focusKey={focus?.field === field ? focus.seq : null}
             onChange={value => execute({ type: 'set_title_block_field', target, field, value })}
           />
         ))}
@@ -687,7 +705,7 @@ export function DrawingEditPanel({
         <span className="feature-field-label">Text</span>
         <NoteTextarea
           value={note.text}
-          selectOnOpen={selectText === true}
+          focusKey={focus?.field === 'text' ? focus.seq : null}
           onChange={value => execute({ type: 'set_note_field', target, field: 'text', value })}
         />
       </label>

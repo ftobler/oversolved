@@ -7,6 +7,7 @@ import { RowIcon } from '@/components/layout/RowIcon'
 import {
   bareRef,
   featureById,
+  featureKindName,
   featureLabel,
   isView,
   noteTarget,
@@ -19,9 +20,8 @@ import {
 import { useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import { useListRangeSelect } from '@/components/layout/useRangeSelect'
 import TileMenu from '@/components/dialogs/TileMenu'
-import type { ContextMenuItem } from '@/utils/contextMenuItem'
-import iconRenameIcon from '@/assets/icons/rename.svg'
-import contextDeleteIcon from '@/assets/icons/context-delete.svg'
+import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
+import contextEditIcon from '@/assets/icons/context-edit.svg'
 import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
@@ -170,30 +170,14 @@ export function DrawingTree({
     setMenu({ position: [event.clientX, event.clientY], id })
   }
 
-  const menuItems = (id: string): ContextMenuItem[] => {
-    const feature = featureById(doc, id)
-    if (!feature) return []
-    const label = featureLabel(doc, feature)
-    const canHide = feature.kind !== 'sheet'
-    return [
-      {
-        label: 'Rename',
-        icon: iconRenameIcon,
-        onClick: () => { setMenu(null); onRename(id, label) },
-      },
-      ...(canHide ? [{
-        label: feature.visible === false ? 'Show' : 'Hide',
-        icon: feature.visible === false ? iconEyeIcon : iconEyeOffIcon,
-        onClick: () => { setMenu(null); onToggleVisible(id, feature.visible === false) },
-      }] : []),
-      {
-        label: 'Delete',
-        icon: contextDeleteIcon,
-        danger: true,
-        onClick: () => { setMenu(null); onDelete(id) },
-      },
-    ]
-  }
+  // The sheet's right click builds from the same items, so the two menus
+  // cannot drift; each entry closes this menu before running its command.
+  const menuItems = (id: string) => drawingContextMenuItems(doc, id, {
+    onEdit: target => { setMenu(null); onEdit(target) },
+    onRename: (target, name) => { setMenu(null); onRename(target, name) },
+    onToggleVisible: (target, visible) => { setMenu(null); onToggleVisible(target, visible) },
+    onDelete: target => { setMenu(null); onDelete(target) },
+  })
 
   const row = (
     feature: TreeFeature,
@@ -259,6 +243,22 @@ export function DrawingTree({
               </>
             ) : (
               <>
+                {/* Pencil, eye, tridot: the part tree's order. Every row kind
+                    has a card, so every row carries the pencil; the press
+                    starts no sheet reorder because the reorder gesture ignores
+                    presses inside the actions cluster. */}
+                <button
+                  type="button"
+                  className="feature-edit-btn"
+                  onClick={event => { event.stopPropagation(); onEdit(id) }}
+                  title={`Edit ${featureKindName(feature)}`}
+                  aria-label={`Edit ${featureKindName(feature)}`}
+                >
+                  <Icon src={contextEditIcon} label="Edit" />
+                </button>
+                {/* The sheet has no eye; the empty slot keeps its tridot in
+                    the column its view rows use. */}
+                {isSheet && <span className="feature-visibility-placeholder" />}
                 {!isSheet && (
                   <button
                     type="button"

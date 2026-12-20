@@ -87,6 +87,8 @@ import ExportDialog from '@/components/dialogs/ExportDialog'
 import type { ExportRequest } from '@/components/dialogs/ExportDialog'
 import RenameDialog from '@/components/dialogs/RenameDialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
+import TileMenu from '@/components/dialogs/TileMenu'
+import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
 import { LoadingState } from '@/components/shared/LoadingState'
 import '@/pages/Part.css'
 import '@/pages/Drawing.css'
@@ -158,7 +160,12 @@ export default function DrawingEditor({
   const [selection, setSelection] = useState<DrawingSelection>([])
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [selectTextId, setSelectTextId] = useState<string | null>(null)
+  // The card field focused when its card opens: a note's text ('text') or the
+  // title-block field a double-clicked cell names.
+  // `seq` numbers each request so a repeated one still refocuses.
+  const [openFocus, setOpenFocus] = useState<{ id: string; field: string; seq: number } | null>(null)
+  const focusSeqRef = useRef(0)
+  const [sheetMenu, setSheetMenu] = useState<{ id: string; position: [number, number] } | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; message: string } | null>(null)
   const [picker, setPicker] = useState<PickerState | null>(null)
@@ -193,7 +200,7 @@ export default function DrawingEditor({
     editTxnRef.current = null
     editingIdRef.current = null
     setEditingId(null)
-    setSelectTextId(null)
+    setOpenFocus(null)
   }, [])
 
   const ws = useWorkspaceSessionStore(s => s.session)
@@ -457,7 +464,7 @@ export default function DrawingEditor({
     editTxnRef.current = null
     editingIdRef.current = null
     setEditingId(null)
-    setSelectTextId(null)
+    setOpenFocus(null)
     if (!session || txn === null) return
     if (commit) session.commitEdit(txn)
     else session.cancelEdit(txn)
@@ -511,14 +518,17 @@ export default function DrawingEditor({
     selectFeature(id, toggleClick)
   }, [doc, sheetId, selectFeature])
 
-  const beginEdit = useCallback((id: string, options?: { selectText?: boolean }) => {
+  // `selectText` readies a note's text for typing; `focusField` focuses a
+  // named card field (a title-block field from its double-clicked cell).
+  const beginEdit = useCallback((id: string, options?: { selectText?: boolean; focusField?: string }) => {
     if (!session) return
     if (doc) {
       const targetSheet = sheetOfFeature(doc, id)
       if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
     }
+    const field = options?.selectText ? 'text' : options?.focusField
     if (editingIdRef.current === id) {
-      if (options?.selectText) setSelectTextId(id)
+      if (field !== undefined) setOpenFocus({ id, field, seq: ++focusSeqRef.current })
       return
     }
     if (editingIdRef.current !== null) closeEdit(true)
@@ -528,7 +538,7 @@ export default function DrawingEditor({
     editTxnRef.current = started.id
     editingIdRef.current = id
     setEditingId(id)
-    setSelectTextId(options?.selectText ? id : null)
+    setOpenFocus(field !== undefined ? { id, field, seq: ++focusSeqRef.current } : null)
   }, [session, closeEdit, applySelection, doc, sheetId])
 
   const onSheetAdded = useCallback((id: string) => {
@@ -977,6 +987,43 @@ export default function DrawingEditor({
     if (!additive && (info?.kind === 'dimension' || info?.kind === 'centre_mark')) beginEdit(feature)
   }, [selectFeature, beginEdit])
 
+  // A sheet double-click opens the picked feature's card, the tree row's
+  // double-click on the sheet. A note opens with its text ready to type and a
+  // title cell opens the sheet with that field focused. The canvas already
+  // skips it while a tool owns the clicks.
+  const onEditPick = useCallback((_pick: string, info: DrawingPickInfo | null) => {
+    const feature = targetOfPick(info)
+    if (feature === null) return
+    if (info?.kind === 'note') beginEdit(feature, { selectText: true })
+    else if (info?.kind === 'title' && info.field !== undefined) beginEdit(feature, { focusField: info.field })
+    else beginEdit(feature)
+  }, [beginEdit])
+
+  // The row commands the tree and the sheet menu share, so one action runs the
+  // same command from either surface.
+  const editFeature = useCallback((id: string) => {
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    beginEdit(id)
+  }, [noteTool, centreMarkTool, beginEdit])
+  const toggleFeatureVisible = useCallback((id: string, visible: boolean) => {
+    if (!session) return
+    closeEdit(true)
+    const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
+    if (!result.ok) toast.reject(result.message)
+  }, [session, closeEdit, toast])
+  const openRename = useCallback((id: string, name: string) => setRenameTarget({ id, name }), [])
+
+  // A stationary right release or a touch hold on the sheet: like a tree row's
+  // right click, an unselected target is selected first (which commits an
+  // unrelated open card), then its menu opens at the pointer.
+  const onContextPick = useCallback((_pick: string, info: DrawingPickInfo | null, client: [number, number]) => {
+    const feature = targetOfPick(info)
+    if (feature === null) return
+    if (!selectionRef.current.includes(feature)) selectFeature(feature)
+    setSheetMenu({ id: feature, position: client })
+  }, [selectFeature])
+
   const onBackgroundPick = useCallback(() => {
     selectFeature(null)
   }, [selectFeature])
@@ -1043,6 +1090,10 @@ export default function DrawingEditor({
             ? { snap: { parentAt: placementParentAt, angle: effectiveProjection(doc) } }
             : {}),
         }
+  // Whether a tool owns the sheet's clicks: the same tools and placement the
+  // gesture teardown cancels. The canvas then leaves a double-click or a
+  // stationary right release to the tool.
+  const toolActive = anchorMode || dimensionPlacing || noteTool.placing || placement !== null
 
   if (loading) return <div className="document-viewer"><LoadingState label="Loading drawing..." /></div>
   if (!session) {
@@ -1133,6 +1184,9 @@ export default function DrawingEditor({
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
                 onHover={onCanvasHover}
                 onPick={onPick}
+                onEditPick={onEditPick}
+                onContextPick={onContextPick}
+                toolActive={toolActive}
                 onBackgroundPick={onBackgroundPick}
                 onLassoSelect={onLassoSelect}
                 onViewDragStart={viewDrag.onDragStart}
@@ -1178,17 +1232,9 @@ export default function DrawingEditor({
                     editingId={shownEditingId}
                     onSelect={(id, toggleClick) => selectTreeFeature(id, toggleClick)}
                     onSelectRange={selectRange}
-                    onEdit={(id) => {
-                      noteTool.cancel()
-                      centreMarkTool.cancel()
-                      beginEdit(id)
-                    }}
-                    onRename={(id, name) => setRenameTarget({ id, name })}
-                    onToggleVisible={(id, visible) => {
-                      closeEdit(true)
-                      const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
-                      if (!result.ok) toast.reject(result.message)
-                    }}
+                    onEdit={editFeature}
+                    onRename={openRename}
+                    onToggleVisible={toggleFeatureVisible}
                     onDelete={deleteFeature}
                     onReorderSheet={(id, fromIndex, slot) => {
                       closeEdit(true)
@@ -1235,7 +1281,7 @@ export default function DrawingEditor({
                       centreMarkTool.cancel()
                       dimensionTool.startRepick('centre_mark', id, centreMarkView(feature))
                     }}
-                    selectText={selectTextId === shownEditingId}
+                    focus={openFocus !== null && openFocus.id === shownEditingId ? openFocus : null}
                   />
                 </div>
               </div>
@@ -1283,6 +1329,23 @@ export default function DrawingEditor({
           onConfirm={handleDeleteConfirm}
           confirmLabel="Delete"
         />
+
+        {/* The sheet's right-click menu: the tree row's items from the same
+            builder, run through the same handlers. The open menu holds the
+            modal key lock and an outside press closes it, so no history move
+            can run under it; the target guard is only a safety net. */}
+        {sheetMenu !== null && doc !== null && featureById(doc, sheetMenu.id) !== undefined && (
+          <TileMenu
+            items={drawingContextMenuItems(doc, sheetMenu.id, {
+              onEdit: id => { setSheetMenu(null); editFeature(id) },
+              onRename: (id, name) => { setSheetMenu(null); openRename(id, name) },
+              onToggleVisible: (id, visible) => { setSheetMenu(null); toggleFeatureVisible(id, visible) },
+              onDelete: id => { setSheetMenu(null); deleteFeature(id) },
+            })}
+            position={sheetMenu.position}
+            onClose={() => setSheetMenu(null)}
+          />
+        )}
         </EditorErrorBoundary>
       </div>
     </CommandRegistryProvider>

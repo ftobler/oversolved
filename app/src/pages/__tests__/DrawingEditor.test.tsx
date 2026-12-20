@@ -39,6 +39,9 @@ vi.mock('@/utils/core/downloadBlob', () => ({ downloadBlob: vi.fn() }))
 const anchorStub = vi.hoisted(() => ({
   reply: null as ((pick: string, sheetX: number, sheetY: number) => DrawingAnchorResult | null) | null,
   calls: 0,
+  // The last session the page opened, so a test can count its edit
+  // transactions.
+  opened: null as import('@/drawing/session').DrawingSession | null,
 }))
 
 vi.mock('@/drawing/session', async (importOriginal) => {
@@ -47,6 +50,7 @@ vi.mock('@/drawing/session', async (importOriginal) => {
     ...actual,
     openDrawingSession: (...args: Parameters<typeof actual.openDrawingSession>) => {
       const opened = actual.openDrawingSession(...args)
+      if (opened.ok) anchorStub.opened = opened.session
       if (opened.ok && anchorStub.reply !== null) {
         const reply = anchorStub.reply
         opened.session.handle.anchorAt = (pick, sheetX, sheetY) => {
@@ -579,6 +583,7 @@ beforeEach(() => {
   approximateProjections = false
   anchorStub.reply = null
   anchorStub.calls = 0
+  anchorStub.opened = null
 })
 
 describe('drawing editor page', () => {
@@ -3032,5 +3037,143 @@ describe('drawing editor layout', () => {
       htmlSpy.mockRestore()
       svgSpy.mockRestore()
     }
+  })
+})
+
+// A right press released where it went down: the canvas's menu click.
+function rightClick(element: Element, clientX = 120, clientY = 90): void {
+  fireEvent(element, mouse('pointerdown', { button: 2, buttons: 2, clientX, clientY }))
+  fireEvent(element, mouse('pointerup', { button: 2, clientX, clientY }))
+}
+
+function hitPick(container: HTMLElement, pick: string): SVGElement {
+  const found = container.querySelector<SVGElement>(`.drawing-hit [data-pick="${pick}"]`)
+  if (found === null) throw new Error(`no hit element for ${pick}`)
+  return found
+}
+
+describe('drawing sheet edit affordances', () => {
+  it('opens a view card from a double-click on its edge', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const edge = (await waitForEdges(container)).getAttribute('data-pick')!
+    expect(rowFor('Base view 1').classList.contains('editing')).toBe(false)
+    clickEdge(hitPick(container, edge))
+    fireEvent.doubleClick(hitPick(container, edge))
+    await waitFor(() => expect(rowFor('Base view 1').classList.contains('editing')).toBe(true))
+    expect(container.querySelector('.drawing-edit-panel')).not.toBeNull()
+  })
+
+  it('opens a note card with its text ready to type from a double-click', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Note 1')
+    await waitFor(() => expect(container.querySelector('.drawing-hit [data-pick="n:n1"]')).not.toBeNull())
+    fireEvent.doubleClick(hitPick(container, 'n:n1'))
+    await waitFor(() => expect(rowFor('Note 1').classList.contains('editing')).toBe(true))
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'))
+    expect((document.activeElement as HTMLTextAreaElement).value).toBe('DEBURR ALL EDGES')
+  })
+
+  it('opens the sheet card on the double-clicked title field', async () => {
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+    await waitFor(() => expect(container.querySelector('.drawing-hit [data-pick="t:s1:drawn_by"]')).not.toBeNull())
+    fireEvent.doubleClick(hitPick(container, 't:s1:drawn_by'))
+    await waitFor(() => expect(rowFor('Sheet 1').classList.contains('editing')).toBe(true))
+    const panel = container.querySelector('.drawing-edit-panel') as HTMLElement
+    await waitFor(() => expect(document.activeElement).toBe(within(panel).getByLabelText('Drawn By')))
+  })
+
+  it('keeps one edit transaction when an edited dimension is double-clicked', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    const session = anchorStub.opened!
+    const openEdit = vi.spyOn(session, 'openEdit')
+    clickDimension(container)
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).not.toBeNull())
+    expect(openEdit).toHaveBeenCalledTimes(1)
+    fireEvent.doubleClick(dimensionPick(container)!)
+    expect(openEdit).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('.drawing-edit-panel')).not.toBeNull()
+  })
+
+  it('ignores a double-click while a tool owns the clicks', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const edge = (await waitForEdges(container)).getAttribute('data-pick')!
+    fireEvent.keyDown(window, { key: 'n' })
+    await waitFor(() => expect(container.querySelector('.drawing-tool-hint')).not.toBeNull())
+    fireEvent.doubleClick(hitPick(container, edge))
+    expect(rowFor('Base view 1').classList.contains('editing')).toBe(false)
+  })
+
+  it('selects an unselected view on a right click and opens its menu', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const edge = (await waitForEdges(container)).getAttribute('data-pick')!
+    expect(rowFor('Base view 1').classList.contains('selected')).toBe(false)
+    rightClick(hitPick(container, edge))
+    await waitFor(() => expect(rowFor('Base view 1').classList.contains('selected')).toBe(true))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map(item => item.getAttribute('aria-label') ?? item.textContent))
+      .toEqual(['Edit', 'Rename', 'Hide', 'Delete'])
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit' }))
+    await waitFor(() => expect(rowFor('Base view 1').classList.contains('editing')).toBe(true))
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('hides a view from the sheet menu in one undo entry', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    const edge = (await waitForEdges(container)).getAttribute('data-pick')!
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+    rightClick(hitPick(container, edge))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide' }))
+    await waitFor(() => expect(rowFor('Base view 1').classList.contains('invisible')).toBe(true))
+    expect(screen.getByLabelText('Undo')).not.toBeDisabled()
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(rowFor('Base view 1').classList.contains('invisible')).toBe(false))
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('deletes a note from the sheet menu through the tree delete command', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Note 1')
+    await waitFor(() => expect(container.querySelector('.drawing-hit [data-pick="n:n1"]')).not.toBeNull())
+    rightClick(hitPick(container, 'n:n1'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('Note 1')).toBeNull())
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(await screen.findByText('Note 1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('gives a dimension Edit and Delete only on the sheet', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    rightClick(dimensionPick(container)!)
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map(item => item.getAttribute('aria-label') ?? item.textContent))
+      .toEqual(['Edit', 'Delete'])
+  })
+
+  it('opens no menu on empty paper', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    rightClick(container.querySelector('.drawing-paper')!)
+    expect(screen.queryByRole('menu')).toBeNull()
   })
 })

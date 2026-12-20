@@ -18,6 +18,8 @@ import type {
 } from '@/drawing/engine'
 import type { ProjectionAngle } from '@/types/generated/drawing'
 import { projectedPlacement } from '@/session/drawingCommandSpecs'
+import { isLongPressPointer, useLongPress } from '@/hooks/useLongPress'
+import { CLICK_THRESHOLD_PX } from '@/utils/pointerAbstraction'
 import {
   targetOfPick,
   type DrawingSelection,
@@ -82,6 +84,16 @@ export interface DrawingCanvasProps {
   // through anchorAt; outside anchor mode only the pick is reported.
   onHover: (pick: string | null, at?: [number, number]) => void
   onPick: (pick: string, info: DrawingPickInfo | null, additive?: boolean) => void
+  // A double-click on a sheet element: the page opens the picked feature's
+  // card. Empty paper reports nothing.
+  onEditPick?: (pick: string, info: DrawingPickInfo | null) => void
+  // A stationary right release, or a touch or pen hold, on a sheet element:
+  // the page opens that feature's menu at the client point.
+  onContextPick?: (pick: string, info: DrawingPickInfo | null, client: [number, number]) => void
+  // The page's one answer to "does a tool own the sheet's clicks" (an anchor
+  // tool, text placement or a placement ghost). While true a double-click or a
+  // stationary right release is tool territory and opens nothing.
+  toolActive?: boolean
   onBackgroundPick?: () => void
   // A rectangle drag on empty paper: the region in sheet millimetres and
   // whether Ctrl/Cmd adds it to the current selection.
@@ -156,6 +168,11 @@ interface SheetBounds {
 
 interface PanState {
   pointerId: number
+  // The right button's pan doubles as the menu click: a release that never
+  // travelled past the click slop opens the menu instead of having panned.
+  // The middle button has no menu, so it pans from the first pixel.
+  button: number
+  moved: boolean
   startClient: [number, number]
   startViewBox: ViewBox
   mmPerPx: number
@@ -317,6 +334,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     viewAt,
     onHover,
     onPick,
+    onEditPick,
+    onContextPick,
+    toolActive,
     onBackgroundPick,
     onLassoSelect,
     onViewDragStart,
@@ -365,6 +385,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const placingTextRef = useRef(placingText)
   const textMoveRef = useRef(onTextMove)
   const fitInsetsRef = useRef(fitInsets)
+  const toolActiveRef = useRef(toolActive === true)
+  const contextPickRef = useRef(onContextPick)
 
   const snapOptions = useCallback((event: { altKey?: boolean }): DrawingSnapOptions => {
     const size = sizeRef.current
@@ -403,6 +425,20 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   useEffect(() => { anchorPickRef.current = onAnchorPick }, [onAnchorPick])
   useEffect(() => { placingTextRef.current = placingText }, [placingText])
   useEffect(() => { textMoveRef.current = onTextMove }, [onTextMove])
+  useEffect(() => { toolActiveRef.current = toolActive === true }, [toolActive])
+  useEffect(() => { contextPickRef.current = onContextPick }, [onContextPick])
+
+  // The sheet's one menu entry, shared by the stationary right release and the
+  // touch or pen hold. Empty paper opens nothing, and while a tool owns the
+  // clicks the release is left to the tool (Escape stays its cancel).
+  const openContextAt = useCallback((pick: string | null, client: [number, number]) => {
+    if (pick === null || toolActiveRef.current) return
+    contextPickRef.current?.(pick, pickInfo(pick), client)
+  }, [pickInfo])
+  // A finger or pen has no right button: holding still on an element is the
+  // right click. The pick is read at the press, since a hold that travels is
+  // cancelled and so still rests on that element at its release.
+  const longPress = useLongPress()
 
   // The Rust group SVG carries no status text: stamp each broken dimension's
   // placeholder or lost-leader note with its status sentence so the hover tip
@@ -578,7 +614,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (!ghost && cursor !== null) setCursor(null)
   }
 
-  const pointerPick = (event: ReactPointerEvent): string | null => {
+  const pointerPick = (event: { target: EventTarget | null }): string | null => {
     const target = event.target
     if (!(target instanceof Element)) return null
     return target.closest(PICK_SELECTOR)?.getAttribute('data-pick') ?? null
@@ -604,6 +640,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         const size = elementSize()
         panRef.current = {
           pointerId: event.pointerId,
+          button: event.button,
+          moved: false,
           startClient: [event.clientX, event.clientY],
           startViewBox,
           mmPerPx: size ? startViewBox.w / size.width : 0,
@@ -613,6 +651,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // A headless pointer event may omit `button`; treat that as the primary
       // button, which is what a plain click is.
       if (event.button !== undefined && event.button !== 0) return
+      // A touch or pen press also arms the menu hold; the press still selects,
+      // drags or lassoes as usual, and the hook cancels the hold on travel.
+      if (!toolActiveRef.current && isLongPressPointer(event.pointerType)) {
+        const pressed = pointerPick(event)
+        longPress.onPointerDown(event, position => openContextAt(pressed, position))
+      }
       if (anchorPickRef.current) {
         anchorPickRef.current(pointerPick(event), clientToSheet(event.clientX, event.clientY))
         return
@@ -763,6 +807,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
     const pan = panRef.current
     if (pan && pan.pointerId === event.pointerId) {
+      if (pan.button === 2 && !pan.moved) {
+        const travel = Math.hypot(event.clientX - pan.startClient[0], event.clientY - pan.startClient[1])
+        if (travel < CLICK_THRESHOLD_PX) return
+        pan.moved = true
+      }
       commitViewBox(panViewBox(
         pan.startViewBox,
         pan.mmPerPx,
@@ -834,7 +883,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const finishPointer = (event: ReactPointerEvent<SVGSVGElement>) => {
     pointers.current.delete(event.pointerId)
     if (pinchRef.current && pointers.current.size < 2) pinchRef.current = null
-    if (panRef.current?.pointerId === event.pointerId) panRef.current = null
+    const pan = panRef.current?.pointerId === event.pointerId ? panRef.current : null
+    if (pan) {
+      panRef.current = null
+      // The viewport's rule: the menu opens on a right release whose pan never
+      // passed the slop, not on `contextmenu`, which fires at the press on
+      // Linux and macOS before a click could be told from a drag.
+      if (pan.button === 2 && !pan.moved) openContextAt(pointerPick(event), [event.clientX, event.clientY])
+      return
+    }
     const lasso = lassoRef.current?.pointerId === event.pointerId ? lassoRef.current : null
     if (lasso) {
       lassoRef.current = null
@@ -854,6 +911,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         endDrag(drag, true)
         return
       }
+      // A registered touch hold is the right click, not a tap: its release
+      // opens the menu (the hook's window listener runs after this one) and
+      // must not also pick, which on a dimension would open its card.
+      if (longPress.isHolding()) return
       const pick = pointerPick(event)
       if (pick) emitPick(pick, pickInfo(pick), event)
     }
@@ -965,6 +1026,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerUp={finishPointer}
       onPointerCancel={cancelPointer}
       onPointerLeave={() => { if (!dragRef.current && !pinchRef.current) onHover(null) }}
+      onDoubleClick={event => {
+        // Both clicks already ran as a pick (the first selected, a press with
+        // no travel never commits a drag), so the double-click only opens the
+        // card. A tool owns its clicks, and empty paper has nothing to open.
+        if (toolActiveRef.current) return
+        const pick = pointerPick(event)
+        if (pick !== null) onEditPick?.(pick, pickInfo(pick))
+      }}
       onContextMenu={event => event.preventDefault()}
     >
       <style>{style}</style>

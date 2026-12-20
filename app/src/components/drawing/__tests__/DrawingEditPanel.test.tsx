@@ -535,3 +535,53 @@ describe('DrawingEditPanel property rows', () => {
     await waitFor(() => expect(track).toHaveAttribute('data-thumb-ready', 'true'))
   })
 })
+
+describe('DrawingEditPanel focus on open', () => {
+  function panelFor(feature: DrawingFeature, focus: { field: string; seq: number } | null) {
+    const session = { execute: vi.fn(), handle: { dimensions: () => [] } } as unknown as DrawingSession
+    return (
+      <DrawingEditPanel
+        doc={docWith(feature)}
+        editingId={feature.id}
+        session={session}
+        statuses={[]}
+        parts={[]}
+        nameOf={() => undefined}
+        onPickPart={vi.fn()}
+        onRename={vi.fn()}
+        onCommit={vi.fn()}
+        onCancel={vi.fn()}
+        onRepick={vi.fn()}
+        onRepickNote={vi.fn()}
+        onRepickCentreMark={vi.fn()}
+        focus={focus}
+      />
+    )
+  }
+
+  it('focuses the title-block field a double-clicked cell names', () => {
+    render(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
+    expect(document.activeElement).toBe(screen.getByLabelText('Drawn By'))
+  })
+
+  it('focuses no field for a cell without a text field', () => {
+    render(panelFor(SHEET, { field: 'sheet', seq: 1 }))
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('selects a note text for typing on text focus', () => {
+    render(panelFor(NOTE, { field: 'text', seq: 1 }))
+    expect(document.activeElement?.tagName).toBe('TEXTAREA')
+  })
+
+  it('refocuses the same field on a repeated request only', () => {
+    const { rerender } = render(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
+    const drawnBy = screen.getByLabelText('Drawn By')
+    const title = screen.getByLabelText('Title') as HTMLInputElement
+    title.focus()
+    rerender(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
+    expect(document.activeElement).toBe(title)
+    rerender(panelFor(SHEET, { field: 'drawn_by', seq: 2 }))
+    expect(document.activeElement).toBe(drawnBy)
+  })
+})
