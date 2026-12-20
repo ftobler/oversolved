@@ -9,8 +9,8 @@ use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    BaseViewDef, DetailViewDef, DrawingFeature, HlrAlgo, ProjectedViewDef, Ratio, SectionLine,
-    SectionViewDef, Side, SourceRef, TangentEdges, ViewOrientation,
+    BaseViewDef, DetailViewDef, DrawingFeature, HlrAlgo, ProjectedSide, ProjectedViewDef, Ratio,
+    SectionLine, SectionViewDef, Side, SourceRef, TangentEdges, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -85,7 +85,7 @@ pub(crate) fn add_projected_view(
     ids: &mut IdSource,
     given_id: Option<&str>,
     parent: &str,
-    from: Side,
+    from: ProjectedSide,
     offset: f64,
 ) -> Result<Applied, Refusal> {
     match doc.feature(parent) {

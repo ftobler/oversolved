@@ -8,11 +8,11 @@
 // selected, and which sides a parent already uses. Dialog-driven parameters
 // (a part pick, a note text) are page front ends over the same specs.
 
-import type { Anchor, DrawingDoc, ProjectionAngle, Side, SourceRef, TitleBlockField } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc, ProjectedSide, ProjectionAngle, SourceRef, TitleBlockField } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
-import { resolveActiveSheet, sheetOfView, viewFeatures } from '@/drawing/viewModel'
+import { projectedSideDirection, resolveActiveSheet, sheetOfView, viewFeatures } from '@/drawing/viewModel'
 import type { CommandName } from '@/utils/core/commandNames'
 import { DRAWING_KEYBINDINGS } from '@/utils/core/keymaps'
 import {
@@ -51,7 +51,7 @@ export interface DrawingCommandContext extends CommandContext {
   sheetId: string | null
   // Whether `parent` already has a projected view whose viewer stands on
   // `from`. Rust refuses a second one; the command says so before asking.
-  fromTaken: (parent: string, from: Side) => boolean
+  fromTaken: (parent: string, from: ProjectedSide) => boolean
   onExportSvg: (sheet: string) => void
   onFit: () => void
   // The two key-driven placement gestures. They are commands with no params
@@ -88,7 +88,16 @@ function shortcut(id: CommandName): string | undefined {
   return DRAWING_SHORTCUTS.get(id)
 }
 
-const SIDES: ReadonlySet<string> = new Set(['left', 'right', 'above', 'below'])
+const SIDES: ReadonlySet<string> = new Set([
+  'left',
+  'right',
+  'above',
+  'below',
+  'above_left',
+  'above_right',
+  'below_left',
+  'below_right',
+])
 
 const TITLE_BLOCK_FIELDS: readonly TitleBlockField[] = [
   'title',
@@ -101,8 +110,8 @@ const TITLE_BLOCK_FIELDS: readonly TitleBlockField[] = [
   'company',
 ]
 
-function sideOf(raw: unknown): Side | null {
-  return typeof raw === 'string' && SIDES.has(raw) ? raw as Side : null
+function sideOf(raw: unknown): ProjectedSide | null {
+  return typeof raw === 'string' && SIDES.has(raw) ? raw as ProjectedSide : null
 }
 
 function finitePoint(raw: unknown): [number, number] | null {
@@ -188,14 +197,14 @@ const addBaseParams: ParamsSpec<AddBaseViewParams> = {
 
 export interface AddProjectedViewParams {
   parent: string
-  from: Side
+  from: ProjectedSide
   offset: number
 }
 
 const projectedParams: ParamsSpec<AddProjectedViewParams> = {
   fields: [
     { name: 'parent', type: 'string' },
-    { name: 'from', type: 'left | right | above | below' },
+    { name: 'from', type: 'left | right | above | below | above_left | above_right | below_left | below_right' },
     { name: 'offset', type: 'number' },
   ],
   parse(raw: unknown): ParseOutcome<AddProjectedViewParams> {
@@ -294,25 +303,71 @@ function spec<P>(options: SpecOptions<P>): DrawingCommandSpec {
   }
 }
 
+/** The minimum centre distance a projected view keeps from its parent. */
+export const MIN_PROJECTED_OFFSET = 20
+
 /**
  * The document side of a projected view: the sheet side the pointer is on,
  * converted to where the viewer stands through the projection angle. Third
- * angle puts the view on the viewer's side; first angle on the opposite.
+ * angle puts an axis view on the viewer's side, first angle on the opposite;
+ * a diagonal is a pictorial quadrant and passes through unchanged.
  */
-export function projectedFromForSheetSide(angle: ProjectionAngle, side: Side): Side {
+export function projectedFromForSheetSide(angle: ProjectionAngle, side: ProjectedSide): ProjectedSide {
   if (angle === 'third_angle') return side
   switch (side) {
     case 'left': return 'right'
     case 'right': return 'left'
     case 'above': return 'below'
     case 'below': return 'above'
+    default: return side
   }
 }
 
-/** The sheet side a pointer offset (sheet millimetres, x right and y up) names. */
-export function sheetSideOfOffset(dx: number, dy: number): Side {
-  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left'
-  return dy >= 0 ? 'above' : 'below'
+/** The sheet side a pointer offset (sheet millimetres, x right and y up)
+ *  names, as eight equal 45-degree sectors centred on the axes and diagonals. */
+export function sheetSideOfOffset(dx: number, dy: number): ProjectedSide {
+  const sector = Math.round(Math.atan2(dy, dx) / (Math.PI / 4))
+  switch (((sector % 8) + 8) % 8) {
+    case 0: return 'right'
+    case 1: return 'above_right'
+    case 2: return 'above'
+    case 3: return 'above_left'
+    case 4: return 'left'
+    case 5: return 'below_left'
+    case 6: return 'below'
+    default: return 'below_right'
+  }
+}
+
+export interface ProjectedPlacement {
+  from: ProjectedSide
+  offset: number
+  // The snapped view centre on the sheet, in millimetres.
+  at: [number, number]
+}
+
+/**
+ * The projected view a pointer position places around a parent centre. The
+ * ghost and the click call this one helper, so the preview and the committed
+ * slot cannot disagree.
+ */
+export function projectedPlacement(
+  parentAt: [number, number],
+  angle: ProjectionAngle,
+  pointer: [number, number],
+): ProjectedPlacement {
+  const dx = pointer[0] - parentAt[0]
+  const dy = pointer[1] - parentAt[1]
+  const side = sheetSideOfOffset(dx, dy)
+  const from = projectedFromForSheetSide(angle, side)
+  const [ux, uy] = projectedSideDirection(side)
+  const along = dx * ux + dy * uy
+  const offset = Math.max(MIN_PROJECTED_OFFSET, along)
+  return {
+    from,
+    offset,
+    at: [parentAt[0] + ux * offset, parentAt[1] + uy * offset],
+  }
 }
 
 function sessionOf(ctx: DrawingCommandContext): DrawingSession | null {

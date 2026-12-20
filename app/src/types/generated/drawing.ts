@@ -82,11 +82,18 @@ instances?: Array<string>, };
 export type Side = "left" | "right" | "above" | "below";
 
 /**
+ * Where a projected view's viewer stands: one of the four axis sides or a
+ * diagonal quadrant (an isometric view). A section view keeps `Side` because
+ * a diagonal cut has no meaning.
+ */
+export type ProjectedSide = "left" | "right" | "above" | "below" | "above_left" | "above_right" | "below_left" | "below_right";
+
+/**
  * A projected view stores only what it owns: its parent, the side its viewer
  * stands on and its offset. Scale, source and orientation basis are the
  * parent's, and its sheet side is derived, so no coordinate can be overruled.
  */
-export type ProjectedViewDef = { parent: Ref, from: Side, 
+export type ProjectedViewDef = { parent: Ref, from: ProjectedSide, 
 /**
  * Centre distance from the parent along the derived sheet side, millimetres.
  */
@@ -317,5 +324,5 @@ export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: Side, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "delete_feature", target: string, cascade: boolean, };
 

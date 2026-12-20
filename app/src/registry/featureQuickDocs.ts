@@ -606,9 +606,9 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   projected_view: {
     label: 'Projected view',
     category: 'drawing',
-    summary: 'A view projected from a parent view on one side.',
+    summary: 'A view projected from a parent view on an axis side or a diagonal quadrant.',
     steps: [
-      'Choose the parent view and projection side when creating the view.',
+      'Choose the parent view and projection side (or diagonal quadrant) when creating the view.',
       'Edit Hidden lines and Tangent edges in the card.',
     ],
     notes: [

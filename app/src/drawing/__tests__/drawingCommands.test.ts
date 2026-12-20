@@ -13,6 +13,7 @@ import { okResult, errorResult, type Result } from '@/session/result'
 import {
   DRAWING_COMMAND_SPECS,
   projectedFromForSheetSide,
+  projectedPlacement,
   sheetSideOfOffset,
   type DrawingCommandContext,
 } from '@/session/drawingCommandSpecs'
@@ -121,6 +122,60 @@ describe('drawing command table', () => {
     expect(sheetSideOfOffset(0, -10)).toBe('below')
     expect(projectedFromForSheetSide('first_angle', 'below')).toBe('above')
     expect(projectedFromForSheetSide('third_angle', 'below')).toBe('below')
+  })
+
+  it('keeps a diagonal side through both projection angles', () => {
+    for (const side of ['above_left', 'above_right', 'below_left', 'below_right'] as const) {
+      expect(projectedFromForSheetSide('first_angle', side)).toBe(side)
+      expect(projectedFromForSheetSide('third_angle', side)).toBe(side)
+    }
+    expect(projectedFromForSheetSide('first_angle', 'right')).toBe('left')
+    expect(projectedFromForSheetSide('first_angle', 'above')).toBe('below')
+  })
+
+  it('snaps the pointer offset into eight equal sectors around the parent', () => {
+    const at = (degrees: number): [number, number] => {
+      const angle = (degrees * Math.PI) / 180
+      return [Math.cos(angle) * 100, Math.sin(angle) * 100]
+    }
+    const centres = [0, 45, 90, 135, 180, 225, 270, 315]
+    expect(centres.map(degrees => sheetSideOfOffset(...at(degrees)))).toEqual([
+      'right',
+      'above_right',
+      'above',
+      'above_left',
+      'left',
+      'below_left',
+      'below',
+      'below_right',
+    ])
+    const twenty = at(20)
+    expect(sheetSideOfOffset(twenty[0], twenty[1])).toBe('right')
+    const twentyFive = at(25)
+    expect(sheetSideOfOffset(twentyFive[0], twentyFive[1])).toBe('above_right')
+  })
+
+  it('projects the pointer onto the chosen unit vector and snaps the ghost to it', () => {
+    const placed = projectedPlacement([100, 100], 'first_angle', [160, 150])
+    expect(placed.from).toBe('above_right')
+    expect(placed.offset).toBeCloseTo(110 / Math.SQRT2, 12)
+    expect(placed.at[0]).toBeCloseTo(155, 12)
+    expect(placed.at[1]).toBeCloseTo(155, 12)
+
+    const near = projectedPlacement([100, 100], 'third_angle', [101, 101])
+    expect(near.offset).toBe(20)
+    expect(near.at[0]).toBeCloseTo(100 + 20 / Math.SQRT2, 12)
+    expect(near.at[1]).toBeCloseTo(100 + 20 / Math.SQRT2, 12)
+
+    const mirrored = projectedPlacement([100, 100], 'first_angle', [100, 90])
+    expect(mirrored.from).toBe('above')
+    expect(mirrored.at).toEqual([100, 80])
+  })
+
+  it('accepts a diagonal side in the add_projected_view params', () => {
+    const parsed = spec('add_projected_view').params.parse({ parent: 'v1', from: 'above_right', offset: 60 })
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) expect(parsed.value).toEqual({ parent: 'v1', from: 'above_right', offset: 60 })
   })
 
   it('runs add_sheet in one edit transaction and hands the new sheet to the page', () => {

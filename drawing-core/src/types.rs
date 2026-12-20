@@ -90,6 +90,7 @@ mod tests {
             HlrAlgo,
             BaseViewDef,
             Side,
+            ProjectedSide,
             ProjectedViewDef,
             LineOrientation,
             SectionLine,

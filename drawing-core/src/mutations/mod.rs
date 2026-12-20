@@ -80,7 +80,7 @@ pub enum DrawingMutation {
         #[cfg_attr(test, ts(optional))]
         id: Option<String>,
         parent: String,
-        from: crate::doc::features::Side,
+        from: crate::doc::features::ProjectedSide,
         offset: f64,
     },
     /// Add a section view cut through its parent and placed on a sheet side.

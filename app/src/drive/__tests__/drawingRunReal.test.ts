@@ -145,6 +145,35 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
     expect(exported.sheet).toBe('s1')
   }, 180_000)
 
+  it('projects an above_right diagonal child like the named iso view', async () => {
+    const part = boxHolePart()
+    const steps: DrawingScriptStep[] = [
+      {
+        mutation: {
+          type: 'add_base_view', id: 'v1', sheet: '@s1',
+          source: { doc_id: 'part-1', kind: 'part' },
+          orientation: { named: 'front' }, at: [90, 180],
+        },
+      },
+      { mutation: { type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above_right', offset: 120 } },
+      {
+        mutation: {
+          type: 'add_base_view', id: 'v3', sheet: '@s1',
+          source: { doc_id: 'part-1', kind: 'part' },
+          orientation: { named: 'iso' }, at: [330, 180],
+        },
+      },
+    ]
+    const result = await runDrawing({
+      doc: null,
+      steps,
+      sources: new Map([['part-1', part]]),
+    })
+    expect(result.ok, result.summary).toBe(true)
+    const byId = new Map(result.views.map(row => [row.view, row]))
+    expect(byId.get('v2')!.segments).toEqual(byId.get('v3')!.segments)
+  }, 180_000)
+
   it('draws the cut spheres complete, with no lost-line note at run or measure', async () => {
     const part = cutSpheresPart()
     const result = await runDrawing({

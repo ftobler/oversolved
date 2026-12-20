@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { Anchor, DrawingDoc, Side, SourceRef } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc, ProjectedSide, SourceRef } from '@/types/generated/drawing'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
 import type { DocLoadError } from '@/persistence/docSchema'
@@ -67,8 +67,7 @@ import {
   type SelectRegion,
 } from '@/drawing/selection'
 import {
-  projectedFromForSheetSide,
-  sheetSideOfOffset,
+  projectedPlacement,
   type DrawingCommandContext,
   type DrawingPartChoice,
 } from '@/session/drawingCommandSpecs'
@@ -867,7 +866,7 @@ export default function DrawingEditor({
     selectedFeature,
     selectedView,
     sheetId,
-    fromTaken: (parent, from: Side) => doc ? takenFrom(doc, parent).has(from) : false,
+    fromTaken: (parent, from: ProjectedSide) => doc ? takenFrom(doc, parent).has(from) : false,
     onExportSvg: openExport,
     onFit: () => canvasRef.current?.fit(),
     cancelEdit: cancelEditOrPlacement,
@@ -934,15 +933,11 @@ export default function DrawingEditor({
       toast.reject('the parent view could not be located on the sheet')
       return
     }
-    const dx = at[0] - parentAt[0]
-    const dy = at[1] - parentAt[1]
-    const side = sheetSideOfOffset(dx, dy)
-    const from = projectedFromForSheetSide(effectiveProjection(doc), side)
-    const along = side === 'left' || side === 'right' ? Math.abs(dx) : Math.abs(dy)
+    const projected = projectedPlacement(parentAt, effectiveProjection(doc), at)
     const result = executeCommand('add_projected_view', {
       parent: current.parent,
-      from,
-      offset: Math.max(20, along),
+      from: projected.from,
+      offset: projected.offset,
     })
     if (!result.ok) {
       toast.reject(result.message)
@@ -1012,10 +1007,20 @@ export default function DrawingEditor({
     }
   }, [uuid, workspaceId, cloneDoc, navigate, toast])
 
-  const ghost: DrawingGhost | null = placement === null ? null : {
-    kind: placement.kind === 'base' ? 'base' : 'projected',
-    size: [40, 25],
-  }
+  const placementParentAt: [number, number] | null = placement?.kind === 'projected' && doc
+    ? canvasRef.current?.viewCenter(placement.parent) ?? viewPlacement(doc, placement.parent)
+    : null
+  const ghost: DrawingGhost | null = placement === null
+    ? null
+    : placement.kind === 'base'
+      ? { kind: 'base', size: [40, 25] }
+      : {
+          kind: 'projected',
+          size: [40, 25],
+          ...(doc !== null && placementParentAt !== null
+            ? { snap: { parentAt: placementParentAt, angle: effectiveProjection(doc) } }
+            : {}),
+        }
 
   if (loading) return <div className="document-viewer"><LoadingState label="Loading drawing..." /></div>
   if (!session) {

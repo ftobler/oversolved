@@ -194,14 +194,18 @@
         "iso"
       ]
     },
-    "Side": {
-      "description": "Where the viewer stands relative to the parent view. This is the view's\ncontent; its sheet side is derived from this and the projection angle.",
+    "ProjectedSide": {
+      "description": "Where a projected view's viewer stands: one of the four axis sides or a\ndiagonal quadrant (an isometric view). A section view keeps `Side` because\na diagonal cut has no meaning.",
       "type": "string",
       "enum": [
         "left",
         "right",
         "above",
-        "below"
+        "below",
+        "above_left",
+        "above_right",
+        "below_left",
+        "below_right"
       ]
     },
     "SectionLine": {
@@ -344,6 +348,16 @@
         "x_max",
         "y_min",
         "y_max"
+      ]
+    },
+    "Side": {
+      "description": "Where the viewer stands relative to the parent view. This is the view's\ncontent; its sheet side is derived from this and the projection angle.",
+      "type": "string",
+      "enum": [
+        "left",
+        "right",
+        "above",
+        "below"
       ]
     },
     "SectionField": {
@@ -1007,7 +1021,7 @@
             "type": "string"
           },
           "from": {
-            "$ref": "#/$defs/Side"
+            "$ref": "#/$defs/ProjectedSide"
           },
           "offset": {
             "type": "number",

@@ -8,6 +8,7 @@ import {
   resolveActiveSheet,
   sheetOfFeature,
   sheetOfView,
+  viewPlacement,
 } from '../viewModel'
 
 const EMPTY_BLOCK: TitleBlock = {
@@ -83,6 +84,24 @@ describe('view-to-sheet mapping', () => {
     expect(resolveActiveSheet(doc, 's2')?.id).toBe('s2')
     expect(resolveActiveSheet(doc, null)?.id).toBe('s1')
     expect(resolveActiveSheet(doc, 'deleted')?.id).toBe('s1')
+  })
+
+  it('places a diagonal projected view on its quadrant in both projection angles', () => {
+    const doc = docWithTwoSheets()
+    doc.features.push({
+      id: 'pd',
+      kind: 'projected_view',
+      projected_view: { parent: '@v1', from: 'above_right', offset: 60 },
+    })
+    const step = 60 / Math.SQRT2
+    for (const angle of [undefined, 'third_angle'] as const) {
+      const positioned = angle === undefined ? doc : { ...doc, projection: angle }
+      const at = viewPlacement(positioned, 'pd')!
+      expect(at[0]).toBeCloseTo(100 + step, 10)
+      expect(at[1]).toBeCloseTo(100 + step, 10)
+    }
+    expect(viewPlacement(doc, 'p1')).toEqual([40, 100])
+    expect(viewPlacement({ ...doc, projection: 'third_angle' }, 'p1')).toEqual([160, 100])
   })
 })
 

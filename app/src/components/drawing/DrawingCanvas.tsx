@@ -10,6 +10,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import type { DrawingEngineGroup, DrawingPickInfo } from '@/drawing/engine'
+import type { ProjectionAngle } from '@/types/generated/drawing'
+import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import {
   targetOfPick,
   type DrawingSelection,
@@ -41,6 +43,12 @@ export interface DrawingGhost {
   kind: 'base' | 'projected'
   // The paper footprint the ghost paints while the pointer moves.
   size: [number, number]
+  // A projected placement snaps the ghost to the same eight-sector slot the
+  // click commits, around the parent view's sheet centre.
+  snap?: {
+    parentAt: [number, number]
+    angle: ProjectionAngle
+  }
 }
 
 export interface DrawingCanvasProps {
@@ -888,7 +896,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
     const [w, h] = ghost.size
-    return { x: cursor[0] - w / 2, y: cursor[1] - h / 2, w, h }
+    const at = ghost.snap === undefined
+      ? cursor
+      : projectedPlacement(ghost.snap.parentAt, ghost.snap.angle, cursor).at
+    return { x: at[0] - w / 2, y: at[1] - h / 2, w, h }
   }, [ghost, cursor])
 
   return (

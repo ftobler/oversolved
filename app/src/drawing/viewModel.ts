@@ -7,10 +7,10 @@ import type {
   Anchor,
   DrawingDoc,
   DrawingFeature,
+  ProjectedSide,
   ProjectionAngle,
   SheetDef,
   SheetSize,
-  Side,
 } from '@/types/generated/drawing'
 
 // The drawing-core context's portrait millimetre table. It is repeated here so
@@ -40,18 +40,33 @@ export function paperOf(sheet: SheetDef): [number, number] {
   return sheet.orientation === 'portrait' ? portrait : [portrait[1], portrait[0]]
 }
 
-const SIDE_OPPOSITE: Record<Side, Side> = {
+const DIAGONAL = 1 / Math.SQRT2
+
+const SIDE_OPPOSITE: Record<ProjectedSide, ProjectedSide> = {
   left: 'right',
   right: 'left',
   above: 'below',
   below: 'above',
+  above_left: 'below_right',
+  above_right: 'below_left',
+  below_left: 'above_right',
+  below_right: 'above_left',
 }
 
-const SIDE_DIRECTION: Record<Side, [number, number]> = {
+const SIDE_DIRECTION: Record<ProjectedSide, [number, number]> = {
   right: [1, 0],
   left: [-1, 0],
   above: [0, 1],
   below: [0, -1],
+  above_left: [-DIAGONAL, DIAGONAL],
+  above_right: [DIAGONAL, DIAGONAL],
+  below_left: [-DIAGONAL, -DIAGONAL],
+  below_right: [DIAGONAL, -DIAGONAL],
+}
+
+/** The unit sheet direction of a projected side. */
+export function projectedSideDirection(side: ProjectedSide): [number, number] {
+  return SIDE_DIRECTION[side]
 }
 
 export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
@@ -59,9 +74,11 @@ export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
   return doc.standard === 'ansi' ? 'third_angle' : 'first_angle'
 }
 
-/** The sheet side a stored viewer side appears on. */
-function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
-  return angle === 'third_angle' ? from : SIDE_OPPOSITE[from]
+/** The sheet side a stored viewer side appears on. An axis mirrors in first
+ *  angle; a diagonal is a pictorial quadrant and never mirrors. */
+function sheetSideOfFrom(angle: ProjectionAngle, from: ProjectedSide): ProjectedSide {
+  if (angle === 'third_angle' || from.includes('_')) return from
+  return SIDE_OPPOSITE[from]
 }
 
 export type DrawingViewFeature = Extract<
@@ -86,9 +103,9 @@ export function bareRef(id: string): string {
 }
 
 /** The stored `from` the parent already uses, or null. */
-export function takenFrom(doc: DrawingDoc, parentId: string): Set<Side> {
+export function takenFrom(doc: DrawingDoc, parentId: string): Set<ProjectedSide> {
   const parent = bareRef(parentId)
-  const out = new Set<Side>()
+  const out = new Set<ProjectedSide>()
   for (const feature of doc.features) {
     if (feature.kind === 'projected_view' && bareRef(feature.projected_view.parent) === parent) {
       out.add(feature.projected_view.from)
@@ -302,7 +319,7 @@ export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [numb
   if (!feature) return null
   if (feature.kind === 'base_view') return feature.base_view.at
   if (feature.kind === 'detail_view') return feature.detail_view.at
-  let from: Side
+  let from: ProjectedSide
   let parentId: string
   let offset: number
   if (feature.kind === 'projected_view') {
@@ -320,7 +337,7 @@ export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [numb
   if (parent === null) return null
   const angle = effectiveProjection(doc)
   const side = sheetSideOfFrom(angle, from)
-  const direction = SIDE_DIRECTION[side]
+  const direction = projectedSideDirection(side)
   return [
     parent[0] + direction[0] * offset,
     parent[1] + direction[1] * offset,

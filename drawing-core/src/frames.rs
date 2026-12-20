@@ -5,7 +5,7 @@
 //! view's frame follows from where its viewer stands relative to the parent, so
 //! the same image appears in first and third angle; only its placement differs.
 
-use crate::doc::features::{NamedView, Side};
+use crate::doc::features::{NamedView, ProjectedSide, Side};
 use crate::projection::Frame as RequestFrame;
 
 pub type Vec3 = [f64; 3];
@@ -48,31 +48,43 @@ impl ViewFrame {
     }
 
     /// The frame of a view whose viewer stands on `from` relative to `parent`.
-    /// The image is the parent's turned toward that side, so the pair shares one
-    /// axis exactly.
-    pub fn projected(parent: ViewFrame, from: Side) -> ViewFrame {
-        match from {
-            Side::Above => ViewFrame {
-                n: parent.y,
-                x: parent.x,
-                y: scale(parent.n, -1.0),
-            },
-            Side::Below => ViewFrame {
-                n: scale(parent.y, -1.0),
-                x: parent.x,
-                y: parent.n,
-            },
-            Side::Right => ViewFrame {
-                n: parent.x,
-                x: scale(parent.n, -1.0),
-                y: parent.y,
-            },
-            Side::Left => ViewFrame {
-                n: scale(parent.x, -1.0),
-                x: parent.n,
-                y: parent.y,
-            },
+    /// An axis side turns the parent a quarter turn toward that side, so the
+    /// pair shares one axis exactly. A diagonal is the parent's isometric from
+    /// that cube corner: the viewer sees the parent's corner toward the
+    /// quadrant, with the parent's up kept as sheet up.
+    pub fn projected(parent: ViewFrame, from: ProjectedSide) -> ViewFrame {
+        if let Some(side) = from.axis() {
+            return match side {
+                Side::Above => ViewFrame {
+                    n: parent.y,
+                    x: parent.x,
+                    y: scale(parent.n, -1.0),
+                },
+                Side::Below => ViewFrame {
+                    n: scale(parent.y, -1.0),
+                    x: parent.x,
+                    y: parent.n,
+                },
+                Side::Right => ViewFrame {
+                    n: parent.x,
+                    x: scale(parent.n, -1.0),
+                    y: parent.y,
+                },
+                Side::Left => ViewFrame {
+                    n: scale(parent.x, -1.0),
+                    x: parent.n,
+                    y: parent.y,
+                },
+            };
         }
+        let [vx, vy] = from.sheet_vector();
+        let sx = if vx < 0.0 { -1.0 } else { 1.0 };
+        let sy = if vy < 0.0 { -1.0 } else { 1.0 };
+        let corner = add(add(parent.n, scale(parent.x, sx)), scale(parent.y, sy));
+        // Parent.n, x and y are orthonormal, so the corner sum cannot be zero.
+        let n = normalized(corner).unwrap_or(parent.n);
+        let y = orthogonal(parent.y, n).unwrap_or(parent.y);
+        from_axes(n, cross(y, n))
     }
 
     /// The frame the OCC Worker runs HLR in: the origin is the world origin and
@@ -133,6 +145,10 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
 fn subtract(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -166,6 +182,24 @@ mod tests {
         NamedView::Left,
         NamedView::Right,
         NamedView::Iso,
+    ];
+
+    const DIAGONALS: [ProjectedSide; 4] = [
+        ProjectedSide::AboveLeft,
+        ProjectedSide::AboveRight,
+        ProjectedSide::BelowLeft,
+        ProjectedSide::BelowRight,
+    ];
+
+    const ALL_PROJECTED: [ProjectedSide; 8] = [
+        ProjectedSide::Left,
+        ProjectedSide::Right,
+        ProjectedSide::Above,
+        ProjectedSide::Below,
+        ProjectedSide::AboveLeft,
+        ProjectedSide::AboveRight,
+        ProjectedSide::BelowLeft,
+        ProjectedSide::BelowRight,
     ];
 
     fn assert_close(a: Vec3, b: Vec3, tolerance: f64) {
@@ -254,7 +288,7 @@ mod tests {
         }
         let custom = ViewFrame::custom([0.0, 0.0, 1.0], [0.0, 2.0, 0.0]).expect("usable");
         assert!(custom.is_orthonormal(1e-12));
-        for from in [Side::Above, Side::Below, Side::Left, Side::Right] {
+        for from in ALL_PROJECTED {
             let projected = ViewFrame::projected(ViewFrame::named(NamedView::Front), from);
             assert!(projected.is_orthonormal(1e-12), "{from:?}");
         }
@@ -264,21 +298,64 @@ mod tests {
     fn named_top_and_right_equal_the_parent_projected_views() {
         let front = ViewFrame::named(NamedView::Front);
         assert_eq!(
-            ViewFrame::projected(front, Side::Above),
+            ViewFrame::projected(front, ProjectedSide::Above),
             ViewFrame::named(NamedView::Top)
         );
         assert_eq!(
-            ViewFrame::projected(front, Side::Below),
+            ViewFrame::projected(front, ProjectedSide::Below),
             ViewFrame::named(NamedView::Bottom)
         );
         assert_eq!(
-            ViewFrame::projected(front, Side::Right),
+            ViewFrame::projected(front, ProjectedSide::Right),
             ViewFrame::named(NamedView::Right)
         );
         assert_eq!(
-            ViewFrame::projected(front, Side::Left),
+            ViewFrame::projected(front, ProjectedSide::Left),
             ViewFrame::named(NamedView::Left)
         );
+    }
+
+    #[test]
+    fn a_diagonal_from_front_is_the_named_isometric() {
+        let front = ViewFrame::named(NamedView::Front);
+        let projected = ViewFrame::projected(front, ProjectedSide::AboveRight);
+        let iso = ViewFrame::named(NamedView::Iso);
+        assert_close(projected.n, iso.n, 1e-12);
+        assert_close(projected.x, iso.x, 1e-12);
+        assert_close(projected.y, iso.y, 1e-12);
+    }
+
+    #[test]
+    fn every_diagonal_of_every_named_parent_is_orthonormal_in_its_quadrant() {
+        for named in ALL {
+            let parent = ViewFrame::named(named);
+            for from in DIAGONALS {
+                let frame = ViewFrame::projected(parent, from);
+                assert!(frame.is_orthonormal(1e-12), "{named:?} {from:?}");
+                let [vx, vy] = from.sheet_vector();
+                assert!(dot(frame.n, parent.n) > 0.0, "{named:?} {from:?}");
+                assert!(
+                    dot(frame.n, parent.x) * vx > 0.0,
+                    "{named:?} {from:?}: x sign"
+                );
+                assert!(
+                    dot(frame.n, parent.y) * vy > 0.0,
+                    "{named:?} {from:?}: y sign"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn projected_side_helpers_name_the_axis_and_quadrant_directions() {
+        for side in ALL_PROJECTED {
+            let [x, y] = side.sheet_vector();
+            assert!((x * x + y * y - 1.0).abs() <= 1e-12, "{side:?}");
+            assert_eq!(side.axis().is_none(), DIAGONALS.contains(&side));
+        }
+        let diagonal = 1.0 / 2.0_f64.sqrt();
+        assert!((ProjectedSide::AboveLeft.sheet_vector()[1] - diagonal).abs() <= 1e-12);
+        assert!((ProjectedSide::BelowRight.sheet_vector()[0] - diagonal).abs() <= 1e-12);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DetailViewDef, DimKind, DimensionDef, DrawingFeature, Extreme,
-    LineOrientation, NamedView, NoteAttach, NoteDef, Orientation, ProjectedViewDef,
+    LineOrientation, NamedView, NoteAttach, NoteDef, Orientation, ProjectedSide, ProjectedViewDef,
     ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind,
     SourceRef, Standard, TitleBlock, ViewOrientation,
 };
@@ -87,7 +87,7 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
     }
 }
 
-fn projected_view(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature {
+fn projected_view(id: &str, parent: &str, from: ProjectedSide, offset: f64) -> DrawingFeature {
     DrawingFeature::ProjectedView {
         id: id.to_string(),
         label: None,
@@ -392,9 +392,9 @@ fn sheet_twin(standard: Standard) -> (DrawingDoc, String) {
     doc.features
         .push(base_view("v1", [160.0, 180.0], NamedView::Front));
     doc.features
-        .push(projected_view("v2", "v1", Side::Above, 90.0));
+        .push(projected_view("v2", "v1", ProjectedSide::Above, 90.0));
     doc.features
-        .push(projected_view("v3", "v1", Side::Right, 100.0));
+        .push(projected_view("v3", "v1", ProjectedSide::Right, 100.0));
     doc.features
         .push(base_view("v4", [330.0, 180.0], NamedView::Iso));
     doc.features.push(note(

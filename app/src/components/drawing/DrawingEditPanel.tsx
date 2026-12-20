@@ -4,6 +4,7 @@ import type {
   DrawingFeature,
   HlrAlgo,
   NamedView,
+  ProjectedSide,
   SheetSize,
   Side,
   TangentEdges,
@@ -713,8 +714,17 @@ function featureKindNameById(doc: DrawingDoc, id: string): string {
   return feature ? featureKindName(feature) : 'a missing row'
 }
 
-function sheetSideLabel(side: Side): string {
-  return side[0].toUpperCase() + side.slice(1)
+function sheetSideLabel(side: ProjectedSide): string {
+  switch (side) {
+    case 'left': return 'Left'
+    case 'right': return 'Right'
+    case 'above': return 'Above'
+    case 'below': return 'Below'
+    case 'above_left': return 'Above left'
+    case 'above_right': return 'Above right'
+    case 'below_left': return 'Below left'
+    case 'below_right': return 'Below right'
+  }
 }
 
 function ScaleFields({ label, value, allowSheet, onChange }: {

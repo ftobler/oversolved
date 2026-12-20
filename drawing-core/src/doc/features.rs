@@ -307,6 +307,63 @@ impl Side {
     }
 }
 
+/// Where a projected view's viewer stands: one of the four axis sides or a
+/// diagonal quadrant (an isometric view). A section view keeps `Side` because
+/// a diagonal cut has no meaning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectedSide {
+    Left,
+    Right,
+    Above,
+    Below,
+    AboveLeft,
+    AboveRight,
+    BelowLeft,
+    BelowRight,
+}
+
+impl ProjectedSide {
+    /// The orthographic side, or None for a diagonal in an isometric quadrant.
+    pub fn axis(self) -> Option<Side> {
+        match self {
+            Self::Left => Some(Side::Left),
+            Self::Right => Some(Side::Right),
+            Self::Above => Some(Side::Above),
+            Self::Below => Some(Side::Below),
+            Self::AboveLeft | Self::AboveRight | Self::BelowLeft | Self::BelowRight => None,
+        }
+    }
+
+    /// The sheet direction of this side, in sheet millimetres with +y up. A
+    /// diagonal is the unit vector of its quadrant.
+    pub fn sheet_vector(self) -> [f64; 2] {
+        let diagonal = std::f64::consts::FRAC_1_SQRT_2;
+        match self {
+            Self::Left => [-1.0, 0.0],
+            Self::Right => [1.0, 0.0],
+            Self::Above => [0.0, 1.0],
+            Self::Below => [0.0, -1.0],
+            Self::AboveLeft => [-diagonal, diagonal],
+            Self::AboveRight => [diagonal, diagonal],
+            Self::BelowLeft => [-diagonal, -diagonal],
+            Self::BelowRight => [diagonal, -diagonal],
+        }
+    }
+}
+
+impl From<Side> for ProjectedSide {
+    fn from(side: Side) -> Self {
+        match side {
+            Side::Left => Self::Left,
+            Side::Right => Self::Right,
+            Side::Above => Self::Above,
+            Side::Below => Self::Below,
+        }
+    }
+}
+
 /// A projected view stores only what it owns: its parent, the side its viewer
 /// stands on and its offset. Scale, source and orientation basis are the
 /// parent's, and its sheet side is derived, so no coordinate can be overruled.
@@ -315,7 +372,7 @@ impl Side {
 #[serde(deny_unknown_fields)]
 pub struct ProjectedViewDef {
     pub parent: Ref,
-    pub from: Side,
+    pub from: ProjectedSide,
     /// Centre distance from the parent along the derived sheet side, millimetres.
     pub offset: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -83,6 +83,8 @@ describe('createMcpServer', () => {
     expect(instructions).toContain('sheet` predicate')
     expect(instructions).toContain('add_centre_mark')
     expect(instructions).toContain("role from whole to center")
+    expect(instructions).toContain('above_right')
+    expect(instructions).toContain('never mirrored')
   })
 
   it('tells drawing callers the centre-mark select role conversion and measure rows', () => {

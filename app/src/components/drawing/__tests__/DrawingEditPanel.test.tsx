@@ -276,6 +276,16 @@ describe('DrawingEditPanel property rows', () => {
     expect(within(panel).queryByText('Centre marks')).toBeNull()
   })
 
+  it('labels a diagonal projected side readably', () => {
+    const diagonal: DrawingFeature = {
+      kind: 'projected_view',
+      id: 'v2',
+      projected_view: { parent: '@v1', from: 'above_left', offset: 60 },
+    }
+    const { panel } = renderPanel(diagonal)
+    expect(panel.querySelector('.feature-field-value')).toHaveTextContent('Above left')
+  })
+
   it('draws the section and detail cards as shared rows', () => {
     const section = renderPanel(SECTION_VIEW)
     expectSharedRows(section.panel)

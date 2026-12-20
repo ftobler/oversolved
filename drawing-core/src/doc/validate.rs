@@ -556,7 +556,7 @@ fn chain_problem(doc: &DrawingDoc, id: &str) -> ChainProblem {
 }
 
 fn duplicate_sides(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {
-    let mut seen: Vec<(String, crate::doc::features::Side)> = Vec::new();
+    let mut seen: Vec<(String, crate::doc::features::ProjectedSide)> = Vec::new();
     for feature in &doc.features {
         let DrawingFeature::ProjectedView { projected_view, .. } = feature else {
             continue;

@@ -383,6 +383,65 @@ fn add_projected_view_refusals() {
 }
 
 #[test]
+fn add_projected_view_accepts_the_four_diagonals_and_refuses_a_duplicate() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    let diagonals: [(&str, &str); 4] = [
+        ("v2", "above_left"),
+        ("v3", "above_right"),
+        ("v4", "below_left"),
+        ("v5", "below_right"),
+    ];
+    for (id, from) in diagonals {
+        exec_ok(
+            &mut session,
+            json!({"type": "add_projected_view", "id": id, "parent": "@v1", "from": from, "offset": 50}),
+        );
+    }
+    let stored: Vec<String> = session
+        .doc()
+        .features
+        .iter()
+        .filter_map(|feature| match feature {
+            crate::doc::features::DrawingFeature::ProjectedView { projected_view, .. } => {
+                Some(format!("{:?}", projected_view.from))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        stored,
+        ["AboveLeft", "AboveRight", "BelowLeft", "BelowRight"]
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "add_projected_view", "id": "v6", "parent": "@v1", "from": "below_left", "offset": 50}),
+        ),
+        "that side of the parent already has a view"
+    );
+}
+
+#[test]
+fn a_section_view_refuses_a_diagonal_side_at_the_serde_boundary() {
+    let error = serde_json::from_value::<crate::mutations::DrawingMutation>(json!({
+        "type": "add_section_view", "parent": "@v1",
+        "line": {"type": "at", "orientation": "vertical", "position": 0},
+        "from": "above_right", "offset": 50
+    }))
+    .expect_err("a section view has no diagonal side");
+    assert!(error.to_string().contains("unknown variant"), "{error}");
+    assert!(error.to_string().contains("above_right"), "{error}");
+}
+
+#[test]
 fn move_view_moves_a_base_view() {
     let mut session = session();
     exec_ok(

@@ -12,8 +12,8 @@ use doc_core::testing::{run_document_fuzz, FuzzDocument, FUZZ_SEEDS, FUZZ_STEPS}
 use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, NamedView, NoteAttach,
-    NoteLeader, Orientation, Ratio, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges,
-    Tolerance, ViewOrientation,
+    NoteLeader, Orientation, ProjectedSide, Ratio, SheetSize, SourceKind, SourceRef, Standard,
+    TangentEdges, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -227,11 +227,15 @@ fn random_add_base_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
 }
 
 fn random_add_projected_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let from = match rng.next_u32() % 4 {
-        0 => Side::Left,
-        1 => Side::Right,
-        2 => Side::Above,
-        _ => Side::Below,
+    let from = match rng.next_u32() % 8 {
+        0 => ProjectedSide::Left,
+        1 => ProjectedSide::Right,
+        2 => ProjectedSide::Above,
+        3 => ProjectedSide::Below,
+        4 => ProjectedSide::AboveLeft,
+        5 => ProjectedSide::AboveRight,
+        6 => ProjectedSide::BelowLeft,
+        _ => ProjectedSide::BelowRight,
     };
     let offset = match rng.next_u32() % 6 {
         0 => 0.0,

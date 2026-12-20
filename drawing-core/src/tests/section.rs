@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::doc::features::{DrawingFeature, NamedView, ProjectionAngle};
+use crate::doc::features::{DrawingFeature, NamedView, ProjectionAngle, Side};
 use crate::frames::ViewFrame;
 use crate::layout::{plan_views, synthetic_projection};
 
@@ -54,7 +54,7 @@ fn a_vertical_section_line_from_the_right_uses_the_projected_frame() {
         .expect("the parent");
     assert_eq!(
         section.frame,
-        ViewFrame::projected(parent.frame, crate::doc::features::Side::Right)
+        ViewFrame::projected(parent.frame, Side::Right.into())
     );
     // First angle puts the right-side view left of its parent; the frame is
     // unchanged when the angle flips, only the sheet side moves.
@@ -86,7 +86,7 @@ fn the_cut_plane_of_a_vertical_line_is_the_viewers_side() {
         })
         .expect("the section");
     let parent = ViewFrame::named(NamedView::Front);
-    let frame = ViewFrame::projected(parent, section.from);
+    let frame = ViewFrame::projected(parent, section.from.into());
     assert_eq!(
         frame.n,
         [1.0, 0.0, 0.0],

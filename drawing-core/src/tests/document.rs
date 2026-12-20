@@ -10,9 +10,9 @@ use super::{assert_doc, default_document, exec_ok, session, session_for};
 use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo,
-    LengthUnit, NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedViewDef, ProjectionAngle,
-    Ratio, SheetDef, SheetSize, Side, SourceKind, SourceRef, Standard, TangentEdges, TitleBlock,
-    Tolerance, ViewOrientation,
+    LengthUnit, NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedSide, ProjectedViewDef,
+    ProjectionAngle, Ratio, SheetDef, SheetSize, SourceKind, SourceRef, Standard, TangentEdges,
+    TitleBlock, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -54,7 +54,7 @@ fn base_view(id: &str, sheet: &str) -> DrawingFeature {
     }
 }
 
-fn projected(id: &str, parent: &str, from: Side, offset: f64) -> DrawingFeature {
+fn projected(id: &str, parent: &str, from: ProjectedSide, offset: f64) -> DrawingFeature {
     DrawingFeature::ProjectedView {
         id: id.to_string(),
         label: None,
@@ -116,7 +116,7 @@ fn full_document() -> DrawingDoc {
         base_view.algo = Some(HlrAlgo::Poly);
         base_view.bodies = Some(vec!["body-1".to_string()]);
     }
-    let mut child = projected("v2", "v1", Side::Above, 90.0);
+    let mut child = projected("v2", "v1", ProjectedSide::Above, 90.0);
     if let DrawingFeature::ProjectedView { projected_view, .. } = &mut child {
         projected_view.hidden_lines = Some(true);
         projected_view.tangent_edges = Some(TangentEdges::Hidden);
@@ -224,6 +224,120 @@ fn changing_the_standard_changes_only_that_field() {
 }
 
 #[test]
+fn projected_sheet_direction_does_not_mirror_diagonals() {
+    let view = |from| ProjectedViewDef {
+        parent: Ref::new("v1"),
+        from,
+        offset: 10.0,
+        hidden_lines: None,
+        tangent_edges: None,
+        _legacy_centre_marks: None,
+    };
+    let diagonal = 1.0 / 2.0_f64.sqrt();
+    let close = |got: [f64; 2], want: [f64; 2]| {
+        assert!((got[0] - want[0]).abs() <= 1e-12, "{got:?}");
+        assert!((got[1] - want[1]).abs() <= 1e-12, "{got:?}");
+    };
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    assert_eq!(doc.effective_projection(), ProjectionAngle::FirstAngle);
+    close(
+        doc.projected_sheet_direction(&view(ProjectedSide::AboveRight)),
+        [diagonal, diagonal],
+    );
+    close(
+        doc.projected_sheet_direction(&view(ProjectedSide::BelowLeft)),
+        [-diagonal, -diagonal],
+    );
+    assert_eq!(
+        doc.projected_sheet_direction(&view(ProjectedSide::Above)),
+        [0.0, -1.0]
+    );
+    doc.projection = Some(ProjectionAngle::ThirdAngle);
+    close(
+        doc.projected_sheet_direction(&view(ProjectedSide::AboveRight)),
+        [diagonal, diagonal],
+    );
+    assert_eq!(
+        doc.projected_sheet_direction(&view(ProjectedSide::Above)),
+        [0.0, 1.0],
+        "an axis side still follows the angle"
+    );
+}
+
+#[test]
+fn an_old_side_and_a_diagonal_projected_view_round_trip() {
+    let value = json!({
+        "oversolved": 1,
+        "kind": "drawing",
+        "standard": "iso",
+        "features": [
+            {
+                "kind": "sheet",
+                "id": "s1",
+                "sheet": {
+                    "size": "A3",
+                    "orientation": "landscape",
+                    "scale": [1, 1],
+                    "title_block": {"title": "", "number": "", "revision": "", "material": "", "drawn_by": "", "checked_by": "", "date": ""}
+                }
+            },
+            {
+                "kind": "base_view",
+                "id": "v1",
+                "base_view": {
+                    "sheet": "@s1",
+                    "source": {"doc_id": "part-demo", "kind": "part"},
+                    "orientation": {"named": "front"},
+                    "at": [100.0, 100.0]
+                }
+            },
+            {
+                "kind": "projected_view",
+                "id": "v2",
+                "projected_view": {"parent": "@v1", "from": "above", "offset": 50.0}
+            }
+        ]
+    });
+    let loaded = doc_core::load::<DrawingDoc>(value.clone(), &DrawingContext::standard())
+        .expect("the old side loads");
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    assert_eq!(
+        serde_json::to_value(&loaded.doc).expect("the document serialises"),
+        value,
+        "the old spelling round-trips unchanged"
+    );
+
+    let mut with_diagonal = loaded.doc;
+    with_diagonal
+        .features
+        .push(projected("v3", "v1", ProjectedSide::AboveRight, 60.0));
+    let text = serde_json::to_string(&with_diagonal).expect("the document serialises");
+    assert!(text.contains("\"from\":\"above_right\""));
+    let reloaded = doc_core::load::<DrawingDoc>(
+        serde_json::from_str(&text).expect("the document parses"),
+        &DrawingContext::standard(),
+    )
+    .expect("the diagonal loads");
+    assert!(
+        reloaded.diagnostics.is_empty(),
+        "{:?}",
+        reloaded.diagnostics
+    );
+    assert_eq!(reloaded.doc, with_diagonal);
+}
+
+#[test]
+fn validation_names_a_duplicate_diagonal_side() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features
+        .push(projected("v2", "v1", ProjectedSide::AboveRight, 10.0));
+    doc.features
+        .push(projected("v3", "v1", ProjectedSide::AboveRight, 20.0));
+    assert_eq!(check(&doc), ["duplicate-side"]);
+}
+
+#[test]
 fn validation_names_an_empty_id() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     if let DrawingFeature::Sheet { id, .. } = &mut doc.features[0] {
@@ -249,7 +363,7 @@ fn validation_names_a_bare_stored_reference() {
         base_view.sheet = Ref::bare("s1");
     }
     doc.features.push(view);
-    let mut child = projected("v2", "v1", Side::Above, 10.0);
+    let mut child = projected("v2", "v1", ProjectedSide::Above, 10.0);
     if let DrawingFeature::ProjectedView { projected_view, .. } = &mut child {
         projected_view.parent = Ref::bare("v1");
     }
@@ -364,8 +478,10 @@ fn validation_names_a_reference_of_the_wrong_kind() {
 #[test]
 fn validation_names_a_projected_cycle() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
-    doc.features.push(projected("v1", "v2", Side::Above, 10.0));
-    doc.features.push(projected("v2", "v1", Side::Below, 10.0));
+    doc.features
+        .push(projected("v1", "v2", ProjectedSide::Above, 10.0));
+    doc.features
+        .push(projected("v2", "v1", ProjectedSide::Below, 10.0));
     let codes = check(&doc);
     assert_eq!(
         codes
@@ -379,7 +495,8 @@ fn validation_names_a_projected_cycle() {
 #[test]
 fn validation_names_a_projected_root_that_is_not_a_base_view() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
-    doc.features.push(projected("v1", "s1", Side::Above, 10.0));
+    doc.features
+        .push(projected("v1", "s1", ProjectedSide::Above, 10.0));
     let codes = check(&doc);
     assert!(codes.contains(&"projected-root".to_string()), "{codes:?}");
     assert!(codes.contains(&"wrong-kind-ref".to_string()), "{codes:?}");
@@ -398,7 +515,8 @@ fn validation_names_a_bad_ratio() {
 fn validation_names_a_bad_offset() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features.push(base_view("v1", "s1"));
-    doc.features.push(projected("v2", "v1", Side::Above, 0.0));
+    doc.features
+        .push(projected("v2", "v1", ProjectedSide::Above, 0.0));
     assert_eq!(check(&doc), ["bad-offset"]);
 }
 
@@ -538,8 +656,10 @@ fn validation_names_an_empty_note_and_a_bad_height() {
 fn validation_names_two_views_on_the_same_side() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features.push(base_view("v1", "s1"));
-    doc.features.push(projected("v2", "v1", Side::Above, 10.0));
-    doc.features.push(projected("v3", "v1", Side::Above, 20.0));
+    doc.features
+        .push(projected("v2", "v1", ProjectedSide::Above, 10.0));
+    doc.features
+        .push(projected("v3", "v1", ProjectedSide::Above, 20.0));
     assert_eq!(check(&doc), ["duplicate-side"]);
 }
 

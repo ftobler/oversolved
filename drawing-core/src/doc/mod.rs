@@ -141,13 +141,17 @@ impl DrawingDoc {
     }
 
     /// The sheet direction a projected view sits along, in sheet millimetres
-    /// with +y up. First-angle projection puts the view on the opposite side.
+    /// with +y up. First-angle projection puts an axis side on the opposite
+    /// sheet side; a diagonal quadrant is pictorial and is never mirrored.
     pub fn projected_sheet_direction(&self, view: &ProjectedViewDef) -> [f64; 2] {
+        let [x, y] = view.from.sheet_vector();
+        if view.from.axis().is_none() {
+            return [x, y];
+        }
         let sign = match self.effective_projection() {
             ProjectionAngle::FirstAngle => -1.0,
             ProjectionAngle::ThirdAngle => 1.0,
         };
-        let [x, y] = view.from.sheet_vector();
         [x * sign, y * sign]
     }
 

@@ -225,11 +225,13 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         {
             if let Some(parent) = index_by_id.get(projected_view.parent.target()) {
                 let parent_origin = final_origin(*parent, plan, doc, index_by_id, memo);
-                let axis = match projected_view.from {
-                    Side::Above | Side::Below => 0,
-                    Side::Left | Side::Right => 1,
-                };
-                origin[axis] = parent_origin[axis];
+                // A diagonal shares no parent axis, so it keeps its own origin
+                // and is not snapped onto the parent's.
+                match projected_view.from.axis() {
+                    Some(Side::Above | Side::Below) => origin[0] = parent_origin[0],
+                    Some(Side::Left | Side::Right) => origin[1] = parent_origin[1],
+                    None => {}
+                }
             }
         }
         memo[index] = Some(origin);
@@ -378,7 +380,7 @@ fn pose(doc: &DrawingDoc, id: &str) -> Option<(ViewFrame, [f64; 2])> {
         }
         DrawingFeature::SectionView { section_view, .. } => {
             let (parent_frame, parent_at) = pose(doc, section_view.parent.target())?;
-            let frame = ViewFrame::projected(parent_frame, section_view.from);
+            let frame = ViewFrame::projected(parent_frame, section_view.from.into());
             let [dx, dy] = doc.section_sheet_direction(section_view);
             Some((
                 frame,
@@ -523,8 +525,8 @@ pub(crate) fn synthetic_projection(unit_to_mm: f64, segments: Vec<Curve2d>) -> P
 mod tests {
     use super::*;
     use crate::doc::features::{
-        BaseViewDef, DrawingFeature as Feature, NamedView, Orientation, ProjectedViewDef, Ratio,
-        SheetDef, SheetSize, Side, SourceKind, Standard,
+        BaseViewDef, DrawingFeature as Feature, NamedView, Orientation, ProjectedSide,
+        ProjectedViewDef, Ratio, SheetDef, SheetSize, SourceKind, Standard,
     };
     use crate::doc::refs::Ref;
 
@@ -566,7 +568,7 @@ mod tests {
         }
     }
 
-    fn projected_view(id: &str, parent: &str, from: Side, offset: f64) -> Feature {
+    fn projected_view(id: &str, parent: &str, from: ProjectedSide, offset: f64) -> Feature {
         Feature::ProjectedView {
             id: id.to_string(),
             label: None,
@@ -595,7 +597,7 @@ mod tests {
         let doc = doc_with(
             vec![
                 base_view("v1", [100.0, 100.0], NamedView::Front),
-                projected_view("v2", "v1", Side::Above, 50.0),
+                projected_view("v2", "v1", ProjectedSide::Above, 50.0),
             ],
             Ratio::ONE_TO_ONE,
         );
@@ -615,11 +617,42 @@ mod tests {
     }
 
     #[test]
+    fn a_diagonal_projected_view_sits_on_its_quadrant_without_axis_alignment() {
+        let doc = doc_with(
+            vec![
+                base_view("v1", [100.0, 100.0], NamedView::Front),
+                projected_view("v2", "v1", ProjectedSide::AboveRight, 100.0),
+            ],
+            Ratio::ONE_TO_ONE,
+        );
+        let parent = synthetic_projection(1.0, vec![line([-5.0, -10.0], [5.0, 10.0])]);
+        // The child's own box is wide and off-centre on both axes.
+        let child = synthetic_projection(1.0, vec![line([20.0, 0.0], [220.0, 1.0])]);
+        let plan = plan_views(
+            &doc,
+            &map(&[("v1".to_string(), &parent), ("v2".to_string(), &child)]),
+        );
+        let v1 = plan.iter().find(|p| p.id == "v1").expect("v1");
+        let v2 = plan.iter().find(|p| p.id == "v2").expect("v2");
+        let step = 100.0 / 2.0_f64.sqrt();
+        assert!((v2.at[0] - (100.0 + step)).abs() <= 1e-12);
+        assert!((v2.at[1] - (100.0 + step)).abs() <= 1e-12);
+        assert!(
+            (v2.origin_on_sheet[0] - v1.origin_on_sheet[0]).abs() > 1.0,
+            "a diagonal keeps its own x origin"
+        );
+        assert!(
+            (v2.origin_on_sheet[1] - v1.origin_on_sheet[1]).abs() > 1.0,
+            "a diagonal keeps its own y origin"
+        );
+    }
+
+    #[test]
     fn a_child_shares_the_parents_centre_even_when_its_box_is_wider() {
         let doc = doc_with(
             vec![
                 base_view("v1", [100.0, 100.0], NamedView::Front),
-                projected_view("v2", "v1", Side::Above, 50.0),
+                projected_view("v2", "v1", ProjectedSide::Above, 50.0),
             ],
             Ratio::ONE_TO_ONE,
         );
@@ -644,7 +677,7 @@ mod tests {
         let mut doc = doc_with(
             vec![
                 base_view("v1", [100.0, 100.0], NamedView::Front),
-                projected_view("v2", "v1", Side::Above, 50.0),
+                projected_view("v2", "v1", ProjectedSide::Above, 50.0),
             ],
             Ratio::ONE_TO_ONE,
         );
@@ -708,8 +741,8 @@ mod tests {
         let mut doc = doc_with(
             vec![
                 base_view("v1", [100.0, 100.0], NamedView::Front),
-                projected_view("v2", "v1", Side::Above, 50.0),
-                projected_view("v3", "v1", Side::Right, 60.0),
+                projected_view("v2", "v1", ProjectedSide::Above, 50.0),
+                projected_view("v3", "v1", ProjectedSide::Right, 60.0),
             ],
             Ratio::ONE_TO_ONE,
         );
@@ -744,7 +777,7 @@ mod tests {
         let mut doc = doc_with(
             vec![
                 base_view("v1", [100.0, 100.0], NamedView::Front),
-                projected_view("v2", "v1", Side::Above, 50.0),
+                projected_view("v2", "v1", ProjectedSide::Above, 50.0),
             ],
             Ratio::ONE_TO_ONE,
         );
