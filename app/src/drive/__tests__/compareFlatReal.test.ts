@@ -119,7 +119,22 @@ describe.skipIf(!ready)('compare flat measures (real OCC)', () => {
     expect(result.pass).toBe(true)
   }, 240_000)
 
+  it('reports an ended part as having no sheet body, not a flat', async () => {
+    const face = fixedFaceQuery(oc!, L_DOC())
+    const reference = await referenceFor(trackedL(face), face)
+    const ended = trackedL(face)
+    ended.features = [
+      ...(ended.features ?? []),
+      { id: 'end1', kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start: '@sm1', result: 'bent' } },
+    ]
+    const result = await compareHeadless(ended, reference)
+    expect(result.ok).toBe(true)
+    expect(result.pass).toBe(false)
+    expect(result.error).toMatch(/no sheet body/)
+  }, 240_000)
+
   it('reports a document with no sheet as a failed flat measure, not a crash', async () => {
+
     const reference: TranslationReference = {
       bodies: 1,
       volume: 1,

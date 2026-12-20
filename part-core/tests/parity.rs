@@ -209,7 +209,7 @@ fn sheet_metal_end_result_defaults_bent_and_refuses_the_old_flat_field() {
         }));
         match doc.features.as_ref().and_then(|features| features.first()) {
             Some(part_core::PartFeature::SheetMetalEnd(feature)) => {
-                assert_eq!(feature.sheet_metal_end.result, want)
+                assert_eq!(feature.sheet_metal_end.result, Some(want))
             }
             other => panic!("unexpected feature: {other:?}"),
         }
@@ -226,6 +226,18 @@ fn sheet_metal_end_result_defaults_bent_and_refuses_the_old_flat_field() {
     let error =
         serde_json::from_value::<PartDoc>(old).expect_err("the old flat field must be refused");
     assert!(error.to_string().contains("flat"), "{error}");
+    let invalid = json!({
+        "version": 10,
+        "kind": "part",
+        "features": [{
+            "id": "f",
+            "kind": "sheet_metal_end",
+            "sheet_metal_end": { "start": "@s", "result": "sideways" },
+        }],
+    });
+    let error =
+        serde_json::from_value::<PartDoc>(invalid).expect_err("an unknown result must be refused");
+    assert!(error.to_string().contains("sideways"), "{error}");
 }
 
 #[test]

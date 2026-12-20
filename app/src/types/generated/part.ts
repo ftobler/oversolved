@@ -735,7 +735,7 @@ start: Ref,
 /**
  * The B-rep the part continues with; bent when absent.
  */
-result: SheetMetalEndResult, };
+result?: SheetMetalEndResult, };
 
 export type OriginFeature = { id: string, label?: string,
 /**

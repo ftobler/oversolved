@@ -2789,8 +2789,8 @@
         },
         "result": {
           "description": "The B-rep the part continues with; bent when absent.",
-          "$ref": "#/$defs/SheetMetalEndResult",
-          "default": "bent"
+          "default": "bent",
+          "$ref": "#/$defs/SheetMetalEndResult"
         }
       },
       "additionalProperties": false,

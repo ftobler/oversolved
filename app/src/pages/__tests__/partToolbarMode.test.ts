@@ -7,14 +7,15 @@ import {
 } from '@/pages/partToolbarMode'
 import type { PartFeature } from '@/types/cad'
 
-function feature(id: string, kind: string, suppressed = false): PartFeature {
-  return { id, kind, suppressed } as unknown as PartFeature
+function feature(id: string, kind: string, suppressed = false, extra: Record<string, unknown> = {}): PartFeature {
+  return { id, kind, suppressed, ...extra } as unknown as PartFeature
 }
 
 const CONVERT = feature('sm1', 'sheet_metal_start')
 const SKETCH = feature('sk1', 'sketch')
 const EXTRUDE = feature('ex1', 'extrude')
 const PLANE = feature('pl1', 'plane')
+const END = feature('end1', 'sheet_metal_end', false, { sheet_metal_end: { start: '@sm1', result: 'bent' } })
 
 describe('openEditMode', () => {
   it('is null when no feature is open', () => {
@@ -61,6 +62,13 @@ describe('evaluatedToolbarMode', () => {
 
   it('stays feature for an extrude edit on a plain part', () => {
     expect(evaluatedToolbarMode(EXTRUDE, [SKETCH, EXTRUDE])).toBe('feature')
+  })
+
+  it('is feature at rest after an End closes the Convert', () => {
+    expect(evaluatedToolbarMode(undefined, [SKETCH, CONVERT, END])).toBe('feature')
+    expect(evaluatedToolbarMode(END, [SKETCH, CONVERT, END])).toBe('sheet')
+    expect(evaluatedToolbarMode(undefined, [SKETCH, CONVERT, END, feature('sm2', 'sheet_metal_start')]))
+      .toBe('sheet')
   })
 
   it('is sheet for an extrude edit on a sheet part', () => {

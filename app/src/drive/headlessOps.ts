@@ -31,6 +31,7 @@ import { featureFrames, frameConflicts, type FeatureFrameMap } from '@/drive/fea
 import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
 import { sheetMeasureRows } from '@/kernel/sheet/sheetState'
 import { partSolvePayload } from '@/drive/solveWriteBack'
+import { hasSheetMetal, isEndedSheetMetal } from '@/utils/sheetMetalPart'
 import { docHashOf } from '@/drive/docHash'
 import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
 import type { ScriptRunOutcome, ScriptStep } from '@/drive/scriptRunner'
@@ -884,7 +885,20 @@ export async function measureAssemblyFlatHeadless(
   }
   const partDoc = parts.get(instance.doc_id)
   if (partDoc === undefined) throw new Error(`instance "${request.instance}" names no bound part document`)
-  const start = (partDoc.features ?? []).find(feature => feature.kind === 'sheet_metal_start')
+  const allFeatures = partDoc.features ?? []
+  // The bound part builds only its rollback prefix; an End parked past it is
+  // not applied, so the instance still has its tracked sheet.
+  const rollback = typeof partDoc.rollback === 'number'
+    ? Math.max(0, Math.min(Math.trunc(partDoc.rollback), allFeatures.length))
+    : allFeatures.length
+  const features = allFeatures.slice(0, rollback)
+  if (isEndedSheetMetal(features)) {
+    throw new Error(`instance "${request.instance}" is not a tracked sheet: its sheet has ended`)
+  }
+  if (request.face === undefined && !hasSheetMetal(features)) {
+    throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
+  }
+  const start = features.find(feature => feature.kind === 'sheet_metal_start')
   const sheetFace = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
   const face = request.face ?? (sheetFace !== '' ? sheetFace : undefined)
   if (face === undefined) {

@@ -5,7 +5,7 @@
 // plane-on-face, undo teardown) would otherwise need its own mode write, and
 // one of them would drift. This module is the one place that reads those facts.
 import type { PartFeature } from '@/types/cad'
-import { SHEET_FEATURE_KINDS, hasSheetMetal } from '@/utils/sheetMetalPart'
+import { SHEET_FEATURE_KINDS, hasSheetMetal, type SheetFeatureLike } from '@/utils/sheetMetalPart'
 
 // Sketch and Feature are the general tabs; Sheet metal gathers the sheet tools
 // so the Feature tab stays uncluttered.
@@ -27,7 +27,7 @@ export function openEditMode(feature: Pick<PartFeature, 'kind'> | undefined): Pa
  *  including a sheet part), then the part's sheet identity, then Feature. */
 export function evaluatedToolbarMode(
   edited: Pick<PartFeature, 'kind'> | undefined,
-  features: readonly Pick<PartFeature, 'kind' | 'suppressed'>[],
+  features: readonly SheetFeatureLike[],
 ): PartToolbarMode {
   const open = openEditMode(edited)
   if (open === 'sketch') return 'sketch'

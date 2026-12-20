@@ -24,13 +24,16 @@ import {
   makeFaceFromWire,
   makeLineEdge,
   makeWire,
+  faceCentroid,
   faceNormal,
+  faceSurfaceType,
 } from '../occ/primitives'
 import { buildIncidence } from '../occ/incidence'
 import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
+import { splitFacePath } from '../constructionName'
 import type { RecognizedSheetState } from './sheetState'
 import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
 
@@ -380,9 +383,12 @@ function wireOfLoop(
       edgeCurves.push(entry)
     }
   }
-  // The wire holds its own copies of the edges, so both ride the scope.
+  // The wire holds its own copies of the edges, so both ride the scope. Read
+  // the edges back off the wire: those are the shapes the prism face carries,
+  // and Generated has to be asked on the face's own edges.
   const wire = scope.track(makeWire(oc, scope, edges, { requireClosed: true }))
-  return { wire, edges, edgeCurves }
+  const wireEdges = canonicalEdges(oc, scope, wire)
+  return { wire, edges: wireEdges.length === edgeCurves.length ? wireEdges : edges, edgeCurves }
 }
 
 /**
@@ -512,20 +518,16 @@ function buildPiece(
 
   const uuidOf = new SubShapeMap<string>()
   const pathOf = new SubShapeMap<string>()
-  // The wire builder and ShapeFix_Face copy wire edges, so Generated must be
-  // asked on the face's own edges; they stay in loop order (outer, then holes).
+  // `Generated` must be asked on the faces' own wire edges (read back from the
+  // wires after makeWire copied them); each wire keeps its loop order.
   const sideEntries: { edge: OccShape; curve: PieceCurve }[] = [
     ...outerWire.edges.map((edge, i) => ({ edge, curve: outerWire.edgeCurves[i] })),
     ...holeEdges.flatMap((hole) => hole.edges.map((edge, i) => ({ edge, curve: hole.curves[i] }))),
   ]
-  const faceEdges = canonicalEdges(oc, scope, face)
-  const baseEdges = faceEdges.length === sideEntries.length
-    ? faceEdges
-    : sideEntries.map((entry) => entry.edge)
-  baseEdges.forEach((edge, i) => {
-    const entry = sideEntries[i]
-    if (entry === undefined) return
-    const { sideUuid, sidePath } = entry.curve
+  sideEntries.forEach((entry) => {
+    const { edge, curve } = entry
+    if (curve === undefined) return
+    const { sideUuid, sidePath } = curve
     const generated = drainList(scope, builder.Generated(edge)) as OccShape[]
     for (const generatedShape of generated) {
       const exp = scope.track(new oc.TopExp_Explorer_2(generatedShape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
@@ -640,6 +642,44 @@ function imprintForms(
   }
   // The splitter hands its result back untracked; it rides the caller's scope.
   return { shape: scope.track(split.shape), faceSource: out, facePath: outPath }
+}
+
+/** Make every face's role path unique. A fuse or form-split can hand one
+ *  source path to several result faces, and an unnamed element can repeat its
+ *  fallback; the split siblings are ordered by their centroids in world space
+ *  (stable for a rebuild of the same shape) and the later ones get
+ *  `splitFacePath` children. No canonical face index enters a path. */
+function uniqueFacePaths(
+  oc: OccModule,
+  scope: DisposeScope,
+  shape: OccShape,
+  facePath: readonly string[],
+): string[] {
+  const faces = canonicalFaces(oc, scope, shape)
+  const paths = faces.map((_face, index) => facePath[index] ?? '')
+  const groups = new Map<string, number[]>()
+  paths.forEach((path, index) => {
+    const group = groups.get(path)
+    if (group === undefined) groups.set(path, [index])
+    else group.push(index)
+  })
+  const out = [...paths]
+  for (const [path, indices] of groups) {
+    if (path !== '' && indices.length === 1) continue
+    const ordered = [...indices].sort((a, b) => {
+      const ca = faceCentroid(oc, scope, faces[a])
+      const cb = faceCentroid(oc, scope, faces[b])
+      for (let axis = 0; axis < 3; axis++) {
+        if (ca[axis] !== cb[axis]) return ca[axis] - cb[axis]
+      }
+      return 0
+    })
+    ordered.forEach((index, rank) => {
+      const base = path !== '' ? path : `flat|${faceSurfaceType(oc, scope, faces[index])}`
+      out[index] = rank === 0 ? base : splitFacePath(base, rank - 1)
+    })
+  }
+  return out
 }
 
 /**
@@ -758,5 +798,5 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
   )
   // The top face count is panels plus bends only before the form imprints; the
   // test that pins it uses a form-free fixture.
-  return imprinted
+  return { ...imprinted, facePath: uniqueFacePaths(oc, scope, imprinted.shape, imprinted.facePath) }
 }

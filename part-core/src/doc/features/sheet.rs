@@ -76,8 +76,8 @@ pub struct SheetEdgeFlangeFeatureDef {
     pub position: Option<SheetFlangePosition>,
 }
 
-fn default_end_result() -> SheetMetalEndResult {
-    SheetMetalEndResult::Bent
+fn default_end_result() -> Option<SheetMetalEndResult> {
+    Some(SheetMetalEndResult::Bent)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +87,10 @@ pub struct SheetMetalEndFeatureDef {
     /// The start feature whose tracked body this ends.
     pub start: Ref,
     /// The B-rep the part continues with; bent when absent.
-    #[serde(default = "default_end_result")]
-    pub result: SheetMetalEndResult,
+    #[serde(
+        default = "default_end_result",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(test, ts(optional))]
+    pub result: Option<SheetMetalEndResult>,
 }

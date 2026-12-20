@@ -164,11 +164,9 @@ function installFlatEnd(
     faceOwner: derivedFaceOwner,
     prefer,
   })
-  const liveEdges = new Set<string>()
   const edgeOwner = { ...derived.edgeOwner }
   const edgeAncestry: Record<string, string[]> = {}
   for (const uuid of derived.edgeNames.values()) {
-    liveEdges.add(uuid)
     if (oldEdgeOwner[uuid] !== undefined) edgeOwner[uuid] = oldEdgeOwner[uuid]
     if (oldEdgeAncestry[uuid] !== undefined) edgeAncestry[uuid] = [...oldEdgeAncestry[uuid]]
     else if (derived.edgeAncestry[uuid] !== undefined) edgeAncestry[uuid] = [...derived.edgeAncestry[uuid]]

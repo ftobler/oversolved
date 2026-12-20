@@ -46,6 +46,7 @@ import { flatDxfBytes } from './sheet/flatDxf'
 import { flatSeed, recognizeBody } from './sheet/recognizeBody'
 import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
+import { isEndedSheetMetal, type SheetFeatureLike } from '@/utils/sheetMetalPart'
 import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
 import { stableJson } from './builderHash'
 import { measureSelectionResolved } from '@/utils/measure/measureSelection'
@@ -862,6 +863,21 @@ export async function exportLocallyInspect(
   }
 }
 
+const ENDED_SHEET_FLAT_REFUSAL = 'this part is not a sheet metal part: its sheet has ended; convert it again to flatten'
+
+/** Refuse the on-request flat paths on a document whose last Convert was ended:
+ *  the ended body keeps no sheet, and the generic untracked flatten is for
+ *  parts that were never sheet metal. */
+function refuseEndedSheetFlat(spec: { features?: unknown; rollback_position?: unknown }): void {
+  const all = Array.isArray(spec.features) ? spec.features as SheetFeatureLike[] : []
+  // The build solves only the rollback prefix; an End parked past the bar is
+  // not applied, so the sheet is still tracked there.
+  const limit = typeof spec.rollback_position === 'number'
+    ? Math.max(0, Math.min(Math.trunc(spec.rollback_position), all.length))
+    : all.length
+  if (isEndedSheetMetal(all.slice(0, limit))) throw new Error(ENDED_SHEET_FLAT_REFUSAL)
+}
+
 /** A flat export request: the sheet body, or a fixed face on an untracked one. */
 export interface LocalFlatExportOptions {
   bodyId?: string | null
@@ -958,6 +974,7 @@ export async function exportFlatDxfLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    refuseEndedSheetFlat(spec)
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
     const built = flatExportBuild(oc, scope, table, response, opts)
     const bytes = flatDxfBytes({
@@ -997,6 +1014,7 @@ export async function exportFlatStepLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    refuseEndedSheetFlat(spec)
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
     const built = flatExportBuild(oc, scope, table, response, opts)
     const solid = buildFlatSolid(oc, scope, { sheet: built.sheet, foldedShape: built.shape })
@@ -1551,6 +1569,7 @@ export async function buildAndMeasureLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    if (flatArgs !== undefined) refuseEndedSheetFlat(spec)
     // The stepper yields a macrotask between features, so a heavy document does
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the

@@ -23,7 +23,7 @@ import { SubShapeMap } from '@/kernel/occ/subshapeIdentity'
 import { toPartBundle } from '@/kernel/partBundle'
 import { setOccLoader } from '@/kernel/solveLocally'
 import { constructionUuidToken, makeAncestryQuery } from '@/kernel/query'
-import { exportFlatDxfHeadless } from '@/drive/headlessOps'
+import { exportFlatDxfHeadless, measureHeadless } from '@/drive/headlessOps'
 import { sheetViewOf } from '@/utils/sheetView'
 import { targetsForFlatMeshes } from '@/hooks/useFlatMeshes'
 import type { OccShape } from '@/kernel/occ/occTypes'
@@ -32,6 +32,7 @@ import type { SheetResult } from '@/kernel/sheet/sheetState'
 import {
   L_DOC, PLATE_DOC, fixedFaceQuery, flatFaceQuery, lastStore, type Dict,
 } from '@/kernel/sheet/__fixtures__/trackedParts'
+import { stripPartDoc, withRightPlaneHole } from '@/kernel/sheet/__fixtures__/partDocs'
 
 const installed = occInstalled()
 const oc = installed ? await loadOcc() : null
@@ -128,6 +129,10 @@ describe.skipIf(!ready)('End sheet metal', () => {
     ])).features }
     await expect(exportFlatDxfHeadless(doc as never, { bodyId: 'body_ex1', partName: 'Plate' }))
       .rejects.toThrow(/not a sheet/)
+    await expect(exportFlatDxfHeadless(doc as never, { face, partName: 'Plate' }))
+      .rejects.toThrow(/not a sheet metal part/)
+    await expect(measureHeadless(doc as never, { flat: { face } }))
+      .rejects.toThrow(/not a sheet metal part/)
   }, 240_000)
 
   it('flat installs a planar solid equal to the flat view and keeps folded picks resolving', () => {
@@ -253,40 +258,95 @@ describe.skipIf(!ready)('End sheet metal', () => {
     expect(lastStore(filleted).body_ex1.sheet).toBeUndefined()
   }, 240_000)
 
-  it('draws the End result as an ordinary body: no flat swap or annotations after End', () => {
-    const face = fixedFaceQuery(oc!, L_DOC())
+  it('flat keeps a real hole loop and its face edges on an ended L', () => {
+    const base = stripPartDoc([[0, 0], [49, 0], [49, 29]], [0, 3, 0], 2, 40)
+    const doc = withRightPlaneHole(base, 16, 20, 3, 100)
+    const face = fixedFaceQuery(oc!, doc as Dict)
     const h = new SharedHarness(oc!)
-    const features = [
-      ...(L_DOC().features as Dict[]),
-      startFeature(face, 'sm1', {}, 'flat'),
-      endFeature('bent'),
-    ]
-    const afterEnd = h.run({ ...L_DOC(), features })
-    expect(afterEnd.sheets?.body_ex1).toBeUndefined()
-    const viewsEnd = sheetViewOf(features as never, afterEnd.bodies as never, afterEnd.sheets ?? {})
-    expect(viewsEnd).toEqual({ body_ex1: 'folded' })
-    expect(targetsForFlatMeshes({
-      features: features as never,
-      partResults: afterEnd.bodies as never,
-      sheets: afterEnd.sheets ?? {},
-    })).toEqual([])
+    const before = h.run(docWith(doc as Dict, [startFeature(face)]))
+    const foldedPart = lastStore(before).body_ex1
+    const state = foldedPart.sheet
+    if (state === undefined) throw new Error('Convert did not track the holed sheet')
+    expect(state.flat.holes).toHaveLength(1)
+    const refScope = new DisposeScope()
+    let refVolume: number
+    try {
+      const foldedShape = h.table.get<OccShape>(foldedPart.shape!)
+      const flat = buildFlatSolid(oc!, refScope, { sheet: state, foldedShape })
+      refVolume = volumeOfDefault(oc!, refScope, flat.shape)
+    } finally {
+      refScope.dispose()
+    }
+    const after = h.run(docWith(doc as Dict, [startFeature(face), endFeature('flat')]), {
+      prevState: before._build_state,
+    })
+    expect(h.res(after, 'end1').status, JSON.stringify(h.res(after, 'end1'))).toBe('ok')
+    const part = lastStore(after).body_ex1
+    expect(part.sheet).toBeUndefined()
+    const scope = new DisposeScope()
+    try {
+      const shape = h.table.get<OccShape>(part.shape!)
+      expect(volumeOfDefault(oc!, scope, shape)).toBeCloseTo(refVolume, 5)
+      expect((part.face_uuids ?? []).every((uuid) => uuid !== null)).toBe(true)
+      expect(new Set(part.face_uuids ?? []).size).toBe((part.face_uuids ?? []).length)
+    } finally {
+      scope.dispose()
+    }
+  }, 240_000)
 
-    const between = h.run({ ...L_DOC(), features: features.slice(0, features.length - 1) })
-    expect(between.sheets?.body_ex1).toBeDefined()
-    const viewsMid = sheetViewOf(features as never, between.bodies as never, between.sheets ?? {})
-    expect(viewsMid).toEqual({ body_ex1: 'flat' })
-    expect(targetsForFlatMeshes({
-      features: features as never,
-      partResults: between.bodies as never,
-      sheets: between.sheets ?? {},
-    }).map((target) => target.partId)).toEqual(['body_ex1'])
+  it('draws the End result as an ordinary body: no flat swap or annotations after End', () => {
+    for (const result of ['bent', 'flat'] as const) {
+      const face = fixedFaceQuery(oc!, L_DOC())
+      const h = new SharedHarness(oc!)
+      const features = [
+        ...(L_DOC().features as Dict[]),
+        startFeature(face, 'sm1', {}, 'flat'),
+        endFeature(result),
+      ]
+      const afterEnd = h.run({ ...L_DOC(), features })
+      expect(afterEnd.sheets?.body_ex1).toBeUndefined()
+      const viewsEnd = sheetViewOf(features as never, afterEnd.bodies as never, afterEnd.sheets ?? {})
+      expect(viewsEnd).toEqual({ body_ex1: 'folded' })
+      expect(targetsForFlatMeshes({
+        features: features as never,
+        partResults: afterEnd.bodies as never,
+        sheets: afterEnd.sheets ?? {},
+      })).toEqual([])
+
+      const between = h.run({ ...L_DOC(), features: features.slice(0, features.length - 1) })
+      expect(between.sheets?.body_ex1).toBeDefined()
+      const viewsMid = sheetViewOf(features as never, between.bodies as never, between.sheets ?? {})
+      expect(viewsMid).toEqual({ body_ex1: 'flat' })
+      expect(targetsForFlatMeshes({
+        features: features as never,
+        partResults: between.bodies as never,
+        sheets: between.sheets ?? {},
+      }).map((target) => target.partId)).toEqual(['body_ex1'])
+    }
   }, 240_000)
 
   it('Convert again after End recognizes fresh with no seed state from the earlier sheet', () => {
     const face = fixedFaceQuery(oc!, L_DOC())
+    const probe = new SharedHarness(oc!)
+    const probeSheet = lastStore(probe.run(docWith(L_DOC(), [startFeature(face)]))).body_ex1.sheet
+    const outline = probeSheet?.roles.edge_roles.find(
+      (row) => (row.role === 'outline_a' || row.role === 'outline_b') && row.edge !== null,
+    )
+    if (outline?.edge == null) throw new Error('the L fixture has no outline edge')
+    const rips = {
+      targets: [makeAncestryQuery([constructionUuidToken(outline.edge)])],
+      gap: 0.2,
+      relief: 'round',
+    }
+    const first = new SharedHarness(oc!)
+    const firstSheet = lastStore(first.run(docWith(L_DOC(), [
+      startFeature(face, 'sm1', { default_radius: 7, rips }),
+    ]))).body_ex1.sheet
+    expect(firstSheet?.seed.rips.length).toBeGreaterThan(0)
+
     const h = new SharedHarness(oc!)
     const response = h.run(docWith(L_DOC(), [
-      startFeature(face, 'sm1', { default_radius: 7 }),
+      startFeature(face, 'sm1', { default_radius: 7, rips }),
       endFeature('bent'),
       startFeature(face, 'sm2', { k_factor: 0.5 }),
     ]))
@@ -299,9 +359,20 @@ describe.skipIf(!ready)('End sheet metal', () => {
     // The first Convert's radius input, rips and face map did not carry over.
     expect(sheet!.seed.default_radius).toBeNull()
     expect(sheet!.seed.rips).toEqual([])
-    expect(sheet!.rip_faces).toBeUndefined()
+    expect(sheet!.model.rips).toEqual([])
     expect(sheet!.model.panels).toHaveLength(2)
     expect(sheet!.model.bends).toHaveLength(1)
+    expect(sheet!.seed.previous.panels.map((entry) => entry.id))
+      .toEqual(sheet!.model.panels.map((panel) => panel.id))
+    expect(sheet!.seed.previous.bends.map((entry) => entry.id))
+      .toEqual(sheet!.model.bends.map((bend) => bend.id))
+    const modelIds = new Set([
+      ...sheet!.model.panels.flatMap((panel) => panel.a_faces.filter((id): id is string => id !== null)),
+      ...sheet!.model.bends.flatMap((bend) => bend.inner_faces.filter((id): id is string => id !== null)),
+    ])
+    for (const entry of [...sheet!.seed.previous.panels, ...sheet!.seed.previous.bends]) {
+      expect(modelIds.has(entry.id)).toBe(true)
+    }
   }, 240_000)
 
   it('refuses an End with no tracked sheet, a second End and an End before its start', () => {
