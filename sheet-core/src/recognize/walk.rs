@@ -284,6 +284,13 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
                     if panel_a_side[fp].is_none() {
                         panel_a_side[fp] = Some(side);
                         c.panels[fp].a_side = side;
+                        // a_side was only known for the fixed panel in
+                        // group_panels; re-seat this panel's origin on its own
+                        // A skin now that the walk has found which side it is.
+                        let a_face = c.panels[fp].sides[side][0];
+                        if let Some((origin, _)) = plane_of(&facts.faces[a_face as usize]) {
+                            c.panels[fp].origin = origin;
+                        }
                     }
                     if !rec
                         .tol

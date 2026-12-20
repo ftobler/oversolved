@@ -3,11 +3,12 @@ import { Line } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import type { PartRenderItem } from '@/utils/partRender'
 import {
-  COLOR_PART_EDGE,
-  COLOR_PREVIEW,
-  COLOR_PROJECTED,
-} from '@/components/Geometry3D/constants'
-import { crossSegments, dashDotPattern, patternedSegments, type Segment } from './sheetAnnotations'
+  FLAT_ANNOTATION_COLORS,
+  crossSegments,
+  dashDotPattern,
+  patternedSegments,
+  type Segment,
+} from './sheetAnnotations'
 import type { Vec3 } from '@/kernel/sheet/sheetTypes'
 
 // Normal depth testing: the body's polygonOffset pushes its coplanar caps back
@@ -106,7 +107,7 @@ export function SheetFlatAnnotations({ items }: { items: readonly PartRenderItem
           addOnSkins(
             `${item.key}:bend:${index}:centre`,
             linePoints(patternedSegments(a, b, pattern)),
-            COLOR_PREVIEW,
+            FLAT_ANNOTATION_COLORS.centre,
             1,
           )
         } else {
@@ -115,19 +116,19 @@ export function SheetFlatAnnotations({ items }: { items: readonly PartRenderItem
           addOnSkins(
             `${item.key}:bend:${index}:zone`,
             linePoints([[a, b]]),
-            COLOR_PART_EDGE,
+            FLAT_ANNOTATION_COLORS.zone,
             1,
           )
         }
       })
       flat.formMarkers.forEach((marker, index) => {
         const outline = marker.outline.map(point => [point[0], point[1], point[2]] as [number, number, number])
-        addOnSkins(`${item.key}:form:${index}:outline`, outline, COLOR_PROJECTED, 1)
+        addOnSkins(`${item.key}:form:${index}:outline`, outline, FLAT_ANNOTATION_COLORS.form, 1)
         const half = outlineHalf(outline)
         addOnSkins(
           `${item.key}:form:${index}:cross`,
           linePoints(crossSegments(marker.centre, half, marker.xAxis, marker.yAxis)),
-          COLOR_PROJECTED,
+          FLAT_ANNOTATION_COLORS.form,
           1,
         )
       })

@@ -4,10 +4,10 @@
  *
  * The pick path indexes the FOLDED body's tessellation order, so
  * `triangle_to_face` is translated here: each flat face's construction UUID
- * (`faceSource`) is looked up in the folded mesh's `face_uuids`, and an outline
- * edge's UUID in the folded `edge_uuids`. A source the folded body no longer has
- * (possible only for an ended-frozen sheet) maps to -1, which draws but cannot
- * be picked.
+ * (`faceSource`) is looked up in the folded mesh's `face_uuids`, and each flat
+ * solid edge's folded UUID (`edgeSource`) in the folded `edge_uuids`. A source
+ * the folded body no longer has (possible only for an ended-frozen sheet) maps
+ * to -1, which draws but cannot be picked.
  */
 
 import type { DisposeScope } from '../occ/disposeScope'

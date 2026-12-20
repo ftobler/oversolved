@@ -1,6 +1,6 @@
-// The flat view's line patterns, kept pure: the bend-zone dashes, the centre
-// dash-dot and the cross on a form marker are geometry, so they are tested
-// without a canvas.
+// The flat view's line patterns and palette, kept pure: the centre dash-dot,
+// the form cross and the annotation colours are geometry and tokens, so they
+// are tested without a canvas.
 
 import type { Vec3 } from '@/kernel/sheet/sheetTypes'
 import {
@@ -9,9 +9,14 @@ import {
   COLOR_PROJECTED,
 } from '@/components/Geometry3D/constants'
 
-/** Every colour the flat overlay paints with, kept together so a test can
- *  guard the whole set against the selection and hover palette. */
-export const FLAT_ANNOTATION_COLORS = [COLOR_PART_EDGE, COLOR_PREVIEW, COLOR_PROJECTED] as const
+/** Every colour the flat overlay paints with, keyed by the line family the
+ *  component uses, so a test can guard the whole set against the selection
+ *  and hover palette. */
+export const FLAT_ANNOTATION_COLORS = {
+  zone: COLOR_PART_EDGE,
+  centre: COLOR_PREVIEW,
+  form: COLOR_PROJECTED,
+} as const
 
 export type Segment = [Vec3, Vec3]
 

@@ -169,7 +169,8 @@ describe('SheetFlatAnnotations', () => {
       COLOR_PART_SELECTED, COLOR_PART_EDGE_SEL, COLOR_HINT, COLOR_HINT_FAILED,
       COLOR_CONSTRAINT_HOVER, COLOR_MATE_REF_B, COLOR_PREVIEW_EDGE, COLOR_PART_REMOVED,
     ])
-    for (const color of FLAT_ANNOTATION_COLORS) expect(forbidden.has(color)).toBe(false)
-    expect(new Set(FLAT_ANNOTATION_COLORS)).toEqual(new Set([COLOR_PART_EDGE, COLOR_PREVIEW, COLOR_PROJECTED]))
+    const palette = Object.values(FLAT_ANNOTATION_COLORS)
+    for (const color of palette) expect(forbidden.has(color)).toBe(false)
+    expect(new Set(palette)).toEqual(new Set([COLOR_PART_EDGE, COLOR_PREVIEW, COLOR_PROJECTED]))
   })
 })

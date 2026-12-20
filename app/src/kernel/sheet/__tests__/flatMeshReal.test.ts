@@ -251,6 +251,43 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
     }
   }, 120_000)
 
+  for (const name of ['l90', 'u', 'l90Hole', 'coplanarPanels', 'dimple']) {
+    it(`${name}: every flat-pattern source curve maps to its folded edge`, () => {
+      const scope = new DisposeScope()
+      const table = new HandleTable()
+      try {
+        const { state, shape, faceUuids, edgeUuids, faceAncestry } = trackedState(name)
+        const handle = table.register(shape, 'test')
+        const foldedMesh = solidToMesh(oc!, table, handle, {
+          faceUuids, faceAncestry, partId: 'body1', createdBy: 'ex1',
+        })
+        const foldedEdges = solidToEdges(oc!, table, handle, {
+          edgeUuids, partId: 'body1', createdBy: 'ex1',
+        })
+        const solid = buildFlatSolid(oc!, scope, { sheet: state, foldedShape: shape })
+        const flat = buildFlatMesh(oc!, scope, solid, state, {
+          face_uuids: foldedMesh.face_uuids,
+          edge_uuids: foldedEdges.edge_uuids,
+        })
+        const mapped = new Set(Array.from(flat.edge_to_index).filter((index) => index >= 0))
+        const curves = [
+          ...state.flat.outer,
+          ...state.flat.holes.flat(),
+          ...state.flat.forms.flatMap((form) => form.footprint),
+        ]
+        for (const curve of curves) {
+          if (curve.source_edge === null) continue
+          const at = (foldedEdges.edge_uuids ?? []).indexOf(curve.source_edge)
+          expect(at, `${name} source ${curve.source_edge}`).toBeGreaterThanOrEqual(0)
+          expect(mapped.has(at), `${name} maps source ${curve.source_edge}`).toBe(true)
+        }
+      } finally {
+        table.disposeAll()
+        scope.dispose()
+      }
+    }, 120_000)
+  }
+
   it('a build result carries no flat mesh: the flat body is a lazy request', () => {
     const doc = {
       features: [
