@@ -50,6 +50,14 @@ describe('consumedSketchIds', () => {
     expect(consumedSketchIds(features[1], features)).toEqual(['sk1'])
   })
 
+  it('collects the sheet bend line sketch', () => {
+    const features: PartFeature[] = [sk('sk1'), {
+      id: 'sb1', kind: 'sheet_bend',
+      sheet_bend: { line: '@sk1/line1' },
+    }]
+    expect(consumedSketchIds(features[1], features)).toEqual(['sk1'])
+  })
+
   it('collects the sketch behind an edge flange sketch line pick', () => {
     const features: PartFeature[] = [sk('sk1'), {
       id: 'fl1', kind: 'sheet_edge_flange',

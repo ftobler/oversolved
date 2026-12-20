@@ -132,6 +132,16 @@ export type SheetLengthRef = "outer" | "inner" | "tangent";
 
 export type SheetDirection = "up" | "down";
 
+/**
+ * Which side of the bend line stays put.
+ */
+export type SheetBendFixedSide = "left" | "right";
+
+/**
+ * Where the bend zone sits relative to the line.
+ */
+export type SheetBendLinePosition = "start" | "middle" | "end";
+
 export type SheetRipRelief = "round" | "square";
 
 export type SheetMetalEndFlat = "frozen" | "final";
@@ -205,6 +215,8 @@ export type ImportStepFeatureKind = "import_step";
 export type SheetMetalStartFeatureKind = "sheet_metal_start";
 
 export type SheetEdgeFlangeFeatureKind = "sheet_edge_flange";
+
+export type SheetBendFeatureKind = "sheet_bend";
 
 export type SheetMetalEndFeatureKind = "sheet_metal_end";
 
@@ -726,6 +738,32 @@ start_offset?: NumberOrExpr,
  */
 end_offset?: NumberOrExpr, };
 
+export type SheetBendFeatureDef = {
+/**
+ * One straight sketch line lying in a panel's A or B skin plane.
+ */
+line: Ref,
+/**
+ * Deflection angle in degrees, never the included angle; absent means 90.
+ */
+angle?: NumberOrExpr,
+/**
+ * Relative to the A skin: up makes A the bend's inner surface.
+ */
+direction?: SheetDirection,
+/**
+ * Defaults to the seed's default radius, else the recognized model's.
+ */
+radius?: NumberOrExpr,
+/**
+ * Which side of the line stays put; left is seen from the A skin.
+ */
+fixed_side?: SheetBendFixedSide,
+/**
+ * Where the bend zone sits relative to the line.
+ */
+line_position?: SheetBendLinePosition, };
+
 export type SheetMetalEndFeatureDef = {
 /**
  * The start feature whose tracked body this ends.
@@ -849,6 +887,8 @@ sheet_view?: SheetView, sheet_metal_start: SheetMetalStartFeatureDef, };
 
 export type SheetEdgeFlangeFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SheetEdgeFlangeFeatureKind, sheet_edge_flange: SheetEdgeFlangeFeatureDef, };
 
+export type SheetBendFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SheetBendFeatureKind, sheet_bend: SheetBendFeatureDef, };
+
 export type SheetMetalEndFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: SheetMetalEndFeatureKind, sheet_metal_end: SheetMetalEndFeatureDef, };
 
 /**
@@ -857,7 +897,7 @@ export type SheetMetalEndFeature = { id: string, label?: string, visible?: boole
  * Deserialisation dispatches on `kind` by hand so an unknown field names the
  * feature kind instead of collapsing into serde's untagged "no variant" error.
  */
-export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | ExtrudeFeature | RevolveFeature | SweepFeature | WrapFeature | FilletFeature | ChamferFeature | ShellFeature | MoveFaceFeature | DeleteFaceFeature | BooleanFeature | LinearPatternFeature | CircularPatternFeature | CurvePatternFeature | InstancePatternFeature | DeletePartFeature | HoleFeature | TransformFeature | MirrorFeature | SplitFeature | VariableFeature | HelixFeature | ImportStepFeature | SheetMetalStartFeature | SheetEdgeFlangeFeature | SheetMetalEndFeature;
+export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | ExtrudeFeature | RevolveFeature | SweepFeature | WrapFeature | FilletFeature | ChamferFeature | ShellFeature | MoveFaceFeature | DeleteFaceFeature | BooleanFeature | LinearPatternFeature | CircularPatternFeature | CurvePatternFeature | InstancePatternFeature | DeletePartFeature | HoleFeature | TransformFeature | MirrorFeature | SplitFeature | VariableFeature | HelixFeature | ImportStepFeature | SheetMetalStartFeature | SheetEdgeFlangeFeature | SheetBendFeature | SheetMetalEndFeature;
 
 /**
  * The part document. The loader's migration ladder settles the format number;

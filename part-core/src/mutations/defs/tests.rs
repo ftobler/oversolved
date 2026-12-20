@@ -749,6 +749,35 @@ fn the_sheet_view_writes_beside_the_params() {
 }
 
 #[test]
+fn a_sheet_bend_add_stores_defaults_and_a_setter_clears_the_radius() {
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({ "type": "add_sheet_bend", "featureId": "sb1", "line": "@sk1/line1" }),
+    );
+    assert_eq!(
+        last(&doc),
+        &json!({
+            "id": "sb1", "kind": "sheet_bend", "label": "Sheet bend",
+            "sheet_bend": {
+                "line": "@sk1/line1", "angle": 90, "direction": "up",
+                "fixed_side": "left", "line_position": "middle"
+            }
+        })
+    );
+    run(
+        &mut doc,
+        json!({ "type": "set_sheet_bend_field", "featureId": "sb1", "field": "radius", "value": 2 }),
+    );
+    assert_eq!(last(&doc)["sheet_bend"]["radius"], json!(2));
+    run(
+        &mut doc,
+        json!({ "type": "set_sheet_bend_field", "featureId": "sb1", "field": "radius", "value": null }),
+    );
+    assert_eq!(last(&doc)["sheet_bend"].get("radius"), None);
+}
+
+#[test]
 fn an_unknown_payload_key_is_not_a_mutation() {
     let error = apply_json(
         &base().to_string(),

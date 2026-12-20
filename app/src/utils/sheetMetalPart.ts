@@ -6,7 +6,7 @@ import { gate, type ToolGate } from '@/utils/toolGate'
 
 /** The feature kinds that belong to the sheet-metal workflow. */
 export const SHEET_FEATURE_KINDS: ReadonlySet<string> = new Set([
-  'sheet_metal_start', 'sheet_edge_flange', 'sheet_metal_end',
+  'sheet_metal_start', 'sheet_edge_flange', 'sheet_bend', 'sheet_metal_end',
 ])
 
 /** The lock reason every sheet-metal-body tool shares, so the toolbar tooltip

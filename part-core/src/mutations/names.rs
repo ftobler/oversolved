@@ -445,6 +445,7 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
                 "start_angle",
             ],
         ),
+        "sheet_bend" => ("sheet_bend", &["angle", "radius"]),
         "sheet_metal_start" => (
             "sheet_metal_start",
             &["thickness", "k_factor", "default_radius", "rips.gap"],
@@ -814,6 +815,22 @@ mod tests {
             Some("An expression named \"width\" already exists.".to_string())
         );
         assert_eq!(variable_rename_problem(&features, "v1", "width"), None);
+    }
+
+    #[test]
+    fn a_sheet_bend_expression_rename_covers_angle_and_radius() {
+        let mut doc = json!({
+            "features": [{
+                "id": "sb1", "kind": "sheet_bend",
+                "sheet_bend": { "line": "@sk1/line1", "angle": "bend_angle * 2", "radius": "bend_radius" },
+            }],
+        });
+        assert!(rewrite_expression_name(&mut doc, "bend_angle", "a"));
+        assert!(rewrite_expression_name(&mut doc, "bend_radius", "r"));
+        assert_eq!(
+            doc["features"][0]["sheet_bend"],
+            json!({ "line": "@sk1/line1", "angle": "a * 2", "radius": "r" })
+        );
     }
 
     #[test]

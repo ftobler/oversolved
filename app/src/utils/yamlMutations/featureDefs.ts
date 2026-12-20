@@ -15,7 +15,7 @@ import type {
   MoveFaceFeatureDef, BooleanFeatureDef, LinearPatternDef, CircularPatternDef, CurvePatternDef,
   InstancePatternDef, LegacyPatternDef, HoleFeatureDef, TransformFeatureDef, MirrorFeatureDef,
   SplitFeatureDef, SplitKeep, VariableFeatureDef, HelixFeatureDef, SheetMetalStartFeatureDef,
-  SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef, SheetView,
+  SheetEdgeFlangeFeatureDef, SheetBendFeatureDef, SheetMetalEndFeatureDef, SheetView,
 } from '@/types/cad'
 import { applyPortedMutation } from '@/session/partMutationBridge'
 
@@ -541,6 +541,21 @@ export function applyAddSheetEdgeFlangeEdge(doc: PartDoc, featureId: string, edg
 
 export function applyRemoveSheetEdgeFlangeEdge(doc: PartDoc, featureId: string, index: number): void {
   apply(doc, { type: 'remove_sheet_edge_flange_edge', featureId, index })
+}
+
+export function applyAddSheetBend(
+  doc: PartDoc,
+  featureId: string,
+  label?: string,
+  inline: Partial<SheetBendFeatureDef> = {},
+): void {
+  apply(doc, { type: 'add_sheet_bend', featureId, label, ...inline })
+}
+
+export function applySetSheetBendField(
+  doc: PartDoc, featureId: string, field: keyof SheetBendFeatureDef, value: unknown,
+): void {
+  apply(doc, { type: 'set_sheet_bend_field', featureId, field, value })
 }
 
 export function applySetSheetView(doc: PartDoc, featureId: string, view: SheetView): void {

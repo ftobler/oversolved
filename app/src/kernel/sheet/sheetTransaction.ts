@@ -80,7 +80,7 @@ export interface SheetTxContext {
  *  sheet feature joins this set so its own refusal runs under the transaction's
  *  rollback even when its body is not tracked. */
 const SHEET_KINDS: ReadonlySet<string> = new Set([
-  'sheet_metal_start', 'sheet_metal_end', 'sheet_edge_flange',
+  'sheet_metal_start', 'sheet_metal_end', 'sheet_edge_flange', 'sheet_bend',
 ])
 
 function trackedParts(store: Record<string, PartSolid>): boolean {

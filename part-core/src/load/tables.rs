@@ -457,6 +457,7 @@ pub(crate) fn feature_def_subkey(kind: &str) -> Option<&'static str> {
         "plane" => "definition",
         "sheet_metal_start" => "sheet_metal_start",
         "sheet_edge_flange" => "sheet_edge_flange",
+        "sheet_bend" => "sheet_bend",
         _ => return None,
     })
 }

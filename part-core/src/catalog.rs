@@ -97,6 +97,7 @@ const BASE_DOC: &str = r#"{
     {"id": "hx1", "kind": "helix", "helix": {"radius_mode": "derived", "mode": "pitch_turns", "pitch": 2, "turns": 4, "height": 8, "hand": "right", "direction": "normal"}},
     {"id": "sms1", "kind": "sheet_metal_start", "sheet_metal_start": {"fixed_face": "?f1", "thickness": 1, "k_factor": 0.5}},
     {"id": "sef1", "kind": "sheet_edge_flange", "sheet_edge_flange": {"edges": ["?e1"], "length": 10, "angle": 90, "direction": "up"}},
+    {"id": "sbd1", "kind": "sheet_bend", "sheet_bend": {"line": "@sk1/bottom", "angle": 90, "direction": "up", "fixed_side": "left", "line_position": "middle"}},
     {"id": "sme1", "kind": "sheet_metal_end", "sheet_metal_end": {"start": "sms1"}},
     {"id": "st1", "kind": "import_step", "file_id": "f1"}
   ],
@@ -536,6 +537,14 @@ const EXAMPLES: &[(&str, &str)] = &[
     (
         "remove_sheet_edge_flange_edge",
         r#"{"type":"remove_sheet_edge_flange_edge","featureId":"sef1","index":0}"#,
+    ),
+    (
+        "add_sheet_bend",
+        r#"{"type":"add_sheet_bend","featureId":"sbd2","label":"Bend","line":"@sk1/bottom","angle":90,"direction":"up","fixed_side":"left","line_position":"middle"}"#,
+    ),
+    (
+        "set_sheet_bend_field",
+        r#"{"type":"set_sheet_bend_field","featureId":"sbd1","field":"angle","value":45}"#,
     ),
     (
         "add_sheet_metal_start",

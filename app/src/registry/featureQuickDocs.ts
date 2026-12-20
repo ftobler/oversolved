@@ -137,6 +137,23 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Radius left empty uses the deduced value.',
     ],
   },
+  sheet_bend: {
+    label: 'sheet bend',
+    category: 'part',
+    summary: 'Bends a sheet-metal panel along a straight sketch line that crosses it, without adding material.',
+    steps: [
+      'Pick a straight sketch line lying on a panel skin that crosses the panel from edge to edge.',
+      'Set Angle, Direction (Up makes A the inner surface), Radius and Fixed side.',
+      'Choose where the line sits in the bend zone: Start, Middle or End.',
+    ],
+    notes: [
+      'The line is clipped to the panel outline and must cross it completely; an arc or spline is refused.',
+      'Left and Right are seen from the A skin along the line as drawn; the fixed side stays put and the other side rotates.',
+      'Line is Start, Middle or End places the bend zone from the line toward the moving side, straddling it, or from the fixed side to the line.',
+      'Radius left empty uses Convert\'s default bend radius; the flat pattern is preserved.',
+      'The bend zone may not cross a hole, form, rip or existing bend, and the panel must be long enough for the strip.',
+    ],
+  },
   extrude: {
     label: 'extrude',
     category: 'part',

@@ -16,6 +16,7 @@ import type { CommandName } from '@/utils/core/commandNames'
 import { noParams, objectParams, Field, type CommandResult, type ErasedCommandSpec, type CommandSpec, type FieldSpec, type ParseOutcome } from '@/utils/core/commandSpec'
 import { projectedSelectionTargets, type FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
 import { edgeSelectionQuery, faceSelectionQuery } from '@/utils/query/faceSelection'
+import { stripSelectionWrapper } from '@/utils/query/selectionId'
 import { DEFAULT_EXTRUDE_DISTANCE } from '@/utils/yamlMutations'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
 import { NO_SHEET_TO_TOGGLE } from '@/utils/sheetView'
@@ -816,6 +817,24 @@ const addSheetEdgeFlangeSpec: PartCommandSpec = {
   },
 }
 
+// A sketch line selection arms the bend's line; with none the form opens
+// waiting for the line pick. The leaf owns the straight-line and crossing
+// tests, so an arc or a line ending inside the panel lands as the feature's
+// own refusal. A plain part is refused by the same sheet-metal lock as Edge
+// flange.
+const addSheetBendSpec: PartCommandSpec = {
+  ...addFeatureSpec('add_sheet_bend', 'Bend', 'sheet_bend'),
+  enabled: sheetMetalVerdict,
+  run: ctx => {
+    const locked = sheetMetalRefusal(ctx)
+    if (locked !== null) return locked
+    const line = [...ctx.state().normalSelection]
+      .map(selectionId => selectionId.startsWith('entity:') ? stripSelectionWrapper(selectionId) : null)
+      .find((query): query is string => query !== null)
+    return ctx.addFeature('sheet_bend', line === undefined ? undefined : { line }) ?? okResult()
+  },
+}
+
 // The end is offered only when a tracked body exists to end, and only on a
 // sheet part at all. The start id is left empty: the leaf resolves the one
 // tracked sheet, and a document with several leaves the form to name one.
@@ -880,6 +899,7 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   partFeatureOnly(addWrapSpec),
   partFeatureOnly(addSheetMetalStartSpec),
   partFeatureOnly(addSheetEdgeFlangeSpec),
+  partFeatureOnly(addSheetBendSpec),
   partFeatureOnly(addSheetMetalEndSpec),
   toggleSheetViewSpec,
 ]
