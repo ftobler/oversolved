@@ -1269,16 +1269,16 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
 export const SHEET_METAL_END_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_sheet_metal_end',
   subKey: 'sheet_metal_end',
-  defaults: { start: '', flat: 'frozen' },
+  defaults: { start: '', result: 'bent' },
   fields: [
     // The start row's feature id, with or without the `@` ref prefix. Empty
     // means "the one tracked sheet"; the leaf refuses an ambiguous part.
     { type: 'text', key: 'start', label: 'Sheet start',
       placeholder: 'the only tracked sheet' },
-    // Frozen keeps the model and flat as of End. Final drops them and lets the
-    // recognizer re-read the finished body when a flat is first requested.
-    { type: 'select', key: 'flat', label: 'Flat',
-      options: [{ value: 'frozen', label: 'Frozen at End' }, { value: 'final', label: 'From the final part' }] },
+    // Bent keeps the folded B-rep; Flat installs the flat solid as the part's
+    // shape. Either way the sheet state is gone after End.
+    { type: 'select', key: 'result', label: 'Result', default: 'bent', presentation: 'segmented',
+      options: [{ value: 'bent', label: 'Bent' }, { value: 'flat', label: 'Flat' }] },
   ],
 }
 

@@ -388,14 +388,14 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   sheet_metal_end: {
     label: 'end sheet metal',
     category: 'part',
-    summary: 'Marks the end of a tracked sheet-metal model and chooses how the flat keeps its state.',
+    summary: 'Leaves sheet-metal mode and keeps a plain B-rep, either bent or flat.',
     steps: [
       'Optionally name the Sheet start feature; leave it blank when one tracked sheet exists.',
-      'Choose Flat: Frozen at End or From the final part.',
+      'Choose Result: Bent keeps the folded body; Flat installs the flat body.',
     ],
     notes: [
-      'Frozen at End keeps the model and flat as of End.',
-      'From the final part lets the recognizer re-read the finished body when a flat is first requested.',
+      'After End the part has no sheet state: no bend table, flat view or sheet tools.',
+      'Bent keeps the folded B-rep; Flat makes the flat pattern the part itself.',
       'Leave Sheet start blank when only one tracked sheet exists; an ambiguous part needs the start named.',
     ],
   },

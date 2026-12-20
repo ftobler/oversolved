@@ -58,7 +58,6 @@ function trackedState(fixtureName: string): {
   return {
     state: {
       start: 'sm1',
-      status: 'tracked',
       seed: { ...built.seed, previous: { panels: [], bends: [] } },
       model: result.model,
       flat: result.flat,

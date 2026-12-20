@@ -12,7 +12,6 @@ function sheet(): SheetResult {
   return {
     body: 'body_ex1',
     start: 'sm1',
-    status: 'tracked',
     seed: {
       fixed_face: null, k: 0.44, thickness: 2, default_radius: null,
       rips: [], bend_k: [], previous: { panels: [], bends: [] },

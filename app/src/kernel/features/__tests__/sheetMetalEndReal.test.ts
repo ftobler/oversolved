@@ -1,9 +1,9 @@
 // @vitest-environment node
 //
-// End sheet metal end to end (phase 5): a frozen End keeps the flat it had and
-// lets later features build; a final End drops it and refuses only when the
-// finished body is asked for a flat and is no longer a clean sheet. An End with
-// no tracked body, a second End and an End before its start all refuse.
+// End leaves sheet mode: `bent` keeps the folded body, `flat` installs the flat
+// solid as the part's real shape, and either way the body carries no sheet
+// state. A former pick still resolves where the flat result carries the folded
+// face or edge identity; a later Convert starts from scratch.
 
 import { beforeEach, describe, it, expect } from 'vitest'
 import { DisposeScope } from '@/kernel/occ/disposeScope'
@@ -12,10 +12,25 @@ import { SharedHarness } from '@/kernel/occ/sharedHarness'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
-import { flattenPart } from '@/kernel/sheet/flatReply'
-import { clearFinalFlatNotesForTest } from '@/kernel/sheet/finalFlatNotes'
+import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
+import { setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
+import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
+import { canonicalEdges, canonicalFaces } from '@/kernel/occ/partNames'
+import { buildIncidence } from '@/kernel/occ/incidence'
+import { faceSurfaceType, shapeBndBox } from '@/kernel/occ/primitives'
+import { volumeOfDefault } from '@/kernel/occ/volume'
+import { SubShapeMap } from '@/kernel/occ/subshapeIdentity'
+import { toPartBundle } from '@/kernel/partBundle'
+import { setOccLoader } from '@/kernel/solveLocally'
+import { constructionUuidToken, makeAncestryQuery } from '@/kernel/query'
+import { exportFlatDxfHeadless } from '@/drive/headlessOps'
+import { sheetViewOf } from '@/utils/sheetView'
+import { targetsForFlatMeshes } from '@/hooks/useFlatMeshes'
+import type { OccShape } from '@/kernel/occ/occTypes'
+import type { PartResult, SheetView } from '@/types/cad'
+import type { SheetResult } from '@/kernel/sheet/sheetState'
 import {
-  PLATE_DOC, flatFaceQuery, lastStore, rectSketch, type Dict,
+  L_DOC, PLATE_DOC, fixedFaceQuery, flatFaceQuery, lastStore, type Dict,
 } from '@/kernel/sheet/__fixtures__/trackedParts'
 
 const installed = occInstalled()
@@ -24,133 +39,286 @@ const solveBytes = loadSolver()
 if (oc && solveBytes) {
   setSketchSolver(solveBytes)
   setSketchTopology(loadTopology())
+  setSheetRecognizeBytes(loadSheetRecognize())
+  setSheetCodesBytes(loadSheetCodes())
+  setOccLoader(loadOcc)
 }
 const ready = oc !== null && solveBytes !== null
 
-function startFeature(face: string, id = 'sm1'): Dict {
+function startFeature(
+  face: string,
+  id = 'sm1',
+  extra: Dict = {},
+  view?: SheetView,
+): Dict {
   return {
     id, kind: 'sheet_metal_start', label: 'Convert',
-    sheet_metal_start: { fixed_face: face, k_factor: 0.44 },
+    ...(view !== undefined && { sheet_view: view }),
+    sheet_metal_start: { fixed_face: face, k_factor: 0.44, ...extra },
   }
 }
 
-function endFeature(flat: 'frozen' | 'final', id = 'end1', start = '@sm1'): Dict {
-  return { id, kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start, flat } }
+function endFeature(result: 'bent' | 'flat', id = 'end1', start = '@sm1'): Dict {
+  return { id, kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start, result } }
 }
 
-/** A block grown on the plate's front plane: it merges into the sheet and makes
- *  the finished body 4 mm thick, which the final-body recognizer must refuse. */
-const ADD_BLOCK: Dict[] = [
-  rectSketch('ska', 10, 10),
-  {
-    id: 'exa', kind: 'extrude', label: 'Add', sketch: '$ska',
-    distance: 4, operation: 'add',
-  },
-]
-
-/** A 10 x 10 through cut at the plate's corner: the finished body is still a
- *  clean sheet, with a corner removed. */
-const CUT_CORNER: Dict[] = [
-  rectSketch('skc', 10, 10),
-  {
-    id: 'exc', kind: 'extrude', label: 'Cut', sketch: '$skc',
-    distance: 4, operation: 'cut',
-  },
-]
-
-function docWith(features: readonly Dict[]): Dict {
-  return { features: [...(PLATE_DOC().features as Dict[]), ...features] }
+function docWith(
+  base: Dict,
+  inner: readonly Dict[],
+): Dict {
+  return { ...base, features: [...(base.features as Dict[]), ...inner] }
 }
 
-function flatten(h: SharedHarness, response: Parameters<typeof lastStore>[0], face: string) {
-  const store = lastStore(response)
-  const scope = new DisposeScope()
-  try {
-    return flattenPart(oc!, scope, h.table, store, null, { face })
-  } finally {
-    scope.dispose()
-  }
+function sheetsOf(response: Parameters<typeof lastStore>[0]): Record<string, SheetResult> {
+  return (response as { sheets?: Record<string, SheetResult> }).sheets ?? {}
 }
 
 describe.skipIf(!ready)('End sheet metal', () => {
-  beforeEach(() => clearFinalFlatNotesForTest())
+  beforeEach(() => {
+    setOccLoader(loadOcc)
+  })
 
-  it('frozen keeps the flat it had while a later add still builds', () => {
+  it('bent keeps the folded body, drops the sheet and refuses a flat request', async () => {
     const face = flatFaceQuery(oc!, PLATE_DOC())
-    const h = new SharedHarness(oc!)
-    const atEnd = h.run(docWith([startFeature(face), endFeature('frozen')]))
-    const frozen = atEnd.sheets?.body_ex1
-    expect(frozen?.status).toBe('ended_frozen')
-    expect(frozen?.flat).not.toBeNull()
+    const before = new SharedHarness(oc!)
+    const base = docWith(PLATE_DOC(), [startFeature(face)])
+    const first = before.run(base)
+    const folded = lastStore(first).body_ex1
+    const scope = new DisposeScope()
+    let foldedVolume: number
+    let foldedBox: number[]
+    try {
+      const shape = before.table.get<OccShape>(folded.shape!)
+      foldedVolume = volumeOfDefault(oc!, scope, shape)
+      foldedBox = shapeBndBox(oc!, scope, shape).min.concat(shapeBndBox(oc!, scope, shape).max)
+    } finally {
+      scope.dispose()
+    }
 
-    const after = h.run(docWith([startFeature(face), endFeature('frozen'), ...ADD_BLOCK]))
-    expect(h.res(after, 'end1').status).toBe('ok')
-    // The add is not a sheet operation any more: tracking ended, so the body
-    // builds and the frozen model and flat stay exactly as End left them.
-    expect(h.res(after, 'exa').status).toBe('ok')
-    const kept = after.sheets?.body_ex1
-    expect(kept?.status).toBe('ended_frozen')
-    expect(kept?.flat?.area).toBeCloseTo(frozen!.flat!.area, 9)
-    expect(kept?.model?.panels).toHaveLength(frozen!.model!.panels.length)
+    const after = before.run(docWith(PLATE_DOC(), [startFeature(face), endFeature('bent')]), {
+      prevState: first._build_state,
+    })
+    expect(before.res(after, 'end1').status).toBe('ok')
+    const part = lastStore(after).body_ex1
+    expect(part.sheet).toBeUndefined()
+    expect(after.sheets?.body_ex1).toBeUndefined()
+    expect(sheetsOf(after)).toEqual({})
+
+    const scope2 = new DisposeScope()
+    try {
+      const shape = before.table.get<OccShape>(part.shape!)
+      expect(volumeOfDefault(oc!, scope2, shape)).toBeCloseTo(foldedVolume, 6)
+      expect(shapeBndBox(oc!, scope2, shape).min.concat(shapeBndBox(oc!, scope2, shape).max))
+        .toEqual(foldedBox)
+      expect(canonicalFaces(oc!, scope2, shape)).toHaveLength(canonicalFaces(
+        oc!, scope2, before.table.get<OccShape>(folded.shape!),
+      ).length)
+    } finally {
+      scope2.dispose()
+    }
+    expect(part.face_uuids).toEqual(folded.face_uuids)
+
+    const bundle = toPartBundle(
+      'doc', 'hash', after.bodies as unknown as Record<string, PartResult>, undefined, after.sheets,
+    )
+    expect(bundle.bodies[0].sheet).toBeUndefined()
+
+    const doc = { version: 1, kind: 'part', features: (docWith(PLATE_DOC(), [
+      startFeature(face), endFeature('bent'),
+    ])).features }
+    await expect(exportFlatDxfHeadless(doc as never, { bodyId: 'body_ex1', partName: 'Plate' }))
+      .rejects.toThrow(/not a sheet/)
   }, 240_000)
 
-  it('final drops the flat and refuses the request on a body that is no longer a sheet', () => {
-    const face = flatFaceQuery(oc!, PLATE_DOC())
+  it('flat installs a planar solid equal to the flat view and keeps folded picks resolving', () => {
+    const face = fixedFaceQuery(oc!, L_DOC())
     const h = new SharedHarness(oc!)
-    const after = h.run(docWith([startFeature(face), endFeature('final'), ...ADD_BLOCK]))
+    const before = h.run(docWith(L_DOC(), [startFeature(face)]))
+    const foldedPart = lastStore(before).body_ex1
+    const state = foldedPart.sheet
+    if (state === undefined) throw new Error('Convert did not track the sheet')
+
+    const refScope = new DisposeScope()
+    let refVolume: number
+    let refMin: number[]
+    let refMax: number[]
+    let refFaces: number
+    try {
+      const foldedShape = h.table.get<OccShape>(foldedPart.shape!)
+      const flat = buildFlatSolid(oc!, refScope, { sheet: state, foldedShape })
+      refVolume = volumeOfDefault(oc!, refScope, flat.shape)
+      const box = shapeBndBox(oc!, refScope, flat.shape)
+      refMin = box.min
+      refMax = box.max
+      refFaces = canonicalFaces(oc!, refScope, flat.shape).length
+    } finally {
+      refScope.dispose()
+    }
+
+    const after = h.run(docWith(L_DOC(), [startFeature(face), endFeature('flat')]), {
+      prevState: before._build_state,
+    })
     expect(h.res(after, 'end1').status).toBe('ok')
-    expect(h.res(after, 'exa').status).toBe('ok')
-    const final = after.sheets?.body_ex1
-    expect(final?.status).toBe('ended_final')
-    expect(final?.model).toBeNull()
-    expect(final?.flat).toBeNull()
+    const part = lastStore(after).body_ex1
+    expect(part.sheet).toBeUndefined()
+    expect(after.sheets?.body_ex1).toBeUndefined()
 
-    const reply = flatten(h, after, face)
-    expect(reply?.ok).toBe(false)
-    if (reply === null || reply.ok) throw new Error('the final body must refuse')
-    // A recognizer refusal, not the policy sentence: End already removed the
-    // sheet from the tracked span.
-    expect(reply.refusal.text.length).toBeGreaterThan(0)
-    expect(reply.refusal.text).not.toMatch(/not a sheet operation/i)
+    const check = new DisposeScope()
+    let flatShape: OccShape
+    let foldedEdgeUuid: string
+    let panelQuery: string
+    try {
+      flatShape = h.table.get<OccShape>(part.shape!)
+      expect(volumeOfDefault(oc!, check, flatShape)).toBeCloseTo(refVolume, 6)
+      const box = shapeBndBox(oc!, check, flatShape)
+      for (let i = 0; i < 3; i++) {
+        expect(box.min[i]).toBeCloseTo(refMin[i], 6)
+        expect(box.max[i]).toBeCloseTo(refMax[i], 6)
+      }
+      const faces = canonicalFaces(oc!, check, flatShape)
+      expect(faces).toHaveLength(refFaces)
+      for (const face of faces) expect(faceSurfaceType(oc!, check, face)).toBe('flatface')
 
-    // The next build shows the refusal on the End row as the yellow note; the
-    // request itself is where it first surfaced.
-    const rebuilt = h.run(docWith([startFeature(face), endFeature('final'), ...ADD_BLOCK]))
-    const noted = h.res(rebuilt, 'end1') as { sheet_note?: unknown }
-    expect(typeof noted.sheet_note).toBe('string')
-    expect(String(noted.sheet_note).length).toBeGreaterThan(0)
+      const faceUuids = part.face_uuids ?? []
+      expect(faceUuids).toHaveLength(faces.length)
+      expect(faceUuids.every((uuid) => uuid !== null)).toBe(true)
+      expect(new Set(faceUuids).size).toBe(faceUuids.length)
+      const edges = canonicalEdges(oc!, check, flatShape)
+      const edgeUuids = part.edge_uuids ?? []
+      expect(edgeUuids).toHaveLength(edges.length)
+      expect(edgeUuids.every((uuid) => uuid !== null)).toBe(true)
+      expect(new Set(edgeUuids).size).toBe(edgeUuids.length)
+
+      // Find the folded edge where a bend strip meets a thickness side face:
+      // it must keep its construction UUID on the flat body.
+      const foldedShape = h.table.get<OccShape>(foldedPart.shape!)
+      const foldedFaces = canonicalFaces(oc!, check, foldedShape)
+      const foldedEdges = canonicalEdges(oc!, check, foldedShape)
+      const faceIndex = new SubShapeMap<number>()
+      foldedFaces.forEach((f, i) => faceIndex.set(f, i))
+      const incidence = buildIncidence(oc!, check, foldedShape)
+      const bend = state.model.bends[0]
+      if (bend === undefined) throw new Error('the L fixture has no bend')
+      const bendUuid = bend.outer_faces.find((uuid): uuid is string => uuid !== null)
+        ?? bend.inner_faces.find((uuid): uuid is string => uuid !== null)
+      const sides = new Set(state.roles.face_roles
+        .filter((row) => row.role === 'side' && row.face !== null)
+        .map((row) => row.face as string))
+      let edgeIndex = -1
+      foldedEdges.forEach((edge, i) => {
+        if (edgeIndex >= 0) return
+        const adjacent = (incidence.facesOfEdge.get(edge as never) ?? [])
+          .map((f) => state.face_uuids[faceIndex.get(f as never) ?? -1] ?? null)
+        if (bendUuid !== undefined && adjacent.includes(bendUuid)
+          && adjacent.some((uuid) => uuid !== null && sides.has(uuid))) {
+          edgeIndex = i
+        }
+      })
+      expect(edgeIndex).toBeGreaterThanOrEqual(0)
+      foldedEdgeUuid = (foldedPart.edge_uuids ?? [])[edgeIndex] as string
+      expect(foldedEdgeUuid).toBeTruthy()
+      expect(edgeUuids).toContain(foldedEdgeUuid)
+
+      // A panel face query picked before End still resolves on the flat body.
+      const panelUuid = state.model.panels[0]?.a_faces.find((u): u is string => u !== null)
+      if (panelUuid === undefined) throw new Error('the L fixture has no panel face')
+      const mesh = (before.bodies.body_ex1 as {
+        mesh?: { face_uuids?: (string | null)[]; face_queries?: string[] }
+      }).mesh
+      const at = mesh?.face_uuids?.indexOf(panelUuid) ?? -1
+      panelQuery = at >= 0 ? mesh?.face_queries?.[at] ?? '' : ''
+      expect(panelQuery.startsWith('?')).toBe(true)
+    } finally {
+      check.dispose()
+    }
+
+    const planeH = new SharedHarness(oc!)
+    const plane = planeH.run(docWith(L_DOC(), [
+      startFeature(face),
+      endFeature('flat'),
+      { id: 'pl1', kind: 'plane', label: 'On panel', definition: { mode: 'on_face', face: panelQuery } },
+    ]))
+    expect(planeH.res(plane, 'pl1').status, JSON.stringify(planeH.res(plane, 'pl1'))).toBe('ok')
+
+    const filletH = new SharedHarness(oc!)
+    const filleted = filletH.run(docWith(L_DOC(), [
+      startFeature(face),
+      endFeature('flat'),
+      {
+        id: 'fil1', kind: 'fillet',
+        fillet: { edges: [makeAncestryQuery([constructionUuidToken(foldedEdgeUuid)])], radius: 0.5 },
+      },
+    ]))
+    expect(filletH.res(filleted, 'fil1').status, JSON.stringify(filletH.res(filleted, 'fil1'))).toBe('ok')
+    expect(lastStore(filleted).body_ex1.sheet).toBeUndefined()
   }, 240_000)
 
-  it('final on a body that still is a sheet shows a cut made after End', () => {
-    const face = flatFaceQuery(oc!, PLATE_DOC())
+  it('draws the End result as an ordinary body: no flat swap or annotations after End', () => {
+    const face = fixedFaceQuery(oc!, L_DOC())
     const h = new SharedHarness(oc!)
-    const atEnd = h.run(docWith([startFeature(face), endFeature('final')]))
-    const before = atEnd.sheets?.body_ex1
-    expect(before?.status).toBe('ended_final')
+    const features = [
+      ...(L_DOC().features as Dict[]),
+      startFeature(face, 'sm1', {}, 'flat'),
+      endFeature('bent'),
+    ]
+    const afterEnd = h.run({ ...L_DOC(), features })
+    expect(afterEnd.sheets?.body_ex1).toBeUndefined()
+    const viewsEnd = sheetViewOf(features as never, afterEnd.bodies as never, afterEnd.sheets ?? {})
+    expect(viewsEnd).toEqual({ body_ex1: 'folded' })
+    expect(targetsForFlatMeshes({
+      features: features as never,
+      partResults: afterEnd.bodies as never,
+      sheets: afterEnd.sheets ?? {},
+    })).toEqual([])
 
-    const after = h.run(docWith([startFeature(face), endFeature('final'), ...CUT_CORNER]))
-    expect(h.res(after, 'exc').status).toBe('ok')
-    const reply = flatten(h, after, face)
-    expect(reply?.ok).toBe(true)
-    if (reply === null || !reply.ok) throw new Error('the cut plate must still flatten')
-    // The request recognized the finished body: the 10 x 10 corner is gone.
-    expect(reply.area).toBeLessThan(60 * 40 - 100 + 1)
-    expect(reply.panels.length).toBeGreaterThanOrEqual(1)
+    const between = h.run({ ...L_DOC(), features: features.slice(0, features.length - 1) })
+    expect(between.sheets?.body_ex1).toBeDefined()
+    const viewsMid = sheetViewOf(features as never, between.bodies as never, between.sheets ?? {})
+    expect(viewsMid).toEqual({ body_ex1: 'flat' })
+    expect(targetsForFlatMeshes({
+      features: features as never,
+      partResults: between.bodies as never,
+      sheets: between.sheets ?? {},
+    }).map((target) => target.partId)).toEqual(['body_ex1'])
+  }, 240_000)
+
+  it('Convert again after End recognizes fresh with no seed state from the earlier sheet', () => {
+    const face = fixedFaceQuery(oc!, L_DOC())
+    const h = new SharedHarness(oc!)
+    const response = h.run(docWith(L_DOC(), [
+      startFeature(face, 'sm1', { default_radius: 7 }),
+      endFeature('bent'),
+      startFeature(face, 'sm2', { k_factor: 0.5 }),
+    ]))
+    expect(h.res(response, 'end1').status).toBe('ok')
+    expect(h.res(response, 'sm2').status, JSON.stringify(h.res(response, 'sm2'))).toBe('ok')
+    const sheet = lastStore(response).body_ex1.sheet
+    expect(sheet).toBeDefined()
+    expect(sheet!.start).toBe('sm2')
+    expect(sheet!.seed.k).toBeCloseTo(0.5, 9)
+    // The first Convert's radius input, rips and face map did not carry over.
+    expect(sheet!.seed.default_radius).toBeNull()
+    expect(sheet!.seed.rips).toEqual([])
+    expect(sheet!.rip_faces).toBeUndefined()
+    expect(sheet!.model.panels).toHaveLength(2)
+    expect(sheet!.model.bends).toHaveLength(1)
   }, 240_000)
 
   it('refuses an End with no tracked sheet, a second End and an End before its start', () => {
     const face = flatFaceQuery(oc!, PLATE_DOC())
     const h = new SharedHarness(oc!)
-    const none = h.run(docWith([endFeature('frozen', 'end1', '')]))
+    const none = h.run(docWith(PLATE_DOC(), [endFeature('bent', 'end1', '')]))
     expect(h.res(none, 'end1').status).toBe('exception')
     expect(JSON.stringify(h.res(none, 'end1'))).toMatch(/no sheet is tracked here/i)
 
-    const twice = h.run(docWith([startFeature(face), endFeature('frozen'), endFeature('frozen', 'end2')]))
+    const twice = h.run(docWith(PLATE_DOC(), [
+      startFeature(face), endFeature('bent'), endFeature('bent', 'end2'),
+    ]))
     expect(h.res(twice, 'end1').status).toBe('ok')
     expect(h.res(twice, 'end2').status).toBe('exception')
     expect(JSON.stringify(h.res(twice, 'end2'))).toMatch(/no sheet from Convert is tracked here/i)
 
-    const before = h.run(docWith([endFeature('frozen'), startFeature(face)]))
+    const before = h.run(docWith(PLATE_DOC(), [endFeature('bent'), startFeature(face)]))
     expect(h.res(before, 'end1').status).toBe('exception')
     expect(h.res(before, 'sm1').status).toBe('ok')
   }, 240_000)

@@ -367,9 +367,9 @@ const SHEET_EDGE_FLANGE_STEPS: ScriptStep[] = [
   },
 ]
 
-// End freezes the sheet at that point: a later add builds because tracking is
-// gone, and the flat the End kept stays readable.
-const SHEET_METAL_END_FROZEN_STEPS: ScriptStep[] = [
+// End leaves sheet mode with a plain B-rep: bent keeps the folded body, while
+// flat installs the flat body as the part's real shape.
+const SHEET_METAL_END_BENT_STEPS: ScriptStep[] = [
   ...BOX_STEPS,
   {
     mutation: {
@@ -378,14 +378,14 @@ const SHEET_METAL_END_FROZEN_STEPS: ScriptStep[] = [
   },
   {
     mutation: {
-      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'frozen',
+      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', result: 'bent',
     },
   },
 ]
 
-// End final drops the model and flat; a later cut still builds, and the flat is
-// recognized from the finished body when a flat is requested.
-const SHEET_METAL_END_FINAL_STEPS: ScriptStep[] = [
+// End flat hands the part the flat solid; a later cut is an ordinary feature
+// on that B-rep and no sheet remains.
+const SHEET_METAL_END_FLAT_STEPS: ScriptStep[] = [
   ...BOX_STEPS,
   {
     mutation: {
@@ -394,7 +394,7 @@ const SHEET_METAL_END_FINAL_STEPS: ScriptStep[] = [
   },
   {
     mutation: {
-      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'final',
+      type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', result: 'flat',
     },
   },
   { mutation: { type: 'add_sketch', featureId: 'skend', label: 'Corner cut', plane: '@builtin_plane_top' } },
@@ -459,14 +459,14 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     steps: WRAP_ON_CYLINDER_STEPS,
   },
   {
-    name: 'sheet-metal-end-frozen',
-    summary: 'The plate converted and ended frozen: tracking stops and the flat at End stays readable.',
-    steps: SHEET_METAL_END_FROZEN_STEPS,
+    name: 'sheet-metal-end-bent',
+    summary: 'The plate converted and ended bent: the folded body becomes an ordinary part with no sheet.',
+    steps: SHEET_METAL_END_BENT_STEPS,
   },
   {
-    name: 'sheet-metal-end-final',
-    summary: 'The plate ended final, then a corner cut: the flat is re-recognized from the finished body on request.',
-    steps: SHEET_METAL_END_FINAL_STEPS,
+    name: 'sheet-metal-end-flat',
+    summary: 'The plate ended flat, then a corner cut: the flat solid is the part and the cut is an ordinary feature.',
+    steps: SHEET_METAL_END_FLAT_STEPS,
   },
   {
     name: 'sheet-metal-start',

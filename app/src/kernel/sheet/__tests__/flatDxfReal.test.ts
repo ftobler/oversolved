@@ -60,10 +60,7 @@ describe.skipIf(!ready)('the flat DXF (real OCC)', () => {
     const response = h.run({ ...L_DOC(), features: [...(L_DOC().features as Dict[]), startFeature(face)] })
     const sheet = lastStore(response).body_ex1?.sheet
     expect(sheet).toBeDefined()
-    expect(sheet?.status).toBe('tracked')
     const state = sheet as RecognizedSheetState
-    expect(state.model).not.toBeNull()
-    expect(state.flat).not.toBeNull()
 
     const bytes = flatDxfBytes({
       sheet: state,

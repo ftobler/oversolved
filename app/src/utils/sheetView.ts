@@ -13,11 +13,10 @@ import type { FlatMeshPayload } from '@/kernel/sheet/flatMesh'
 
 export type SheetView = 'folded' | 'flat'
 
-/** The two fields the view reads from the build response's `sheets` map. A body
- *  entry carries its start feature; the start carries the authored `sheet_view`. */
+/** The field the view reads from the build response's `sheets` map: the start
+ *  feature carrying the authored `sheet_view`. An ended body has no entry. */
 export interface SheetViewEntry {
   start: string
-  status: 'tracked' | 'ended_frozen' | 'ended_final'
 }
 
 /** The features whose top-level `sheet_view` the selection reads. Kept
@@ -73,9 +72,9 @@ export function sheetToggleTarget(
 
 /**
  * One body's view. A body with no sheet entry (rolled back before the start, a
- * suppressed start, an untracked body) is folded whatever a feature says; only a
- * body the build reported in the `sheets` map can be flat, and then only when
- * its start feature says so. An ended sheet reads its start's view too.
+ * suppressed start, an ended body, an untracked body) is folded whatever a
+ * feature says; only a body the build reported in the `sheets` map can be flat,
+ * and then only when its start feature says so.
  */
 export function sheetViewOf(
   features: readonly SheetViewFeature[],

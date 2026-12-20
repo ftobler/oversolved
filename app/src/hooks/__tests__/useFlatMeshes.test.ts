@@ -40,7 +40,7 @@ function input(over: Partial<UseFlatMeshesInput> = {}): UseFlatMeshesInput {
   return {
     features,
     partResults: { body1: { mesh_rev: 'rev1' } },
-    sheets: { body1: { start: 'sm1', status: 'tracked' } },
+    sheets: { body1: { start: 'sm1' } },
     ...over,
   }
 }
@@ -111,9 +111,9 @@ describe('useFlatMeshes', () => {
   })
 
   it('shows a refusal and keeps the body folded', async () => {
-    flatMeshViaWorker.mockRejectedValue(new Error('the sheet has no recognized flat yet'))
+    flatMeshViaWorker.mockRejectedValue(new Error('the body is not a sheet; convert it first'))
     const { result } = renderHook(() => useFlatMeshes(input()))
-    await waitFor(() => expect(result.current.refusals.body1).toBe('the sheet has no recognized flat yet'))
+    await waitFor(() => expect(result.current.refusals.body1).toBe('the body is not a sheet; convert it first'))
     expect(result.current.meshes.body1).toBeUndefined()
     expect(result.current.pending.has('body1')).toBe(false)
   })

@@ -21,9 +21,9 @@ import { resplitPart } from '../features/partSplit'
 import type { BendKSeed, RipSeed, SheetSeed } from './sheetTypes'
 import type { SheetState } from './sheetState'
 
-/** A tracked sheet always has its recognized model: only an ended-final body
- *  carries a null one until the flat is requested. */
-export type TrackedSheet = SheetState & { model: NonNullable<SheetState['model']> }
+/** A tracked sheet always has its recognized model: an ended body carries no
+ *  sheet state at all. */
+export type TrackedSheet = SheetState
 
 /** The seed entries a sheet feature adds: per-bend K overrides keyed by the
  *  bend id it minted, and rip entries (reserved for the features that cut
@@ -42,17 +42,13 @@ export interface SheetFuseContext {
 }
 
 /** The tracked sheet a sheet feature reads its parameters from. A body with no
- *  sheet, or one whose tracking already ended, is refused by name: the feature
- *  cannot invent a thickness or a bend radius. */
+ *  sheet cannot invent a thickness or a bend radius. */
 export function requireTracked(part: PartSolid, featureLabel: string): TrackedSheet {
   const sheet = part.sheet
   if (sheet === undefined) {
     throw new Error(`${featureLabel}: convert the body to sheet metal first`)
   }
-  if (sheet.status !== 'tracked' || sheet.model === null) {
-    throw new Error(`${featureLabel}: the sheet is no longer tracked; end it or convert the body again`)
-  }
-  return sheet as TrackedSheet
+  return sheet
 }
 
 function optionalNumber(value: unknown, field: string): number | null {

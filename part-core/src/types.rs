@@ -126,7 +126,7 @@ mod tests {
             SheetFlangePosition,
             SheetDirection,
             SheetRipRelief,
-            SheetMetalEndFlat,
+            SheetMetalEndResult,
             SweepTransition,
             MateKind,
             MateRefField,

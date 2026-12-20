@@ -51,9 +51,8 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const response = h.run(withStart(PLATE_DOC(), startFeature(face)))
     const sheet = response.sheets?.body_ex1
     expect(sheet).toBeDefined()
-    expect(sheet!.status).toBe('tracked')
-    expect(sheet!.model!.panels).toHaveLength(1)
-    expect(sheet!.model!.bends).toHaveLength(0)
+    expect(sheet!.model.panels).toHaveLength(1)
+    expect(sheet!.model.bends).toHaveLength(0)
     expect(sheet!.model!.thickness).toBeCloseTo(2, 6)
     expect(h.res(response, 'sm1').status).toBe('ok')
   }, 240_000)

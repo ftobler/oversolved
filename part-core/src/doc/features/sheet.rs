@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kinds::{
-    SheetDirection, SheetFlangePosition, SheetLengthRef, SheetMetalEndFlat, SheetRipRelief,
+    SheetDirection, SheetFlangePosition, SheetLengthRef, SheetMetalEndResult, SheetRipRelief,
 };
 use crate::shared::{NumberOrExpr, Ref};
 
@@ -76,11 +76,17 @@ pub struct SheetEdgeFlangeFeatureDef {
     pub position: Option<SheetFlangePosition>,
 }
 
+fn default_end_result() -> SheetMetalEndResult {
+    SheetMetalEndResult::Bent
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SheetMetalEndFeatureDef {
     /// The start feature whose tracked body this ends.
     pub start: Ref,
-    pub flat: SheetMetalEndFlat,
+    /// The B-rep the part continues with; bent when absent.
+    #[serde(default = "default_end_result")]
+    pub result: SheetMetalEndResult,
 }

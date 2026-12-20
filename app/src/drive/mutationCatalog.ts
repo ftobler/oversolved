@@ -2643,21 +2643,20 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), view: str('folded | flat') },
   },
   add_sheet_metal_end: {
-    summary: 'End a tracked sheet, frozen at End or recognized on the final body.',
-    note: '`start` names the Convert row; leave it empty when exactly one sheet is tracked. `frozen` (the default) '
-      + 'keeps the model and flat as of End: a later feature may still edit the body and its flat can name folded '
-      + 'faces that no longer exist. `final` drops them and the recognizer runs on the finished body the first time '
-      + 'a flat is requested (the flat view, `export dxf_flat`, or `measure`); if the body is no longer a clean sheet '
-      + 'that request names the refusal. A second End for one start, or an End before its start, is refused because '
-      + 'no tracked body is left to end.',
+    summary: 'End a tracked sheet and keep its bent or flat B-rep as an ordinary part.',
+    note: '`start` names the Convert row; leave it empty when exactly one sheet is tracked. `result` picks '
+      + 'the B-rep the part continues with: `bent` (the default) keeps the folded body, `flat` installs the '
+      + 'flat body (the same solid the flat view shows). Either way the body loses its sheet state: no flat '
+      + 'view, bend table, DXF flat, assembly or drawing flatten. A later Convert starts a fresh sheet. A '
+      + 'second End for one start, or an End before its start, is refused because no tracked body is left.',
     fields: {
       ...featureAddFields(),
       start: optStr('The Convert feature id this End closes; the only tracked sheet when omitted.'),
-      flat: optScalar('"frozen" keeps the flat at End; "final" re-recognizes the finished body on request.'),
+      result: optScalar('"bent" keeps the folded B-rep (default); "flat" installs the flat B-rep.'),
     },
   },
   set_sheet_metal_end_field: {
-    summary: 'Set one End field, e.g. flat.',
+    summary: 'Set one End field, e.g. result.',
     note: 'A null value clears an optional field. ' + selectorSetterNote('set_sheet_metal_end_field'),
     fields: { featureId: str(), field: fieldOf('sheet metal end', 'set_sheet_metal_end_field'), value: setterValue('sheet_metal_end') },
   },

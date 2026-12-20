@@ -236,7 +236,6 @@ function sheetRoleOf(
  *  of its A faces. Null when the filter matches no panel. */
 function panelIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
   const model = sheet.model
-  if (model === null) return null
   if (value === 'fixed') return model.fixed_panel
   const at = faceIndexOfQuery(part, value)
   if (at < 0) return null
@@ -250,7 +249,6 @@ function panelIndexOf(sheet: SheetResult, value: string, part: PartResult | unde
  *  outer faces. Null when the filter matches no bend. */
 function bendIndexOf(sheet: SheetResult, value: string, part: PartResult | undefined): number | null {
   const model = sheet.model
-  if (model === null) return null
   const at = faceIndexOfQuery(part, value)
   if (at < 0) return null
   const uuid = faceUuidAt(sheet, part, at)
@@ -263,11 +261,9 @@ function bendIndexOf(sheet: SheetResult, value: string, part: PartResult | undef
 
 function sheetMatches(predicate: SheetPredicate, candidate: Candidate, ctx: EvalContext): boolean {
   const sheet = ctx.sheets?.[candidate.partId]
-  // An untracked body is refused by runSelector before any candidate is tested;
-  // one met here belongs to a mixed body set, where it simply has no role. An
-  // ended-final body has no model until a flat is requested, so it has no role
-  // table to match either.
-  if (sheet === undefined || sheet.model === null) return false
+  // An untracked or ended body is refused by runSelector before any candidate is
+  // tested; one met here belongs to a mixed body set, where it simply has no role.
+  if (sheet === undefined) return false
   const row = sheetRoleOf(candidate, sheet)
   if (row === null || row.role !== predicate.role) return false
   if (predicate.panel !== undefined) {

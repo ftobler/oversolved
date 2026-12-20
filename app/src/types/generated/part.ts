@@ -139,7 +139,10 @@ export type SheetDirection = "up" | "down";
 
 export type SheetRipRelief = "round" | "square";
 
-export type SheetMetalEndFlat = "frozen" | "final";
+/**
+ * How an End leaves the body: bent as tracked, or its flat solid.
+ */
+export type SheetMetalEndResult = "bent" | "flat";
 
 export type SweepTransition = "mitre" | "round";
 
@@ -728,7 +731,11 @@ export type SheetMetalEndFeatureDef = {
 /**
  * The start feature whose tracked body this ends.
  */
-start: Ref, flat: SheetMetalEndFlat, };
+start: Ref,
+/**
+ * The B-rep the part continues with; bent when absent.
+ */
+result: SheetMetalEndResult, };
 
 export type OriginFeature = { id: string, label?: string,
 /**

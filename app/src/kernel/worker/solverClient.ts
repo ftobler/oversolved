@@ -548,9 +548,8 @@ export function flatMeshViaWorker(partId: string): Promise<import('../sheet/flat
 
 /**
  * Ask the Worker for one body's flat pattern as DXF bytes (phase 5). The Worker
- * owns the solve, so it resolves an ended-final body on this request and writes
- * the file with the Rust writer; the caller downloads the bytes and picks the
- * name.
+ * owns the solve and writes the file with the Rust writer for the tracked
+ * sheet; the caller downloads the bytes and picks the name.
  */
 export function flatDxfViaWorker(
   partId: string,

@@ -10,8 +10,8 @@ import type { FlatMeshPayload } from '@/kernel/sheet/flatMesh'
 
 describe('sheetTargetFor', () => {
   const sheets = {
-    body_ex1: { start: 'sm1', status: 'tracked' as const },
-    body_other: { start: 'sm2', status: 'ended_frozen' as const },
+    body_ex1: { start: 'sm1' },
+    body_other: { start: 'sm2' },
   }
 
   it('names the sheet the open feature backs', () => {
@@ -41,8 +41,8 @@ describe('sheetTargetFor', () => {
 
 describe('sheetToggleTarget', () => {
   const sheets = {
-    body_ex1: { start: 'sm1', status: 'tracked' as const },
-    body_other: { start: 'sm2', status: 'ended_frozen' as const },
+    body_ex1: { start: 'sm1' },
+    body_other: { start: 'sm2' },
   }
 
   it('names the sheet the open feature backs', () => {
@@ -69,7 +69,7 @@ function featureSheet(view: string | undefined, extra: Record<string, unknown> =
   return [{ id: 'sm1', kind: 'sheet_metal_start', sheet_view: view, ...extra }]
 }
 
-const sheet: SheetViewEntry = { start: 'sm1', status: 'tracked' }
+const sheet: SheetViewEntry = { start: 'sm1' }
 const partResults = { body_ex1: {} }
 
 describe('sheetViewOf', () => {
@@ -91,14 +91,6 @@ describe('sheetViewOf', () => {
 
   it('is folded when the sheet names a start the feature list does not have', () => {
     expect(sheetViewOf([], partResults, { body_ex1: sheet })).toEqual({ body_ex1: 'folded' })
-  })
-
-  it('uses the start view for an ended sheet', () => {
-    for (const status of ['ended_frozen', 'ended_final'] as const) {
-      expect(sheetViewOf(featureSheet('flat'), partResults, { body_ex1: { start: 'sm1', status } })).toEqual({
-        body_ex1: 'flat',
-      })
-    }
   })
 
   it('is folded for a body a different feature created', () => {

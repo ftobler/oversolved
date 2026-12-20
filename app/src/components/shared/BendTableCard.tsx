@@ -29,8 +29,8 @@ export function BendTableCard({
   const rows = bendTableRows(sheet)
   const unit = LENGTH_UNIT_LABEL[lengthUnit]
   const model = sheet.model
-  const thickness = model?.thickness ?? sheet.seed.thickness
-  const kFactor = model?.k_factor ?? sheet.seed.k
+  const thickness = model.thickness
+  const kFactor = model.k_factor
   const copy = (): void => {
     const text = bendTableTsv(sheet, lengthUnit)
     void navigator.clipboard?.writeText(text)
@@ -58,29 +58,15 @@ export function BendTableCard({
           <StatusMessage mark={{ level: 'warning', message: `Flat view: ${refusal}` }} />
         )}
         <dl className="feature-sheet-facts">
-          {model === null ? (
-            <div><dt>Flat</dt><dd>not requested yet</dd></div>
-          ) : (
-            <>
-              <div><dt>Panels</dt><dd>{model.panels.length}</dd></div>
-              <div><dt>Bends</dt><dd>{model.bends.length}</dd></div>
-            </>
-          )}
+          <div><dt>Panels</dt><dd>{model.panels.length}</dd></div>
+          <div><dt>Bends</dt><dd>{model.bends.length}</dd></div>
           <div>
             <dt>Thickness</dt>
-            <dd>
-              {thickness === null
-                ? 'deduced'
-                : `${thickness.toFixed(2)} ${LENGTH_UNIT_LABEL[lengthUnit]}`}
-            </dd>
+            <dd>{`${thickness.toFixed(2)} ${LENGTH_UNIT_LABEL[lengthUnit]}`}</dd>
           </div>
           <div><dt>K-factor</dt><dd>{kFactor.toFixed(2)}</dd></div>
-          {model !== null && (
-            <>
-              <div><dt>Flat size</dt><dd>{flatSize(sheet, lengthUnit)}</dd></div>
-              <div><dt>Flat area</dt><dd>{flatArea(sheet, lengthUnit)}</dd></div>
-            </>
-          )}
+          <div><dt>Flat size</dt><dd>{flatSize(sheet, lengthUnit)}</dd></div>
+          <div><dt>Flat area</dt><dd>{flatArea(sheet, lengthUnit)}</dd></div>
         </dl>
         <div className="feature-bend-table-scroll">
           <table className="feature-bend-table-grid">

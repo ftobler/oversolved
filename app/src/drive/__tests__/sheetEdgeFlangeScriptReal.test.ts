@@ -37,7 +37,7 @@ describe.skipIf(!installed)('the sheet edge-flange example script', () => {
     const measure = await measureHeadless(result.doc!)
     expect(measure).not.toBeNull()
     expect(measure!.sheets).toHaveLength(1)
-    expect(measure!.sheets![0]).toMatchObject({ status: 'tracked', panels: 3, bends: 2 })
+    expect(measure!.sheets![0]).toMatchObject({ panels: 3, bends: 2 })
     expect(measure!.sheets![0].thickness).toBeCloseTo(2, 6)
 
     const flangeRow = result.featureDeltas?.find((entry) => entry.id === 'fl1')
@@ -126,6 +126,6 @@ describe.skipIf(!installed)('the sheet edge-flange example script', () => {
     expect(second.features, JSON.stringify(second.features)).toEqual([])
     const measure = await measureHeadless(second.doc!)
     expect(measure!.sheets).toHaveLength(1)
-    expect(measure!.sheets![0]).toMatchObject({ status: 'tracked', panels: 3, bends: 2 })
+    expect(measure!.sheets![0]).toMatchObject({ panels: 3, bends: 2 })
   }, 240_000)
 })

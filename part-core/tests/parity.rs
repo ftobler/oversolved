@@ -192,6 +192,43 @@ fn an_unknown_field_is_refused_by_name() {
 }
 
 #[test]
+fn sheet_metal_end_result_defaults_bent_and_refuses_the_old_flat_field() {
+    for (result, want) in [
+        (None, part_core::kinds::SheetMetalEndResult::Bent),
+        (Some("bent"), part_core::kinds::SheetMetalEndResult::Bent),
+        (Some("flat"), part_core::kinds::SheetMetalEndResult::Flat),
+    ] {
+        let end = match result {
+            Some(value) => json!({ "start": "@s", "result": value }),
+            None => json!({ "start": "@s" }),
+        };
+        let doc = part(json!({
+            "version": 10,
+            "kind": "part",
+            "features": [{ "id": "f", "kind": "sheet_metal_end", "sheet_metal_end": end }],
+        }));
+        match doc.features.as_ref().and_then(|features| features.first()) {
+            Some(part_core::PartFeature::SheetMetalEnd(feature)) => {
+                assert_eq!(feature.sheet_metal_end.result, want)
+            }
+            other => panic!("unexpected feature: {other:?}"),
+        }
+    }
+    let old = json!({
+        "version": 10,
+        "kind": "part",
+        "features": [{
+            "id": "f",
+            "kind": "sheet_metal_end",
+            "sheet_metal_end": { "start": "@s", "flat": "frozen" },
+        }],
+    });
+    let error =
+        serde_json::from_value::<PartDoc>(old).expect_err("the old flat field must be refused");
+    assert!(error.to_string().contains("flat"), "{error}");
+}
+
+#[test]
 fn every_feature_kind_reads_its_own_shape() {
     // One row per feature kind. A kind added to the mirror without a row here
     // still round-trips only if its struct is complete; this list keeps the
@@ -224,7 +261,7 @@ fn every_feature_kind_reads_its_own_shape() {
         json!({ "id": "f", "kind": "import_step", "file_id": "file-1" }),
         json!({ "id": "f", "kind": "sheet_metal_start", "sheet_metal_start": { "fixed_face": "@f" } }),
         json!({ "id": "f", "kind": "sheet_edge_flange", "sheet_edge_flange": { "edges": ["@e"], "length": 5 } }),
-        json!({ "id": "f", "kind": "sheet_metal_end", "sheet_metal_end": { "start": "@s", "flat": "frozen" } }),
+        json!({ "id": "f", "kind": "sheet_metal_end", "sheet_metal_end": { "start": "@s", "result": "bent" } }),
     ];
     assert_eq!(features.len(), 28, "one row per feature kind");
     for feature in features {

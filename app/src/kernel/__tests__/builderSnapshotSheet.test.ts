@@ -10,7 +10,6 @@ import type { SheetState } from '@/kernel/sheet/sheetState'
 function sheetState(): SheetState {
   return {
     start: 'sm1',
-    status: 'tracked',
     seed: {
       fixed_face: 'u_face', k: 0.44, thickness: null, default_radius: null,
       rips: [], bend_k: [], previous: { panels: [], bends: [] },
@@ -46,16 +45,16 @@ describe('the builder snapshot of a sheet', () => {
     expect(snapshot.body_ex1.sheet).toBeDefined()
     expect(snapshot.body_ex1.sheet).not.toBe(store.body_ex1.sheet)
     expect(snapshot.body_ex1.sheet!.model).not.toBe(store.body_ex1.sheet!.model)
-    snapshot.body_ex1.sheet!.model!.thickness = 9
-    snapshot.body_ex1.sheet!.flat!.area = 1
-    expect(store.body_ex1.sheet!.model!.thickness).toBe(2)
-    expect(store.body_ex1.sheet!.flat!.area).toBe(120)
+    snapshot.body_ex1.sheet!.model.thickness = 9
+    snapshot.body_ex1.sheet!.flat.area = 1
+    expect(store.body_ex1.sheet!.model.thickness).toBe(2)
+    expect(store.body_ex1.sheet!.flat.area).toBe(120)
   })
 
   it('a body copied from before the start carries no sheet', () => {
     const before = { body_ex1: part(false) }
     expect('sheet' in snapshotParts(before).body_ex1).toBe(false)
     const after = snapshotParts({ body_ex1: part(true) })
-    expect(after.body_ex1.sheet?.status).toBe('tracked')
+    expect(after.body_ex1.sheet).toBeDefined()
   })
 })

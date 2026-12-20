@@ -47,7 +47,6 @@ function recognized(fixtureName: string): Recognized {
   if (!result.ok) throw new Error(`${fixtureName} refused: ${JSON.stringify(result.refusal)}`)
   const state: RecognizedSheetState = {
     start: 'sm1',
-    status: 'tracked',
     seed: { ...built.seed, previous: { panels: [], bends: [] } },
     model: result.model as SheetModelByUuid,
     flat: result.flat as FlatPattern,
@@ -124,6 +123,14 @@ describe.skipIf(!oc)('the flat solid (real OCC + WASM recognition)', () => {
         for (const source of flat.faceSource) {
           if (source !== '') expect(known.has(source), source).toBe(true)
         }
+        // Every flat face also carries a stable symbolic role path, unique per
+        // face, so an End can name the faces whose folded UUID is empty or shared
+        // by a split piece without ever using a canonical index.
+        expect(flat.facePath).toHaveLength(flat.faceSource.length)
+        expect(flat.facePath.every((path) => path !== '')).toBe(true)
+        expect(new Set(flat.facePath).size).toBe(flat.facePath.length)
+        expect(flat.faceSource.filter((source) => source !== '').length).toBeGreaterThan(0)
+        expect(flat.faceSource.some((source) => source === '')).toBe(false)
 
         // The solid's own box equals the flat's 2D box mapped through the fixed
         // frame and extruded by the thickness along -A.

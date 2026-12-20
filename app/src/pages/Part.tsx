@@ -229,8 +229,7 @@ export default function Part() {
   // End sheet metal is offered only while a tracked sheet exists to end: on a
   // part without one its row could never solve. The command carries the same
   // predicate for non-toolbar callers.
-  const canAddSheetEnd = usePartEditorStore(s =>
-    Object.values(s.sheets).some(sheet => sheet.status === 'tracked'))
+  const canAddSheetEnd = usePartEditorStore(s => Object.keys(s.sheets).length > 0)
   // rollbackPosition is owned by the L2 editor-state store (single source of
   // truth). Read here for memos / props; mutate via its setters.
   const rollbackPosition = useEditorState(s => s.rollbackPosition)
@@ -1437,7 +1436,7 @@ export default function Part() {
     homeView: () => viewportRef.current?.autoZoomToFit(true),  // camera-only; intentional no-op when Viewport absent
     toggleSheetView: handleToggleSheetView,
     hasTrackedSheet: () =>
-      Object.values(usePartEditorStore.getState().sheets).some(sheet => sheet.status === 'tracked'),
+      Object.keys(usePartEditorStore.getState().sheets).length > 0,
     hasSheetMetal: () => hasSheetMetal(usePartEditorStore.getState().features),
     projectSelection,
     addFeature: (kind, extra) => handleAddFeature(kind, extra) ?? null,

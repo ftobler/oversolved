@@ -191,7 +191,8 @@ wire_enum! {
 }
 
 wire_enum! {
-    SheetMetalEndFlat { Frozen, Final }
+    /// How an End leaves the body: bent as tracked, or its flat solid.
+    SheetMetalEndResult { Bent, Flat }
 }
 
 wire_enum! {

@@ -8,8 +8,8 @@ import { runSheetTransaction } from '@/kernel/sheet/sheetTransaction'
 import type { SheetState } from '@/kernel/sheet/sheetState'
 import type { PartSolid } from '@/kernel/types3d'
 
-const sheet = (status: 'tracked' | 'ended_frozen'): SheetState => ({
-  start: 'sm1', status, seed: {
+const sheet = (): SheetState => ({
+  start: 'sm1', seed: {
     fixed_face: null, k: 0.44, thickness: null, default_radius: null,
     rips: [], bend_k: [], previous: { panels: [], bends: [] },
   },
@@ -75,7 +75,7 @@ describe('the sheet transaction unarmed', () => {
         id: 'body_ex2', created_by: 'ex2', modified_by: [], shape,
         sketch_id: 'sk2', brep_diff: null, profile_queries: [],
         sheet: {
-          start: 'sm1', status: 'tracked', seed: {
+          start: 'sm1', seed: {
             fixed_face: null, k: 0.44, thickness: null, default_radius: null,
             rips: [], bend_k: [], previous: { panels: [], bends: [] },
           },
@@ -101,31 +101,30 @@ describe('the sheet transaction unarmed', () => {
     table.disposeAll()
   })
 
-  it('does not re-track an ended sheet when another body keeps the gate armed', () => {
+  it('does not re-track a body with no sheet when another body keeps the gate armed', () => {
     const table = new HandleTable()
     const shape = table.register({ delete: () => {} }, 'ex1')
     const store: Record<string, PartSolid> = {
       body_ex1: {
         id: 'body_ex1', created_by: 'ex1', modified_by: [], shape,
         sketch_id: 'sk1', brep_diff: null, profile_queries: [],
-        sheet: sheet('tracked'),
+        sheet: sheet(),
       },
       body_ex2: {
         id: 'body_ex2', created_by: 'ex2', modified_by: [], shape,
         sketch_id: 'sk2', brep_diff: null, profile_queries: [],
-        sheet: sheet('ended_frozen'),
       },
     }
-    // A leaf that edits the ended body would make the transaction recognize it
-    // again if it counted every sheet, not only the tracked ones.
-    const endedShape = table.register({ delete: () => {} }, 'late')
+    // A leaf that edits a body with no sheet must not get one recognized onto
+    // it just because another body is tracked.
+    const plainShape = table.register({ delete: () => {} }, 'late')
     const result = runSheetTransaction(ctx(table, store), () => {
-      store.body_ex2.shape = endedShape
+      store.body_ex2.shape = plainShape
       store.body_ex2.modified_by.push('late')
       return { status: 'ok', body_id: 'body_ex2' }
     })
     expect(result.status).toBe('ok')
-    expect(store.body_ex2.sheet?.status).toBe('ended_frozen')
+    expect(store.body_ex2.sheet).toBeUndefined()
     table.disposeAll()
   })
 
@@ -135,7 +134,7 @@ describe('the sheet transaction unarmed', () => {
     const store: Record<string, PartSolid> = {
       body_ex1: {
         id: 'body_ex1', created_by: 'ex1', modified_by: ['ex1'], shape: oldShape,
-        sketch_id: 'sk1', brep_diff: null, profile_queries: [], sheet: sheet('tracked'),
+        sketch_id: 'sk1', brep_diff: null, profile_queries: [], sheet: sheet(),
       },
     }
     // A leaf that re-seats the body releases the producing feature's claim on

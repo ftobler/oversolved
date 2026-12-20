@@ -29,7 +29,7 @@ import type {
   RevolveDirection,
   RevolveFeatureDef,
   SheetEdgeFlangeFeatureDef,
-  SheetMetalEndFlat,
+  SheetMetalEndResult,
   SheetMetalStartFeatureDef,
   SheetView,
   ShellDirection,
@@ -138,7 +138,7 @@ export type {
   SheetLengthRef,
   SheetMetalEndFeature,
   SheetMetalEndFeatureDef,
-  SheetMetalEndFlat,
+  SheetMetalEndResult,
   SheetMetalRipDef,
   SheetMetalStartFeature,
   SheetMetalStartFeatureDef,
@@ -1236,9 +1236,9 @@ export type Mutation =
       fixed_face?: PickInput
     } & Omit<Partial<SheetMetalStartFeatureDef>, 'fixed_face'> & FeatureInsertion)
   | { type: 'set_sheet_metal_start_field'; featureId: string; field: string; value: unknown }
-  // End sheet metal: the start it ends and whether the flat freezes at End or
-  // is re-recognized on the final body when requested.
-  | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; flat?: SheetMetalEndFlat } & FeatureInsertion)
+  // End sheet metal: the start it ends and the B-rep the part continues with
+  // (bent keeps the folded body; flat installs the flat solid).
+  | ({ type: 'add_sheet_metal_end'; featureId: string; label?: string; start?: string; result?: SheetMetalEndResult } & FeatureInsertion)
   | { type: 'set_sheet_metal_end_field'; featureId: string; field: string; value: unknown }
   // Edge flange: the picked outline edges carry selector aids too; the rest is
   // the flange spec. A later length or angle edit goes through the nested

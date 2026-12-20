@@ -90,7 +90,7 @@ type ReExportPairs = {
   SheetFlangePosition: [Cad.SheetFlangePosition, Generated.SheetFlangePosition]
   SheetEdgeFlangeFeatureDef: [Cad.SheetEdgeFlangeFeatureDef, Generated.SheetEdgeFlangeFeatureDef]
   SheetEdgeFlangeFeature: [Cad.SheetEdgeFlangeFeature, Generated.SheetEdgeFlangeFeature]
-  SheetMetalEndFlat: [Cad.SheetMetalEndFlat, Generated.SheetMetalEndFlat]
+  SheetMetalEndResult: [Cad.SheetMetalEndResult, Generated.SheetMetalEndResult]
   SheetMetalEndFeatureDef: [Cad.SheetMetalEndFeatureDef, Generated.SheetMetalEndFeatureDef]
   SheetMetalEndFeature: [Cad.SheetMetalEndFeature, Generated.SheetMetalEndFeature]
   PartFeature: [Cad.PartFeature, Generated.PartFeature]
