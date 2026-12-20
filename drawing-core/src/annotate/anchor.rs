@@ -37,6 +37,7 @@ pub enum AnchorClass {
     Point,
     Line,
     Circle,
+    Ellipse,
     Outline,
     Axis,
     SectionEdge,
@@ -48,12 +49,20 @@ impl AnchorClass {
             Self::Point => "point",
             Self::Line => "line",
             Self::Circle => "circle",
+            Self::Ellipse => "ellipse",
             Self::Outline => "outline",
             Self::Axis => "axis",
             Self::SectionEdge => "section_edge",
         }
     }
 }
+
+/// How far a circle's axis may lean off the view normal and still count as
+/// face on (or off it and still count as edge on). Solved assembly poses come
+/// from the mate solver and are only good to about 1e-8 rad, so the tighter
+/// 1e-9 test refused circles that visually sit face on. This margin still
+/// keeps a visibly oblique circle out.
+pub(crate) const FACE_ON_TOL_RAD: f64 = 1e-6;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnchorGeometry {
@@ -62,7 +71,8 @@ pub struct AnchorGeometry {
     pub circle: Option<Circle2>,
     /// A line edge's projected ends, for a one-anchor extent.
     pub span: Option<[[f64; 2]; 2]>,
-    /// A circle's 3D axis, for the face-on test.
+    /// A circle or arc's 3D axis, kept even when off face on so the derive
+    /// can name the face-on requirement.
     pub axis: Option<Vec3>,
     /// The source body row, so annotation geometry honours a view's bodies.
     pub body: u32,
@@ -267,6 +277,25 @@ fn circle_geometry(
     role: &AnchorRole,
 ) -> AnchorAnswer {
     let centre = project(frame, center);
+    if edge_on(axis, frame.n) {
+        if let Some(span) = edge_on_span(frame, center, radius, axis) {
+            let point = match role {
+                AnchorRole::Start => span[0],
+                AnchorRole::End => span[1],
+                _ => centre,
+            };
+            return AnchorAnswer::resolved(AnchorGeometry {
+                point,
+                line: line_between(span[0], span[1]),
+                circle: None,
+                span: Some(span),
+                axis: Some(axis),
+                body,
+                face: None,
+                class: AnchorClass::Line,
+            });
+        }
+    }
     let y_axis = normalised(cross(axis, x_axis)).unwrap_or([0.0, 1.0, 0.0]);
     let point_on = |angle: f64| {
         let (sin, cos) = angle.sin_cos();
@@ -286,16 +315,71 @@ fn circle_geometry(
         AnchorRole::Mid => point_on(angle_start + sweep * 0.5),
         _ => centre,
     };
+    let face_on_view = face_on(axis, frame.n);
     AnchorAnswer::resolved(AnchorGeometry {
         point,
         line: None,
-        circle: Some(Circle2 { centre, radius }),
+        circle: face_on_view.then_some(Circle2 { centre, radius }),
         span: None,
         axis: Some(axis),
         body,
         face: None,
-        class: AnchorClass::Circle,
+        class: if face_on_view {
+            AnchorClass::Circle
+        } else {
+            AnchorClass::Ellipse
+        },
     })
+}
+
+/// Whether a circle's axis is parallel to the view normal (either sign)
+/// within the solved-pose tolerance. `atan2` of the cross and dot keeps the
+/// small angle accurate where `acos` rounds 1e-8 rad to zero.
+pub(crate) fn face_on(axis: Vec3, n: Vec3) -> bool {
+    axis_angle(axis, n).is_some_and(|(along, across)| across.atan2(along) <= FACE_ON_TOL_RAD)
+}
+
+/// Whether a circle's axis lies in the view plane within the same tolerance.
+pub(crate) fn edge_on(axis: Vec3, n: Vec3) -> bool {
+    axis_angle(axis, n).is_some_and(|(along, across)| along.atan2(across) <= FACE_ON_TOL_RAD)
+}
+
+/// The absolute dot product and cross-product length of two nonzero vectors.
+fn axis_angle(a: Vec3, b: Vec3) -> Option<(f64, f64)> {
+    let la = dot(a, a).sqrt();
+    let lb = dot(b, b).sqrt();
+    if !la.is_finite() || !lb.is_finite() || la <= 0.0 || lb <= 0.0 {
+        return None;
+    }
+    let across = cross(a, b);
+    let cross_len = dot(across, across).sqrt();
+    if !cross_len.is_finite() {
+        return None;
+    }
+    Some((dot(a, b).abs(), cross_len))
+}
+
+/// An edge-on circle's projected diameter, in view 2D, from the projected
+/// axis's perpendicular. The sign order is fixed so a role and the span agree.
+pub(super) fn edge_on_span(
+    frame: ViewFrame,
+    center: Vec3,
+    radius: f64,
+    axis: Vec3,
+) -> Option<[[f64; 2]; 2]> {
+    let centre = project(frame, center);
+    let projected = projected_direction(frame, axis);
+    let perpendicular = normalised2([-projected[1], projected[0]])?;
+    Some([
+        [
+            centre[0] - radius * perpendicular[0],
+            centre[1] - radius * perpendicular[1],
+        ],
+        [
+            centre[0] + radius * perpendicular[0],
+            centre[1] + radius * perpendicular[1],
+        ],
+    ])
 }
 
 pub(super) fn outline(

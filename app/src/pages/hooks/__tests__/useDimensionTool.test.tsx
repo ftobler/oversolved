@@ -11,6 +11,7 @@ import { newDrawingSession, type DrawingSession } from '@/drawing/session'
 import { featureById, featureLabel } from '@/drawing/viewModel'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import {
+  DIAMETER_FACE_ON_REJECT,
   DIMENSION_PICK_PROMPT,
   DIMENSION_PICK_SECOND_PROMPT,
   DIMENSION_PLACING_PROMPT,
@@ -164,6 +165,85 @@ describe('useDimensionTool', () => {
     expect(dimension.dimension.kind).toBe('diameter')
     expect(session.history().undo).toHaveLength(undoBefore + 1)
     expect(session.history().undo.at(-1)).toBe('add dimension')
+  })
+
+  it('refuses an oblique circle pick without arming a dimension and still takes a face-on circle', () => {
+    const session = newSession()
+    const undoBefore = session.history().undo.length
+    session.handle.anchorAt = pick => pick === 'e:v1:hole'
+      ? {
+          anchor: { ref: 'hole', role: 'whole' },
+          view: 'v1',
+          source: 'part-1',
+          generation: 'g1',
+          shape: 'circle',
+          origin: [100, 100],
+        }
+      : pick === 'e:v1:rim'
+        ? {
+            anchor: { ref: 'rim', role: 'whole' },
+            view: 'v1',
+            source: 'part-1',
+            generation: 'g1',
+            shape: 'ellipse',
+            point: [100, 100],
+            origin: [100, 100],
+          }
+        : null
+    const beginPreview = vi.spyOn(session, 'beginPreview')
+    const preview = vi.spyOn(session, 'preview')
+    const { result, reject, seedAnchors } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
+    expect(reject).toHaveBeenCalledWith(DIAMETER_FACE_ON_REJECT)
+    expect(reject).toHaveBeenCalledWith(
+      'A diameter needs the circle seen face on; pick it in a view that looks along its axis.',
+    )
+    expect(result.current.mode).toBe(true)
+    expect(result.current.placing).toBe(false)
+    expect(result.current.picked).toBe(false)
+    expect(result.current.armedPick).toBeNull()
+    expect(seedAnchors).not.toHaveBeenCalled()
+    expect(beginPreview).not.toHaveBeenCalled()
+    expect(preview).not.toHaveBeenCalled()
+    expect(session.doc().features.filter(feature => feature.kind === 'dimension')).toHaveLength(0)
+    expect(session.history().undo).toHaveLength(undoBefore)
+
+    act(() => result.current.onAnchorPick('e:v1:hole', [100, 100]))
+    expect(result.current.placing).toBe(true)
+  })
+
+  it('refuses an ellipse re-pick on an existing dimension', () => {
+    const session = newSession()
+    const added = session.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
+      a: { ref: 'q1', role: 'whole' }, text_at: [50, 20],
+    })
+    expect(added.ok).toBe(true)
+    const execute = vi.spyOn(session, 'execute')
+    session.handle.anchorAt = pick => pick === 'e:v1:rim'
+      ? {
+          anchor: { ref: 'rim', role: 'whole' },
+          view: 'v1',
+          source: 'part-1',
+          generation: 'g1',
+          shape: 'ellipse',
+          origin: [100, 100],
+        }
+      : null
+    const { result, reject, seedAnchors } = mount(session)
+
+    act(() => result.current.startRepick('dimension', 'd1', 'v1'))
+    act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
+    expect(reject).toHaveBeenCalledWith(DIAMETER_FACE_ON_REJECT)
+    expect(execute).not.toHaveBeenCalled()
+    expect(seedAnchors).not.toHaveBeenCalled()
+    expect(result.current.repick?.id).toBe('d1')
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind !== 'dimension') return
+    expect(dimension.dimension.a).toEqual({ ref: 'q1', role: 'whole' })
   })
 
   it('arms aligned from one slanted line pick then an empty click and keeps a only', () => {

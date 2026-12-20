@@ -247,6 +247,150 @@ fn a_face_on_circle_measures_its_diameter_and_a_side_on_one_refuses() {
 }
 
 #[test]
+fn face_on_accepts_the_solver_tolerance_and_rejects_an_oblique_axis() {
+    use crate::annotate::anchor::face_on;
+    let n = [0.0, 0.0, 1.0];
+    assert!(face_on([0.0, 1e-8, 1.0], n));
+    assert!(face_on([0.0, 0.0, -1.0], n));
+    assert!(!face_on([0.0, 1e-4, 1.0], n));
+}
+
+#[test]
+fn a_circle_edge_class_follows_its_projection() {
+    use crate::annotate::anchor::AnchorClass;
+    let cases = [
+        ("box-hole-front", NamedView::Front, AnchorClass::Circle),
+        ("box-hole-top", NamedView::Top, AnchorClass::Line),
+        ("box-hole-iso", NamedView::Iso, AnchorClass::Ellipse),
+    ];
+    for (name, named, expected) in cases {
+        let projection = fixture(name);
+        let edge = projection
+            .edges
+            .iter()
+            .position(|row| matches!(row.geom, EdgeGeom::Circle { .. }))
+            .expect("a circle edge");
+        let query = minted(&projection, edge);
+        let (_doc, placement) = doc_and_placement(&projection, named);
+        let mut store = ResolutionStore::default();
+        resolved(&mut store, &query);
+        let answer = crate::annotate::anchor::resolve(
+            &anchor(&query, AnchorRole::Whole),
+            Some(&projection),
+            placement.frame,
+            Some(GENERATION),
+            SOURCE,
+            &store,
+            placement.scale,
+        );
+        let geometry = answer.geometry.expect("resolved geometry");
+        assert_eq!(geometry.class, expected, "{name}");
+        match expected {
+            AnchorClass::Circle => {
+                assert!(geometry.circle.is_some(), "{name}");
+                assert!(geometry.span.is_none(), "{name}");
+            }
+            AnchorClass::Line => {
+                assert!(geometry.circle.is_none(), "{name}");
+                let span = geometry.span.expect("the edge-on circle's diameter");
+                let length =
+                    ((span[1][0] - span[0][0]).powi(2) + (span[1][1] - span[0][1]).powi(2)).sqrt();
+                close(Some(length), 8.0);
+            }
+            AnchorClass::Ellipse => {
+                assert!(geometry.circle.is_none(), "{name}");
+                assert!(geometry.line.is_none(), "{name}");
+                assert!(geometry.span.is_none(), "{name}");
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_diameter_on_a_circle_a_hair_off_face_on_measures() {
+    let mut projection = fixture("box-hole-front");
+    let edge = projection
+        .edges
+        .iter()
+        .position(|row| matches!(row.geom, EdgeGeom::Circle { .. }))
+        .expect("a circle edge");
+    if let EdgeGeom::Circle { axis, .. } = &mut projection.edges[edge].geom {
+        *axis = [0.0, 1e-8, 1.0];
+    }
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    let hole = minted(&projection, edge);
+    resolved(&mut store, &hole);
+    let diameter = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::Diameter,
+        anchor(&hole, AnchorRole::Whole),
+        None,
+        [0.0, 0.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(
+        diameter.status,
+        DimensionStatus::Ok,
+        "{:?}",
+        diameter.message
+    );
+    close(diameter.value, 8.0);
+}
+
+#[test]
+fn a_nearly_face_on_circle_takes_a_centre_mark() {
+    let mut projection = fixture("box-hole-front");
+    let edge = projection
+        .edges
+        .iter()
+        .position(|row| matches!(row.geom, EdgeGeom::Circle { .. }))
+        .expect("a circle edge");
+    if let EdgeGeom::Circle { axis, .. } = &mut projection.edges[edge].geom {
+        *axis = [0.0, 1e-8, 1.0];
+    }
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let circle = minted(&projection, edge);
+    let pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: circle.clone(),
+        instance: None,
+    };
+    let centre = placement.model_to_sheet(edge_centre(&projection, edge));
+    let anchor = annotate::centre_mark_anchor_at(&pick, &placement, &projection, centre)
+        .expect("a nearly face-on circle takes a centre mark");
+    assert_eq!(anchor.role, AnchorRole::Center);
+    assert_eq!(anchor.r#ref, circle);
+}
+
+#[test]
+fn an_edge_on_circle_pick_behaves_like_a_whole_line() {
+    use crate::annotate::anchor::AnchorClass;
+    let projection = fixture("box-hole-top");
+    let edge = projection
+        .edges
+        .iter()
+        .position(|row| matches!(row.geom, EdgeGeom::Circle { .. }))
+        .expect("a circle edge");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Top);
+    let pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: minted(&projection, edge),
+        instance: None,
+    };
+    let hit = annotate::anchor_at(&pick, &placement, &projection, [0.0, 0.0]).expect("anchor");
+    assert_eq!(hit.anchor.role, AnchorRole::Whole);
+    assert_eq!(hit.geometry.expect("geometry").class, AnchorClass::Line);
+    let span = hit.span.expect("a whole edge-on circle carries its span");
+    let length = ((span[1][0] - span[0][0]).powi(2) + (span[1][1] - span[0][1]).powi(2)).sqrt();
+    assert!((length - 8.0 * placement.scale).abs() < 1e-9, "{length}");
+}
+
+#[test]
 fn a_cylinder_diameter_across_its_two_outlines_reads_ten() {
     let projection = fixture("cylinder-front");
     let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);

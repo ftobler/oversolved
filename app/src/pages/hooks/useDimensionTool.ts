@@ -26,6 +26,7 @@ import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
 export const DIMENSION_PICK_PROMPT = 'Pick an edge or point in a view'
 export const DIMENSION_PICK_SECOND_PROMPT = 'Pick a second element in the same view, or click empty paper for its length'
 export const DIMENSION_PLACING_PROMPT = 'Place the dimension text'
+export const DIAMETER_FACE_ON_REJECT = 'A diameter needs the circle seen face on; pick it in a view that looks along its axis.'
 
 /** Soft snapping reaches this many screen pixels around the proposed text. */
 export const DIMENSION_SNAP_PIXELS = 8
@@ -381,6 +382,10 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         setAnchorHover(null)
         return
       }
+      if (activeRepick.kind === 'dimension' && result.shape === 'ellipse') {
+        reject(DIAMETER_FACE_ON_REJECT)
+        return
+      }
       seedAnchors(result.view, result.anchor)
       const done = session.execute(activeRepick.kind === 'note'
         ? {
@@ -435,6 +440,10 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     if (picks.length === 0) {
+      if (result.shape === 'ellipse') {
+        reject(DIAMETER_FACE_ON_REJECT)
+        return
+      }
       setArmedPick(pick)
       seedAnchors(result.view, result.anchor)
       if (result.shape === 'circle') {
@@ -460,6 +469,10 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     const first = picks[0]
     if (result.view !== first.view) {
       reject(`A dimension stays in one view: pick in ${labelOf(first.view)}.`)
+      return
+    }
+    if (result.shape === 'ellipse') {
+      reject(DIAMETER_FACE_ON_REJECT)
       return
     }
     seedAnchors(result.view, result.anchor)

@@ -9,10 +9,12 @@ use serde::Deserialize;
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
 use crate::layout::{Bbox, Placement};
-use crate::projection::{EdgeGeom, Projection, SurfaceFacts, Vec3};
+use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
 use crate::render::PickTarget;
 
-use super::anchor::{edge_geometry, outline, project, AnchorClass, AnchorGeometry};
+use super::anchor::{
+    edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
+};
 
 /// What a click anchors to, plus its projected geometry and, when it names a
 /// whole line, that line's two ends in sheet millimetres for a one-anchor
@@ -81,12 +83,37 @@ pub fn anchor_at_with_geometry(
                         AnchorRole::Whole
                     }
                 }
-                EdgeGeom::Circle { center, .. } => {
-                    let centre = placement.model_to_sheet(project(placement.frame, *center));
-                    if distance(centre, click) <= 2.0 {
-                        AnchorRole::Center
+                EdgeGeom::Circle {
+                    center,
+                    radius,
+                    axis,
+                    ..
+                } => {
+                    if edge_on(*axis, placement.frame.n) {
+                        if let Some([a, b]) = edge_on_span(placement.frame, *center, *radius, *axis)
+                        {
+                            let a = placement.model_to_sheet(a);
+                            let b = placement.model_to_sheet(b);
+                            let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                            if distance(a, click) <= 2.0 {
+                                AnchorRole::Start
+                            } else if distance(b, click) <= 2.0 {
+                                AnchorRole::End
+                            } else if distance(mid, click) <= 2.0 {
+                                AnchorRole::Mid
+                            } else {
+                                AnchorRole::Whole
+                            }
+                        } else {
+                            AnchorRole::Whole
+                        }
                     } else {
-                        AnchorRole::Whole
+                        let centre = placement.model_to_sheet(project(placement.frame, *center));
+                        if distance(centre, click) <= 2.0 {
+                            AnchorRole::Center
+                        } else {
+                            AnchorRole::Whole
+                        }
                     }
                 }
                 _ => AnchorRole::Whole,
@@ -171,7 +198,7 @@ pub fn centre_mark_anchor_at(
     match geometry.class {
         AnchorClass::Circle => {
             let axis = geometry.axis?;
-            if !parallel(axis, placement.frame.n) {
+            if !face_on(axis, placement.frame.n) {
                 return None;
             }
             Some(Anchor {
@@ -209,18 +236,6 @@ pub fn centre_mark_anchor_at(
         }
         _ => None,
     }
-}
-
-fn parallel(axis: Vec3, normal: Vec3) -> bool {
-    let cross = [
-        axis[1] * normal[2] - axis[2] * normal[1],
-        axis[2] * normal[0] - axis[0] * normal[2],
-        axis[0] * normal[1] - axis[1] * normal[0],
-    ];
-    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
 }
 
 /// The element source a predicate searches.

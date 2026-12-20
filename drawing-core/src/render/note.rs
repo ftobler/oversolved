@@ -27,7 +27,9 @@ enum Termination {
 fn termination_for(class: AnchorClass) -> Termination {
     match class {
         AnchorClass::SectionEdge => Termination::Dot,
-        AnchorClass::Point | AnchorClass::Line | AnchorClass::Circle => Termination::Arrow,
+        AnchorClass::Point | AnchorClass::Line | AnchorClass::Circle | AnchorClass::Ellipse => {
+            Termination::Arrow
+        }
         AnchorClass::Outline => Termination::Arrow,
         AnchorClass::Axis => Termination::Arrow,
     }

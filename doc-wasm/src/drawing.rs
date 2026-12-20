@@ -1527,6 +1527,34 @@ mod dimension_tests {
     }
 
     #[test]
+    fn an_iso_view_circle_answers_an_ellipse_and_no_centre_mark() {
+        let mut engine = engine();
+        let text = engine.execute(
+            &json!({
+                "type": "add_base_view", "id": "v1", "sheet": "@s1",
+                "source": {"doc_id": "part-demo", "kind": "part"},
+                "orientation": {"named": "iso"}, "at": [200, 150]
+            })
+            .to_string(),
+        );
+        let result: Value = serde_json::from_str(&text).expect("the result is JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        set_view_fixture(&mut engine, "v1", "box-hole-iso");
+        let mut found = false;
+        for pick in rendered_picks(&mut engine, "e:v1:") {
+            let answer: Value =
+                serde_json::from_str(&engine.anchor_at(&pick, 0.0, 0.0)).expect("JSON");
+            if answer["shape"] != "ellipse" {
+                continue;
+            }
+            found = true;
+            assert!(answer.get("centre_mark").is_none(), "{answer}");
+            assert!(answer.get("span").is_none(), "{answer}");
+        }
+        assert!(found, "an iso circle edge answers shape ellipse");
+    }
+
+    #[test]
     fn anchor_answers_omit_absent_fields_instead_of_null() {
         let mut edge_engine = engine();
         add_view(&mut edge_engine);

@@ -7,7 +7,7 @@
 use crate::doc::features::{AnchorRole, DimKind, DimensionDef, LengthUnit, Tolerance};
 use crate::style;
 
-use super::anchor::{self, AnchorGeometry, AnchorState, Line2};
+use super::anchor::{self, face_on, AnchorGeometry, AnchorState, Line2};
 use super::{DimensionContext, DimensionStatus};
 
 /// One dimension's measured value, its label and the geometry the draw step
@@ -347,7 +347,15 @@ fn radial(
             }
         }
     }
+    let noun = if def.kind == DimKind::Radius {
+        "Radius"
+    } else {
+        "Diameter"
+    };
     let Some(circle) = a.circle else {
+        if a.axis.is_some() {
+            return Err(format!("{noun} needs the circle seen face on in this view"));
+        }
         return Err(match def.kind {
             DimKind::Radius => "Radius needs the circle seen face on in this view".to_string(),
             _ => "Diameter needs a circle or two outline extremes".to_string(),
@@ -358,12 +366,7 @@ fn radial(
         .map(|projection| projection.frame.dir)
         .unwrap_or([0.0, 0.0, 1.0]);
     if let Some(axis) = a.axis {
-        if !parallel(axis, normal) {
-            let noun = if def.kind == DimKind::Radius {
-                "Radius"
-            } else {
-                "Diameter"
-            };
+        if !face_on(axis, normal) {
             return Err(format!("{noun} needs the circle seen face on in this view"));
         }
     }
@@ -547,18 +550,6 @@ fn is_revolution_face(projection: Option<&crate::projection::Projection>, refere
                     | crate::projection::SurfaceFacts::Cone { .. }
             )
         })
-}
-
-fn parallel(axis: [f64; 3], normal: [f64; 3]) -> bool {
-    let cross = [
-        axis[1] * normal[2] - axis[2] * normal[1],
-        axis[2] * normal[0] - axis[0] * normal[2],
-        axis[0] * normal[1] - axis[1] * normal[0],
-    ];
-    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
 }
 
 fn cross2(a: [f64; 2], b: [f64; 2]) -> f64 {

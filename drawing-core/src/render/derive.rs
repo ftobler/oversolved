@@ -650,7 +650,7 @@ fn centre_mark_geometry(
                     let (Some(circle), Some(axis)) = (geometry.circle, geometry.axis) else {
                         return lost();
                     };
-                    if !parallel(axis, placement.frame.n) {
+                    if !annotate::anchor::face_on(axis, placement.frame.n) {
                         return lost();
                     }
                     let strokes =
@@ -682,18 +682,6 @@ fn centre_mark_geometry(
         }
         _ => lost(),
     }
-}
-
-fn parallel(axis: [f64; 3], normal: [f64; 3]) -> bool {
-    let cross = [
-        axis[1] * normal[2] - axis[2] * normal[1],
-        axis[2] * normal[0] - axis[0] * normal[2],
-        axis[0] * normal[1] - axis[1] * normal[0],
-    ];
-    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-    let a = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    let n = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-    a > 0.0 && n > 0.0 && length <= 1e-9 * a * n
 }
 
 /// A message's first word: the label rule's lowercase kind is the start of a
