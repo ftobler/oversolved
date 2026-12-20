@@ -2023,7 +2023,7 @@ function fileDigest(bytes: Uint8Array): string {
 
 /** Content key: the part spec's canonical hash plus the file bytes it references. */
 function measureBuildKey(
-  spec: Record<string, unknown>,
+  spec: BuildSpec,
   files?: ReadonlyMap<string, Uint8Array>,
 ): string {
   const refs = refsInSpec(spec).files
@@ -2037,7 +2037,7 @@ function measureBuildKey(
 /** Build one part into a fresh long-lived table, disposing its build scope. */
 function buildMeasuredPart(
   oc: OccModule,
-  spec: Record<string, unknown>,
+  spec: BuildSpec,
   files?: ReadonlyMap<string, Uint8Array>,
 ): CachedAssemblyBuild {
   assemblyMeasureBuildCount++

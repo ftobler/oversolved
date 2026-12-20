@@ -65,7 +65,7 @@ async function loadLeafSpecs(leaves: readonly LeafPickTarget[]) {
   for (const instance of instances) {
     if (!byDoc.has(instance.doc_id)) byDoc.set(instance.doc_id, instance)
   }
-  const loaded = new Map<string, Record<string, unknown>>()
+  const loaded = new Map<string, Parameters<typeof buildPlacedPartSpecs>[2][string]>()
   await Promise.all([...byDoc].map(async ([docId, instance]) => {
     try {
       const contents = await loadPartContents([instance])
