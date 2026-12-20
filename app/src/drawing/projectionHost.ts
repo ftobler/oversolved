@@ -46,7 +46,10 @@ import type {
 import {
   projectionCacheGet,
   projectionCachePut,
+  projectionCacheTouch,
   type ProjectionCacheEntry,
+  type ProjectionCacheGetOptions,
+  type ProjectionCachePutOptions,
 } from './projectionCache'
 import { ResolutionTableSet } from './resolutionTable'
 import { missingSourceMessage, type DrawingNote } from './status'
@@ -90,16 +93,20 @@ export interface ProjectionJobResult {
 
 export type ProjectionProjector = (job: ProjectionJob) => Promise<ProjectionJobResult | null>
 
-/** The two cache calls the host needs. The editor uses IndexedDB; a headless
- *  run injects an in-memory map so node needs no database. */
+/** The cache calls the host needs. The editor uses IndexedDB; a headless run
+ *  injects an in-memory map so node needs no database. */
 export interface ProjectionCache {
-  get(cacheKey: string): Promise<ProjectionCacheEntry | undefined>
-  put(entry: ProjectionCacheEntry): Promise<void>
+  get(cacheKey: string, options?: ProjectionCacheGetOptions): Promise<ProjectionCacheEntry | undefined>
+  put(entry: ProjectionCacheEntry, options?: ProjectionCachePutOptions): Promise<void>
+  // Batch recency refresh for the refresh's hits; absent means each get touches
+  // recency itself.
+  touch?(sources: readonly string[]): Promise<void>
 }
 
 const INDEXED_DB_CACHE: ProjectionCache = {
   get: projectionCacheGet,
   put: projectionCachePut,
+  touch: projectionCacheTouch,
 }
 
 export interface ProjectionHostOptions {
@@ -339,7 +346,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   async function readAssemblySource(entry: EntryMeta, entries: readonly EntryMeta[]): Promise<SourceBuild> {
     const { doc, source, partBuilds } = await loadAssemblyInput(entry, entries)
     const solve = assemblySolve ?? (async (docId, parts, mates, hashes) => {
-      const answer = await solveAssemblyViaWorker(docId, parts, hashes, mates, false)
+      const answer = await solveAssemblyViaWorker(docId, parts, hashes, mates, false, Object.keys(hashes))
       return answer ? answer.payload as CompositeSolvePayload : null
     })
     const run = () => assemblyPoses(entry.id, doc, { source, solve })
@@ -444,6 +451,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       list.push(request)
       bySource.set(request.source.doc_id, list)
     }
+    // Every source this refresh reads is pinned against eviction for its puts,
+    // so a working set larger than the cap never evicts a source another view
+    // is about to read. Hits refresh recency in one batch at the end.
+    const workingSet = new Set(bySource.keys())
+    const touchedSources = new Set<string>()
+    const batchTouch = cache.touch !== undefined
 
     for (const [sourceDocId, sourceRequests] of bySource) {
       let build: SourceBuild
@@ -493,7 +506,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         // is a miss, never a stuck projection (the Worker still draws it).
         let cached: ProjectionCacheEntry | undefined
         try {
-          cached = await cache.get(cacheKey)
+          cached = await (batchTouch ? cache.get(cacheKey, { touch: false }) : cache.get(cacheKey))
         } catch {
           cached = undefined
         }
@@ -502,6 +515,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           continue
         }
         hits.push({ request, cacheKey })
+        touchedSources.add(sourceDocId)
         if (cached.note) notes.set(request.view, cached.note)
         resolutions.merge(sourceDocId, build.generation, cached.resolutions)
         if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
@@ -581,7 +595,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
                 bytes: reply.projections[index],
                 resolutions: rows,
                 ...(drawingNote ? { note: drawingNote } : {}),
-              })
+              }, { pinned: workingSet })
             } catch {
               // Losing the derived bytes costs a re-projection, never a view.
             }
@@ -624,9 +638,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             if (!resolutionResult.ok) throw new Error(resolutionResult.message)
             for (const hit of hits) {
               try {
-                const cached = await cache.get(hit.cacheKey)
+                const cached = await (batchTouch ? cache.get(hit.cacheKey, { touch: false }) : cache.get(hit.cacheKey))
                 if (cached === undefined) continue
-                await cache.put({ ...cached, resolutions: rows })
+                await cache.put({ ...cached, resolutions: rows }, { pinned: workingSet })
               } catch {
                 // The resolutions still reached the engine; only the stored
                 // copy is lost.
@@ -636,6 +650,13 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             for (const hit of hits) errors.set(hit.request.view, errorText(error))
           }
         }
+      }
+    }
+    if (!disposed && touchedSources.size > 0 && cache.touch) {
+      try {
+        await cache.touch([...touchedSources])
+      } catch {
+        // A failed recency write only costs an earlier eviction later.
       }
     }
     // A section's cut plane is resolved from its parent's projection, so its

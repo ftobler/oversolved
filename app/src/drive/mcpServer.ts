@@ -655,7 +655,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
           type: 'object',
           description: 'Flatten any body, sheet tracking not required. A part body names its fixed face with '
             + '`face`; an assembly instance names `instance` and passes `face` for an untracked imported body. '
-            + '`k` defaults to 0.44, `thickness` is checked against the solid. The reply is '
+            + '`k` defaults to 0.5, `thickness` is checked against the solid. The reply is '
             + '`flat: { ok, thickness, k, area, bbox, min_web, panels, bend_table, forms, notes }` or '
             + '`flat: { ok: false, refusal: { text, faces, edges } }`; every panel and bend row is a query string. '
             + '`outline: true` adds the outline, holes and bend lines as curves with their source edge queries.',

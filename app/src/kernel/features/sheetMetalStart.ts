@@ -14,6 +14,7 @@ import type { Repository } from '../query'
 import type { PartSolid } from '../types3d'
 import { resolveSheetFixedFace } from '../sheet/flatReply'
 import { cutRips, measuredThickness, type RipField } from '../sheet/ripCut'
+import { DEFAULT_K_FACTOR } from '../sheet/defaultKFactor'
 import type { RipSeed, SheetSeed } from '../sheet/sheetTypes'
 import { resplitPart } from './partSplit'
 import { NeedsPickError } from '../errors'
@@ -89,7 +90,7 @@ export function solveSheetMetalStart(
   if (defaultRadius !== null && defaultRadius <= 0) {
     throw new Error('default bend radius must be greater than 0')
   }
-  const k = numberField(params, 'k_factor') ?? 0.44
+  const k = numberField(params, 'k_factor') ?? DEFAULT_K_FACTOR
   if (k < 0 || k > 1) throw new Error('K-factor must be between 0 and 1')
   const initialSeed: SheetSeed = {
     fixed_face: found.faceUuid,
@@ -99,7 +100,6 @@ export function solveSheetMetalStart(
     // The rip cuts below replace this with the wall faces they leave behind; an
     // empty list is the seed every recognition after the cut expects.
     rips: [],
-    bend_k: [],
     previous: { panels: [], bends: [] },
   }
 

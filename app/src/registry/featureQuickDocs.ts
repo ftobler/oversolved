@@ -124,14 +124,14 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     summary: 'Adds a flange along picked outline edges of a sheet-metal panel.',
     steps: [
       'Pick one or more outline edges of a panel, on either skin.',
-      'Set the length, angle, direction, radius and K-factor.',
+      'Set the length, angle, direction and radius.',
       'Choose how Length from measures the flange: Outer, Inner or Tangent.',
     ],
     notes: [
       'Pick outline edges of a panel, on either skin. A bend line or a thickness edge is refused with the nearest outline edge offered.',
       'Outer and inner use the virtual sharp up to 90 degrees; above 90 they measure to the outer or inner skin tangent. Tangent measures from the tangent at any angle.',
       'Up is A inner and Down is A outer.',
-      'Radius and K-factor left empty use the deduced values.',
+      'Radius left empty uses the deduced value.',
     ],
   },
   extrude: {
@@ -380,7 +380,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
     notes: [
       'Thickness and bend radius show the last solve\'s deduced values beside the empty box; entering a value overrides them.',
-      'K-factor is the neutral-axis ratio between 0 and 1.',
+      'K-factor is the neutral-axis ratio between 0 and 1; it defaults to 0.5 and every bend in the sheet uses it.',
       'Rips opens closed loops that Convert cannot unfold; suggested rip targets appear after a closed-loop refusal.',
       'Flat view shows the unfolded blank.',
     ],

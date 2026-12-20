@@ -10,6 +10,7 @@ import type { OccModule, OccShape } from '../occ/occTypes'
 import type { PartSolid } from '../types3d'
 import { extractSheetFacts, SheetFactsRefusal, type SheetNames } from './sheetFacts'
 import { recognizeSheet } from './sheetCore'
+import { DEFAULT_K_FACTOR } from './defaultKFactor'
 import type {
   FlatCurve,
   FlatLoop,
@@ -32,14 +33,13 @@ export type SheetBodyResult = SheetRecognition | SheetRecognitionRefusal
 
 /** Build the seed for an untracked body: a fixed face, the K value and an
  *  optional entered thickness. */
-export function flatSeed(fixedFace: string, k = 0.44, thickness?: number): SheetSeed {
+export function flatSeed(fixedFace: string, k = DEFAULT_K_FACTOR, thickness?: number): SheetSeed {
   return {
     fixed_face: fixedFace,
     k,
     thickness: thickness ?? null,
     default_radius: null,
     rips: [],
-    bend_k: [],
     previous: { panels: [], bends: [] },
   }
 }

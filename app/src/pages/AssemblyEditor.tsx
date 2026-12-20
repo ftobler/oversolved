@@ -12,7 +12,6 @@ import { assemblyHistory } from '@/stores/assemblyHistory'
 import { useAssemblyStore, setAssemblyCallbacks, DEFAULT_ASSEMBLY_EDITOR_DATA, type MateFieldTarget } from '@/stores/assemblyStore'
 import { useSolverStore } from '@/stores/solverStore'
 import { useToast } from '@/contexts/ToastContext'
-import { LoadingState } from '@/components/shared/LoadingState'
 import LoadingOverlay from '@/components/dialogs/LoadingOverlay'
 import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
 import AssemblyViewport, { type AssemblyViewportHandle } from '@/components/Viewport/AssemblyViewport'
@@ -1134,8 +1133,10 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     }
   }, [toast])
 
+  // Open paints the bare dark page: the wipe is brief enough that a spinner
+  // would flash, and the editor brings its own shell as soon as the load lands.
   if (loading) {
-    return <div className="document-viewer"><LoadingState label="Loading..." /></div>
+    return <div className="document-viewer" />
   }
 
   // A failed load has no document to edit. Rendering the editor over a null doc
