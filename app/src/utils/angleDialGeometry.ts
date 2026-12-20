@@ -42,11 +42,12 @@ const SWEEP_SEGMENT_RAD = TURN / 144
  * it belongs.
  *
  * TriadGizmo's outer group is posed with the part's LIVE orientation, drag
- * included (assemblyRender's `gizmoPose` composes the manipulation delta over
- * the solved transform), so anything nested in it turns with the part as it
- * swings. `datum`, though, is measured at pointer-down against the PRE-DRAG
- * frame, and the dial is a protractor: its ticks and its datum line are the
- * fixed scale the part turns under, not markings painted on the part. Undoing
+ * included (assemblyRender's `gizmoFrame` reads the drawn pose, the
+ * manipulation delta composed over the solved transform), so anything nested
+ * in it turns with the part as it swings. `datum`, though, is measured at
+ * pointer-down against the PRE-DRAG frame, and the dial is a protractor: its
+ * ticks and its datum line are the fixed scale the part turns under, not
+ * markings painted on the part. Undoing
  * exactly the swing the group added puts the dial back in the pointer-down
  * frame, which leaves the live line, drawn at `datum + swing`, as the only
  * thing that sweeps.
