@@ -175,7 +175,7 @@ function fixtureEdge(index: number): string {
   return decodeDvp(fixture).edges[index]!.query
 }
 
-function drawingYamlWithDimension(aRef?: string, bRef?: string): string {
+function drawingYamlWithDimension(aRef?: string, bRef?: string, secondView = false): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
@@ -184,6 +184,13 @@ function drawingYamlWithDimension(aRef?: string, bRef?: string): string {
     source: { doc_id: 'part-1', kind: 'part' },
     orientation: { named: 'front' }, at: [160, 180],
   })
+  if (secondView) {
+    session.execute({
+      type: 'add_base_view', id: 'v2', sheet: '@s1',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: 'front' }, at: [340, 180],
+    })
+  }
   session.execute({
     type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
     a: { ref: aRef ?? fixtureEdge(5), role: 'mid' },
@@ -1006,6 +1013,15 @@ describe('drawing editor page', () => {
     fireEvent.click(screen.getByLabelText('Clone document'))
     expect(await screen.findByText('disk full')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('disk full')
+  })
+
+  it('titles the rename dialog by the picked feature kind', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    renderEditor()
+    await screen.findByText('Note 1')
+    fireEvent.click(screen.getByLabelText('Note 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    expect(await screen.findByRole('heading', { name: 'Rename Note' })).toBeInTheDocument()
   })
 
   it('asks before deleting a parent, names the dependents, and cascades', async () => {
@@ -1971,10 +1987,11 @@ describe('drawing dimension tool and card', () => {
   })
 
   it('offers Re-pick A on a red dimension and restores it from the canvas', async () => {
-    backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
+    backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8), true)
     const { container } = renderEditor()
     // A broken dimension still draws a red, pickable placeholder.
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    await waitFor(() => expect(container.querySelector('[data-group="view:v2"] [data-pick^="e:"]')).not.toBeNull())
     const viewRow = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
     await waitFor(() => {
       expect(viewRow.querySelector('.row-badge--error')).not.toBeNull()
@@ -2000,7 +2017,10 @@ describe('drawing dimension tool and card', () => {
 
     const svg = screen.getByRole('application')
     canvasRect(svg)
-    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    const wrongViewEdge = container.querySelector<SVGElement>('[data-group="view:v2"] [data-pick^="e:"]')!
+    clickEdge(wrongViewEdge, 100, 100)
+    expect(await screen.findByText("Re-pick an element in the dimension's view.")).toBeInTheDocument()
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-group="view:v1"] [data-pick^="e:"]')!
     clickEdge(edge, 100, 100)
 
     await waitFor(() => {

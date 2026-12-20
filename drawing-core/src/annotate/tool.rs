@@ -12,7 +12,17 @@ use crate::layout::{Bbox, Placement};
 use crate::projection::{EdgeGeom, Projection, SurfaceFacts, Vec3};
 use crate::render::PickTarget;
 
-use super::anchor::{edge_geometry, outline, project, AnchorClass};
+use super::anchor::{edge_geometry, outline, project, AnchorClass, AnchorGeometry};
+
+/// What a click anchors to, plus its projected geometry and, when it names a
+/// whole line, that line's two ends in sheet millimetres for a one-anchor
+/// extent.
+#[derive(Clone, Debug)]
+pub struct AnchorAt {
+    pub anchor: Anchor,
+    pub geometry: Option<AnchorGeometry>,
+    pub span: Option<[[f64; 2]; 2]>,
+}
 
 /// The role a click on an edge names: an end within two sheet millimetres is
 /// Start or End, the midpoint is Mid, a circle's centre is Center, and any
@@ -22,12 +32,26 @@ pub fn anchor_at(
     placement: &Placement,
     projection: &Projection,
     click: [f64; 2],
-) -> Option<Anchor> {
-    anchor_at_with_geometry(pick, placement, projection, click).map(|(anchor, _)| anchor)
+) -> Option<AnchorAt> {
+    let (anchor, geometry) = anchor_at_with_geometry(pick, placement, projection, click)?;
+    let span = if anchor.role == AnchorRole::Whole {
+        geometry
+            .as_ref()
+            .filter(|geometry| geometry.class == AnchorClass::Line)
+            .and_then(|geometry| geometry.span)
+            .map(|[a, b]| [placement.model_to_sheet(a), placement.model_to_sheet(b)])
+    } else {
+        None
+    };
+    Some(AnchorAt {
+        anchor,
+        geometry,
+        span,
+    })
 }
 
-/// [`anchor_at`] plus the element's projected geometry, which a dimension tool
-/// reads for the picked point and the shape (line, circle, outline).
+/// [`anchor_at`]'s geometry without the span, for callers that only store the
+/// anchor.
 pub fn anchor_at_with_geometry(
     pick: &PickTarget,
     placement: &Placement,

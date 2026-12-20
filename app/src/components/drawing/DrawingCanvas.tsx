@@ -872,9 +872,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
     const [w, h] = ghost.size
-    if (ghost.kind === 'base') {
-      return { x: cursor[0] - w / 2, y: cursor[1] - h / 2, w, h }
-    }
     return { x: cursor[0] - w / 2, y: cursor[1] - h / 2, w, h }
   }, [ghost, cursor])
 

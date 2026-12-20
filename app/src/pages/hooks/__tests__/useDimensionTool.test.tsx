@@ -42,6 +42,7 @@ function lineResult(
   ref: string,
   point: [number, number],
   origin: [number, number] = [100, 100],
+  overrides: Partial<DrawingAnchorResult> = {},
 ): DrawingAnchorResult {
   return {
     anchor: { ref, role: 'mid' },
@@ -51,6 +52,7 @@ function lineResult(
     shape: 'line',
     point,
     origin,
+    ...overrides,
   }
 }
 
@@ -164,27 +166,68 @@ describe('useDimensionTool', () => {
     expect(session.history().undo.at(-1)).toBe('add dimension')
   })
 
-  it('arms aligned from one line pick then an empty click', () => {
+  it('arms aligned from one slanted line pick then an empty click and keeps a only', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length
+    const start: [number, number] = [100, 100]
+    const end: [number, number] = [200, 157.735]  // about 30 degrees
+    const mid: [number, number] = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
     session.handle.anchorAt = pick => pick === 'e:v1:a'
-      ? lineResult('v1', 'edge-a', [100, 100])
+      ? lineResult('v1', 'edge-a', mid, [100, 100], {
+          anchor: { ref: 'edge-a', role: 'whole' },
+          span: [start, end],
+        })
       : null
     const { result } = mount(session)
 
     act(() => result.current.start())
-    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:a', mid))
     expect(result.current.picked).toBe(true)
-    act(() => result.current.onAnchorPick(null, [150, 140]))
+    act(() => result.current.onAnchorPick(null, [180, 146]))
     expect(result.current.mode).toBe(false)
     expect(result.current.placing).toBe(true)
 
-    act(() => result.current.onTextMove([160, 150]))
-    act(() => result.current.onPlace([160, 150]))
+    // A diagonal drag along the edge reads aligned.
+    act(() => result.current.onTextMove([180, 146]))
+    act(() => result.current.onPlace([180, 146]))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
     expect(dimension.dimension.kind).toBe('aligned')
+    expect(dimension.dimension.a).toEqual({ ref: 'edge-a', role: 'whole' })
+    expect(dimension.dimension.b).toBeUndefined()
+    expect(session.history().undo).toHaveLength(undoBefore + 1)
+    expect(session.history().undo.at(-1)).toBe('add dimension')
+  })
+
+  it('opens linear_h from a perpendicular text drag after one slanted line pick', () => {
+    const session = newSession()
+    const undoBefore = session.history().undo.length
+    const start: [number, number] = [100, 100]
+    const end: [number, number] = [200, 157.735]  // about 30 degrees
+    const mid: [number, number] = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
+    session.handle.anchorAt = pick => pick === 'e:v1:a'
+      ? lineResult('v1', 'edge-a', mid, [100, 100], {
+          anchor: { ref: 'edge-a', role: 'whole' },
+          span: [start, end],
+        })
+      : null
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', mid))
+    act(() => result.current.onAnchorPick(null, [150, 90]))
+    expect(result.current.placing).toBe(true)
+
+    // Straight up from the midpoint reads a horizontal linear dimension.
+    act(() => result.current.onTextMove([150, 90]))
+    act(() => result.current.onPlace([150, 90]))
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind !== 'dimension') return
+    expect(dimension.dimension.kind).toBe('linear_h')
+    expect(dimension.dimension.a).toEqual({ ref: 'edge-a', role: 'whole' })
+    expect(dimension.dimension.b).toBeUndefined()
     expect(session.history().undo).toHaveLength(undoBefore + 1)
     expect(session.history().undo.at(-1)).toBe('add dimension')
   })

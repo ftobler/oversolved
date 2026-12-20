@@ -90,6 +90,9 @@ struct AnchorAtOut<'a> {
     shape: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     point: Option<[f64; 2]>,
+    /// A whole line's two ends in sheet millimetres, for a one-anchor extent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    span: Option<[[f64; 2]; 2]>,
     /// The anchor a centre-mark tool would store for this click, when the pick
     /// is a face-on circle edge or a side-on cylinder or cone face.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -511,11 +514,14 @@ impl DrawingEngine {
         let Some((source_doc_id, generation, projection)) = self.current_projection(&view) else {
             return "null".to_string();
         };
-        let Some((anchor, geometry)) =
-            annotate::anchor_at_with_geometry(&target, &placement, &projection, [sheet_x, sheet_y])
+        let Some(picked) =
+            annotate::anchor_at(&target, &placement, &projection, [sheet_x, sheet_y])
         else {
             return "null".to_string();
         };
+        let anchor = picked.anchor;
+        let geometry = picked.geometry;
+        let span = picked.span;
         let centre_mark =
             annotate::centre_mark_anchor_at(&target, &placement, &projection, [sheet_x, sheet_y]);
         let shape = geometry.as_ref().map(|geometry| geometry.class.as_str());
@@ -540,6 +546,7 @@ impl DrawingEngine {
             generation: &generation,
             shape,
             point,
+            span,
             centre_mark,
             origin: placement.origin_on_sheet,
         })
@@ -1540,6 +1547,42 @@ mod dimension_tests {
             }
         }
         assert!(omitted, "an unresolved spline edge omits shape and point");
+    }
+
+    #[test]
+    fn anchor_at_reports_a_whole_line_span_and_omits_it_for_point_roles() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-front");
+        let pick = rendered_picks(&mut engine, "e:v1:")
+            .into_iter()
+            .next()
+            .expect("a rendered edge");
+        let whole: Value =
+            serde_json::from_str(&engine.anchor_at(&pick, 0.0, 0.0)).expect("whole JSON");
+        assert_eq!(whole["anchor"]["role"], "whole", "{whole}");
+        let span = whole["span"].as_array().expect("a sheet span");
+        assert_eq!(span.len(), 2, "{whole}");
+        let a = [
+            span[0][0].as_f64().expect("x"),
+            span[0][1].as_f64().expect("y"),
+        ];
+        let b = [
+            span[1][0].as_f64().expect("x"),
+            span[1][1].as_f64().expect("y"),
+        ];
+        let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+        for (label, click, role) in [
+            ("start", a, "start"),
+            ("end", b, "end"),
+            ("mid", mid, "mid"),
+        ] {
+            let point: Value = serde_json::from_str(&engine.anchor_at(&pick, click[0], click[1]))
+                .expect("point JSON");
+            assert_eq!(point["anchor"]["role"], role, "{label}: {point}");
+            assert!(point.get("span").is_none(), "{label}: {point}");
+            assert_no_null(&point, label);
+        }
     }
 
     #[test]
