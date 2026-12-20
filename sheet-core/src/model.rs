@@ -243,6 +243,10 @@ pub struct SheetFacts {
     pub seed: SheetSeed,
 }
 
+/// The one K-factor a sheet body starts with: Convert's default, used by
+/// `SheetSeed::default` and mirrored by the app's constant.
+pub const DEFAULT_K_FACTOR: f64 = 0.5;
+
 /// A gap the start feature cut, named by the cutter's surviving wall faces.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RipSeed {
@@ -252,12 +256,6 @@ pub struct RipSeed {
     pub gap: f64,
     #[serde(default)]
     pub relief: Relief,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct BendKSeed {
-    pub bend_id: String,
-    pub k: f64,
 }
 
 /// The previous model's id map, keyed by the UUIDs of its faces (K5).
@@ -290,8 +288,6 @@ pub struct SheetSeed {
     #[serde(default)]
     pub rips: Vec<RipSeed>,
     #[serde(default)]
-    pub bend_k: Vec<BendKSeed>,
-    #[serde(default)]
     pub previous: PreviousIdMap,
 }
 
@@ -299,11 +295,10 @@ impl Default for SheetSeed {
     fn default() -> Self {
         SheetSeed {
             fixed_face: None,
-            k: 0.44,
+            k: DEFAULT_K_FACTOR,
             thickness: None,
             default_radius: None,
             rips: Vec::new(),
-            bend_k: Vec::new(),
             previous: PreviousIdMap::default(),
         }
     }

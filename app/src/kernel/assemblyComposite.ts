@@ -167,12 +167,14 @@ export async function resolveSubassemblyBundles(
       result,
     )
     // A nested failure is not this child's verdict; the child's own solve marks
-    // its failed instance red. This warning makes sure the parent row still says
-    // that something below it did not resolve.
+    // its failed instance red. It still fails this top-level instance by name
+    // and warns on the bundle, so the reason is never swallowed by a deeper
+    // tree.
     if (Object.keys(childResolution.failures).length > 0) {
-      bundle.warning = bundle.warning === undefined
-        ? 'a nested sub-assembly failed to resolve'
-        : `${bundle.warning}; a nested sub-assembly failed to resolve`
+      const reasons = Object.values(childResolution.failures).join('; ')
+      failures[part.handle] = reasons
+      const nested = `a nested sub-assembly failed to resolve: ${reasons}`
+      bundle.warning = bundle.warning === undefined ? nested : `${bundle.warning}; ${nested}`
     }
     if (key !== undefined) ctx.memo.set(key, bundle)
     overrides[part.handle] = bundle

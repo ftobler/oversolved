@@ -75,6 +75,9 @@ function hashCacheKey(uuid: string, revision: number): string {
 export interface WorkspaceSolveIndex {
   // Doc id -> bundle key, recursively covering parts and sub-assemblies.
   hashes: Record<string, string>
+  // Every document id the closure walk visited; pinned in the bundle cache for
+  // the solve so the working set never evicts itself.
+  docIds: string[]
   // The entry list is what decides part vs assembly for the recursive walk, so
   // it travels with the hashes instead of being fetched a second time.
   entries: EntryMeta[]
@@ -93,16 +96,16 @@ export interface WorkspaceSolveIndex {
  */
 export async function currentWorkspaceIndex(doc: AssemblyDoc): Promise<WorkspaceSolveIndex> {
   const session = useWorkspaceSessionStore.getState().session
-  if (!session) return { hashes: {}, entries: [] }
+  if (!session) return { hashes: {}, docIds: [], entries: [] }
   try {
     const entries = await session.listEntries()
     const graph = workspaceAssemblySource(entries, id => session.readEntry(id))
-    const { hashes } = await assemblyHashes(partInstances(doc), graph)
-    return { hashes, entries }
+    const { hashes, docIds } = await assemblyHashes(partInstances(doc), graph)
+    return { hashes, docIds, entries }
   } catch {
     // Store unreachable: no hashes means every document bypasses the cache and
     // cold-rebuilds uncached. Never fall back to a revision key.
-    return { hashes: {}, entries: [] }
+    return { hashes: {}, docIds: [], entries: [] }
   }
 }
 
@@ -305,7 +308,7 @@ export function useAssemblySolve(
         // classified as a part and fail red on the user's first action.
         burstHashes.current = null
         index = lastHashes.current
-          ? { hashes: {}, entries: lastHashes.current.index.entries }
+          ? { hashes: {}, docIds: lastHashes.current.index.docIds, entries: lastHashes.current.index.entries }
           : { ...(await currentWorkspaceIndex(current)), hashes: {} }
         lastHashes.current = null
       } else if (live && lastHashes.current?.key === key) {
@@ -339,7 +342,7 @@ export function useAssemblySolve(
           hashes,
           memo: compositeMemoRef.current,
           solve: async (docId, childParts, childMates) => {
-            const child = await solveAssemblyViaWorker(docId, childParts, hashes, childMates, false)
+            const child = await solveAssemblyViaWorker(docId, childParts, hashes, childMates, false, index.docIds)
             return child ? child.payload : null
           },
         }, new Set([uuid]))
@@ -352,7 +355,7 @@ export function useAssemblySolve(
             ? part
             : { ...part, bundle: resolution.overrides[part.handle] }
         ))
-      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live)
+      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live, index.docIds)
       // A sub-assembly that could not be resolved at all is a named failure on
       // its instance row, even though the worker also tried to load the doc as a
       // part and failed it with its own message. The resolver's reason is the one

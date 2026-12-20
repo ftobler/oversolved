@@ -56,7 +56,7 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
 
 describe('AssemblyTree cross-highlight', () => {
   it('selecting a part marks the mates that reference it as related', () => {
-    const { container } = renderTree({ subject: { kind: 'part', handle: 'p1' } })
+    const { container } = renderTree({ subject: { kind: 'part', handle: 'p1', from: 'tree' } })
     expect(rowByName(container, 'Fixed 1').className).toContain('related')  // m1: p1-p2
     expect(rowByName(container, 'Fixed 3').className).toContain('related')  // m3: self-mate on p1
     expect(rowByName(container, 'Fixed 2').className).not.toContain('related')  // m2: p2-p3
@@ -88,7 +88,7 @@ describe('AssemblyTree cross-highlight', () => {
   })
 
   it('the selected row itself keeps .selected and never gains .related from its own selection', () => {
-    const { container } = renderTree({ subject: { kind: 'part', handle: 'p1' } })
+    const { container } = renderTree({ subject: { kind: 'part', handle: 'p1', from: 'tree' } })
     const p1Row = rowByName(container, 'doc-p1')
     expect(p1Row.className).toContain('selected')
     expect(p1Row.className).not.toContain('related')

@@ -4,7 +4,7 @@
 // React-free: the kernel hands in its id-keyed feature rows, the editor its
 // PartFeature list.
 
-import type { NamingRow } from '@/utils/core/displayNames'
+import { entityDisplayName, sketchDisplayName, type NamingRow } from '@/utils/core/displayNames'
 import type { EntitySelectionId, VertexSelectionId } from '@/types/query'
 import { parseQuery } from '@/utils/query'
 import { parseSelectionId, parseTopoFallbackQuery } from './selectionId'
@@ -113,6 +113,22 @@ export function pickName(query: string, context: PickNameContext = {}): string |
       }
     } catch {
       // Malformed id (no entity segment) falls through to the query paths.
+    }
+  }
+
+  // A sketch entity stored as an absolute `@<sketchId>/<entityId>` ref (the
+  // revolve axis and edge-flange sketch-line forms): name it by its entity
+  // ordinal and its sketch, never by the id.
+  const sketchEntity = /^@([^/]+)\/([^/]+)(?:\/.+)?$/.exec(query)
+  if (sketchEntity !== null) {
+    const sketchId = sketchEntity[1]
+    const entityId = sketchEntity[2]
+    const sketchRow = features[sketchId]
+    if (sketchRow?.kind === 'sketch') {
+      const rows = Object.entries(features).map(([id, row]) => ({ id, ...row }))
+      const sketchName = sketchDisplayName(sketchId, rows)
+      const entityName = entityDisplayName(sketchRow as { entities?: unknown }, entityId)
+      return `${entityName ?? 'entity'} of ${sketchName}`
     }
   }
 

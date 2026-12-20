@@ -66,6 +66,8 @@ describe('WorkspacePage recovery prompt', () => {
     await waitFor(() => expect(screen.getByText('Recover unsaved edits?')).toBeInTheDocument())
     expect(screen.queryByText('PART EDITOR')).not.toBeInTheDocument()
     expect(screen.getByText(/Keep them, or discard them/)).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
   })
 
   it('does not ask for a clean workspace', async () => {

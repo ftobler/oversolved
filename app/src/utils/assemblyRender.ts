@@ -138,6 +138,10 @@ export interface AssemblyGroupView {
   // The solved pose baked into the folded meshes, used to place a flat display
   // in the same spot. A handle with none falls back to no pose.
   solvedTransforms?: Readonly<Record<string, Transform3D>>
+  // Where the subject was picked. A viewport-origin subject arms the triad and
+  // its row, but only a tree-origin one tints the whole body (`selected`) or
+  // child leaf; omitted means tree.
+  subjectFrom?: 'tree' | 'viewport'
 }
 
 /**
@@ -172,6 +176,7 @@ export function getAssemblyPartGroups(
 
   const groups: AssemblyPartGroup[] = []
   const hiddenLeaves = view.hiddenLeafPaths
+  const tintsWholePart = view.subjectFrom !== 'viewport'
   for (const inst of instances) {
     if (inst.visible === false) continue
     const all = byHandle.get(inst.handle)
@@ -206,8 +211,8 @@ export function getAssemblyPartGroups(
       handle: inst.handle,
       position: transformTranslation(offset),
       quaternion: transformQuat(offset),
-      selected: selectedParts.has(inst.handle),
-      ...(view.selectedLeafPath != null && { selectedLeaf: view.selectedLeafPath }),
+      selected: tintsWholePart && selectedParts.has(inst.handle),
+      ...(tintsWholePart && view.selectedLeafPath != null && { selectedLeaf: view.selectedLeafPath }),
       manipulating,
       items: drawn,
     })

@@ -3,17 +3,17 @@ import { Line } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 import type { PartRenderItem } from '@/utils/partRender'
 import {
-  COLOR_HINT,
-  COLOR_PART_EDGE,
-  COLOR_PREVIEW,
-  COLOR_PROJECTED,
-  RENDER_ORDER_EDITING,
-} from '@/components/Geometry3D/constants'
-import { crossSegments, dashDotPattern, patternedSegments, type Segment } from './sheetAnnotations'
+  FLAT_ANNOTATION_COLORS,
+  crossSegments,
+  dashDotPattern,
+  patternedSegments,
+  type Segment,
+} from './sheetAnnotations'
+import type { Vec3 } from '@/kernel/sheet/sheetTypes'
 
-// Overlay band: the annotations sit on the flat body's top face, so they draw
-// through it (no depth fight with a coplanar surface) and above the solid.
-const OVERLAY = { depthTest: false, renderOrder: RENDER_ORDER_EDITING, transparent: false } as const
+// Normal depth testing: the body's polygonOffset pushes its coplanar caps back
+// so each skin shows its own lines and never the other side's through the body.
+const LINE_LAYER = { depthTest: true, transparent: false } as const
 
 function linePoints(segments: readonly Segment[]): [number, number, number][] {
   const points: [number, number, number][] = []
@@ -36,11 +36,35 @@ function outlineHalf(outline: readonly [number, number, number][]): number {
   return Math.max(0.5, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 0.04)
 }
 
+function shiftPoints(
+  points: readonly [number, number, number][],
+  offset: Vec3,
+): [number, number, number][] {
+  if (offset[0] === 0 && offset[1] === 0 && offset[2] === 0) {
+    return points.map((point) => [point[0], point[1], point[2]])
+  }
+  return points.map((point) => [
+    point[0] + offset[0],
+    point[1] + offset[1],
+    point[2] + offset[2],
+  ])
+}
+
+interface AnnotationGroup {
+  key: string
+  points: [number, number, number][]
+  color: string
+  width: number
+}
+
 /**
- * The flat view's drawn lines: bend-zone edges dashed (two styles for up and
- * down), centre lines dash-dot, form footprints a thin outline with a centre
- * cross. Colour comes from the shared palette, never a literal, so the overlay
- * follows the app's one vocabulary.
+ * The flat view's drawn lines: bend-zone edges thin solid white, centre lines
+ * dash-dot, form footprints a thin outline with a centre cross. Every line is
+ * drawn on both skins (the A plane and one thickness along -A), so neither
+ * side of the flat body is the preferred one. Up and down are not shown here:
+ * a bend's direction is only meaningful relative to a side, so it stays in the
+ * payload for the bend table and DXF. Colour comes from the shared palette,
+ * never a selection or hover colour.
  */
 export function SheetFlatAnnotations({ items }: { items: readonly PartRenderItem[] }) {
   const { camera } = useThree()
@@ -53,51 +77,60 @@ export function SheetFlatAnnotations({ items }: { items: readonly PartRenderItem
 
   const drawn = useMemo(() => {
     const scaleNow = Math.max(scale, 1e-6)
-    const groups: { key: string; points: [number, number, number][]; color: string; width: number }[] = []
+    const groups: AnnotationGroup[] = []
     for (const item of items) {
       const flat = item.flat
       if (flat === undefined) continue
+      const skinOffsets: [string, Vec3][] = [
+        ['a', [0, 0, 0]],
+        ['b', [
+          -flat.normal[0] * flat.thickness,
+          -flat.normal[1] * flat.thickness,
+          -flat.normal[2] * flat.thickness,
+        ]],
+      ]
+      const addOnSkins = (
+        key: string,
+        points: [number, number, number][],
+        color: string,
+        width: number,
+      ): void => {
+        for (const [skin, offset] of skinOffsets) {
+          groups.push({ key: `${key}:${skin}`, points: shiftPoints(points, offset), color, width })
+        }
+      }
       flat.bendLines.forEach((line, index) => {
         const a = line.a
         const b = line.b
-        let pattern: number[]
-        let color: string
-        let width: number
         if (line.kind === 'centre') {
-          pattern = dashDotPattern(10 * scaleNow, 4 * scaleNow, 1.5 * scaleNow)
-          color = COLOR_PREVIEW
-          width = 1
-        } else if (line.direction === 'up') {
-          pattern = [8 * scaleNow, 5 * scaleNow]
-          color = COLOR_PART_EDGE
-          width = 1.5
+          const pattern = dashDotPattern(10 * scaleNow, 4 * scaleNow, 1.5 * scaleNow)
+          addOnSkins(
+            `${item.key}:bend:${index}:centre`,
+            linePoints(patternedSegments(a, b, pattern)),
+            FLAT_ANNOTATION_COLORS.centre,
+            1,
+          )
         } else {
-          pattern = [3 * scaleNow, 3 * scaleNow]
-          color = COLOR_HINT
-          width = 1.5
+          // Every zone line looks the same whichever way the bend folds; up and
+          // down stay in `line.direction` for the table and DXF only.
+          addOnSkins(
+            `${item.key}:bend:${index}:zone`,
+            linePoints([[a, b]]),
+            FLAT_ANNOTATION_COLORS.zone,
+            1,
+          )
         }
-        groups.push({
-          key: `${item.key}:bend:${index}:${line.kind}`,
-          points: linePoints(patternedSegments(a, b, pattern)),
-          color,
-          width,
-        })
       })
       flat.formMarkers.forEach((marker, index) => {
         const outline = marker.outline.map(point => [point[0], point[1], point[2]] as [number, number, number])
-        groups.push({
-          key: `${item.key}:form:${index}:outline`,
-          points: outline,
-          color: COLOR_PROJECTED,
-          width: 1,
-        })
+        addOnSkins(`${item.key}:form:${index}:outline`, outline, FLAT_ANNOTATION_COLORS.form, 1)
         const half = outlineHalf(outline)
-        groups.push({
-          key: `${item.key}:form:${index}:cross`,
-          points: linePoints(crossSegments(marker.centre, half, marker.xAxis, marker.yAxis)),
-          color: COLOR_PROJECTED,
-          width: 1,
-        })
+        addOnSkins(
+          `${item.key}:form:${index}:cross`,
+          linePoints(crossSegments(marker.centre, half, marker.xAxis, marker.yAxis)),
+          FLAT_ANNOTATION_COLORS.form,
+          1,
+        )
       })
     }
     return groups
@@ -113,7 +146,7 @@ export function SheetFlatAnnotations({ items }: { items: readonly PartRenderItem
           segments
           color={group.color}
           lineWidth={group.width}
-          {...OVERLAY}
+          {...LINE_LAYER}
         />
       ))}
     </>

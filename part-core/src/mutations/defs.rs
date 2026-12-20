@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 use doc_core::refusal::Refusal;
 
 use crate::mutations::names::sanitize_identifier;
-use crate::mutations::{feature_id, feature_kind, round_stored};
+use crate::mutations::{feature_id, feature_kind, round_stored, EDGE_FLANGE_K_HINT};
 
 pub(crate) type Bag = Map<String, Value>;
 
@@ -343,6 +343,9 @@ pub(crate) fn apply(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
         "set_sheet_metal_start_field" => set_sheet_metal_start_field(doc, payload),
         "add_sheet_edge_flange" => add_sheet_edge_flange(doc, payload),
         "set_sheet_edge_flange_field" => {
+            if text(payload, "field") == "k" {
+                return Err(Refusal::refused(EDGE_FLANGE_K_HINT));
+            }
             plain_setter(doc, payload, "sheet_edge_flange", Some(&EDGE_FLANGE_FIELDS))
         }
         "add_sheet_edge_flange_edge" => {
@@ -1110,14 +1113,15 @@ const SHEET_METAL_START_FIELDS: [&str; 5] = [
     "default_radius",
     "rips",
 ];
-const EDGE_FLANGE_FIELDS: [&str; 7] = [
+const EDGE_FLANGE_FIELDS: [&str; 8] = [
     "edges",
     "length",
     "length_ref",
     "angle",
     "direction",
     "radius",
-    "k",
+    "start_offset",
+    "end_offset",
 ];
 const SHEET_METAL_END_FIELDS: [&str; 2] = ["start", "flat"];
 
@@ -1141,7 +1145,7 @@ fn add_sheet_metal_start(doc: &mut Value, payload: &Bag) {
     let mut start = Bag::new();
     // Empty is the form's "waiting for the pick" state; the leaf refuses it.
     start.insert("fixed_face".to_string(), Value::String(String::new()));
-    start.insert("k_factor".to_string(), num(0.44));
+    start.insert("k_factor".to_string(), num(sheet_core::DEFAULT_K_FACTOR));
     let mut accepted = accepted_of(payload, &SHEET_METAL_START_FIELDS);
     if let Some(rips) = accepted.shift_remove("rips") {
         if let Some(rips) = sheet_rips(&rips) {

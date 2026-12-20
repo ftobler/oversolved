@@ -120,7 +120,7 @@ describe('AssemblyViewport touch long press', () => {
       position: [32, 32],
       subject: { kind: 'part', handle: 'p1' },
     })
-    expect(store.subject).toEqual({ kind: 'part', handle: 'p1' })
+    expect(store.subject).toEqual({ kind: 'part', handle: 'p1', from: 'viewport' })
     // The hold owns the release: it opens a menu, it does not also toggle the
     // measured entity under the finger.
     expect(store.entitySelection.size).toBe(0)

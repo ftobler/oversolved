@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 use serde_json::Value;
-use sheet_core::model::{BendDirection, SheetFacts};
+use sheet_core::model::{BendDirection, EdgeRole, SheetFacts, Surface};
 use sheet_core::refusal::RefusalCode;
 
 #[derive(Debug, Deserialize)]
@@ -72,6 +72,30 @@ fn check_ok(name: &str, row: OkRow) {
         assert!((out.flat.bbox[0][1] - ay).abs() < EPS, "{name} bbox y0");
         assert!((out.flat.bbox[1][0] - bx).abs() < EPS, "{name} bbox x1");
         assert!((out.flat.bbox[1][1] - by).abs() < EPS, "{name} bbox y1");
+    }
+    // Every panel's origin and normal follow its A skin, including non-root
+    // panels whose a_side the walk settles after panel grouping.
+    for (i, panel) in out.model.panels.iter().enumerate() {
+        let face = &f.facts.faces[panel.a_faces[0] as usize];
+        let Surface::Plane { origin, normal, .. } = face.surface else {
+            panic!("{name} panel {i} A face is not planar");
+        };
+        let d = [
+            panel.origin[0] - origin[0],
+            panel.origin[1] - origin[1],
+            panel.origin[2] - origin[2],
+        ];
+        let off = d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2];
+        assert!(
+            off.abs() < 1e-6,
+            "{name} panel {i} origin off A plane by {off}"
+        );
+        let dot =
+            panel.normal[0] * normal[0] + panel.normal[1] * normal[1] + panel.normal[2] * normal[2];
+        assert!(
+            (dot - 1.0).abs() < 1e-6,
+            "{name} panel {i} normal vs A face {dot}"
+        );
     }
 }
 
@@ -201,6 +225,31 @@ fn the_refusals_name_the_right_code() {
     check_err("tubeRolled", RefusalCode::RolledSurface);
     check_err("coneRolled", RefusalCode::RolledSurface);
     check_err("wedge", RefusalCode::NotConstantThickness);
+    check_err("panelThickness203", RefusalCode::ThicknessMismatch);
+    check_err("bentThickness203", RefusalCode::ThicknessMismatch);
+}
+
+#[test]
+fn the_two_tabs_are_tracked_as_two_bends_with_two_flat_tabs() {
+    let area =
+        40.0 * 20.0 + 2.0 * 10.0 * ((std::f64::consts::FRAC_PI_2) * (2.0 + 0.44 * 2.0) + 26.0);
+    check_ok(
+        "twoTabs",
+        OkRow {
+            panels: 3,
+            bends: 2,
+            angles: vec![90.0, 90.0],
+            radii: vec![2.0, 2.0],
+            directions: vec![BendDirection::Up, BendDirection::Up],
+            area: Some(area),
+            bbox: None,
+        },
+    );
+    let f = load("twoTabs");
+    let (out, _) = sheet_core::recognize(&f.facts).expect("twoTabs recognizes");
+    // The flat outline is the plate plus two separate tabs, so it has more
+    // edges than the four plate sides.
+    assert!(out.flat.outer.len() > 4);
 }
 
 #[test]
@@ -230,6 +279,34 @@ fn a_bend_is_reached_from_either_fixed_skin() {
     assert_eq!(flipped.model.panels.len(), original.model.panels.len());
     assert_eq!(flipped.model.bends.len(), original.model.bends.len());
     assert!((flipped.flat.area - original.flat.area).abs() < 1e-6);
+}
+
+#[test]
+fn the_partial_flange_is_a_trimmed_tab_on_one_panel_edge() {
+    let f = load("partialFlange");
+    let (out, roles) =
+        sheet_core::recognize(&f.facts).unwrap_or_else(|r| panic!("partialFlange refused: {r:?}"));
+    assert_eq!(out.model.panels.len(), 2);
+    for row in &roles.edge_roles {
+        if matches!(row.role, EdgeRole::OutlineA | EdgeRole::OutlineB) {
+            assert!(
+                row.panel.is_some() || row.bend.is_some(),
+                "an outline edge names neither a panel nor a bend: {row:?}"
+            );
+        }
+    }
+    assert_eq!(out.model.bends.len(), 1);
+    let zone = out.model.bends[0].zone[0];
+    let axial = ((zone.b[0] - zone.a[0]).powi(2) + (zone.b[1] - zone.a[1]).powi(2)).sqrt();
+    assert!((axial - 20.0).abs() < 1e-6, "trimmed bend width {axial}");
+    assert_eq!(out.flat.bend_table.len(), 1);
+    let ba = (std::f64::consts::PI / 2.0) * (2.0 + 0.44 * 2.0);
+    let area = 6000.0 + 20.0 * (ba + 26.0);
+    assert!(
+        (out.flat.area - area).abs() < 1e-5,
+        "flat area {} vs {area}",
+        out.flat.area
+    );
 }
 
 #[test]

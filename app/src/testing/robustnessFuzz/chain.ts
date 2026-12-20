@@ -816,9 +816,10 @@ function applySheetStep(
     const feature: Dict = {
       id: step.id, kind: 'sheet_metal_start',
       // A flange needs a radius; the seed's default is what the form would
-      // show when the user leaves Convert's radius empty.
+      // show when the user leaves Convert's radius empty. K is left out so the
+      // chain exercises Convert's default K-factor.
       sheet_metal_start: {
-        fixed_face: face.query, k_factor: 0.44, default_radius: FUZZ_GRID_MM,
+        fixed_face: face.query, default_radius: FUZZ_GRID_MM,
       },
     }
     const result = tx(feature, () => solveSheetMetalStart(

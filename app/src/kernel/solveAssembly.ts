@@ -6,7 +6,7 @@
 // This module runs inside the anchor solver worker (Rust-only, no OCC).
 // It is a pure async function over typed-array inputs, no React, no DOM.
 
-import { bundleCacheGet, bundleCachePut } from './bundleCache'
+import { bundleCacheGet, bundleCachePut, bundleCacheTouch } from './bundleCache'
 import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis } from './partBundle'
 import { localAnchorPose } from './anchorPose'
 import type { PartBundle, PartMesh, BundleSheet, BundleThreadFace, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
@@ -229,6 +229,9 @@ export interface MeshPayload {
   // The child handle path inside a rigid sub-assembly, carried through so the
   // tree's view filter and leaf highlight can address one leaf of a composite.
   leafPath?: string
+  // The body's index in its own leaf part build, the partIndex the measure
+  // worker resolves against; absent for a direct part. Innermost for nesting.
+  leafBody?: number
   // The body's display colour from its bundle (PartMesh.color).
   color?: string
   // The body's surface finish from its bundle (PartMesh.finish).
@@ -593,11 +596,19 @@ async function cachedOrUndefined<T>(what: string, op: () => Promise<T>): Promise
 
 // Best effort like the late-relay salvage path: a failed write costs one cold
 // rebuild later, surfacing it as a solve failure would cost the whole solve.
-async function putBundleBestEffort(bundle: PartBundle): Promise<void> {
+async function putBundleBestEffort(bundle: PartBundle, pinned: ReadonlySet<string>): Promise<void> {
   try {
-    await bundleCachePut(bundle)
+    await bundleCachePut(bundle, { pinned })
   } catch (e) {
     if (WARN_CACHE_FAILURES) console.warn('bundle cache put failed; continuing uncached', e)
+  }
+}
+
+async function touchBundlesBestEffort(docIds: Iterable<string>): Promise<void> {
+  try {
+    await bundleCacheTouch(docIds)
+  } catch (e) {
+    if (WARN_CACHE_FAILURES) console.warn('bundle cache touch failed; recency may be stale', e)
   }
 }
 
@@ -614,7 +625,14 @@ export async function solveAssembly(
   mates: MateSpec[],
   relay: RelayService,
   solveMateFn: ((input: Uint8Array) => Uint8Array) | null,
+  workingSet?: Iterable<string>,
 ): Promise<AssemblyBuildResponse> {
+  // Pin every document in this solve's closure (and every instance doc) so a
+  // put in the middle of the loop can never evict a bundle the same solve has
+  // already read or is about to read.
+  const pinned = new Set(workingSet ?? Object.keys(hashes))
+  for (const part of parts) pinned.add(part.doc_id)
+  const cacheHits = new Set<string>()
   const partBundles = new Map<string, { bundle: PartBundle; anchors: Record<string, Anchor> }>()
   const partMeshes = new Map<string, PartMesh[]>()  // keyed by part handle
   // The leaf part each top-level handle stands for, in the sub-assembly's local
@@ -644,7 +662,7 @@ export async function solveAssembly(
         // below is the only safe path when the content identity is unknown, and
         // the build is left uncached (a missing hash cannot key a put).
         bundle = currentHash
-          ? await cachedOrUndefined('get', () => bundleCacheGet(part.doc_id, currentHash))
+          ? await cachedOrUndefined('get', () => bundleCacheGet(part.doc_id, currentHash, { touch: false }))
           : undefined
         // A bundle cached before entityAnchors was introduced carries
         // no per-body entity anchor index; its vertices, edges and face mate refs
@@ -663,9 +681,10 @@ export async function solveAssembly(
             throw new Error(`bundle build failed for ${part.doc_id} hash ${currentHash ?? '(none)'}`)
           }
 
-          if (currentHash) await putBundleBestEffort(bundle)
+          if (currentHash) await putBundleBestEffort(bundle, pinned)
         } else {
           fromCache = true
+          cacheHits.add(part.doc_id)
         }
       }
 
@@ -704,6 +723,9 @@ export async function solveAssembly(
     }
     partTimings[part.handle] = performance.now() - partStart
   }
+  // Batch all cache-hit recency refreshes into one write transaction, so a
+  // 40-part solve touches the working set without 40 readwrite transactions.
+  await touchBundlesBestEffort(cacheHits)
 
   // The assembly frame is a synthetic body pinned at identity, allocated only
   // when a mate references it (MateRef.part === ASSEMBLY_HANDLE). It grounds
@@ -1169,6 +1191,7 @@ export async function solveAssembly(
       hiddenEdges: m.hiddenEdges,
       hiddenVertices: m.hiddenVertices,
       leafPath: m.leafPath,
+      leafBody: m.leafBody,
       ...(m.color !== undefined && { color: m.color }),
       ...(m.finish !== undefined && { finish: m.finish }),
       ...(m.sheet !== undefined && { sheet: m.sheet }),

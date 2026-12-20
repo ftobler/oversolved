@@ -73,9 +73,13 @@ describe('sheet codec', () => {
     u32(3)
     u32(1)
     u32(8)
+    const kBytes = new Uint8Array(8)
+    new DataView(kBytes.buffer).setFloat64(0, 0.5, true)
+    out.push(...kBytes)
     const list = decodeSheetCodes(Uint8Array.from(out))
     expect(list.refusals).toEqual(['thickness_mismatch', 'radius_mismatch'])
     expect(list.notes).toEqual(['hole_straddles_bend'])
+    expect(list.default_k).toBe(0.5)
   })
 
   it('a wrong magic or version is a codec error', () => {
