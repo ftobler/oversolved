@@ -159,6 +159,7 @@ export const DEFAULT_LABEL_PREFIXES: Readonly<Record<string, string>> = {
   circular_pattern: 'Circular Pattern',
   curve_pattern: 'Curve Pattern',
   instance_pattern: 'Instance Pattern',
+  derive_part: 'Derive Part',
   variable: 'expression',
 }
 

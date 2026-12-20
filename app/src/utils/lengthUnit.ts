@@ -32,6 +32,18 @@ export function partToAssemblyScale(doc: { length_unit?: unknown } | null | unde
 }
 
 /**
+ * The factor source geometry takes when a derived part is copied into the host
+ * part. Both sides carry a length unit, so the ratio is their millimetre
+ * factors: identical units are 1, an inch source into a millimetre host 25.4.
+ */
+export function partToPartScale(
+  source: { length_unit?: unknown } | null | undefined,
+  host: { length_unit?: unknown } | null | undefined,
+): number {
+  return partToAssemblyScale(source) / partToAssemblyScale(host)
+}
+
+/**
  * The unit a raw document or solve spec carries. Absent is millimetres, which is
  * the format's default and what every document written before the field means.
  * A malformed value also reads as millimetres here; the loader is what refuses

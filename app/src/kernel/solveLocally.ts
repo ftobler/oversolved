@@ -59,6 +59,16 @@ import type { OccModule, OccShape, OccTrsf } from './occ/occTypes'
 import type { PartSolid, BuildState } from './types3d'
 import type { PartResult, LengthUnit, Transform3D } from '../types/cad'
 import type { Vec3 } from '@/utils/vec3'
+import type { DerivedSourceLookup, DerivedSourceRequest, ResolvedDerivedSource } from './derivedSourceTypes'
+import { featuresWithDeriveSourceKeys, lookupOfSources } from './derivedSourceTypes'
+import {
+  derivedCacheGet, derivedCacheKey, derivedCacheOwner, derivedCachePut, derivedSourceTable,
+  resetDerivedSourceCache,
+} from './derivedSourceCache'
+import { bundlePartIds } from './partBundle'
+import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
+import { featureDisplayName } from '@/utils/core/displayNames'
+import { NEEDS_PICK_STATUS, NEEDS_PICK_WARNING, SKETCH_NEEDS_PLANE_STATUS, SKETCH_NEEDS_PLANE_WARNING } from '@/utils/core/sketchStatus'
 
 // ─── cross-solve checkpoint cache ───
 // The checkpoint cache is not a side table: it IS the OCC handles in this
@@ -190,6 +200,9 @@ function recoverLocalKernel(): boolean {
   lastBuildState = null
   lastDocId = null
   lastPickPartStore = null
+  // The cached source shapes live in the same trapped module heap: drop the
+  // cache with the rest of the kernel state, never disposing the corrupt heap.
+  resetDerivedSourceCache({ dispose: false })
   // The trapped heap is gone, so nothing a measurement named survives.
   bumpGeneration()
   if (occLoaderReset) occLoaderReset()
@@ -243,6 +256,7 @@ export function setSolveLocalsForTest(
 ): void {
   setOccLoader(loader, reset)
   resetLocalSolveCache()
+  resetDerivedSourceCache({ dispose: true })
   solveInFlight = false
   sketchReloadRequired = false
 }
@@ -466,9 +480,21 @@ export function extractBrepMetadata(
  * Shared by ``solveLocally`` (persistent cross-solve table) and ``exportLocally``
  * (ephemeral table) so both build a document through the identical pipeline.
  */
-function buildDeps(oc: OccModule, scope: DisposeScope, table: HandleTable, files?: ReadonlyMap<string, Uint8Array>): BuildDeps {
+/** Per-build context the leaf solvers read beside the document spec. */
+export interface KernelFeatureContext {
+  derivedSources?: DerivedSourceLookup
+  lengthUnit?: LengthUnit
+}
+
+function buildDeps(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  files?: ReadonlyMap<string, Uint8Array>,
+  context: KernelFeatureContext = {},
+): BuildDeps {
   return {
-    trySolveFeature: createFeatureSolver(oc, scope, table, files),
+    trySolveFeature: createFeatureSolver(oc, scope, table, files, context),
     // Registers solved sketch plane/topology (_pt_/_topo_) so downstream
     // features resolve the profile; the builder handles brep ancestry
     // separately after tessellation.
@@ -507,7 +533,7 @@ function buildDeps(oc: OccModule, scope: DisposeScope, table: HandleTable, files
       const isoScope = new DisposeScope()
       const isoTable = new HandleTable()
       return {
-        deps: buildDeps(oc, isoScope, isoTable, files),
+        deps: buildDeps(oc, isoScope, isoTable, files, context),
         dispose: () => {
           isoScope.dispose()
           isoTable.disposeAll()
@@ -528,6 +554,9 @@ interface SolveLocalOptions {
   // Import file bytes by registry id, resolved on the main thread. Kept off the
   // wire options so runtime buffers never ride in a structured-cloneable option.
   files?: ReadonlyMap<string, Uint8Array>
+  // The host's derived source closure, already resolved to cached solids by
+  // `resolveDerivedSources` (worker) or the headless drive.
+  derivedSources?: DerivedSourceLookup
   // Asked at each feature boundary (the Worker: "a newer solve was submitted").
   // When given, the build yields a macrotask per feature so that request can
   // land; a true answer stops it, keeps the finished checkpoints as the next
@@ -639,7 +668,10 @@ async function solveLocallyGuarded(
 
   let faulted = false
   try {
-    const deps = buildDeps(oc, scope, table, options.files)
+    const deps = buildDeps(oc, scope, table, options.files, {
+      derivedSources: options.derivedSources,
+      lengthUnit: lengthUnitOf(spec.length_unit),
+    })
 
     // bypassCache discards the whole previous build, so the builder sees no
     // prevState and its eviction loop never runs: every checkpoint retain,
@@ -666,9 +698,21 @@ async function solveLocallyGuarded(
     const digested = digestedFeatures === null || digestedFeatures === spec.features
       ? spec
       : { ...spec, features: digestedFeatures }
+    // A derive's source closure key (or its refusal state) is part of what
+    // makes that feature dirty, the same way an import's file digest does.
+    const keyedFeatures = Array.isArray(digested.features)
+      ? featuresWithDeriveSourceKeys(
+        digested.features as Array<{ kind?: unknown; derive_part?: { source?: unknown } | null }>,
+        options.derivedSources,
+        options.rollbackPosition ?? digested.features.length,
+      )
+      : digested.features
+    const keyed = keyedFeatures === digested.features
+      ? digested
+      : { ...digested, features: keyedFeatures }
     const specForBuild = options.validate
-      ? { ...digested, _validate: true }
-      : digested
+      ? { ...keyed, _validate: true }
+      : keyed
 
     const buildOptions = {
       prevState,
@@ -834,6 +878,7 @@ export async function exportLocallyInspect(
   spec: ExportSpec,
   opts: LocalExportOptions,
   files?: ReadonlyMap<string, Uint8Array>,
+  context: KernelFeatureContext = {},
 ): Promise<LocalExportOutcome | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -842,7 +887,10 @@ export async function exportLocallyInspect(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files, {
+      ...context,
+      lengthUnit: context.lengthUnit ?? lengthUnitOf(spec.length_unit),
+    }))
     const shape = resolveExportShape(oc, scope, table, response._build_state, opts.bodyId ?? null, opts.bodyIds ?? null)
     const unitScale = MM_PER_LENGTH_UNIT[lengthUnitOf(spec.length_unit)]
     return { bytes: shape ? serialiseShape(oc, scope, shape, opts, unitScale) : null, response }
@@ -960,6 +1008,7 @@ export async function exportFlatDxfLocally(
   spec: ExportSpec,
   opts: LocalFlatExportOptions,
   files?: ReadonlyMap<string, Uint8Array>,
+  context: KernelFeatureContext = {},
 ): Promise<LocalExportOutcome | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -967,7 +1016,10 @@ export async function exportFlatDxfLocally(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files, {
+      ...context,
+      lengthUnit: context.lengthUnit ?? lengthUnitOf(spec.length_unit),
+    }))
     const built = flatExportBuild(oc, scope, table, response, opts)
     const bytes = flatDxfBytes({
       sheet: built.sheet,
@@ -999,6 +1051,7 @@ export async function exportFlatStepLocally(
   spec: ExportSpec,
   opts: LocalFlatExportOptions & Pick<LocalExportOptions, 'tessellation'>,
   files?: ReadonlyMap<string, Uint8Array>,
+  context: KernelFeatureContext = {},
 ): Promise<LocalExportOutcome | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -1006,7 +1059,10 @@ export async function exportFlatStepLocally(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files, {
+      ...context,
+      lengthUnit: context.lengthUnit ?? lengthUnitOf(spec.length_unit),
+    }))
     const built = flatExportBuild(oc, scope, table, response, opts)
     const solid = buildFlatSolid(oc, scope, { sheet: built.sheet, foldedShape: built.shape })
     const unitScale = MM_PER_LENGTH_UNIT[lengthUnitOf(spec.length_unit)]
@@ -1037,8 +1093,9 @@ export async function exportLocally(
   spec: ExportSpec,
   opts: LocalExportOptions,
   files?: ReadonlyMap<string, Uint8Array>,
+  context: KernelFeatureContext = {},
 ): Promise<Uint8Array | null> {
-  const outcome = await exportLocallyInspect(spec, opts, files)
+  const outcome = await exportLocallyInspect(spec, opts, files, context)
   return outcome?.bytes ?? null
 }
 
@@ -1131,14 +1188,15 @@ export async function runEphemeralBuild<T>(
   spec: Record<string, unknown>,
   files: ReadonlyMap<string, Uint8Array> | undefined,
   fn: (built: EphemeralBuild) => T,
+  context: KernelFeatureContext = {},
 ): Promise<T | null> {
   try {
-    return await runEphemeralBuildOnce(spec, files, fn)
+    return await runEphemeralBuildOnce(spec, files, fn, context)
   } catch (e) {
     if (!(e instanceof KernelFault)) throw e
     // The trap discarded the module and the throwaway generation. One retry on
     // the fresh module matches solveLocally's recovery (and may rerun `fn`).
-    return await runEphemeralBuildOnce(spec, files, fn)
+    return await runEphemeralBuildOnce(spec, files, fn, context)
   }
 }
 
@@ -1146,6 +1204,7 @@ async function runEphemeralBuildOnce<T>(
   spec: BuildSpec,
   files: ReadonlyMap<string, Uint8Array> | undefined,
   fn: (built: EphemeralBuild) => T,
+  context: KernelFeatureContext,
 ): Promise<T | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -1154,7 +1213,11 @@ async function runEphemeralBuildOnce<T>(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = attachSheetResults(build(spec, { prevState: null }, buildDeps(oc, scope, table, files)))
+    const builtSpec = partBuildSpec(spec)
+    const response = attachSheetResults(build(builtSpec, { prevState: null }, buildDeps(oc, scope, table, files, {
+      ...context,
+      lengthUnit: context.lengthUnit ?? lengthUnitOf(builtSpec.length_unit),
+    })))
     const store = finalPartStoreOf(response._build_state) ?? {}
     return fn({ oc, scope, table, response, store })
   } catch (e) {
@@ -1171,6 +1234,203 @@ async function runEphemeralBuildOnce<T>(
       })
     }
   }
+}
+
+// ─── derived source cache resolution ───
+
+interface FeatureVerdict {
+  status?: unknown
+  exception?: unknown
+  solver_warning?: unknown
+}
+
+type FeatureVerdictTable = { [id: string]: FeatureVerdict | undefined }
+
+interface SourceFeatureRow {
+  id?: unknown
+  kind?: unknown
+  label?: unknown
+}
+
+// Builtin display features (Origin and the three reference planes) are never
+// solved; every ephemeral build path strips them the same way the editor's
+// solve and export payloads do.
+function partBuildSpec(spec: BuildSpec): BuildSpec {
+  const features = Array.isArray(spec.features) ? spec.features as unknown[] : []
+  const kept = features.filter(feature => {
+    if (typeof feature !== 'object' || feature === null) return true
+    const id = (feature as { id?: unknown }).id
+    return typeof id !== 'string' || !BUILTIN_FEATURE_IDS.has(id)
+  })
+  return kept.length === features.length ? spec : { ...spec, features: kept }
+}
+
+function sourceFailure(spec: BuildSpec, response: BuildResponse): string | null {
+  const rawFeatures = (spec as { features?: unknown }).features
+  const features = Array.isArray(rawFeatures) ? rawFeatures as SourceFeatureRow[] : []
+  const rows = features.map(feature => ({
+    id: typeof feature.id === 'string' ? feature.id : '',
+    kind: typeof feature.kind === 'string' ? feature.kind : '',
+    label: typeof feature.label === 'string' ? feature.label : '',
+  }))
+  const result = response.result as FeatureVerdictTable
+  for (let i = 0; i < features.length; i++) {
+    const id = rows[i].id
+    const entry = id === '' ? undefined : result[id]
+    if (entry === undefined || entry === null) continue
+    const status = typeof entry.status === 'string' ? entry.status : ''
+    if (status !== 'exception' && status !== NEEDS_PICK_STATUS && status !== SKETCH_NEEDS_PLANE_STATUS) {
+      continue
+    }
+    const name = featureDisplayName(rows[i], rows)
+    const detail = typeof entry.exception === 'string'
+      ? entry.exception
+      : typeof entry.solver_warning === 'string' && entry.solver_warning !== ''
+        ? entry.solver_warning
+        : status === NEEDS_PICK_STATUS
+          ? NEEDS_PICK_WARNING
+          : status === SKETCH_NEEDS_PLANE_STATUS
+            ? SKETCH_NEEDS_PLANE_WARNING
+            : status
+    return `${name}: ${detail}`
+  }
+  return null
+}
+
+function cloneDerivedPartSolid(part: PartSolid, shape: OccHandle): PartSolid {
+  const cloneStringArrayMap = (map: Record<string, string[]>): Record<string, string[]> =>
+    Object.fromEntries(Object.entries(map).map(([key, value]) => [key, [...value]]))
+  return {
+    id: part.id,
+    created_by: part.created_by,
+    modified_by: [...part.modified_by],
+    shape,
+    sketch_id: part.sketch_id,
+    brep_diff: null,
+    profile_queries: [...part.profile_queries],
+    ...(part.face_uuids && { face_uuids: [...part.face_uuids] }),
+    ...(part.edge_uuids && { edge_uuids: [...part.edge_uuids] }),
+    ...(part.face_ancestry && { face_ancestry: cloneStringArrayMap(part.face_ancestry) }),
+    ...(part.edge_ancestry && { edge_ancestry: cloneStringArrayMap(part.edge_ancestry) }),
+    ...(part.face_cap_ancestry && { face_cap_ancestry: cloneStringArrayMap(part.face_cap_ancestry) }),
+    ...(part.face_owner && { face_owner: { ...part.face_owner } }),
+    ...(part.edge_owner && { edge_owner: { ...part.edge_owner } }),
+    ...(part.imported && { imported: true }),
+    ...(part.import_color && { import_color: part.import_color }),
+    ...(part.precision && { precision: { ...part.precision } }),
+  }
+}
+
+/**
+ * Resolve the host's derive source closure in dependency order (children
+ * before parents). A cached source (same closure key and build fingerprint)
+ * is served from the worker LRU; a miss builds through `runEphemeralBuild`
+ * and copies its shaped solids into the cache's long-lived table, keeping each
+ * body's construction names. A source failure is recorded by name so the
+ * derive feature goes red with it; a missing source carries no key and is told
+ * apart from a failed build.
+ */
+export async function resolveDerivedSources(
+  requests: readonly DerivedSourceRequest[],
+  files?: ReadonlyMap<string, Uint8Array>,
+): Promise<Map<string, ResolvedDerivedSource>> {
+  const resolved = new Map<string, ResolvedDerivedSource>()
+  const pinned = requests
+    .map(request => request.key)
+    .filter((key): key is string => typeof key === 'string' && key !== '')
+  for (const request of requests) {
+    const name = request.name !== undefined && request.name !== '' ? request.name : request.docId
+    const lengthUnit = lengthUnitOf(request.spec?.length_unit)
+    if (request.error !== undefined) {
+      resolved.set(request.docId, {
+        docId: request.docId,
+        key: request.key ?? '',
+        name,
+        lengthUnit,
+        solids: null,
+        table: null,
+        error: request.error,
+      })
+      continue
+    }
+    if (typeof request.key !== 'string' || request.key === '' || request.spec === undefined) {
+      resolved.set(request.docId, {
+        docId: request.docId,
+        key: request.key ?? '',
+        name,
+        lengthUnit,
+        solids: null,
+        table: null,
+        missing: true,
+      })
+      continue
+    }
+    const cached = derivedCacheGet(request.key, request.docId, name)
+    if (cached !== undefined) {
+      resolved.set(request.docId, cached)
+      continue
+    }
+    const sourceSpec = request.spec
+    const lookup = lookupOfSources(resolved)
+    const cacheKey = derivedCacheKey(request.key)
+    let outcome: { failure: string } | { solids: Record<string, PartSolid> } | null = null
+    try {
+      outcome = await runEphemeralBuild(sourceSpec, files, (built) => {
+        const failure = sourceFailure(sourceSpec, built.response)
+        if (failure !== null) return { failure }
+        const table = derivedSourceTable()
+        const owner = derivedCacheOwner(cacheKey)
+        const solids: Record<string, PartSolid> = {}
+        try {
+          for (const id of bundlePartIds(built.store)) {
+            const part = built.store[id]
+            const shape = built.table.get<OccShape>(part.shape as OccHandle)
+            const copied = copyShape(built.oc, built.scope, shape)
+            const handle = table.register(copied, owner)
+            solids[id] = cloneDerivedPartSolid(part, handle)
+          }
+        } catch (error) {
+          try {
+            table.releaseOwner(owner)
+          } catch {
+            // A trapping copy leaves the table dead until trap recovery resets it.
+          }
+          throw error
+        }
+        return { solids }
+      }, { derivedSources: lookup, lengthUnit })
+    } catch (e) {
+      if (e instanceof KernelFault) throw e
+      outcome = { failure: extractErrorMessage(e) }
+    }
+    if (outcome === null) {
+      resolved.set(request.docId, {
+        docId: request.docId,
+        key: request.key,
+        name,
+        lengthUnit,
+        solids: null,
+        table: null,
+        failure: 'the kernel is unavailable',
+      })
+      continue
+    }
+    if ('failure' in outcome) {
+      resolved.set(request.docId, {
+        docId: request.docId,
+        key: request.key,
+        name,
+        lengthUnit,
+        solids: null,
+        table: null,
+        failure: outcome.failure,
+      })
+      continue
+    }
+    const stored = derivedCachePut(request.key, request.docId, lengthUnit, outcome.solids, pinned)
+    resolved.set(request.docId, { ...stored, name })
+  }
+  return resolved
 }
 
 // ─── local measure ───
@@ -1378,7 +1638,7 @@ export interface LocalPickMeasure {
 export async function measurePicksLocally(
   spec: PartSolveSpec,
   picks: readonly string[],
-  opts: { unit?: LengthUnit; files?: ReadonlyMap<string, Uint8Array> } = {},
+  opts: { unit?: LengthUnit; files?: ReadonlyMap<string, Uint8Array>; derivedSources?: DerivedSourceLookup } = {},
 ): Promise<LocalPickMeasure | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -1387,7 +1647,10 @@ export async function measurePicksLocally(
   const table = new HandleTable()
   let faulted = false
   try {
-    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, opts.files))
+    const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, opts.files, {
+      ...(opts.derivedSources !== undefined && { derivedSources: opts.derivedSources }),
+      lengthUnit: lengthUnitOf(spec.length_unit),
+    }))
     const parts = response.bodies as Record<string, PartResult>
     const { readout, ask } = measureSelectionResolved(new Set(picks), { parts: parts, unit: opts.unit })
     if (readout !== null) {
@@ -1575,6 +1838,7 @@ export async function buildAndMeasureLocally(
   spec: Record<string, unknown>,
   files?: ReadonlyMap<string, Uint8Array>,
   flatArgs?: import('./sheet/flatReply').FlatArgs,
+  context: KernelFeatureContext = {},
 ): Promise<LocalBuildAndMeasure | null> {
   const oc = await loadKernelForBuild()
   if (!oc) return null
@@ -1587,7 +1851,10 @@ export async function buildAndMeasureLocally(
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the
     // same state a synchronous build produces, and this path never aborts.
-    const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files), NEVER_ABORT)
+    const built = await buildAbortable(spec, { prevState: null }, buildDeps(oc, scope, table, files, {
+      ...context,
+      lengthUnit: context.lengthUnit ?? lengthUnitOf(spec.length_unit),
+    }), NEVER_ABORT)
     if ('aborted' in built) throw new Error('buildAndMeasureLocally: the build aborted without being asked to')
     const response = attachSheetResults(built)
     const order = response._build_state.feature_order

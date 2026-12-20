@@ -25,6 +25,7 @@ export const COMMAND_NAMES = [
   'add_circular_pattern',
   'add_curve_pattern',
   'add_instance_pattern',
+  'derive_part',
   'add_wrap',
   'add_sheet_metal_start',
   'add_sheet_edge_flange',

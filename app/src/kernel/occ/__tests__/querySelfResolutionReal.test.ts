@@ -21,6 +21,10 @@ import { loadOcc } from '../loadOcc'
 import { SharedHarness } from '../sharedHarness'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
+import { resolveHeadlessDerivedSources } from '@/drive/headlessDerive'
+import { setSolveLocalsForTest } from '../../solveLocally'
+import type { PartDoc } from '@/types/cad'
+import type { DerivedSourceLookup } from '../../derivedSourceTypes'
 import { repoFromSnapshot, type BuildResponse } from '../../builder'
 import {
   AmbiguousQueryError,
@@ -174,9 +178,16 @@ describe.skipIf(!oc || !solveBytes)('query self-resolution (real OCC + Rust solv
    *  first extrude, so the modifier cases can prove they exercised one. With
    *  `restoreFrom`, that spec is built first and `spec` incrementally on top, so
    *  its clean prefix comes back from the checkpoint copy (no `brep_diff`). */
-  function expectSelfResolution(spec: Spec, partId: string, opts?: { restoreFrom?: Spec }): number {
+  function expectSelfResolution(
+    spec: Spec,
+    partId: string,
+    opts?: { restoreFrom?: Spec; derivedSources?: DerivedSourceLookup },
+  ): number {
     const prevState = opts?.restoreFrom ? h.run(opts.restoreFrom)._build_state : null
-    const r = h.run(spec, { prevState })
+    const r = h.run(spec, {
+      prevState,
+      ...(opts?.derivedSources !== undefined && { derivedSources: opts.derivedSources }),
+    })
     if (opts?.restoreFrom) expectRestored(opts.restoreFrom, spec)
     const state = r._build_state!
     const lastFid = state.feature_order[state.feature_order.length - 1]
@@ -498,5 +509,39 @@ describe.skipIf(!oc || !solveBytes)('query self-resolution (real OCC + Rust solv
       { id: 'ex2', kind: 'extrude', sketch: '$sk2', distance: 6, direction: 'normal', operation: 'new' },
       { id: 'bool1', kind: 'boolean', boolean: { operation: 'union', target: '@body_ex1', tools: ['@body_ex2'] } },
     ] }, 'body_ex1')
+  })
+
+  it('a derived box', async () => {
+    setSolveLocalsForTest(async () => oc)
+    const source = box()
+    const host: Spec = { features: [
+      { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src' } },
+    ] }
+    const lookup = await resolveHeadlessDerivedSources(
+      host as unknown as PartDoc, 'host', new Map([['src', source as unknown as PartDoc]]), undefined,
+    )
+    expect(lookup).toBeDefined()
+    expectSelfResolution(host, 'body_dv1_origin_body_ex1', { derivedSources: lookup })
+  })
+
+  it('a subtracted derived cutter', async () => {
+    setSolveLocalsForTest(async () => oc)
+    const source: Spec = { features: [
+      rectSketch('skC', 4, 4),
+      { id: 'exC', kind: 'extrude', sketch: '$skC', distance: 20, direction: 'normal', operation: 'new' },
+    ] }
+    const host: Spec = { features: [
+      rectSketch('skP', 40, 20),
+      { id: 'exP', kind: 'extrude', sketch: '$skP', distance: 5, direction: 'normal', operation: 'new' },
+      { id: 'skPts', kind: 'sketch', label: 'Points', plane: '@builtin_plane_front',
+        entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [10, 10] }, constraints: [] },
+      { id: 'dv1', kind: 'derive_part', label: 'Punch',
+        derive_part: { source: 'src', targets: ['@skPts'], operation: 'subtract', target_body: '@body_exP' } },
+    ] }
+    const lookup = await resolveHeadlessDerivedSources(
+      host as unknown as PartDoc, 'host', new Map([['src', source as unknown as PartDoc]]), undefined,
+    )
+    expect(lookup).toBeDefined()
+    expectSelfResolution(host, 'body_exP', { derivedSources: lookup })
   })
 })

@@ -30,9 +30,10 @@ import type { SelectResult } from '@/kernel/select'
 import type { AssemblyPartProblem, InstancePose, MateFrame, MateProblem } from '@/drive/assemblyOutcome'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { shapeAssemblyState, shapeSteps, type AssemblyDetail, type AssemblyDetailContext } from '@/drive/assemblyDetail'
+import { deriveBindingRefusal } from '@/workspace/deriveSources'
 
 export type ResolvedDoc =
-  | { ok: true; kind: 'part'; doc: PartDoc; docHash: string }
+  | { ok: true; kind: 'part'; doc: PartDoc; sources: Record<string, PartDoc>; docHash: string }
   | { ok: true; kind: 'assembly'; doc: AssemblyDoc; parts: Record<string, PartDoc>; docHash: string }
   | { ok: true; kind: 'drawing'; doc: DrawingDoc; sources: Record<string, DrawingSourceDoc>; docHash: string }
   | { ok: false; error: string }
@@ -182,6 +183,62 @@ export function resolveSources(
   return { ok: true, sources }
 }
 
+/** Resolve a part's derive `sources` binding: part docHashes or inline
+ *  `{doc}` (the drawing binding's shape), only parts, and every derive source
+ *  the host or a bound source names must be present. */
+export function resolvePartSources(
+  raw: unknown,
+  documents: DocHandleStore,
+): { ok: true; sources: Record<string, PartDoc> } | { ok: false; error: string } {
+  const resolved = resolveSources(raw, documents)
+  if (!resolved.ok) return resolved
+  const sources: Record<string, PartDoc> = {}
+  for (const [docId, value] of Object.entries(resolved.sources)) {
+    if ('doc' in value) {
+      return {
+        ok: false,
+        error: `sources.${docId}: an assembly cannot be a derive source; a derive source must be a part document`,
+      }
+    }
+    const kind = (value as { kind?: unknown }).kind
+    if (typeof kind === 'string' && kind !== 'part') {
+      return {
+        ok: false,
+        error: `sources.${docId} is a ${kind}, not a part; a derive source must be a part document`,
+      }
+    }
+    sources[docId] = value
+  }
+  return { ok: true, sources }
+}
+
+/** Resolve a part document plus its derive sources binding and enforce the
+ *  derive rules (unbound sources and cycles are refused before a solve runs). */
+export function resolvePartDoc(
+  rawDoc: unknown,
+  rawSources: unknown,
+  documents: DocHandleStore,
+  options: { verifyBinding?: boolean } = {},
+): ResolvedDoc {
+  const docHash = docHashOf(rawDoc)
+  const loaded = loadPartDoc(rawDoc, { name: 'mcp' })
+  if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
+  const strict = partDocStrictProblem(loaded.doc)
+  if (strict !== null) return { ok: false, error: strict }
+  const doc = stampLoadedDoc(loaded.doc)
+  const binding = resolvePartSources(rawSources, documents)
+  if (!binding.ok) return binding
+  if (options.verifyBinding !== false) {
+    const refusal = deriveBindingRefusal(
+      doc,
+      new Map(Object.entries(binding.sources)),
+    )
+    if (refusal !== null) return { ok: false, error: refusal }
+  }
+  documents.putAs(docHash, doc)
+  return { ok: true, kind: 'part', doc, sources: binding.sources, docHash }
+}
+
 function unboundDrawingSources(doc: DrawingDoc, sources: Record<string, DrawingSourceDoc>): string | null {
   const bound = new Set(Object.keys(sources))
   const unbound = new Set<string>()
@@ -267,7 +324,14 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
       if (req.parts !== undefined) {
         return { ok: false, error: 'field "parts" applies only to an assembly document' }
       }
-      return { ok: true, kind: 'part', doc: entry.doc, docHash: req.docHash }
+      const binding = resolvePartSources(req.sources, documents)
+      if (!binding.ok) return binding
+      const refusal = deriveBindingRefusal(
+        entry.doc,
+        new Map(Object.entries(binding.sources)),
+      )
+      if (refusal !== null) return { ok: false, error: refusal }
+      return { ok: true, kind: 'part', doc: entry.doc, sources: binding.sources, docHash: req.docHash }
     }
     if (req.parts === undefined) {
       return { ok: true, kind: 'assembly', doc: entry.doc, parts: entry.parts, docHash: req.docHash }
@@ -290,16 +354,7 @@ export function resolveDoc(req: McpDocArguments, documents: DocHandleStore): Res
   const isAssembly = req.kind === 'assembly' || (isRecord(req.doc) && req.doc.kind === 'assembly')
   if (isAssembly) return resolveAssemblyDoc(req.doc, req.parts, documents)
   if (req.parts !== undefined) return { ok: false, error: 'field "parts" applies only to an assembly document' }
-  // The loader returns a migrated copy, so the raw hash must be taken first: the
-  // handle names the payload the client sent, not the loaded, stamped document.
-  const docHash = docHashOf(req.doc)
-  const loaded = loadPartDoc(req.doc, { name: 'mcp' })
-  if (!loaded.ok) return { ok: false, error: docLoadErrorMessage(loaded.error) }
-  const strict = partDocStrictProblem(loaded.doc)
-  if (strict !== null) return { ok: false, error: strict }
-  const doc = stampLoadedDoc(loaded.doc)
-  documents.putAs(docHash, doc)
-  return { ok: true, kind: 'part', doc, docHash }
+  return resolvePartDoc(req.doc, req.sources, documents)
 }
 
 // The reply's one-line index of what the script built. Part ids are the live

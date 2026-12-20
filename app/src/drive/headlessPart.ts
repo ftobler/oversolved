@@ -42,6 +42,7 @@ import type { CommandName } from '@/utils/core/commandNames'
 import { PART_COMMAND_SPECS, type PartCommandContext } from '@/session/partCommandSpecs'
 import { createHeadlessCommandState } from '@/drive/headlessCommandState'
 import { partSolvePayload, applySolveToDoc, type PartSolveEditorState } from '@/drive/solveWriteBack'
+import { resolveHeadlessDerivedSources } from '@/drive/headlessDerive'
 import { journalSink, type CommandJournal } from '@/drive/journal'
 import { runScript, type ScriptRunOutcome, type ScriptStep, type ScriptStepOutcome } from '@/drive/scriptRunner'
 import { validateMutation } from '@/drive/mutationCatalog'
@@ -84,6 +85,9 @@ export interface HeadlessPartOptions {
   // Read-only for the session's lifetime, like the browser's file registry
   // snapshot is for one solve.
   files?: ReadonlyMap<string, Uint8Array>
+  // Bound derive source documents by doc_id (the drive's `sources` binding).
+  // Sources may themselves derive; each solve resolves the closure in-process.
+  sources?: ReadonlyMap<string, PartDoc>
   // Called after every settled step with the state that step left behind. A
   // worker host forwards this as a checkpoint: a solve that stalls in the next
   // step is terminated with the state in hand, so the accepted prefix is
@@ -447,6 +451,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     const passes = singlePassSolve ? 1 : SETTLE_PASSES
     for (let pass = 0; pass < passes; pass++) {
       const payload = partSolvePayload(current, docId, editor)
+      const derivedSources = await resolveHeadlessDerivedSources(payload, docId, opts.sources, opts.files)
       const solved = await solveLocally(payload, {
         rollbackPosition: payload.rollback_position,
         pickBoundary: editor.pickBoundary ?? null,
@@ -454,6 +459,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
         // yields a macrotask between features so a long build cannot hold the thread.
         shouldAbort: NEVER_ABORT,
         ...(opts.files ? { files: opts.files } : {}),
+        ...(derivedSources !== undefined ? { derivedSources } : {}),
         // Only the first pass discards the cache; every settle pass is the
         // incremental build the moved sketch triggers, restoring everything
         // upstream of it from the checkpoint.
@@ -570,6 +576,7 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     },
     hasSheetMetal: () => hasSheetMetal(session.getDoc()?.features ?? []),
     projectSelection: () => false,
+    openDerivePicker: () => {},
     addFeature: (kind, extra) => {
       const next = nextFeatureId(kind)
       return session.execute({

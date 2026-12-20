@@ -131,6 +131,10 @@ export interface PickFieldDef extends BaseFieldDef {
 // `pick` field: the feature tree writes `@<id>` into normalSelection, the same
 // pick path every other chip consumes.
 
+export interface SourceFieldDef extends BaseFieldDef {
+  type: 'source'
+}
+
 export interface TextFieldDef extends BaseFieldDef {
   type: 'text'
   default?: string
@@ -174,6 +178,7 @@ export type EditorFieldDef =
   | SelectFieldDef
   | CheckboxFieldDef
   | PickFieldDef
+  | SourceFieldDef
   | TextFieldDef
   | RipsFieldDef
   | ReadonlyFieldDef
@@ -235,6 +240,12 @@ export interface TextFieldWidgetProps extends WidgetBaseProps {
   data?: SchemaData
   features?: readonly import('@/types/cad').PartFeature[]
   mutationType: string
+}
+
+export interface SourceFieldWidgetProps extends WidgetBaseProps {
+  field: SourceFieldDef
+  data: SchemaData
+  featureLabel?: string
 }
 
 export interface PickFieldWidgetProps extends WidgetBaseProps {

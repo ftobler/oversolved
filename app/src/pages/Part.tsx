@@ -60,6 +60,13 @@ import {
 import { getSketchState, PART_COMMAND_SPECS, type PartCommandContext, type ShowMessagePayload } from '@/pages/commandEntries'
 import { projectSelection } from '@/tools/projectSelectionCommand'
 import { CommandRegistryProvider, useCommandRegistryWithContext } from '@/contexts/CommandRegistryContext'
+import DocumentPicker from '@/components/dialogs/DocumentPicker'
+import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { useOpenEntryInNewTab } from '@/hooks/useOpenEntryInNewTab'
+import { interpretEntry } from '@/workspace/kinds'
+import { sourceRefusal, type SourceGraph } from '@/workspace/refs'
+import type { EntryMeta, ReferenceEdges } from '@/workspace/types'
+import { DERIVE_FEATURE_EDIT_LOCK } from '@/session/partCommandSpecs'
 import { installDriveSurface } from '@/drive/driveSurface'
 import { DRIVE_ENABLED } from '@/drive/gate'
 import { getCommandJournal, journalSink } from '@/drive/journal'
@@ -222,6 +229,65 @@ export default function Part() {
   const uuid = params.entryId ?? params.uuid
   const workspaceId = params.workspaceId
   const navigate = useNavigate()
+  const workspaceSession = useWorkspaceSessionStore(s => s.session)
+  const [derivePicker, setDerivePicker] = useState<{ mode: 'insert' } | { mode: 'relink'; featureId: string } | null>(null)
+  const [deriveEntries, setDeriveEntries] = useState<EntryMeta[] | null>(null)
+  const [deriveReferences, setDeriveReferences] = useState<ReferenceEdges>({})
+  const [deriveEntriesRefreshing, setDeriveEntriesRefreshing] = useState(false)
+  const [deriveEntriesError, setDeriveEntriesError] = useState<string | null>(null)
+  const deriveListReq = useRef(0)
+  const deriveGraph = useMemo<SourceGraph>(() => {
+    const byId = new Map((deriveEntries ?? []).map(entry => [entry.id, entry]))
+    return {
+      references: deriveReferences,
+      kindOf: (id) => {
+        const entry = byId.get(id)
+        if (entry === undefined) return null
+        const interpreted = interpretEntry({ kind: entry.kind, name: entry.name, docKind: entry.docKind })
+        return interpreted.ok ? interpreted.docKind : (entry.docKind ?? null)
+      },
+      nameOf: id => byId.get(id)?.name,
+    }
+  }, [deriveEntries, deriveReferences])
+  const deriveGraphRef = useRef(deriveGraph)
+  deriveGraphRef.current = deriveGraph
+  const refreshDeriveEntries = useCallback(async () => {
+    const req = ++deriveListReq.current
+    if (workspaceSession === null) {
+      setDeriveEntries(null)
+      setDeriveReferences({})
+      setDeriveEntriesError(null)
+      setDeriveEntriesRefreshing(false)
+      return
+    }
+    setDeriveEntriesRefreshing(true)
+    try {
+      const [list, edges] = await Promise.all([
+        workspaceSession.listEntries(),
+        typeof workspaceSession.referenceEdges === 'function'
+          ? workspaceSession.referenceEdges()
+          : Promise.resolve({} as ReferenceEdges),
+      ])
+      if (req !== deriveListReq.current) return
+      setDeriveEntries(list)
+      setDeriveReferences(edges)
+      setDeriveEntriesError(null)
+    } catch (e) {
+      if (req !== deriveListReq.current) return
+      setDeriveEntriesError(errorMessage(e, 'Failed to list workspace documents'))
+    } finally {
+      if (req === deriveListReq.current) setDeriveEntriesRefreshing(false)
+    }
+  }, [workspaceSession])
+  useEffect(() => { void refreshDeriveEntries() }, [refreshDeriveEntries])
+  useEffect(() => () => { deriveListReq.current++ }, [])
+  const handleDerivePickerRefresh = useCallback(() => { void refreshDeriveEntries() }, [refreshDeriveEntries])
+  const deriveMutationRefusal = useCallback((mutation: Mutation, _doc: PartDoc | null): string | null => {
+    if (mutation.type !== 'add_derive_part' && mutation.type !== 'set_derive_source') return null
+    const refusal = sourceRefusal('derive', uuid ?? '', mutation.source, deriveGraphRef.current)
+    return refusal ?? null
+  }, [uuid])
+  const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid ?? '')
   const toast = useToastSafe()
   // A refused mutation is the user's next instruction, not a crash: the same
   // toast the editor uses for a refused pick.
@@ -343,6 +409,7 @@ export default function Part() {
     // A refused mutation (a projection source that cannot resolve, a reorder
     // that would invert the order) is the user's next instruction, not a crash.
     onRefusal: notifyRefusal,
+    precheckMutation: deriveMutationRefusal,
   })
 
   // Ctrl+C / Ctrl+V ride the native clipboard events; the registry never
@@ -954,6 +1021,46 @@ export default function Part() {
     return result
   }, [doc, features, handleMutation, bodies, setActivePickField, startEditSession, closeOpenEditorForAdd, partEditRefusal, selection])
 
+  const handleOpenDerivePicker = useCallback(() => {
+    if (!docRef.current) return
+    if (partEditRefusal() !== null) return
+    if (editorState.getState().editingFeatureId !== null) {
+      toast.reject(DERIVE_FEATURE_EDIT_LOCK)
+      return
+    }
+    setDerivePicker({ mode: 'insert' })
+  }, [docRef, partEditRefusal, toast])
+
+  const handleDeriveRelink = useCallback((featureId: string) => {
+    setDerivePicker({ mode: 'relink', featureId })
+  }, [])
+
+  const handleOpenDeriveSource = useCallback((_featureId: string, docId: string) => {
+    if (docId !== '') openEntryInNewTab(docId)
+  }, [openEntryInNewTab])
+
+  const handleDerivePick = useCallback((sourceId: string) => {
+    const target = derivePicker
+    setDerivePicker(null)
+    if (target === null) return
+    if (partEditRefusal() !== null) return
+    const refusal = sourceRefusal('derive', uuid ?? '', sourceId, deriveGraphRef.current)
+    if (refusal !== undefined) {
+      toast.reject(refusal)
+      return
+    }
+    if (target.mode === 'insert') {
+      if (editorState.getState().editingFeatureId !== null) {
+        toast.reject(DERIVE_FEATURE_EDIT_LOCK)
+        return
+      }
+      handleAddFeature('derive_part', { source: sourceId })
+      return
+    }
+    const result = handleMutation({ type: 'set_derive_source', featureId: target.featureId, source: sourceId })
+    if (result && !result.ok) toast.reject(result.message)
+  }, [derivePicker, partEditRefusal, uuid, toast, handleAddFeature, handleMutation])
+
   const handleAddPlane = useCallback(() => {
     if (!doc) return
     if (partEditRefusal() !== null) return
@@ -1451,12 +1558,13 @@ export default function Part() {
       Object.values(usePartEditorStore.getState().sheets).some(sheet => sheet.status === 'tracked'),
     hasSheetMetal: () => hasSheetMetal(usePartEditorStore.getState().features),
     projectSelection,
+    openDerivePicker: handleOpenDerivePicker,
     addFeature: (kind, extra) => handleAddFeature(kind, extra) ?? null,
     reject: toast.reject,
     showMessage,
   }), [
     session, handleUndoNoFit, handleRedoNoFit, handleDeleteSelectedFeatures,
-    handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleToggleSheetView, handleAddFeature, toast, showMessage,
+    handleToggleSketchPlaneVisibility, handleTogglePlaneVisibility, handleToggleSheetView, handleOpenDerivePicker, handleAddFeature, toast, showMessage,
   ])
   // One registry per mount with its context read live, so a context rebuild on
   // an edit never swaps the table the registered specs and toolbar read from.
@@ -1985,6 +2093,14 @@ export default function Part() {
         setContextMenu(null)
       },
       onNewSketchOnPlane: handleNewSketchOnPlane,
+      onOpenDeriveSource: (featureId, docId) => {
+        handleOpenDeriveSource(featureId, docId)
+        setContextMenu(null)
+      },
+      onRelinkDerive: (featureId) => {
+        handleDeriveRelink(featureId)
+        setContextMenu(null)
+      },
       onSetSheetView: (featureId, view) => {
         handleMutation({ type: 'set_sheet_view', featureId, view })
         setContextMenu(null)
@@ -2029,7 +2145,7 @@ export default function Part() {
     setContextMenu({ position: pos, items })
   }, [handleRebuild, handleRemoveDanglingContent, toggleVisibility, toggleSuppression, applySuppression, handleExitSketch,
     handleDeleteFeature, handleDeleteSelectedFeatures, handleAddFeature, handleAlignCameraToSketchPlane, handleNormalToPlane,
-    handleNewSketchOnPlane, features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
+    handleNewSketchOnPlane, handleOpenDeriveSource, handleDeriveRelink, features, visibleFeaturesWithEdit, activeSketchFeatureId, partLabels, hasDanglingContent, bodies,
     effectiveVisibleParts, viewportRef, handleSetPartColorPopover, handleMutation, commitMutationGroup,
     solveResults, docRef, toast])
 
@@ -2063,11 +2179,13 @@ export default function Part() {
     onMutationBatch: commitMutationGroup,
     onSetRollbackPosition: handleUserRollbackChange,
     onRebuild: handleClearCacheAndRebuild,
+    onDeriveRelink: handleDeriveRelink,
+    onOpenDeriveSource: handleOpenDeriveSource,
   }), [toggleNormalSelection, enterEditSketch, exitEditSketch, handleAlignCameraToSketchPlane,
     enterEditFeature, exitEditFeature, commitEditFeature, cancelEditFeature,
     toggleVisibility, toggleSuppression, handleRightClick, handleFeatureRename,
     handleMutation, commitMutationGroup, handleUserRollbackChange,
-    handleClearCacheAndRebuild])
+    handleClearCacheAndRebuild, handleDeriveRelink, handleOpenDeriveSource])
 
   // A refused document has no panels to show: the editor shell (title,
   // breadcrumb, save and clone) still mounts, and the one FailurePanel dialog
@@ -2087,6 +2205,7 @@ export default function Part() {
       handleClone={handleClone}
       onImport={handleImportStep}
       onExport={handleExportStep}
+      onDerive={handleOpenDerivePicker}
       rightContent={
         <>
           <button
@@ -2226,6 +2345,22 @@ export default function Part() {
         onApply={handleColorApply}
       />
       <PartExportImport ref={exportImportRef} uuid={uuid!} onSetLengthUnit={handleSetLengthUnit} />
+      <DocumentPicker
+        isOpen={derivePicker !== null}
+        title={derivePicker?.mode === 'relink' ? 'Relink source part' : 'Derive part'}
+        confirmLabel={derivePicker?.mode === 'relink' ? 'Relink' : 'Derive'}
+        selfUuid={uuid ?? ''}
+        hideSelf={false}
+        session={workspaceSession}
+        entries={deriveEntries}
+        refreshing={deriveEntriesRefreshing}
+        listError={deriveEntriesError}
+        onRefresh={handleDerivePickerRefresh}
+        sourceKinds={['part']}
+        disabledReasonFor={docId => sourceRefusal('derive', uuid ?? '', docId, deriveGraph)}
+        onClose={() => setDerivePicker(null)}
+        onPick={sourceId => { void handleDerivePick(sourceId) }}
+      />
       <MessageDialog
         isOpen={messageDialog !== null}
         title={messageDialog?.title ?? ''}

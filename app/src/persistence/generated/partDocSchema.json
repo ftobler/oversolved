@@ -106,6 +106,9 @@
           "$ref": "#/$defs/InstancePatternFeature"
         },
         {
+          "$ref": "#/$defs/DerivePartFeature"
+        },
+        {
           "$ref": "#/$defs/DeletePartFeature"
         },
         {
@@ -1846,6 +1849,89 @@
       "enum": [
         "normal",
         "fixed"
+      ]
+    },
+    "DerivePartFeature": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/DerivePartFeatureKind"
+        },
+        "derive_part": {
+          "$ref": "#/$defs/DerivePartDef"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "derive_part"
+      ]
+    },
+    "DerivePartFeatureKind": {
+      "type": "string",
+      "const": "derive_part"
+    },
+    "DerivePartDef": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "description": "The source part document id, a live workspace reference.",
+          "$ref": "#/$defs/Ref"
+        },
+        "targets": {
+          "description": "Target picks, or absent/empty for one copy at the host origin.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Ref"
+          }
+        },
+        "orientation": {
+          "description": "Whether a copy turns onto its target normal; absent means normal.",
+          "$ref": "#/$defs/InstanceOrientation"
+        },
+        "rotation": {
+          "description": "Degrees about the target normal; absent means 0.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "flip": {
+          "description": "Whether the target normal is reversed; absent means false.",
+          "type": "boolean"
+        },
+        "operation": {
+          "description": "What the copies do in the host; absent means new.",
+          "$ref": "#/$defs/DeriveOperation"
+        },
+        "target_body": {
+          "description": "The host part a boolean operation merges into.",
+          "$ref": "#/$defs/Ref"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source"
+      ]
+    },
+    "DeriveOperation": {
+      "description": "What a derive does with its copies in the host part.",
+      "type": "string",
+      "enum": [
+        "new",
+        "add",
+        "subtract",
+        "intersect"
       ]
     },
     "DeletePartFeature": {

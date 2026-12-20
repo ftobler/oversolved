@@ -18,6 +18,7 @@ import type {
   ChamferFeature,
   DeletePartFeature,
   DeleteFaceFeature,
+  DerivePartFeature,
   ExtrudeFeature,
   FilletFeature,
   HelixFeature,
@@ -66,6 +67,7 @@ describe('the part feature union is closed', () => {
       | 'circular_pattern'
       | 'curve_pattern'
       | 'instance_pattern'
+      | 'derive_part'
       | 'delete_body'
       | 'hole'
       | 'transform'
@@ -98,6 +100,7 @@ describe('solver dispatch maps each kind to its variant', () => {
     expectTypeOf<FeatureParam<'linear_pattern'>>().toEqualTypeOf<LinearPatternFeature>()
     expectTypeOf<FeatureParam<'circular_pattern'>>().toEqualTypeOf<CircularPatternFeature>()
     expectTypeOf<FeatureParam<'instance_pattern'>>().toEqualTypeOf<InstancePatternFeature>()
+    expectTypeOf<FeatureParam<'derive_part'>>().toEqualTypeOf<DerivePartFeature>()
     expectTypeOf<FeatureParam<'delete_body'>>().toEqualTypeOf<DeletePartFeature>()
     expectTypeOf<FeatureParam<'hole'>>().toEqualTypeOf<HoleFeature>()
     expectTypeOf<FeatureParam<'transform'>>().toEqualTypeOf<TransformFeature>()

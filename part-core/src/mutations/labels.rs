@@ -103,6 +103,7 @@ fn is_add(kind: &str) -> bool {
             | "add_circular_pattern"
             | "add_curve_pattern"
             | "add_instance_pattern"
+            | "add_derive_part"
             | "add_pattern"
             | "add_delete_body"
             | "add_hole"
@@ -134,6 +135,7 @@ fn feature_word(kind: &str) -> &'static str {
         "add_circular_pattern" | "set_circular_pattern_field" => "circular pattern",
         "add_curve_pattern" | "set_curve_pattern_field" => "curve pattern",
         "add_instance_pattern" | "set_instance_pattern_field" => "instance pattern",
+        "add_derive_part" | "set_derive_part_field" => "derive part",
         "add_pattern" => "deprecated pattern",
         "add_delete_body" => "delete part",
         "add_hole" | "set_hole_field" => "hole",
@@ -372,6 +374,13 @@ pub(crate) fn describe(payload: &Map<String, Value>) -> String {
             "remove instance pattern target at index {}",
             number(payload, "index")
         ),
+        "add_derive_part_target" => {
+            format!("add derive target {}", text(payload, "targetQuery"))
+        }
+        "remove_derive_part_target" => {
+            format!("remove derive target at index {}", number(payload, "index"))
+        }
+        "set_derive_source" => format!("relink {feature} to {}", text(payload, "source")),
         "add_pattern_source" => format!("add pattern source {}", text(payload, "sourceFeature")),
         "remove_pattern_source" => {
             format!(

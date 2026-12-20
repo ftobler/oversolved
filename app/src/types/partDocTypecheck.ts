@@ -32,6 +32,9 @@ type ReExportPairs = {
   LinearPatternDef: [Cad.LinearPatternDef, Generated.LinearPatternDef]
   CircularPatternDef: [Cad.CircularPatternDef, Generated.CircularPatternDef]
   CurvePatternDef: [Cad.CurvePatternDef, Generated.CurvePatternDef]
+  DeriveOperation: [Cad.DeriveOperation, Generated.DeriveOperation]
+  DerivePartDef: [Cad.DerivePartDef, Generated.DerivePartDef]
+  DerivePartFeature: [Cad.DerivePartFeature, Generated.DerivePartFeature]
   InstancePatternDef: [Cad.InstancePatternDef, Generated.InstancePatternDef]
   PatternSourceDef: [Cad.PatternSourceDef, Generated.PatternSourceDef]
   RevolveDirection: [Cad.RevolveDirection, Generated.RevolveDirection]
@@ -227,6 +230,7 @@ type FeatureKindsHold =
   | Expect<Equal<Generated.CircularPatternFeature['kind'], 'circular_pattern'>>
   | Expect<Equal<Generated.CurvePatternFeature['kind'], 'curve_pattern'>>
   | Expect<Equal<Generated.InstancePatternFeature['kind'], 'instance_pattern'>>
+  | Expect<Equal<Generated.DerivePartFeature['kind'], 'derive_part'>>
   | Expect<Equal<Generated.DeletePartFeature['kind'], 'delete_body'>>
   | Expect<Equal<Generated.HoleFeature['kind'], 'hole'>>
   | Expect<Equal<Generated.TransformFeature['kind'], 'transform'>>

@@ -19,8 +19,9 @@ import type { DisposeScope } from './occ/disposeScope'
 import type { HandleTable } from './occ/handleTable'
 import type { Repository } from './query'
 import type { PartSolid } from './types3d'
-import type { FeatureKind, PartFeature } from '@/types/cad'
+import type { FeatureKind, LengthUnit, PartFeature } from '@/types/cad'
 import type { FeatureSolver } from './builder'
+import type { DerivedSourceLookup } from './derivedSourceTypes'
 import { solveExtrude } from './features/extrude'
 import { solveRevolve } from './features/revolve'
 import { solveWrap } from './features/wrap'
@@ -45,6 +46,7 @@ import { solvePlane } from './features/plane'
 import { solveHelix } from './features/helix'
 import { solveVariable } from './features/variable'
 import { solveSheetMetalStart } from './features/sheetMetalStart'
+import { solveDerivePart } from './features/derivePart'
 import { solveSheetEdgeFlange } from './features/sheetEdgeFlange'
 import { solveSheetMetalEnd } from './features/sheetMetalEnd'
 import { nestedFeatureParams } from './features/shared/featureParams'
@@ -79,6 +81,8 @@ type FeatureOf<K extends FeatureKind> = Extract<PartFeature, { kind: K }>
 export interface SolveVariableContext {
   variables: Record<string, number>
   laterVariables: Record<string, number>
+  derivedSources?: DerivedSourceLookup
+  hostLengthUnit?: LengthUnit
 }
 
 type LeafSolver<K extends DispatchedKind> = (
@@ -125,6 +129,7 @@ const KIND_SOLVER: SolverTable = {
   circular_pattern: solveCircularPattern,
   curve_pattern: solveCurvePattern,
   instance_pattern: solveInstancePattern,
+  derive_part: solveDerivePart,
   transform: solveTransform,
   mirror: solveMirror,
   split: solveSplit,
@@ -209,6 +214,7 @@ export function createFeatureSolver(
   scope: DisposeScope,
   table: HandleTable,
   files?: ReadonlyMap<string, Uint8Array>,
+  context: { derivedSources?: DerivedSourceLookup; lengthUnit?: LengthUnit } = {},
   ): FeatureSolver {
   return (
     feature: Record<string, unknown>,
@@ -259,7 +265,11 @@ export function createFeatureSolver(
     // own solve did.
     const dispatch = () => dispatchFeature(
       kind, oc, scope, table, resolved.feature, globalRepo, partStore, featuresById,
-      { variables: variableContext, laterVariables },
+      {
+        variables: variableContext, laterVariables,
+        ...(context.derivedSources !== undefined && { derivedSources: context.derivedSources }),
+        ...(context.lengthUnit !== undefined && { hostLengthUnit: context.lengthUnit }),
+      },
     )
     // The sheet transaction (spine, K3) wraps the whole leaf while a body is
     // tracked or the kind is a sheet kind. Every other part runs the leaf

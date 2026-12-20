@@ -15,7 +15,7 @@ import { create, all } from 'mathjs'
 import type { FunctionNode, MathNode, SymbolNode } from 'mathjs'
 import type {
   BooleanFeatureDef, ChamferFeatureDef, CircularPatternDef, CurvePatternDef,
-  ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
+  DerivePartDef, ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
   ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetEdgeFlangeFeatureDef,
   SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
   TransformFeatureDef, MoveFaceFeatureDef,
@@ -63,6 +63,7 @@ interface ExprPayloads {
   linear_pattern: LinearPatternDef
   circular_pattern: CircularPatternDef
   curve_pattern: CurvePatternDef
+  derive_part: DerivePartDef
   transform: TransformFeatureDef
   plane: PlaneDef
   helix: HelixFeatureDef
@@ -104,6 +105,7 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath
   linear_pattern: ['count', 'pitch', 'count_2', 'pitch_2', 'direction', 'direction_2'],
   circular_pattern: ['count', 'angle'],
   curve_pattern: ['count', 'distance'],
+  derive_part: ['rotation'],
   transform: ['rotation_angle', 'scale'],
   plane: ['offset', 'angle', 'rotation', 'rotation_angle'],
   helix: ['radius', 'pitch', 'turns', 'height', 'helix_angle', 'offset', 'start_angle'],

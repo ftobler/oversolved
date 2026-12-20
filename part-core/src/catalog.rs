@@ -433,6 +433,27 @@ const EXAMPLES: &[(&str, &str)] = &[
         "remove_instance_pattern_target",
         r#"{"type":"remove_instance_pattern_target","featureId":"ip1","index":0}"#,
     ),
+    // The catalog example for the derive cutter.
+    (
+        "add_derive_part",
+        r#"{"type":"add_derive_part","featureId":"dv1","label":"Cutter","source":"cutter-part","targets":["@sk1"],"operation":"subtract","target_body":"@body_ex1"}"#,
+    ),
+    (
+        "set_derive_part_field",
+        r#"{"type":"set_derive_part_field","featureId":"dv1","field":"rotation","value":90}"#,
+    ),
+    (
+        "add_derive_part_target",
+        r#"{"type":"add_derive_part_target","featureId":"dv1","targetQuery":"?v1"}"#,
+    ),
+    (
+        "remove_derive_part_target",
+        r#"{"type":"remove_derive_part_target","featureId":"dv1","index":0}"#,
+    ),
+    (
+        "set_derive_source",
+        r#"{"type":"set_derive_source","featureId":"dv1","source":"plate-part"}"#,
+    ),
     (
         "add_pattern",
         r#"{"type":"add_pattern","featureId":"pat2","label":"Legacy rows","subject":"body","source_body":"body_ex1","mode":"linear","count":2,"pitch":10}"#,

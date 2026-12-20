@@ -31,6 +31,7 @@ export const EXPR_SUBKEY_BY_KIND: { [K in ExprFieldKind]: ExprSubKey<K> } = {
   linear_pattern: 'linear_pattern',
   circular_pattern: 'circular_pattern',
   curve_pattern: 'curve_pattern',
+  derive_part: 'derive_part',
   transform: 'transform',
   plane: 'definition',
   helix: 'helix',

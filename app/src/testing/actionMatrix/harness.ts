@@ -239,6 +239,7 @@ export function createMatrixHarness(spec: PartDoc, solver: MatrixSolver): Matrix
       })
     },
     projectSelection: () => false,
+    openDerivePicker: () => {},
     addFeature,
     reject: message => { refusals.push(message) },
     showMessage: payload => { messages.push(payload) },

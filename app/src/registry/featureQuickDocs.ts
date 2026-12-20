@@ -118,6 +118,23 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Pick points; the source goes on every one. Skip removes chosen copies with signed indices such as 2, 5 or -1, or a grid cell such as 2:-1.',
     ],
   },
+  derive_part: {
+    label: 'derive part',
+    category: 'part',
+    summary: 'Copies another workspace part\'s live solids into this part at picked locations, optionally merging them into a host part.',
+    steps: [
+      'Pick the source part with the Derive Part picker, or Relink the card to change its live source.',
+      'Leave Locations empty for one copy at the origin, or pick points and sketches for one copy per point.',
+      'Choose Orientation Normal or Fixed, optionally Flip normal and set Rotation.',
+      'Choose Operation New to add bodies, or Add, Subtract or Intersect and pick the Target part.',
+    ],
+    notes: [
+      'The source is a live workspace reference: editing it updates this derive on the next solve.',
+      'A sketch location expands to every non-construction point in it.',
+      'Derive of a derive is allowed; a derive cycle is refused by name.',
+      'Units convert from the source document into this part\'s unit.',
+    ],
+  },
   sheet_edge_flange: {
     label: 'edge flange',
     category: 'part',

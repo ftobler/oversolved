@@ -14,6 +14,7 @@ import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { refsInSpec } from '@/workspace/docRefs'
+import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources'
 import { buildEntityMateRefs, buildEntityRevealRefs, toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
 import { poseAnchorTable } from '@/kernel/anchorPose'
@@ -204,7 +205,24 @@ export function useAssemblySolve(
       // workspace has adopted it.
       buildBundle: async (doc_id, content_hash, spec) => {
         const session = useWorkspaceSessionStore.getState().session
-        const fileIds = fileIdsMissingFromWorker(refsInSpec(spec).files)
+        let derivedSources: import('@/kernel/derivedSourceTypes').DerivedSourceRequest[] | undefined
+        let closureFileIds: string[] = []
+        if (session && deriveEdgesOf(spec).length > 0) {
+          try {
+            const entries = await session.listEntries()
+            const name = entries.find(entry => entry.id === doc_id)?.name ?? doc_id
+            const closure = await workspaceDeriveClosure(
+              spec, doc_id, name, entries, id => session.readEntry(id),
+            )
+            if (closure.sources.length > 0) derivedSources = closure.sources
+            closureFileIds = closure.fileIds
+          } catch {
+            // A list/read failure leaves the closure empty: the derive goes
+            // red on the host part instead of hiding the workspace failure.
+          }
+        }
+        const allFileIds = [...new Set([...refsInSpec(spec).files, ...closureFileIds])]
+        const fileIds = fileIdsMissingFromWorker(allFileIds)
         let files: Record<string, Uint8Array> | undefined
         if (fileIds.length) {
           files = {}
@@ -215,7 +233,9 @@ export function useAssemblySolve(
             if (bytes) files[id] = bytes
           }
         }
-        return buildBundleViaWorker({ ...spec, id: doc_id }, doc_id, content_hash, files)
+        return derivedSources !== undefined
+          ? buildBundleViaWorker({ ...spec, id: doc_id }, doc_id, content_hash, files, derivedSources)
+          : buildBundleViaWorker({ ...spec, id: doc_id }, doc_id, content_hash, files)
       },
     })
     // Surface the cancel through the single-slot solver overlay (the assembly

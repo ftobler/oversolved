@@ -57,6 +57,13 @@ interface DocArgs {
   doc: PartDoc
   docId: string
   files?: ReadonlyMap<string, Uint8Array>
+  sources?: Record<string, PartDoc>
+}
+
+function boundSourcesOf(args: { sources?: Record<string, PartDoc> }): { sources?: ReadonlyMap<string, PartDoc> } {
+  return args.sources !== undefined
+    ? { sources: new Map(Object.entries(args.sources)) }
+    : {}
 }
 
 export interface KernelRunArgs extends DocArgs {
@@ -132,6 +139,7 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
         steps: a.steps,
         docId: a.docId,
         files: a.files,
+        ...boundSourcesOf(a),
         journal: createDriveJournal(a.doc),
         ...(a.featureDeltas !== undefined && { featureDeltas: a.featureDeltas }),
         ...(a.frames !== undefined && { frames: a.frames }),
@@ -145,19 +153,23 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
     }
     case 'measure': {
       const a = req.args as KernelMeasureArgs
-      return measureHeadless(a.doc, { docId: a.docId, files: a.files, ...(a.flat !== undefined && { flat: a.flat }) })
+      return measureHeadless(a.doc, {
+        docId: a.docId, files: a.files, ...boundSourcesOf(a), ...(a.flat !== undefined && { flat: a.flat }),
+      })
     }
     case 'measureBetween': {
       const a = req.args as KernelMeasureBetweenArgs
-      return measureBetweenHeadless(a.doc, a.between, { docId: a.docId, files: a.files })
+      return measureBetweenHeadless(a.doc, a.between, { docId: a.docId, files: a.files, ...boundSourcesOf(a) })
     }
     case 'compare': {
       const a = req.args as KernelCompareArgs
-      return compareHeadless(a.doc, a.reference, { docId: a.docId, files: a.files })
+      return compareHeadless(a.doc, a.reference, { docId: a.docId, files: a.files, ...boundSourcesOf(a) })
     }
     case 'export': {
       const a = req.args as KernelExportArgs
-      return exportHeadless(a.doc, { format: a.format, bodyId: a.bodyId, docId: a.docId, files: a.files })
+      return exportHeadless(a.doc, {
+        format: a.format, bodyId: a.bodyId, docId: a.docId, files: a.files, ...boundSourcesOf(a),
+      })
     }
     case 'exportFlatDxf': {
       const a = req.args as KernelFlatExportArgs
@@ -171,6 +183,7 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
         ...(a.includeBendTable !== undefined && { includeBendTable: a.includeBendTable }),
         docId: a.docId,
         files: a.files,
+        ...boundSourcesOf(a),
       })
     }
     case 'exportFlatStep': {
@@ -187,11 +200,12 @@ async function runOp(req: KernelRequest, port: KernelPort): Promise<unknown> {
         ...(a.includeBendTable !== undefined && { includeBendTable: a.includeBendTable }),
         docId: a.docId,
         files: a.files,
+        ...boundSourcesOf(a),
       })
     }
     case 'select': {
       const a = req.args as KernelSelectArgs
-      return selectHeadless(a.doc, a.selector, { docId: a.docId, files: a.files })
+      return selectHeadless(a.doc, a.selector, { docId: a.docId, files: a.files, ...boundSourcesOf(a) })
     }
     case 'assemblyRun': {
       const a = req.args as KernelAssemblyRunArgs

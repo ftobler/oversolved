@@ -28,6 +28,7 @@ export function partContext(overrides: Partial<PartCommandContext> = {}): PartCo
     homeView: () => {},
     toggleSheetView: () => {},
     projectSelection: () => false,
+    openDerivePicker: () => {},
     addFeature: () => null,
     showMessage: () => {},
     reject: () => {},

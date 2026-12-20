@@ -205,6 +205,29 @@ describeReal('part-core parity', () => {
     expect(authoredHashOf(framed)).toBe(authoredHashOf(base))
   })
 
+  it('round-trips a full and a minimal derive fixture in both hash forms', () => {
+    const full: PartDoc = {
+      version: 10,
+      kind: 'part',
+      features: [{
+        id: 'dv1', kind: 'derive_part', label: 'Cutter',
+        derive_part: {
+          source: 'cutter-part', targets: ['@sk1', '?v1'], orientation: 'fixed',
+          rotation: 90, flip: true, operation: 'subtract', target_body: '@body_ex1',
+        },
+      }],
+    }
+    const minimal: PartDoc = {
+      version: 10,
+      kind: 'part',
+      features: [{ id: 'dv2', kind: 'derive_part', derive_part: { source: 'src' } }],
+    }
+    checkPartDocParity(wasm, 'full derive', full)
+    checkPartDocParity(wasm, 'minimal derive', minimal)
+    expect(docHashOf(full)).not.toBe(docHashOf(minimal))
+    expect(authoredHashOf(full)).not.toBe(authoredHashOf(minimal))
+  })
+
   it('round-trips the empty and current documents', () => {
     const part: PartDoc = { version: 1, kind: 'part', features: [] }
     checkPartDocParity(wasm, 'empty part', part)

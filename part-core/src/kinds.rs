@@ -82,6 +82,11 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// What a derive does with its copies in the host part.
+    DeriveOperation { New, Add, Subtract, Intersect }
+}
+
+wire_enum! {
     RevolveDirection { Normal, Reverse, Symmetric }
 }
 
@@ -252,6 +257,7 @@ feature_kind!(LinearPatternFeatureKind => LinearPattern);
 feature_kind!(CircularPatternFeatureKind => CircularPattern);
 feature_kind!(CurvePatternFeatureKind => CurvePattern);
 feature_kind!(InstancePatternFeatureKind => InstancePattern);
+feature_kind!(DerivePartFeatureKind => DerivePart);
 feature_kind!(DeletePartFeatureKind => DeleteBody);
 feature_kind!(HoleFeatureKind => Hole);
 feature_kind!(TransformFeatureKind => Transform);

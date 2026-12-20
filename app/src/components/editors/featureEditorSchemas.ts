@@ -1281,6 +1281,36 @@ export const SHEET_METAL_END_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
+export const DERIVE_PART_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_derive_part',
+  subKey: 'derive_part',
+  defaults: {
+    source: '', targets: [], orientation: 'normal', rotation: 0, flip: false, operation: 'new',
+  },
+  normalize: (raw) => ({ ...raw, targets: normalizeRefList(raw.targets) }),
+  fields: [
+    { type: 'source', key: 'source', label: 'Source' },
+    { type: 'pick', key: 'targets', label: 'Locations', multi: true,
+      addMutationType: 'add_derive_part_target', addValueKey: 'targetQuery',
+      removeMutationType: 'remove_derive_part_target', transform: stripSelectionWrapper,
+      emptyText: 'at the origin',
+      hint: 'Pick points or a sketch; empty copies at the origin.' },
+    { type: 'select', key: 'orientation', label: 'Orientation', default: 'normal',
+      options: [{ value: 'normal', label: 'Normal' }, { value: 'fixed', label: 'Fixed' }] },
+    { type: 'number', key: 'rotation', label: 'Rotation', default: 0, quantity: 'angle', validate: finite },
+    { type: 'checkbox', key: 'flip', label: 'Flip normal', default: false },
+    { type: 'select', key: 'operation', label: 'Operation', default: 'new', presentation: 'segmented',
+      options: [
+        { value: 'new', label: 'New' },
+        { value: 'add', label: 'Add' },
+        { value: 'subtract', label: 'Subtract' },
+        { value: 'intersect', label: 'Intersect' },
+      ] },
+    { type: 'pick', key: 'target_body', label: 'Target part', transform: resolvePartPickRef, names: 'body',
+      showWhen: (d) => (d.operation ?? 'new') !== 'new', emptyText: '(pick target part)' },
+  ],
+}
+
 export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   extrude: EXTRUDE_SCHEMA,
   revolve: REVOLVE_SCHEMA,
@@ -1300,6 +1330,7 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   circular_pattern: CIRCULAR_PATTERN_SCHEMA,
   curve_pattern: CURVE_PATTERN_SCHEMA,
   instance_pattern: INSTANCE_PATTERN_SCHEMA,
+  derive_part: DERIVE_PART_SCHEMA,
   delete_body: DELETE_PART_SCHEMA,
   variable: VARIABLE_SCHEMA,
   helix: HELIX_SCHEMA,

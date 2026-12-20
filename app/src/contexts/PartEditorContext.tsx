@@ -27,6 +27,9 @@ export interface PartEditorCallbacks {
   onMutationBatch?: (mutations: Mutation[]) => void
   onSetRollbackPosition: (pos: number | null) => void
   onRebuild?: () => void
+  // The derive card's source chip actions.
+  onDeriveRelink?: (featureId: string) => void
+  onOpenDeriveSource?: (featureId: string, docId: string) => void
 }
 
 const PartEditorContext = createContext<PartEditorCallbacks | null>(null)
@@ -37,4 +40,8 @@ export function usePartEditorCallbacks(): PartEditorCallbacks {
   const ctx = useContext(PartEditorContext)
   if (!ctx) throw new Error('usePartEditorCallbacks must be used inside PartEditorProvider')
   return ctx
+}
+
+export function useOptionalPartEditorCallbacks(): PartEditorCallbacks | null {
+  return useContext(PartEditorContext)
 }

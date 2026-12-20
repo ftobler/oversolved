@@ -2476,6 +2476,169 @@
       }
     },
     {
+      "type": "add_derive_part",
+      "description": "Add a derive part: copies another workspace part's live solids into this part.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "orientation": {
+            "$ref": "#/$defs/InstanceOrientation"
+          },
+          "rotation": {
+            "$ref": "#/$defs/NumberOrExpr"
+          },
+          "flip": {
+            "type": "boolean"
+          },
+          "operation": {
+            "$ref": "#/$defs/DeriveOperation"
+          },
+          "target_body": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "source"
+        ]
+      },
+      "example": {
+        "type": "add_derive_part",
+        "featureId": "dv1",
+        "label": "Cutter",
+        "source": "cutter-part",
+        "targets": [
+          "@sk1"
+        ],
+        "operation": "subtract",
+        "target_body": "@body_ex1"
+      }
+    },
+    {
+      "type": "set_derive_part_field",
+      "description": "Set one derive part field, e.g. targets, orientation or operation.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_derive_part_field",
+        "featureId": "dv1",
+        "field": "rotation",
+        "value": 90
+      }
+    },
+    {
+      "type": "add_derive_part_target",
+      "description": "Add a target pick to a derive part.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "targetQuery": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "targetQuery"
+        ]
+      },
+      "example": {
+        "type": "add_derive_part_target",
+        "featureId": "dv1",
+        "targetQuery": "?v1"
+      }
+    },
+    {
+      "type": "remove_derive_part_target",
+      "description": "Remove a derive part target by index.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "index": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "index"
+        ]
+      },
+      "example": {
+        "type": "remove_derive_part_target",
+        "featureId": "dv1",
+        "index": 0
+      }
+    },
+    {
+      "type": "set_derive_source",
+      "description": "Relink a derive part to another source part document.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "source"
+        ]
+      },
+      "example": {
+        "type": "set_derive_source",
+        "featureId": "dv1",
+        "source": "plate-part"
+      }
+    },
+    {
       "type": "add_pattern",
       "description": "Add a pattern of a part or one earlier feature. Deprecated: use add_linear_pattern or add_circular_pattern.",
       "schema": {
@@ -5461,6 +5624,34 @@
     },
     "Given": {},
     "Lenient": {},
+    "InstanceOrientation": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "fixed"
+      ]
+    },
+    "NumberOrExpr": {
+      "description": "A numeric parameter the author may also enter as a math expression. An\nexpression names a variable by the variable feature's `label`, not its id.",
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "DeriveOperation": {
+      "description": "What a derive does with its copies in the host part.",
+      "type": "string",
+      "enum": [
+        "new",
+        "add",
+        "subtract",
+        "intersect"
+      ]
+    },
     "ConstraintValue": {
       "type": [
         "number",

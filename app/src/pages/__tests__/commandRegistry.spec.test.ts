@@ -62,7 +62,7 @@ describe('command completeness', () => {
       // partFeatureToolGate closes it while the sketch above is open, so it runs
       // in the no-sketch context. Every other part command runs in the
       // open-sketch context set above.
-      const sketchLocked = partIds.has(name) && (name.startsWith('add_') || name === 'toggle_sheet_view')
+      const sketchLocked = partIds.has(name) && (name.startsWith('add_') || name === 'derive_part' || name === 'toggle_sheet_view')
       const sketchOpen = useEditorState.getState().activeFeatureId
       if (sketchLocked) useEditorState.setState({ activeFeatureId: null })
       const result = registry.execute(name, paramsFor(name))

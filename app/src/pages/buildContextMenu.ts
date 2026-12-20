@@ -26,6 +26,7 @@ import constraintFixedIcon from '@/assets/icons/constraint-fixed.svg'
 import constraintProjectionIcon from '@/assets/icons/constraint-projection.svg'
 import constraintDimensionIcon from '@/assets/icons/constraint-dimension.svg'
 import featureSketchIcon from '@/assets/icons/feature-sketch.svg'
+import featureDerivePartIcon from '@/assets/icons/feature-derive-part.svg'
 import type { FreezeProjectionMode } from '@/utils/yamlMutations/freezeProjection'
 import type { VisibilityTargets } from '@/pages/visibilityTargets'
 import { countedLabel, type DeleteTargets, type SuppressionTargets } from '@/pages/selectionTargets'
@@ -207,6 +208,10 @@ export interface BuildContextMenuCallbacks {
   onNewSketchOnPlane: (planeQuery: string) => void
   onFreezeProjection: (mode: FreezeProjectionMode, targets: readonly string[]) => void
   onToggleConstraintDriven?: (featureId: string, constraintId: string, driven: boolean) => void
+  // A derive row's source actions: open the source document in a new tab, or
+  // open the derive source picker to relink it.
+  onOpenDeriveSource?: (featureId: string, sourceDocId: string) => void
+  onRelinkDerive?: (featureId: string) => void
 }
 
 export interface BuildContextMenuOutput {
@@ -538,6 +543,29 @@ export function buildPartBoard(
  * but a kind-specific command with no meaning on 20 other kinds would be noise
  * in every one of them.
  */
+function deriveSourceItems(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem[] {
+  const feature = ctx.target
+  if (feature?.kind !== 'derive_part') return []
+  const sub = feature.derive_part as { source?: unknown } | undefined
+  const sourceId = typeof sub?.source === 'string' ? sub.source : ''
+  return [
+    {
+      label: 'Open source in new tab',
+      icon: featureDerivePartIcon,
+      disabled: sourceId === '' || callbacks.onOpenDeriveSource === undefined,
+      onClick: () => {
+        if (sourceId !== '') callbacks.onOpenDeriveSource?.(feature.id, sourceId)
+      },
+    },
+    {
+      label: 'Relink',
+      icon: featureDerivePartIcon,
+      disabled: callbacks.onRelinkDerive === undefined,
+      onClick: () => callbacks.onRelinkDerive?.(feature.id),
+    },
+  ]
+}
+
 function sheetViewItem(ctx: BoardContext, callbacks: BuildContextMenuCallbacks): ContextMenuItem | null {
   if (ctx.target?.kind !== 'sheet_metal_start' || callbacks.onSetSheetView === undefined) return null
   const featureId = ctx.target.id
@@ -569,6 +597,7 @@ export function buildTreeRowBoard(
       ...(sheetView === null ? [] : [sheetView]),
       suppressItem(ctx, input, callbacks),
       renameItem(ctx.rename, callbacks),
+      ...deriveSourceItems(ctx, callbacks),
       deleteItem(ctx, input, callbacks, 'feature'),
     ],
   }

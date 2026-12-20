@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { addReference, cyclePath, referencesOf, referentsOf, removeReference, resolveReferences, wouldCreateCycle } from '../refs'
+import { addReference, cyclePath, referencesOf, referentsOf, removeReference, resolveReferences, sourceRefusal, wouldCreateCycle, type SourceGraph } from '../refs'
 import { deserializeTree, serializeTree } from '../serializer'
 import { documentEntry, treeWith } from './fixtures'
 
@@ -117,5 +117,73 @@ describe('the assembly cycle rule', () => {
     // text; neither is a container edge in the manifest.
     const edges = { part1: ['file1'] }
     expect(wouldCreateCycle(edges, 'part1', 'file1')).toBe(false)
+  })
+})
+
+describe('sourceRefusal', () => {
+  const names: Record<string, string> = {
+    A: 'Housing', B: 'Bracket', C: 'Plate', D: 'Bolt', sub: 'Gripper',
+  }
+  const kindOf = (id: string) => (id === 'sub' ? 'assembly' : id.startsWith('dwg') ? 'drawing' : 'part')
+  const graph = (references: Record<string, string[]>): SourceGraph => ({
+    references,
+    kindOf,
+    nameOf: id => names[id] ?? id,
+  })
+
+  it('keeps the assembly cycle answers and wording', () => {
+    expect(sourceRefusal('assembly', 'A', 'A', graph({}))).toBe(
+      'Adding Housing would make a circular assembly: this assembly',
+    )
+    expect(sourceRefusal('assembly', 'A', 'B', graph({ B: ['A'] }))).toBe(
+      'Adding Bracket would make a circular assembly: Bracket > this assembly',
+    )
+    expect(sourceRefusal('assembly', 'A', 'C', graph({ C: ['B'], B: ['A'] }))).toBe(
+      'Adding Plate would make a circular assembly: Plate > Bracket > this assembly',
+    )
+    expect(sourceRefusal('assembly', 'B', 'A', graph({ B: ['A'] }))).toBeUndefined()
+  })
+
+  it('refuses a part deriving itself', () => {
+    expect(sourceRefusal('derive', 'A', 'A', graph({}))).toBe('Housing cannot derive itself')
+  })
+
+  it('refuses a two-step derive cycle with the path in the text', () => {
+    // Bracket already derives Housing, so Housing cannot derive Bracket.
+    expect(sourceRefusal('derive', 'A', 'B', graph({ B: ['A'] }))).toBe(
+      'Bracket derives this part; deriving Bracket would be circular',
+    )
+  })
+
+  it('refuses a three-step derive cycle with the path in the text', () => {
+    // Bracket derives Plate, Plate derives Housing: deriving Bracket is circular.
+    expect(sourceRefusal('derive', 'A', 'B', graph({ B: ['C'], C: ['A'] }))).toBe(
+      'Bracket derives Plate, which derives this part; deriving Bracket would be circular',
+    )
+  })
+
+  it('accepts a legal derive of a derive and unrelated references', () => {
+    expect(sourceRefusal('derive', 'A', 'B', graph({ B: ['C'] }))).toBeUndefined()
+    // A derives B derives C is legal; A may derive C directly too (a diamond).
+    expect(sourceRefusal('derive', 'A', 'C', graph({ A: ['B'], B: ['C'] }))).toBeUndefined()
+  })
+
+  it('refuses a derive chain past the depth cap and accepts one at the cap', () => {
+    const chain = (edges: number): Record<string, string[]> => {
+      const out: Record<string, string[]> = {}
+      for (let i = 0; i < edges; i++) out[`c${i}`] = [`c${i + 1}`]
+      return out
+    }
+    // 31 edges below the candidate plus the new host edge is exactly 32.
+    expect(sourceRefusal('derive', 'A', 'c0', graph(chain(31)))).toBeUndefined()
+    expect(sourceRefusal('derive', 'A', 'c0', graph(chain(32)))).toBe(
+      'deriving c0 would make the derive closure deeper than 32',
+    )
+  })
+
+  it('refuses a non-part derive source by name and kind', () => {
+    expect(sourceRefusal('derive', 'A', 'sub', graph({}))).toContain('Gripper is an assembly, not a part')
+    expect(sourceRefusal('derive', 'A', 'dwg1', graph({}))).toContain('dwg1 is a drawing, not a part')
+    expect(sourceRefusal('derive', 'A', '', graph({}))).toBe('a derive needs a source part')
   })
 })

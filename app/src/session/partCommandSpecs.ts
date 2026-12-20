@@ -79,6 +79,8 @@ export interface ShowMessagePayload {
 // editor state, and a headless context passes the defaults no session drives.
 export interface PartCommandState {
   activeFeatureId: string | null
+  // The open feature editor's id, so the derive picker can be gated on an open edit.
+  editingFeatureId?: string | null
   normalSelection: Set<string>
   entityKindMap: Record<string, string>
   constructionEntityKeys: ReadonlySet<string>
@@ -156,6 +158,8 @@ export interface PartCommandContext {
   // A feature add: the session Result when the mutation ran, null when there
   // is no document yet.
   addFeature(kind: string, extra?: Record<string, unknown>): Result | null
+  // Opens the derive source picker (the page owns the workspace list and guard).
+  openDerivePicker?(): void
   // A refusal the user's action earned: the one transient surface, the toast.
   // The modal stays for what needs a decision or a long explanation.
   reject(message: string): void
@@ -762,6 +766,32 @@ function toggleSheetRefusal(ctx: PartCommandContext): SessionFailure | null {
   return verdict === true ? null : errorResult('refused', verdict)
 }
 
+export const DERIVE_FEATURE_EDIT_LOCK = 'finish or cancel the feature edit first'
+
+function deriveFeatureVerdict(ctx: PartCommandContext): ToolGate {
+  const editing = ctx.state().editingFeatureId ?? null
+  return gate(editing === null, DERIVE_FEATURE_EDIT_LOCK)
+}
+
+function derivePartSpec(): PartCommandSpec {
+  return {
+    id: 'derive_part',
+    label: 'Derive Part',
+    shortcut: partShortcut('derive_part'),
+    params: noParams(),
+    undoable: true,
+    enabled: ctx => deriveFeatureVerdict(ctx),
+    run: ctx => {
+      const locked = partFeatureRefusal(ctx)
+      if (locked !== null) return locked
+      const verdict = deriveFeatureVerdict(ctx)
+      if (verdict !== true) return errorResult('refused', verdict)
+      ctx.openDerivePicker?.()
+      return okResult()
+    },
+  }
+}
+
 function addFeatureSpec(id: CommandName, label: string, kind: string, extra?: Record<string, unknown>): PartCommandSpec {
   return {
     id,
@@ -786,6 +816,7 @@ const addCircularPatternSpec = addFeatureSpec('add_circular_pattern', 'Add circu
 const addCurvePatternSpec = addFeatureSpec('add_curve_pattern', 'Add curve pattern', 'curve_pattern')
 const addInstancePatternSpec = addFeatureSpec('add_instance_pattern', 'Add instance pattern', 'instance_pattern')
 const addWrapSpec = addFeatureSpec('add_wrap', 'Add wrap', 'wrap', { sketchQuery: '' })
+const derivePartCommand = derivePartSpec()
 // The start's face is the whole of its intent, so the command seeds it from an
 // armed face selection; with none the form opens waiting for the pick.
 const addSheetMetalStartSpec: PartCommandSpec = {
@@ -877,6 +908,7 @@ export const PART_COMMAND_SPECS: readonly ErasedCommandSpec<PartCommandContext>[
   partFeatureOnly(addCircularPatternSpec),
   partFeatureOnly(addCurvePatternSpec),
   partFeatureOnly(addInstancePatternSpec),
+  partFeatureOnly(derivePartCommand),
   partFeatureOnly(addWrapSpec),
   partFeatureOnly(addSheetMetalStartSpec),
   partFeatureOnly(addSheetEdgeFlangeSpec),

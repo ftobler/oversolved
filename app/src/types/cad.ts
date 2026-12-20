@@ -6,6 +6,7 @@ import type {
   ChamferFeatureDef,
   CircularPatternDef,
   CurvePatternDef,
+  DerivePartDef,
   ExtrudeDirection,
   ExtrudeFeatureDef,
   ExtrudeOperation,
@@ -79,6 +80,9 @@ export type {
   DeleteFaceFeatureDef,
   DeletePartFeature,
   DeletePartFeatureDef,
+  DeriveOperation,
+  DerivePartDef,
+  DerivePartFeature,
   ExtrudeDirection,
   ExtrudeFeature,
   ExtrudeFeatureDef,
@@ -1194,6 +1198,16 @@ export type Mutation =
   | { type: 'set_instance_pattern_field'; featureId: string; field: keyof InstancePatternDef; value: unknown }
   | { type: 'add_instance_pattern_target'; featureId: string; targetQuery: PickInput }
   | { type: 'remove_instance_pattern_target'; featureId: string; index: number }
+  // Derive a workspace part: the source is a document id; targets may carry
+  // selectors like the pattern's. `set_derive_source` relinks one feature and
+  // keeps its locations and operation.
+  | ({
+      type: 'add_derive_part'; featureId: string; label?: string; source: string
+    } & Omit<Partial<DerivePartDef>, 'source' | 'targets'> & { targets?: PickListInput } & FeatureInsertion)
+  | { type: 'set_derive_part_field'; featureId: string; field: keyof Omit<DerivePartDef, 'source'>; value: unknown }
+  | { type: 'add_derive_part_target'; featureId: string; targetQuery: PickInput }
+  | { type: 'remove_derive_part_target'; featureId: string; index: number }
+  | { type: 'set_derive_source'; featureId: string; source: string }
   // One release only: the drive translates a legacy `add_pattern` payload
   // through the loader's own split (part-core/src/load/rungs.rs) and replies with
   // a deprecation note. Nothing in the app emits it, and no catalog example

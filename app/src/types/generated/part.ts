@@ -62,6 +62,11 @@ export type CurveOrientation = "tangent" | "normal_to" | "fixed";
 
 export type InstanceOrientation = "normal" | "fixed";
 
+/**
+ * What a derive does with its copies in the host part.
+ */
+export type DeriveOperation = "new" | "add" | "subtract" | "intersect";
+
 export type RevolveDirection = "normal" | "reverse" | "symmetric";
 
 /**
@@ -185,6 +190,8 @@ export type CircularPatternFeatureKind = "circular_pattern";
 export type CurvePatternFeatureKind = "curve_pattern";
 
 export type InstancePatternFeatureKind = "instance_pattern";
+
+export type DerivePartFeatureKind = "derive_part";
 
 export type DeletePartFeatureKind = "delete_body";
 
@@ -678,6 +685,36 @@ sketch?: Ref, targets?: Array<Ref>,
  */
 reference?: Ref, orientation?: InstanceOrientation, reverse_normal?: boolean, skip?: Array<number>, };
 
+export type DerivePartDef = {
+/**
+ * The source part document id, a live workspace reference.
+ */
+source: Ref,
+/**
+ * Target picks, or absent/empty for one copy at the host origin.
+ */
+targets?: Array<Ref>,
+/**
+ * Whether a copy turns onto its target normal; absent means normal.
+ */
+orientation?: InstanceOrientation,
+/**
+ * Degrees about the target normal; absent means 0.
+ */
+rotation?: NumberOrExpr,
+/**
+ * Whether the target normal is reversed; absent means false.
+ */
+flip?: boolean,
+/**
+ * What the copies do in the host; absent means new.
+ */
+operation?: DeriveOperation,
+/**
+ * The host part a boolean operation merges into.
+ */
+target_body?: Ref, };
+
 /**
  * The rip targets a Convert stores.
  */
@@ -802,6 +839,8 @@ export type CurvePatternFeature = { id: string, label?: string, visible?: boolea
 
 export type InstancePatternFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: InstancePatternFeatureKind, instance_pattern: InstancePatternDef, };
 
+export type DerivePartFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: DerivePartFeatureKind, derive_part: DerivePartDef, };
+
 export type DeletePartFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: DeletePartFeatureKind, delete_body: DeletePartFeatureDef, };
 
 export type HoleFeature = { id: string, label?: string, visible?: boolean, suppressed?: boolean, kind: HoleFeatureKind, hole: HoleFeatureDef, };
@@ -846,7 +885,7 @@ export type SheetMetalEndFeature = { id: string, label?: string, visible?: boole
  * Deserialisation dispatches on `kind` by hand so an unknown field names the
  * feature kind instead of collapsing into serde's untagged "no variant" error.
  */
-export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | ExtrudeFeature | RevolveFeature | SweepFeature | WrapFeature | FilletFeature | ChamferFeature | ShellFeature | MoveFaceFeature | DeleteFaceFeature | BooleanFeature | LinearPatternFeature | CircularPatternFeature | CurvePatternFeature | InstancePatternFeature | DeletePartFeature | HoleFeature | TransformFeature | MirrorFeature | SplitFeature | VariableFeature | HelixFeature | ImportStepFeature | SheetMetalStartFeature | SheetEdgeFlangeFeature | SheetMetalEndFeature;
+export type PartFeature = OriginFeature | SketchFeature | PlaneFeature | ExtrudeFeature | RevolveFeature | SweepFeature | WrapFeature | FilletFeature | ChamferFeature | ShellFeature | MoveFaceFeature | DeleteFaceFeature | BooleanFeature | LinearPatternFeature | CircularPatternFeature | CurvePatternFeature | InstancePatternFeature | DerivePartFeature | DeletePartFeature | HoleFeature | TransformFeature | MirrorFeature | SplitFeature | VariableFeature | HelixFeature | ImportStepFeature | SheetMetalStartFeature | SheetEdgeFlangeFeature | SheetMetalEndFeature;
 
 /**
  * The part document. The loader's migration ladder settles the format number;

@@ -1117,6 +1117,33 @@ re-seated, so those keep the split while the failing body stays whole. Ordering
 is never guessed: a flipped body id would silently move a part's name and
 colour.
 
+### derive_part
+
+A live copy of another workspace part's solids into this part, placed at the
+listed target picks or once at the origin. `source` is a workspace document id
+and is only a part (an assembly or drawing is refused); editing the source is
+seen on the next solve, and the derived copy's names follow the source's
+construction UUIDs. `targets` expands a sketch row to its non-construction
+points and takes any other pick as one point; empty means one copy at the
+origin. `operation` `new` registers each copy as its own body; `add`,
+`subtract` and `intersect` merge the copies into the named `target_body`, which
+is required for those operations.
+
+```yaml
+- id: dv1
+  kind: derive_part
+  label: Bracket
+  derive_part:
+    source: a1b2c3d4
+    targets:
+      - "@sk1"
+    orientation: normal            # normal | fixed
+    rotation: 90                   # degrees about the target normal (expression-capable)
+    flip: false
+    operation: subtract            # new | add | subtract | intersect
+    target_body: "@body_ex1"
+```
+
 ### delete_body / import_step
 
 ```yaml

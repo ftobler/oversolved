@@ -14,6 +14,7 @@ import { SelectFieldWidget } from './widgets/SelectField'
 import { TabsField } from './widgets/TabsField'
 import { CheckboxFieldWidget } from './widgets/CheckboxField'
 import { PickFieldWidget } from './widgets/PickField'
+import { SourceFieldWidget } from './widgets/SourceField'
 import { RipsFieldWidget } from './widgets/RipsField'
 import { TextFieldWidget } from './widgets/TextField'
 import { UnitLabel } from './widgets/UnitLabel'
@@ -157,6 +158,15 @@ export function FeatureEditor({
               mutationPrefix={schema.mutationPrefix}
               features={features}
               partLabels={partLabels}
+            />
+          case 'source':
+            return <SourceFieldWidget
+              key={`${field.key}:${i}`}
+              field={field}
+              data={data}
+              fid={fid}
+              onMutation={onMutation}
+              featureLabel={typeof feature.label === 'string' ? feature.label : undefined}
             />
           case 'rips':
             return <RipsFieldWidget

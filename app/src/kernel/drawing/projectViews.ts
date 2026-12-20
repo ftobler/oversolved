@@ -31,6 +31,7 @@ import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../s
 import { projectShapes, type HlrRaw } from '../occ/hlr'
 import type { OccShape } from '../occ/occTypes'
 import type { KernelPrecision } from '../precision'
+import type { DerivedSourceLookup } from '../derivedSourceTypes'
 import { resolveAnchors, resolveAssemblyAnchors, type InstanceQuerySource } from './resolveAnchors'
 import {
   sourceTableForBody,
@@ -646,6 +647,7 @@ export async function projectViews(
   anchors: readonly (string | RequestAnchor)[],
   unitScale: number,
   assembly?: AssemblyProjectionSource,
+  derivedSources?: DerivedSourceLookup,
 ): Promise<ProjectViewsResult | null> {
   validateProjectionRequest(frames, unitScale)
   const requested = requestAnchors(anchors)
@@ -728,5 +730,5 @@ export async function projectViews(
     const repo = repoFromSnapshot(finalRepoSnapshot(built.response._build_state))
     const resolutions = resolveAnchors(repo, bodyResult as Record<string, BodySourcePayload>, requested.map(anchor => anchor.query))
     return { projections, resolutions, notes, ms }
-  })
+  }, derivedSources !== undefined ? { derivedSources } : {})
 }
