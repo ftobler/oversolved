@@ -178,11 +178,6 @@ wire_enum! {
 }
 
 wire_enum! {
-    /// Where a bend sits relative to the picked edge.
-    SheetFlangePosition { BendOutside, MaterialInside, MaterialOutside }
-}
-
-wire_enum! {
     SheetDirection { Up, Down }
 }
 

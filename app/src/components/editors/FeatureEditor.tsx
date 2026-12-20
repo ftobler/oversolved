@@ -105,7 +105,7 @@ export function FeatureEditor({
               variables={variables}
               laterVariables={laterVariables}
               unitHint={nf.unitHint?.(data)}
-              placeholder={nf.placeholder?.(solved)}
+              deduced={nf.deduced?.(solved)}
             />
           }
           case 'select': {

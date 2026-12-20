@@ -447,6 +447,11 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
         ),
         "import_step" => ("", &["scale"]),
         "boolean" => ("boolean", &["clearance"]),
+        "sheet_metal_start" => (
+            "sheet_metal_start",
+            &["thickness", "k_factor", "default_radius", "rips.gap"],
+        ),
+        "sheet_edge_flange" => ("sheet_edge_flange", &["length", "angle", "radius", "k"]),
         _ => return None,
     })
 }
@@ -553,6 +558,28 @@ fn value_references(value: &Value, name: &str) -> bool {
     }
 }
 
+/// The value at a field path (`rips.gap` names a nested payload object's field).
+fn field_path<'a>(map: &'a serde_json::Map<String, Value>, path: &str) -> Option<&'a Value> {
+    let mut parts = path.split('.');
+    let mut value = map.get(parts.next()?)?;
+    for part in parts {
+        value = value.as_object()?.get(part)?;
+    }
+    Some(value)
+}
+
+fn field_path_mut<'a>(
+    map: &'a mut serde_json::Map<String, Value>,
+    path: &str,
+) -> Option<&'a mut Value> {
+    let mut parts = path.split('.');
+    let mut value = map.get_mut(parts.next()?)?;
+    for part in parts {
+        value = value.as_object_mut()?.get_mut(part)?;
+    }
+    Some(value)
+}
+
 fn rewrite_feature_expression_names(feature: &mut Value, from: &str, to: &str) -> bool {
     let Some(kind) = feature_kind(feature).map(str::to_string) else {
         return false;
@@ -575,7 +602,7 @@ fn rewrite_feature_expression_names(feature: &mut Value, from: &str, to: &str) -
     let mut changed = false;
     let rewrite_map = |map: &mut serde_json::Map<String, Value>, changed: &mut bool| {
         for field in fields {
-            if let Some(value) = map.get_mut(*field) {
+            if let Some(value) = field_path_mut(map, field) {
                 *changed |= rewrite_expression_value(value, from, to);
             }
         }
@@ -632,10 +659,9 @@ fn feature_references_name(feature: &Value, name: &str, skip: Option<(&str, &str
         return false;
     };
     let map_references = |map: &serde_json::Map<String, Value>| {
-        fields.iter().any(|field| {
-            map.get(*field)
-                .is_some_and(|value| value_references(value, name))
-        })
+        fields
+            .iter()
+            .any(|field| field_path(map, field).is_some_and(|value| value_references(value, name)))
     };
     if !subkey.is_empty()
         && feature
@@ -925,5 +951,39 @@ mod tests {
             function_name["features"][1]["extrude"]["distance"],
             "max(1, 2) + limit"
         );
+    }
+
+    #[test]
+    fn a_rename_rewrites_sheet_metal_expressions_including_nested_rip_gap() {
+        let mut doc = json!({
+            "features": [
+                {
+                    "id": "sm1", "kind": "sheet_metal_start",
+                    "sheet_metal_start": {
+                        "fixed_face": "?f1", "thickness": "wall/2", "k_factor": 0.44,
+                        "rips": { "targets": ["?e1"], "gap": "wall/10" },
+                    },
+                },
+                {
+                    "id": "ef1", "kind": "sheet_edge_flange",
+                    "sheet_edge_flange": {
+                        "edges": ["?e1"], "length": "wall*2", "radius": "wall/4",
+                    },
+                },
+            ],
+        });
+        assert!(feature_references_name(&doc["features"][0], "wall", None));
+        assert!(feature_references_name(&doc["features"][1], "wall", None));
+        assert!(rewrite_expression_name(&mut doc, "wall", "width"));
+        assert_eq!(
+            doc["features"][0]["sheet_metal_start"]["thickness"],
+            "width/2"
+        );
+        assert_eq!(
+            doc["features"][0]["sheet_metal_start"]["rips"]["gap"],
+            "width/10"
+        );
+        assert_eq!(doc["features"][1]["sheet_edge_flange"]["length"], "width*2");
+        assert_eq!(doc["features"][1]["sheet_edge_flange"]["radius"], "width/4");
     }
 }

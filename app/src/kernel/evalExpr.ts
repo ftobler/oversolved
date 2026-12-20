@@ -16,7 +16,8 @@ import type { FunctionNode, MathNode, SymbolNode } from 'mathjs'
 import type {
   BooleanFeatureDef, ChamferFeatureDef, CircularPatternDef, CurvePatternDef,
   ExtrudeFeatureDef, FilletFeatureDef, HelixFeatureDef, HoleFeatureDef,
-  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, ShellFeatureDef, WrapFeatureDef,
+  ImportStepFeature, LinearPatternDef, PlaneDef, RevolveFeatureDef, SheetEdgeFlangeFeatureDef,
+  SheetMetalStartFeatureDef, ShellFeatureDef, VariableFeatureDef, WrapFeatureDef,
   TransformFeatureDef, MoveFaceFeatureDef,
 } from '@/types/cad'
 
@@ -67,9 +68,22 @@ interface ExprPayloads {
   helix: HelixFeatureDef
   import_step: ImportStepFeature
   boolean: BooleanFeatureDef
+  sheet_metal_start: SheetMetalStartFeatureDef
+  sheet_edge_flange: SheetEdgeFlangeFeatureDef
+  variable: VariableFeatureDef
 }
 
 export type ExprFieldKind = keyof ExprPayloads
+
+/** Nested payload paths that hold expressions; `rips.gap` is the Convert rip
+ *  gap, which sits one object below the kind's sub-dict. */
+type ExprNestedPaths = {
+  sheet_metal_start: `rips.${keyof NonNullable<SheetMetalStartFeatureDef['rips']> & string}`
+}
+
+type ExprFieldPath<K extends ExprFieldKind> =
+  | (keyof ExprPayloads[K] & string)
+  | (K extends keyof ExprNestedPaths ? ExprNestedPaths[K] : never)
 
 /** Expression-capable fields per feature kind. Only these keys are evaluated
  *  before solver dispatch; everything else passes through untouched. The values
@@ -78,7 +92,7 @@ export type ExprFieldKind = keyof ExprPayloads
  *  mistyped def field is a build error instead of that field silently never
  *  being evaluated.
  */
-export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly (keyof ExprPayloads[K] & string)[] } = {
+export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath<K>[] } = {
   extrude: ['distance', 'taper', 'twist', 'up_to_offset'],
   revolve: ['angle'],
   wrap: ['height'],
@@ -95,6 +109,9 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly (keyof ExprPa
   helix: ['radius', 'pitch', 'turns', 'height', 'helix_angle', 'offset', 'start_angle'],
   import_step: ['scale'],
   boolean: ['clearance'],
+  sheet_metal_start: ['thickness', 'k_factor', 'default_radius', 'rips.gap'],
+  sheet_edge_flange: ['length', 'angle', 'radius', 'k'],
+  variable: ['expression'],
 }
 
 /** Whether `kind` is one of the kinds in the expression table. Narrowing a raw
@@ -214,6 +231,37 @@ export function exprRefusal(
  *  evaluate", because `laterVariables` names those variables and their log
  *  indices.
  */
+/** Read a payload field path; `rips.gap` descends into the nested object. */
+function readFieldPath(sub: Record<string, unknown>, key: string): unknown {
+  if (!key.includes('.')) return sub[key]
+  let value: unknown = sub
+  for (const part of key.split('.')) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+    value = (value as Record<string, unknown>)[part]
+  }
+  return value
+}
+
+/** Write a payload field path. Nested containers are cloned on the way down so
+ *  resolving a nested expression never mutates the caller's source object. */
+function writeFieldPath(sub: Record<string, unknown>, key: string, value: unknown): void {
+  if (!key.includes('.')) {
+    sub[key] = value
+    return
+  }
+  const parts = key.split('.')
+  let cur = sub
+  for (let i = 0; i < parts.length - 1; i++) {
+    const part = parts[i]
+    const next = cur[part]
+    if (typeof next !== 'object' || next === null || Array.isArray(next)) return
+    const clone = { ...(next as Record<string, unknown>) }
+    cur[part] = clone
+    cur = clone
+  }
+  cur[parts[parts.length - 1]] = value
+}
+
 export function evalFeatureParams(
   sub: Record<string, unknown>,
   exprFields: readonly string[],
@@ -230,7 +278,7 @@ export function evalFeatureParams(
         + 'move it up with reorder_features'
   }
   for (const key of exprFields) {
-    const val = sub[key]
+    const val = readFieldPath(sub, key)
     if (Array.isArray(val)) {
       const out = val.map((component, index) => {
         if (typeof component !== 'string') return component
@@ -239,7 +287,7 @@ export function evalFeatureParams(
         sub[`${key}_error`] ??= componentFailure(component, `${key}[${index}]`)
         return component
       })
-      sub[key] = out
+      writeFieldPath(sub, key, out)
       continue
     }
     if (typeof val !== 'string') continue  // numbers (and absent) pass through
@@ -252,6 +300,6 @@ export function evalFeatureParams(
           + 'move it up with reorder_features'
       continue
     }
-    sub[key] = result
+    writeFieldPath(sub, key, result)
   }
 }

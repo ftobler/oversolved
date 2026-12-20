@@ -16,9 +16,11 @@ export interface NumberFieldDef extends BaseFieldDef {
   type: 'number'
   default?: number
   parse?: 'float' | 'int'
-  // Greyed-out hint in the empty box, for a field whose value is deduced when it
-  // is left empty (the Convert thickness). Read from the feature's last solve.
-  placeholder?: (solved: unknown) => string
+  // The number the field deduces when left empty (the Convert thickness and
+  // bend radius, the edge flange radius), read from the feature's last solve.
+  // Its presence makes the field deduced: the widget shows the fixed `deduced`
+  // placeholder and solves to the returned value, and an empty box clears it.
+  deduced?: (solved: unknown) => number | undefined
   // The field's own value rule, the same contract as `validatePick`: null
   // accepts, a string is the reason the value is refused and what the user
   // sees. Use the shared rules in numberFieldValidate.ts.
@@ -206,8 +208,9 @@ export interface NumberFieldWidgetProps extends WidgetBaseProps {
   laterVariables?: Record<string, number>
   // A document-carried unit word shown beside a quantity that has no unit.
   unitHint?: string
-  // Greyed-out hint in the empty box (a deduced Convert value).
-  placeholder?: string
+  // The value the field deduces when left empty, from the feature's last
+  // solve; absent until a solve reports one.
+  deduced?: number
 }
 
 export interface SelectFieldWidgetProps extends WidgetBaseProps {
