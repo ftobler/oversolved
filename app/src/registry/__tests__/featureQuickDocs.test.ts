@@ -73,6 +73,11 @@ describe('feature quick docs', () => {
     expect(QUICK_DOCS.variable.steps[0]).toContain('Add Expression')
   })
 
+  it('mentions K-factor only on Convert, never on the edge flange', () => {
+    expect(JSON.stringify(QUICK_DOCS.sheet_edge_flange)).not.toMatch(/K-factor/)
+    expect(QUICK_DOCS.sheet_metal_start.notes?.join(' ')).toContain('K-factor')
+  })
+
   it('keeps no static schema hint longer than one line, and no static prose hint on the swept fields', () => {
     const tooLong: string[] = []
     for (const { kind, field } of fieldDefs()) {

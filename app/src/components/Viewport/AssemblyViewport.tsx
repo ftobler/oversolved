@@ -60,8 +60,7 @@ import {
   drawnPoseTable,
   getAssemblyBuiltinsToRender,
   getAssemblyPartGroups,
-  gizmoOrientation,
-  gizmoOrigin,
+  gizmoFrame,
   partBasesFor,
 } from '@/utils/assemblyRender'
 import { captureThumbnail } from '@/components/Viewport/captureThumbnail'
@@ -436,10 +435,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (aiming) return null
     const inst = instances.find(i => i.handle === selectedPartHandle)
     if (!isManipulable(inst)) return null
-    const origin = gizmoOrigin(selectedPartHandle, groups, transforms, instances)
-    const orientation = gizmoOrientation(selectedPartHandle, groups, transforms, instances)
-    return origin && orientation ? { origin, orientation } : null
-  }, [aiming, selectedPartHandle, groups, transforms, instances])
+    return gizmoFrame(selectedPartHandle, groups, drawnPoses, transforms, instances)
+  }, [aiming, selectedPartHandle, groups, drawnPoses, transforms, instances])
 
   useEffect(() => {
     if (!manipulating) return
@@ -768,7 +765,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     const axis = rotateVector(triad.orientation, handle.axis)
     const reference = rotateVector(triad.orientation, handle.reference)
     if (adapter.onGizmoPointerDown(
-      selectedPartHandle, handle.kind, handle.name, axis, reference, triad.origin, ray, pointerOf(e), screen,
+      selectedPartHandle, handle.kind, handle.name, axis, reference, triad.anchor, ray, pointerOf(e), screen,
     )) {
       pointerClaims.claim(e.pointerId)
       clearHover()  // the gizmo moves the part too; same stale-anchor trail
@@ -1097,8 +1094,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
         {triad && (
           <>
-            <TriadGizmo origin={triad.origin} orientation={triad.orientation} hovered={hoveredGizmo} drag={gizmoDrag} />
-            <GizmoPickLayer origin={triad.origin} orientation={triad.orientation} enabled={!manipulating} />
+            <TriadGizmo origin={triad.anchor} orientation={triad.orientation} hovered={hoveredGizmo} drag={gizmoDrag} />
+            <GizmoPickLayer origin={triad.anchor} orientation={triad.orientation} enabled={!manipulating} />
           </>
         )}
       </Canvas>

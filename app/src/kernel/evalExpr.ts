@@ -112,7 +112,7 @@ export const EXPR_FIELDS_BY_KIND: { [K in ExprFieldKind]: readonly ExprFieldPath
   boolean: ['clearance'],
   sheet_bend: ['angle', 'radius'],
   sheet_metal_start: ['thickness', 'k_factor', 'default_radius', 'rips.gap'],
-  sheet_edge_flange: ['length', 'angle', 'radius', 'k'],
+  sheet_edge_flange: ['length', 'angle', 'radius'],
   variable: ['expression'],
 }
 

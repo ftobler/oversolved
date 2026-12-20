@@ -6,8 +6,7 @@
 //
 // The bend id is the inner face's construction UUID, minted here through
 // `sheetFacePath`. That is exactly the spine's bend-id rule (the first inner
-// face UUID), so the recognizer's id equals this feature's without a lookup and
-// the seed patch can key the per-bend K by it.
+// face UUID), so the recognizer's id equals this feature's without a lookup.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'

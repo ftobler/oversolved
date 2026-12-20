@@ -758,6 +758,18 @@ fn an_unknown_payload_key_is_not_a_mutation() {
 }
 
 #[test]
+fn k_on_an_edge_flange_is_refused_with_the_convert_hint() {
+    let doc = base().to_string();
+    for payload in [
+        json!({ "type": "add_sheet_edge_flange", "featureId": "fl1", "edges": ["@e"], "k": 0.4 }),
+        json!({ "type": "set_sheet_edge_flange_field", "featureId": "fl1", "field": "k", "value": 0.4 }),
+    ] {
+        let error = apply_json(&doc, &payload.to_string(), "").expect_err("refused");
+        assert!(error.contains("Convert"), "{error}");
+    }
+}
+
+#[test]
 fn an_edge_flange_with_position_is_refused_as_an_unknown_field() {
     let error = serde_json::from_value::<PartDoc>(json!({
         "features": [{

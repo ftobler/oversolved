@@ -63,6 +63,7 @@ function mountHost(initial: AssemblyDoc) {
   // is only observable frame by frame, since +190 and -170 end in the very same
   // orientation and the committed transform cannot tell them apart.
   const swings: number[] = []
+  const pivots: (Vec3 | null)[] = []
   const raw = createAssemblyPointerAdapter({
     beginPartManipulation: store.beginPartManipulation,
     beginPartDrag: store.beginPartDrag,
@@ -70,6 +71,7 @@ function mountHost(initial: AssemblyDoc) {
     dragPartTranslate: store.dragPartTranslate,
     rotatePartGizmo: (axis, angle, pivot) => {
       swings.push(angle)
+      pivots.push(pivot ? [pivot[0], pivot[1], pivot[2]] : null)
       store.rotatePartGizmo(axis, angle, pivot)
     },
     endPartManipulation: store.endPartManipulation,
@@ -103,7 +105,7 @@ function mountHost(initial: AssemblyDoc) {
     isActive: raw.isActive,
     get clickState() { return raw.clickState },
   }
-  return { host, requestSolve, adapter, swings, raw, P }
+  return { host, requestSolve, adapter, swings, pivots, raw, P }
 }
 
 // A body grab is solver-driven now (the rigid, grab-point rework): the adapter
@@ -244,6 +246,32 @@ describe('assembly pointer adapter (triad gizmo)', () => {
     const x = rotateVector([t.qx, t.qy, t.qz, t.qw], [1, 0, 0])
     expect(x[0]).toBeCloseTo(0, 6)
     expect(x[1]).toBeCloseTo(1, 6)
+  })
+
+  it('a ring drag spins the part about the triad anchor, frozen for the gesture', () => {
+    const { host, adapter, pivots } = mountHost(docWith(instance('p1')))
+    // The triad sits at the part's box centre (50, 10, 0), off the part origin.
+    const anchor: Vec3 = [50, 10, 0]
+    const arm = (deg: number) => {
+      const a = deg * Math.PI / 180
+      return ray([anchor[0] + Math.cos(a) * 5, anchor[1] + Math.sin(a) * 5, 10], [0, 0, -1])
+    }
+    expect(adapter.onGizmoPointerDown('p1', 'rotate', 'z', [0, 0, 1], [1, 0, 0], anchor, arm(0))).toBe(true)
+    adapter.onPointerMove(arm(37.5))
+    adapter.onPointerMove(arm(90))
+    adapter.onPointerUp()
+
+    // Every move rotates about the anchor captured at pointer-down.
+    expect(pivots.length).toBeGreaterThan(1)
+    for (const p of pivots) expect(p).toEqual(anchor)
+    // A quarter turn about the anchor: the box centre stays put in world while
+    // the part origin orbits it from (0, 0) to (60, -40).
+    const t = findInstance(host.doc, 'p1')!.transform
+    expect(t.tx).toBeCloseTo(60, 6)
+    expect(t.ty).toBeCloseTo(-40, 6)
+    const centre = rotateVector([t.qx, t.qy, t.qz, t.qw], anchor)
+    expect(centre[0] + t.tx).toBeCloseTo(anchor[0], 6)
+    expect(centre[1] + t.ty).toBeCloseTo(anchor[1], 6)
   })
 
   it('a ring drag past a half turn keeps swinging the same way', () => {
@@ -870,7 +898,7 @@ describe('click versus manipulation at pointer-up', () => {
 // The one composition nothing else covers: the angles the store publishes are
 // measured in the PRE-DRAG frame, while TriadGizmo nests the dial inside a group
 // posed with the part's LIVE orientation. Every assertion here therefore drives a
-// real ring drag, rebuilds the gizmo pose exactly as assemblyRender's `gizmoPose`
+// real ring drag, rebuilds the gizmo pose exactly as assemblyRender's `gizmoFrame`
 // does, and asks where the dial's lines actually land in the world.
 //
 // A protractor is what is being checked: the datum line and the tick grid stay
@@ -897,7 +925,7 @@ describe('the angle dial as drawn through the drag pose', () => {
 
   /**
    * Runs a ring drag and returns the world quaternion the AngleDial's own group
-   * ends up with: the triad group's pose (`gizmoPose`) carrying the dial's local
+   * ends up with: the triad group's pose (`gizmoFrame`'s orientation) carrying the dial's local
    * counter-rotation, which is precisely the nesting TriadGizmo renders.
    */
   function dragRing(def: GizmoAxisDef, grabBearing: number, toBearing: number) {

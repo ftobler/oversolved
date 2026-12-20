@@ -113,7 +113,7 @@ describe('solveAssembly', () => {
     // One get for the top-of-loop cache-hit check at the current content hash (a
     // miss). The retired latest-rev lookup is gone, so there is no second read.
     expect(vi.mocked(bundleCacheGet).mock.calls).toEqual([
-      ['doc-a', '800'],
+      ['doc-a', '800', { touch: false }],
     ])
   })
 

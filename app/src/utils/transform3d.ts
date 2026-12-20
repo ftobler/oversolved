@@ -166,8 +166,8 @@ export function translateTransform(t: Transform3D, delta: Vec3): Transform3D {
 /**
  * Rotate a placed part by `angle` about the world-space `axis` through `pivot`.
  * The rotation is applied in world space, so it pre-multiplies the part's own
- * orientation; the translation orbits the pivot. Passing the part's own origin
- * as pivot gives an in-place spin, which is what the triad gizmo does.
+ * orientation; the translation orbits the pivot. The triad gizmo passes the
+ * part's box centre, so a ring spins the part in place about its middle.
  */
 export function rotateTransformAboutPoint(
   t: Transform3D,
@@ -183,6 +183,12 @@ export function rotateTransformAboutPoint(
     [pivot[0] + rotated[0], pivot[1] + rotated[1], pivot[2] + rotated[2]],
     q,
   )
+}
+
+/** A point carried through `t`: `rotate(q, p) + t`. */
+export function transformPoint(t: Transform3D, p: Vec3): Vec3 {
+  const r = rotateVector(transformQuat(t), p)
+  return [r[0] + t.tx, r[1] + t.ty, r[2] + t.tz]
 }
 
 /** Inverse rigid transform: undoes `world = rotate(q, p) + t`. */

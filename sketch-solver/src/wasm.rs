@@ -79,7 +79,7 @@ pub fn sheet_recognize_bytes(input: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 /// The K6 code lists `sheetMessages.ts` is held exhaustive against: refusal
-/// count and codes, then note count and codes, all little endian u32.
+/// count and codes, then note count and codes, then the default K-factor.
 #[wasm_bindgen]
 pub fn sheet_codes_bytes(_input: &[u8]) -> Vec<u8> {
     sheet_core::codec::encode_codes()

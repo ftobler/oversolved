@@ -90,7 +90,6 @@ export function BendTableCard({
                 <th scope="col">Angle</th>
                 <th scope="col" title="Inner radius">R ({unit})</th>
                 <th scope="col">Up/down</th>
-                <th scope="col">K</th>
                 <th scope="col">BA</th>
                 <th scope="col">BD</th>
                 <th scope="col">OSSB</th>
@@ -103,7 +102,6 @@ export function BendTableCard({
                   <td>{row.angle}</td>
                   <td>{row.radius}</td>
                   <td>{row.direction}</td>
-                  <td>{row.k}</td>
                   <td>{row.ba}</td>
                   <td>{row.bd}</td>
                   <td>{row.ossb}</td>

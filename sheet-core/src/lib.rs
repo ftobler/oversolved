@@ -13,7 +13,7 @@ pub mod recognize;
 pub mod refusal;
 pub mod tolerance;
 
-pub use model::{SheetFacts, SheetOutcome, SheetSeed};
+pub use model::{SheetFacts, SheetOutcome, SheetSeed, DEFAULT_K_FACTOR};
 pub use refusal::{NoteCode, RefusalCode, SheetNote, SheetRefusal, SheetResult};
 
 /// The one producer of a sheet model (K1): facts plus seed in, model, flat

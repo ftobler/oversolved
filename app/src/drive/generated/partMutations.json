@@ -3333,9 +3333,6 @@
           },
           "radius": {
             "$ref": "#/$defs/Given"
-          },
-          "k": {
-            "$ref": "#/$defs/Given"
           }
         },
         "additionalProperties": false,

@@ -97,12 +97,15 @@ fn frame_rot(x: P3, y: P3, z: P3) -> [f64; 9] {
 
 /// The panel's own plane frame: x perpendicular to its A normal, y = n cross x.
 fn panel_frame(facts: &SheetFacts, panel: &super::PanelEl) -> (P3, P3, P3) {
-    let face = &facts.faces[panel.sides[0][0] as usize];
+    // The flat frame is the A skin's plane, never whichever side happened to
+    // come first in the B-rep face order.
+    let side = panel.a_side;
+    let face = &facts.faces[panel.sides[side][0] as usize];
     let n = match face.surface {
         Surface::Plane { normal, .. } => normal,
         _ => [0.0, 0.0, 1.0],
     };
-    let n = if dot(n, panel.normals[0]) >= 0.0 {
+    let n = if dot(n, panel.normals[side]) >= 0.0 {
         n
     } else {
         scale(n, -1.0)

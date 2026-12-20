@@ -57,11 +57,6 @@ export interface RipSeed {
   relief: Relief
 }
 
-export interface BendKSeed {
-  bend_id: string
-  k: number
-}
-
 export interface PreviousElement {
   id: string
   faces: string[]
@@ -78,7 +73,6 @@ export interface SheetSeed {
   thickness: number | null
   default_radius: number | null
   rips: RipSeed[]
-  bend_k: BendKSeed[]
   previous: PreviousIdMap
 }
 

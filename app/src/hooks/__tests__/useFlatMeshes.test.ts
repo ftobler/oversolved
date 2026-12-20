@@ -24,6 +24,8 @@ function mesh(tag = 0): FlatMeshPayload {
     edge_to_index: Int32Array.from([]),
     bendLines: [],
     formMarkers: [],
+    thickness: 2,
+    normal: [0, 0, 1],
   }
 }
 
