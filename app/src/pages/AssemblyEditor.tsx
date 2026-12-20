@@ -173,7 +173,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const contextMenu = useAssemblyStore(s => s.contextMenu)
   const activeMateField = useAssemblyStore(s => s.activeMateField)
   const solveStatus = useAssemblyStore(s => s.solveStatus)
-  const anchors = useAssemblyStore(s => s.anchors)
+  const localAnchors = useAssemblyStore(s => s.localAnchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
   const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
   const flatInstances = useAssemblyStore(s => s.flatInstances)
@@ -967,14 +967,15 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     [instances, docNames],
   )
 
-  // The raw anchor id is a hash; the solve's descriptor table (and the posed
-  // anchor table behind it) is where the geometry class lives. A ref just
-  // picked carries its own descriptor before the next solve publishes one.
+  // The raw anchor id is a hash; the solve's descriptor table (and the local
+  // anchor table behind it: a kind needs no pose) is where the geometry class
+  // lives. A ref just picked carries its own descriptor before the next solve
+  // publishes one.
   const kindOf = useCallback(
     (ref: MateRef) =>
       anchorDescriptors?.[ref.part]?.[ref.anchor]?.kind ??
-      anchors?.[ref.part]?.[ref.anchor]?.kind ?? ref.anchor_descriptor?.kind,
-    [anchorDescriptors, anchors],
+      localAnchors?.[ref.part]?.[ref.anchor]?.kind ?? ref.anchor_descriptor?.kind,
+    [anchorDescriptors, localAnchors],
   )
 
   const builtins = useMemo(() => getAssemblyBuiltins(doc), [doc])

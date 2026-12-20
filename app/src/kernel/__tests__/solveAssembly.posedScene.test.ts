@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { solveAssembly } from '../solveAssembly'
+import { solvedAnchors } from '../anchorPose'
 import { bundleCachePut } from '../bundleCache'
 import { sampleEdgeCurve } from '../../utils/edgeSampling'
 import {
@@ -220,7 +221,7 @@ describe('solveAssembly', () => {
 
   // ─── posed anchors (Stage 7.5) ───
 
-  it('carries the anchors into the solved pose, points moved and axes only rotated', async () => {
+  it('ships part-frame anchors that recompose with the solved pose, points moved and axes only rotated', async () => {
     const { relay, partDocs } = makeRelay()
     partDocs.set('doc-a', { kind: 'part', features: [] })
     await bundleCachePut(makeBundle('doc-a', '1', {
@@ -237,7 +238,14 @@ describe('solveAssembly', () => {
     ]
     const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
 
-    const posed = result.anchors['p1'].a1
+    // The payload is the part frame, untouched by the pose; the roll frame is
+    // canonicalPerp of the LOCAL axis (x -> +z).
+    expect(result.localAnchors['p1'].a1).toEqual({
+      kind: 'plane', point: [1, 0, 0], axis: [1, 0, 0], x_axis: [0, 0, 1],
+    })
+    // Recomposed with the solved transform it is the posed anchor the worker
+    // used to ship, so the meaning of every reader's pose is pinned.
+    const posed = solvedAnchors(result)['p1'].a1
     expect(posed.point[0]).toBeCloseTo(0)
     expect(posed.point[1]).toBeCloseTo(1)
     expect(posed.point[2]).toBeCloseTo(3)  // the translation
@@ -260,7 +268,7 @@ describe('solveAssembly', () => {
     const parts = [{ handle: 'p1', doc_id: 'doc-a', transform: identityTransform() }]
     const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
 
-    expect(Object.keys(result.anchors['p1'].a1).sort()).toEqual(['axis', 'kind', 'point', 'x_axis'])
+    expect(Object.keys(result.localAnchors['p1'].a1).sort()).toEqual(['axis', 'kind', 'point', 'x_axis'])
   })
 
   it('gives two instances of one part independently posed anchors', async () => {
@@ -274,8 +282,9 @@ describe('solveAssembly', () => {
     ]
     const result = await solveAssembly(parts, { 'doc-a': '1' }, [], relay, makeEchoSolver())
 
-    expect(result.anchors['p1'].a1.point[0]).toBeCloseTo(100)
-    expect(result.anchors['p2'].a1.point[0]).toBeCloseTo(-100)
+    const posed = solvedAnchors(result)
+    expect(posed['p1'].a1.point[0]).toBeCloseTo(100)
+    expect(posed['p2'].a1.point[0]).toBeCloseTo(-100)
   })
 })
 

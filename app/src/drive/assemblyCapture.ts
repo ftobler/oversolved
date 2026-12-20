@@ -18,26 +18,8 @@ import { partInstances, type MateParamPatch } from '@/utils/assemblyMutations'
 import { buildAnchorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import { captureMateOrientationPatch, measureMateRoll } from '@/utils/mateCapture'
 import { mateCapturesAngle, normalizeMateAngleDeg } from '@/utils/mateKinds'
-import { canonicalPerp } from '@/utils/mateOrientation'
-import { rotateVector, transformQuat } from '@/utils/transform3d'
+import { posedAnchor } from '@/kernel/anchorPose'
 import type { MateCapture } from '@/drive/scriptRunner'
-
-/** One bundle anchor carried into the instance's authored seed pose. The
- *  canonical roll frame is derived from the LOCAL axis then rotated, the same
- *  rule solveAssembly poses the solved anchors by, so a captured angle means
- *  the same thing at a seed and at a solve. */
-export function posedAnchor(anchor: Anchor, t: Transform3D): AnchorPose {
-  const quat = transformQuat(t)
-  const local = rotateVector(quat, anchor.point)
-  const axis = rotateVector(quat, anchor.axis)
-  const x_axis = rotateVector(quat, canonicalPerp(anchor.axis))
-  return {
-    kind: anchor.kind,
-    point: [local[0] + t.tx, local[1] + t.ty, local[2] + t.tz],
-    axis,
-    x_axis,
-  }
-}
 
 /**
  * The posed anchors a seed capture measures against, plus the seed pose each

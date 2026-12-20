@@ -15,6 +15,7 @@ import {
   type EntityMateRefs,
 } from '@/utils/anchorCandidates'
 import { lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
+import { poseAnchorTable } from '@/kernel/anchorPose'
 import { findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
 import { reduceEditingSubject, type EditingSubject } from '@/utils/assemblyEditingSubject'
@@ -144,8 +145,12 @@ export interface AssemblyEditorData {
   // measurement and the ref -> owning-entity readers treat that table as one
   // entity's own refs.
   entityRevealRefs: EntityMateRefs
-  // Solved-pose anchor geometry, by part handle plus the assembly's own frame.
-  anchors: AnchorTable
+  // Anchor geometry in each PART frame, by part handle, plus the assembly's own
+  // frame (already world space). Never read as world positions: a part is drawn
+  // at its drawn pose, which a settling snap or a drag moves ahead of the last
+  // solve, so readers pose this table at that pose (`drawnAnchors()` here, the
+  // viewport's `drawnPoseTable` memo) through kernel/anchorPose.ts.
+  localAnchors: AnchorTable
   // Authoring-only descriptor table keyed like `anchors`: part handle -> anchor
   // id -> the raw descriptor that id was minted from. Kept so a persisted ref
   // whose id went stale can re-find its element by descriptor (lookupAnchor).
@@ -265,7 +270,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     threadFaces: {},
     entityMateRefs: {},
     entityRevealRefs: {},
-    anchors: {},
+    localAnchors: {},
     anchorDescriptors: {},
     pickGeometry: [],
     pickGeometryPose: {},
@@ -303,7 +308,7 @@ export const DEFAULT_ASSEMBLY_EDITOR_DATA: AssemblyEditorData =
  *  pick geometry) cannot be added to the solve and forgotten at the store. */
 export type AssemblySolveResult = Pick<
   AssemblyEditorData,
-  'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'sheets' | 'shapeFacts' | 'threadFaces' | 'entityMateRefs' | 'anchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
+  'transforms' | 'movedParts' | 'parts' | 'edgeCurves' | 'leaves' | 'sheets' | 'shapeFacts' | 'threadFaces' | 'entityMateRefs' | 'localAnchors' | 'anchorDescriptors' | 'pickGeometry' | 'solveStatus'
 > & {
   // Optional only so legacy/test solve payloads predate the reveal table.
   // setSolveResult always writes it (empty when absent) so a stale table never
@@ -522,6 +527,10 @@ interface AssemblyEditorState extends AssemblyEditorData {
   /** The settled poses of every instance, keyed by handle. Callers that bake a
    *  whole document use this; callers that place one part use settledPose. */
   settledPoses: () => Record<string, Transform3D>
+  /** Every anchor at its part's settled pose, the pose the part is drawn at
+   *  outside a drag. The only world-space anchor read the store makes: a pick,
+   *  a snap and a flip capture measure what the user sees. */
+  drawnAnchors: () => AnchorTable
   // Publish the triad gesture in progress, or null to retire it.
   setGizmoDrag: (drag: GizmoDragState | null) => void
   // Pointer-down on a part body or its triad. No-op for a `fixed` instance.
@@ -602,9 +611,9 @@ function snappedPickPose(args: {
   const poseA = lookupAnchor(args.anchors, args.refA, args.descriptors)
   const poseB = lookupAnchor(args.anchors, args.refB, args.descriptors)
   if (!poseA || !poseB) return undefined
-  // The assembly frame is stationary; a part's frame is the last solve's pose,
-  // the same pose the anchor table was built from, falling back to its authored
-  // seed before the first solve touched it.
+  // The assembly frame is stationary; a part's frame is its settled pose, the
+  // same pose the anchor table was posed at, falling back to its authored seed
+  // before the first solve touched it.
   const poseOf = (ref: MateRef): Transform3D | undefined => (
     ref.part === ASSEMBLY_HANDLE
       ? IDENTITY_TRANSFORM
@@ -856,6 +865,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   pickOrb: (key) => {
     const prev = get()
+    // Coincidence is judged where the orbs are drawn, the same table the
+    // viewport draws them from.
+    const anchors = prev.drawnAnchors()
     // The drawn set is the reveal for the first hovered entity plus the other
     // hit entities' own refs, so an edge or corner orb on a face's border is a
     // member of the candidate set it aims into and can be cycled with the rest.
@@ -869,19 +881,19 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       const sep = key.indexOf('|')
       if (sep <= 0) return
       const ref: MateRef = { part: key.slice(0, sep), anchor: key.slice(sep + 1) }
-      if (!lookupAnchor(prev.anchors, ref, prev.anchorDescriptors)) return
+      if (!lookupAnchor(anchors, ref, prev.anchorDescriptors)) return
       candidates = [ref]
       clicked = 0
     }
     // Two references at one anchor location draw orbs on top of each other and
     // the cursor always resolves the earlier one; repeating the click advances
     // through the coincident group instead of re-aiming the same orb forever.
-    const clickedPoint = lookupAnchor(prev.anchors, candidates[clicked], prev.anchorDescriptors)?.point
+    const clickedPoint = lookupAnchor(anchors, candidates[clicked], prev.anchorDescriptors)?.point
     const coincident = clickedPoint
       ? candidates
           .map((ref, index) => ({ ref, index }))
           .filter(({ ref }) => {
-            const point = lookupAnchor(prev.anchors, ref, prev.anchorDescriptors)?.point
+            const point = lookupAnchor(anchors, ref, prev.anchorDescriptors)?.point
             return !!point && sameAnchorPoint(point, clickedPoint)
           })
           .map(({ index }) => index)
@@ -926,8 +938,15 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // instead of the solver splitting the correction between them.
     const refA = activeMateField.field === 'ref_a' ? ref : mate?.ref_a
     const refB = activeMateField.field === 'ref_b' ? ref : mate?.ref_b
+    // The flip and the snap measure the parts where they are drawn. The snap
+    // pairs each anchor with its part's pose (an offset lives in A's frame, and
+    // the mover's pose is built from its current one), so both come from the
+    // same settled state: a drawn anchor against a baked pose would land a
+    // re-pick made while an earlier snap still settles in the wrong place.
+    const settled = get().settledPoses()
+    const anchors = poseAnchorTable(get().localAnchors, settled)
     const patch = mate
-      ? captureMateFlipPatch(mate, refA, refB, get().anchors, get().anchorDescriptors)
+      ? captureMateFlipPatch(mate, refA, refB, anchors, get().anchorDescriptors)
       : null
     const snap = mate
       ? snappedPickPose({
@@ -937,9 +956,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
         refA,
         refB,
         pickedField: activeMateField.field,
-        anchors: get().anchors,
+        anchors,
         descriptors: get().anchorDescriptors,
-        transforms: get().transforms,
+        transforms: settled,
       })
       : undefined
     // The one ref write the operation table owns, shared with the drive (D9):
@@ -1047,6 +1066,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   settledPose: (handle) => settledTransforms(get().transforms, get().settlingOffsets)[handle],
   settledPoses: () => settledTransforms(get().transforms, get().settlingOffsets),
+  drawnAnchors: () => poseAnchorTable(get().localAnchors, get().settledPoses()),
 
   setGizmoDrag: (drag) => set({ gizmoDrag: drag }),
 

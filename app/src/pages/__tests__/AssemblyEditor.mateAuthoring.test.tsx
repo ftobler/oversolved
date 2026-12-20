@@ -117,7 +117,7 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
   function publishPickLookup() {
     act(() => {
       useAssemblyStore.getState().setSolveResult({
-        transforms: {}, parts: {}, edgeCurves: {}, anchors: {},
+        transforms: {}, parts: {}, edgeCurves: {}, localAnchors: {},
         anchorDescriptors: { hA: { a_v: {
           geom_hash: '@u|vert-a', kind: 'point', created_by: 'box', point: [0, 0, 0],
         } } },

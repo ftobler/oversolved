@@ -120,7 +120,7 @@ describe('solveAssemblyViaWorker', () => {
     // Simulate worker response
     fakeWorker.reply({
       id: req.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: { p1: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: { p1: [] }, anchors: {} },
+      payload: { transforms: { p1: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: { p1: [] }, localAnchors: {} },
     })
 
     const result = await resultPromise
@@ -160,12 +160,12 @@ describe('solveAssemblyViaWorker', () => {
     // dropped, not settle or crash the live request.
     fakeWorker.reply({
       id: req.id + 999, kind: 'solveAssembly', ok: true,
-      payload: { transforms: {}, bodies: {}, anchors: {} },
+      payload: { transforms: {}, bodies: {}, localAnchors: {} },
     })
     expect(getPendingCount()).toBe(1)
     fakeWorker.reply({
       id: req.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: {}, bodies: {}, anchors: {} },
+      payload: { transforms: {}, bodies: {}, localAnchors: {} },
     })
     await expect(prom).resolves.not.toBeNull()
   })
@@ -181,7 +181,7 @@ describe('solveAssemblyViaWorker', () => {
 
     fakeWorker.reply({
       id: req.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: {}, bodies: {}, anchors: {} },
+      payload: { transforms: {}, bodies: {}, localAnchors: {} },
     })
     await expect(prom).resolves.not.toBeNull()
   })
@@ -203,11 +203,11 @@ describe('solveAssemblyViaWorker', () => {
     const req2 = w2.posted[0] as SolveAssemblyRequest
     oldWorker.reply({
       id: req2.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: { stale: { tx: 9, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: {}, anchors: {} },
+      payload: { transforms: { stale: { tx: 9, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: {}, localAnchors: {} },
     })
     w2.reply({
       id: req2.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: { fresh: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: {}, anchors: {} },
+      payload: { transforms: { fresh: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: {}, localAnchors: {} },
     })
     const res = await p2
     expect(res?.payload.transforms).toEqual({ fresh: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } })
@@ -228,8 +228,8 @@ describe('solveAssemblyViaWorker', () => {
     )
 
     const [r1, r2] = fakeWorker.posted as SolveAssemblyRequest[]
-    fakeWorker.reply({ id: r1.id, kind: 'solveAssembly', ok: true, payload: { transforms: { a: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: { a: [] }, anchors: {} } })
-    fakeWorker.reply({ id: r2.id, kind: 'solveAssembly', ok: true, payload: { transforms: { b: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: { b: [] }, anchors: {} } })
+    fakeWorker.reply({ id: r1.id, kind: 'solveAssembly', ok: true, payload: { transforms: { a: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: { a: [] }, localAnchors: {} } })
+    fakeWorker.reply({ id: r2.id, kind: 'solveAssembly', ok: true, payload: { transforms: { b: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }, bodies: { b: [] }, localAnchors: {} } })
 
     const [v1, v2] = await Promise.all([p1, p2])
     expect(v1?.payload.transforms).toHaveProperty('a')
@@ -258,7 +258,7 @@ describe('solveAssemblyViaWorker', () => {
     const req = fakeWorker.posted[0] as SolveAssemblyRequest
     fakeWorker.reply({
       id: req.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: {}, bodies: {}, anchors: {} },
+      payload: { transforms: {}, bodies: {}, localAnchors: {} },
     })
     const res = await p
     expect(res).not.toBeNull()
@@ -278,7 +278,7 @@ describe('solveAssemblyViaWorker', () => {
     const req = worker.posted[0] as SolveAssemblyRequest
     worker.reply({
       id: req.id, kind: 'solveAssembly', ok: true,
-      payload: { transforms: {}, bodies: {}, anchors: {} },
+      payload: { transforms: {}, bodies: {}, localAnchors: {} },
     })
     await expect(p).resolves.not.toBeNull()
   }
@@ -394,7 +394,7 @@ describe('solveAssemblyViaWorker', () => {
       const req = fakeWorker.posted[0] as SolveAssemblyRequest
       fakeWorker.reply({
         id: req.id, kind: 'solveAssembly', ok: true,
-        payload: { transforms: {}, bodies: {}, anchors: {} },
+        payload: { transforms: {}, bodies: {}, localAnchors: {} },
       })
       await expect(p).resolves.not.toBeNull()
     })
@@ -414,7 +414,7 @@ describe('solveAssemblyViaWorker', () => {
       const req2 = w2.posted[0] as SolveAssemblyRequest
       w2.reply({
         id: req2.id, kind: 'solveAssembly', ok: true,
-        payload: { transforms: {}, bodies: {}, anchors: {} },
+        payload: { transforms: {}, bodies: {}, localAnchors: {} },
       })
       await expect(p2).resolves.not.toBeNull()
     })
@@ -437,7 +437,7 @@ describe('solveAssemblyViaWorker', () => {
       const req = fakeWorker.posted[0] as SolveAssemblyRequest
       fakeWorker.reply({
         id: req.id, kind: 'solveAssembly', ok: true,
-        payload: { transforms: {}, bodies: {}, anchors: {} },
+        payload: { transforms: {}, bodies: {}, localAnchors: {} },
       })
       await expect(p).resolves.not.toBeNull()
       vi.advanceTimersByTime(5000)  // past the ceiling: no spurious terminate
@@ -525,7 +525,7 @@ describe('relay plumbing', () => {
   it('handles a buildBundle relay request', async () => {
     const handlers = {
       partDocContent: vi.fn(),
-      buildBundle: vi.fn().mockResolvedValue({ bodies: [], anchors: {} }),
+      buildBundle: vi.fn().mockResolvedValue({ bodies: [], localAnchors: {} }),
     }
     setRelayHandlers(handlers)
 
