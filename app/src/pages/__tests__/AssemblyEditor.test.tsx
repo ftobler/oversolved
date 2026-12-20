@@ -1362,7 +1362,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     fireEvent.click(screen.getByText('Bracket'))
     await tick()
     // A click selects, it does not navigate into the part.
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle, from: 'tree' })
     expect(navigateSpy).not.toHaveBeenCalledWith('/documents/part-1')
   })
 

@@ -184,10 +184,10 @@ describe('assemblyStore deleteSelected', () => {
     const mutate = vi.fn()
     setAssemblyCallbacks({ mutateDoc: mutate, mutateDocSession: mutate, requestSolve: vi.fn() })
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
-    useAssemblyStore.setState({ subject: { kind: 'part', handle: 'h1' } })
+    useAssemblyStore.setState({ subject: { kind: 'part', handle: 'h1', from: 'tree' } })
 
-    expect(() => useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h1' })).not.toThrow()
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1' })
+    expect(() => useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h1', from: 'tree' })).not.toThrow()
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1', from: 'tree' })
     expect(mutate).not.toHaveBeenCalled()
   })
 
@@ -328,7 +328,7 @@ describe('assemblyStore subject invariant', () => {
 
   it('holds a tagged union with at most one arm populated', () => {
     useAssemblyStore.getState().selectPart('h1')
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1', from: 'tree' })
     useAssemblyStore.getState().selectMate('fm1')
     expect(useAssemblyStore.getState().subject).toEqual({ kind: 'mate', id: 'fm1' })
   })
@@ -341,7 +341,7 @@ describe('assemblyStore subject invariant', () => {
       ...DEFAULT_ASSEMBLY_EDITOR_DATA,
       subject: { kind: 'mate', id: 'ignored' },
     })
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1', from: 'tree' })
   })
 
   it('does not mutate the module-level default through reset or toggles', () => {

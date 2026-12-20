@@ -2,21 +2,23 @@
 // analytically (a spline length, a freeform face area, an instance volume, an
 // instance clearance).
 //
-// The anchor solver holds meshes only, so the request goes to the OCC worker
-// with the parts and solved poses it must rebuild and place. That makes the
-// request self-describing: the key below names the selection, the poses and the
-// workspace revision, and `useKernelAsk` drops a reply whose key the selection
-// has moved past. Nothing here writes the document or records undo.
+// The anchor solver holds meshes only, so the request is resolved through
+// `resolveLeafPick` to the leaf part document and world pose the OCC worker can
+// rebuild, then sent there. That makes the request self-describing: the key
+// below names the resolved leaf selection, its poses and the workspace revision,
+// and `useKernelAsk` drops a reply whose key the selection has moved past.
+// Nothing here writes the document or records undo.
 import { useMemo } from 'react'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
+import { useAssemblyStore } from '@/stores/assemblyStore'
 import { workspaceStoreRevision } from '@/workspace/storeEvents'
 import { fileIdsMissingFromWorker } from '@/kernel/worker/workerFiles'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
 import { measureAssemblyViaWorker, type MeasureReply } from '@/kernel/worker/solverClient'
-import { partInstances } from '@/utils/assemblyMutations'
 import { collectExportFileIds, loadPartContents, buildPlacedPartSpecs } from '@/utils/assemblyExport'
-import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
+import { planLeafPicks, type CompositeLeafIdentity, type LeafPickTarget } from '@/utils/assemblyLeafPicks'
+import type { AssemblyDoc, PartInstance, PartResult, Transform3D } from '@/types/cad'
 import type { MeasureAssemblyPick } from '@/kernel/worker/solverProtocol'
 import type { AssemblyMeasureAsk } from '@/utils/assemblyMeasurements'
 import { formatKernelReadout, type KernelMeasureState } from './useKernelMeasure'
@@ -24,9 +26,11 @@ import { useKernelAsk } from './useKernelAsk'
 
 function picksKey(picks: readonly MeasureAssemblyPick[]): string {
   return picks
-    .map((pick) => (pick.kind === 'body'
-      ? `${pick.handle}/body`
-      : `${pick.handle}/${pick.partIndex}/${pick.kind}/${pick.index}`))
+    .map((pick) => pick.kind === 'group'
+      ? `group:${[...pick.handles].sort().join('+')}`
+      : pick.kind === 'body'
+        ? `${pick.handle}/body`
+        : `${pick.handle}/${pick.partIndex}/${pick.kind}/${pick.index}`)
     .join(',')
 }
 
@@ -40,6 +44,40 @@ function poseKey(t: Transform3D | undefined): string {
   return [t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw].map(round).join(',')
 }
 
+type AssemblyKernelReply =
+  | { ok: true; reply: MeasureReply }
+  | { ok: false; error: string }
+
+/**
+ * Load the leaf documents and build their placed specs. A leaf that cannot be
+ * read fails the row by name rather than leaving it silently empty.
+ */
+async function loadLeafSpecs(leaves: readonly LeafPickTarget[]) {
+  const instances: PartInstance[] = leaves.map((leaf) => ({
+    handle: leaf.handle,
+    doc_id: leaf.doc_id,
+    doc_rev: 0,
+    transform: leaf.transform,
+  }))
+  const transforms: Record<string, Transform3D> = {}
+  for (const leaf of leaves) transforms[leaf.handle] = leaf.transform
+  const byDoc = new Map<string, PartInstance>()
+  for (const instance of instances) {
+    if (!byDoc.has(instance.doc_id)) byDoc.set(instance.doc_id, instance)
+  }
+  const loaded = new Map<string, Record<string, unknown>>()
+  await Promise.all([...byDoc].map(async ([docId, instance]) => {
+    try {
+      const contents = await loadPartContents([instance])
+      loaded.set(docId, contents[docId])
+    } catch {
+      throw new Error(`cannot read ${docId}`)
+    }
+  }))
+  const contents = Object.fromEntries(loaded)
+  return { instances, parts: buildPlacedPartSpecs(instances, transforms, contents) }
+}
+
 /**
  * Ask the OCC worker for one assembly kernel cell. `ask` is the pure core's
  * question (null when the bundle's analytic facts answered), `doc` the document
@@ -51,46 +89,71 @@ export function useAssemblyKernelMeasure(
   doc: AssemblyDoc | null,
   drawn: Readonly<Record<string, Transform3D>>,
 ): KernelMeasureState {
-  // Only the instances the picks name are rebuilt; a clearance between two
-  // parts has no business rebuilding the other fifty.
-  const instances = useMemo<PartInstance[]>(() => {
-    if (ask === null) return []
-    const wanted = new Set(ask.picks.map((pick) => pick.handle))
-    return partInstances(doc).filter((instance) => wanted.has(instance.handle))
-  }, [ask, doc])
+  const leaves = useAssemblyStore(s => s.leaves ?? {})
+  const parts = useAssemblyStore(s => s.parts)
+  const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
 
-  const resolvable = ask !== null && doc !== null && instances.length === new Set(ask.picks.map(p => p.handle)).size
+  // Composite part -> leaf identity, keyed like the store's solved parts.
+  const leafIdentities = useMemo(() => {
+    const out: Record<string, CompositeLeafIdentity> = {}
+    for (const [id, part] of Object.entries(parts as Record<string, PartResult>)) {
+      if (part.leaf_path === undefined && part.leaf_body === undefined) continue
+      out[id] = {
+        ...(part.leaf_path !== undefined && { leafPath: part.leaf_path }),
+        ...(part.leaf_body !== undefined && { leafBody: part.leaf_body }),
+      }
+    }
+    return out
+  }, [parts])
 
-  const key = !resolvable || ask === null
+  const plan = useMemo(() => {
+    if (ask === null) return null
+    return planLeafPicks(ask.picks, {
+      transforms: drawn, leaves, identities: leafIdentities, hiddenLeafPaths,
+    })
+  }, [ask, drawn, leaves, leafIdentities, hiddenLeafPaths])
+
+  const resolvable = ask !== null && doc !== null && plan !== null
+
+  const key = !resolvable || ask === null || plan === null
     ? null
     : [
         ask.op,
-        picksKey(ask.picks),
-        instances.map((instance) => `${instance.handle}@${poseKey(drawn[instance.handle])}`).join(';'),
-        instances.map((instance) => `${instance.doc_id}:${instance.doc_rev}`).join(','),
+        picksKey(plan.picks),
+        plan.parts.map((leaf) => `${leaf.handle}@${poseKey(leaf.transform)}`).join(';'),
+        plan.parts.map((leaf) => leaf.doc_id).join(','),
         String(workspaceStoreRevision()),
       ].join('|')
 
-  const request = ask === null || !resolvable || doc === null
+  const request = ask === null || plan === null || doc === null
     ? null
-    : async (): Promise<MeasureReply | null> => {
-        const contents = await loadPartContents(instances)
-        // A missing part's content names no geometry to build; refusing reads
-        // nothing rather than measuring whichever instances happened to load.
-        const parts = buildPlacedPartSpecs(instances, drawn, contents)
-        if (parts.length !== instances.length) return null
-        const session = useWorkspaceSessionStore.getState().session
-        const fileIds = fileIdsMissingFromWorker(collectExportFileIds(parts))
-        const files = fileIds.length
-          ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds)
-          : undefined
-        return measureAssemblyViaWorker(
-          parts.map(({ handle, spec, transform }) => ({ handle, spec, transform })),
-          ask.op,
-          ask.picks,
-          files,
-        )
+    : async (): Promise<AssemblyKernelReply | null> => {
+        try {
+          const { instances, parts: placed } = await loadLeafSpecs(plan.parts)
+          if (placed.length !== instances.length) {
+            return { ok: false, error: 'cannot read a leaf part' }
+          }
+          const session = useWorkspaceSessionStore.getState().session
+          const fileIds = fileIdsMissingFromWorker(collectExportFileIds(placed))
+          const files = fileIds.length
+            ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds)
+            : undefined
+          const reply = await measureAssemblyViaWorker(
+            placed.map(({ handle, spec, transform }) => ({ handle, spec, transform })),
+            ask.op,
+            plan.picks,
+            files,
+          )
+          return reply === null ? null : { ok: true, reply }
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        }
       }
 
-  return useKernelAsk(key, request, (reply) => (ask === null ? [] : formatKernelReadout(ask.op, reply, 'mm')))
+  return useKernelAsk(key, request, (result) => {
+    if (ask === null) return []
+    return result.ok
+      ? formatKernelReadout(ask.op, result.reply, 'mm')
+      : [result.error]
+  })
 }

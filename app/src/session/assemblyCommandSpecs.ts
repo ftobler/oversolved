@@ -315,7 +315,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
     label: 'Delete part',
     params: valueParam(Field.string()),
     run: (ctx, handle) => {
-      ctx.deleteSubject({ kind: 'part', handle })
+      ctx.deleteSubject({ kind: 'part', handle, from: 'tree' })
       return okResult()
     },
   }),

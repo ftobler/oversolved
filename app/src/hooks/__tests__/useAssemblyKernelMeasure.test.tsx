@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+//
+// The assembly kernel readout resolves picks through leaf documents before
+// asking the Worker. These tests pin the leaf spec/pose sent for a composite
+// element pick, the group form for a composite whole-instance pick, and the
+// named row failure when a leaf document cannot be read.
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AssemblyDoc, PartResult, Transform3D } from '@/types/cad'
+
+const { measureMock, loadMock } = vi.hoisted(() => ({
+  measureMock: vi.fn(),
+  loadMock: vi.fn(),
+}))
+
+vi.mock('@/kernel/worker/solverClient', () => ({
+  measureAssemblyViaWorker: measureMock,
+}))
+vi.mock('@/adapters/backend', () => ({
+  backendBundle: { documents: { load: loadMock } },
+}))
+
+import { useAssemblyKernelMeasure } from '@/hooks/useAssemblyKernelMeasure'
+import { KERNEL_ASK_DEBOUNCE_MS } from '@/hooks/useKernelAsk'
+import { useAssemblyStore } from '@/stores/assemblyStore'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+
+function at(tx: number, ty = 0, tz = 0): Transform3D {
+  return { ...IDENTITY_TRANSFORM, tx, ty, tz }
+}
+
+function compositePart(leafPath: string, leafIndex: number): PartResult {
+  return {
+    id: `sub:body_${leafIndex}`,
+    created_by: 'sub',
+    modified_by: [],
+    leaf_path: leafPath,
+    leaf_body: leafIndex,
+  }
+}
+
+const DOC: AssemblyDoc = { kind: 'assembly', features: [] }
+
+async function afterDebounce(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, KERNEL_ASK_DEBOUNCE_MS + 30))
+  })
+}
+
+describe('useAssemblyKernelMeasure', () => {
+  beforeEach(() => {
+    measureMock.mockReset()
+    loadMock.mockReset()
+    loadMock.mockImplementation(async (docId: string) => ({
+      content: 'kind: part\nfeatures: []',
+      name: docId,
+    }))
+    useAssemblyStore.setState({
+      leaves: {},
+      parts: {},
+      hiddenLeafPaths: new Set(),
+    })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('sends a composite face ask to the leaf part spec, pose and leaf body', async () => {
+    measureMock.mockResolvedValue({ value: 6000 })
+    useAssemblyStore.setState({
+      leaves: {
+        sub: [{ doc_id: 'doc-left', transform: at(100, 0, 10), visible: true, path: 'left' }],
+      },
+      parts: { 'sub:body_0': compositePart('left', 1) },
+    })
+    const ask = { op: 'area' as const, picks: [{ handle: 'sub', partIndex: 0, kind: 'face' as const, index: 2 }] }
+    const { result } = renderHook(() =>
+      useAssemblyKernelMeasure(ask, DOC, { sub: at(500) }),
+    )
+    await afterDebounce()
+
+    expect(result.current.lines).toEqual(['area 6000.000 mm²'])
+    expect(measureMock).toHaveBeenCalledWith(
+      [{
+        handle: 'sub/left',
+        spec: expect.objectContaining({ id: 'doc-left', kind: 'part' }),
+        transform: at(100, 0, 10),
+      }],
+      'area',
+      [{ handle: 'sub/left', partIndex: 1, kind: 'face', index: 2 }],
+      undefined,
+    )
+  })
+
+  it('sends a composite body volume as one group over its visible leaves', async () => {
+    measureMock.mockResolvedValue({ value: 123, extra: [{ kind: 'area', value: 60, label: 'area' }] })
+    useAssemblyStore.setState({
+      leaves: {
+        sub: [
+          { doc_id: 'doc-left', transform: at(100), visible: true, path: 'left' },
+          { doc_id: 'doc-right', transform: at(200), visible: true, path: 'right' },
+        ],
+      },
+      parts: {},
+    })
+    const ask = { op: 'volume' as const, picks: [{ handle: 'sub', kind: 'body' as const }] }
+    const { result } = renderHook(() =>
+      useAssemblyKernelMeasure(ask, DOC, { sub: at(500) }),
+    )
+    await afterDebounce()
+
+    expect(result.current.lines).toEqual(['volume 123.000 mm³', 'area 60.000 mm²'])
+    const [parts, op, picks] = measureMock.mock.calls[0]
+    expect(op).toBe('volume')
+    expect(parts.map((part: { handle: string }) => part.handle)).toEqual(['sub/left', 'sub/right'])
+    expect(parts.map((part: { transform: Transform3D }) => part.transform)).toEqual([at(100), at(200)])
+    expect(picks).toEqual([{ kind: 'group', handles: ['sub/left', 'sub/right'] }])
+  })
+
+  it('fails the row by name when a leaf document cannot be read', async () => {
+    loadMock.mockRejectedValue(new Error('missing entry'))
+    useAssemblyStore.setState({
+      leaves: {
+        sub: [{ doc_id: 'doc-gone', transform: at(100), visible: true, path: 'left' }],
+      },
+      parts: { 'sub:body_0': compositePart('left', 0) },
+    })
+    const ask = { op: 'area' as const, picks: [{ handle: 'sub', partIndex: 0, kind: 'face' as const, index: 0 }] }
+    const { result } = renderHook(() =>
+      useAssemblyKernelMeasure(ask, DOC, { sub: at(500) }),
+    )
+    await afterDebounce()
+
+    expect(result.current.lines).toEqual(['cannot read doc-gone'])
+    expect(measureMock).not.toHaveBeenCalled()
+  })
+})

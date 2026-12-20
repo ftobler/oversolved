@@ -124,7 +124,7 @@ describe('assembly operation coverage', () => {
     const d = deps()
     execute('delete_part', d.registry)
     execute('delete_mate', d.registry)
-    expect(d.deleteSubject).toHaveBeenNthCalledWith(1, { kind: 'part', handle: 'handle-1' })
+    expect(d.deleteSubject).toHaveBeenNthCalledWith(1, { kind: 'part', handle: 'handle-1', from: 'tree' })
     expect(d.deleteSubject).toHaveBeenNthCalledWith(2, { kind: 'mate', id: 'mate-1' })
     expect(d.runOperation).not.toHaveBeenCalled()
   })

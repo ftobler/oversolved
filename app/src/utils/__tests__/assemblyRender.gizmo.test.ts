@@ -34,7 +34,7 @@ function bake(local: Vec3[], pose: Transform3D): Float32Array {
   return new Float32Array(local.flatMap(p => transformPoint(pose, p)))
 }
 
-function body(handle: string, index: number, local: Vec3[], pose: Transform3D, extra: Partial<PartResult> = {}): PartResult {
+function partResult(handle: string, index: number, local: Vec3[], pose: Transform3D, extra: Partial<PartResult> = {}): PartResult {
   return {
     id: `${handle}:body_${index}`,
     created_by: handle,
@@ -69,13 +69,13 @@ function expectVec(actual: Vec3 | null | undefined, expected: Vec3): void {
 
 describe('partLocalBoxCentre', () => {
   it('finds the part-frame centre of world-baked vertices', () => {
-    const parts = { 'p1:body_0': body('p1', 0, BAR, SOLVED) }
+    const parts = { 'p1:body_0': partResult('p1', 0, BAR, SOLVED) }
     const groups = getAssemblyPartGroups(parts, [instance('p1')], null, new Set())
     expectVec(partLocalBoxCentre(groups[0].items, SOLVED), [50, 10, 5])
   })
 
   it('is the part-frame box, not the world box of the turned body', () => {
-    const parts = { 'p1:body_0': body('p1', 0, ELL, SOLVED) }
+    const parts = { 'p1:body_0': partResult('p1', 0, ELL, SOLVED) }
     const groups = getAssemblyPartGroups(parts, [instance('p1')], null, new Set())
     const local = partLocalBoxCentre(groups[0].items, SOLVED)!
     expectVec(local, [50, 30, 2.5])
@@ -91,8 +91,8 @@ describe('partLocalBoxCentre', () => {
 
   it('spans every leaf of a sub-assembly and skips hidden bodies', () => {
     const parts = {
-      'sub:body_0': body('sub', 0, [[0, 0, 0], [10, 10, 10], [0, 10, 0]], SOLVED, { leaf_path: 'a' }),
-      'sub:body_1': body('sub', 1, [[90, 0, 0], [100, 10, 10], [90, 10, 0]], SOLVED, { leaf_path: 'b' }),
+      'sub:body_0': partResult('sub', 0, [[0, 0, 0], [10, 10, 10], [0, 10, 0]], SOLVED, { leaf_path: 'a' }),
+      'sub:body_1': partResult('sub', 1, [[90, 0, 0], [100, 10, 10], [90, 10, 0]], SOLVED, { leaf_path: 'b' }),
     }
     const groups = getAssemblyPartGroups(parts, [instance('sub')], null, new Set())
     expectVec(partLocalBoxCentre(groups[0].items, SOLVED), [50, 5, 5])
@@ -107,7 +107,7 @@ describe('partLocalBoxCentre', () => {
 })
 
 describe('gizmoFrame', () => {
-  const parts = { 'p1:body_0': body('p1', 0, BAR, SOLVED) }
+  const parts = { 'p1:body_0': partResult('p1', 0, BAR, SOLVED) }
   const solved = { p1: SOLVED }
 
   it('sits at the box centre at rest, and the pose is applied once', () => {
@@ -170,7 +170,7 @@ describe('gizmoFrame', () => {
 
 describe('cachedPartLocalBoxCentre', () => {
   it('reuses the centre across drag frames and recomputes on a re-bake', () => {
-    const parts = { 'p1:body_0': body('p1', 0, BAR, SOLVED) }
+    const parts = { 'p1:body_0': partResult('p1', 0, BAR, SOLVED) }
     const solved = { p1: SOLVED }
     const frame = (current: Transform3D) =>
       getAssemblyPartGroups(parts, [instance('p1')], session('p1', SOLVED, current), new Set(['p1']), {}, { solvedTransforms: solved })
@@ -183,7 +183,7 @@ describe('cachedPartLocalBoxCentre', () => {
 
     // A new solve re-bakes the meshes at a new pose: new vertices, new centre object.
     const moved = makeTransform([0, 0, 0], quatFromAxisAngle([1, 0, 0], 90 * DEG))
-    const rebaked = getAssemblyPartGroups({ 'p1:body_0': body('p1', 0, BAR, moved) }, [instance('p1')], null, new Set(['p1']))
+    const rebaked = getAssemblyPartGroups({ 'p1:body_0': partResult('p1', 0, BAR, moved) }, [instance('p1')], null, new Set(['p1']))
     const again = cachedPartLocalBoxCentre(rebaked[0].items, moved)
     expect(again).not.toBe(first)
     expectVec(again, [50, 10, 5])

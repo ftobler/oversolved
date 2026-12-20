@@ -413,7 +413,7 @@ describe('assemblyStore part manipulation', () => {
     })
 
     expect(useAssemblyStore.getState().manipulation?.current.tx).toBe(2)
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p1' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p1', from: 'tree' })
   })
 
   // T1: a held part dragged by an arrow, with a held tick landing between the

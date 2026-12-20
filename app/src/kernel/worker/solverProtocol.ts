@@ -282,14 +282,23 @@ export type MeasureOp = 'length' | 'distance' | 'clearance' | 'area' | 'volume'
  * One assembly measurement pick. A body element is named by its instance
  * handle and its body's position in the solved payload; a whole-instance pick
  * (the tree's part subject) names just the handle and `kind: 'body'`, which the
- * worker reads as every body of that instance.
+ * worker reads as every body of that instance. A composite's whole-instance
+ * pick is resolved into a group over its visible leaf handles, which the worker
+ * compounds into one shape before measuring.
  */
-export interface MeasureAssemblyPick {
+export interface MeasureAssemblyElementPick {
   handle: string
   partIndex?: number
   kind: 'face' | 'edge' | 'vertex' | 'body'
   index?: number
 }
+
+export interface MeasureAssemblyGroupPick {
+  kind: 'group'
+  handles: string[]
+}
+
+export type MeasureAssemblyPick = MeasureAssemblyElementPick | MeasureAssemblyGroupPick
 
 /** One secondary readout a kernel reply carries beside its primary value: a
  *  body volume's surface area. Same shape the analytic extras use, so the HUD

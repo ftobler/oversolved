@@ -92,6 +92,62 @@ describe('buildAssemblyBundle', () => {
     expect(bundle.bodies[1].edgeVertices).toBeUndefined()
   })
 
+  it('carries each leaf body\'s face facts into the composite, unchanged in the child frame', () => {
+    const payload = childPayload()
+    const faces = [{
+      surface_type: 'cylinderface',
+      centroid: [10, 0, 0] as [number, number, number],
+      normal: [1, 0, 0] as [number, number, number],
+      frame: { origin: [10, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number], radius: 4 },
+      area: 12,
+    }]
+    payload.bodies.left = [{ ...mesh(10), faces }]
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies[0].faces).toEqual(faces)
+    expect(bundle.bodies[1].faces).toBeUndefined()
+  })
+
+  it('sets leafBody from the child body index when a direct part has no inner identity', () => {
+    const payload = childPayload()
+    payload.bodies.left = [mesh(10), mesh(11)]
+    const bundle = buildAssemblyBundle('ch', instances, payload)
+    expect(bundle.bodies.map(entry => entry.leafPath)).toEqual(['left', 'left', 'right'])
+    expect(bundle.bodies.map(entry => entry.leafBody)).toEqual([0, 1, 0])
+  })
+
+  it('keeps the innermost leaf identity and face facts through a two-level nest', () => {
+    const payload = childPayload()
+    const faces = [{
+      surface_type: 'flatface',
+      centroid: [10, 0, 0] as [number, number, number],
+      normal: [0, 0, 1] as [number, number, number],
+    }]
+    payload.bodies.left = [{ ...mesh(10), leafPath: 'grand', leafBody: 2, faces }]
+    const inner = buildAssemblyBundle('ch', instances, payload)
+    expect(inner.bodies[0].leafPath).toBe('left/grand')
+    expect(inner.bodies[0].leafBody).toBe(2)
+    expect(inner.bodies[0].faces).toEqual(faces)
+
+    const pages = inner.bodies.map(entry => ({
+      vertices: entry.mesh.vertices,
+      indices: entry.mesh.indices,
+      faceIdsPerTriangle: entry.mesh.faceIdsPerTriangle,
+      edges: entry.edges,
+      leafPath: entry.leafPath,
+      leafBody: entry.leafBody,
+      faces: entry.faces,
+    }))
+    const outer = buildAssemblyBundle('outer', instances.slice(0, 1), {
+      transforms: { left: posed(0), right: posed(0) },
+      bodies: { left: pages },
+      localAnchors: {},
+      leaves: { left: inner.leaves },
+    })
+    expect(outer.bodies[0].leafPath).toBe('left/left/grand')
+    expect(outer.bodies[0].leafBody).toBe(2)
+    expect(outer.bodies[0].faces).toEqual(faces)
+  })
+
   it('keeps a leaf body\'s thread faces untransformed: they are already in the composite frame', () => {
     const payload = childPayload()
     const threads = [{ face: 2, center: [10, 0, 4] as [number, number, number], axis: [0, 0, -1] as [number, number, number], length: 6, pitch: 1 }]
