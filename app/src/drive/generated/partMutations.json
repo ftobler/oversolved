@@ -3325,12 +3325,6 @@
           "length_ref": {
             "$ref": "#/$defs/Given"
           },
-          "start_offset": {
-            "$ref": "#/$defs/Given"
-          },
-          "end_offset": {
-            "$ref": "#/$defs/Given"
-          },
           "angle": {
             "$ref": "#/$defs/Given"
           },
@@ -3341,6 +3335,12 @@
             "$ref": "#/$defs/Given"
           },
           "k": {
+            "$ref": "#/$defs/Given"
+          },
+          "start_offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "end_offset": {
             "$ref": "#/$defs/Given"
           }
         },

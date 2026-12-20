@@ -87,8 +87,9 @@ pub fn role_tables(rec: &Recognition<'_>, c: &Classified) -> RoleTables {
             let (_, panel, bend) = skin(c, bf).unwrap();
             (EdgeRole::OutlineB, panel, bend)
         } else {
-            // A corner edge between two side faces has no skin face; it is a
-            // thickness edge, never an unnamed outline edge.
+            // Side-to-side corner edges run along the thickness direction and
+            // belong to no panel outline; keeping them out of outline_a/b means
+            // a sheet outline selector never offers a panel-less edge.
             (EdgeRole::Thickness, None, None)
         };
         edge_roles.push(EdgeRoleRow {

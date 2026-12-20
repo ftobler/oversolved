@@ -704,14 +704,6 @@ export type SheetEdgeFlangeFeatureDef = {
  */
 edges: Array<Ref>, length: NumberOrExpr, length_ref?: SheetLengthRef,
 /**
- * Trim from the flange's stable start end; absent means 0.
- */
-start_offset?: NumberOrExpr,
-/**
- * Trim from the flange's stable end; absent means 0.
- */
-end_offset?: NumberOrExpr,
-/**
  * Deflection angle in degrees, never the included angle; absent means 90.
  */
 angle?: NumberOrExpr,
@@ -726,7 +718,17 @@ radius?: NumberOrExpr,
 /**
  * Per-bend K override, stored under the minted bend id.
  */
-k?: NumberOrExpr, };
+k?: NumberOrExpr,
+/**
+ * Length trimmed from the picked edge's start (the end the panel outline
+ * reaches first counter-clockwise seen from the A skin); absent means 0.
+ */
+start_offset?: NumberOrExpr,
+/**
+ * Length trimmed from the picked edge's end (the end the outline reaches
+ * last); absent means 0.
+ */
+end_offset?: NumberOrExpr, };
 
 export type SheetMetalEndFeatureDef = {
 /**

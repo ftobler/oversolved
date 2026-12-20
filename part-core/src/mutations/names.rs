@@ -918,6 +918,25 @@ mod tests {
     }
 
     #[test]
+    fn sheet_offset_expressions_rename_with_the_variable() {
+        let mut doc = json!({
+            "features": [
+                {
+                    "id": "fl1", "kind": "sheet_edge_flange",
+                    "sheet_edge_flange": {
+                        "edges": ["?e1"], "length": 10,
+                        "start_offset": "width / 2", "end_offset": "width",
+                    },
+                },
+            ],
+        });
+        assert!(rewrite_expression_name(&mut doc, "width", "w"));
+        let flange = &doc["features"][0]["sheet_edge_flange"];
+        assert_eq!(flange["start_offset"], json!("w / 2"));
+        assert_eq!(flange["end_offset"], json!("w"));
+    }
+
+    #[test]
     fn a_rename_rewrites_whole_identifier_tokens_only() {
         let mut doc = json!({
             "features": [

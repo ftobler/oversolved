@@ -54,14 +54,6 @@ pub struct SheetEdgeFlangeFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub length_ref: Option<SheetLengthRef>,
-    /// Trim from the flange's stable start end; absent means 0.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub start_offset: Option<NumberOrExpr>,
-    /// Trim from the flange's stable end; absent means 0.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub end_offset: Option<NumberOrExpr>,
     /// Deflection angle in degrees, never the included angle; absent means 90.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -78,6 +70,16 @@ pub struct SheetEdgeFlangeFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub k: Option<NumberOrExpr>,
+    /// Length trimmed from the picked edge's start (the end the panel outline
+    /// reaches first counter-clockwise seen from the A skin); absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub start_offset: Option<NumberOrExpr>,
+    /// Length trimmed from the picked edge's end (the end the outline reaches
+    /// last); absent means 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub end_offset: Option<NumberOrExpr>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

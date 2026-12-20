@@ -17,14 +17,13 @@ import { resolvePartRefKeys } from './shared/partResolution'
 import { makeEdgeIndexCache, resolveEdgesWithIndex } from './filletChamfer'
 import { requireTracked, sheetParams, fuseSheetDelta, applySeedPatch } from '../sheet/sheetFeature'
 import type { SeedPatch, SheetFuseContext, TrackedSheet } from '../sheet/sheetFeature'
+import { outlineStartEnd, type OutlinePanel } from '../sheet/flangeOutline'
 import {
   buildFlangePiece,
   nearestOutlineHint,
   flangeRefusal,
-  stableEdgeFrame,
   type EdgeFlangeParams,
   type FlangeEdgeSpec,
-  type StableEdgeFrame,
 } from '../sheet/edgeFlange'
 import type { SheetLengthRef } from '@/types/cad'
 import type { ProducedNames } from './partSplit'
@@ -205,12 +204,33 @@ interface OutlineCandidate {
   edgeUuid: string
   role: 'outline_a' | 'outline_b'
   panel: number
-  nA: Vec3
   rawStart: Vec3
   rawEnd: Vec3
   rawDir: Vec3
   length: number
-  frame?: StableEdgeFrame
+}
+
+interface OutlineFrame {
+  start: Vec3
+  end: Vec3
+  dir: Vec3
+  length: number
+}
+
+/** Orient one outline edge along its panel loop, the same stable start rule
+ *  the builder uses for trimming and lateral face naming. */
+function outlineFrame(panel: OutlinePanel, rawStart: Vec3, rawEnd: Vec3): OutlineFrame | null {
+  const oriented = outlineStartEnd(panel, rawStart, rawEnd)
+  if (oriented === null) return null
+  const delta = vsub(oriented.end, oriented.start)
+  const len = vlen(delta)
+  if (!(len > 1e-12)) return null
+  return {
+    start: oriented.start,
+    end: oriented.end,
+    dir: vscale(delta, 1 / len),
+    length: len,
+  }
 }
 
 function outlineCandidates(
@@ -250,7 +270,6 @@ function outlineCandidates(
       edgeUuid: row.edge,
       role: row.role,
       panel: row.panel,
-      nA: vunit(panel.normal),
       rawStart,
       rawEnd,
       rawDir: vunit(rawDelta),
@@ -258,16 +277,6 @@ function outlineCandidates(
     })
   }
   return out
-}
-
-function candidateFrame(
-  oc: OccModule,
-  scope: DisposeScope,
-  partShape: OccShape,
-  candidate: OutlineCandidate,
-): StableEdgeFrame {
-  candidate.frame ??= stableEdgeFrame(oc, scope, partShape, candidate.edge, candidate.nA)
-  return candidate.frame
 }
 
 function perpendicularDistance(p: Vec3, origin: Vec3, dir: Vec3): number {
@@ -340,6 +349,10 @@ export function solveSheetEdgeFlange(
     throw new Error('Edge flange: length reference must be outer, inner or tangent')
   }
   const direction = (params.direction === 'down' ? 'down' : 'up')
+  const startOffset = optionalNumber(params, 'start_offset') ?? 0
+  const endOffset = optionalNumber(params, 'end_offset') ?? 0
+  if (startOffset < 0) throw new Error('Edge flange: start offset must be 0 or more')
+  if (endOffset < 0) throw new Error('Edge flange: end offset must be 0 or more')
   const shared = sheetParams(sheet, { radius: params.radius, k: params.k })
   const flangeParams: EdgeFlangeParams = {
     length,
@@ -349,12 +362,10 @@ export function solveSheetEdgeFlange(
     radius: shared.radius,
     k: shared.k,
     thickness: shared.t,
+    startOffset,
+    endOffset,
   }
   const authoredK = optionalNumber(params, 'k')
-  const startOffset = optionalNumber(params, 'start_offset') ?? 0
-  const endOffset = optionalNumber(params, 'end_offset') ?? 0
-  if (startOffset < 0) throw new Error('Edge flange: start offset must not be negative')
-  if (endOffset < 0) throw new Error('Edge flange: end offset must not be negative')
 
   const tolerance = sheet.model.tolerance
   const candidates = outlineCandidates(oc, scope, part, sheet, canonical)
@@ -376,10 +387,13 @@ export function solveSheetEdgeFlange(
           'draw it on the edge (project the edge and make the line collinear); to bend along this line use Bend',
         )
       }
-      let chosen: { candidate: OutlineCandidate; frame: StableEdgeFrame; lo: number; hi: number } | null = null
+      let chosen: { candidate: OutlineCandidate; lo: number; hi: number } | null = null
       let overshoot: { candidate: OutlineCandidate; amount: number } | null = null
       for (const candidate of matches) {
-        const frame = candidateFrame(oc, scope, partShape, candidate)
+        const panel = sheet.model.panels[candidate.panel]
+        if (panel === undefined) continue
+        const frame = outlineFrame(panel, candidate.rawStart, candidate.rawEnd)
+        if (frame === null) continue
         const lo = Math.min(
           vdot(vsub(line.start, frame.start), frame.dir),
           vdot(vsub(line.end, frame.start), frame.dir),
@@ -389,7 +403,7 @@ export function solveSheetEdgeFlange(
           vdot(vsub(line.end, frame.start), frame.dir),
         )
         if (lo >= -tolerance && hi <= frame.length + tolerance) {
-          chosen = { candidate, frame, lo: Math.max(0, lo), hi: Math.min(frame.length, hi) }
+          chosen = { candidate, lo: Math.max(0, lo), hi: Math.min(frame.length, hi) }
           break
         }
         const amount = Math.max(-lo, hi - frame.length)
@@ -405,14 +419,6 @@ export function solveSheetEdgeFlange(
       }
       if (seenSketchKeys.has(sketchRef.key)) continue
       seenSketchKeys.add(sketchRef.key)
-      const rawSpan: [number, number] = [chosen.lo, chosen.hi]
-      const spanLength = rawSpan[1] - rawSpan[0]
-      if (!(spanLength - startOffset - endOffset > 0)) {
-        throw new Error(
-          `Edge flange: the offsets leave no flange on ${line.label}: ` +
-          `${mmText(spanLength)} mm line, ${mmText(startOffset)} + ${mmText(endOffset)} mm offsets`,
-        )
-      }
       planned.push({
         spec: {
           edge: chosen.candidate.edge,
@@ -420,7 +426,9 @@ export function solveSheetEdgeFlange(
           key: sketchRef.key,
           role: chosen.candidate.role,
           panel: chosen.candidate.panel,
-          span: [rawSpan[0] + startOffset, rawSpan[1] - endOffset],
+          ordinal: planned.length + 1,
+          span: [chosen.lo, chosen.hi],
+          label: line.label,
         },
         label: line.label,
       })
@@ -452,18 +460,14 @@ export function solveSheetEdgeFlange(
         )
       }
       if (role.panel === null) throw new Error('Edge flange: the picked edge names no panel')
-      if (edgeToGeom(oc, scope, edge).ed.kind !== 'line') {
+      const geom = edgeToGeom(oc, scope, edge).ed
+      if (geom.kind !== 'line') {
         throw new Error('Edge flange: only a straight outline edge can take a flange')
       }
       const panel = sheet.model.panels[role.panel]
       if (panel === undefined) throw new Error('Edge flange: the picked edge names no panel')
-      const frame = stableEdgeFrame(oc, scope, partShape, edge, vunit(panel.normal))
-      if (!(frame.length - startOffset - endOffset > 0)) {
-        throw new Error(
-          `Edge flange: the offsets leave no flange on the picked edge: ` +
-          `${mmText(frame.length)} mm edge, ${mmText(startOffset)} + ${mmText(endOffset)} mm offsets`,
-        )
-      }
+      const frame = outlineFrame(panel, [geom.start[0], geom.start[1], geom.start[2]], [geom.end[0], geom.end[1], geom.end[2]])
+      if (frame === null) throw new Error('Edge flange: the picked edge is not on its panel outline')
       seenEdges.add(uuid)
       planned.push({
         spec: {
@@ -472,7 +476,8 @@ export function solveSheetEdgeFlange(
           key: uuid,
           role: role.role,
           panel: role.panel,
-          span: [startOffset, frame.length - endOffset],
+          ordinal: planned.length + 1,
+          span: [0, frame.length],
         },
         label: 'the picked edge',
       })
@@ -486,7 +491,10 @@ export function solveSheetEdgeFlange(
       const b = planned[j]
       if (a.spec.edgeUuid !== b.spec.edgeUuid) continue
       if (a.spec.key === b.spec.key) continue
-      const overlap = Math.min(a.spec.span[1], b.spec.span[1]) - Math.max(a.spec.span[0], b.spec.span[0])
+      const aSpan = a.spec.span!
+      const bSpan = b.spec.span!
+      const overlap = Math.min(aSpan[1] - endOffset, bSpan[1] - endOffset)
+        - Math.max(aSpan[0] + startOffset, bSpan[0] + startOffset)
       if (overlap > tolerance) {
         throw new Error(`Edge flange: ${a.label} and ${b.label} overlap on the same edge`)
       }
@@ -503,10 +511,12 @@ export function solveSheetEdgeFlange(
     edgeOwner: null,
   }
   const bendK: { bend_id: string; k: number }[] = []
+  const edgeStarts: [number, number, number][] = []
   for (const pick of planned) {
     const piece = buildFlangePiece(oc, scope, partShape, sheet, featureId, pick.spec, flangeParams)
     shapes.push(...piece.shapes)
     mergeNames(names, piece.names)
+    edgeStarts.push(piece.startMarker)
     if (authoredK !== undefined) bendK.push({ bend_id: piece.bendId, k: authoredK })
   }
 
@@ -524,6 +534,7 @@ export function solveSheetEdgeFlange(
     body_ids: ids,
     seedPatch,
     label: 'Edge flange',
+    edge_starts: edgeStarts,
     // The form shows this as the deduced radius when its field is empty; with
     // an authored override it is the radius this build actually used.
     bend_radius: shared.radius,

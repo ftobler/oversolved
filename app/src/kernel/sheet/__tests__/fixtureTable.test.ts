@@ -41,6 +41,7 @@ const PLAN_ROWS = [
   'panelThickness203',
   'bentThickness203',
   'twoTabs',
+  'partialFlange',
 ]
 
 const READY = [
@@ -68,6 +69,7 @@ const READY = [
   'panelThickness203',
   'bentThickness203',
   'twoTabs',
+  'partialFlange',
 ]
 
 describe('the sheet fixture table', () => {

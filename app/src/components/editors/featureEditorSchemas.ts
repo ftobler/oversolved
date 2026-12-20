@@ -1273,9 +1273,9 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
       emptyText: '(pick outline edges)' },
     { type: 'number', key: 'length', label: 'Length', default: 10, quantity: 'length', validate: positive },
     { type: 'number', key: 'start_offset', label: 'Start offset', quantity: 'length',
-      validate: nonNegative },
+      validate: nonNegative, min: 0, placeholder: '0' },
     { type: 'number', key: 'end_offset', label: 'End offset', quantity: 'length',
-      validate: nonNegative },
+      validate: nonNegative, min: 0, placeholder: '0' },
     // The tangent option makes the angle irrelevant; above 90 the outer and
     // inner refs measure to the skin tangent instead of the virtual sharp.
     { type: 'select', key: 'length_ref', label: 'Length from', default: 'outer', presentation: 'tabs',

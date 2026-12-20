@@ -2696,14 +2696,6 @@
         "length_ref": {
           "$ref": "#/$defs/SheetLengthRef"
         },
-        "start_offset": {
-          "description": "Trim from the flange's stable start end; absent means 0.",
-          "$ref": "#/$defs/NumberOrExpr"
-        },
-        "end_offset": {
-          "description": "Trim from the flange's stable end; absent means 0.",
-          "$ref": "#/$defs/NumberOrExpr"
-        },
         "angle": {
           "description": "Deflection angle in degrees, never the included angle; absent means 90.",
           "$ref": "#/$defs/NumberOrExpr"
@@ -2718,6 +2710,14 @@
         },
         "k": {
           "description": "Per-bend K override, stored under the minted bend id.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "start_offset": {
+          "description": "Length trimmed from the picked edge's start (the end the panel outline\nreaches first counter-clockwise seen from the A skin); absent means 0.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "end_offset": {
+          "description": "Length trimmed from the picked edge's end (the end the outline reaches\nlast); absent means 0.",
           "$ref": "#/$defs/NumberOrExpr"
         }
       },

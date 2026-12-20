@@ -1114,12 +1114,12 @@ const EDGE_FLANGE_FIELDS: [&str; 9] = [
     "edges",
     "length",
     "length_ref",
-    "start_offset",
-    "end_offset",
     "angle",
     "direction",
     "radius",
     "k",
+    "start_offset",
+    "end_offset",
 ];
 const SHEET_METAL_END_FIELDS: [&str; 2] = ["start", "flat"];
 
