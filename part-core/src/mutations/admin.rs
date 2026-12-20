@@ -737,12 +737,13 @@ fn pick_field_array<'a>(feature: &'a mut Value, field: &str) -> Option<&'a mut V
             };
             normalize_ref_list(sub_mut(feature, key)?, "path")
         }
-        "targets" => {
-            if feature_kind(feature) != Some("instance_pattern") {
-                return None;
+        "targets" => match feature_kind(feature) {
+            Some("instance_pattern") => {
+                normalize_ref_list(sub_mut(feature, "instance_pattern")?, "targets")
             }
-            normalize_ref_list(sub_mut(feature, "instance_pattern")?, "targets")
-        }
+            Some("derive_part") => normalize_ref_list(sub_mut(feature, "derive_part")?, "targets"),
+            _ => None,
+        },
         "source_features" => {
             let (key, with_legacy) = match feature_kind(feature) {
                 Some("linear_pattern") => ("linear_pattern", true),

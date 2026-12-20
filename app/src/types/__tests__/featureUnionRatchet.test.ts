@@ -134,8 +134,11 @@ const RATCHETS: Ratchet[] = [
     // 360: workspace/store.ts and workspace/import.ts reuse docRefs'
     // `DocumentSpec` alias instead of each spelling their own loose record,
     // and the deleted fileIdsInSpec signature no longer spells one.
+    // 362: the derive_part leaf keeps one `Dict` alias for the raw feature
+    // record the dispatcher hands every leaf, the same allowance its sibling
+    // leaves spend; the source/build boundary reads typed shapes instead.
     token: 'Record<string, unknown>',
-    baseline: 360,
+    baseline: 362,
   },
 ]
 

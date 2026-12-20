@@ -49,6 +49,7 @@ const GUARDED = [
   'set_circular_pattern_field',
   'set_curve_pattern_field',
   'set_instance_pattern_field',
+  'set_derive_part_field',
   'set_hole_field',
   'set_transform_field',
   'set_mirror_field',
@@ -88,6 +89,7 @@ const GUARDED = [
   'remove_pattern_source',
   'remove_curve_pattern_path',
   'remove_instance_pattern_target',
+  'remove_derive_part_target',
   'remove_mirror_source',
 ]
 
@@ -122,8 +124,12 @@ describe('mutationIdempotence classification', () => {
   })
 
   it('never guards half of a verb family', () => {
+    // set_derive_source is the one effectful `set` verb: relinking is an
+    // explicit undoable edit even when it names the current source, unlike
+    // the field setters that may write what the field already holds.
     const byVerb = new Map<string, Set<boolean>>()
     const classify = (type: string, value: boolean) => {
+      if (type === 'set_derive_source') return
       const verb = type.split('_')[0]
       if (!byVerb.has(verb)) byVerb.set(verb, new Set())
       byVerb.get(verb)!.add(value)

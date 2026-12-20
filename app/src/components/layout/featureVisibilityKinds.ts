@@ -48,6 +48,7 @@ export const FEATURE_VISIBILITY_BY_KIND = {
   circular_pattern: { toggle: false, reason: PART_REASON },
   curve_pattern: { toggle: false, reason: PART_REASON },
   instance_pattern: { toggle: false, reason: PART_REASON },
+  derive_part: { toggle: false, reason: PART_REASON },
   delete_body: { toggle: false, reason: PART_REASON },
   hole: { toggle: false, reason: PART_REASON },
   transform: { toggle: false, reason: PART_REASON },

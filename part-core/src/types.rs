@@ -17,6 +17,7 @@ mod tests {
     use crate::schema::{patch_finish_schema, strip_formats, strip_nulls};
 
     use crate::assembly::*;
+    use crate::doc::features::derive::DerivePartDef;
     use crate::doc::features::hole::{HoleFeatureDef, ThreadSpec};
     use crate::doc::features::patterns::{
         CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef, PatternSourceDef,
@@ -105,6 +106,7 @@ mod tests {
             CurveSpacing,
             CurveOrientation,
             InstanceOrientation,
+            DeriveOperation,
             RevolveDirection,
             HoleStyle,
             HoleTip,
@@ -150,6 +152,7 @@ mod tests {
             CircularPatternFeatureKind,
             CurvePatternFeatureKind,
             InstancePatternFeatureKind,
+            DerivePartFeatureKind,
             DeletePartFeatureKind,
             HoleFeatureKind,
             TransformFeatureKind,
@@ -199,6 +202,7 @@ mod tests {
             CircularPatternDef,
             CurvePatternDef,
             InstancePatternDef,
+            DerivePartDef,
             SheetMetalRipDef,
             SheetMetalStartFeatureDef,
             SheetEdgeFlangeFeatureDef,
@@ -221,6 +225,7 @@ mod tests {
             CircularPatternFeature,
             CurvePatternFeature,
             InstancePatternFeature,
+            DerivePartFeature,
             DeletePartFeature,
             HoleFeature,
             TransformFeature,
@@ -479,7 +484,7 @@ mod tests {
             .pointer("/$defs/PartFeature/oneOf")
             .and_then(Value::as_array)
             .expect("the feature union is exactly-one");
-        assert_eq!(branches.len(), 29, "one branch per feature kind");
+        assert_eq!(branches.len(), 30, "one branch per feature kind");
         let kinds: Vec<&str> = branches
             .iter()
             .filter_map(|branch| {
@@ -503,6 +508,7 @@ mod tests {
             "extrude",
             "linear_pattern",
             "hole",
+            "derive_part",
             "import_step",
             "sheet_bend",
             "sheet_metal_end",

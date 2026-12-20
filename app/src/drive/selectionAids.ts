@@ -182,6 +182,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_delete_face: [pick('faces', 'list', FACE_LIST)],
   add_move_face: [pick('faces', 'list', FACE_LIST)],
   add_instance_pattern: [pick('targets', 'list', ANY_LIST)],
+  add_derive_part: [pick('targets', 'list', ANY_LIST)],
   add_wrap: [pick('target', 'single', FACE_PICK)],
   add_extrude: [pick('up_to', 'single', FACE_OR_VERTEX_PICK)],
   add_revolve: [pick('axis', 'single', EDGE_PICK)],
@@ -215,6 +216,7 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   add_delete_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_move_face_ref: [pick('faceQuery', 'single', FACE_PICK)],
   add_instance_pattern_target: [pick('targetQuery', 'single', ANY_PICK)],
+  add_derive_part_target: [pick('targetQuery', 'single', ANY_PICK)],
 
   set_wrap_field: [setter('target', 'single', FACE_PICK)],
   set_extrude_field: [setter('up_to', 'single', FACE_OR_VERTEX_PICK)],
@@ -244,6 +246,10 @@ export const SELECTION_AIDS: Readonly<Record<string, readonly SelectionAid[]>> =
   ],
   set_move_face_field: [setter('faces', 'list', FACE_LIST)],
   set_instance_pattern_field: [setter('targets', 'list', ANY_LIST)],
+  set_derive_part_field: [
+    setter('targets', 'list', ANY_LIST),
+    setter('target_body', 'single', ANY_PICK),
+  ],
   set_shell_field: [setter('faces', 'list', FACE_LIST)],
   set_fillet_field: [setter('edges', 'list', EDGE_LIST)],
   set_chamfer_field: [setter('edges', 'list', EDGE_LIST)],

@@ -266,7 +266,7 @@ describe('createMcpServer', () => {
       families: Record<string, Array<{ type: string; summary: string; fields: unknown }>>
       examples: Array<{ name: string; steps: unknown[] }>
     }
-    expect(payload.examples.map(example => example.name)).toEqual(['box', 'construction', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-end-bent', 'sheet-metal-end-flat', 'sheet-metal-start', 'sheet-edge-flange'])
+    expect(payload.examples.map(example => example.name)).toEqual(['box', 'construction', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-end-bent', 'sheet-metal-end-flat', 'sheet-metal-start', 'sheet-edge-flange', 'sheet-bend'])
     expect(payload.families.sketch.some(entry => entry.type === 'add_sketch')).toBe(true)
     expect(payload.families.features.some(entry => entry.type === 'add_fillet')).toBe(true)
 

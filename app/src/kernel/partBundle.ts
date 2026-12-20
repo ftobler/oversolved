@@ -7,6 +7,7 @@
 import type {
   EdgeData, PartResult, PartStyleEntry, PartFinish, FaceData, MateAnchorDescriptor, Mesh3D, LengthUnit, SketchData,
 } from '../types/cad'
+import type { PartSolid } from './types3d'
 import { collectThreadSites, tappedFaces, type ThreadSiteIndex } from './threadSites'
 import type { BendTableRow, FlatCurve, FlatLoop, FlatPattern } from './sheet/sheetTypes'
 import type { SheetResult } from './sheet/sheetState'
@@ -621,6 +622,12 @@ export function bundlePartFinish(
   const finish = partStyle?.[partId]?.finish
   if (finish === undefined) return undefined
   return { ...finish }
+}
+
+export function bundlePartIds(store: Record<string, PartSolid>): string[] {
+  return Object.entries(store)
+    .filter(([, part]) => part.shape !== null)
+    .map(([id]) => id)
 }
 
 /** Build a PartBundle from the raw solve output (tuples still in place from tessellation). */

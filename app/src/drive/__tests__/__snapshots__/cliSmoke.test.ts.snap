@@ -300,6 +300,13 @@ exports[`drive CLI (real OCC + Rust solver) > lists the command registry with it
       "undoable": true,
     },
     {
+      "enabled": true,
+      "id": "derive_part",
+      "label": "Derive Part",
+      "params": [],
+      "undoable": true,
+    },
+    {
       "enabled": "no active sketch",
       "id": "fillet_corners",
       "label": "Fillet corners",

@@ -1,6 +1,7 @@
 //! Part features: the base fields, the 29 payload structs and the union the
 //! document stores.
 
+pub mod derive;
 pub mod hole;
 pub mod patterns;
 pub mod sheet;
@@ -10,6 +11,7 @@ pub mod transform;
 
 use serde::{Deserialize, Serialize};
 
+pub use derive::DerivePartDef;
 pub use hole::{HoleFeatureDef, ThreadSpec};
 pub use patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
 pub use sheet::{
@@ -71,6 +73,7 @@ pub enum PartFeature {
     CircularPattern(CircularPatternFeature),
     CurvePattern(CurvePatternFeature),
     InstancePattern(InstancePatternFeature),
+    DerivePart(DerivePartFeature),
     DeleteBody(DeletePartFeature),
     Hole(HoleFeature),
     Transform(TransformFeature),
@@ -131,6 +134,7 @@ impl<'de> Deserialize<'de> for PartFeature {
             "circular_pattern" => CircularPattern(CircularPatternFeature),
             "curve_pattern" => CurvePattern(CurvePatternFeature),
             "instance_pattern" => InstancePattern(InstancePatternFeature),
+            "derive_part" => DerivePart(DerivePartFeature),
             "delete_body" => DeleteBody(DeletePartFeature),
             "hole" => Hole(HoleFeature),
             "transform" => Transform(TransformFeature),

@@ -7,6 +7,7 @@ import type { PartCommandState } from '@/session/partCommandSpecs'
 export function createHeadlessCommandState(): PartCommandState {
   return {
     activeFeatureId: null,
+    editingFeatureId: null,
     normalSelection: new Set(),
     entityKindMap: {},
     constructionEntityKeys: new Set(),

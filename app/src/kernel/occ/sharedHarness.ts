@@ -19,6 +19,7 @@ import {
 import type { BuildState } from '../types3d'
 import { initGlobalRepo } from '../query'
 import { createFeatureSolver } from '../solverRegistry'
+import type { DerivedSourceLookup } from '../derivedSourceTypes'
 import { postRegister } from '../features/postRegister'
 import { solidToMesh, solidToEdges, solidToVertices, solidToFaceEdgeQueries, hiddenSubShapeIndices } from '../occ/tessellation'
 import { extractBrepMetadata } from '../solveLocally'
@@ -47,10 +48,11 @@ export class SharedHarness {
       pickBoundary?: number | null
       rollbackPosition?: number | null
       files?: ReadonlyMap<string, Uint8Array>
+      derivedSources?: DerivedSourceLookup
     },
   ): BuildResponse {
     const scope = new DisposeScope()
-    const deps = this.makeDeps(scope, this.table, opts?.files)
+    const deps = this.makeDeps(scope, this.table, opts?.files, opts?.derivedSources)
     const solved: string[] = []
     this.lastSolved = solved
     try {
@@ -82,9 +84,16 @@ export class SharedHarness {
    * throwaway resources instead of the harness's persistent table -- mirroring
    * the production ``buildDeps`` in solveLocally.
    */
-  private makeDeps(scope: DisposeScope, table: HandleTable, files?: ReadonlyMap<string, Uint8Array>): BuildDeps {
+  private makeDeps(
+    scope: DisposeScope,
+    table: HandleTable,
+    files?: ReadonlyMap<string, Uint8Array>,
+    derivedSources?: DerivedSourceLookup,
+  ): BuildDeps {
     return {
-      trySolveFeature: createFeatureSolver(this.oc, scope, table, files),
+      trySolveFeature: createFeatureSolver(
+        this.oc, scope, table, files, derivedSources !== undefined ? { derivedSources } : {},
+      ),
       postRegister, initGlobalRepo,
       tessellateParts: (partStore) => {
         // The one-Part-one-solid gate, at the point every real-OCC build test
@@ -181,7 +190,7 @@ export class SharedHarness {
         const isoScope = new DisposeScope()
         const isoTable = new HandleTable()
         return {
-          deps: this.makeDeps(isoScope, isoTable, files),
+          deps: this.makeDeps(isoScope, isoTable, files, derivedSources),
           dispose: () => {
             isoScope.dispose()
             isoTable.disposeAll()

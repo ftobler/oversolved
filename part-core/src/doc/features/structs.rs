@@ -9,15 +9,17 @@ use crate::doc::PlaneTransform;
 use crate::kinds::SheetView;
 use crate::kinds::{
     BooleanFeatureKind, ChamferFeatureKind, CircularPatternFeatureKind, CurvePatternFeatureKind,
-    DeleteFaceFeatureKind, DeletePartFeatureKind, ExtrudeFeatureKind, FilletFeatureKind, FrameRule,
-    HelixFeatureKind, HoleFeatureKind, ImportStepFeatureKind, InstancePatternFeatureKind,
-    LinearPatternFeatureKind, MirrorFeatureKind, MoveFaceFeatureKind, OriginFeatureKind,
-    PlaneFeatureKind, RevolveFeatureKind, SheetBendFeatureKind, SheetEdgeFlangeFeatureKind,
-    SheetMetalEndFeatureKind, SheetMetalStartFeatureKind, ShellFeatureKind, SketchFeatureKind,
-    SplitFeatureKind, SweepFeatureKind, TransformFeatureKind, VariableFeatureKind, WrapFeatureKind,
+    DeleteFaceFeatureKind, DeletePartFeatureKind, DerivePartFeatureKind, ExtrudeFeatureKind,
+    FilletFeatureKind, FrameRule, HelixFeatureKind, HoleFeatureKind, ImportStepFeatureKind,
+    InstancePatternFeatureKind, LinearPatternFeatureKind, MirrorFeatureKind, MoveFaceFeatureKind,
+    OriginFeatureKind, PlaneFeatureKind, RevolveFeatureKind, SheetBendFeatureKind,
+    SheetEdgeFlangeFeatureKind, SheetMetalEndFeatureKind, SheetMetalStartFeatureKind,
+    ShellFeatureKind, SketchFeatureKind, SplitFeatureKind, SweepFeatureKind, TransformFeatureKind,
+    VariableFeatureKind, WrapFeatureKind,
 };
 use crate::shared::{NumberOrExpr, Ref};
 
+use super::derive::DerivePartDef;
 use super::hole::HoleFeatureDef;
 use super::patterns::{CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef};
 use super::sheet::{
@@ -175,6 +177,7 @@ payload_feature!(LinearPatternFeature, LinearPatternFeatureKind, linear_pattern:
 payload_feature!(CircularPatternFeature, CircularPatternFeatureKind, circular_pattern: CircularPatternDef);
 payload_feature!(CurvePatternFeature, CurvePatternFeatureKind, curve_pattern: CurvePatternDef);
 payload_feature!(InstancePatternFeature, InstancePatternFeatureKind, instance_pattern: InstancePatternDef);
+payload_feature!(DerivePartFeature, DerivePartFeatureKind, derive_part: DerivePartDef);
 payload_feature!(DeletePartFeature, DeletePartFeatureKind, delete_body: DeletePartFeatureDef);
 payload_feature!(HoleFeature, HoleFeatureKind, hole: HoleFeatureDef);
 payload_feature!(TransformFeature, TransformFeatureKind, transform: TransformFeatureDef);

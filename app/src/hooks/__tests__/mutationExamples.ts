@@ -293,6 +293,16 @@ const chamferPopulatedDoc = (): PartDoc => makeDoc({
   chamfer: { edges: ['?e1'], distance: 1, kind: 'distance', angle: 45 },
 })
 
+const deriveDoc = (): PartDoc => makeDoc({
+  id: 'dv1', kind: 'derive_part', label: 'Derive',
+  derive_part: { source: 'part-src' },
+})
+
+const deriveTargetDoc = (): PartDoc => makeDoc({
+  id: 'dv1', kind: 'derive_part', label: 'Derive',
+  derive_part: { source: 'part-src', targets: ['?v1'] },
+})
+
 const shellPopulatedDoc = (): PartDoc => makeDoc({
   id: 'sh1', kind: 'shell', label: 'Shell',
   shell: { faces: ['?f1'], thickness: 1, direction: 'inward' },
@@ -699,6 +709,26 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   remove_instance_pattern_target: {
     makeDoc: instanceTargetsDoc,
     mutation: { type: 'remove_instance_pattern_target', featureId: 'ip1', index: 0 },
+  },
+  add_derive_part: {
+    makeDoc: emptyDoc,
+    mutation: { type: 'add_derive_part', featureId: 'dv1', label: 'Derive', source: 'part-src' },
+  },
+  set_derive_part_field: {
+    makeDoc: deriveDoc,
+    mutation: { type: 'set_derive_part_field', featureId: 'dv1', field: 'operation', value: 'subtract' },
+  },
+  add_derive_part_target: {
+    makeDoc: deriveDoc,
+    mutation: { type: 'add_derive_part_target', featureId: 'dv1', targetQuery: '?v1' },
+  },
+  remove_derive_part_target: {
+    makeDoc: deriveTargetDoc,
+    mutation: { type: 'remove_derive_part_target', featureId: 'dv1', index: 0 },
+  },
+  set_derive_source: {
+    makeDoc: deriveDoc,
+    mutation: { type: 'set_derive_source', featureId: 'dv1', source: 'part-next' },
   },
   // The one-release alias: the example still runs, and its reply carries the
   // deprecation note.

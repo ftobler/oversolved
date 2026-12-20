@@ -94,6 +94,7 @@ fn check_defs(feature: &Map<String, Value>, field: &str) -> R<()> {
             "circular_pattern" => Some(check_circular_pattern),
             "curve_pattern" => Some(check_curve_pattern),
             "instance_pattern" => Some(check_instance_pattern),
+            "derive_part" => Some(check_derive_part),
             "delete_body" => Some(check_delete_part),
             "hole" => Some(check_hole),
             "transform" => Some(check_transform),
@@ -512,6 +513,23 @@ fn check_curve_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {
     })?;
     check_optional(sub, "normal_ref", field, check_ref)?;
     check_skip(sub, field, false, "a curve pattern")
+}
+
+fn check_derive_part(sub: &Map<String, Value>, field: &str) -> R<()> {
+    match sub.get("source") {
+        Some(source) => check_ref(source, &format!("{field}.source"))?,
+        None => return fail(&format!("{field}.source"), "is required"),
+    }
+    check_optional(sub, "targets", field, check_ref_list)?;
+    check_optional(sub, "orientation", field, |value, field| {
+        check_enum(value, field, &["normal", "fixed"])
+    })?;
+    check_optional(sub, "rotation", field, check_expr)?;
+    check_optional(sub, "flip", field, check_boolean)?;
+    check_optional(sub, "operation", field, |value, field| {
+        check_enum(value, field, &["new", "add", "subtract", "intersect"])
+    })?;
+    check_optional(sub, "target_body", field, check_ref)
 }
 
 fn check_instance_pattern(sub: &Map<String, Value>, field: &str) -> R<()> {

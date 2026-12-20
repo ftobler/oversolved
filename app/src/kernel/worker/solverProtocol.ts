@@ -18,6 +18,7 @@ import type { Vec3 } from '../../utils/vec3'
 import type { MateSpec, AssemblySolveStatus, MeshPayload, AnchorPose } from '../solveAssembly'
 import type { AssemblyLeaf } from '../assemblyBundle'
 import type { OccLoadProgress } from '../occ/loadProgress'
+import type { DerivedSourceRequest } from '../derivedSourceTypes'
 
 /**
  * Import file bytes by registry id. The main thread resolves ids to bytes; the
@@ -45,6 +46,9 @@ export interface SolveRequest {
   kind?: 'solve'
   spec: Record<string, unknown>
   options: SolveRequestOptions
+  // The host's derive source closure, in dependency order (C before B). Files
+  // for every source ride in the normal `files` map.
+  derivedSources?: DerivedSourceRequest[]
   files?: FileBytes
 }
 
@@ -63,6 +67,7 @@ export interface BundleRequest {
   spec: Record<string, unknown>
   doc_id: string
   content_hash: string
+  derivedSources?: DerivedSourceRequest[]
   files?: FileBytes
 }
 
@@ -86,6 +91,7 @@ export interface ExportRequest {
   kind: 'export'
   spec: Record<string, unknown>
   options: ExportRequestOptions
+  derivedSources?: DerivedSourceRequest[]
   files?: FileBytes
 }
 
@@ -150,6 +156,7 @@ export interface ProjectViewsRequest {
   frames: import('../drawing/types').ViewFrame[]
   anchors: import('../drawing/types').RequestAnchor[]
   unitScale: number
+  derivedSources?: DerivedSourceRequest[]
   files?: FileBytes
 }
 

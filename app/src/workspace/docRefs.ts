@@ -21,6 +21,7 @@ export interface RefField {
 export const REF_FIELDS: readonly RefField[] = [
   { kind: 'part_instance', path: ['instance', 'doc_id'], target: 'document' },
   { kind: 'base_view', path: ['base_view', 'source', 'doc_id'], target: 'document' },
+  { kind: 'derive_part', path: ['derive_part', 'source'], target: 'document' },
   { kind: 'import_step', path: ['file_id'], target: 'file' },
 ]
 
@@ -252,6 +253,7 @@ export interface DocGraphEntrySource {
   id: string
   kind: string
   docKind?: string
+  name?: string
   contentHash?: string
   trashed?: boolean
 }

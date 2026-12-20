@@ -1117,6 +1117,33 @@ re-seated, so those keep the split while the failing body stays whole. Ordering
 is never guessed: a flipped body id would silently move a part's name and
 colour.
 
+### derive_part
+
+A live copy of another workspace part's solids into this part, placed at the
+listed target picks or once at the origin. `source` is a workspace document id
+and is only a part (an assembly or drawing is refused); editing the source is
+seen on the next solve, and the derived copy's names follow the source's
+construction UUIDs. `targets` expands a sketch row to its non-construction
+points and takes any other pick as one point; empty means one copy at the
+origin. `operation` `new` registers each copy as its own body; `add`,
+`subtract` and `intersect` merge the copies into the named `target_body`, which
+is required for those operations.
+
+```yaml
+- id: dv1
+  kind: derive_part
+  label: Bracket
+  derive_part:
+    source: a1b2c3d4
+    targets:
+      - "@sk1"
+    orientation: normal            # normal | fixed
+    rotation: 90                   # degrees about the target normal (expression-capable)
+    flip: false
+    operation: subtract            # new | add | subtract | intersect
+    target_body: "@body_ex1"
+```
+
 ### delete_body / import_step
 
 ```yaml
@@ -1245,6 +1272,30 @@ the sheet first". A non-empty `rips.targets` is refused until the rips phase
 cuts it. Delete the body (or cut all of it away) to end tracking with it. The
 `measure` reply lists a tracked body under `sheets`, and `select`'s `sheet`
 predicate names its panels, bends and outline edges by role.
+
+### sheet_bend
+
+A bend along a straight sketch line lying in a tracked panel's A or B skin
+plane. The line is clipped to the panel outline and must cross it completely;
+the panel stays otherwise intact. Angle is the deflection between the panel
+normals (absent means 90), `direction` is relative to the A skin (`up` makes A
+the bend's inner surface), `radius` defaults to Convert's default bend radius,
+`fixed_side` picks the side of the line that stays put (seen from the A skin),
+and `line_position` places the bend zone at the line's start, straddling it, or
+ending at it from the fixed side. Every bend uses Convert's K-factor.
+
+```yaml
+- id: sb1
+  kind: sheet_bend
+  label: Bend
+  sheet_bend:
+    line: "@skline/line1"
+    angle: 90
+    direction: up
+    radius: 1.5
+    fixed_side: left
+    line_position: middle
+```
 
 ### sheet_metal_end
 

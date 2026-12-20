@@ -277,6 +277,15 @@ export function arrayInstancePath(parentUuid: string, featureId: string, key: st
   return `${parentUuid}|array|${featureId}|${key}`
 }
 
+/**
+ * A copied face of a derived part: the source face's live UUID, the derive
+ * feature and the copy location key. The key is an entity id or a pick hash, so
+ * deleting one location never renames the others.
+ */
+export function derivedFacePath(featureId: string, copyKey: string, sourceFaceUuid: string): string {
+  return `${featureId}|derive|${copyKey}|${sourceFaceUuid}`
+}
+
 // ─── minting ───
 
 /** Mint a face UUID from a symbolic construction path string. */

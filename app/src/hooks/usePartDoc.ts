@@ -39,7 +39,7 @@ type StackEntry = { doc: PartDoc; mutation: Mutation }
 // re-solve is the one solve for that press.
 const sessionExecuteOptions = () => (editExitOwnsSolve() ? { suppressSolve: true } : undefined)
 
-export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFirstSolve, workspace, journal, onRefusal }: { solveOnLoad?: boolean; onFirstSolve?: () => void; workspace?: string; journal?: SessionJournalSink; onRefusal?: (message: string) => void } = {}) {
+export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFirstSolve, workspace, journal, onRefusal, precheckMutation }: { solveOnLoad?: boolean; onFirstSolve?: () => void; workspace?: string; journal?: SessionJournalSink; onRefusal?: (message: string) => void; precheckMutation?: (mutation: Mutation, doc: PartDoc | null) => string | null } = {}) {
   const reSolveRef = useRef<ReSolveFn | null>(null)
   // Set by the page: the transient editor state that does not live in the
   // session (forced visibility, sketch-editor selection/pick, popovers, panel
@@ -222,6 +222,11 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     setSolveError(null)
     // No document yet: a silent no-op, exactly as the old funnel's null guard.
     if (!session.getDoc()) return null
+    const precheck = precheckMutation?.(m, session.getDoc())
+    if (precheck !== null && precheck !== undefined) {
+      onRefusal?.(precheck)
+      return { ok: false, code: 'refused', message: precheck }
+    }
     let result: Result
     try {
       result = session.execute(m, sessionExecuteOptions())
@@ -240,11 +245,18 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
     }
     mirrorDirty()
     return result
-  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal, releaseStaleWorldHold])
+  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal, precheckMutation, releaseStaleWorldHold])
 
   const commitMutationGroup = useCallback((ms: Mutation[]) => {
     setSolveError(null)
     if (!session.getDoc() || ms.length === 0) return
+    for (const m of ms) {
+      const precheck = precheckMutation?.(m, session.getDoc())
+      if (precheck !== null && precheck !== undefined) {
+        onRefusal?.(precheck)
+        return
+      }
+    }
     let result: Result
     try {
       result = session.executeGroup(ms, sessionExecuteOptions())
@@ -261,7 +273,7 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
       releaseStaleWorldHold?.()
     }
     mirrorDirty()
-  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal, releaseStaleWorldHold])
+  }, [session, setSolveError, reportFailure, mirrorDirty, onRefusal, precheckMutation, releaseStaleWorldHold])
 
   const findTransaction = useCallback((kind: 'preview' | 'edit' | 'placement'): string | null =>
     session.transactions().find(txn => txn.kind === kind)?.id ?? null, [session])

@@ -34,6 +34,7 @@ const PROGRAMMATIC_ONLY = new Set([
   'add_circular_pattern',  // toolbar-only (no keyboard shortcut)
   'add_curve_pattern',  // toolbar-only (no keyboard shortcut)
   'add_instance_pattern',
+  'derive_part',
   'add_sheet_metal_start',  // toolbar-only (no keyboard shortcut)
   'add_sheet_edge_flange',  // toolbar-only (no keyboard shortcut)
   'add_sheet_bend',  // toolbar-only (no keyboard shortcut)

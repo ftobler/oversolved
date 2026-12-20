@@ -35,6 +35,7 @@ export const FEATURE_DEF_SUBKEY = {
   circular_pattern: 'circular_pattern',
   curve_pattern: 'curve_pattern',
   instance_pattern: 'instance_pattern',
+  derive_part: 'derive_part',
   delete_body: 'delete_body',
   hole: 'hole',
   transform: 'transform',

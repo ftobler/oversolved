@@ -274,8 +274,9 @@ fn every_feature_kind_reads_its_own_shape() {
         json!({ "id": "f", "kind": "sheet_metal_start", "sheet_metal_start": { "fixed_face": "@f" } }),
         json!({ "id": "f", "kind": "sheet_edge_flange", "sheet_edge_flange": { "edges": ["@e"], "length": 5 } }),
         json!({ "id": "f", "kind": "sheet_metal_end", "sheet_metal_end": { "start": "@s", "result": "bent" } }),
+        json!({ "id": "f", "kind": "derive_part", "derive_part": { "source": "@src" } }),
     ];
-    assert_eq!(features.len(), 28, "one row per feature kind");
+    assert_eq!(features.len(), 29, "one row per feature kind");
     for feature in features {
         let doc = part(json!({ "version": 10, "kind": "part", "features": [feature.clone()] }));
         let value = serde_json::to_value(&doc).expect("the document serialises");

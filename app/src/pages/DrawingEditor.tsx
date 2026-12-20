@@ -123,6 +123,7 @@ function workerProjector(job: ProjectionJob): ReturnType<ProjectionProjector> {
     job.unitScale,
     job.files,
     job.source,
+    job.derivedSources,
   ).then(reply => reply === null ? null : {
     projections: reply.projections,
     resolutions: reply.resolutions,

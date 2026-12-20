@@ -16,6 +16,7 @@
 //! no-op here (`Ok(())` with whatever the applier had already written), and
 //! only the source-chip refusals are user-facing errors.
 
+mod derive;
 mod patterns;
 
 use serde_json::{Map, Value};
@@ -366,6 +367,11 @@ pub(crate) fn apply(doc: &mut Value, payload: &Bag) -> Result<(), Refusal> {
             "sheet_metal_end",
             Some(&SHEET_METAL_END_FIELDS),
         ),
+        "add_derive_part"
+        | "set_derive_part_field"
+        | "add_derive_part_target"
+        | "remove_derive_part_target"
+        | "set_derive_source" => return derive::apply(doc, kind, payload),
         _ => return patterns::apply(doc, kind, payload),
     }
     Ok(())

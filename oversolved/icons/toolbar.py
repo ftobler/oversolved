@@ -4,7 +4,7 @@ import cairo
 
 from icon_cairo import icon, px, stroke
 
-from .helpers import _arrowhead, _chevron, _draw_rect_outline, _pencil, _question_mark, draw_dotted_line
+from .helpers import _arrowhead, _chevron, _draw_rect_outline, _part_cube, _pencil, _question_mark, draw_dotted_line
 
 
 # Toolbar icons
@@ -413,3 +413,18 @@ def toolbar_spline(ctx):
     for x, y in ((0.125, 0.791667), (0.875, 0.208333)):
         ctx.arc(x, y, px(1.8), 0, 2 * math.pi)
         ctx.fill()
+
+
+@icon("app/src/assets/icons/feature-derive-part.svg")
+def derive_part(ctx):
+    """Derive Part: a source part copied into a second placement, the copy shown
+    lighter and an arrow carrying the shape across."""
+    # The source part sits left and slightly above; the derived copy sits right
+    # and lower. Both use the part cube so a derive row reads as a part feature.
+    _part_cube(ctx, cx=0.3, cy=0.36, radius=0.19, outline=1.8, inner=1.2)
+    _part_cube(ctx, cx=0.72, cy=0.64, radius=0.2, outline=1.8, inner=1.2)
+    # The transfer arrow between them, clear of both cubes.
+    ctx.move_to(0.4, 0.56)
+    ctx.line_to(0.62, 0.52)
+    stroke(ctx, 1.5)
+    _chevron(ctx, 0.65, 0.515, -8, 0.14)

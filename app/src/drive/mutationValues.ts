@@ -2246,6 +2246,38 @@ function setInstancePatternField(raw: RawStep, ctx: ValueContext): ValueViolatio
   return null
 }
 
+function addDerivePart(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const source = raw.source
+  if (typeof source !== 'string' || source.trim().length === 0) {
+    return invalid(`add_derive_part source must be a non-empty part document id, got ${json(source)}`)
+  }
+  const generic = inlineFeatureFieldsProblem(raw, ctx, 'derive_part', 'set_derive_part_field', ['targets'])
+  if (generic !== null) return generic
+  const operation = raw.operation ?? 'new'
+  const targetPart = raw.target_body
+  if (operation !== 'new' && (typeof targetPart !== 'string' || targetPart.trim().length === 0)) {
+    return invalid(
+      `add_derive_part operation ${json(operation)} needs target_body naming the host part it merges into`,
+    )
+  }
+  return instanceTargetsProblem(raw.targets)
+}
+
+function setDerivePartField(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const generic = fieldValue(raw, ctx)
+  if (generic !== null) return generic
+  if (raw.field === 'targets') return instanceTargetsProblem(raw.value)
+  return null
+}
+
+function setDeriveSource(raw: RawStep): ValueViolation | null {
+  const source = raw.source
+  if (typeof source !== 'string' || source.trim().length === 0) {
+    return invalid(`set_derive_source source must be a non-empty part document id, got ${json(source)}`)
+  }
+  return null
+}
+
 /** The retired alias keeps its old value rule for one release: the body is
  *  translated through the loader's split, so an old caller keeps the verdict it
  *  always got. */
@@ -3322,6 +3354,11 @@ export const MUTATION_VALUE_RULES = {
   set_instance_pattern_field: setInstancePatternField,
   add_instance_pattern_target: queryField('targetQuery'),
   remove_instance_pattern_target: indexField('index'),
+  add_derive_part: addDerivePart,
+  set_derive_part_field: setDerivePartField,
+  add_derive_part_target: queryField('targetQuery'),
+  remove_derive_part_target: indexField('index'),
+  set_derive_source: setDeriveSource,
   add_pattern_source: queryField('sourceFeature'),
   remove_pattern_source: indexField('index'),
   add_delete_body: addDeletePart,

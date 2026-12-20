@@ -36,7 +36,7 @@ import { createMcpServer, type McpCadOps, type McpExportRequest, type McpRunRequ
 import { DocHandleStore, assemblyHandleOf } from '@/drive/docHandleStore'
 import { shapeAssemblyState, shapeAssemblyExport, shapeAssemblyMeasures, DEFAULT_ASSEMBLY_DETAIL } from '@/drive/assemblyDetail'
 import { drawingRunReply, drawingMeasureReply, drawingExportReply, DEFAULT_DRAWING_DETAIL } from '@/drive/drawingDetail'
-import { assemblyRunReply, FINAL_SOLVE_STEP_ID, replyUnits, requirePartDoc, resolveAssemblyDoc, resolveDoc, resolveSources, runReply, selectReply, type ResolvedDoc, type RunReplySource } from '@/drive/mcpDocRef'
+import { assemblyRunReply, FINAL_SOLVE_STEP_ID, replyUnits, requirePartDoc, resolveAssemblyDoc, resolveDoc, resolvePartSources, resolveSources, runReply, selectReply, type ResolvedDoc, type RunReplySource } from '@/drive/mcpDocRef'
 import { PART_DOC_SCHEMA_JSON } from '@/persistence/partDocSchema'
 import { ASSEMBLY_DOC_SCHEMA_JSON } from '@/persistence/assemblyDocSchema'
 import { createHeadlessAssembly, emptyDriveAssemblyDoc, type AssemblyScriptStep } from '@/drive/headlessAssembly'
@@ -356,14 +356,24 @@ const ops: McpCadOps = {
     // start from nothing, and the kind chooses which seeded document.
     let resolved: ResolvedDoc
     if (req.doc === undefined && req.docHash === undefined) {
-      // A fresh part run has no use for a binding; dropping it silently would
-      // turn a forgotten `kind` into a plausible empty success.
+      // A fresh part run still validates its derive source binding, because a
+      // first script may add a derive that names one of the bound documents.
       if (req.kind !== 'assembly' && req.parts !== undefined) {
         return { ok: false, error: 'field "parts" applies only to an assembly document' }
       }
-      resolved = req.kind === 'assembly'
-        ? resolveAssemblyDoc(emptyDriveAssemblyDoc(), req.parts, documents)
-        : { ok: true, kind: 'part', doc: emptyPartDoc(), docHash: docHashOf(emptyPartDoc()) }
+      if (req.kind === 'assembly') {
+        resolved = resolveAssemblyDoc(emptyDriveAssemblyDoc(), req.parts, documents)
+      } else {
+        const binding = resolvePartSources(req.sources, documents)
+        if (!binding.ok) return { ok: false, error: binding.error }
+        resolved = {
+          ok: true,
+          kind: 'part',
+          doc: emptyPartDoc(),
+          sources: binding.sources,
+          docHash: docHashOf(emptyPartDoc()),
+        }
+      }
     } else {
       resolved = resolveDoc(req, documents)
     }
@@ -394,7 +404,6 @@ const ops: McpCadOps = {
     }
 
     if (resolved.kind === 'part') {
-      if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
       if (out !== undefined && assemblyOutIsZip(out)) {
         return { ok: false, error: 'a workspace zip needs an assembly document; run the assembly instead' }
       }
@@ -408,6 +417,7 @@ const ops: McpCadOps = {
         steps: req.steps as ScriptStep[],
         docId: req.docId ?? 'mcp',
         files,
+        sources: resolved.sources,
         ...(req.featureDeltas !== undefined && { featureDeltas: req.featureDeltas }),
         ...(req.frames !== undefined && { frames: req.frames }),
       }
@@ -431,7 +441,9 @@ const ops: McpCadOps = {
       }
     }
 
-    if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
+    if (req.sources !== undefined) {
+      return { ok: false, error: 'field "sources" applies only to a part or drawing document' }
+    }
     if (req.featureDeltas !== undefined) {
       return { ok: false, error: 'featureDeltas applies only to part documents' }
     }
@@ -504,7 +516,9 @@ const ops: McpCadOps = {
       if (req.flat !== undefined) return { ok: false, error: 'flat applies to part and assembly bodies only' }
       return drawingMeasure(resolved)
     }
-    if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
+    if (resolved.kind === 'assembly' && req.sources !== undefined) {
+      return { ok: false, error: 'field "sources" applies only to a part or drawing document' }
+    }
     if (req.between !== undefined) {
       if (req.detail !== undefined) {
         return { ok: false, error: 'detail applies only to an assembly measure without between' }
@@ -542,6 +556,7 @@ const ops: McpCadOps = {
             doc: resolved.doc,
             docId: req.docId ?? 'mcp',
             files,
+            ...(resolved.kind === 'part' && { sources: resolved.sources }),
             between: req.between,
           })
         } catch (e) {
@@ -573,6 +588,7 @@ const ops: McpCadOps = {
         doc: resolved.doc,
         docId: req.docId ?? 'mcp',
         files,
+        sources: resolved.sources,
         ...(req.flat !== undefined && { flat: req.flat }),
       })
       if (!answer.ok) return answer
@@ -674,6 +690,9 @@ const ops: McpCadOps = {
         return { ok: false, error: e instanceof Error ? e.message : String(e) }
       }
     }
+    if (resolved.kind === 'assembly' && req.sources !== undefined) {
+      return { ok: false, error: 'field "sources" applies only to a part or drawing document' }
+    }
     const files = readProjectFiles(req.files)
     if (resolved.kind === 'part') {
       const answer = await callKernel<HeadlessCompareResult>('compare', {
@@ -681,6 +700,7 @@ const ops: McpCadOps = {
         reference,
         docId: req.docId ?? 'mcp',
         files,
+        sources: resolved.sources,
       })
       if (!answer.ok) return answer
       const result = answer.value
@@ -741,7 +761,9 @@ const ops: McpCadOps = {
       if (req.detail !== undefined) return { ok: false, error: 'detail applies only to assembly exports' }
       return drawingExport(req, resolved, out)
     }
-    if (req.sources !== undefined) return { ok: false, error: 'field "sources" applies only to a drawing document' }
+    if (resolved.kind === 'assembly' && req.sources !== undefined) {
+      return { ok: false, error: 'field "sources" applies only to a part or drawing document' }
+    }
     if (req.format === 'svg' || req.format === 'pdf' || req.format === 'dxf') {
       return { ok: false, error: 'formats "svg", "pdf" and "dxf" are drawing formats; export a drawing document' }
     }
@@ -763,6 +785,7 @@ const ops: McpCadOps = {
           includeBendTable: true,
           docId: req.docId ?? 'mcp',
           files,
+          sources: resolved.sources,
         })
         if (!answer.ok) return answer
         exported = answer.value
@@ -783,6 +806,7 @@ const ops: McpCadOps = {
           partName: req.body ?? 'part',
           docId: req.docId ?? 'mcp',
           files,
+          sources: resolved.sources,
         })
         if (!answer.ok) return answer
         exported = answer.value
@@ -801,6 +825,7 @@ const ops: McpCadOps = {
           bodyId: req.body ?? null,
           docId: req.docId ?? 'mcp',
           files,
+          sources: resolved.sources,
         })
         if (!answer.ok) return answer
         exported = answer.value
@@ -900,14 +925,19 @@ const ops: McpCadOps = {
         ...(answer.value.error !== undefined && { error: answer.value.error }),
       }
     }
+    if (resolved.kind === 'assembly' && req.sources !== undefined) {
+      return { ok: false, error: 'field "sources" applies only to a part or drawing document' }
+    }
     const part = requirePartDoc(resolved, 'select')
     if (!part.ok) return { ok: false, error: part.error }
+    const partSources = resolved.kind === 'part' ? resolved.sources : {}
     try {
       const result = await kernel.call('select', {
         doc: part.doc,
         selector: req.selector,
         docId: req.docId ?? 'mcp',
         files: readProjectFiles(req.files),
+        sources: partSources,
       }) as SelectResult | null
       if (!result) {
         return { ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' }

@@ -157,12 +157,15 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // to reach it; the first set_rollback seed stays 12. The named-dimension
 // mutations re-rolled it again: seed 2 stops at 48, and seed 4 is now the first
 // to reach 50 with no drop; the first set_rollback seed stays 12.
-const CAP_SEED = 4
+// The derive_part mutations re-rolled it once more: seed 4 stops at 49, and
+// seed 50 is now the first to reach 50 with no drop; the first set_rollback
+// seed moved from 12 to 22.
+const CAP_SEED = 50
 const CAP_STEPS = 100
 
 const REGRESSION_SEEDS: readonly { seed: number; steps: number; note: string }[] = [
   {
-    seed: 12,
+    seed: 22,
     steps: 16,
     note: 'first sequence reaching set_rollback; the minimiser reduces it to that step',
   },

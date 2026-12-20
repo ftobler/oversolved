@@ -36,6 +36,7 @@ describe('body-naming pick fields', () => {
       'curve_pattern.source_body',
       'curve_pattern.target_body',
       'curve_pattern.target_body',
+      'derive_part.target_body',
       'extrude.merge_target',
       'instance_pattern.source_body',
       'instance_pattern.target_body',

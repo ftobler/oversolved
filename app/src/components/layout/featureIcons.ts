@@ -16,6 +16,7 @@ import featureCircularPatternIcon from '@/assets/icons/feature-circular-pattern.
 import featureCurvePatternIcon from '@/assets/icons/feature-curve-pattern.svg'
 import featureInstancePatternIcon from '@/assets/icons/feature-instance-pattern.svg'
 import featureDeleteBodyIcon from '@/assets/icons/feature-delete-body.svg'
+import featureDerivePartIcon from '@/assets/icons/feature-derive-part.svg'
 import featureHoleIcon from '@/assets/icons/feature-hole.svg'
 import featureTransformIcon from '@/assets/icons/feature-transform.svg'
 import featureMirrorIcon from '@/assets/icons/feature-mirror.svg'
@@ -50,6 +51,7 @@ export function getFeatureIcon(kind: string | undefined): string {
     case 'curve_pattern':   return featureCurvePatternIcon
     case 'instance_pattern': return featureInstancePatternIcon
     case 'delete_body':     return featureDeleteBodyIcon
+    case 'derive_part':     return featureDerivePartIcon
     case 'hole':            return featureHoleIcon
     case 'transform':       return featureTransformIcon
     case 'mirror':          return featureMirrorIcon

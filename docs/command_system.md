@@ -102,7 +102,7 @@ they test without a viewport.
 
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
-`PART_COMMAND_SPECS` (the sketch/part editor, 70 specs),
+`PART_COMMAND_SPECS` (the sketch/part editor, 71 specs),
 `ASSEMBLY_COMMAND_SPECS` (the assembly editor, 31 specs) and
 `DRAWING_COMMAND_SPECS` (the drawing editor) are the single source of truth for
 which commands each editor registers. All are static data: every body reads its
@@ -291,6 +291,7 @@ both register). Regenerate with `npm run docs:commands`;
 | `add_part` | Add part | - | yes | assembly |
 | `add_projected_view` | Add projected view | - | yes | drawing |
 | `add_sheet` | Add Sheet | - | yes | drawing |
+| `add_sheet_bend` | Bend | - | yes | sketch/part |
 | `add_sheet_edge_flange` | Edge flange | - | yes | sketch/part |
 | `add_sheet_metal_end` | End sheet metal | - | yes | sketch/part |
 | `add_sheet_metal_start` | Convert to sheet metal | - | yes | sketch/part |
@@ -326,6 +327,7 @@ both register). Regenerate with `npm run docs:commands`;
 | `delete_mate` | Delete mate | - | yes | assembly |
 | `delete_part` | Delete part | - | yes | assembly |
 | `delete_selected` | Delete selection | `delete` | yes | any |
+| `derive_part` | Derive Part | - | yes | sketch/part |
 | `duplicate_part` | Duplicate part | - | yes | assembly |
 | `export_assembly` | Export assembly | - | no | assembly |
 | `export_svg` | Export drawing | - | no | drawing |

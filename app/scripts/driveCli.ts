@@ -109,18 +109,18 @@ function parseArgs(argv: string[]): Args {
 }
 
 const USAGE = `usage: drive <run|commands|measure|compare|export|replay> [args] [--flags]
-  run <script.(json|yaml)> [--doc <file>] [--out <doc.(yaml|json)>] [--repro <file>] [--file <id>=<path>] [--doc-id <id>] [--frames all] [--kind part|drawing]
+  run <script.(json|yaml)> [--doc <file>] [--out <doc.(yaml|json)>] [--repro <file>] [--file <id>=<path>] [--source <doc_id>=<path>] [--doc-id <id>] [--frames all] [--kind part|drawing]
   commands [--kind part|drawing]
   measure <doc.(yaml|json)> [--file <id>=<path>] [--doc-id <id>] [--kind part|drawing] [--source <doc_id>=<path>]
-  compare <doc.(yaml|json)> <reference.json> [--file <id>=<path>] [--doc-id <id>]
-  export <doc.(yaml|json)> --format step|stl [--out <file>] [--body <id>] [--file <id>=<path>]
+  compare <doc.(yaml|json)> <reference.json> [--file <id>=<path>] [--source <doc_id>=<path>] [--doc-id <id>]
+  export <doc.(yaml|json)> --format step|stl [--out <file>] [--body <id>] [--file <id>=<path>] [--source <doc_id>=<path>]
   export <drawing.yaml> --kind drawing [--format svg|pdf|dxf] [--out <file>] [--sheet <id>] [--source <doc_id>=<path>]
-  replay <repro.json>
+  replay <repro.json> [--source <doc_id>=<path>]
 --out for run writes JSON for a .json path and YAML otherwise, inside tmp/ or bugreports/.
 All --out and --repro paths must resolve inside tmp/ or bugreports/ and are
 checked before the script runs; a missing parent is created.
 --file and --source paths resolve against the repo root and must stay inside tmp/, bugreports/ or scratch/.
---source binds a drawing view's source.doc_id to a part document file (repeatable).`
+--source binds a drawing view's source.doc_id or a part derive's source doc_id to a part document file (repeatable).`
 
 // ─── file helpers ───
 
@@ -160,7 +160,7 @@ function readKind(args: Args): 'part' | 'assembly' | 'drawing' {
   return kind
 }
 
-// The drawing source binding: repeated --source <doc_id>=<part doc file>.
+// The drawing and derive source binding: repeated --source <doc_id>=<part doc file>.
 function readSources(args: Args): ReadonlyMap<string, PartDoc> {
   const entries = args.repeated.source ?? []
   const sources = new Map<string, PartDoc>()
@@ -271,6 +271,7 @@ async function runCommand(args: Args): Promise<number> {
     steps,
     docId: args.flags['doc-id'] ?? 'cli',
     files: readFiles(args),
+    sources: readSources(args),
     journal,
     ...(frames !== undefined && { frames }),
   })
@@ -351,6 +352,7 @@ async function measureCommand(args: Args): Promise<number> {
   const measure = await measureHeadless(doc, {
     docId: args.flags['doc-id'] ?? 'cli',
     files: readFiles(args),
+    sources: readSources(args),
   })
   if (!measure) {
     printJson({ ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' })
@@ -380,6 +382,7 @@ async function compareCommand(args: Args): Promise<number> {
   const result = await compareHeadless(doc, reference, {
     docId: args.flags['doc-id'] ?? 'cli',
     files: readFiles(args),
+    sources: readSources(args),
   })
   printJson({ ...result, ...replyUnits(doc) })
   if (!result.ok) return 1
@@ -446,6 +449,7 @@ async function exportCommand(args: Args): Promise<number> {
     bodyId: args.flags.body ?? null,
     docId: args.flags['doc-id'] ?? 'cli',
     files: readFiles(args),
+    sources: readSources(args),
   })
   if (!exported) {
     printJson({ ok: false, error: 'local solver unavailable (OCC.js or the Rust solver is not provisioned)' })
@@ -522,7 +526,7 @@ async function replayCommand(args: Args): Promise<number> {
   // repro carrying a shape the app would refuse fails here by field.
   const baseline = loadPartDoc(repro.doc, { name: file })
   if (!baseline.ok) throw new Error(docLoadErrorMessage(baseline.error))
-  const part = createHeadlessPart({ doc: baseline.doc, docId: 'replay' })
+  const part = createHeadlessPart({ doc: baseline.doc, docId: 'replay', sources: readSources(args) })
   const outcome = await replayJournal(repro, part.session, () => part.idle())
   printJson(outcome)
   return outcome.ok ? 0 : 1

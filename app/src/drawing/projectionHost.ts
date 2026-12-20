@@ -12,6 +12,8 @@
 import { sha256Hex } from '@/kernel/sha256'
 import { docLoadErrorMessage, loadAssemblyDocText, loadPartDocText } from '@/persistence/docSchema'
 import { closureKey, refsInSpec, workspaceDocGraph, type DocGraph } from '@/workspace/docRefs'
+import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources'
+import type { DerivedSourceRequest } from '@/kernel/derivedSourceTypes'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
 import { PROJECTION_BUILD_FINGERPRINT } from '@/kernel/drawing/fingerprint'
 import {
@@ -80,6 +82,7 @@ export interface ProjectionJob {
   // Set for an assembly source; `spec` is then empty.
   source?: AssemblyProjectionSource
   files?: Record<string, Uint8Array>
+  derivedSources?: DerivedSourceRequest[]
   frames: ViewFrame[]
   anchors: RequestAnchor[]
   unitScale: number
@@ -157,6 +160,7 @@ interface SourceBuild {
   spec: Dict
   source?: AssemblyProjectionSource
   files?: Record<string, Uint8Array>
+  derivedSources?: DerivedSourceRequest[]
   unitScale: number
   // An assembly source's labels and yellow note, when one was produced.
   labels?: ReadonlyMap<string, string>
@@ -224,12 +228,19 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   async function partBuild(
     entry: EntryMeta,
     entries: readonly EntryMeta[],
-  ): Promise<{ spec: PartDoc & { id: string }; files?: Record<string, Uint8Array> }> {
+  ): Promise<{
+    spec: PartDoc & { id: string }
+    files?: Record<string, Uint8Array>
+    derivedSources?: DerivedSourceRequest[]
+  }> {
     const record = await workspace!.readEntry(entry.id)
     const loaded = loadPartDocText(record.text ?? '', { name: record.name })
     if (!loaded.ok) throw new Error(docLoadErrorMessage(loaded.error))
     const spec = { ...loaded.doc, id: entry.id }
-    const fileIds = refsInSpec(spec).files
+    const closure = deriveEdgesOf(spec).length > 0
+      ? await workspaceDeriveClosure(spec, entry.id, entry.name, entries, id => workspace!.readEntry(id))
+      : null
+    const fileIds = [...new Set([...refsInSpec(spec).files, ...(closure?.fileIds ?? [])])]
     const files: Record<string, Uint8Array> = {}
     for (const id of fileIds) {
       const fileEntry = entries.find(row => row.id === id)
@@ -241,7 +252,11 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       if (!bytes) throw new Error(`the source '${entry.name}' is missing its file '${fileEntry.name}'`)
       files[id] = bytes
     }
-    return { spec, files: fileIds.length > 0 ? files : undefined }
+    return {
+      spec,
+      files: fileIds.length > 0 ? files : undefined,
+      ...(closure !== null && closure.sources.length > 0 && { derivedSources: closure.sources }),
+    }
   }
 
   /** The relay the anchor Worker needs while a drawing solves an assembly. The
@@ -258,7 +273,13 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         return loaded.doc
       },
       buildBundle: async (docId, contentHash, spec) => {
-        const ids = refsInSpec(spec).files
+        const closure = deriveEdgesOf(spec).length > 0
+          ? await workspaceDeriveClosure(
+            spec, docId, entries.find(row => row.id === docId)?.name ?? docId, entries,
+            id => workspace!.readEntry(id),
+          )
+          : null
+        const ids = [...new Set([...refsInSpec(spec).files, ...(closure?.fileIds ?? [])])]
         let files: Record<string, Uint8Array> | undefined
         if (ids.length > 0) {
           files = {}
@@ -267,7 +288,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             if (bytes) files[id] = bytes
           }
         }
-        return buildBundleViaWorker({ ...spec, id: docId }, docId, contentHash, files)
+        return closure !== null && closure.sources.length > 0
+          ? buildBundleViaWorker({ ...spec, id: docId }, docId, contentHash, files, closure.sources)
+          : buildBundleViaWorker({ ...spec, id: docId }, docId, contentHash, files)
       },
     })
     try {
@@ -393,6 +416,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       generation: sha256Hex([closure, fingerprint].join('|')),
       spec: built.spec,
       files: built.files,
+      ...(built.derivedSources !== undefined && { derivedSources: built.derivedSources }),
       unitScale: partToAssemblyScale(built.spec),
     }
   }
@@ -542,6 +566,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
             spec: build.spec,
             ...(build.source !== undefined && { source: build.source }),
             files: build.files,
+            ...(build.derivedSources !== undefined && { derivedSources: build.derivedSources }),
             frames: misses.map(miss => ({
               ...miss.request.frame,
               ...(miss.request.options.algo === 'poly' ? { algo: 'poly' as const } : {}),
@@ -616,6 +641,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               spec: build.spec,
               ...(build.source !== undefined && { source: build.source }),
               files: build.files,
+              ...(build.derivedSources !== undefined && { derivedSources: build.derivedSources }),
               frames: [],
               anchors: awaiting,
               unitScale: build.unitScale,

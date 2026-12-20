@@ -396,9 +396,13 @@ export function solveViaWorker(
   spec: Record<string, unknown>,
   options: SolveRequestOptions = {},
   files?: FileBytes,
+  derivedSources?: import('../derivedSourceTypes').DerivedSourceRequest[],
 ): Promise<BuildResponse | null> {
   return sendRequest(
-    (id) => ({ id, kind: 'solve', spec, options, files: fileDelta(files) }),
+    (id) => ({
+      id, kind: 'solve', spec, options, files: fileDelta(files),
+      ...(derivedSources !== undefined && derivedSources.length > 0 && { derivedSources }),
+    }),
     (res) => {
       const payload = (res as SolveOkResponse).payload
       return payload === null ? null : { ...payload, _build_state: EMPTY_BUILD_STATE }
@@ -418,9 +422,13 @@ export function exportViaWorker(
   spec: Record<string, unknown>,
   options: ExportRequestOptions,
   files?: FileBytes,
+  derivedSources?: import('../derivedSourceTypes').DerivedSourceRequest[],
 ): Promise<Uint8Array | null> {
   return sendRequest(
-    (id) => ({ id, kind: 'export', spec, options, files: fileDelta(files) }),
+    (id) => ({
+      id, kind: 'export', spec, options, files: fileDelta(files),
+      ...(derivedSources !== undefined && derivedSources.length > 0 && { derivedSources }),
+    }),
     (res) => (res as ExportOkResponse).bytes,
     true,  // user-paced single click: bypass the crash cooldown (unlike solve/buildBundle)
   )
@@ -454,11 +462,15 @@ export function buildBundleViaWorker(
   doc_id: string,
   content_hash: string,
   files?: FileBytes,
+  derivedSources?: import('../derivedSourceTypes').DerivedSourceRequest[],
 ): Promise<PartBundle | null> {
   // Rides the crash cooldown: the anchor worker relays this per solveAssembly,
   // so a drag tick over a trapping part doc fires it in a burst like solve.
   return sendRequest(
-    (id) => ({ id, kind: 'buildBundle', spec, doc_id, content_hash, files: fileDelta(files) }),
+    (id) => ({
+      id, kind: 'buildBundle', spec, doc_id, content_hash, files: fileDelta(files),
+      ...(derivedSources !== undefined && derivedSources.length > 0 && { derivedSources }),
+    }),
     (res) => (res as BundleOkResponse).payload,
   )
 }
@@ -490,9 +502,14 @@ export function projectViewsViaWorker(
   unitScale: number,
   files?: FileBytes,
   source?: import('../drawing/types').AssemblyProjectionSource,
+  derivedSources?: import('../derivedSourceTypes').DerivedSourceRequest[],
 ): Promise<ProjectViewsReply | null> {
   return sendRequest(
-    (id) => ({ id, kind: 'projectViews', spec, generation, frames, anchors, unitScale, files: fileDelta(files), ...(source !== undefined && { source }) }),
+    (id) => ({
+      id, kind: 'projectViews', spec, generation, frames, anchors, unitScale, files: fileDelta(files),
+      ...(source !== undefined && { source }),
+      ...(derivedSources !== undefined && derivedSources.length > 0 && { derivedSources }),
+    }),
     (res) => {
       const reply = res as ProjectViewsOkResponse
       return {

@@ -56,7 +56,9 @@ export interface McpDocArguments {
   kind?: 'part' | 'assembly' | 'drawing'
   // The assembly binding: doc_id -> part or assembly docHash or {doc}.
   parts?: Record<string, unknown>
-  // The drawing binding: the doc_id a view's source names -> part or assembly
+  // The source binding: for a drawing, the doc_id a view names -> part or
+  // assembly docHash or {doc}; for a part, its derive source doc_ids -> part
+  // docHash or {doc}.
   // docHash or {doc}.
   sources?: object
 }
@@ -264,14 +266,17 @@ const PARTS_SCHEMA = {
   },
 }
 
-// The drawing binding: the doc_id a view's source names, bound exactly as an
-// assembly's parts are. An assembly docHash carries its flat binding with it,
-// including nested sub-assemblies.
+// The source binding shared by drawings and derives: a drawing binds the
+// doc_id a view names to a part or assembly; a part run binds each derive
+// source doc_id to a part. An assembly docHash carries its flat part and
+// sub-assembly binding with it.
 const SOURCES_SCHEMA = {
   type: 'object',
-  description: 'Drawing binding: sources.doc_id -> a part or assembly docHash from an earlier reply, or {doc} with '
-    + 'the part (or assembly) document inline. An assembly docHash carries the flat part and sub-assembly binding '
-    + 'the assembly run minted. Each base view\'s source.doc_id must be bound with the matching kind.',
+  description: 'Source binding: sources.doc_id -> a part or assembly docHash from an earlier reply, or {doc} with '
+    + 'the part (or assembly) document inline. A drawing binds every base view\'s source.doc_id with the matching '
+    + 'kind; an assembly docHash carries the flat part and sub-assembly binding the assembly run minted. A part run '
+    + 'binds each derive_part source doc_id to a part docHash or {doc}; a source may itself derive (bind its sources '
+    + 'in the same map), while unbound sources and derive cycles are refused by name.',
   additionalProperties: {
     anyOf: [
       { type: 'string' },
@@ -586,6 +591,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'assembly plus every bound part and file): a path with no extension or ending in .zip writes it, while an '
       + 'explicit .yaml or .json writes the assembly document alone and the reply\'s notes name the part documents '
       + 'whose part_instance doc_ids then do not resolve there. A part\'s out is YAML or JSON by extension. '
+      + 'For a part with derive_part features, pass sources binding each source doc_id to a part docHash (or {doc}); '
+      + 'a bound source may itself derive provided its own sources are bound in the same map. Unbound sources and derive '
+      + 'cycles are refused by name, and a source that fails to build reports the derive red with the source\'s first failure. '
       + 'For a drawing, pass kind: "drawing", drawing mutation steps, and sources binding every doc_id a view names '
       + 'to a part or assembly docHash (or {doc}); the reply carries per step outcomes, per view { sheet, scale, bbox_mm, '
       + 'segments: { visible, hidden, thin }, algo, notes } and the drawing docHash. Projections are awaited before '

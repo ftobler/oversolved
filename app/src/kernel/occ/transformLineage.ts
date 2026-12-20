@@ -90,6 +90,8 @@ export function transformCopyWithMapping(
  * orientation may differ), so we match on the placement-stripped identity to
  * obtain the key downstream consumers will use.
  */
+export type CopyFacePath = (sourceUuid: string, featureId: string, index: string | number) => string
+
 export function remapFaceNamesForInstance(
   oc: OccModule,
   scope: DisposeScope,
@@ -98,6 +100,7 @@ export function remapFaceNamesForInstance(
   featureId: string,
   index: string | number,
   builder: OccTransformBuilder,
+  facePath: CopyFacePath = arrayInstancePath,
 ): FaceNameMaps {
   const E = oc.TopAbs_ShapeEnum
   const faceNames = new SubShapeMap<string>()
@@ -131,7 +134,7 @@ export function remapFaceNamesForInstance(
       const j = unplaced.borrow(tFace, (bare) => instanceIdx.get(bare))
       if (j < 0) throw new Error('transformed source face has no shell-oriented partner')
       const match = instanceFaces[j]
-      const newUuid = mintFaceUuid(arrayInstancePath(row.uuid, featureId, index))
+      const newUuid = mintFaceUuid(facePath(row.uuid, featureId, index))
       faceNames.set(match, newUuid)
       faceAncestry[newUuid] = [...row.ancestry]
       faceOwner[newUuid] = featureId
@@ -249,8 +252,9 @@ export function rebuildNamesForTransformedCopy(
   featureId: string,
   index: string | number,
   builder: OccTransformBuilder,
+  facePath: CopyFacePath = arrayInstancePath,
 ): NameMaps {
-  const face = remapFaceNamesForInstance(oc, scope, instanceShape, rows, featureId, index, builder)
+  const face = remapFaceNamesForInstance(oc, scope, instanceShape, rows, featureId, index, builder, facePath)
   // Edge derivation only (no neighbour pass on a rigid transform: every face is
   // already named by the remap); the table is read once and handed in.
   const t = FaceEdgeTable.read(oc, scope, instanceShape)

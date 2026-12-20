@@ -1,3 +1,4 @@
+import { MAX_SUBASSEMBLY_DEPTH } from '@/kernel/assemblyBundle'
 import type { ReferenceEdges, WorkspaceTree } from './types'
 
 export interface ResolvedEdge {
@@ -84,6 +85,101 @@ export function cyclePath(references: ReferenceEdges, host: string, candidate: s
 /** True when placing `candidate` inside `host` would make `host` reach itself. */
 export function wouldCreateCycle(references: ReferenceEdges, host: string, candidate: string): boolean {
   return cyclePath(references, host, candidate) !== null
+}
+
+/** Why placing `candidateId` inside or onto `hostId` is refused, or undefined
+ *  when it is legal. `references` is the workspace's live reference graph and
+ *  the optional lookups give display names and document kinds; ids never
+ *  appear in the returned sentence. */
+export type SourceHostKind = 'assembly' | 'drawing' | 'derive'
+
+export interface SourceGraph {
+  references: ReferenceEdges
+  kindOf?: (docId: string) => string | null | undefined
+  nameOf?: (docId: string) => string | undefined
+}
+
+function sourceName(graph: SourceGraph, docId: string, fallback: string): string {
+  const name = graph.nameOf?.(docId)
+  return name !== undefined && name !== '' ? name : fallback
+}
+
+function sourceKindPhrase(kind: string): string {
+  return kind === 'assembly' ? 'an assembly'
+    : kind === 'drawing' ? 'a drawing'
+      : kind === 'part' ? 'a part'
+        : kind === 'file' ? 'a file'
+          : `a ${kind}`
+}
+
+/** Longest path below a candidate in the reference graph, bounded by the
+ *  visited set so a pre-existing cycle cannot recurse forever. */
+function deriveDepth(references: ReferenceEdges, id: string, visiting = new Set<string>()): number {
+  if (visiting.has(id)) return 0
+  visiting.add(id)
+  let height = 0
+  for (const child of references[id] ?? []) {
+    height = Math.max(height, 1 + deriveDepth(references, child, visiting))
+  }
+  visiting.delete(id)
+  return height
+}
+
+// The shared reference guard: the picker's disabled reason and each mutation
+// layer's refusal ask this one function. Assembly keeps its cycle rule; derive
+// adds the part-source and derive-cycle rules.
+export function sourceRefusal(
+  kind: SourceHostKind,
+  hostId: string,
+  candidateId: string,
+  graph: SourceGraph,
+): string | undefined {
+  const name = (id: string, fallback = 'this part') => sourceName(graph, id, fallback)
+  if (kind === 'derive') {
+    if (candidateId === '') return 'a derive needs a source part'
+    if (candidateId === hostId) {
+      return `${name(hostId)} cannot derive itself`
+    }
+  }
+  if (kind === 'derive' || kind === 'drawing') {
+    const candidateKind = graph.kindOf?.(candidateId)
+    if (candidateKind !== undefined && candidateKind !== null) {
+      if (kind === 'derive' && candidateKind !== 'part') {
+        const candidate = name(candidateId, 'the source')
+        return `${candidate} is ${sourceKindPhrase(candidateKind)}, not a part; ` +
+          'a derive source must be a part document'
+      }
+      if (kind === 'drawing' && candidateKind !== 'part' && candidateKind !== 'assembly') {
+        const candidate = name(candidateId, 'the source')
+        return `${candidate} is ${sourceKindPhrase(candidateKind)}, not a part or assembly; ` +
+          'a drawing source must be a part or assembly'
+      }
+    }
+  }
+  const path = cyclePath(graph.references, hostId, candidateId)
+  if (kind === 'derive' && deriveDepth(graph.references, candidateId) + 1 > MAX_SUBASSEMBLY_DEPTH) {
+    return `deriving ${name(candidateId, candidateId)} would make the derive closure deeper than ${MAX_SUBASSEMBLY_DEPTH}`
+  }
+  if (path === null) return undefined
+  if (kind === 'assembly') {
+    const names = path.map(id => (id === hostId ? 'this assembly' : name(id, id)))
+    const candidate = name(candidateId, candidateId)
+    return `Adding ${candidate} would make a circular assembly: ${names.join(' > ')}`
+  }
+  if (path.length <= 1) {
+    const candidate = name(candidateId, 'this document')
+    return `${candidate} cannot reference itself`
+  }
+  const candidate = name(candidateId, path[0] ? path[0] : 'the source')
+  if (kind === 'derive') {
+    if (path.length === 2) {
+      return `${candidate} derives this part; deriving ${candidate} would be circular`
+    }
+    const chain = path.slice(0, -1).map(id => name(id, id)).join(' derives ')
+    return `${chain}, which derives this part; deriving ${candidate} would be circular`
+  }
+  const names = path.map(id => (id === hostId ? 'this drawing' : name(id, id)))
+  return `Adding ${candidate} would make a circular drawing: ${names.join(' > ')}`
 }
 
 export function canonicalizeReferences(edges: ReferenceEdges): ReferenceEdges {

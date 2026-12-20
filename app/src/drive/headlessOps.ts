@@ -27,6 +27,7 @@ import { selectByPredicate, validateSelector, type SelectResult } from '@/kernel
 import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { createHeadlessPart, type HeadlessCheckpoint, type HeadlessPart } from '@/drive/headlessPart'
+import { resolveHeadlessDerivedSources } from '@/drive/headlessDerive'
 import type { RebuildValidation } from '@/kernel/builderTypes'
 import { featureProblems, featureNotes, readSolveOutcomes, blocksExport, MISSING_VERDICT_STATUS, type FeatureNote, type FeatureProblem } from '@/drive/featureOutcome'
 import { featureDeltaRows, touchedFeatureIds, type FeatureDelta } from '@/drive/featureDeltas'
@@ -94,6 +95,8 @@ export interface HeadlessRunOptions {
   // The solve file map for docs with import_step (file_id -> STEP bytes), and
   // the ids an import_dxf `file` step may name (file id -> DXF text).
   files?: ReadonlyMap<string, Uint8Array>
+  // Bound derive source docs by doc_id (the drive's `sources` binding).
+  sources?: ReadonlyMap<string, PartDoc>
   // When given, every session mutation is journaled into it.
   journal?: CommandJournal
   // 'all' restores the whole feature history in featureDeltas; the default
@@ -188,6 +191,7 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
     doc: opts.doc,
     docId: opts.docId,
     files: opts.files,
+    ...(opts.sources !== undefined && { sources: opts.sources }),
     journal: opts.journal,
     ...(opts.onStepSettled && { onStepSettled: opts.onStepSettled }),
     ...(opts.validate === true && { validate: true }),
@@ -308,11 +312,14 @@ interface BaselineSolve {
 // seed.
 async function measureBaselineFeatures(opts: HeadlessRunOptions): Promise<BaselineSolve | null> {
   try {
-    const payload = partSolvePayload(opts.doc, opts.docId ?? 'headless')
+    const docId = opts.docId ?? 'headless'
+    const payload = partSolvePayload(opts.doc, docId)
+    const derivedSources = await resolveHeadlessDerivedSources(payload, docId, opts.sources, opts.files)
     const response = await solveLocally(payload, {
       rollbackPosition: payload.rollback_position,
       shouldAbort: NEVER_ABORT,
       ...(opts.files ? { files: opts.files } : {}),
+      ...(derivedSources !== undefined ? { derivedSources } : {}),
     })
     if (response === null) return null
     return {
@@ -331,6 +338,8 @@ async function measureBaselineFeatures(opts: HeadlessRunOptions): Promise<Baseli
 export interface HeadlessMeasureOptions {
   docId?: string
   files?: ReadonlyMap<string, Uint8Array>
+  // Bound derive source docs by doc_id.
+  sources?: ReadonlyMap<string, PartDoc>
   // The on-request flatten (spine, "MCP surface").
   flat?: import('@/kernel/sheet/flatReply').FlatArgs
 }
@@ -362,10 +371,14 @@ export interface HeadlessMeasure {
 
 /** Measure a document through the local kernel; null when OCC is unavailable. */
 export async function measureHeadless(doc: PartDoc, opts: HeadlessMeasureOptions = {}): Promise<HeadlessMeasure | null> {
+  const docId = opts.docId ?? 'headless'
+  const payload = partSolvePayload(doc, docId)
+  const derivedSources = await resolveHeadlessDerivedSources(payload, docId, opts.sources, opts.files)
   const built = await buildAndMeasureLocally(
-    partSolvePayload(doc, opts.docId ?? 'headless'),
+    payload,
     opts.files,
     opts.flat,
+    derivedSources !== undefined ? { derivedSources } : {},
   )
   if (built === null) return null
   const outcomes = readSolveOutcomes(built.response.result)
@@ -396,9 +409,13 @@ export async function measureBetweenHeadless(
   between: readonly string[],
   opts: HeadlessMeasureOptions = {},
 ): Promise<LocalPickMeasure | null> {
-  return measurePicksLocally(partSolvePayload(doc, opts.docId ?? 'headless'), between, {
+  const docId = opts.docId ?? 'headless'
+  const payload = partSolvePayload(doc, docId)
+  const derivedSources = await resolveHeadlessDerivedSources(payload, docId, opts.sources, opts.files)
+  return measurePicksLocally(payload, between, {
     unit: lengthUnitOf(doc.length_unit),
     ...(opts.files !== undefined && { files: opts.files }),
+    ...(derivedSources !== undefined && { derivedSources }),
   })
 }
 
@@ -551,6 +568,7 @@ export async function compareHeadless(
 export interface HeadlessExportOptions extends LocalExportOptions {
   docId?: string
   files?: ReadonlyMap<string, Uint8Array>
+  sources?: ReadonlyMap<string, PartDoc>
 }
 
 export interface HeadlessExport {
@@ -576,13 +594,21 @@ export interface HeadlessExport {
  *  `face`, which is recognized on request. */
 export async function exportFlatDxfHeadless(
   doc: PartDoc,
-  opts: LocalFlatExportOptions & { docId?: string; files?: ReadonlyMap<string, Uint8Array> },
+  opts: LocalFlatExportOptions & {
+    docId?: string
+    files?: ReadonlyMap<string, Uint8Array>
+    sources?: ReadonlyMap<string, PartDoc>
+  },
 ): Promise<HeadlessExport | null> {
-  const { docId, files, ...flatOpts } = opts
+  const { docId, files, sources, ...flatOpts } = opts
+  const hostId = docId ?? 'headless'
+  const payload = partSolvePayload(doc, hostId)
+  const derivedSources = await resolveHeadlessDerivedSources(payload, hostId, sources, files)
   const outcome = await exportFlatDxfLocally(
-    partSolvePayload(doc, docId ?? 'headless'),
+    payload,
     { ...flatOpts, partName: flatOpts.partName ?? 'part' },
     files,
+    derivedSources !== undefined ? { derivedSources } : {},
   )
   if (outcome === null) return null
   const outcomes = readSolveOutcomes(outcome.response.result)
@@ -600,13 +626,21 @@ export async function exportFlatDxfHeadless(
  *  as every export. */
 export async function exportFlatStepHeadless(
   doc: PartDoc,
-  opts: LocalFlatExportOptions & LocalExportOptions & { docId?: string; files?: ReadonlyMap<string, Uint8Array> },
+  opts: LocalFlatExportOptions & LocalExportOptions & {
+    docId?: string
+    files?: ReadonlyMap<string, Uint8Array>
+    sources?: ReadonlyMap<string, PartDoc>
+  },
 ): Promise<HeadlessExport | null> {
-  const { docId, files, ...flatOpts } = opts
+  const { docId, files, sources, ...flatOpts } = opts
+  const hostId = docId ?? 'headless'
+  const payload = partSolvePayload(doc, hostId)
+  const derivedSources = await resolveHeadlessDerivedSources(payload, hostId, sources, files)
   const outcome = await exportFlatStepLocally(
-    partSolvePayload(doc, docId ?? 'headless'),
+    payload,
     flatOpts,
     files,
+    derivedSources !== undefined ? { derivedSources } : {},
   )
   if (outcome === null) return null
   const outcomes = readSolveOutcomes(outcome.response.result)
@@ -622,8 +656,16 @@ export async function exportFlatStepHeadless(
 
 /** Export a document through the local kernel; null when the kernel is unavailable. */
 export async function exportHeadless(doc: PartDoc, opts: HeadlessExportOptions): Promise<HeadlessExport | null> {
-  const { docId, files, ...exportOpts } = opts
-  const outcome = await exportLocallyInspect(partSolvePayload(doc, docId ?? 'headless'), exportOpts, files)
+  const { docId, files, sources, ...exportOpts } = opts
+  const hostId = docId ?? 'headless'
+  const payload = partSolvePayload(doc, hostId)
+  const derivedSources = await resolveHeadlessDerivedSources(payload, hostId, sources, files)
+  const outcome = await exportLocallyInspect(
+    payload,
+    exportOpts,
+    files,
+    derivedSources !== undefined ? { derivedSources } : {},
+  )
   if (outcome === null) return null
   const outcomes = readSolveOutcomes(outcome.response.result)
   const features = featureProblems(doc, outcomes)
@@ -644,6 +686,7 @@ export async function exportHeadless(doc: PartDoc, opts: HeadlessExportOptions):
 export interface HeadlessSelectOptions {
   docId?: string
   files?: ReadonlyMap<string, Uint8Array>
+  sources?: ReadonlyMap<string, PartDoc>
 }
 
 /**
@@ -660,9 +703,13 @@ export async function selectHeadless(
   opts: HeadlessSelectOptions = {},
 ): Promise<SelectResult | null> {
   const selector = validateSelector(selectorRaw)
-  const response = await solveLocally(partSolvePayload(doc, opts.docId ?? 'headless'), {
+  const docId = opts.docId ?? 'headless'
+  const payload = partSolvePayload(doc, docId)
+  const derivedSources = await resolveHeadlessDerivedSources(payload, docId, opts.sources, opts.files)
+  const response = await solveLocally(payload, {
     shouldAbort: NEVER_ABORT,
     ...(opts.files ? { files: opts.files } : {}),
+    ...(derivedSources !== undefined ? { derivedSources } : {}),
   })
   if (!response) return null
   return selectByPredicate(selector, response.bodies as Record<string, PartResult>, response.sheets)

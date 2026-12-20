@@ -138,10 +138,11 @@ function refsSpec(documents: string[] = [], files: string[] = []): DocumentSpec 
 }
 
 describe('REF_FIELDS', () => {
-  it('names the three reference fields and their target classes', () => {
+  it('names the four reference fields and their target classes', () => {
     expect(REF_FIELDS).toEqual([
       { kind: 'part_instance', path: ['instance', 'doc_id'], target: 'document' },
       { kind: 'base_view', path: ['base_view', 'source', 'doc_id'], target: 'document' },
+      { kind: 'derive_part', path: ['derive_part', 'source'], target: 'document' },
       { kind: 'import_step', path: ['file_id'], target: 'file' },
     ])
   })
@@ -196,6 +197,16 @@ describe('refsInSpec', () => {
       documents: ['part-c'],
       files: [],
     })
+  })
+
+  it('reads a derive source as a document reference', () => {
+    const spec = {
+      features: [
+        { id: 'derive1', kind: 'derive_part', derive_part: { source: 'part-src', targets: ['@sk1'] } },
+        { id: 'derive2', kind: 'derive_part', derive_part: { source: 'part-src' } },
+      ],
+    }
+    expect(refsInSpec(spec)).toEqual({ documents: ['part-src'], files: [] })
   })
 
   it('ignores missing features, malformed rows and absent or empty ids', () => {
@@ -327,6 +338,35 @@ describe('closureKey', () => {
     expect(await closureKey(cycle, 'x')).toBeUndefined()
     expect(await closureKey(cycle, 'y')).toBeUndefined()
     expect(await closureKey(cycle, 'root')).toBeUndefined()
+  })
+
+  it('moves a derive closure key when the deepest derived source changes', async () => {
+    const deriveSpec = (source: string): DocumentSpec => ({
+      features: [{ id: 'derive1', kind: 'derive_part', derive_part: { source } }],
+    })
+    const nodes = (cHash: string) => ({
+      a: { kind: 'part', contentHash: 'a-h', spec: deriveSpec('b') },
+      b: { kind: 'part', contentHash: 'b-h', spec: deriveSpec('c') },
+      c: { kind: 'part', contentHash: cHash },
+    })
+    const first = await closureKey(fakeGraph(nodes('c-h')), 'a')
+    expect(first).toBeDefined()
+    expect(await closureKey(fakeGraph(nodes('c-h2')), 'a')).not.toBe(first)
+    expect(await closureKey(fakeGraph(nodes('c-h')), 'a')).toBe(first)
+  })
+
+  it('gives undefined for a derive cycle and every ancestor of one', async () => {
+    const deriveSpec = (source: string): DocumentSpec => ({
+      features: [{ id: 'derive1', kind: 'derive_part', derive_part: { source } }],
+    })
+    const graph = fakeGraph({
+      a: { kind: 'part', spec: deriveSpec('b') },
+      b: { kind: 'part', spec: deriveSpec('a') },
+      host: { kind: 'assembly', spec: refsSpec(['a']) },
+    })
+    expect(await closureKey(graph, 'a')).toBeUndefined()
+    expect(await closureKey(graph, 'b')).toBeUndefined()
+    expect(await closureKey(graph, 'host')).toBeUndefined()
   })
 
   it('refuses depth 33 and accepts depth 32', async () => {
@@ -462,6 +502,17 @@ describe('rewriteRefs', () => {
     expect(rewriteRefs(spec, new Map([['part-a', 'part-new']]))).toBe(false)
     expect(JSON.stringify(spec)).toBe(before)
     expect(refsInSpec(spec)).toEqual({ documents: ['outside-id'], files: [] })
+  })
+
+  it('rewrites a derive_part source through the same table', () => {
+    const spec = {
+      features: [
+        { id: 'derive1', kind: 'derive_part', derive_part: { source: 'part-a', targets: ['@sk1'] } },
+      ],
+    }
+    expect(rewriteRefs(spec, new Map([['part-a', 'part-new']]))).toBe(true)
+    expect((spec.features[0].derive_part as DocumentSpec).source).toBe('part-new')
+    expect(refsInSpec(spec)).toEqual({ documents: ['part-new'], files: [] })
   })
 
   it('treats an identity mapping as no change', () => {

@@ -397,12 +397,12 @@ surfaces cannot drift:
 
 ```bash
 cd app
-npm run drive -- run script.json [--doc doc.yaml] [--out tmp/doc.(yaml|json)] [--repro tmp/repro.json] [--file id=path] [--doc-id id] [--frames all]
+npm run drive -- run script.json [--doc doc.yaml] [--out tmp/doc.(yaml|json)] [--repro tmp/repro.json] [--file id=path] [--source doc_id=path] [--doc-id id] [--frames all]
 npm run drive -- commands
-npm run drive -- measure doc.yaml [--file id=path]
-npm run drive -- compare doc.yaml reference.json [--file id=path] [--doc-id id]
-npm run drive -- export doc.yaml --format step|stl [--out tmp/out.step] [--body bodyId] [--file id=path]
-npm run drive -- replay repro.json
+npm run drive -- measure doc.yaml [--file id=path] [--source doc_id=path]
+npm run drive -- compare doc.yaml reference.json [--file id=path] [--source doc_id=path] [--doc-id id]
+npm run drive -- export doc.yaml --format step|stl [--out tmp/out.step] [--body bodyId] [--file id=path] [--source doc_id=path]
+npm run drive -- replay repro.json [--source doc_id=path]
 ```
 
 - Every command prints one JSON object on stdout; the kernel's own prints
@@ -534,6 +534,11 @@ npm run drive -- replay repro.json
   travel in the repro payload, so a journal containing an `import_step` replays only with
   `--file` supplied; an `import_dxf` step records the resolved DXF text, so it
   replays without the map.
+- `--source <doc_id>=<path>` (repeatable) binds a drawing view's source
+  `doc_id` or a part `derive_part` source to a part document file. It is the
+  CLI's `sources` map; a bound part source may itself derive from another bound
+  source, and a missing or cyclic binding is refused by name. A part replay of
+  a document with a derive needs the same `--source` flags.
 
 One session per process is the v1 contract: `solveLocally` keeps its
 cross-solve checkpoint cache as single-writer module state, so two sessions in
@@ -577,11 +582,11 @@ banner on stdout, so a client config must use the direct node invocation.
 |---|---|---|
 | `commands` | optional `kind` (`part` default, or `assembly`) | the command catalog for that editor |
 | `mutations` | optional `kind`, optional `family` (`sketch`, `features`, `picks`, `part style`, `document`, `parts`, `mates`), optional `type` (one name or array), optional `detail` (`full` or `index`) | the mutation vocabularies grouped by family plus ready-to-run example scripts; no argument returns both whole (about 90 kB); `type` fetches one row, `detail: "index"` lists `{type, summary}` only, a filter returns only that slice; an unknown family is refused with the valid list and an unknown type with a did-you-mean when a close name exists |
-| `run` | `steps`, optional `doc` or `docHash`, `kind` (fresh only), `parts`, `returnDoc`, `featureDeltas: "all"`, `frames: "all"`, `out`, `detail` (assembly), `docId`, `files` | part: `{ ok, solved, steps, docHash, solve, features, notes, featureDeltas, frames, curves, length_unit, summary, doc?, file?, format? }`; assembly: `{ ok, kind: "assembly", steps, docHash, solve, mates, parts, instances, mateFrames, summary, notes, doc?, file?, format?, bytes? }`; on an assembly `bytes` is set only when `format` is `zip` |
-| `measure` | `doc` or `docHash`, optional `parts`, `detail` (assembly), `between` (1 or 2 pick queries), `docId`, `files` | part: the `MeasureRecord` plus `features`/`notes`/`frames`/`curves`/`length_unit`; with `between`: `{ ok, docHash, between: { kind, label, value, extra?, points?, note? }, length_unit }`; assembly: `{ ok, kind, docHash, ...MeasureRecord, instances, solve, mates, parts }`; under `detail: "summary"` or `"changed"` the aggregate measures, the solve verdict, and the mates and parts problem rows survive, and `perBody` and `instances` are dropped |
-| `compare` | `doc` or `docHash`, optional `parts`, `reference` (inline) or `referencePath`, optional `docId`, `files` | `{ ok, docHash, pass, rows, measures, length_unit, compared_in }`; a failing row is data, not an MCP error |
-| `export` | `doc` or `docHash`, optional `parts`, `format` (step/stl), `out`, optional `body`, `detail` (assembly), `docId`, `files` | writes the file, returns `{ ok, docHash, features, notes, length_unit, file_unit, file, format, bytes }` for a part or `{ ok, kind: "assembly", docHash, solve, mates, parts, instances, summary, file, format, bytes }`; an assembly `detail: "summary"` (or `"changed"`) keeps the file fields, solve, problem rows and summary and drops `instances` |
-| `select` | `doc` or `docHash`, `selector`, optional `detail` (`full` default, or `queries`), `docId`, `files` | `{ ok, docHash, count, queries, items? }`: the query strings a click would store, plus `count` and, in `full` detail, a geometry summary per item (`queries` omits `items`); part documents only |
+| `run` | `steps`, optional `doc` or `docHash`, `kind` (fresh only), `parts`, `sources`, `returnDoc`, `featureDeltas: "all"`, `frames: "all"`, `out`, `detail` (assembly), `docId`, `files` | part: `{ ok, solved, steps, docHash, solve, features, notes, featureDeltas, frames, curves, length_unit, summary, doc?, file?, format? }`; assembly: `{ ok, kind: "assembly", steps, docHash, solve, mates, parts, instances, mateFrames, summary, notes, doc?, file?, format?, bytes? }`; on an assembly `bytes` is set only when `format` is `zip` |
+| `measure` | `doc` or `docHash`, optional `parts`, `sources`, `detail` (assembly), `between` (1 or 2 pick queries), `docId`, `files` | part: the `MeasureRecord` plus `features`/`notes`/`frames`/`curves`/`length_unit`; with `between`: `{ ok, docHash, between: { kind, label, value, extra?, points?, note? }, length_unit }`; assembly: `{ ok, kind, docHash, ...MeasureRecord, instances, solve, mates, parts }`; under `detail: "summary"` or `"changed"` the aggregate measures, the solve verdict, and the mates and parts problem rows survive, and `perBody` and `instances` are dropped |
+| `compare` | `doc` or `docHash`, optional `parts`, `sources`, `reference` (inline) or `referencePath`, optional `docId`, `files` | `{ ok, docHash, pass, rows, measures, length_unit, compared_in }`; a failing row is data, not an MCP error |
+| `export` | `doc` or `docHash`, optional `parts`, `sources`, `format` (step/stl), `out`, optional `body`, `detail` (assembly), `docId`, `files` | writes the file, returns `{ ok, docHash, features, notes, length_unit, file_unit, file, format, bytes }` for a part or `{ ok, kind: "assembly", docHash, solve, mates, parts, instances, summary, file, format, bytes }`; an assembly `detail: "summary"` (or `"changed"`) keeps the file fields, solve, problem rows and summary and drops `instances` |
+| `select` | `doc` or `docHash`, `selector`, optional `sources`, `detail` (`full` default, or `queries`), `docId`, `files` | `{ ok, docHash, count, queries, items? }`: the query strings a click would store, plus `count` and, in `full` detail, a geometry summary per item (`queries` omits `items`); part documents only |
 
 - `select` runs a predicate over the solved bodies and returns the exact query
   strings a click would store, so a headless author (an LLM, a translator, the
@@ -1690,6 +1695,19 @@ back in place of `docHash`.
 `render_png` is deliberately not offered: the browser's raster path is the
 three.js viewport (WebGL, DOM-bound) and the node tier has no offscreen
 renderer, so a render tool would mean a new rasterizer rather than a reuse.
+
+### Derive sources for parts
+
+A part whose features include `derive_part` binds each source workspace
+`doc_id` with `sources` (`{ "<doc_id>": "<part docHash>" }` or
+`{ "<doc_id>": { doc: <part document> } }`, the drawing binding's shape). A
+bound source may itself derive from another bound source; the run resolves the
+whole closure in dependency order and builds each source once per composition.
+Send the same `sources` on a later `run`, `measure`, `compare`, `export` or
+`select` by `docHash`: the host handle names only the host part. An unbound
+source or a cycle among the bound documents is refused by name before a solve
+starts, while a bound source that fails to build makes its derive red with the
+source's first failure.
 
 ### Assemblies
 

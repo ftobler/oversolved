@@ -167,7 +167,7 @@ function panelFlatSpan(panel: SheetModelByUuid['panels'][number]): { x: number; 
   }
 }
 
-function bodyBBox(h: SharedHarness, response: Parameters<SharedHarness['res']>[0]) {
+function partBBox(h: SharedHarness, response: Parameters<SharedHarness['res']>[0]) {
   const part = lastStore(response as never).body_ex1
   if (part === undefined || part.shape === null) throw new Error('the bend body is missing')
   const scope = new DisposeScope()
@@ -205,7 +205,7 @@ describe.skipIf(!ready)('the sheet bend (real OCC)', () => {
       const fixedSpan = panelFlatSpan(sheet.model.panels[sheet.model.fixed_panel])
       expect(fixedSpan.y).toBeCloseTo(30 - ba / 2, 5)
       expect(fixedSpan.x).toBeCloseTo(20, 5)
-      const box = bodyBBox(h, response)
+      const box = partBBox(h, response)
       expect(box.max[0]).toBeCloseTo(30 - ba / 2 + 1 + 1, 4)
       expect(box.max[2]).toBeCloseTo(1 + 1 + (30 - ba / 2), 4)
       expect(box.min[0]).toBeCloseTo(0, 4)

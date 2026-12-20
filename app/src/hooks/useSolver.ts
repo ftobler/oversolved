@@ -20,6 +20,8 @@ import { SUPERSEDED_ERROR } from '@/kernel/worker/solverProtocol'
 import { getFileRegistry } from '@/persistence/fileRegistry'
 import { resolveFilesSessionFirst } from '@/persistence/fileRegistry/resolve'
 import { refsInSpec } from '@/workspace/docRefs'
+import { workspaceDeriveClosure } from '@/workspace/deriveSources'
+import type { DerivedSourceRequest } from '@/kernel/derivedSourceTypes'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useDevSettingsStore } from '@/stores/devSettingsStore'
 import { isDevBuild } from '@/kernel/isDevBuild'
@@ -711,7 +713,24 @@ export function useSolver(
       // live worker already holds are skipped, so a drag burst reads each file
       // once per generation rather than per tick.
       const session = useWorkspaceSessionStore.getState().session
-      const fileIds = fileIdsMissingFromWorker(refsInSpec(solvePayload).files)
+      let derivedSources: DerivedSourceRequest[] | undefined
+      let derivedFileIds: string[] = []
+      if (session) {
+        try {
+          const entries = await session.listEntries()
+          const hostName = entries.find(entry => entry.id === uuid)?.name ?? ''
+          const closure = await workspaceDeriveClosure(
+            solvePayload, uuid ?? null, hostName, entries, id => session.readEntry(id),
+          )
+          if (closure.sources.length > 0) derivedSources = closure.sources
+          derivedFileIds = closure.fileIds
+        } catch {
+          // A list/read failure leaves the closure empty: a derive then shows
+          // the missing-source red instead of hiding the document failure.
+        }
+      }
+      const hostFileIds = refsInSpec(solvePayload).files
+      const fileIds = fileIdsMissingFromWorker([...new Set([...hostFileIds, ...derivedFileIds])])
       const files = fileIds.length ? await resolveFilesSessionFirst(session, getFileRegistry(), fileIds) : undefined
       if (isStale() || cancelledRef.current) return
       const local = await solveViaWorker(solvePayload, {
@@ -724,7 +743,7 @@ export function useSolver(
         // solve loudly instead of painting a body nobody can explain. Off in a
         // production build, where it would double the render.
         verifyMeshReuse: isDevBuild(),
-      }, files)
+      }, files, derivedSources)
       // A stale solve must exit before any setState: a newer reSolve owns the
       // toast and the spinner, so a stale null must not paint "Local solver
       // unavailable" nor clear solving under the newer solve. An unmounted hook

@@ -15,7 +15,8 @@
  * here persists state the host cannot rebuild from it.
  */
 
-import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally, runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
+import { solveLocally, exportLocally, exportAssemblyLocally, setOccLoader, preloadOcc, measureGeneration, measureAssemblyPicksLocally, splitStepLocally, warmUpLocally, flatMeshLocally, flatDxfLocally, runEphemeralBuild, resolveDerivedSources, type EphemeralBuild, type KernelFeatureContext } from '../solveLocally'
+import { lookupOfSources } from '../derivedSourceTypes'
 import { projectViews } from '../drawing/projectViews'
 import type { WarmUpState } from '../occ/warmUp'
 import { loadSolverWasm } from '../../wasm-kernel/solverWasm'
@@ -90,9 +91,16 @@ export async function handleSolveRequest(
   shouldAbort?: () => boolean,
 ): Promise<SolveResponse> {
   try {
+    // Resolve the host's derive source closure in dependency order before the
+    // host build starts, in this same serialized job: B's source build finds C
+    // already in the worker LRU, and nothing overlaps the host's cache.
+    const resolvedSources = req.derivedSources !== undefined && req.derivedSources.length > 0
+      ? lookupOfSources(await resolveDerivedSources(req.derivedSources, files))
+      : undefined
     const options = {
       ...req.options,
       ...(files ? { files } : {}),
+      ...(resolvedSources !== undefined ? { derivedSources: resolvedSources } : {}),
       ...(shouldAbort ? { shouldAbort } : {}),
     }
     const response = await solve(req.spec, options)
@@ -135,7 +143,12 @@ export async function handleExportRequest(
   files?: ReadonlyMap<string, Uint8Array>,
 ): Promise<ExportResponse> {
   try {
-    const bytes = await exportFn(req.spec, req.options, files)
+    const derivedSources = req.derivedSources !== undefined && req.derivedSources.length > 0
+      ? lookupOfSources(await resolveDerivedSources(req.derivedSources, files))
+      : undefined
+    const bytes = derivedSources !== undefined
+      ? await exportFn(req.spec, req.options, files, { derivedSources })
+      : await exportFn(req.spec, req.options, files)
     return { id: req.id, ok: true, bytes }
   } catch (e) {
     return { id: req.id, ok: false, error: extractErrorMessage(e) }
@@ -321,6 +334,7 @@ type BundleBuildEngine = (
   spec: BundleRequest['spec'],
   files: ReadonlyMap<string, Uint8Array> | undefined,
   fn: (built: EphemeralBuild) => PartBundle,
+  context?: KernelFeatureContext,
 ) => Promise<PartBundle | null>
 
 export async function handleBundleRequest(
@@ -329,7 +343,10 @@ export async function handleBundleRequest(
   files?: ReadonlyMap<string, Uint8Array>,
 ): Promise<BundleResponse> {
   try {
-    const bundle = await buildEphemeral(req.spec, files, (built) => {
+    const derivedSources = req.derivedSources !== undefined && req.derivedSources.length > 0
+      ? lookupOfSources(await resolveDerivedSources(req.derivedSources, files))
+      : undefined
+    const build = (built: EphemeralBuild): PartBundle => {
       const response = built.response
       return scaleBundleToMillimetres(
         toPartBundle(
@@ -344,7 +361,10 @@ export async function handleBundleRequest(
         ),
         partToAssemblyScale(req.spec),
       )
-    })
+    }
+    const bundle = derivedSources !== undefined
+      ? await buildEphemeral(req.spec, files, build, { derivedSources })
+      : await buildEphemeral(req.spec, files, build)
     if (!bundle) {
       return { id: req.id, ok: false, error: 'OCC.js unavailable' }
     }
@@ -369,7 +389,14 @@ export async function handleProjectViewsRequest(
   files?: ReadonlyMap<string, Uint8Array>,
 ): Promise<ProjectViewsResponse> {
   try {
-    const result = await project(req.spec, files, req.frames, req.anchors, req.unitScale, req.source)
+    const derivedSources = req.derivedSources !== undefined && req.derivedSources.length > 0
+      ? lookupOfSources(await resolveDerivedSources(req.derivedSources, files))
+      : undefined
+    const result = derivedSources !== undefined
+      ? await project(
+        req.spec, files, req.frames, req.anchors, req.unitScale, req.source, derivedSources,
+      )
+      : await project(req.spec, files, req.frames, req.anchors, req.unitScale, req.source)
     if (result === null) {
       return { id: req.id, ok: false, error: 'OCC.js unavailable' }
     }

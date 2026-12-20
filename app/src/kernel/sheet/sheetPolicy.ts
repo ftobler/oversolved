@@ -103,6 +103,10 @@ export const SHEET_POLICY: Record<FeatureKind, SheetPolicy> = {
   delete_face: 'refused',
   // Deleting a tracked body is a legitimate end of tracking.
   delete_body: 'checked',
+  // A derive copies a live solid and may merge it into a tracked body; the
+  // sheet recognizer cannot follow a foreign source's features, so a derive
+  // stays out of a tracked body until sheet derives are designed.
+  derive_part: 'refused',
   // Convert is the one sheet kind arming the gate before tracking. Its leaf
   // refuses a body that already has a sheet, naming the start that made it;
   // the transaction's own policy has nothing left to add.
