@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Profiler } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -443,12 +444,18 @@ function installSession(partId = 'part-1', extras: SessionExtra[] = []): void {
   useWorkspaceSessionStore.setState({ session: session as unknown as WorkspaceSession })
 }
 
-function renderEditor(): ReturnType<typeof render> {
+function renderEditor(onRender?: (phase: string) => void): ReturnType<typeof render> {
+  const editor = <DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />
   return render(
     <ToastProvider>
       <MemoryRouter initialEntries={['/workspaces/ws/entries/dwg']}>
         <Routes>
-          <Route path="/workspaces/:workspaceId/entries/:entryId" element={<DrawingEditor uuid="dwg" workspaceId="ws" projector={projector} />} />
+          <Route
+            path="/workspaces/:workspaceId/entries/:entryId"
+            element={onRender
+              ? <Profiler id="editor" onRender={(_id, phase) => { onRender(phase) }}>{editor}</Profiler>
+              : editor}
+          />
         </Routes>
       </MemoryRouter>
     </ToastProvider>,
@@ -779,6 +786,78 @@ describe('drawing editor page', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
     expect(viewGroup().innerHTML).toBe(before)
+  })
+
+  it('shows the moved view in the same act as the drag move', async () => {
+    backend.content = drawingYaml(true)
+    const commits: string[] = []
+    let root: HTMLElement | null = null
+    const rendered = renderEditor(phase => {
+      if (phase !== 'update' || root === null) return
+      commits.push(root.querySelector('.drawing-visible [data-group="view:v1"]')?.innerHTML ?? '')
+    })
+    root = rendered.container
+    const { container } = rendered
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    const viewGroup = () => container.querySelector('.drawing-visible [data-group="view:v1"]')!
+    const before = viewGroup().innerHTML
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    commits.length = 0
+    act(() => {
+      svg.dispatchEvent(mouse('pointermove', { clientX: 140, clientY: 100, buttons: 1 }))
+    })
+    expect(commits.length).toBeGreaterThan(0)
+    expect(commits.every(html => html !== before)).toBe(true)
+    expect(viewGroup().innerHTML).not.toBe(before)
+  })
+
+  it('defers projection host refreshes while a drag preview is open and refreshes once on commit', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await screen.findByText('Base view 1')
+    const workspace = useWorkspaceSessionStore.getState().session as unknown as {
+      listEntries: ReturnType<typeof vi.fn>
+    }
+    await act(async () => { await Promise.resolve() })
+    const before = workspace.listEntries.mock.calls.length
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    for (let step = 1; step <= 10; step++) {
+      fireEvent(svg, mouse('pointermove', { clientX: 100 + step * 5, clientY: 100, buttons: 1 }))
+    }
+    expect(workspace.listEntries.mock.calls.length).toBe(before)
+    fireEvent(svg, mouse('pointerup', { clientX: 150, clientY: 100 }))
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
+  })
+
+  it('refreshes the projection host once after a cancelled drag', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await waitForEdges(container)
+    await screen.findByText('Base view 1')
+    const workspace = useWorkspaceSessionStore.getState().session as unknown as {
+      listEntries: ReturnType<typeof vi.fn>
+    }
+    await act(async () => { await Promise.resolve() })
+    const before = workspace.listEntries.mock.calls.length
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
+    fireEvent(edge, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    for (let step = 1; step <= 10; step++) {
+      fireEvent(svg, mouse('pointermove', { clientX: 100 + step * 5, clientY: 100, buttons: 1 }))
+    }
+    expect(workspace.listEntries.mock.calls.length).toBe(before)
+    fireEvent(svg, mouse('pointercancel', { clientX: 150, clientY: 100 }))
+    await waitFor(() => expect(workspace.listEntries.mock.calls.length - before).toBe(1))
+    expect(workspace.listEntries.mock.calls.length - before).toBe(1)
   })
 
   it('never disables Undo during the preview moves of a view drag', async () => {

@@ -154,8 +154,6 @@ export default function DrawingEditor({
   const [exportSheetId, setExportSheetId] = useState<string | null>(null)
   const [entries, setEntries] = useState<EntryMeta[]>([])
   const [paper, setPaper] = useState<[number, number]>([420, 297])
-  const [groups, setGroups] = useState<DrawingEngineGroup[]>([])
-  const [engineStatuses, setEngineStatuses] = useState<DrawingEngineStatus[]>([])
   const [hostState, setHostState] = useState<ProjectionHostState>(EMPTY_HOST_STATE)
   const [selection, setSelection] = useState<DrawingSelection>([])
   const [activeSheetId, setActiveSheetId] = useState<string | null>(null)
@@ -353,6 +351,9 @@ export default function DrawingEditor({
   }, [session, ws, projector])
 
   useEffect(() => {
+    // A preview gesture moves geometry without changing which projections are
+    // requested; the host refreshes once the commit or cancel bumps the version.
+    if (session?.inPreview()) return
     void hostRef.current?.refresh()
   }, [session, version, workspaceRev, entries])
 
@@ -363,10 +364,19 @@ export default function DrawingEditor({
     [doc],
   )
 
-  useEffect(() => {
-    if (!session || !doc) { setGroups([]); setEngineStatuses([]); return }
-    setEngineStatuses(session.handle.derive())
-    setGroups(session.handle.render('interactive'))
+  // Derive during render so a preview move and the groups that show it land in
+  // one commit, instead of an effect painting the previous frame first. The
+  // engine only mutates its own derived caches here, never the document.
+  const { groups, engineStatuses } = useMemo<{
+    groups: DrawingEngineGroup[]
+    engineStatuses: DrawingEngineStatus[]
+  }>(() => {
+    if (!session || !doc) return { groups: [], engineStatuses: [] }
+    const statuses = session.handle.derive()
+    return { groups: session.handle.render('interactive'), engineStatuses: statuses }
+    // version and hostState.revision are reactivity keys for the handle's
+    // state, not arguments the callback reads itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- engine state identities invalidate the derived result
   }, [session, version, hostState.revision, doc])
 
   const visibleGroups = useMemo(

@@ -254,6 +254,20 @@ describeWasm('drawing engine boundary', () => {
     handle.dispose()
   })
 
+  it('does not move the document version when deriving or rendering', () => {
+    const handle = openDefault()
+    handle.execute(ADD_VIEW)
+    const version = handle.version()
+    const hash = handle.hash()
+    handle.derive()
+    handle.render('interactive')
+    handle.derive()
+    handle.render('interactive')
+    expect(handle.version()).toBe(version)
+    expect(handle.hash()).toBe(hash)
+    handle.dispose()
+  })
+
   it('refuses an unknown standard', () => {
     // The TS union does not admit it; a script or a drive step can still send
     // one, so the boundary reports it as a refusal instead of throwing.

@@ -37,6 +37,9 @@ export interface DrawingSession {
   beginPreview(): Result & { id?: string }
   commitPreview(id: string, label?: string): Result
   cancelPreview(id: string): Result
+  /** Whether a preview gesture is open; the editor defers host refreshes while
+   *  one is, since drags move geometry without changing projection requests. */
+  inPreview(): boolean
   dispose(): void
 }
 
@@ -48,34 +51,72 @@ function asResult(result: DrawingResult): Result {
 }
 
 export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
+  let previewOpen = false
   const begin = (kind: DrawingTransactionKind): Result & { id?: string } => {
     const started = handle.begin(kind)
     if (!started.ok) return errorResult(started.code, started.message)
+    previewOpen = kind === 'preview'
     return { ...okResult(started.created), id: started.id }
+  }
+  // A commit or cancel notifies subscribers as the version settles, so the
+  // preview flag must already be false when that listener runs.
+  const finish = (call: () => DrawingResult): Result => {
+    const was = previewOpen
+    previewOpen = false
+    const result = asResult(call())
+    if (!result.ok) previewOpen = was
+    return result
   }
   return {
     handle,
     version: () => handle.version(),
     doc: () => handle.doc(),
     subscribe: listener => handle.subscribe(listener),
-    execute: mutation => asResult(handle.execute(mutation)),
-    executeGroup: mutations => asResult(handle.executeGroup([...mutations])),
+    execute: mutation => {
+      // Any non-dead execute escapes an open preview before recording.
+      const escaped = previewOpen
+      previewOpen = false
+      const result = asResult(handle.execute(mutation))
+      if (!result.ok && escaped) previewOpen = true
+      return result
+    },
+    executeGroup: mutations => {
+      const escaped = previewOpen
+      previewOpen = false
+      const result = asResult(handle.executeGroup([...mutations]))
+      if (!result.ok && escaped) previewOpen = true
+      return result
+    },
     begin,
-    preview: mutation => asResult(handle.preview(mutation)),
-    commit: (id, label) => asResult(handle.commit(id, label)),
-    cancel: id => asResult(handle.cancel(id)),
-    undo: () => handle.undo(),
-    redo: () => handle.redo(),
+    preview: mutation => {
+      const result = asResult(handle.preview(mutation))
+      if (result.ok) previewOpen = true
+      return result
+    },
+    commit: (id, label) => finish(() => handle.commit(id, label)),
+    cancel: id => finish(() => handle.cancel(id)),
+    undo: () => {
+      previewOpen = false
+      return handle.undo()
+    },
+    redo: () => {
+      previewOpen = false
+      return handle.redo()
+    },
     canUndo: () => handle.canUndo(),
     canRedo: () => handle.canRedo(),
     history: () => handle.history(),
     openEdit: () => begin('edit'),
-    commitEdit: (id, label) => asResult(handle.commit(id, label)),
-    cancelEdit: id => asResult(handle.cancel(id)),
+    commitEdit: (id, label) => finish(() => handle.commit(id, label)),
+    cancelEdit: id => finish(() => handle.cancel(id)),
     beginPreview: () => begin('preview'),
-    commitPreview: (id, label) => asResult(handle.commit(id, label)),
-    cancelPreview: id => asResult(handle.cancel(id)),
-    dispose: () => handle.dispose(),
+    commitPreview: (id, label) => finish(() => handle.commit(id, label)),
+    cancelPreview: id => finish(() => handle.cancel(id)),
+    inPreview: () => previewOpen,
+    dispose: () => {
+      previewOpen = false
+      handle.dispose()
+    },
   }
 }
 

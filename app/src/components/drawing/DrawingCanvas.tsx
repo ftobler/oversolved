@@ -150,11 +150,22 @@ function cssString(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
-function groupSvg(group: DrawingEngineGroup): { __html: string } {
-  return { __html: group.svg }
-}
-
 const PICK_SELECTOR = '[data-pick]'
+
+// React rewrites dangerouslySetInnerHTML when the prop object is fresh, which
+// drops the status titles DrawingCanvas stamps onto its nodes. A group's HTML
+// object is kept by key and reused while its rev and markup are unchanged, so
+// unrelated rerenders leave the group DOM alone and only changed groups are
+// replaced.
+const GROUP_HTML_CACHE = new Map<string, { rev: string; svg: string; html: { __html: string } }>()
+
+function stableGroupHtml(group: DrawingEngineGroup): { __html: string } {
+  const cached = GROUP_HTML_CACHE.get(group.key)
+  if (cached !== undefined && cached.rev === group.rev && cached.svg === group.svg) return cached.html
+  const html = { __html: group.svg }
+  GROUP_HTML_CACHE.set(group.key, { rev: group.rev, svg: group.svg, html })
+  return html
+}
 
 // The one DOM-to-sheet box adapter: the svg root is y-down while the sheet is
 // y-up millimetres. A headless DOM throws or has no getBBox, which reads as no
@@ -304,6 +315,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   ref,
 ) {
   const svgRef = useRef<SVGSVGElement>(null)
+  const groupHtml = useMemo(() => {
+    const live = new Map<string, { __html: string }>()
+    for (const group of groups) live.set(group.key, stableGroupHtml(group))
+    return live
+  }, [groups])
   const [viewBox, setViewBox] = useState<ViewBox>(() => fitViewBox(paper))
   const [cursor, setCursor] = useState<[number, number] | null>(null)
   const [hadGhost, setHadGhost] = useState(ghost !== null)
@@ -354,12 +370,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
 
   // The Rust group SVG carries no status text: stamp each broken dimension's
   // placeholder or lost-leader note with its status sentence so the hover tip
-  // explains it. Runs after every commit because React rewrites
-  // dangerouslySetInnerHTML (its object is fresh each render), which drops
-  // attributes stamped before.
+  // explains it. Runs when a group or a tip map changes: a changed group's
+  // dangerouslySetInnerHTML replaces its DOM, and a changed tip map needs the
+  // new sentence stamped onto the existing picks.
   useEffect(() => {
     const svg = svgRef.current
-    if (!svg) return
+    if (!svg || groups.length === 0) return
     for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"], [data-pick^="n:"]')) {
       const pick = node.getAttribute('data-pick') ?? ''
       const id = pick.slice(2)
@@ -367,7 +383,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (tip !== undefined) node.setAttribute('title', tip)
       else node.removeAttribute('title')
     }
-  })
+  }, [groups, dimensionTips, noteTips])
 
   // The ref follows every write immediately, so pointer maths never sees the
   // previous frame's viewBox.
@@ -899,13 +915,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
             key={`${group.key}:${group.rev}`}
             data-group-id={group.key}
             data-group-rev={group.rev}
-            dangerouslySetInnerHTML={groupSvg(group)}
+            dangerouslySetInnerHTML={groupHtml.get(group.key)}
           />
         ))}
       </g>
       <g className="drawing-hit" aria-hidden="true">
         {groups.map(group => (
-          <g key={`hit:${group.key}:${group.rev}`} dangerouslySetInnerHTML={groupSvg(group)} />
+          <g key={`hit:${group.key}:${group.rev}`} dangerouslySetInnerHTML={groupHtml.get(group.key)} />
         ))}
       </g>
       {lassoRegion && (

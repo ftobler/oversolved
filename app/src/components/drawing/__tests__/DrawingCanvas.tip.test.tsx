@@ -78,6 +78,33 @@ describe('drawing canvas dimension tip', () => {
     })
   })
 
+  it('does not rewalk the groups when only an unrelated prop changes', async () => {
+    const tips = new Map([['d1', 'Dimension 1 is broken']])
+    const { container, rerender } = renderCanvas(tips)
+    await waitFor(() => {
+      expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')?.getAttribute('title'))
+        .toBe('Dimension 1 is broken')
+    })
+    const svg = container.querySelector('svg')!
+    const spy = vi.spyOn(svg, 'querySelectorAll')
+    rerender(
+      <DrawingCanvas
+        groups={GROUPS}
+        paper={[420, 297]}
+        hovered={null}
+        selection={['v1']}
+        pickInfo={() => null}
+        viewAt={() => null}
+        onHover={() => {}}
+        onPick={() => {}}
+        dimensionTips={tips}
+      />,
+    )
+    expect(spy).not.toHaveBeenCalledWith('[data-pick^="d:"], [data-pick^="n:"]')
+    expect(container.querySelector('.drawing-visible [data-pick="d:d1"]')?.getAttribute('title'))
+      .toBe('Dimension 1 is broken')
+  })
+
   it('puts a lost note leader sentence on every primitive carrying the note pick', async () => {
     const { container } = render(
       <DrawingCanvas
