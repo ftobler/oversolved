@@ -234,7 +234,7 @@ const sheetEdgeFlangeDoc = (): PartDoc => {
       id: 'fl1', kind: 'sheet_edge_flange', label: 'Edge flange',
       sheet_edge_flange: {
         edges: ['?e1'], length: 10, length_ref: 'outer', angle: 90,
-        direction: 'up', position: 'bend_outside',
+        direction: 'up',
       },
     },
   ]

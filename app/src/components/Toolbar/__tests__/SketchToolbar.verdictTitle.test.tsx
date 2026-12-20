@@ -134,6 +134,7 @@ describe('the sketch toolbar names the action, not the verdict', () => {
           handleRightClick={vi.fn()}
           onToggleFlatView={vi.fn()}
           canAddSheetEnd={false}
+          canToggleFlatView={false}
           sheetGate={LOCK}
         />
       </CommandRegistryProvider>,

@@ -25,7 +25,8 @@ import {
 export interface CompositeSolvePayload {
   transforms: Record<string, Transform3D>
   bodies: Record<string, MeshPayload[]>
-  anchors: Record<string, Record<string, AnchorPose>>
+  // Part-frame anchors, posed by the reader (kernel/anchorPose.ts).
+  localAnchors: Record<string, Record<string, AnchorPose>>
   anchorDescriptors?: Record<string, Record<string, MateAnchorDescriptor>>
   leaves?: Record<string, AssemblyLeaf[]>
   status?: AssemblySolveStatus

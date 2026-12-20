@@ -20,7 +20,7 @@ const features: PartFeature[] = [
   { id: 'sm1', kind: 'sheet_metal_start', sheet_metal_start: { fixed_face: FACE, k_factor: 0.44 } },
   {
     id: 'ef1', kind: 'sheet_edge_flange',
-    sheet_edge_flange: { edges: [EDGE_A, EDGE_B], length: 10, length_ref: 'outer', angle: 90, direction: 'up', position: 'bend_outside' },
+    sheet_edge_flange: { edges: [EDGE_A, EDGE_B], length: 10, length_ref: 'outer', angle: 90, direction: 'up' },
   },
   { id: 'fil1', kind: 'fillet', fillet: { edges: [EDGE_A], radius: 2 } },
   {

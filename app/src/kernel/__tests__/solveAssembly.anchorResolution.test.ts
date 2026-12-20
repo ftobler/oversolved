@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { solveAssembly } from '../solveAssembly'
+import { solvedAnchors } from '../anchorPose'
 import { bundleCachePut } from '../bundleCache'
 import { anchorIdFor, BUNDLE_SCHEMA, partFrameAnchorId, toPartBundle } from '../partBundle'
 import {
@@ -161,7 +162,7 @@ describe('solveAssembly', () => {
     expect(relay.requestPartDoc).toHaveBeenCalled()
     expect(result.status.mates['m1'].stale).toBe(false)
     // The rebuilt bundle really carries the frame the ref names.
-    expect(result.anchors.p1[origin]).toMatchObject({ kind: 'plane', axis: [0, 0, 1] })
+    expect(solvedAnchors(result).p1[origin]).toMatchObject({ kind: 'plane', axis: [0, 0, 1] })
   })
 
   it('re-parents a ref holding a deterministic id onto the geometrically identical anchor when the dict was re-keyed', async () => {

@@ -10,7 +10,10 @@ import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA, setAssemblyCallbacks } 
 import type { AssemblySolveResult } from '@/stores/assemblyStore'
 import { assemblyBuiltinEntityKey, assemblyEntityKey, type EntityMateRefs } from '@/utils/anchorCandidates'
 import type { AnchorPose } from '@/kernel/partBundle'
-import type { AnchorTable } from '@/utils/anchorGizmos'
+import { resolveAnchorGizmos, type AnchorTable } from '@/utils/anchorGizmos'
+import { mateRefOverlay } from '@/utils/mateHighlight'
+import { drawnPoseTable } from '@/utils/assemblyRender'
+import { poseAnchorTable } from '@/kernel/anchorPose'
 import { appendMate, appendPartInstance, findInstance, findMate } from '@/utils/assemblyMutations'
 import { AssemblySession } from '@/session/assemblySession'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
@@ -115,16 +118,17 @@ const TURNED_POSE = makeTransform(
 )
 
 function solveWith(poseOfP2: Transform3D, poseOfP1: Transform3D = IDENTITY_TRANSFORM): AssemblySolveResult {
-  const anchors: AnchorTable = {
-    p1: { a1: posedAnchor(poseOfP1) },
-    p2: { b1: posedAnchor(poseOfP2) },
+  // The solve publishes part-frame anchors; the store poses them itself.
+  const localAnchors: AnchorTable = {
+    p1: { a1: LOCAL_ANCHOR },
+    p2: { b1: LOCAL_ANCHOR },
   }
   return {
     transforms: { p1: poseOfP1, p2: poseOfP2 },
     parts: {},
     edgeCurves: {},
     entityMateRefs: ENTITY_MATE_REFS,
-    anchors,
+    localAnchors,
     pickGeometry: [],
     solveStatus: null,
   }
@@ -142,9 +146,9 @@ function frameSolve(handle: string, anchor: string, pose: Transform3D): Assembly
       [FRAME_ENTITY]: [FRAME_REF],
       [handle === 'p1' ? ENTITY_A : ENTITY_B]: [{ part: handle, anchor }],
     },
-    anchors: {
+    localAnchors: {
       [ASSEMBLY_HANDLE]: ASSEMBLY_BUILTIN_ANCHORS,
-      [handle]: { [anchor]: posedAnchor(pose) },
+      [handle]: { [anchor]: LOCAL_ANCHOR },
     },
     pickGeometry: [],
     solveStatus: null,
@@ -341,5 +345,105 @@ describe('a re-pick snaps to the params the mate holds', () => {
     const moved = poseOf('p2')
     expect(transformsEqual(moved, makeTransform([0, 0, 0], quatFromAxisAngle([0, 0, 1], 30 * DEG)))).toBe(true)
     expectVec(posedAnchor(moved).x_axis, [-Math.sin(30 * DEG), Math.cos(30 * DEG), 0])
+  })
+})
+
+// bug-anchor-orbs-stale-pose: the snap writes a settling offset and defers its
+// solve, and every anchor read (the drawn balls, the hover gizmos, the committed
+// orbs, the next pick's snap) must follow that settled pose, not the last solve.
+describe('anchors follow the settled pose while the solve is deferred', () => {
+  it('poses the snapped part\'s anchors where the part is drawn', () => {
+    mountHost(docWith('fixed'))
+    getState().setSolveResult(solveWith(TURNED_POSE))
+    pickPair()
+    // The solve is owed, not run: p2 is still baked at TURNED_POSE and drawn at
+    // the snap through its settling offset.
+    expect(getState().mateFieldDirty).toBe(true)
+    expect(transformsEqual(getState().transforms.p2, TURNED_POSE)).toBe(true)
+    const drawn = getState().settledPose('p2')!
+    const expected = posedAnchor(drawn)
+    const anchor = getState().drawnAnchors().p2.b1
+    expectVec(anchor.point, expected.point)
+    expectVec(anchor.axis, expected.axis)
+    expectVec(anchor.x_axis, expected.x_axis!)
+    // Before the fix the table still said where the part used to be.
+    expect(anchor.point[0]).not.toBeCloseTo(posedAnchor(TURNED_POSE).point[0], 3)
+  })
+
+  it('puts the hover gizmos and the committed ref orbs on the drawn part', () => {
+    mountHost(docWith('fixed'))
+    getState().setSolveResult(solveWith(TURNED_POSE))
+    pickPair()
+    const expected = posedAnchor(getState().settledPose('p2')!).point
+    const table = getState().drawnAnchors()
+    const hover = resolveAnchorGizmos([{ entityKey: ENTITY_B }], ENTITY_MATE_REFS, table)
+    expect(hover.map(g => g.key)).toEqual(['p2|b1'])
+    expectVec(hover[0].point, expected)
+    const committed = mateRefOverlay(mate(), ENTITY_MATE_REFS, table).gizmos
+    expectVec(committed.find(g => g.key === 'p2|b1')?.point, expected)
+  })
+
+  // Trap: the snap pairs each anchor with its part's pose. Drawn anchors against
+  // the baked part pose would build the re-pick's pose from the pre-snap pose
+  // plus a gap measured at the snapped one, and throw the part off.
+  it('re-picking A while the snap still settles does not move the part again', () => {
+    mountHost(docWith('fixed'))
+    getState().setSolveResult(solveWith(TURNED_POSE))
+    pickPair()
+    const snapped = poseOf('p2')
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
+    getState().pickFromHitsOrCycle([{ entityKey: ENTITY_A }])
+    expect(transformsEqual(poseOf('p2'), snapped)).toBe(true)
+    expect(transformsEqual(getState().settledPose('p2')!, snapped)).toBe(true)
+  })
+
+  it('a re-pick against a turned A lands B on A from the settled poses', () => {
+    // A is turned and away, so a pose built from the baked B pose plus a gap
+    // measured at the drawn one cannot land on A's anchor by accident.
+    const turnedA = makeTransform([0, 7, 0], quatFromAxisAngle([1, 0, 0], 40 * DEG))
+    const { history } = mountHost(docWith('fixed', [instance('p1', 'doc-p1', false, turnedA), instance('p2', 'doc-p2', false, TURNED_POSE)]))
+    getState().setSolveResult(solveWith(TURNED_POSE, turnedA))
+    pickPair()
+    // The editor types an offset while the solve is still owed.
+    expect(history.oneShot({ type: 'update_mate', id: 'm1', patch: { offset: 5 } })).toBe(true)
+    getState().setSnapshot({ ...getState(), doc: history.doc()! })
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
+    getState().pickFromHitsOrCycle([{ entityKey: ENTITY_B }])
+    // Offset 5 along A's own +Z from A's anchor.
+    const a = posedAnchor(turnedA)
+    const target = a.point.map((c, i) => c + 5 * a.axis[i])
+    expectVec(posedAnchor(poseOf('p2')).point, target)
+    expectVec(posedAnchor(getState().settledPose('p2')!).point, target)
+  })
+})
+
+describe('anchors follow a drag', () => {
+  it('follows a follower a live tick re-posed', () => {
+    mountHost(docWith('fixed'))
+    getState().setSolveResult(solveWith(TURNED_POSE))
+    const ticked = makeTransform([3, 4, 5], quatFromAxisAngle([0, 0, 1], 10 * DEG))
+    getState().setDragSolveResult({
+      transforms: { p2: ticked }, parts: {}, edgeCurves: {}, shapeFacts: {}, threadFaces: {}, solveStatus: null,
+    })
+    expectVec(getState().drawnAnchors().p2.b1.point, posedAnchor(ticked).point)
+  })
+
+  it('follows the grabbed part live and after the committed drag settles', () => {
+    mountHost(docWith('fixed'))
+    getState().setSolveResult(solveWith(TURNED_POSE))
+    expect(getState().beginPartManipulation('p1')).toBe(true)
+    getState().dragPartTranslate([0, 6, 0])
+    // The live tick lands the grabbed part where the pointer asked.
+    getState().setDragSolvedPose(makeTransform([0, 6, 0], [0, 0, 0, 1]))
+    const { transforms, manipulation, settlingOffsets, localAnchors } = getState()
+    const drawn = drawnPoseTable(transforms, manipulation, settlingOffsets)
+    // The viewport's memo: the drawn table the meshes ride.
+    expectVec(poseAnchorTable(localAnchors, drawn).p1.a1.point, posedAnchor(drawn.p1).point)
+    expectVec(drawn.p1 && [drawn.p1.tx, drawn.p1.ty, drawn.p1.tz], [0, 6, 0])
+
+    getState().endPartManipulation()
+    // Committed and owed: the baked pose is the old one, the settled one moved.
+    expect(transformsEqual(getState().transforms.p1, IDENTITY_TRANSFORM)).toBe(true)
+    expectVec(getState().drawnAnchors().p1.a1.point, [0, 6, 0])
   })
 })

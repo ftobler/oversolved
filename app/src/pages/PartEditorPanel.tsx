@@ -62,9 +62,12 @@ interface PartEditorPanelProps {
   // The flat-view command's page entry: the page dispatches toggle_sheet_view
   // and surfaces its refusal, because a button click does not read a Result.
   onToggleFlatView: () => void
-  // End sheet metal needs a tracked sheet to name; the page reads the solve and
-  // disables the button rather than let it commit a row that cannot solve.
+  // End sheet metal and Toggle flat view need a tracked sheet to act on; the
+  // page reads the solve and disables the buttons rather than let them run
+  // without a target. Several tracked sheets keep the toggle enabled: the
+  // click explains the choice.
   canAddSheetEnd: boolean
+  canToggleFlatView: boolean
   // The part's sheet-metal identity lock: the tools that need a sheet-metal
   // body are disabled with this verdict, the same one their command reports.
   // Convert is exempt: it is how a plain part becomes sheet metal.
@@ -95,6 +98,7 @@ export default function PartEditorPanel({
   handleAddFeature,
   onToggleFlatView,
   canAddSheetEnd,
+  canToggleFlatView,
   sheetGate,
   handleAddSketch,
   handleAddPlane,
@@ -183,7 +187,7 @@ export default function PartEditorPanel({
 
               <div className="toolbar-group-gap" />
 
-              <button className="editor-btn" title={flatView.title} disabled={partEditLocked || flatView.disabled} onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
+              <button className="editor-btn" title={flatView.title} disabled={partEditLocked || flatView.disabled || !canToggleFlatView} onClick={onToggleFlatView}><Icon src={featureSheetFlatIcon} label="Toggle flat view" /></button>
             </>
           )}
         </div>

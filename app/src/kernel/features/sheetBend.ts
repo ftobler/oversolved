@@ -508,5 +508,8 @@ export function solveSheetBend(
     body_ids: ids,
     seedPatch: {},
     label: 'Sheet bend',
+    // The form shows this as the deduced radius when its field is empty; with
+    // an authored override it is the radius this build actually used.
+    bend_radius: radius,
   }
 }

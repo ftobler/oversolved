@@ -131,7 +131,7 @@ function load(doc: AssemblyDoc): void {
     doc,
     mates: mateFeatures(doc),
     entityMateRefs: ENTITY_MATE_REFS,
-    anchors: ANCHORS,
+    localAnchors: ANCHORS,
     anchorDescriptors: {},
   })
 }

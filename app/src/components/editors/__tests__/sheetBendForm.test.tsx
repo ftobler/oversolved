@@ -51,7 +51,7 @@ describe('the Bend form', () => {
     }
   })
 
-  it('shows the deduced radius the last solve reported', () => {
+  it('shows the deduced radius placeholder and the last solve value beside it', () => {
     render(
       <FeatureEditor
         feature={FEATURE}
@@ -60,7 +60,31 @@ describe('the Bend form', () => {
         solved={{ bend_radius: 2 }}
       />,
     )
-    expect(screen.getByLabelText(/^Radius/)).toHaveAttribute('placeholder', 'deduced: 2.00')
+    const radius = screen.getByLabelText(/^Radius/)
+    expect(radius).toHaveAttribute('placeholder', 'deduced')
+    expect(screen.getByText('= 2')).toBeInTheDocument()
+  })
+
+  it('clears a radius override back to deduced on blur', () => {
+    const onMutation = vi.fn()
+    const feature: SheetBendFeature = {
+      ...FEATURE,
+      sheet_bend: { ...FEATURE.sheet_bend, radius: 3 },
+    }
+    render(
+      <FeatureEditor
+        feature={feature}
+        onMutation={onMutation}
+        schema={SHEET_BEND_SCHEMA}
+        solved={{ bend_radius: 2 }}
+      />,
+    )
+    const radius = screen.getByLabelText(/^Radius/)
+    fireEvent.change(radius, { target: { value: '' } })
+    fireEvent.blur(radius)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_bend_field', featureId: 'sb1', field: 'radius', value: null,
+    })
   })
 
   it('writes the three segmented tracks through the nested field setter', () => {

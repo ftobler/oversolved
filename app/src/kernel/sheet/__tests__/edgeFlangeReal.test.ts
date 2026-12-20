@@ -7,6 +7,8 @@
 // against closed-form lengths and the K = 0.5 volume identity.
 
 import { describe, it, expect } from 'vitest'
+import { applyPortedMutation } from '@/session/partMutationBridge'
+import type { PartDoc } from '@/types/cad'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { SharedHarness } from '@/kernel/occ/sharedHarness'
 import { DisposeScope } from '@/kernel/occ/disposeScope'
@@ -56,8 +58,7 @@ function flange(id: string, edges: string[], extra: Dict = {}): Dict {
   return {
     id, kind: 'sheet_edge_flange', label: 'Edge flange',
     sheet_edge_flange: {
-      edges, length: 30, length_ref: 'outer', angle: 90, direction: 'up',
-      position: 'bend_outside', ...extra,
+      edges, length: 30, length_ref: 'outer', angle: 90, direction: 'up', ...extra,
     },
   }
 }
@@ -437,22 +438,6 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
-  it('refuses the reserved material positions by name', () => {
-    const convert = trackedDoc(46)
-    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
-    const h = new SharedHarness(oc!)
-    try {
-      const response = h.run({
-        features: [...(convert.features as Dict[]), flange('fl1', [edge], { position: 'material_inside' })],
-      })
-      const result = row(h, response, 'fl1')
-      expect(result.status).not.toBe('ok')
-      expect(String(result.exception ?? '')).toContain('arrive later')
-    } finally {
-      h.table.disposeAll()
-    }
-  }, 240_000)
-
   it('refuses a flange with no radius on either Convert or the spec', () => {
     const base = plateDoc(46)
     const face = fixedFace(base)
@@ -601,5 +586,144 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     expectVolumeOracle({
       features: [...(convert.features as Dict[]), flange('fl1', [edge], { angle: 30 })],
     })
+  }, 240_000)
+
+  it('reports the radius the flange actually built with', () => {
+    // A Convert default radius is the deduction for an empty flange radius.
+    {
+      const convert = trackedDoc(46)
+      const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+      const h = new SharedHarness(oc!)
+      try {
+        const response = h.run({
+          features: [...(convert.features as Dict[]), flange('fl1', [edge])],
+        })
+        expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1')))
+          .toMatchObject({ status: 'ok' })
+        const sheet = sheetOf(response)
+        expect(row(h, response, 'fl1').bend_radius).toBeCloseTo(2, 9)
+        expect(row(h, response, 'fl1').bend_radius)
+          .toBeCloseTo(sheet.model.bends[0].inner_radius, 9)
+      } finally {
+        h.table.disposeAll()
+      }
+    }
+    // Without a Convert default radius, an earlier bend's radius is the model's
+    // deduction and the later empty radius builds with it.
+    {
+      const base = plateDoc(46)
+      const face = fixedFace(base)
+      const convert = { features: [...(base.features as Dict[]), start(face, 'sm1')] }
+      const near = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+      const far = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'min' } })
+      const h = new SharedHarness(oc!)
+      try {
+        const response = h.run({
+          features: [
+            ...(convert.features as Dict[]),
+            flange('fl1', [near], { radius: 3, length: 20 }),
+            flange('fl2', [far], { length: 20 }),
+          ],
+        })
+        expect(row(h, response, 'fl2'), JSON.stringify(row(h, response, 'fl2')))
+          .toMatchObject({ status: 'ok' })
+        const sheet = sheetOf(response)
+        expect(row(h, response, 'fl1').bend_radius).toBeCloseTo(3, 9)
+        expect(row(h, response, 'fl2').bend_radius).toBeCloseTo(3, 9)
+        for (const bend of sheet.model.bends) expect(bend.inner_radius).toBeCloseTo(3, 9)
+      } finally {
+        h.table.disposeAll()
+      }
+    }
+    // An authored override is what the flange built with, even though the
+    // document's model default radius is still Convert's.
+    {
+      const convert = trackedDoc(46)
+      const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+      const h = new SharedHarness(oc!)
+      try {
+        const response = h.run({
+          features: [...(convert.features as Dict[]), flange('fl1', [edge], { radius: 5 })],
+        })
+        expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1')))
+          .toMatchObject({ status: 'ok' })
+        expect(row(h, response, 'fl1').bend_radius).toBeCloseTo(5, 9)
+        expect(sheetOf(response).model.bends[0].inner_radius).toBeCloseTo(5, 9)
+      } finally {
+        h.table.disposeAll()
+      }
+    }
+  }, 240_000)
+
+  it('evaluates flange length and radius expressions to the same body', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const literal = h.run({
+        features: [...(convert.features as Dict[]), flange('fl1', [edge], { length: 10, radius: 2 })],
+      })
+      const expression = h.run({
+        features: [...(convert.features as Dict[]), flange('fl1', [edge], { length: '5+5', radius: '1+1' })],
+      })
+      expect(row(h, expression, 'fl1'), JSON.stringify(row(h, expression, 'fl1')))
+        .toMatchObject({ status: 'ok' })
+      const a = sheetOf(literal)
+      const b = sheetOf(expression)
+      expect(b.model.bends[0].inner_radius).toBeCloseTo(a.model.bends[0].inner_radius, 9)
+      expect(b.model.bends[0].bend_angle).toBeCloseTo(a.model.bends[0].bend_angle, 9)
+      expect(b.flat.area).toBeCloseTo(a.flat.area, 6)
+      expect(b.flat.bbox[0][0]).toBeCloseTo(a.flat.bbox[0][0], 9)
+      expect(b.flat.bbox[0][1]).toBeCloseTo(a.flat.bbox[0][1], 9)
+      expect(b.flat.bbox[1][0]).toBeCloseTo(a.flat.bbox[1][0], 9)
+      expect(b.flat.bbox[1][1]).toBeCloseTo(a.flat.bbox[1][1], 9)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('refuses a bad flange expression with the evaluator message', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run({
+        features: [...(convert.features as Dict[]), flange('fl1', [edge], { radius: '2+*' })],
+      })
+      const result = row(h, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception)).toContain('Cannot evaluate "2+*"')
+      expect(String(result.exception)).not.toContain('must be a number')
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('builds with the deduced radius again after the override is cleared', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const doc = {
+      version: 1,
+      kind: 'part',
+      features: [...(convert.features as Dict[]), flange('fl1', [edge], { radius: 3 })],
+    } as unknown as PartDoc & Dict
+    const h = new SharedHarness(oc!)
+    try {
+      const overridden = h.run(doc)
+      expect(row(h, overridden, 'fl1'), JSON.stringify(row(h, overridden, 'fl1')))
+        .toMatchObject({ status: 'ok' })
+      expect(sheetOf(overridden).model.bends[0].inner_radius).toBeCloseTo(3, 9)
+
+      applyPortedMutation(doc, {
+        type: 'set_sheet_edge_flange_field', featureId: 'fl1', field: 'radius', value: null,
+      })
+      const cleared = h.run(doc)
+      expect(row(h, cleared, 'fl1'), JSON.stringify(row(h, cleared, 'fl1')))
+        .toMatchObject({ status: 'ok' })
+      expect(row(h, cleared, 'fl1').bend_radius).toBeCloseTo(2, 9)
+      expect(sheetOf(cleared).model.bends[0].inner_radius).toBeCloseTo(2, 9)
+    } finally {
+      h.table.disposeAll()
+    }
   }, 240_000)
 })

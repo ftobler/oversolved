@@ -14,7 +14,7 @@ import { findInstance, findMate } from '@/utils/assemblyMutations'
 import { orderPatternPoses, seedTransformForPose, type PatternPose } from '@/utils/assemblyPattern'
 import { canonicalPerp } from '@/utils/mateOrientation'
 import type { AssemblyWireMutation, DrivePatternRefB, PartPatternRequest } from '@/drive/assemblyMutationCatalog'
-import { posedAnchor } from '@/drive/assemblyCapture'
+import { posedAnchor } from '@/kernel/anchorPose'
 import { selectorMatches, type DriveRefFailure, type PartAnchorIndex } from '@/drive/assemblyRefs'
 
 export interface PatternCopy {

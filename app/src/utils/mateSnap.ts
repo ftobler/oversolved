@@ -12,7 +12,7 @@
 // per kind (utils/__tests__/mateSnap.test.ts). The residual formulas it targets
 // are mate_residuals.rs's; assemblySeed.ts places a body with the same closed
 // forms, but that runs before the solve on a seed vector and this runs against
-// the solved anchor table the editor authored from.
+// the anchors the editor shows, posed at the parts' settled poses.
 
 import type { MateKind, MateOffset, Transform3D } from '@/types/cad'
 import type { AnchorPose } from '@/kernel/partBundle'
@@ -206,10 +206,12 @@ function posedWithAnchor(
 /**
  * The pose the mover should take for this mate at its current params.
  *
- * `poseA`/`poseB` are the solved WORLD anchors the pick aimed at; `poses` are
- * the two parts' current transforms; `mover` says which reference names the one
- * this call moves. Kinds that read no geometry the snap can place from
- * (`tangential`, `copy_rotation`) come back unchanged: their residual is
+ * `poseA`/`poseB` are the WORLD anchors the pick aimed at; `poses` are the two
+ * parts' current transforms, taken from the same pose state the anchors were
+ * posed at (the anchor gap and the mover's pose are composed together);
+ * `mover` says which reference names the one this call moves. Kinds that read
+ * no geometry the snap can place from (`tangential`, `copy_rotation`) come back
+ * unchanged: their residual is
  * surface-pair dependent, so the ordinary solve is left to settle them.
  */
 export function snapPoseForMate(

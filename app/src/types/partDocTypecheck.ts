@@ -87,7 +87,6 @@ type ReExportPairs = {
   SheetView: [Cad.SheetView, Generated.SheetView]
   SheetMetalStartFeature: [Cad.SheetMetalStartFeature, Generated.SheetMetalStartFeature]
   SheetLengthRef: [Cad.SheetLengthRef, Generated.SheetLengthRef]
-  SheetFlangePosition: [Cad.SheetFlangePosition, Generated.SheetFlangePosition]
   SheetBendFixedSide: [Cad.SheetBendFixedSide, Generated.SheetBendFixedSide]
   SheetBendLinePosition: [Cad.SheetBendLinePosition, Generated.SheetBendLinePosition]
   SheetBendFeatureDef: [Cad.SheetBendFeatureDef, Generated.SheetBendFeatureDef]

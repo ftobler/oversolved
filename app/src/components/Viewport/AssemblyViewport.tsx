@@ -40,6 +40,7 @@ import RollGuideGizmo, { type RollGuideSpec } from '@/components/Viewport/assemb
 import TriadGizmo from '@/components/Viewport/assembly/TriadGizmo'
 import IdDebugOverlay from '@/components/Viewport/IdDebugOverlay'
 import type { EdgeCurve } from '@/kernel/partBundle'
+import { poseAnchorTable } from '@/kernel/anchorPose'
 import IdPickingDriver from '@/picking/IdPickingDriver'
 import type { IdPipeline } from '@/picking'
 import {
@@ -169,7 +170,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const pickGeometryPose = useAssemblyStore(s => s.pickGeometryPose)
   const entityMateRefs = useAssemblyStore(s => s.entityMateRefs)
   const entityRevealRefs = useAssemblyStore(s => s.entityRevealRefs)
-  const anchors = useAssemblyStore(s => s.anchors)
+  const localAnchors = useAssemblyStore(s => s.localAnchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
   const hoverHits = useAssemblyStore(s => s.hoverHits)
   const hoveredOrbKey = useAssemblyStore(s => s.hoveredOrbKey)
@@ -300,6 +301,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     () => offsetPickParts(pickGeometry, pickGeometryPose, drawnPoses),
     [pickGeometry, pickGeometryPose, drawnPoses],
   )
+  // Every anchor at the drawn pose, the one table the hover balls, the committed
+  // orbs, the orb click test and the roll guide read, so an orb sits on the part
+  // the user sees through a settling snap or a live drag, not where the last
+  // solve left it.
+  const anchors = useMemo(
+    () => poseAnchorTable(localAnchors, drawnPoses),
+    [localAnchors, drawnPoses],
+  )
 
   // Section cap render-order bands, one per drawn body across every part group.
   const capBands = useMemo(() => capBandsFor(groups), [groups])
@@ -331,8 +340,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   const builtins = useMemo(() => getAssemblyBuiltinsToRender(doc), [doc])
 
-  // Each part's world basis, for the anchor display rings.
-  const partBases = useMemo(() => partBasesFor(transforms), [transforms])
+  // Each part's drawn world basis, for the anchor display rings, so a ring turns
+  // with the part it is drawn on.
+  const partBases = useMemo(() => partBasesFor(drawnPoses), [drawnPoses])
 
   // Nothing is drawn until the cursor rests on an entity: this is the whole of
   // the hover gate. The aimed candidate is highlighted only while it is still
@@ -351,7 +361,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   // A mate whose editor is open keeps both of its references on screen in every
   // mode, so the user always sees which two features the join involves: the
-  // picked entities and an orb at each solved anchor, reference A in the
+  // picked entities and an orb at each drawn anchor, reference A in the
   // selected colour and reference B in the violet-blue COLOR_MATE_REF_B. This
   // must not hang off `activeMateField`: the editor's chips arm and disarm
   // while it is open, and the refs stay involved either way. It reads the
@@ -367,9 +377,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // cursor also resolves is de-duplicated by reference key and keeps its
   // committed selected dot. The hover list only joins while a chip is armed:
   // disarming does not clear `hoverHits`, and a stale hover must not outlive the
-  // aiming gate the old `aiming &&` render gave it. Like a hover orb, a
-  // committed orb sits at the solved anchor, so it lags a settling pose until the
-  // re-solve lands; the entity layer already rides the drawn pose.
+  // aiming gate the old `aiming &&` render gave it.
   const orbs = useMemo(
     () => mergeAnchorGizmos(mateRefs.gizmos, aiming ? gizmos : []),
     [mateRefs, aiming, gizmos],
@@ -377,7 +385,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   // The roll-guide arrow (Stage 3): only a selected `fixed` mate has one, drawn
   // about ref_a's anchor axis so it moves with whichever body the roll is
-  // measured against. A stale ref_a (anchor missing from the solved table)
+  // measured against. A stale ref_a (anchor missing from the anchor table)
   // simply draws nothing rather than a guide floating at the origin.
   //
   // `mates` is a fresh array of fresh wrapper objects on every doc mutation

@@ -3,6 +3,7 @@ import { PART_COMMAND_SPECS } from '@/pages/commandEntries'
 import { KEYMAP, FEATURE_KEYMAP, SKETCH_KEYMAP } from '@/hooks/commandRegistry'
 import { CONSTRAINTS } from '@/registry'
 import { NEEDS_SHEET_METAL } from '@/utils/sheetMetalPart'
+import { NO_SHEET_TO_TOGGLE } from '@/utils/sheetView'
 import { okResult } from '@/session/result'
 import { partContext, partRegistry } from './commandFixtures'
 
@@ -113,6 +114,37 @@ describe('PART_COMMAND_SPECS', () => {
     expect(registry.enabled('add_sheet_edge_flange')).toBe(true)
     expect(registry.enabled('add_sheet_bend')).toBe(true)
     expect(registry.enabled('toggle_sheet_view')).toBe(true)
+  })
+
+  it('disables flat view when the part has no tracked sheet, matching its target rule', () => {
+    const noSheet = partRegistry(partContext({
+      hasSheetMetal: () => true,
+      hasTrackedSheet: () => false,
+    }))
+    expect(noSheet.enabled('toggle_sheet_view')).toBe(NO_SHEET_TO_TOGGLE)
+    const toggleSheetView = vi.fn()
+    const refusing = partRegistry(partContext({
+      hasSheetMetal: () => true,
+      hasTrackedSheet: () => false,
+      toggleSheetView,
+    }))
+    expect(refusing.execute('toggle_sheet_view')).toMatchObject({
+      ok: false,
+      code: 'refused',
+      message: NO_SHEET_TO_TOGGLE,
+    })
+    expect(toggleSheetView).not.toHaveBeenCalled()
+
+    // Several sheets still have a tracked sheet, so the button stays enabled
+    // and the page callback explains the choice on click.
+    const several = partRegistry(partContext({
+      hasSheetMetal: () => true,
+      hasTrackedSheet: () => true,
+      toggleSheetView,
+    }))
+    expect(several.enabled('toggle_sheet_view')).toBe(true)
+    expect(several.execute('toggle_sheet_view')).toEqual({ ok: true, createdIds: [] })
+    expect(toggleSheetView).toHaveBeenCalledOnce()
   })
 
   it('refuses a locked sheet command instead of writing a feature', () => {

@@ -415,7 +415,7 @@ function assemblySolveFor(
     return {
       transforms: response.transforms,
       bodies: response.bodies,
-      anchors: response.anchors,
+      localAnchors: response.localAnchors,
       ...(response.anchorDescriptors !== undefined && { anchorDescriptors: response.anchorDescriptors }),
       ...(response.leaves !== undefined && { leaves: response.leaves }),
       ...(response.status !== undefined && { status: response.status }),

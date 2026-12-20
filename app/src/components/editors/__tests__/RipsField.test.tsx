@@ -11,7 +11,10 @@ import { emptyTextOffenders, fieldLabelOffenders } from '@/testing/fieldBudgets'
 
 const FIELD: RipsFieldDef = { type: 'rips', key: 'rips', label: 'Rips' }
 
-function renderRips(onMutation: (mutation: Mutation) => void = vi.fn()) {
+function renderRips(
+  onMutation: (mutation: Mutation) => void = vi.fn(),
+  variables?: Record<string, number>,
+) {
   render(
     <RipsFieldWidget
       field={FIELD}
@@ -21,6 +24,7 @@ function renderRips(onMutation: (mutation: Mutation) => void = vi.fn()) {
       mutationPrefix="set_sheet_metal_start"
       features={[]}
       mutationType="set_sheet_metal_start_field"
+      variables={variables}
     />,
   )
   return onMutation
@@ -104,6 +108,22 @@ describe('RipsFieldWidget', () => {
       featureId: 'sm1',
       field: 'rips',
       value: { relief: 'square' },
+    })
+  })
+
+  it('resolves a variable expression in Rip gap', () => {
+    const onMutation = renderRips(vi.fn(), { wall: 1 })
+    const gap = screen.getByLabelText(/^Rip gap/)
+    fireEvent.focus(gap)
+    fireEvent.change(gap, { target: { value: 'wall/2' } })
+    expect(screen.getByText('= 0.5')).toBeInTheDocument()
+    expect(gap).toHaveAttribute('aria-invalid', 'false')
+    fireEvent.blur(gap)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_metal_start_field',
+      featureId: 'sm1',
+      field: 'rips',
+      value: { gap: 'wall/2' },
     })
   })
 })

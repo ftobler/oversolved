@@ -1,8 +1,8 @@
 // The edge flange's geometry: one picked outline edge becomes a revolved bend
-// zone plus a tangential flange prism. The panel keeps its outline
-// (`bend_outside`): the bend starts at the picked side face and every bit of new
-// material lies beyond it, so two flanges on adjacent edges leave the corner
-// open with no rip, gap or relief.
+// zone plus a tangential flange prism. The panel keeps its outline: the bend
+// starts at the picked side face and every bit of new material lies beyond it,
+// so two flanges on adjacent edges leave the corner open with no rip, gap or
+// relief.
 //
 // The bend id is the inner face's construction UUID, minted here through
 // `sheetFacePath`. That is exactly the spine's bend-id rule (the first inner
@@ -22,7 +22,7 @@ import {
 import { mintFaceUuid, sheetFacePath } from '../constructionName'
 import type { ProducedNames } from '../features/partSplit'
 import type { TrackedSheet } from './sheetFeature'
-import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
+import type { SheetLengthRef } from '@/types/cad'
 import { constructionUuidToken, makeAncestryQuery } from '../query'
 import {
   add,
@@ -134,7 +134,6 @@ export interface EdgeFlangeParams {
   radius: number
   k: number
   thickness: number
-  position: SheetFlangePosition
 }
 
 export interface EdgeFlangePiece {
@@ -156,9 +155,6 @@ export function buildFlangePiece(
   spec: FlangeEdgeSpec,
   params: EdgeFlangeParams,
 ): EdgeFlangePiece {
-  if (params.position !== 'bend_outside') {
-    throw new Error('Edge flange: material_inside and material_outside arrive later; use bend_outside')
-  }
   const panel = sheet.model.panels[spec.panel]
   if (panel === undefined) throw new Error('Edge flange: the picked edge names no panel')
   const t = sheet.model.thickness

@@ -783,7 +783,7 @@ describe('AssemblyEditor undo/redo', () => {
     // mate, so nothing may keep aiming into it.
     act(() => {
       useAssemblyStore.getState().setSolveResult({
-        transforms: {}, parts: {}, edgeCurves: {}, anchors: {}, pickGeometry: [],
+        transforms: {}, parts: {}, edgeCurves: {}, localAnchors: {}, pickGeometry: [],
         entityMateRefs: { [VERT]: [{ part: 'hA', anchor: 'a_v' }] }, solveStatus: null,
       })
       useAssemblyStore.getState().setPickFromHits([{ entityKey: VERT }])

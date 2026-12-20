@@ -1114,7 +1114,7 @@ const SHEET_METAL_START_FIELDS: [&str; 5] = [
     "default_radius",
     "rips",
 ];
-const EDGE_FLANGE_FIELDS: [&str; 8] = [
+const EDGE_FLANGE_FIELDS: [&str; 7] = [
     "edges",
     "length",
     "length_ref",
@@ -1122,7 +1122,6 @@ const EDGE_FLANGE_FIELDS: [&str; 8] = [
     "direction",
     "radius",
     "k",
-    "position",
 ];
 const SHEET_BEND_FIELDS: [&str; 6] = [
     "line",
@@ -1193,12 +1192,7 @@ fn add_sheet_edge_flange(doc: &mut Value, payload: &Bag) {
         "length".to_string(),
         or_default(payload, "length", num(10.0)),
     );
-    for (key, fallback) in [
-        ("length_ref", "outer"),
-        ("angle", ""),
-        ("direction", "up"),
-        ("position", "bend_outside"),
-    ] {
+    for (key, fallback) in [("length_ref", "outer"), ("angle", ""), ("direction", "up")] {
         let fallback = if key == "angle" {
             num(90.0)
         } else {

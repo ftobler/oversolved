@@ -2714,9 +2714,6 @@
         "k": {
           "description": "Per-bend K override, stored under the minted bend id.",
           "$ref": "#/$defs/NumberOrExpr"
-        },
-        "position": {
-          "$ref": "#/$defs/SheetFlangePosition"
         }
       },
       "additionalProperties": false,
@@ -2739,15 +2736,6 @@
       "enum": [
         "up",
         "down"
-      ]
-    },
-    "SheetFlangePosition": {
-      "description": "Where a bend sits relative to the picked edge.",
-      "type": "string",
-      "enum": [
-        "bend_outside",
-        "material_inside",
-        "material_outside"
       ]
     },
     "SheetBendFeature": {

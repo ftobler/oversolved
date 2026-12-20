@@ -102,7 +102,8 @@ export interface MateRefOverlay {
   // The entities of reference B, drawn in the mate-reference violet-blue. One
   // per resolvable ref, never a key already drawn for A.
   entityKeysB: ReadonlySet<string>
-  // One display-only orb per resolvable ref, at its solved anchor pose.
+  // One display-only orb per resolvable ref, at the pose the table carries (the
+  // viewport hands it the drawn pose).
   gizmos: AnchorGizmo[]
 }
 
@@ -116,7 +117,7 @@ const EMPTY_OVERLAY: MateRefOverlay = {
 /**
  * The persistent reference layer for a mate whose editor is open: both refs, at
  * all times, whether a pick chip is armed or not. An empty slot draws nothing; a
- * ref whose anchor is missing from the solved table draws nothing either (the
+ * ref whose anchor is missing from the anchor table draws nothing either (the
  * chip's own stale mark tells that story) rather than an orb at the origin.
  *
  * The gizmo is the exact display geometry a hover candidate draws

@@ -130,11 +130,6 @@ export type SheetView = "folded" | "flat";
  */
 export type SheetLengthRef = "outer" | "inner" | "tangent";
 
-/**
- * Where a bend sits relative to the picked edge.
- */
-export type SheetFlangePosition = "bend_outside" | "material_inside" | "material_outside";
-
 export type SheetDirection = "up" | "down";
 
 /**
@@ -734,7 +729,7 @@ radius?: NumberOrExpr,
 /**
  * Per-bend K override, stored under the minted bend id.
  */
-k?: NumberOrExpr, position?: SheetFlangePosition, };
+k?: NumberOrExpr, };
 
 export type SheetBendFeatureDef = {
 /**

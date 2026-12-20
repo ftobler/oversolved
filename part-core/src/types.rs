@@ -123,7 +123,6 @@ mod tests {
             Handles,
             SheetView,
             SheetLengthRef,
-            SheetFlangePosition,
             SheetDirection,
             SheetBendFixedSide,
             SheetBendLinePosition,
