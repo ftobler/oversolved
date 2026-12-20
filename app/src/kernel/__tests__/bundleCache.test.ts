@@ -1,16 +1,26 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { bundleCacheGet, bundleCachePut, bundleCachePutIfAbsent, bundleCacheHas, resetBundleDbConnection, MAX_DOCS } from '../bundleCache'
+import {
+  bundleCacheGet,
+  bundleCachePut,
+  bundleCachePutIfAbsent,
+  bundleCacheHas,
+  resetBundleDbConnection,
+  setBundleCacheLimitsForTest,
+  MAX_DOCS,
+} from '../bundleCache'
 import { BUNDLE_SCHEMA, type PartBundle, type Anchor } from '../partBundle'
+import { estimatePayloadBytes } from '@/utils/core/payloadSize'
 
 const DB_NAME = 'oversolved-bundles'
 // The module's pinned version plus one, so a test can drive a live upgrade
 // against whatever the module currently opens at.
-const UPGRADE_VERSION = 4
+const UPGRADE_VERSION = 5
 
 function freshDb(): void {
   globalThis.indexedDB = new IDBFactory()
+  setBundleCacheLimitsForTest(null)
   resetBundleDbConnection()
 }
 
@@ -234,21 +244,82 @@ describe('bundleCache', () => {
     expect(await bundleCacheGet('docA', 'h1')).toBeDefined()
   })
 
-  it('evicts the least-recently-written doc once the cache holds more than MAX_DOCS docs', async () => {
+  it('evicts the least-recently-used doc once the cache holds more than MAX_DOCS docs', async () => {
     for (let i = 0; i < MAX_DOCS; i++) {
       await bundleCachePut(fixtureBundle(`doc-${i}`, 'h1'))
     }
+    // Reading doc-0 refreshes its recency, so doc-1 is now the oldest.
     expect(await bundleCacheGet('doc-0', 'h1')).toBeDefined()
 
     await bundleCachePut(fixtureBundle('new-doc', 'h1'))
 
-    // doc-0 is the least-recently-written: its keys leave both stores.
-    expect(await bundleCacheGet('doc-0', 'h1')).toBeUndefined()
-    expect(await readIndexKeys('doc-0')).toBeUndefined()
-    // A non-LRU doc stays, and the most-recent doc stays.
-    expect(await bundleCacheGet('doc-1', 'h1')).toBeDefined()
+    // doc-1 is the least-recently-used: its keys leave both stores.
+    expect(await bundleCacheGet('doc-1', 'h1')).toBeUndefined()
+    expect(await readIndexKeys('doc-1')).toBeUndefined()
+    // The hit-refreshed doc stays, and the most-recent doc stays.
+    expect(await bundleCacheGet('doc-0', 'h1')).toBeDefined()
     expect(await bundleCacheGet('new-doc', 'h1')).toBeDefined()
     expect(await readIndexKeys('new-doc')).toEqual(['h1'])
+  })
+
+  it('a document read but not written survives 32 newer writes', async () => {
+    await bundleCachePut(fixtureBundle('stable-doc', 'h1'))
+    expect(await bundleCacheGet('stable-doc', 'h1')).toBeDefined()
+    for (let i = 0; i < 32; i++) {
+      await bundleCachePut(fixtureBundle(`new-${i}`, 'h1'))
+    }
+    expect(await bundleCacheGet('stable-doc', 'h1')).toBeDefined()
+  })
+
+  it('refreshes recency on a hit so the read document is not the next eviction victim', async () => {
+    setBundleCacheLimitsForTest({ maxDocs: 3 })
+    await bundleCachePut(fixtureBundle('doc-0', 'h1'))
+    await bundleCachePut(fixtureBundle('doc-1', 'h1'))
+    await bundleCachePut(fixtureBundle('doc-2', 'h1'))
+    expect(await bundleCacheGet('doc-0', 'h1')).toBeDefined()
+    await bundleCachePut(fixtureBundle('doc-3', 'h1'))
+    expect(await bundleCacheGet('doc-0', 'h1')).toBeDefined()
+    expect(await bundleCacheGet('doc-1', 'h1')).toBeUndefined()
+    expect(await bundleCacheGet('doc-3', 'h1')).toBeDefined()
+  })
+
+  it('a put with a pinned working set never evicts a pinned document', async () => {
+    setBundleCacheLimitsForTest({ maxDocs: 3 })
+    await bundleCachePut(fixtureBundle('doc-0', 'h1'))
+    await bundleCachePut(fixtureBundle('doc-1', 'h1'))
+    await bundleCachePut(fixtureBundle('doc-2', 'h1'))
+    await bundleCachePut(fixtureBundle('new-doc', 'h1'), { pinned: ['doc-0'] })
+    expect(await bundleCacheGet('doc-0', 'h1')).toBeDefined()
+    expect(await bundleCacheGet('doc-1', 'h1')).toBeUndefined()
+    expect(await bundleCacheGet('new-doc', 'h1')).toBeDefined()
+  })
+
+  it('a working set larger than the cap survives the solve, then shrinks on an unrelated put', async () => {
+    setBundleCacheLimitsForTest({ maxDocs: 2 })
+    const workingSet = Array.from({ length: 40 }, (_, i) => `part-${i}`)
+    for (const docId of workingSet) {
+      await bundleCachePut(fixtureBundle(docId, 'h1'), { pinned: workingSet })
+    }
+    for (const docId of workingSet) {
+      expect(await readIndexKeys(docId)).toBeDefined()
+    }
+    await bundleCachePut(fixtureBundle('unrelated', 'h1'))
+    expect(await readIndexKeys('part-0')).toBeUndefined()
+    expect(await readIndexKeys('part-38')).toBeUndefined()
+    expect(await readIndexKeys('part-39')).toBeDefined()
+    expect(await readIndexKeys('unrelated')).toBeDefined()
+  })
+
+  it('the byte budget evicts by size even below the document count cap', async () => {
+    const a = fixtureBundle('doc-a', 'h1')
+    const b = fixtureBundle('doc-b', 'h1')
+    const size = estimatePayloadBytes(a)
+    setBundleCacheLimitsForTest({ maxDocs: 100, maxBytes: size + 10 })
+    await bundleCachePut(a)
+    expect(await bundleCacheGet('doc-a', 'h1')).toBeDefined()
+    await bundleCachePut(b)
+    expect(await bundleCacheGet('doc-a', 'h1')).toBeUndefined()
+    expect(await bundleCacheGet('doc-b', 'h1')).toBeDefined()
   })
 
   it('two content states of the same doc_id coexist as separate entries', async () => {
@@ -361,12 +432,41 @@ describe('bundleCache', () => {
 
     resetBundleDbConnection()
 
-    // The module now opens at DB_VERSION 3, triggering the upgrade. A bundle
+    // The module now opens at DB_VERSION 4, triggering the upgrade. A bundle
     // is a derivable artifact, so the migration is delete-and-rebuild: no
     // throw, and the old record reads back as a miss instead of being
     // backfilled into the new index.
     await expect(bundleCacheGet('docA', 'h1')).resolves.toBeUndefined()
     await expect(readIndexKeys('docA')).resolves.toBeUndefined()
+  })
+
+  it('the v4 schema bump wipes a v3 cache with last_written indexes and rebuilds on put', async () => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 3)
+      req.onupgradeneeded = () => {
+        const db = req.result
+        db.createObjectStore('bundles', { keyPath: 'key' })
+        db.createObjectStore('latest', { keyPath: 'doc_id' })
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        const tx = db.transaction(['bundles', 'latest'], 'readwrite')
+        tx.objectStore('bundles').put({
+          key: 'docA@h1',
+          payload: fixtureBundle('docA', 'h1'),
+          built_by: 'bundle-current',
+        })
+        tx.objectStore('latest').put({ doc_id: 'docA', keys: ['h1'], last_written: 1 })
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onerror = () => reject(tx.error)
+      }
+      req.onerror = () => reject(req.error)
+    })
+    resetBundleDbConnection()
+    expect(await bundleCacheGet('docA', 'h1')).toBeUndefined()
+    expect(await readIndexKeys('docA')).toBeUndefined()
+    await bundleCachePut(fixtureBundle('docA', 'h1'))
+    expect(await bundleCacheGet('docA', 'h1')).toBeDefined()
   })
 
   describe('openDb robustness', () => {

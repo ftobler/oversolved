@@ -355,6 +355,7 @@ export function solveAssemblyViaWorker(
   hashes: Record<string, string>,
   mates: MateSpec[],
   live = false,
+  workingSet?: string[],
 ): Promise<AssemblySolveOkResponse | null> {
   if (workerCrashAt !== 0 && Date.now() - workerCrashAt < crashCooldownMs) {
     // The last trap is still inside the cooldown: spawning a fresh worker now
@@ -366,7 +367,16 @@ export function solveAssemblyViaWorker(
   if (!w) return Promise.resolve(null)
   const id = nextId++
   return new Promise<AssemblySolveOkResponse | null>((resolve, reject) => {
-    const msg: SolveAssemblyRequest = { id, kind: 'solveAssembly', assemblyId, parts, hashes, mates, live }
+    const msg: SolveAssemblyRequest = {
+      id,
+      kind: 'solveAssembly',
+      assemblyId,
+      parts,
+      hashes,
+      ...(workingSet !== undefined && { workingSet }),
+      mates,
+      live,
+    }
     // Post before registering the pending entry: a throw here (a non-cloneable
     // payload, or a worker that died between ensureWorker and the post) must
     // reject the promise rather than leak an entry that can never settle. The
