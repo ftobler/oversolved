@@ -40,6 +40,7 @@ import {
   dimensionView,
   effectiveProjection,
   featureById,
+  featureKindName,
   featureLabel,
   groupsForSheet,
   isView,
@@ -966,6 +967,9 @@ export default function DrawingEditor({
   const shownEditingId = editingId !== null && selection.length === 1 && selection[0] === editingId
     ? editingId
     : null
+  const renameFeature = doc !== null && renameTarget !== null
+    ? featureById(doc, renameTarget.id)
+    : undefined
 
   return (
     <CommandRegistryProvider value={commandRegistry}>
@@ -1164,7 +1168,7 @@ export default function DrawingEditor({
 
         <RenameDialog
           isOpen={renameTarget !== null}
-          title="Rename Row"
+          title={renameFeature !== undefined ? `Rename ${featureKindName(renameFeature)}` : 'Rename'}
           currentName={renameTarget?.name ?? ''}
           onRename={handleRenameConfirm}
           onCancel={() => setRenameTarget(null)}

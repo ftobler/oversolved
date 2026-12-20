@@ -14,7 +14,7 @@ use crate::doc::features::{
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 use crate::layout::{plan_views, Placement};
-use crate::projection::{decode, Projection};
+use crate::projection::{decode, EdgeGeom, Projection};
 use crate::render::PickTarget;
 use crate::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
@@ -737,14 +737,14 @@ fn a_click_names_an_end_its_midpoint_or_a_circle_centre() {
     let start = placement.model_to_sheet(start);
     let end = placement.model_to_sheet(end);
     let mid = [(start[0] + end[0]) * 0.5, (start[1] + end[1]) * 0.5];
-    let anchor = annotate::anchor_at(&pick, &placement, &projection, start).expect("an anchor");
+    let hit = annotate::anchor_at(&pick, &placement, &projection, start).expect("an anchor");
     assert!(
-        matches!(anchor.role, AnchorRole::Start | AnchorRole::End),
+        matches!(hit.anchor.role, AnchorRole::Start | AnchorRole::End),
         "{:?}",
-        anchor.role
+        hit.anchor.role
     );
-    let anchor = annotate::anchor_at(&pick, &placement, &projection, mid).expect("an anchor");
-    assert_eq!(anchor.role, AnchorRole::Mid);
+    let hit = annotate::anchor_at(&pick, &placement, &projection, mid).expect("an anchor");
+    assert_eq!(hit.anchor.role, AnchorRole::Mid);
 
     let hole = fixture("box-hole-front");
     let (_doc, hole_placement) = doc_and_placement(&hole, NamedView::Front);
@@ -755,9 +755,74 @@ fn a_click_names_an_end_its_midpoint_or_a_circle_centre() {
         instance: None,
     };
     let centre = hole_placement.model_to_sheet(edge_centre(&hole, 12));
-    let anchor =
-        annotate::anchor_at(&circle_pick, &hole_placement, &hole, centre).expect("an anchor");
-    assert_eq!(anchor.role, AnchorRole::Center);
+    let hit = annotate::anchor_at(&circle_pick, &hole_placement, &hole, centre).expect("an anchor");
+    assert_eq!(hit.anchor.role, AnchorRole::Center);
+}
+
+#[test]
+fn a_whole_line_click_carries_its_sheet_span_and_a_point_role_carries_none() {
+    let projection = fixture("box-front");
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let left = minted(&projection, 5);
+    let pick = PickTarget::Edge {
+        view: "v1".to_string(),
+        minted: left,
+        instance: None,
+    };
+    let (start, end) = edge_ends(&projection, 5);
+    let sheet_start = placement.model_to_sheet(start);
+    let sheet_end = placement.model_to_sheet(end);
+    let mid = [
+        (sheet_start[0] + sheet_end[0]) * 0.5,
+        (sheet_start[1] + sheet_end[1]) * 0.5,
+    ];
+    // A quarter along the line is off the two ends and the midpoint, so the
+    // pick names the whole edge.
+    let along = [
+        mid[0] + (sheet_end[0] - sheet_start[0]) * 0.25,
+        mid[1] + (sheet_end[1] - sheet_start[1]) * 0.25,
+    ];
+    let whole = annotate::anchor_at(&pick, &placement, &projection, along).expect("a whole line");
+    assert_eq!(whole.anchor.role, AnchorRole::Whole);
+    assert_eq!(whole.span, Some([sheet_start, sheet_end]));
+
+    for (label, click, role) in [
+        ("start", sheet_start, AnchorRole::Start),
+        ("end", sheet_end, AnchorRole::End),
+        ("mid", mid, AnchorRole::Mid),
+    ] {
+        let point =
+            annotate::anchor_at(&pick, &placement, &projection, click).expect("a point role");
+        assert_eq!(point.anchor.role, role, "{label}");
+        assert_eq!(point.span, None, "{label}");
+    }
+}
+
+#[test]
+fn a_slanted_line_whole_anchor_measures_its_x_extent_as_linear_h() {
+    let mut projection = fixture("box-front");
+    let query = minted(&projection, 5);
+    // Replace one edge with a slanted front-view segment, 10 across and 5 up.
+    projection.edges[5].geom = EdgeGeom::Line {
+        start: [0.0, 0.0, 0.0],
+        end: [10.0, 5.0, 0.0],
+    };
+    let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
+    let mut store = ResolutionStore::default();
+    resolved(&mut store, &query);
+    let horizontal = measure(
+        &projection,
+        &placement,
+        &store,
+        DimKind::LinearH,
+        anchor(&query, AnchorRole::Whole),
+        None,
+        [5.0, -15.0],
+        Standard::Iso,
+        LengthUnit::Mm,
+    );
+    assert_eq!(horizontal.status, DimensionStatus::Ok);
+    close(horizontal.value, 10.0);
 }
 
 /// An edge's two projected endpoints, in view 2D.
@@ -858,10 +923,15 @@ fn an_outline_click_names_the_side_it_landed_on() {
         ([200.0, 155.0], Extreme::YMax),
     ];
     for (click, extreme) in cases {
-        let anchor =
+        let hit =
             annotate::anchor_at(&pick, &placement, &projection, click).expect("an outline anchor");
-        assert_eq!(anchor.role, AnchorRole::Outline { extreme }, "{click:?}");
-        assert_eq!(anchor.r#ref, face);
+        assert_eq!(
+            hit.anchor.role,
+            AnchorRole::Outline { extreme },
+            "{click:?}"
+        );
+        assert_eq!(hit.anchor.r#ref, face);
+        assert_eq!(hit.span, None);
     }
 }
 

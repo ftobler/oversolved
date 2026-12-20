@@ -152,6 +152,8 @@ export interface DrawingAnchorResult {
   shape?: DrawingAnchorShape
   // The anchor point in sheet millimetres, when the element projects to one.
   point?: [number, number]
+  // A whole line's two ends in sheet millimetres, for a one-anchor extent.
+  span?: [[number, number], [number, number]]
   // The centre-mark anchor this pick names, when it is a face-on circle edge or
   // a side-on cylinder or cone face.
   centre_mark?: Anchor

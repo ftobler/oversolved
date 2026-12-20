@@ -27,6 +27,7 @@ interface AnchorPick {
   anchor: Anchor
   view: string
   point?: [number, number]
+  span?: [[number, number], [number, number]]
   shape?: string
   origin?: [number, number]
 }
@@ -240,7 +241,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
           ? "Re-pick an element in the note's view."
           : activeRepick.kind === 'centre_mark'
             ? "Re-pick an element in the centre mark's view."
-            : 'Re-pick an element in the dimension own view.')
+            : "Re-pick an element in the dimension's view.")
         return
       }
       if (activeRepick.kind === 'centre_mark') {
@@ -290,13 +291,16 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     if (pick === null) {
       // An empty click after one line anchor finishes the pick set; a circle
       // finished on its own.
-      if (picks.length === 1 && picks[0].origin !== undefined) {
+      const first = picks[0]
+      if (picks.length === 1 && first !== undefined && first.origin !== undefined) {
+        // A whole line already carries its two sheet ends, so the text point
+        // picks the kind through the same rule as a two-point dimension.
         armDimension({
-          view: picks[0].view,
-          a: picks[0].anchor,
-          aPoint: picks[0].point,
-          fixedKind: 'aligned',
-          origin: picks[0].origin,
+          view: first.view,
+          a: first.anchor,
+          aPoint: first.span?.[0] ?? first.point,
+          ...(first.span !== undefined && { bPoint: first.span[1] }),
+          origin: first.origin,
         })
       } else {
         picksRef.current = []
@@ -326,6 +330,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         anchor: result.anchor,
         view: result.view,
         ...(result.point !== undefined && { point: result.point }),
+        ...(result.span !== undefined && { span: result.span }),
         ...(result.shape !== undefined && { shape: result.shape }),
         origin: result.origin,
       }]
