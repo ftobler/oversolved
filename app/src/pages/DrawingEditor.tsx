@@ -54,6 +54,7 @@ import {
 } from '@/drawing/viewModel'
 import {
   clear as clearDrawingSelection,
+  deleteCascade,
   deleteRoots,
   lassoSelect,
   prune,
@@ -674,7 +675,15 @@ export default function DrawingEditor({
     if (!session) return
     const roots = doc ? deleteRoots(doc, ids) : [...ids]
     if (roots.length === 0) return
-    closeEdit(false)
+    const cascade = doc ? deleteCascade(doc, roots) : new Set(roots)
+    const edited = editingIdRef.current
+    const editedRemoved = edited !== null && cascade.has(edited)
+    // An unrelated card commits like every other row action. A card on a
+    // feature the delete removes stays open until the delete actually runs, so
+    // cancelling the dependents dialog keeps the card and its edits; with no
+    // cascade confirm it is dropped right before the execute.
+    if (!editedRemoved) closeEdit(true)
+    else if (cascade.size === roots.length) closeEdit(false)
     const mutations = roots.map(id => ({ type: 'delete_feature', target: `@${id}`, cascade: false }))
     const result = roots.length === 1
       ? session.execute(mutations[0])
@@ -894,6 +903,12 @@ export default function DrawingEditor({
     const target = deleteTarget
     setDeleteTarget(null)
     if (!target || !session) return
+    const edited = editingIdRef.current
+    if (edited !== null) {
+      const cascade = doc ? deleteCascade(doc, target.ids) : new Set(target.ids)
+      if (cascade.has(edited)) closeEdit(false)
+      else closeEdit(true)
+    }
     const mutations = target.ids.map(id => ({ type: 'delete_feature', target: `@${id}`, cascade: true }))
     const result = mutations.length === 1
       ? session.execute(mutations[0])
@@ -903,7 +918,7 @@ export default function DrawingEditor({
       return
     }
     setSelection(previous => prune(session.doc(), previous))
-  }, [deleteTarget, session, toast])
+  }, [deleteTarget, session, doc, closeEdit, toast])
 
   const handleRenameConfirm = useCallback((name: string) => {
     const target = renameTarget

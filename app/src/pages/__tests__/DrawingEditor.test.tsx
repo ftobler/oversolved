@@ -211,6 +211,27 @@ function drawingYamlWithViewAndNote(): string {
   return text
 }
 
+function drawingYamlWithParentChildAndSheetNote(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  session.execute({
+    type: 'add_base_view', id: 'v1', sheet: '@s1',
+    source: { doc_id: 'part-1', kind: 'part' },
+    orientation: { named: 'front' }, at: [120, 150],
+  })
+  session.execute({
+    type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 50,
+  })
+  session.execute({
+    type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
+    at: [60, 30], text: 'NOTE',
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function drawingYamlWithThreeViews(): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -943,6 +964,164 @@ describe('drawing editor page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(screen.queryByText('Projected view 1')).toBeNull())
     expect(screen.queryByText('Base view 1')).toBeNull()
+  })
+
+  it('commits an unrelated open card before deleting another feature', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Scale' }))
+    fireEvent.click(screen.getByRole('option', { name: '1:2' }))
+    await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'Scale' }).textContent).toContain('1:2'))
+
+    fireEvent.click(screen.getByLabelText('Note 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByText('Note 1')).toBeNull())
+    expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+
+    // The scale edit committed first, then the delete, so two undos unwind in
+    // that reverse order and keep the view's scale after the first.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await screen.findByText('Note 1')
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const kept = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(kept).getByRole('combobox', { name: 'Scale' }).textContent).toContain('1:2')
+    fireEvent.click(within(kept).getByTitle('Cancel'))
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const rewound = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(rewound).getByRole('combobox', { name: 'Scale' }).textContent).toContain('Sheet scale')
+  })
+
+  it('keeps the edited child card open when the parent delete dialog is cancelled', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Projected view 1')
+    fireEvent.doubleClick(screen.getByText('Projected view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const hidden = within(panel).getByRole('switch', { name: 'Hidden lines' })
+    expect(hidden).toBeChecked()
+    fireEvent.click(hidden)
+    expect(hidden).not.toBeChecked()
+
+    fireEvent.click(screen.getByLabelText('Base view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await screen.findByText('Delete with dependents')
+    const dialog = screen.getByText('Delete with dependents').closest('.dialog-component') as HTMLElement
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(rowFor('Base view 1')).toBeTruthy()
+    expect(rowFor('Projected view 1')).toBeTruthy()
+    const stillOpen = container.querySelector('.drawing-edit-panel') as HTMLElement
+    expect(stillOpen).not.toBeNull()
+    expect(within(stillOpen).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+  })
+
+  it('cancels the edited child card and deletes as one entry when the parent dialog confirms', async () => {
+    backend.content = drawingYamlWithParentChildAndSheetNote()
+    const { container } = renderEditor()
+    await screen.findByText('Projected view 1')
+    fireEvent.doubleClick(screen.getByText('Projected view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
+    expect(within(panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+
+    fireEvent.click(screen.getByLabelText('Base view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+    await screen.findByText('Delete with dependents')
+    const dialog = screen.getByText('Delete with dependents').closest('.dialog-component') as HTMLElement
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => {
+      expect(screen.queryByText('Base view 1')).toBeNull()
+      expect(screen.queryByText('Projected view 1')).toBeNull()
+    })
+    expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+
+    // No stale edit transaction survives the cancelled card: the next card's
+    // edit is its own entry, and the delete stays a single entry beneath it.
+    fireEvent.doubleClick(screen.getByText('Note 1'))
+    const notePanel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    const textarea = within(notePanel).getByRole('textbox') as HTMLTextAreaElement
+    expect(textarea.value).toBe('NOTE')
+    fireEvent.change(textarea, { target: { value: 'CHANGED' } })
+    fireEvent.click(within(notePanel).getByTitle('OK'))
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    fireEvent.doubleClick(screen.getByText('Note 1'))
+    const reopened = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect((within(reopened).getByRole('textbox') as HTMLTextAreaElement).value).toBe('NOTE')
+    fireEvent.click(within(reopened).getByTitle('Cancel'))
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await screen.findByText('Base view 1')
+    await screen.findByText('Projected view 1')
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('deletes the edited feature itself and undo restores it without the cancelled edit', async () => {
+    backend.content = drawingYamlWithThreeViews()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(container.querySelector('[data-group-id="view:v1"]')).not.toBeNull())
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByRole('switch', { name: 'Hidden lines' }))
+    expect(within(panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(container.querySelector('[data-group-id="view:v1"]')).toBeNull())
+    expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+    expect(container.querySelectorAll('.drawing-row')).toHaveLength(3)
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(container.querySelector('[data-group-id="view:v1"]')).not.toBeNull())
+    await screen.findByText('Base view 1')
+    expect(container.querySelectorAll('.drawing-row')).toHaveLength(4)
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const restored = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    expect(within(restored).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
   })
 
   it('marks the whole selected view group on the sheet style, not one primitive', async () => {
