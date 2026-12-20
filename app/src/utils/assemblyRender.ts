@@ -298,6 +298,7 @@ export function partLocalBoxCentre(
   for (const item of items) {
     if (!item.visible) continue
     const v = item.mesh.vertices
+    if (!v) continue
     if (v instanceof Float32Array) {
       for (let i = 0; i < v.length; i += 3) visit(v[i], v[i + 1], v[i + 2])
     } else {
