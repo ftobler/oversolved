@@ -35,11 +35,11 @@ function sheet(status: SheetResult['status'] = 'tracked'): SheetResult {
   } as unknown as SheetResult
 }
 
-const body: PartResult = { id: 'body_ex1', created_by: 'ex1', modified_by: [] }
+const part: PartResult = { id: 'body_ex1', created_by: 'ex1', modified_by: [] }
 
 function seed(sheets: Record<string, SheetResult>) {
   usePartEditorStore.setState({
-    parts: { body_ex1: body },
+    parts: { body_ex1: part },
     visibleParts: new Set(['body_ex1']),
     partLabels: { body_ex1: 'Sheet Part' },
     sheets,
