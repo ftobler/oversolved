@@ -1,17 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import { drawingContextMenuItems, type DrawingMenuHandlers } from '@/drawing/contextMenuItems'
+import featurePartIcon from '@/assets/icons/feature-part.svg'
+import assemblySourceIcon from '@/assets/icons/import-assembly-parts.svg'
 
-// The builder reads only `kind`, `id`, `label` and `visible`; the fixture
-// carries just those, cast at the boundary like the other drawing unit tests.
+// The builder reads `kind`, `id`, `label`, `visible`, a base view's source and
+// a derived view's parent; the fixture carries just those, cast at the
+// boundary like the other drawing unit tests.
 function docOf(features: object[]): DrawingDoc {
   return { features } as unknown as DrawingDoc
 }
 
 const DOC = docOf([
   { kind: 'sheet', id: 's1' },
-  { kind: 'base_view', id: 'v1', label: 'Front' },
-  { kind: 'base_view', id: 'v2', visible: false },
+  { kind: 'base_view', id: 'v1', label: 'Front', base_view: { source: { doc_id: 'part-1', kind: 'part' } } },
+  { kind: 'base_view', id: 'v2', visible: false, base_view: { source: { doc_id: 'asm-1', kind: 'assembly' } } },
+  { kind: 'projected_view', id: 'v3', projected_view: { parent: '@v2' } },
+  { kind: 'section_view', id: 'v4', section_view: { parent: '@v3' } },
+  { kind: 'detail_view', id: 'v5', detail_view: { parent: '@v1' } },
   { kind: 'note', id: 'n1' },
   { kind: 'dimension', id: 'd1' },
   { kind: 'centre_mark', id: 'm1' },
@@ -20,29 +26,38 @@ const DOC = docOf([
 function handlers(): DrawingMenuHandlers & { [K in keyof DrawingMenuHandlers]: ReturnType<typeof vi.fn> } {
   return {
     onEdit: vi.fn(),
+    onOpenSourceNewTab: vi.fn(),
+    onDuplicate: vi.fn(),
     onRename: vi.fn(),
     onToggleVisible: vi.fn(),
     onDelete: vi.fn(),
   }
 }
 
-const labels = (id: string) => drawingContextMenuItems(DOC, id, handlers()).map(item => item.label)
+const labels = (id: string, doc: DrawingDoc = DOC) =>
+  drawingContextMenuItems(doc, id, handlers()).map(item => item.label)
 
 describe('drawingContextMenuItems', () => {
-  it('gives a view Edit, Rename, Hide and Delete', () => {
-    expect(labels('v1')).toEqual(['Edit', 'Rename', 'Hide', 'Delete'])
+  it('gives a base view the full menu in the assembly order', () => {
+    expect(labels('v1')).toEqual(['Edit', 'Open in new tab', 'Duplicate', 'Rename', 'Hide', 'Delete'])
   })
 
   it('offers Show for a hidden view', () => {
-    expect(labels('v2')).toEqual(['Edit', 'Rename', 'Show', 'Delete'])
+    expect(labels('v2')).toEqual(['Edit', 'Open in new tab', 'Duplicate', 'Rename', 'Show', 'Delete'])
   })
 
-  it('gives a sheet no visibility entry', () => {
+  it('opens but does not duplicate a projected, section or detail view', () => {
+    for (const id of ['v3', 'v4', 'v5']) {
+      expect(labels(id)).toEqual(['Edit', 'Open in new tab', 'Rename', 'Hide', 'Delete'])
+    }
+  })
+
+  it('gives a sheet neither item nor a visibility entry', () => {
     expect(labels('s1')).toEqual(['Edit', 'Rename', 'Delete'])
   })
 
-  it('gives a note the view entries', () => {
-    expect(labels('n1')).toEqual(['Edit', 'Rename', 'Hide', 'Delete'])
+  it('duplicates but does not open a note', () => {
+    expect(labels('n1')).toEqual(['Edit', 'Duplicate', 'Rename', 'Hide', 'Delete'])
   })
 
   it('gives a dimension and a centre mark Edit and Delete only', () => {
@@ -54,11 +69,34 @@ describe('drawingContextMenuItems', () => {
     expect(labels('gone')).toEqual([])
   })
 
+  it('drops Open in new tab for a view whose base is gone or cyclic', () => {
+    const dangling = docOf([{ kind: 'projected_view', id: 'p1', projected_view: { parent: '@gone' } }])
+    expect(labels('p1', dangling)).not.toContain('Open in new tab')
+    const cycle = docOf([
+      { kind: 'projected_view', id: 'p1', projected_view: { parent: '@p2' } },
+      { kind: 'projected_view', id: 'p2', projected_view: { parent: '@p1' } },
+    ])
+    expect(labels('p1', cycle)).not.toContain('Open in new tab')
+  })
+
+  it('opens the root base view\'s source with its kind\'s icon', () => {
+    const h = handlers()
+    const open = (id: string) => drawingContextMenuItems(DOC, id, h).find(item => item.label === 'Open in new tab')!
+    expect(open('v1').icon).toBe(featurePartIcon)
+    expect(open('v4').icon).toBe(assemblySourceIcon)
+    open('v4').onClick()
+    expect(h.onOpenSourceNewTab).toHaveBeenCalledWith('asm-1')
+    open('v5').onClick()
+    expect(h.onOpenSourceNewTab).toHaveBeenLastCalledWith('part-1')
+  })
+
   it('runs each entry through its handler with the feature id', () => {
     const h = handlers()
     const items = drawingContextMenuItems(DOC, '@v1', h)
     for (const item of items) item.onClick()
     expect(h.onEdit).toHaveBeenCalledWith('v1')
+    expect(h.onOpenSourceNewTab).toHaveBeenCalledWith('part-1')
+    expect(h.onDuplicate).toHaveBeenCalledWith('v1')
     expect(h.onRename).toHaveBeenCalledWith('v1', 'Front')
     expect(h.onToggleVisible).toHaveBeenCalledWith('v1', false)
     expect(h.onDelete).toHaveBeenCalledWith('v1')

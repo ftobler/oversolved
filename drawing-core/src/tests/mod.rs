@@ -2,6 +2,7 @@
 
 mod annotate;
 mod document;
+mod duplicate;
 mod mutations;
 mod note;
 mod section;

@@ -7,6 +7,7 @@
 
 mod centre_marks;
 mod dimensions;
+mod duplicate;
 mod family;
 mod notes;
 mod sheet;
@@ -202,6 +203,16 @@ pub enum DrawingMutation {
         which: Option<AnchorSlot>,
         anchor: Anchor,
     },
+    /// Copy a base view or a note, shifted by `offset` sheet millimetres and
+    /// kept inside the sheet frame; a view's children and annotations are not
+    /// copied.
+    DuplicateFeature {
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        offset: [f64; 2],
+    },
     /// Delete a feature, optionally with the views and notes that depend on it.
     DeleteFeature { target: String, cascade: bool },
 }
@@ -279,6 +290,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 }
             }
             Self::MoveFeature { .. } => "move feature".to_string(),
+            Self::DuplicateFeature { .. } => "duplicate feature".to_string(),
             Self::DeleteFeature { .. } => "delete feature".to_string(),
         }
     }
@@ -310,6 +322,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::AddNote { .. }
             | Self::AddDimension { .. }
             | Self::AddCentreMark { .. }
+            | Self::DuplicateFeature { .. }
             | Self::DeleteFeature { .. } => false,
         }
     }
@@ -317,7 +330,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
     fn apply(
         &self,
         doc: &mut DrawingDoc,
-        _ctx: &crate::context::DrawingContext,
+        ctx: &crate::context::DrawingContext,
         ids: &mut IdSource,
     ) -> Result<Applied, Refusal> {
         match self {
@@ -477,6 +490,9 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 family::set_feature_visible(doc, target, *visible)
             }
             Self::MoveFeature { target, index } => family::move_feature(doc, target, *index),
+            Self::DuplicateFeature { target, id, offset } => {
+                duplicate::duplicate_feature(doc, ctx, ids, target, id.as_deref(), *offset)
+            }
             Self::DeleteFeature { target, cascade } => {
                 family::delete_feature(doc, target, *cascade)
             }

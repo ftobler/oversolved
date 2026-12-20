@@ -335,6 +335,10 @@ mod tests {
                 }),
             ),
             (
+                "duplicate_feature",
+                json!({"type": "duplicate_feature", "target": "@v1", "id": "v5", "offset": [20, -20]}),
+            ),
+            (
                 "delete_feature",
                 json!({"type": "delete_feature", "target": "@n1", "cascade": true}),
             ),
@@ -357,7 +361,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 23, "one row per mutation type");
+        assert_eq!(rows.len(), 24, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
             DrawingDoc::new_default(Standard::Iso),

@@ -89,6 +89,7 @@ import RenameDialog from '@/components/dialogs/RenameDialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
+import { useOpenEntryInNewTab } from '@/hooks/useOpenEntryInNewTab'
 import { LoadingState } from '@/components/shared/LoadingState'
 import '@/pages/Part.css'
 import '@/pages/Drawing.css'
@@ -100,6 +101,10 @@ type Placement =
 type PickerState =
   | { kind: 'base' }
   | { kind: 'rebind'; viewId: string; currentDocId: string }
+
+/** Where a menu Duplicate puts its copy, in sheet millimetres (+y up): down
+ *  and right of the original. The engine clamps it inside the sheet frame. */
+const DUPLICATE_OFFSET_MM: [number, number] = [20, -20]
 
 const EMPTY_HOST_STATE: ProjectionHostState = {
   revision: 0,
@@ -1013,6 +1018,32 @@ export default function DrawingEditor({
     if (!result.ok) toast.reject(result.message)
   }, [session, closeEdit, toast])
   const openRename = useCallback((id: string, name: string) => setRenameTarget({ id, name }), [])
+  const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid)
+  // The copy lands down and right of the original, then opens its card
+  // selected, so the user can drag it into place at once. A card open on
+  // another feature commits first, so the copy never folds into that edit.
+  const duplicateFeature = useCallback((id: string) => {
+    if (!session) return
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    closeEdit(true)
+    const result = session.execute({
+      type: 'duplicate_feature',
+      target: `@${id}`,
+      offset: DUPLICATE_OFFSET_MM,
+    })
+    if (!result.ok) {
+      toast.reject(result.message)
+      return
+    }
+    const created = result.createdIds[0]
+    if (created === undefined) return
+    // The copy shares the original's sheet. The snapshot this callback holds
+    // predates the copy, so the sheet comes from the original.
+    const targetSheet = doc ? sheetOfFeature(doc, id) : null
+    if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
+    beginEdit(created)
+  }, [session, noteTool, centreMarkTool, closeEdit, toast, doc, sheetId, beginEdit])
 
   // A stationary right release or a touch hold on the sheet: like a tree row's
   // right click, an unselected target is selected first (which commits an
@@ -1233,6 +1264,8 @@ export default function DrawingEditor({
                     onSelect={(id, toggleClick) => selectTreeFeature(id, toggleClick)}
                     onSelectRange={selectRange}
                     onEdit={editFeature}
+                    onOpenSourceNewTab={openEntryInNewTab}
+                    onDuplicate={duplicateFeature}
                     onRename={openRename}
                     onToggleVisible={toggleFeatureVisible}
                     onDelete={deleteFeature}
@@ -1338,6 +1371,8 @@ export default function DrawingEditor({
           <TileMenu
             items={drawingContextMenuItems(doc, sheetMenu.id, {
               onEdit: id => { setSheetMenu(null); editFeature(id) },
+              onOpenSourceNewTab: docId => { setSheetMenu(null); openEntryInNewTab(docId) },
+              onDuplicate: id => { setSheetMenu(null); duplicateFeature(id) },
               onRename: (id, name) => { setSheetMenu(null); openRename(id, name) },
               onToggleVisible: (id, visible) => { setSheetMenu(null); toggleFeatureVisible(id, visible) },
               onDelete: id => { setSheetMenu(null); deleteFeature(id) },

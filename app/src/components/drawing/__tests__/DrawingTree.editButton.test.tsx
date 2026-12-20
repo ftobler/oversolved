@@ -61,6 +61,8 @@ function renderTree(overrides: Partial<DrawingTreeProps> = {}) {
     onSelect: vi.fn(),
     onSelectRange: vi.fn(),
     onEdit: vi.fn(),
+    onOpenSourceNewTab: vi.fn(),
+    onDuplicate: vi.fn(),
     onRename: vi.fn(),
     onToggleVisible: vi.fn(),
     onDelete: vi.fn(),
@@ -131,6 +133,22 @@ describe('DrawingTree edit button', () => {
     expect(items[0]).toHaveAccessibleName('Edit')
     fireEvent.click(items[0]!)
     expect(props.onEdit).toHaveBeenCalledWith('v1')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('opens a projected view row\'s root source and closes the menu', () => {
+    const { props } = renderTree()
+    fireEvent.click(within(rowOf('Projected view 1')).getByRole('button', { name: 'Projected view 1 options' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Open in new tab' }))
+    expect(props.onOpenSourceNewTab).toHaveBeenCalledWith('part-1')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('duplicates a base view row from its menu', () => {
+    const { props } = renderTree()
+    fireEvent.click(within(rowOf('Base view 1')).getByRole('button', { name: 'Base view 1 options' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Duplicate' }))
+    expect(props.onDuplicate).toHaveBeenCalledWith('v1')
     expect(screen.queryByRole('menu')).toBeNull()
   })
 })

@@ -1,7 +1,10 @@
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
-import { featureById, featureLabel } from '@/drawing/viewModel'
+import { featureById, featureLabel, isView, rootBaseView } from '@/drawing/viewModel'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
+import featurePartIcon from '@/assets/icons/feature-part.svg'
+import assemblySourceIcon from '@/assets/icons/import-assembly-parts.svg'
+import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import iconRenameIcon from '@/assets/icons/rename.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
@@ -11,6 +14,10 @@ import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
  *  same page handlers, so an entry runs one command from either surface. */
 export interface DrawingMenuHandlers {
   onEdit: (id: string) => void
+  /** Opens the workspace entry a view draws, already resolved to its root
+   *  base view's source document. */
+  onOpenSourceNewTab: (docId: string) => void
+  onDuplicate: (id: string) => void
   onRename: (id: string, currentName: string) => void
   onToggleVisible: (id: string, visible: boolean) => void
   onDelete: (id: string) => void
@@ -18,10 +25,18 @@ export interface DrawingMenuHandlers {
 
 /**
  * The one context menu of a drawing feature, shared by the tree row and the
- * sheet's right click so the two cannot drift. Every feature has an edit card,
- * so Edit leads. A dimension or centre mark is an annotation of its view with
- * no rename or hide UI anywhere, so it gets Edit and Delete only; a sheet has
- * no visibility.
+ * sheet's right click so the two cannot drift. The order is the assembly part
+ * menu's with Edit first: Edit, Open in new tab, Duplicate, Rename, Show/Hide,
+ * Delete.
+ *
+ * Every feature has an edit card, so Edit leads. Every view opens the document
+ * it draws, found through its root base view; a sheet or an annotation has no
+ * source. Only a base view or a note duplicates: a projected view's side of
+ * its parent is unique, a section or detail letter is one per cut, a sheet
+ * would have to bring everything on it, and a second annotation on the same
+ * anchors is noise. A dimension or centre mark is an annotation of its view
+ * with no rename or hide UI anywhere, so it gets Edit and Delete only; a sheet
+ * has no visibility.
  */
 export function drawingContextMenuItems(
   doc: DrawingDoc,
@@ -42,15 +57,28 @@ export function drawingContextMenuItems(
     onClick: () => handlers.onDelete(feature.id),
   }
   if (feature.kind === 'dimension' || feature.kind === 'centre_mark') return [edit, remove]
+  const items: ContextMenuItem[] = [edit]
+  const source = isView(feature) ? rootBaseView(doc, feature.id)?.base_view.source : undefined
+  if (source !== undefined) {
+    items.push({
+      label: 'Open in new tab',
+      icon: source.kind === 'assembly' ? assemblySourceIcon : featurePartIcon,
+      onClick: () => handlers.onOpenSourceNewTab(source.doc_id),
+    })
+  }
+  if (feature.kind === 'base_view' || feature.kind === 'note') {
+    items.push({
+      label: 'Duplicate',
+      icon: contextDuplicateIcon,
+      onClick: () => handlers.onDuplicate(feature.id),
+    })
+  }
   const label = featureLabel(doc, feature)
-  const items: ContextMenuItem[] = [
-    edit,
-    {
-      label: 'Rename',
-      icon: iconRenameIcon,
-      onClick: () => handlers.onRename(feature.id, label),
-    },
-  ]
+  items.push({
+    label: 'Rename',
+    icon: iconRenameIcon,
+    onClick: () => handlers.onRename(feature.id, label),
+  })
   if (feature.kind !== 'sheet') {
     const hidden = feature.visible === false
     items.push({

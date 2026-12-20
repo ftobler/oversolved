@@ -3122,7 +3122,7 @@ describe('drawing sheet edit affordances', () => {
     await waitFor(() => expect(rowFor('Base view 1').classList.contains('selected')).toBe(true))
     const menu = await screen.findByRole('menu')
     expect(within(menu).getAllByRole('menuitem').map(item => item.getAttribute('aria-label') ?? item.textContent))
-      .toEqual(['Edit', 'Rename', 'Hide', 'Delete'])
+      .toEqual(['Edit', 'Open in new tab', 'Duplicate', 'Rename', 'Hide', 'Delete'])
 
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Edit' }))
     await waitFor(() => expect(rowFor('Base view 1').classList.contains('editing')).toBe(true))
@@ -3175,5 +3175,81 @@ describe('drawing sheet edit affordances', () => {
     await waitForEdges(container)
     rightClick(container.querySelector('.drawing-paper')!)
     expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+describe('drawing menu open and duplicate', () => {
+  it('opens a projected view\'s root base view source in a new tab', async () => {
+    backend.content = drawingYaml(true, 'asm-1', 'assembly')
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    try {
+      renderEditor()
+      await screen.findByText('Projected view 1')
+      fireEvent.click(screen.getByLabelText('Projected view 1 options'))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in new tab' }))
+      expect(open).toHaveBeenCalledWith('/workspaces/ws/entries/asm-1', '_blank')
+      expect(screen.queryByRole('menu')).toBeNull()
+    } finally {
+      open.mockRestore()
+    }
+  })
+
+  it('duplicates a base view as one undo entry, then selects and edits the copy', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    const session = anchorStub.opened!
+    const execute = vi.spyOn(session, 'execute')
+    fireEvent.click(screen.getByLabelText('Base view 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }))
+    expect(execute).toHaveBeenCalledWith({ type: 'duplicate_feature', target: '@v1', offset: [20, -20] })
+
+    const row = await waitFor(() => rowFor('Base view 2'))
+    await waitFor(() => expect(row.classList.contains('editing')).toBe(true))
+    expect(row.classList.contains('selected')).toBe(true)
+    // Children are not copied: still exactly one projected view.
+    expect(session.doc().features.filter(feature => feature.kind === 'projected_view')).toHaveLength(1)
+    const copied = session.doc().features.find(feature => feature.kind === 'base_view' && feature.id !== 'v1')
+    expect(copied?.kind === 'base_view' && copied.base_view.at).toEqual([180, 160])
+
+    // Leaving the untouched card records nothing, so one undo removes the copy.
+    fireEvent.click(within(row).getByRole('button', { name: /cancel/i }))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(() => rowFor('Base view 2')).toThrow())
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('commits a card open on another feature before duplicating', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    fireEvent.doubleClick(screen.getByText('Base view 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(within(panel).getByRole('combobox', { name: 'Scale' }))
+    fireEvent.click(screen.getByRole('option', { name: '1:2' }))
+    await waitFor(() => expect(within(panel).getByRole('combobox', { name: 'Scale' }).textContent).toContain('1:2'))
+
+    fireEvent.click(screen.getByLabelText('Note 1 options'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }))
+    const copyRow = await waitFor(() => rowFor('Note 2'))
+    await waitFor(() => expect(copyRow.classList.contains('editing')).toBe(true))
+    fireEvent.click(within(copyRow).getByRole('button', { name: /cancel/i }))
+
+    // The scale edit committed first, then the copy: one undo takes the copy
+    // and keeps the scale, a second rewinds the scale.
+    const session = anchorStub.opened!
+    const scaleOf = () => {
+      const view = session.doc().features.find(feature => feature.id === 'v1')
+      return view?.kind === 'base_view' ? view.base_view.scale : undefined
+    }
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(() => rowFor('Note 2')).toThrow())
+    expect(scaleOf()).toEqual([1, 2])
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(scaleOf()).toBeUndefined())
   })
 })

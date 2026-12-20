@@ -42,7 +42,7 @@ describeWasm('drawing mutation catalog', () => {
 
   it('has one documented, schematised row per mutation', () => {
     expect(catalog.format).toBe(1)
-    expect(catalog.mutations).toHaveLength(23)
+    expect(catalog.mutations).toHaveLength(24)
     expect(Object.keys(catalog.$defs).length).toBeGreaterThan(0)
     for (const row of catalog.mutations) {
       expect(row.description.length).toBeGreaterThan(0)
@@ -59,7 +59,7 @@ describeWasm('drawing mutation catalog', () => {
       const applied = handle.execute(row.example)
       expect(applied.ok, `${row.type}: ${applied.ok ? '' : applied.message}`).toBe(true)
     }
-    expect(handle.doc().features).toHaveLength(8)
+    expect(handle.doc().features).toHaveLength(9)
     expect(handle.doc().features.map(feature => feature.kind)).toEqual([
       'sheet',
       'sheet',
@@ -69,7 +69,12 @@ describeWasm('drawing mutation catalog', () => {
       'detail_view',
       'dimension',
       'centre_mark',
+      'base_view',
     ])
+    // The duplicate copied only its base view, 20 mm right and down of v1's
+    // moved position [150, 160].
+    const copy = handle.doc().features.find(feature => feature.id === 'v5')
+    expect(copy?.kind === 'base_view' && copy.base_view.at).toEqual([170, 140])
     handle.dispose()
   })
 
@@ -118,7 +123,9 @@ describeReal('drawing mutation catalog through MCP run', () => {
       expect(payload.error).toBeUndefined()
       expect((payload.steps as Array<{ ok: boolean }>).every(step => step.ok)).toBe(true)
       expect(typeof payload.docHash).toBe('string')
-      expect(payload.views).toHaveLength(2)
+      // The headless path shares the mutation: the duplicate v5 projects as a
+      // view of its own (v2 is hidden by an earlier example).
+      expect((payload.views as Array<{ view: string }>).map(row => row.view)).toEqual(['v1', 'v3', 'v5'])
     } finally {
       await client.close()
     }

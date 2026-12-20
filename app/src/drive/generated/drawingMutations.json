@@ -1691,6 +1691,47 @@
       }
     },
     {
+      "type": "duplicate_feature",
+      "description": "Copy a base view or a note, shifted by `offset` sheet millimetres and\nkept inside the sheet frame; a view's children and annotations are not\ncopied.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "offset"
+        ]
+      },
+      "example": {
+        "type": "duplicate_feature",
+        "target": "@v1",
+        "id": "v5",
+        "offset": [
+          20,
+          -20
+        ]
+      }
+    },
+    {
       "type": "delete_feature",
       "description": "Delete a feature, optionally with the views and notes that depend on it.",
       "schema": {

@@ -35,7 +35,7 @@ impl FuzzDocument for DrawingDoc {
     }
 
     fn random_mutation(doc: &Self, rng: &mut Prng) -> Self::FuzzMutation {
-        match rng.next_u32() % 19 {
+        match rng.next_u32() % 20 {
             0 => random_drawing_field(rng),
             1 => random_add_sheet(rng),
             2 => random_sheet_field(doc, rng),
@@ -60,6 +60,7 @@ impl FuzzDocument for DrawingDoc {
             15 => random_set_dimension_field(doc, rng),
             16 => random_reattach_anchor(doc, rng),
             17 => random_add_centre_mark(doc, rng),
+            18 => random_duplicate_feature(doc, rng),
             _ => DrawingMutation::DeleteFeature {
                 target: pick(doc, rng, |_| true),
                 cascade: rng.next_u32() % 2 == 0,
@@ -484,6 +485,18 @@ fn random_reattach_anchor(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
             AnchorSlot::B
         }),
         anchor: random_anchor(rng),
+    }
+}
+
+/// Any feature kind, so the refusal of a kind that cannot be duplicated is
+/// exercised beside the base view and note copies, with an offset large
+/// enough to reach the frame clamp now and then.
+fn random_duplicate_feature(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    let step = |roll: u32| (roll % 900) as f64 - 450.0;
+    DrawingMutation::DuplicateFeature {
+        target: maybe_missing(rng.next_u32(), pick(doc, rng, |_| true)),
+        id: explicit_or_minted(rng),
+        offset: [step(rng.next_u32()), step(rng.next_u32())],
     }
 }
 

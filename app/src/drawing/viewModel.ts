@@ -288,12 +288,29 @@ export function viewParent(feature: DrawingFeature): string | null {
   }
 }
 
+/** The base view a view descends from through projected, section and detail
+ *  parents (itself for a base view): the TS twin of Rust `root_base_view`.
+ *  Null for a non-view, a dangling parent or a parent cycle. */
+export function rootBaseView(
+  doc: DrawingDoc,
+  viewId: string,
+): Extract<DrawingFeature, { kind: 'base_view' }> | null {
+  let current = bareRef(viewId)
+  const seen = new Set<string>()
+  for (;;) {
+    if (seen.has(current)) return null
+    seen.add(current)
+    const feature = featureById(doc, current)
+    if (!feature) return null
+    if (feature.kind === 'base_view') return feature
+    const parent = viewParent(feature)
+    if (parent === null) return null
+    current = bareRef(parent)
+  }
+}
+
 export function sourceOfView(doc: DrawingDoc, viewId: string): string | null {
-  const feature = featureById(doc, viewId)
-  if (!feature) return null
-  if (feature.kind === 'base_view') return feature.base_view.source.doc_id
-  const parent = viewParent(feature)
-  return parent === null ? null : sourceOfView(doc, bareRef(parent))
+  return rootBaseView(doc, viewId)?.base_view.source.doc_id ?? null
 }
 
 /** True when `id` is `ancestor` or one of its projected descendants. */
