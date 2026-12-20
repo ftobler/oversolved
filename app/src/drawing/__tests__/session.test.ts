@@ -134,7 +134,7 @@ describeWasm('drawing session preview tracking', () => {
     session.dispose()
   })
 
-  it('closes the preview on a redo that returns false after committing it', () => {
+  it('closes the preview when a redo only commits it', () => {
     const session = open()
     expect(session.execute(ADD_VIEW).ok).toBe(true)
     expect(session.execute({ ...ADD_VIEW, id: 'v2', at: [180, 100] }).ok).toBe(true)
@@ -142,7 +142,7 @@ describeWasm('drawing session preview tracking', () => {
     expect(session.canRedo()).toBe(true)
     const id = beginPreview(session)
     expect(session.preview({ type: 'move_view', target: '@v1', to: [120, 100] }).ok).toBe(true)
-    expect(session.redo()).toBe(false)
+    expect(session.redo()).toBe(true)
     expect(session.canRedo()).toBe(false)
     expect(session.inPreview()).toBe(false)
     expect(session.cancelPreview(id).ok).toBe(false)

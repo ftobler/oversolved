@@ -94,9 +94,9 @@ export function wrapDrawingSession(handle: DrawingHandle): DrawingSession {
     announcePreview(was)
     return result
   }
-  // Undo and redo can close a preview without returning true, and can fail
-  // while leaving an unchanged preview open. A version move is the reliable
-  // sign the preview closed; when the version stayed put the preview remains.
+  // Undo and redo can close a preview or fail while leaving an unchanged
+  // preview open. A version move is the reliable sign the preview closed;
+  // when the version stayed put the preview remains.
   const moveHistory = (undo: boolean): boolean => {
     const was = previewOpen
     const before = handle.version()
