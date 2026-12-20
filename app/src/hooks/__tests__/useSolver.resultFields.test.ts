@@ -193,6 +193,13 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     expect(result.current.solveResults.ex1.thread).toEqual(thread)
   })
 
+  it('keeps an edge flange\'s picked-edge start markers for the open editor', async () => {
+    const result = setupHook()
+    const edgeStarts = [[46, 40, 0]] as [number, number, number][]
+    await solveWith(result, { fl1: { status: 'ok', body_id: 'body_ex1', edge_starts: edgeStarts } })
+    expect(result.current.solveResults.fl1.edge_starts).toEqual(edgeStarts)
+  })
+
   it('keeps per-entity constraint status, defaulting a missing one', async () => {
     const result = setupHook()
     await solveWith(result, {

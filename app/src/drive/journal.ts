@@ -34,6 +34,7 @@
 // byte-identically.
 
 import type { PartDoc } from '@/types/cad'
+import type { BoundDoc } from '@/drive/boundDoc'
 import type { SessionJournalChange, SessionJournalSink } from '@/session/DocSession'
 import type { AssemblyJournalChange, AssemblyJournalSink } from '@/session/assemblySession'
 import { setIdSource } from '@/utils/yamlMutations'
@@ -188,10 +189,10 @@ export interface AssemblyReproPayload {
   // before its first entry.
   seed: number | null
   idCursor: number
-  // The part binding the run solved with, when the recorder was handed one. A
-  // replay does not need it (it applies the document, not the solve), but a
-  // repro reader does.
-  parts?: Record<string, PartDoc>
+  // The flat part and sub-assembly binding the run solved with, when the
+  // recorder was handed one. A replay does not need it (it applies the document,
+  // not the solve), but a repro reader does.
+  parts?: Record<string, BoundDoc>
   journal: AssemblyJournalEntry[]
 }
 
@@ -223,7 +224,7 @@ export class AssemblyJournal implements AssemblyJournalSink {
     return this.entries.length
   }
 
-  repro(parts?: Record<string, PartDoc>): AssemblyReproPayload | null {
+  repro(parts?: Record<string, BoundDoc>): AssemblyReproPayload | null {
     if (this.entries.length === 0 || this.baseline === null) return null
     return {
       kind: 'oversolved-assembly-repro',

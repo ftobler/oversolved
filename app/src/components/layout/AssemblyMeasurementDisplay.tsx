@@ -10,8 +10,8 @@ import { useMemo } from 'react'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { computeAssemblyHud } from '@/utils/assemblyMeasurements'
 import { useAssemblyKernelMeasure } from '@/hooks/useAssemblyKernelMeasure'
-import { relativeTransform } from '@/utils/transform3d'
-import { settledTransforms } from '@/utils/partManipulation'
+import { IDENTITY_TRANSFORM, relativeTransform, transformsEqual } from '@/utils/transform3d'
+import { drawnPoseTable } from '@/utils/assemblyRender'
 import { poseAnchorTable } from '@/kernel/anchorPose'
 import type { Transform3D } from '@/types/cad'
 import MeasurementList from '@/components/layout/MeasurementList'
@@ -29,27 +29,37 @@ export default function AssemblyMeasurementDisplay({ measurementIcon }: Props) {
   const doc = useAssemblyStore(s => s.doc)
   const transforms = useAssemblyStore(s => s.transforms)
   const settlingOffsets = useAssemblyStore(s => s.settlingOffsets)
+  const manipulation = useAssemblyStore(s => s.manipulation)
   const pickGeometryPose = useAssemblyStore(s => s.pickGeometryPose)
 
   const drawn = useMemo(
-    () => settledTransforms(transforms, settlingOffsets),
-    [transforms, settlingOffsets],
+    () => drawnPoseTable(transforms, manipulation, settlingOffsets),
+    [transforms, manipulation, settlingOffsets],
   )
 
   // A committed drag the re-solve has not re-meshed yet draws the bodies at the
-  // settling pose, and the ID buffer offsets its baked snapshot onto it. The
-  // measurement follows the same relative pose, or the readout would describe
-  // where the part used to be. No pending offset is the common case and needs no
-  // record at all.
+  // settling pose, and a live drag offsets the grabbed part; the ID buffer
+  // offsets its baked snapshot onto that drawn pose. The measurement follows
+  // the same relative pose, or the readout would describe where the part used
+  // to be. No pending offset is the common case and needs no record at all.
   const poseOffsets = useMemo<Record<string, Transform3D> | null>(() => {
-    if (Object.keys(settlingOffsets).length === 0) return null
+    const handles = new Set([
+      ...Object.keys(pickGeometryPose),
+      ...Object.keys(transforms),
+      ...Object.keys(settlingOffsets),
+    ])
+    if (manipulation !== null) handles.add(manipulation.handle)
+    if (handles.size === 0) return null
     const out: Record<string, Transform3D> = {}
-    for (const handle of Object.keys(settlingOffsets)) {
+    for (const handle of handles) {
       const baked = pickGeometryPose[handle]
-      if (drawn[handle] && baked) out[handle] = relativeTransform(drawn[handle], baked)
+      const drawnHandle = drawn[handle]
+      if (!drawnHandle || !baked) continue
+      const delta = relativeTransform(drawnHandle, baked)
+      if (!transformsEqual(delta, IDENTITY_TRANSFORM, 1e-9)) out[handle] = delta
     }
-    return out
-  }, [drawn, settlingOffsets, pickGeometryPose])
+    return Object.keys(out).length > 0 ? out : null
+  }, [drawn, transforms, settlingOffsets, manipulation, pickGeometryPose])
 
   // The anchors at the pose the facts were baked at, so a vertex pick takes the
   // same `poseOffsets` the face and edge facts do and lands on the drawn part.

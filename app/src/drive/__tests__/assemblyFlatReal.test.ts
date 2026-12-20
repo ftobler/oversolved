@@ -104,11 +104,13 @@ describe.skipIf(!ready)('assembly flat measure (real OCC)', () => {
     const bound = run.binding
     const docId = Object.keys(bound).find(id => id.startsWith('step_'))
     expect(docId).toBeDefined()
+    const boundPart = bound[docId!] as PartDoc | undefined
+    if (boundPart === undefined) throw new Error('the imported part must be bound')
     const partDoc = {
       // The synthesized import gets a random feature id; pin it so the body id
       // (and therefore the face query) is stable across the test's two builds.
-      ...bound[docId!],
-      features: (bound[docId!].features ?? []).map(feature =>
+      ...boundPart,
+      features: (boundPart.features ?? []).map(feature =>
         feature.kind === 'import_step' ? { ...feature, id: 'imp1' } : feature),
     }
     const files = new Map([['plate.step', bytes]])

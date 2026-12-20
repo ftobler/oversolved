@@ -90,7 +90,6 @@ import MessageDialog from '@/components/dialogs/MessageDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
 import { useOpenEntryInNewTab } from '@/hooks/useOpenEntryInNewTab'
-import { LoadingState } from '@/components/shared/LoadingState'
 import '@/pages/Part.css'
 import '@/pages/Drawing.css'
 
@@ -1126,7 +1125,9 @@ export default function DrawingEditor({
   // stationary right release to the tool.
   const toolActive = anchorMode || dimensionPlacing || noteTool.placing || placement !== null
 
-  if (loading) return <div className="document-viewer"><LoadingState label="Loading drawing..." /></div>
+  // Open paints the bare dark page, matching the assembly editor and the route
+  // wait: a spinner this brief only flashes before the toolbar and sheet mount.
+  if (loading) return <div className="document-viewer" />
   if (!session) {
     // A failed load has no sheet to draw. The header and trail still mount so
     // the user can leave, and the one document-scope FailurePanel dialog holds

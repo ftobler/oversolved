@@ -389,6 +389,10 @@ export interface PartResult {
   // solved body this is (`child` or `child/grandchild`). Absent for a direct
   // part instance. The tree's view-only eye and leaf highlight key on it.
   leaf_path?: string
+  // Assembly only: the body's index in its leaf part's own body order (the
+  // worker measure rebuild's partIndex), carried beside leaf_path; innermost
+  // for a nested composite.
+  leaf_body?: number
   // The body colour a STEP import read from its file (`#rrggbb`, sRGB). The
   // write-back seeds a NEW part_style entry with it instead of the palette;
   // an existing entry is never changed (utils/core/partStyle.ts).
@@ -525,6 +529,9 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // A hole's cosmetic thread: metadata plus the tapped bores.
   thread?: ThreadDisplayData
+  // An edge flange's picked-edge start vertices under the panel outline rule,
+  // drawn by the editor preview and dropped when the editor closes.
+  edge_starts?: [number, number, number][]
 }
 
 // ─── UI / Rendering Types ───
@@ -957,6 +964,9 @@ export interface SketchData {
   curve?: EdgeDataSpline
   // A hole's cosmetic thread: metadata plus the tapped bores.
   thread?: ThreadDisplayData
+  // An edge flange's picked-edge start vertices under the panel outline rule,
+  // drawn by the editor preview and dropped when the editor closes.
+  edge_starts?: [number, number, number][]
 }
 
 export type EntityStatus = Record<string, ConstraintStatus>

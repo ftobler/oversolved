@@ -2684,7 +2684,7 @@
       "type": "object",
       "properties": {
         "edges": {
-          "description": "Straight outline edges of panels, A or B skin.",
+          "description": "Straight outline edges of panels (A or B skin), or straight sketch lines\nlying on them.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Ref"
@@ -2706,6 +2706,14 @@
         },
         "radius": {
           "description": "Defaults to the seed's default radius, else the recognized model's.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "start_offset": {
+          "description": "Length trimmed from the picked edge's start (the end the panel outline\nreaches first counter-clockwise seen from the A skin); absent means 0.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "end_offset": {
+          "description": "Length trimmed from the picked edge's end (the end the outline reaches\nlast); absent means 0.",
           "$ref": "#/$defs/NumberOrExpr"
         }
       },

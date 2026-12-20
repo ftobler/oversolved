@@ -5,6 +5,8 @@ import {
 } from '@/stores/assemblyStore'
 import { partInstances, setBuiltinVisible } from '@/utils/assemblyMutations'
 import { ASSEMBLY_TOP_ID } from '@/utils/assemblyBuiltins'
+import { readRowSelection } from '@/utils/assemblySelection'
+import { getAssemblyPartGroups } from '@/utils/assemblyRender'
 
 const FAILED_STATUS = {
   verdict: 'failed' as const,
@@ -43,7 +45,7 @@ describe('assemblyStore', () => {
   // so only ownership stops a snapshot from clearing them mid-solve.
   it('setSnapshot replaces mirrored fields but preserves owned fields', () => {
     const { getState } = useAssemblyStore
-    getState().selectPart('part-1')
+    getState().selectPart('part-1', { from: 'viewport' })
     useAssemblyStore.setState({ solveStatus: FAILED_STATUS })
     getState().setSnapshot({
       ...DEFAULT_ASSEMBLY_EDITOR_DATA,
@@ -51,7 +53,7 @@ describe('assemblyStore', () => {
       subject: null,
     })
     // subject is a store-owned field, preserved from setter.
-    expect(getState().subject).toEqual({ kind: 'part', handle: 'part-1' })
+    expect(getState().subject).toEqual({ kind: 'part', handle: 'part-1', from: 'viewport' })
     // The snapshot's own null must not win over the setter.
     expect(getState().solveStatus).toBe(FAILED_STATUS)
     expect(getState().doc).toEqual({ kind: 'assembly', features: [] })
@@ -108,13 +110,13 @@ describe('assemblyStore', () => {
   it('selectPart survives a snapshot that names a different subject', () => {
     const { getState } = useAssemblyStore
     getState().selectPart('abc')
-    expect(getState().subject).toEqual({ kind: 'part', handle: 'abc' })
+    expect(getState().subject).toEqual({ kind: 'part', handle: 'abc', from: 'tree' })
     // setSnapshot should not overwrite
     getState().setSnapshot({
       ...DEFAULT_ASSEMBLY_EDITOR_DATA,
       subject: { kind: 'mate', id: 'ignored' },
     })
-    expect(getState().subject).toEqual({ kind: 'part', handle: 'abc' })
+    expect(getState().subject).toEqual({ kind: 'part', handle: 'abc', from: 'tree' })
   })
 
   it('setSolveResult stores the solve status', () => {
@@ -235,6 +237,51 @@ describe('assemblyStore', () => {
 
       expect(getState().doc).toBe(flipped)
       expect(getState().instances).toBe(held)
+    })
+  })
+
+  describe('subject origin', () => {
+    it('records a viewport pick without tinting its render group', () => {
+      const { getState } = useAssemblyStore
+      getState().selectPart('p1', { from: 'viewport' })
+      expect(getState().subject).toEqual({ kind: 'part', handle: 'p1', from: 'viewport' })
+      expect([...readRowSelection(getState().rowSelection, 'part')]).toEqual(['p1'])
+      const mesh = { vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), faces: new Uint32Array([0, 1, 2]) }
+      const subject = getState().subject
+      const groups = getAssemblyPartGroups(
+        { 'p1:body_0': { id: 'p1:body_0', created_by: 'p1', modified_by: [], mesh } },
+        [{ handle: 'p1', doc_id: 'd1', doc_rev: 1, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }],
+        null,
+        new Set(['p1']),
+        {},
+        { subjectFrom: subject?.kind === 'part' ? subject.from : undefined },
+      )
+      expect(groups[0].selected).toBe(false)
+    })
+
+    it('promotes a viewport subject to tree on a tree click and tints it', () => {
+      const { getState } = useAssemblyStore
+      getState().selectPart('p1', { from: 'viewport' })
+      getState().selectPart('p1')
+      expect(getState().subject).toEqual({ kind: 'part', handle: 'p1', from: 'tree' })
+      const mesh = { vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), faces: new Uint32Array([0, 1, 2]) }
+      const groups = getAssemblyPartGroups(
+        { 'p1:body_0': { id: 'p1:body_0', created_by: 'p1', modified_by: [], mesh } },
+        [{ handle: 'p1', doc_id: 'd1', doc_rev: 1, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } }],
+        null,
+        new Set(['p1']),
+        {},
+        { subjectFrom: 'tree' },
+      )
+      expect(groups[0].selected).toBe(true)
+    })
+
+    it('clears both the subject and row selection with null', () => {
+      const { getState } = useAssemblyStore
+      getState().selectPart('p1', { from: 'viewport' })
+      getState().selectPart(null)
+      expect(getState().subject).toBeNull()
+      expect(getState().rowSelection).toBeNull()
     })
   })
 

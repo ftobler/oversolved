@@ -45,7 +45,7 @@ describe('assembly: camera manipulation never disturbs the selection', () => {
     useAssemblyStore.setState({
       ...DEFAULT_ASSEMBLY_EDITOR_DATA,
       entitySelection: new Set([FACE]),
-      subject: { kind: 'part', handle: 'part-a' },
+      subject: { kind: 'part', handle: 'part-a', from: 'tree' },
     })
     gesture = createClickGestureTracker()
   })
@@ -55,13 +55,13 @@ describe('assembly: camera manipulation never disturbs the selection', () => {
     // Chrome/Linux: contextmenu (an R3F click event) lands here, before any move.
     pointerMissed(gesture)
     expect(useAssemblyStore.getState().entitySelection.has(FACE)).toBe(true)
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'part-a' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'part-a', from: 'tree' })
 
     gesture.move(1, 600, 380)
     gesture.up(1, 600, 380)
     pointerMissed(gesture)
     expect(useAssemblyStore.getState().entitySelection.has(FACE)).toBe(true)
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'part-a' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'part-a', from: 'tree' })
   })
 
   it('keeps the selection through a middle-button pan', () => {

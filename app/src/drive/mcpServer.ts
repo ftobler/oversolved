@@ -54,10 +54,10 @@ export interface McpDocArguments {
   docHash?: string
   // Only with neither doc nor docHash: which fresh document to start.
   kind?: 'part' | 'assembly' | 'drawing'
-  // The assembly binding: doc_id -> part docHash or {doc}.
+  // The assembly binding: doc_id -> part or assembly docHash or {doc}.
   parts?: Record<string, unknown>
-  // The drawing binding: the doc_id a view's source names -> part docHash or
-  // {doc}.
+  // The drawing binding: the doc_id a view's source names -> part or assembly
+  // docHash or {doc}.
   sources?: object
 }
 
@@ -246,8 +246,11 @@ const SELECT_DETAIL_SCHEMA = {
 // so the assembly handle names the content it was built against.
 const PARTS_SCHEMA = {
   type: 'object',
-  description: 'Assembly binding: doc_id -> a part docHash from an earlier reply, or {doc} with the part document inline. '
-    + 'An add_step_part step also grows this binding: its part document is bound under `step_<file id>` with the files map.',
+  description: 'Assembly binding: doc_id -> a part or assembly docHash from an earlier reply, or {doc} with the '
+    + 'part or assembly document inline (an inline assembly has kind "assembly"). One flat doc_id namespace is shared '
+    + 'by every level of the tree: a doc_id bound to two different documents is refused by name, and a circular '
+    + 'assembly binding is refused with its doc_id path. An add_step_part step also grows this binding: its part '
+    + 'document is bound under `step_<file id>` with the files map.',
   additionalProperties: {
     anyOf: [
       { type: 'string' },
@@ -262,12 +265,13 @@ const PARTS_SCHEMA = {
 }
 
 // The drawing binding: the doc_id a view's source names, bound exactly as an
-// assembly's parts are. An assembly docHash carries its part binding with it.
+// assembly's parts are. An assembly docHash carries its flat binding with it,
+// including nested sub-assemblies.
 const SOURCES_SCHEMA = {
   type: 'object',
   description: 'Drawing binding: sources.doc_id -> a part or assembly docHash from an earlier reply, or {doc} with '
-    + 'the part (or assembly) document inline. An assembly docHash carries the part binding the assembly run minted. '
-    + 'Each base view\'s source.doc_id must be bound with the matching kind.',
+    + 'the part (or assembly) document inline. An assembly docHash carries the flat part and sub-assembly binding '
+    + 'the assembly run minted. Each base view\'s source.doc_id must be bound with the matching kind.',
   additionalProperties: {
     anyOf: [
       { type: 'string' },
@@ -571,14 +575,19 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'names a synthetic final solve step after the applied ones and saves the document they authored. A stall '
       + 'before the first settle has no prefix; with an empty script and out it still '
       + 'saves the input document, with solved false. '
-      + 'For an assembly, pass kind: "assembly" and parts to bind each instance doc_id; the reply carries solve, mates, parts, instances and mateFrames instead of features. An add_step_part step imports a STEP from the files map as the part document that owns it and instances it, so no hand-made part document is needed; importing the same file id again reuses that part. Pass split: true on that step to give each solid its own part document and instance (<handle>_1..n), which is how one STEP file becomes an assembly of parts instead of one multi-body part. The full document is not returned by default (returnDoc: false); pass returnDoc: true, or read the '
+      + 'For an assembly, pass kind: "assembly" and parts to bind each instance doc_id to a part or sub-assembly docHash '
+      + 'or {doc}; one flat doc_id namespace is shared by every level, a doc_id bound to two different documents is '
+      + 'refused by name, and a circular binding is refused with its doc_id path. The reply carries solve, mates, parts, '
+      + 'instances and mateFrames instead of features; a sub-assembly instance row also carries kind: "assembly" and '
+      + 'its leaves at composed world poses, and a mate ref into a sub-assembly names a composite anchor '
+      + '(<childHandle>/<anchorId>) or passes leaf with a query or selector. An add_step_part step imports a STEP from the files map as the part document that owns it and instances it, so no hand-made part document is needed; importing the same file id again reuses that part. Pass split: true on that step to give each solid its own part document and instance (<handle>_1..n), which is how one STEP file becomes an assembly of parts instead of one multi-body part. The full document is not returned by default (returnDoc: false); pass returnDoc: true, or read the '
       + 'resource ' + MCP_DOC_RESOURCE_TEMPLATE + ' with that docHash, when you need the bytes. Pass out to write '
       + 'the final document inside tmp/ or bugreports/. For an assembly, out defaults to the workspace zip (the '
       + 'assembly plus every bound part and file): a path with no extension or ending in .zip writes it, while an '
       + 'explicit .yaml or .json writes the assembly document alone and the reply\'s notes name the part documents '
       + 'whose part_instance doc_ids then do not resolve there. A part\'s out is YAML or JSON by extension. '
       + 'For a drawing, pass kind: "drawing", drawing mutation steps, and sources binding every doc_id a view names '
-      + 'to a part docHash (or {doc}); the reply carries per step outcomes, per view { sheet, scale, bbox_mm, '
+      + 'to a part or assembly docHash (or {doc}); the reply carries per step outcomes, per view { sheet, scale, bbox_mm, '
       + 'segments: { visible, hidden, thin }, algo, notes } and the drawing docHash. Projections are awaited before '
       + 'the reply, so no view is left pending. detail: "summary" collapses accepted steps; "changed" also lists only '
       + 'views whose authored feature this call changed, and lists every view when a sources binding is present, '
@@ -614,6 +623,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'Pass `between` to answer one pick or pick pair instead: one selection query for a single-pick readout (an edge length, a diameter, '
       + 'a flat face area, a body volume), two for a pair. On an assembly the queries are its entity keys '
       + '(`<handle>|<partIndex>|<kind>|<index>`; `kind` is face, edge, vertex or body for the whole instance) or a `__builtin|<id>` frame key. '
+      + 'A pick inside a sub-assembly resolves to the leaf part at its composed pose; `flat` on a sub-assembly instance is refused '
+      + '(name a part instance). '
       + 'The reply is then `between: { kind, label, value, extra?, points?, note? }`: '
       + '`label` is the one readout vocabulary (`pitch`, `axial distance`, `center distance`, ...) and `extra` '
       + 'is every secondary readout in the order the HUD shows them (a pitch pair\'s center distance, axial offset, min gap and max span, '
@@ -725,6 +736,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'written in millimetres). '
       + 'An unknown part id is a tool error naming the live part ids. '
       + 'For a drawing, pass kind: "drawing" (or a drawing docHash), format "svg", "pdf" or "dxf", and sources. '
+      + 'A drawing view of an assembly projects every leaf of its sub-assembly tree at the solved composed poses. '
       + 'SVG and DXF take an optional sheet (default the first sheet) and are written in sheet millimetres at 1:1; '
       + 'PDF writes every sheet as its own page, in sheet order. A drawing reply names the file unit (mm, or pt for PDF). '
       + 'A PDF note names any text character WinAnsi had to write as "?".',
@@ -930,20 +942,21 @@ function readFiles(value: unknown): McpFileRef[] {
   })
 }
 
-// The assembly binding: doc_id -> a part docHash string or {doc}. The value's
-// document is validated by the loader in the op, but the shape is refused here
-// with the path, so a typo is invalid params rather than a tool error.
+// The assembly binding: doc_id -> a part or assembly docHash string or {doc}.
+// The value's document is validated by the loader in the op, but the shape is
+// refused here with the path, so a typo is invalid params rather than a tool
+// error.
 function readParts(value: unknown, label = 'parts'): Record<string, unknown> | undefined {
   if (value === undefined || value === null) return undefined
   const record = asObject(value, `field "${label}"`)
   for (const [docId, entry] of Object.entries(record)) {
     if (typeof entry === 'string') continue
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      throw new McpInvalidParams(`field "${label}.${docId}" must be a part docHash string or an object with a "doc" field`)
+      throw new McpInvalidParams(`field "${label}.${docId}" must be a part or assembly docHash string or an object with a "doc" field`)
     }
     const fields = Object.keys(entry)
     if (!('doc' in entry)) {
-      throw new McpInvalidParams(`field "${label}.${docId}" must be a part docHash string or an object with a "doc" field`)
+      throw new McpInvalidParams(`field "${label}.${docId}" must be a part or assembly docHash string or an object with a "doc" field`)
     }
     for (const key of fields) {
       if (key !== 'doc') throw new McpInvalidParams(`field "${label}.${docId}" has unknown field "${key}"`)

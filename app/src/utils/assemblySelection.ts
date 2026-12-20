@@ -17,12 +17,17 @@
 // Pure and React free, so the store can hold both and every consumer reads them
 // through the accessors without re-deriving "which selection" by hand.
 
+/** Where a part subject was picked. A viewport pick arms the triad and its
+ *  tree row without tinting the whole body; a tree row click or a menu pick
+ *  keeps the body tint. Defaults to the tree for every non-viewport path. */
+export type AssemblySubjectOrigin = 'tree' | 'viewport'
+
 /** The tree subject. At most one is set; the union is the invariant. */
 export type AssemblySubject =
   // `leafPath` is the child handle path inside a rigid sub-assembly, relative to
   // the top-level instance. The subject is always the top handle (that is what
   // moves); the path only narrows the highlight to the child leaf.
-  | { kind: 'part'; handle: string; leafPath?: string }
+  | { kind: 'part'; handle: string; leafPath?: string; from: AssemblySubjectOrigin }
   | { kind: 'mate'; id: string }
 
 /**

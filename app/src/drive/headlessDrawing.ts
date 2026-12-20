@@ -55,15 +55,12 @@ import {
 import { estimatePayloadBytes } from '@/utils/core/payloadSize'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp, type DvpProjection, type DvpSegment } from '@/kernel/drawing/dvpCodec'
-import { solveAssembly, type AssemblyBuildResponse } from '@/kernel/solveAssembly'
-import { getMateSolver } from '@/drive/headlessAssembly'
-import { runEphemeralBuild } from '@/kernel/solveLocally'
-import { partSolvePayload } from '@/drive/solveWriteBack'
-import { scaleBundleToMillimetres, toPartBundle, type PartBundle } from '@/kernel/partBundle'
-import { partToAssemblyScale } from '@/utils/lengthUnit'
+import { headlessCompositeSolver } from '@/drive/headlessAssembly'
 import type { CompositeSolvePayload } from '@/kernel/assemblyComposite'
 import type { MateSpec } from '@/kernel/solveAssembly'
 import type { PartInputSpec } from '@/kernel/worker/solverProtocol'
+import type { BoundDoc } from '@/drive/boundDoc'
+import { isAssemblyDoc } from '@/drive/boundDoc'
 import type { CommandCatalogEntry } from '@/drive/commandCatalog'
 import { commandCatalog } from '@/drive/commandCatalog'
 import { DRAWING_COMMAND_SPECS, type DrawingCommandContext } from '@/session/drawingCommandSpecs'
@@ -129,12 +126,12 @@ export type DrawingScriptStep =
   | { mutation: object; continueOnError?: boolean }
   | { command: string; params?: unknown; continueOnError?: boolean }
 
-/** An assembly bound as one drawing source: its document and the part binding
+/** An assembly bound as one drawing source: its document and the flat binding
  *  the projection host reads through the same workspace. */
 export interface AssemblySourceDoc {
   kind: 'assembly'
   doc: AssemblyDoc
-  parts: ReadonlyMap<string, PartDoc>
+  parts: ReadonlyMap<string, BoundDoc>
 }
 
 /** A drawing source: a part, or an assembly with its bound parts. */
@@ -394,9 +391,12 @@ class SourceWorkspace implements ProjectionWorkspace {
     for (const [docId, source] of sources) {
       if ('doc' in source) {
         add(docId, 'assembly', source.doc)
-        // The binding's parts are separate workspace entries, exactly as the
-        // editor's workspace holds them.
-        for (const [partId, partDoc] of source.parts) add(partId, 'part', partDoc)
+        // The flat binding's entries are separate workspace entries with their
+        // own kinds, so a nested assembly walks as an assembly and its leaves
+        // stay parts.
+        for (const [partId, bound] of source.parts) {
+          add(partId, isAssemblyDoc(bound) ? 'assembly' : 'part', bound)
+        }
       } else {
         add(docId, 'part', source)
       }
@@ -427,45 +427,18 @@ class SourceWorkspace implements ProjectionWorkspace {
 function assemblySolveFor(
   sources: ReadonlyMap<string, DrawingSourceDoc>,
 ): (docId: string, parts: PartInputSpec[], mates: MateSpec[], hashes: Record<string, string>) => Promise<CompositeSolvePayload | null> {
-  const partDocs = new Map<string, PartDoc>()
+  const binding = new Map<string, BoundDoc>()
   for (const [sourceDocId, source] of sources) {
     if ('doc' in source) {
-      for (const [docId, doc] of source.parts) partDocs.set(docId, doc)
+      binding.set(sourceDocId, source.doc)
+      for (const [docId, doc] of source.parts) binding.set(docId, doc)
     } else {
-      partDocs.set(sourceDocId, source)
+      binding.set(sourceDocId, source)
     }
   }
-  const bundles = new Map<string, PartBundle>()
-  return async (_docId, parts, mates, hashes) => {
-    const relay = {
-      requestPartDoc: async (docId: string) => {
-        const doc = partDocs.get(docId)
-        if (doc === undefined) throw new Error(`the part '${docId}' is not bound`)
-        return doc
-      },
-      requestBuildBundle: async (docId: string, contentHash: string) => {
-        const key = `${docId}\u0000${contentHash}`
-        const cached = bundles.get(key)
-        if (cached) return cached
-        const doc = partDocs.get(docId)
-        if (doc === undefined) throw new Error(`the part '${docId}' is not bound`)
-        const payload = partSolvePayload(doc, docId)
-        const bundle = await runEphemeralBuild(payload, undefined, (ephemeral) => {
-          const response = ephemeral.response
-          return scaleBundleToMillimetres(
-            toPartBundle(
-              docId, docHashOf(doc), response.bodies as never,
-              doc.part_style, response.sheets,
-            ),
-            partToAssemblyScale(doc),
-          )
-        })
-        if (!bundle) throw new Error('local solver unavailable (OCC.js is not provisioned)')
-        bundles.set(key, bundle)
-        return bundle
-      },
-    }
-    const response: AssemblyBuildResponse = await solveAssembly(parts, hashes, mates, relay, getMateSolver())
+  const solver = headlessCompositeSolver(binding, new Map())
+  return async (docId, parts, mates, hashes) => {
+    const response = await solver.solve(docId, parts, mates, hashes)
     return {
       transforms: response.transforms,
       bodies: response.bodies,

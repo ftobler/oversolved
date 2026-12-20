@@ -10,7 +10,7 @@ describe('mutationCatalogPayload', () => {
     const payload = mutationCatalogPayload()
     expect(Object.keys(payload.families)).toEqual(['sketch', 'features', 'picks', 'sheet_metal', 'part style', 'document'])
     expect(Object.keys(payload.assembly.families)).toEqual(['parts', 'mates'])
-    expect(payload.assembly.examples.map(example => example.name)).toEqual(['pin_on_plate', 'door_frame'])
+    expect(payload.assembly.examples.map(example => example.name)).toEqual(['pin_on_plate', 'door_frame', 'nested_subassembly'])
   })
 
   it('lists every assembly mutation exactly once', () => {

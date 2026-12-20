@@ -50,6 +50,14 @@ describe('consumedSketchIds', () => {
     expect(consumedSketchIds(features[1], features)).toEqual(['sk1'])
   })
 
+  it('collects the sketch behind an edge flange sketch line pick', () => {
+    const features: PartFeature[] = [sk('sk1'), {
+      id: 'fl1', kind: 'sheet_edge_flange',
+      sheet_edge_flange: { edges: ['@sk1/line1'], length: 10 },
+    }]
+    expect(consumedSketchIds(features[1], features)).toEqual(['sk1'])
+  })
+
   it('yields nothing for a feature that consumes no sketch', () => {
     const features: PartFeature[] = [sk('sk1'), { id: 'f1', kind: 'fillet', fillet: { edges: [], radius: 1 } }]
     expect(consumedSketchIds(features[1], features)).toEqual([])

@@ -120,6 +120,11 @@ describe.skipIf(!oc)('sheet recognition over the fixture table (real OCC + WASM)
       for (const role of multiset) {
         expect(['outline_a', 'outline_b', 'tangent', 'thickness', 'hole_a', 'hole_b']).toContain(role)
       }
+      for (const row of edgeRoles) {
+        if (row.role === 'outline_a' || row.role === 'outline_b') {
+          expect(row.panel !== null || row.bend !== null, JSON.stringify(row)).toBe(true)
+        }
+      }
     } finally {
       scope.dispose()
     }
