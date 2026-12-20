@@ -23,6 +23,7 @@ import { SubShapeMap } from '../occ/subshapeIdentity'
 import { mintFaceUuid, sheetEndFacePath } from '../constructionName'
 import { buildFlatSolid } from './flatSolid'
 import { recognizeBody } from './recognizeBody'
+import { DEFAULT_K_FACTOR } from './defaultKFactor'
 import { applySeedPatch, type SeedPatch } from './sheetFeature'
 import { SHEET_POLICY, sheetPolicyRefusal, type SheetRole } from './sheetPolicy'
 import { previousIdMap, type RipFaces, type SheetState } from './sheetState'
@@ -434,11 +435,10 @@ function nextSeed(record: PartSolid, result: LeafResult): SheetSeed {
   const initial = isSheetSeed(result.initialSeed) ? result.initialSeed : undefined
   const base: SheetSeed = current ?? initial ?? {
     fixed_face: null,
-    k: 0.44,
+    k: DEFAULT_K_FACTOR,
     thickness: null,
     default_radius: null,
     rips: [],
-    bend_k: [],
     previous: { panels: [], bends: [] },
   }
   const label = typeof result.label === 'string' ? result.label : 'sheet feature'
@@ -460,7 +460,6 @@ function isSheetSeed(value: unknown): value is SheetSeed {
   if (!isDict(value)) return false
   return typeof value.k === 'number'
     && Array.isArray(value.rips)
-    && Array.isArray(value.bend_k)
     && isDict(value.previous)
 }
 

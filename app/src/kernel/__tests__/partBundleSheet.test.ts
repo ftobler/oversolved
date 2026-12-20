@@ -50,7 +50,7 @@ function sheetResult(): SheetResult {
     start: 'sm1',
     seed: {
       fixed_face: 'f1', k: 0.44, thickness: null, default_radius: null,
-      rips: [], bend_k: [], previous: { panels: [], bends: [] },
+      rips: [], previous: { panels: [], bends: [] },
     },
     model: {
       thickness: 2, k_factor: 0.44, default_radius: 2, fixed_panel: 0,

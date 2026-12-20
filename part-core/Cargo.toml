@@ -14,6 +14,8 @@ doc-core.workspace = true
 # The pure 2D curve math (fit spline, Bezier foot) the piece rewrites share
 # with the solvers; already linked into doc-wasm through drawing-core.
 geom-core.workspace = true
+# The one default K-factor shared by the document mutation and the sheet core.
+sheet-core.workspace = true
 
 # Build-time generators only, like the other document crates: neither reaches
 # the wasm binary or the Rust licence notices.

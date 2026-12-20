@@ -158,7 +158,7 @@ function flatMeshOf(item: PartRenderItem, flat: FlatMeshPayload) {
   }
 }
 
-/** The folded edge queries, re-indexed through the flat outline's own mapping.
+/** The folded edge queries, re-indexed through the flat edges' own mapping.
  *  A flat edge with no folded source (`-1`) draws but cannot be picked. */
 function flatEdgeQueries(item: PartRenderItem, flat: FlatMeshPayload): string[] {
   const foldedQueries = item.edgeQueries ?? []
@@ -172,7 +172,7 @@ function flatEdgeCreatedBy(item: PartRenderItem, flat: FlatMeshPayload): string[
 
 /**
  * Compose the sheet view into the render selection. A part whose view is flat
- * swaps its mesh and outline edges for the flat ones; a part whose flat mesh has
+ * swaps its mesh and edges for the flat body's own; a part whose flat mesh has
  * not arrived yet keeps its folded item, so a toggle never flickers to an empty
  * viewport. All other fields (visibility, colour, rollback) are the caller's,
  * untouched.
@@ -191,8 +191,8 @@ export function partsWithFlatSwap(
       edges: flat.edges as EdgeData[],
       edgeQueries: flatEdgeQueries(item, flat),
       edgeCreatedBy: flatEdgeCreatedBy(item, flat),
-      // A flat body has no vertex-pick layer: its outline edges and faces are
-      // the picks, and mapping flat vertices back to folded ones buys nothing.
+      // A flat body has no vertex-pick layer: its edges and faces are the
+      // picks, and mapping flat vertices back to folded ones buys nothing.
       vertices: [],
       vertexQueries: [],
       hiddenEdges: undefined,

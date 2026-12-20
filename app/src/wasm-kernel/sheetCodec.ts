@@ -453,11 +453,6 @@ function wSeed(w: Writer, seed: SheetSeed): void {
     w.f64(rip.gap)
     wRelief(w, rip.relief)
   }
-  w.u32(seed.bend_k.length)
-  for (const bk of seed.bend_k) {
-    w.str(bk.bend_id)
-    w.f64(bk.k)
-  }
   for (const list of [seed.previous.panels, seed.previous.bends]) {
     w.u32(list.length)
     for (const e of list) {
@@ -659,8 +654,13 @@ function rRoles(r: Reader): RoleTables {
   return { face_roles, edge_roles }
 }
 
-/** The code lists the Rust codec exports, for the exhaustive message test. */
-export function decodeSheetCodes(input: Uint8Array): { refusals: RefusalCode[]; notes: NoteCode[] } {
+/** The code lists the Rust codec exports, for the exhaustive message test,
+ *  plus the default K-factor the Rust model owns. */
+export function decodeSheetCodes(input: Uint8Array): {
+  refusals: RefusalCode[]
+  notes: NoteCode[]
+  default_k: number
+} {
   const r = new Reader(input)
   const nr = r.u32()
   const refusals: RefusalCode[] = []
@@ -676,7 +676,8 @@ export function decodeSheetCodes(input: Uint8Array): { refusals: RefusalCode[]; 
     if (code === undefined) throw new Error('sheet codec: unknown note code')
     notes.push(code)
   }
-  return { refusals, notes }
+  const default_k = r.f64()
+  return { refusals, notes, default_k }
 }
 
 export type { FaceFacts, EdgeFacts, LoopEdge }

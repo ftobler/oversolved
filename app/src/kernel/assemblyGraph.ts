@@ -31,6 +31,10 @@ export interface AssemblyHashResult {
   // the instances. The composite of an assembly is keyed by its own recursive
   // key; its leaves' keys ride along because the child solve needs them.
   hashes: Record<string, string>
+  // Every document id the closure walk visited (the instances and everything
+  // they reference), sorted. The bundle cache pins this working set so a solve
+  // never evicts a document another instance is about to read.
+  docIds: string[]
   // False when any input hash is unknown. The composite key of an ancestor is
   // then omitted, which is a cache bypass, not a stale hit.
   complete: boolean
@@ -125,5 +129,10 @@ export async function assemblyHashes(
     }
   }
 
-  return { hashes, complete }
+  // Include the root instances even when their key was refused: pinning an id
+  // with no cache entry is harmless and keeps the contract simple.
+  for (const inst of instances) {
+    if (!walk.keys.has(inst.doc_id)) walk.keys.set(inst.doc_id, null)
+  }
+  return { hashes, docIds: [...walk.keys.keys()].sort(), complete }
 }

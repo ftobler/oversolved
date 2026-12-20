@@ -205,7 +205,6 @@
     "thickness": null,
     "default_radius": null,
     "rips": [],
-    "bend_k": [],
     "previous": {
       "panels": [],
       "bends": []

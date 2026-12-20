@@ -38,6 +38,11 @@ use crate::kinds::LengthUnit;
 
 pub use admin::PICK_FIELD_NAMES;
 
+/// The refusal for an edge-flange K-factor: Convert owns the sheet body's one
+/// K, so a script that still sets `k` on a flange is taught where it belongs.
+pub(crate) const EDGE_FLANGE_K_HINT: &str =
+    "K-factor is set on Convert (sheet_metal_start), not on an edge flange";
+
 /// The constraint kind words refusals name rows with, as `{ kind: word }`.
 /// A vitest pins it to the TypeScript constraint registry's labels.
 pub fn constraint_kind_words_json() -> String {
@@ -1420,8 +1425,6 @@ pub enum PartMutation {
         direction: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         radius: Given,
-        #[serde(default, skip_serializing_if = "Given::absent")]
-        k: Given,
     },
     /// Set one edge-flange field, e.g. length, angle or direction.
     SetSheetEdgeFlangeField {
@@ -2921,9 +2924,26 @@ fn sugar_report(
 }
 
 /// Parse one mutation payload, for the idempotence query the TypeScript guard
-/// still needs while the family tables shrink.
+/// still needs while the family tables shrink. An edge flange that still sets
+/// `k` is refused by name before serde sees the field, so the caller learns
+/// Convert owns the K-factor instead of a generic unknown-field sentence.
 pub fn parse_mutation(json: &str) -> Result<PartMutation, String> {
-    serde_json::from_str(json).map_err(|error| format!("the mutation cannot be read: {error}"))
+    let value: Value = serde_json::from_str(json)
+        .map_err(|error| format!("the mutation cannot be read: {error}"))?;
+    if edge_flange_sets_k(&value) {
+        return Err(format!("the mutation cannot be read: {EDGE_FLANGE_K_HINT}"));
+    }
+    serde_json::from_value(value).map_err(|error| format!("the mutation cannot be read: {error}"))
+}
+
+fn edge_flange_sets_k(value: &Value) -> bool {
+    match value.get("type").and_then(Value::as_str) {
+        Some("add_sheet_edge_flange") => value.get("k").is_some(),
+        Some("set_sheet_edge_flange_field") => {
+            value.get("field").and_then(Value::as_str) == Some("k")
+        }
+        _ => false,
+    }
 }
 
 /// Apply one mutation to a document text. The returned text is the document

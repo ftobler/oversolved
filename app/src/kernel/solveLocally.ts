@@ -44,6 +44,7 @@ import { buildFlatSolid } from './sheet/flatSolid'
 import { refusalText } from './sheet/sheetMessages'
 import { flatDxfBytes } from './sheet/flatDxf'
 import { flatSeed, recognizeBody } from './sheet/recognizeBody'
+import { DEFAULT_K_FACTOR } from './sheet/defaultKFactor'
 import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
 import { isEndedSheetMetal, type SheetFeatureLike } from '@/utils/sheetMetalPart'
@@ -937,7 +938,7 @@ function flatExportBuild(
         partId: found.partId, shape: found.shape, sheet: tracked,
       }
     }
-    const seed = flatSeed(found.faceUuid, opts.k ?? 0.44, opts.thickness)
+    const seed = flatSeed(found.faceUuid, opts.k ?? DEFAULT_K_FACTOR, opts.thickness)
     const result = recognizeBody(oc, scope, { solid: found.part, shape: found.shape }, seed)
     if (!result.ok) throw new Error(refusalText(result.refusal))
     return {

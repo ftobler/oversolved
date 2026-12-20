@@ -11,7 +11,7 @@ import type { PartSolid } from '@/kernel/types3d'
 const sheet = (): SheetState => ({
   start: 'sm1', seed: {
     fixed_face: null, k: 0.44, thickness: null, default_radius: null,
-    rips: [], bend_k: [], previous: { panels: [], bends: [] },
+    rips: [], previous: { panels: [], bends: [] },
   },
   model: {
     thickness: 2, k_factor: 0.44, default_radius: 1, fixed_panel: 0,
@@ -77,7 +77,7 @@ describe('the sheet transaction unarmed', () => {
         sheet: {
           start: 'sm1', seed: {
             fixed_face: null, k: 0.44, thickness: null, default_radius: null,
-            rips: [], bend_k: [], previous: { panels: [], bends: [] },
+            rips: [], previous: { panels: [], bends: [] },
           },
           model: {
             thickness: 2, k_factor: 0.44, default_radius: 1, fixed_panel: 0,

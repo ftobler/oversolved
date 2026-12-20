@@ -75,7 +75,7 @@ describe.skipIf(!installed)('the sheet metal example script', () => {
       docId: 'sheet-script-flat', flat: { face: skin!.queries[0] },
     })
     expect(tracked?.flat?.ok, JSON.stringify(tracked?.flat)).toBe(true)
-    if (tracked?.flat?.ok) expect(tracked.flat.k).toBeCloseTo(0.44, 9)
+    if (tracked?.flat?.ok) expect(tracked.flat.k).toBeCloseTo(0.5, 9)
   }, 240_000)
 
   it('reports a sheet refusal with selector-ready hint queries', async () => {

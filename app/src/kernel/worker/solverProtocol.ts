@@ -470,6 +470,9 @@ export interface SolveAssemblyRequest {
   /** Per part doc_id, the content hash the bundle cache keys on. A missing
    *  entry bypasses the cache for that part. */
   hashes: Record<string, string>
+  /** The solve's closure document ids, pinned in the bundle cache so a put
+   *  during this solve never evicts a document the solve reads or will read. */
+  workingSet?: string[]
   mates: MateSpec[]
   /** True for a live drag tick. The worker routes it to the live WASM entry
    *  point, which skips the dense rank/dof SVD the drag path discards. */

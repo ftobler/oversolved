@@ -27,11 +27,12 @@ import {
   faceCentroid,
   faceNormal,
   faceSurfaceType,
+  edgeToGeom,
 } from '../occ/primitives'
 import { buildIncidence } from '../occ/incidence'
 import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
-import { SubShapeMap } from '../occ/subshapeIdentity'
+import { SubShapeMap, SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
 import { splitFacePath } from '../constructionName'
 import type { RecognizedSheetState } from './sheetState'
@@ -57,6 +58,10 @@ export interface FlatSolid {
   // source is empty or already carried by another split piece of the same
   // folded face.
   facePath: string[]
+  // Canonical flat-edge index -> the folded edge UUID it stands for, '' when
+  // its adjacent folded faces do not pair to a single folded edge (an imprint
+  // edge, or an ambiguous pair).
+  edgeSource: string[]
 }
 
 /** A 2D curve in the flat frame, with the folded edge UUID behind it. */
@@ -306,6 +311,113 @@ function regionKey(region: readonly PieceLoop[]): string {
   return outer.curves.map((entry) => curveKey(entry.curve)).join('+')
 }
 
+function facePairKey(a: string, b: string): string {
+  return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`
+}
+
+/**
+ * The folded edge behind each flat solid edge. A flat edge's two adjacent
+ * faces name folded faces; the folded body's edge between those same two faces
+ * is its source, which covers the cap outlines, internal seams and thickness
+ * corners. Where that face pair is unnamed or ambiguous (an imprint edge, or a
+ * merged/split face), the flat pattern's own curve on the same skin supplies
+ * the source, paired to the other skin through the folded body's topology.
+ */
+function flatEdgeSources(
+  oc: OccModule,
+  scope: DisposeScope,
+  sheet: RecognizedSheetState,
+  foldedShape: OccShape,
+  flatShape: OccShape,
+  faceSource: readonly string[],
+): string[] {
+  const foldedIncidence = buildIncidence(oc, scope, foldedShape)
+  const foldedFaces = canonicalFaces(oc, scope, foldedShape)
+  const foldedFaceIndex = new SubShapeIndexMap()
+  foldedFaces.forEach((face, index) => {
+    foldedFaceIndex.set(face as OccSubShape, index)
+  })
+  const roleByFace = new Map<string, { role: string; owner: string }>()
+  for (const row of sheet.roles.face_roles) {
+    if (row.face === null) continue
+    const owner = row.panel !== null ? `p:${row.panel}` : row.bend !== null ? `b:${row.bend}` : ''
+    roleByFace.set(row.face, { role: row.role, owner })
+  }
+  const foldedEdgeByPair = new Map<string, string>()
+  const skinPairs = new Map<string, { a: string[]; b: string[] }>()
+  canonicalEdges(oc, scope, foldedShape).forEach((edge, index) => {
+    const edgeUuid = sheet.edge_uuids[index] ?? null
+    if (edgeUuid === null) return
+    const uuids: string[] = []
+    const adjacent: { uuid: string; role: string; owner: string }[] = []
+    for (const face of foldedIncidence.facesOfEdge.get(edge as OccSubShape) ?? []) {
+      const at = foldedFaceIndex.get(face as OccSubShape)
+      if (at < 0) continue
+      const uuid = sheet.face_uuids[at] ?? null
+      if (uuid === null) continue
+      if (!uuids.includes(uuid)) uuids.push(uuid)
+      const info = roleByFace.get(uuid)
+      if (info !== undefined && !adjacent.some((entry) => entry.uuid === uuid)) {
+        adjacent.push({ uuid, ...info })
+      }
+    }
+    if (uuids.length === 2) {
+      const key = facePairKey(uuids[0], uuids[1])
+      // A face pair shared by more than one folded edge is ambiguous; leave it
+      // unpaired rather than hand a flat edge the wrong pick target.
+      if (foldedEdgeByPair.has(key)) foldedEdgeByPair.set(key, '')
+      else foldedEdgeByPair.set(key, edgeUuid)
+    }
+    const skins = adjacent.filter((entry) => entry.role === 'a_skin' || entry.role === 'b_skin')
+    const walls = adjacent.filter((entry) => entry.role !== 'a_skin' && entry.role !== 'b_skin')
+    if (skins.length === 1 && walls.length === 1) {
+      const skin = skins[0]
+      const key = `${skin.owner}|${walls[0].uuid}`
+      const pair = skinPairs.get(key) ?? { a: [], b: [] }
+      if (skin.role === 'a_skin') pair.a.push(edgeUuid)
+      else pair.b.push(edgeUuid)
+      skinPairs.set(key, pair)
+    }
+  })
+  const opposite = new Map<string, string>()
+  for (const pair of skinPairs.values()) {
+    if (pair.a.length === 1 && pair.b.length === 1) {
+      opposite.set(pair.a[0], pair.b[0])
+      opposite.set(pair.b[0], pair.a[0])
+    }
+  }
+  const { toWorld, normal } = fixedFrameMapper(sheet)
+  const expected = flatCurveShapes(sheet, toWorld, normal)
+  const flatIncidence = buildIncidence(oc, scope, flatShape)
+  const flatFaces = canonicalFaces(oc, scope, flatShape)
+  const flatFaceIndex = new SubShapeIndexMap()
+  flatFaces.forEach((face, index) => {
+    flatFaceIndex.set(face as OccSubShape, index)
+  })
+  return canonicalEdges(oc, scope, flatShape).map((edge) => {
+    const uuids: string[] = []
+    for (const face of flatIncidence.facesOfEdge.get(edge as OccSubShape) ?? []) {
+      const at = flatFaceIndex.get(face as OccSubShape)
+      if (at < 0) continue
+      const uuid = faceSource[at] ?? ''
+      if (uuid !== '' && !uuids.includes(uuid)) uuids.push(uuid)
+    }
+    let source = ''
+    if (uuids.length === 2) source = foldedEdgeByPair.get(facePairKey(uuids[0], uuids[1])) ?? ''
+    if (source === '') {
+      const shape = edgeShapeOf(oc, scope, edge as OccShape)
+      if (shape !== null) {
+        const matches = expected.filter((candidate) => shapeMatchesCurve(shape, candidate))
+        if (matches.length === 1) {
+          const match = matches[0]
+          source = match.skin === 0 ? match.source : opposite.get(match.source) ?? ''
+        }
+      }
+    }
+    return source
+  })
+}
+
 /** The world point of a flat coordinate on the fixed panel's plane. */
 type ToWorld = (u: number, v: number) => Vec3
 
@@ -485,6 +597,188 @@ function capFaces(
   return { top: top ?? bestTop, bottom: bottom ?? bestBottom }
 }
 
+function vecMid(a: Vec3, b: Vec3): Vec3 {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
+}
+
+function vecCross(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ]
+}
+
+function vecNear(a: Vec3, b: Vec3): boolean {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 1e-4
+}
+
+interface EdgeShape {
+  kind: 'line' | 'arc' | 'circle' | 'spline'
+  points: [Vec3, Vec3, Vec3] | null
+  endpoints: [Vec3, Vec3]
+  circle?: { center: Vec3; radius: number; axis: Vec3 }
+}
+
+/** The geometry of one B-rep edge, enough to match two copies of a curve. */
+function edgeShapeOf(oc: OccModule, scope: DisposeScope, edge: OccShape): EdgeShape | null {
+  const ed = edgeToGeom(oc, scope, edge).ed
+  if (ed.kind === 'line') {
+    return {
+      kind: 'line',
+      points: [ed.start, vecMid(ed.start, ed.end), ed.end],
+      endpoints: [ed.start, ed.end],
+    }
+  }
+  if (ed.kind === 'circle' || ed.kind === 'arc') {
+    const yAxis = vecCross(ed.axis, ed.x_axis)
+    const at = (angle: number): Vec3 => {
+      const x = ed.radius * Math.cos(angle)
+      const y = ed.radius * Math.sin(angle)
+      return [
+        ed.center[0] + ed.x_axis[0] * x + yAxis[0] * y,
+        ed.center[1] + ed.x_axis[1] * x + yAxis[1] * y,
+        ed.center[2] + ed.x_axis[2] * x + yAxis[2] * y,
+      ]
+    }
+    const s0 = at(ed.angle_start)
+    const s1 = at(ed.angle_end)
+    return {
+      kind: ed.kind === 'circle' ? 'circle' : 'arc',
+      points: [s0, at((ed.angle_start + ed.angle_end) / 2), s1],
+      endpoints: [s0, s1],
+      ...(ed.kind === 'circle'
+        ? { circle: { center: ed.center, radius: ed.radius, axis: ed.axis } }
+        : {}),
+    }
+  }
+  if (ed.kind === 'spline' && ed.points.length >= 2) {
+    const first = ed.points[0]
+    const last = ed.points[ed.points.length - 1]
+    return {
+      kind: 'spline',
+      points: [first, ed.points[Math.floor(ed.points.length / 2)], last],
+      endpoints: [first, last],
+    }
+  }
+  return null
+}
+
+/** Three points on an edge (start, middle, end) so two copies of one curve can
+ *  be matched without relying on edge orientation. */
+function edgePoints(oc: OccModule, scope: DisposeScope, edge: OccShape): [Vec3, Vec3, Vec3] | null {
+  return edgeShapeOf(oc, scope, edge)?.points ?? null
+}
+
+function sameEdgePoints(a: [Vec3, Vec3, Vec3], b: [Vec3, Vec3, Vec3]): boolean {
+  const forward = vecNear(a[0], b[0]) && vecNear(a[1], b[1]) && vecNear(a[2], b[2])
+  const reverse = vecNear(a[0], b[2]) && vecNear(a[1], b[1]) && vecNear(a[2], b[0])
+  return forward || reverse
+}
+
+function flatArcAngles(curve: Extract<FlatCurve, { kind: 'arc' }>): [number, number] {
+  const span = Math.abs(curve.end_angle - curve.start_angle)
+  if (span >= Math.PI * 2 - 1e-9) return [curve.start_angle, curve.start_angle + Math.PI * 2]
+  return [
+    Math.min(curve.start_angle, curve.end_angle),
+    Math.max(curve.start_angle, curve.end_angle),
+  ]
+}
+
+interface FlatCurveShape {
+  kind: EdgeShape['kind']
+  skin: 0 | 1
+  source: string
+  points: [Vec3, Vec3, Vec3] | null
+  endpoints: [Vec3, Vec3]
+  circle?: { center: Vec3; radius: number; axis: Vec3 }
+}
+
+/** The flat pattern's source curves on both skins, for matching an edge whose
+ *  face-pair source is unavailable. */
+function flatCurveShapes(
+  sheet: RecognizedSheetState,
+  toWorld: ToWorld,
+  normal: Vec3,
+): FlatCurveShape[] {
+  const thickness = sheet.model.thickness
+  const curves: FlatCurve[] = [
+    ...sheet.flat.outer,
+    ...sheet.flat.holes.flat(),
+    ...sheet.flat.forms.flatMap((form) => form.footprint),
+  ]
+  const out: FlatCurveShape[] = []
+  for (const curve of curves) {
+    if (curve.source_edge === null) continue
+    for (const skin of [0, 1] as const) {
+      const offset: Vec3 = skin === 0
+        ? [0, 0, 0]
+        : [-normal[0] * thickness, -normal[1] * thickness, -normal[2] * thickness]
+      const world = (p: Vec2): Vec3 => {
+        const w = toWorld(p[0], p[1])
+        return [w[0] + offset[0], w[1] + offset[1], w[2] + offset[2]]
+      }
+      if (curve.kind === 'line') {
+        const a = world(curve.a)
+        const b = world(curve.b)
+        out.push({
+          kind: 'line', skin, source: curve.source_edge,
+          points: [a, vecMid(a, b), b], endpoints: [a, b],
+        })
+      } else if (curve.kind === 'arc') {
+        const [a0, a1] = flatArcAngles(curve)
+        const full = Math.abs(curve.end_angle - curve.start_angle) >= Math.PI * 2 - 1e-9
+        if (full) {
+          const center = world(curve.centre)
+          out.push({
+            kind: 'circle', skin, source: curve.source_edge,
+            points: null, endpoints: [center, center],
+            circle: { center, radius: curve.radius, axis: normal },
+          })
+          continue
+        }
+        const at = (angle: number): Vec3 => world([
+          curve.centre[0] + curve.radius * Math.cos(angle),
+          curve.centre[1] + curve.radius * Math.sin(angle),
+        ])
+        const s0 = at(a0)
+        const s1 = at(a1)
+        out.push({
+          kind: 'arc', skin, source: curve.source_edge,
+          points: [s0, at((a0 + a1) / 2), s1], endpoints: [s0, s1],
+        })
+      } else {
+        const first = world(curve.poles[0])
+        const last = world(curve.poles[curve.poles.length - 1])
+        out.push({
+          kind: 'spline', skin, source: curve.source_edge,
+          points: null, endpoints: [first, last],
+        })
+      }
+    }
+  }
+  return out
+}
+
+function shapeMatchesCurve(actual: EdgeShape, expected: FlatCurveShape): boolean {
+  if (actual.kind !== expected.kind) return false
+  if (expected.kind === 'circle') {
+    if (actual.circle === undefined || expected.circle === undefined) return false
+    const dot = actual.circle.axis[0] * expected.circle.axis[0]
+      + actual.circle.axis[1] * expected.circle.axis[1]
+      + actual.circle.axis[2] * expected.circle.axis[2]
+    return vecNear(actual.circle.center, expected.circle.center)
+      && Math.abs(actual.circle.radius - expected.circle.radius) <= 1e-4
+      && Math.abs(dot) >= 1 - 1e-6
+  }
+  if (expected.kind !== 'spline' && actual.points !== null && expected.points !== null) {
+    return sameEdgePoints(actual.points, expected.points)
+  }
+  const [a0, a1] = actual.endpoints
+  const [e0, e1] = expected.endpoints
+  return (vecNear(a0, e0) && vecNear(a1, e1)) || (vecNear(a0, e1) && vecNear(a1, e0))
+}
+
 /** One extruded piece, with every face it made mapped to its folded UUID and
  *  stable role path. */
 function buildPiece(
@@ -518,26 +812,48 @@ function buildPiece(
 
   const uuidOf = new SubShapeMap<string>()
   const pathOf = new SubShapeMap<string>()
-  // `Generated` must be asked on the faces' own wire edges (read back from the
-  // wires after makeWire copied them); each wire keeps its loop order.
-  const sideEntries: { edge: OccShape; curve: PieceCurve }[] = [
-    ...outerWire.edges.map((edge, i) => ({ edge, curve: outerWire.edgeCurves[i] })),
-    ...holeEdges.flatMap((hole) => hole.edges.map((edge, i) => ({ edge, curve: hole.curves[i] }))),
-  ]
-  sideEntries.forEach((entry) => {
-    const { edge, curve } = entry
-    if (curve === undefined) return
-    const { sideUuid, sidePath } = curve
-    const generated = drainList(scope, builder.Generated(edge)) as OccShape[]
-    for (const generatedShape of generated) {
-      const exp = scope.track(new oc.TopExp_Explorer_2(generatedShape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
-      for (; exp.More(); exp.Next()) {
-        const side = scope.track(oc.TopoDS.Face_1(scope.track(exp.Current()))) as OccSubShape
-        if (sideUuid !== '') uuidOf.set(side, sideUuid)
-        if (sidePath !== '') pathOf.set(side, sidePath)
+  // The prism copies the fixed face's edges, so Generated() must be asked
+  // about the face's own edge copies, not the wire edges used to build it.
+  // Match each face edge back to its curve by geometry, then name the side
+  // face the prism generated from it.
+  const curveEntries: { edge: OccShape; curve: PieceCurve; points: [Vec3, Vec3, Vec3] | null }[] = []
+  const pushCurve = (edge: OccShape, curve: PieceCurve): void => {
+    curveEntries.push({ edge, curve, points: edgePoints(oc, scope, edge) })
+  }
+  for (let i = 0; i < outerWire.edges.length; i++) {
+    pushCurve(outerWire.edges[i], outerWire.edgeCurves[i])
+  }
+  for (const hole of holeEdges) {
+    for (let i = 0; i < hole.edges.length; i++) {
+      pushCurve(hole.edges[i], hole.curves[i])
+    }
+  }
+  const sideOfEdge = (): void => {
+    for (const faceEdge of canonicalEdges(oc, scope, face) as OccShape[]) {
+      const points = edgePoints(oc, scope, faceEdge)
+      if (points === null) continue
+      const entry = curveEntries.find(({ points: entryPoints }) =>
+        entryPoints !== null && sameEdgePoints(points, entryPoints))
+      if (entry === undefined) continue
+      const { sideUuid, sidePath } = entry.curve
+      if (sideUuid === '' && sidePath === '') continue
+      let generated = drainList(scope, builder.Generated(faceEdge)) as OccShape[]
+      if (generated.length === 0) {
+        generated = drainList(scope, builder.Generated(entry.edge)) as OccShape[]
+      }
+      for (const generatedShape of generated) {
+        const exp = scope.track(new oc.TopExp_Explorer_2(generatedShape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
+        for (; exp.More(); exp.Next()) {
+          const side = scope.track(oc.TopoDS.Face_1(scope.track(exp.Current()))) as OccSubShape
+          if (sideUuid !== '') uuidOf.set(side, sideUuid)
+          if (sidePath !== '') pathOf.set(side, sidePath)
+        }
       }
     }
-  })
+  }
+  // The spline polyline fallback can yield more edges than curves; those extra
+  // joints carry no source, which is what `sideUuid` being empty already means.
+  sideOfEdge()
 
   const caps = capFaces(oc, scope, builder, shape, normal)
   if (caps.top !== null) {
@@ -796,7 +1112,14 @@ export function buildFlatSolid(oc: OccModule, scope: DisposeScope, input: FlatSo
   const imprinted = imprintForms(
     oc, scope, fused.shape, fused.faceSource, fused.facePath, sheet, toWorld, normal, xAxis,
   )
+  const edgeSource = flatEdgeSources(
+    oc, scope, sheet, foldedShape, imprinted.shape, imprinted.faceSource,
+  )
   // The top face count is panels plus bends only before the form imprints; the
   // test that pins it uses a form-free fixture.
-  return { ...imprinted, facePath: uniqueFacePaths(oc, scope, imprinted.shape, imprinted.facePath) }
+  return {
+    ...imprinted,
+    edgeSource,
+    facePath: uniqueFacePaths(oc, scope, imprinted.shape, imprinted.facePath),
+  }
 }
