@@ -138,17 +138,14 @@ function trackedDoc(length: number, extras: readonly Dict[] = [], k = 0.44): Dic
   }
 }
 
-type TrackedSheetResult = SheetResult & {
-  model: NonNullable<SheetResult['model']>
-  flat: NonNullable<SheetResult['flat']>
-}
+type TrackedSheetResult = SheetResult
 
 function sheetOf(response: { sheets?: Record<string, SheetResult> }): TrackedSheetResult {
   const sheet = response.sheets?.body_ex1
-  if (sheet === undefined || sheet.model === null || sheet.flat === null) {
+  if (sheet === undefined) {
     throw new Error('the body was not recognized as a tracked sheet')
   }
-  return sheet as TrackedSheetResult
+  return sheet
 }
 
 function row(h: SharedHarness, response: Parameters<SharedHarness['res']>[0], id: string): Dict {
@@ -167,7 +164,7 @@ function storeFingerprint(response: { _build_state: never }): string {
     key === 'shape' && typeof value === 'number' ? 'handle' : value)
 }
 
-function flatSpan(flat: NonNullable<SheetResult['flat']>): number {
+function flatSpan(flat: SheetResult['flat']): number {
   const [lo, hi]: [Vec2, Vec2] = flat.bbox
   return Math.max(hi[0] - lo[0], hi[1] - lo[1])
 }

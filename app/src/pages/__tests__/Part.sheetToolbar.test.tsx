@@ -114,8 +114,8 @@ describe('part editor sheet toolbar', () => {
   it('shows the several-sheets refusal as a self-clearing toast, not the top banner', async () => {
     partDocStoreMock({ content: SHEET_DOC })
     solveMock.mockResolvedValue(solveReply({
-      body_a: { start: 'sm1', status: 'tracked' },
-      body_b: { start: 'sm2', status: 'tracked' },
+      body_a: { start: 'sm1' },
+      body_b: { start: 'sm2' },
     }))
     renderPart()
     await openSheetTab()
@@ -136,11 +136,11 @@ describe('part editor sheet toolbar', () => {
   it('toggles the only tracked sheet with an empty selection through the command registry', async () => {
     partDocStoreMock({ content: SHEET_DOC })
     solveMock.mockResolvedValue(solveReply({
-      body_ex1: { start: 'sm1', status: 'tracked' },
+      body_ex1: { start: 'sm1' },
     }))
     renderPart()
     await openSheetTab()
-    await waitFor(() => expect(usePartEditorStore.getState().sheets.body_ex1?.status).toBe('tracked'))
+    await waitFor(() => expect(usePartEditorStore.getState().sheets.body_ex1?.start).toBe('sm1'))
     const flat = screen.getByTitle('Toggle flat view')
     await waitFor(() => expect(flat).toBeEnabled())
     expect(useEditorState.getState().normalSelection.size).toBe(0)

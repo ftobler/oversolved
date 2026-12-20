@@ -17,8 +17,8 @@ import type { FlatMeshPayload } from '@/kernel/sheet/flatMesh'
 
 describe('sheetTargetFor', () => {
   const sheets = {
-    body_ex1: { start: 'sm1', status: 'tracked' as const },
-    body_other: { start: 'sm2', status: 'ended_frozen' as const },
+    body_ex1: { start: 'sm1' },
+    body_other: { start: 'sm2' },
   }
 
   it('names the sheet the open feature backs', () => {
@@ -48,15 +48,11 @@ describe('sheetTargetFor', () => {
 
 describe('sheetToggleTarget', () => {
   const one = {
-    body_ex1: { start: 'sm1', status: 'tracked' as const },
+    body_ex1: { start: 'sm1' },
   }
   const two = {
-    body_ex1: { start: 'sm1', status: 'tracked' as const },
-    body_other: { start: 'sm2', status: 'tracked' as const },
-  }
-  const ended = {
-    body_old: { start: 'sm1', status: 'ended_frozen' as const },
-    body_final: { start: 'sm2', status: 'ended_final' as const },
+    body_ex1: { start: 'sm1' },
+    body_other: { start: 'sm2' },
   }
 
   it('targets the only tracked sheet with no editor and no selection', () => {
@@ -112,15 +108,15 @@ describe('sheetToggleTarget', () => {
       .toEqual({ ok: false, reason: 'several-sheets', message: SEVERAL_SHEETS_TO_TOGGLE })
   })
 
-  it('refuses with the no-sheet reason when the sheet is rolled back or ended', () => {
+  it('refuses with the no-sheet reason when no tracked sheet exists', () => {
     expect(sheetToggleTarget({}, { editingFeatureId: null, selectedPart: null }))
       .toEqual({ ok: false, reason: 'no-sheet', message: NO_SHEET_TO_TOGGLE })
-    expect(sheetToggleTarget(ended, { editingFeatureId: 'sm1', selectedPart: 'body_old' }))
+    expect(sheetToggleTarget({}, { editingFeatureId: 'sm1', selectedPart: 'body_old' }))
       .toEqual({ ok: false, reason: 'no-sheet', message: NO_SHEET_TO_TOGGLE })
   })
 
-  it('ignores ended sheets when the one tracked sheet is chosen', () => {
-    expect(sheetToggleTarget({ ...ended, ...one }, { editingFeatureId: null, selectedPart: 'body_old' }))
+  it('falls back to the one tracked sheet when the selected body has none', () => {
+    expect(sheetToggleTarget(one, { editingFeatureId: null, selectedPart: 'body_old' }))
       .toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
   })
 })
@@ -131,7 +127,7 @@ function featureSheet(view: string | undefined, extra: Record<string, unknown> =
   return [{ id: 'sm1', kind: 'sheet_metal_start', sheet_view: view, ...extra }]
 }
 
-const sheet: SheetViewEntry = { start: 'sm1', status: 'tracked' }
+const sheet: SheetViewEntry = { start: 'sm1' }
 const partResults = { body_ex1: {} }
 
 describe('sheetViewOf', () => {
@@ -153,14 +149,6 @@ describe('sheetViewOf', () => {
 
   it('is folded when the sheet names a start the feature list does not have', () => {
     expect(sheetViewOf([], partResults, { body_ex1: sheet })).toEqual({ body_ex1: 'folded' })
-  })
-
-  it('uses the start view for an ended sheet', () => {
-    for (const status of ['ended_frozen', 'ended_final'] as const) {
-      expect(sheetViewOf(featureSheet('flat'), partResults, { body_ex1: { start: 'sm1', status } })).toEqual({
-        body_ex1: 'flat',
-      })
-    }
   })
 
   it('is folded for a body a different feature created', () => {

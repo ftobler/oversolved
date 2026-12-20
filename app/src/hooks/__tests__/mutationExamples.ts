@@ -261,7 +261,7 @@ const sheetEndDoc = (): PartDoc => {
     ...(doc.features ?? []),
     {
       id: 'end1', kind: 'sheet_metal_end', label: 'End',
-      sheet_metal_end: { start: '@sm1', flat: 'frozen' },
+      sheet_metal_end: { start: '@sm1', result: 'bent' },
     },
   ]
   return doc
@@ -1001,10 +1001,10 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   },
   add_sheet_metal_end: {
     makeDoc: sheetStartDoc,
-    mutation: { type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', flat: 'frozen' },
+    mutation: { type: 'add_sheet_metal_end', featureId: 'end1', label: 'End', start: '@sm1', result: 'bent' },
   },
   set_sheet_metal_end_field: {
     makeDoc: sheetEndDoc,
-    mutation: { type: 'set_sheet_metal_end_field', featureId: 'end1', field: 'flat', value: 'final' },
+    mutation: { type: 'set_sheet_metal_end_field', featureId: 'end1', field: 'result', value: 'flat' },
   },
 }

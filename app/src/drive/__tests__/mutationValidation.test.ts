@@ -267,7 +267,7 @@ describe('set_*_field field names', () => {
     set_sheet_metal_start_field: 'k_factor',
     set_sheet_edge_flange_field: 'length',
     set_sheet_bend_field: 'angle',
-    set_sheet_metal_end_field: 'flat',
+    set_sheet_metal_end_field: 'result',
   }
 
   it('maps every catalog setter to its schema sub-definition', () => {

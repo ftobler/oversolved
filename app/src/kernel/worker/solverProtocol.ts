@@ -206,8 +206,7 @@ export interface FlatMeshOkResponse {
 
 /**
  * A flat mesh the Worker could not build: no solved document, no such body, no
- * recognized sheet (an ended-final body until the End feature requests one), or
- * a kernel failure. The body stays folded.
+ * recognized tracked sheet, or a kernel failure. The body stays folded.
  */
 export type FlatMeshResponse = FlatMeshOkResponse | WorkerErrResponse
 

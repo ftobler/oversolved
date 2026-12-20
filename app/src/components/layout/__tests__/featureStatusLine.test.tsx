@@ -178,7 +178,7 @@ describe('feature status line', () => {
       { id: 'h1', kind: 'hole', label: 'Hole', hole: { sketch: '@skh', diameter: 4, depth_mode: 'through_all', direction: 'normal' } },
       { id: 'fl1', kind: 'sheet_edge_flange', label: 'Edge flange', sheet_edge_flange: { edges: ['?e1'], length: 20, length_ref: 'outer', angle: 90, direction: 'up' } },
       { id: 'fl2', kind: 'sheet_edge_flange', label: 'Edge flange 2', sheet_edge_flange: { edges: ['?e2'], length: 20, length_ref: 'outer', angle: 90, direction: 'up' } },
-      { id: 'end1', kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start: '@sm1', flat: 'final' } },
+      { id: 'end1', kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start: '@sm1', result: 'bent' } },
     ] as unknown as PartFeature[]
     const solveResults = {
       sm1: { status: 'ok', body_id: 'body_ex1' },

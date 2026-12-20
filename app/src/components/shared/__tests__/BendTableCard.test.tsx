@@ -14,7 +14,6 @@ function sheet(): SheetResult {
   return {
     body: 'b1',
     start: 'sm1',
-    status: 'tracked',
     seed: {
       fixed_face: null, k: 0.44, thickness: 2, default_radius: null,
       rips: [], previous: { panels: [], bends: [] },
@@ -105,18 +104,6 @@ describe('BendTableCard', () => {
     expect(screen.getByText('R (in)')).toHaveAttribute('title', 'Inner radius')
     expect(screen.getByText('2.00 in')).toBeInTheDocument()
     expect(screen.getByText('40.00 x 30.00 in')).toBeInTheDocument()
-  })
-
-  it('shows the flat as not requested yet when there is no model', () => {
-    const noModel = sheet()
-    noModel.model = null
-    noModel.flat = null
-    noModel.seed.thickness = null
-    render(<BendTableCard sheet={noModel} />)
-    expect(screen.getByText('Flat')).toBeInTheDocument()
-    expect(screen.getByText('not requested yet')).toBeInTheDocument()
-    expect(screen.getByText('deduced')).toBeInTheDocument()
-    expect(screen.queryByText('Panels')).toBeNull()
   })
 
   it('renders the flat refusal once as a warning status message', () => {

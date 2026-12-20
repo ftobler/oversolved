@@ -3619,7 +3619,7 @@
     },
     {
       "type": "add_sheet_metal_end",
-      "description": "End a tracked sheet, frozen at End or recognized on the final body.",
+      "description": "End a tracked sheet, keeping a bent or flat B-rep as an ordinary part.",
       "schema": {
         "type": "object",
         "properties": {
@@ -3635,7 +3635,7 @@
           "start": {
             "$ref": "#/$defs/Given"
           },
-          "flat": {
+          "result": {
             "$ref": "#/$defs/Given"
           }
         },
@@ -3653,7 +3653,7 @@
     },
     {
       "type": "set_sheet_metal_end_field",
-      "description": "Set one End field, e.g. flat.",
+      "description": "Set one End field, e.g. result.",
       "schema": {
         "type": "object",
         "properties": {
@@ -3677,8 +3677,8 @@
       "example": {
         "type": "set_sheet_metal_end_field",
         "featureId": "sme1",
-        "field": "flat",
-        "value": "final"
+        "field": "result",
+        "value": "flat"
       }
     },
     {

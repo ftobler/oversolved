@@ -68,11 +68,11 @@ export const FEATURE_VISIBILITY_BY_KIND = {
   },
   sheet_edge_flange: { toggle: false, reason: PART_REASON },
   sheet_bend: { toggle: false, reason: PART_REASON },
-  // End changes the sheet's status, not a body's visibility: the body it ends
-  // keeps the visibility it had, so a row eye would toggle nothing.
+  // End removes the sheet state from the body, not its visibility: the body it
+  // ends keeps the visibility it had, so a row eye would toggle nothing.
   sheet_metal_end: {
     toggle: false,
-    reason: 'End changes tracking status only; the body keeps its own visibility and the row has no geometry to hide',
+    reason: 'End leaves sheet mode only; the body keeps its own visibility and the row has no geometry to hide',
   },
 } as const satisfies Record<FeatureKind, FeatureVisibilityRule>
 

@@ -223,9 +223,7 @@ export function solveSheetBend(
     ? 'start'
     : params.line_position === 'end' ? 'end' : 'middle'
 
-  const tracked = Object.values(partStore).filter(
-    (part) => part.sheet?.status === 'tracked' && part.sheet.model !== null,
-  )
+  const tracked = Object.values(partStore).filter((part) => part.sheet !== undefined)
   if (tracked.length === 0) throw new Error('Sheet bend: convert the body to sheet metal first')
   let match: { part: PartSolid; sheet: TrackedSheet; panelIndex: number; aPoint: Vec3 } | null = null
   for (const part of tracked) {

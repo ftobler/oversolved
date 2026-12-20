@@ -48,7 +48,6 @@ function sheetResult(): SheetResult {
   return {
     body: 'b1',
     start: 'sm1',
-    status: 'tracked',
     seed: {
       fixed_face: 'f1', k: 0.44, thickness: null, default_radius: null,
       rips: [], previous: { panels: [], bends: [] },
@@ -78,16 +77,15 @@ describe('the bundle sheet payload', () => {
     expect(sheet?.bend_table).toHaveLength(1)
   })
 
-  it('carries none for an ended-final body, whose flat is a request', () => {
-    const final = { ...sheetResult(), status: 'ended_final' as const, model: null, flat: null }
-    const bundle = toPartBundle('doc', 'hash', { b1: PART }, undefined, { b1: final })
+  it('carries none when the solve reports no sheet for the body', () => {
+    const bundle = toPartBundle('doc', 'hash', { b1: PART }, undefined, {})
     expect(bundle.bodies[0].sheet).toBeUndefined()
   })
 
   it('scales every length to millimetres, never K or an angle', () => {
     const sheet: BundleSheet = {
       flat: flat(),
-      bend_table: sheetResult().flat!.bend_table,
+      bend_table: sheetResult().flat.bend_table,
       thickness: 2,
       k: 0.44,
     }

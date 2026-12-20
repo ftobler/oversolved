@@ -33,7 +33,7 @@ describe.skipIf(!installed)('the sheet bend example script', () => {
     const measure = await measureHeadless(result.doc!)
     expect(measure).not.toBeNull()
     expect(measure!.sheets).toHaveLength(1)
-    expect(measure!.sheets![0]).toMatchObject({ status: 'tracked', panels: 2, bends: 1 })
+    expect(measure!.sheets![0]).toMatchObject({ panels: 2, bends: 1 })
     expect(measure!.sheets![0].thickness).toBeCloseTo(1, 6)
     expect(measure!.sheets![0].flat_bbox).not.toBeNull()
     const flat = measure!.sheets![0].flat_bbox!

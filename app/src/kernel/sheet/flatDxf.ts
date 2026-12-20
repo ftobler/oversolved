@@ -1,10 +1,7 @@
-// The flat DXF path (phase 5): one sheet state in, the AC1015 file out. The
-// state is UUID-keyed (K5); the SHD1 wire is canonical-index based like the
+// The flat DXF path (phase 5): one tracked sheet state in, the AC1015 file out.
+// The state is UUID-keyed (K5); the SHD1 wire is canonical-index based like the
 // recognizer's own model, so this module converts both ways and hands the
 // bytes to `sheet_flat_dxf_bytes` in the worker.
-//
-// An ended-final body has no model or flat until this request: the caller
-// resolves it first (`resolveFlatOnRequest`) and passes the recognized state.
 
 import type { LengthUnit } from '@/types/cad'
 import type { RecognizedSheetState } from './sheetState'

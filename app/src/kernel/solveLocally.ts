@@ -41,13 +41,13 @@ import { resolveMeasurePick } from './measurePick'
 import { flattenPart, resolveSheetFixedFace } from './sheet/flatReply'
 import { previousIdMap, sheetsOfStore, type RecognizedSheetState } from './sheet/sheetState'
 import { buildFlatSolid } from './sheet/flatSolid'
-import { resolveFlatOnRequest } from './sheet/finalFlat'
 import { refusalText } from './sheet/sheetMessages'
 import { flatDxfBytes } from './sheet/flatDxf'
 import { flatSeed, recognizeBody } from './sheet/recognizeBody'
 import { DEFAULT_K_FACTOR } from './sheet/defaultKFactor'
 import type { SheetRecognition, SheetSeed } from './sheet/sheetTypes'
 import { buildFlatMesh, type FlatMeshPayload } from './sheet/flatMesh'
+import { isEndedSheetMetal, type SheetFeatureLike } from '@/utils/sheetMetalPart'
 import { FlatMeshCache, flatMeshKey } from './sheet/flatMeshCache'
 import { stableJson } from './builderHash'
 import { AssemblyMeasureBuildCache, liveMeasureSolids, type CachedAssemblyBuild } from './assemblyMeasureCache'
@@ -896,6 +896,21 @@ export async function exportLocallyInspect(
   }
 }
 
+const ENDED_SHEET_FLAT_REFUSAL = 'this part is not a sheet metal part: its sheet has ended; convert it again to flatten'
+
+/** Refuse the on-request flat paths on a document whose last Convert was ended:
+ *  the ended body keeps no sheet, and the generic untracked flatten is for
+ *  parts that were never sheet metal. */
+function refuseEndedSheetFlat(spec: { features?: unknown; rollback_position?: unknown }): void {
+  const all = Array.isArray(spec.features) ? spec.features as SheetFeatureLike[] : []
+  // The build solves only the rollback prefix; an End parked past the bar is
+  // not applied, so the sheet is still tracked there.
+  const limit = typeof spec.rollback_position === 'number'
+    ? Math.max(0, Math.min(Math.trunc(spec.rollback_position), all.length))
+    : all.length
+  if (isEndedSheetMetal(all.slice(0, limit))) throw new Error(ENDED_SHEET_FLAT_REFUSAL)
+}
+
 /** A flat export request: the sheet body, or a fixed face on an untracked one. */
 export interface LocalFlatExportOptions {
   bodyId?: string | null
@@ -924,7 +939,6 @@ function recognizedSheetState(
 ): RecognizedSheetState {
   return {
     start,
-    status: 'tracked',
     seed: { ...seed, previous: previousIdMap(result.model) },
     model: result.model,
     flat: result.flat,
@@ -935,10 +949,8 @@ function recognizedSheetState(
   }
 }
 
-/** The one sheet a flat export resolves: the tracked or ended body the id names,
- *  or the body a fixed face names, recognized on request with a default seed. A
- *  final body is recognized as the flat view does, in place, so a second export
- *  reuses it. */
+/** The one sheet a flat export resolves: the tracked body the id names, or
+ *  the body a fixed face names, recognized on request with a default seed. */
 function flatExportBuild(
   oc: OccModule,
   scope: DisposeScope,
@@ -953,11 +965,9 @@ function flatExportBuild(
     if (found.faceUuid === null) throw new Error('this face has no stable name; pick another')
     const tracked = found.part.sheet
     if (tracked !== undefined) {
-      const resolved = resolveFlatOnRequest(oc, scope, found.part, found.shape, tracked)
-      if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
       return {
         oc, scope, table, response,
-        partId: found.partId, shape: found.shape, sheet: resolved.sheet,
+        partId: found.partId, shape: found.shape, sheet: tracked,
       }
     }
     const seed = flatSeed(found.faceUuid, opts.k ?? DEFAULT_K_FACTOR, opts.thickness)
@@ -981,9 +991,7 @@ function flatExportBuild(
   const initial = part.sheet
   if (initial === undefined) throw new Error('the body is not a sheet; convert it or pass `face`')
   const shape = table.get<OccShape>(part.shape)
-  const resolved = resolveFlatOnRequest(oc, scope, part, shape, initial)
-  if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
-  return { oc, scope, table, response, partId, shape, sheet: resolved.sheet }
+  return { oc, scope, table, response, partId, shape, sheet: initial }
 }
 
 /** One flat pattern as DXF bytes, from a fresh build of a document. The same
@@ -999,6 +1007,7 @@ export async function exportFlatDxfLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    refuseEndedSheetFlat(spec)
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
     const built = flatExportBuild(oc, scope, table, response, opts)
     const bytes = flatDxfBytes({
@@ -1038,6 +1047,7 @@ export async function exportFlatStepLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    refuseEndedSheetFlat(spec)
     const response = build(spec, { prevState: null }, buildDeps(oc, scope, table, files))
     const built = flatExportBuild(oc, scope, table, response, opts)
     const solid = buildFlatSolid(oc, scope, { sheet: built.sheet, foldedShape: built.shape })
@@ -1258,10 +1268,8 @@ function finalPartResultsOf(state: BuildState): Record<string, Partial<PartResul
 /**
  * Build (or reuse) one body's flat mesh from the solve the worker still holds
  * (spine, K7). This is the only producer of a flat 3D body: no build calls it,
- * and it never enters the body store. An ended-final body is recognized here on
- * request, from the seed the End kept, and the result is cached on the runtime
- * sheet state; a refusal is the Worker's sentence and the caller keeps the
- * folded body.
+ * and it never enters the body store. A tracked body carries its recognized
+ * state; an ended or plain body is not a sheet.
  */
 export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> {
   const state = lastBuildState
@@ -1271,21 +1279,12 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
   const store = finalPartStoreOf(state) ?? {}
   const part = store[partId]
   if (part === undefined || part.shape === null) throw new Error('the flat view names no body of the last solve')
-  const initial = part.sheet
-  if (initial === undefined) throw new Error('the body is not a sheet; convert it first')
+  const sheet = part.sheet
+  if (sheet === undefined) throw new Error('the body is not a sheet; convert it first')
   const folded = finalPartResultsOf(state)[partId] ?? {}
   const oc = await ensureOcc()
   if (oc === null) throw new Error('the flat view needs the OCC kernel')
   const shape = table.get<OccShape>(part.shape as OccHandle)
-  const resolveScope = new DisposeScope()
-  let sheet: RecognizedSheetState
-  try {
-    const resolved = resolveFlatOnRequest(oc, resolveScope, part, shape, initial)
-    if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
-    sheet = resolved.sheet
-  } finally {
-    resolveScope.dispose()
-  }
   const key = flatMeshKey({
     meshRev: String(folded.mesh_rev ?? ''),
     seed: stableJson(sheet.seed),
@@ -1308,10 +1307,8 @@ export async function flatMeshLocally(partId: string): Promise<FlatMeshPayload> 
 }
 
 /**
- * One flat pattern as DXF bytes from the solve the Worker still holds. The same
- * on-request pass as the flat mesh resolves an ended-final body first; a
- * refusal is the Worker's error sentence. The file is pure data, so no OCC
- * handle outlives this call.
+ * One flat pattern as DXF bytes from the solve the Worker still holds. The file
+ * is pure data, so no OCC handle outlives this call.
  */
 export async function flatDxfLocally(
   partId: string,
@@ -1324,20 +1321,10 @@ export async function flatDxfLocally(
   const store = finalPartStoreOf(state) ?? {}
   const part = store[partId]
   if (part === undefined || part.shape === null) throw new Error('the flat export names no body of the last solve')
-  const initial = part.sheet
-  if (initial === undefined) throw new Error('the body is not a sheet; convert it first')
+  const sheet = part.sheet
+  if (sheet === undefined) throw new Error('the body is not a sheet; convert it first')
   const oc = await ensureOcc()
   if (oc === null) throw new Error('the flat export needs the OCC kernel')
-  const shape = table.get<OccShape>(part.shape as OccHandle)
-  const resolveScope = new DisposeScope()
-  let sheet: RecognizedSheetState
-  try {
-    const resolved = resolveFlatOnRequest(oc, resolveScope, part, shape, initial)
-    if (!resolved.ok) throw new Error(refusalText(resolved.refusal.refusal))
-    sheet = resolved.sheet
-  } finally {
-    resolveScope.dispose()
-  }
   return flatDxfBytes({
     sheet,
     partName: opts.partName,
@@ -1615,6 +1602,7 @@ export async function buildAndMeasureLocally(
   const table = new HandleTable()
   let faulted = false
   try {
+    if (flatArgs !== undefined) refuseEndedSheetFlat(spec)
     // The stepper yields a macrotask between features, so a heavy document does
     // not hold this thread for the whole build (a long kernel call is one
     // feature; everything around it can breathe). The result is the
@@ -1729,7 +1717,7 @@ function measureFeatureCheckpoints(
         volume += measured.volume
         bbox = unionBbox(bbox, measured.bbox)
         const sheet = body.sheet
-        const sheetDetail = sheet?.model != null && sheet.flat != null
+        const sheetDetail = sheet !== undefined
           ? {
               sheet: {
                 bends: sheet.model.bends.length,

@@ -2676,9 +2676,9 @@ function addSheetMetalEnd(raw: RawStep, ctx: ValueContext): ValueViolation | nul
       : refValueProblem(start, 'start')
     if (problem !== null) return invalid(problem)
   }
-  const flat = raw.flat
-  if (flat !== undefined && flat !== 'frozen' && flat !== 'final') {
-    return invalid(`flat must be "frozen" or "final", got ${json(flat)}`)
+  const result = raw.result
+  if (result !== undefined && result !== 'bent' && result !== 'flat') {
+    return invalid(`result must be "bent" or "flat", got ${json(result)}`)
   }
   return inlineFeatureFieldsProblem(raw, ctx, 'sheet_metal_end', 'set_sheet_metal_end_field')
 }

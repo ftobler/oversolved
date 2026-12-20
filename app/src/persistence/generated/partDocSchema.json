@@ -2865,21 +2865,23 @@
           "description": "The start feature whose tracked body this ends.",
           "$ref": "#/$defs/Ref"
         },
-        "flat": {
-          "$ref": "#/$defs/SheetMetalEndFlat"
+        "result": {
+          "description": "The B-rep the part continues with; bent when absent.",
+          "default": "bent",
+          "$ref": "#/$defs/SheetMetalEndResult"
         }
       },
       "additionalProperties": false,
       "required": [
-        "start",
-        "flat"
+        "start"
       ]
     },
-    "SheetMetalEndFlat": {
+    "SheetMetalEndResult": {
+      "description": "How an End leaves the body: bent as tracked, or its flat solid.",
       "type": "string",
       "enum": [
-        "frozen",
-        "final"
+        "bent",
+        "flat"
       ]
     },
     "PartStyleEntry": {

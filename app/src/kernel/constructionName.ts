@@ -115,6 +115,17 @@ export function sheetFacePath(createdBy: string, role: SheetFaceRole, key: strin
 }
 
 /**
+ * A face of the flat B-rep an End leaves behind that carries no folded face
+ * identity (a side face the fuse removed, or a split piece of a folded face
+ * whose UUID already belongs to another flat face): `<endFeatureId>|sheetend|
+ * <rolePath>`. The role path is symbolic and unique per flat face, never a
+ * canonical index.
+ */
+export function sheetEndFacePath(createdBy: string, rolePath: string): string {
+  return `${createdBy}|sheetend|${rolePath}`
+}
+
+/**
  * A panel face piece split off by a sheet bend: `<parentUuid>|sheetbend|<createdBy>|<side>`.
  * The side name, never a geometric index, keeps the moving piece's identity
  * when the bend line moves or the fixed side flips.

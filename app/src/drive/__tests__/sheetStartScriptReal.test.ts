@@ -45,7 +45,6 @@ describe.skipIf(!installed)('the sheet metal example script', () => {
     expect(measure!.sheets).toHaveLength(1)
     expect(measure!.sheets![0]).toMatchObject({
       body: 'body_ex1',
-      status: 'tracked',
       panels: 1,
       bends: 0,
     })

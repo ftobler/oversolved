@@ -34,6 +34,7 @@ import { featureFrames, frameConflicts, type FeatureFrameMap } from '@/drive/fea
 import { featureCurves, type FeatureCurveMap } from '@/drive/featureCurves'
 import { sheetMeasureRows } from '@/kernel/sheet/sheetState'
 import { partSolvePayload } from '@/drive/solveWriteBack'
+import { hasSheetMetal, isEndedSheetMetal } from '@/utils/sheetMetalPart'
 import { docHashOf } from '@/drive/docHash'
 import { assemblyHandleOf } from '@/drive/docHandleStore'
 import type { AssemblyJournal, CommandJournal } from '@/drive/journal'
@@ -506,9 +507,9 @@ export async function compareHeadless(
   if (!flatStated) return { ok: true, pass, rows, measures, compared_in: 'mm' }
 
   // A flat reference names no body, so a document with several sheets cannot be
-  // guessed at. One sheet is the ordinary case; a final body is recognized on
-  // this request by `flattenPart`, which is the same on-request path the flat
-  // view and the DXF use.
+  // guessed at. One sheet is the ordinary case; an untracked body is recognized
+  // on this request by `flattenPart`, which is the same on-request path the
+  // DXF uses.
   let flat: FlatCompareValue | null = measured.flat === undefined ? null : measured.flat
   const sheets = measured.sheets ?? []
   let error: string | undefined
@@ -571,8 +572,8 @@ export interface HeadlessExport {
 }
 
 /** Export a flat pattern as DXF through the local kernel; null when the kernel
- *  is unavailable. The body may be a tracked/frozen sheet or an untracked one
- *  named by `face`, which is recognized on request. */
+ *  is unavailable. The body may be a tracked sheet or an untracked one named by
+ *  `face`, which is recognized on request. */
 export async function exportFlatDxfHeadless(
   doc: PartDoc,
   opts: LocalFlatExportOptions & { docId?: string; files?: ReadonlyMap<string, Uint8Array> },
@@ -689,8 +690,8 @@ export interface AssemblyState {
   instances: InstancePose[]
   mateFrames: Record<string, MateFrame>
   summary: string
-  // Instances whose bundle carries a flat. A tracked or frozen part body is
-  // flattenable without asking; an ended-final or untracked one is not.
+  // Instances whose bundle carries a flat. A tracked part body is flattenable
+  // without asking; an ended or untracked one is not.
   sheets?: AssemblySheetRow[]
 }
 
@@ -936,7 +937,20 @@ export async function measureAssemblyFlatHeadless(
     throw new Error('flat applies to a part instance; name a part instance')
   }
   const partDoc = boundDoc
-  const start = (partDoc.features ?? []).find(feature => feature.kind === 'sheet_metal_start')
+  const allFeatures = partDoc.features ?? []
+  // The bound part builds only its rollback prefix; an End parked past it is
+  // not applied, so the instance still has its tracked sheet.
+  const rollback = typeof partDoc.rollback === 'number'
+    ? Math.max(0, Math.min(Math.trunc(partDoc.rollback), allFeatures.length))
+    : allFeatures.length
+  const features = allFeatures.slice(0, rollback)
+  if (isEndedSheetMetal(features)) {
+    throw new Error(`instance "${request.instance}" is not a tracked sheet: its sheet has ended`)
+  }
+  if (request.face === undefined && !hasSheetMetal(features)) {
+    throw new Error(`instance "${request.instance}" is not a tracked sheet; pass flat.face`)
+  }
+  const start = features.find(feature => feature.kind === 'sheet_metal_start')
   const sheetFace = start?.kind === 'sheet_metal_start' ? start.sheet_metal_start.fixed_face : ''
   const face = request.face ?? (sheetFace !== '' ? sheetFace : undefined)
   if (face === undefined) {

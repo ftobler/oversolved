@@ -122,7 +122,7 @@ const flangeFeature: PartFeature = {
 
 function sheetResult(): SheetResult {
   return {
-    body: 'body_ex1', start: 'sm1', status: 'tracked',
+    body: 'body_ex1', start: 'sm1',
     model: {
       thickness: 2, k_factor: 0.44, default_radius: 1, fixed_panel: 0,
       panels: [{}], bends: [{}, {}], rips: [], forms: [], tolerance: 1e-5,

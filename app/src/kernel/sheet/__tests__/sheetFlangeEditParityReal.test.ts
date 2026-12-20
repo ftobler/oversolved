@@ -159,7 +159,7 @@ describe.skipIf(!ready)('the edge flange edit solve keeps the row mark', () => {
         ...(doc.features as Dict[]),
         {
           id: 'end1', kind: 'sheet_metal_end', label: 'End',
-          sheet_metal_end: { start: '@sm1', flat: 'final' },
+          sheet_metal_end: { start: '@sm1', result: 'bent' },
         },
       ],
     }

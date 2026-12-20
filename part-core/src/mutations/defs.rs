@@ -1135,7 +1135,7 @@ const SHEET_BEND_FIELDS: [&str; 6] = [
     "fixed_side",
     "line_position",
 ];
-const SHEET_METAL_END_FIELDS: [&str; 2] = ["start", "flat"];
+const SHEET_METAL_END_FIELDS: [&str; 2] = ["start", "result"];
 
 /// The rips bag a write may carry, copied field by field; a non-object is no
 /// rips at all.
@@ -1253,7 +1253,7 @@ fn add_sheet_metal_end(doc: &mut Value, payload: &Bag) {
     let mut end = Bag::new();
     // An empty start is the form's waiting state; the leaf refuses it.
     end.insert("start".to_string(), Value::String(String::new()));
-    end.insert("flat".to_string(), Value::String("frozen".to_string()));
+    end.insert("result".to_string(), Value::String("bent".to_string()));
     merge_inline(&mut end, &accepted_of(payload, &SHEET_METAL_END_FIELDS));
     push_def(doc, payload, "sheet_metal_end", "End sheet metal", end);
 }

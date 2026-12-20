@@ -322,7 +322,7 @@ export function solveSheetEdgeFlange(
     // A sketch line names no body. With one tracked sheet it is unambiguous;
     // with several, an outline edge pick must name the sheet.
     const tracked = Object.values(partStore)
-      .filter((candidate) => candidate.sheet?.status === 'tracked' && candidate.shape !== null)
+      .filter((candidate) => candidate.sheet !== undefined && candidate.shape !== null)
     if (tracked.length === 1) {
       part = tracked[0]
     } else if (tracked.length === 0) {

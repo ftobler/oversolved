@@ -255,7 +255,7 @@ describe('Part toolbar mode', () => {
     expect(screen.getByTitle('Toggle flat view')).toBeDisabled()
     act(() => {
       usePartEditorStore.setState({
-        sheets: { body_ex1: { start: 'sm1', status: 'tracked' } as never },
+        sheets: { body_ex1: { start: 'sm1' } as never },
       })
     })
     expect(screen.getByTitle('Toggle flat view')).toBeEnabled()

@@ -1,6 +1,6 @@
 // A part whose body is present in the current build's sheets map shows the
 // sheet metal icon, matching the Convert feature row; a body absent from the
-// map (such as before Convert on rollback) draws the part icon.
+// map (before Convert on rollback, or ended) draws the part icon.
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { act } from '@testing-library/react'
@@ -12,17 +12,16 @@ import featurePartIcon from '@/assets/icons/feature-part.svg'
 import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import { renderSidebar, resetStores } from './sidebarTestHarness'
 
-function sheet(status: SheetResult['status'] = 'tracked'): SheetResult {
+function sheet(): SheetResult {
   return {
     body: 'body_ex1',
     start: 'sm1',
-    status,
     seed: {
-      fixed_face: null, k: 0.44, thickness: 2, default_radius: null,
+      fixed_face: null, k: 0.5, thickness: 2, default_radius: null,
       rips: [], bend_k: [], previous: { panels: [], bends: [] },
     },
     model: {
-      thickness: 2, k_factor: 0.44, panels: [{}, {}], bends: [{}, {}],
+      thickness: 2, k_factor: 0.5, panels: [{}, {}], bends: [{}, {}],
       forms: [], default_radius: 1, fixed_panel: 0, rips: [], tolerance: 1e-5,
     },
     flat: {
@@ -68,13 +67,6 @@ describe('PartsList sheet metal icon', () => {
     const { container } = renderSidebar()
 
     expect(rowIcon(container)).toBe(featurePartIcon)
-  })
-
-  it('keys on map presence, so an ended sheet entry still shows the sheet icon', () => {
-    seed({ body_ex1: sheet('ended_final') })
-    const { container } = renderSidebar()
-
-    expect(rowIcon(container)).toBe(featureSheetMetalIcon)
   })
 
   it('switches the same row when the sheets map changes on rollback', () => {

@@ -127,7 +127,7 @@ mod tests {
             SheetBendFixedSide,
             SheetBendLinePosition,
             SheetRipRelief,
-            SheetMetalEndFlat,
+            SheetMetalEndResult,
             SweepTransition,
             MateKind,
             MateRefField,

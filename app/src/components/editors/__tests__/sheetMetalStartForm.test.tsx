@@ -6,8 +6,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { FeatureEditor } from '@/components/editors/FeatureEditor'
-import { SHEET_METAL_START_SCHEMA, EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
-import type { SheetMetalStartFeature } from '@/types/cad'
+import { SHEET_METAL_START_SCHEMA, SHEET_METAL_END_SCHEMA, EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
+import type { SheetMetalStartFeature, SheetMetalEndFeature } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { initializeTools } from '@/tools'
@@ -159,6 +159,31 @@ describe('the Convert form', () => {
       featureId: 'sm1',
       field: 'rips',
       value: { relief: 'square' },
+    })
+  })
+})
+
+describe('the End form', () => {
+  const END: SheetMetalEndFeature = {
+    id: 'end1',
+    kind: 'sheet_metal_end',
+    label: 'End',
+    sheet_metal_end: { start: '@sm1', result: 'bent' },
+  }
+
+  it('offers Result as a segmented Bent / Flat track', () => {
+    const onMutation = vi.fn()
+    render(<FeatureEditor feature={END} onMutation={onMutation} schema={SHEET_METAL_END_SCHEMA} />)
+    const group = screen.getByRole('group', { name: 'Result' })
+    expect(group).toHaveTextContent('Bent')
+    expect(group).toHaveTextContent('Flat')
+    expect(screen.getByRole('button', { name: 'Bent' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Flat' }))
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_metal_end_field',
+      featureId: 'end1',
+      field: 'result',
+      value: 'flat',
     })
   })
 })

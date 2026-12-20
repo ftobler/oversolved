@@ -1,7 +1,8 @@
 // The End leaf (spine, "`sheet_metal_end`"): name the tracked body and ask the
 // transaction to end it. Like every leaf it never writes `sheet` and never
-// recognizes (K4); the transaction commits the status, keeping the model and
-// flat for `frozen` and dropping them for `final`.
+// recognizes (K4); the transaction shrinks the sheet to the chosen B-rep
+// (`bent` keeps the folded body, `flat` installs the flat solid) and removes
+// the sheet state.
 //
 // The start reference is authored intent, so the leaf resolves it by feature
 // id. An empty reference is allowed when exactly one sheet is tracked, which
@@ -13,7 +14,6 @@ import type { Repository } from '../query'
 import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
 import type { OccModule } from '../occ/occTypes'
-import { finalFlatRefusalNote } from '../sheet/finalFlatNotes'
 
 type Dict = Record<string, unknown>
 
@@ -30,8 +30,8 @@ function startLabel(featuresById: Record<string, Dict>, id: string): string {
   return label !== '' ? label : 'Convert to sheet metal'
 }
 
-function flatOf(params: Dict): 'frozen' | 'final' {
-  return params.flat === 'final' ? 'final' : 'frozen'
+function resultOf(params: Dict): 'bent' | 'flat' {
+  return params.result === 'flat' ? 'flat' : 'bent'
 }
 
 export function solveSheetMetalEnd(
@@ -46,7 +46,7 @@ export function solveSheetMetalEnd(
   const params = (feature.sheet_metal_end ?? {}) as Dict
   const start = startIdOf(params.start)
   const tracked = Object.entries(partStore)
-    .filter(([, part]) => part.sheet?.status === 'tracked')
+    .filter(([, part]) => part.sheet !== undefined)
     .map(([id, part]) => ({ id, start: part.sheet?.start ?? '' }))
   let found: { id: string; start: string } | undefined
   if (start === '') {
@@ -61,19 +61,13 @@ export function solveSheetMetalEnd(
       throw new Error(`no sheet from ${startLabel(featuresById, start)} is tracked here`)
     }
   }
-  const flat = flatOf(params)
-  const note = flat === 'final'
-    ? finalFlatRefusalNote(found.id, partStore[found.id]?.sheet?.seed)
-    : undefined
+  const result = resultOf(params)
   return {
     status: 'ok',
     body_id: found.id,
     body_ids: [found.id],
-    // The transaction reads this: status and the start the feature closes. A
-    // second End for the same start finds no tracked body and never reaches it.
-    endSheet: { body: found.id, start: found.start, flat },
-    // A final flat refusal surfaces where it was requested; the End row shows
-    // it on the next build as the yellow sheet note.
-    ...(note !== undefined && { sheet_note: note }),
+    // The transaction reads this: the body and the B-rep result. A second End
+    // for the same start finds no tracked body and never reaches it.
+    endSheet: { body: found.id, start: found.start, result },
   }
 }

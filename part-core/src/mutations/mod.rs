@@ -1500,7 +1500,7 @@ pub enum PartMutation {
     },
     /// Set the Convert view (folded or flat).
     SetSheetView { feature_id: String, view: String },
-    /// End a tracked sheet, frozen at End or recognized on the final body.
+    /// End a tracked sheet, keeping a bent or flat B-rep as an ordinary part.
     AddSheetMetalEnd {
         feature_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1510,9 +1510,9 @@ pub enum PartMutation {
         #[serde(default, skip_serializing_if = "Given::absent")]
         start: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
-        flat: Given,
+        result: Given,
     },
-    /// Set one End field, e.g. flat.
+    /// Set one End field, e.g. result.
     SetSheetMetalEndField {
         feature_id: String,
         field: String,
