@@ -103,7 +103,7 @@ mod tests {
             include_bend_table: true,
             model: SheetModel {
                 thickness: 2.0,
-                k_factor: 0.44,
+                k_factor: crate::model::DEFAULT_K_FACTOR,
                 default_radius: 2.0,
                 fixed_panel: 0,
                 panels: Vec::new(),

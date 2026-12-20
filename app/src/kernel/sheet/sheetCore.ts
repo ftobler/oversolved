@@ -67,8 +67,13 @@ export function flatDxf(input: Uint8Array): Uint8Array {
   return flatDxfBytes(input)
 }
 
-/** The refusal and note code lists the Rust codec exports. */
-export function sheetCodeList(): { refusals: RefusalCode[]; notes: NoteCode[] } {
+/** The refusal and note code lists the Rust codec exports, with the default
+ *  K-factor it owns. */
+export function sheetCodeList(): {
+  refusals: RefusalCode[]
+  notes: NoteCode[]
+  default_k: number
+} {
   if (codesBytes === null) {
     throw new Error('sheet core not loaded (run `just wasm`)')
   }

@@ -25,6 +25,7 @@ import { LINEAR_DIRECTION_MODES, LINEAR_DIRECTION_MODE_LABELS } from '@/utils/co
 import { solvedNumber } from '@/utils/core/solvedValue'
 import { PATTERN_SOURCE_KIND_LIST, isPatternSourceKind } from '@/kernel/features/patternSourceKinds'
 import { featureDisplayName } from '@/utils/core/displayNames'
+import { DEFAULT_K_FACTOR } from '@/kernel/sheet/defaultKFactor'
 import {
   filterSkippedInstances,
   generatedCount,
@@ -1234,7 +1235,7 @@ const deducedNumber = (value: unknown): number | undefined =>
 export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_sheet_metal_start',
   subKey: 'sheet_metal_start',
-  defaults: { fixed_face: '', k_factor: 0.44 },
+  defaults: { fixed_face: '', k_factor: DEFAULT_K_FACTOR },
   fields: [
     { type: 'pick', key: 'fixed_face', label: 'Fixed face',
       transform: stripSelectionWrapper,
@@ -1242,7 +1243,7 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
     { type: 'number', key: 'thickness', label: 'Thickness', quantity: 'length',
       validate: positive,
       deduced: (solved) => deducedNumber((solved as { thickness?: unknown } | null)?.thickness) },
-    { type: 'number', key: 'k_factor', label: 'K-factor', default: 0.44, quantity: 'none',
+    { type: 'number', key: 'k_factor', label: 'K-factor', default: DEFAULT_K_FACTOR, quantity: 'none',
       validate: between(0, 1) },
     { type: 'number', key: 'default_radius', label: 'Bend radius', quantity: 'length',
       validate: positive,
@@ -1292,7 +1293,6 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
       options: [{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }] },
     { type: 'number', key: 'radius', label: 'Radius', quantity: 'length', validate: positive,
       deduced: (solved) => deducedNumber((solved as { bend_radius?: unknown } | null)?.bend_radius) },
-    { type: 'number', key: 'k', label: 'K-factor', quantity: 'none', validate: between(0, 1) },
   ],
 }
 

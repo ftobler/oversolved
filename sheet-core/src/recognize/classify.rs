@@ -332,6 +332,13 @@ fn group_panels(facts: &SheetFacts, c: &mut Classified, fixed_face: u32) {
         if side1.contains(&fixed_face) {
             a_side = 1;
         }
+        // The panel origin is the A skin's plane origin, so the flat frame and
+        // every mapped panel point land on the fixed face's side regardless of
+        // which face the B-rep explorer listed first.
+        let a_face = if a_side == 1 { side1[0] } else { side0[0] };
+        let origin = plane_of(&facts.faces[a_face as usize])
+            .map(|(o, _)| o)
+            .unwrap_or(origin);
         c.panels.push(PanelEl {
             sides: [side0, side1],
             normals: [normal, scale(normal, -1.0)],
@@ -564,9 +571,9 @@ pub fn bend_span(facts: &SheetFacts, axis_dir: P3, axis_origin: P3, faces: &[u32
     }
 }
 
-/// The panel's own origin, for the flat frame.
+/// The panel's own A-skin origin, for the flat frame.
 pub fn panel_origin(facts: &SheetFacts, panel: &PanelEl) -> P3 {
-    plane_of(&facts.faces[panel.sides[0][0] as usize])
+    plane_of(&facts.faces[panel.sides[panel.a_side][0] as usize])
         .map(|(o, _)| o)
         .unwrap_or([0.0; 3])
 }

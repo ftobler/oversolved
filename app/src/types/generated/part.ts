@@ -693,7 +693,7 @@ fixed_face: Ref,
  */
 thickness?: NumberOrExpr,
 /**
- * Defaults to 0.44 when absent.
+ * Defaults to 0.5 when absent; the one K for every bend in the body.
  */
 k_factor?: NumberOrExpr, default_radius?: NumberOrExpr, rips?: SheetMetalRipDef, };
 
@@ -715,10 +715,6 @@ direction?: SheetDirection,
  * Defaults to the seed's default radius, else the recognized model's.
  */
 radius?: NumberOrExpr,
-/**
- * Per-bend K override, stored under the minted bend id.
- */
-k?: NumberOrExpr,
 /**
  * Length trimmed from the picked edge's start (the end the panel outline
  * reaches first counter-clockwise seen from the A skin); absent means 0.

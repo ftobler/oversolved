@@ -56,17 +56,13 @@ mod tests {
             imported: false,
             seed: SheetSeed {
                 fixed_face: Some("u_fixed".to_string()),
-                k: 0.44,
+                k: crate::model::DEFAULT_K_FACTOR,
                 thickness: Some(2.0),
                 default_radius: Some(2.0),
                 rips: vec![RipSeed {
                     wall_faces: vec!["u_wall".to_string()],
                     gap: 0.2,
                     relief: Relief::Round { d: 4.0 },
-                }],
-                bend_k: vec![BendKSeed {
-                    bend_id: "bend-1".to_string(),
-                    k: 0.5,
                 }],
                 previous: PreviousIdMap {
                     panels: vec![PreviousElement {
@@ -138,7 +134,7 @@ mod tests {
         let mut outcome = SheetOutcome {
             model: SheetModel {
                 thickness: 2.0,
-                k_factor: 0.5,
+                k_factor: crate::model::DEFAULT_K_FACTOR,
                 default_radius: 2.0,
                 fixed_panel: 0,
                 panels: vec![Panel {

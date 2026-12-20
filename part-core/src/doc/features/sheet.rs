@@ -31,7 +31,7 @@ pub struct SheetMetalStartFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub thickness: Option<NumberOrExpr>,
-    /// Defaults to 0.44 when absent.
+    /// Defaults to 0.5 when absent; the one K for every bend in the body.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub k_factor: Option<NumberOrExpr>,
@@ -66,10 +66,6 @@ pub struct SheetEdgeFlangeFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub radius: Option<NumberOrExpr>,
-    /// Per-bend K override, stored under the minted bend id.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub k: Option<NumberOrExpr>,
     /// Length trimmed from the picked edge's start (the end the panel outline
     /// reaches first counter-clockwise seen from the A skin); absent means 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]

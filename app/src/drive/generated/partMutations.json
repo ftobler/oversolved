@@ -3334,9 +3334,6 @@
           "radius": {
             "$ref": "#/$defs/Given"
           },
-          "k": {
-            "$ref": "#/$defs/Given"
-          },
           "start_offset": {
             "$ref": "#/$defs/Given"
           },

@@ -451,14 +451,7 @@ fn expression_fields(kind: &str) -> Option<(&'static str, &'static [&'static str
         ),
         "sheet_edge_flange" => (
             "sheet_edge_flange",
-            &[
-                "length",
-                "angle",
-                "radius",
-                "k",
-                "start_offset",
-                "end_offset",
-            ],
+            &["length", "angle", "radius", "start_offset", "end_offset"],
         ),
         "import_step" => ("", &["scale"]),
         "boolean" => ("boolean", &["clearance"]),

@@ -217,6 +217,19 @@ describe('validateMutation', () => {
     const mutation = { type: 'add_sketch' as const, featureId: 'sk1', label: 'Sketch' }
     expect(validateMutation(mutation)).toEqual({ ok: true, mutation })
   })
+
+  it('refuses k on an edge flange and names Convert as the place to set it', () => {
+    for (const raw of [
+      { type: 'add_sheet_edge_flange', featureId: 'fl1', edges: ['?e1'], k: 0.4 },
+      { type: 'set_sheet_edge_flange_field', featureId: 'fl1', field: 'k', value: 0.4 },
+    ]) {
+      const result = validateMutation(raw)
+      expect(result).toMatchObject({ ok: false, error: { code: 'invalid-mutation' } })
+      if (result.ok) throw new Error('unreachable')
+      expect(result.error.message).toContain('Convert')
+      expect(result.error.message).toContain('K-factor')
+    }
+  })
 })
 
 describe('set_*_field field names', () => {

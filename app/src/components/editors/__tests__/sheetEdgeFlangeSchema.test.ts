@@ -1,14 +1,18 @@
 // The edge-flange form schema: the Edges pick accepts outline edge queries and
 // straight sketch lines, storing the sketch pick in the canonical slash form
-// and refusing arcs/splines by name before the build sees them.
+// and refusing arcs/splines by name before the build sees them. Convert owns
+// the one K-factor and defaults it to the shared constant; an edge flange has
+// no K-factor row of its own.
 import { describe, it, expect } from 'vitest'
 import {
   EDITOR_SCHEMAS,
   SHEET_EDGE_FLANGE_SCHEMA,
+  SHEET_METAL_START_SCHEMA,
   edgeFlangePickRefusal,
 } from '@/components/editors/featureEditorSchemas'
 import type { PickFieldDef } from '@/components/editors/widgets/fieldTypes'
 import type { PartFeature } from '@/types/cad'
+import { DEFAULT_K_FACTOR } from '@/kernel/sheet/defaultKFactor'
 
 const FEATURES: PartFeature[] = [
   {
@@ -75,5 +79,21 @@ describe('SHEET_EDGE_FLANGE_SCHEMA', () => {
       expect(field!.validate!(-1)).toMatch(/0 or more/)
       expect(field!.validate!(0)).toBeNull()
     }
+  })
+})
+
+describe('the sheet editor schemas', () => {
+  it('defaults Convert K-factor to the app default K', () => {
+    expect(EDITOR_SCHEMAS.sheet_metal_start).toBe(SHEET_METAL_START_SCHEMA)
+    expect(SHEET_METAL_START_SCHEMA.defaults.k_factor).toBe(DEFAULT_K_FACTOR)
+    const field = SHEET_METAL_START_SCHEMA.fields.find(entry => entry.key === 'k_factor')
+    expect(field?.type === 'number' ? field.default : undefined).toBe(DEFAULT_K_FACTOR)
+  })
+
+  it('has no K-factor or Position row on the edge flange', () => {
+    expect(SHEET_EDGE_FLANGE_SCHEMA.fields.map(field => field.key)).not.toContain('k')
+    expect(SHEET_EDGE_FLANGE_SCHEMA.fields.map(field => field.key)).not.toContain('position')
+    expect(SHEET_EDGE_FLANGE_SCHEMA.defaults).not.toHaveProperty('k')
+    expect(SHEET_EDGE_FLANGE_SCHEMA.defaults).not.toHaveProperty('position')
   })
 })

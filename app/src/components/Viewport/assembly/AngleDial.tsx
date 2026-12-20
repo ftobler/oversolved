@@ -7,7 +7,7 @@
 // utils/angleDialGeometry.ts, so the dial stays testable without a viewport.
 //
 // Drawn with `depthTest: false` and a renderOrder above the triad's, matching
-// the gizmo it annotates: the dial sits at the part's origin, usually inside the
+// the gizmo it annotates: the dial sits at the part's box centre, inside the
 // solid, and would otherwise be swallowed by the body it is measuring.
 
 import { Suspense, useMemo } from 'react'

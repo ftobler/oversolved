@@ -26,6 +26,8 @@ import type { FlatLoop, Rigid3, Vec2, Vec3 } from '@/kernel/sheet/sheetTypes'
 import { applySeedPatch } from '@/kernel/sheet/sheetFeature'
 import type { SheetSeed } from '@/kernel/sheet/sheetTypes'
 import { lastStore, rectSketch, type Dict } from '@/kernel/sheet/__fixtures__/trackedParts'
+import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
+import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
 
 const installed = occInstalled()
 const oc = installed ? await loadOcc() : null
@@ -84,6 +86,20 @@ function fixedFace(doc: Dict): string {
   h.table.disposeAll()
   if (best < 0 || queries[best] === undefined) throw new Error('the plate has no flat face')
   return queries[best]
+}
+
+/** The outward normal of a named flat face, from the render mesh's face data. */
+function fixedFaceNormal(doc: Dict, face: string): [number, number, number] {
+  const h = new SharedHarness(oc!)
+  const response = h.run(doc)
+  const mesh = (response.bodies.body_ex1 as {
+    mesh?: { face_data?: { normal?: number[] }[]; face_queries?: string[] }
+  }).mesh
+  h.table.disposeAll()
+  const index = mesh?.face_queries?.indexOf(face) ?? -1
+  const normal = index >= 0 ? mesh?.face_data?.[index]?.normal : undefined
+  if (normal === undefined || normal.length < 3) throw new Error('the fixed face has no normal')
+  return [normal[0], normal[1], normal[2]]
 }
 
 /** One outline edge query, through the selector an MCP agent uses. The build
@@ -346,6 +362,41 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
+  it('keeps the flat frame normal on the fixed face through two edge flanges', () => {
+    const base = plateDoc(46)
+    const face = fixedFace(base)
+    const fixedNormal = fixedFaceNormal(base, face)
+    const convert = { features: [...(base.features as Dict[]), start(face, 'sm1', { default_radius: 2 })] }
+    const firstEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const secondEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'min' } })
+    const h = new SharedHarness(oc!)
+    const check = (response: Parameters<SharedHarness['res']>[0]): void => {
+      const sheet = sheetOf(response)
+      const r = sheet.flat.fixed_frame.rot
+      const normal = [r[6], r[7], r[8]]
+      for (let i = 0; i < 3; i++) expect(normal[i], `normal[${i}]`).toBeCloseTo(fixedNormal[i], 6)
+    }
+    try {
+      check(h.run(convert))
+      const first = h.run({
+        features: [...(convert.features as Dict[]), flange('fl1', [firstEdge])],
+      })
+      expect(row(h, first, 'fl1'), JSON.stringify(row(h, first, 'fl1'))).toMatchObject({ status: 'ok' })
+      check(first)
+      const second = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [firstEdge]),
+          flange('fl2', [secondEdge]),
+        ],
+      })
+      expect(row(h, second, 'fl2'), JSON.stringify(row(h, second, 'fl2'))).toMatchObject({ status: 'ok' })
+      check(second)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
   it('builds a flange from an outline edge on the B skin, in either direction', () => {
     const convert = trackedDoc(46)
     const edge = outlineEdgeQuery(
@@ -475,6 +526,19 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const inner = sheet.model.bends[0].inner_faces[0]
       const innerRow = sheet.roles.face_roles.find((entry) => entry.face === inner)
       expect(innerRow?.role).toBe('b_skin')
+      // The flat payload still carries the direction, even though the view no
+      // longer styles up and down differently.
+      const scope = new DisposeScope()
+      try {
+        const part = lastStore(response as never).body_ex1
+        const shape = h.table.get<OccShape>(part.shape!)
+        const solid = buildFlatSolid(oc!, scope, { sheet, foldedShape: shape })
+        const flat = buildFlatMesh(oc!, scope, solid, sheet, {})
+        expect(flat.bendLines.length).toBeGreaterThan(0)
+        expect(flat.bendLines.every((line) => line.direction === 'down')).toBe(true)
+      } finally {
+        scope.dispose()
+      }
     } finally {
       h.table.disposeAll()
     }
@@ -631,34 +695,31 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
-  it('applies a per-bend K override through the seed patch, keyed by the minted bend id', () => {
-    const convert = trackedDoc(46)
+  it('gives every bend the one K-factor from Convert', () => {
+    const convert = trackedDoc(46, [], 0.3)
     const xEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
-    // Opposite edges keep the two flanges clear of each other, so the only
-    // difference under test is the per-bend K.
     const zEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'min' } })
     const h = new SharedHarness(oc!)
     try {
       const response = h.run({
         features: [
           ...(convert.features as Dict[]),
-          flange('fl1', [xEdge], { k: 0.2, length: 20 }),
-          flange('fl2', [zEdge], { k: 0.5, length: 20 }),
+          flange('fl1', [xEdge], { length: 20 }),
+          flange('fl2', [zEdge], { length: 20 }),
         ],
       })
       expect(row(h, response, 'fl2'), JSON.stringify(row(h, response, 'fl2'))).toMatchObject({ status: 'ok' })
       const sheet = sheetOf(response)
       expect(sheet.model.bends).toHaveLength(2)
-      const byId = new Map(sheet.model.bends.map((bend) => [bend.id, bend.k]))
-      const id1 = mintFaceUuid(sheetFacePath('fl1', 'bend_inner', edgeUuid(xEdge)))
-      const id2 = mintFaceUuid(sheetFacePath('fl2', 'bend_inner', edgeUuid(zEdge)))
-      expect(byId.get(id1)).toBeCloseTo(0.2, 9)
-      expect(byId.get(id2)).toBeCloseTo(0.5, 9)
+      for (const bend of sheet.model.bends) {
+        expect(bend.k).toBeCloseTo(0.3, 9)
+        expect(bend.allowance).toBeCloseTo(
+          bend.bend_angle * (bend.inner_radius + 0.3 * sheet.model.thickness), 9,
+        )
+      }
+      expect(sheet.model.k_factor).toBeCloseTo(0.3, 9)
       const seed = (lastStore(response as never).body_ex1.sheet)!.seed
-      expect(seed.bend_k).toEqual(expect.arrayContaining([
-        { bend_id: id1, k: 0.2 },
-        { bend_id: id2, k: 0.5 },
-      ]))
+      expect(seed.k).toBeCloseTo(0.3, 9)
     } finally {
       h.table.disposeAll()
     }
@@ -694,20 +755,19 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
-  it('the seed patch only adds: another feature cannot edit an existing bend entry', () => {
+  it('the seed patch only adds: another feature cannot edit an existing rip entry', () => {
+    const rip: SheetSeed['rips'][number] = { wall_faces: ['wall_a'], gap: 0.2, relief: { kind: 'none' } }
     const seed: SheetSeed = {
       fixed_face: 'u_fixed', k: 0.44, thickness: 2, default_radius: 2,
-      rips: [], bend_k: [{ bend_id: 'bend_a', k: 0.3 }],
-      previous: { panels: [], bends: [] },
+      rips: [rip], previous: { panels: [], bends: [] },
     }
-    expect(() => applySeedPatch(seed, { bend_k: [{ bend_id: 'bend_a', k: 0.9 }] }, 'Edge flange'))
+    expect(() => applySeedPatch(seed, { rips: [{ ...rip, gap: 0.1 }] }, 'Edge flange'))
       .toThrow(/already owns/)
-    const next = applySeedPatch(seed, { bend_k: [{ bend_id: 'bend_b', k: 0.5 }] }, 'Edge flange')
-    expect(next.bend_k).toEqual([
-      { bend_id: 'bend_a', k: 0.3 },
-      { bend_id: 'bend_b', k: 0.5 },
-    ])
-    expect(seed.bend_k).toEqual([{ bend_id: 'bend_a', k: 0.3 }])
+    const next = applySeedPatch(seed, {
+      rips: [{ wall_faces: ['wall_b'], gap: 0.2, relief: { kind: 'none' } }],
+    }, 'Edge flange')
+    expect(next.rips).toHaveLength(2)
+    expect(seed.rips).toHaveLength(1)
   })
 
   it('the flat volume oracle holds at K = 0.5 for a 90 degree flange', () => {

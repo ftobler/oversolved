@@ -147,7 +147,7 @@ describe('sheet metal expressions', () => {
       'thickness', 'k_factor', 'default_radius', 'rips.gap',
     ])
     expect(EXPR_FIELDS_BY_KIND.sheet_edge_flange).toEqual([
-      'length', 'angle', 'radius', 'k', 'start_offset', 'end_offset',
+      'length', 'angle', 'radius', 'start_offset', 'end_offset',
     ])
   })
 
@@ -169,10 +169,10 @@ describe('sheet metal expressions', () => {
     expect(sub['rips.gap_error']).toBe('Cannot evaluate "2+*"')
   })
 
-  it('evaluates edge flange length, angle, radius and k against variables', () => {
-    const sub: Record<string, unknown> = { length: 'w*2', angle: 90, radius: 'r+1', k: 0.44 }
+  it('evaluates edge flange length, angle and radius against variables', () => {
+    const sub: Record<string, unknown> = { length: 'w*2', angle: 90, radius: 'r+1' }
     evalFeatureParams(sub, EXPR_FIELDS_BY_KIND.sheet_edge_flange, { w: 5, r: 1 })
-    expect(sub).toEqual({ length: 10, angle: 90, radius: 2, k: 0.44 })
+    expect(sub).toEqual({ length: 10, angle: 90, radius: 2 })
   })
 })
 
