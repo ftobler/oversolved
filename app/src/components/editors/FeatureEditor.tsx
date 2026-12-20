@@ -168,6 +168,9 @@ export function FeatureEditor({
               features={features}
               mutationPrefix={schema.mutationPrefix}
               mutationType={mutationType}
+              variables={variables}
+              laterVariables={laterVariables}
+              lengthUnit={lengthUnit}
             />
           case 'text':
             return <TextFieldWidget

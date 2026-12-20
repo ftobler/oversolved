@@ -53,6 +53,19 @@ describe('editor number fields and the expression table', () => {
       expect(EXPR_SUBKEY_BY_KIND[kind as ExprFieldKind], kind).toBe(EDITOR_SCHEMAS[kind].subKey)
     }
   })
+
+  it('keeps deduced fields scalar, never array cells', () => {
+    const combined: string[] = []
+    for (const [kind, schema] of Object.entries(EDITOR_SCHEMAS)) {
+      for (const field of schema.fields) {
+        if (field.type !== 'number' || field.deduced === undefined) continue
+        if (field.arrayField != null || field.arrayIndex != null) {
+          combined.push(`${kind}.${field.key}`)
+        }
+      }
+    }
+    expect(combined).toEqual([])
+  })
 })
 
 function rustExpressionTable(): Map<string, { subKey: string; fields: string[] }> {

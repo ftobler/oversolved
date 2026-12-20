@@ -221,16 +221,6 @@ export function exprRefusal(
   return { kind: 'syntax' }
 }
 
-/** Evaluate the expression-capable fields of a feature's sub-dict in place.
- *  String values are replaced by their evaluated number; plain numbers are left
- *  untouched. A vector field (the manual pattern direction) is evaluated
- *  component by component, so `["w/2", 0, 5]` becomes `[10, 0, 5]`. On a failed
- *  evaluation the original string is kept and a `<key>_error` entry is written
- *  so the solver layer can mark the feature errored. A forward reference gets
- *  the actionable "defined after" sentence instead of the generic "Cannot
- *  evaluate", because `laterVariables` names those variables and their log
- *  indices.
- */
 /** Read a payload field path; `rips.gap` descends into the nested object. */
 function readFieldPath(sub: Record<string, unknown>, key: string): unknown {
   if (!key.includes('.')) return sub[key]
@@ -262,6 +252,17 @@ function writeFieldPath(sub: Record<string, unknown>, key: string, value: unknow
   cur[parts[parts.length - 1]] = value
 }
 
+/** Evaluate the expression-capable fields of a feature's sub-dict in place.
+ *  String values are replaced by their evaluated number; plain numbers are left
+ *  untouched. A vector field (the manual pattern direction) is evaluated
+ *  component by component, so `["w/2", 0, 5]` becomes `[10, 0, 5]`. On a failed
+ *  evaluation the original string is kept and a `<key>_error` entry is written
+ *  so the solver layer can mark the feature errored. A forward reference gets
+ *  the actionable "defined after" sentence instead of the generic "Cannot
+ *  evaluate", because `laterVariables` names those variables and their log
+ *  indices. A dotted field path (`rips.gap`) is resolved inside a cloned nested
+ *  bag so the caller's source object stays untouched.
+ */
 export function evalFeatureParams(
   sub: Record<string, unknown>,
   exprFields: readonly string[],

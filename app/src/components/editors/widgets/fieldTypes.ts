@@ -19,7 +19,8 @@ export interface NumberFieldDef extends BaseFieldDef {
   // The number the field deduces when left empty (the Convert thickness and
   // bend radius, the edge flange radius), read from the feature's last solve.
   // Its presence makes the field deduced: the widget shows the fixed `deduced`
-  // placeholder and solves to the returned value, and an empty box clears it.
+  // placeholder, puts the returned value in the eval slot while the box is
+  // empty, and an empty box clears the stored override.
   deduced?: (solved: unknown) => number | undefined
   // The field's own value rule, the same contract as `validatePick`: null
   // accepts, a string is the reason the value is refused and what the user

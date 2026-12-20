@@ -31,6 +31,8 @@ export function NumberFieldWidget({
         validate={(v) => validateNumberFieldValue(field, v, data)}
         onChange={(v) => {
           if (v === null) {
+            // Deduced fields are scalar overrides (the schema guard pins them
+            // off array cells), so clearing removes the field key itself.
             onMutation({ type: mutationType, featureId: fid, field: field.key, value: null } as Mutation)
           } else if (isArraySplice && arrayData) {
             const arr = [...arrayData]
