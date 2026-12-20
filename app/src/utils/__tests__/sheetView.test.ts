@@ -68,7 +68,7 @@ describe('sheetToggleTarget', () => {
     expect(sheetToggleTarget(two, {
       editingFeatureId: 'ef1',
       editingFeatureKind: 'sheet_edge_flange',
-      editingFeatureBodyId: 'body_other',
+      editingFeaturePartId: 'body_other',
       selectedPart: null,
     })).toEqual({ ok: true, partId: 'body_other', start: 'sm2' })
   })
@@ -77,7 +77,7 @@ describe('sheetToggleTarget', () => {
     expect(sheetToggleTarget(two, {
       editingFeatureId: 'bend1',
       editingFeatureKind: 'sheet_bend',
-      editingFeatureBodyId: 'body_ex1',
+      editingFeaturePartId: 'body_ex1',
       selectedPart: null,
     })).toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
   })
@@ -86,7 +86,7 @@ describe('sheetToggleTarget', () => {
     expect(sheetToggleTarget(two, {
       editingFeatureId: 'sm2',
       editingFeatureKind: 'sheet_metal_start',
-      editingFeatureBodyId: 'body_other',
+      editingFeaturePartId: 'body_other',
       selectedPart: 'body_ex1',
     })).toEqual({ ok: true, partId: 'body_other', start: 'sm2' })
   })
@@ -95,7 +95,7 @@ describe('sheetToggleTarget', () => {
     expect(sheetToggleTarget(two, {
       editingFeatureId: 'ex1',
       editingFeatureKind: 'extrude',
-      editingFeatureBodyId: 'body_other',
+      editingFeaturePartId: 'body_other',
       selectedPart: 'body_ex1',
     })).toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
   })
@@ -108,7 +108,7 @@ describe('sheetToggleTarget', () => {
   it('refuses with the several-sheets reason when nothing picks one', () => {
     expect(sheetToggleTarget(two, { editingFeatureId: null, selectedPart: null }))
       .toEqual({ ok: false, reason: 'several-sheets', message: SEVERAL_SHEETS_TO_TOGGLE })
-    expect(sheetToggleTarget(two, { editingFeatureId: 'ef1', editingFeatureKind: 'sheet_edge_flange', editingFeatureBodyId: null, selectedPart: null }))
+    expect(sheetToggleTarget(two, { editingFeatureId: 'ef1', editingFeatureKind: 'sheet_edge_flange', editingFeaturePartId: null, selectedPart: null }))
       .toEqual({ ok: false, reason: 'several-sheets', message: SEVERAL_SHEETS_TO_TOGGLE })
   })
 

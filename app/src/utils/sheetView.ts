@@ -67,7 +67,7 @@ export interface SheetToggleInput {
   // The open feature's kind and the body its last build acted on, so an edge
   // flange, bend or End names its own sheet. A Convert names it by start id.
   editingFeatureKind?: string | null
-  editingFeatureBodyId?: string | null
+  editingFeaturePartId?: string | null
   selectedPart: string | null
 }
 
@@ -75,7 +75,7 @@ export type SheetToggleOutcome =
   | { ok: true; partId: string; start: string }
   | { ok: false; reason: 'no-sheet' | 'several-sheets'; message: string }
 
-const SHEET_BODY_FEATURE_KINDS: ReadonlySet<string> = new Set([
+const SHEET_PART_FEATURE_KINDS: ReadonlySet<string> = new Set([
   'sheet_edge_flange', 'sheet_bend', 'sheet_metal_end',
 ])
 
@@ -99,11 +99,11 @@ export function sheetToggleTarget(
     if (openStart !== undefined) return { ok: true, partId: openStart[0], start: openStart[1].start }
     if (
       input.editingFeatureKind != null
-      && SHEET_BODY_FEATURE_KINDS.has(input.editingFeatureKind)
-      && input.editingFeatureBodyId != null
+      && SHEET_PART_FEATURE_KINDS.has(input.editingFeatureKind)
+      && input.editingFeaturePartId != null
     ) {
-      const bodyTarget = trackedSheetTarget(sheets, input.editingFeatureBodyId)
-      if (bodyTarget !== null) return bodyTarget
+      const partTarget = trackedSheetTarget(sheets, input.editingFeaturePartId)
+      if (partTarget !== null) return partTarget
     }
   }
   if (input.selectedPart !== null) {

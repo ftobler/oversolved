@@ -1237,11 +1237,11 @@ export default function Part() {
       ? undefined
       : features.find(f => f.id === editingFeatureId)
     const editingResult = editingFeatureId === null ? undefined : solveResults?.[editingFeatureId]
-    const editingFeatureBodyId = editingResult?.body_id ?? editingResult?.body_ids?.[0] ?? null
+    const editingFeaturePartId = editingResult?.body_id ?? editingResult?.body_ids?.[0] ?? null
     const outcome = sheetToggleTarget(sheets, {
       editingFeatureId,
       editingFeatureKind: editingFeature?.kind ?? null,
-      editingFeatureBodyId,
+      editingFeaturePartId,
       selectedPart,
     })
     if (!outcome.ok) {
