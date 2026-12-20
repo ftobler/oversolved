@@ -1444,6 +1444,34 @@ pub enum PartMutation {
     },
     /// Remove an edge-flange edge by index.
     RemoveSheetEdgeFlangeEdge { feature_id: String, index: Lenient },
+    /// Bend a tracked sheet panel along a straight sketch line crossing it.
+    #[serde(rename_all = "snake_case")]
+    AddSheetBend {
+        #[serde(rename = "featureId")]
+        feature_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(default, rename = "insertAt", skip_serializing_if = "Option::is_none")]
+        insert_at: Option<f64>,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        line: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        angle: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        direction: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        radius: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        fixed_side: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        line_position: Given,
+    },
+    /// Set one bend field, e.g. angle, direction, radius or fixed_side.
+    SetSheetBendField {
+        feature_id: String,
+        field: String,
+        value: Lenient,
+    },
     /// Convert a body to sheet metal from a fixed face.
     #[serde(rename_all = "snake_case")]
     AddSheetMetalStart {
@@ -2048,6 +2076,7 @@ impl PartMutation {
             | Self::SetHelixField { .. }
             | Self::SetSheetMetalStartField { .. }
             | Self::SetSheetEdgeFlangeField { .. }
+            | Self::SetSheetBendField { .. }
             | Self::SetSheetView { .. }
             | Self::SetSheetMetalEndField { .. }
             | Self::SetConstraintPos { .. }
@@ -2117,6 +2146,7 @@ impl PartMutation {
             | Self::AddSplitBody { .. }
             | Self::AddSheetEdgeFlange { .. }
             | Self::AddSheetEdgeFlangeEdge { .. }
+            | Self::AddSheetBend { .. }
             | Self::AddSheetMetalStart { .. }
             | Self::AddSheetMetalEnd { .. }
             | Self::AddVariable { .. }

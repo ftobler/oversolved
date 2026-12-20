@@ -412,6 +412,48 @@ const SHEET_METAL_END_FLAT_STEPS: ScriptStep[] = [
   },
 ]
 
+// A 60 x 20 x 1 plate with a straight sketch line across it at x = 30, then a
+// 90 degree sheet bend along that line. The line lies on the plate's B skin
+// plane (the front plane the plate was extruded from) and runs past both long
+// edges, so the bend clips it to the panel outline.
+const SHEET_BEND_STEPS: ScriptStep[] = [
+  { mutation: { type: 'add_sketch', featureId: 'sk1', label: 'Plate', plane: '@builtin_plane_front' } },
+  {
+    mutation: {
+      type: 'add_rect', featureId: 'sk1', p0: [0, 0], p1: [60, 20],
+      p0Ref: '@builtin_origin', dimensions: true,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_extrude', featureId: 'ex1', label: 'Plate', sketchQuery: '$sk1',
+      distance: 1, operation: 'new',
+    },
+  },
+  { mutation: { type: 'add_sketch', featureId: 'skline', label: 'Bend line', plane: '@builtin_plane_front' } },
+  {
+    mutation: {
+      type: 'add_entity', featureId: 'skline', kind: 'line',
+      params: [30, -5, 30, 25], entityId: 'line1',
+    },
+  },
+  { mutation: { type: 'add_constraint', featureId: 'skline', kind: 'fixed', targets: ['vertex:skline:line1:start'] } },
+  { mutation: { type: 'add_constraint', featureId: 'skline', kind: 'fixed', targets: ['vertex:skline:line1:end'] } },
+  {
+    mutation: {
+      type: 'add_sheet_metal_start', featureId: 'sm1', label: 'Convert',
+      fixed_face: { selector: { kind: 'face', where: { extreme: { axis: 'z', side: 'max' } } } },
+      default_radius: 1,
+    },
+  },
+  {
+    mutation: {
+      type: 'add_sheet_bend', featureId: 'sb1', label: 'Bend',
+      line: '@skline/line1', angle: 90, direction: 'up', fixed_side: 'left', line_position: 'middle',
+    },
+  },
+]
+
 export const MUTATION_EXAMPLES: readonly MutationExample[] = [
   {
     name: 'box',
@@ -477,5 +519,10 @@ export const MUTATION_EXAMPLES: readonly MutationExample[] = [
     name: 'sheet-edge-flange',
     summary: 'A 46 x 40 plate converted, two 90 degree edge flanges on adjacent outline edges selected by sheet role and extreme, then a hole in one flange.',
     steps: SHEET_EDGE_FLANGE_STEPS,
+  },
+  {
+    name: 'sheet-bend',
+    summary: 'A 60 x 20 x 1 plate converted and bent 90 degrees along a straight sketch line across it; the flat stays the original 60 x 20 blank.',
+    steps: SHEET_BEND_STEPS,
   },
 ]

@@ -22,7 +22,7 @@ mod tests {
         CircularPatternDef, CurvePatternDef, InstancePatternDef, LinearPatternDef, PatternSourceDef,
     };
     use crate::doc::features::sheet::{
-        SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef, SheetMetalRipDef,
+        SheetBendFeatureDef, SheetEdgeFlangeFeatureDef, SheetMetalEndFeatureDef, SheetMetalRipDef,
         SheetMetalStartFeatureDef,
     };
     use crate::doc::features::structs::*;
@@ -124,6 +124,8 @@ mod tests {
             SheetView,
             SheetLengthRef,
             SheetDirection,
+            SheetBendFixedSide,
+            SheetBendLinePosition,
             SheetRipRelief,
             SheetMetalEndResult,
             SweepTransition,
@@ -158,6 +160,7 @@ mod tests {
             ImportStepFeatureKind,
             SheetMetalStartFeatureKind,
             SheetEdgeFlangeFeatureKind,
+            SheetBendFeatureKind,
             SheetMetalEndFeatureKind,
             CurvatureKind,
             PlaneOrigin,
@@ -199,6 +202,7 @@ mod tests {
             SheetMetalRipDef,
             SheetMetalStartFeatureDef,
             SheetEdgeFlangeFeatureDef,
+            SheetBendFeatureDef,
             SheetMetalEndFeatureDef,
             OriginFeature,
             SketchFeature,
@@ -227,6 +231,7 @@ mod tests {
             ImportStepFeature,
             SheetMetalStartFeature,
             SheetEdgeFlangeFeature,
+            SheetBendFeature,
             SheetMetalEndFeature,
             PartFeature,
             PartDoc,
@@ -474,7 +479,7 @@ mod tests {
             .pointer("/$defs/PartFeature/oneOf")
             .and_then(Value::as_array)
             .expect("the feature union is exactly-one");
-        assert_eq!(branches.len(), 28, "one branch per feature kind");
+        assert_eq!(branches.len(), 29, "one branch per feature kind");
         let kinds: Vec<&str> = branches
             .iter()
             .filter_map(|branch| {
@@ -499,6 +504,7 @@ mod tests {
             "linear_pattern",
             "hole",
             "import_step",
+            "sheet_bend",
             "sheet_metal_end",
         ] {
             assert!(kinds.contains(&kind), "no branch for {kind}");

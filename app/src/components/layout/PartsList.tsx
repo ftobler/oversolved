@@ -8,6 +8,7 @@ import { useLongPress } from '@/hooks/useLongPress'
 import { useRowRangeSelect } from '@/components/layout/useRangeSelect'
 import { Icon } from '@/components/shared/Icon'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
+import featureSheetMetalIcon from '@/assets/icons/feature-sheet-metal.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import iconDotsIcon from '@/assets/icons/dots.svg'
@@ -20,6 +21,9 @@ export function PartsList() {
   const parts = usePartEditorStore(s => selectPartsListParts(s, activePickField))
   const visibleParts = usePartEditorStore(s => s.visibleParts)
   const partLabels = usePartEditorStore(s => s.partLabels)
+  // The sheets map is the build at the current rollback position, so a body
+  // present there is a sheet and gets the Convert feature's icon.
+  const sheets = usePartEditorStore(s => s.sheets)
   const selection = useSketchEditorStore(s => s.normalSelection)
   // The same derivation the Features card reads, so the two cards cannot
   // disagree about which part a selected face or edge belongs to.
@@ -87,7 +91,10 @@ export function PartsList() {
                   onRightClick([e.clientX, e.clientY], `body:${bodyId}`, 'parts')
                 }}
               >
-                <Icon className="part-icon" src={featurePartIcon} />
+                <Icon
+                  className="part-icon"
+                  src={sheets[bodyId] !== undefined ? featureSheetMetalIcon : featurePartIcon}
+                />
                 <span className="part-name">{partLabel}</span>
                 <div className="part-item-actions">
                   <button

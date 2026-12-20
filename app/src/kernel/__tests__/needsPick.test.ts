@@ -62,6 +62,7 @@ const emptyFeatures: Array<[id: string, kind: string, spec: Record<string, unkno
   ['hx1', 'helix', { helix: { reference: '' } }],
   ['sm1', 'sheet_metal_start', { sheet_metal_start: { fixed_face: '' } }],
   ['ef1', 'sheet_edge_flange', { sheet_edge_flange: { edges: [] } }],
+  ['sb1', 'sheet_bend', { sheet_bend: { line: '' } }],
 ]
 
 describe('needs_pick feature status', () => {

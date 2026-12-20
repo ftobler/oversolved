@@ -2654,6 +2654,20 @@ function addSheetEdgeFlange(raw: RawStep, ctx: ValueContext): ValueViolation | n
   )
 }
 
+function addSheetBend(raw: RawStep, ctx: ValueContext): ValueViolation | null {
+  const line = raw.line
+  if (line !== undefined && line !== null) {
+    const problem = isRecord(line)
+      ? selectorRefProblem(line, 'line', 'edge')
+      : typeof line !== 'string' ? `line must be a sketch line query or {selector}, got ${json(line)}`
+        : refValueProblem(line, 'line')
+    if (problem !== null) return invalid(problem)
+  }
+  return inlineFeatureFieldsProblem(
+    raw, ctx, 'sheet_bend', 'set_sheet_bend_field', ['line'],
+  )
+}
+
 function addSheetMetalEnd(raw: RawStep, ctx: ValueContext): ValueViolation | null {
   const start = raw.start
   if (start !== undefined && start !== null) {
@@ -3344,6 +3358,8 @@ export const MUTATION_VALUE_RULES = {
   set_sheet_edge_flange_field: fieldValue,
   add_sheet_edge_flange_edge: queryField('edgeQuery'),
   remove_sheet_edge_flange_edge: indexField('index'),
+  add_sheet_bend: addSheetBend,
+  set_sheet_bend_field: fieldValue,
   set_sheet_view: setSheetView,
   add_sheet_metal_end: addSheetMetalEnd,
   set_sheet_metal_end_field: fieldValue,

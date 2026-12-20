@@ -29,6 +29,7 @@ describe('openEditMode', () => {
   it('is sheet for every sheet feature kind', () => {
     expect(openEditMode(feature('sm1', 'sheet_metal_start'))).toBe('sheet')
     expect(openEditMode(feature('fl1', 'sheet_edge_flange'))).toBe('sheet')
+    expect(openEditMode(feature('sb1', 'sheet_bend'))).toBe('sheet')
     expect(openEditMode(feature('sm2', 'sheet_metal_end'))).toBe('sheet')
   })
 

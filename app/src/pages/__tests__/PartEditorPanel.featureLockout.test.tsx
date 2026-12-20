@@ -29,7 +29,7 @@ const FEATURE_TITLES = [
   'Add Instance Pattern', 'Delete Part', 'Add Expression',
 ]
 const SHEET_TITLES = [
-  'Convert to sheet metal', 'Edge flange', 'End sheet metal', 'Toggle flat view',
+  'Convert to sheet metal', 'Edge flange', 'Bend', 'End sheet metal', 'Toggle flat view',
 ]
 
 // Every button in the tool band: the mode selector and the panels disclosure

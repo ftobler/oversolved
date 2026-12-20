@@ -28,6 +28,7 @@ import type {
   PlaneDef,
   RevolveDirection,
   RevolveFeatureDef,
+  SheetBendFeatureDef,
   SheetEdgeFlangeFeatureDef,
   SheetMetalEndResult,
   SheetMetalStartFeatureDef,
@@ -132,6 +133,10 @@ export type {
   RevolveDirection,
   RevolveFeature,
   RevolveFeatureDef,
+  SheetBendFeature,
+  SheetBendFeatureDef,
+  SheetBendFixedSide,
+  SheetBendLinePosition,
   SheetEdgeFlangeFeature,
   SheetEdgeFlangeFeatureDef,
   SheetLengthRef,
@@ -1269,6 +1274,13 @@ export type Mutation =
   | { type: 'set_sheet_edge_flange_field'; featureId: string; field: string; value: unknown }
   | { type: 'add_sheet_edge_flange_edge'; featureId: string; edgeQuery: string | SelectorRef }
   | { type: 'remove_sheet_edge_flange_edge'; featureId: string; index: number }
+  // Sheet bend: one straight sketch line across a panel, bent by a deflection
+  // angle with the chosen side fixed.
+  | ({
+      type: 'add_sheet_bend'; featureId: string; label?: string
+      line?: PickInput
+    } & Omit<Partial<SheetBendFeatureDef>, 'line'> & FeatureInsertion)
+  | { type: 'set_sheet_bend_field'; featureId: string; field: string; value: unknown }
   // The view toggle is a top-level document field (never the kernel's), so it
   // has its own mutation rather than the nested setter.
   | { type: 'set_sheet_view'; featureId: string; view: SheetView }

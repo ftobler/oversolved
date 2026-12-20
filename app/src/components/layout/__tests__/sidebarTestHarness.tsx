@@ -82,6 +82,7 @@ export function resetStores() {
     partLabels: {},
     solveResults: {},
     parts: {},
+    sheets: {},
     isRebuilding: false,
     featureTimings: {},
   })
@@ -105,6 +106,7 @@ function seedFeatures(features: PartFeature[]) {
     partLabels: {},
     solveResults: {},
     parts: {},
+    sheets: {},
     isRebuilding: false,
     featureTimings: {},
   })

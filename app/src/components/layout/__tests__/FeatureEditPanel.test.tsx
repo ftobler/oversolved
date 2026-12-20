@@ -113,6 +113,13 @@ const mirrorFeature: PartFeature = {
   mirror: { subject: 'body', body: '', plane: '' },
 } as unknown as PartFeature
 
+const flangeFeature: PartFeature = {
+  id: 'fl1',
+  kind: 'sheet_edge_flange',
+  label: 'Edge flange',
+  sheet_edge_flange: { edges: ['?e1'], length: 10, length_ref: 'outer', angle: 90, direction: 'up' },
+}
+
 function sheetResult(): SheetResult {
   return {
     body: 'body_ex1', start: 'sm1',
@@ -448,6 +455,27 @@ describe('FeatureEditPanel', () => {
     })
 
     expect(document.querySelector('.feature-status-panel')).toBeNull()
+  })
+
+  it('shows a sheet edge flange recognition note in the open status card', () => {
+    const note = 'a countersink was machined after forming; the flat uses its through loop (face 9)'
+    renderPanel([flangeFeature], 'fl1')
+    act(() => {
+      usePartEditorStore.setState({
+        solveResults: {
+          fl1: { status: 'ok', body_id: 'body_ex1', sheet_note: note },
+        },
+      })
+    })
+
+    const status = document.querySelector('.feature-status-panel') as HTMLElement
+    expect(status).not.toBeNull()
+    expect(status.classList.contains('feature-status-panel--warning')).toBe(true)
+    const message = status.querySelector('.status-message') as HTMLElement
+    expect(message.classList.contains('status-message--warning')).toBe(true)
+    expect(message.textContent).toBe(note)
+    const mark = status.querySelector('.feature-status-icon') as HTMLElement
+    expect(iconMaskSrc(mark)).toBe(warningIcon)
   })
 
   it('renders the plane editor for a not-built-in plane', () => {

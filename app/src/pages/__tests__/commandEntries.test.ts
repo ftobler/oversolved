@@ -36,6 +36,7 @@ const PROGRAMMATIC_ONLY = new Set([
   'add_instance_pattern',
   'add_sheet_metal_start',  // toolbar-only (no keyboard shortcut)
   'add_sheet_edge_flange',  // toolbar-only (no keyboard shortcut)
+  'add_sheet_bend',  // toolbar-only (no keyboard shortcut)
   'add_sheet_metal_end',  // toolbar-only (no keyboard shortcut)
   'toggle_sheet_view',  // context menu and command palette only (unassigned by default)
   'add_wrap',  // toolbar-only (no keyboard shortcut)
@@ -97,18 +98,21 @@ describe('PART_COMMAND_SPECS', () => {
   it('reports the sheet-metal lock for the tools that need a sheet body', () => {
     const plain = partRegistry(partContext({ hasSheetMetal: () => false }))
     expect(plain.enabled('add_sheet_edge_flange')).toBe(NEEDS_SHEET_METAL)
+    expect(plain.enabled('add_sheet_bend')).toBe(NEEDS_SHEET_METAL)
     expect(plain.enabled('toggle_sheet_view')).toBe(NEEDS_SHEET_METAL)
     expect(plain.enabled('add_sheet_metal_end')).toBe(NEEDS_SHEET_METAL)
     expect(plain.enabled('add_sheet_metal_start')).toBe(true)
 
     const sheet = partRegistry(partContext({ hasSheetMetal: () => true }))
     expect(sheet.enabled('add_sheet_edge_flange')).toBe(true)
+    expect(sheet.enabled('add_sheet_bend')).toBe(true)
     expect(sheet.enabled('toggle_sheet_view')).toBe(true)
   })
 
   it('leaves the sheet tools armed for a context that cannot answer (a headless sweep)', () => {
     const registry = partRegistry(partContext())
     expect(registry.enabled('add_sheet_edge_flange')).toBe(true)
+    expect(registry.enabled('add_sheet_bend')).toBe(true)
     expect(registry.enabled('toggle_sheet_view')).toBe(true)
   })
 
@@ -152,6 +156,9 @@ describe('PART_COMMAND_SPECS', () => {
       toggleSheetView,
     }))
     expect(registry.execute('add_sheet_edge_flange')).toEqual({
+      ok: false, code: 'refused', message: NEEDS_SHEET_METAL,
+    })
+    expect(registry.execute('add_sheet_bend')).toEqual({
       ok: false, code: 'refused', message: NEEDS_SHEET_METAL,
     })
     expect(registry.execute('toggle_sheet_view')).toEqual({

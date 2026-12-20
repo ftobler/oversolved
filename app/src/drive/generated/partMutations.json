@@ -3439,6 +3439,86 @@
       }
     },
     {
+      "type": "add_sheet_bend",
+      "description": "Bend a tracked sheet panel along a straight sketch line crossing it.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "insertAt": {
+            "type": "number"
+          },
+          "line": {
+            "$ref": "#/$defs/Given"
+          },
+          "angle": {
+            "$ref": "#/$defs/Given"
+          },
+          "direction": {
+            "$ref": "#/$defs/Given"
+          },
+          "radius": {
+            "$ref": "#/$defs/Given"
+          },
+          "fixed_side": {
+            "$ref": "#/$defs/Given"
+          },
+          "line_position": {
+            "$ref": "#/$defs/Given"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId"
+        ]
+      },
+      "example": {
+        "type": "add_sheet_bend",
+        "featureId": "sbd2",
+        "label": "Bend",
+        "line": "@sk1/bottom",
+        "angle": 90,
+        "direction": "up",
+        "fixed_side": "left",
+        "line_position": "middle"
+      }
+    },
+    {
+      "type": "set_sheet_bend_field",
+      "description": "Set one bend field, e.g. angle, direction, radius or fixed_side.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "featureId": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/$defs/Lenient"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "featureId",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_sheet_bend_field",
+        "featureId": "sbd1",
+        "field": "angle",
+        "value": 45
+      }
+    },
+    {
       "type": "add_sheet_metal_start",
       "description": "Convert a body to sheet metal from a fixed face.",
       "schema": {

@@ -263,6 +263,8 @@ describe('value rules cover the catalog', () => {
     ['set_sheet_edge_flange_field', { type: 'set_sheet_edge_flange_field', featureId: 'fl1', field: 'length', value: { a: 1 } }],
     ['add_sheet_edge_flange_edge', { type: 'add_sheet_edge_flange_edge', featureId: 'fl1', edgeQuery: 5 }],
     ['remove_sheet_edge_flange_edge', { type: 'remove_sheet_edge_flange_edge', featureId: 'fl1', index: -1 }],
+    ['add_sheet_bend', { type: 'add_sheet_bend', featureId: 'sb1', line: 5 }],
+    ['set_sheet_bend_field', { type: 'set_sheet_bend_field', featureId: 'sb1', field: 'angle', value: { a: 1 } }],
     ['set_sheet_metal_start_field', { type: 'set_sheet_metal_start_field', featureId: 'sm1', field: 'thickness', value: { a: 1 } }],
     ['set_sheet_view', { type: 'set_sheet_view', featureId: 'sm1', view: 'sideways' }],
     ['add_sheet_metal_end', { type: 'add_sheet_metal_end', featureId: 'end1', result: 'sideways' }],

@@ -97,12 +97,15 @@ describe('part editor sheet toolbar', () => {
     await openSheetTab()
 
     const flange = screen.getByTitle('Edge flange')
+    const bend = screen.getByTitle('Bend')
     const flat = screen.getByTitle('Toggle flat view')
     expect(flange).toBeDisabled()
+    expect(bend).toBeDisabled()
     expect(flat).toBeDisabled()
 
     // A click on a disabled button is inert: no tool starts, no toast fires.
     fireEvent.click(flange)
+    fireEvent.click(bend)
     fireEvent.click(flat)
     expect(screen.queryByText(/no sheet to toggle/)).toBeNull()
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()

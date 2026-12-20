@@ -343,9 +343,9 @@ function bindingAssemblySource(
       return null
     },
     async spec(id) {
-      if (id === host.id) return host.doc as unknown as DocumentSpec
+      if (id === host.id) return host.doc as DocumentSpec
       const bound = binding.get(id)
-      return bound === undefined ? null : bound as unknown as DocumentSpec
+      return bound === undefined ? null : bound as DocumentSpec
     },
   }
   return {
