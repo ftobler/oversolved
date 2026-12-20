@@ -6,12 +6,13 @@ import { IdbWorkspaceStore } from '@/workspace/store'
 import { useRecoveryStore } from '@/stores/recoveryStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 
-// Every branch of the entry route that is not an editor keeps the app header,
-// so a refused entry is a wrong turn with a way back rather than a bare viewer
-// holding the user in a corner -- and so an editor that unmounts into one lands
-// somewhere its guarded links and its save button still exist. The flag's own
-// behaviour on unmount is the guard hook's, and is asserted in
-// hooks/__tests__/useUnsavedChangesGuard.test.tsx; these two cover the chrome.
+// A refused entry keeps the app header, so it is a wrong turn with a way back
+// rather than a bare viewer holding the user in a corner, and an editor that
+// unmounts into one lands somewhere its guarded links still exist. The brief
+// loading branch while the entry kind resolves paints only the dark page: no
+// header, no spinner and no text, which avoids a header swap when the editor
+// mounts its own. The flag's own behaviour on unmount is the guard hook's, and
+// is asserted in hooks/__tests__/useUnsavedChangesGuard.test.tsx.
 
 vi.mock('@/pages/AssemblyEditor', () => ({
   default: function AssemblyEditorMock() {
@@ -72,14 +73,16 @@ describe('WorkspacePage exits from the entry route', () => {
     expect(screen.getByTitle('Workspaces')).toBeInTheDocument()
   })
 
-  it('gives the loading branch the header too, so the chrome does not flicker away', async () => {
+  it('leaves the loading branch as a bare dark page', async () => {
     const store = new IdbWorkspaceStore()
     const { workspace } = await store.create('Doc', { docKind: 'part' })
     load.mockImplementation(() => new Promise(() => {}))  // never resolves
 
-    wrap(workspace, workspace)
+    const { container } = wrap(workspace, workspace)
 
-    expect(await screen.findByTitle('Workspaces')).toBeInTheDocument()
+    expect(container.querySelector('.document-viewer')).toBeInTheDocument()
+    expect(screen.queryByTitle('Workspaces')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.queryByText('PART EDITOR')).not.toBeInTheDocument()
   })
 })
