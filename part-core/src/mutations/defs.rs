@@ -1144,7 +1144,7 @@ fn add_sheet_metal_start(doc: &mut Value, payload: &Bag) {
     let mut start = Bag::new();
     // Empty is the form's "waiting for the pick" state; the leaf refuses it.
     start.insert("fixed_face".to_string(), Value::String(String::new()));
-    start.insert("k_factor".to_string(), num(0.5));
+    start.insert("k_factor".to_string(), num(sheet_core::DEFAULT_K_FACTOR));
     let mut accepted = accepted_of(payload, &SHEET_METAL_START_FIELDS);
     if let Some(rips) = accepted.shift_remove("rips") {
         if let Some(rips) = sheet_rips(&rips) {

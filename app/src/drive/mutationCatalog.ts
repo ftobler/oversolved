@@ -3112,6 +3112,9 @@ export function validateMutation(raw: unknown, options: MutationValidationOption
   if (info.hidden === true && options.allowInternal !== true) {
     return fail('internal-mutation', `mutation type "${type}" is internal and cannot be sent by a script`)
   }
+  if (type === 'set_sheet_edge_flange_field' && raw.field === 'k') {
+    return fail('invalid-mutation', `mutation type "${type}" has no field "k"; ${EDGE_FLANGE_K_HINT}`)
+  }
   // A key the row does not declare is refused even on the replay path: only
   // fields a mutation actually carries may ride on it, so insertAt cannot be
   // smuggled onto a visible non-add row to move the rollback bar. The refusal
@@ -3168,9 +3171,6 @@ export function validateMutation(raw: unknown, options: MutationValidationOption
   // check is skipped on the replay path: replay reapplies mutations the app
   // itself produced, so an app-issued setter outside the schema (none today)
   // must still record and replay rather than fail only on the way back in.
-  if (type === 'set_sheet_edge_flange_field' && raw.field === 'k') {
-    return fail('invalid-mutation', `mutation type "${type}" has no field "k"; ${EDGE_FLANGE_K_HINT}`)
-  }
   if (options.allowInternal !== true) {
     const setterFields = setterFieldNames(type as Mutation['type'])
     if (setterFields !== null && typeof raw.field === 'string' && !setterFields.includes(raw.field)) {
