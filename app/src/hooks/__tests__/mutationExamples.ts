@@ -241,6 +241,20 @@ const sheetEdgeFlangeDoc = (): PartDoc => {
   return doc
 }
 
+const sheetBendDoc = (): PartDoc => {
+  const doc = sheetStartDoc()
+  doc.features = [
+    ...(doc.features ?? []),
+    {
+      id: 'sb1', kind: 'sheet_bend', label: 'Bend',
+      sheet_bend: {
+        line: '@sk1/l1', angle: 90, direction: 'up', fixed_side: 'left', line_position: 'middle',
+      },
+    },
+  ]
+  return doc
+}
+
 const sheetEndDoc = (): PartDoc => {
   const doc = sheetStartDoc()
   doc.features = [
@@ -972,6 +986,14 @@ export const MUTATION_EXAMPLES: Record<Mutation['type'], MutationExample> = {
   remove_sheet_edge_flange_edge: {
     makeDoc: sheetEdgeFlangeDoc,
     mutation: { type: 'remove_sheet_edge_flange_edge', featureId: 'fl1', index: 0 },
+  },
+  add_sheet_bend: {
+    makeDoc: sheetStartDoc,
+    mutation: { type: 'add_sheet_bend', featureId: 'sb1', label: 'Bend', line: '@sk1/l1' },
+  },
+  set_sheet_bend_field: {
+    makeDoc: sheetBendDoc,
+    mutation: { type: 'set_sheet_bend_field', featureId: 'sb1', field: 'angle', value: 45 },
   },
   set_sheet_view: {
     makeDoc: sheetStartDoc,

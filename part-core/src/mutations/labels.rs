@@ -113,6 +113,7 @@ fn is_add(kind: &str) -> bool {
             | "add_helix"
             | "add_sheet_metal_start"
             | "add_sheet_edge_flange"
+            | "add_sheet_bend"
             | "add_sheet_metal_end"
     )
 }
@@ -144,6 +145,7 @@ fn feature_word(kind: &str) -> &'static str {
         "add_helix" | "set_helix_field" => "helix",
         "add_sheet_metal_start" | "set_sheet_metal_start_field" => "sheet metal start",
         "add_sheet_edge_flange" | "set_sheet_edge_flange_field" => "edge flange",
+        "add_sheet_bend" | "set_sheet_bend_field" => "sheet bend",
         "add_sheet_metal_end" | "set_sheet_metal_end_field" => "sheet metal end",
         _ => "",
     }

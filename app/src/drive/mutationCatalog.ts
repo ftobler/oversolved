@@ -353,6 +353,7 @@ export const FIELD_SETTER_KIND = {
   set_helix_field: 'helix',
   set_sheet_metal_start_field: 'sheet_metal_start',
   set_sheet_edge_flange_field: 'sheet_edge_flange',
+  set_sheet_bend_field: 'sheet_bend',
   set_sheet_metal_end_field: 'sheet_metal_end',
 } as const satisfies Record<FieldSetterType, FeatureKind>
 
@@ -2604,6 +2605,29 @@ export const MUTATION_CATALOG = {
     summary: 'Remove an edge-flange edge by index.',
     fields: { featureId: str(), index: num() },
   },
+  add_sheet_bend: {
+    summary: 'Bend a tracked sheet panel along a straight sketch line crossing it.',
+    note: 'The line is a straight sketch line lying in a panel\'s A or B skin plane; it is clipped to the panel outline and must cross the panel from edge to edge. '
+      + 'An arc or spline is refused by name. Angle is the deflection between the panel normals (90 is a right-angle bend), direction is relative to the A skin where up makes A the bend inner surface, '
+      + 'and radius defaults to Convert\'s default bend radius. Fixed side left or right is seen from the A skin along the line as drawn; the fixed side stays put and the other side rotates. '
+      + 'Line position start, middle or end places the bend zone from the line toward the moving side, straddling it, or from the fixed side to the line. '
+      + 'The flat pattern is preserved; a bend zone crossing a hole, form, rip or existing bend is refused. '
+      + 'Line accepts a sketch line query such as @sk1/line1 or a {selector} aid. ' + SINGLE_PICK_SELECTOR_NOTE,
+    fields: {
+      ...featureAddFields(),
+      line: optQueryOrSelector('The straight sketch line to bend along, e.g. @sk1/line1, or a {selector} aid.'),
+      angle: optScalar('Deflection angle in degrees, between 0 and 180; absent means 90.'),
+      direction: optStr('up | down relative to the A skin; absent means up.'),
+      radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
+      fixed_side: optStr('left | right; which side of the line stays put, seen from the A skin; absent means left.'),
+      line_position: optStr('start | middle | end; where the bend zone sits relative to the line; absent means middle.'),
+    },
+  },
+  set_sheet_bend_field: {
+    summary: 'Set one sheet-bend field, e.g. angle, direction, radius, fixed_side or line_position.',
+    note: 'A null value clears an optional field. ' + selectorSetterNote('set_sheet_bend_field'),
+    fields: { featureId: str(), field: fieldOf('sheet bend', 'set_sheet_bend_field'), value: setterValue('sheet_bend') },
+  },
   add_sheet_metal_start: {
     summary: 'Convert a body to sheet metal from a fixed face.',
     note: 'The fixed face names the body too; it needs a stable construction UUID, and a topo-only pick is refused '
@@ -2957,6 +2981,8 @@ export const MUTATION_FAMILY: Record<Mutation['type'], MutationFamily> = {
   set_sheet_edge_flange_field: 'sheet_metal',
   add_sheet_edge_flange_edge: 'sheet_metal',
   remove_sheet_edge_flange_edge: 'sheet_metal',
+  add_sheet_bend: 'sheet_metal',
+  set_sheet_bend_field: 'sheet_metal',
   set_sheet_view: 'sheet_metal',
   add_sheet_metal_end: 'sheet_metal',
   set_sheet_metal_end_field: 'sheet_metal',

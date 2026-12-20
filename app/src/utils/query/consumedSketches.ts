@@ -98,6 +98,9 @@ function collectConsumed(
     case 'wrap':
       queries = refList(feature.wrap?.sketch)
       break
+    case 'sheet_bend':
+      queries = refList(feature.sheet_bend?.line)
+      break
   }
   for (const q of queries) {
     for (const id of sketchIdsInQuery(q, byId, known)) out.add(id)

@@ -54,6 +54,7 @@ export const FIRST_PICK_FIELD: Record<string, FirstPickEntry> = {
   helix: { field: 'reference' },
   sheet_metal_start: { field: 'fixed_face' },
   sheet_edge_flange: { field: 'edges', multi: true },
+  sheet_bend: { field: 'line' },
 }
 
 /** Resolve the kind's first pick for the data its editor shows; absent data

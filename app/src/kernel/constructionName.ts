@@ -114,6 +114,17 @@ export function sheetFacePath(createdBy: string, role: SheetFaceRole, key: strin
   return `${createdBy}|sheet|${role}|${key}`
 }
 
+/**
+ * A panel face piece split off by a sheet bend: `<parentUuid>|sheetbend|<createdBy>|<side>`.
+ * The side name, never a geometric index, keeps the moving piece's identity
+ * when the bend line moves or the fixed side flips.
+ */
+export type SheetSplitSide = 'fixed' | 'moving'
+
+export function sheetSplitFacePath(parentUuid: string, createdBy: string, side: SheetSplitSide): string {
+  return `${parentUuid}|sheetbend|${createdBy}|${side}`
+}
+
 /** The flat curve of a bend centre line: `<startFeatureId>|bendline|<bendId>`. */
 export function bendLinePath(startFeatureId: string, bendId: string): string {
   return `${startFeatureId}|bendline|${bendId}`

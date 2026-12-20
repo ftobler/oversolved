@@ -18,6 +18,7 @@ vi.mock('../../components/dialogs/LoadingOverlay', () => ({ default: () => null 
 const SHEET_TOOLS = [
   { title: 'Convert to sheet metal', kind: 'sheet_metal_start' },
   { title: 'Edge flange', kind: 'sheet_edge_flange' },
+  { title: 'Bend', kind: 'sheet_bend' },
   { title: 'End sheet metal', kind: 'sheet_metal_end' },
 ] as const
 
@@ -56,7 +57,7 @@ describe('PartEditorPanel sheet metal tab', () => {
   })
   afterEach(() => cleanup())
 
-  it('offers the three sheet tabs in order', () => {
+  it('offers the four sheet tabs in order', () => {
     renderPanel('feature')
     const titles = [...document.querySelectorAll('.mode-selector .mode-btn')]
       .map(button => button.getAttribute('title'))
@@ -117,6 +118,7 @@ describe('PartEditorPanel sheet metal tab', () => {
     // The other add tools do not depend on a tracked sheet.
     expect(screen.getByTitle('Convert to sheet metal')).toBeEnabled()
     expect(screen.getByTitle('Edge flange')).toBeEnabled()
+    expect(screen.getByTitle('Bend')).toBeEnabled()
   })
 
   it('greys the tools that need a sheet-metal body on a plain part, keeping their names', () => {
@@ -126,10 +128,11 @@ describe('PartEditorPanel sheet metal tab', () => {
     })
     // The lock is the sheet-metal identity, not the tracked-sheet condition:
     // End is disabled here even though canAddSheetEnd says a sheet exists.
-    for (const title of ['Edge flange', 'Toggle flat view', 'End sheet metal']) {
+    for (const title of ['Edge flange', 'Bend', 'Toggle flat view', 'End sheet metal']) {
       expect(screen.getByTitle(title)).toBeDisabled()
     }
     fireEvent.click(screen.getByTitle('Edge flange'))
+    fireEvent.click(screen.getByTitle('Bend'))
     fireEvent.click(screen.getByTitle('Toggle flat view'))
     expect(handleAddFeature).not.toHaveBeenCalled()
     expect(onToggleFlatView).not.toHaveBeenCalled()

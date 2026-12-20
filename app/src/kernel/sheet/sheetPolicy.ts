@@ -111,6 +111,7 @@ export const SHEET_POLICY: Record<FeatureKind, SheetPolicy> = {
   // delta. Its own leaf refuses an untracked body (requireTracked), so the
   // transaction has nothing left to decide here.
   sheet_edge_flange: 'checked',
+  sheet_bend: 'checked',
   // End changes status only; it never edits geometry, so there is nothing the
   // recognizer could re-check.
   sheet_metal_end: 'checked',

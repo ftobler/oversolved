@@ -166,6 +166,7 @@ const DEFS_MUTATION_TYPES = [
   'add_helix', 'set_helix_field',
   'add_sheet_metal_start', 'set_sheet_metal_start_field',
   'add_sheet_edge_flange', 'set_sheet_edge_flange_field', 'add_sheet_edge_flange_edge', 'remove_sheet_edge_flange_edge',
+  'add_sheet_bend', 'set_sheet_bend_field',
   'set_sheet_view', 'add_sheet_metal_end', 'set_sheet_metal_end_field',
 ] as const satisfies readonly Mutation['type'][]
 
@@ -236,6 +237,8 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
       return { ...m, fixed_face: optionalPick(m.fixed_face) as string | undefined }
     case 'add_sheet_edge_flange':
       return { ...m, edges: m.edges === undefined ? undefined : resolvedQueries(m.edges ?? undefined) }
+    case 'add_sheet_bend':
+      return { ...m, line: optionalPick(m.line) as string | undefined }
     // These setters store a pick the drive may have named with a selector.
     case 'set_extrude_field':
     case 'set_revolve_field':
@@ -254,6 +257,7 @@ export function resolvedDefsMutation(m: DefsMutation): DefsMutation {
     case 'set_helix_field':
     case 'set_sheet_metal_start_field':
     case 'set_sheet_edge_flange_field':
+    case 'set_sheet_bend_field':
     case 'set_sheet_metal_end_field':
       return { ...m, value: resolvedSetterValue(m.type, m.field, m.value) } as DefsMutation
     default:

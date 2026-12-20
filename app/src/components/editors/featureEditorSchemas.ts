@@ -1266,6 +1266,55 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
+/** A sheet-bend line pick: a straight sketch line. A body edge/face query is
+ *  refused at the chip, and a known arc or spline names its kind. */
+const sheetBendLinePickRefusal = (
+  id: string,
+  features?: readonly PartFeature[],
+): string | null => {
+  if (id.startsWith('?') || id.startsWith('edge:') || id.startsWith('face:') || id.startsWith('body:')) {
+    return 'pick a sketch line'
+  }
+  if (features === undefined) return null
+  const sketches = new Map(
+    features.filter(feature => feature.kind === 'sketch').map(feature => [feature.id, feature]),
+  )
+  const picked = parseSketchLocationRef(id, new Set(sketches.keys()))
+  if (picked === null || picked.kind === 'sketch') return null
+  const sketch = sketches.get(picked.sketchId)
+  if (sketch === undefined) return null
+  const entities = (sketch.entities ?? []) as { id?: string; kind?: string }[]
+  const entity = entities.find(row => row.id === picked.entityId)
+  if (entity === undefined) return null
+  const kind = String(entity.kind ?? '')
+  if (kind === 'line') return null
+  return `the bend line must be a straight line, not ${entityKindPhrase(kind) ?? 'that'}`
+}
+
+export const SHEET_BEND_SCHEMA: FeatureEditorSchema = {
+  mutationPrefix: 'set_sheet_bend',
+  subKey: 'sheet_bend',
+  defaults: { line: '', angle: 90, direction: 'up', fixed_side: 'left', line_position: 'middle' },
+  fields: [
+    { type: 'pick', key: 'line', label: 'Line', transform: resolveAxisQuery,
+      validatePick: sheetBendLinePickRefusal,
+      emptyText: '(pick sketch line)' },
+    { type: 'number', key: 'angle', label: 'Angle', default: 90, quantity: 'angle', validate: between(0, 180) },
+    { type: 'select', key: 'direction', label: 'Direction', default: 'up', presentation: 'segmented',
+      options: [{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }] },
+    { type: 'number', key: 'radius', label: 'Radius', quantity: 'length', validate: positive,
+      placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
+    { type: 'select', key: 'fixed_side', label: 'Fixed side', default: 'left', presentation: 'segmented',
+      options: [{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }] },
+    { type: 'select', key: 'line_position', label: 'Line is', default: 'middle', presentation: 'segmented',
+      options: [
+        { value: 'start', label: 'Start' },
+        { value: 'middle', label: 'Middle' },
+        { value: 'end', label: 'End' },
+      ] },
+  ],
+}
+
 export const SHEET_METAL_END_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_sheet_metal_end',
   subKey: 'sheet_metal_end',
@@ -1306,6 +1355,7 @@ export const EDITOR_SCHEMAS: Record<string, FeatureEditorSchema> = {
   helix: HELIX_SCHEMA,
   sheet_metal_start: SHEET_METAL_START_SCHEMA,
   sheet_edge_flange: SHEET_EDGE_FLANGE_SCHEMA,
+  sheet_bend: SHEET_BEND_SCHEMA,
   sheet_metal_end: SHEET_METAL_END_SCHEMA,
 }
 

@@ -58,6 +58,35 @@ def feature_edge_flange(ctx):
     stroke(ctx, 2.5)
 
 
+@icon("app/src/assets/icons/feature-sheet-bend.svg")
+def feature_sheet_bend(ctx):
+    """Icon for Bend: a flat sheet with a dashed bend line across it and the
+    part beyond the line lifted."""
+    # The flat part of the sheet, left of the bend line.
+    ctx.move_to(0.10, 0.62)
+    ctx.line_to(0.46, 0.62)
+    ctx.line_to(0.46, 0.72)
+    ctx.line_to(0.10, 0.72)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    # The part beyond the line, lifted about the bend.
+    ctx.move_to(0.46, 0.62)
+    ctx.line_to(0.84, 0.34)
+    ctx.line_to(0.84, 0.44)
+    ctx.line_to(0.46, 0.72)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    # The dashed bend line across the sheet.
+    for i in range(4):
+        y0 = 0.44 + 0.42 * i / 4
+        y1 = y0 + 0.10
+        ctx.move_to(0.46, y0)
+        ctx.line_to(0.46, y1)
+    stroke(ctx, 1.0)
+
+
 @icon("app/src/assets/icons/feature-sheet-metal-end.svg")
 def feature_sheet_metal_end(ctx):
     """Icon for End sheet metal: the same bent plate, with a stop bar across its
