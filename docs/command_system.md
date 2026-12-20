@@ -102,7 +102,7 @@ they test without a viewport.
 
 ### Command Tables (`session/partCommandSpecs.ts`, `session/assemblyCommandSpecs.ts`)
 
-`PART_COMMAND_SPECS` (the sketch/part editor, 69 specs),
+`PART_COMMAND_SPECS` (the sketch/part editor, 70 specs),
 `ASSEMBLY_COMMAND_SPECS` (the assembly editor, 31 specs) and
 `DRAWING_COMMAND_SPECS` (the drawing editor) are the single source of truth for
 which commands each editor registers. All are static data: every body reads its
