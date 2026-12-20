@@ -158,9 +158,11 @@ describe('the seeded session fuzz (fake scheduler)', () => {
 // mutations re-rolled it again: seed 2 stops at 48, and seed 4 is now the first
 // to reach 50 with no drop; the first set_rollback seed stays 12.
 // The derive_part mutations re-rolled it once more: seed 4 stops at 49, and
-// seed 50 is now the first to reach 50 with no drop; the first set_rollback
-// seed moved from 12 to 22.
-const CAP_SEED = 50
+// seed 50 was then the first to reach 50 with no drop; the first set_rollback
+// seed moved from 12 to 22. With the sheet bend mutations also in the merged
+// registry, seed 50 stops at 47 and seed 56 is the first to reach 50 with no
+// drop; the first set_rollback seed stays 22.
+const CAP_SEED = 56
 const CAP_STEPS = 100
 
 const REGRESSION_SEEDS: readonly { seed: number; steps: number; note: string }[] = [

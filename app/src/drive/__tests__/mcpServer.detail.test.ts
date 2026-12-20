@@ -337,7 +337,7 @@ describe('mutations type and detail filters', () => {
     expect(Object.keys(result.payload.families!).sort()).toEqual(['features', 'sketch'])
     expect(result.payload.families!.sketch!.map(row => row.type)).toEqual(['add_rect'])
     expect(result.payload.families!.features!.map(row => row.type)).toEqual(['add_hole'])
-    expect(result.payload.examples!.map(example => example.name)).toEqual(['box', 'construction', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-end-bent', 'sheet-metal-end-flat', 'sheet-metal-start', 'sheet-edge-flange'])
+    expect(result.payload.examples!.map(example => example.name)).toEqual(['box', 'construction', 'filleted-box', 'tapered-block', 'twisted-bar', 'projection', 'projection-freeze', 'emboss-on-cylinder', 'wrap-on-cylinder', 'sheet-metal-end-bent', 'sheet-metal-end-flat', 'sheet-metal-start', 'sheet-edge-flange', 'sheet-bend'])
   })
 
   it('an unknown type names the closest known type and its family', () => {
@@ -387,7 +387,7 @@ describe('mutations type and detail filters', () => {
     }
   })
 
-  it('detail index keeps only type and summary per row and stays under 15 kB', () => {
+  it('detail index keeps only type and summary per row and stays under 17.5 kB', () => {
     const result = filterMutationCatalog(full, { detail: 'index' })
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -401,8 +401,8 @@ describe('mutations type and detail filters', () => {
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(['summary', 'type'])
     // A ratchet against notes or fields creeping back into the index. Bumped
     // for the five derive_part mutation rows (the catalog description lives in
-    // notes, not this index).
-    expect(JSON.stringify(result.payload).length).toBeLessThan(17000)
+    // notes, not this index) and the sheet_bend row.
+    expect(JSON.stringify(result.payload).length).toBeLessThan(17500)
   })
 
   it('detail index composes with a family', () => {

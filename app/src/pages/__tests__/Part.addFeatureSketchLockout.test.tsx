@@ -91,7 +91,7 @@ describe('Part - feature adds while a sketch is the open edit', () => {
     fireEvent.click(screen.getByTitle('Sheet metal mode'))
     const sheetTools = toolButtons()
     expect(sheetTools.map(button => button.title))
-      .toEqual(['Convert to sheet metal', 'Edge flange', 'End sheet metal', 'Toggle flat view'])
+      .toEqual(['Convert to sheet metal', 'Edge flange', 'Bend', 'End sheet metal', 'Toggle flat view'])
     for (const button of sheetTools) {
       expect(button.disabled, button.title).toBe(true)
     }
