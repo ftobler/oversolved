@@ -113,7 +113,6 @@ export function seedForDoc(part: DocPart, index: number, k = 0.44, thickness?: n
       thickness: thickness ?? null,
       default_radius: null,
       rips: [],
-      bend_k: [],
       previous: { panels: [], bends: [] },
     },
   }

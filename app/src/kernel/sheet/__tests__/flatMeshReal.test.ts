@@ -294,7 +294,7 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
         ...(L_DOC().features as Dict[]),
         {
           id: 'sm1', kind: 'sheet_metal_start', label: 'Convert',
-          sheet_metal_start: { fixed_face: fixedFaceQuery(oc!, L_DOC()), k_factor: 0.44 },
+          sheet_metal_start: { fixed_face: fixedFaceQuery(oc!, L_DOC()) },
         },
       ],
     }

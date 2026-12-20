@@ -64,7 +64,6 @@
     "rips": [
       { "wall_faces": ["u_wall"], "gap": 0.2, "relief": { "kind": "round", "d": 4.0 } }
     ],
-    "bend_k": [{ "bend_id": "bend-1", "k": 0.5 }],
     "previous": {
       "panels": [{ "id": "p1", "faces": ["u_a"] }],
       "bends": [{ "id": "b1", "faces": ["u_b"] }]

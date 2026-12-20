@@ -42,7 +42,7 @@ pub struct BendEl {
     pub axis_dir: P3,
     pub inner_radius: f64,
     pub outer_radius: f64,
-    /// The resolved K factor for this bend (the seed's K, or its override).
+    /// The K factor every bend uses: the seed's one K from Convert.
     pub k: f64,
     /// Set by the walk: which cylinder side is the A skin.
     pub a_is_inner: bool,

@@ -36,7 +36,7 @@ function startFeature(
   return {
     id, kind: 'sheet_metal_start', label: 'Convert',
     ...(view !== undefined && { sheet_view: view }),
-    sheet_metal_start: { fixed_face: fixedFace, k_factor: 0.44, ...extra },
+    sheet_metal_start: { fixed_face: fixedFace, ...extra },
   }
 }
 
@@ -123,25 +123,26 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const h = new SharedHarness(oc!)
     const face = fixedFaceQuery(oc!, L_DOC())
     const first = h.run(withStart(L_DOC(), startFeature(face)))
-    const area44 = first.sheets!.body_ex1.flat!.area
-    const mesh44 = (first.bodies.body_ex1 as { mesh?: unknown }).mesh
+    const area50 = first.sheets!.body_ex1.flat!.area
+    const mesh50 = (first.bodies.body_ex1 as { mesh?: unknown }).mesh
+    expect(first.sheets!.body_ex1.model!.k_factor).toBeCloseTo(0.5, 9)
 
-    const second = h.run(withStart(L_DOC(), startFeature(face, 'sm1', { k_factor: 0.5 })), {
+    const second = h.run(withStart(L_DOC(), startFeature(face, 'sm1', { k_factor: 0.3 })), {
       prevState: first._build_state,
     })
-    const area50 = second.sheets!.body_ex1.flat!.area
-    expect(area50).not.toBeCloseTo(area44, 6)
+    const area30 = second.sheets!.body_ex1.flat!.area
+    expect(area30).not.toBeCloseTo(area50, 6)
     // The body was not re-seated: the render result is the reused mesh object,
     // and the sheet is this build's model rather than a stale one.
-    expect((second.bodies.body_ex1 as { mesh?: unknown }).mesh).toBe(mesh44)
-    expect(second.sheets!.body_ex1.model!.k_factor).toBeCloseTo(0.5, 9)
+    expect((second.bodies.body_ex1 as { mesh?: unknown }).mesh).toBe(mesh50)
+    expect(second.sheets!.body_ex1.model!.k_factor).toBeCloseTo(0.3, 9)
     expect(h.lastSolved).toEqual(['sm1'])
   }, 240_000)
 
   it('returns the tracked model for measure flat, not a second recognition', () => {
     const h = new SharedHarness(oc!)
     const face = fixedFaceQuery(oc!, L_DOC())
-    const response = h.run(withStart(L_DOC(), startFeature(face, 'sm1', { k_factor: 0.5 })))
+    const response = h.run(withStart(L_DOC(), startFeature(face)))
     const scope = new DisposeScope()
     const flat = flattenPart(oc!, scope, h.table, lastStore(response), null, { face, k: 0.44 })
     scope.dispose()
