@@ -111,9 +111,10 @@ beforeEach(() => {
 })
 
 describe('handleSolveAssembly', () => {
-  it('delegates to solveAssembly with parts, revs, mates, relay, solver', async () => {
+  it('delegates to solveAssembly with parts, revs, mates, relay, solver and working set', async () => {
     const relay = fakeRelay()
     const req = makeReq({
+      workingSet: ['doc-a', 'doc-b'],
       mates: [
         { id: 'm1', kind: 'spherical', ref_a: { part: 'p1', anchor: 'a1' }, ref_b: { part: 'p2', anchor: 'a2' } },
       ],
@@ -131,6 +132,7 @@ describe('handleSolveAssembly', () => {
       req.mates,
       relay.service,
       mockSolver,
+      req.workingSet,
     )
   })
 
@@ -144,19 +146,19 @@ describe('handleSolveAssembly', () => {
 
     await handleSolveAssembly(makeReq({ live: true }), relay.service)
     expect(solveAssembly).toHaveBeenLastCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), relay.service, liveSolver,
+      expect.anything(), expect.anything(), expect.anything(), relay.service, liveSolver, undefined,
     )
 
     await handleSolveAssembly(makeReq({ live: false }), relay.service)
     expect(solveAssembly).toHaveBeenLastCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver,
+      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver, undefined,
     )
 
     // A build without the live entry point falls back to the full solver.
     vi.mocked(mod.getMateSolverLive).mockReturnValue(null)
     await handleSolveAssembly(makeReq({ live: true }), relay.service)
     expect(solveAssembly).toHaveBeenLastCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver,
+      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver, undefined,
     )
   })
 
