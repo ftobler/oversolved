@@ -93,8 +93,8 @@ export interface ProjectionJobResult {
 
 export type ProjectionProjector = (job: ProjectionJob) => Promise<ProjectionJobResult | null>
 
-/** The two cache calls the host needs. The editor uses IndexedDB; a headless
- *  run injects an in-memory map so node needs no database. */
+/** The cache calls the host needs. The editor uses IndexedDB; a headless run
+ *  injects an in-memory map so node needs no database. */
 export interface ProjectionCache {
   get(cacheKey: string, options?: ProjectionCacheGetOptions): Promise<ProjectionCacheEntry | undefined>
   put(entry: ProjectionCacheEntry, options?: ProjectionCachePutOptions): Promise<void>
@@ -652,7 +652,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         }
       }
     }
-    if (touchedSources.size > 0 && cache.touch) {
+    if (!disposed && touchedSources.size > 0 && cache.touch) {
       try {
         await cache.touch([...touchedSources])
       } catch {

@@ -81,6 +81,7 @@ describe('solveAssembly derived cache working set', () => {
     const afterFirst = builds().length
     await solveAssembly(docParts, hashes(), [], relay, null)
     expect(builds().length - afterFirst).toBe(0)
-    expect(await solveAssembly(docParts, hashes(), [], relay, null).then(() => builds().length)).toBe(PART_COUNT)
+    await solveAssembly(docParts, hashes(), [], relay, null)
+    expect(builds()).toHaveLength(PART_COUNT)
   })
 })

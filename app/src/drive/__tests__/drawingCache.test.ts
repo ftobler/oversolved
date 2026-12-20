@@ -1,8 +1,9 @@
 // @vitest-environment node
 //
-// The headless cache follows the editor cache's bounds: 3 generations per
-// source and 32 sources, least recently used first out. The OCCT pin is part of
-// the key, so a missing pin must stop the run instead of becoming an empty key.
+// The headless cache follows the editor cache's rules: 3 generations per
+// source, recency refreshed on use, a byte budget with the source count only as
+// a backstop, and the working set pinned. The OCCT pin is part of the key, so a
+// missing pin must stop the run instead of becoming an empty key.
 
 import { describe, expect, it } from 'vitest'
 import { memoryProjectionCache, readOccPinTag } from '../headlessDrawing'
