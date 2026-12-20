@@ -200,7 +200,7 @@ describe('assemblyStore part manipulation', () => {
     // stood in for is retired, or the part would render 3mm past the drop.
     useAssemblyStore.getState().setSolveResult({
       transforms: { p1: { ...IDENTITY_TRANSFORM, tx: 13 } },
-      parts: {}, edgeCurves: {}, entityMateRefs: {}, anchors: {}, pickGeometry: [], solveStatus: null,
+      parts: {}, edgeCurves: {}, entityMateRefs: {}, localAnchors: {}, pickGeometry: [], solveStatus: null,
     })
     expect(useAssemblyStore.getState().settlingOffsets).toEqual({})
     expect(drawnPose('p1', { ...IDENTITY_TRANSFORM, tx: 13 }).tx).toBeCloseTo(13, 9)
@@ -646,7 +646,7 @@ describe('assemblyStore part manipulation', () => {
   describe('settling offset lifecycle', () => {
     const emptySolve = {
       transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: {},
-      anchors: {}, pickGeometry: [], solveStatus: null,
+      localAnchors: {}, pickGeometry: [], solveStatus: null,
     }
 
     it('retires a committed drag offset only when the re-bake solve lands', () => {

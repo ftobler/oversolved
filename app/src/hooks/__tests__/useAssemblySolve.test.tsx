@@ -314,7 +314,7 @@ function childSolvePayload(): import('@/kernel/worker/solverProtocol').AssemblyS
     payload: {
       transforms: { p1: { ...IDENTITY_TRANSFORM, tx: 3 } },
       bodies: { p1: [meshPayload()] },
-      anchors: { p1: { a1: { kind: 'plane' as const, point: [3, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] } } },
+      localAnchors: { p1: { a1: { kind: 'plane' as const, point: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] } } },
       anchorDescriptors: { p1: { a1: { geom_hash: '@u|p1', kind: 'plane' as const, created_by: 'box', point: [0, 0, 0] as [number, number, number] } } },
       leaves: { p1: [{ doc_id: 'doc-p1', transform: { ...IDENTITY_TRANSFORM, tx: 3 }, visible: true }] },
       status: {

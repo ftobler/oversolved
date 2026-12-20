@@ -123,6 +123,16 @@ function expressionValueReferences(value: unknown, name: string): boolean {
   return false
 }
 
+function fieldValue(bag: LooseFeature, path: string): unknown {
+  let value: unknown = bag
+  for (const part of path.split('.')) {
+    const record = looseFeature(value)
+    if (record === null) return undefined
+    value = record[part]
+  }
+  return value
+}
+
 function featureReferencesName(
   feature: PartFeature,
   name: string,
@@ -144,12 +154,12 @@ function featureReferencesName(
   const subkey = EXPR_SUBKEY_BY_KIND[feature.kind]
   const bag = looseFeature(feature)
   if (bag === null) return false
-  if (subkey === '' && fields.some(field => expressionValueReferences(bag[field], name))) return true
+  if (subkey === '' && fields.some(field => expressionValueReferences(fieldValue(bag, field), name))) return true
   if (subkey !== '') {
     const sub = looseFeature(bag[subkey])
-    if (sub !== null && fields.some(field => expressionValueReferences(sub[field], name))) return true
+    if (sub !== null && fields.some(field => expressionValueReferences(fieldValue(sub, field), name))) return true
   }
-  return fields.some(field => expressionValueReferences(bag[field], name))
+  return fields.some(field => expressionValueReferences(fieldValue(bag, field), name))
 }
 
 /** Why `name` cannot be given to `owner`, or null when it can. Expressions and

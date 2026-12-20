@@ -5,6 +5,7 @@ import type { AssemblyDoc } from '@/types/cad'
 import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFrames, mateProblems, summarizeAssembly } from '@/drive/assemblyOutcome'
 import { mateSolveKey } from '@/utils/mateSolveKey'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
 const doc: AssemblyDoc = {
   kind: 'assembly',
@@ -33,9 +34,10 @@ function status(limit?: 'min' | 'max' | 'both'): AssemblySolveStatus {
 }
 
 const response: AssemblyBuildResponse = {
-  transforms: {},
+  // A real reply poses every part it ships anchors for.
+  transforms: { h1: IDENTITY_TRANSFORM, h2: IDENTITY_TRANSFORM },
   bodies: {},
-  anchors: {
+  localAnchors: {
     h1: { a: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1], x_axis: [1, 0, 0] } },
     h2: { b: { kind: 'plane', point: [0, 0, 10], axis: [0, 0, 1], x_axis: [1, 0, 0] } },
   },

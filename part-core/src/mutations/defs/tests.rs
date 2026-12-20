@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 
+use crate::doc::PartDoc;
 use crate::mutations::{apply_json, parse_mutation, PartContext};
 
 fn base() -> Value {
@@ -737,4 +738,50 @@ fn k_on_an_edge_flange_is_refused_with_the_convert_hint() {
         let error = apply_json(&doc, &payload.to_string(), "").expect_err("refused");
         assert!(error.contains("Convert"), "{error}");
     }
+}
+
+#[test]
+fn an_edge_flange_with_position_is_refused_as_an_unknown_field() {
+    let error = serde_json::from_value::<PartDoc>(json!({
+        "features": [{
+            "id": "fl1", "kind": "sheet_edge_flange",
+            "sheet_edge_flange": {
+                "edges": ["?e1"], "length": 10, "position": "bend_outside"
+            }
+        }]
+    }))
+    .expect_err("position is no longer a field")
+    .to_string();
+    assert!(error.contains("unknown field `position`"), "{error}");
+}
+
+#[test]
+fn the_edge_flange_mutation_vocabulary_has_no_position() {
+    let error = parse_mutation(
+        &json!({
+            "type": "add_sheet_edge_flange", "featureId": "fl1",
+            "edges": ["?e1"], "length": 10, "position": "bend_outside"
+        })
+        .to_string(),
+    )
+    .expect_err("position is no longer a mutation field");
+    assert!(error.contains("unknown field `position`"), "{error}");
+
+    let mut doc = base();
+    run(
+        &mut doc,
+        json!({
+            "type": "add_sheet_edge_flange", "featureId": "fl1",
+            "edges": ["?e1"], "length": 10
+        }),
+    );
+    let before = doc.clone();
+    run(
+        &mut doc,
+        json!({
+            "type": "set_sheet_edge_flange_field", "featureId": "fl1",
+            "field": "position", "value": "bend_outside"
+        }),
+    );
+    assert_eq!(doc, before);
 }

@@ -22,7 +22,7 @@ import {
   type EdgeFlangeParams,
   type FlangeEdgeSpec,
 } from '../sheet/edgeFlange'
-import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
+import type { SheetLengthRef } from '@/types/cad'
 import type { ProducedNames } from './partSplit'
 import type { LeafResult } from '../sheet/sheetTransaction'
 import { NeedsPickError } from '../errors'
@@ -143,7 +143,6 @@ export function solveSheetEdgeFlange(
     throw new Error('Edge flange: length reference must be outer, inner or tangent')
   }
   const direction = (params.direction === 'down' ? 'down' : 'up')
-  const position = (typeof params.position === 'string' ? params.position : 'bend_outside') as SheetFlangePosition
   if (params.k !== undefined && params.k !== null && params.k !== '') {
     throw new Error('Edge flange: K-factor is set on Convert (sheet_metal_start), not on an edge flange')
   }
@@ -156,7 +155,6 @@ export function solveSheetEdgeFlange(
     radius: shared.radius,
     k: shared.k,
     thickness: shared.t,
-    position,
   }
 
   const shapes: OccShape[] = []
@@ -181,5 +179,8 @@ export function solveSheetEdgeFlange(
     body_id: part.id,
     body_ids: ids,
     label: 'Edge flange',
+    // The form shows this as the deduced radius when its field is empty; with
+    // an authored override it is the radius this build actually used.
+    bend_radius: shared.radius,
   }
 }

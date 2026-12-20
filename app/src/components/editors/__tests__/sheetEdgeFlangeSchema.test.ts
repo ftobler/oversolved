@@ -17,9 +17,11 @@ describe('the sheet editor schemas', () => {
     expect(field?.type === 'number' ? field.default : undefined).toBe(DEFAULT_K_FACTOR)
   })
 
-  it('has no K-factor row on the edge flange', () => {
+  it('has no K-factor or Position row on the edge flange', () => {
     expect(EDITOR_SCHEMAS.sheet_edge_flange).toBe(SHEET_EDGE_FLANGE_SCHEMA)
     expect(SHEET_EDGE_FLANGE_SCHEMA.fields.map(field => field.key)).not.toContain('k')
+    expect(SHEET_EDGE_FLANGE_SCHEMA.fields.map(field => field.key)).not.toContain('position')
     expect(SHEET_EDGE_FLANGE_SCHEMA.defaults).not.toHaveProperty('k')
+    expect(SHEET_EDGE_FLANGE_SCHEMA.defaults).not.toHaveProperty('position')
   })
 })

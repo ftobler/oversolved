@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { solveAssembly, type MateSpec } from '../solveAssembly'
+import { solvedAnchors } from '../anchorPose'
 import { identity } from '@/__tests__/fixtures'
 import { bundleCachePut, resetBundleDbConnection } from '../bundleCache'
 import { loadPkgNodeExport, PKG_MATE } from '../../wasm-kernel/loadPkgNode'
@@ -106,8 +107,9 @@ describeReal('mate residuals agree with posed anchors at a 400 mm lever', () => 
     const residual = result.status.mates['m1'].residual
     expect(residual).toBeDefined()
 
-    const pa = result.anchors['pa']['far'].point
-    const pb = result.anchors['pb']['near'].point
+    const posed = solvedAnchors(result)
+    const pa = posed['pa']['far'].point
+    const pb = posed['pb']['near'].point
     const gap = dist3(pa, pb)
     expect(gap).toBeLessThan(1e-9)
     expect(residual!).toBeLessThan(1e-9)
@@ -134,8 +136,9 @@ describeReal('mate residuals agree with posed anchors at a 400 mm lever', () => 
     const result = await solveAssembly(parts, revs, mates, relay, solveMate!)
 
     expect(result.status.verdict).toBe('overconstrained')
-    const pa = result.anchors['pa']['far'].point
-    const pb = result.anchors['pb']['near'].point
+    const posed = solvedAnchors(result)
+    const pa = posed['pa']['far'].point
+    const pb = posed['pb']['near'].point
     const gap = dist3(pa, pb)
     // The least-squares compromise splits the 10 mm conflict down the middle,
     // and the residual must be that same number to six decimals: what the

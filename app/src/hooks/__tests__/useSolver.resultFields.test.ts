@@ -149,6 +149,17 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     expect(result.current.solveResults.ex1).toMatchObject({ solver_warning: 'up_to has no target; nothing was built', mesh_warning: 'no shape' })
   })
 
+  it('keeps the sheet deductions the feature form shows', async () => {
+    // The sheet transaction writes the recognized thickness and the radius the
+    // feature used onto its result; dropped here, both read as deduced with no
+    // number in the Convert and edge flange forms.
+    const result = setupHook()
+    await solveWith(result, {
+      sm1: { status: 'ok', body_id: 'body_ex1', thickness: 2, bend_radius: 3 },
+    })
+    expect(result.current.solveResults.sm1).toMatchObject({ thickness: 2, bend_radius: 3 })
+  })
+
   it('keeps a sheet recognition note, which the tree marks yellow', async () => {
     // The sheet transaction writes this beside `solver_note`; the tree's mark
     // reads it, so this seam must carry it.

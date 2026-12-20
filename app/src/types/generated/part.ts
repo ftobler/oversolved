@@ -130,11 +130,6 @@ export type SheetView = "folded" | "flat";
  */
 export type SheetLengthRef = "outer" | "inner" | "tangent";
 
-/**
- * Where a bend sits relative to the picked edge.
- */
-export type SheetFlangePosition = "bend_outside" | "material_inside" | "material_outside";
-
 export type SheetDirection = "up" | "down";
 
 export type SheetRipRelief = "round" | "square";
@@ -718,7 +713,7 @@ direction?: SheetDirection,
 /**
  * Defaults to the seed's default radius, else the recognized model's.
  */
-radius?: NumberOrExpr, position?: SheetFlangePosition, };
+radius?: NumberOrExpr, };
 
 export type SheetMetalEndFeatureDef = {
 /**

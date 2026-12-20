@@ -75,7 +75,7 @@ const anchorSolver = vi.hoisted(() => ({
     id: 0,
     kind: 'solveAssembly' as const,
     ok: true as const,
-    payload: { transforms: {}, bodies: {}, anchors: {} },
+    payload: { transforms: {}, bodies: {}, localAnchors: {} },
   })),
 }))
 

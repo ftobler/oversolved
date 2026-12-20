@@ -88,7 +88,7 @@ beforeEach(() => {
   store.clearSelection()
   useAssemblyStore.setState({
     entityMateRefs: { [FACE]: [REF], [OTHER_FACE]: [OTHER_REF] },
-    anchors: {
+    localAnchors: {
       p1: {
         a1: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1] },
         a2: { kind: 'plane', point: [1, 0, 0], axis: [0, 0, 1] },

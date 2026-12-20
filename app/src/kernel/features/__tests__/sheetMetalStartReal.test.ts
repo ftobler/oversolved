@@ -152,6 +152,33 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     expect(flat!.k).toBeCloseTo(0.5, 9)
   }, 240_000)
 
+  it('evaluates a thickness expression naming a variable', () => {
+    const h = new SharedHarness(oc!)
+    const face = flatFaceQuery(oc!, PLATE_DOC())
+    const base = PLATE_DOC()
+    const doc = withStart({
+      ...base,
+      features: [
+        ...(base.features as Dict[]),
+        { id: 'v_wall', kind: 'variable', label: 'wall', variable: { expression: '2' } },
+      ],
+    }, startFeature(face, 'sm1', { thickness: 'wall' }))
+    const response = h.run(doc)
+    expect(h.res(response, 'sm1'), JSON.stringify(h.res(response, 'sm1'))).toMatchObject({ status: 'ok' })
+    expect(response.sheets?.body_ex1.status).toBe('tracked')
+    expect(response.sheets?.body_ex1.model?.thickness).toBeCloseTo(2, 6)
+  }, 240_000)
+
+  it('refuses a bad thickness expression with the evaluator message', () => {
+    const h = new SharedHarness(oc!)
+    const face = flatFaceQuery(oc!, PLATE_DOC())
+    const response = h.run(withStart(PLATE_DOC(), startFeature(face, 'sm1', { thickness: '2+*' })))
+    const row = h.res(response, 'sm1')
+    expect(row.status).not.toBe('ok')
+    expect(String(row.exception)).toContain('Cannot evaluate "2+*"')
+    expect(String(row.exception)).not.toContain('must be a number')
+  }, 240_000)
+
   it('treats a view toggle as volatile: no feature re-solves', () => {
     const h = new SharedHarness(oc!)
     const face = flatFaceQuery(oc!, PLATE_DOC())

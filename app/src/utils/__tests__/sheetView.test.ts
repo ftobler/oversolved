@@ -3,7 +3,14 @@
 // folded body instead of blanking it.
 
 import { describe, expect, it } from 'vitest'
-import { partsWithFlatSwap, sheetTargetFor, sheetToggleTarget, sheetViewOf } from '@/utils/sheetView'
+import {
+  NO_SHEET_TO_TOGGLE,
+  SEVERAL_SHEETS_TO_TOGGLE,
+  partsWithFlatSwap,
+  sheetTargetFor,
+  sheetToggleTarget,
+  sheetViewOf,
+} from '@/utils/sheetView'
 import type { SheetViewEntry } from '@/utils/sheetView'
 import type { PartRenderItem } from '@/utils/partRender'
 import type { FlatMeshPayload } from '@/kernel/sheet/flatMesh'
@@ -40,26 +47,81 @@ describe('sheetTargetFor', () => {
 })
 
 describe('sheetToggleTarget', () => {
-  const sheets = {
+  const one = {
     body_ex1: { start: 'sm1', status: 'tracked' as const },
-    body_other: { start: 'sm2', status: 'ended_frozen' as const },
+  }
+  const two = {
+    body_ex1: { start: 'sm1', status: 'tracked' as const },
+    body_other: { start: 'sm2', status: 'tracked' as const },
+  }
+  const ended = {
+    body_old: { start: 'sm1', status: 'ended_frozen' as const },
+    body_final: { start: 'sm2', status: 'ended_final' as const },
   }
 
-  it('names the sheet the open feature backs', () => {
-    expect(sheetToggleTarget(sheets, 'sm2', null)).toEqual({ partId: 'body_other', start: 'sm2' })
+  it('targets the only tracked sheet with no editor and no selection', () => {
+    expect(sheetToggleTarget(one, { editingFeatureId: null, selectedPart: null }))
+      .toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
   })
 
-  it('keeps the selection fallback while another feature editor is open', () => {
-    expect(sheetToggleTarget(sheets, 'ef1', 'body_ex1')).toEqual({ partId: 'body_ex1', start: 'sm1' })
+  it('targets the sheet an open edge flange acts on', () => {
+    expect(sheetToggleTarget(two, {
+      editingFeatureId: 'ef1',
+      editingFeatureKind: 'sheet_edge_flange',
+      editingFeaturePartId: 'body_other',
+      selectedPart: null,
+    })).toEqual({ ok: true, partId: 'body_other', start: 'sm2' })
   })
 
-  it('falls back to the selected tracked body with no editor open', () => {
-    expect(sheetToggleTarget(sheets, null, 'body_ex1')).toEqual({ partId: 'body_ex1', start: 'sm1' })
+  it('targets the sheet a future bend feature acts on', () => {
+    expect(sheetToggleTarget(two, {
+      editingFeatureId: 'bend1',
+      editingFeatureKind: 'sheet_bend',
+      editingFeaturePartId: 'body_ex1',
+      selectedPart: null,
+    })).toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
   })
 
-  it('is no target without a matching sheet or selection', () => {
-    expect(sheetToggleTarget(sheets, 'ef1', null)).toBeUndefined()
-    expect(sheetToggleTarget(sheets, null, 'body_plain')).toBeUndefined()
+  it('targets the open Convert own sheet over the selection', () => {
+    expect(sheetToggleTarget(two, {
+      editingFeatureId: 'sm2',
+      editingFeatureKind: 'sheet_metal_start',
+      editingFeaturePartId: 'body_other',
+      selectedPart: 'body_ex1',
+    })).toEqual({ ok: true, partId: 'body_other', start: 'sm2' })
+  })
+
+  it('keeps the selection fallback while a non-sheet feature editor is open', () => {
+    expect(sheetToggleTarget(two, {
+      editingFeatureId: 'ex1',
+      editingFeatureKind: 'extrude',
+      editingFeaturePartId: 'body_other',
+      selectedPart: 'body_ex1',
+    })).toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
+  })
+
+  it('targets the selected tracked sheet when there are several', () => {
+    expect(sheetToggleTarget(two, { editingFeatureId: null, selectedPart: 'body_other' }))
+      .toEqual({ ok: true, partId: 'body_other', start: 'sm2' })
+  })
+
+  it('refuses with the several-sheets reason when nothing picks one', () => {
+    expect(sheetToggleTarget(two, { editingFeatureId: null, selectedPart: null }))
+      .toEqual({ ok: false, reason: 'several-sheets', message: SEVERAL_SHEETS_TO_TOGGLE })
+    expect(sheetToggleTarget(two, { editingFeatureId: 'ef1', editingFeatureKind: 'sheet_edge_flange', editingFeaturePartId: null, selectedPart: null }))
+      .toEqual({ ok: false, reason: 'several-sheets', message: SEVERAL_SHEETS_TO_TOGGLE })
+  })
+
+  it('refuses with the no-sheet reason when the sheet is rolled back or ended', () => {
+    expect(sheetToggleTarget({}, { editingFeatureId: null, selectedPart: null }))
+      .toEqual({ ok: false, reason: 'no-sheet', message: NO_SHEET_TO_TOGGLE })
+    expect(sheetToggleTarget(ended, { editingFeatureId: 'sm1', selectedPart: 'body_old' }))
+      .toEqual({ ok: false, reason: 'no-sheet', message: NO_SHEET_TO_TOGGLE })
+  })
+
+  it('ignores ended sheets when the one tracked sheet is chosen', () => {
+    expect(sheetToggleTarget({ ...ended, ...one }, { editingFeatureId: null, selectedPart: 'body_old' }))
+      .toEqual({ ok: true, partId: 'body_ex1', start: 'sm1' })
   })
 })
 

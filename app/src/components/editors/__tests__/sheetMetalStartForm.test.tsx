@@ -47,7 +47,7 @@ describe('the Convert form', () => {
     expect(screen.getByRole('combobox', { name: 'View' })).toBeInTheDocument()
   })
 
-  it('shows the deduced thickness and radius the last solve reported', () => {
+  it('shows the deduced thickness and radius beside the empty boxes', () => {
     render(
       <FeatureEditor
         feature={FEATURE}
@@ -56,8 +56,33 @@ describe('the Convert form', () => {
         solved={{ thickness: 2, bend_radius: 3 }}
       />,
     )
-    expect(screen.getByLabelText(/^Thickness/)).toHaveAttribute('placeholder', 'deduced: 2.00')
-    expect(screen.getByLabelText(/^Bend radius/)).toHaveAttribute('placeholder', 'deduced: 3.00')
+    expect(screen.getByLabelText(/^Thickness/)).toHaveAttribute('placeholder', 'deduced')
+    expect(screen.getByLabelText(/^Bend radius/)).toHaveAttribute('placeholder', 'deduced')
+    expect(screen.getByText('= 2')).toBeInTheDocument()
+    expect(screen.getByText('= 3')).toBeInTheDocument()
+  })
+
+  it('clears a deduced field through the nested setter', () => {
+    const onMutation = vi.fn()
+    render(
+      <FeatureEditor
+        feature={{
+          ...FEATURE,
+          sheet_metal_start: { ...FEATURE.sheet_metal_start, thickness: 1.5 },
+        }}
+        onMutation={onMutation}
+        schema={SHEET_METAL_START_SCHEMA}
+        solved={{ thickness: 2 }}
+      />,
+    )
+    const input = screen.getByLabelText(/^Thickness/)
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.blur(input)
+    expect(onMutation).toHaveBeenCalledTimes(1)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_metal_start_field', featureId: 'sm1', field: 'thickness', value: null,
+    })
   })
 
   it('writes the view toggle through set_sheet_view, not the nested field writer', () => {

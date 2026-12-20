@@ -801,7 +801,6 @@ function applySheetStep(
         length_ref: 'outer',
         angle: 90,
         direction: 'up',
-        position: 'bend_outside',
       },
     }
     const result = tx(feature, () => solveSheetEdgeFlange(

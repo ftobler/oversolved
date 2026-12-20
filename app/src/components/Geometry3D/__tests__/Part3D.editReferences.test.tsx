@@ -61,7 +61,7 @@ const edges: EdgeData[] = [
 
 const flange: PartFeature = {
   id: 'ef1', kind: 'sheet_edge_flange',
-  sheet_edge_flange: { edges: [edgeOne, edgeTwo], length: 10, length_ref: 'outer', angle: 90, direction: 'up', position: 'bend_outside' },
+  sheet_edge_flange: { edges: [edgeOne, edgeTwo], length: 10, length_ref: 'outer', angle: 90, direction: 'up' },
 }
 const fillet: PartFeature = {
   id: 'fi1', kind: 'fillet',
@@ -127,7 +127,7 @@ describe('Part3D highlights the open feature\'s references', () => {
     usePartEditorStore.setState({
       features: [{
         id: 'ef1', kind: 'sheet_edge_flange',
-        sheet_edge_flange: { edges: [edgeOne, edgeGone], length: 10, length_ref: 'outer', angle: 90, direction: 'up', position: 'bend_outside' },
+        sheet_edge_flange: { edges: [edgeOne, edgeGone], length: 10, length_ref: 'outer', angle: 90, direction: 'up' },
       } as PartFeature],
       parts: {},
     })

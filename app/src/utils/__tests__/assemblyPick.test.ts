@@ -9,7 +9,10 @@ import { assemblyEntityKey } from '@/utils/anchorCandidates'
 import { buildAnchorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import { buildPickParts, offsetPickParts, pickEdgesForRegistration, pickVerticesForRegistration } from '@/utils/assemblyPick'
 import { getAssemblyPartGroups } from '@/utils/assemblyRender'
-import { IDENTITY_TRANSFORM, makeTransform, rotateVector } from '@/utils/transform3d'
+import {
+  composeTransforms, IDENTITY_TRANSFORM, makeTransform, quatFromAxisAngle, rotateVector, type Vec3,
+} from '@/utils/transform3d'
+import { poseAnchorTable } from '@/kernel/anchorPose'
 import type { EdgeCurve } from '@/kernel/partBundle'
 
 const PART = 'h1'
@@ -106,6 +109,25 @@ describe('buildPickBodies', () => {
       assemblyEntityKey(PART, 0, 'vertex', 0),
       assemblyEntityKey(PART, 0, 'vertex', 1),
     ])
+  })
+
+  it('bakes vertex slots at the solved pose so the offset buffer lands on the drawn orb', () => {
+    // Part-local anchors, a solved pose, and a settling offset on top of it:
+    // the pick geometry is baked once at the solved pose (pickGeometryPose)
+    // and offset onto the drawn pose with the rest of the ID buffer, where it
+    // must meet the orb the viewport poses straight at the drawn pose.
+    const local = { [PART]: { a_v0: { kind: 'point' as const, point: [1, 0, 0] as Vec3, axis: [0, 0, 1] as Vec3 } } }
+    const solved = makeTransform([0, 0, 4], quatFromAxisAngle([0, 0, 1], Math.PI / 2))
+    const drawn = composeTransforms(makeTransform([5, 0, 0], quatFromAxisAngle([1, 0, 0], Math.PI / 3)), solved)
+    const mesh = makeMesh({ entityAnchors: { faces: [[], []], edges: [[]], vertices: [['a_v0']] } })
+    const baked = buildPickParts({ [PART]: [mesh] }, poseAnchorTable(local, { [PART]: solved }))
+    const slot = (part: typeof baked[number]) => part.vertices!.vertices[0]
+    const bakedSlot = slot(baked[0])
+    const solvedAnchor = poseAnchorTable(local, { [PART]: solved })[PART].a_v0.point
+    for (let i = 0; i < 3; i++) expect(bakedSlot[i]).toBeCloseTo(solvedAnchor[i], 6)
+    const offset = offsetPickParts(baked, { [PART]: solved }, { [PART]: drawn })
+    const drawnOrb = poseAnchorTable(local, { [PART]: drawn })[PART].a_v0.point
+    for (let i = 0; i < 3; i++) expect(slot(offset[0])[i]).toBeCloseTo(drawnOrb[i], 6)
   })
 
   it('skips a vertex with no anchor, keeping the surviving vertices on their own slots', () => {
