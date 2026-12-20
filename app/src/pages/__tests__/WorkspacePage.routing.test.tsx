@@ -233,6 +233,7 @@ describe('WorkspacePage kind routing', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
       expect(container.querySelector('.document-viewer')).toBeEmptyDOMElement()
       expect(screen.queryByText('PART EDITOR')).not.toBeInTheDocument()
       expect(screen.queryByText('ASSEMBLY EDITOR')).not.toBeInTheDocument()
@@ -277,6 +278,7 @@ describe('WorkspacePage kind routing', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument()
       expect(container.querySelector('.document-viewer')).toBeEmptyDOMElement()
       expect(screen.queryByText(/boom/)).not.toBeInTheDocument()
     })
