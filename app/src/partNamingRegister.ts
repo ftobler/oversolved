@@ -182,6 +182,18 @@ export const PART_NAMING_KEEP: readonly PartNamingKeep[] = [
     reason: 'mutation and worker field: the drive/MCP mutation catalog names a stored part with bodyId, and the kernel host reports it',
   },
   {
+    name: 'leaf_body',
+    kinds: ['property'],
+    files: ['types/cad.ts'],
+    reason: 'wire result field: the solved assembly body carries its leaf part\'s own body index beside leaf_path for kernel measure resolution',
+  },
+  {
+    name: 'leafBody',
+    kinds: ['property'],
+    files: ['kernel/partBundle.ts', 'kernel/solveAssembly.ts', 'utils/assemblyLeafPicks.ts'],
+    reason: 'composite body wire/payload field: the body index in the leaf part build, matching PartResult.leaf_body; the measure leaf resolver carries it into the worker pick partIndex',
+  },
+  {
     name: 'body_name',
     kinds: ['property'],
     files: ['wasm-kernel/sheetCodec.ts', 'kernel/sheet/flatDxf.ts'],

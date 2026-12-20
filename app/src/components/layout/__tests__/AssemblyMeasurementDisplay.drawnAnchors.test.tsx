@@ -59,4 +59,11 @@ describe('AssemblyMeasurementDisplay anchor picks', () => {
     const { container } = render(<AssemblyMeasurementDisplay />)
     expect(readout(container)).toBe('distance 15.000 mm')
   })
+
+  it('follows a live triangulation drag the same way', () => {
+    const current = { ...SOLVED, tz: 8 }
+    useAssemblyStore.setState({ manipulation: { handle: 'p1', seed: SOLVED, current } })
+    const { container } = render(<AssemblyMeasurementDisplay />)
+    expect(readout(container)).toBe('distance 15.000 mm')
+  })
 })

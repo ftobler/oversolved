@@ -7,6 +7,10 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { loadOcc } from '@/kernel/occ/loadOcc'
+import { DisposeScope } from '@/kernel/occ/disposeScope'
+import { stepBytesToShape } from '@/kernel/occ/stepIo'
+import { volumeOf } from '@/kernel/occ/booleans'
+import { shapeBbox } from '@/kernel/occ/faceBounds'
 import { setSolveLocalsForTest } from '@/kernel/solveLocally'
 import { setSketchSolver, resetSketchSolver } from '@/kernel/features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
@@ -20,7 +24,7 @@ import { createHeadlessAssembly, emptyDriveAssemblyDoc, setMateSolver, type Asse
 import { AssemblyJournal } from '../journal'
 import { replayAssemblyJournal } from '../replay'
 import { AssemblySession } from '@/session/assemblySession'
-import { runAssemblyHeadless } from '../headlessOps'
+import { measureAssemblyBetweenHeadless, measureAssemblyHeadless, exportAssemblyHeadless, runAssemblyHeadless } from '../headlessOps'
 import { instancePoses } from '../assemblyOutcome'
 import { ASSEMBLY_MUTATION_EXAMPLES } from '../assemblyExamples'
 import { checkAssemblyDocParity, partParityOps } from '@/wasm-kernel/partParity'
@@ -875,4 +879,97 @@ describeReal('headless assembly with the real mate solver', () => {
     // A spherical mate pins the centre only; the ball keeps its three spins.
     expect(result.solve.verdict).toBe('underconstrained')
   }, 180_000)
+
+  it('measures, exports and measures between a nested plate and pin at their composed poses', async () => {
+    const plate = plateDoc()
+    const pin = pinDoc()
+    const child = emptyDriveAssemblyDoc()
+    child.features = [
+      ...(child.features ?? []),
+      {
+        id: 'inst_plate', kind: 'part_instance',
+        instance: { handle: 'plate', doc_id: 'plate', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } },
+      },
+      {
+        id: 'inst_pin', kind: 'part_instance',
+        instance: { handle: 'pin', doc_id: 'pin', doc_rev: 0, transform: { tx: 30, ty: 30, tz: 10, qx: 0, qy: 0, qz: 0, qw: 1 } },
+      },
+    ]
+    const top = emptyDriveAssemblyDoc()
+    top.features = [
+      ...(top.features ?? []),
+      {
+        id: 'inst_sub', kind: 'part_instance',
+        instance: { handle: 'sub', doc_id: 'sub', doc_rev: 0, transform: { tx: 200, ty: 100, tz: 50, qx: 0, qy: 0, qz: 0, qw: 1 } },
+      },
+    ]
+    const binding = new Map<string, PartDoc | AssemblyDoc>([['sub', child], ['plate', plate], ['pin', pin]])
+    const plateVolume = 100 * 60 * 10
+    const pinVolume = Math.PI * 25 * 20
+
+    const measured = await measureAssemblyHeadless(top, binding)
+    expect(measured, JSON.stringify(measured?.state)).not.toBeNull()
+    expect(measured!.ok).toBe(true)
+    expect(measured!.measures.bodies).toBe(2)
+    const byId = new Map(measured!.measures.perBody.map(row => [row.id, row]))
+    const nestedPlate = byId.get('sub/plate/body_ex1')!
+    const nestedPin = byId.get('sub/pin/body_ex1')!
+    expect(nestedPlate.volume).toBeCloseTo(plateVolume, 3)
+    expect(nestedPin.volume).toBeCloseTo(pinVolume, 3)
+    expect(nestedPlate.centroid![0]).toBeCloseTo(250, 3)
+    expect(nestedPlate.centroid![1]).toBeCloseTo(130, 3)
+    expect(nestedPlate.centroid![2]).toBeCloseTo(55, 3)
+    expect(nestedPin.centroid![0]).toBeCloseTo(230, 3)
+    expect(nestedPin.centroid![1]).toBeCloseTo(130, 3)
+    expect(nestedPin.centroid![2]).toBeCloseTo(70, 3)
+
+    const exported = await exportAssemblyHeadless(top, binding, { format: 'step', bodyId: null })
+    expect(exported?.ok, JSON.stringify(exported?.summary)).toBe(true)
+    expect(exported!.bytes).not.toBeNull()
+    const scope = new DisposeScope()
+    try {
+      const shape = scope.track(stepBytesToShape(oc!, scope, exported!.bytes!))
+      expect(volumeOf(oc!, scope, shape)).toBeCloseTo(plateVolume + pinVolume, 1)
+      const box = shapeBbox(oc!, scope, shape)
+      expect(box[0]).toBeCloseTo(200, 1)
+      expect(box[1]).toBeCloseTo(100, 1)
+      expect(box[2]).toBeCloseTo(50, 1)
+      expect(box[3]).toBeCloseTo(300, 1)
+      expect(box[4]).toBeCloseTo(160, 1)
+      expect(box[5]).toBeCloseTo(80, 1)
+    } finally {
+      scope.dispose()
+    }
+
+    // The nested plate face's area matches the same face on a top-level plate.
+    const session = createHeadlessAssembly({ doc: top, parts: binding })
+    const response = await session.solve()
+    session.dispose()
+    const partIndex = response.bodies.sub.findIndex(mesh => mesh.leafPath === 'plate')
+    expect(partIndex).toBeGreaterThanOrEqual(0)
+    const plateMesh = response.bodies.sub[partIndex]
+    const faceIndex = plateMesh.faces?.findIndex(face => (face.surface_type ?? 'flatface') === 'flatface' && face.area === Math.max(...(plateMesh.faces ?? []).map(f => f.area ?? 0))) ?? -1
+    expect(faceIndex).toBeGreaterThanOrEqual(0)
+
+    const topLevel = emptyDriveAssemblyDoc()
+    topLevel.features = [
+      ...(topLevel.features ?? []),
+      {
+        id: 'inst_plate', kind: 'part_instance',
+        instance: { handle: 'plate', doc_id: 'plate', doc_rev: 0, transform: { tx: 0, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 } },
+      },
+    ]
+    const topArea = await measureAssemblyBetweenHeadless(
+      topLevel,
+      new Map([['plate', plate]]),
+      [`plate|0|face|${faceIndex}`],
+    )
+    const nestedArea = await measureAssemblyBetweenHeadless(top, binding, [
+      `sub|${partIndex}|face|${faceIndex}`,
+    ])
+    expect(topArea).toMatchObject({ kind: 'area' })
+    expect(nestedArea).toMatchObject({ kind: 'area' })
+    expect(nestedArea!.value).toBeCloseTo(topArea!.value, 4)
+    expect(nestedArea!.value).toBeCloseTo(6000, 3)
+  }, 300_000)
 })

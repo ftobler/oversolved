@@ -334,7 +334,7 @@ An assembly repro is its own payload kind:
   "doc": { /* the baseline document */ },
   "seed": 1875250360,
   "idCursor": 0,
-  "parts": { /* the part binding the run solved with, when one was passed */ },
+  "parts": { /* the flat part and sub-assembly binding the run solved with, when one was passed */ },
   "journal": [
     { "mutation": { /* wire mutation */ }, "id_cursor": 0, "id_cursor_after": 2,
       "seed": 1875250360, "docHashBefore": "...", "docHashAfter": "..." }
@@ -1694,9 +1694,11 @@ renderer, so a render tool would mean a new rasterizer rather than a reuse.
 ### Assemblies
 
 An assembly is driven through the same tools. Bind each `part_instance.doc_id`
-with the `parts` argument (`{ "<doc_id>": "<part docHash>" }`, or
-`{ doc: <part document> }` to send it inline), then `run` with
-`kind: "assembly"`:
+with the `parts` argument (`{ "<doc_id>": "<part or assembly docHash>" }`, or
+`{ doc: <part or assembly document> }` to send it inline), then `run` with
+`kind: "assembly"`. One flat `doc_id` namespace is shared by every level of a
+sub-assembly tree; a `doc_id` bound to two different documents is refused by
+name, and a circular binding is refused with its `doc_id` path:
 
 ```jsonc
 { "kind": "assembly",
@@ -1873,8 +1875,15 @@ authors `flip: true` by hand is equally valid.
   `overconstrained` is reserved for a mate set with no pose that satisfies every
   mate and limit (for example a slide bounded at 20 next to a plane separation
   of 30).
+- A sub-assembly is a bound assembly document. Its instances enter rigidly at
+  their child solve's poses; a mate ref names either a composite anchor
+  (`<childHandle>/<anchorId>` or its frame anchor) or passes
+  `leaf: "<childHandle>[/<grandchild>...]"` with a query or selector, whose
+  anchor id is prefixed with the leaf path. An `instances[]` row for a
+  sub-assembly carries `kind: "assembly"` and its `leaves` at composed poses.
 - Solved poses are never written back: each `instances[]` row carries
-  `{ handle, part, fixed, position, rotation, quaternion }`, and the document
+  `{ handle, part, fixed, position, rotation, quaternion }` (plus `kind` and
+  `leaves` for a sub-assembly), and the document
   keeps its authored seeds. A bake-flagged operation still bakes the last
   solve's transforms, as the editor does. `set_part_fixed` is one of them: its
   default bakes the pose on screen into the seed and reports
@@ -1907,7 +1916,7 @@ authors `flip: true` by hand is equally valid.
   extension and refuses `.zip` (any case).
 - `select` stays part-only: it refuses an assembly handle and points at the
   part's docHash.
-- Non-goals: sub-assemblies, world-space or cross-instance selection, mate
+- Non-goals: world-space or cross-instance selection, mate
   expressions, STEP product structure, interference checks and the browser
   drive bridge for the assembly editor. See `feature/backlog.md`.
 

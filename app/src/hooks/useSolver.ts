@@ -217,6 +217,7 @@ export function useSolver(
       helix?: Record<string, number>
       curve?: import('@/types/cad').EdgeDataSpline
       thread?: import('@/types/cad').ThreadDisplayData
+      edge_starts?: [number, number, number][]
       solve_ms?: number
       projection_errors?: string[]
       projection_unpositioned?: string[]
@@ -403,6 +404,8 @@ export function useSolver(
           ...(feature.helix !== undefined && { helix: feature.helix }),
           // A hole's cosmetic thread (the tapped bores the viewport shades).
           ...(feature.thread !== undefined && { thread: feature.thread }),
+          // An edge flange's picked-edge start markers for the open editor.
+          ...(feature.edge_starts !== undefined && { edge_starts: feature.edge_starts }),
           ...(feature.plane_transform && { plane_transform: feature.plane_transform }),
         }
       }

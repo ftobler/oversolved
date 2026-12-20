@@ -4,15 +4,15 @@
  *
  * The pick path indexes the FOLDED body's tessellation order, so
  * `triangle_to_face` is translated here: each flat face's construction UUID
- * (`faceSource`) is looked up in the folded mesh's `face_uuids`, and an outline
- * edge's UUID in the folded `edge_uuids`. A source the folded body no longer has
- * (possible only for an ended-frozen sheet) maps to -1, which draws but cannot
- * be picked.
+ * (`faceSource`) is looked up in the folded mesh's `face_uuids`, and each flat
+ * solid edge's folded UUID (`edgeSource`) in the folded `edge_uuids`. A source
+ * the folded body no longer has (possible only for an ended-frozen sheet) maps
+ * to -1, which draws but cannot be picked.
  */
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule } from '../occ/occTypes'
-import { assembleMesh, readShapeFaces, renderFaceRows } from '../occ/tessellation'
+import { assembleMesh, readShapeFaces, renderEdgeRows, renderFaceRows } from '../occ/tessellation'
 import type { EdgeData } from '../../types/cad'
 import type { FlatSolid } from './flatSolid'
 import type { RecognizedSheetState } from './sheetState'
@@ -47,12 +47,17 @@ export interface FlatMeshPayload {
   indices: Uint32Array
   // Per triangle: the folded body's tessellation face index, or -1.
   triangle_to_face: Int32Array
-  // The flat silhouette edges (outer and hole outlines), for drawing and picking.
+  // Every edge of the flat solid: both cap outlines and the thickness corners,
+  // for drawing and picking.
   edges: EdgeData[]
   // Per flat edge: the folded body's edge index, or -1.
   edge_to_index: Int32Array
   bendLines: FlatMeshEdgeLine[]
   formMarkers: FlatMeshFormMarker[]
+  // The flat body's thickness and A-plane normal: the annotations draw one
+  // copy on each skin, one thickness apart along -normal.
+  thickness: number
+  normal: Vec3
 }
 
 /** The folded render result fields the flat mesh reads, kept structural so this
@@ -95,33 +100,6 @@ function arcAngles(curve: Extract<FlatCurve, { kind: 'arc' }>): [number, number]
   const a0 = Math.min(curve.start_angle, curve.end_angle)
   const a1 = Math.max(curve.start_angle, curve.end_angle)
   return [a0, a1]
-}
-
-/** The silhouette edge of one flat curve, in body space. */
-function flatEdgeData(curve: FlatCurve, mapper: Mapper): EdgeData {
-  if (curve.kind === 'line') {
-    return {
-      kind: 'line',
-      start: mapper.toWorld(curve.a[0], curve.a[1]),
-      end: mapper.toWorld(curve.b[0], curve.b[1]),
-    }
-  }
-  if (curve.kind === 'arc') {
-    const [a0, a1] = arcAngles(curve)
-    return {
-      kind: 'arc',
-      center: mapper.toWorld(curve.centre[0], curve.centre[1]),
-      radius: curve.radius,
-      axis: mapper.normal,
-      x_axis: mapper.xAxis,
-      angle_start: a0,
-      angle_end: a1,
-    }
-  }
-  return {
-    kind: 'spline',
-    points: curve.poles.map((pole) => mapper.toWorld(pole[0], pole[1])),
-  }
 }
 
 /** Sample a flat loop into a closed body-space polyline for the form marker. */
@@ -219,14 +197,14 @@ export function buildFlatMesh(
   })
 
   const mapper = mapperOf(sheet)
-  const edges: EdgeData[] = []
-  const edgeToIndex: number[] = []
-  const outline: FlatCurve[] = [...sheet.flat.outer, ...sheet.flat.holes.flat()]
-  for (const curve of outline) {
-    edges.push(flatEdgeData(curve, mapper))
-    const source = curve.source_edge
-    edgeToIndex.push(source === null ? -1 : foldedEdgeIndex.get(source) ?? -1)
-  }
+  // The flat solid's own edges carry both cap outlines and the thickness
+  // corners; the folded source rides the face-pair identity flatSolid stored.
+  const edgeRows = renderEdgeRows(oc, scope, solid.shape)
+  const edges: EdgeData[] = edgeRows.map((row) => row.ed)
+  const edgeToIndex = edgeRows.map((row) => {
+    const source = solid.edgeSource[row.canon] ?? ''
+    return source === '' ? -1 : foldedEdgeIndex.get(source) ?? -1
+  })
 
   const bendLines: FlatMeshEdgeLine[] = sheet.flat.bend_lines.map((line) => {
     const bend = sheet.model.bends[line.bend]
@@ -261,5 +239,7 @@ export function buildFlatMesh(
     edge_to_index: Int32Array.from(edgeToIndex),
     bendLines,
     formMarkers,
+    thickness: sheet.model.thickness,
+    normal: mapper.normal,
   }
 }

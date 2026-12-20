@@ -6,8 +6,7 @@
 //
 // The patch is additive by construction. A feature may only introduce entries
 // keyed by ids it minted; a patch entry that already exists in the seed belongs
-// to another feature and is refused instead of silently replacing it, so a
-// second flange can never rewrite the first one's K.
+// to another feature and is refused instead of silently replacing it.
 
 import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
@@ -18,18 +17,17 @@ import { booleanWithDiffMany } from '../occ/booleans'
 import { readPartNames } from '../occ/partNames'
 import { transferBooleanNames } from '../features/booleanLineage'
 import { resplitPart } from '../features/partSplit'
-import type { BendKSeed, RipSeed, SheetSeed } from './sheetTypes'
+import type { RipSeed, SheetSeed } from './sheetTypes'
 import type { SheetState } from './sheetState'
 
 /** A tracked sheet always has its recognized model: only an ended-final body
  *  carries a null one until the flat is requested. */
 export type TrackedSheet = SheetState & { model: NonNullable<SheetState['model']> }
 
-/** The seed entries a sheet feature adds: per-bend K overrides keyed by the
- *  bend id it minted, and rip entries (reserved for the features that cut
- *  corners). Both are appended, never used to edit an existing entry. */
+/** The seed entries a sheet feature adds: rip entries (reserved for the
+ *  features that cut corners). They are appended, never used to edit an
+ *  existing entry. */
 export interface SeedPatch {
-  bend_k?: BendKSeed[]
   rips?: RipSeed[]
 }
 
@@ -65,13 +63,13 @@ function optionalNumber(value: unknown, field: string): number | null {
 
 export interface SheetFeatureSpec {
   radius?: unknown
-  k?: unknown
 }
 
-/** The parameters a sheet feature builds with: the authored override first,
- *  then the start's seed, then the recognizer's deduced model. Thickness is
- *  always the recognized one; a disagreement is the recognizer's refusal to
- *  report, never a second measurement here. */
+/** The parameters a sheet feature builds with: the authored radius override
+ *  first, then the start's seed, then the recognizer's deduced model. Thickness
+ *  is always the recognized one; a disagreement is the recognizer's refusal to
+ *  report, never a second measurement here. The K-factor is the seed's one K,
+ *  owned by Convert; no later sheet feature carries its own. */
 export function sheetParams(sheet: TrackedSheet, spec: SheetFeatureSpec): {
   t: number
   radius: number
@@ -83,7 +81,7 @@ export function sheetParams(sheet: TrackedSheet, spec: SheetFeatureSpec): {
   if (!(radius > 0)) {
     throw new Error('set a default bend radius on Convert or enter a radius')
   }
-  const k = optionalNumber(spec.k, 'K-factor') ?? sheet.seed.k
+  const k = sheet.seed.k
   if (k < 0 || k > 1) throw new Error('K-factor must be between 0 and 1')
   return { t: sheet.model.thickness, radius, k }
 }
@@ -96,17 +94,8 @@ function ripKey(rip: RipSeed): string {
  *  already present is another feature's entry, so it throws rather than
  *  overwriting: the only legal patch is an addition. */
 export function applySeedPatch(seed: SheetSeed, patch: SeedPatch, featureLabel: string): SheetSeed {
-  const bendK = [...seed.bend_k]
   const rips = [...seed.rips]
-  const seenBends = new Set(bendK.map((entry) => entry.bend_id))
   const seenRips = new Set(rips.map(ripKey))
-  for (const entry of patch.bend_k ?? []) {
-    if (seenBends.has(entry.bend_id)) {
-      throw new Error(`${featureLabel}: the seed patch names a bend another feature already owns`)
-    }
-    seenBends.add(entry.bend_id)
-    bendK.push({ ...entry })
-  }
   for (const entry of patch.rips ?? []) {
     const key = ripKey(entry)
     if (seenRips.has(key)) {
@@ -115,7 +104,7 @@ export function applySeedPatch(seed: SheetSeed, patch: SeedPatch, featureLabel: 
     seenRips.add(key)
     rips.push({ ...entry, wall_faces: [...entry.wall_faces] })
   }
-  return { ...seed, bend_k: bendK, rips }
+  return { ...seed, rips }
 }
 
 /** Fuse every delta piece into the body with the existing boolean pipeline

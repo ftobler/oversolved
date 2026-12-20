@@ -170,7 +170,7 @@ describe('assembly tree Shift+click range', () => {
     expect(selectedRows(container)).toEqual(['Two', 'Three', 'Four', 'Five'])
     // The primary follows the clicked row: the gizmo and the single-target
     // verbs name it, not the anchor.
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p5' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p5', from: 'tree' })
   })
 
   it('re-spans from the same anchor and replaces the previous span', () => {
@@ -214,7 +214,7 @@ describe('assembly tree Shift+click range', () => {
     fireEvent.click(rowByName(container, 'Three'), { shiftKey: true })
 
     expect(rows('part')).toEqual(new Set(['p3']))
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p3' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p3', from: 'tree' })
     expect(selectedRows(container)).toEqual(['Three'])
   })
 

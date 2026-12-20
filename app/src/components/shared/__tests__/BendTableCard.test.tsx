@@ -17,7 +17,7 @@ function sheet(): SheetResult {
     status: 'tracked',
     seed: {
       fixed_face: null, k: 0.44, thickness: 2, default_radius: null,
-      rips: [], bend_k: [], previous: { panels: [], bends: [] },
+      rips: [], previous: { panels: [], bends: [] },
     },
     model: {
       thickness: 2,
@@ -74,16 +74,23 @@ describe('BendTableCard', () => {
     expect(within(card).getByText('Bend 1').closest('tr')).not.toBeNull()
   })
 
-  it('renders one row per bend with angle, radius, up/down, K, BA, BD and OSSB', () => {
+  it('renders one row per bend with angle, radius, up/down, BA, BD and OSSB', () => {
     render(<BendTableCard sheet={sheet()} />)
     const row = screen.getByText('Bend 1').closest('tr')!
     expect(row).toHaveTextContent('90.0°')
     expect(row).toHaveTextContent('2.00')
     expect(row).toHaveTextContent('Up')
-    expect(row).toHaveTextContent('0.44')
     expect(row).toHaveTextContent('3.02')
     expect(row).toHaveTextContent('4.98')
     expect(row).toHaveTextContent('4.00')
+  })
+
+  it('shows K only in the summary, never as a per-row column', () => {
+    render(<BendTableCard sheet={sheet()} />)
+    const headers = screen.getAllByRole('columnheader').map(cell => cell.textContent)
+    expect(headers).not.toContain('K')
+    const row = screen.getByText('Bend 1').closest('tr')!
+    expect(row).not.toHaveTextContent('0.44')
   })
 
   it('renders forms as rows', () => {
@@ -136,10 +143,10 @@ describe('BendTableCard', () => {
     expect(text).toBe(bendTableTsv(sheet()))
     expect(text.split('\n')).toHaveLength(3)
     expect(text.split('\n')[0]).toBe(
-      'Type\tAngle\tInner radius (mm)\tDirection\tK\tBA (mm)\tBD (mm)\tOSSB (mm)',
+      'Type\tAngle\tInner radius (mm)\tDirection\tBA (mm)\tBD (mm)\tOSSB (mm)',
     )
-    expect(text.split('\n')[1]).toBe('Bend 1\t90.0°\t2.00\tUp\t0.44\t3.02\t4.98\t4.00')
-    expect(text.split('\n')[2]).toBe('Form 1\t-\t-\tClosed\t-\t-\t-\t-')
+    expect(text.split('\n')[1]).toBe('Bend 1\t90.0°\t2.00\tUp\t3.02\t4.98\t4.00')
+    expect(text.split('\n')[2]).toBe('Form 1\t-\t-\tClosed\t-\t-\t-')
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 

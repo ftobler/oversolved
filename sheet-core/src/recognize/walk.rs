@@ -284,6 +284,13 @@ pub fn walk(rec: &Recognition<'_>, c: &mut Classified) -> SheetResult<Tree> {
                     if panel_a_side[fp].is_none() {
                         panel_a_side[fp] = Some(side);
                         c.panels[fp].a_side = side;
+                        // a_side was only known for the fixed panel in
+                        // group_panels; re-seat this panel's origin on its own
+                        // A skin now that the walk has found which side it is.
+                        let a_face = c.panels[fp].sides[side][0];
+                        if let Some((origin, _)) = plane_of(&facts.faces[a_face as usize]) {
+                            c.panels[fp].origin = origin;
+                        }
                     }
                     if !rec
                         .tol
@@ -464,17 +471,8 @@ fn assign_ids(facts: &SheetFacts, c: &mut Classified, tree: &mut Tree) {
         let id = matched(&inner, &facts.seed.previous.bends)
             .or_else(|| matched(&faces, &facts.seed.previous.bends))
             .or_else(|| inner.iter().find_map(|f| uuid_of(*f)));
-        c.bends[i].k = id
-            .as_deref()
-            .and_then(|id| {
-                facts
-                    .seed
-                    .bend_k
-                    .iter()
-                    .find(|bk| bk.bend_id == id)
-                    .map(|bk| bk.k)
-            })
-            .unwrap_or(facts.seed.k);
+        // Every bend unfolds with the seed's one K-factor; Convert owns it.
+        c.bends[i].k = facts.seed.k;
         tree.bend_ids[i] = id;
     }
 }

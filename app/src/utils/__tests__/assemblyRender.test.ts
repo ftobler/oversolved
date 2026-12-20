@@ -183,6 +183,18 @@ describe('getAssemblyPartGroups', () => {
     expect(groups.map(g => g.selected)).toEqual([false, true])
   })
 
+  it('suppresses the whole-body tint for a viewport-origin subject only', () => {
+    const parts = partDict('p1')
+    const viewport = getAssemblyPartGroups(parts, [instance('p1')], null, new Set(['p1']), {}, {
+      subjectFrom: 'viewport',
+    })
+    expect(viewport[0].selected).toBe(false)
+    const tree = getAssemblyPartGroups(parts, [instance('p1')], null, new Set(['p1']), {}, {
+      subjectFrom: 'tree',
+    })
+    expect(tree[0].selected).toBe(true)
+  })
+
   it('swaps only the sheet body and places the flat at the solved instance pose', () => {
     const parts: Record<string, PartResult> = {
       'p1:body_0': part('p1', 0),

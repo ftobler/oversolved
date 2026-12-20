@@ -225,7 +225,7 @@ describe('useAssemblyUndoRedo', () => {
       useAssemblyStore.setState({
         entitySelection: new Set([assemblyEntityKey('b', 0, 'face', 0)]),
         hoveredEntity: assemblyEntityKey('b', 0, 'face', 0),
-        subject: { kind: 'part', handle: 'b' },
+        subject: { kind: 'part', handle: 'b', from: 'tree' },
       })
     })
 

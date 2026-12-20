@@ -95,7 +95,7 @@ const BASE_DOC: &str = r#"{
     {"id": "sp1", "kind": "split", "split": {"bodies": ["body_ex1"], "plane": "@builtin_plane_top", "keep": "above"}},
     {"id": "var1", "kind": "variable", "label": "width", "variable": {"expression": 40, "unit": "mm"}},
     {"id": "hx1", "kind": "helix", "helix": {"radius_mode": "derived", "mode": "pitch_turns", "pitch": 2, "turns": 4, "height": 8, "hand": "right", "direction": "normal"}},
-    {"id": "sms1", "kind": "sheet_metal_start", "sheet_metal_start": {"fixed_face": "?f1", "thickness": 1, "k_factor": 0.44}},
+    {"id": "sms1", "kind": "sheet_metal_start", "sheet_metal_start": {"fixed_face": "?f1", "thickness": 1, "k_factor": 0.5}},
     {"id": "sef1", "kind": "sheet_edge_flange", "sheet_edge_flange": {"edges": ["?e1"], "length": 10, "angle": 90, "direction": "up"}},
     {"id": "sme1", "kind": "sheet_metal_end", "sheet_metal_end": {"start": "sms1"}},
     {"id": "st1", "kind": "import_step", "file_id": "f1"}

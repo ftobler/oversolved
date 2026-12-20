@@ -182,7 +182,7 @@ describe('assembly pointer adapter (body drag)', () => {
     const { host, requestSolve, adapter } = mountHost(docWith(instance('p1', { fixed: true })))
 
     expect(adapter.onBodyPointerDown('p1', [0, 0, 0], VIEW_NORMAL)).toBe(false)
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p1' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'p1', from: 'viewport' })
     expect(adapter.isActive()).toBe(false)
 
     // The move/up a viewport would still emit land nowhere.

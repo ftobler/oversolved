@@ -200,6 +200,7 @@ export async function handleSolveAssembly(
       req.mates || [],
       relay,
       solver,
+      req.workingSet,
     )
 
     return {

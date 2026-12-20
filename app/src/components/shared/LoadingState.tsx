@@ -5,10 +5,12 @@ interface LoadingStateProps {
   label?: string
 }
 
-// The in-column wait indicator: a spinner and the verb being waited on. Every
-// surface that would otherwise paint an empty or finished state over a pending
-// fetch renders this instead, so wait is always visible and never reads as
-// "nothing here" or "done".
+// The in-column wait indicator: a spinner and the verb being waited on. A
+// column or dialog whose pending fetch would otherwise paint an empty or
+// finished state renders this instead, so a long wait is visible and never
+// reads as "nothing here" or "done". Opening an editor or resolving a route's
+// document kind is the exception: that wait is the bare dark page, no spinner
+// or text, because the flash is shorter than the thing it would announce.
 export function LoadingState({ label = 'Loading...' }: LoadingStateProps) {
   return (
     <div className="loading-state" role="status" aria-live="polite">

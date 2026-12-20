@@ -1229,7 +1229,7 @@ request for the in-place view, so the stored value never affects a build.
   sheet_metal_start:
     fixed_face: ?...:flatface   # the face that stays fixed; it names the body
     thickness: 2             # optional; deduced from the solid when absent
-    k_factor: 0.44           # 0..1 of the thickness
+    k_factor: 0.5            # 0..1 of the thickness; the one K for every bend
     default_radius: 3        # optional; deduced when absent
     rips:                    # stored now, refused until the rips phase
       targets: []
@@ -1291,8 +1291,9 @@ panel keeps its outline and the bend grows beyond the picked edge.
     angle: 90                  # deflection, degrees
     direction: up              # relative to A
     radius: 2                  # optional; Convert's default when absent
-    k: 0.44                    # optional per-bend K override
 ```
+
+Every bend uses Convert's K-factor; an edge flange has no K of its own.
 
 ## Constraints
 
