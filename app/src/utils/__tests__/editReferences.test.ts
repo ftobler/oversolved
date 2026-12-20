@@ -6,13 +6,13 @@
 
 import { describe, it, expect } from 'vitest'
 import type { PartFeature } from '@/types/cad'
-import { editReferenceBodyIds, editReferencesFor } from '@/utils/editReferences'
+import { editReferencePartIds, editReferencesFor } from '@/components/editors/editReferences'
 
 const EDGE_A = '?1;@u|a@body_sm1:straightedge'
 const EDGE_B = '?1;@u|b@body_sm1:straightedge'
 const FACE = '?1;@u|f@body_ex1:flatface'
-const BODY_A = '@body_ex1'
-const BODY_B = '@body_ex2'
+const PART_A = '@body_ex1'
+const PART_B = '@body_ex2'
 
 const features: PartFeature[] = [
   { id: 'sk1', kind: 'sketch' },
@@ -25,7 +25,7 @@ const features: PartFeature[] = [
   { id: 'fil1', kind: 'fillet', fillet: { edges: [EDGE_A], radius: 2 } },
   {
     id: 'bo1', kind: 'boolean',
-    boolean: { operation: 'subtract', target: BODY_A, tools: [BODY_B], clearance: 0, keep_tools: false },
+    boolean: { operation: 'subtract', target: PART_A, tools: [PART_B], clearance: 0, keep_tools: false },
   },
 ]
 
@@ -48,7 +48,7 @@ describe('editReferencesFor', () => {
   })
 
   it('collects both the boolean target and its tool bodies', () => {
-    expect(editReferencesFor('bo1', features)).toEqual(new Set([BODY_A, BODY_B]))
+    expect(editReferencesFor('bo1', features)).toEqual(new Set([PART_A, PART_B]))
   })
 
   it('canonicalizes stored absolute sketch refs in a hole location list', () => {
@@ -95,27 +95,27 @@ describe('editReferencesFor', () => {
 
   it('collects a mirror\'s body, feature sources, target and plane', () => {
     const mirror = featureOf('mi1', 'mirror', {
-      subject: 'feature', body: BODY_A, source_features: ['@ex1'], target_body: '@ex2',
+      subject: 'feature', body: PART_A, source_features: ['@ex1'], target_body: '@ex2',
       plane: '@builtin_plane_front', keep_original: true, merge: true,
     })
     expect(editReferencesFor('mi1', [...features, mirror])).toEqual(
-      new Set([BODY_A, '@ex1', '@ex2', '@builtin_plane_front']),
+      new Set([PART_A, '@ex1', '@ex2', '@builtin_plane_front']),
     )
   })
 
   it('collects a transform\'s bodies, absolute axis and origin', () => {
     const transform = featureOf('tr1', 'transform', {
-      bodies: ['@ex1', BODY_B], operation: 'new', translation: [0, 0, 0], rotation_angle: 0, scale: 1,
+      bodies: ['@ex1', PART_B], operation: 'new', translation: [0, 0, 0], rotation_angle: 0, scale: 1,
       rotation_axis: '@sk1/l1', scale_center_from: '@builtin_origin',
     })
     expect(editReferencesFor('tr1', [...features, transform])).toEqual(
-      new Set(['@ex1', BODY_B, 'entity:sk1:l1', '@builtin_origin']),
+      new Set(['@ex1', PART_B, 'entity:sk1:l1', '@builtin_origin']),
     )
   })
 
   it('keeps a Delete Part field\'s feature-level body refs for body resolution', () => {
-    const del = featureOf('db1', 'delete_body', { bodies: ['@ex1', BODY_B] })
-    expect(editReferencesFor('db1', [...features, del])).toEqual(new Set(['@ex1', BODY_B]))
+    const del = featureOf('db1', 'delete_body', { bodies: ['@ex1', PART_B] })
+    expect(editReferencesFor('db1', [...features, del])).toEqual(new Set(['@ex1', PART_B]))
   })
 
   it('collects a sketch plane and a plane definition\'s active references', () => {
@@ -142,12 +142,12 @@ describe('editReferencesFor', () => {
     const fillet = editReferencesFor('fil1', features)
     const boolean = editReferencesFor('bo1', features)
     expect(fillet).toEqual(new Set([EDGE_A]))
-    expect(boolean).toEqual(new Set([BODY_A, BODY_B]))
+    expect(boolean).toEqual(new Set([PART_A, PART_B]))
     expect(boolean.has(EDGE_A)).toBe(false)
   })
 })
 
-describe('editReferenceBodyIds', () => {
+describe('editReferencePartIds', () => {
   const parts = {
     body_ex1: { created_by: 'ex1' },
     body_ex1_1: { created_by: 'ex1' },
@@ -155,17 +155,17 @@ describe('editReferenceBodyIds', () => {
   }
 
   it('resolves a feature ref to every body that feature made', () => {
-    expect(editReferenceBodyIds(new Set(['@ex1', '@body_ex2']), [parts])).toEqual(
+    expect(editReferencePartIds(new Set(['@ex1', '@body_ex2']), [parts])).toEqual(
       new Set(['body_ex1', 'body_ex1_1', 'body_ex2']),
     )
   })
 
   it('resolves source-feature refs and leaves face queries to the primitive highlighters', () => {
-    expect(editReferenceBodyIds(new Set(['@ex2', EDGE_A]), [parts])).toEqual(new Set(['body_ex2']))
+    expect(editReferencePartIds(new Set(['@ex2', EDGE_A]), [parts])).toEqual(new Set(['body_ex2']))
   })
 
   it('resolves against every body store passed', () => {
     const pickParts = { body_old: { created_by: 'old' } }
-    expect(editReferenceBodyIds(new Set(['@old']), [parts, pickParts])).toEqual(new Set(['body_old']))
+    expect(editReferencePartIds(new Set(['@old']), [parts, pickParts])).toEqual(new Set(['body_old']))
   })
 })

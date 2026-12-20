@@ -10,7 +10,7 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { markColor } from '@/components/Viewport/markColor'
-import { editReferencesFor } from '@/utils/editReferences'
+import { editReferencesFor } from '@/components/editors/editReferences'
 import type { PartFeature } from '@/types/cad'
 
 vi.mock('@react-three/fiber', () => ({

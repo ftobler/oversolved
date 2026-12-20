@@ -2,7 +2,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { PlaneLabel, PlaneSurface, type PlaneState } from '@/components/Viewport/PlaneVisual'
 import { usePlaneIdRegistration } from '@/picking'
 import { highlightState } from '@/components/Geometry3D/constants'
-import { useEditReferences } from '@/hooks/useEditReferences'
+import { useEditReferences } from '@/components/editors/useEditReferences'
 
 /**
  * Shared body for plane visuals (reference planes and user-defined planes):

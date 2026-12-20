@@ -161,11 +161,11 @@ describe('Part3D highlights the open feature\'s references', () => {
       id: 'db1', kind: 'delete_body',
       delete_body: { bodies: ['@ex1'] },
     }
-    const body = { id: 'body_ex1', created_by: 'ex1', modified_by: [] }
+    const part = { id: 'body_ex1', created_by: 'ex1', modified_by: [] }
     usePartEditorStore.setState({
       features: [delPart],
-      parts: { body_ex1: body },
-      pickParts: { body_ex1: body },
+      parts: { body_ex1: part },
+      pickParts: { body_ex1: part },
     })
     useEditorState.setState({ editingFeatureId: 'db1' })
     await renderPart()

@@ -9,8 +9,8 @@
 // plane editors keep their picks outside a schema field bag, so their stored
 // values are read here too.
 
-import { EDITOR_SCHEMAS, featureSchemaData } from '@/components/editors/featureEditorSchemas'
-import type { SchemaData, PickFieldDef } from '@/components/editors/widgets/fieldTypes'
+import { EDITOR_SCHEMAS, featureSchemaData } from './featureEditorSchemas'
+import type { SchemaData, PickFieldDef } from './widgets/fieldTypes'
 import type { PartFeature } from '@/types/cad'
 import { partIdsOfPick } from '@/utils/query/partIdOfPick'
 
@@ -37,31 +37,28 @@ function pickValuesFor(field: PickFieldDef, data: SchemaData): string[] {
   return list.filter((value): value is string => typeof value === 'string' && value !== '')
 }
 
-const PLANE_MODE_PICKS: Record<string, readonly string[]> = {
-  offset: ['plane'],
-  mid_plane: ['plane', 'plane2'],
-  plane_point: ['plane', 'point'],
-  three_point: ['p1', 'p2', 'p3'],
-  line_angle: ['line'],
-  edge_point: ['edge', 'point'],
-  on_face: ['face'],
-  on_face_edge_angle: ['face', 'edge'],
-  origin_rotation: ['origin'],
+function pickStrings(values: readonly unknown[]): string[] {
+  return values.filter((value): value is string => typeof value === 'string' && value !== '')
 }
 
 function topLevelPickValues(feature: PartFeature): string[] {
   if (feature.kind === 'sketch') {
-    const plane = (feature as { plane?: unknown }).plane
-    return typeof plane === 'string' && plane !== '' ? [plane] : []
+    return pickStrings([feature.plane])
   }
   if (feature.kind === 'plane') {
-    const definition = (feature as { definition?: Record<string, unknown> }).definition ?? {}
-    const mode = typeof definition.mode === 'string' ? definition.mode : 'offset'
-    const fields = PLANE_MODE_PICKS[mode]
-    if (fields === undefined) return []
-    return fields
-      .map((field) => definition[field])
-      .filter((value): value is string => typeof value === 'string' && value !== '')
+    const d = feature.definition ?? {}
+    switch (d.mode ?? 'offset') {
+      case 'offset': return pickStrings([d.plane])
+      case 'mid_plane': return pickStrings([d.plane, d.plane2])
+      case 'plane_point': return pickStrings([d.plane, d.point])
+      case 'three_point': return pickStrings([d.p1, d.p2, d.p3])
+      case 'line_angle': return pickStrings([d.line])
+      case 'edge_point': return pickStrings([d.edge, d.point])
+      case 'on_face': return pickStrings([d.face])
+      case 'on_face_edge_angle': return pickStrings([d.face, d.edge])
+      case 'origin_rotation': return pickStrings([d.origin])
+      default: return []
+    }
   }
   return []
 }
@@ -92,10 +89,10 @@ export function editReferencesFor(
   return new Set(values.map((value) => canonicalSketchRef(value, sketchIds)))
 }
 
-/** The body ids an edit-reference set names directly or through a feature ref
+/** The part ids an edit-reference set names directly or through a feature ref
  *  (`@ex1` in Delete Part or a pattern source). Face/edge queries stay with the
- *  primitive highlighters and are not widened to their whole body. */
-export function editReferenceBodyIds(
+ *  primitive highlighters and are not widened to their whole part. */
+export function editReferencePartIds(
   editReferences: ReadonlySet<string>,
   stores: ReadonlyArray<Record<string, { created_by: string }> | null | undefined>,
 ): ReadonlySet<string> {

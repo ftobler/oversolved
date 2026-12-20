@@ -52,8 +52,8 @@ import { HighlightIndex, orFlags, type ActiveHighlight } from '@/picking/selecti
 import { selectActiveFrom, hoverActiveFrom, EMPTY_CLAIM_MAP } from '@/picking/highlightActive'
 import { HintIndex, edgeCreatorsOf, faceCreatorsOf } from '@/picking/relationHint'
 import { usePartRelationHints } from '@/hooks/useRelationHint'
-import { useEditReferences } from '@/hooks/useEditReferences'
-import { editReferenceBodyIds } from '@/utils/editReferences'
+import { useEditReferences } from '@/components/editors/useEditReferences'
+import { editReferencePartIds } from '@/components/editors/editReferences'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { topoFallbackQuery } from '@/utils/query/selectionId'
 import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
@@ -166,8 +166,8 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   const editReferences = useEditReferences()
   const partsForEditRefs = usePartEditorStore(s => s.parts)
   const pickPartsForEditRefs = usePartEditorStore(s => s.pickParts)
-  const editReferenceBodies = useMemo(
-    () => editReferenceBodyIds(editReferences, [partsForEditRefs, pickPartsForEditRefs]),
+  const editReferenceParts = useMemo(
+    () => editReferencePartIds(editReferences, [partsForEditRefs, pickPartsForEditRefs]),
     [editReferences, partsForEditRefs, pickPartsForEditRefs],
   )
 
@@ -227,7 +227,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
   // Selection, as the user means it: a doomed body's chip mirror does not
   // count, so the surface and the wireframe answer from one decision.
   const isPartSelected = partMarkSelected({
-    partId, normalSelection, chipOwnedSelection, editReferences, editReferenceBodies, doomed,
+    partId, normalSelection, chipOwnedSelection, editReferences, editReferenceParts, doomed,
   })
 
   // The selection hue, as authored for the shaded face tint and as a mark

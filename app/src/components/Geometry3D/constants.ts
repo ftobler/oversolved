@@ -234,7 +234,7 @@ export function partMarkSelected({
   normalSelection,
   chipOwnedSelection,
   editReferences,
-  editReferenceBodies,
+  editReferenceParts,
   doomed = false,
 }: {
   partId: string
@@ -245,13 +245,13 @@ export function partMarkSelected({
   editReferences?: ReadonlySet<string>
   // The same references resolved through the body stores, so a feature-level
   // ref such as `@ex1` lights every body that feature made.
-  editReferenceBodies?: ReadonlySet<string>
+  editReferenceParts?: ReadonlySet<string>
   doomed?: boolean
 }): boolean {
   const id = '@' + partId
   if (normalSelection.has(id)) return !(doomed && chipOwnedSelection.has(id))
   if (doomed) return false
-  return editReferences?.has(id) === true || editReferenceBodies?.has(partId) === true
+  return editReferences?.has(id) === true || editReferenceParts?.has(partId) === true
 }
 
 // ─── body surface look ───

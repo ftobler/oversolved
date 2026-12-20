@@ -11,7 +11,7 @@ import { COLOR_HOVER, COLOR_HINT, COLOR_CONSTRAINT_HOVER, entityRenderLayer, hig
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
-import { useEditReferences } from '@/hooks/useEditReferences'
+import { useEditReferences } from '@/components/editors/useEditReferences'
 
 interface EntityItemProps {
   entity: Entity

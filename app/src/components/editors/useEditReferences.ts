@@ -6,7 +6,7 @@
 import { useMemo } from 'react'
 import { useEditorState } from '@/hooks/useEditorState'
 import { usePartEditorStore } from '@/stores/partEditorStore'
-import { editReferencesFor } from '@/utils/editReferences'
+import { editReferencesFor } from './editReferences'
 
 export function useEditReferences(): ReadonlySet<string> {
   const editingFeatureId = useEditorState(s => s.editingFeatureId)

@@ -6,7 +6,7 @@ import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { COLOR_INACTIVE, COLOR_HOVER, COLOR_ERROR, highlightState, sketchFillRenderLayer } from '@/components/Geometry3D/constants'
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { buildSurfaceShapes } from '@/components/Geometry3D/surfaceShapes'
-import { useEditReferences } from '@/hooks/useEditReferences'
+import { useEditReferences } from '@/components/editors/useEditReferences'
 
 // 'inactive' = another sketch is being edited (this one is dimmed, no events)
 // 'editing'  = this sketch is being edited (ID buffer owns entity/vertex events)

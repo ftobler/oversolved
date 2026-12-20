@@ -9,7 +9,7 @@ import {
 import { usePartSelectionColor } from '@/components/Geometry3D/partSelectionColor'
 import { useMarkColor } from '@/components/Viewport/markColor'
 import { useHintedFeatureIds } from '@/hooks/useRelationHint'
-import { useEditReferences } from '@/hooks/useEditReferences'
+import { useEditReferences } from '@/components/editors/useEditReferences'
 
 // A helix is a reference curve, not a body: it renders from the solve result's
 // sampled polyline and registers on the reference-edge ID layer under its own
