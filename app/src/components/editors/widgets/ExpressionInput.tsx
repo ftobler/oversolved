@@ -10,7 +10,9 @@ import { UnitBox } from './UnitLabel'
 
 interface ExpressionInputProps {
   value: string | number  // raw stored value (number or expression string)
-  onChange: (val: string | number) => void
+  // A cleared deduced field reports null; other callers only ever receive a
+  // number or an expression string.
+  onChange: (val: string | number | null) => void
   // Variable scope (named dimensions, params). Undefined means the host has no
   // document log to read: the refusal then keeps the plain "cannot evaluate"
   // sentence instead of claiming which names are above the feature.
@@ -32,6 +34,12 @@ interface ExpressionInputProps {
   // Greyed-out example shown while the box is empty, for a value that is
   // deduced when left unset.
   placeholder?: string
+  // The value an empty box deduces: shown in the eval slot, like a typed
+  // expression's result, so the same readout always names the value in use.
+  emptyValue?: number
+  // Whether this is a field that is deduced when empty, so clearing it writes
+  // the clear rather than reverting to the stored value.
+  deduced?: boolean
 }
 
 interface DraftState {
@@ -52,10 +60,14 @@ interface DraftState {
  *  moved, so the stash is stale). A valid draft survives an external change.
  *
  *  A refused value turns the box red only; the reason is the input's hover
- *  title and accessible description, so typing does not reflow the card. */
+ *  title and accessible description, so typing does not reflow the card.
+ *
+ *  A `deduced` field is unset when empty: blur clears the stored key via
+ *  `onChange(null)`, and `emptyValue` shows the deduced number in the eval
+ *  slot as though empty were a valid expression. */
 export function ExpressionInput({
   value, onChange, context, laterVariables, validate, quantity = 'none', lengthUnit = 'mm',
-  unitHint, disabled, ariaLabel, placeholder,
+  unitHint, disabled, ariaLabel, placeholder, emptyValue, deduced = false,
 }: ExpressionInputProps) {
   // null = mirror external value; a held draft keeps the user's text.
   const [draft, setDraft] = useState<DraftState | null>(null)
@@ -87,6 +99,9 @@ export function ExpressionInput({
   const valid = !isNaN(result) && reason === null
   const isExpression = trimmed !== '' && !PLAIN_NUMBER.test(trimmed)
   const refusal = refusalText('Value', reason)
+  const emptyEvalValue = trimmed === '' && emptyValue !== undefined && Number.isFinite(emptyValue)
+    ? emptyValue
+    : null
 
   // A refused draft is dropped when the document's value changes (undo/redo,
   // an MCP or handle edit); a valid draft keeps the user's text and takes the
@@ -103,7 +118,12 @@ export function ExpressionInput({
     }
     if (draft === null) return
     if (trimmed === '') {
-      // Empty is unfinished input; an empty idle box would hide the stored value.
+      if (deduced) {
+        // A deduced field's empty box is a real value: clearing the override
+        // restores the deduced one. Only a stored override needs a mutation.
+        if (String(value).trim() !== '') onChange(null)
+      }
+      // For every other field an empty box is unfinished input, not a commit.
       setDraft(null)
       return
     }
@@ -151,8 +171,8 @@ export function ExpressionInput({
           }}
         />
       </UnitBox>
-      {isExpression && valid && (
-        <span className="feature-field-eval">= {Number(result.toFixed(4))}</span>
+      {((isExpression && valid) || emptyEvalValue !== null) && (
+        <span className="feature-field-eval">= {Number((emptyEvalValue ?? result).toFixed(4))}</span>
       )}
     </>
   )

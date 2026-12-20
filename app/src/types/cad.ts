@@ -134,7 +134,6 @@ export type {
   RevolveFeatureDef,
   SheetEdgeFlangeFeature,
   SheetEdgeFlangeFeatureDef,
-  SheetFlangePosition,
   SheetLengthRef,
   SheetMetalEndFeature,
   SheetMetalEndFeatureDef,
@@ -486,6 +485,11 @@ export interface SketchData {
   body_id?: string
   body_ids?: string[]  // every body the feature made; body_id is only the first
   value?: number  // a variable's solved value, rendered inline in the tree
+  // The sheet deductions a solve reports for the form: Convert's recognized
+  // thickness, and the bend radius a sheet feature actually used (Convert's
+  // default or the flange's own). Copied at the worker seam in useSolver.
+  thickness?: number
+  bend_radius?: number
   exception?: string
   // A fallback or no-op the kernel took on an otherwise good solve, read by
   // featureFailure as a warning.
@@ -913,6 +917,11 @@ export interface SketchData {
   body_id?: string
   body_ids?: string[]  // every body the feature made; body_id is only the first
   value?: number  // a variable's solved value, rendered inline in the tree
+  // The sheet deductions a solve reports for the form: Convert's recognized
+  // thickness, and the bend radius a sheet feature actually used (Convert's
+  // default or the flange's own). Copied at the worker seam in useSolver.
+  thickness?: number
+  bend_radius?: number
   exception?: string
   // A fallback or no-op the kernel took on an otherwise good solve, read by
   // featureFailure as a warning.

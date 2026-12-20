@@ -32,9 +32,11 @@ function childPayload(): SubassemblySolvePayload {
   return {
     transforms: { left: posed(10), right: posed(20) },
     bodies: { left: [mesh(10)], right: [mesh(20)] },
-    anchors: {
-      left: { a_left: { kind: 'plane', point: [10, 0, 0], axis: [0, 0, 1] } },
-      right: { a_right: { kind: 'plane', point: [20, 0, 0], axis: [0, 0, 1] } },
+    // Part-frame anchors at the origin: the flattening poses them at the child
+    // transforms, so they land at x = 10 and x = 20 in the composite frame.
+    localAnchors: {
+      left: { a_left: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1] } },
+      right: { a_right: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1] } },
     },
     anchorDescriptors: {
       left: { a_left: { geom_hash: '@u|left', kind: 'plane', created_by: 'box', point: [0, 0, 0] } },

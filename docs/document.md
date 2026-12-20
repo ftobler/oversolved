@@ -1274,8 +1274,8 @@ nearest outline edge offered in `hint.queries`. Length is measured from the
 chosen reference: outer or inner uses the virtual sharp up to 90 degrees, above
 90 degrees it measures to the outer or inner skin tangent, and `tangent` always
 measures from the tangent. Angle is the deflection between panel normals;
-direction is relative to the A skin. `material_inside` and `material_outside`
-are reserved and refuse until they land.
+direction is relative to the A skin (up makes A the bend's inner surface). The
+panel keeps its outline and the bend grows beyond the picked edge.
 
 ```yaml
 - id: fl1
@@ -1289,7 +1289,6 @@ are reserved and refuse until they land.
     direction: up              # relative to A
     radius: 2                  # optional; Convert's default when absent
     k: 0.44                    # optional per-bend K override
-    position: bend_outside     # material_* reserved
 ```
 
 ## Constraints

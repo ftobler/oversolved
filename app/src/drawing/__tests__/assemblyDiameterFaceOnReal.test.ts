@@ -73,7 +73,7 @@ function solved(): (
       transforms[part.handle] = POSE
       leaves[part.handle] = [{ doc_id: part.doc_id, transform: POSE, visible: true }]
     }
-    return { transforms, bodies: {}, anchors: {}, leaves, status: STATUS }
+    return { transforms, bodies: {}, localAnchors: {}, leaves, status: STATUS }
   }
 }
 

@@ -150,8 +150,8 @@ export function dragTranslate(session: ManipulationSession, delta: Vec3): Manipu
 
 /**
  * `angle` is the total rotation since pointer-down about the world-space `axis`.
- * Without a pivot the part spins about its own origin, which is what the triad
- * gizmo does when it sits on the part.
+ * Without a pivot the part spins about its own origin; the triad always passes
+ * its anchor (the part's box centre, assemblyRender's `gizmoFrame`).
  */
 export function gizmoRotate(
   session: ManipulationSession,

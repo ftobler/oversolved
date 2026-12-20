@@ -125,7 +125,7 @@ beforeEach(() => {
       [FACE_C]: [REF_C],
       [FACE_OTHER]: [REF_OTHER],
     },
-    anchors: {
+    localAnchors: {
       p1: {
         a1: { kind: 'plane', point: [10, 10, 0], axis: [0, 0, 1] },
         a2: { kind: 'plane', point: [50, 10, 0], axis: [0, 0, 1] },
@@ -320,7 +320,7 @@ describe('AssemblyViewport reveal orbs', () => {
       entityRevealRefs: {
         [FACE_A]: NINE_ANCHORS.map(anchor => ({ part: 'p1', anchor })),
       },
-      anchors: { p1: anchors },
+      localAnchors: { p1: anchors },
     })
   }
 

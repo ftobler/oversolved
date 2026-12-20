@@ -488,7 +488,8 @@ export interface AssemblySolveOkResponse {
      *  always sets it. */
     movedParts?: string[]
     bodies: Record<string, MeshPayload[]>
-    anchors: Record<string, Record<string, AnchorPose>>
+    // Part-frame anchors, never posed: see AssemblyBuildResponse.localAnchors.
+    localAnchors: Record<string, Record<string, AnchorPose>>
     /** Part handle -> the flat leaf list behind it, at world poses. A plain part
      *  contributes one leaf; a sub-assembly contributes every leaf its own solve
      *  flattened, so export can name each underlying document and pose. */

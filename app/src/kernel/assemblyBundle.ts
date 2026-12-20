@@ -13,6 +13,7 @@ import type { MateAnchorDescriptor, PartInstance, Transform3D } from '@/types/ca
 import type { AssemblySolveStatus, MeshPayload } from './solveAssembly'
 import type { Anchor, AnchorPose, EntityAnchorIndex, PartBundle, PartMesh } from './partBundle'
 import { BUNDLE_SCHEMA, PART_FRAME_ANCHORS, partFrameAnchorId } from './partBundle'
+import { poseAnchor } from './anchorPose'
 
 /**
  * The recursion ceiling for a solve. A hand-edited workspace cannot make a
@@ -47,7 +48,8 @@ export interface AssemblyBundle extends PartBundle {
 export interface SubassemblySolvePayload {
   transforms: Record<string, Transform3D>
   bodies: Record<string, MeshPayload[]>
-  anchors: Record<string, Record<string, AnchorPose>>
+  // Part-frame anchors; the flattening poses them at `transforms`.
+  localAnchors: Record<string, Record<string, AnchorPose>>
   anchorDescriptors?: Record<string, Record<string, MateAnchorDescriptor>>
   // The child's own flat leaves, already posed in the child frame. Absent for a
   // test double or a payload produced before leaves existed; the builder then
@@ -153,7 +155,11 @@ export function buildAssemblyBundle(
         })
       }
     }
-    for (const [id, pose] of Object.entries(child.anchors[handle] ?? {})) {
+    // The child frame is the composite's part frame, so each leaf anchor is
+    // carried to where the child solve put its part.
+    const childPose = child.transforms[handle] ?? inst.transform
+    for (const [id, local] of Object.entries(child.localAnchors[handle] ?? {})) {
+      const pose = poseAnchor(local, childPose)
       const descriptor = child.anchorDescriptors?.[handle]?.[id]
       anchors[`${handle}/${id}`] = {
         kind: pose.kind,

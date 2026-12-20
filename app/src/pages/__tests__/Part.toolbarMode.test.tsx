@@ -10,6 +10,7 @@ import Part from '@/pages/Part'
 import type { PartToolbarMode } from '@/pages/partToolbarMode'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 import { useEditorState } from '@/hooks/useEditorState'
+import { usePartEditorStore } from '@/stores/partEditorStore'
 
 vi.mock('../../components/Viewport', async () =>
   (await import('@/__tests__/test-utils')).viewportMockModule())
@@ -114,6 +115,7 @@ describe('Part toolbar mode', () => {
       activePickField: null,
       modeStack: [],
     })
+    usePartEditorStore.setState({ sheets: {} })
   })
 
   it('boots an empty part in Feature with the feature tools and a pink automatic thumb', async () => {
@@ -233,7 +235,7 @@ describe('Part toolbar mode', () => {
     expectTab('feature', true)
   })
 
-  it('locks Edge flange and Toggle flat view on a plain part and enables them on a sheet part', async () => {
+  it('locks Edge flange and Toggle flat view on a plain part and enables them once a tracked sheet exists', async () => {
     partDocStoreMock({ content: SKETCH_DOC })
     renderPart()
     await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
@@ -250,6 +252,12 @@ describe('Part toolbar mode', () => {
     await waitFor(() => expect(screen.getByText("sketch 'Sketch 1'")).toBeInTheDocument())
     expectTab('sheet', true)
     expect(screen.getByTitle('Edge flange')).toBeEnabled()
+    expect(screen.getByTitle('Toggle flat view')).toBeDisabled()
+    act(() => {
+      usePartEditorStore.setState({
+        sheets: { body_ex1: { start: 'sm1' } as never },
+      })
+    })
     expect(screen.getByTitle('Toggle flat view')).toBeEnabled()
   })
 

@@ -16,6 +16,7 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { refsInSpec } from '@/workspace/docRefs'
 import { buildEntityMateRefs, buildEntityRevealRefs, toPartResults, toEdgeCurves, toEntityFacts, toThreadFaces } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
+import { poseAnchorTable } from '@/kernel/anchorPose'
 import { buildPickParts } from '@/utils/assemblyPick'
 import { setRelayHandlers, clearRelayHandlers, solveAssemblyViaWorker, cancelAssemblySolver } from '@/kernel/worker/anchorSolverClient'
 import { buildBundleViaWorker } from '@/kernel/worker/solverClient'
@@ -420,7 +421,7 @@ export function useAssemblySolve(
         return
       }
 
-      const anchors = buildAnchorTable(res.payload.anchors)
+      const localAnchors = buildAnchorTable(res.payload.localAnchors)
       useAssemblyStore.getState().setSolveResult({
         transforms: res.payload.transforms,
         movedParts: res.payload.movedParts ? new Set(res.payload.movedParts) : undefined,
@@ -432,9 +433,12 @@ export function useAssemblySolve(
         threadFaces: toThreadFaces(res.payload.bodies),
         entityMateRefs: buildEntityMateRefs(res.payload.bodies, res.payload.anchorDescriptors),
         entityRevealRefs: buildEntityRevealRefs(res.payload.bodies, res.payload.anchorDescriptors),
-        anchors,
+        localAnchors,
         anchorDescriptors: res.payload.anchorDescriptors ?? {},
-        pickGeometry: buildPickParts(res.payload.bodies, anchors),
+        // The pick geometry is baked once at the solved pose, like the meshes,
+        // and the ID buffer offsets it onto the drawn pose with the rest, so its
+        // anchor slots take the solved pose too, never the drawn one.
+        pickGeometry: buildPickParts(res.payload.bodies, poseAnchorTable(localAnchors, res.payload.transforms)),
         // The whole verdict: the per-mate and per-part marks plus the overall
         // status. A mate whose reference no longer resolves comes back in
         // `status.mates`, and that is what turns its row red.

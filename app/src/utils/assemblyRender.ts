@@ -14,10 +14,11 @@ import type { BundleSheet } from '@/kernel/partBundle'
 import { flatDisplayMesh, poseFlatDisplay } from '@/utils/flatDisplayMesh'
 import { poseOffsetFor, drawnPose, type ManipulationSession } from '@/utils/partManipulation'
 import {
-  composeTransforms,
-  makeTransform,
+  invertTransform,
   rotateVector,
+  transformPoint,
   transformQuat,
+  transformsEqual,
   transformTranslation,
   type Quat,
   type Vec3,
@@ -248,9 +249,9 @@ export function capBandsFor(groups: ReadonlyArray<AssemblyPartGroup>): Map<strin
 
 /**
  * Each part's world basis, so an anchor's display rings turn with the part
- * instead of staying world-locked. Anchors come from the solved anchor table
- * (hover candidates and an open mate editor's committed refs alike), so the
- * solved transform, not the live drag pose, is the right frame.
+ * instead of staying world-locked. The viewport poses its anchors at the drawn
+ * pose (hover candidates and an open mate editor's committed refs alike), so it
+ * passes the drawn pose table here too: a ring and its ball turn together.
  */
 export function partBasesFor(
   transforms: Record<string, Transform3D>,
@@ -267,49 +268,126 @@ export function partBasesFor(
   return out
 }
 
-// The part's current world pose: its solved transform carried along by any live
-// drag offset. The triad gizmo reads both its origin and its orientation off
-// this, so the gizmo sits on the part and turns with it. Null when the handle
-// has no pose yet.
-function gizmoPose(
+/**
+ * The centre of a part's bounding box in the part's own frame. The meshes are
+ * world space, baked at `solved` (solveAssembly applies the solved transform
+ * worker-side, and a flat display is posed the same way), so every vertex is
+ * carried back through the inverse of that pose before the box is taken. The
+ * box of the raw vertices would be a world box, which is a different box once
+ * the part is rotated; and posing its centre again would apply the pose twice.
+ * Hidden bodies are left out, so the centre is the middle of what is drawn.
+ * Null when there is no vertex to measure (a part still building).
+ *
+ * A display and drag anchor only: never stored, never a mate input.
+ */
+export function partLocalBoxCentre(
+  items: ReadonlyArray<Pick<PartRenderItem, 'mesh' | 'visible'>>,
+  solved: Transform3D,
+): Vec3 | null {
+  const inv = invertTransform(solved)
+  const min: Vec3 = [Infinity, Infinity, Infinity]
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity]
+  const visit = (x: number, y: number, z: number): void => {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return
+    const local = transformPoint(inv, [x, y, z])
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], local[k])
+      max[k] = Math.max(max[k], local[k])
+    }
+  }
+  for (const item of items) {
+    if (!item.visible) continue
+    const v = item.mesh.vertices
+    if (!v) continue
+    if (v instanceof Float32Array) {
+      for (let i = 0; i < v.length; i += 3) visit(v[i], v[i + 1], v[i + 2])
+    } else {
+      for (const [x, y, z] of v) visit(x, y, z)
+    }
+  }
+  if (!Number.isFinite(min[0])) return null
+  return [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]
+}
+
+// One entry per group, keyed on its first mesh object. The centre only changes
+// when a solve re-bakes the meshes, so the entry is reused while the same mesh
+// objects and the same bake pose come back. A drag frame changes only the
+// group's offset, and the grabbed part is dropped from every live tick's
+// payload, so its meshes keep their identity and no frame re-scans vertices. A
+// flat display is rebuilt with each group list, so it misses here; its blank is
+// a handful of vertices.
+interface BoxCentreEntry {
+  meshes: ReadonlyArray<object>
+  visible: ReadonlyArray<boolean>
+  solved: Transform3D
+  centre: Vec3 | null
+}
+const boxCentreCache = new WeakMap<object, BoxCentreEntry>()
+
+/** `partLocalBoxCentre`, reused across calls while the bake is unchanged. */
+export function cachedPartLocalBoxCentre(
+  items: ReadonlyArray<Pick<PartRenderItem, 'mesh' | 'visible'>>,
+  solved: Transform3D,
+): Vec3 | null {
+  if (items.length === 0) return null
+  const key = items[0].mesh
+  const hit = boxCentreCache.get(key)
+  if (
+    hit !== undefined &&
+    hit.meshes.length === items.length &&
+    items.every((item, i) => item.mesh === hit.meshes[i] && item.visible === hit.visible[i]) &&
+    transformsEqual(hit.solved, solved)
+  ) {
+    return hit.centre
+  }
+  const centre = partLocalBoxCentre(items, solved)
+  boxCentreCache.set(key, {
+    meshes: items.map(item => item.mesh),
+    visible: items.map(item => item.visible),
+    solved,
+    centre,
+  })
+  return centre
+}
+
+/** Where the triad gizmo sits and how it is turned. */
+export interface GizmoFrame {
+  // The part-frame box centre carried by the drawn pose; the part origin while
+  // there is no mesh. Also every gizmo gesture's anchor and the ring pivot.
+  anchor: Vec3
+  // The part's own axes at the drawn pose.
+  orientation: Quat
+}
+
+/**
+ * The triad's frame for one part. `drawn` is the handle's entry in the
+ * viewport's drawn pose table (the pose its meshes ride, drag and settling
+ * offsets included), the same table the anchors and the ID buffer read, so the
+ * triad cannot sit on a different pose from the body it moves. The box centre
+ * is rigid with the part: it rides a translate drag and stays put under a ring
+ * spin about it. `group` is the handle's render group; no group is a hidden
+ * part, which gets no triad. Before the first solve the placed transform is the
+ * drawn pose.
+ */
+export function gizmoFrame(
   handle: string | null,
-  groups: AssemblyPartGroup[],
-  transforms: Record<string, Transform3D>,
-  instances: PartInstance[],
-): Transform3D | null {
+  groups: ReadonlyArray<AssemblyPartGroup>,
+  drawnPoses: Readonly<Record<string, Transform3D>>,
+  transforms: Readonly<Record<string, Transform3D>>,
+  instances: ReadonlyArray<PartInstance>,
+): GizmoFrame | null {
   if (!handle) return null
   const group = groups.find(g => g.handle === handle)
   if (!group) return null
-  const solved = transforms[handle] ?? instances.find(i => i.handle === handle)?.transform
-  if (!solved) return null
-  const offset = makeTransform(group.position, group.quaternion)
-  return composeTransforms(offset, solved)
-}
-
-/**
- * Where the triad gizmo sits: the part's drawn origin, i.e. its solved origin
- * carried along by any live drag offset. Null when the handle has no pose yet.
- */
-export function gizmoOrigin(
-  handle: string | null,
-  groups: AssemblyPartGroup[],
-  transforms: Record<string, Transform3D>,
-  instances: PartInstance[],
-): Vec3 | null {
-  const pose = gizmoPose(handle, groups, transforms, instances)
-  return pose ? transformTranslation(pose) : null
-}
-
-/**
- * The part's world orientation, so the triad's arrows and rings align with the
- * part's own axes rather than the world's. Null when the handle has no pose yet.
- */
-export function gizmoOrientation(
-  handle: string | null,
-  groups: AssemblyPartGroup[],
-  transforms: Record<string, Transform3D>,
-  instances: PartInstance[],
-): Quat | null {
-  const pose = gizmoPose(handle, groups, transforms, instances)
-  return pose ? transformQuat(pose) : null
+  const placed = instances.find(i => i.handle === handle)?.transform
+  const drawn = drawnPoses[handle] ?? placed
+  if (!drawn) return null
+  // The meshes are baked at the solved pose, never at the drawn one: the bake
+  // knows nothing of a drag or a settling offset.
+  const baked = transforms[handle] ?? placed
+  const local = baked ? cachedPartLocalBoxCentre(group.items, baked) : null
+  return {
+    anchor: local ? transformPoint(drawn, local) : transformTranslation(drawn),
+    orientation: transformQuat(drawn),
+  }
 }

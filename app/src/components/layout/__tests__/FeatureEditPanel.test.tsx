@@ -391,6 +391,28 @@ describe('FeatureEditPanel', () => {
     }
   })
 
+  it('renders the edge flange Direction as a segmented Up/Down row with no Position', () => {
+    const flange: PartFeature = {
+      id: 'fl1', kind: 'sheet_edge_flange', label: 'Edge flange',
+      sheet_edge_flange: { edges: ['?e1'], length: 10, length_ref: 'outer', angle: 90, direction: 'up' },
+    }
+    const onMutation = vi.fn()
+    renderPanel([flange], 'fl1', { onMutation })
+
+    const up = screen.getByRole('button', { name: 'Up' })
+    const down = screen.getByRole('button', { name: 'Down' })
+    expect(up).toHaveAttribute('aria-pressed', 'true')
+    expect(down).toHaveAttribute('aria-pressed', 'false')
+    expect(up.closest('[role="group"]')).not.toBeNull()
+    expect(screen.queryByText('Position')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Direction' })).toBeNull()
+
+    fireEvent.click(down)
+    expect(onMutation).toHaveBeenCalledWith({
+      type: 'set_sheet_edge_flange_field', featureId: 'fl1', field: 'direction', value: 'down',
+    })
+  })
+
   it('keeps the status card to the mark when an open sheet start has a warning', () => {
     renderPanel([startFeature], 'sm1')
     act(() => {

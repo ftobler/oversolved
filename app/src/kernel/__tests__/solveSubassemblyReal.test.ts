@@ -96,7 +96,7 @@ async function solveChild(offset: number) {
   const bundle = buildAssemblyBundle('child-hash', childInstances(), {
     transforms: child.transforms,
     bodies: child.bodies,
-    anchors: child.anchors,
+    localAnchors: child.localAnchors,
     anchorDescriptors: child.anchorDescriptors,
     leaves: child.leaves,
     status: child.status,

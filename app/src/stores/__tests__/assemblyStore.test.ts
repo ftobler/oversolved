@@ -122,7 +122,7 @@ describe('assemblyStore', () => {
     expect(getState().solveStatus).toBeNull()
     getState().setSolveResult({
       transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: {},
-      anchors: {}, pickGeometry: [], solveStatus: FAILED_STATUS,
+      localAnchors: {}, pickGeometry: [], solveStatus: FAILED_STATUS,
     })
     expect(getState().solveStatus).toBe(FAILED_STATUS)
   })
@@ -295,7 +295,7 @@ describe('assemblyStore', () => {
   describe('B-rep selection', () => {
     const EMPTY_SOLVE = {
       transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: {},
-      anchors: {}, pickGeometry: [], solveStatus: null,
+      localAnchors: {}, pickGeometry: [], solveStatus: null,
     }
 
     it('toggleSelection adds then removes an entity key', () => {

@@ -4,8 +4,8 @@
 // Why the gizmo is picked from the ID buffer and not from R3F's raycaster: the
 // gizmo's materials run with `depthTest: false`, so it always DRAWS on top, but
 // the raycaster sorts hits by true geometric distance and knows nothing about
-// that. The triad sits at the part's origin, which for most parts is inside the
-// solid, so every arrow and ring is behind the front surface and the body's
+// that. The triad sits at the part's box centre, which for most parts is inside
+// the solid, so every arrow and ring is behind the front surface and the body's
 // grab consumed the pointer first. The ID buffer resolves by layer priority
 // instead, which is the same rule the gizmo is drawn by.
 //
@@ -296,7 +296,7 @@ export function planeHandleOutline(def: GizmoAxisDef): [Vec3, Vec3, Vec3, Vec3, 
  * Every triad handle as one registration payload, posed exactly like the drawn
  * gizmo: local units scaled by `scale` (which the caller derives from the
  * camera so the gizmo keeps its pixel size), rotated into the part's frame,
- * then placed at the part's origin.
+ * then placed at the triad's anchor (the part's box centre).
  */
 export function buildGizmoPickGeometry(
   origin: Vec3,

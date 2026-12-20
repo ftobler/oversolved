@@ -201,6 +201,8 @@ export function useSolver(
       body_id?: string
       body_ids?: string[]
       value?: number
+      thickness?: number
+      bend_radius?: number
       exception?: string
       solver_warning?: string
       solver_note?: string
@@ -372,6 +374,11 @@ export function useSolver(
           // variable's inline `name = 100` never rendered.
           ...(feature.body_ids !== undefined && { body_ids: feature.body_ids }),
           ...(feature.value !== undefined && { value: feature.value }),
+          // The completed sheet deductions the editor form shows: the solved
+          // thickness and the radius a sheet feature used. Dropped here, both
+          // read as "deduced" with no number in the panel.
+          ...(feature.thickness !== undefined && { thickness: feature.thickness }),
+          ...(feature.bend_radius !== undefined && { bend_radius: feature.bend_radius }),
           ...(feature.exception !== undefined && { exception: feature.exception }),
           // The feature status and the pick chips read these; this seam is
           // where they were lost (see useSolver.resultFields.test.ts).

@@ -32,9 +32,9 @@ export interface Anchor {
  * migration inputs, and a renderer that could see them would be tempted to
  * match on them.
  *
- * `x_axis` is the anchor's canonical in-plane reference direction carried into
- * the solved pose (R * canonicalPerp(local axis), utils/mateOrientation.ts) --
- * the frame the editor measures roll against when capturing a fixed/sliding
+ * `x_axis` is the anchor's canonical in-plane reference direction:
+ * canonicalPerp(local axis) (utils/mateOrientation.ts) in a part-local pose,
+ * R * that once posed (kernel/anchorPose.ts), the frame the editor measures roll against when capturing a fixed/sliding
  * mate's `angle`. Optional: static producers may omit it, and the capture then
  * simply writes no angle rather than measuring against a wrong frame.
  */
