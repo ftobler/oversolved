@@ -64,6 +64,32 @@ pub fn classify(rec: &Recognition<'_>, fixed_face: u32) -> SheetResult<Classifie
     Ok(c)
 }
 
+/// True when `p` is a side face bordering a paired skin plane: a side face is
+/// never a second panel skin even when its normal happens to be parallel to
+/// another panel's skin across a bend.
+fn borders_paired_skin(rec: &Recognition<'_>, c: &Classified, p: u32) -> bool {
+    let facts = rec.facts;
+    let Some((_, np)) = plane_of(&facts.faces[p as usize]) else {
+        return false;
+    };
+    for edge in &facts.edges {
+        if !edge.faces.contains(&p) {
+            continue;
+        }
+        for &other in &edge.faces {
+            if other == p || c.pair[other as usize].is_none() {
+                continue;
+            }
+            if let Some((_, no)) = plane_of(&facts.faces[other as usize]) {
+                if rec.tol.perpendicular(np, no) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn pair_planes(rec: &Recognition<'_>, c: &mut Classified, fixed_face: u32) -> SheetResult<()> {
     let facts = rec.facts;
     let t = rec.thickness;
@@ -157,15 +183,11 @@ fn pair_planes(rec: &Recognition<'_>, c: &mut Classified, fixed_face: u32) -> Sh
                 continue;
             }
             let (oq, nq) = plane_of(&facts.faces[*q as usize]).unwrap();
-            if !rec.tol.parallel(np, nq, -1.0) {
-                continue;
-            }
-            // A panel thickness mismatch is a plane belonging to the same skin
-            // orientation the fixed panel started on; a perpendicular panel's
-            // side face can be parallel to a later flange's skin at a large
-            // gap and is not a second thickness of this face.
-            if !rec.tol.parallel(np, fixed_normal, 1.0) && !rec.tol.parallel(np, fixed_normal, -1.0)
-            {
+            // A side face bordering a paired skin is not a second panel
+            // thickness even when a perpendicular panel's skin is parallel to
+            // it across a large gap; the area test alone would mistake it for
+            // a thickness mismatch on a narrow flange.
+            if !rec.tol.parallel(np, nq, -1.0) || borders_paired_skin(rec, c, *p) {
                 continue;
             }
             let gap = -plane_gap(op, oq, np);

@@ -362,6 +362,7 @@ export function solveSheetEdgeFlange(
   const candidates = outlineCandidates(oc, scope, part, sheet, canonical)
   const planned: PlannedPick[] = []
   const seenEdges = new Set<string>()
+  const seenSketchKeys = new Set<string>()
 
   for (const { query, sketch: sketchRef } of tagged) {
     if (sketchRef !== null) {
@@ -404,6 +405,8 @@ export function solveSheetEdgeFlange(
           `Edge flange: the sketch line runs ${mmText(amount)} mm past the end of its edge`,
         )
       }
+      if (seenSketchKeys.has(sketchRef.key)) continue
+      seenSketchKeys.add(sketchRef.key)
       const rawSpan: [number, number] = [chosen.lo, chosen.hi]
       const spanLength = rawSpan[1] - rawSpan[0]
       if (!(spanLength - startOffset - endOffset > 0)) {

@@ -248,9 +248,12 @@ function namePiece(
       const nearInner = Math.abs(radialLen - params.radius) <= 1e-4
       const nearOuter = Math.abs(radialLen - (params.radius + sheetThicknessOf(params))) <= 1e-4
       if (Math.abs(dot(normal, edgeDir)) > 0.99) {
-        // The flange's two lateral faces.
+        // The bend's two end caps and the flange's two lateral faces are
+        // coplanar pairs; give the bend caps their own role so the two faces
+        // do not name-collide on one construction path.
+        const side = dot(sub(centroid, edgeMid), edgeDir) < 0 ? 'start' : 'end'
         role = 'flange_side'
-        suffix = `|${dot(sub(centroid, edgeMid), edgeDir) < 0 ? 'start' : 'end'}`
+        suffix = piece === 'bend' ? `|bend_cap_${side}` : `|${side}`
       } else if (Math.abs(dot(normal, tangentEnd)) > 0.99) {
         role = 'flange_side'
         suffix = piece === 'flange' ? '|free' : '|bend_end'

@@ -190,6 +190,7 @@ export const edgeFlangePickRefusal = (
   if (!id.startsWith('entity:') && !id.startsWith('vertex:') && !id.startsWith('@')) {
     return 'pick an edge or a sketch line'
   }
+  if (id.startsWith('vertex:')) return 'a flange runs along a straight line'
   if (features === undefined) return null
   const sketchIds = new Set(features.filter((feature) => feature.kind === 'sketch').map((feature) => feature.id))
   const location = parseSketchLocationRef(id, sketchIds)

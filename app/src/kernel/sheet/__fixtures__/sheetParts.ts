@@ -506,6 +506,24 @@ export const SHEET_FIXTURES: SheetFixture[] = [
     expected: { ok: false, code: 'thickness_mismatch' },
   },
   {
+    name: 'bentThickness203',
+    width: 60,
+    thickness: 2,
+    status: 'ready',
+    fixedAt: [25, 30, 2],
+    build: (oc, scope) =>
+      fuse(
+        oc,
+        scope,
+        makeBoxAt(oc, scope, [0, 0, 0], 50, 60, 2),
+        [
+          makeBoxAt(oc, scope, [50, 0, 0], 2, 30, 20),
+          makeBoxAt(oc, scope, [50, 30, 0], 2.03, 30, 20),
+        ],
+      ),
+    expected: { ok: false, code: 'thickness_mismatch' },
+  },
+  {
     name: 'twoTabs',
     width: 10,
     thickness: 2,

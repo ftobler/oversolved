@@ -720,6 +720,10 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const expectedId = mintFaceUuid(sheetFacePath('fl1', 'bend_inner', 'sk2/l1'))
       expect(sheet.model.bends[0].id).toBe(expectedId)
       expect(sheet.face_uuids).toContain(expectedId)
+      const faceIds = sheet.face_uuids.filter((uuid): uuid is string => uuid !== null)
+      expect(new Set(faceIds).size).toBe(faceIds.length)
+      expect(faceIds).toContain(mintFaceUuid(sheetFacePath('fl1', 'flange_side', 'sk2/l1|start')))
+      expect(faceIds).toContain(mintFaceUuid(sheetFacePath('fl1', 'flange_side', 'sk2/l1|end')))
       const spans = flangePanelSpans(sheet, [0, 0, 2], [40, 0, 2])
       expect(spans).toHaveLength(1)
       expect(spans[0].start).toBeCloseTo(5, 6)
@@ -862,6 +866,17 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       expect(spans[0].end).toBeCloseTo(27, 6)
       const BA = (Math.PI / 2) * (2 + 0.44 * 2)
       expect(sheet.flat.area).toBeCloseTo(40 * 20 + 20 * (BA + 26), 3)
+
+      const withExpr = h.run(sketchFlangeFeatures(base, top, sketch, 'fl1', {
+        length: 30, start_offset: '2+3', end_offset: '1+2',
+      }))
+      expect(row(h, withExpr, 'fl1'), JSON.stringify(row(h, withExpr, 'fl1'))).toMatchObject({ status: 'ok' })
+      const exprSheet = sheetOf(withExpr)
+      const exprSpans = flangePanelSpans(exprSheet, [0, 0, 2], [40, 0, 2])
+      expect(exprSpans).toHaveLength(1)
+      expect(exprSpans[0].start).toBeCloseTo(10, 6)
+      expect(exprSpans[0].end).toBeCloseTo(27, 6)
+      expect(exprSheet.flat.area).toBeCloseTo(40 * 20 + 17 * (BA + 26), 3)
     } finally {
       h.table.disposeAll()
     }
@@ -884,11 +899,69 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const bSheet = sheetOf(bResponse)
       expect(bSheet.model.panels).toHaveLength(2)
       expect(bSheet.model.bends).toHaveLength(1)
+      expect(bSheet.model.bends[0].id).toBe(aSheet.model.bends[0].id)
+      expect([...bSheet.face_uuids].sort()).toEqual([...aSheet.face_uuids].sort())
       expect(bSheet.flat.area).toBeCloseTo(aSheet.flat.area, 4)
       const aSpans = flangePanelSpans(aSheet, [0, 0, 2], [40, 0, 2])
       const bSpans = flangePanelSpans(bSheet, [0, 0, 2], [40, 0, 2])
       expect(bSpans[0].start).toBeCloseTo(aSpans[0].start, 6)
       expect(bSpans[0].end).toBeCloseTo(aSpans[0].end, 6)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('dedupes one sketch line picked by its stored and viewport spellings', () => {
+    const base = plateDoc(40, 20)
+    const top = faceQueryAtZ(base, 'max')
+    const sketch = edgeLineSketch('sk2', top, [{ id: 'l1', coords: [-15, -10, 10, -10] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const doc = sketchFlangeFeatures(base, top, sketch)
+      const features = (doc.features as Dict[]).map((entry) =>
+        entry.kind === 'sheet_edge_flange'
+          ? { ...entry, sheet_edge_flange: { ...(entry.sheet_edge_flange as Dict), edges: ['@sk2/l1', 'entity:sk2:l1'] } }
+          : entry)
+      const response = h.run({ features })
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      expect(sheet.model.panels).toHaveLength(2)
+      expect(sheet.model.bends).toHaveLength(1)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('refuses a line spanning two collinear outline edges across a notch as running past them', () => {
+    const base = plateDoc(40, 20)
+    const slot = {
+      id: 'skcut', kind: 'sketch', label: 'Notch', plane: '@builtin_plane_front',
+      entities: [
+        { id: 'b', kind: 'line' }, { id: 'r', kind: 'line' },
+        { id: 't', kind: 'line' }, { id: 'l', kind: 'line' },
+      ],
+      initial: {
+        b: [15, -10, 25, -10], r: [25, -10, 25, 6],
+        t: [25, 6, 15, 6], l: [15, 6, 15, -10],
+      },
+      constraints: [],
+    }
+    const notched: Dict = {
+      features: [
+        ...(base.features as Dict[]),
+        slot,
+        { id: 'cut1', kind: 'extrude', label: 'Notch cut', sketch: '$skcut', distance: 4, operation: 'cut' },
+      ],
+    }
+    const top = faceQueryAtZ(notched, 'max')
+    const sketch = edgeLineSketch('sk2', '@builtin_plane_front', [{ id: 'l1', coords: [10, 0, 30, 0] }])
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run(sketchFlangeFeatures(notched, top, sketch))
+      const result = row(h, response, 'fl1')
+      expect(result.status).not.toBe('ok')
+      expect(String(result.exception ?? '')).toContain('past the end of its edge')
+      expect(String(result.exception ?? '')).not.toContain('does not lie on an outline edge')
     } finally {
       h.table.disposeAll()
     }

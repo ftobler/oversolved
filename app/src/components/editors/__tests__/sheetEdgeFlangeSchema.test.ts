@@ -58,6 +58,7 @@ describe('SHEET_EDGE_FLANGE_SCHEMA', () => {
   it('refuses a sketch entity the same way through the exported rule without features', () => {
     expect(edgeFlangePickRefusal('?4;@ex1:straightedge')).toBeNull()
     expect(edgeFlangePickRefusal('entity:sk1:l1')).toBeNull()
+    expect(edgeFlangePickRefusal('vertex:sk1:l1:start')).toBe('a flange runs along a straight line')
     expect(edgeFlangePickRefusal('face:ex1:?4;@ex1:flatface')).toBe('pick an edge or a sketch line')
   })
 

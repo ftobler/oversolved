@@ -202,6 +202,7 @@ fn the_refusals_name_the_right_code() {
     check_err("coneRolled", RefusalCode::RolledSurface);
     check_err("wedge", RefusalCode::NotConstantThickness);
     check_err("panelThickness203", RefusalCode::ThicknessMismatch);
+    check_err("bentThickness203", RefusalCode::ThicknessMismatch);
 }
 
 #[test]
