@@ -305,9 +305,11 @@ export function runSheetTransaction<R extends LeafResult>(ctx: SheetTxContext, l
       nextStates.push([id, state])
       for (const note of recognition.notes) notes.push(noteText(note))
       // The Convert form shows what leaving a field empty would deduce, from
-      // this same solve: no second build and no number the form invents.
-      result.thickness = recognition.model.thickness
-      result.bend_radius = recognition.model.default_radius
+      // this same solve: no second build and no number the form invents. A
+      // leaf that reports the radius it actually used (the edge flange) keeps
+      // that value rather than the model's default deduction.
+      result.thickness ??= recognition.model.thickness
+      result.bend_radius ??= recognition.model.default_radius
     }
     for (const [id, state] of nextStates) store[id].sheet = state
   } catch (e) {

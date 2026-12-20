@@ -141,6 +141,39 @@ describe('evalFeatureParams', () => {
   })
 })
 
+describe('sheet metal expressions', () => {
+  it('lists the Convert and edge flange fields that take expressions', () => {
+    expect(EXPR_FIELDS_BY_KIND.sheet_metal_start).toEqual([
+      'thickness', 'k_factor', 'default_radius', 'rips.gap',
+    ])
+    expect(EXPR_FIELDS_BY_KIND.sheet_edge_flange).toEqual(['length', 'angle', 'radius', 'k'])
+  })
+
+  it('evaluates Convert fields and a nested rips.gap without mutating the source bag', () => {
+    const rips = { targets: ['?e1'], gap: 'w/2' }
+    const sub: Record<string, unknown> = { thickness: 't', k_factor: 0.44, default_radius: 1, rips }
+    evalFeatureParams(sub, EXPR_FIELDS_BY_KIND.sheet_metal_start, { t: 2, w: 1.2 })
+    expect(sub.thickness).toBe(2)
+    expect(sub.default_radius).toBe(1)
+    expect((sub.rips as { gap: number }).gap).toBe(0.6)
+    expect(rips.gap).toBe('w/2')
+    expect(sub.rips).not.toBe(rips)
+  })
+
+  it('writes a nested rips.gap error and keeps the expression string', () => {
+    const sub: Record<string, unknown> = { rips: { targets: ['?e1'], gap: '2+*' } }
+    evalFeatureParams(sub, EXPR_FIELDS_BY_KIND.sheet_metal_start)
+    expect((sub.rips as { gap: string }).gap).toBe('2+*')
+    expect(sub['rips.gap_error']).toBe('Cannot evaluate "2+*"')
+  })
+
+  it('evaluates edge flange length, angle, radius and k against variables', () => {
+    const sub: Record<string, unknown> = { length: 'w*2', angle: 90, radius: 'r+1', k: 0.44 }
+    evalFeatureParams(sub, EXPR_FIELDS_BY_KIND.sheet_edge_flange, { w: 5, r: 1 })
+    expect(sub).toEqual({ length: 10, angle: 90, radius: 2, k: 0.44 })
+  })
+})
+
 describe('laterVariableRef', () => {
   it('finds a real identifier and its index', () => {
     expect(laterVariableRef('width*2 + height', { width: 3, height: 4 }))

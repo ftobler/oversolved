@@ -158,14 +158,16 @@ export function SectionPanel({ allowPick = true, lengthUnit = 'mm' }: SectionPan
 
   // The store holds a number; an expression is evaluated on the way in, and
   // ExpressionInput has already refused what it cannot evaluate.
-  const commitOffset = (value: string | number) => {
+  const commitOffset = (value: string | number | null) => {
+    if (value === null) return
     setOffset(typeof value === 'number' ? value : evalExpr(value))
   }
 
   // The box is in degrees while the store (and the rings) count radians. The
   // store clamps the requested angle, so an over-steep typed tilt holds at the
   // same 85 degree limit the drag does.
-  const commitTilt = (axis: 'pitch' | 'yaw') => (value: string | number) => {
+  const commitTilt = (axis: 'pitch' | 'yaw') => (value: string | number | null) => {
+    if (value === null) return
     const degrees = typeof value === 'number' ? value : evalExpr(value)
     setTilt({ ...tilt, [axis]: degrees * DEG })
   }

@@ -2,9 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::kinds::{
-    SheetDirection, SheetFlangePosition, SheetLengthRef, SheetMetalEndFlat, SheetRipRelief,
-};
+use crate::kinds::{SheetDirection, SheetLengthRef, SheetMetalEndFlat, SheetRipRelief};
 use crate::shared::{NumberOrExpr, Ref};
 
 /// The rip targets a Convert stores.
@@ -71,9 +69,6 @@ pub struct SheetEdgeFlangeFeatureDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub k: Option<NumberOrExpr>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub position: Option<SheetFlangePosition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
