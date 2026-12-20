@@ -123,6 +123,8 @@ export interface DimensionTool {
   armedPick: string | null
   // The active snap guide while placing or dragging dimension text.
   snapGuide: DrawingSnapResult | null
+  // The grid step label shown in the hint line while a grid snap holds.
+  snapLabel: string | null
   start(): boolean
   cancel(): boolean
   onAnchorHover(pick: string | null, at?: [number, number]): void
@@ -537,6 +539,10 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     }
   }, [session, reject, updateGuide])
 
+  const snapLabel = snapGuide !== null && snapGuide.kind !== null && 'grid' in snapGuide.kind
+    ? String(snapGuide.kind.grid.steps)
+    : null
+
   return useMemo<DimensionTool>(() => ({
     mode,
     placing,
@@ -553,6 +559,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     anchorHover,
     armedPick,
     snapGuide,
+    snapLabel,
     start,
     cancel,
     onAnchorHover,
@@ -564,7 +571,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     onDragMove,
     onDragEnd,
   }), [
-    mode, placing, picked, repick, anchorHover, armedPick, snapGuide,
+    mode, placing, picked, repick, anchorHover, armedPick, snapGuide, snapLabel,
     start, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace,
     startRepick, onDragStart, onDragMove, onDragEnd,
   ])

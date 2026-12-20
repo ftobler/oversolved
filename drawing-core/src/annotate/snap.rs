@@ -90,6 +90,19 @@ pub struct SnapGeometry {
     pub text: [f64; 2],
 }
 
+impl SnapGeometry {
+    /// Refresh the text point and its derived offset while keeping the
+    /// measured anchors, normal, centre, radius and vertex cached.
+    pub(crate) fn at_text(&self, text: [f64; 2]) -> Self {
+        let mut next = self.clone();
+        next.text = text;
+        if let Some(offset) = offset_at(&next, text) {
+            next.offset = offset;
+        }
+        next
+    }
+}
+
 /// Measure one dimension and build its snap geometry, or `None` when it is not
 /// `ok` or its measurement has no grid rule.
 pub(crate) fn dimension_geometry(context: &DimensionContext<'_>) -> Option<SnapGeometry> {
@@ -217,6 +230,9 @@ pub fn snap_text(own: &SnapGeometry, others: &[SnapGeometry], req: SnapRequest) 
         let Some(target) = alignment_target(own, &req.at, other) else {
             continue;
         };
+        if !target_valid(own, target) {
+            continue;
+        }
         let delta = (target - offset).abs();
         if delta > tol {
             continue;
@@ -233,7 +249,7 @@ pub fn snap_text(own: &SnapGeometry, others: &[SnapGeometry], req: SnapRequest) 
     }
     if let Some((_, target, other)) = best {
         let at = point_for_offset(own, req.at, target);
-        let guide = alignment_guide(own, other, req.at, target);
+        let guide = alignment_guide(own, other, req.at, target, offset);
         return SnapResult {
             at,
             kind: Some(SnapKind::Align {
@@ -244,7 +260,7 @@ pub fn snap_text(own: &SnapGeometry, others: &[SnapGeometry], req: SnapRequest) 
     }
 
     let (snapped, steps) = grid_offset(offset);
-    if (snapped - offset).abs() <= tol {
+    if target_valid(own, snapped) && (snapped - offset).abs() <= tol {
         let at = point_for_offset(own, req.at, snapped);
         let guide = grid_guide(own, req.at, snapped);
         return SnapResult {
@@ -254,6 +270,16 @@ pub fn snap_text(own: &SnapGeometry, others: &[SnapGeometry], req: SnapRequest) 
         };
     }
     free
+}
+
+/// A circle's snapped radius + target must stay positive: a non-positive
+/// distance would put the text at or through the centre and flip its
+/// direction.
+fn target_valid(geometry: &SnapGeometry, target: f64) -> bool {
+    match geometry.kind {
+        SnapGeometryKind::Circle => geometry.radius.is_some_and(|radius| radius + target > 0.0),
+        SnapGeometryKind::Linear | SnapGeometryKind::Angle => true,
+    }
 }
 
 fn offset_at(geometry: &SnapGeometry, at: [f64; 2]) -> Option<f64> {
@@ -351,20 +377,25 @@ fn alignment_guide(
     other: &SnapGeometry,
     at: [f64; 2],
     target: f64,
+    current: f64,
 ) -> Option<[[f64; 2]; 2]> {
     match own.kind {
         SnapGeometryKind::Linear => {
+            // Both points sit on the own outer anchor's along-line coordinate:
+            // the matched line point is that anchor projected along the normal
+            // onto the other line, and the dragged point is the raw pointer
+            // line at the same coordinate. The guide is therefore perpendicular
+            // to both dimension lines.
             let own_outer = outermost_anchor(&own.anchors, own.normal, at);
-            let other_outer = outermost_anchor(&other.anchors, other.normal, other.text);
-            let own_line = [
+            let matched = [
                 own_outer[0] + own.normal[0] * target,
                 own_outer[1] + own.normal[1] * target,
             ];
-            let other_line = [
-                other_outer[0] + other.normal[0] * other.offset,
-                other_outer[1] + other.normal[1] * other.offset,
+            let dragged = [
+                own_outer[0] + own.normal[0] * current,
+                own_outer[1] + own.normal[1] * current,
             ];
-            Some([other_line, own_line])
+            Some([matched, dragged])
         }
         SnapGeometryKind::Circle => Some([other.text, point_for_offset(own, at, target)]),
         SnapGeometryKind::Angle => Some([other.text, point_for_offset(own, at, target)]),
@@ -433,6 +464,11 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotate::Line2;
+    use crate::doc::features::{Anchor, AnchorRole, DimKind};
+    use crate::doc::refs::Ref;
+    use crate::frames::ViewFrame;
+    use crate::style::LineOptions;
 
     fn close(actual: f64, expected: f64) {
         assert!(
@@ -448,6 +484,45 @@ mod tests {
 
     fn linear(id: &str, anchors: [[f64; 2]; 2], normal: [f64; 2], text: [f64; 2]) -> SnapGeometry {
         linear_geometry(id, anchors.to_vec(), normal, text)
+    }
+
+    fn def(kind: DimKind, text_at: [f64; 2]) -> DimensionDef {
+        DimensionDef {
+            view: Ref::new("v1"),
+            kind,
+            a: Anchor {
+                r#ref: "q".to_string(),
+                role: AnchorRole::Vertex,
+                instance: None,
+            },
+            b: None,
+            text_at,
+            text: None,
+            precision: None,
+            tolerance: None,
+        }
+    }
+
+    fn placement(at: [f64; 2], scale: f64, origin: [f64; 2]) -> Placement {
+        Placement {
+            id: "v1".to_string(),
+            projection_view: "v1".to_string(),
+            sheet: "s1".to_string(),
+            source: crate::doc::features::SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: crate::doc::features::SourceKind::Part,
+            },
+            frame: ViewFrame::named(crate::doc::features::NamedView::Front),
+            at,
+            scale,
+            box_centre: [0.0, 0.0],
+            box_size: [10.0, 10.0],
+            origin_on_sheet: origin,
+            options: LineOptions::default(),
+            algo: crate::doc::features::HlrAlgo::Exact,
+            bodies: None,
+            instances: None,
+        }
     }
 
     #[test]
@@ -689,5 +764,187 @@ mod tests {
         assert_eq!(free.kind, None);
         assert_eq!(free.at, at);
         assert_eq!(free.guide, None);
+    }
+
+    #[test]
+    fn geometry_from_measurement_uses_sheet_anchors_and_scaled_radius() {
+        let placed = placement([10.0, 20.0], 2.0, [10.0, 20.0]);
+        let extent = geometry_from_measurement(
+            "line",
+            &def(DimKind::LinearH, [20.0, 30.0]),
+            &Measurement::LineExtent {
+                span: [[0.0, 0.0], [10.0, 5.0]],
+                axis: 0,
+            },
+            &placed,
+        )
+        .expect("an extent geometry");
+        assert_eq!(extent.kind, SnapGeometryKind::Linear);
+        close_point(extent.anchors[0], [10.0, 20.0]);
+        close_point(extent.anchors[1], [30.0, 30.0]);
+        close_point(extent.normal, [0.0, 1.0]);
+        close(extent.offset, 20.0);
+
+        let point_line = geometry_from_measurement(
+            "point",
+            &def(DimKind::Aligned, [0.0, 30.0]),
+            &Measurement::PointLine {
+                point: [0.0, 7.0],
+                line: Line2 {
+                    point: [0.0, 0.0],
+                    dir: [1.0, 0.0],
+                },
+            },
+            &placed,
+        )
+        .expect("a point-line geometry");
+        assert_eq!(point_line.kind, SnapGeometryKind::Linear);
+        close_point(point_line.anchors[0], [10.0, 34.0]);
+        close_point(point_line.anchors[1], [10.0, 20.0]);
+        close_point(point_line.normal, [0.0, 1.0]);
+        close(point_line.offset, 16.0);
+
+        let origin = placement([0.0, 0.0], 2.0, [0.0, 0.0]);
+        let circle = geometry_from_measurement(
+            "circle",
+            &def(DimKind::Radius, [20.0, 4.0]),
+            &Measurement::Circle {
+                centre: [1.0, 2.0],
+                radius: 5.0,
+                diameter: false,
+            },
+            &origin,
+        )
+        .expect("a circle geometry");
+        assert_eq!(circle.kind, SnapGeometryKind::Circle);
+        close_point(circle.centre.expect("centre"), [2.0, 4.0]);
+        close(circle.radius.expect("radius"), 10.0);
+        close(circle.offset, 8.0);
+
+        let angle = geometry_from_measurement(
+            "angle",
+            &def(DimKind::Angle, [12.0, 4.0]),
+            &Measurement::Angle {
+                vertex: [1.0, 2.0],
+                r1: [1.0, 0.0],
+                r2: [0.0, 1.0],
+                sweep: std::f64::consts::FRAC_PI_2,
+            },
+            &origin,
+        )
+        .expect("an angle geometry");
+        assert_eq!(angle.kind, SnapGeometryKind::Angle);
+        close_point(angle.vertex.expect("vertex"), [2.0, 4.0]);
+        close(angle.offset, 10.0);
+    }
+
+    #[test]
+    fn the_first_grid_step_never_rounds_to_zero() {
+        for (offset, expected) in [(0.1, 5.0), (-0.1, -5.0), (2.5, 5.0), (-2.5, -5.0)] {
+            let own = linear("d1", [[0.0, 0.0], [0.0, 0.0]], [0.0, 1.0], [0.0, offset]);
+            let at = [0.0, offset];
+            let snapped = snap_text(&own, &[], SnapRequest { at, tol_mm: 5.0 });
+            assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 5 }));
+            close(snapped.at[1], expected);
+        }
+    }
+
+    #[test]
+    fn an_alignment_guide_is_perpendicular_across_the_lines() {
+        let own = linear("own", [[10.0, 0.0], [10.0, 3.0]], [0.0, 1.0], [10.0, 18.0]);
+        let other = linear(
+            "other",
+            [[40.0, 0.0], [40.0, 3.0]],
+            [0.0, 1.0],
+            [40.0, 17.5],
+        );
+        let snapped = snap_text(
+            &own,
+            &[other],
+            SnapRequest {
+                at: [10.0, 18.0],
+                tol_mm: 1.0,
+            },
+        );
+        let guide = snapped.guide.expect("an alignment guide");
+        close_point(guide[0], [10.0, 17.5]);
+        close_point(guide[1], [10.0, 18.0]);
+        // Same along-line coordinate; the segment is normal to both lines.
+        close(guide[0][0], guide[1][0]);
+    }
+
+    #[test]
+    fn a_circle_snap_never_crosses_the_centre() {
+        let own = SnapGeometry {
+            id: "d1".to_string(),
+            kind: SnapGeometryKind::Circle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: Some([0.0, 0.0]),
+            radius: Some(3.0),
+            vertex: None,
+            offset: -2.0,
+            text: [-1.0, 0.0],
+        };
+        let at = [-1.0, 0.0];
+        let free = snap_text(&own, &[], SnapRequest { at, tol_mm: 4.0 });
+        assert_eq!(free.kind, None);
+        assert_eq!(free.at, at);
+        assert_eq!(free.guide, None);
+
+        let too_far = SnapGeometry {
+            id: "d2".to_string(),
+            kind: SnapGeometryKind::Circle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: Some([50.0, 0.0]),
+            radius: Some(10.0),
+            vertex: None,
+            offset: -5.0,
+            text: [45.0, 0.0],
+        };
+        let aligned = snap_text(&own, &[too_far], SnapRequest { at, tol_mm: 4.0 });
+        assert_eq!(aligned.kind, None);
+    }
+
+    #[test]
+    fn two_radial_dimensions_share_a_reach() {
+        let own = SnapGeometry {
+            id: "own".to_string(),
+            kind: SnapGeometryKind::Circle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: Some([0.0, 0.0]),
+            radius: Some(10.0),
+            vertex: None,
+            offset: 7.5,
+            text: [17.5, 0.0],
+        };
+        let other = SnapGeometry {
+            id: "other".to_string(),
+            kind: SnapGeometryKind::Circle,
+            anchors: Vec::new(),
+            normal: [0.0, 0.0],
+            centre: Some([50.0, 0.0]),
+            radius: Some(20.0),
+            vertex: None,
+            offset: 8.0,
+            text: [78.0, 0.0],
+        };
+        let snapped = snap_text(
+            &own,
+            &[other],
+            SnapRequest {
+                at: [17.5, 0.0],
+                tol_mm: 1.0,
+            },
+        );
+        assert_eq!(
+            snapped.kind,
+            Some(SnapKind::Align {
+                other: "other".to_string()
+            })
+        );
+        close_point(snapped.at, [18.0, 0.0]);
     }
 }

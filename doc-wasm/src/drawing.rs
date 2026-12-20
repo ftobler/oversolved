@@ -19,7 +19,7 @@ use drawing_core::context::DrawingContext;
 use drawing_core::doc::features::{Anchor, DrawingFeature, Standard};
 use drawing_core::doc::DrawingDoc;
 use drawing_core::mutations::DrawingMutation;
-use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SvgMode};
+use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SnapCache, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
@@ -30,6 +30,10 @@ pub struct DrawingEngine {
     projections: ProjectionStore,
     resolutions: ResolutionStore,
     deriver: Deriver,
+    /// Cached view layout and measured geometry for dimension text snapping.
+    /// Text moves and adds reuse it; anything that can move anchors or views
+    /// clears it.
+    snap_cache: SnapCache,
     /// The notes of the last vector export: a PDF's outside-WinAnsi
     /// substitutions. The bytes and the note cross the boundary separately
     /// because wasm returns a byte array, not a record.
@@ -135,6 +139,7 @@ impl DrawingEngine {
             projections: ProjectionStore::default(),
             resolutions: ResolutionStore::default(),
             deriver: Deriver::new(),
+            snap_cache: SnapCache::default(),
             export_notes: Vec::new(),
         })
     }
@@ -161,6 +166,7 @@ impl DrawingEngine {
             projections: ProjectionStore::default(),
             resolutions: ResolutionStore::default(),
             deriver: Deriver::new(),
+            snap_cache: SnapCache::default(),
             export_notes: Vec::new(),
         })
     }
@@ -170,6 +176,9 @@ impl DrawingEngine {
             Ok(mutation) => mutation,
             Err(result) => return result,
         };
+        if !keeps_snap_cache(&mutation) {
+            self.snap_cache.clear();
+        }
         // An ordinary execute is the escape hatch: `Session::execute` commits
         // an open preview first, exactly as `DocSession` does. A gesture uses
         // `preview` instead.
@@ -187,6 +196,9 @@ impl DrawingEngine {
             Ok(mutation) => mutation,
             Err(result) => return result,
         };
+        if !keeps_snap_cache(&mutation) {
+            self.snap_cache.clear();
+        }
         match self.session.apply_preview(&mutation) {
             Ok(applied) => applied_json(&applied.created, &applied.touched),
             Err(refusal) => refusal_json(&refusal),
@@ -203,6 +215,7 @@ impl DrawingEngine {
                 );
             }
         };
+        self.snap_cache.clear();
         match self.session.execute_group(&mutations) {
             Ok(applied) => applied_json(&applied.created, &applied.touched),
             Err(refusal) => refusal_json(&refusal),
@@ -210,10 +223,12 @@ impl DrawingEngine {
     }
 
     pub fn undo(&mut self) -> bool {
+        self.snap_cache.clear();
         self.session.undo()
     }
 
     pub fn redo(&mut self) -> bool {
+        self.snap_cache.clear();
         self.session.redo()
     }
 
@@ -258,6 +273,7 @@ impl DrawingEngine {
     }
 
     pub fn cancel(&mut self, id: &str) -> String {
+        self.snap_cache.clear();
         match self.session.cancel(id) {
             Ok(_) => ack_json(),
             Err(refusal) => refusal_json(&refusal),
@@ -313,6 +329,7 @@ impl DrawingEngine {
                 "the projection needs a generation".to_string(),
             );
         }
+        self.snap_cache.clear();
         match self.projections.insert(key, generation, bytes) {
             Ok(()) => ack_json(),
             Err(error) => failure(
@@ -353,11 +370,13 @@ impl DrawingEngine {
             }
         }
         let merged = self.resolutions.merge(source_doc_id, generation, rows);
+        self.snap_cache.clear();
         serde_json::to_string(&MergedOut { ok: true, merged }).expect("the merge result serialises")
     }
 
     pub fn forget_projection(&mut self, key: &str) -> String {
         self.projections.forget(key);
+        self.snap_cache.clear();
         ack_json()
     }
 
@@ -556,8 +575,14 @@ impl DrawingEngine {
     /// Snap a proposed sheet point for dimension `id` before the editor writes
     /// its text move. The document already includes any open preview add;
     /// pending, errored or hidden dimensions return the request point free.
-    pub fn snap_dimension_text(&self, id: &str, sheet_x: f64, sheet_y: f64, tol_mm: f64) -> String {
-        let result = drawing_core::render::snap_dimension_text(
+    pub fn snap_dimension_text(
+        &mut self,
+        id: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+        tol_mm: f64,
+    ) -> String {
+        let result = self.snap_cache.snap_dimension_text(
             self.session.doc(),
             id,
             &self.projections,
@@ -687,6 +712,19 @@ pub fn seed_from_bytes(bytes: &[u8]) -> u32 {
         seed |= u32::from(*byte) << (8 * index);
     }
     seed
+}
+
+/// Text moves, added dimensions and dimension field text/precision/tolerance
+/// writes leave every view placement and measured anchor in place, so the snap
+/// layout and measured geometry stay valid across a gesture. Every other
+/// mutation clears the cache.
+fn keeps_snap_cache(mutation: &DrawingMutation) -> bool {
+    matches!(
+        mutation,
+        DrawingMutation::MoveDimensionText { .. }
+            | DrawingMutation::AddDimension { .. }
+            | DrawingMutation::SetDimensionField { .. }
+    )
 }
 
 /// Parse one mutation, or return the failure JSON the caller sends back.

@@ -51,10 +51,10 @@ describe('drawing canvas snap guide', () => {
     const { container } = renderCanvas(null)
     expect(container.querySelector('.drawing-snap-guide')).toBeNull()
     expect(container.querySelector('.drawing-snap-guide-line')).toBeNull()
-    expect(container.querySelector('.drawing-snap-guide-label')).toBeNull()
+    expect(container.querySelector('svg > text')).toBeNull()
   })
 
-  it('draws a grid tick and its step label in the overlay with a non-scaling stroke', () => {
+  it('draws a grid tick in the overlay with a non-scaling stroke', () => {
     const { container } = renderCanvas({
       at: [150, 145],
       kind: { grid: { steps: 10 } },
@@ -69,7 +69,7 @@ describe('drawing canvas snap guide', () => {
     expect(line?.getAttribute('y2')).toBe('145')
     expect(line?.closest('.drawing-visible')).toBeNull()
     expect(line?.closest('.drawing-hit')).toBeNull()
-    expect(container.querySelector('.drawing-snap-guide-label')?.textContent).toBe('10')
+    expect(container.querySelector('svg > text')).toBeNull()
   })
 
   it('draws an alignment guide as a dashed line', () => {
@@ -82,7 +82,6 @@ describe('drawing canvas snap guide', () => {
     expect(line).not.toBeNull()
     expect(line?.getAttribute('stroke-dasharray')).toBe('4 3')
     expect(line?.getAttribute('vector-effect')).toBe('non-scaling-stroke')
-    expect(container.querySelector('.drawing-snap-guide-label')).toBeNull()
   })
 
   it('passes Alt and the current millimetres per pixel on a text move', () => {

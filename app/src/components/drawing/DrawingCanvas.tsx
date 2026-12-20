@@ -1044,17 +1044,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           />
         </g>
       )}
-      {snapGuide?.guide !== null && snapGuide?.guide !== undefined
-        && snapGuide.kind !== null && 'grid' in snapGuide.kind && (
-        <text
-          className="drawing-snap-guide-label"
-          x={snapGuide.guide[0][0]}
-          y={paper[1] - snapGuide.guide[0][1] - 1.5}
-          pointerEvents="none"
-        >
-          {snapGuide.kind.grid.steps}
-        </text>
-      )}
     </svg>
   )
 })

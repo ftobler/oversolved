@@ -261,30 +261,130 @@ fn section_request(
     })
 }
 
-/// Snap a proposed dimension text point against the dimension's measured
-/// geometry and every other `ok` dimension on the same sheet. Pure over the
-/// current document and projection store; it never mutates either.
-pub fn snap_dimension_text(
+/// Per-gesture cache for dimension text snapping. It keeps the view layout
+/// (projection request keys and placements) and each dimension's measured
+/// geometry until the document or projections change in a way that can move
+/// anchors or views. Moving a dimension's text reuses the cached geometry and
+/// only refreshes that dimension's text point and offset.
+#[derive(Default)]
+pub struct SnapCache {
+    layout: Option<SnapLayout>,
+}
+
+struct SnapLayout {
+    key_by_view: HashMap<String, String>,
+    placements: HashMap<String, Placement>,
+    /// `None` caches a pending, errored or unsupported measurement so it is
+    /// not re-resolved on every pointer move.
+    geometries: HashMap<String, Option<crate::annotate::SnapGeometry>>,
+}
+
+impl SnapCache {
+    pub fn clear(&mut self) {
+        self.layout = None;
+    }
+
+    /// Snap a proposed dimension text point against the dimension's measured
+    /// geometry and every other `ok` dimension on the same sheet.
+    pub fn snap_dimension_text(
+        &mut self,
+        doc: &DrawingDoc,
+        id: &str,
+        store: &ProjectionStore,
+        resolutions: &ResolutionStore,
+        request: crate::annotate::SnapRequest,
+    ) -> crate::annotate::SnapResult {
+        let free = crate::annotate::SnapResult::free(request.at);
+        let Some(DrawingFeature::Dimension {
+            dimension, visible, ..
+        }) = doc.feature(id)
+        else {
+            return free;
+        };
+        if *visible == Some(false) {
+            return free;
+        }
+        let own_view = dimension.view.target();
+        let Some(own_sheet) = doc.view_sheet(own_view) else {
+            return free;
+        };
+        let layout = self
+            .layout
+            .get_or_insert_with(|| build_snap_layout(doc, store, resolutions));
+        let SnapLayout {
+            key_by_view,
+            placements,
+            geometries,
+        } = layout;
+        let Some(own_placement) = placements.get(own_view) else {
+            return free;
+        };
+        // Measuring the own dimension with the proposed text point keeps an
+        // angle sector on the side the gesture's pointer is actually on.
+        let mut proposed = dimension.clone();
+        proposed.text_at = [
+            request.at[0] - own_placement.origin_on_sheet[0],
+            request.at[1] - own_placement.origin_on_sheet[1],
+        ];
+        let own_geometry = cached_or_measure(
+            geometries,
+            doc,
+            id,
+            &proposed,
+            request.at,
+            own_placement,
+            key_by_view,
+            store,
+            resolutions,
+        );
+        let Some(own_geometry) = own_geometry else {
+            return free;
+        };
+        let mut others = Vec::new();
+        for feature in &doc.features {
+            let DrawingFeature::Dimension {
+                id: other_id,
+                visible,
+                dimension,
+                ..
+            } = feature
+            else {
+                continue;
+            };
+            if other_id == id || *visible == Some(false) {
+                continue;
+            }
+            let view = dimension.view.target();
+            if doc.view_sheet(view).as_deref() != Some(own_sheet.as_str()) {
+                continue;
+            }
+            let Some(placement) = placements.get(view) else {
+                continue;
+            };
+            let text = placement.to_sheet(dimension.text_at);
+            if let Some(geometry) = cached_or_measure(
+                geometries,
+                doc,
+                other_id,
+                dimension,
+                text,
+                placement,
+                key_by_view,
+                store,
+                resolutions,
+            ) {
+                others.push(geometry);
+            }
+        }
+        crate::annotate::snap_text(&own_geometry, &others, request)
+    }
+}
+
+fn build_snap_layout(
     doc: &DrawingDoc,
-    id: &str,
     store: &ProjectionStore,
     resolutions: &ResolutionStore,
-    request: crate::annotate::SnapRequest,
-) -> crate::annotate::SnapResult {
-    let free = crate::annotate::SnapResult::free(request.at);
-    let Some(DrawingFeature::Dimension {
-        dimension, visible, ..
-    }) = doc.feature(id)
-    else {
-        return free;
-    };
-    if *visible == Some(false) {
-        return free;
-    }
-    let own_view = dimension.view.target();
-    let Some(own_sheet) = doc.view_sheet(own_view) else {
-        return free;
-    };
+) -> SnapLayout {
     let requests = projection_requests_with_store(doc, store, resolutions);
     let key_by_view: HashMap<String, String> = requests
         .into_iter()
@@ -296,64 +396,45 @@ pub fn snap_dimension_text(
             projection_map.insert(view.clone(), &slot.projection);
         }
     }
-    let placements = plan_views(doc, &projection_map);
-    let Some(own_placement) = placements.iter().find(|placement| placement.id == own_view) else {
-        return free;
-    };
-    // Measuring the own dimension with the proposed text point keeps an angle
-    // sector on the side the gesture's pointer is actually on.
-    let mut proposed = dimension.clone();
-    proposed.text_at = [
-        request.at[0] - own_placement.origin_on_sheet[0],
-        request.at[1] - own_placement.origin_on_sheet[1],
-    ];
-    let own_context = snap_context(
+    let placements = plan_views(doc, &projection_map)
+        .into_iter()
+        .map(|placement| (placement.id.clone(), placement))
+        .collect();
+    SnapLayout {
+        key_by_view,
+        placements,
+        geometries: HashMap::new(),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cached_or_measure(
+    geometries: &mut HashMap<String, Option<crate::annotate::SnapGeometry>>,
+    doc: &DrawingDoc,
+    id: &str,
+    measured_def: &crate::doc::features::DimensionDef,
+    text: [f64; 2],
+    placement: &Placement,
+    key_by_view: &HashMap<String, String>,
+    store: &ProjectionStore,
+    resolutions: &ResolutionStore,
+) -> Option<crate::annotate::SnapGeometry> {
+    if let Some(entry) = geometries.get(id) {
+        return entry.as_ref().map(|geometry| geometry.at_text(text));
+    }
+    let context = snap_context(
         doc,
         id,
-        &proposed,
-        own_placement,
-        &key_by_view,
+        measured_def,
+        placement,
+        key_by_view,
         store,
         resolutions,
     );
-    let Some(own_geometry) = crate::annotate::dimension_geometry(&own_context) else {
-        return free;
-    };
-    let mut others = Vec::new();
-    for feature in &doc.features {
-        let DrawingFeature::Dimension {
-            id: other_id,
-            visible,
-            dimension,
-            ..
-        } = feature
-        else {
-            continue;
-        };
-        if other_id == id || *visible == Some(false) {
-            continue;
-        }
-        let view = dimension.view.target();
-        if doc.view_sheet(view).as_deref() != Some(own_sheet.as_str()) {
-            continue;
-        }
-        let Some(placement) = placements.iter().find(|placement| placement.id == view) else {
-            continue;
-        };
-        let context = snap_context(
-            doc,
-            other_id,
-            dimension,
-            placement,
-            &key_by_view,
-            store,
-            resolutions,
-        );
-        if let Some(geometry) = crate::annotate::dimension_geometry(&context) {
-            others.push(geometry);
-        }
-    }
-    crate::annotate::snap_text(&own_geometry, &others, request)
+    let measured = crate::annotate::dimension_geometry(&context);
+    let answer = measured.clone().map(|geometry| geometry.at_text(text));
+    geometries.insert(id.to_string(), measured);
+    answer
 }
 
 #[allow(clippy::too_many_arguments)]

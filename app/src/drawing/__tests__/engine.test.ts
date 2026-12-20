@@ -41,6 +41,41 @@ describeWasm('drawing engine boundary', () => {
     return started.id
   }
 
+  const openWithBoxFront = () => {
+    const handle = openDefault()
+    expect(handle.execute(ADD_VIEW).ok).toBe(true)
+    const request = handle.projectionRequests().find(candidate => candidate.view === 'v1')
+    if (request === undefined) throw new Error('no projection request for v1')
+    expect(handle.setProjection(request.key, 'g1', new Uint8Array(boxFront)).ok).toBe(true)
+    const left = handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_min' })
+    const right = handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_max' })
+    if (!Array.isArray(left) || !Array.isArray(right) || left[0] === undefined || right[0] === undefined) {
+      throw new Error('the box-front fixture has no left and right vertical edges')
+    }
+    const anchors = [left[0], right[0]] as const
+    expect(handle.setResolutions('part-demo', 'g1', anchors.map(anchor => ({
+      query: anchor.ref,
+      status: 'resolved' as const,
+      minted: anchor.ref,
+      ...(anchor.instance !== undefined && { instance: anchor.instance }),
+    }))).ok).toBe(true)
+    const origin = handle.viewOrigin('v1')
+    if (origin === null) throw new Error('v1 has no view origin')
+    return { handle, anchors, origin }
+  }
+
+  const addFixtureView = (
+    handle: DrawingHandle,
+    id: string,
+    sheet: string,
+    at: [number, number],
+  ) => {
+    expect(handle.execute({ ...ADD_VIEW, id, sheet: `@${sheet}`, at }).ok).toBe(true)
+    const request = handle.projectionRequests().find(candidate => candidate.view === id)
+    if (request === undefined) throw new Error(`no projection request for ${id}`)
+    expect(handle.setProjection(request.key, 'g1', new Uint8Array(boxFront)).ok).toBe(true)
+  }
+
   it('opens a default drawing with one sheet', () => {
     const handle = openDefault()
     expect(handle.version()).toBe(0)
@@ -292,37 +327,29 @@ describeWasm('drawing engine boundary', () => {
   })
 
   it('snaps a dimension text to an aligned dimension and frees a pending one', () => {
-    const handle = openDefault()
-    expect(handle.execute(ADD_VIEW).ok).toBe(true)
-    const request = handle.projectionRequests()[0]!
-    expect(handle.setProjection(request.key, 'g1', new Uint8Array(boxFront)).ok).toBe(true)
-    const left = handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_min' })
-    const right = handle.selectAnchors('v1', { source: 'edge', orientation: 'vertical', extreme: 'x_max' })
-    if (!Array.isArray(left) || !Array.isArray(right) || left[0] === undefined || right[0] === undefined) {
-      throw new Error('the box-front fixture has no left and right vertical edges')
-    }
-    const anchors = [left[0], right[0]]
-    expect(handle.setResolutions('part-demo', 'g1', anchors.map(anchor => ({
-      query: anchor.ref,
-      status: 'resolved' as const,
-      minted: anchor.ref,
-      ...(anchor.instance !== undefined && { instance: anchor.instance }),
-    }))).ok).toBe(true)
-    const origin = handle.viewOrigin('v1')
-    expect(origin).not.toBeNull()
-    if (origin === null) return
+    const { handle, anchors, origin } = openWithBoxFront()
     expect(handle.execute({
       type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
-      a: left[0], b: right[0], text_at: [20, -20],
+      a: anchors[0], b: anchors[1], text_at: [20, -20],
     }).ok).toBe(true)
     expect(handle.execute({
       type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear_h',
-      a: left[0], b: right[0], text_at: [80, -25],
+      a: anchors[0], b: anchors[1], text_at: [80, -25],
     }).ok).toBe(true)
     expect(handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 24.4, 0.8)).toMatchObject({
       at: [expect.closeTo(origin[0] + 30, 9), expect.closeTo(origin[1] - 25, 9)],
       kind: { align: { other: 'd2' } },
       guide: [expect.any(Array), expect.any(Array)],
+    })
+
+    // Moving the matched dimension's text is a cache-preserving mutation; the
+    // next snap must follow its new line rather than the cached old one.
+    expect(handle.execute({
+      type: 'move_dimension_text', target: '@d2', to: [80, -30],
+    }).ok).toBe(true)
+    expect(handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 29.5, 0.8)).toMatchObject({
+      at: [expect.closeTo(origin[0] + 30, 9), expect.closeTo(origin[1] - 30, 9)],
+      kind: { align: { other: 'd2' } },
     })
 
     expect(handle.execute({ ...ADD_VIEW, id: 'v2', at: [250, 100] }).ok).toBe(true)
@@ -344,6 +371,60 @@ describeWasm('drawing engine boundary', () => {
       kind: null,
       guide: null,
     })
+    handle.dispose()
+  })
+
+  it('snaps a dimension that exists only inside an open preview', () => {
+    const { handle, anchors, origin } = openWithBoxFront()
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      a: anchors[0], b: anchors[1], text_at: [20, -20],
+    }).ok).toBe(true)
+    const preview = begin(handle, 'preview')
+    expect(handle.preview({
+      type: 'add_dimension', id: 'd3', view: '@v1', kind: 'linear_h',
+      a: anchors[0], b: anchors[1], text_at: [60, -20],
+    }).ok).toBe(true)
+    expect(handle.snapDimensionText('d3', origin[0] + 30, origin[1] - 19.4, 1)).toMatchObject({
+      at: [expect.closeTo(origin[0] + 30, 9), expect.closeTo(origin[1] - 20, 9)],
+      kind: { align: { other: 'd1' } },
+    })
+    expect(handle.cancel(preview).ok).toBe(true)
+    handle.dispose()
+  })
+
+  it('filters snap candidates by sheet, visibility and ok status', () => {
+    const { handle, anchors, origin } = openWithBoxFront()
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      a: anchors[0], b: anchors[1], text_at: [20, -20],
+    }).ok).toBe(true)
+    expect(handle.execute({
+      type: 'add_sheet', id: 's2', size: 'A4', orientation: 'portrait', scale: [1, 1],
+    }).ok).toBe(true)
+    addFixtureView(handle, 'v2', 's2', [100, 100])
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd2', view: '@v2', kind: 'linear_h',
+      a: anchors[0], b: anchors[1], text_at: [40, -25],
+    }).ok).toBe(true)
+    const otherSheet = handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 24.4, 1)
+    expect(otherSheet.kind).not.toEqual({ align: { other: 'd2' } })
+
+    expect(handle.execute({
+      type: 'add_dimension', id: 'hidden', view: '@v1', kind: 'linear_h',
+      a: anchors[0], b: anchors[1], text_at: [60, -30],
+    }).ok).toBe(true)
+    expect(handle.execute({
+      type: 'add_dimension', id: 'broken', view: '@v1', kind: 'linear_h',
+      a: { ref: 'missing-query', role: 'whole' }, text_at: [70, -35],
+    }).ok).toBe(true)
+    expect(handle.execute({
+      type: 'set_feature_visible', target: '@hidden', visible: false,
+    }).ok).toBe(true)
+    const hidden = handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 29.4, 1)
+    expect(hidden.kind).not.toEqual({ align: { other: 'hidden' } })
+    const broken = handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 34.4, 1)
+    expect(broken.kind).not.toEqual({ align: { other: 'broken' } })
     handle.dispose()
   })
 
