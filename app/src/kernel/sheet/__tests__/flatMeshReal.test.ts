@@ -15,7 +15,7 @@ import { DisposeScope } from '@/kernel/occ/disposeScope'
 import { HandleTable } from '@/kernel/occ/handleTable'
 import type { OccShape } from '@/kernel/occ/occTypes'
 import { SharedHarness } from '@/kernel/occ/sharedHarness'
-import { solidToEdges, solidToMesh } from '@/kernel/occ/tessellation'
+import { solidToEdges, solidToMesh, renderEdgeRows } from '@/kernel/occ/tessellation'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
@@ -26,8 +26,9 @@ import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
 import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
 import type { RecognizedSheetState } from '@/kernel/sheet/sheetState'
 import type { Rigid3, Vec3 } from '@/kernel/sheet/sheetTypes'
-import { canonicalFaces } from '@/kernel/occ/partNames'
+import { canonicalEdges, canonicalFaces } from '@/kernel/occ/partNames'
 import { faceCentroid } from '@/kernel/occ/primitives'
+import type { EdgeData } from '@/types/cad'
 import { SHEET_FIXTURES } from '@/kernel/sheet/__fixtures__/sheetParts'
 import { bodyOf, buildFixture } from '@/kernel/sheet/__fixtures__/harness'
 import { L_DOC, fixedFaceQuery, type Dict } from '@/kernel/sheet/__fixtures__/trackedParts'
@@ -72,6 +73,35 @@ function trackedState(fixtureName: string): {
     edgeUuids: built.edgeUuids,
     faceAncestry: built.faceAncestry,
   }
+}
+
+function planeNormal(state: RecognizedSheetState): Vec3 {
+  const r = state.flat.fixed_frame.rot
+  return [r[6], r[7], r[8]]
+}
+
+function flatOrigin(state: RecognizedSheetState): Vec3 {
+  const r = state.flat.fixed_frame.rot
+  const t = state.flat.fixed_frame.trans
+  return [
+    -(r[0] * t[0] + r[3] * t[1] + r[6] * t[2]),
+    -(r[1] * t[0] + r[4] * t[1] + r[7] * t[2]),
+    -(r[2] * t[0] + r[5] * t[1] + r[8] * t[2]),
+  ]
+}
+
+/** The plane offsets of an edge's representative points, relative to the
+ *  fixed frame's origin along its normal. */
+function edgeDepths(ed: EdgeData, normal: Vec3, origin: Vec3): number[] {
+  const points: Vec3[] = ed.kind === 'line'
+    ? [ed.start, ed.end]
+    : ed.kind === 'spline'
+      ? ed.points
+      : [ed.center]
+  return points.map((p) => {
+    const d: Vec3 = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]]
+    return d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]
+  })
 }
 
 /** Map a body point through a world-to-flat rigid (`P.to_flat`, `fixed_frame`). */
@@ -152,7 +182,7 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
     }
   }, 120_000)
 
-  it('maps every flat outline edge back to a folded edge query', () => {
+  it('draws both skins and the thickness edges, and maps every sourced edge back to its folded edge', () => {
     const scope = new DisposeScope()
     const table = new HandleTable()
     try {
@@ -169,17 +199,52 @@ describe.skipIf(!oc || !solveBytes)('the flat mesh and its folded pick path (rea
         face_uuids: foldedMesh.face_uuids,
         edge_uuids: foldedEdges.edge_uuids,
       })
+
       expect(flat.edges).toHaveLength(flat.edge_to_index.length)
-      let mapped = 0
-      for (const index of flat.edge_to_index) {
-        expect(index).toBeGreaterThanOrEqual(-1)
-        if (index < 0) continue
-        mapped++
-        expect(foldedEdges.edge_queries[index]).not.toBe('')
+      expect(solid.edgeSource).toHaveLength(canonicalEdges(oc!, scope, solid.shape).length)
+
+      const normal = planeNormal(state)
+      const origin = flatOrigin(state)
+      const t = state.model.thickness
+      const depthRanges = flat.edges.map((ed) => {
+        const depths = edgeDepths(ed, normal, origin)
+        return [Math.min(...depths), Math.max(...depths)] as const
+      })
+      const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-5
+      expect(depthRanges.some(([lo, hi]) => near(lo, 0) && near(hi, 0))).toBe(true)
+      expect(depthRanges.some(([lo, hi]) => near(lo, -t) && near(hi, -t))).toBe(true)
+      // A thickness edge runs from one skin to the other along the normal.
+      const thicknessEdge = flat.edges.some((ed) => {
+        if (ed.kind !== 'line') return false
+        const depths = edgeDepths(ed, normal, origin)
+        return near(Math.min(...depths), -t) && near(Math.max(...depths), 0)
+      })
+      expect(thicknessEdge).toBe(true)
+
+      // Each flat edge maps through the folded source flatSolid assigned it;
+      // an edge with no source draws but is not pickable.
+      const rows = renderEdgeRows(oc!, scope, solid.shape)
+      expect(rows).toHaveLength(flat.edge_to_index.length)
+      const mapped = new Set<number>()
+      for (let i = 0; i < rows.length; i++) {
+        const source = solid.edgeSource[rows[i].canon] ?? ''
+        const expectedIndex = source === '' ? -1 : (foldedEdges.edge_uuids ?? []).indexOf(source)
+        if (source !== '') expect(expectedIndex).toBeGreaterThanOrEqual(0)
+        expect(flat.edge_to_index[i], `edge ${i}`).toBe(expectedIndex)
+        if (expectedIndex < 0) continue
+        mapped.add(expectedIndex)
+        expect(foldedEdges.edge_queries[expectedIndex]).not.toBe('')
       }
-      // Every outline curve of the flat is an A outline or a hole edge, so each
-      // names a folded edge; a -1 here would mean a flat edge with no source.
-      expect(mapped).toBe(state.flat.outer.length + state.flat.holes.reduce((n, hole) => n + hole.length, 0))
+      const outlineCount = state.flat.outer.length + state.flat.holes.reduce((n, hole) => n + hole.length, 0)
+      expect(mapped.size).toBeGreaterThanOrEqual(outlineCount * 2)
+      // Both skins' outlines are their own folded edges, not one skin's source
+      // reused for the other.
+      const roleByUuid = new Map(state.roles.edge_roles.map((row) => [row.edge, row.role]))
+      const mappedRoles = [...mapped].map((index) => roleByUuid.get(foldedEdges.edge_uuids?.[index] ?? '') ?? '')
+      const outlineA = mappedRoles.filter((role) => role === 'outline_a').length
+      const outlineB = mappedRoles.filter((role) => role === 'outline_b').length
+      expect(outlineA).toBeGreaterThan(0)
+      expect(outlineB).toBe(outlineA)
     } finally {
       table.disposeAll()
       scope.dispose()

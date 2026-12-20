@@ -3,6 +3,15 @@
 // without a canvas.
 
 import type { Vec3 } from '@/kernel/sheet/sheetTypes'
+import {
+  COLOR_PART_EDGE,
+  COLOR_PREVIEW,
+  COLOR_PROJECTED,
+} from '@/components/Geometry3D/constants'
+
+/** Every colour the flat overlay paints with, kept together so a test can
+ *  guard the whole set against the selection and hover palette. */
+export const FLAT_ANNOTATION_COLORS = [COLOR_PART_EDGE, COLOR_PREVIEW, COLOR_PROJECTED] as const
 
 export type Segment = [Vec3, Vec3]
 

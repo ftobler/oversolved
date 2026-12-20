@@ -143,6 +143,8 @@ function flatMesh(over: Partial<FlatMeshPayload> = {}): FlatMeshPayload {
     edge_to_index: Int32Array.from([0, -1]),
     bendLines: [],
     formMarkers: [],
+    thickness: 2,
+    normal: [0, 0, 1],
     ...over,
   }
 }
