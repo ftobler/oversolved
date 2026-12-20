@@ -2707,6 +2707,14 @@
         "radius": {
           "description": "Defaults to the seed's default radius, else the recognized model's.",
           "$ref": "#/$defs/NumberOrExpr"
+        },
+        "start_offset": {
+          "description": "Length trimmed from the picked edge's start (the end the panel outline\nreaches first counter-clockwise seen from the A skin); absent means 0.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "end_offset": {
+          "description": "Length trimmed from the picked edge's end (the end the outline reaches\nlast); absent means 0.",
+          "$ref": "#/$defs/NumberOrExpr"
         }
       },
       "additionalProperties": false,

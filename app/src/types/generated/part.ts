@@ -713,7 +713,17 @@ direction?: SheetDirection,
 /**
  * Defaults to the seed's default radius, else the recognized model's.
  */
-radius?: NumberOrExpr, };
+radius?: NumberOrExpr,
+/**
+ * Length trimmed from the picked edge's start (the end the panel outline
+ * reaches first counter-clockwise seen from the A skin); absent means 0.
+ */
+start_offset?: NumberOrExpr,
+/**
+ * Length trimmed from the picked edge's end (the end the outline reaches
+ * last); absent means 0.
+ */
+end_offset?: NumberOrExpr, };
 
 export type SheetMetalEndFeatureDef = {
 /**

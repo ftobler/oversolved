@@ -17,7 +17,7 @@ import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { volumeOfDefault } from '@/kernel/occ/volume'
 import { selectByPredicate, type Predicate } from '@/kernel/select'
-import { parseAncestry } from '@/kernel/query'
+import { parseAncestry, makeAncestryQuery, constructionUuidToken } from '@/kernel/query'
 import { mintFaceUuid, sheetFacePath } from '@/kernel/constructionName'
 import type { OccShape } from '@/kernel/occ/occTypes'
 import type { PartResult } from '@/types/cad'
@@ -170,6 +170,47 @@ function storeFingerprint(response: { _build_state: never }): string {
 function flatSpan(flat: NonNullable<SheetResult['flat']>): number {
   const [lo, hi]: [Vec2, Vec2] = flat.bbox
   return Math.max(hi[0] - lo[0], hi[1] - lo[1])
+}
+
+function solidVolume(h: SharedHarness, response: Parameters<SharedHarness['res']>[0]): number {
+  const part = lastStore(response as never).body_ex1
+  if (part === undefined || part.shape === null) throw new Error('the body has no shape')
+  const scope = new DisposeScope()
+  try {
+    const shape = h.table.get<OccShape>(part.shape)
+    return Math.abs(volumeOfDefault(oc!, scope, shape))
+  } finally {
+    scope.dispose()
+  }
+}
+
+function bodyFaceCentroid(
+  response: Parameters<SharedHarness['res']>[0],
+  uuid: string,
+): [number, number, number] {
+  const part = (response.bodies as unknown as Record<string, PartResult>).body_ex1
+  const index = part?.mesh?.face_uuids?.indexOf(uuid) ?? -1
+  const centroid = index >= 0 ? part?.mesh?.face_data?.[index]?.centroid : undefined
+  if (centroid === undefined) throw new Error(`face ${uuid} is not in the body mesh`)
+  return centroid
+}
+
+/** On the 46 x 40 x 2 plate's x = 46 edge, the edge runs along world Y and the
+ *  side face points +X. The counter-clockwise outline seen from the A skin has
+ *  u = nA x dOut, so its Y sign fixes which endpoint the outline reaches first. */
+function plateSideStartY(sheet: TrackedSheetResult): number {
+  const normal = sheet.model.panels[sheet.model.fixed_panel].normal
+  // u = cross(nA, +X) is along -Y when nA is +Z and +Y when nA is -Z.
+  return normal[2] > 0 ? 0 : 40
+}
+
+/** A flange's lateral face names for its one picked edge. */
+function flangeSideUuids(featureId: string, edge: string): { start: string; end: string } {
+  const key = edgeUuid(edge)
+  return {
+    start: mintFaceUuid(sheetFacePath(featureId, 'flange_side', `${key}|start`)),
+    end: mintFaceUuid(sheetFacePath(featureId, 'flange_side', `${key}|end`)),
+  }
 }
 
 /** The flat pattern at K = 0.5 weighs exactly the solid: area x thickness. */
@@ -648,6 +689,280 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     })
   }, 240_000)
 
+  it('explicit zero offsets build the same flange as absent offsets', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const build = (extra: Dict) => {
+      const h = new SharedHarness(oc!)
+      const response = h.run({ features: [...(convert.features as Dict[]), flange('fl1', [edge], extra)] })
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      return { h, response }
+    }
+    const absent = build({})
+    const explicit = build({ start_offset: 0, end_offset: 0 })
+    try {
+      const a = sheetOf(absent.response)
+      const b = sheetOf(explicit.response)
+      expect(b.model.panels).toHaveLength(2)
+      expect(b.model.bends).toHaveLength(1)
+      expect(b.flat.area).toBeCloseTo(a.flat.area, 6)
+      expect([...b.face_uuids]).toEqual([...a.face_uuids])
+      expect([...b.edge_uuids]).toEqual([...a.edge_uuids])
+      expect(solidVolume(explicit.h, explicit.response)).toBeCloseTo(solidVolume(absent.h, absent.response), 6)
+    } finally {
+      absent.h.table.disposeAll()
+      explicit.h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('trims 5 / 10 mm off a 40 mm edge and places the 25 mm flange 5 mm from the start', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { length: 30, start_offset: 5, end_offset: 10 }),
+        ],
+      })
+      const result = row(h, response, 'fl1')
+      expect(result, JSON.stringify(result)).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      expect(sheet.model.panels).toHaveLength(2)
+      expect(sheet.model.bends).toHaveLength(1)
+
+      const startY = plateSideStartY(sheet)
+      const endY = startY === 0 ? 40 : 0
+      const dir = startY === 0 ? 1 : -1
+      const uuid = flangeSideUuids('fl1', edge)
+      expect(sheet.face_uuids).toContain(uuid.start)
+      expect(sheet.face_uuids).toContain(uuid.end)
+      const startCentroid = bodyFaceCentroid(response, uuid.start)
+      const endCentroid = bodyFaceCentroid(response, uuid.end)
+      expect(startCentroid[1]).toBeCloseTo(startY + dir * 5, 5)
+      expect(endCentroid[1]).toBeCloseTo(endY - dir * 10, 5)
+      expect(Math.abs(endCentroid[1] - startCentroid[1])).toBeCloseTo(25, 5)
+
+      // The solve result carries the picked edge's start endpoint for the
+      // preview marker.
+      const starts = result.edge_starts as [number, number, number][]
+      expect(starts).toHaveLength(1)
+      expect(starts[0][1]).toBeCloseTo(startY, 5)
+
+      // Panel plus the 25 mm wide tab: bend allowance plus the 26 mm flat.
+      const BA = (Math.PI / 2) * (2 + 0.44 * 2)
+      const expectedArea = 46 * 40 + 25 * (BA + 26)
+      expect(sheet.flat.area).toBeCloseTo(expectedArea, 4)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('places the same offsets from an A-skin and a B-skin pick of the same side', () => {
+    const convert = trackedDoc(46)
+    const edgeA = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } }, 'outline_a')
+    const edgeB = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } }, 'outline_b')
+    expect(edgeA).not.toBe(edgeB)
+    const h = new SharedHarness(oc!)
+    try {
+      const placements: { start: number; end: number }[] = []
+      for (const edge of [edgeA, edgeB]) {
+        const response = h.run({
+          features: [
+            ...(convert.features as Dict[]),
+            flange('fl1', [edge], { start_offset: 5, end_offset: 10 }),
+          ],
+        })
+        expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+        const sheet = sheetOf(response)
+        const uuid = flangeSideUuids('fl1', edge)
+        expect(sheet.face_uuids).toContain(uuid.start)
+        expect(sheet.face_uuids).toContain(uuid.end)
+        placements.push({
+          start: bodyFaceCentroid(response, uuid.start)[1],
+          end: bodyFaceCentroid(response, uuid.end)[1],
+        })
+      }
+      expect(placements[1].start).toBeCloseTo(placements[0].start, 5)
+      expect(placements[1].end).toBeCloseTo(placements[0].end, 5)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('keeps the flange side name on the same physical face across a rebuild', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 5, end_offset: 10 }),
+        ],
+      })
+      expect(row(h, response, 'fl1'), JSON.stringify(row(h, response, 'fl1'))).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      const startY = plateSideStartY(sheet)
+      const dir = startY === 0 ? 1 : -1
+      const uuid = flangeSideUuids('fl1', edge)
+      expect(bodyFaceCentroid(response, uuid.start)[1]).toBeCloseTo(startY + dir * 5, 5)
+
+      // A rebuild with the same edge query keeps the named face on the same
+      // physical side and preserves its UUID.
+      const rebuilt = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 5, end_offset: 10, angle: 90 }),
+        ],
+      })
+      const rebuiltSheet = sheetOf(rebuilt)
+      expect(rebuiltSheet.face_uuids).toContain(uuid.start)
+      expect(bodyFaceCentroid(rebuilt, uuid.start)[1]).toBeCloseTo(startY + dir * 5, 5)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('refuses offsets that sum to the edge length or beyond, naming the edge', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    for (const [startOffset, endOffset] of [[25, 20], [20, 20]] as const) {
+      const h = new SharedHarness(oc!)
+      try {
+        const response = h.run({
+          features: [
+            ...(convert.features as Dict[]),
+            flange('fl1', [edge], { start_offset: startOffset, end_offset: endOffset }),
+          ],
+        })
+        const result = row(h, response, 'fl1')
+        expect(result.status).not.toBe('ok')
+        expect(String(result.exception ?? '')).toContain(
+          `the offsets leave no flange on edge 1: 40 mm edge, ${startOffset} + ${endOffset} mm offsets`,
+        )
+      } finally {
+        h.table.disposeAll()
+      }
+    }
+  }, 240_000)
+
+  it('evaluates offset expressions like their numeric values', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const numeric = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 5, end_offset: 10 }),
+        ],
+      })
+      const expr = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: '2+3', end_offset: '4+6' }),
+        ],
+      })
+      expect(row(h, expr, 'fl1'), JSON.stringify(row(h, expr, 'fl1'))).toMatchObject({ status: 'ok' })
+      expect(sheetOf(expr).flat.area).toBeCloseTo(sheetOf(numeric).flat.area, 6)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('splits the picked side outline into stable distinct free pieces and keeps a pick across an offset change', () => {
+    const convert = trackedDoc(46)
+    const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const sideEdges = (response: Parameters<SharedHarness['res']>[0], sheet: TrackedSheetResult) => {
+      const part = (response.bodies as unknown as Record<string, PartResult>).body_ex1
+      const out: { uuid: string; role: string; y: number; z: number; length: number }[] = []
+      ;(part?.edges ?? []).forEach((entry, i) => {
+        if (entry.kind !== 'line') return
+        const uuid = part?.edge_uuids?.[i] ?? null
+        if (uuid === null) return
+        const mid = [0, 1, 2].map(axis => (entry.start[axis] + entry.end[axis]) / 2)
+        if (Math.abs(mid[0] - 46) > 1e-5) return
+        const role = sheet.roles.edge_roles.find(row => row.edge === uuid)?.role ?? 'none'
+        const length = Math.hypot(
+          entry.end[0] - entry.start[0], entry.end[1] - entry.start[1], entry.end[2] - entry.start[2],
+        )
+        out.push({ uuid, role, y: mid[1], z: mid[2], length })
+      })
+      return out
+    }
+    const h = new SharedHarness(oc!)
+    try {
+      const first = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 5, end_offset: 10 }),
+        ],
+      })
+      expect(row(h, first, 'fl1'), JSON.stringify(row(h, first, 'fl1'))).toMatchObject({ status: 'ok' })
+      const firstSheet = sheetOf(first)
+      const pieces = sideEdges(first, firstSheet)
+      // The vertical thickness edges at the side-face ends also fall back to
+      // outline_a; keep only the skin outline segments longer than thickness.
+      const freeA = pieces
+        .filter(piece => piece.role === 'outline_a' && piece.length > firstSheet.model.thickness + 1e-5)
+        .sort((a, b) => a.y - b.y)
+      const tangent = pieces.filter(piece => piece.role === 'tangent')
+      expect(freeA).toHaveLength(2)
+      expect(tangent).toHaveLength(1)
+      expect(new Set(pieces.map(piece => piece.uuid)).size).toBe(pieces.length)
+      expect(freeA.map(piece => piece.length).sort((a, b) => a - b)).toEqual([
+        expect.closeTo(5, 5), expect.closeTo(10, 5),
+      ])
+      expect(tangent[0].length).toBeCloseTo(25, 5)
+      const longerFree = freeA.find(piece => Math.abs(piece.length - 10) < 1e-5)
+      expect(longerFree).toBeDefined()
+
+      // The same rebuild mints the same UUIDs for the same pieces.
+      const rebuilt = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 5, end_offset: 10 }),
+        ],
+      })
+      const rebuiltFree = sideEdges(rebuilt, sheetOf(rebuilt))
+        .filter(piece => piece.role === 'outline_a' && piece.length > sheetOf(rebuilt).model.thickness + 1e-5)
+        .map(piece => piece.uuid)
+        .sort()
+      expect(rebuiltFree).toEqual(freeA.map(piece => piece.uuid).sort())
+
+      // Pick the longer free piece for a second flange, then change fl1's
+      // offsets so that free piece changes length.
+      const pick = makeAncestryQuery([constructionUuidToken(longerFree!.uuid)], 'straightedge')
+      const withSecond = {
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 5, end_offset: 10 }),
+          flange('fl2', [pick], { length: 40, start_offset: 2, direction: 'down' }),
+        ],
+      }
+      const second = h.run(withSecond)
+      expect(row(h, second, 'fl2'), JSON.stringify(row(h, second, 'fl2'))).toMatchObject({ status: 'ok' })
+      expect(sheetOf(second).model.panels).toHaveLength(3)
+      expect(sheetOf(second).model.bends).toHaveLength(2)
+
+      const changed = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [edge], { start_offset: 6, end_offset: 7 }),
+          flange('fl2', [pick], { length: 40, start_offset: 2, direction: 'down' }),
+        ],
+      })
+      expect(row(h, changed, 'fl1'), JSON.stringify(row(h, changed, 'fl1'))).toMatchObject({ status: 'ok' })
+      expect(row(h, changed, 'fl2'), JSON.stringify(row(h, changed, 'fl2'))).toMatchObject({ status: 'ok' })
+      expect(sheetOf(changed).model.panels).toHaveLength(3)
+      expect(sheetOf(changed).model.bends).toHaveLength(2)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
   it('reports the radius the flange actually built with', () => {
     // A Convert default radius is the deduction for an empty flange radius.
     {
@@ -782,6 +1097,34 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
         .toMatchObject({ status: 'ok' })
       expect(row(h, cleared, 'fl1').bend_radius).toBeCloseTo(2, 9)
       expect(sheetOf(cleared).model.bends[0].inner_radius).toBeCloseTo(2, 9)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('applies the offsets to every picked edge', () => {
+    const convert = trackedDoc(46)
+    const xEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const yEdge = outlineEdgeQuery(convert, { extreme: { axis: [0, 1, 0], side: 'max' } })
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [xEdge, yEdge], {
+            length: 20, start_offset: 5, end_offset: 10,
+          }),
+        ],
+      })
+      const result = row(h, response, 'fl1')
+      expect(result, JSON.stringify(result)).toMatchObject({ status: 'ok' })
+      const sheet = sheetOf(response)
+      expect(sheet.model.panels).toHaveLength(3)
+      expect(sheet.model.bends).toHaveLength(2)
+      expect((result.edge_starts as unknown[]).length).toBe(2)
+      const BA = (Math.PI / 2) * (2 + 0.44 * 2)
+      const expectedArea = 46 * 40 + ((40 - 15) + (46 - 15)) * (BA + 16)
+      expect(sheet.flat.area).toBeCloseTo(expectedArea, 4)
     } finally {
       h.table.disposeAll()
     }

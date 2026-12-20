@@ -11,7 +11,8 @@ export function NumberFieldWidget({
   // fixed `deduced` placeholder and the solve's value beside it, instead of a
   // zero the user never typed.
   const isDeduced = field.deduced !== undefined
-  const dv = isDeduced ? '' : field.default ?? 0
+  const showsPlaceholder = isDeduced || field.placeholder !== undefined
+  const dv = showsPlaceholder ? '' : field.default ?? 0
   const emptyValue = deduced !== undefined && Number.isFinite(deduced) ? deduced : undefined
   const isArraySplice = field.arrayField != null && field.arrayIndex != null
   return (
@@ -25,7 +26,7 @@ export function NumberFieldWidget({
         context={variables}
         laterVariables={laterVariables}
         unitHint={unitHint}
-        placeholder={isDeduced ? 'deduced' : undefined}
+        placeholder={isDeduced ? 'deduced' : field.placeholder}
         emptyValue={emptyValue}
         deduced={isDeduced}
         validate={(v) => validateNumberFieldValue(field, v, data)}

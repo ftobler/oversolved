@@ -38,6 +38,7 @@ export function ringSolid(oc: OccModule, scope: DisposeScope, side: number, rc: 
 import {
   bore,
   coneCutter,
+  common,
   cut,
   extrude,
   filletPath,
@@ -485,6 +486,33 @@ export const SHEET_FIXTURES: SheetFixture[] = [
         [makeBoxAt(oc, scope, [50, 0, 0], 50, 60, 2.03)],
       ),
     expected: { ok: false, code: 'thickness_mismatch' },
+  },
+  {
+    // A plate with a 20 mm wide flange tab along the middle of its 100 mm
+    // right edge: a partial bend with no notch or relief.
+    name: 'partialFlange',
+    width: 20,
+    thickness: 2,
+    status: 'ready',
+    fixedAt: [50, 30, 2],
+    build: (oc, scope) => {
+      const plate = makeBoxAt(oc, scope, [0, 0, 0], 100, 60, 2)
+      const outer = makeCylinder(oc, scope, [100, 20, 4], [0, 1, 0], 4, 20)
+      const inner = makeCylinder(oc, scope, [100, 20, 4], [0, 1, 0], 2, 20)
+      const ring = cut(oc, scope, outer, [inner])
+      const quarter = common(oc, scope, ring, makeBoxAt(oc, scope, [100, 20, 0], 4, 20, 4))
+      const flange = makeBoxAt(oc, scope, [102, 20, 4], 2, 20, 26)
+      return fuse(oc, scope, plate, [quarter, flange])
+    },
+    expected: {
+      ok: true,
+      panels: 2,
+      bends: 1,
+      angles: [90],
+      radii: [2],
+      directions: ['up'],
+      area: 6000 + (Math.PI / 2 * (2 + 0.44 * 2) + 26) * 20,
+    },
   },
 ]
 

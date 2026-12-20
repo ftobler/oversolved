@@ -146,7 +146,9 @@ describe('sheet metal expressions', () => {
     expect(EXPR_FIELDS_BY_KIND.sheet_metal_start).toEqual([
       'thickness', 'k_factor', 'default_radius', 'rips.gap',
     ])
-    expect(EXPR_FIELDS_BY_KIND.sheet_edge_flange).toEqual(['length', 'angle', 'radius'])
+    expect(EXPR_FIELDS_BY_KIND.sheet_edge_flange).toEqual([
+      'length', 'angle', 'radius', 'start_offset', 'end_offset',
+    ])
   })
 
   it('evaluates Convert fields and a nested rips.gap without mutating the source bag', () => {

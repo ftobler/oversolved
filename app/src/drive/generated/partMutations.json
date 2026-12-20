@@ -3333,6 +3333,12 @@
           },
           "radius": {
             "$ref": "#/$defs/Given"
+          },
+          "start_offset": {
+            "$ref": "#/$defs/Given"
+          },
+          "end_offset": {
+            "$ref": "#/$defs/Given"
           }
         },
         "additionalProperties": false,

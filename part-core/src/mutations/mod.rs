@@ -1425,6 +1425,10 @@ pub enum PartMutation {
         direction: Given,
         #[serde(default, skip_serializing_if = "Given::absent")]
         radius: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        start_offset: Given,
+        #[serde(default, skip_serializing_if = "Given::absent")]
+        end_offset: Given,
     },
     /// Set one edge-flange field, e.g. length, angle or direction.
     SetSheetEdgeFlangeField {

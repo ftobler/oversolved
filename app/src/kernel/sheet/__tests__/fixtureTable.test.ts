@@ -39,6 +39,7 @@ const PLAN_ROWS = [
   'sphereCorners',
   'boxWithGaps',
   'panelThickness203',
+  'partialFlange',
 ]
 
 const READY = [
@@ -64,6 +65,7 @@ const READY = [
   'closedBox',
   'boxWithGaps',
   'panelThickness203',
+  'partialFlange',
 ]
 
 describe('the sheet fixture table', () => {

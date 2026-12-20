@@ -129,7 +129,7 @@ export function solveSheetEdgeFlange(
         throw new Error('Edge flange: only a straight outline edge can take a flange')
       }
       seen.add(uuid)
-      picks.push({ edge, edgeUuid: uuid, role: role.role, panel: role.panel })
+      picks.push({ edge, edgeUuid: uuid, role: role.role, panel: role.panel, ordinal: picks.length + 1 })
     }
   }
   if (picks.length === 0) throw new NeedsPickError('Edge flange: pick at least one outline edge of a panel')
@@ -146,6 +146,10 @@ export function solveSheetEdgeFlange(
   if (params.k !== undefined && params.k !== null && params.k !== '') {
     throw new Error('Edge flange: K-factor is set on Convert (sheet_metal_start), not on an edge flange')
   }
+  const startOffset = optionalNumber(params, 'start_offset') ?? 0
+  const endOffset = optionalNumber(params, 'end_offset') ?? 0
+  if (startOffset < 0) throw new Error('Edge flange: start offset must be 0 or more')
+  if (endOffset < 0) throw new Error('Edge flange: end offset must be 0 or more')
   const shared = sheetParams(sheet, { radius: params.radius })
   const flangeParams: EdgeFlangeParams = {
     length,
@@ -155,6 +159,8 @@ export function solveSheetEdgeFlange(
     radius: shared.radius,
     k: shared.k,
     thickness: shared.t,
+    startOffset,
+    endOffset,
   }
 
   const shapes: OccShape[] = []
@@ -166,10 +172,12 @@ export function solveSheetEdgeFlange(
     faceOwner: {},
     edgeOwner: null,
   }
+  const edgeStarts: [number, number, number][] = []
   for (const pick of picks) {
     const piece = buildFlangePiece(oc, scope, partShape, sheet, featureId, pick, flangeParams)
     shapes.push(...piece.shapes)
     mergeNames(names, piece.names)
+    edgeStarts.push(piece.startMarker)
   }
 
   const ctx: SheetFuseContext = { oc, scope, table, store: partStore, featureId }
@@ -179,6 +187,7 @@ export function solveSheetEdgeFlange(
     body_id: part.id,
     body_ids: ids,
     label: 'Edge flange',
+    edge_starts: edgeStarts,
     // The form shows this as the deduced radius when its field is empty; with
     // an authored override it is the radius this build actually used.
     bend_radius: shared.radius,
