@@ -86,7 +86,7 @@ function fullSolveResponse(tx: number) {
     payload: {
       transforms: { pB: { ...IDENTITY_TRANSFORM, tx } },
       bodies: { pB: [meshPayload()] },
-      anchors: {},
+      localAnchors: {},
     },
   }
 }
@@ -173,7 +173,7 @@ describe('assembly owned state reset on doc swap', () => {
     expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1)
     const solved = useAssemblyStore.getState()
     expect(solved.transforms.pB.tx).toBe(7)
-    expect(solved.anchors[ASSEMBLY_HANDLE]).toBeDefined()
+    expect(solved.localAnchors[ASSEMBLY_HANDLE]).toBeDefined()
     expect(Object.keys(solved.entityMateRefs).length).toBeGreaterThan(0)
   })
 

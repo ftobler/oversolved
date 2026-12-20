@@ -8,6 +8,7 @@
 
 import { bundleCacheGet, bundleCachePut } from './bundleCache'
 import { anchorByDescriptor, anchorIdFor, anchorKindHasAxis } from './partBundle'
+import { localAnchorPose } from './anchorPose'
 import type { PartBundle, PartMesh, BundleSheet, BundleThreadFace, Anchor, AnchorPose, EdgeCurve, EntityAnchorIndex, BundleFaceFact } from './partBundle'
 import type { Transform3D, MateKind, MateOffset, NumberOrExpr, MateAnchorDescriptor, PartFinish } from '../types/cad'
 import type { RelayService } from './worker/solverProtocol'
@@ -173,9 +174,12 @@ export interface AssemblyBuildResponse {
    *  it. */
   movedParts?: string[]
   bodies: Record<string, MeshPayload[]>
-  /** Part handle -> anchor id -> its pose. Assembly built-ins are not here: they
-   *  are static and the main thread folds them in (utils/anchorGizmos.ts). */
-  anchors: Record<string, Record<string, AnchorPose>>
+  /** Part handle -> anchor id -> its pose in the PART frame, never posed. Each
+   *  reader poses it at the pose it means (kernel/anchorPose.ts): the editor at
+   *  the drawn pose, the drive at `transforms` (`solvedAnchors`). Assembly
+   *  built-ins are not here: they are static and the main thread folds them in
+   *  (utils/anchorGizmos.ts). */
+  localAnchors: Record<string, Record<string, AnchorPose>>
   /** Part handle -> anchor id -> the raw descriptor that id was minted from.
    *  Authoring-only: the pose payload deliberately drops geom_hash/created_by,
    *  this one carries them so the main thread can stamp a durable descriptor on
@@ -1001,7 +1005,7 @@ export async function solveAssembly(
       // unit-norm residual left to trade a point gap against), which means
       // what this loop reads is already the pose the solver minimised over.
       // makeTransform normalizes anyway, once, because it is one sqrt and
-      // every downstream consumer (posed anchors, transformed meshes,
+      // every downstream consumer (anchors posed by their readers, transformed meshes,
       // transformed edge curves) then inherits a unit quaternion and never
       // has to think about it again.
       for (const part of parts) {
@@ -1119,8 +1123,8 @@ export async function solveAssembly(
   // ─── Apply transforms to body meshes ───
 
   const transformedParts: Record<string, MeshPayload[]> = {}
-  const posedAnchors: Record<string, Record<string, AnchorPose>> = {}
-  // The authoring-only mirror of `posedAnchors`: the same part/anchor keys, but
+  const localAnchors: Record<string, Record<string, AnchorPose>> = {}
+  // The authoring-only mirror of `localAnchors`: the same part/anchor keys, but
   // carrying the raw descriptor (geom_hash, created_by, kind and the LOCAL
   // point) a picked MateRef stamps so a later, cache-free resolve can re-find
   // the element. Not on AnchorPose on purpose: the render path must stay blind
@@ -1128,22 +1132,14 @@ export async function solveAssembly(
   const anchorDescriptors: Record<string, Record<string, MateAnchorDescriptor>> = {}
   for (const part of parts) {
     const t = transforms[part.handle]
-    // The anchors travel with the mesh: the solve consumed them at the seed
-    // pose, but a gizmo drawn at an un-posed anchor would sit where the part
-    // used to be.
+    // The anchors stay in the part frame: the editor draws a part where its
+    // drawn pose puts it, which a settling snap or a live drag moves ahead of
+    // this solve, so a pose baked here would be stale there.
     const bundleAnchors = partBundles.get(part.handle)?.anchors ?? {}
-    const posed: Record<string, AnchorPose> = {}
+    const local: Record<string, AnchorPose> = {}
     const descriptors: Record<string, MateAnchorDescriptor> = {}
     for (const [id, a] of Object.entries(bundleAnchors)) {
-      posed[id] = {
-        kind: a.kind,
-        point: transformPoint(a.point, t),
-        axis: rotateVec(a.axis, t),
-        // The canonical roll frame, derived from the LOCAL axis then rotated:
-        // the drive's opt-in mate capture measures the on-screen roll
-        // against this, with the same frame rule the solver measures by.
-        x_axis: rotateVec(canonicalPerp(a.axis), t),
-      }
+      local[id] = localAnchorPose(a)
       descriptors[id] = {
         geom_hash: a.geom_hash,
         kind: a.kind,
@@ -1153,7 +1149,7 @@ export async function solveAssembly(
         point: a.point,
       }
     }
-    posedAnchors[part.handle] = posed
+    localAnchors[part.handle] = local
     anchorDescriptors[part.handle] = descriptors
 
     const meshes = partMeshes.get(part.handle)
@@ -1208,7 +1204,7 @@ export async function solveAssembly(
   }
 
   return {
-    transforms, movedParts, bodies: transformedParts, anchors: posedAnchors,
+    transforms, movedParts, bodies: transformedParts, localAnchors,
     anchorDescriptors, leaves, status,
     ...(Object.keys(partSheets).length > 0 && { sheets: partSheets }),
   }

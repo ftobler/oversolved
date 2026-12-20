@@ -5,11 +5,15 @@ import { validateNumberFieldValue } from './numberFieldValidate'
 
 export function NumberFieldWidget({
   field, value, data, arrayData, fid, onMutation, mutationType, lengthUnit = 'mm',
-  variables, laterVariables, unitHint, placeholder,
+  variables, laterVariables, unitHint, deduced,
 }: NumberFieldWidgetProps) {
-  // A field whose value is deduced when unset shows an empty box with its
-  // placeholder instead of a zero the user never typed.
-  const dv = field.placeholder !== undefined ? '' : field.default ?? 0
+  // A field whose value is deduced when unset shows an empty box with the
+  // fixed `deduced` placeholder and the solve's value beside it, instead of a
+  // zero the user never typed.
+  const isDeduced = field.deduced !== undefined
+  const showsPlaceholder = isDeduced || field.placeholder !== undefined
+  const dv = showsPlaceholder ? '' : field.default ?? 0
+  const emptyValue = deduced !== undefined && Number.isFinite(deduced) ? deduced : undefined
   const isArraySplice = field.arrayField != null && field.arrayIndex != null
   return (
     <div className="feature-field-row">
@@ -22,10 +26,16 @@ export function NumberFieldWidget({
         context={variables}
         laterVariables={laterVariables}
         unitHint={unitHint}
-        placeholder={placeholder}
+        placeholder={isDeduced ? 'deduced' : field.placeholder}
+        emptyValue={emptyValue}
+        deduced={isDeduced}
         validate={(v) => validateNumberFieldValue(field, v, data)}
         onChange={(v) => {
-          if (isArraySplice && arrayData) {
+          if (v === null) {
+            // Deduced fields are scalar overrides (the schema guard pins them
+            // off array cells), so clearing removes the field key itself.
+            onMutation({ type: mutationType, featureId: fid, field: field.key, value: null } as Mutation)
+          } else if (isArraySplice && arrayData) {
             const arr = [...arrayData]
             arr[field.arrayIndex!] = v
             onMutation({ type: mutationType, featureId: fid, field: field.arrayField!, value: arr } as Mutation)

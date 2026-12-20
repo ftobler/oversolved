@@ -38,6 +38,7 @@ import { createHeadlessAssembly, type AssemblyScriptStep, type InjectedBundle } 
 import { assemblySelectionResolved } from '@/utils/assemblyMeasurements'
 import { buildEntityMateRefs, buildEntityRevealRefs, toEntityFacts } from '@/utils/assemblyBodies'
 import { buildAnchorTable } from '@/utils/anchorGizmos'
+import { solvedAnchors } from '@/kernel/anchorPose'
 import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveAssembly'
 import {
   instancePoses,
@@ -931,7 +932,7 @@ export async function measureAssemblyBetweenHeadless(
   session.dispose()
   const { readout, ask } = assemblySelectionResolved(new Set(between), {
     shapeFacts: toEntityFacts(response.bodies),
-    anchors: buildAnchorTable(response.anchors),
+    anchors: buildAnchorTable(solvedAnchors(response)),
     entityMateRefs: buildEntityMateRefs(response.bodies, response.anchorDescriptors),
     entityRevealRefs: buildEntityRevealRefs(response.bodies, response.anchorDescriptors),
   })

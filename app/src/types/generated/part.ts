@@ -130,11 +130,6 @@ export type SheetView = "folded" | "flat";
  */
 export type SheetLengthRef = "outer" | "inner" | "tangent";
 
-/**
- * Where a bend sits relative to the picked edge.
- */
-export type SheetFlangePosition = "bend_outside" | "material_inside" | "material_outside";
-
 export type SheetDirection = "up" | "down";
 
 export type SheetRipRelief = "round" | "square";
@@ -732,7 +727,7 @@ start_offset?: NumberOrExpr,
  * Length trimmed from the picked edge's end (the end the outline reaches
  * last); absent means 0.
  */
-end_offset?: NumberOrExpr, position?: SheetFlangePosition, };
+end_offset?: NumberOrExpr, };
 
 export type SheetMetalEndFeatureDef = {
 /**

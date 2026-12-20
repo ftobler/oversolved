@@ -23,7 +23,7 @@ import {
   type EdgeFlangeParams,
   type FlangeEdgeSpec,
 } from '../sheet/edgeFlange'
-import type { SheetLengthRef, SheetFlangePosition } from '@/types/cad'
+import type { SheetLengthRef } from '@/types/cad'
 import type { ProducedNames } from './partSplit'
 import type { LeafResult } from '../sheet/sheetTransaction'
 import { NeedsPickError } from '../errors'
@@ -144,7 +144,6 @@ export function solveSheetEdgeFlange(
     throw new Error('Edge flange: length reference must be outer, inner or tangent')
   }
   const direction = (params.direction === 'down' ? 'down' : 'up')
-  const position = (typeof params.position === 'string' ? params.position : 'bend_outside') as SheetFlangePosition
   const startOffset = optionalNumber(params, 'start_offset') ?? 0
   const endOffset = optionalNumber(params, 'end_offset') ?? 0
   if (startOffset < 0) throw new Error('Edge flange: start offset must be 0 or more')
@@ -158,7 +157,6 @@ export function solveSheetEdgeFlange(
     radius: shared.radius,
     k: shared.k,
     thickness: shared.t,
-    position,
     startOffset,
     endOffset,
   }
@@ -198,5 +196,8 @@ export function solveSheetEdgeFlange(
     seedPatch,
     label: 'Edge flange',
     edge_starts: edgeStarts,
+    // The form shows this as the deduced radius when its field is empty; with
+    // an authored override it is the radius this build actually used.
+    bend_radius: shared.radius,
   }
 }

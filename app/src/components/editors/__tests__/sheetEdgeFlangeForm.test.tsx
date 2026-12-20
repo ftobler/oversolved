@@ -32,7 +32,6 @@ const FEATURE: SheetEdgeFlangeFeature = {
     length_ref: 'outer',
     angle: 90,
     direction: 'up',
-    position: 'bend_outside',
   },
 }
 

@@ -118,7 +118,7 @@ function solved(status: AssemblySolveStatus = OK): (docId: string, parts: { hand
       transforms[part.handle] = IDENTITY
       leaves[part.handle] = [{ doc_id: part.doc_id, transform: IDENTITY, visible: true }]
     }
-    return { transforms, bodies: {}, anchors: {}, leaves, status }
+    return { transforms, bodies: {}, localAnchors: {}, leaves, status }
   }
 }
 
@@ -151,7 +151,7 @@ describe('assembly projection host', () => {
           return {
             transforms: { leaf: IDENTITY },
             bodies: {},
-            anchors: {},
+            localAnchors: {},
             leaves: { leaf: [{ doc_id: 'part-a', transform: IDENTITY, visible: true }] },
             status: OK,
           }
@@ -161,7 +161,7 @@ describe('assembly projection host', () => {
         return {
           transforms: { [handle]: IDENTITY },
           bodies: {},
-          anchors: {},
+          localAnchors: {},
           leaves: { [handle]: [{ doc_id: 'part-a', transform: IDENTITY, visible: true, path: 'leaf' }] },
           status: OK,
         }

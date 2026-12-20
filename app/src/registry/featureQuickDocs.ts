@@ -124,7 +124,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     summary: 'Adds a flange along picked outline edges of a sheet-metal panel.',
     steps: [
       'Pick one or more outline edges of a panel, on either skin.',
-      'Set the length, angle, direction, radius, K-factor and position.',
+      'Set the length, angle, direction, radius and K-factor.',
       'Optionally trim the Start offset and End offset from each picked edge.',
       'Choose how Length from measures the flange: Outer, Inner or Tangent.',
     ],
@@ -381,7 +381,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Add Rips to open closed loops the recognizer cannot unfold.',
     ],
     notes: [
-      'Thickness and bend radius show the last solve\'s deduced values as placeholders; entering a value overrides them.',
+      'Thickness and bend radius show the last solve\'s deduced values beside the empty box; entering a value overrides them.',
       'K-factor is the neutral-axis ratio between 0 and 1.',
       'Rips opens closed loops that Convert cannot unfold; suggested rip targets appear after a closed-loop refusal.',
       'Flat view shows the unfolded blank.',

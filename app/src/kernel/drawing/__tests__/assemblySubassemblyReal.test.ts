@@ -69,7 +69,7 @@ const SOURCE: AssemblyPoseSource = {
 }
 
 function payload(transforms: Record<string, Transform3D>, leaves: CompositeSolvePayload['leaves']): CompositeSolvePayload {
-  return { transforms, bodies: {}, anchors: {}, leaves }
+  return { transforms, bodies: {}, localAnchors: {}, leaves }
 }
 
 describeReal('a rigid sub-assembly in a drawing (real OCC)', () => {

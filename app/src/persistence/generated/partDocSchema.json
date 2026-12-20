@@ -2719,9 +2719,6 @@
         "end_offset": {
           "description": "Length trimmed from the picked edge's end (the end the outline reaches\nlast); absent means 0.",
           "$ref": "#/$defs/NumberOrExpr"
-        },
-        "position": {
-          "$ref": "#/$defs/SheetFlangePosition"
         }
       },
       "additionalProperties": false,
@@ -2744,15 +2741,6 @@
       "enum": [
         "up",
         "down"
-      ]
-    },
-    "SheetFlangePosition": {
-      "description": "Where a bend sits relative to the picked edge.",
-      "type": "string",
-      "enum": [
-        "bend_outside",
-        "material_inside",
-        "material_outside"
       ]
     },
     "SheetMetalEndFeature": {

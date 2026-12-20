@@ -3342,9 +3342,6 @@
           },
           "end_offset": {
             "$ref": "#/$defs/Given"
-          },
-          "position": {
-            "$ref": "#/$defs/Given"
           }
         },
         "additionalProperties": false,

@@ -2576,8 +2576,8 @@ export const MUTATION_CATALOG = {
       + 'uses the virtual sharp up to 90 degrees; above 90 degrees it measures to the outer or inner skin tangent, and `tangent` always '
       + 'measures from the tangent. Angle is the deflection between the panel normals (90 is a right-angle bend); direction is relative '
       + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; k overrides the '
-      + 'bend\'s K in the seed, keyed by the minted bend id. start_offset and end_offset trim the flange along each picked edge from its start and end along the panel outline walked counter-clockwise seen from the A skin; both default to 0 and must leave some length, while a sum at or past the edge is refused by name. `bend_outside` keeps the panel outline and grows the bend beyond the picked '
-      + 'edge, so two adjacent flanges leave the corner open; material_inside and material_outside are reserved and refuse for now. '
+      + 'bend\'s K in the seed, keyed by the minted bend id. start_offset and end_offset trim the flange along each picked edge from its start and end along the panel outline walked counter-clockwise seen from the A skin; both default to 0 and must leave some length, while a sum at or past the edge is refused by name. The panel keeps its outline and the bend grows beyond the picked edge, so '
+      + 'two adjacent flanges leave the corner open. '
       + 'Edges accept a selector, e.g. {selector:{kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}}}.',
     fields: {
       ...featureAddFields(),
@@ -2590,7 +2590,6 @@ export const MUTATION_CATALOG = {
       k: optScalar('Per-bend K-factor override, 0..1, stored in the seed under the minted bend id.'),
       start_offset: optScalar('Length trimmed from each picked edge\'s start (the end reached first walking counter-clockwise along the panel A outline); absent means 0.'),
       end_offset: optScalar('Length trimmed from each picked edge\'s end (the other end); absent means 0.'),
-      position: optStr('bend_outside (v1) | material_inside | material_outside; the last two refuse until they land.'),
     },
   },
   set_sheet_edge_flange_field: {

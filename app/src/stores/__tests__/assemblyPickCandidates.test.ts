@@ -22,7 +22,7 @@ const ENTITY_MATE_REFS: EntityMateRefs = {
 }
 
 const SOLVE_RESULT: AssemblySolveResult = {
-  transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: ENTITY_MATE_REFS, anchors: {},
+  transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: ENTITY_MATE_REFS, localAnchors: {},
   pickGeometry: [], solveStatus: null,
 }
 

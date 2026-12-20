@@ -1198,11 +1198,12 @@ export const HELIX_SCHEMA: FeatureEditorSchema = {
   ],
 }
 
-// The deduced placeholder reads the last solve: the transaction writes the
-// recognized thickness and bend radius onto the start's result, so the form can
-// show what leaving the field empty would produce without a second build.
-const deducedPlaceholder = (value: unknown): string =>
-  typeof value === 'number' && Number.isFinite(value) ? `deduced: ${value.toFixed(2)}` : 'deduced'
+// The deduced readers read the last solve: the transaction writes the
+// recognized thickness and the radius each feature used onto its result, so
+// the form can show what leaving the field empty would produce without a
+// second build.
+const deducedNumber = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : undefined
 
 export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_sheet_metal_start',
@@ -1213,12 +1214,13 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
       transform: stripSelectionWrapper,
       emptyText: '(pick fixed face)' },
     { type: 'number', key: 'thickness', label: 'Thickness', quantity: 'length',
-      validate: positive, placeholder: (solved) => deducedPlaceholder((solved as { thickness?: unknown } | null)?.thickness) },
+      validate: positive,
+      deduced: (solved) => deducedNumber((solved as { thickness?: unknown } | null)?.thickness) },
     { type: 'number', key: 'k_factor', label: 'K-factor', default: 0.44, quantity: 'none',
       validate: between(0, 1) },
     { type: 'number', key: 'default_radius', label: 'Bend radius', quantity: 'length',
       validate: positive,
-      placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
+      deduced: (solved) => deducedNumber((solved as { bend_radius?: unknown } | null)?.bend_radius) },
     // The view is a top-level document field (`sheet_view`), never a nested
     // param: the kernel ignores it, and the mutation has its own writer so the
     // stored value survives the volatile-key filter.
@@ -1235,7 +1237,7 @@ export const SHEET_METAL_START_SCHEMA: FeatureEditorSchema = {
 export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
   mutationPrefix: 'set_sheet_edge_flange',
   subKey: 'sheet_edge_flange',
-  defaults: { edges: [], length: 10, length_ref: 'outer', angle: 90, direction: 'up', position: 'bend_outside' },
+  defaults: { edges: [], length: 10, length_ref: 'outer', angle: 90, direction: 'up' },
   fields: [
     { type: 'pick', key: 'edges', label: 'Edges', multi: true,
       addMutationType: 'add_sheet_edge_flange_edge', addValueKey: 'edgeQuery',
@@ -1244,9 +1246,9 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
       emptyText: '(pick outline edges)' },
     { type: 'number', key: 'length', label: 'Length', default: 10, quantity: 'length', validate: positive },
     { type: 'number', key: 'start_offset', label: 'Start offset', quantity: 'length',
-      validate: nonNegative, min: 0, placeholder: () => '0' },
+      validate: nonNegative, min: 0, placeholder: '0' },
     { type: 'number', key: 'end_offset', label: 'End offset', quantity: 'length',
-      validate: nonNegative, min: 0, placeholder: () => '0' },
+      validate: nonNegative, min: 0, placeholder: '0' },
     // The tangent option makes the angle irrelevant; above 90 the outer and
     // inner refs measure to the skin tangent instead of the virtual sharp.
     { type: 'select', key: 'length_ref', label: 'Length from', default: 'outer', presentation: 'tabs',
@@ -1256,17 +1258,14 @@ export const SHEET_EDGE_FLANGE_SCHEMA: FeatureEditorSchema = {
         { value: 'tangent', label: 'Tangent' },
       ] },
     { type: 'number', key: 'angle', label: 'Angle', default: 90, quantity: 'angle', validate: between(0, 180) },
-    { type: 'select', key: 'direction', label: 'Direction', default: 'up',
-      options: [{ value: 'up', label: 'Up (A inner)' }, { value: 'down', label: 'Down (A outer)' }] },
+    // A value row like extrude's Direction: Up is A inner, Down is A outer
+    // (the convention lives in the quick doc). A bare tab strip would carry no
+    // label saying what is up or down.
+    { type: 'select', key: 'direction', label: 'Direction', default: 'up', presentation: 'segmented',
+      options: [{ value: 'up', label: 'Up' }, { value: 'down', label: 'Down' }] },
     { type: 'number', key: 'radius', label: 'Radius', quantity: 'length', validate: positive,
-      placeholder: (solved) => deducedPlaceholder((solved as { bend_radius?: unknown } | null)?.bend_radius) },
+      deduced: (solved) => deducedNumber((solved as { bend_radius?: unknown } | null)?.bend_radius) },
     { type: 'number', key: 'k', label: 'K-factor', quantity: 'none', validate: between(0, 1) },
-    { type: 'select', key: 'position', label: 'Position', default: 'bend_outside',
-      options: [
-        { value: 'bend_outside', label: 'Bend outside' },
-        { value: 'material_inside', label: 'Material inside (later)' },
-        { value: 'material_outside', label: 'Material outside (later)' },
-      ] },
   ],
 }
 

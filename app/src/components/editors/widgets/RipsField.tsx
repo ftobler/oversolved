@@ -12,7 +12,7 @@
 import { useMemo } from 'react'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import { Icon } from '@/components/shared/Icon'
-import type { Mutation, SheetMetalRipDef } from '@/types/cad'
+import type { LengthUnit, Mutation, SheetMetalRipDef } from '@/types/cad'
 import { PickChip } from '@/components/sketch/PickChip'
 import { usePickField } from '@/hooks/usePickField'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -24,6 +24,7 @@ import { SelectFieldWidget } from './SelectField'
 
 export function RipsFieldWidget({
   field, data, fid, onMutation, mutationPrefix, features, mutationType,
+  variables, laterVariables, lengthUnit,
 }: {
   field: RipsFieldDef
   data: SchemaData
@@ -32,6 +33,9 @@ export function RipsFieldWidget({
   mutationPrefix: string
   features?: import('@/types/cad').PartFeature[]
   mutationType: string
+  variables?: Record<string, number>
+  laterVariables?: Record<string, number>
+  lengthUnit?: LengthUnit
 }) {
   const rips = (data[field.key] ?? {}) as SheetMetalRipDef
   const targets = Array.isArray(rips.targets) ? rips.targets : []
@@ -129,6 +133,9 @@ export function RipsFieldWidget({
         value={rips.gap as string | number | undefined}
         data={rips}
         fid={fid}
+        lengthUnit={lengthUnit}
+        variables={variables}
+        laterVariables={laterVariables}
         onMutation={(mutation) =>
           write({ ...rips, gap: (mutation as { value?: string | number }).value })}
         mutationType={mutationType}

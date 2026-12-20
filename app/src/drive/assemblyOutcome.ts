@@ -6,6 +6,8 @@
 import type { AssemblyDoc, MateRef } from '@/types/cad'
 import type { AssemblyBuildResponse, AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { Transform3D } from '@/types/cad'
+import { poseAnchor } from '@/kernel/anchorPose'
+import type { AnchorPose } from '@/kernel/partBundle'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import { partInstances, mateFeatures } from '@/utils/assemblyMutations'
 import { assemblyVerdict, currentMateResult, mateFailure } from '@/utils/core/assemblyStatus'
@@ -161,10 +163,17 @@ export function instancePoses(doc: AssemblyDoc, transforms: Record<string, Trans
   })
 }
 
+/** A part anchor at the pose the solve put its part, the frame a reply reports. */
+function solvedAnchor(ref: MateRef, response: AssemblyBuildResponse): AnchorPose | undefined {
+  const local = response.localAnchors[ref.part]?.[ref.anchor]
+  const pose = response.transforms[ref.part]
+  return local && pose ? poseAnchor(local, pose) : undefined
+}
+
 function sideOf(ref: MateRef, response: AssemblyBuildResponse): MateFrameSide | undefined {
   const pose = ref.part === ASSEMBLY_HANDLE
     ? ASSEMBLY_BUILTIN_ANCHORS[ref.anchor]
-    : response.anchors[ref.part]?.[ref.anchor]
+    : solvedAnchor(ref, response)
   if (!pose) return undefined
   return {
     anchor: ref.anchor,
