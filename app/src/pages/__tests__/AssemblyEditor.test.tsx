@@ -255,7 +255,7 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(store.transforms).toEqual({})
     expect(store.solveStatus).toBeNull()
     expect(store.edgeCurves).toEqual({})
-    expect(store.anchors).toEqual({})
+    expect(store.localAnchors).toEqual({})
     expect(store.pickGeometry).toEqual([])
     expect(store.entityMateRefs).toEqual({})
   })

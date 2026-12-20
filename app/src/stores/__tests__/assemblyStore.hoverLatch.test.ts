@@ -19,7 +19,7 @@ const ENTITY_MATE_REFS: EntityMateRefs = {
 }
 
 const SOLVE_RESULT: AssemblySolveResult = {
-  transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: ENTITY_MATE_REFS, anchors: {},
+  transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: ENTITY_MATE_REFS, localAnchors: {},
   pickGeometry: [], solveStatus: null,
 }
 
@@ -158,7 +158,7 @@ describe('assemblyStore pickOrb', () => {
 
   it('aims a committed orb outside the latched hover candidates as its own ref', () => {
     useAssemblyStore.setState({
-      anchors: {
+      localAnchors: {
         [PART]: {
           a_v: { kind: 'point', point: [1, 1, 1], axis: [0, 0, 1] },
           a_e: { kind: 'line', point: [1, 1, 0], axis: [1, 0, 0] },
@@ -188,7 +188,7 @@ describe('assemblyStore pickOrb', () => {
 
   it('repeated clicks on coincident orbs cycle through them', () => {
     useAssemblyStore.setState({
-      anchors: {
+      localAnchors: {
         [PART]: {
           a_v: { kind: 'point', point: [1, 1, 1], axis: [0, 0, 1] },
           a_e: { kind: 'line', point: [1, 1, 1], axis: [1, 0, 0] },

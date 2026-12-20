@@ -58,7 +58,7 @@ function instance(handle: string, docId: string): PartInstance {
 }
 
 const SOLVE_RESULT: AssemblySolveResult = {
-  transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: ENTITY_MATE_REFS, anchors: {},
+  transforms: {}, parts: {}, edgeCurves: {}, entityMateRefs: ENTITY_MATE_REFS, localAnchors: {},
   pickGeometry: [], solveStatus: null,
 }
 
@@ -380,7 +380,7 @@ describe('pose capture on pick', () => {
   }
 
   it('completing the pair freezes the seen side into flip but not the angle', () => {
-    getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
+    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
     getState().pickFromHitsOrCycle([{ entityKey: VERT }])
     // Half a pair captures nothing yet.
@@ -398,13 +398,15 @@ describe('pose capture on pick', () => {
     // A is a quarter turn about Z, so a world delta would have been carried into
     // A's frame before; a pick now leaves the mate at offset 0 and snaps instead.
     const [qx, qy, qz, qw] = quatFromEulerXyz([0, 0, Math.PI / 2])
-    const anchors: AnchorTable = {
-      [PART]: { a_v: { kind: 'point', point: [0, 0, 0], axis: [0, 0, 1], x_axis: [0, 1, 0] } },
+    // Part-frame anchors: A's quarter turn carries a_v's local +X roll frame to
+    // the +Y it is seen at.
+    const localAnchors: AnchorTable = {
+      [PART]: { a_v: { kind: 'point', point: [0, 0, 0], axis: [0, 0, 1], x_axis: [1, 0, 0] } },
       h2: { b_f: { kind: 'plane', point: [0, 40, 0], axis: [0, 0, 1], x_axis: [1, 0, 0] } },
     }
     getState().setSolveResult({
       ...SOLVE_RESULT,
-      anchors,
+      localAnchors,
       transforms: {
         [PART]: { tx: 0, ty: 0, tz: 0, qx, qy, qz, qw },
         h2: IDENTITY_TRANSFORM,
@@ -420,7 +422,7 @@ describe('pose capture on pick', () => {
   it('leaves the offset alone when the fixed pair has no solved pose to measure', () => {
     // SOLVE_RESULT carries no transforms, so there is no part to snap; it must
     // not guess a pose either.
-    getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
+    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
     getState().pickFromHitsOrCycle([{ entityKey: VERT }])
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
@@ -429,7 +431,7 @@ describe('pose capture on pick', () => {
   })
 
   it('cycling to a different anchor re-captures the side against the new geometry', () => {
-    getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
+    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
     getState().pickFromHitsOrCycle([{ entityKey: FACE_B }])
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
@@ -459,7 +461,7 @@ describe('pose capture on pick', () => {
   it('commits the ref and the captured flip as one set_mate_ref step', () => {
     const mutateSession = vi.fn(mutateDoc)
     setAssemblyCallbacks({ mutateDoc, mutateDocSession: mutateSession, requestSolve })
-    getState().setSolveResult({ ...SOLVE_RESULT, anchors: CAPTURE_ANCHORS })
+    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: CAPTURE_ANCHORS })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
     getState().pickFromHitsOrCycle([{ entityKey: VERT }])
     mutateSession.mockClear()

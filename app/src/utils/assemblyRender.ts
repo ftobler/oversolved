@@ -248,9 +248,9 @@ export function capBandsFor(groups: ReadonlyArray<AssemblyPartGroup>): Map<strin
 
 /**
  * Each part's world basis, so an anchor's display rings turn with the part
- * instead of staying world-locked. Anchors come from the solved anchor table
- * (hover candidates and an open mate editor's committed refs alike), so the
- * solved transform, not the live drag pose, is the right frame.
+ * instead of staying world-locked. The viewport poses its anchors at the drawn
+ * pose (hover candidates and an open mate editor's committed refs alike), so it
+ * passes the drawn pose table here too: a ring and its ball turn together.
  */
 export function partBasesFor(
   transforms: Record<string, Transform3D>,

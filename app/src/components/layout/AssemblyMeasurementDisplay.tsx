@@ -12,6 +12,7 @@ import { computeAssemblyHud } from '@/utils/assemblyMeasurements'
 import { useAssemblyKernelMeasure } from '@/hooks/useAssemblyKernelMeasure'
 import { relativeTransform } from '@/utils/transform3d'
 import { settledTransforms } from '@/utils/partManipulation'
+import { poseAnchorTable } from '@/kernel/anchorPose'
 import type { Transform3D } from '@/types/cad'
 import MeasurementList from '@/components/layout/MeasurementList'
 
@@ -22,7 +23,7 @@ interface Props {
 export default function AssemblyMeasurementDisplay({ measurementIcon }: Props) {
   const entitySelection = useAssemblyStore(s => s.entitySelection)
   const entityMateRefs = useAssemblyStore(s => s.entityMateRefs)
-  const anchors = useAssemblyStore(s => s.anchors)
+  const localAnchors = useAssemblyStore(s => s.localAnchors)
   const shapeFacts = useAssemblyStore(s => s.shapeFacts)
   const subject = useAssemblyStore(s => s.subject)
   const doc = useAssemblyStore(s => s.doc)
@@ -49,6 +50,14 @@ export default function AssemblyMeasurementDisplay({ measurementIcon }: Props) {
     }
     return out
   }, [drawn, settlingOffsets, pickGeometryPose])
+
+  // The anchors at the pose the facts were baked at, so a vertex pick takes the
+  // same `poseOffsets` the face and edge facts do and lands on the drawn part.
+  // A drawn-pose table here would be offset twice.
+  const anchors = useMemo(
+    () => poseAnchorTable(localAnchors, pickGeometryPose),
+    [localAnchors, pickGeometryPose],
+  )
 
   const measurement = useMemo(
     () => computeAssemblyHud(entitySelection, {
