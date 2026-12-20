@@ -746,9 +746,7 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
-  it('keeps the flange side name on the same physical face when an edge re-parametrizes', () => {
-    // Reversing the picked edge is what OCC's parameter flip does; the outline
-    // rule must still put the start face at the same physical end.
+  it('keeps the flange side name on the same physical face across a rebuild', () => {
     const convert = trackedDoc(46)
     const edge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
     const h = new SharedHarness(oc!)

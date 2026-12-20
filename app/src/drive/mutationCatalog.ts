@@ -2570,7 +2570,7 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), index: num() },
   },
   add_sheet_edge_flange: {
-    summary: 'Add an edge flange to a tracked sheet: outline edges, length, angle and direction.',
+    summary: 'Add an edge flange to a tracked sheet: outline edges, length, offsets, angle and direction.',
     note: 'The picked edges must be straight outline edges of a panel on either skin. A bend line, a thickness edge or a hole edge is '
       + 'refused with the nearest outline edge offered in `hint.queries`. Length is measured from the chosen reference: outer or inner '
       + 'uses the virtual sharp up to 90 degrees; above 90 degrees it measures to the outer or inner skin tangent, and `tangent` always '
@@ -2588,8 +2588,8 @@ export const MUTATION_CATALOG = {
       direction: optStr('up | down relative to the A skin; absent means up.'),
       radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
       k: optScalar('Per-bend K-factor override, 0..1, stored in the seed under the minted bend id.'),
-      start_offset: optScalar('Length trimmed from each picked edge\'s start end (counter-clockwise along the panel A outline); absent means 0.'),
-      end_offset: optScalar('Length trimmed from each picked edge\'s end end; absent means 0.'),
+      start_offset: optScalar('Length trimmed from each picked edge\'s start (the end reached first walking counter-clockwise along the panel A outline); absent means 0.'),
+      end_offset: optScalar('Length trimmed from each picked edge\'s end (the other end); absent means 0.'),
       position: optStr('bend_outside (v1) | material_inside | material_outside; the last two refuse until they land.'),
     },
   },
