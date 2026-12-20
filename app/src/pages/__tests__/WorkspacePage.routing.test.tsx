@@ -209,7 +209,7 @@ describe('WorkspacePage kind routing', () => {
       return <button onClick={() => navigate('/workspaces/ws/entries/B')}>to B</button>
     }
 
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={['/workspaces/ws/entries/A']}>
         <Routes>
           <Route path="/workspaces/:workspaceId/entries/:entryId" element={<WorkspacePage />} />
@@ -232,7 +232,8 @@ describe('WorkspacePage kind routing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'to B' }))
 
     await waitFor(() => {
-      expect(screen.getByText('Loading...')).toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(container.querySelector('.document-viewer')).toBeEmptyDOMElement()
       expect(screen.queryByText('PART EDITOR')).not.toBeInTheDocument()
       expect(screen.queryByText('ASSEMBLY EDITOR')).not.toBeInTheDocument()
       expect(assemblyLifecycle.mock.calls.filter(c => c[0] === 'mount')).toHaveLength(0)
@@ -255,7 +256,7 @@ describe('WorkspacePage kind routing', () => {
       return <button onClick={() => navigate('/workspaces/ws/entries/B')}>to B</button>
     }
 
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={['/workspaces/ws/entries/A']}>
         <Routes>
           <Route path="/workspaces/:workspaceId/entries/:entryId" element={<WorkspacePage />} />
@@ -275,7 +276,8 @@ describe('WorkspacePage kind routing', () => {
     fireEvent.click(screen.getByRole('button', { name: 'to B' }))
 
     await waitFor(() => {
-      expect(screen.getByText('Loading...')).toBeInTheDocument()
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(container.querySelector('.document-viewer')).toBeEmptyDOMElement()
       expect(screen.queryByText(/boom/)).not.toBeInTheDocument()
     })
 
