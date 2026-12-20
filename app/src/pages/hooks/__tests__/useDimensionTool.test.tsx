@@ -332,4 +332,87 @@ describe('useDimensionTool', () => {
     if (dimension?.kind !== 'dimension') return
     expect(dimension.dimension.kind).toBe('linear_h')
   })
+
+  it('resolves anchor hover through anchorAt and clears it on a miss or leaving the pick mode', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    const { result } = mount(session)
+    act(() => result.current.start())
+
+    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
+    expect(result.current.anchorHover?.pick).toBe('e:v1:a')
+    expect(result.current.anchorHover?.result.anchor).toEqual({ ref: 'edge-a', role: 'mid' })
+
+    act(() => result.current.onAnchorHover('t:s1:title', [0, 0]))
+    expect(result.current.anchorHover).toBeNull()
+
+    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    expect(result.current.placing).toBe(true)
+    expect(result.current.anchorHover).toBeNull()
+
+    act(() => result.current.cancel())
+  })
+
+  it('keeps the first armed pick lit until commit or cancel', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    expect(result.current.armedPick).toBe('e:v1:a')
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    expect(result.current.placing).toBe(true)
+    expect(result.current.armedPick).toBe('e:v1:a')
+    act(() => result.current.onTextMove([150, 140]))
+    act(() => result.current.onPlace([150, 140]))
+    expect(result.current.armedPick).toBeNull()
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    expect(result.current.armedPick).toBe('e:v1:a')
+    act(() => result.current.cancel())
+    expect(result.current.armedPick).toBeNull()
+  })
+
+  it('resolves hover during a re-pick and clears it when the re-pick ends', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => pick === 'e:v1:a'
+      ? lineResult('v1', 'edge-a', [100, 100])
+      : pick === 'e:v1:hole'
+        ? {
+            anchor: { ref: 'hole', role: 'whole' },
+            view: 'v1',
+            source: 'part-1',
+            generation: 'g1',
+            shape: 'circle',
+            origin: [100, 100],
+          }
+        : null
+    const { result } = mount(session)
+
+    act(() => result.current.startRepick('note', 'n1', 'v1'))
+    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
+    expect(result.current.anchorHover?.pick).toBe('e:v1:a')
+    act(() => result.current.cancel())
+    expect(result.current.anchorHover).toBeNull()
+
+    act(() => result.current.startRepick('centre_mark', 'm1', 'v1'))
+    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
+    expect(result.current.anchorHover).toBeNull()
+    act(() => result.current.onAnchorHover('e:v1:hole', [100, 100]))
+    expect(result.current.anchorHover?.pick).toBe('e:v1:hole')
+    act(() => result.current.cancel())
+    expect(result.current.anchorHover).toBeNull()
+  })
 })

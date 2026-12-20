@@ -4,7 +4,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor } from '@/types/generated/drawing'
-import type { DrawingAnchorResult } from '@/drawing/engine'
+import type { DrawingAnchorHover, DrawingAnchorResult } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 
 export const CENTRE_MARK_TOOL_PROMPT = 'Click a circle for a centre mark, or a cylinder edge for a centre line.'
@@ -20,8 +20,10 @@ export interface CentreMarkTool {
   armed: boolean
   active: boolean
   prompt: string | null
+  anchorHover: DrawingAnchorHover | null
   start(): void
   cancel(): boolean
+  onAnchorHover(pick: string | null, at?: [number, number]): void
   onAnchorPick(pick: string | null, at: [number, number]): void
 }
 
@@ -36,19 +38,35 @@ function centreMarkAnchor(result: DrawingAnchorResult): Anchor | null {
 export function useCentreMarkTool(options: CentreMarkToolOptions): CentreMarkTool {
   const { session, seedAnchors, reject } = options
   const [armed, setArmed] = useState(false)
+  const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
   const armedRef = useRef(false)
 
   const cancel = useCallback((): boolean => {
     const wasActive = armedRef.current
     armedRef.current = false
     setArmed(false)
+    setAnchorHover(null)
     return wasActive
   }, [])
 
   const start = useCallback(() => {
     if (!session) return
     armedRef.current = true
+    setAnchorHover(null)
     setArmed(true)
+  }, [session])
+
+  const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
+    if (!armedRef.current || !session || pick === null || at === undefined) {
+      setAnchorHover(null)
+      return
+    }
+    const result = session.handle.anchorAt(pick, at[0], at[1])
+    if (result === null || centreMarkAnchor(result) === null) {
+      setAnchorHover(null)
+      return
+    }
+    setAnchorHover({ pick, result })
   }, [session])
 
   const onAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
@@ -73,8 +91,10 @@ export function useCentreMarkTool(options: CentreMarkToolOptions): CentreMarkToo
     armed,
     active: armed,
     prompt: armed ? CENTRE_MARK_TOOL_PROMPT : null,
+    anchorHover,
     start,
     cancel,
+    onAnchorHover,
     onAnchorPick,
-  }), [armed, start, cancel, onAnchorPick])
+  }), [armed, anchorHover, start, cancel, onAnchorHover, onAnchorPick])
 }

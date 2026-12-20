@@ -9,7 +9,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import type { DrawingEngineGroup, DrawingPickInfo } from '@/drawing/engine'
+import type { DrawingAnchorHover, DrawingEngineGroup, DrawingPickInfo } from '@/drawing/engine'
 import type { ProjectionAngle } from '@/types/generated/drawing'
 import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import {
@@ -55,6 +55,12 @@ export interface DrawingCanvasProps {
   groups: readonly DrawingEngineGroup[]
   paper: [number, number]
   hovered: string | null
+  // Anchor-tool hover: the pick and its resolved anchor, lit on that single
+  // element instead of the whole view. The page drops `hovered` while set.
+  anchorHover?: DrawingAnchorHover | null
+  // The first anchor pick of a dimension gesture, held in the selection hue
+  // until the dimension commits or is cancelled.
+  armedPick?: string | null
   selection: DrawingSelection
   // The feature whose edit card is open, so its sheet highlight reads as the
   // mutation rather than the orange selection.
@@ -66,7 +72,9 @@ export interface DrawingCanvasProps {
   // The doc-derived placement fallback, so a drag still starts when a headless
   // DOM has no getBBox.
   viewAt: (viewId: string) => [number, number] | null
-  onHover: (pick: string | null) => void
+  // Anchor mode reports the pointer point with the pick so the page can resolve
+  // through anchorAt; outside anchor mode only the pick is reported.
+  onHover: (pick: string | null, at?: [number, number]) => void
   onPick: (pick: string, info: DrawingPickInfo | null, additive?: boolean) => void
   onBackgroundPick?: () => void
   // A rectangle drag on empty paper: the region in sheet millimetres and
@@ -292,6 +300,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     groups,
     paper,
     hovered,
+    anchorHover,
+    armedPick,
     selection,
     editingId,
     missingViews,
@@ -329,6 +339,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     return live
   }, [groups])
   const [viewBox, setViewBox] = useState<ViewBox>(() => fitViewBox(paper))
+  const [size, setSize] = useState<ViewSize | null>(null)
   const [cursor, setCursor] = useState<[number, number] | null>(null)
   const [hadGhost, setHadGhost] = useState(ghost !== null)
   const viewBoxRef = useRef(viewBox)
@@ -421,6 +432,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (previous && previous.width === width && previous.height === height) return
     const next = { width, height }
     sizeRef.current = next
+    setSize(next)
     if (previous) commitViewBox(resizeViewBox(viewBoxRef.current, previous, next))
     else commitViewBox(fitViewBox(paperRef.current, next, obstructionAtFit()))
   }, [commitViewBox, obstructionAtFit])
@@ -785,6 +797,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       ])
       return
     }
+    if (anchorPickRef.current) {
+      onHover(pointerPick(event), clientToSheet(event.clientX, event.clientY))
+      return
+    }
     if (placingTextRef.current) {
       const at = clientToSheet(event.clientX, event.clientY)
       setCursor(at)
@@ -851,11 +867,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // their own `pointer-events="all"` must survive the stroke-only rule.
       '.drawing-hit [data-pick][pointer-events="all"] { pointer-events: all !important; }',
     ]
-    const hoverTarget = hovered === null ? null : targetOfPick(pickInfo(hovered))
-    // Hover and selection share targetOfPick and the same whole-feature
-    // selector set: a hovered view is the same group a click would select,
-    // brightened rather than given a second hue.
-    if (hoverTarget !== null) {
+    const hoverTarget = anchorHover == null && hovered !== null
+      ? targetOfPick(pickInfo(hovered))
+      : null
+    // Anchor hover lights exactly the picked element; the plain hover keeps the
+    // whole-feature target set so a hovered view is the same group a click
+    // selects. Both use the same brightness step, colour only.
+    if (anchorHover != null) {
+      rules.push(`.drawing-visible [data-pick="${cssString(anchorHover.pick)}"] { filter: brightness(1.5) !important; }`)
+    } else if (hoverTarget !== null) {
       rules.push(`${visibleSelectors(hoverTarget).join(',\n')} { filter: brightness(1.5) !important; }`)
     }
     for (const featureId of selection) {
@@ -866,6 +886,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // elements that have one, so text without a stroke is never outlined.
       rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
+    }
+    if (armedPick != null) {
+      const selector = `.drawing-visible [data-pick="${cssString(armedPick)}"]`
+      rules.push(`${selector}[stroke]:not([stroke="none"]) { stroke: var(--pick) !important; }`)
+      rules.push(`${selector}[fill="currentColor"] { fill: var(--pick) !important; }`)
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
@@ -891,7 +916,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
-  }, [hovered, selection, editingId, missingViews, dimensionMarks, pickInfo])
+  }, [hovered, anchorHover, armedPick, selection, editingId, missingViews, dimensionMarks, pickInfo])
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
@@ -901,6 +926,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       : projectedPlacement(ghost.snap.parentAt, ghost.snap.angle, cursor).at
     return { x: at[0] - w / 2, y: at[1] - h / 2, w, h }
   }, [ghost, cursor])
+
+  // A point anchor (start, end, mid or centre) shows a small screen-pixel dot
+  // at its resolved sheet point so it reads apart from a whole-edge hover.
+  const anchorDot = useMemo(() => {
+    const result = anchorHover?.result
+    if (!result || result.point === undefined || result.anchor.role === 'whole') return null
+    const radius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
+    return { at: result.point, radius }
+  }, [anchorHover, viewBox, size])
 
   return (
     <svg
@@ -950,6 +984,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           vectorEffect="non-scaling-stroke"
           pointerEvents="none"
         />
+      )}
+      {anchorDot && (
+        <g className="drawing-anchor-layer" transform={`translate(0 ${paper[1]}) scale(1 -1)`}>
+          <circle
+            className="drawing-anchor-dot"
+            cx={anchorDot.at[0]}
+            cy={anchorDot.at[1]}
+            r={anchorDot.radius}
+            pointerEvents="none"
+          />
+        </g>
       )}
       {ghostBox && (
         <g className="drawing-ghost" transform={`translate(0 ${paper[1]}) scale(1 -1)`}>

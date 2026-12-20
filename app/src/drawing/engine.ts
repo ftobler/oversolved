@@ -165,6 +165,13 @@ export interface DrawingAnchorResult {
   origin?: [number, number]
 }
 
+/** The anchor a hovered pick would commit, so an anchor tool and the canvas
+ *  preview exactly what a click would pick. */
+export interface DrawingAnchorHover {
+  pick: string
+  result: DrawingAnchorResult
+}
+
 /** What a picked element projects to, so a tool can tell a circle from a line. */
 export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'outline' | 'axis' | 'section_edge'
 

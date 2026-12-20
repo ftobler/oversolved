@@ -5,6 +5,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor } from '@/types/generated/drawing'
+import type { DrawingAnchorHover } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 
 export const NOTE_TOOL_PROMPT = 'Click an edge to point at, or empty paper for a plain note.'
@@ -31,8 +32,10 @@ export interface NoteTool {
   placing: boolean
   active: boolean
   prompt: string | null
+  anchorHover: DrawingAnchorHover | null
   start(): void
   cancel(): boolean
+  onAnchorHover(pick: string | null, at?: [number, number]): void
   onAnchorPick(pick: string | null, at: [number, number]): void
   onTextMove(at: [number, number]): void
   onPlace(at: [number, number]): void
@@ -42,6 +45,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
   const { session, sheetId, seedAnchors, beginEdit, reject } = options
   const [armed, setArmed] = useState(false)
   const [placing, setPlacing] = useState(false)
+  const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
   const armedRef = useRef(false)
   const placingRef = useRef(false)
   const targetRef = useRef<NoteLeaderTarget | null>(null)
@@ -61,6 +65,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     placingRef.current = false
     setArmed(false)
     setPlacing(false)
+    setAnchorHover(null)
     return wasActive
   }, [clearPreview])
 
@@ -70,6 +75,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     targetRef.current = null
     armedRef.current = true
     placingRef.current = false
+    setAnchorHover(null)
     setArmed(true)
     setPlacing(false)
   }, [session, clearPreview])
@@ -116,6 +122,15 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     return info
   }, [session, reject])
 
+  const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
+    if (!armedRef.current || !session || pick === null || at === undefined) {
+      setAnchorHover(null)
+      return
+    }
+    const result = session.handle.anchorAt(pick, at[0], at[1])
+    setAnchorHover(result === null ? null : { pick, result })
+  }, [session])
+
   const onAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
     if (!armedRef.current || !session) return
     if (pick !== null) {
@@ -136,6 +151,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       }
       armedRef.current = false
       placingRef.current = true
+      setAnchorHover(null)
       setArmed(false)
       setPlacing(true)
       return
@@ -146,6 +162,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       return
     }
     armedRef.current = false
+    setAnchorHover(null)
     setArmed(false)
     const inside = session.handle.viewAt(sheetId, at[0], at[1])
     const attach = inside !== null
@@ -186,6 +203,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     targetRef.current = null
     placingRef.current = false
     armedRef.current = false
+    setAnchorHover(null)
     setPlacing(false)
     setArmed(false)
     if (!committed.ok) {
@@ -200,10 +218,12 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     placing,
     active: armed || placing,
     prompt: placing ? NOTE_PLACING_PROMPT : armed ? NOTE_TOOL_PROMPT : null,
+    anchorHover,
     start,
     cancel,
+    onAnchorHover,
     onAnchorPick,
     onTextMove,
     onPlace,
-  }), [armed, placing, start, cancel, onAnchorPick, onTextMove, onPlace])
+  }), [armed, placing, anchorHover, start, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace])
 }

@@ -176,4 +176,37 @@ describe('useNoteTool', () => {
     expect(options.beginEdit).not.toHaveBeenCalled()
     expect(result.current.active).toBe(false)
   })
+
+  it('resolves the leader anchor on hover and clears it on a miss or leaving the armed mode', () => {
+    const anchor: DrawingAnchorResult = {
+      anchor: ANCHOR,
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      origin: [100, 100],
+    }
+    const fake = fakeSession({ anchor })
+    const options = toolOptions(fake.session)
+    const { result } = renderHook(() => useNoteTool(options))
+    act(() => result.current.start())
+    act(() => result.current.onAnchorHover('e:v1:q1', [110, 120]))
+    expect(result.current.anchorHover?.pick).toBe('e:v1:q1')
+    expect(result.current.anchorHover?.result.anchor).toEqual(ANCHOR)
+
+    fake.anchorAt.mockReturnValueOnce(null)
+    act(() => result.current.onAnchorHover('t:s1:title', [110, 120]))
+    expect(result.current.anchorHover).toBeNull()
+
+    act(() => result.current.onAnchorHover('e:v1:q1', [110, 120]))
+    expect(result.current.anchorHover).not.toBeNull()
+    act(() => result.current.onAnchorPick('e:v1:q1', [110, 120]))
+    expect(result.current.placing).toBe(true)
+    expect(result.current.anchorHover).toBeNull()
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorHover('e:v1:q1', [110, 120]))
+    expect(result.current.anchorHover).not.toBeNull()
+    act(() => result.current.cancel())
+    expect(result.current.anchorHover).toBeNull()
+  })
 })

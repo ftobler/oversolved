@@ -11,7 +11,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor, DimKind, DrawingDoc } from '@/types/generated/drawing'
-import type { DrawingAnchorResult } from '@/drawing/engine'
+import type { DrawingAnchorHover, DrawingAnchorResult } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import { kindForPlacement } from '@/drawing/dimensionPlacement'
 import { dimensionView, featureById } from '@/drawing/viewModel'
@@ -83,8 +83,15 @@ export interface DimensionTool {
   repick: RepickState | null
   active: boolean
   prompt: string | null
+  // The anchor the pointer is over while collecting or re-picking, resolved
+  // through anchorAt so the preview matches the click.
+  anchorHover: DrawingAnchorHover | null
+  // The first anchor pick of a dimension gesture, kept lit until it commits or
+  // is cancelled.
+  armedPick: string | null
   start(): boolean
   cancel(): boolean
+  onAnchorHover(pick: string | null, at?: [number, number]): void
   onAnchorPick(pick: string | null, at: [number, number]): void
   onTextMove(at: [number, number]): void
   onPlace(at: [number, number]): void
@@ -102,6 +109,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   // pick tells the user the one-view rule.
   const [picked, setPicked] = useState(false)
   const [repick, setRepick] = useState<RepickState | null>(null)
+  const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
+  const [armedPick, setArmedPick] = useState<string | null>(null)
   const modeRef = useRef(false)
   const repickRef = useRef<RepickState | null>(null)
   const picksRef = useRef<AnchorPick[]>([])
@@ -122,6 +131,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     setPlacing(false)
     setMode(false)
     setRepick(null)
+    setAnchorHover(null)
+    setArmedPick(null)
     return wasActive
   }, [session])
 
@@ -148,6 +159,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     modeRef.current = false
     setMode(false)
     setPlacing(true)
+    setAnchorHover(null)
   }, [])
 
   // The first text point opens the preview: one undo entry for the whole
@@ -219,12 +231,31 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     txnRef.current = null
     armedRef.current = null
     setPlacing(false)
+    setArmedPick(null)
     if (!committed.ok) {
       reject(committed.message)
       return
     }
     select(info.id)
   }, [session, ensureDimensionTxn, cancel, reject, select])
+
+  const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
+    if (!session || pick === null || at === undefined || (!modeRef.current && repickRef.current === null)) {
+      setAnchorHover(null)
+      return
+    }
+    const result = session.handle.anchorAt(pick, at[0], at[1])
+    if (result === null) {
+      setAnchorHover(null)
+      return
+    }
+    // A centre-mark re-pick refuses anything but a circle or a cylinder edge.
+    if (repickRef.current?.kind === 'centre_mark' && result.centre_mark === undefined && result.shape !== 'circle') {
+      setAnchorHover(null)
+      return
+    }
+    setAnchorHover({ pick, result })
+  }, [session])
 
   const onAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
     if (!session) return
@@ -263,6 +294,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         }
         repickRef.current = null
         setRepick(null)
+        setAnchorHover(null)
         return
       }
       seedAnchors(result.view, result.anchor)
@@ -285,6 +317,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       }
       repickRef.current = null
       setRepick(null)
+      setAnchorHover(null)
       return
     }
     const picks = picksRef.current
@@ -307,6 +340,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         setPicked(false)
         modeRef.current = false
         setMode(false)
+        setAnchorHover(null)
+        setArmedPick(null)
       }
       return
     }
@@ -316,6 +351,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     if (picks.length === 0) {
+      setArmedPick(pick)
       seedAnchors(result.view, result.anchor)
       if (result.shape === 'circle') {
         armDimension({
@@ -359,6 +395,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       : { kind, id, view }
     repickRef.current = next
     setRepick(next)
+    setAnchorHover(null)
+    setArmedPick(null)
   }, [])
 
   const onDragStart = useCallback((id: string, at: [number, number]) => {
@@ -424,8 +462,11 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         : mode
           ? DIMENSION_PICK_PROMPT
           : null,
+    anchorHover,
+    armedPick,
     start,
     cancel,
+    onAnchorHover,
     onAnchorPick,
     onTextMove,
     onPlace,
@@ -434,8 +475,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     onDragMove,
     onDragEnd,
   }), [
-    mode, placing, picked, repick,
-    start, cancel, onAnchorPick, onTextMove, onPlace,
+    mode, placing, picked, repick, anchorHover, armedPick,
+    start, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace,
     startRepick, onDragStart, onDragMove, onDragEnd,
   ])
 }

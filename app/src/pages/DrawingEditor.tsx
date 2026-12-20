@@ -569,6 +569,27 @@ export default function DrawingEditor({
   const dimensionStart = dimensionTool.start
   const dimensionPlacing = dimensionTool.placing
   const onDimensionPlace = dimensionTool.onPlace
+  // Every anchor tool shares one hover path: while one is armed the plain
+  // view-wide hover is dropped and the tool resolves the pick through anchorAt.
+  const anchorMode = noteTool.armed || centreMarkTool.armed
+    || dimensionTool.mode || dimensionTool.repick !== null
+  const activeAnchorTool = noteTool.armed
+    ? noteTool
+    : centreMarkTool.armed
+      ? centreMarkTool
+      : dimensionTool.mode || dimensionTool.repick !== null
+        ? dimensionTool
+        : null
+  useEffect(() => {
+    if (anchorMode) setHoveredPick(null)
+  }, [anchorMode])
+  const onCanvasHover = useCallback((pick: string | null, at?: [number, number]) => {
+    if (activeAnchorTool !== null) {
+      activeAnchorTool.onAnchorHover(pick, at)
+      return
+    }
+    setHoveredPick(pick)
+  }, [activeAnchorTool])
   const canvasViewCenter = useCallback(
     (viewId: string) => canvasRef.current?.viewCenter(viewId) ?? null,
     [],
@@ -1099,13 +1120,15 @@ export default function DrawingEditor({
                 ref={canvasRef}
                 groups={visibleGroups}
                 paper={paper}
-                hovered={hoveredPick}
+                hovered={anchorMode ? null : hoveredPick}
+                anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : null}
+                armedPick={dimensionTool.armedPick}
                 selection={selection}
                 editingId={shownEditingId}
                 missingViews={missingViewIds}
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
-                onHover={setHoveredPick}
+                onHover={onCanvasHover}
                 onPick={onPick}
                 onBackgroundPick={onBackgroundPick}
                 onLassoSelect={onLassoSelect}
@@ -1121,13 +1144,7 @@ export default function DrawingEditor({
                 dimensionMarks={dimensionMarks.marks}
                 dimensionTips={dimensionMarks.tips}
                 noteTips={noteTips}
-                onAnchorPick={noteTool.armed
-                  ? noteTool.onAnchorPick
-                  : centreMarkTool.armed
-                    ? centreMarkTool.onAnchorPick
-                    : dimensionTool.mode || dimensionTool.repick !== null
-                      ? dimensionTool.onAnchorPick
-                      : undefined}
+                onAnchorPick={activeAnchorTool?.onAnchorPick}
                 placingText={dimensionPlacing || noteTool.placing}
                 onTextMove={(at) => {
                   if (noteTool.placing) noteTool.onTextMove(at)

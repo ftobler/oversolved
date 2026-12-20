@@ -129,4 +129,43 @@ describe('useCentreMarkTool', () => {
     expect(tool.current.active).toBe(false)
     expect(tool.current.prompt).toBeNull()
   })
+
+  it('resolves the circle anchor on hover, refuses a line and clears on cancel', () => {
+    const circle: DrawingAnchorResult = {
+      anchor: { ref: 'q1', role: 'whole' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'circle',
+      centre_mark: { ref: 'q1', role: 'center' },
+      origin: [100, 100],
+    }
+    const fake = fakeSession(circle)
+    const options = toolOptions(fake.session)
+    const { result: tool } = renderHook(() => useCentreMarkTool(options))
+
+    act(() => tool.current.onAnchorHover('e:v1:q1', [110, 120]))
+    expect(fake.anchorAt).not.toHaveBeenCalled()
+    expect(tool.current.anchorHover).toBeNull()
+
+    act(() => tool.current.start())
+    act(() => tool.current.onAnchorHover('e:v1:q1', [110, 120]))
+    expect(tool.current.anchorHover?.pick).toBe('e:v1:q1')
+    expect(tool.current.anchorHover?.result.centre_mark).toEqual({ ref: 'q1', role: 'center' })
+
+    fake.anchorAt.mockReturnValueOnce({
+      anchor: { ref: 'e1', role: 'mid' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'line',
+    })
+    act(() => tool.current.onAnchorHover('e:v1:e1', [150, 150]))
+    expect(tool.current.anchorHover).toBeNull()
+
+    act(() => tool.current.onAnchorHover('e:v1:q1', [110, 120]))
+    expect(tool.current.anchorHover).not.toBeNull()
+    act(() => { tool.current.cancel() })
+    expect(tool.current.anchorHover).toBeNull()
+  })
 })

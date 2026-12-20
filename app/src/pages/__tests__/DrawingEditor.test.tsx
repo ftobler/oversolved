@@ -1934,10 +1934,9 @@ describe('drawing dimension tool and card', () => {
 
   it('refuses a second anchor from another view with the first view label and keeps the first pick', async () => {
     backend.content = drawingYaml(true)
-    anchorStub.reply = () => {
-      const call = anchorStub.calls
-      const view = call === 2 ? 'v2' : 'v1'
-      const edge = call === 1 ? 5 : call === 2 ? 8 : 6
+    anchorStub.reply = pick => {
+      const view = pick.startsWith('e:v2:') ? 'v2' : 'v1'
+      const edge = view === 'v2' ? 8 : 5
       return {
         anchor: { ref: fixtureEdge(edge), role: 'mid' },
         view,
@@ -1957,8 +1956,13 @@ describe('drawing dimension tool and card', () => {
     expect(visibleEdges(container).length).toBeGreaterThan(2)
 
     const otherViewEdge = container.querySelector<SVGElement>('[data-group-id="view:v2"] [data-pick^="e:"]')!
+    const hoverPick = otherViewEdge.getAttribute('data-pick')!
     fireEvent.pointerMove(otherViewEdge)
-    expect(container.querySelector('svg style')?.textContent ?? '').toContain('[data-group="view:v2"] [data-pick]')
+    const hoverStyle = container.querySelector('svg style')?.textContent ?? ''
+    expect(hoverStyle).toContain(`.drawing-visible [data-pick="${hoverPick}"] { filter: brightness(1.5) !important; }`)
+    expect(hoverStyle).not.toContain('[data-group="view:v2"] [data-pick]')
+    // The hover resolution is not a click in the pick sequence below.
+    anchorStub.calls = 0
 
     clickEdge(visibleEdges(container)[0]!, 100, 100)
     expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
@@ -2481,6 +2485,103 @@ describe('drawing dimension tool and card', () => {
     clickDimension(container)
     const panel = await editPanelKind()
     expect(within(panel).getByText('aligned')).toBeTruthy()
+  })
+
+  it('resolves dimension hover through anchorAt and lights only that edge and point', async () => {
+    backend.content = drawingYaml(true)
+    const calls: Array<[string, number, number]> = []
+    let answer: DrawingAnchorResult | null = null
+    anchorStub.reply = (pick, x, y) => {
+      calls.push([pick, x, y])
+      return answer
+    }
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+
+    const edge = visibleEdges(container, 'v1')[0]!
+    const pick = edge.getAttribute('data-pick')!
+    const [clientX, clientY] = clientForSheet(svg, 50, 60)
+    answer = {
+      anchor: { ref: 'edge-a', role: 'end' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'generation',
+      shape: 'line',
+      point: [50, 60],
+      origin: [160, 180],
+    }
+    fireEvent(edge, mouse('pointermove', { clientX, clientY }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]![0]).toBe(pick)
+    expect(calls[0]![1]).toBeCloseTo(50, 1)
+    expect(calls[0]![2]).toBeCloseTo(60, 1)
+
+    const style = () => container.querySelector('svg style')?.textContent ?? ''
+    expect(style()).toContain(`.drawing-visible [data-pick="${pick}"] { filter: brightness(1.5) !important; }`)
+    expect(style()).not.toContain('[data-group="view:v1"] [data-pick]')
+    const dot = container.querySelector('.drawing-anchor-dot')
+    expect(dot).not.toBeNull()
+    expect(Number(dot?.getAttribute('cx'))).toBeCloseTo(50, 4)
+    expect(Number(dot?.getAttribute('cy'))).toBeCloseTo(60, 4)
+
+    answer = null
+    fireEvent(edge, mouse('pointermove', { clientX, clientY }))
+    await waitFor(() => expect(style()).not.toContain(`[data-pick="${pick}"]`))
+    expect(container.querySelector('.drawing-anchor-dot')).toBeNull()
+
+    answer = {
+      anchor: { ref: 'edge-a', role: 'end' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'generation',
+      shape: 'line',
+      point: [50, 60],
+      origin: [160, 180],
+    }
+    fireEvent(edge, mouse('pointermove', { clientX, clientY }))
+    await waitFor(() => expect(container.querySelector('.drawing-anchor-dot')).not.toBeNull())
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByText('Pick an edge or point in a view')).toBeNull())
+    expect(container.querySelector('.drawing-anchor-dot')).toBeNull()
+    expect(style()).not.toContain(`[data-pick="${pick}"]`)
+  })
+
+  it('keeps the first dimension anchor pick lit and clears it on Escape', async () => {
+    backend.content = drawingYaml(true)
+    anchorStub.reply = () => ({
+      anchor: { ref: 'edge-a', role: 'mid' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'generation',
+      shape: 'line',
+      point: [100, 100],
+      origin: [160, 180],
+    })
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.keyDown(window, { key: 'd' })
+    const edge = visibleEdges(container, 'v1')[0]!
+    const pick = edge.getAttribute('data-pick')!
+    clickEdge(edge, 100, 100)
+    await waitFor(() => expect(
+      screen.getByText('Pick a second element in the same view, or click empty paper for its length'),
+    ).toBeInTheDocument())
+
+    const style = () => container.querySelector('svg style')?.textContent ?? ''
+    expect(style()).toContain(`.drawing-visible [data-pick="${pick}"][stroke]:not([stroke="none"]) { stroke: var(--pick) !important; }`)
+    expect(style()).toContain(`.drawing-visible [data-pick="${pick}"][fill="currentColor"] { fill: var(--pick) !important; }`)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(
+      screen.queryByText('Pick a second element in the same view, or click empty paper for its length'),
+    ).toBeNull())
+    expect(style()).not.toContain(`[data-pick="${pick}"]`)
   })
 })
 
