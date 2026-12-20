@@ -43,6 +43,7 @@ export interface ViewDrag {
   onDragStart(viewId: string): void
   onDragMove(to: [number, number]): void
   onDragEnd(moved: boolean): void
+  cancel(): boolean
 }
 
 export function useViewDrag(options: ViewDragOptions): ViewDrag {
@@ -132,9 +133,16 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
     }
   }, [session, editTxnRef, reject])
 
+  const cancel = useCallback((): boolean => {
+    if (dragRef.current === null) return false
+    onDragEnd(false)
+    return true
+  }, [onDragEnd])
+
   return useMemo<ViewDrag>(() => ({
     onDragStart,
     onDragMove,
     onDragEnd,
-  }), [onDragStart, onDragMove, onDragEnd])
+    cancel,
+  }), [onDragStart, onDragMove, onDragEnd, cancel])
 }

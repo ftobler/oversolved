@@ -152,4 +152,21 @@ describe('useViewDrag', () => {
     expect(session.history().undo).toHaveLength(undoBefore)
     expect(viewAt(session)).toEqual([160, 180])
   })
+
+  it('cancels an active drag without a history entry and reports it once', () => {
+    const session = newSession()
+    const undoBefore = session.history().undo.length
+    const { result, editTxnRef } = mount(session)
+
+    act(() => result.current.onDragStart('v1'))
+    act(() => result.current.onDragMove([190, 200]))
+    let cancelled = false
+    act(() => { cancelled = result.current.cancel() })
+    expect(cancelled).toBe(true)
+    expect(editTxnRef.current).toBeNull()
+    expect(session.history().undo).toHaveLength(undoBefore)
+    expect(viewAt(session)).toEqual([160, 180])
+    act(() => { cancelled = result.current.cancel() })
+    expect(cancelled).toBe(false)
+  })
 })

@@ -5,7 +5,7 @@
 // committed change.
 
 import { describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingAnchorResult, DrawingViewAt } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
@@ -151,7 +151,7 @@ describe('useNoteTool', () => {
     expect(options.beginEdit).toHaveBeenCalledWith('n-exec', { selectText: true })
   })
 
-  it('leaves the document unchanged when Escape cancels the preview', () => {
+  it('drops an open preview without committing when cancel runs', () => {
     const anchor: DrawingAnchorResult = {
       anchor: ANCHOR,
       view: 'v1',
@@ -167,9 +167,9 @@ describe('useNoteTool', () => {
     act(() => result.current.onTextMove([150, 140]))
     expect(fake.preview).toHaveBeenCalledTimes(1)
 
-    act(() => {
-      fireEvent.keyDown(window, { key: 'Escape' })
-    })
+    let cancelled = false
+    act(() => { cancelled = result.current.cancel() })
+    expect(cancelled).toBe(true)
     expect(fake.cancelPreview).toHaveBeenCalledWith('txn1')
     expect(fake.commitPreview).not.toHaveBeenCalled()
     expect(fake.execute).not.toHaveBeenCalled()

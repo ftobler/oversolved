@@ -32,8 +32,9 @@ export interface DrawingCanvasHandle {
   viewCenter(viewId: string): [number, number] | null
   // The rendered features' whole sheet-space boxes for the inclusive lasso.
   selectionBoxes(): SelectBox[]
-  // Consume Escape for an in-progress lasso; false when none is running.
-  cancelLasso(): boolean
+  // Drop an in-progress lasso or drag without banking it; true when one was
+  // active. The page's one Escape and history-reset path calls this.
+  cancelGesture(): boolean
 }
 
 export interface DrawingGhost {
@@ -71,7 +72,6 @@ export interface DrawingCanvasProps {
   // A placement gesture: the ghost follows the pointer and a click commits.
   ghost?: DrawingGhost | null
   onPlace?: (at: [number, number]) => void
-  onEscape?: () => void
   // Anchor collection for the dimension tool: a click reports the pick and its
   // sheet point instead of selecting or dragging.
   onAnchorPick?: (pick: string | null, at: [number, number]) => void
@@ -287,7 +287,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onViewDragEnd,
     ghost,
     onPlace,
-    onEscape,
     onAnchorPick,
     placingText,
     onTextMove,
@@ -318,23 +317,37 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const pointers = useRef(new Map<number, [number, number]>())
   const pinchRef = useRef<PinchState | null>(null)
   const ghostRef = useRef(ghost)
-  const onEscapeRef = useRef(onEscape)
   const anchorPickRef = useRef(onAnchorPick)
   const placingTextRef = useRef(placingText)
   const textMoveRef = useRef(onTextMove)
   const fitInsetsRef = useRef(fitInsets)
 
-  const cancelLasso = useCallback((): boolean => {
-    if (!lassoRef.current) return false
-    lassoRef.current = null
-    setLassoRegion(null)
-    return true
-  }, [])
+  // Ends the gesture in progress without banking it, by the kind it started as.
+  const endDrag = useCallback((drag: DragState, moved: boolean) => {
+    if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
+    else if (drag.kind === 'note') onNoteDragEnd?.(moved)
+    else onViewDragEnd?.(moved)
+  }, [onDimensionDragEnd, onNoteDragEnd, onViewDragEnd])
+  const abandonDrag = useCallback(() => {
+    const drag = dragRef.current
+    if (drag?.active) endDrag(drag, false)
+  }, [endDrag])
+  const cancelGesture = useCallback((): boolean => {
+    const hadLasso = lassoRef.current !== null
+    if (hadLasso) {
+      lassoRef.current = null
+      setLassoRegion(null)
+    }
+    const drag = dragRef.current
+    const hadDrag = drag !== null && drag.active
+    dragRef.current = null
+    if (hadDrag) endDrag(drag, false)
+    return hadLasso || hadDrag
+  }, [endDrag])
 
   useEffect(() => { paperRef.current = paper }, [paper])
   useEffect(() => { fitInsetsRef.current = fitInsets }, [fitInsets])
   useEffect(() => { ghostRef.current = ghost }, [ghost])
-  useEffect(() => { onEscapeRef.current = onEscape }, [onEscape])
   useEffect(() => { anchorPickRef.current = onAnchorPick }, [onAnchorPick])
   useEffect(() => { placingTextRef.current = placingText }, [placingText])
   useEffect(() => { textMoveRef.current = onTextMove }, [onTextMove])
@@ -432,7 +445,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       return viewAt(viewId)
     },
-    cancelLasso,
+    cancelGesture,
     selectionBoxes(): SelectBox[] {
       const svg = svgRef.current
       if (!svg) return []
@@ -460,7 +473,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       return [...boxes].map(([id, bounds]) => ({ id, ...bounds }))
     },
-  }), [fit, viewAt, pickInfo, cancelLasso])
+  }), [fit, viewAt, pickInfo, cancelGesture])
 
   const clientToRoot = useCallback((clientX: number, clientY: number): [number, number] => {
     const svg = svgRef.current
@@ -657,19 +670,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
-  // Ends the gesture in progress without banking it, by the kind it started as.
-  const endDrag = (drag: DragState, moved: boolean) => {
-    if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
-    else if (drag.kind === 'note') onNoteDragEnd?.(moved)
-    else onViewDragEnd?.(moved)
-  }
-  const abandonDrag = () => {
-    const drag = dragRef.current
-    if (drag?.active) endDrag(drag, false)
-  }
-  const abandonDragRef = useRef(abandonDrag)
-  useEffect(() => { abandonDragRef.current = abandonDrag })
-
   const viewCenterOf = (viewId: string): [number, number] | null => {
     const svg = svgRef.current
     if (svg) {
@@ -818,34 +818,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (drag.active) endDrag(drag, false)
     }
   }
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      if (lassoRef.current) {
-        cancelLasso()
-        event.preventDefault()
-        // Escape belongs to the in-progress lasso: do not let the shared
-        // cancel command also clear the selection behind it.
-        event.stopImmediatePropagation()
-        return
-      }
-      if (dragRef.current?.active) {
-        // Escape abandons the drag in progress: nothing is recorded, and the
-        // release that follows finds no gesture to commit.
-        abandonDragRef.current()
-        dragRef.current = null
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        return
-      }
-      if (!ghostRef.current) return
-      event.preventDefault()
-      onEscapeRef.current?.()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [cancelLasso])
 
   const style = useMemo(() => {
     const rules = [
