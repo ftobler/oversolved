@@ -1,9 +1,10 @@
-//! Sheet frame, centring marks and the ISO 7200 / ASME Y14.1 title block.
+//! Sheet frame and the ISO 7200 / ASME Y14.1 title block.
 //!
-//! The border is ISO 5457 (a 20 mm filing margin on the left edge and 10 mm on
-//! the other edges for A0 to A4) or the ASME Y14.1 margin table. The title block
-//! is one layout per standard, bottom right, with the projection symbol drawn as
-//! ordinary primitives so it prints and picks like everything else.
+//! The border has even margins: 10 mm on every side for ISO and one width per
+//! size for ANSI (the user chose an even frame over the ISO 5457 / ASME filing
+//! margin, 2026-12-18). The title block is one layout per standard, bottom
+//! right, with the projection symbol drawn as ordinary primitives so it prints
+//! and picks like everything else.
 
 use export_2d::{Primitive, Style, P2};
 
@@ -77,8 +78,6 @@ pub struct SheetLayout {
     pub standard: Standard,
     pub margins: Margins,
     pub frame: Rect,
-    /// Four short lines crossing the frame at each side's midpoint.
-    pub centring: Vec<[P2; 2]>,
     pub title_block: Rect,
     pub cells: Vec<TitleCell>,
     pub symbol: ProjectionSymbol,
@@ -92,38 +91,39 @@ pub const TITLE_BLOCK_HEIGHT_MM: f64 = 50.0;
 /// The margins a standard uses for a sheet size.
 pub fn margins(standard: Standard, size: &SheetSize) -> Margins {
     match standard {
-        // ISO 5457: the left filing edge is wider than the other three.
+        // The user chose an even frame over the ISO 5457 / ASME filing margin
+        // (2026-12-18).
         Standard::Iso => Margins {
-            left: 20.0,
+            left: 10.0,
             right: 10.0,
             top: 10.0,
             bottom: 10.0,
         },
         // ASME Y14.1 margin widths, reconstructed from the commonly published
         // table and NOT verified against a primary copy of the standard in this
-        // tree: 0.50 / 0.25 in for A and B, 0.75 / 0.375 for C, 0.75 / 0.50 for
-        // D, 1.00 / 0.50 for E. A custom sheet takes the A format's margins.
-        // Verify these against the current edition before release.
+        // tree: 0.25 in for A and B, 0.375 in for C, 0.50 in for D and E. A
+        // custom sheet takes the A format's margins. Verify these widths against
+        // the current edition before release.
         Standard::Ansi => match size {
-            SheetSize::A0 | SheetSize::AnsiE => ansi(25.4, 12.7),
-            SheetSize::A1 | SheetSize::AnsiD => ansi(19.05, 12.7),
-            SheetSize::A2 | SheetSize::AnsiC => ansi(19.05, 9.525),
-            SheetSize::A3 | SheetSize::AnsiB => ansi(12.7, 6.35),
-            SheetSize::A4 | SheetSize::AnsiA | SheetSize::Custom { .. } => ansi(12.7, 6.35),
+            SheetSize::A0 | SheetSize::AnsiE => ansi(12.7),
+            SheetSize::A1 | SheetSize::AnsiD => ansi(12.7),
+            SheetSize::A2 | SheetSize::AnsiC => ansi(9.525),
+            SheetSize::A3 | SheetSize::AnsiB => ansi(6.35),
+            SheetSize::A4 | SheetSize::AnsiA | SheetSize::Custom { .. } => ansi(6.35),
         },
     }
 }
 
-fn ansi(left: f64, other: f64) -> Margins {
+fn ansi(width: f64) -> Margins {
     Margins {
-        left,
-        right: other,
-        top: other,
-        bottom: other,
+        left: width,
+        right: width,
+        top: width,
+        bottom: width,
     }
 }
 
-/// Lay a sheet out: paper, border, centring marks, title block and symbol.
+/// Lay a sheet out: paper, border, title block and symbol.
 pub fn layout(
     paper_mm: [f64; 2],
     standard: Standard,
@@ -153,26 +153,10 @@ pub fn layout(
         standard,
         margins,
         frame,
-        centring: centring_marks(paper_mm, frame),
         title_block,
         cells,
         symbol,
     }
-}
-
-/// Four 10 mm marks running from the frame line out toward the trim edge, at
-/// the middle of each side.
-fn centring_marks(paper_mm: [f64; 2], frame: Rect) -> Vec<[P2; 2]> {
-    const LENGTH: f64 = 10.0;
-    let [width, height] = paper_mm;
-    let cx = width * 0.5;
-    let cy = height * 0.5;
-    vec![
-        [[(frame.x0 - LENGTH).max(0.0), cy], [frame.x0, cy]],
-        [[frame.x1, cy], [(frame.x1 + LENGTH).min(width), cy]],
-        [[cx, (frame.y0 - LENGTH).max(0.0)], [cx, frame.y0]],
-        [[cx, frame.y1], [cx, (frame.y1 + LENGTH).min(height)]],
-    ]
 }
 
 fn iso_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
@@ -376,8 +360,8 @@ fn projection_symbol(cell: Rect, angle: ProjectionAngle) -> ProjectionSymbol {
     }
 }
 
-/// Every primitive for one sheet: border, centring marks, title block, values
-/// and the projection symbol. `sheet_number` is 1-based.
+/// Every primitive for one sheet: border, title block, values and the
+/// projection symbol. `sheet_number` is 1-based.
 pub fn primitives(
     layout: &SheetLayout,
     sheet_id: &str,
@@ -398,9 +382,6 @@ pub fn primitives(
         style::LAYERS[style::FRAME as usize],
         None,
     ));
-    for mark in &layout.centring {
-        out.push(line(*mark, style::FRAME, None));
-    }
     if layout.paper_mm[0] <= 0.0 || layout.paper_mm[1] <= 0.0 {
         return out;
     }
@@ -577,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn iso_5457_margins_are_20_left_and_10_elsewhere() {
+    fn iso_margins_are_10_on_every_side() {
         for size in [
             SheetSize::A0,
             SheetSize::A1,
@@ -589,7 +570,7 @@ mod tests {
             assert_eq!(
                 m,
                 Margins {
-                    left: 20.0,
+                    left: 10.0,
                     right: 10.0,
                     top: 10.0,
                     bottom: 10.0
@@ -600,16 +581,24 @@ mod tests {
     }
 
     #[test]
-    fn ansi_margins_move_with_the_sheet_size() {
-        assert_eq!(margins(Standard::Ansi, &SheetSize::AnsiA).left, 12.7);
-        assert_eq!(margins(Standard::Ansi, &SheetSize::AnsiB).right, 6.35);
-        assert_eq!(margins(Standard::Ansi, &SheetSize::AnsiC).right, 9.525);
-        assert_eq!(margins(Standard::Ansi, &SheetSize::AnsiD).right, 12.7);
-        assert_eq!(margins(Standard::Ansi, &SheetSize::AnsiE).left, 25.4);
+    fn ansi_margins_are_even_and_move_with_the_sheet_size() {
+        for (size, width) in [
+            (SheetSize::AnsiA, 6.35),
+            (SheetSize::AnsiB, 6.35),
+            (SheetSize::AnsiC, 9.525),
+            (SheetSize::AnsiD, 12.7),
+            (SheetSize::AnsiE, 12.7),
+        ] {
+            let m = margins(Standard::Ansi, &size);
+            assert_eq!(m.left, width, "{size:?}");
+            assert_eq!(m.left, m.right, "{size:?}");
+            assert_eq!(m.left, m.top, "{size:?}");
+            assert_eq!(m.left, m.bottom, "{size:?}");
+        }
     }
 
     #[test]
-    fn an_a3_frame_is_a_420_by_297_page_with_four_centring_marks() {
+    fn an_a3_frame_is_a_420_by_297_page_with_even_margins() {
         let paper = [420.0, 297.0];
         let layout = layout(
             paper,
@@ -620,7 +609,7 @@ mod tests {
         assert_eq!(
             layout.frame,
             Rect {
-                x0: 20.0,
+                x0: 10.0,
                 y0: 10.0,
                 x1: 410.0,
                 y1: 287.0
@@ -635,7 +624,6 @@ mod tests {
                 y1: 60.0
             }
         );
-        assert_eq!(layout.centring.len(), 4);
         assert_eq!(layout.cells.len(), 10);
         assert_eq!(layout.cells[0].field, "title");
         assert_eq!(
@@ -901,7 +889,7 @@ mod tests {
                 height: 400.0,
             },
         );
-        assert_eq!(m.left, 20.0);
+        assert_eq!(m.left, 10.0);
         assert_eq!(m.right, 10.0);
     }
 
@@ -977,5 +965,42 @@ mod tests {
             }),
             "an empty title cell is still pickable"
         );
+    }
+
+    #[test]
+    fn primitives_have_no_marks_between_the_paper_edge_and_the_frame() {
+        let paper = [420.0, 297.0];
+        for standard in [Standard::Iso, Standard::Ansi] {
+            let layout = layout(paper, standard, &SheetSize::A3, ProjectionAngle::FirstAngle);
+            let sheet = sheet(SheetSize::A3, Orientation::Landscape, Ratio::ONE_TO_ONE);
+            let in_margin = |point: P2| {
+                point[0] >= 0.0
+                    && point[0] <= paper[0]
+                    && point[1] >= 0.0
+                    && point[1] <= paper[1]
+                    && (point[0] < layout.frame.x0
+                        || point[0] > layout.frame.x1
+                        || point[1] < layout.frame.y0
+                        || point[1] > layout.frame.y1)
+            };
+            let outside = primitives(&layout, "s1", &sheet, 1, 1)
+                .iter()
+                .filter(|primitive| match primitive {
+                    Primitive::Line { a, b, .. } => in_margin(*a) || in_margin(*b),
+                    Primitive::LwPolyline { points, .. } => points.iter().any(|p| in_margin(*p)),
+                    Primitive::Circle { centre, radius, .. } => {
+                        in_margin(*centre)
+                            || in_margin([centre[0] - radius, centre[1] - radius])
+                            || in_margin([centre[0] + radius, centre[1] + radius])
+                    }
+                    Primitive::Text { at, .. } => in_margin(*at),
+                    other => panic!("unexpected sheet primitive {other:?}"),
+                })
+                .count();
+            assert_eq!(
+                outside, 0,
+                "{standard:?}: no centring ticks outside the frame"
+            );
+        }
     }
 }

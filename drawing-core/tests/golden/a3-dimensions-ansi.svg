@@ -1,11 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
 <rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
 <g transform="matrix(1 0 0 -1 0 297)">
-<polygon points="12.7,6.35 413.65,6.35 413.65,290.65 12.7,290.65" fill="none" stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="2.7" y1="148.5" x2="12.7" y2="148.5" fill="none" stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="413.65" y1="148.5" x2="420" y2="148.5" fill="none" stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="210" y1="0" x2="210" y2="6.35" fill="none" stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="210" y1="290.65" x2="210" y2="297" fill="none" stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="6.35,6.35 413.65,6.35 413.65,290.65 6.35,290.65" fill="none" stroke="#000000" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="233.65,36.35 383.65,36.35 383.65,56.35 233.65,56.35" fill="none" stroke="#000000" stroke-width="0.3" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(235.15 38.35) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">TITLE</text>
 <text x="0" y="0" transform="translate(235.15 50.35) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A&amp;B Bracket</text>

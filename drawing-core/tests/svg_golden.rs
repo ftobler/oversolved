@@ -450,7 +450,7 @@ fn the_sheet_twins_carry_the_standard_geometry() {
     assert_eq!(
         iso_layout.margins,
         Margins {
-            left: 20.0,
+            left: 10.0,
             right: 10.0,
             top: 10.0,
             bottom: 10.0
@@ -459,7 +459,7 @@ fn the_sheet_twins_carry_the_standard_geometry() {
     assert_eq!(
         iso_layout.frame,
         Rect {
-            x0: 20.0,
+            x0: 10.0,
             y0: 10.0,
             x1: 410.0,
             y1: 287.0
@@ -475,16 +475,22 @@ fn the_sheet_twins_carry_the_standard_geometry() {
         }
     );
     assert_eq!(iso_layout.cells.len(), 10);
-    assert_eq!(iso_layout.centring.len(), 4);
     assert!(sheet::symbol_circle_side(&iso_layout.symbol) > 0.0);
 
     let ansi_layout = &ansi.model().sheets[0].layout;
-    assert_eq!(ansi_layout.margins.left, 12.7);
-    assert_eq!(ansi_layout.margins.right, 6.35);
+    assert_eq!(
+        ansi_layout.margins,
+        Margins {
+            left: 6.35,
+            right: 6.35,
+            top: 6.35,
+            bottom: 6.35
+        }
+    );
     assert_eq!(
         ansi_layout.frame,
         Rect {
-            x0: 12.7,
+            x0: 6.35,
             y0: 6.35,
             x1: 413.65,
             y1: 290.65
