@@ -15,7 +15,6 @@ import type { DocLoadError } from '@/persistence/docSchema'
 import { findRecoveryOffer, type RecoveryOffer } from '@/recovery/offer'
 import { clearRecoveryJournal } from '@/recovery/journal'
 import { requestRecoveryRestore } from '@/recovery/restore'
-import { LoadingState } from '@/components/shared/LoadingState'
 import WorkspaceView from '@/pages/WorkspaceView'
 import Part from '@/pages/Part'
 import AssemblyEditor from '@/pages/AssemblyEditor'
@@ -162,11 +161,16 @@ export default function WorkspacePage() {
     return () => { useEditorModeStore.getState().setActiveEditor(null) }
   }, [kind])
 
-  // Every branch that is not an editor keeps the header, except the workspace
-  // view, which mounts its own. An editor unmounting into one still has its
-  // unsaved buffer and its dirty flag (the guard stopped clearing them on
-  // unmount), so the guarded links have to be reachable here to ask about them
-  // -- and a refused entry is a wrong turn, not a dead end with no way back.
+  // Branch surfaces that are not an editor keep the header so the way back
+  // stays reachable, except the workspace view, which mounts its own, and the
+  // entry-kind wait, which is the bare page like the editors' own load waits.
+  // The editors carry their own header with the document name and file actions,
+  // so mounting this page's header during the wait would only swap one header
+  // for another as the document lands. An editor unmounting into a prompt or
+  // failure still has its unsaved buffer and its dirty flag (the guard stopped
+  // clearing them on unmount), so the guarded links have to be reachable here
+  // to ask about them -- and a refused entry is a wrong turn, not a dead end
+  // with no way back.
   const chrome = (part: ReactNode) => (
     <div className="document-viewer">
       <AppHeader breadcrumb={<Breadcrumb />} />
@@ -179,7 +183,7 @@ export default function WorkspacePage() {
   // U7's prompt holds the editor back: the working copy it is asking about is
   // the one the editor would otherwise mount and start editing.
   if (askingRecovery) {
-    return chrome(<><LoadingState /><RecoveryDialog /></>)
+    return chrome(<RecoveryDialog />)
   }
 
   // The journal's offer holds the editor back the same way: an accepted
@@ -232,7 +236,10 @@ export default function WorkspacePage() {
         />,
       )
     }
-    if (!kind) return chrome(<LoadingState />)
+    // The wait is the bare dark page, no spinner and no status text: a flash
+    // this brief reads worse than a quiet background, and the editor mounts
+    // its own header as soon as the kind resolves.
+    if (!kind) return <div className="document-viewer" />
     // Each editor owns its shell and an inner boundary around its body, so a
     // throw in the body leaves the header, the trail and the way out standing
     // (EditorErrorBoundary). Keying by entry forces a full remount per document,

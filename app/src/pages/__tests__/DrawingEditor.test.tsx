@@ -27,6 +27,7 @@ import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { useEditorModeStore } from '@/stores/editorModeStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { ToastProvider } from '@/contexts/ToastContext'
+import { backendBundle } from '@/adapters/backend'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 import { downloadBlob } from '@/utils/core/downloadBlob'
 import { fitViewBox } from '@/components/drawing/viewBox'
@@ -643,6 +644,24 @@ describe('drawing editor page', () => {
     expect(svg).toContain('<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>')
     expect(svg).toContain('stroke="#000000"')
     expect(svg).not.toContain('currentColor')
+  })
+
+  it('shows only the blank page while the drawing loads, then mounts the editor', async () => {
+    let resolveLoad!: (value: Awaited<ReturnType<typeof backendBundle.documents.load>>) => void
+    vi.mocked(backendBundle.documents.load).mockReturnValueOnce(
+      new Promise<Awaited<ReturnType<typeof backendBundle.documents.load>>>(resolve => { resolveLoad = resolve }),
+    )
+    const { container } = renderEditor()
+    const viewer = container.querySelector('.document-viewer')
+    expect(viewer).toBeTruthy()
+    expect(viewer).toBeEmptyDOMElement()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByText('Loading drawing...')).toBeNull()
+
+    await act(async () => {
+      resolveLoad({ kind: 'document', content: backend.content, name: backend.name })
+    })
+    await screen.findByText('Sheet 1')
   })
 
   it('shows a refused drawing as the shell plus one document failure dialog', async () => {

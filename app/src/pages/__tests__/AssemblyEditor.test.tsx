@@ -972,6 +972,26 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect((screen.getByLabelText('Position Y, millimetres') as HTMLInputElement).value).toBe('6')
   })
 
+  // Opening a document paints the bare dark page while the load is pending: no
+  // spinner and no status text, then the editor mounts with its own shell.
+  it('shows only the blank page while the assembly loads', async () => {
+    let resolveLoad!: (value: Awaited<ReturnType<typeof backendBundle.documents.load>>) => void
+    vi.mocked(backendBundle.documents.load).mockReturnValueOnce(
+      new Promise<Awaited<ReturnType<typeof backendBundle.documents.load>>>(resolve => { resolveLoad = resolve }),
+    )
+    const { container } = renderEditor()
+    const viewer = container.querySelector('.document-viewer')
+    expect(viewer).toBeTruthy()
+    expect(viewer).toBeEmptyDOMElement()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByText('Loading...')).toBeNull()
+
+    await act(async () => {
+      resolveLoad({ kind: 'document', content: h.loadContent, name: 'My Assembly' })
+    })
+    await waitFor(() => expect(screen.getByLabelText('Insert part')).toBeTruthy())
+  })
+
   // A failed load has no document. The editor previously rendered its toolbar,
   // tree and viewport over the null doc (every mutation a silent no-op); now
   // only the shell mounts, with the one failure dialog over it.
