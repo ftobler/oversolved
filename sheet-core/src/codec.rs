@@ -558,11 +558,6 @@ fn w_seed(w: &mut Writer, seed: &SheetSeed) {
         w.f64(rip.gap);
         w_relief(w, &rip.relief);
     }
-    w.u32(seed.bend_k.len() as u32);
-    for bk in &seed.bend_k {
-        w_str(w, &bk.bend_id);
-        w.f64(bk.k);
-    }
     w_previous(w, &seed.previous);
 }
 
@@ -580,21 +575,12 @@ fn r_seed(r: &mut Reader<'_>) -> CodecResult<SheetSeed> {
             relief: r_relief(r)?,
         });
     }
-    let m = r.u32()? as usize;
-    let mut bend_k = Vec::with_capacity(r.capacity_for(m, 8));
-    for _ in 0..m {
-        bend_k.push(BendKSeed {
-            bend_id: r_str(r)?,
-            k: r.f64()?,
-        });
-    }
     Ok(SheetSeed {
         fixed_face,
         k,
         thickness,
         default_radius,
         rips,
-        bend_k,
         previous: r_previous(r)?,
     })
 }
@@ -884,7 +870,7 @@ fn w_roles(w: &mut Writer, roles: &RoleTables) {
 }
 
 /// The code lists `sheetMessages.ts` is held exhaustive against: refusal count
-/// and codes, then note count and codes.
+/// and codes, note count and codes, then the default K-factor.
 pub fn encode_codes() -> Vec<u8> {
     let mut w = Writer::default();
     w.u32(RefusalCode::ALL.len() as u32);
@@ -895,5 +881,6 @@ pub fn encode_codes() -> Vec<u8> {
     for code in NoteCode::ALL {
         w.u32(code.as_u16() as u32);
     }
+    w.f64(DEFAULT_K_FACTOR);
     w.into_bytes()
 }

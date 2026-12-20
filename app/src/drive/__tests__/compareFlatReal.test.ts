@@ -34,7 +34,7 @@ function trackedL(face: string): PartDoc {
       ...(L_DOC().features as Dict[]),
       {
         id: 'sm1', kind: 'sheet_metal_start', label: 'Convert',
-        sheet_metal_start: { fixed_face: face, k_factor: 0.44 },
+        sheet_metal_start: { fixed_face: face },
       },
     ],
   } as PartDoc

@@ -24,7 +24,8 @@ export type SketchCutsBytes = (input: Uint8Array) => Uint8Array
 /** The sheet recognizer (`sheet_recognize_bytes`): SHT1 bytes in and out. */
 export type SheetRecognizeBytes = (input: Uint8Array) => Uint8Array
 
-/** The K6 code list (`sheet_codes_bytes`): little-endian u32 code lists. */
+/** The K6 code list and default K (`sheet_codes_bytes`): little-endian u32
+ *  code lists followed by the f64 default K-factor. */
 export type SheetCodesBytes = (input: Uint8Array) => Uint8Array
 
 /** The sheet flat DXF (`sheet_flat_dxf_bytes`): SHD1 bytes in, DXF text out. */

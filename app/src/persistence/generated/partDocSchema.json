@@ -2606,7 +2606,7 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "k_factor": {
-          "description": "Defaults to 0.44 when absent.",
+          "description": "Defaults to 0.5 when absent; the one K for every bend in the body.",
           "$ref": "#/$defs/NumberOrExpr"
         },
         "default_radius": {
@@ -2706,10 +2706,6 @@
         },
         "radius": {
           "description": "Defaults to the seed's default radius, else the recognized model's.",
-          "$ref": "#/$defs/NumberOrExpr"
-        },
-        "k": {
-          "description": "Per-bend K override, stored under the minted bend id.",
           "$ref": "#/$defs/NumberOrExpr"
         },
         "position": {

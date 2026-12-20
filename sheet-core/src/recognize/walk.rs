@@ -464,17 +464,8 @@ fn assign_ids(facts: &SheetFacts, c: &mut Classified, tree: &mut Tree) {
         let id = matched(&inner, &facts.seed.previous.bends)
             .or_else(|| matched(&faces, &facts.seed.previous.bends))
             .or_else(|| inner.iter().find_map(|f| uuid_of(*f)));
-        c.bends[i].k = id
-            .as_deref()
-            .and_then(|id| {
-                facts
-                    .seed
-                    .bend_k
-                    .iter()
-                    .find(|bk| bk.bend_id == id)
-                    .map(|bk| bk.k)
-            })
-            .unwrap_or(facts.seed.k);
+        // Every bend unfolds with the seed's one K-factor; Convert owns it.
+        c.bends[i].k = facts.seed.k;
         tree.bend_ids[i] = id;
     }
 }

@@ -2575,8 +2575,8 @@ export const MUTATION_CATALOG = {
       + 'refused with the nearest outline edge offered in `hint.queries`. Length is measured from the chosen reference: outer or inner '
       + 'uses the virtual sharp up to 90 degrees; above 90 degrees it measures to the outer or inner skin tangent, and `tangent` always '
       + 'measures from the tangent. Angle is the deflection between the panel normals (90 is a right-angle bend); direction is relative '
-      + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; k overrides the '
-      + 'bend\'s K in the seed, keyed by the minted bend id. `bend_outside` keeps the panel outline and grows the bend beyond the picked '
+      + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; every bend uses '
+      + 'Convert\'s K-factor (`sheet_metal_start.k_factor`), never a per-bend override. `bend_outside` keeps the panel outline and grows the bend beyond the picked '
       + 'edge, so two adjacent flanges leave the corner open; material_inside and material_outside are reserved and refuse for now. '
       + 'Edges accept a selector, e.g. {selector:{kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}}}.',
     fields: {
@@ -2587,13 +2587,12 @@ export const MUTATION_CATALOG = {
       angle: optScalar('Deflection angle in degrees, between 0 and 180; absent means 90.'),
       direction: optStr('up | down relative to the A skin; absent means up.'),
       radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
-      k: optScalar('Per-bend K-factor override, 0..1, stored in the seed under the minted bend id.'),
       position: optStr('bend_outside (v1) | material_inside | material_outside; the last two refuse until they land.'),
     },
   },
   set_sheet_edge_flange_field: {
     summary: 'Set one edge-flange field, e.g. length, angle or direction.',
-    note: 'A null value clears an optional field. ' + selectorSetterNote('set_sheet_edge_flange_field'),
+    note: 'A null value clears an optional field. K-factor is not an edge flange field; set it on Convert. ' + selectorSetterNote('set_sheet_edge_flange_field'),
     fields: { featureId: str(), field: fieldOf('sheet edge flange', 'set_sheet_edge_flange_field'), value: setterValue('sheet_edge_flange') },
   },
   add_sheet_edge_flange_edge: {
@@ -2608,7 +2607,7 @@ export const MUTATION_CATALOG = {
     summary: 'Convert a body to sheet metal from a fixed face.',
     note: 'The fixed face names the body too; it needs a stable construction UUID, and a topo-only pick is refused '
       + 'with "this face has no stable name; pick another". Thickness and the default bend radius are deduced from '
-      + 'the solid when left out; an entered thickness that disagrees with the solid is refused. K defaults to 0.44. '
+      + 'the solid when left out; an entered thickness that disagrees with the solid is refused. K defaults to 0.5 and is the one K for every bend. '
       + 'After Convert the body is tracked: a cut, hole, fillet, chamfer, feature pattern, feature mirror or rigid '
       + 'replace transform is checked by the same recognizer, while an add, a body pattern, a body mirror, a split, '
       + 'a shell, a boolean that uses the sheet as a tool, a union or an intersect is refused with "end the sheet '
@@ -2621,7 +2620,7 @@ export const MUTATION_CATALOG = {
         'The face that stays fixed: a named flat face query. ' + SINGLE_PICK_SELECTOR_NOTE,
       ),
       thickness: optScalar('Stored sheet thickness; deduced from the solid when absent.'),
-      k_factor: optScalar('K-factor, 0..1 of the thickness; defaults to 0.44.'),
+      k_factor: optScalar('K-factor, 0..1 of the thickness; defaults to 0.5.'),
       default_radius: optScalar('Default bend radius; deduced from the solid when absent.'),
       rips: shapedObj(
         (featureParamsSchema('sheet_metal_start')?.properties as Record<string, JsonSchema>).rips,
@@ -3089,6 +3088,8 @@ const TARGET_LIST_SHAPE: Partial<Record<Mutation['type'], string>> = {
     + '"vertex:<sketchId>:<entityId>:<vertexKey>" or "constraint:<sketchId>:<constraintId>"]',
 }
 
+const EDGE_FLANGE_K_HINT = 'K-factor is set on Convert (sheet_metal_start), not on an edge flange'
+
 /**
  * Refuse an untyped mutation at the drive boundary. A non-object, a missing
  * type, an unknown type, a hidden type and a wrong or missing field all come
@@ -3119,6 +3120,9 @@ export function validateMutation(raw: unknown, options: MutationValidationOption
   for (const key of Object.keys(raw)) {
     if (key === 'type') continue
     if (!Object.hasOwn(info.fields, key)) {
+      if (key === 'k' && type === 'add_sheet_edge_flange') {
+        return fail('invalid-mutation', `mutation type "${type}" has no field "k"; ${EDGE_FLANGE_K_HINT}`)
+      }
       if (key === 'featureId') {
         const shape = TARGET_LIST_SHAPE[type as Mutation['type']]
         if (shape !== undefined) {
@@ -3164,6 +3168,9 @@ export function validateMutation(raw: unknown, options: MutationValidationOption
   // check is skipped on the replay path: replay reapplies mutations the app
   // itself produced, so an app-issued setter outside the schema (none today)
   // must still record and replay rather than fail only on the way back in.
+  if (type === 'set_sheet_edge_flange_field' && raw.field === 'k') {
+    return fail('invalid-mutation', `mutation type "${type}" has no field "k"; ${EDGE_FLANGE_K_HINT}`)
+  }
   if (options.allowInternal !== true) {
     const setterFields = setterFieldNames(type as Mutation['type'])
     if (setterFields !== null && typeof raw.field === 'string' && !setterFields.includes(raw.field)) {

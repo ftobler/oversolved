@@ -502,34 +502,31 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
-  it('applies a per-bend K override through the seed patch, keyed by the minted bend id', () => {
-    const convert = trackedDoc(46)
+  it('gives every bend the one K-factor from Convert', () => {
+    const convert = trackedDoc(46, [], 0.3)
     const xEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
-    // Opposite edges keep the two flanges clear of each other, so the only
-    // difference under test is the per-bend K.
     const zEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'min' } })
     const h = new SharedHarness(oc!)
     try {
       const response = h.run({
         features: [
           ...(convert.features as Dict[]),
-          flange('fl1', [xEdge], { k: 0.2, length: 20 }),
-          flange('fl2', [zEdge], { k: 0.5, length: 20 }),
+          flange('fl1', [xEdge], { length: 20 }),
+          flange('fl2', [zEdge], { length: 20 }),
         ],
       })
       expect(row(h, response, 'fl2'), JSON.stringify(row(h, response, 'fl2'))).toMatchObject({ status: 'ok' })
       const sheet = sheetOf(response)
       expect(sheet.model.bends).toHaveLength(2)
-      const byId = new Map(sheet.model.bends.map((bend) => [bend.id, bend.k]))
-      const id1 = mintFaceUuid(sheetFacePath('fl1', 'bend_inner', edgeUuid(xEdge)))
-      const id2 = mintFaceUuid(sheetFacePath('fl2', 'bend_inner', edgeUuid(zEdge)))
-      expect(byId.get(id1)).toBeCloseTo(0.2, 9)
-      expect(byId.get(id2)).toBeCloseTo(0.5, 9)
+      for (const bend of sheet.model.bends) {
+        expect(bend.k).toBeCloseTo(0.3, 9)
+        expect(bend.allowance).toBeCloseTo(
+          bend.bend_angle * (bend.inner_radius + 0.3 * sheet.model.thickness), 9,
+        )
+      }
+      expect(sheet.model.k_factor).toBeCloseTo(0.3, 9)
       const seed = (lastStore(response as never).body_ex1.sheet)!.seed
-      expect(seed.bend_k).toEqual(expect.arrayContaining([
-        { bend_id: id1, k: 0.2 },
-        { bend_id: id2, k: 0.5 },
-      ]))
+      expect(seed.k).toBeCloseTo(0.3, 9)
     } finally {
       h.table.disposeAll()
     }
@@ -565,20 +562,19 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
     }
   }, 240_000)
 
-  it('the seed patch only adds: another feature cannot edit an existing bend entry', () => {
+  it('the seed patch only adds: another feature cannot edit an existing rip entry', () => {
+    const rip: SheetSeed['rips'][number] = { wall_faces: ['wall_a'], gap: 0.2, relief: { kind: 'none' } }
     const seed: SheetSeed = {
       fixed_face: 'u_fixed', k: 0.44, thickness: 2, default_radius: 2,
-      rips: [], bend_k: [{ bend_id: 'bend_a', k: 0.3 }],
-      previous: { panels: [], bends: [] },
+      rips: [rip], previous: { panels: [], bends: [] },
     }
-    expect(() => applySeedPatch(seed, { bend_k: [{ bend_id: 'bend_a', k: 0.9 }] }, 'Edge flange'))
+    expect(() => applySeedPatch(seed, { rips: [{ ...rip, gap: 0.1 }] }, 'Edge flange'))
       .toThrow(/already owns/)
-    const next = applySeedPatch(seed, { bend_k: [{ bend_id: 'bend_b', k: 0.5 }] }, 'Edge flange')
-    expect(next.bend_k).toEqual([
-      { bend_id: 'bend_a', k: 0.3 },
-      { bend_id: 'bend_b', k: 0.5 },
-    ])
-    expect(seed.bend_k).toEqual([{ bend_id: 'bend_a', k: 0.3 }])
+    const next = applySeedPatch(seed, {
+      rips: [{ wall_faces: ['wall_b'], gap: 0.2, relief: { kind: 'none' } }],
+    }, 'Edge flange')
+    expect(next.rips).toHaveLength(2)
+    expect(seed.rips).toHaveLength(1)
   })
 
   it('the flat volume oracle holds at K = 0.5 for a 90 degree flange', () => {
