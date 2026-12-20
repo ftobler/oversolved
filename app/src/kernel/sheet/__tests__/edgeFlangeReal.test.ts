@@ -26,6 +26,8 @@ import type { Vec2 } from '@/kernel/sheet/sheetTypes'
 import { applySeedPatch } from '@/kernel/sheet/sheetFeature'
 import type { SheetSeed } from '@/kernel/sheet/sheetTypes'
 import { lastStore, rectSketch, type Dict } from '@/kernel/sheet/__fixtures__/trackedParts'
+import { buildFlatSolid } from '@/kernel/sheet/flatSolid'
+import { buildFlatMesh } from '@/kernel/sheet/flatMesh'
 
 const installed = occInstalled()
 const oc = installed ? await loadOcc() : null
@@ -84,6 +86,20 @@ function fixedFace(doc: Dict): string {
   h.table.disposeAll()
   if (best < 0 || queries[best] === undefined) throw new Error('the plate has no flat face')
   return queries[best]
+}
+
+/** The outward normal of a named flat face, from the render mesh's face data. */
+function fixedFaceNormal(doc: Dict, face: string): [number, number, number] {
+  const h = new SharedHarness(oc!)
+  const response = h.run(doc)
+  const mesh = (response.bodies.body_ex1 as {
+    mesh?: { face_data?: { normal?: number[] }[]; face_queries?: string[] }
+  }).mesh
+  h.table.disposeAll()
+  const index = mesh?.face_queries?.indexOf(face) ?? -1
+  const normal = index >= 0 ? mesh?.face_data?.[index]?.normal : undefined
+  if (normal === undefined || normal.length < 3) throw new Error('the fixed face has no normal')
+  return [normal[0], normal[1], normal[2]]
 }
 
 /** One outline edge query, through the selector an MCP agent uses. The build
@@ -197,6 +213,41 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const expectedId = mintFaceUuid(sheetFacePath('fl1', 'bend_inner', edgeUuid(edge)))
       expect(bend.id).toBe(expectedId)
       expect(sheet.face_uuids).toContain(expectedId)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('keeps the flat frame normal on the fixed face through two edge flanges', () => {
+    const base = plateDoc(46)
+    const face = fixedFace(base)
+    const fixedNormal = fixedFaceNormal(base, face)
+    const convert = { features: [...(base.features as Dict[]), start(face, 'sm1', { default_radius: 2 })] }
+    const firstEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'max' } })
+    const secondEdge = outlineEdgeQuery(convert, { extreme: { axis: [1, 0, 0], side: 'min' } })
+    const h = new SharedHarness(oc!)
+    const check = (response: Parameters<SharedHarness['res']>[0]): void => {
+      const sheet = sheetOf(response)
+      const r = sheet.flat.fixed_frame.rot
+      const normal = [r[6], r[7], r[8]]
+      for (let i = 0; i < 3; i++) expect(normal[i], `normal[${i}]`).toBeCloseTo(fixedNormal[i], 6)
+    }
+    try {
+      check(h.run(convert))
+      const first = h.run({
+        features: [...(convert.features as Dict[]), flange('fl1', [firstEdge])],
+      })
+      expect(row(h, first, 'fl1'), JSON.stringify(row(h, first, 'fl1'))).toMatchObject({ status: 'ok' })
+      check(first)
+      const second = h.run({
+        features: [
+          ...(convert.features as Dict[]),
+          flange('fl1', [firstEdge]),
+          flange('fl2', [secondEdge]),
+        ],
+      })
+      expect(row(h, second, 'fl2'), JSON.stringify(row(h, second, 'fl2'))).toMatchObject({ status: 'ok' })
+      check(second)
     } finally {
       h.table.disposeAll()
     }
@@ -331,6 +382,19 @@ describe.skipIf(!ready)('the edge flange (real OCC)', () => {
       const inner = sheet.model.bends[0].inner_faces[0]
       const innerRow = sheet.roles.face_roles.find((entry) => entry.face === inner)
       expect(innerRow?.role).toBe('b_skin')
+      // The flat payload still carries the direction, even though the view no
+      // longer styles up and down differently.
+      const scope = new DisposeScope()
+      try {
+        const part = lastStore(response as never).body_ex1
+        const shape = h.table.get<OccShape>(part.shape!)
+        const solid = buildFlatSolid(oc!, scope, { sheet, foldedShape: shape })
+        const flat = buildFlatMesh(oc!, scope, solid, sheet, {})
+        expect(flat.bendLines.length).toBeGreaterThan(0)
+        expect(flat.bendLines.every((line) => line.direction === 'down')).toBe(true)
+      } finally {
+        scope.dispose()
+      }
     } finally {
       h.table.disposeAll()
     }

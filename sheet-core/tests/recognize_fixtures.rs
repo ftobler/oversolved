@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 use serde_json::Value;
-use sheet_core::model::{BendDirection, SheetFacts};
+use sheet_core::model::{BendDirection, SheetFacts, Surface};
 use sheet_core::refusal::RefusalCode;
 
 #[derive(Debug, Deserialize)]
@@ -72,6 +72,30 @@ fn check_ok(name: &str, row: OkRow) {
         assert!((out.flat.bbox[0][1] - ay).abs() < EPS, "{name} bbox y0");
         assert!((out.flat.bbox[1][0] - bx).abs() < EPS, "{name} bbox x1");
         assert!((out.flat.bbox[1][1] - by).abs() < EPS, "{name} bbox y1");
+    }
+    // Every panel's origin and normal follow its A skin, including non-root
+    // panels whose a_side the walk settles after panel grouping.
+    for (i, panel) in out.model.panels.iter().enumerate() {
+        let face = &f.facts.faces[panel.a_faces[0] as usize];
+        let Surface::Plane { origin, normal, .. } = face.surface else {
+            panic!("{name} panel {i} A face is not planar");
+        };
+        let d = [
+            panel.origin[0] - origin[0],
+            panel.origin[1] - origin[1],
+            panel.origin[2] - origin[2],
+        ];
+        let off = d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2];
+        assert!(
+            off.abs() < 1e-6,
+            "{name} panel {i} origin off A plane by {off}"
+        );
+        let dot =
+            panel.normal[0] * normal[0] + panel.normal[1] * normal[1] + panel.normal[2] * normal[2];
+        assert!(
+            (dot - 1.0).abs() < 1e-6,
+            "{name} panel {i} normal vs A face {dot}"
+        );
     }
 }
 
