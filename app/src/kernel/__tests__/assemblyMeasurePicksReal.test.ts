@@ -10,14 +10,20 @@
 import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { loadOcc } from '../occ/loadOcc'
 import {
+  assemblyMeasureBuildCountForTest,
+  assemblyMeasureCacheLiveHandlesForTest,
+  clearAssemblyMeasureCacheForTest,
   measureAssemblyPicksLocally,
   measurePicksLocally,
+  resetAssemblyMeasureBuildCountForTest,
+  setOccLoader,
   setSolveLocalsForTest,
 } from '../solveLocally'
 import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { handleMeasureAssemblyRequest } from '../worker/solverWorker'
 import type { Transform3D } from '@/types/cad'
+import type { OccModule } from '../occ/occTypes'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -151,6 +157,116 @@ describeReal('measureAssemblyPicksLocally', () => {
       [{ handle: 'ghost', kind: 'body' }],
     )).toMatchObject({ ok: false })
   }, 60_000)
+
+  it('reuses one build across asks and rebuilds after a spec change', async () => {
+    clearAssemblyMeasureCacheForTest()
+    resetAssemblyMeasureBuildCountForTest()
+    const spec = cubeSpec()
+    const first = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec, transform: translate(0) }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(first.ok).toBe(true)
+    expect(assemblyMeasureBuildCountForTest()).toBe(1)
+    // Only the final solid stays live in the cached table, not the build's
+    // intermediate checkpoints.
+    expect(assemblyMeasureCacheLiveHandlesForTest()).toBe(1)
+
+    const second = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec, transform: translate(5) }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(second.ok).toBe(true)
+    expect(assemblyMeasureBuildCountForTest()).toBe(1)
+
+    const changed = {
+      ...cubeSpec(),
+      features: [
+        rectSketch('sk1', 10, 10),
+        { id: 'ex1', kind: 'extrude', extrude: { sketch: '$sk1', distance: 12, direction: 'normal', operation: 'new' } },
+      ],
+    }
+    const third = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec: changed, transform: translate(0) }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(third).toMatchObject({ ok: true })
+    if (!third.ok) return
+    expect(third.value).toBeCloseTo(1200, 6)
+    expect(assemblyMeasureBuildCountForTest()).toBe(2)
+  }, 180_000)
+
+  it('answers a group larger than the cache capacity without disposing needed solids', async () => {
+    clearAssemblyMeasureCacheForTest()
+    resetAssemblyMeasureBuildCountForTest()
+    const parts = Array.from({ length: 10 }, (_, index) => ({
+      handle: `h${index}`,
+      spec: { ...cubeSpec(), id: `cap-cube-${index}` },
+      transform: translate(index * 20),
+    }))
+    const read = await measureAssemblyPicksLocally(
+      parts,
+      'volume',
+      [{ kind: 'group', handles: parts.map(part => part.handle) }],
+    )
+    expect(read).toMatchObject({ ok: true })
+    if (!read.ok) return
+    expect(read.value).toBeCloseTo(10_000, 6)
+    expect(assemblyMeasureBuildCountForTest()).toBe(10)
+    // The cache trims back to capacity once the request is done.
+    expect(assemblyMeasureCacheLiveHandlesForTest()).toBe(8)
+  }, 300_000)
+
+  it('clears the build cache on a kernel trap so the next ask rebuilds', async () => {
+    clearAssemblyMeasureCacheForTest()
+    resetAssemblyMeasureBuildCountForTest()
+    const spec = { ...cubeSpec(), id: 'trap-cache-cube' }
+    const good = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec, transform: translate(0) }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(good.ok).toBe(true)
+    expect(assemblyMeasureBuildCountForTest()).toBe(1)
+
+    const trapping = new Proxy(oc!, {
+      get(target, prop) {
+        if (prop === 'BRepBuilderAPI_MakeEdge_3') {
+          return function trappingEdge(): never {
+            throw new WebAssembly.RuntimeError('memory access out of bounds')
+          }
+        }
+        if (prop === 'then') return undefined
+        return Reflect.get(target, prop, target)
+      },
+    }) as OccModule
+    setOccLoader(async () => trapping)
+    const changed = {
+      ...spec,
+      features: [
+        rectSketch('sk1', 10, 10),
+        { id: 'ex1', kind: 'extrude', extrude: { sketch: '$sk1', distance: 11, direction: 'normal', operation: 'new' } },
+      ],
+    }
+    await expect(measureAssemblyPicksLocally(
+      [{ handle: 'a', spec: changed, transform: translate(0) }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )).rejects.toThrow(/kernel fault/i)
+    expect(assemblyMeasureBuildCountForTest()).toBe(2)
+
+    setOccLoader(async () => oc)
+    const again = await measureAssemblyPicksLocally(
+      [{ handle: 'a', spec, transform: translate(0) }],
+      'volume',
+      [{ handle: 'a', kind: 'body' }],
+    )
+    expect(again.ok).toBe(true)
+    expect(assemblyMeasureBuildCountForTest()).toBe(3)
+  }, 240_000)
 })
 
 describe('handleMeasureAssemblyRequest', () => {

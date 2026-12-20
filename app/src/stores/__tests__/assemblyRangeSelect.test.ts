@@ -76,7 +76,7 @@ describe('assemblyStore row selection', () => {
     mountHost(sampleDoc())
     useAssemblyStore.getState().selectPart('h2')
 
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h2' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h2', from: 'tree' })
     expect(partRows()).toEqual(new Set(['h2']))
   })
 
@@ -132,7 +132,7 @@ describe('assemblyStore row selection', () => {
     useAssemblyStore.getState().selectPartRange(['h1', 'h2'], [])
 
     useAssemblyStore.getState().focusPart('h2')
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h2' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h2', from: 'tree' })
     expect(partRows()).toEqual(new Set(['h1', 'h2']))
 
     useAssemblyStore.getState().selectMateRange(['fm1', 'fm2'], [])
@@ -149,7 +149,7 @@ describe('assemblyStore row selection', () => {
 
     expect(partRows()).toEqual(new Set(['h1', 'h2', 'h3']))
     // The single-target verbs still name one subject: the clicked row.
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h3' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h3', from: 'tree' })
     // And every existing reader still reads the primary, not the wider set.
     expect(readSelection(useAssemblyStore.getState().subject, new Set()).parts)
       .toEqual(new Set(['h3']))
@@ -203,10 +203,10 @@ describe('assemblyStore row selection', () => {
 
     // A row delete names one subject: the primary stays on h1, the other rows
     // are untouched, and the deleted row leaves the set.
-    useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h2' })
+    useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h2', from: 'tree' })
 
     expect(host.doc.features!.filter(f => f.kind === 'part_instance')).toHaveLength(2)
-    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1' })
+    expect(useAssemblyStore.getState().subject).toEqual({ kind: 'part', handle: 'h1', from: 'tree' })
     expect(partRows()).toEqual(new Set(['h1', 'h3']))
   })
 
@@ -237,7 +237,7 @@ describe('assemblyStore row selection', () => {
     mountHost(sampleDoc())
     useAssemblyStore.getState().selectPart('h2')
 
-    useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h2' })
+    useAssemblyStore.getState().deleteSubject({ kind: 'part', handle: 'h2', from: 'tree' })
 
     expect(useAssemblyStore.getState().subject).toBeNull()
     expect(useAssemblyStore.getState().rowSelection).toBeNull()

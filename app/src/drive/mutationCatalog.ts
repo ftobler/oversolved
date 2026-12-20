@@ -2571,23 +2571,28 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), index: num() },
   },
   add_sheet_edge_flange: {
-    summary: 'Add an edge flange to a tracked sheet: outline edges, length, angle and direction.',
-    note: 'The picked edges must be straight outline edges of a panel on either skin. A bend line, a thickness edge or a hole edge is '
+    summary: 'Add an edge flange to a tracked sheet: outline edges or sketch lines on them, length, offsets, angle and direction.',
+    note: 'The picked edges must be straight outline edges of a panel on either skin, or straight sketch lines lying on one of them. '
+      + 'A sketch line gives a flange exactly its span at its place, keyed by the sketch entity so moving the line keeps its names; '
+      + 'an arc, spline or off-edge line is refused by name. A bend line, a thickness edge or a hole edge is '
       + 'refused with the nearest outline edge offered in `hint.queries`. Length is measured from the chosen reference: outer or inner '
       + 'uses the virtual sharp up to 90 degrees; above 90 degrees it measures to the outer or inner skin tangent, and `tangent` always '
       + 'measures from the tangent. Angle is the deflection between the panel normals (90 is a right-angle bend); direction is relative '
       + 'to the fixed A skin, where up makes A the bend inner surface. radius defaults to Convert\'s default bend radius; every bend uses '
-      + 'Convert\'s K-factor (`sheet_metal_start.k_factor`), never a per-bend override. The panel keeps its outline and the bend grows '
-      + 'beyond the picked edge, so two adjacent flanges leave the corner open. '
+      + 'Convert\'s K-factor (`sheet_metal_start.k_factor`), never a per-bend override. '
+      + 'start_offset and end_offset trim the flange along each picked edge from its start and end along the panel outline walked counter-clockwise seen from the A skin (for a sketch line, from the line\'s own ends); both default to 0 and must leave some length, while a sum at or past the edge is refused by name. The panel keeps its outline and the bend grows beyond the picked edge, so '
+      + 'two adjacent flanges leave the corner open. '
       + 'Edges accept a selector, e.g. {selector:{kind:"edge",where:{and:[{sheet:{role:"outline_a",panel:"fixed"}},{extreme:{axis:"x",side:"max"}}]}}}.',
     fields: {
       ...featureAddFields(),
-      edges: optArr('Outline edge queries, or {selector} edge aids, of the tracked sheet body.'),
+      edges: optArr('Outline edge queries (or {selector} edge aids) of the tracked sheet body, or straight sketch lines lying on an outline edge.'),
       length: optScalar('Flange length measured from the length_ref; defaults to 10.'),
       length_ref: optStr('outer | inner | tangent; absent means outer.'),
       angle: optScalar('Deflection angle in degrees, between 0 and 180; absent means 90.'),
       direction: optStr('up | down relative to the A skin; absent means up.'),
       radius: optScalar('Bend radius; absent uses Convert\'s default radius.'),
+      start_offset: optScalar('Length trimmed from each picked edge\'s start (the end reached first walking counter-clockwise along the panel A outline); absent means 0.'),
+      end_offset: optScalar('Length trimmed from each picked edge\'s end (the other end); absent means 0.'),
     },
   },
   set_sheet_edge_flange_field: {
@@ -2596,8 +2601,8 @@ export const MUTATION_CATALOG = {
     fields: { featureId: str(), field: fieldOf('sheet edge flange', 'set_sheet_edge_flange_field'), value: setterValue('sheet_edge_flange') },
   },
   add_sheet_edge_flange_edge: {
-    summary: 'Add an outline edge to an edge flange (toggles an already-listed edge out).',
-    fields: { featureId: str(), edgeQuery: queryOrSelector('The edge query or {selector} aid. ' + SINGLE_PICK_SELECTOR_NOTE) },
+    summary: 'Add an outline edge or sketch line to an edge flange (toggles an already-listed edge out).',
+    fields: { featureId: str(), edgeQuery: queryOrSelector('The edge query, sketch line ref, or {selector} aid. ' + SINGLE_PICK_SELECTOR_NOTE) },
   },
   remove_sheet_edge_flange_edge: {
     summary: 'Remove an edge-flange edge by index.',

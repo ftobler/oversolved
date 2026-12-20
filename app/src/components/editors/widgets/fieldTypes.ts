@@ -22,6 +22,9 @@ export interface NumberFieldDef extends BaseFieldDef {
   // placeholder, puts the returned value in the eval slot while the box is
   // empty, and an empty box clears the stored override.
   deduced?: (solved: unknown) => number | undefined
+  // Greyed-out hint in the empty box for a non-deduced field whose unset value
+  // reads as a placeholder (the edge flange offsets default to 0).
+  placeholder?: string
   // The field's own value rule, the same contract as `validatePick`: null
   // accepts, a string is the reason the value is refused and what the user
   // sees. Use the shared rules in numberFieldValidate.ts.

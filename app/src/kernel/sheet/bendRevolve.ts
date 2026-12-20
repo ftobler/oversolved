@@ -132,9 +132,12 @@ export function nameSheetPiece(
       const nearInner = Math.abs(radialLen - params.radius) <= 1e-4
       const nearOuter = Math.abs(radialLen - (params.radius + params.thickness)) <= 1e-4
       if (Math.abs(dot(normal, edgeDir)) > 0.99) {
-        // The flange's two lateral faces.
+        // The bend and flange lateral faces stay separate after the fuse, so
+        // the flange's own faces take the start/end slots and the bend's end
+        // caps carry their own suffix.
         role = 'flange_side'
-        suffix = `|${dot(sub(centroid, edgeMid), edgeDir) < 0 ? 'start' : 'end'}`
+        const end = dot(sub(centroid, edgeMid), edgeDir) < 0 ? 'start' : 'end'
+        suffix = piece === 'bend' ? `|bend_cap_${end}` : `|${end}`
       } else if (Math.abs(dot(normal, tangentEnd)) > 0.99) {
         role = 'flange_side'
         suffix = piece === 'flange' ? '|free' : '|bend_end'

@@ -60,7 +60,7 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
 describe('AssemblyTree editing rows', () => {
   it('marks an edited part as editing while it is also the selected subject', () => {
     const { container } = renderTree({
-      subject: { kind: 'part', handle: 'p1' },
+      subject: { kind: 'part', handle: 'p1', from: 'tree' },
       editingInstanceHandle: 'p1',
     })
     const row = rowByName(container, 'Alpha')

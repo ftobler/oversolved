@@ -224,7 +224,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     rotatePartGizmo: (a, angle, pivot) => useAssemblyStore.getState().rotatePartGizmo(a, angle, pivot),
     endPartManipulation: () => useAssemblyStore.getState().endPartManipulation(),
     cancelPartManipulation: () => useAssemblyStore.getState().cancelPartManipulation(),
-    selectPart: (h) => useAssemblyStore.getState().selectPart(h),
+    selectPart: (h, options) => useAssemblyStore.getState().selectPart(h, options),
     setGizmoDrag: (d) => useAssemblyStore.getState().setGizmoDrag(d),
   }), [])
 
@@ -277,6 +277,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // `entitySelection`) does not rebuild every part group.
   const selection = useMemo(() => readSelection(subject, EMPTY_ENTITIES), [subject])
   const selectedParts = selection.parts
+  const subjectFrom = subject?.kind === 'part' ? subject.from : undefined
   // The tree's view-only eye over child leaves of a rigid sub-assembly.
   const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
   const groups = useMemo(
@@ -286,8 +287,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       flatInstances,
       sheets: flatSheets,
       solvedTransforms: transforms,
+      subjectFrom,
     }),
-    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath, flatInstances, flatSheets, transforms],
+    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath, flatInstances, flatSheets, transforms, subjectFrom],
   )
   // The drawn pose of every handle, the same offset the render groups carry.
   const drawnPoses = useMemo(
@@ -788,7 +790,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     })
     if (subject === null) return
     if (subject.kind === 'part' && !readRowSelection(store.rowSelection, 'part').has(subject.handle)) {
-      store.selectPart(subject.handle)
+      store.selectPart(subject.handle, { from: 'viewport' })
     }
     store.openContextMenu([x, y], subject)
   }, [adapter, resolveHitsAt])

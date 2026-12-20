@@ -5,7 +5,7 @@ import { readSelection, type AssemblySubject } from '@/utils/assemblySelection'
 
 describe('readSelection', () => {
   it('reads a part subject into the parts set and leaves the mate null', () => {
-    const view = readSelection({ kind: 'part', handle: 'h1' }, new Set(['e1']))
+    const view = readSelection({ kind: 'part', handle: 'h1', from: 'tree' }, new Set(['e1']))
     expect(view.parts).toEqual(new Set(['h1']))
     expect(view.mate).toBeNull()
     expect(view.entities).toEqual(new Set(['e1']))
@@ -29,7 +29,7 @@ describe('readSelection', () => {
     // slot, so a reader cannot observe both populated.
     const subjects: Array<AssemblySubject | null> = [
       null,
-      { kind: 'part', handle: 'h1' },
+      { kind: 'part', handle: 'h1', from: 'tree' },
       { kind: 'mate', id: 'fm1' },
     ]
     for (const subject of subjects) {

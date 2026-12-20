@@ -148,6 +148,20 @@ export class HandleTable {
     throw new Error(`HandleTable: ${this.slots.size} leaked handle(s): ${detail}`)
   }
 
+  // Discard every handle except the final solids and give each kept handle a
+  // single fresh claim. A build registers checkpoints and superseded bases too;
+  // a long-lived cache table must retain only what its caller measures.
+  retainOnly(keep: ReadonlySet<OccHandle>): void {
+    for (const [id, s] of [...this.slots]) {
+      if (keep.has(id as OccHandle)) {
+        s.refcount = 1
+        s.owners.clear()
+        continue
+      }
+      this.finalize(id as OccHandle, s)
+    }
+  }
+
   /**
    * Delete every remaining handle regardless of refcount. For Worker teardown
    * / crash recovery, where we discard the whole table and reinstantiate.

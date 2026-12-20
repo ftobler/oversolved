@@ -42,6 +42,12 @@ export interface MateFieldTarget {
   field: MateRefField
 }
 
+/** The subject options `selectPart` accepts; a bare string is the tree's leaf path. */
+export interface SelectPartOptions {
+  leafPath?: string
+  from?: 'tree' | 'viewport'
+}
+
 // The triad gesture shape lives with the model types, so the pointer adapter
 // can read it without importing this store layer. Re-exported for the store's
 // renderer callers.
@@ -430,14 +436,16 @@ interface AssemblyEditorState extends AssemblyEditorData {
   resetTransientAssemblyState: () => void
   // Set the tree subject to one part handle, or clear it. By construction a pick
   // drops any mate subject, so the two can never both be set. `leafPath` narrows
-  // the subject to one child leaf of a rigid sub-assembly. A plain click is the
-  // only caller that sets the row selection here: the clicked row becomes the one
+  // the subject to one child leaf of a rigid sub-assembly. `from` is the pick's
+  // origin: only a tree-origin subject tints the whole body, while a viewport
+  // pick still arms the triad and highlights its row. A plain click is the only
+  // caller that sets the row selection here: the clicked row becomes the one
   // selected row. A null clears both layers, because "deselect" is one gesture:
   // the rows must not stay highlighted for a menu to act on after the click that
   // dropped them. A delete prunes the rows instead (see deleteSubject); the
   // page's dangling-subject cleanup uses clearSubject so a live doc change does
   // not blank the rest of a range.
-  selectPart: (handle: string | null, leafPath?: string) => void
+  selectPart: (handle: string | null, options?: string | SelectPartOptions) => void
   // Clear the primary subject only, leaving the row selection. Used when the
   // document retired the primary (a reload, an undo, a delete elsewhere) and the
   // other selected rows are still live. Disarms an armed mate field, so the
@@ -676,23 +684,31 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // gesture builds on. A null is an explicit deselect and clears both layers;
   // deleteSubject prunes the rows itself, and clearSubject is the primary-only
   // clear.
-  selectPart: (handle, leafPath) => set(handle === null
-    ? { subject: null, rowSelection: null }
-    : {
-        subject: { kind: 'part', handle, ...(leafPath !== undefined && leafPath !== '' && { leafPath }) },
-        rowSelection: { kind: 'part', ids: new Set([handle]) },
-      }),
+  selectPart: (handle, options) => {
+    const { leafPath, from } = typeof options === 'string' ? { leafPath: options } : (options ?? {})
+    set(handle === null
+      ? { subject: null, rowSelection: null }
+      : {
+          subject: {
+            kind: 'part', handle, from: from ?? 'tree',
+            ...(leafPath !== undefined && leafPath !== '' && { leafPath }),
+          },
+          rowSelection: { kind: 'part', ids: new Set([handle]) },
+        })
+  },
 
   clearSubject: () => {
     get().setActiveMateField(null)  // a vanished mate must not stay armed
     set(prev => (prev.subject === null ? prev : { subject: null }))
   },
 
-  focusPart: (handle) => set((prev) => (
-    prev.subject?.kind === 'part' && prev.subject.handle === handle
-      ? prev
-      : { subject: { kind: 'part', handle } }
-  )),
+  focusPart: (handle) => set((prev) => {
+    const subject = prev.subject
+    if (subject?.kind === 'part' && subject.handle === handle) {
+      return subject.from === 'tree' ? prev : { subject: { ...subject, from: 'tree' } }
+    }
+    return { subject: { kind: 'part', handle, from: 'tree' } }
+  }),
 
   focusMate: (id) => {
     get().setActiveMateField(null)

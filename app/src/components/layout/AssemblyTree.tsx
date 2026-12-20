@@ -249,6 +249,12 @@ export function AssemblyTree({
   // rather than collapse it to the held row.
   const subjectRows = useMemo(() => primaryRowSelection(subject ?? null), [subject])
   const rowsIn = rowSelection === undefined ? subjectRows : rowSelection
+  const promoteTreeSubject = useCallback((id: string) => {
+    if (subject?.kind === 'part' && subject.handle === id && subject.from === 'viewport') {
+      onFocusPart?.(id)
+    }
+  }, [subject, onFocusPart])
+
   const selectedParts = useMemo(() => readRowSelection(rowsIn, 'part'), [rowsIn])
   const selectedMates = useMemo(() => readRowSelection(rowsIn, 'mate'), [rowsIn])
 
@@ -274,6 +280,7 @@ export function AssemblyTree({
     // right-click inside it is.
     onHold: ({ id, position }) => {
       if (!selectedParts.has(id)) onSelectPart?.(id)
+      else promoteTreeSubject(id)
       openMenuAt(position, { kind: 'part', handle: id })
     },
   })
@@ -599,6 +606,7 @@ export function AssemblyTree({
                 onContextMenu={(e) => {
                   e.preventDefault()
                   if (!selectedParts.has(inst.handle)) onSelectPart?.(inst.handle)
+                  else promoteTreeSubject(inst.handle)
                   openMenu(e, menuSubject)
                 }}
                 // Not grabbable while its editor is open: a reorder mid-edit is
@@ -614,6 +622,7 @@ export function AssemblyTree({
                       // A hold inside the range keeps it, the same rule the
                       // right-click follows.
                       if (!selectedParts.has(inst.handle)) onSelectPart?.(inst.handle)
+                      else promoteTreeSubject(inst.handle)
                       openMenuAt(position, menuSubject)
                     }, `part:${inst.handle}`)
                     return
