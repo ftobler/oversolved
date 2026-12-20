@@ -168,4 +168,69 @@ describe('feature status line', () => {
     expect(document.querySelector('.status-message')).toBeNull()
     expect(document.querySelector('.feature-name')!.getAttribute('title')).toBe('sketch not found')
   })
+
+  it('every row in a sheet fixture carries the same mark in the tree and the open editor', () => {
+    const note = 'a countersink was machined after forming; the flat uses its through loop (face 9)'
+    const minWeb = 'the minimum web is below the kerf or the thickness'
+    const refusal = 'the finished body is no longer a sheet'
+    const features = [
+      { id: 'sm1', kind: 'sheet_metal_start', label: 'Convert', sheet_metal_start: { fixed_face: '?f', k_factor: 0.44 } },
+      { id: 'h1', kind: 'hole', label: 'Hole', hole: { sketch: '@skh', diameter: 4, depth_mode: 'through_all', direction: 'normal' } },
+      { id: 'fl1', kind: 'sheet_edge_flange', label: 'Edge flange', sheet_edge_flange: { edges: ['?e1'], length: 20, length_ref: 'outer', angle: 90, direction: 'up' } },
+      { id: 'fl2', kind: 'sheet_edge_flange', label: 'Edge flange 2', sheet_edge_flange: { edges: ['?e2'], length: 20, length_ref: 'outer', angle: 90, direction: 'up' } },
+      { id: 'end1', kind: 'sheet_metal_end', label: 'End', sheet_metal_end: { start: '@sm1', flat: 'final' } },
+    ] as unknown as PartFeature[]
+    const solveResults = {
+      sm1: { status: 'ok', body_id: 'body_ex1' },
+      h1: { status: 'ok', body_id: 'body_ex1', sheet_note: note },
+      fl1: { status: 'ok', body_id: 'body_ex1', sheet_note: note },
+      fl2: { status: 'ok', body_id: 'body_ex1', sheet_note: minWeb },
+      end1: { status: 'ok', body_id: 'body_ex1', sheet_note: refusal },
+    }
+    const expected = new Map<string, { level: 'warning' | null; message?: string }>([
+      ['sm1', { level: null }],
+      ['h1', { level: 'warning', message: note }],
+      ['fl1', { level: 'warning', message: note }],
+      ['fl2', { level: 'warning', message: minWeb }],
+      ['end1', { level: 'warning', message: refusal }],
+    ])
+    for (const feature of features) {
+      usePartEditorStore.setState({
+        features, visibleFeatures: new Set(features.map(f => f.id)),
+        doc: { version: 1, kind: 'part', features } as never,
+        visibleParts: new Set(), partLabels: {}, solveResults, parts: {}, sheets: {},
+        isRebuilding: false, featureTimings: {},
+      })
+      useEditorState.setState({
+        editingFeatureId: feature.id, rollbackPosition: null,
+        normalSelection: new Set(), chipOwnedSelection: new Set(), activePickField: null, modeStack: [],
+      })
+      const view = render(
+        <PartEditorProvider value={callbacks()}>
+          <PartDocumentPanel />
+          <FeatureEditPanel />
+        </PartEditorProvider>,
+      )
+      const row = document.querySelector('.feature-item.editing') as HTMLElement
+      expect(row, feature.id).not.toBeNull()
+      const badge = row.querySelector('.row-badge')
+      const name = row.querySelector('.feature-name') as HTMLElement
+      const card = document.querySelector('.feature-status-panel') as HTMLElement | null
+      const want = expected.get(feature.id)!
+      if (want.level === null) {
+        expect(badge, feature.id).toBeNull()
+        expect(name.getAttribute('title'), feature.id).toBeNull()
+        expect(card, feature.id).toBeNull()
+      } else {
+        expect(badge?.getAttribute('aria-label'), feature.id).toBe('Warning')
+        expect(name.getAttribute('title'), feature.id).toBe(want.message)
+        expect(card, feature.id).not.toBeNull()
+        expect(card!.classList.contains(`feature-status-panel--${want.level}`), feature.id).toBe(true)
+        const line = card!.querySelector('.status-message') as HTMLElement
+        expect(line.classList.contains(`status-message--${want.level}`), feature.id).toBe(true)
+        expect(line.textContent, feature.id).toBe(want.message)
+      }
+      view.unmount()
+    }
+  })
 })
