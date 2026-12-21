@@ -12,6 +12,7 @@ import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { markColor } from '@/components/Viewport/markColor'
 import { COLOR_HOVER, COLOR_PREVIEW_EDGE } from '@/utils/core/partColors'
+import { TRIAD_COLOR, TRIAD_COLOR_HOVER } from '@/utils/core/gizmoColors'
 import { TurntableControls } from '@/components/Viewport/turntable'
 import { createPointerClaims } from '@/viewport/pointerClaim'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
@@ -33,9 +34,10 @@ const seams = vi.hoisted(() => {
   return {
     registrations: [] as Array<Record<string, unknown>>,
     callbacks: new Map<string, HandleCallbacks>(),
-    // The dial and the ring line are drei renderers; their props are all this
+    // The dial and the ring lines are drei renderers; their props are all this
     // test needs to see.
     dial: null as Record<string, unknown> | null,
+    rings: [] as Record<string, unknown>[],
     // The outline is a presentational leaf: capturing its props is how the
     // fitted geometry, centre and pose stay visible without a WebGL scene.
     outline: null as Record<string, unknown> | null,
@@ -67,7 +69,9 @@ vi.mock('@/components/Viewport/idDispatch/featureHandleCallbacks', () => ({
   },
 }))
 
-vi.mock('@/components/Viewport/GizmoRing', () => ({ default: () => null }))
+vi.mock('@/components/Viewport/GizmoRing', () => ({
+  default: (props: Record<string, unknown>) => { seams.rings.push(props); return null },
+}))
 vi.mock('@/components/Viewport/assembly/AngleDial', () => ({
   default: (props: Record<string, unknown>) => { seams.dial = props; return null },
 }))
@@ -186,6 +190,7 @@ beforeEach(() => {
   seams.registrations = []
   seams.callbacks = new Map()
   seams.dial = null
+  seams.rings = []
   seams.outline = null
   seams.closestParam.mockReset()
   vi.mocked(computeVertexBounds).mockClear()
@@ -306,6 +311,13 @@ describe('SectionPlaneHandle', () => {
     act(() => { seams.callbacks.get(SECTION_PITCH_RING_KEY)!.onPointerDown(grabX, grabY) })
     expect(useSketchEditorStore.getState().isPointerDown).toBe(true)
     pointerMove(moveX, moveY)
+
+    // The dial shares the held pitch ring's exact drawn colour (hover), while
+    // the yaw ring beside it stays at the base triad colour.
+    const rings = seams.rings.slice(-2)
+    expect(rings[0].color).toBe(TRIAD_COLOR_HOVER)
+    expect(rings[1].color).toBe(TRIAD_COLOR)
+    expect(seams.dial?.ringColor).toBe(rings[0].color)
 
     const tilt = useSectionStore.getState().tilt
     expect(tilt.pitch).toBeCloseTo(45 * DEG, 9)

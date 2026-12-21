@@ -14,6 +14,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
+import { TRIAD_COLOR } from '@/utils/core/gizmoColors'
 
 // drei's <Line> is a Line2 primitive and <Text> pulls in troika; neither
 // survives jsdom, and neither is what is under test. Recording the props they
@@ -104,7 +105,7 @@ describe('AngleDial group render order', () => {
     const { default: AngleDial } = await import('@/components/Viewport/assembly/AngleDial')
     const { GIZMO_AXES } = await import('@/utils/gizmoPickGeometry')
     return render(
-      <AngleDial def={GIZMO_AXES[0]} datum={0} swing={Math.PI / 4} snapped={false} snapArmed={true} />
+      <AngleDial def={GIZMO_AXES[0]} ringColor={TRIAD_COLOR} datum={0} swing={Math.PI / 4} snapped={false} />
     )
   }
 

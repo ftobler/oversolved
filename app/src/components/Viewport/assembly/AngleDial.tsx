@@ -16,21 +16,19 @@ import * as THREE from 'three'
 import { LABEL_CHARACTERS, LABEL_FONT } from '@/components/Viewport/labelFont'
 import {
   DIAL_READOUT_RADIUS, dialCounterRotation, dialReadoutPosition, dialSpoke, dialSweepVertices,
-  dialTicks, formatSwingDegrees, nearestTickIndex,
+  dialTicks, formatSwingDegrees,
 } from '@/utils/angleDialGeometry'
 import {
-  DIAL_SWEEP_OPACITY, DIAL_TICK_OPACITY, DIAL_TICK_OPACITY_DISARMED,
-  TRIAD_COLOR, TRIAD_COLOR_DIM, TRIAD_COLOR_HOVER,
+  DIAL_SWEEP_OPACITY, TRIAD_COLOR, TRIAD_COLOR_DIM, TRIAD_COLOR_HOVER,
 } from '@/utils/core/gizmoColors'
 import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
 import type { GizmoRingAxis } from '@/utils/gizmoPickGeometry'
 
-// The dial is part of the triad, so it stays in the triad's one hue and says
-// everything through brightness instead: dim for the reference marks the drag
-// is measured against, base for the live reading, the emphasis shade once a
-// snap actually engages. See utils/core/gizmoColors.
+// Every tick shares the held ring's own colour, so the dial reads as one piece
+// with the circle it annotates. The datum spoke stays dim as the reference mark
+// the swing is measured against; the live line and readout carry the emphasis
+// shade once a snap engages. See utils/core/gizmoColors.
 const DATUM_COLOR = TRIAD_COLOR_DIM
-const TICK_COLOR = TRIAD_COLOR_DIM
 const LIVE_COLOR = TRIAD_COLOR
 const SNAP_COLOR = TRIAD_COLOR_HOVER
 
@@ -45,16 +43,13 @@ const READOUT_SIZE = DIAL_READOUT_RADIUS * 0.2
 
 interface AngleDialProps {
   def: GizmoRingAxis
+  // The colour the ring this dial annotates is drawn in; every tick shares it.
+  ringColor: string
   // Bearing the sweep is read from, a quarter turn, measured from `def.u`.
   datum: number
   // The snapped swing the part is receiving, unwrapped and unbounded.
   swing: number
   snapped: boolean
-  /**
-   * Whether snapping is in play at all: false once the cursor is pulled outside
-   * the ring. Distinct from `snapped`, which is only this frame's outcome.
-   */
-  snapArmed: boolean
   /**
    * Undo the swing the dial's own group carries. The assembly triad poses its
    * whole gizmo with the part's LIVE orientation, drag included, so the dial
@@ -65,7 +60,7 @@ interface AngleDialProps {
 }
 
 export default function AngleDial({
-  def, datum, swing, snapped, snapArmed, counterRotate = true,
+  def, ringColor, datum, swing, snapped, counterRotate = true,
 }: AngleDialProps) {
   const ticks = useMemo(() => dialTicks(def), [def])
   const sweep = useMemo(() => dialSweepVertices(def, datum, swing), [def, datum, swing])
@@ -79,10 +74,6 @@ export default function AngleDial({
     () => (counterRotate ? dialCounterRotation(def, swing) : null),
     [def, swing, counterRotate],
   )
-
-  // While snapped the live line lands exactly on a tick, so lighting that tick
-  // up as well makes the click visible even when the line covers it.
-  const litTick = snapped ? nearestTickIndex(datum + swing) : -1
 
   return (
     // Deliberately no renderOrder on this group. three.js turns a Group's
@@ -106,15 +97,13 @@ export default function AngleDial({
         />
       </mesh>
 
-      {ticks.map((tick, i) => (
+      {ticks.map(tick => (
         <Line
           key={tick.angle}
           points={[tick.start, tick.end]}
-          color={i === litTick ? SNAP_COLOR : TICK_COLOR}
+          color={ringColor}
           lineWidth={tick.major ? 2 : 1}
           depthTest={false}
-          transparent
-          opacity={snapArmed ? DIAL_TICK_OPACITY : DIAL_TICK_OPACITY_DISARMED}
           renderOrder={RENDER_ORDER}
         />
       ))}

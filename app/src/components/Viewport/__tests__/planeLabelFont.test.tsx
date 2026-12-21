@@ -20,6 +20,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 import { Suspense, type ReactNode } from 'react'
 import { clear } from 'suspend-react'
+import { TRIAD_COLOR } from '@/utils/core/gizmoColors'
 
 const fontRequests: unknown[] = []
 let releaseFont: (() => void) | null = null
@@ -226,7 +227,7 @@ describe('AngleDial readout font', () => {
       <Suspense fallback={<div data-testid="canvas-fallback" />}>
         <mesh data-testid="scene-body" />
         {showDial && (
-          <AngleDial def={GIZMO_AXES[0]} datum={0} swing={0.5} snapped={false} snapArmed />
+          <AngleDial def={GIZMO_AXES[0]} ringColor={TRIAD_COLOR} datum={0} swing={0.5} snapped={false} />
         )}
       </Suspense>
     )

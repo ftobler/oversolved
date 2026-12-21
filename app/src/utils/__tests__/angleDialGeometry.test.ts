@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   DIAL_MAJOR_TICK_LENGTH, DIAL_RADIUS, DIAL_READOUT_RADIUS, DIAL_TICK_LENGTH,
   dialPoint, dialReadoutPosition, dialSpoke, dialSweepVertices, dialTicks,
-  drawnSweep, formatSwingDegrees, nearestTickIndex,
+  drawnSweep, formatSwingDegrees,
 } from '@/utils/angleDialGeometry'
 import { GIZMO_AXES, RING_RADIUS } from '@/utils/gizmoPickGeometry'
 import type { Vec3 } from '@/utils/transform3d'
@@ -71,32 +71,6 @@ describe('dialTicks', () => {
   it('sits the rim inside the ring tube so the dial tracks RING_RADIUS', () => {
     expect(DIAL_RADIUS).toBeLessThan(RING_RADIUS)
     expect(DIAL_RADIUS).toBeGreaterThan(RING_RADIUS * 0.9)
-  })
-})
-
-describe('nearestTickIndex', () => {
-  it('resolves exact tick bearings to their own index', () => {
-    expect(nearestTickIndex(0)).toBe(0)
-    expect(nearestTickIndex(15 * DEG)).toBe(1)
-    expect(nearestTickIndex(90 * DEG)).toBe(6)
-    expect(nearestTickIndex(345 * DEG)).toBe(23)
-  })
-
-  it('wraps bearings past a full turn back onto the same ticks', () => {
-    expect(nearestTickIndex(TURN)).toBe(0)
-    expect(nearestTickIndex(TURN + 30 * DEG)).toBe(2)
-    expect(nearestTickIndex(3 * TURN + 90 * DEG)).toBe(6)
-  })
-
-  it('wraps negative bearings instead of returning a negative index', () => {
-    expect(nearestTickIndex(-15 * DEG)).toBe(23)
-    expect(nearestTickIndex(-90 * DEG)).toBe(18)
-    expect(nearestTickIndex(-TURN - 15 * DEG)).toBe(23)
-  })
-
-  it('rounds a bearing between ticks to the closer one', () => {
-    expect(nearestTickIndex(16 * DEG)).toBe(1)
-    expect(nearestTickIndex(29 * DEG)).toBe(2)
   })
 })
 

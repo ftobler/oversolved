@@ -38,10 +38,10 @@ export type GizmoDragState =
   | { kind: 'plane'; axis: GizmoAxisName }
   /**
    * `swing` is the SNAPPED angle the part receives, which is what the dial draws.
-   * `snapped` is this frame's outcome; `snapArmed` is whether snapping could
-   * happen at all, which the cursor's distance from the ring decides. The dial
-   * shows the two differently: a free angle inside the ring still has ticks to
-   * fall onto, a disarmed one has none, and the user must be able to see which.
+   * `snapped` is this frame's outcome; `snapArmed` records whether snapping
+   * could happen at all, which the cursor's distance from the ring decides. The
+   * snap law feeds `snapArmed` back as hysteresis; the dial itself no longer
+   * changes its ticks with it.
    */
   | {
       kind: 'ring'

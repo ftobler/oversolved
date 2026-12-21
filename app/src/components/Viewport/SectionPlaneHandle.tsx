@@ -79,7 +79,6 @@ interface RingDragView {
   datum: number
   swing: number
   snapped: boolean
-  snapArmed: boolean
 }
 
 interface RingView {
@@ -263,7 +262,7 @@ export default function SectionPlaneHandle() {
         startTilt: useSectionStore.getState().tilt,
         drag,
       }
-      setRingDrag({ key, datum: drag.datum, swing: 0, snapped: true, snapArmed: true })
+      setRingDrag({ key, datum: drag.datum, swing: 0, snapped: true })
     }
     const unregisterPitch = registerFeatureHandleCallbacks(SECTION_PITCH_RING_KEY, {
       onPointerDown: startRing(SECTION_PITCH_RING_KEY, 'pitch', frame.u, frame.normal),
@@ -330,11 +329,10 @@ export default function SectionPlaneHandle() {
         key: ring.key,
         datum: moved.datum,
         // The clamped part of the drag is what the plane received, so the dial
-        // readout holds at the 85 degree limit instead of running past it. A
-        // held reading is no longer on a tick, so it must not light one.
+        // readout holds at the 85 degree limit instead of running past it; a
+        // clamped reading is not on a snap step.
         swing: applied.swing,
         snapped: moved.snapped && Math.abs(applied.swing - moved.swing) < 1e-9,
-        snapArmed: moved.snapArmed,
       })
       return
     }
@@ -452,14 +450,14 @@ export default function SectionPlaneHandle() {
       <group ref={pitchRingRef} position={planePoint} quaternion={ringViews.pitch.quaternion}>
         <GizmoRing basis={LOCAL_RING} color={ringColor(SECTION_PITCH_RING_KEY)} renderOrder={RENDER_ORDER_GIZMO} />
         {ringDrag?.key === SECTION_PITCH_RING_KEY && (
-          <SectionAngleDial drag={ringDrag} />
+          <SectionAngleDial drag={ringDrag} ringColor={ringColor(SECTION_PITCH_RING_KEY)} />
         )}
       </group>
 
       <group ref={yawRingRef} position={planePoint} quaternion={ringViews.yaw.quaternion}>
         <GizmoRing basis={LOCAL_RING} color={ringColor(SECTION_YAW_RING_KEY)} renderOrder={RENDER_ORDER_GIZMO} />
         {ringDrag?.key === SECTION_YAW_RING_KEY && (
-          <SectionAngleDial drag={ringDrag} />
+          <SectionAngleDial drag={ringDrag} ringColor={ringColor(SECTION_YAW_RING_KEY)} />
         )}
       </group>
     </group>
@@ -471,14 +469,14 @@ export default function SectionPlaneHandle() {
  * fixed protractor frame here, unlike the triad's group, which carries the
  * part's live pose and has to be undone.
  */
-function SectionAngleDial({ drag }: { drag: RingDragView }) {
+function SectionAngleDial({ drag, ringColor }: { drag: RingDragView; ringColor: string }) {
   return (
     <AngleDial
       def={LOCAL_RING}
+      ringColor={ringColor}
       datum={drag.datum}
       swing={drag.swing}
       snapped={drag.snapped}
-      snapArmed={drag.snapArmed}
       counterRotate={false}
     />
   )
