@@ -329,11 +329,11 @@ describeWasm('drawing engine boundary', () => {
   it('snaps a dimension text to an aligned dimension and frees a pending one', () => {
     const { handle, anchors, origin } = openWithBoxFront()
     expect(handle.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [20, -20],
     }).ok).toBe(true)
     expect(handle.execute({
-      type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [80, -25],
     }).ok).toBe(true)
     expect(handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 24.4, 0.8)).toMatchObject({
@@ -354,7 +354,7 @@ describeWasm('drawing engine boundary', () => {
 
     expect(handle.execute({ ...ADD_VIEW, id: 'v2', at: [250, 100] }).ok).toBe(true)
     expect(handle.execute({
-      type: 'add_dimension', id: 'd3', view: '@v2', kind: 'linear_h',
+      type: 'add_dimension', id: 'd3', view: '@v2', kind: 'linear', along: 'view_x',
       a: { ref: 'missing-query', role: 'whole' }, text_at: [10, 10],
     }).ok).toBe(true)
     expect(handle.snapDimensionText('d3', 12.3, 45.6, 2)).toEqual({
@@ -363,7 +363,7 @@ describeWasm('drawing engine boundary', () => {
       guide: null,
     })
     expect(handle.execute({
-      type: 'add_dimension', id: 'd4', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd4', view: '@v1', kind: 'linear', along: 'view_x',
       a: { ref: 'missing-query', role: 'whole' }, text_at: [10, 10],
     }).ok).toBe(true)
     expect(handle.snapDimensionText('d4', 33.3, 44.4, 2)).toEqual({
@@ -377,12 +377,12 @@ describeWasm('drawing engine boundary', () => {
   it('snaps a dimension that exists only inside an open preview', () => {
     const { handle, anchors, origin } = openWithBoxFront()
     expect(handle.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [20, -20],
     }).ok).toBe(true)
     const preview = begin(handle, 'preview')
     expect(handle.preview({
-      type: 'add_dimension', id: 'd3', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd3', view: '@v1', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [60, -20],
     }).ok).toBe(true)
     expect(handle.snapDimensionText('d3', origin[0] + 30, origin[1] - 19.4, 1)).toMatchObject({
@@ -396,7 +396,7 @@ describeWasm('drawing engine boundary', () => {
   it('filters snap candidates by sheet, visibility and ok status', () => {
     const { handle, anchors, origin } = openWithBoxFront()
     expect(handle.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [20, -20],
     }).ok).toBe(true)
     expect(handle.execute({
@@ -404,18 +404,18 @@ describeWasm('drawing engine boundary', () => {
     }).ok).toBe(true)
     addFixtureView(handle, 'v2', 's2', [100, 100])
     expect(handle.execute({
-      type: 'add_dimension', id: 'd2', view: '@v2', kind: 'linear_h',
+      type: 'add_dimension', id: 'd2', view: '@v2', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [40, -25],
     }).ok).toBe(true)
     const otherSheet = handle.snapDimensionText('d1', origin[0] + 30, origin[1] - 24.4, 1)
     expect(otherSheet.kind).not.toEqual({ align: { other: 'd2' } })
 
     expect(handle.execute({
-      type: 'add_dimension', id: 'hidden', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'hidden', view: '@v1', kind: 'linear', along: 'view_x',
       a: anchors[0], b: anchors[1], text_at: [60, -30],
     }).ok).toBe(true)
     expect(handle.execute({
-      type: 'add_dimension', id: 'broken', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'broken', view: '@v1', kind: 'linear', along: 'view_x',
       a: { ref: 'missing-query', role: 'whole' }, text_at: [70, -35],
     }).ok).toBe(true)
     expect(handle.execute({

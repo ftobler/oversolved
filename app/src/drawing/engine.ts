@@ -13,6 +13,7 @@ import type {
   DimKind,
   DrawingDoc,
   Extreme,
+  MeasureSpace,
   Standard,
 } from '@/types/generated/drawing'
 import type { SessionErrorCode } from '@/session/result'
@@ -114,6 +115,11 @@ export interface DrawingDimensionRow {
   id: string
   view: string
   kind: DimKind
+  // The space the value is measured in: the dimension's override, else the
+  // view's default (3D in an axonometric view, 2D in a principal one).
+  space: MeasureSpace
+  // The view's default, what clearing the override returns to.
+  space_default: MeasureSpace
   status: 'ok' | 'pending' | 'error'
   message?: string
   value?: number
@@ -161,6 +167,9 @@ export interface DrawingAnchorResult {
   // The centre-mark anchor this pick names, when it is a face-on circle edge or
   // a side-on cylinder or cone face.
   centre_mark?: Anchor
+  // The view's default measuring space; an oblique circle only arms radius or
+  // diameter in a view that measures in 3D.
+  space_default?: MeasureSpace
   // The view's annotation origin on the sheet, for view-local text points.
   origin?: [number, number]
 }
@@ -192,8 +201,25 @@ export interface DrawingSnapResult {
   guide: [[number, number], [number, number]] | null
 }
 
-/** What a picked element projects to, so a tool can tell a circle, an arc or a line. */
-export type DrawingAnchorShape = 'point' | 'line' | 'circle' | 'arc' | 'ellipse' | 'outline' | 'axis' | 'section_edge'
+/** The engine's placement answer: a kind, with the model unit direction
+ *  exactly when it is linear. */
+export interface DrawingInferredKind {
+  kind: DimKind
+  along?: [number, number, number]
+}
+
+/** What a picked element projects to, so a tool can tell a circle, an arc or
+ *  a line; an ellipse or ellipse arc is a circle or arc seen obliquely. */
+export type DrawingAnchorShape =
+  | 'point'
+  | 'line'
+  | 'circle'
+  | 'arc'
+  | 'ellipse'
+  | 'ellipse_arc'
+  | 'outline'
+  | 'axis'
+  | 'section_edge'
 
 /** The anchor search an MCP select or the dimension tool runs. */
 export interface DrawingAnchorPredicate {
@@ -294,6 +320,16 @@ export interface DrawingHandle {
     sheetY: number,
     tolMm: number,
   ): DrawingSnapResult
+  // The kind (and a linear dimension's model direction) a text point names
+  // for one or two anchors in a view; null while the view has no current
+  // projection to judge it against.
+  dimensionKindAt(
+    view: string,
+    a: Anchor,
+    b: Anchor | undefined,
+    sheetX: number,
+    sheetY: number,
+  ): DrawingInferredKind | null
   // The topmost placed view on the sheet whose box contains the point, or null.
   viewAt(sheet: string, sheetX: number, sheetY: number): DrawingViewAt | null
   // The anchors a predicate matches in one view, ready for add_dimension.
@@ -542,6 +578,10 @@ function wrap(
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
     snapDimensionText: (id, sheetX, sheetY, tolMm) =>
       JSON.parse(engine.snap_dimension_text(id, sheetX, sheetY, tolMm)) as DrawingSnapResult,
+    dimensionKindAt: (view, a, b, sheetX, sheetY) =>
+      JSON.parse(
+        engine.dimension_kind_at(view, JSON.stringify(a), JSON.stringify(b ?? null), sheetX, sheetY),
+      ) as DrawingInferredKind | null,
     viewAt: (sheet, sheetX, sheetY) =>
       JSON.parse(engine.view_at(sheet, sheetX, sheetY)) as DrawingViewAt | null,
     selectAnchors: (view, predicate) =>

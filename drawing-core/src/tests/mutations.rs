@@ -1302,7 +1302,8 @@ fn dimension_feature(id: &str, view: &str) -> Value {
         "id": id,
         "dimension": {
             "view": view,
-            "kind": "linear_h",
+            "kind": "linear",
+            "along": [1.0, 0.0, 0.0],
             "a": {"ref": "q1", "role": "start"},
             "b": {"ref": "q2", "role": "end"},
             "text_at": [0.0, -10.0]
@@ -1323,7 +1324,7 @@ fn view_with_dimension() -> super::DrawingSession {
     exec_ok(
         &mut session,
         json!({
-            "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "linear_h",
+            "type": "add_dimension", "id": "d1", "view": "@v1", "kind": "linear", "along": "x",
             "a": {"ref": "q1", "role": "start"},
             "b": {"ref": "q2", "role": "end"},
             "text_at": [0, -10]
@@ -1358,7 +1359,7 @@ fn an_assembly_view_anchor_needs_an_instance() {
         refusal(
             &mut session,
             json!({
-                "type": "add_dimension", "view": "@v1", "kind": "linear_h",
+                "type": "add_dimension", "view": "@v1", "kind": "linear", "along": "x",
                 "a": {"ref": "q1", "role": "start"},
                 "b": {"ref": "q2", "role": "end"}, "text_at": [0, -10]
             })
@@ -1368,7 +1369,7 @@ fn an_assembly_view_anchor_needs_an_instance() {
     let applied = exec_ok(
         &mut session,
         json!({
-            "type": "add_dimension", "view": "@v1", "kind": "linear_h",
+            "type": "add_dimension", "view": "@v1", "kind": "linear", "along": "x",
             "a": {"ref": "q1", "role": "start", "instance": "top"},
             "b": {"ref": "q2", "role": "end", "instance": "top/child"},
             "text_at": [0, -10]
@@ -1401,7 +1402,7 @@ fn add_dimension_mints_an_id_and_refuses_a_bad_anchor() {
         refusal(
             &mut session,
             json!({
-                "type": "add_dimension", "view": "@missing", "kind": "linear_h",
+                "type": "add_dimension", "view": "@missing", "kind": "linear", "along": "x",
                 "a": {"ref": "q1", "role": "whole"}, "text_at": [0, 0]
             })
         ),
@@ -1411,7 +1412,7 @@ fn add_dimension_mints_an_id_and_refuses_a_bad_anchor() {
         refusal(
             &mut session,
             json!({
-                "type": "add_dimension", "view": "@s1", "kind": "linear_h",
+                "type": "add_dimension", "view": "@s1", "kind": "linear", "along": "x",
                 "a": {"ref": "q1", "role": "whole"}, "text_at": [0, 0]
             })
         ),
@@ -1421,7 +1422,7 @@ fn add_dimension_mints_an_id_and_refuses_a_bad_anchor() {
         refusal(
             &mut session,
             json!({
-                "type": "add_dimension", "view": "@v1", "kind": "linear_h",
+                "type": "add_dimension", "view": "@v1", "kind": "linear", "along": "x",
                 "a": {"ref": "", "role": "whole"}, "text_at": [0, 0]
             })
         ),
@@ -1498,7 +1499,8 @@ fn set_dimension_field_sets_and_clears_the_three_fields() {
             "id": "d1",
             "dimension": {
                 "view": "@v1",
-                "kind": "linear_h",
+                "kind": "linear",
+                "along": [1.0, 0.0, 0.0],
                 "a": {"ref": "q1", "role": "start"},
                 "b": {"ref": "q2", "role": "end"},
                 "text_at": [0.0, -10.0],
@@ -1693,7 +1695,8 @@ fn reattach_anchor_replaces_one_end() {
             "id": "d1",
             "dimension": {
                 "view": "@v1",
-                "kind": "linear_h",
+                "kind": "linear",
+                "along": [1.0, 0.0, 0.0],
                 "a": {"ref": "q1", "role": "start"},
                 "b": {"ref": "q9", "role": {"outline": {"extreme": "x_max"}}},
                 "text_at": [0.0, -10.0]

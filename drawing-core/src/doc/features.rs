@@ -508,13 +508,15 @@ pub struct DetailViewDef {
 }
 
 /// The dimension kinds. A kind names what is measured, never how it is drawn:
-/// the standard picks the presentation (ISO aligned, ANSI horizontal).
+/// the standard picks the presentation (ISO aligned, ANSI horizontal). A
+/// `linear` dimension measures along its stored model-space `along`
+/// direction, never along a sheet axis, so it keeps its meaning in an
+/// axonometric view and when a view's orientation is edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DimKind {
-    LinearH,
-    LinearV,
+    Linear,
     Aligned,
     Radius,
     Diameter,
@@ -524,8 +526,7 @@ pub enum DimKind {
 impl DimKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::LinearH => "linear_h",
-            Self::LinearV => "linear_v",
+            Self::Linear => "linear",
             Self::Aligned => "aligned",
             Self::Radius => "radius",
             Self::Diameter => "diameter",
@@ -649,12 +650,46 @@ impl Tolerance {
     }
 }
 
+/// Where a dimension's value is taken. `2d` measures in the view plane, the
+/// standard reading of a principal view that ignores depth; `3d` measures the
+/// true model-space quantity, the reading of an axonometric view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+pub enum MeasureSpace {
+    #[serde(rename = "3d")]
+    Model,
+    #[serde(rename = "2d")]
+    ViewPlane,
+}
+
+impl MeasureSpace {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Model => "3d",
+            Self::ViewPlane => "2d",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DimensionDef {
     pub view: Ref,
     pub kind: DimKind,
+    /// A `linear` dimension's unit direction in the view source's model frame
+    /// (the part frame, or the assembly world); present exactly when the kind
+    /// is `linear`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 3]"))]
+    pub along: Option<[f64; 3]>,
+    /// Absent follows the view: a principal view measures in its plane, an
+    /// axonometric view in 3D. Stored only when the user overrides it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "MeasureSpace"))]
+    pub space: Option<MeasureSpace>,
     pub a: Anchor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

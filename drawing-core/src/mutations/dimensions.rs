@@ -8,7 +8,7 @@ use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    Anchor, AnchorRole, DimKind, DimensionDef, DrawingFeature, SourceKind, Tolerance,
+    Anchor, AnchorRole, DimKind, DimensionDef, DrawingFeature, MeasureSpace, SourceKind, Tolerance,
 };
 use crate::doc::DrawingDoc;
 use crate::mutations::family::Clear;
@@ -22,6 +22,36 @@ pub enum DimensionField {
     Precision,
     Tolerance,
     Kind,
+    /// `"3d"` or `"2d"`; `null` returns to the view's default.
+    Space,
+    /// A linear dimension's model direction, as a vector or a name.
+    Along,
+}
+
+/// A named direction a mutation may give for a linear dimension's `along`.
+/// `x`, `y` and `z` are the model axes; `view_x` and `view_y` are the view's
+/// sheet right and sheet up, resolved to the model vector they show when the
+/// mutation applies. The document always stores the vector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AlongName {
+    X,
+    Y,
+    Z,
+    ViewX,
+    ViewY,
+}
+
+/// A linear dimension's direction in a mutation: a model-space vector or a
+/// name.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum AlongInput {
+    Name(AlongName),
+    Vector([f64; 3]),
 }
 
 /// Which end of the dimension a re-pick repairs.
@@ -43,8 +73,43 @@ pub enum DimensionFieldValue {
     Kind(DimKind),
     Text(String),
     Precision(u8),
+    Vector([f64; 3]),
     Tolerance(Tolerance),
     Clear(Clear),
+}
+
+/// The stored unit vector for a mutation's `along`, read against the view it
+/// is drawn in for the `view_x` / `view_y` names.
+fn resolve_along(doc: &DrawingDoc, view: &str, along: AlongInput) -> Result<[f64; 3], Refusal> {
+    let vector = match along {
+        AlongInput::Vector(vector) => vector,
+        AlongInput::Name(AlongName::X) => [1.0, 0.0, 0.0],
+        AlongInput::Name(AlongName::Y) => [0.0, 1.0, 0.0],
+        AlongInput::Name(AlongName::Z) => [0.0, 0.0, 1.0],
+        AlongInput::Name(name @ (AlongName::ViewX | AlongName::ViewY)) => {
+            let Some(frame) = crate::layout::view_frame(doc, view) else {
+                return Err(Refusal::refused(
+                    "that view has no orientation to measure along",
+                ));
+            };
+            if name == AlongName::ViewX {
+                frame.x
+            } else {
+                frame.y
+            }
+        }
+    };
+    unit_along(vector)
+        .ok_or_else(|| Refusal::refused("a linear direction must be a finite nonzero vector"))
+}
+
+/// A direction scaled to unit length, or `None` for a zero or non-finite one.
+pub(crate) fn unit_along(vector: [f64; 3]) -> Option<[f64; 3]> {
+    let length = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
+    if !length.is_finite() || length <= 1e-12 {
+        return None;
+    }
+    Some([vector[0] / length, vector[1] / length, vector[2] / length])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -54,6 +119,7 @@ pub(crate) fn add_dimension(
     given_id: Option<&str>,
     view: &str,
     kind: DimKind,
+    along: Option<AlongInput>,
     a: Anchor,
     b: Option<Anchor>,
     text_at: [f64; 2],
@@ -66,6 +132,16 @@ pub(crate) fn add_dimension(
     }
     let view = feature.id().to_string();
     finite_point(text_at, "dimension text position")?;
+    let along = match (kind, along) {
+        (DimKind::Linear, Some(along)) => Some(resolve_along(doc, &view, along)?),
+        (DimKind::Linear, None) => {
+            return Err(Refusal::refused(
+                "a linear dimension needs `along`: x, y, z, view_x, view_y or a vector",
+            ))
+        }
+        (_, Some(_)) => return Err(Refusal::refused("only a linear dimension takes `along`")),
+        (_, None) => None,
+    };
     anchor_is_usable(doc, &view, &a)?;
     if let Some(anchor) = &b {
         anchor_is_usable(doc, &view, anchor)?;
@@ -84,6 +160,8 @@ pub(crate) fn add_dimension(
         dimension: DimensionDef {
             view: crate::doc::refs::Ref::new(&view),
             kind,
+            along,
+            space: None,
             a,
             b,
             text_at,
@@ -189,6 +267,31 @@ pub(crate) fn set_dimension_field(
                 dimension.kind = *kind;
             }
         }
+        (DimensionField::Space, DimensionFieldValue::Text(text)) => {
+            let space = match text.as_str() {
+                "3d" => MeasureSpace::Model,
+                "2d" => MeasureSpace::ViewPlane,
+                _ => return Err(Refusal::refused("a dimension space is \"3d\" or \"2d\"")),
+            };
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.space = Some(space);
+            }
+        }
+        (DimensionField::Space, DimensionFieldValue::Clear(_)) => {
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.space = None;
+            }
+        }
+        (DimensionField::Along, DimensionFieldValue::Vector(vector)) => {
+            set_along(doc, &id, AlongInput::Vector(*vector))?;
+        }
+        (DimensionField::Along, DimensionFieldValue::Text(name)) => {
+            let name: AlongName = serde_json::from_value(serde_json::Value::String(name.clone()))
+                .map_err(|_| {
+                Refusal::refused("a linear direction is x, y, z, view_x, view_y or a vector")
+            })?;
+            set_along(doc, &id, AlongInput::Name(name))?;
+        }
         _ => return Err(Refusal::refused("that value is not valid for that field")),
     }
     let view = dimension_view(doc, &id);
@@ -197,6 +300,24 @@ pub(crate) fn set_dimension_field(
         scaled: None,
         touched: touched_dimension(id, view),
     })
+}
+
+/// Re-aim a linear dimension. Every other kind has no direction to set.
+fn set_along(doc: &mut DrawingDoc, id: &str, input: AlongInput) -> Result<(), Refusal> {
+    let (kind, view) = match doc.feature(id) {
+        Some(DrawingFeature::Dimension { dimension, .. }) => {
+            (dimension.kind, dimension.view.target().to_string())
+        }
+        _ => return Err(Refusal::refused("that dimension is not in the drawing")),
+    };
+    if kind != DimKind::Linear {
+        return Err(Refusal::refused("only a linear dimension takes `along`"));
+    }
+    let along = resolve_along(doc, &view, input)?;
+    if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(id) {
+        dimension.along = Some(along);
+    }
+    Ok(())
 }
 
 pub(crate) fn reattach_anchor(

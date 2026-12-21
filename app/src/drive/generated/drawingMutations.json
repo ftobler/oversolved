@@ -676,24 +676,65 @@
       ]
     },
     "DimKind": {
-      "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal).",
+      "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal). A\n`linear` dimension measures along its stored model-space `along`\ndirection, never along a sheet axis, so it keeps its meaning in an\naxonometric view and when a view's orientation is edited.",
       "type": "string",
       "enum": [
-        "linear_h",
-        "linear_v",
+        "linear",
         "aligned",
         "radius",
         "diameter",
         "angle"
       ]
     },
-    "DimensionField": {
+    "AlongInput": {
+      "description": "A linear dimension's direction in a mutation: a model-space vector or a\nname.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AlongName"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ]
+    },
+    "AlongName": {
+      "description": "A named direction a mutation may give for a linear dimension's `along`.\n`x`, `y` and `z` are the model axes; `view_x` and `view_y` are the view's\nsheet right and sheet up, resolved to the model vector they show when the\nmutation applies. The document always stores the vector.",
       "type": "string",
       "enum": [
-        "text",
-        "precision",
-        "tolerance",
-        "kind"
+        "x",
+        "y",
+        "z",
+        "view_x",
+        "view_y"
+      ]
+    },
+    "DimensionField": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "text",
+            "precision",
+            "tolerance",
+            "kind"
+          ]
+        },
+        {
+          "description": "`\"3d\"` or `\"2d\"`; `null` returns to the view's default.",
+          "type": "string",
+          "const": "space"
+        },
+        {
+          "description": "A linear dimension's model direction, as a vector or a name.",
+          "type": "string",
+          "const": "along"
+        }
       ]
     },
     "DimensionFieldValue": {
@@ -709,6 +750,15 @@
           "format": "uint8",
           "minimum": 0,
           "maximum": 255
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 3,
+          "maxItems": 3
         },
         {
           "$ref": "#/$defs/Tolerance"
@@ -1502,6 +1552,17 @@
           "kind": {
             "$ref": "#/$defs/DimKind"
           },
+          "along": {
+            "description": "A linear dimension's model direction; required for `linear`,\nrefused for every other kind.",
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AlongInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "a": {
             "$ref": "#/$defs/Anchor"
           },
@@ -1537,7 +1598,8 @@
         "type": "add_dimension",
         "id": "d1",
         "view": "@v2",
-        "kind": "linear_h",
+        "kind": "linear",
+        "along": "view_x",
         "a": {
           "ref": "q1",
           "role": "start"
@@ -1623,7 +1685,7 @@
     },
     {
       "type": "set_dimension_field",
-      "description": "Set one dimension field: its text, precision, tolerance or kind.",
+      "description": "Set one dimension field: its text, precision, tolerance, kind, space or\nlinear direction.",
       "schema": {
         "type": "object",
         "properties": {

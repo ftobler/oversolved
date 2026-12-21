@@ -11,7 +11,6 @@ import { newDrawingSession, type DrawingSession } from '@/drawing/session'
 import { featureById, featureLabel } from '@/drawing/viewModel'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import {
-  DIAMETER_FACE_ON_REJECT,
   DIMENSION_PICK_PROMPT,
   DIMENSION_PICK_SECOND_PROMPT,
   DIMENSION_PLACING_PROMPT,
@@ -118,7 +117,7 @@ describe('useDimensionTool', () => {
     expect(preview).toHaveBeenCalledWith({
       type: 'add_dimension',
       view: '@v1',
-      kind: 'linear_h',
+      kind: 'linear', along: 'view_x',
       a: { ref: 'edge-a', role: 'mid' },
       b: { ref: 'edge-b', role: 'mid' },
       text_at: [50, 40],
@@ -204,56 +203,72 @@ describe('useDimensionTool', () => {
     expect(session.history().undo.at(-1)).toBe('add dimension')
   })
 
-  it('refuses an oblique circle pick without arming a dimension and still takes a face-on circle', () => {
-    const session = newSession()
-    const undoBefore = session.history().undo.length
-    session.handle.anchorAt = pick => pick === 'e:v1:hole'
-      ? {
-          anchor: { ref: 'hole', role: 'whole' },
-          view: 'v1',
-          source: 'part-1',
-          generation: 'g1',
-          shape: 'circle',
-          origin: [100, 100],
-        }
-      : pick === 'e:v1:rim'
+  it('arms a diameter from an oblique circle and a radius from an oblique arc in a 3D-default view', () => {
+    for (const [shape, kind] of [['ellipse', 'diameter'], ['ellipse_arc', 'radius']] as const) {
+      const session = newSession()
+      session.handle.anchorAt = pick => pick === 'e:v1:rim'
         ? {
             anchor: { ref: 'rim', role: 'whole' },
             view: 'v1',
             source: 'part-1',
             generation: 'g1',
-            shape: 'ellipse',
+            shape,
             point: [100, 100],
+            space_default: '3d',
             origin: [100, 100],
           }
         : null
-    const beginPreview = vi.spyOn(session, 'beginPreview')
-    const preview = vi.spyOn(session, 'preview')
-    const { result, reject, seedAnchors } = mount(session)
+      const preview = vi.spyOn(session, 'preview')
+      const { result, reject, unmount } = mount(session)
 
-    act(() => result.current.start())
-    act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
-    expect(reject).toHaveBeenCalledWith(DIAMETER_FACE_ON_REJECT)
-    expect(reject).toHaveBeenCalledWith(
-      'A diameter needs the circle seen face on; pick it in a view that looks along its axis.',
-    )
-    expect(result.current.mode).toBe(true)
-    expect(result.current.placing).toBe(false)
-    expect(result.current.picked).toBe(false)
-    expect(result.current.armedPick).toBeNull()
-    expect(seedAnchors).not.toHaveBeenCalled()
-    expect(beginPreview).not.toHaveBeenCalled()
-    expect(preview).not.toHaveBeenCalled()
-    expect(session.doc().features.filter(feature => feature.kind === 'dimension')).toHaveLength(0)
-    expect(session.history().undo).toHaveLength(undoBefore)
-
-    act(() => result.current.onAnchorPick('e:v1:hole', [100, 100]))
-    expect(result.current.placing).toBe(true)
+      act(() => result.current.start())
+      act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
+      expect(reject).not.toHaveBeenCalled()
+      expect(result.current.placing).toBe(true)
+      act(() => result.current.onTextMove([130, 120]))
+      expect(preview).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'add_dimension',
+        kind,
+        a: { ref: 'rim', role: 'whole' },
+      }))
+      unmount()
+    }
   })
 
-  it('refuses an ellipse second pick while keeping the first line pick', () => {
+  it('rejects an oblique circle radial pick in a 2D-default view', () => {
+    for (const [shape, message] of [
+      ['ellipse', 'Diameter needs the circle seen face on in this view'],
+      ['ellipse_arc', 'Radius needs the circle seen face on in this view'],
+    ] as const) {
+      const session = newSession()
+      session.handle.anchorAt = pick => pick === 'e:v1:rim'
+        ? {
+            anchor: { ref: 'rim', role: 'whole' },
+            view: 'v1',
+            source: 'part-1',
+            generation: 'g1',
+            shape,
+            point: [100, 100],
+            space_default: '2d',
+            origin: [100, 100],
+          }
+        : null
+      const preview = vi.spyOn(session, 'preview')
+      const { result, reject, seedAnchors, unmount } = mount(session)
+
+      act(() => result.current.start())
+      act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
+      expect(reject).toHaveBeenCalledWith(message)
+      expect(result.current.placing).toBe(false)
+      expect(seedAnchors).not.toHaveBeenCalled()
+      act(() => result.current.onTextMove([130, 120]))
+      expect(preview).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it('takes an ellipse second pick as the second anchor', () => {
     const session = newSession()
-    const undoBefore = session.history().undo.length
     session.handle.anchorAt = pick => {
       if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
       if (pick === 'e:v1:rim') {
@@ -269,25 +284,55 @@ describe('useDimensionTool', () => {
       }
       return null
     }
-    const beginPreview = vi.spyOn(session, 'beginPreview')
     const { result, reject, seedAnchors } = mount(session)
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
     expect(result.current.picked).toBe(true)
-    expect(seedAnchors).toHaveBeenCalledTimes(1)
     act(() => result.current.onAnchorPick('e:v1:rim', [150, 100]))
-    expect(reject).toHaveBeenCalledWith(DIAMETER_FACE_ON_REJECT)
-    expect(result.current.mode).toBe(true)
-    expect(result.current.picked).toBe(true)
-    expect(result.current.placing).toBe(false)
-    expect(seedAnchors).toHaveBeenCalledTimes(1)
-    expect(beginPreview).not.toHaveBeenCalled()
-    expect(session.doc().features.filter(feature => feature.kind === 'dimension')).toHaveLength(0)
-    expect(session.history().undo).toHaveLength(undoBefore)
+    expect(reject).not.toHaveBeenCalled()
+    expect(seedAnchors).toHaveBeenCalledTimes(2)
+    expect(result.current.placing).toBe(true)
   })
 
-  it('refuses an ellipse re-pick on an existing dimension', () => {
+  it('re-picks a dimension anchor onto an ellipse when the dimension measures in 3D', () => {
+    const session = newSession()
+    const added = session.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
+      a: { ref: 'q1', role: 'whole' }, text_at: [50, 20],
+    })
+    expect(added.ok).toBe(true)
+    const forced = session.execute({
+      type: 'set_dimension_field', target: '@d1', field: 'space', value: '3d',
+    })
+    expect(forced.ok).toBe(true)
+    const execute = vi.spyOn(session, 'execute')
+    session.handle.anchorAt = pick => pick === 'e:v1:rim'
+      ? {
+          anchor: { ref: 'rim', role: 'whole' },
+          view: 'v1',
+          source: 'part-1',
+          generation: 'g1',
+          shape: 'ellipse',
+          space_default: '2d',
+          origin: [100, 100],
+        }
+      : null
+    const { result, reject, seedAnchors } = mount(session)
+
+    act(() => result.current.startRepick('dimension', 'd1', 'v1'))
+    act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
+    expect(reject).not.toHaveBeenCalled()
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ type: 'reattach_anchor', target: '@d1' }))
+    expect(seedAnchors).toHaveBeenCalledTimes(1)
+    expect(result.current.repick).toBeNull()
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind !== 'dimension') return
+    expect(dimension.dimension.a).toEqual({ ref: 'rim', role: 'whole' })
+  })
+
+  it('rejects a radial re-pick onto an ellipse in a 2D view', () => {
     const session = newSession()
     const added = session.execute({
       type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
@@ -302,6 +347,7 @@ describe('useDimensionTool', () => {
           source: 'part-1',
           generation: 'g1',
           shape: 'ellipse',
+          space_default: '2d',
           origin: [100, 100],
         }
       : null
@@ -309,14 +355,39 @@ describe('useDimensionTool', () => {
 
     act(() => result.current.startRepick('dimension', 'd1', 'v1'))
     act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
-    expect(reject).toHaveBeenCalledWith(DIAMETER_FACE_ON_REJECT)
+    expect(reject).toHaveBeenCalledWith('Diameter needs the circle seen face on in this view')
     expect(execute).not.toHaveBeenCalled()
     expect(seedAnchors).not.toHaveBeenCalled()
-    expect(result.current.repick?.id).toBe('d1')
+    expect(result.current.repick).not.toBeNull()
+  })
+
+  it('inserts the kind and model direction the engine reads from the text point', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    // An axonometric answer: model Z, which no sheet axis names.
+    const kindAt = vi.fn(() => ({ kind: 'linear' as const, along: [0, 0, 1] as [number, number, number] }))
+    session.handle.dimensionKindAt = kindAt
+    const preview = vi.spyOn(session, 'preview')
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    act(() => result.current.onTextMove([150, 140]))
+    expect(kindAt).toHaveBeenCalledWith(
+      'v1', { ref: 'edge-a', role: 'mid' }, { ref: 'edge-b', role: 'mid' }, 150, 140,
+    )
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'add_dimension', kind: 'linear', along: [0, 0, 1],
+    }))
+    act(() => result.current.onPlace([150, 140]))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
-    expect(dimension?.kind).toBe('dimension')
-    if (dimension?.kind !== 'dimension') return
-    expect(dimension.dimension.a).toEqual({ ref: 'q1', role: 'whole' })
+    if (dimension?.kind !== 'dimension') throw new Error('no dimension')
+    expect(dimension.dimension.along).toEqual([0, 0, 1])
   })
 
   it('arms aligned from one slanted line pick then an empty click and keeps a only', () => {
@@ -353,7 +424,7 @@ describe('useDimensionTool', () => {
     expect(session.history().undo.at(-1)).toBe('add dimension')
   })
 
-  it('opens linear_h from a perpendicular text drag after one slanted line pick', () => {
+  it('opens linear along the view x from a perpendicular text drag after one slanted line pick', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length
     const start: [number, number] = [100, 100]
@@ -378,7 +449,10 @@ describe('useDimensionTool', () => {
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
-    expect(dimension.dimension.kind).toBe('linear_h')
+    expect(dimension.dimension.kind).toBe('linear')
+    // With no projection to judge it, the sheet rule names the view's x, which
+    // the front view stores as model X.
+    expect(dimension.dimension.along).toEqual([1, 0, 0])
     expect(dimension.dimension.a).toEqual({ ref: 'edge-a', role: 'whole' })
     expect(dimension.dimension.b).toBeUndefined()
     expect(session.history().undo).toHaveLength(undoBefore + 1)
@@ -459,7 +533,7 @@ describe('useDimensionTool', () => {
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
     act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
     // A horizontal pair read diagonally is aligned; the perpendicular point
-    // replaces that preview with linear_h.
+    // replaces that preview with linear along the view x.
     act(() => result.current.onTextMove([240, 105]))
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({
       type: 'add_dimension',
@@ -470,7 +544,7 @@ describe('useDimensionTool', () => {
     expect(cancelPreview).toHaveBeenCalledTimes(1)
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({
       type: 'add_dimension',
-      kind: 'linear_h',
+      kind: 'linear', along: 'view_x',
     }))
     expect(session.history().undo).toHaveLength(undoBefore)
 
@@ -483,7 +557,7 @@ describe('useDimensionTool', () => {
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
-    expect(dimension.dimension.kind).toBe('linear_h')
+    expect(dimension.dimension.kind).toBe('linear')
   })
 
   it('resolves anchor hover through anchorAt and clears it on a miss or leaving the pick mode', () => {
@@ -686,20 +760,20 @@ describe('useDimensionTool', () => {
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
     act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
-    // The raw point reads linear_h (above the midpoint); the snapped point
+    // The raw point reads linear (above the midpoint); the snapped point
     // [190, 90] would read aligned. The raw point decides.
     act(() => result.current.onTextMove([190, 160], { alt: false, mmPerPx: 0.25 }))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
-    expect(dimension.dimension.kind).toBe('linear_h')
+    expect(dimension.dimension.kind).toBe('linear')
     expect(dimension.dimension.text_at).toEqual([90, -10])
   })
 
   it('snaps an existing dimension drag, keeps the grab offset and banks one entry', () => {
     const session = newSession()
     const added = session.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
       a: { ref: 'edge-a', role: 'mid' }, b: { ref: 'edge-b', role: 'mid' },
       text_at: [50, 40],
     })

@@ -220,7 +220,7 @@ describeReal('assembly dimension through the editor pick path (real OCC + doc-wa
     expect(started.ok).toBe(true)
     if (!started.ok || started.id === undefined) throw new Error('no preview')
     const added = session.preview({
-      type: 'add_dimension', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', view: '@v1', kind: 'linear', along: 'view_x',
       a: left.anchor, b: right.anchor, text_at: [20, -20],
     })
     expect(added.ok).toBe(true)
@@ -300,7 +300,7 @@ describeReal('assembly dimension through the editor pick path (real OCC + doc-wa
     const started = session.beginPreview()
     if (!started.ok || started.id === undefined) throw new Error('no preview')
     const added = session.preview({
-      type: 'add_dimension', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', view: '@v1', kind: 'linear', along: 'view_x',
       a: left.anchor, b: right.anchor, text_at: [20, -20],
     })
     expect(added.ok).toBe(true)

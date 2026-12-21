@@ -28,10 +28,19 @@ pub(crate) fn dimension(context: &DimensionContext<'_>, value: &DimensionValue) 
     };
     let mut pen = Pen::new(context);
     match measurement {
-        Measurement::TwoPoints { a, b, axis } => pen.two_points(label, *a, *b, *axis),
-        Measurement::LineExtent { span, axis } => {
-            pen.two_points(label, span[0], span[1], Some(*axis))
-        }
+        Measurement::TwoPoints {
+            a,
+            b,
+            direction,
+            extensions,
+        } => pen.two_points(label, *a, *b, *direction, extensions),
+        Measurement::Ellipse {
+            centre,
+            u,
+            v,
+            diameter,
+            span,
+        } => pen.ellipse(label, *centre, *u, *v, *diameter, *span),
         Measurement::PointLine { point, line } => pen.point_line(label, *point, *line),
         Measurement::ParallelLines { first, second } => pen.parallel_lines(label, *first, *second),
         Measurement::Circle {
@@ -219,16 +228,25 @@ impl<'a> Pen<'a> {
         self.placement.to_sheet(self.text_at)
     }
 
-    fn two_points(&mut self, label: &Label, a: [f64; 2], b: [f64; 2], axis: Option<usize>) {
+    fn two_points(
+        &mut self,
+        label: &Label,
+        a: [f64; 2],
+        b: [f64; 2],
+        line: Option<[f64; 2]>,
+        extensions: &[[f64; 2]],
+    ) {
         let pa = self.sheet(a);
         let pb = self.sheet(b);
         let centre = self.text_point();
         let direction = unit([pb[0] - pa[0], pb[1] - pa[1]]).unwrap_or([1.0, 0.0]);
         // The dimension line is parallel to the measured direction and passes
-        // through the text point; the extension lines run perpendicular.
-        let normal = two_points_normal(pa, pb, axis);
+        // through the text point; each extension line runs along `normal`
+        // from its anchor until it meets that line. `normal` is perpendicular
+        // except in an axonometric view, where it is a projected model axis.
+        let (along, normal) = two_points_axes(pa, pb, line, extensions, centre);
         let offset = |point: [f64; 2]| {
-            let shift = (centre[0] - point[0]) * normal[0] + (centre[1] - point[1]) * normal[1];
+            let shift = skew_offset(along, normal, [centre[0] - point[0], centre[1] - point[1]]);
             [point[0] + normal[0] * shift, point[1] + normal[1] * shift]
         };
         let da = offset(pa);
@@ -344,6 +362,54 @@ impl<'a> Pen<'a> {
         self.stacked(label, text, angle);
     }
 
+    /// A radius or diameter on a circle seen obliquely: the leader runs from
+    /// the projected centre toward the text and its arrow tip lands where that
+    /// ray meets the projected ellipse. A radius on an arc clamps its direction
+    /// into the arc's projected angular span, so the arrow ends on the drawn
+    /// part of the ellipse.
+    #[allow(clippy::too_many_arguments)]
+    fn ellipse(
+        &mut self,
+        label: &Label,
+        centre: [f64; 2],
+        u: [f64; 2],
+        v: [f64; 2],
+        diameter: bool,
+        span: Option<(f64, f64)>,
+    ) {
+        let c = self.sheet(centre);
+        let scale = self.placement.scale;
+        let u = [u[0] * scale, u[1] * scale];
+        let v = [v[0] * scale, v[1] * scale];
+        let text = self.text_point();
+        let direction = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
+        let leader = match (span, diameter) {
+            (Some((start, end)), false) => {
+                let angle = direction[1].atan2(direction[0]);
+                let clamped = clamp_angle_into_span(angle, start, end);
+                [clamped.cos(), clamped.sin()]
+            }
+            _ => direction,
+        };
+        let reach = ellipse_reach(u, v, leader);
+        let p2 = [c[0] + leader[0] * reach, c[1] + leader[1] * reach];
+        if diameter {
+            let p1 = [c[0] - leader[0] * reach, c[1] - leader[1] * reach];
+            self.line(p1, p2);
+            self.arrow(p1, [-leader[0], -leader[1]]);
+        } else {
+            self.line(c, p2);
+        }
+        self.arrow(p2, leader);
+        if distance(c, text) > reach {
+            self.line(p2, text);
+        }
+        let angle = self.readable_angle(direction);
+        let at = self.text_at(text, &label.main, angle, false);
+        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
+        self.stacked(label, text, angle);
+    }
+
     fn angle(&mut self, label: &Label, vertex: [f64; 2], r1: [f64; 2], r2: [f64; 2], sweep: f64) {
         let c = self.sheet(vertex);
         let text = self.text_point();
@@ -401,20 +467,89 @@ impl<'a> Pen<'a> {
     }
 }
 
-/// The dimension normal `Pen::two_points` draws against, shared with text
-/// snapping so both pick the same perpendicular direction.
-pub(crate) fn two_points_normal(pa: [f64; 2], pb: [f64; 2], axis: Option<usize>) -> [f64; 2] {
-    let direction = unit([pb[0] - pa[0], pb[1] - pa[1]]).unwrap_or([1.0, 0.0]);
-    match axis {
-        Some(0) => [0.0, 1.0],
-        Some(_) => [1.0, 0.0],
-        None => [-direction[1], direction[0]],
+/// The dimension line direction and the extension direction
+/// `Pen::two_points` draws with, shared with text snapping so both agree.
+/// Without a stored `line` the dimension runs from `pa` to `pb`; with one (a
+/// linear dimension) the perpendicular's sign is fixed, so the offset sign
+/// does not depend on anchor order. An axonometric view's candidate
+/// extensions win over the perpendicular: the one most nearly along the
+/// text's offset from the anchors' midpoint.
+pub(crate) fn two_points_axes(
+    pa: [f64; 2],
+    pb: [f64; 2],
+    line: Option<[f64; 2]>,
+    extensions: &[[f64; 2]],
+    text: [f64; 2],
+) -> ([f64; 2], [f64; 2]) {
+    let along = line
+        .and_then(unit)
+        .or_else(|| unit([pb[0] - pa[0], pb[1] - pa[1]]))
+        .unwrap_or([1.0, 0.0]);
+    let mut perpendicular = [-along[1], along[0]];
+    if line.is_some()
+        && (perpendicular[0] < 0.0 || (perpendicular[0] == 0.0 && perpendicular[1] < 0.0))
+    {
+        perpendicular = [-perpendicular[0], -perpendicular[1]];
+    }
+    let mid = [(pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5];
+    let offset = unit([text[0] - mid[0], text[1] - mid[1]]);
+    let mut best: Option<([f64; 2], f64)> = None;
+    for extension in extensions {
+        let Some(extension) = unit(*extension) else {
+            continue;
+        };
+        let score = offset.map_or(0.0, |offset| {
+            (offset[0] * extension[0] + offset[1] * extension[1]).abs()
+        });
+        if best.is_none_or(|(_, seen)| score > seen + 1e-12) {
+            best = Some((extension, score));
+        }
+    }
+    (
+        along,
+        best.map_or(perpendicular, |(extension, _)| extension),
+    )
+}
+
+/// How far to move along `normal` to cover `vector` across a line running
+/// along `along`: the `normal` coordinate of `vector` in the (along, normal)
+/// basis. For a perpendicular unit normal this is the plain dot product.
+pub(crate) fn skew_offset(along: [f64; 2], normal: [f64; 2], vector: [f64; 2]) -> f64 {
+    let denominator = along[0] * normal[1] - along[1] * normal[0];
+    if denominator.abs() <= 1e-12 {
+        return 0.0;
+    }
+    (along[0] * vector[1] - along[1] * vector[0]) / denominator
+}
+
+/// The distance from an ellipse's centre along the unit `direction` to the
+/// ellipse `cos t * u + sin t * v`.
+pub(crate) fn ellipse_reach(u: [f64; 2], v: [f64; 2], direction: [f64; 2]) -> f64 {
+    // Solve reach * direction = M [cos t, sin t] with M = [u v]: the unit
+    // vector M^-1 direction scaled to length one gives the reach.
+    let det = u[0] * v[1] - u[1] * v[0];
+    if det.abs() <= 1e-12 {
+        return 0.0;
+    }
+    let c = (v[1] * direction[0] - v[0] * direction[1]) / det;
+    let s = (-u[1] * direction[0] + u[0] * direction[1]) / det;
+    let length = (c * c + s * s).sqrt();
+    if length <= 1e-12 {
+        0.0
+    } else {
+        1.0 / length
     }
 }
 
-/// The anchor farthest toward `text` along `normal`: the one a linear
-/// dimension line's offset is measured from.
-pub(crate) fn outermost_anchor(anchors: &[[f64; 2]], normal: [f64; 2], text: [f64; 2]) -> [f64; 2] {
+/// The anchor farthest toward `text` along `normal`, measured in the skew
+/// (along, normal) basis: the one a linear dimension line's offset is
+/// measured from.
+pub(crate) fn outermost_anchor(
+    anchors: &[[f64; 2]],
+    along: [f64; 2],
+    normal: [f64; 2],
+    text: [f64; 2],
+) -> [f64; 2] {
     let first = anchors.first().copied().unwrap_or([0.0, 0.0]);
     let count = anchors.len();
     if count <= 1 {
@@ -424,11 +559,11 @@ pub(crate) fn outermost_anchor(anchors: &[[f64; 2]], normal: [f64; 2], text: [f6
         [sum[0] + point[0], sum[1] + point[1]]
     });
     let mean = [mean[0] / count as f64, mean[1] / count as f64];
-    let toward_text = (text[0] - mean[0]) * normal[0] + (text[1] - mean[1]) * normal[1] >= 0.0;
+    let toward_text = skew_offset(along, normal, [text[0] - mean[0], text[1] - mean[1]]) >= 0.0;
     let mut best = first;
-    let mut best_projection = best[0] * normal[0] + best[1] * normal[1];
+    let mut best_projection = skew_offset(along, normal, best);
     for anchor in anchors.iter().skip(1) {
-        let projection = anchor[0] * normal[0] + anchor[1] * normal[1];
+        let projection = skew_offset(along, normal, *anchor);
         if (toward_text && projection > best_projection)
             || (!toward_text && projection < best_projection)
         {
@@ -628,6 +763,8 @@ mod tests {
         let def = DimensionDef {
             view: Ref::new("v1"),
             kind: DimKind::Radius,
+            along: None,
+            space: None,
             a: Anchor {
                 r#ref: "q1".to_string(),
                 role: AnchorRole::Whole,
@@ -648,6 +785,7 @@ mod tests {
             source_doc_id: "part-demo",
             resolutions: &store,
             placement: &placement,
+            cut_depth: None,
             standard: Standard::Iso,
             unit: crate::doc::features::LengthUnit::Mm,
             dimension_label: "Dimension 1".to_string(),

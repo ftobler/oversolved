@@ -19,7 +19,13 @@ import type {
   DrawingSnapResult,
 } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
-import { kindForPlacement, radialKindForAnchorShape } from '@/drawing/dimensionPlacement'
+import {
+  kindForPlacement,
+  obliqueRadialReject,
+  radialKindForAnchorShape,
+  samePlacementKind,
+  type PlacementKind,
+} from '@/drawing/dimensionPlacement'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
 import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
@@ -27,7 +33,6 @@ import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
 export const DIMENSION_PICK_PROMPT = 'Pick an edge or point in a view'
 export const DIMENSION_PICK_SECOND_PROMPT = 'Pick a second element in the same view, or click empty paper for its length'
 export const DIMENSION_PLACING_PROMPT = 'Place the dimension text'
-export const DIAMETER_FACE_ON_REJECT = 'A diameter needs the circle seen face on; pick it in a view that looks along its axis.'
 
 /** Soft snapping reaches this many screen pixels around the proposed text. */
 export const DIMENSION_SNAP_PIXELS = 8
@@ -89,7 +94,7 @@ interface DimensionTxn {
   txn: string
   id: string
   view: string
-  kind: DimKind
+  kind: PlacementKind
   // The view-local text point last written into the preview, so an unchanged
   // move does not write a second mutation for the same position.
   written: [number, number]
@@ -239,11 +244,17 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       // The kind follows the final text point. A move that changes it replaces
       // the still-uncommitted preview: nothing was recorded, so the gesture
       // still banks one entry. The anchor points are absolute sheet points, so
-      // the deciding point is too; only the stored text is view-local.
-      const kind = armed.fixedKind ?? kindForPlacement(armed.aPoint, armed.bPoint, at)
+      // the deciding point is too; only the stored text is view-local. The
+      // engine judges the point against the anchors' model geometry (an
+      // axonometric view measures along model axes); the sheet rule stands in
+      // while the view has no projection yet.
+      const kind: PlacementKind = armed.fixedKind !== undefined
+        ? { kind: armed.fixedKind }
+        : session.handle.dimensionKindAt(armed.view, armed.a, armed.b, at[0], at[1])
+          ?? kindForPlacement(armed.aPoint, armed.bPoint, at)
       const existing = txnRef.current
       if (existing !== null) {
-        if (existing.kind === kind) return existing
+        if (samePlacementKind(existing.kind, kind)) return existing
         session.cancelPreview(existing.txn)
         txnRef.current = null
       }
@@ -255,7 +266,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       const added = session.preview({
         type: 'add_dimension',
         view: `@${armed.view}`,
-        kind,
+        kind: kind.kind,
+        ...(kind.along !== undefined ? { along: kind.along } : {}),
         a: armed.a,
         ...(armed.b !== undefined ? { b: armed.b } : {}),
         text_at: local,
@@ -388,9 +400,16 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         setAnchorHover(null)
         return
       }
-      if (activeRepick.kind === 'dimension' && result.shape === 'ellipse') {
-        reject(DIAMETER_FACE_ON_REJECT)
-        return
+      if (activeRepick.kind === 'dimension') {
+        const refusal = obliqueRadialReject(result.shape)
+        const existing = featureById(session.doc(), activeRepick.id)
+        const radial = existing?.kind === 'dimension'
+          && (existing.dimension.kind === 'radius' || existing.dimension.kind === 'diameter')
+          && (existing.dimension.space ?? result.space_default ?? '2d') === '2d'
+        if (refusal !== null && radial) {
+          reject(refusal)
+          return
+        }
       }
       seedAnchors(result.view, result.anchor)
       const done = session.execute(activeRepick.kind === 'note'
@@ -446,13 +465,16 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     if (picks.length === 0) {
-      if (result.shape === 'ellipse') {
-        reject(DIAMETER_FACE_ON_REJECT)
-        return
+      const radialKind = radialKindForAnchorShape(result.shape, result.space_default ?? '2d')
+      if (radialKind === null) {
+        const refusal = obliqueRadialReject(result.shape)
+        if (refusal !== null) {
+          reject(refusal)
+          return
+        }
       }
       setArmedPick(pick)
       seedAnchors(result.view, result.anchor)
-      const radialKind = radialKindForAnchorShape(result.shape)
       if (radialKind !== null) {
         armDimension({
           view: result.view,
@@ -476,10 +498,6 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     const first = picks[0]
     if (result.view !== first.view) {
       reject(`A dimension stays in one view: pick in ${labelOf(first.view)}.`)
-      return
-    }
-    if (result.shape === 'ellipse') {
-      reject(DIAMETER_FACE_ON_REJECT)
       return
     }
     seedAnchors(result.view, result.anchor)

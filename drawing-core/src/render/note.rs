@@ -31,7 +31,8 @@ fn termination_for(class: AnchorClass) -> Termination {
         | AnchorClass::Line
         | AnchorClass::Circle
         | AnchorClass::Arc
-        | AnchorClass::Ellipse => Termination::Arrow,
+        | AnchorClass::Ellipse
+        | AnchorClass::EllipseArc => Termination::Arrow,
         AnchorClass::Outline => Termination::Arrow,
         AnchorClass::Axis => Termination::Arrow,
     }

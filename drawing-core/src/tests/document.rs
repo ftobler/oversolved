@@ -843,7 +843,9 @@ fn validation_names_a_negative_symmetric_tolerance() {
         visible: None,
         dimension: DimensionDef {
             view: Ref::new("v1"),
-            kind: DimKind::LinearH,
+            kind: DimKind::Linear,
+            along: Some([1.0, 0.0, 0.0]),
+            space: None,
             a: Anchor {
                 r#ref: "q1".to_string(),
                 role: AnchorRole::Whole,

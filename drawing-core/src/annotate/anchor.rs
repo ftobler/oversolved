@@ -1,10 +1,16 @@
-//! Resolving one stored anchor to a point in its view's model 2D frame.
+//! Resolving one stored anchor to its view geometry (the projected 2D the
+//! draw step places) and its model-space twin (the 3D a value is taken from).
 
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
 use crate::layout;
 use crate::projection::{Curve2d, EdgeGeom, Projection, SurfaceFacts, Vec3};
 use crate::resolutions::{anchor_state, ResolutionStore};
+
+use super::model::{
+    add3, cross, dot, lift_at, line3_between, midpoint3, normalised, projected_direction, scale3,
+    Circle3, Depth3, Line3, Model3,
+};
 
 /// The three-valued resolution plus "no answer yet". It mirrors
 /// [`crate::resolutions::AnchorState`] without its resolved query, because the
@@ -38,7 +44,10 @@ pub enum AnchorClass {
     Line,
     Circle,
     Arc,
+    /// A full circle seen obliquely.
     Ellipse,
+    /// A partial circle seen obliquely.
+    EllipseArc,
     Outline,
     Axis,
     SectionEdge,
@@ -52,6 +61,7 @@ impl AnchorClass {
             Self::Circle => "circle",
             Self::Arc => "arc",
             Self::Ellipse => "ellipse",
+            Self::EllipseArc => "ellipse_arc",
             Self::Outline => "outline",
             Self::Axis => "axis",
             Self::SectionEdge => "section_edge",
@@ -84,6 +94,8 @@ pub struct AnchorGeometry {
     /// The source face row for an axis, outline or section-edge anchor.
     pub face: Option<usize>,
     pub class: AnchorClass,
+    /// The same anchor in model space, the only input a value reads.
+    pub model: Model3,
 }
 
 /// One anchor's answer.
@@ -187,6 +199,7 @@ fn lookup(
                 body: vertex.body,
                 face: None,
                 class: AnchorClass::Point,
+                model: Model3::point(vertex.point),
             }))
         }
         AnchorRole::Outline { extreme } => Some(outline(
@@ -227,10 +240,10 @@ pub(super) fn edge_geometry(
             let p0 = project(frame, *start);
             let p1 = project(frame, *end);
             let line = line_between(p0, p1);
-            let point = match role {
-                AnchorRole::Start => p0,
-                AnchorRole::End => p1,
-                _ => midpoint(p0, p1),
+            let (point, point3) = match role {
+                AnchorRole::Start => (p0, *start),
+                AnchorRole::End => (p1, *end),
+                _ => (midpoint(p0, p1), midpoint3(*start, *end)),
             };
             Some(AnchorAnswer::resolved(AnchorGeometry {
                 point,
@@ -242,6 +255,13 @@ pub(super) fn edge_geometry(
                 body,
                 face: None,
                 class: AnchorClass::Line,
+                model: Model3 {
+                    point: point3,
+                    line: line.and_then(|_| line3_between(*start, *end)),
+                    span: Some([*start, *end]),
+                    circle: None,
+                    depth: Depth3::Known,
+                },
             }))
         }
         EdgeGeom::Circle {
@@ -285,15 +305,19 @@ fn circle_geometry(
 ) -> AnchorAnswer {
     let centre = project(frame, center);
     if edge_on(axis, frame.n) {
-        if let Some(span) = edge_on_span(frame, center, radius, axis) {
-            let point = match role {
-                AnchorRole::Start => span[0],
-                AnchorRole::End => span[1],
-                _ => centre,
+        if let (Some(span), Some(span3)) = (
+            edge_on_span(frame, center, radius, axis),
+            edge_on_span3(frame, center, radius, axis),
+        ) {
+            let (point, point3) = match role {
+                AnchorRole::Start => (span[0], span3[0]),
+                AnchorRole::End => (span[1], span3[1]),
+                _ => (centre, center),
             };
+            let line = line_between(span[0], span[1]);
             return AnchorAnswer::resolved(AnchorGeometry {
                 point,
-                line: line_between(span[0], span[1]),
+                line,
                 circle: None,
                 arc_span: None,
                 span: Some(span),
@@ -301,52 +325,74 @@ fn circle_geometry(
                 body,
                 face: None,
                 class: AnchorClass::Line,
+                model: Model3 {
+                    point: point3,
+                    line: line.and_then(|_| line3_between(span3[0], span3[1])),
+                    span: Some(span3),
+                    circle: None,
+                    depth: Depth3::Known,
+                },
             });
         }
     }
     let y_axis = normalised(cross(axis, x_axis)).unwrap_or([0.0, 1.0, 0.0]);
-    let point_on = |angle: f64| {
+    let point3_on = |angle: f64| {
         let (sin, cos) = angle.sin_cos();
-        project(
-            frame,
-            [
-                center[0] + radius * (cos * x_axis[0] + sin * y_axis[0]),
-                center[1] + radius * (cos * x_axis[1] + sin * y_axis[1]),
-                center[2] + radius * (cos * x_axis[2] + sin * y_axis[2]),
-            ],
-        )
+        [
+            center[0] + radius * (cos * x_axis[0] + sin * y_axis[0]),
+            center[1] + radius * (cos * x_axis[1] + sin * y_axis[1]),
+            center[2] + radius * (cos * x_axis[2] + sin * y_axis[2]),
+        ]
     };
+    let point_on = |angle: f64| project(frame, point3_on(angle));
     let sweep = sweep_of(angle_start, angle_end);
-    let point = match role {
-        AnchorRole::Start => point_on(angle_start),
-        AnchorRole::End => point_on(angle_end),
-        AnchorRole::Mid => point_on(angle_start + sweep * 0.5),
-        _ => centre,
+    let point3 = match role {
+        AnchorRole::Start => point3_on(angle_start),
+        AnchorRole::End => point3_on(angle_end),
+        AnchorRole::Mid => point3_on(angle_start + sweep * 0.5),
+        _ => center,
     };
+    let point = project(frame, point3);
     let face_on_view = face_on(axis, frame.n);
     let full_turn = sweep >= std::f64::consts::TAU - 1e-9;
     // The projected circle may run clockwise when the edge's axis points away
     // from the viewer, so the span is re-expressed as a view 2D CCW interval.
-    let arc_span = if face_on_view && !full_turn {
+    // An oblique arc's projection is an ellipse, but its polar angle about the
+    // centre still sweeps monotonically, so the same screen-angle span clamps
+    // a leader on it.
+    let arc_span = if !full_turn {
         let angle_of = |point: [f64; 2]| {
             let radial = [point[0] - centre[0], point[1] - centre[1]];
             radial[1].atan2(radial[0])
         };
         let u = projected_direction(frame, x_axis);
         let v = projected_direction(frame, y_axis);
-        let ccw = u[0] * v[1] - u[1] * v[0] >= 0.0;
-        let start = if ccw {
-            angle_of(point_on(angle_start))
+        let det = u[0] * v[1] - u[1] * v[0];
+        if det.abs() <= 1e-12 {
+            None
         } else {
-            angle_of(point_on(angle_end))
+            let ccw = det > 0.0;
+            let (from, to) = if ccw {
+                (point_on(angle_start), point_on(angle_end))
+            } else {
+                (point_on(angle_end), point_on(angle_start))
+            };
+            let start = angle_of(from).rem_euclid(std::f64::consts::TAU);
+            let end = angle_of(to).rem_euclid(std::f64::consts::TAU);
+            Some((
+                start,
+                start + (end - start).rem_euclid(std::f64::consts::TAU),
+            ))
         }
-        .rem_euclid(std::f64::consts::TAU);
-        Some((start, start + sweep))
     } else {
         None
     };
     let class = if !face_on_view {
-        AnchorClass::Ellipse
+        if full_turn {
+            AnchorClass::Ellipse
+        } else {
+            AnchorClass::EllipseArc
+        }
     } else if full_turn {
         AnchorClass::Circle
     } else {
@@ -362,6 +408,17 @@ fn circle_geometry(
         body,
         face: None,
         class,
+        model: Model3 {
+            point: point3,
+            line: None,
+            span: None,
+            circle: normalised(axis).map(|axis| Circle3 {
+                centre: center,
+                radius,
+                axis,
+            }),
+            depth: Depth3::Known,
+        },
     })
 }
 
@@ -415,6 +472,17 @@ pub(super) fn edge_on_span(
     ])
 }
 
+/// The model-space twin of [`edge_on_span`]: the circle's diameter that lies
+/// in the view plane, ordered so its projection is that span. `n x axis`
+/// projects to the 2D span's perpendicular with the same sign.
+fn edge_on_span3(frame: ViewFrame, center: Vec3, radius: f64, axis: Vec3) -> Option<[Vec3; 2]> {
+    let across = normalised(cross(frame.n, axis))?;
+    Some([
+        add3(center, scale3(across, -radius)),
+        add3(center, scale3(across, radius)),
+    ])
+}
+
 pub(super) fn outline(
     projection: &Projection,
     frame: ViewFrame,
@@ -455,11 +523,18 @@ pub(super) fn outline(
         let projected_axis = projected_direction(frame, *face_axis);
         let other = 1 - axis;
         if projected_axis[axis].abs() <= 1e-9 && projected_axis[other].abs() > 1e-9 {
+            // A cylinder's ruling is exact at any lean; a cone's offset circle
+            // point lies on its silhouette only with the axis in the view plane.
+            let exact = matches!(
+                projection.faces[face_index].facts,
+                SurfaceFacts::Cylinder { .. }
+            ) || edge_on(*face_axis, frame.n);
             return silhouette(
-                frame, face_body, face_index, *origin, *face_axis, *radius, extreme,
+                frame, face_body, face_index, *origin, *face_axis, *radius, extreme, exact,
             );
         }
     }
+    let facts = &projection.faces[face_index].facts;
     let want_min = extreme.sign() < 0.0;
     let mut best: Option<(f64, &Curve2d)> = None;
     let mut tied: Vec<f64> = Vec::new();
@@ -490,27 +565,106 @@ pub(super) fn outline(
         if tied.len() > 1 {
             return AnchorAnswer::failed(AnchorState::Ambiguous);
         }
+        let point = curve_extreme(curve, extreme);
+        let line = match curve {
+            Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
+            _ => None,
+        };
+        let span = match curve {
+            Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
+            _ => None,
+        };
+        let lift = |p: [f64; 2]| outline_point3(frame, facts, p);
+        let point3 = lift(point);
+        let span3 = span.map(|[p0, p1]| [lift(p0), lift(p1)]);
+        let depth = if point3.is_some() && span3.is_none_or(|[p0, p1]| p0.is_some() && p1.is_some())
+        {
+            Depth3::Known
+        } else {
+            Depth3::Unknown
+        };
+        let flat = |p: [f64; 2], lifted: Option<Vec3>| {
+            if depth == Depth3::Known {
+                lifted.unwrap_or_else(|| lift_at(frame, p, 0.0))
+            } else {
+                lift_at(frame, p, 0.0)
+            }
+        };
+        let span3 = span
+            .zip(span3)
+            .map(|([p0, p1], [q0, q1])| [flat(p0, q0), flat(p1, q1)]);
         return AnchorAnswer::resolved(AnchorGeometry {
-            point: curve_extreme(curve, extreme),
-            line: match curve {
-                Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
-                _ => None,
-            },
+            point,
+            line,
             circle: None,
             arc_span: None,
-            span: match curve {
-                Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
-                _ => None,
-            },
+            span,
             axis: None,
             body: face_body,
             face: Some(face_index),
             class: AnchorClass::Outline,
+            model: Model3 {
+                point: flat(point, point3),
+                line: line.and(span3).and_then(|[p0, p1]| line3_between(p0, p1)),
+                span: span3,
+                circle: None,
+                depth,
+            },
         });
     }
     AnchorAnswer::unresolved("its face has no outline in this view")
 }
 
+/// Lift a view point on a face's outline back to model space, or `None` when
+/// the outline has no closed-form depth (a freeform face, or a cone or torus
+/// leaning out of the view plane). A flat face's outline lies on its plane; a
+/// cylinder's on the ruling its projection passes through; a sphere's, and
+/// any surface of revolution's with its axis in the view plane, on the plane
+/// through the axis facing the viewer.
+fn outline_point3(frame: ViewFrame, facts: &SurfaceFacts, point: [f64; 2]) -> Option<Vec3> {
+    match facts {
+        SurfaceFacts::Flat { centroid, normal } => {
+            let denominator = dot(*normal, frame.n);
+            if denominator.abs() <= 1e-9 {
+                return None;
+            }
+            let base = lift_at(frame, point, 0.0);
+            let depth = (dot(*normal, *centroid) - dot(*normal, base)) / denominator;
+            Some(add3(base, scale3(frame.n, depth)))
+        }
+        SurfaceFacts::Cylinder {
+            origin,
+            axis,
+            radius,
+        } => {
+            let across = normalised(cross(frame.n, *axis))?;
+            let projected = projected_direction(frame, *axis);
+            let length2 = projected[0] * projected[0] + projected[1] * projected[1];
+            if length2 <= 1e-12 {
+                return None;
+            }
+            let mut best: Option<(f64, Vec3)> = None;
+            for sign in [-1.0, 1.0] {
+                let base = add3(*origin, scale3(across, sign * radius));
+                let base2 = project(frame, base);
+                let offset = [point[0] - base2[0], point[1] - base2[1]];
+                let t = (offset[0] * projected[0] + offset[1] * projected[1]) / length2;
+                let miss = (offset[0] - t * projected[0]).hypot(offset[1] - t * projected[1]);
+                if best.is_none_or(|(seen, _)| miss < seen) {
+                    best = Some((miss, add3(base, scale3(*axis, t))));
+                }
+            }
+            best.map(|(_, point)| point)
+        }
+        SurfaceFacts::Sphere { origin, .. } => Some(lift_at(frame, point, dot(*origin, frame.n))),
+        SurfaceFacts::Cone { origin, axis, .. } | SurfaceFacts::Torus { origin, axis, .. } => {
+            edge_on(*axis, frame.n).then(|| lift_at(frame, point, dot(*origin, frame.n)))
+        }
+        SurfaceFacts::Freeform { .. } => None,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn silhouette(
     frame: ViewFrame,
     body: u32,
@@ -519,6 +673,7 @@ fn silhouette(
     axis: Vec3,
     radius: f64,
     extreme: Extreme,
+    exact: bool,
 ) -> AnchorAnswer {
     let axis2 = projected_direction(frame, axis);
     let Some(perpendicular) = normalised2([-axis2[1], axis2[0]]) else {
@@ -535,6 +690,11 @@ fn silhouette(
         centre[0] + sign * radius * perpendicular[0],
         centre[1] + sign * radius * perpendicular[1],
     ];
+    // `n x axis` projects onto the 2D perpendicular with the same sign, so
+    // the same signed offset lands on the ruling that draws as this extreme.
+    let ruling = normalised(cross(frame.n, axis))
+        .filter(|_| exact)
+        .map(|across| add3(origin, scale3(across, sign * radius)));
     AnchorAnswer::resolved(AnchorGeometry {
         point,
         line: None,
@@ -545,6 +705,17 @@ fn silhouette(
         body,
         face: Some(face_index),
         class: AnchorClass::Outline,
+        model: Model3 {
+            point: ruling.unwrap_or_else(|| lift_at(frame, point, 0.0)),
+            line: None,
+            span: None,
+            circle: None,
+            depth: if ruling.is_some() {
+                Depth3::Known
+            } else {
+                Depth3::Unknown
+            },
+        },
     })
 }
 
@@ -553,7 +724,7 @@ fn silhouette(
 /// outline rule of step 8. An assembly section names the instance it means.
 pub(crate) fn section_edge(
     projection: &Projection,
-    _frame: ViewFrame,
+    frame: ViewFrame,
     minted: &str,
     extreme: Option<Extreme>,
     scale: f64,
@@ -624,19 +795,41 @@ pub(crate) fn section_edge(
             Curve2d::Polyline { points } => points.first().copied().unwrap_or([0.0, 0.0]),
         },
     };
+    let line = match chosen {
+        Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
+        _ => None,
+    };
+    let circle = match chosen {
+        Curve2d::Arc { center, radius, .. } => Some(Circle2 {
+            centre: *center,
+            radius: *radius,
+        }),
+        _ => None,
+    };
+    let span = match chosen {
+        Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
+        _ => None,
+    };
+    // A cut curve lies in the cut plane, which faces this view square on. Its
+    // depth is that plane's, known to the section request and not to the
+    // projection, so the value step places it (`Model3::place_at_depth`).
+    let lift = |p: [f64; 2]| lift_at(frame, p, 0.0);
+    let span3 = span.map(|[p0, p1]| [lift(p0), lift(p1)]);
+    let model = Model3 {
+        point: lift(point),
+        line: line.and(span3).and_then(|[p0, p1]| line3_between(p0, p1)),
+        span: span3,
+        circle: circle.map(|circle| Circle3 {
+            centre: lift(circle.centre),
+            radius: circle.radius,
+            axis: frame.n,
+        }),
+        depth: Depth3::OnCutPlane,
+    };
     AnchorAnswer::resolved(AnchorGeometry {
         point,
-        line: match chosen {
-            Curve2d::Line { p0, p1 } => line_between(*p0, *p1),
-            _ => None,
-        },
-        circle: match chosen {
-            Curve2d::Arc { center, radius, .. } => Some(Circle2 {
-                centre: *center,
-                radius: *radius,
-            }),
-            _ => None,
-        },
+        line,
+        circle,
         arc_span: match chosen {
             Curve2d::Arc {
                 angle_start,
@@ -648,14 +841,12 @@ pub(crate) fn section_edge(
             )),
             _ => None,
         },
-        span: match chosen {
-            Curve2d::Line { p0, p1 } => Some([*p0, *p1]),
-            _ => None,
-        },
+        span,
         axis: None,
         body: face_body,
         face: Some(face_index),
         class: AnchorClass::SectionEdge,
+        model,
     })
 }
 
@@ -678,12 +869,13 @@ fn axis(
         _ => return Some(AnchorAnswer::unresolved("its face has no axis")),
     };
     let direction = projected_direction(frame, axis);
+    let line = normalised2(direction).map(|dir| Line2 {
+        point: project(frame, origin),
+        dir,
+    });
     Some(AnchorAnswer::resolved(AnchorGeometry {
         point: project(frame, origin),
-        line: normalised2(direction).map(|dir| Line2 {
-            point: project(frame, origin),
-            dir,
-        }),
+        line,
         circle: None,
         arc_span: None,
         span: None,
@@ -691,6 +883,15 @@ fn axis(
         body: face.body,
         face: Some(face_index),
         class: AnchorClass::Axis,
+        model: Model3 {
+            point: origin,
+            line: line
+                .and(normalised(axis))
+                .map(|dir| Line3 { point: origin, dir }),
+            span: None,
+            circle: None,
+            depth: Depth3::Known,
+        },
     }))
 }
 
@@ -779,10 +980,6 @@ pub(crate) fn project(frame: ViewFrame, point: Vec3) -> [f64; 2] {
     [dot(point, frame.x), dot(point, frame.y)]
 }
 
-fn projected_direction(frame: ViewFrame, direction: Vec3) -> [f64; 2] {
-    [dot(direction, frame.x), dot(direction, frame.y)]
-}
-
 fn line_between(p0: [f64; 2], p1: [f64; 2]) -> Option<Line2> {
     let direction = [p1[0] - p0[0], p1[1] - p0[1]];
     normalised2(direction).map(|dir| Line2 { point: p0, dir })
@@ -799,27 +996,6 @@ pub(crate) fn normalised2(vector: [f64; 2]) -> Option<[f64; 2]> {
     } else {
         Some([vector[0] / length, vector[1] / length])
     }
-}
-
-fn normalised(vector: Vec3) -> Option<Vec3> {
-    let length = dot(vector, vector).sqrt();
-    if !length.is_finite() || length <= 1e-12 {
-        None
-    } else {
-        Some([vector[0] / length, vector[1] / length, vector[2] / length])
-    }
-}
-
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 fn sweep_of(start: f64, end: f64) -> f64 {

@@ -101,6 +101,9 @@ struct AnchorAtOut<'a> {
     /// is a face-on circle edge or a side-on cylinder or cone face.
     #[serde(skip_serializing_if = "Option::is_none")]
     centre_mark: Option<Anchor>,
+    /// The view's default measuring space, deciding whether a radial tool can
+    /// arm from an oblique circle or ellipse arc.
+    space_default: &'static str,
     origin: [f64; 2],
 }
 
@@ -567,6 +570,7 @@ impl DrawingEngine {
             point,
             span,
             centre_mark,
+            space_default: annotate::view_space(placement.frame).as_str(),
             origin: placement.origin_on_sheet,
         })
         .expect("the anchor answer serialises")
@@ -593,6 +597,52 @@ impl DrawingEngine {
             },
         );
         serde_json::to_string(&result).expect("a snap result serialises")
+    }
+
+    /// The kind (and a linear dimension's model direction) a text point at a
+    /// sheet point names for anchors `a` and optional `b` (JSON, `null` for
+    /// none) in `view`: the dimension tool's placement rule. `null` when the
+    /// view is not placed, has no current projection, or an anchor cannot be
+    /// read or does not resolve yet; the host then judges by the sheet rule.
+    pub fn dimension_kind_at(
+        &mut self,
+        view: &str,
+        a_json: &str,
+        b_json: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+    ) -> String {
+        self.update_deriver();
+        let Ok(a) = serde_json::from_str::<Anchor>(a_json) else {
+            return "null".to_string();
+        };
+        let Ok(b) = serde_json::from_str::<Option<Anchor>>(b_json) else {
+            return "null".to_string();
+        };
+        let Some(placement) = self
+            .deriver
+            .model()
+            .views
+            .iter()
+            .find(|view_model| view_model.id == view)
+            .map(|view_model| view_model.placement.clone())
+        else {
+            return "null".to_string();
+        };
+        let Some((source_doc_id, generation, projection)) = self.current_projection(view) else {
+            return "null".to_string();
+        };
+        let inferred = annotate::infer_kind(
+            &projection,
+            &placement,
+            Some(generation.as_str()),
+            &source_doc_id,
+            &self.resolutions,
+            &a,
+            b.as_ref(),
+            [sheet_x, sheet_y],
+        );
+        serde_json::to_string(&inferred).expect("an inferred kind serialises")
     }
 
     /// The sheet point a view's annotation origin sits at, so a text drag can
@@ -1513,7 +1563,7 @@ mod dimension_tests {
             &engine.execute(
                 &json!({
                     "type": "add_dimension", "id": "d1", "view": "@v1",
-                    "kind": "linear_h", "a": left["anchor"].clone(), "b": right["anchor"].clone(),
+                    "kind": "linear", "along": "view_x", "a": left["anchor"].clone(), "b": right["anchor"].clone(),
                     "text_at": [0, -20]
                 })
                 .to_string(),
@@ -1548,6 +1598,7 @@ mod dimension_tests {
                 continue;
             }
             found = true;
+            assert_eq!(answer["space_default"], "3d", "{answer}");
             assert!(answer.get("centre_mark").is_none(), "{answer}");
             assert!(answer.get("span").is_none(), "{answer}");
         }
@@ -1567,6 +1618,7 @@ mod dimension_tests {
             let answer: Value =
                 serde_json::from_str(&edge_engine.anchor_at(&edge, click[0], click[1]))
                     .expect("edge anchor JSON");
+            assert_eq!(answer["space_default"], "2d", "{answer}");
             assert_no_null(&answer, "edge");
         }
         let vertices: Value = serde_json::from_str(
@@ -1741,7 +1793,7 @@ mod dimension_tests {
             &engine.execute(
                 &json!({
                     "type": "add_dimension", "id": "d1", "view": "@v1",
-                    "kind": "linear_h", "a": picked["anchor"].clone(), "text_at": [20, -20]
+                    "kind": "linear", "along": "view_x", "a": picked["anchor"].clone(), "text_at": [20, -20]
                 })
                 .to_string(),
             ),
@@ -1851,7 +1903,7 @@ mod dimension_tests {
             &engine.execute(
                 &json!({
                     "type": "add_dimension", "id": "d1", "view": "@v1",
-                    "kind": "linear_h",
+                    "kind": "linear", "along": "view_x",
                     "a": {"ref": "q1", "role": "whole"},
                     "b": {"ref": "q2", "role": "whole"},
                     "text_at": [20, -20]
@@ -1899,7 +1951,7 @@ mod dimension_tests {
             &engine.execute(
                 &json!({
                     "type": "add_dimension", "id": "d1", "view": "@v1",
-                    "kind": "linear_h", "a": a["anchor"].clone(), "b": b["anchor"].clone(),
+                    "kind": "linear", "along": "view_x", "a": a["anchor"].clone(), "b": b["anchor"].clone(),
                     "text_at": [20, -20]
                 })
                 .to_string(),

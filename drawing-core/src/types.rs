@@ -17,9 +17,10 @@ mod tests {
     use crate::doc::refs::Ref;
     use crate::doc::DrawingDoc;
     use crate::mutations::{
-        AnchorSlot, Clear, DetailField, DetailFieldValue, DimensionField, DimensionFieldValue,
-        DrawingField, DrawingMutation, NoteField, NoteFieldValue, SectionField, SectionFieldValue,
-        SheetField, SheetFieldValue, TitleBlockField, ViewField, ViewFieldValue,
+        AlongInput, AlongName, AnchorSlot, Clear, DetailField, DetailFieldValue, DimensionField,
+        DimensionFieldValue, DrawingField, DrawingMutation, NoteField, NoteFieldValue,
+        SectionField, SectionFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField,
+        ViewFieldValue,
     };
 
     fn repo_path(relative: &str) -> PathBuf {
@@ -100,6 +101,7 @@ mod tests {
             NoteLeader,
             NoteDef,
             DimKind,
+            MeasureSpace,
             Extreme,
             AnchorRole,
             Anchor,
@@ -124,6 +126,8 @@ mod tests {
             DimensionField,
             AnchorSlot,
             DimensionFieldValue,
+            AlongName,
+            AlongInput,
             DrawingMutation,
         );
         out
@@ -302,7 +306,8 @@ mod tests {
                     "type": "add_dimension",
                     "id": "d1",
                     "view": "@v2",
-                    "kind": "linear_h",
+                    "kind": "linear",
+                    "along": "view_x",
                     "a": {"ref": "q1", "role": "start"},
                     "b": {"ref": "q2", "role": "end"},
                     "text_at": [0, -20]

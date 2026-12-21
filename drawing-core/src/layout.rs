@@ -356,6 +356,11 @@ pub(crate) fn ellipse_point(center: [f64; 2], a: f64, b: f64, rotation: f64, t: 
     ]
 }
 
+/// The frame a view looks through, from the document alone.
+pub(crate) fn view_frame(doc: &DrawingDoc, id: &str) -> Option<ViewFrame> {
+    pose(doc, id).map(|(frame, _)| frame)
+}
+
 /// The frame and box-centre position of one view, following projected parents.
 fn pose(doc: &DrawingDoc, id: &str) -> Option<(ViewFrame, [f64; 2])> {
     match doc.feature(id)? {

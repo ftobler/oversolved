@@ -198,7 +198,7 @@ function drawingYamlWithDimension(aRef?: string, bRef?: string, secondView = fal
     })
   }
   session.execute({
-    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
     a: { ref: aRef ?? fixtureEdge(5), role: 'mid' },
     b: { ref: bRef ?? fixtureEdge(8), role: 'mid' },
     text_at: [20, -20],
@@ -330,7 +330,7 @@ function drawingYamlWithSheetFamily(): string {
     at: [20, 20], text: 'SHEET NOTE',
   })
   session.execute({
-    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
     a: { ref: fixtureEdge(5), role: 'mid' },
     b: { ref: fixtureEdge(8), role: 'mid' },
     text_at: [20, -20],
@@ -2391,7 +2391,7 @@ describe('drawing dimension tool and card', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(panel).getByText('linear h')).toBeTruthy()
+    expect(within(panel).getByText('linear X')).toBeTruthy()
     expect(row.classList.contains('selected')).toBe(false)
     expect(row.classList.contains('related')).toBe(true)
 
@@ -2464,7 +2464,7 @@ describe('drawing dimension tool and card', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(panel).getByText('linear h')).toBeTruthy()
+    expect(within(panel).getByText('linear X')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
@@ -2524,7 +2524,7 @@ describe('drawing dimension tool and card', () => {
     })
   }
 
-  it('arms two outline picks and previews linear_h from the text drag', async () => {
+  it('arms two outline picks and previews linear along the view x from the text drag', async () => {
     const { container, svg } = await pickTwoOutlineElements(index => ({
       shape: 'outline',
       point: index === 0 ? [150, 150] : [190, 150],
@@ -2532,7 +2532,8 @@ describe('drawing dimension tool and card', () => {
     await previewAtTextThenPlace(container, svg)
     clickDimension(container)
     const panel = await editPanelKind()
-    expect(within(panel).getByText('linear h')).toBeTruthy()
+    // A front view's sheet x is model X.
+    expect(within(panel).getByText('linear X')).toBeTruthy()
   })
 
   it('previews aligned without throwing when an outline answer has no point', async () => {

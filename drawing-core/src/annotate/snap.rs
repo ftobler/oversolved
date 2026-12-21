@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::doc::features::DimensionDef;
 use crate::layout::Placement;
 
-use super::draw::outermost_anchor;
+use super::draw::{outermost_anchor, skew_offset, two_points_axes};
 use super::value::Measurement;
 use super::{DimensionContext, DimensionStatus};
 
@@ -78,8 +78,14 @@ pub struct SnapGeometry {
     pub kind: SnapGeometryKind,
     /// The linear family's anchor points in sheet millimetres.
     pub anchors: Vec<[f64; 2]>,
-    /// The unit dimension normal of a linear family dimension.
+    /// The unit dimension line direction of a linear family dimension.
+    pub along: [f64; 2],
+    /// The unit direction its text offsets in: the extension lines'
+    /// direction, perpendicular to `along` except in an axonometric view.
     pub normal: [f64; 2],
+    /// The axonometric candidates `normal` is picked from for the current
+    /// text point; empty when the normal is the perpendicular.
+    pub extensions: Vec<[f64; 2]>,
     pub centre: Option<[f64; 2]>,
     pub radius: Option<f64>,
     pub vertex: Option<[f64; 2]>,
@@ -96,6 +102,13 @@ impl SnapGeometry {
     pub(crate) fn at_text(&self, text: [f64; 2]) -> Self {
         let mut next = self.clone();
         next.text = text;
+        if next.kind == SnapGeometryKind::Linear && !next.extensions.is_empty() {
+            // An axonometric extension follows the text, as the draw step does.
+            if let [pa, pb] = next.anchors[..] {
+                let (_, normal) = two_points_axes(pa, pb, Some(next.along), &next.extensions, text);
+                next.normal = normal;
+            }
+        }
         if let Some(offset) = offset_at(&next, text) {
             next.offset = offset;
         }
@@ -129,17 +142,18 @@ pub(crate) fn geometry_from_measurement(
 ) -> Option<SnapGeometry> {
     let text = placement.to_sheet(def.text_at);
     match measurement {
-        Measurement::TwoPoints { a, b, axis } => {
+        Measurement::TwoPoints {
+            a,
+            b,
+            direction,
+            extensions,
+        } => {
             let pa = placement.model_to_sheet(*a);
             let pb = placement.model_to_sheet(*b);
-            let normal = super::draw::two_points_normal(pa, pb, *axis);
-            Some(linear_geometry(id, vec![pa, pb], normal, text))
-        }
-        Measurement::LineExtent { span, axis } => {
-            let pa = placement.model_to_sheet(span[0]);
-            let pb = placement.model_to_sheet(span[1]);
-            let normal = super::draw::two_points_normal(pa, pb, Some(*axis));
-            Some(linear_geometry(id, vec![pa, pb], normal, text))
+            let (along, normal) = two_points_axes(pa, pb, *direction, extensions, text);
+            let mut geometry = linear_geometry(id, vec![pa, pb], along, normal, text);
+            geometry.extensions = extensions.clone();
+            Some(geometry)
         }
         Measurement::PointLine { point, line } => {
             let p = placement.model_to_sheet(*point);
@@ -148,7 +162,32 @@ pub(crate) fn geometry_from_measurement(
             let normal = [-dir[1], dir[0]];
             let along = (p[0] - base[0]) * dir[0] + (p[1] - base[1]) * dir[1];
             let foot = [base[0] + dir[0] * along, base[1] + dir[1] * along];
-            Some(linear_geometry(id, vec![p, foot], normal, text))
+            Some(linear_geometry(id, vec![p, foot], dir, normal, text))
+        }
+        Measurement::Ellipse { centre, u, v, .. } => {
+            // The reach toward the current text stands in for a radius; the
+            // offset rule is the circle's.
+            let c = placement.model_to_sheet(*centre);
+            let scale = placement.scale;
+            let direction = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
+            let r = super::draw::ellipse_reach(
+                [u[0] * scale, u[1] * scale],
+                [v[0] * scale, v[1] * scale],
+                direction,
+            );
+            Some(SnapGeometry {
+                id: id.to_string(),
+                kind: SnapGeometryKind::Circle,
+                anchors: Vec::new(),
+                along: [0.0, 0.0],
+                normal: [0.0, 0.0],
+                extensions: Vec::new(),
+                centre: Some(c),
+                radius: Some(r),
+                vertex: None,
+                offset: distance(text, c) - r,
+                text,
+            })
         }
         Measurement::ParallelLines { .. } => {
             // `ParallelLines` carries only the two lines, not the ends of their
@@ -163,7 +202,9 @@ pub(crate) fn geometry_from_measurement(
                 id: id.to_string(),
                 kind: SnapGeometryKind::Circle,
                 anchors: Vec::new(),
+                along: [0.0, 0.0],
                 normal: [0.0, 0.0],
+                extensions: Vec::new(),
                 centre: Some(c),
                 radius: Some(r),
                 vertex: None,
@@ -177,7 +218,9 @@ pub(crate) fn geometry_from_measurement(
                 id: id.to_string(),
                 kind: SnapGeometryKind::Angle,
                 anchors: Vec::new(),
+                along: [0.0, 0.0],
                 normal: [0.0, 0.0],
+                extensions: Vec::new(),
                 centre: None,
                 radius: None,
                 vertex: Some(v),
@@ -191,15 +234,18 @@ pub(crate) fn geometry_from_measurement(
 fn linear_geometry(
     id: &str,
     anchors: Vec<[f64; 2]>,
+    along: [f64; 2],
     normal: [f64; 2],
     text: [f64; 2],
 ) -> SnapGeometry {
-    let offset = linear_offset(&anchors, normal, text);
+    let offset = linear_offset(&anchors, along, normal, text);
     SnapGeometry {
         id: id.to_string(),
         kind: SnapGeometryKind::Linear,
         anchors,
+        along,
         normal,
+        extensions: Vec::new(),
         centre: None,
         radius: None,
         vertex: None,
@@ -288,7 +334,12 @@ fn offset_at(geometry: &SnapGeometry, at: [f64; 2]) -> Option<f64> {
             if geometry.anchors.is_empty() {
                 return None;
             }
-            Some(linear_offset(&geometry.anchors, geometry.normal, at))
+            Some(linear_offset(
+                &geometry.anchors,
+                geometry.along,
+                geometry.normal,
+                at,
+            ))
         }
         SnapGeometryKind::Circle => {
             let centre = geometry.centre?;
@@ -302,9 +353,9 @@ fn offset_at(geometry: &SnapGeometry, at: [f64; 2]) -> Option<f64> {
     }
 }
 
-fn linear_offset(anchors: &[[f64; 2]], normal: [f64; 2], text: [f64; 2]) -> f64 {
-    let outer = outermost_anchor(anchors, normal, text);
-    (text[0] - outer[0]) * normal[0] + (text[1] - outer[1]) * normal[1]
+fn linear_offset(anchors: &[[f64; 2]], along: [f64; 2], normal: [f64; 2], text: [f64; 2]) -> f64 {
+    let outer = outermost_anchor(anchors, along, normal, text);
+    skew_offset(along, normal, [text[0] - outer[0], text[1] - outer[1]])
 }
 
 fn grid_offset(offset: f64) -> (f64, u32) {
@@ -317,7 +368,7 @@ fn grid_offset(offset: f64) -> (f64, u32) {
 fn point_for_offset(geometry: &SnapGeometry, at: [f64; 2], target: f64) -> [f64; 2] {
     match geometry.kind {
         SnapGeometryKind::Linear => {
-            let current = linear_offset(&geometry.anchors, geometry.normal, at);
+            let current = linear_offset(&geometry.anchors, geometry.along, geometry.normal, at);
             let shift = target - current;
             [
                 at[0] + geometry.normal[0] * shift,
@@ -344,20 +395,27 @@ fn point_for_offset(geometry: &SnapGeometry, at: [f64; 2], target: f64) -> [f64;
 fn alignment_target(own: &SnapGeometry, at: &[f64; 2], other: &SnapGeometry) -> Option<f64> {
     match (own.kind, other.kind) {
         (SnapGeometryKind::Linear, SnapGeometryKind::Linear) => {
-            let cross = own.normal[0] * other.normal[1] - own.normal[1] * other.normal[0];
-            if cross.abs() > PARALLEL_TOL {
+            // Both the dimension lines and their offset directions must agree:
+            // in an axonometric view two parallel lines may offset along
+            // different projected axes.
+            let cross_of = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+            if cross_of(own.normal, other.normal).abs() > PARALLEL_TOL
+                || cross_of(own.along, other.along).abs() > PARALLEL_TOL
+            {
                 return None;
             }
-            let own_outer = outermost_anchor(&own.anchors, own.normal, *at);
-            let other_outer = outermost_anchor(&other.anchors, other.normal, other.text);
+            let own_outer = outermost_anchor(&own.anchors, own.along, own.normal, *at);
+            let other_outer =
+                outermost_anchor(&other.anchors, other.along, other.normal, other.text);
             let other_line = [
                 other_outer[0] + other.normal[0] * other.offset,
                 other_outer[1] + other.normal[1] * other.offset,
             ];
-            Some(
-                (other_line[0] - own_outer[0]) * own.normal[0]
-                    + (other_line[1] - own_outer[1]) * own.normal[1],
-            )
+            Some(skew_offset(
+                own.along,
+                own.normal,
+                [other_line[0] - own_outer[0], other_line[1] - own_outer[1]],
+            ))
         }
         (SnapGeometryKind::Circle, SnapGeometryKind::Circle) => Some(other.offset),
         (SnapGeometryKind::Angle, SnapGeometryKind::Angle) => {
@@ -386,7 +444,7 @@ fn alignment_guide(
             // onto the other line, and the dragged point is the raw pointer
             // line at the same coordinate. The guide is therefore perpendicular
             // to both dimension lines.
-            let own_outer = outermost_anchor(&own.anchors, own.normal, at);
+            let own_outer = outermost_anchor(&own.anchors, own.along, own.normal, at);
             let matched = [
                 own_outer[0] + own.normal[0] * target,
                 own_outer[1] + own.normal[1] * target,
@@ -408,12 +466,12 @@ fn grid_guide(own: &SnapGeometry, at: [f64; 2], target: f64) -> Option<[[f64; 2]
             if own.anchors.is_empty() {
                 return None;
             }
-            let outer = outermost_anchor(&own.anchors, own.normal, at);
+            let outer = outermost_anchor(&own.anchors, own.along, own.normal, at);
             let center = [
                 outer[0] + own.normal[0] * target,
                 outer[1] + own.normal[1] * target,
             ];
-            (center, [-own.normal[1], own.normal[0]])
+            (center, own.along)
         }
         SnapGeometryKind::Circle => {
             let centre = own.centre?;
@@ -483,13 +541,15 @@ mod tests {
     }
 
     fn linear(id: &str, anchors: [[f64; 2]; 2], normal: [f64; 2], text: [f64; 2]) -> SnapGeometry {
-        linear_geometry(id, anchors.to_vec(), normal, text)
+        linear_geometry(id, anchors.to_vec(), [normal[1], -normal[0]], normal, text)
     }
 
     fn def(kind: DimKind, text_at: [f64; 2]) -> DimensionDef {
         DimensionDef {
             view: Ref::new("v1"),
             kind,
+            along: (kind == DimKind::Linear).then_some([1.0, 0.0, 0.0]),
+            space: None,
             a: Anchor {
                 r#ref: "q".to_string(),
                 role: AnchorRole::Vertex,
@@ -526,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn a_linear_h_text_snaps_to_the_grid_from_the_outermost_anchor() {
+    fn a_linear_text_snaps_to_the_grid_from_the_outermost_anchor() {
         let own = linear("d1", [[10.0, 0.0], [10.0, 3.0]], [0.0, 1.0], [10.0, 12.6]);
         let snapped = snap_text(
             &own,
@@ -610,7 +670,9 @@ mod tests {
             id: "d1".to_string(),
             kind: SnapGeometryKind::Circle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: Some([0.0, 0.0]),
             radius: Some(radius),
             vertex: None,
@@ -644,7 +706,9 @@ mod tests {
             id: "d1".to_string(),
             kind: SnapGeometryKind::Angle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: None,
             radius: None,
             vertex: Some(vertex),
@@ -706,7 +770,9 @@ mod tests {
             id: "own".to_string(),
             kind: SnapGeometryKind::Angle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: None,
             radius: None,
             vertex: Some([0.0, 0.0]),
@@ -717,7 +783,9 @@ mod tests {
             id: "same".to_string(),
             kind: SnapGeometryKind::Angle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: None,
             radius: None,
             vertex: Some([0.0, 0.0]),
@@ -771,10 +839,12 @@ mod tests {
         let placed = placement([10.0, 20.0], 2.0, [10.0, 20.0]);
         let extent = geometry_from_measurement(
             "line",
-            &def(DimKind::LinearH, [20.0, 30.0]),
-            &Measurement::LineExtent {
-                span: [[0.0, 0.0], [10.0, 5.0]],
-                axis: 0,
+            &def(DimKind::Linear, [20.0, 30.0]),
+            &Measurement::TwoPoints {
+                a: [0.0, 0.0],
+                b: [10.0, 5.0],
+                direction: Some([1.0, 0.0]),
+                extensions: Vec::new(),
             },
             &placed,
         )
@@ -880,7 +950,9 @@ mod tests {
             id: "d1".to_string(),
             kind: SnapGeometryKind::Circle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: Some([0.0, 0.0]),
             radius: Some(3.0),
             vertex: None,
@@ -897,7 +969,9 @@ mod tests {
             id: "d2".to_string(),
             kind: SnapGeometryKind::Circle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: Some([50.0, 0.0]),
             radius: Some(10.0),
             vertex: None,
@@ -914,7 +988,9 @@ mod tests {
             id: "own".to_string(),
             kind: SnapGeometryKind::Circle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: Some([0.0, 0.0]),
             radius: Some(10.0),
             vertex: None,
@@ -925,7 +1001,9 @@ mod tests {
             id: "other".to_string(),
             kind: SnapGeometryKind::Circle,
             anchors: Vec::new(),
+            along: [0.0, 0.0],
             normal: [0.0, 0.0],
+            extensions: Vec::new(),
             centre: Some([50.0, 0.0]),
             radius: Some(20.0),
             vertex: None,

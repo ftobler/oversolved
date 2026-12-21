@@ -92,7 +92,8 @@ const DIMENSION: DrawingFeature = {
   id: 'd1',
   dimension: {
     view: '@v1',
-    kind: 'linear_h',
+    kind: 'linear',
+    along: [1, 0, 0],
     a: { ref: 'e:1', role: 'mid' },
     b: { ref: 'e:2', role: 'mid' },
     text_at: [20, -20],
@@ -351,14 +352,15 @@ describe('DrawingEditPanel property rows', () => {
 
   it('draws the dimension fields and re-pick anchors as PickChip slots', () => {
     const row: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'linear_h', status: 'error', message: 'lost its reference',
+      id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d',
+      status: 'error', message: 'lost its reference',
     }
     const { panel, execute, onRepick } = renderPanel(DIMENSION, [row])
     expectSharedRows(panel)
     // A dimension keeps its Rename mutation for MCP but has no rename button.
     expect(within(panel).queryByRole('button', { name: 'Rename' })).toBeNull()
     expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
-      .toHaveTextContent('linear h')
+      .toHaveTextContent('linear X')
     expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
     expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
       .toHaveTextContent('lost its reference')
@@ -381,6 +383,28 @@ describe('DrawingEditPanel property rows', () => {
     expect(onRepick).toHaveBeenLastCalledWith('d1', 'b')
   })
 
+  it('writes a source space override and clears it back to the view default', () => {
+    const principal: DrawingDimensionRow = {
+      id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d',
+      status: 'ok', value: 30, text: '30',
+    }
+    const first = renderPanel(DIMENSION, [principal])
+    fireEvent.click(within(first.panel).getByRole('button', { name: '3D' }))
+    expect(first.execute).toHaveBeenLastCalledWith({
+      type: 'set_dimension_field', target: '@d1', field: 'space', value: '3d',
+    })
+    first.unmount()
+
+    // Overridden to 2D in an axonometric view: choosing 3D is the default, so
+    // it stores no override.
+    const overridden: DrawingDimensionRow = { ...principal, space: '2d', space_default: '3d' }
+    const second = renderPanel(DIMENSION, [overridden])
+    fireEvent.click(within(second.panel).getByRole('button', { name: '3D' }))
+    expect(second.execute).toHaveBeenLastCalledWith({
+      type: 'set_dimension_field', target: '@d1', field: 'space', value: null,
+    })
+  })
+
   it('swaps a radius dimension kind through the Kind select', () => {
     const radius: DrawingFeature = {
       kind: 'dimension',
@@ -393,7 +417,8 @@ describe('DrawingEditPanel property rows', () => {
       },
     }
     const row: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'radius', status: 'ok', value: 6, text: 'R6',
+      id: 'd1', view: 'v1', kind: 'radius', space: '2d', space_default: '2d',
+      status: 'ok', value: 6, text: 'R6',
     }
     const { panel, execute } = renderPanel(radius, [row])
     expectSharedRows(panel)
@@ -419,7 +444,8 @@ describe('DrawingEditPanel property rows', () => {
       },
     }
     const row: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'diameter', status: 'ok', value: 10, text: 'Ø10',
+      id: 'd1', view: 'v1', kind: 'diameter', space: '2d', space_default: '2d',
+      status: 'ok', value: 10, text: 'Ø10',
     }
     const { panel } = renderPanel(outlineDiameter, [row])
     expectSharedRows(panel)
@@ -442,7 +468,8 @@ describe('DrawingEditPanel property rows', () => {
 
   it('keeps every drawing card label within the label-column budget', () => {
     const dimensionRow: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'linear_h', status: 'error', message: 'lost its reference',
+      id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d',
+      status: 'error', message: 'lost its reference',
     }
     const cases: Array<[DrawingFeature, DrawingDimensionRow[]]> = [
       [SHEET, []],
@@ -496,7 +523,8 @@ describe('DrawingEditPanel property rows', () => {
       },
     }
     const row: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'diameter', status: 'error', message: 'lost its reference',
+      id: 'd1', view: 'v1', kind: 'diameter', space: '3d', space_default: '3d',
+      status: 'error', message: 'lost its reference',
     }
     const { panel } = renderPanel(oneAnchor, [row])
     expect(within(panel).getByText('Re-pick A')).toBeInTheDocument()

@@ -99,42 +99,91 @@ fn anchor(query: &str, role: AnchorRole) -> Anchor {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn measure(
-    projection: &Projection,
-    placement: &Placement,
-    store: &ResolutionStore,
-    kind: DimKind,
+/// A dimension kind as these tests spell it: `H` and `V` are a `linear`
+/// dimension along the view's sheet right and sheet up (the parity cases of
+/// the model-direction `linear` kind).
+#[derive(Clone, Copy)]
+enum Kind {
+    H,
+    V,
+    Of(DimKind),
+}
+
+impl From<DimKind> for Kind {
+    fn from(kind: DimKind) -> Self {
+        Kind::Of(kind)
+    }
+}
+
+/// The stored kind and `along` a test kind means in `frame`.
+fn kind_along(kind: Kind, frame: crate::frames::ViewFrame) -> (DimKind, Option<[f64; 3]>) {
+    match kind {
+        Kind::H => (DimKind::Linear, Some(frame.x)),
+        Kind::V => (DimKind::Linear, Some(frame.y)),
+        Kind::Of(kind) => (kind, None),
+    }
+}
+
+fn def_of(
+    kind: Kind,
+    frame: crate::frames::ViewFrame,
     a: Anchor,
     b: Option<Anchor>,
     text_at: [f64; 2],
-    standard: Standard,
-    unit: LengthUnit,
-) -> annotate::DimensionOut {
-    let def = DimensionDef {
+) -> DimensionDef {
+    let (kind, along) = kind_along(kind, frame);
+    DimensionDef {
         view: Ref::new("v1"),
         kind,
+        along,
+        space: None,
         a,
         b,
         text_at,
         text: None,
         precision: None,
         tolerance: None,
-    };
-    let context = DimensionContext {
+    }
+}
+
+fn context<'a>(
+    def: &'a DimensionDef,
+    projection: &'a Projection,
+    placement: &'a Placement,
+    store: &'a ResolutionStore,
+    standard: Standard,
+    unit: LengthUnit,
+) -> DimensionContext<'a> {
+    DimensionContext {
         id: "d1",
-        def: &def,
+        def,
         projection: Some(projection),
         generation: Some(GENERATION),
         source_doc_id: SOURCE,
         resolutions: store,
         placement,
+        cut_depth: None,
         standard,
         unit,
         dimension_label: "Dimension 1".to_string(),
         view_label: "Front".to_string(),
-    };
-    annotate::dimension(&context)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn measure(
+    projection: &Projection,
+    placement: &Placement,
+    store: &ResolutionStore,
+    kind: impl Into<Kind>,
+    a: Anchor,
+    b: Option<Anchor>,
+    text_at: [f64; 2],
+    standard: Standard,
+    unit: LengthUnit,
+) -> annotate::DimensionOut {
+    let def = def_of(kind.into(), placement.frame, a, b, text_at);
+    annotate::dimension(&context(&def, projection, placement, store, standard, unit))
 }
 
 fn close(actual: Option<f64>, expected: f64) {
@@ -160,7 +209,7 @@ fn box_front_linear_values_are_the_modelled_ten_and_twenty() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearH,
+        Kind::H,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
@@ -175,7 +224,7 @@ fn box_front_linear_values_are_the_modelled_ten_and_twenty() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearV,
+        Kind::V,
         anchor(&left, AnchorRole::Start),
         Some(anchor(&left, AnchorRole::End)),
         [-15.0, 10.0],
@@ -317,16 +366,13 @@ fn swapping_a_diameter_to_a_radius_halves_the_derived_value() {
         id: "d1".to_string(),
         label: None,
         visible: None,
-        dimension: DimensionDef {
-            view: Ref::new("v1"),
-            kind: DimKind::Diameter,
-            a: anchor(&hole, AnchorRole::Whole),
-            b: None,
-            text_at: [0.0, 0.0],
-            text: None,
-            precision: None,
-            tolerance: None,
-        },
+        dimension: def_of(
+            DimKind::Diameter.into(),
+            placement.frame,
+            anchor(&hole, AnchorRole::Whole),
+            None,
+            [0.0, 0.0],
+        ),
     });
     let mut session =
         doc_core::session::Session::new(doc, crate::context::DrawingContext::standard(), 7);
@@ -340,20 +386,14 @@ fn swapping_a_diameter_to_a_radius_halves_the_derived_value() {
     };
     let mut store = ResolutionStore::default();
     resolved(&mut store, &hole);
-    let context = DimensionContext {
-        id: "d1",
-        def: dimension,
-        projection: Some(&projection),
-        generation: Some(GENERATION),
-        source_doc_id: SOURCE,
-        resolutions: &store,
-        placement: &placement,
-        standard: Standard::Iso,
-        unit: LengthUnit::Mm,
-        dimension_label: "Dimension 1".to_string(),
-        view_label: "Front".to_string(),
-    };
-    let value = annotate::dimension(&context);
+    let value = annotate::dimension(&context(
+        dimension,
+        &projection,
+        &placement,
+        &store,
+        Standard::Iso,
+        LengthUnit::Mm,
+    ));
     assert_eq!(value.status, DimensionStatus::Ok);
     close(value.value, 4.0);
     assert_eq!(value.text.as_deref(), Some("R4"));
@@ -632,7 +672,7 @@ fn an_outline_tie_is_ambiguous_never_a_pick() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearH,
+        Kind::H,
         anchor(
             &torus,
             AnchorRole::Outline {
@@ -668,7 +708,7 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         &projection,
         &placement,
         &ResolutionStore::default(),
-        DimKind::LinearH,
+        Kind::H,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
@@ -702,7 +742,7 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearH,
+        Kind::H,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
@@ -732,7 +772,7 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearH,
+        Kind::H,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
@@ -767,7 +807,7 @@ fn an_undrawn_element_still_measures() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearV,
+        Kind::V,
         anchor(&a, AnchorRole::Whole),
         Some(anchor(&b, AnchorRole::Whole)),
         [-15.0, 10.0],
@@ -790,29 +830,18 @@ fn text_of(
     unit: LengthUnit,
 ) -> annotate::Label {
     let def = DimensionDef {
-        view: Ref::new("v1"),
-        kind: DimKind::LinearH,
-        a: anchor(&minted(projection, 5), AnchorRole::Mid),
-        b: Some(anchor(&minted(projection, 8), AnchorRole::Mid)),
-        text_at: [5.0, -15.0],
         text: text.map(str::to_string),
         precision,
         tolerance,
+        ..def_of(
+            Kind::H,
+            placement.frame,
+            anchor(&minted(projection, 5), AnchorRole::Mid),
+            Some(anchor(&minted(projection, 8), AnchorRole::Mid)),
+            [5.0, -15.0],
+        )
     };
-    let context = DimensionContext {
-        id: "d1",
-        def: &def,
-        projection: Some(projection),
-        generation: Some(GENERATION),
-        source_doc_id: SOURCE,
-        resolutions: store,
-        placement,
-        standard,
-        unit,
-        dimension_label: "Dimension 1".to_string(),
-        view_label: "Front".to_string(),
-    };
-    annotate::dimension(&context)
+    annotate::dimension(&context(&def, projection, placement, store, standard, unit))
         .label
         .expect("the text is measured")
 }
@@ -1067,7 +1096,7 @@ fn a_whole_line_click_carries_its_sheet_span_and_a_point_role_carries_none() {
 }
 
 #[test]
-fn a_slanted_line_whole_anchor_measures_its_x_extent_as_linear_h() {
+fn a_slanted_line_whole_anchor_measures_its_x_extent_along_view_x() {
     let mut projection = fixture("box-front");
     let query = minted(&projection, 5);
     // Replace one edge with a slanted front-view segment, 10 across and 5 up.
@@ -1082,7 +1111,7 @@ fn a_slanted_line_whole_anchor_measures_its_x_extent_as_linear_h() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearH,
+        Kind::H,
         anchor(&query, AnchorRole::Whole),
         None,
         [5.0, -15.0],
@@ -1130,30 +1159,24 @@ fn a_pending_generation_is_never_resolved_against_stale_geometry() {
     let right = minted(&projection, 8);
     resolved(&mut store, &left);
     resolved(&mut store, &right);
-    let def = DimensionDef {
-        view: Ref::new("v1"),
-        kind: DimKind::LinearH,
-        a: anchor(&left, AnchorRole::Mid),
-        b: Some(anchor(&right, AnchorRole::Mid)),
-        text_at: [5.0, -15.0],
-        text: None,
-        precision: None,
-        tolerance: None,
-    };
-    let context = DimensionContext {
-        id: "d1",
-        def: &def,
-        projection: Some(&projection),
+    let def = def_of(
+        Kind::H,
+        placement.frame,
+        anchor(&left, AnchorRole::Mid),
+        Some(anchor(&right, AnchorRole::Mid)),
+        [5.0, -15.0],
+    );
+    let out = annotate::dimension(&DimensionContext {
         generation: None,
-        source_doc_id: SOURCE,
-        resolutions: &store,
-        placement: &placement,
-        standard: Standard::Iso,
-        unit: LengthUnit::Mm,
-        dimension_label: "Dimension 1".to_string(),
-        view_label: "Front".to_string(),
-    };
-    let out = annotate::dimension(&context);
+        ..context(
+            &def,
+            &projection,
+            &placement,
+            &store,
+            Standard::Iso,
+            LengthUnit::Mm,
+        )
+    });
     assert_eq!(out.status, DimensionStatus::Pending);
     assert_eq!(
         out.primitives.len(),
@@ -1279,7 +1302,7 @@ fn a_pending_and_an_unresolved_anchor_is_red() {
         &projection,
         &placement,
         &store,
-        DimKind::LinearH,
+        Kind::H,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],

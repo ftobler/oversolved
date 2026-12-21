@@ -86,7 +86,8 @@ fn family() -> Vec<Value> {
             "id": "d1",
             "dimension": {
                 "view": "@v1",
-                "kind": "linear_h",
+                "kind": "linear",
+                "along": [1.0, 0.0, 0.0],
                 "a": {"ref": "q1", "role": "start"},
                 "b": {"ref": "q2", "role": "end"},
                 "text_at": [0.0, -10.0]

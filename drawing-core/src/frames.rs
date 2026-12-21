@@ -97,6 +97,17 @@ impl ViewFrame {
         }
     }
 
+    /// Whether this is a principal (orthographic) view: its normal is parallel
+    /// to one model axis within the face-on tolerance. The model frame is the
+    /// one the projection's 3D rows are in, so its axes are the unit vectors.
+    /// A principal view measures in its plane and ignores depth; every other
+    /// view is axonometric and measures true 3D.
+    pub fn is_principal(self) -> bool {
+        [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+            .into_iter()
+            .any(|axis| crate::annotate::anchor::face_on(axis, self.n))
+    }
+
     /// Whether the basis is right handed and orthonormal within `tolerance`.
     pub fn is_orthonormal(self, tolerance: f64) -> bool {
         let unit = |v: Vec3| (dot(v, v) - 1.0).abs() <= tolerance;

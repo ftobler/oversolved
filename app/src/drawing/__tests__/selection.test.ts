@@ -28,7 +28,7 @@ const DOC: DrawingDoc = {
     { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
     { id: 'v2', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'top' }, at: [200, 100] } },
     { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [20, 20], text: 'NOTE' } },
-    { id: 'd1', kind: 'dimension', dimension: { view: '@v1', kind: 'linear_h', a: { ref: 'a', role: 'mid' }, b: { ref: 'b', role: 'mid' }, text_at: [0, 0] } },
+    { id: 'd1', kind: 'dimension', dimension: { view: '@v1', kind: 'linear', along: [1, 0, 0], a: { ref: 'a', role: 'mid' }, b: { ref: 'b', role: 'mid' }, text_at: [0, 0] } },
   ],
 }
 

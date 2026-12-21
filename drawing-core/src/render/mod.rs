@@ -261,6 +261,17 @@ fn section_request(
     })
 }
 
+/// A section's cut plane offset along its normal, which is the section view's
+/// own view normal: the depth every cut curve of that view lies at.
+fn cut_depth(section: SectionRequest) -> f64 {
+    section
+        .origin
+        .iter()
+        .zip(section.normal.iter())
+        .map(|(origin, normal)| origin * normal)
+        .sum()
+}
+
 /// Per-gesture cache for dimension text snapping. It keeps the view layout
 /// (projection request keys and placements) and each dimension's measured
 /// geometry until the document or projections change in a way that can move
@@ -273,6 +284,7 @@ pub struct SnapCache {
 
 struct SnapLayout {
     key_by_view: HashMap<String, String>,
+    cut_depth_by_view: HashMap<String, f64>,
     placements: HashMap<String, Placement>,
     /// `None` caches a pending, errored or unsupported measurement so it is
     /// not re-resolved on every pointer move.
@@ -313,9 +325,14 @@ impl SnapCache {
             .get_or_insert_with(|| build_snap_layout(doc, store, resolutions));
         let SnapLayout {
             key_by_view,
+            cut_depth_by_view,
             placements,
             geometries,
         } = layout;
+        let views = SnapViews {
+            key_by_view,
+            cut_depth_by_view,
+        };
         let Some(own_placement) = placements.get(own_view) else {
             return free;
         };
@@ -333,7 +350,7 @@ impl SnapCache {
             &proposed,
             request.at,
             own_placement,
-            key_by_view,
+            &views,
             store,
             resolutions,
         );
@@ -369,7 +386,7 @@ impl SnapCache {
                 dimension,
                 text,
                 placement,
-                key_by_view,
+                &views,
                 store,
                 resolutions,
             ) {
@@ -386,6 +403,10 @@ fn build_snap_layout(
     resolutions: &ResolutionStore,
 ) -> SnapLayout {
     let requests = projection_requests_with_store(doc, store, resolutions);
+    let cut_depth_by_view: HashMap<String, f64> = requests
+        .iter()
+        .filter_map(|request| Some((request.view.clone(), cut_depth(request.section?))))
+        .collect();
     let key_by_view: HashMap<String, String> = requests
         .into_iter()
         .map(|request| (request.view, request.key))
@@ -402,6 +423,7 @@ fn build_snap_layout(
         .collect();
     SnapLayout {
         key_by_view,
+        cut_depth_by_view,
         placements,
         geometries: HashMap::new(),
     }
@@ -415,22 +437,14 @@ fn cached_or_measure(
     measured_def: &crate::doc::features::DimensionDef,
     text: [f64; 2],
     placement: &Placement,
-    key_by_view: &HashMap<String, String>,
+    views: &SnapViews<'_>,
     store: &ProjectionStore,
     resolutions: &ResolutionStore,
 ) -> Option<crate::annotate::SnapGeometry> {
     if let Some(entry) = geometries.get(id) {
         return entry.as_ref().map(|geometry| geometry.at_text(text));
     }
-    let context = snap_context(
-        doc,
-        id,
-        measured_def,
-        placement,
-        key_by_view,
-        store,
-        resolutions,
-    );
+    let context = snap_context(doc, id, measured_def, placement, views, store, resolutions);
     let measured = crate::annotate::dimension_geometry(&context);
     let answer = measured.clone().map(|geometry| geometry.at_text(text));
     geometries.insert(id.to_string(), measured);
@@ -443,11 +457,12 @@ fn snap_context<'a>(
     id: &'a str,
     def: &'a crate::doc::features::DimensionDef,
     placement: &'a Placement,
-    key_by_view: &HashMap<String, String>,
+    views: &SnapViews<'_>,
     store: &'a ProjectionStore,
     resolutions: &'a ResolutionStore,
 ) -> crate::annotate::DimensionContext<'a> {
-    let key = key_by_view
+    let key = views
+        .key_by_view
         .get(&placement.projection_view)
         .map(String::as_str)
         .unwrap_or("");
@@ -466,6 +481,10 @@ fn snap_context<'a>(
         source_doc_id: placement.source.doc_id.as_str(),
         resolutions,
         placement,
+        cut_depth: views
+            .cut_depth_by_view
+            .get(&placement.projection_view)
+            .copied(),
         standard: doc.standard,
         unit: doc
             .length_unit
@@ -473,6 +492,12 @@ fn snap_context<'a>(
         dimension_label: doc.label_for(id),
         view_label: doc.label_for(&placement.id),
     }
+}
+
+/// The per-view request facts a snap measurement reads.
+struct SnapViews<'a> {
+    key_by_view: &'a HashMap<String, String>,
+    cut_depth_by_view: &'a HashMap<String, f64>,
 }
 
 /// The opaque anchor queries a view's dimensions, centre marks and note leaders
@@ -1125,6 +1150,7 @@ struct CentreMarkInput<'a> {
 struct DimensionsInput<'a> {
     version: &'static str,
     id: &'a str,
+    cut_depth: Option<f64>,
     origin: [f64; 2],
     paper_height: f64,
     projection_rev: Option<u64>,
@@ -1244,6 +1270,10 @@ impl Deriver {
         let angle = doc.effective_projection();
         let requests = projection_requests_with_store(doc, store, resolutions);
         store.note_requests(&requests);
+        let cut_depth_by_view: HashMap<String, f64> = requests
+            .iter()
+            .filter_map(|request| Some((request.view.clone(), cut_depth(request.section?))))
+            .collect();
         let key_by_view: HashMap<String, String> = requests
             .into_iter()
             .map(|request| (request.view, request.key))
@@ -1456,9 +1486,11 @@ impl Deriver {
                     }
                 }
             }
+            let cut_depth = cut_depth_by_view.get(&placement.projection_view).copied();
             let dimensions_input = DimensionsInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
+                cut_depth,
                 origin: placement.origin_on_sheet,
                 paper_height,
                 projection_rev: slot.map(|slot| slot.content_rev),
@@ -1487,6 +1519,7 @@ impl Deriver {
                         placement,
                         slot.map(|slot| &slot.projection),
                         generation,
+                        cut_depth,
                         resolutions,
                         standard,
                         doc.length_unit

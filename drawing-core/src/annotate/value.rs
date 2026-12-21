@@ -1,14 +1,29 @@
 //! Measuring one dimension and writing its text.
 //!
-//! The measurement is in the view's model 2D frame; the printed value is that
-//! length carried through the source's `unit_to_mm` into the drawing's own
-//! unit, so a drawing's scale and the source's unit never leak into a number.
+//! A value is a model-space quantity of the referenced geometry, taken from
+//! each anchor's 3D twin (`Model3`); the projected 2D only says where the
+//! dimension is drawn. A principal view measures in its plane (the 3D anchors
+//! flattened onto it, the standard reading that ignores depth), an
+//! axonometric view measures true 3D, and a dimension's `space` overrides
+//! either. The printed value is that length carried through the source's
+//! `unit_to_mm` into the drawing's own unit, so a drawing's scale and the
+//! source's unit never leak into a number.
 
-use crate::doc::features::{AnchorRole, DimKind, DimensionDef, LengthUnit, Tolerance};
+use crate::doc::features::{
+    AnchorRole, DimKind, DimensionDef, LengthUnit, MeasureSpace, Tolerance,
+};
+use crate::frames::ViewFrame;
+use crate::projection::{SurfaceFacts, Vec3};
 use crate::style;
 
-use super::anchor::{self, face_on, AnchorGeometry, AnchorState, Line2};
+use super::anchor::{self, project, AnchorGeometry, AnchorState, Line2};
+use super::model::{cross, dot, length3, normalised, projected_direction, scale3, sub3, Model3};
 use super::{DimensionContext, DimensionStatus};
+
+/// The sentence a `linear` dimension refuses with when its direction points
+/// at the viewer, so its dimension line would have no length on the sheet.
+const ALONG_VIEW_DIRECTION: &str =
+    "measures along the viewing direction; it cannot be drawn in this view";
 
 /// One dimension's measured value, its label and the geometry the draw step
 /// turns into lines.
@@ -68,17 +83,21 @@ impl Label {
     }
 }
 
-/// The geometry a value is drawn from, in the view's model 2D frame.
+/// The geometry a value is drawn from, in the view's model 2D frame. It never
+/// carries the value itself: that comes from the 3D anchors.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Measurement {
-    /// Two points, optionally on one axis (linear), else an aligned distance.
+    /// Two points joined by a dimension line. `direction` is that line's
+    /// view-2D direction (absent: along `a` to `b`); `extensions` are the
+    /// extension-line directions an axonometric view offers, the projected
+    /// model axes perpendicular in 3D to what is measured (empty: extension
+    /// lines run perpendicular to the dimension line).
     TwoPoints {
         a: [f64; 2],
         b: [f64; 2],
-        axis: Option<usize>,
+        direction: Option<[f64; 2]>,
+        extensions: Vec<[f64; 2]>,
     },
-    /// A single line edge's projected extent along one axis.
-    LineExtent { span: [[f64; 2]; 2], axis: usize },
     /// A point's perpendicular distance to a line.
     PointLine { point: [f64; 2], line: Line2 },
     /// Two parallel lines' separation.
@@ -91,13 +110,67 @@ pub enum Measurement {
         diameter: bool,
         span: Option<(f64, f64)>,
     },
-    /// Two lines meeting at a vertex, with the measured sweep in radians.
+    /// A circle seen obliquely, which projects to the ellipse
+    /// `centre + cos t * u + sin t * v`; its leader ends on that ellipse.
+    /// An arc carries its projected angular span `(start, end)` so a radius
+    /// leader clamps to the drawn sweep as a face-on arc does.
+    Ellipse {
+        centre: [f64; 2],
+        u: [f64; 2],
+        v: [f64; 2],
+        diameter: bool,
+        span: Option<(f64, f64)>,
+    },
+    /// Two lines meeting at a vertex, with the drawn sweep in radians.
     Angle {
         vertex: [f64; 2],
         r1: [f64; 2],
         r2: [f64; 2],
         sweep: f64,
     },
+}
+
+/// One anchor as a value reads it: its view geometry for drawing, its raw 3D
+/// twin, and that twin in the space the dimension measures in.
+struct Side<'a> {
+    view: &'a AnchorGeometry,
+    raw: Model3,
+    model: Model3,
+}
+
+impl<'a> Side<'a> {
+    fn new(
+        view: &'a AnchorGeometry,
+        frame: ViewFrame,
+        space: MeasureSpace,
+        cut_depth: Option<f64>,
+    ) -> Self {
+        let mut raw = view.model;
+        if let Some(depth) = cut_depth {
+            raw.place_at_depth(frame.n, depth);
+        }
+        let model = match space {
+            MeasureSpace::ViewPlane => raw.flatten(frame.n),
+            MeasureSpace::Model => raw,
+        };
+        Side { view, raw, model }
+    }
+}
+
+/// The space a dimension measures in: its own override, else the view's
+/// default (a principal view in its plane, an axonometric view in 3D).
+pub fn effective_space(def: &DimensionDef, frame: ViewFrame) -> MeasureSpace {
+    def.space.unwrap_or_else(|| view_space(frame))
+}
+
+/// A view's default measuring space: in its plane for a principal view, true
+/// 3D for an axonometric one.
+pub fn view_space(frame: ViewFrame) -> MeasureSpace {
+    if frame.is_principal() {
+        MeasureSpace::ViewPlane
+    } else {
+        MeasureSpace::Model
+    }
 }
 
 pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
@@ -146,6 +219,22 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         );
     };
     let geometry_b = b.as_ref().and_then(|b| b.geometry.as_ref());
+    let frame = context.placement.frame;
+    let space = effective_space(def, frame);
+    let side_a = Side::new(geometry_a, frame, space, context.cut_depth);
+    let side_b = geometry_b.map(|view| Side::new(view, frame, space, context.cut_depth));
+    if space == MeasureSpace::Model
+        && (!side_a.model.has_depth() || side_b.as_ref().is_some_and(|b| !b.model.has_depth()))
+    {
+        return DimensionValue::failed(
+            DimensionStatus::Error,
+            format!(
+                "{} in {} measures in 3D, but its reference has no model depth in this view; \
+                 measure it in 2D",
+                context.dimension_label, context.view_label
+            ),
+        );
+    }
     let unit_to_mm = context
         .projection
         .map(|projection| projection.unit_to_mm)
@@ -157,11 +246,12 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
     };
     let to_value = |model: f64| model * unit_to_mm / per_unit;
     let outcome = match def.kind {
-        DimKind::LinearH => linear(geometry_a, geometry_b, 0),
-        DimKind::LinearV => linear(geometry_a, geometry_b, 1),
-        DimKind::Aligned => aligned(geometry_a, geometry_b),
-        DimKind::Radius | DimKind::Diameter => radial(def, context, geometry_a, geometry_b),
-        DimKind::Angle => angle(context, geometry_a, geometry_b),
+        DimKind::Linear => linear(context, space, &side_a, side_b.as_ref()),
+        DimKind::Aligned => aligned(frame, &side_a, side_b.as_ref()),
+        DimKind::Radius | DimKind::Diameter => {
+            radial(def, context, space, &side_a, side_b.as_ref())
+        }
+        DimKind::Angle => angle(context, &side_a, side_b.as_ref()),
     };
     let (measurement, model_value) = match outcome {
         Ok(pair) => pair,
@@ -229,95 +319,132 @@ fn state_failure(
     None
 }
 
+/// The component of the 3D separation along the dimension's model direction.
+/// In the view plane the direction is flattened first, so a principal view
+/// reads exactly its sheet-axis distance.
 fn linear(
-    a: &AnchorGeometry,
-    b: Option<&AnchorGeometry>,
-    axis: usize,
+    context: &DimensionContext<'_>,
+    space: MeasureSpace,
+    a: &Side<'_>,
+    b: Option<&Side<'_>>,
 ) -> Result<(Measurement, f64), String> {
-    match (a.span, b) {
-        (Some(span), None) => {
-            let value = (span[1][axis] - span[0][axis]).abs();
-            Ok((Measurement::LineExtent { span, axis }, value))
-        }
-        (_, Some(b)) => {
-            let value = (b.point[axis] - a.point[axis]).abs();
-            Ok((
-                Measurement::TwoPoints {
-                    a: a.point,
-                    b: b.point,
-                    axis: Some(axis),
-                },
-                value,
-            ))
-        }
-        _ => Err("needs two anchors or one line".to_string()),
+    let frame = context.placement.frame;
+    let Some(along) = context.def.along.and_then(normalised) else {
+        return Err("a linear dimension needs its model direction".to_string());
+    };
+    let along = match space {
+        MeasureSpace::ViewPlane => normalised(sub3(along, scale3(frame.n, dot(along, frame.n)))),
+        MeasureSpace::Model => Some(along),
     }
+    .ok_or_else(|| ALONG_VIEW_DIRECTION.to_string())?;
+    let direction = anchor::normalised2(projected_direction(frame, along))
+        .ok_or_else(|| ALONG_VIEW_DIRECTION.to_string())?;
+    let (pa, pb, a3, b3) = match (a.view.span.zip(a.model.span), b) {
+        (Some((span, span3)), None) => (span[0], span[1], span3[0], span3[1]),
+        (_, Some(b)) => (a.view.point, b.view.point, a.model.point, b.model.point),
+        _ => return Err("needs two anchors or one line".to_string()),
+    };
+    let value = dot(sub3(b3, a3), along).abs();
+    Ok((
+        Measurement::TwoPoints {
+            a: pa,
+            b: pb,
+            direction: Some(direction),
+            extensions: axonometric_extensions(frame, along),
+        },
+        value,
+    ))
 }
 
-fn aligned(a: &AnchorGeometry, b: Option<&AnchorGeometry>) -> Result<(Measurement, f64), String> {
+fn aligned(
+    frame: ViewFrame,
+    a: &Side<'_>,
+    b: Option<&Side<'_>>,
+) -> Result<(Measurement, f64), String> {
     let Some(b) = b else {
         // One anchor: its own line's length.
-        if let Some(span) = a.span {
-            let dx = span[1][0] - span[0][0];
-            let dy = span[1][1] - span[0][1];
+        if let (Some(span), Some(span3), Some(raw)) = (a.view.span, a.model.span, a.raw.span) {
             return Ok((
                 Measurement::TwoPoints {
                     a: span[0],
                     b: span[1],
-                    axis: None,
+                    direction: None,
+                    extensions: axonometric_extensions(frame, sub3(raw[1], raw[0])),
                 },
-                (dx * dx + dy * dy).sqrt(),
+                length3(sub3(span3[1], span3[0])),
             ));
         }
         return Err("needs two anchors or one line".to_string());
     };
-    match (a.line, b.line) {
-        (Some(first), Some(second)) => {
-            let cross = cross2(first.dir, second.dir);
-            if cross.abs() <= 1e-9 {
-                let value = perpendicular(second.point, first);
+    let first = a.view.line.zip(a.model.line);
+    let second = b.view.line.zip(b.model.line);
+    match (first, second) {
+        (Some((first, first3)), Some((second, second3))) => {
+            let across = length3(cross(first3.dir, second3.dir));
+            if across <= 1e-9 {
+                let value = length3(cross(sub3(second3.point, first3.point), first3.dir));
                 return Ok((Measurement::ParallelLines { first, second }, value));
             }
-            let angle = cross.abs().atan2(dot2(first.dir, second.dir)).to_degrees();
+            let angle = across.atan2(dot(first3.dir, second3.dir)).to_degrees();
             Err(format!(
                 "needs two parallel lines; these meet at {angle:.1} degrees"
             ))
         }
-        (Some(line), None) => Ok((
+        (Some((line, line3)), None) => Ok((
             Measurement::PointLine {
-                point: b.point,
+                point: b.view.point,
                 line,
             },
-            perpendicular(b.point, line),
+            length3(cross(sub3(b.model.point, line3.point), line3.dir)),
         )),
-        (None, Some(line)) => Ok((
+        (None, Some((line, line3))) => Ok((
             Measurement::PointLine {
-                point: a.point,
+                point: a.view.point,
                 line,
             },
-            perpendicular(a.point, line),
+            length3(cross(sub3(a.model.point, line3.point), line3.dir)),
         )),
-        (None, None) => {
-            let dx = b.point[0] - a.point[0];
-            let dy = b.point[1] - a.point[1];
-            Ok((
-                Measurement::TwoPoints {
-                    a: a.point,
-                    b: b.point,
-                    axis: None,
-                },
-                (dx * dx + dy * dy).sqrt(),
-            ))
-        }
+        (None, None) => Ok((
+            Measurement::TwoPoints {
+                a: a.view.point,
+                b: b.view.point,
+                direction: None,
+                extensions: axonometric_extensions(frame, sub3(b.raw.point, a.raw.point)),
+            },
+            length3(sub3(b.model.point, a.model.point)),
+        )),
     }
+}
+
+/// The extension-line directions of an axonometric linear or aligned
+/// dimension: each projected model axis perpendicular in 3D to the measured
+/// direction (ISO 129-1 isometric practice), skipping one that would run
+/// along the dimension line itself. A principal view offers none, so its
+/// extension lines stay perpendicular on the sheet, where the two agree.
+fn axonometric_extensions(frame: ViewFrame, measured: Vec3) -> Vec<[f64; 2]> {
+    if frame.is_principal() {
+        return Vec::new();
+    }
+    let Some(measured) = normalised(measured) else {
+        return Vec::new();
+    };
+    let line = anchor::normalised2(projected_direction(frame, measured));
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        .into_iter()
+        .filter(|axis| dot(*axis, measured).abs() <= 1e-6)
+        .filter_map(|axis| anchor::normalised2(projected_direction(frame, axis)))
+        .filter(|extension| line.is_none_or(|line| cross2(line, *extension).abs() > 0.1))
+        .collect()
 }
 
 fn radial(
     def: &DimensionDef,
     context: &DimensionContext<'_>,
-    a: &AnchorGeometry,
-    b: Option<&AnchorGeometry>,
+    space: MeasureSpace,
+    a: &Side<'_>,
+    b: Option<&Side<'_>>,
 ) -> Result<(Measurement, f64), String> {
+    let frame = context.placement.frame;
     if def.kind == DimKind::Diameter {
         if let (Some(b), AnchorRole::Outline { extreme }) = (b, &def.a.role) {
             if matches!(
@@ -330,19 +457,39 @@ fn radial(
                     .b
                     .as_ref()
                     .is_some_and(|anchor| anchor.r#ref == def.a.r#ref);
-                if !same_face || !is_revolution_face(context.projection, &def.a.r#ref) {
+                let facts = revolution_facts(context.projection, &def.a.r#ref);
+                if !same_face || facts.is_none() {
                     return Err(
                         "diameter across outlines needs two extremes of one cylindrical face"
                             .to_string(),
                     );
                 }
-                let axis = extreme.axis();
-                let value = (b.point[axis] - a.point[axis]).abs();
+                let sheet_axis = if extreme.axis() == 0 {
+                    frame.x
+                } else {
+                    frame.y
+                };
+                let separation = sub3(b.model.point, a.model.point);
+                // In 3D the two rulings of a cylinder stand one diameter apart
+                // across its axis at any lean; in the view plane, and for a
+                // cone, the extremes' sheet-axis distance is the reading.
+                let value = match facts {
+                    Some(SurfaceFacts::Cylinder { axis, .. }) if space == MeasureSpace::Model => {
+                        normalised(*axis).map_or_else(
+                            || dot(separation, sheet_axis).abs(),
+                            |axis| length3(sub3(separation, scale3(axis, dot(separation, axis)))),
+                        )
+                    }
+                    _ => dot(separation, sheet_axis).abs(),
+                };
+                let mut direction = [0.0, 0.0];
+                direction[extreme.axis()] = 1.0;
                 return Ok((
                     Measurement::TwoPoints {
-                        a: a.point,
-                        b: b.point,
-                        axis: Some(axis),
+                        a: a.view.point,
+                        b: b.view.point,
+                        direction: Some(direction),
+                        extensions: Vec::new(),
                     },
                     value,
                 ));
@@ -354,50 +501,80 @@ fn radial(
     } else {
         "Diameter"
     };
-    let Some(circle) = a.circle else {
-        if a.axis.is_some() {
-            return Err(format!("{noun} needs the circle seen face on in this view"));
+    let diameter = def.kind == DimKind::Diameter;
+    let Some(circle3) = a.model.circle else {
+        if a.view.axis.is_some() {
+            return Err(match space {
+                MeasureSpace::ViewPlane => {
+                    format!("{noun} needs the circle seen face on in this view")
+                }
+                MeasureSpace::Model => format!("{noun} needs a circle not seen edge on"),
+            });
         }
         return Err(match def.kind {
             DimKind::Radius => "Radius needs the circle seen face on in this view".to_string(),
             _ => "Diameter needs a circle or two outline extremes".to_string(),
         });
     };
-    let normal = context
-        .projection
-        .map(|projection| projection.frame.dir)
-        .unwrap_or([0.0, 0.0, 1.0]);
-    if let Some(axis) = a.axis {
-        if !face_on(axis, normal) {
-            return Err(format!("{noun} needs the circle seen face on in this view"));
-        }
-    }
-    let diameter = def.kind == DimKind::Diameter;
     let value = if diameter {
-        circle.radius * 2.0
+        circle3.radius * 2.0
     } else {
-        circle.radius
+        circle3.radius
     };
-    Ok((
-        Measurement::Circle {
+    let measurement = match a.view.circle {
+        Some(circle) => Measurement::Circle {
             centre: circle.centre,
             radius: circle.radius,
             diameter,
-            span: a.arc_span,
+            span: a.view.arc_span,
         },
-        value,
-    ))
+        None => {
+            // Seen obliquely: any orthonormal pair across the axis spans the
+            // circle, and its projection the ellipse the view draws.
+            let raw = a.raw.circle.unwrap_or(circle3);
+            let helper = if raw.axis[0].abs() < 0.9 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            let (Some(e1), Some(axis)) =
+                (normalised(cross(raw.axis, helper)), normalised(raw.axis))
+            else {
+                return Err(format!("{noun} needs a circle not seen edge on"));
+            };
+            let e2 = cross(axis, e1);
+            let u = projected_direction(frame, scale3(e1, raw.radius));
+            let v = projected_direction(frame, scale3(e2, raw.radius));
+            if cross2(u, v).abs() <= 1e-12 {
+                return Err(format!("{noun} needs a circle not seen edge on"));
+            }
+            Measurement::Ellipse {
+                centre: project(frame, raw.centre),
+                u,
+                v,
+                diameter,
+                span: a.view.arc_span,
+            }
+        }
+    };
+    Ok((measurement, value))
 }
 
+/// The angle between two edges. The sector holding the text is chosen on the
+/// sheet, which fixes which ray of each line is meant; the value is the angle
+/// between those rays' model directions, so a right-angled corner reads 90 in
+/// an isometric view where it draws as 120 or 60.
 fn angle(
     context: &DimensionContext<'_>,
-    a: &AnchorGeometry,
-    b: Option<&AnchorGeometry>,
+    a: &Side<'_>,
+    b: Option<&Side<'_>>,
 ) -> Result<(Measurement, f64), String> {
     let Some(b) = b else {
         return Err("needs two line anchors".to_string());
     };
-    let (Some(first), Some(second)) = (a.line, b.line) else {
+    let (Some((first, first3)), Some((second, second3))) =
+        (a.view.line.zip(a.model.line), b.view.line.zip(b.model.line))
+    else {
         return Err("needs two line anchors".to_string());
     };
     if cross2(first.dir, second.dir).abs() <= 1e-9 {
@@ -413,6 +590,13 @@ fn angle(
     let toward_text = [text[0] - vertex[0], text[1] - vertex[1]];
     let (r1, r2, sweep) = angle_sector(first.dir, second.dir, toward_text)
         .ok_or_else(|| "needs two lines that are not parallel".to_string())?;
+    let sign = |ray: [f64; 2], line: [f64; 2]| if dot2(ray, line) < 0.0 { -1.0 } else { 1.0 };
+    let d1 = scale3(first3.dir, sign(r1, first.dir));
+    let d2 = scale3(second3.dir, sign(r2, second.dir));
+    let across = length3(cross(d1, d2));
+    if across <= 1e-9 {
+        return Err("needs two lines that are not parallel".to_string());
+    }
     Ok((
         Measurement::Angle {
             vertex,
@@ -420,7 +604,7 @@ fn angle(
             r2,
             sweep,
         },
-        sweep,
+        across.atan2(dot(d1, d2)),
     ))
 }
 
@@ -516,11 +700,6 @@ fn format_signed(value: f64, decimals: u8) -> String {
     }
 }
 
-fn perpendicular(point: [f64; 2], line: Line2) -> f64 {
-    let offset = [point[0] - line.point[0], point[1] - line.point[1]];
-    cross2(offset, line.dir).abs()
-}
-
 fn intersection(first: Line2, second: Line2) -> Option<[f64; 2]> {
     let denominator = cross2(first.dir, second.dir);
     if denominator.abs() <= 1e-12 {
@@ -537,20 +716,22 @@ fn intersection(first: Line2, second: Line2) -> Option<[f64; 2]> {
     ])
 }
 
-/// Whether the ref names a cylindrical or conical face of the projection.
-fn is_revolution_face(projection: Option<&crate::projection::Projection>, reference: &str) -> bool {
-    let Some(projection) = projection else {
-        return false;
-    };
+/// The facts of the cylindrical or conical face the ref names, if it names
+/// one in the projection.
+fn revolution_facts<'a>(
+    projection: Option<&'a crate::projection::Projection>,
+    reference: &str,
+) -> Option<&'a SurfaceFacts> {
+    let projection = projection?;
     projection
         .faces
         .iter()
         .find(|face| projection.face_query(face) == Some(reference))
-        .is_some_and(|face| {
+        .map(|face| &face.facts)
+        .filter(|facts| {
             matches!(
-                face.facts,
-                crate::projection::SurfaceFacts::Cylinder { .. }
-                    | crate::projection::SurfaceFacts::Cone { .. }
+                facts,
+                SurfaceFacts::Cylinder { .. } | SurfaceFacts::Cone { .. }
             )
         })
 }

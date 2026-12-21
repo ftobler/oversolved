@@ -208,6 +208,19 @@ impl DrawingEngine {
         self.inner.snap_dimension_text(id, sheet_x, sheet_y, tol_mm)
     }
 
+    #[wasm_bindgen(js_name = dimension_kind_at)]
+    pub fn dimension_kind_at(
+        &mut self,
+        view: &str,
+        a_json: &str,
+        b_json: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+    ) -> String {
+        self.inner
+            .dimension_kind_at(view, a_json, b_json, sheet_x, sheet_y)
+    }
+
     #[wasm_bindgen(js_name = view_origin)]
     pub fn view_origin(&mut self, view: &str) -> String {
         self.inner.view_origin(view)

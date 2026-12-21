@@ -321,6 +321,8 @@ fn dimension(
         dimension: DimensionDef {
             view: Ref::new(view),
             kind,
+            along: (kind == DimKind::Linear).then_some(LINEAR_X),
+            space: None,
             a,
             b,
             text_at,
@@ -329,6 +331,24 @@ fn dimension(
             tolerance: None,
         },
     }
+}
+
+/// A linear dimension along model X: the front view's sheet horizontal.
+const LINEAR_X: [f64; 3] = [1.0, 0.0, 0.0];
+
+/// A linear dimension along model Y in a front view, the sheet vertical.
+fn vertical_dimension(
+    id: &str,
+    view: &str,
+    a: Anchor,
+    b: Option<Anchor>,
+    text_at: [f64; 2],
+) -> DrawingFeature {
+    let mut feature = dimension(id, view, DimKind::Linear, a, b, text_at);
+    if let DrawingFeature::Dimension { dimension, .. } = &mut feature {
+        dimension.along = Some([0.0, 1.0, 0.0]);
+    }
+    feature
 }
 
 fn normalise(text: &str) -> String {
@@ -1104,15 +1124,14 @@ fn dimensioned_drawing(standard: Standard) -> (DrawingDoc, Deriver) {
     doc.features.push(dimension(
         "d1",
         "v1",
-        DimKind::LinearH,
+        DimKind::Linear,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [20.0, -20.0],
     ));
-    doc.features.push(dimension(
+    doc.features.push(vertical_dimension(
         "d2",
         "v1",
-        DimKind::LinearV,
         anchor(&bottom, AnchorRole::Whole),
         Some(anchor(&top, AnchorRole::Whole)),
         [-20.0, 15.0],
@@ -1380,7 +1399,7 @@ fn a_dimensioned_view_reports_its_values_and_marks() {
     doc.features.push(dimension(
         "d1",
         "v1",
-        DimKind::LinearH,
+        DimKind::Linear,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [20.0, -20.0],
@@ -1425,7 +1444,7 @@ fn a_dimension_without_an_answer_is_grey_and_names_its_view() {
     doc.features.push(dimension(
         "d1",
         "v1",
-        DimKind::LinearH,
+        DimKind::Linear,
         anchor("q-lost", AnchorRole::Mid),
         Some(anchor("q-gone", AnchorRole::Mid)),
         [20.0, -20.0],
@@ -1529,7 +1548,7 @@ fn a_scale_change_moves_the_dimensions_group_but_not_its_value() {
     doc.features.push(dimension(
         "d1",
         "v1",
-        DimKind::LinearH,
+        DimKind::Linear,
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [20.0, -20.0],
@@ -1583,7 +1602,7 @@ fn renaming_a_dimension_moves_its_group_and_its_message() {
     doc.features.push(dimension(
         "d1",
         "v1",
-        DimKind::LinearH,
+        DimKind::Linear,
         anchor("q-lost", AnchorRole::Mid),
         Some(anchor("q-gone", AnchorRole::Mid)),
         [20.0, -20.0],

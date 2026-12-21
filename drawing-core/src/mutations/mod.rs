@@ -22,7 +22,8 @@ use doc_core::refusal::Refusal;
 use crate::doc::features::NoteAttach;
 use crate::doc::DrawingDoc;
 
-pub use dimensions::{AnchorSlot, DimensionField, DimensionFieldValue};
+pub(crate) use dimensions::unit_along;
+pub use dimensions::{AlongInput, AlongName, AnchorSlot, DimensionField, DimensionFieldValue};
 pub use family::{
     Clear, DetailField, DetailFieldValue, DrawingField, NoteField, NoteFieldValue, SectionField,
     SectionFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField, ViewFieldValue,
@@ -172,6 +173,11 @@ pub enum DrawingMutation {
         id: Option<String>,
         view: String,
         kind: DimKind,
+        /// A linear dimension's model direction; required for `linear`,
+        /// refused for every other kind.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        along: Option<AlongInput>,
         a: Anchor,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -188,7 +194,8 @@ pub enum DrawingMutation {
     },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
-    /// Set one dimension field: its text, precision, tolerance or kind.
+    /// Set one dimension field: its text, precision, tolerance, kind, space or
+    /// linear direction.
     SetDimensionField {
         target: String,
         field: DimensionField,
@@ -279,6 +286,8 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 DimensionField::Precision => "set dimension precision".to_string(),
                 DimensionField::Tolerance => "set dimension tolerance".to_string(),
                 DimensionField::Kind => "set dimension kind".to_string(),
+                DimensionField::Space => "set dimension space".to_string(),
+                DimensionField::Along => "set dimension direction".to_string(),
             },
             Self::ReattachAnchor { .. } => "re-pick anchor".to_string(),
             Self::RenameFeature { .. } => "rename feature".to_string(),
@@ -456,6 +465,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 id,
                 view,
                 kind,
+                along,
                 a,
                 b,
                 text_at,
@@ -465,6 +475,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 id.as_deref(),
                 view,
                 *kind,
+                *along,
                 a.clone(),
                 b.clone(),
                 *text_at,

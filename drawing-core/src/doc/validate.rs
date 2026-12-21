@@ -322,6 +322,25 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                     )),
                     _ => {}
                 }
+                match (dimension.kind, dimension.along) {
+                    (DimKind::Linear, None) => diagnostics.push(Diagnostic::new(
+                        "missing-along",
+                        format!("{label} is linear and needs its model direction"),
+                    )),
+                    (DimKind::Linear, Some(along))
+                        if crate::mutations::unit_along(along).is_none() =>
+                    {
+                        diagnostics.push(Diagnostic::new(
+                            "bad-along",
+                            format!("{label} has a direction that is not a finite nonzero vector"),
+                        ))
+                    }
+                    (DimKind::Linear, _) | (_, None) => {}
+                    (_, Some(_)) => diagnostics.push(Diagnostic::new(
+                        "extra-along",
+                        format!("{label} is not linear and takes no direction"),
+                    )),
+                }
                 if !point_is_finite(dimension.text_at) {
                     diagnostics.push(Diagnostic::new(
                         "not-finite",

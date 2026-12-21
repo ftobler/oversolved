@@ -1,11 +1,13 @@
 //! Dimension values and centre marks over projected identity.
 //!
-//! Every value comes from the projection's own edge, vertex and face tables,
-//! projected through the view frame with pure math. The drawn HLR pieces are
-//! never the authority: a length stays one length even when the view splits it
-//! into a visible and a hidden piece. A stored anchor is an opaque minted query
-//! (architecture R5); it is resolved through the source's resolution table and
-//! then looked up by string equality, never by proximity.
+//! Every value comes from the projection's own edge, vertex and face tables in
+//! model space (3D), never from the projected picture: the view only decides
+//! where a dimension is drawn and, for a principal view, that depth is
+//! ignored. The drawn HLR pieces are never the authority: a length stays one
+//! length even when the view splits it into a visible and a hidden piece. A
+//! stored anchor is an opaque minted query (architecture R5); it is resolved
+//! through the source's resolution table and then looked up by string
+//! equality, never by proximity.
 //!
 //! Nothing here mutates the document. The render derive calls [`dimension`] for
 //! each authored dimension and builds each authored centre mark through
@@ -14,6 +16,8 @@
 
 pub(crate) mod anchor;
 mod draw;
+mod infer;
+pub(crate) mod model;
 mod snap;
 pub(crate) mod thread;
 mod tool;
@@ -28,6 +32,7 @@ use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
 pub(crate) use draw::{body_shown, centre_cross, centre_line};
+pub use infer::{infer_kind, InferredKind};
 pub use snap::{
     snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,
 };
@@ -35,7 +40,7 @@ pub use tool::{
     anchor_at, anchor_at_with_geometry, centre_mark_anchor_at, select_anchors, AnchorAt,
     AnchorPredicate, AnchorSource, AxisOrientation,
 };
-pub use value::{DimensionValue, Label, Measurement};
+pub use value::{effective_space, view_space, DimensionValue, Label, Measurement};
 
 pub(crate) use snap::dimension_geometry;
 
@@ -68,6 +73,10 @@ pub struct DimensionContext<'a> {
     pub source_doc_id: &'a str,
     pub resolutions: &'a ResolutionStore,
     pub placement: &'a Placement,
+    /// A section view's cut plane offset along its view normal, in model
+    /// units: the depth of every cut curve, which the projection alone does
+    /// not carry. Absent for any other view.
+    pub cut_depth: Option<f64>,
     pub standard: Standard,
     pub unit: LengthUnit,
     pub dimension_label: String,

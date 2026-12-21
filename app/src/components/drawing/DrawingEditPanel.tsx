@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
+  DimensionDef,
   DrawingDoc,
   DrawingFeature,
   HlrAlgo,
@@ -73,6 +74,21 @@ const TANGENT_EDGES_OPTIONS: SelectMenuOption[] = [
   { value: 'thin', label: 'Thin' },
   { value: 'visible', label: 'Visible' },
 ]
+// Where a dimension's value is taken: the model in 3D, or the view's picture.
+const SPACE_OPTIONS: SelectMenuOption[] = [
+  { value: '3d', label: '3D' },
+  { value: '2d', label: '2D' },
+]
+// The model-axis direction names an engine-drawn linear dimension reads as.
+const MODEL_AXIS_NAMES: readonly string[] = ['X', 'Y', 'Z']
+
+/** "linear X" for a linear dimension along a model axis, "linear" for any
+ *  other direction, and the kind's own words otherwise. */
+function dimensionKindLabel(dimension: DimensionDef): string {
+  if (dimension.kind !== 'linear' || dimension.along === undefined) return dimension.kind
+  const axis = dimension.along.findIndex(component => Math.abs(Math.abs(component) - 1) <= 1e-9)
+  return axis >= 0 ? `linear ${MODEL_AXIS_NAMES[axis]}` : 'linear'
+}
 const ALGO_OPTIONS: SelectMenuOption[] = [
   { value: 'exact', label: 'Exact' },
   { value: 'poly', label: 'Polygonal' },
@@ -619,9 +635,25 @@ export function DrawingEditPanel({
             })}
           />
         ) : (
-          <ReadOnlyRow label="Kind" value={dimension.kind.replace('_', ' ')} />
+          <ReadOnlyRow label="Kind" value={dimensionKindLabel(dimension)} />
         )}
         <ReadOnlyRow label="Value" value={status} />
+        {row !== undefined && (
+          <SegmentedRow
+            featureId={feature.id}
+            label="Source space"
+            value={row.space}
+            options={SPACE_OPTIONS}
+            // The view's own default is stored as no override, so a later
+            // change of view keeps following the view.
+            onChange={value => execute({
+              type: 'set_dimension_field',
+              target,
+              field: 'space',
+              value: value === row.space_default ? null : value,
+            })}
+          />
+        )}
         <TextField
           label="Text"
           value={dimension.text ?? ''}

@@ -166,7 +166,7 @@ describeReal('assembly instance identity (real OCC + doc-wasm)', () => {
     expect(b.instance).toBe('b')
     host.seedAnchors('v1', [{ query: a.ref, instance: 'a' }, { query: b.ref, instance: 'b' }])
     execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
       a, b, text_at: [20, -20],
     })
     const rows = () => session.handle.dimensions()

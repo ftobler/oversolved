@@ -142,7 +142,7 @@ describeReal('section anchors (real OCC + doc-wasm)', () => {
       from: 'right', offset: 90,
     })
     execute({
-      type: 'add_dimension', id: 'd1', view: '@v2', kind: 'linear_v',
+      type: 'add_dimension', id: 'd1', view: '@v2', kind: 'linear', along: 'view_y',
       a: { ref: faces.outer, role: { section_edge: {} } },
       b: { ref: faces.inner, role: { section_edge: {} } },
       text_at: [20, 20],

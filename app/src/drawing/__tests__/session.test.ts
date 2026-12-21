@@ -63,7 +63,7 @@ describeWasm('drawing session preview tracking', () => {
       type: 'add_note', id: 'n1', attach: { sheet: '@s1' }, at: [10, 10], text: 'NOTE',
     }).ok).toBe(true)
     expect(session.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
       a: { ref: 'edge-a', role: 'mid' }, b: { ref: 'edge-b', role: 'mid' }, text_at: [20, -20],
     }).ok).toBe(true)
     const requests = session.handle.projectionRequests()

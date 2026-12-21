@@ -3,6 +3,7 @@
 mod annotate;
 mod document;
 mod duplicate;
+mod model_space;
 mod mutations;
 mod note;
 mod section;

@@ -18,9 +18,9 @@ use crate::doc::features::{
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 use crate::mutations::{
-    AnchorSlot, Clear, DimensionField, DimensionFieldValue, DrawingField, DrawingMutation,
-    NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField,
-    ViewFieldValue,
+    AlongInput, AlongName, AnchorSlot, Clear, DimensionField, DimensionFieldValue, DrawingField,
+    DrawingMutation, NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField,
+    ViewField, ViewFieldValue,
 };
 
 impl FuzzDocument for DrawingDoc {
@@ -415,19 +415,29 @@ fn random_anchor(rng: &mut Prng) -> Anchor {
 }
 
 fn random_add_dimension(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let kind = match rng.next_u32() % 6 {
-        0 => DimKind::LinearH,
-        1 => DimKind::LinearV,
-        2 => DimKind::Aligned,
-        3 => DimKind::Radius,
-        4 => DimKind::Diameter,
+    let kind = match rng.next_u32() % 5 {
+        0 => DimKind::Linear,
+        1 => DimKind::Aligned,
+        2 => DimKind::Radius,
+        3 => DimKind::Diameter,
         _ => DimKind::Angle,
+    };
+    // Mostly the direction its kind needs, sometimes a refused one: missing on
+    // a linear, present on another kind, or a zero vector.
+    let along = match rng.next_u32() % 8 {
+        0 => None,
+        1 => Some(AlongInput::Vector([0.0, 0.0, 0.0])),
+        2 => Some(AlongInput::Name(AlongName::ViewY)),
+        3 => Some(AlongInput::Vector([1.0, 1.0, 0.0])),
+        _ if kind == DimKind::Linear => Some(AlongInput::Name(AlongName::ViewX)),
+        _ => None,
     };
     let has_b = rng.next_u32() % 4 != 0;
     DrawingMutation::AddDimension {
         id: explicit_or_minted(rng),
         view: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_view())),
         kind,
+        along,
         a: random_anchor(rng),
         b: has_b.then(|| random_anchor(rng)),
         text_at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
@@ -445,12 +455,14 @@ fn random_move_dimension_text(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutati
 }
 
 fn random_set_dimension_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let field = match rng.next_u32() % 3 {
+    let field = match rng.next_u32() % 5 {
         0 => DimensionField::Text,
         1 => DimensionField::Precision,
+        2 => DimensionField::Space,
+        3 => DimensionField::Along,
         _ => DimensionField::Tolerance,
     };
-    let value = match rng.next_u32() % 6 {
+    let value = match rng.next_u32() % 10 {
         0 => DimensionFieldValue::Text(random_label(rng)),
         1 => DimensionFieldValue::Text(String::new()),
         2 => DimensionFieldValue::Precision(2),
@@ -459,6 +471,10 @@ fn random_set_dimension_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutati
             upper: 0.1,
             lower: f64::NAN,
         }),
+        5 => DimensionFieldValue::Text("3d".to_string()),
+        6 => DimensionFieldValue::Text("2d".to_string()),
+        7 => DimensionFieldValue::Text("z".to_string()),
+        8 => DimensionFieldValue::Vector([0.0, 1.0, 1.0]),
         _ => DimensionFieldValue::Clear(Clear),
     };
     DrawingMutation::SetDimensionField {

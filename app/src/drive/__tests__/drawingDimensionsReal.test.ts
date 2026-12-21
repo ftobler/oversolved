@@ -95,7 +95,7 @@ describeReal('drawing dimensions through the MCP operations (real OCC)', () => {
         },
         {
           mutation: {
-            type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear_h',
+            type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear', along: 'view_x',
             a: firstAnchor(left.anchors), b: firstAnchor(right.anchors), text_at: [20, -20],
           },
         },

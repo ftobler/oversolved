@@ -473,6 +473,11 @@ pub struct DimensionReport {
     pub id: String,
     pub view: String,
     pub kind: &'static str,
+    /// The space the value is measured in, `3d` or `2d`: the dimension's own
+    /// override, else the view's default.
+    pub space: &'static str,
+    /// The view's default space, what clearing the override returns to.
+    pub space_default: &'static str,
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -509,6 +514,7 @@ pub(super) fn view_dimensions(
     placement: &Placement,
     projection: Option<&Projection>,
     generation: Option<&str>,
+    cut_depth: Option<f64>,
     resolutions: &ResolutionStore,
     standard: Standard,
     unit: LengthUnit,
@@ -536,6 +542,7 @@ pub(super) fn view_dimensions(
                     source_doc_id: placement.source.doc_id.as_str(),
                     resolutions,
                     placement,
+                    cut_depth,
                     standard,
                     unit,
                     dimension_label: sentence(doc.label_for(id)),
@@ -554,6 +561,8 @@ pub(super) fn view_dimensions(
                     id: id.clone(),
                     view: placement.id.clone(),
                     kind: dimension.kind.as_str(),
+                    space: annotate::effective_space(dimension, placement.frame).as_str(),
+                    space_default: annotate::view_space(placement.frame).as_str(),
                     status: out.status.as_str(),
                     message: out.message,
                     value: out.value,

@@ -45,6 +45,7 @@ export interface DrawingWasmEngine {
   notes(): string
   anchor_at(pick: string, sheetX: number, sheetY: number): string
   snap_dimension_text(id: string, sheetX: number, sheetY: number, tolMm: number): string
+  dimension_kind_at(view: string, aJson: string, bJson: string, sheetX: number, sheetY: number): string
   view_at(sheet: string, sheetX: number, sheetY: number): string
   select_anchors(view: string, predicateJson: string): string
   view_origin(view: string): string

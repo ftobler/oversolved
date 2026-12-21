@@ -180,9 +180,19 @@ at: [number, number], text: string, height?: number, leader?: NoteLeader, };
 
 /**
  * The dimension kinds. A kind names what is measured, never how it is drawn:
- * the standard picks the presentation (ISO aligned, ANSI horizontal).
+ * the standard picks the presentation (ISO aligned, ANSI horizontal). A
+ * `linear` dimension measures along its stored model-space `along`
+ * direction, never along a sheet axis, so it keeps its meaning in an
+ * axonometric view and when a view's orientation is edited.
  */
-export type DimKind = "linear_h" | "linear_v" | "aligned" | "radius" | "diameter" | "angle";
+export type DimKind = "linear" | "aligned" | "radius" | "diameter" | "angle";
+
+/**
+ * Where a dimension's value is taken. `2d` measures in the view plane, the
+ * standard reading of a principal view that ignores depth; `3d` measures the
+ * true model-space quantity, the reading of an axonometric view.
+ */
+export type MeasureSpace = "3d" | "2d";
 
 /**
  * Which extreme of a face's projected outline an `Outline` anchor names, in
@@ -213,7 +223,18 @@ export type Anchor = { ref: string, role: AnchorRole, instance?: string, };
  */
 export type Tolerance = { "symmetric": { value: number, } } | { "deviation": { upper: number, lower: number, } } | { "limits": { upper: number, lower: number, } };
 
-export type DimensionDef = { view: Ref, kind: DimKind, a: Anchor, b?: Anchor, 
+export type DimensionDef = { view: Ref, kind: DimKind, 
+/**
+ * A `linear` dimension's unit direction in the view source's model frame
+ * (the part frame, or the assembly world); present exactly when the kind
+ * is `linear`.
+ */
+along?: [number, number, number], 
+/**
+ * Absent follows the view: a principal view measures in its plane, an
+ * axonometric view in 3D. Stored only when the user overrides it.
+ */
+space?: MeasureSpace, a: Anchor, b?: Anchor, 
 /**
  * View-local sheet millimetres from the projected model origin.
  */
@@ -308,14 +329,28 @@ export type NoteField = "text" | "at" | "height" | "leader";
 
 export type NoteFieldValue = string | [number, number] | number | NoteLeader | Clear;
 
-export type DimensionField = "text" | "precision" | "tolerance" | "kind";
+export type DimensionField = "text" | "precision" | "tolerance" | "kind" | "space" | "along";
 
 /**
  * Which end of the dimension a re-pick repairs.
  */
 export type AnchorSlot = "a" | "b";
 
-export type DimensionFieldValue = DimKind | string | number | Tolerance | Clear;
+export type DimensionFieldValue = DimKind | string | number | [number, number, number] | Tolerance | Clear;
+
+/**
+ * A named direction a mutation may give for a linear dimension's `along`.
+ * `x`, `y` and `z` are the model axes; `view_x` and `view_y` are the view's
+ * sheet right and sheet up, resolved to the model vector they show when the
+ * mutation applies. The document always stores the vector.
+ */
+export type AlongName = "x" | "y" | "z" | "view_x" | "view_y";
+
+/**
+ * A linear dimension's direction in a mutation: a model-space vector or a
+ * name.
+ */
+export type AlongInput = AlongName | [number, number, number];
 
 /**
  * One replayable drawing change, tagged by `type`.
@@ -324,5 +359,10 @@ export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "duplicate_feature", target: string, id?: string, offset: [number, number], } | { "type": "delete_feature", target: string, cascade: boolean, };
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
+/**
+ * A linear dimension's model direction; required for `linear`,
+ * refused for every other kind.
+ */
+along?: AlongInput, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "duplicate_feature", target: string, id?: string, offset: [number, number], } | { "type": "delete_feature", target: string, cascade: boolean, };
 

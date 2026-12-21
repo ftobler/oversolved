@@ -140,7 +140,7 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
       a: hole, text_at: [50, 20],
     })
     execute({
-      type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear_h',
+      type: 'add_dimension', id: 'd2', view: '@v1', kind: 'linear', along: 'view_x',
       a: left, b: right, text_at: [20, -20],
     })
     const rows = () => session.handle.dimensions()
