@@ -20,6 +20,14 @@
  */
 export type StatusLevel = 'error' | 'warning'
 
+/**
+ * What a tree row's badge can show: a status level, or `free` on an assembly
+ * part that can still move. `free` is no status (nothing failed or was left
+ * undone), so it never enters a `StatusMark` and no status card renders it;
+ * only the assembly part row mark (`partRowMark`) produces it.
+ */
+export type RowLevel = StatusLevel | 'free'
+
 export interface StatusMark {
   // True when the result is not what was asked for. Distinct from `level`:
   // an underconstrained assembly is a warning that has not failed.

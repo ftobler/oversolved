@@ -50,6 +50,7 @@
   --error: #f44539; /* Error badge, error icon, destructive confirm fill. As text use error-text (this is 4.47:1 on surface). */
   --error-bg: rgba(244,69,57,0.12); /* Error message surface. */
   --error-text: #ff6b5f; /* Error text: the first line of an error message. 5.8:1 on surface, 5.7:1 on error-bg. */
+  --free: #50c2f7; /* Assembly part row badge: the part can still move (underconstrained). A status, not a selection, so its own token although it starts at the accent's blue. */
   --commit-bg: #24502a; /* The commit (check) half of the commit pair. The only green in the UI. */
   --commit-top: #2c5f33; /* Top stop of the commit button gradient; bottom stop is commit-bg. */
   --on-commit: #9be3a4; /* Check icon on commit-bg. 6.2:1. */

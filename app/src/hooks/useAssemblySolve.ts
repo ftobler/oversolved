@@ -55,9 +55,15 @@ const BENIGN_ASSEMBLY_FAILURES = new Set([
 // A live drag tick carries the per-mate and per-part marks only. Withholding the
 // overall verdict (and its error) keeps a per-frame overconstrained from
 // flickering the toast; the pointer-up full solve owns the real verdict.
-function liveStatus(status: AssemblySolveStatus | undefined): AssemblySolveStatus | null {
+// A live tick measures no per-part freedom either, so it carries the previous
+// full solve's: the free dots must not blink and the triad under the cursor
+// must not vanish mid-drag.
+export function liveStatus(
+  status: AssemblySolveStatus | undefined,
+  previous: AssemblySolveStatus | null,
+): AssemblySolveStatus | null {
   if (!status) return null
-  return { ...status, verdict: 'none', error: undefined }
+  return { ...status, verdict: 'none', error: undefined, freeDof: previous?.freeDof }
 }
 
 // The doc-to-solve adapter lives in utils/assemblySolveInput.ts so the headless
@@ -439,7 +445,7 @@ export function useAssemblySolve(
           edgeCurves,
           shapeFacts: toEntityFacts(payloadParts),
           threadFaces: toThreadFaces(payloadParts),
-          solveStatus: liveStatus(res.payload.status),
+          solveStatus: liveStatus(res.payload.status, useAssemblyStore.getState().solveStatus),
         })
         return
       }

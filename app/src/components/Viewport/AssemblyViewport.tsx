@@ -69,7 +69,8 @@ import type { PointerRef } from '@/utils/assemblyGesture'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { GIZMO_PIXELS, parseGizmoHandleKey } from '@/utils/gizmoPickGeometry'
-import { isManipulable } from '@/utils/partManipulation'
+import { showsTriad } from '@/utils/partManipulation'
+import { partFreeDof } from '@/utils/core/assemblyStatus'
 import { offsetPickParts } from '@/utils/assemblyPick'
 import { readRowSelection, readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit } from '@/utils/assemblyHitDecision'
@@ -153,6 +154,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // and the mate id are read off the union, so they can never both be live.
   const subject = useAssemblyStore(s => s.subject)
   const selectedPartHandle = subject?.kind === 'part' ? subject.handle : null
+  // The selected part's measured freedom: a number, so the triad memo re-runs
+  // only when it changes, not on every solve status.
+  const selectedFreeDof = useAssemblyStore(s => (
+    selectedPartHandle === null ? undefined : partFreeDof(selectedPartHandle, s.solveStatus)
+  ))
   const selectedMateId = subject?.kind === 'mate' ? subject.id : null
   const editingSubject = useAssemblyStore(s => s.editingSubject)
   const parts = useAssemblyStore(s => s.parts)
@@ -430,15 +436,17 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   const onPipelineReady = useCallback((p: IdPipeline) => { pipelineRef.current = p }, [])
   // A `fixed` part is the assembly's static frame: it selects, but it gets no
-  // gizmo, because there is nothing the gizmo could move. Nor does any part while
-  // a mate chip is armed: the triad's arrows sit over the very geometry the user
-  // is aiming at, and grabbing one would move the part instead of picking it.
+  // gizmo, because there is nothing the gizmo could move. The same holds for a
+  // part the last solve measured as fully held by its mates (`showsTriad`).
+  // Nor does any part while a mate chip is armed: the triad's arrows sit over
+  // the very geometry the user is aiming at, and grabbing one would move the
+  // part instead of picking it.
   const triad = useMemo(() => {
     if (aiming) return null
     const inst = instances.find(i => i.handle === selectedPartHandle)
-    if (!isManipulable(inst)) return null
+    if (!showsTriad(inst, selectedFreeDof)) return null
     return gizmoFrame(selectedPartHandle, groups, drawnPoses, transforms, instances)
-  }, [aiming, selectedPartHandle, groups, drawnPoses, transforms, instances])
+  }, [aiming, selectedPartHandle, selectedFreeDof, groups, drawnPoses, transforms, instances])
 
   useEffect(() => {
     if (!manipulating) return

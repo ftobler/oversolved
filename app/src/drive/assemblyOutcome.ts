@@ -13,7 +13,7 @@ import type { AnchorPose } from '@/kernel/partBundle'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import { refFrame } from '@/utils/anchorGizmos'
 import { partInstances, mateFeatures } from '@/utils/assemblyMutations'
-import { assemblyVerdict, currentMateResult, mateFailure } from '@/utils/core/assemblyStatus'
+import { assemblyVerdict, currentMateResult, mateFailure, partFreeDof } from '@/utils/core/assemblyStatus'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { quatToEulerXyz } from '@/utils/transform3d'
 import { round } from '@/utils/yamlMutations/helpers'
@@ -322,7 +322,12 @@ export function summarizeAssembly(
   parts: readonly AssemblyPartProblem[],
 ): string {
   const instances = partInstances(doc).map((instance) => {
-    const flags = instance.fixed === true ? ', fixed' : ''
+    // A part the solve measured as still movable names its freedom, so the
+    // index says which parts the mates leave loose.
+    const free = partFreeDof(instance.handle, status)
+    const flags = instance.fixed === true
+      ? ', fixed'
+      : free !== undefined && free > 0 ? `, free ${free}` : ''
     return `${instance.handle} (${instance.doc_id}${flags})`
   })
   const mateList = mateFeatures(doc).map(({ id, mate }) => `${id} (${kindLabel(mate.kind)})`)

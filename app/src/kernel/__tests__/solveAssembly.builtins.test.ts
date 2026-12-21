@@ -277,7 +277,7 @@ describe('solveAssembly', () => {
     // A solver that returns an output for only one body when two were sent.
     const shortSolver = (): Uint8Array => {
       const w = new DataView(new ArrayBuffer(20 + 7 * 8 + 24))
-      w.setUint32(0, 0x3552_544D, true)  // MATE_MAGIC_OUT (MTR5)
+      w.setUint32(0, 0x3652_544D, true)  // MATE_MAGIC_OUT (MTR6)
       w.setUint32(4, 7, true)  // nParams = 7, but the caller expects 14
       w.setUint8(8, 0)
       return new Uint8Array(w.buffer)
@@ -540,16 +540,19 @@ describe('solveAssembly', () => {
       const nParts = view.getUint32(4, true)
       const nParams = nParts * 7
       const paramsOffset = 20 + nParts * 4
-      const outSize = 4 + 4 + 1 + nParams * 8 + 4 + nParts + 28
+      const outSize = 4 + 4 + 1 + nParams * 8 + 4 + nParts * 2 + 28
       const out = new DataView(new ArrayBuffer(outSize))
       let pos = 0
-      out.setUint32(pos, 0x3552544D, true); pos += 4
+      out.setUint32(pos, 0x3652544D, true); pos += 4
       out.setUint32(pos, nParams, true); pos += 4
       out.setUint8(pos, 2); pos += 1
       for (let i = 0; i < nParams; i++) { out.setFloat64(pos, view.getFloat64(paramsOffset + i * 8, true), true); pos += 8 }
       out.setUint32(pos, 0, true); pos += 4  // n_mates
       // Echoed poses: nothing moved.
       for (let i = 0; i < nParts; i++) out.setUint8(pos + i, 0)
+      pos += nParts
+      // A conflict leaves every body's freedom unmeasured here.
+      for (let i = 0; i < nParts; i++) out.setUint8(pos + i, 0xFF)
       pos += nParts
       out.setFloat64(pos, 0.5, true); pos += 8
       out.setUint32(pos, 13, true); pos += 4

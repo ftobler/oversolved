@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { MateFeatureDef } from '@/types/cad'
-import { assemblyVerdict, currentMateResult, mateFailure, partFailure } from '@/utils/core/assemblyStatus'
+import {
+  assemblyVerdict, currentMateResult, mateFailure, partFailure, partFreeDof, partRowMark,
+} from '@/utils/core/assemblyStatus'
 import { mateSolveKey } from '@/utils/mateSolveKey'
 
 function stub(overrides: Partial<AssemblySolveStatus> = {}): AssemblySolveStatus {
@@ -442,5 +444,42 @@ describe('partFailure', () => {
   it('falls back to the empty wording when the entry carries no message', () => {
     const status = stub({ parts: { hEmpty: { failed: false, empty: true } } })
     expect(partFailure('hEmpty', status).message).toBe('The part has no solid body.')
+  })
+})
+
+describe('partRowMark', () => {
+  it('gives a healthy part that can still move the free dot with its count', () => {
+    const status = stub({ freeDof: { p: 3, one: 1 } })
+    expect(partRowMark('p', status)).toEqual({
+      failed: false,
+      level: 'free',
+      message: 'Free to move: 3 degrees of freedom.',
+      cause: 'free',
+    })
+    expect(partRowMark('one', status).message).toBe('Free to move: 1 degree of freedom.')
+  })
+
+  it('lets an error and a warning keep their own dot over freedom', () => {
+    const status = stub({
+      freeDof: { bad: 6, warn: 2 },
+      parts: { bad: { failed: true, error: 'gone' }, warn: { failed: false, warning: 'child stalled' } },
+    })
+    expect(partRowMark('bad', status).level).toBe('error')
+    expect(partRowMark('warn', status).level).toBe('warning')
+  })
+
+  it('marks nothing on a held, an unmeasured or an unsolved part', () => {
+    const status = stub({ freeDof: { held: 0 } })
+    expect(partRowMark('held', status).level).toBeNull()
+    expect(partRowMark('absent', status).level).toBeNull()
+    expect(partRowMark('held', null).level).toBeNull()
+    // partFailure itself never produces the free level.
+    expect(partFailure('held', stub({ freeDof: { held: 4 } })).level).toBeNull()
+  })
+
+  it('reads the freedom through partFreeDof, undefined when not measured', () => {
+    expect(partFreeDof('p', stub({ freeDof: { p: 0 } }))).toBe(0)
+    expect(partFreeDof('p', stub())).toBeUndefined()
+    expect(partFreeDof('p', null)).toBeUndefined()
   })
 })

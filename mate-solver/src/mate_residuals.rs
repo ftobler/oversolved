@@ -753,6 +753,25 @@ impl MateProblem {
         }
     }
 
+    /// One flag per residual row: true for an authored limit row. They close
+    /// their Sliding / Rotating block, in the order `mate_row_classes` lists
+    /// them. The per-body freedom pass drops them: a joint resting on its stop
+    /// still moves back off it, which a one-sided row cannot say as a rank.
+    fn limit_row_mask(&self) -> Vec<bool> {
+        let mut mask = Vec::with_capacity(self.m);
+        for mate in &self.mates {
+            let count = mate_residual_count(mate);
+            let limits = match mate.kind {
+                MateKind::Sliding | MateKind::Rotating => {
+                    usize::from(mate.limit_min_set) + usize::from(mate.limit_max_set)
+                }
+                _ => 0,
+            };
+            mask.extend((0..count).map(|r| r + limits >= count));
+        }
+        mask
+    }
+
     /// Whether the authored bound's row is on its linear branch at x. Mirrors
     /// `limit_excesses`'s choice, so the Jacobian cannot push a row the residual
     /// left zero. A stop reached exactly has a zero row and a zero slope; the
@@ -1062,8 +1081,11 @@ impl MateProblem {
     }
 }
 
+mod freedom;
 mod jacobian;
 mod math;
+pub use freedom::FREE_DOF_UNKNOWN;
+use freedom::{body_freedom, body_freedom_unmated, jacobian_rank};
 
 use math::*;
 
@@ -1623,6 +1645,8 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
             // The seed was echoed, so nothing moved. The host still gets one
             // byte per body, exactly as a solved reply carries.
             moved: vec![0u8; input.bodies.len()],
+            // Nothing was measured, so no body may read as held or free.
+            free_dof: vec![FREE_DOF_UNKNOWN; input.bodies.len()],
             diagnostics: MateDiagnostics {
                 // Infinity reads as "no convergence measurement exists", which
                 // is exactly the truth for a solve that never ran.
@@ -1685,32 +1709,38 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
     // worker. `mate_status` then reports the failure instead of a rank that
     // cannot be trusted.
     let poisoned = !lm_result.residual_norm.is_finite() || !lm_result.jacobian_finite;
-    let (rank, dof) = if live {
-        (0u32, 0u32)
+    let n_bodies = input.bodies.len();
+    let grounded: Vec<bool> = (0..n_bodies).map(|i| input.is_fixed(i)).collect();
+    // A live tick keeps the previous full solve's per-body freedom on the host
+    // side; a poisoned one has no spectrum to trust. Neither is a measurement,
+    // so neither may read as "fully held".
+    let (rank, dof, free_dof) = if live {
+        (0u32, 0u32, vec![FREE_DOF_UNKNOWN; n_bodies])
+    } else if poisoned {
+        (n_red as u32, 0u32, vec![FREE_DOF_UNKNOWN; n_bodies])
     } else {
-        let dof = if n_red == 0 || poisoned {
-            // No free body (or no trusted residuals): nothing can move.
-            0usize
+        let (dof, free_dof) = if n_red == 0 {
+            // No free body: nothing can move.
+            (0usize, body_freedom_unmated(&problem.body_col, &grounded))
         } else if m == 0 {
             // No mate rows at all, so the Jacobian is empty and every free
             // DOF is unconstrained. The driver returns before touching the
             // state here, so there is no spectrum to read -- and calling the
             // SVD of an empty matrix would report rank 0 anyway.
-            n_red
+            (n_red, body_freedom_unmated(&problem.body_col, &grounded))
         } else {
-            let svd = lm_result.jacobian.svd(true, false);
-            // The rank cutoff must scale with the drawing unit: an assembly laid
-            // out at 1e-9 m has exactly the same DOF as the same assembly at 1 m,
-            // but its geometry-proportional singular values shrink linearly with
-            // the unit and a fixed absolute cutoff misreads them as rank loss
-            // (measured: three spherical mates at 1e-9 reported 3 phantom DOF).
-            // See `singular_value_cutoff` for why the factor is what it is.
-            let smax = svd.singular_values.iter().copied().fold(0.0_f64, f64::max);
-            let tol = singular_value_cutoff(smax);
-            let rank = svd.singular_values.iter().filter(|&&s| s > tol).count();
-            n_red.saturating_sub(rank)
+            let (rank, tol) = jacobian_rank(&lm_result.jacobian);
+            let free_dof = body_freedom(
+                &lm_result.jacobian,
+                &problem.body_col,
+                &grounded,
+                &problem.limit_row_mask(),
+                tol,
+                budget,
+            );
+            (n_red.saturating_sub(rank), free_dof)
         };
-        ((n_red - dof) as u32, dof as u32)
+        ((n_red - dof) as u32, dof as u32, free_dof)
     };
 
     // The wire layout is still 7 params per body; composing the final unit
@@ -1748,6 +1778,23 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
         status = MateStatus::NotConverged;
     }
 
+    // Freedom read at a pose that satisfies the mates is a fact about the
+    // assembly. At a conflicting or stalled pose it is not: the bodies tangled
+    // in it read held, and a not-converged verdict asks the user to drag the
+    // very part a "held" reading would take the triad from.
+    let free_dof = if matches!(
+        status,
+        MateStatus::FullyConstrained | MateStatus::Underconstrained
+    ) {
+        free_dof
+    } else {
+        // A grounded body is held whatever the verdict.
+        grounded
+            .iter()
+            .map(|&g| if g { 0 } else { FREE_DOF_UNKNOWN })
+            .collect()
+    };
+
     // Per-mate residual norms at the solved pose, one per INPUT mate. Kept
     // mates are sliced by the per-kind counts `residuals()` pushed them in; a
     // dropped mate keeps its slot as NaN so a later residual cannot shift under
@@ -1775,6 +1822,7 @@ fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
         mate_residuals,
         limit_flags,
         moved,
+        free_dof,
         diagnostics: MateDiagnostics {
             residual_norm: lm_result.residual_norm,
             rank,

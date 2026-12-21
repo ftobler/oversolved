@@ -12,6 +12,7 @@ import {
   poseOffsetFor,
   setDragSolvedPose,
   settledTransforms,
+  showsTriad,
   triadTargetPose,
 } from '@/utils/partManipulation'
 import { findInstance } from '@/utils/assemblyMutations'
@@ -45,6 +46,23 @@ describe('isManipulable', () => {
     expect(isManipulable(instance('p1'))).toBe(true)
     expect(isManipulable(instance('p1', { fixed: true }))).toBe(false)
     expect(isManipulable(undefined)).toBe(false)
+  })
+})
+
+describe('showsTriad', () => {
+  it('hides the triad on a part the solve measured as fully held', () => {
+    expect(showsTriad(instance('p1'), 0)).toBe(false)
+  })
+
+  it('shows it on a part that can still move, and when nothing was measured', () => {
+    expect(showsTriad(instance('p1'), 1)).toBe(true)
+    expect(showsTriad(instance('p1'), 6)).toBe(true)
+    expect(showsTriad(instance('p1'), undefined)).toBe(true)
+  })
+
+  it('never shows it on a fixed or missing part, whatever the freedom', () => {
+    expect(showsTriad(instance('p1', { fixed: true }), undefined)).toBe(false)
+    expect(showsTriad(undefined, 3)).toBe(false)
   })
 })
 

@@ -9,7 +9,7 @@ import {
 } from 'react'
 import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { mateFailure, partFailure } from '@/utils/core/assemblyStatus'
+import { mateFailure, partRowMark } from '@/utils/core/assemblyStatus'
 import { RowIcon } from '@/components/layout/RowIcon'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
 import { readSelection, readRowSelection, primaryRowSelection, type AssemblyRowSelection, type AssemblySubject } from '@/utils/assemblySelection'
@@ -568,7 +568,8 @@ export function AssemblyTree({
             const selected = selectedParts.has(inst.handle)
             const related = relatedIds.has(inst.handle)
             const editing = editingInstanceHandle === inst.handle
-            const failMark = partFailure(inst.handle, status ?? null)
+            // The failure dot, or the blue free dot on a part that can still move.
+            const rowMark = partRowMark(inst.handle, status ?? null)
             // The tridot and the row's right-click open the same subject; the
             // item list is built from it where the menu renders.
             const menuSubject: AssemblyMenuSubject = { kind: 'part', handle: inst.handle }
@@ -636,14 +637,14 @@ export function AssemblyTree({
                 }}
               >
                 <div className="feature-item-title">
-                  <RowIcon level={failMark.level}>
+                  <RowIcon level={rowMark.level}>
                     {isAssembly
                       ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
                       : <Icon className="feature-icon" src={featurePartIcon} />}
                   </RowIcon>
                   <span
                     className="feature-name"
-                    title={failMark.message || undefined}
+                    title={rowMark.message || undefined}
                   >
                     {label}
                   </span>
