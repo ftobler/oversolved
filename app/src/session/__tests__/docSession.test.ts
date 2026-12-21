@@ -1531,6 +1531,33 @@ describe('add_three_point_arc reply', () => {
   })
 })
 
+describe('published part_style identity', () => {
+  // A part loaded from IDB already carries part_style. Every style edit after
+  // that changes an entry in place inside the engine reconcile, so the page's
+  // identity memo only re-runs if publishDoc hands out a fresh map and entry.
+  const styledDoc = (): PartDoc => ({
+    ...baseDoc(),
+    part_style: { b1: { name: 'part 1', color: '#111111' } },
+  })
+
+  it.each([
+    ['set_part_color', { type: 'set_part_color', bodyId: 'b1', color: '#22AA44' }, (style: { color?: string }) => style.color === '#22AA44'],
+    ['set_part_transparency', { type: 'set_part_transparency', bodyId: 'b1', transparency: 0.5 }, (style: { transparency?: number }) => style.transparency === 0.5],
+    ['set_body_visibility', { type: 'set_body_visibility', bodyId: 'b1', visible: false }, (style: { visible?: boolean }) => style.visible === false],
+    ['rename_part', { type: 'rename_part', bodyId: 'b1', name: 'renamed' }, (style: { name?: string }) => style.name === 'renamed'],
+  ] as const)('%s publishes a new part_style map and entry', (_name, mutation, changed) => {
+    const { session } = makeSession(styledDoc())
+    const before = session.getDoc()!.part_style!
+    const beforeEntry = before.b1!
+
+    expect(session.execute(mutation)).toMatchObject({ ok: true })
+    const after = session.getDoc()!.part_style!
+    expect(after).not.toBe(before)
+    expect(after.b1).not.toBe(beforeEntry)
+    expect(changed(after.b1!)).toBe(true)
+  })
+})
+
 describe('engine hashing on a journal-less session', () => {
   it('reads no doc or authored hash when no sink records them', () => {
     // The fuzz and action-matrix harnesses run without a journal sink. Their

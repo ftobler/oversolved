@@ -1093,11 +1093,19 @@ export class DocSession {
   // The adapter's document state is consumed through identity-keyed memos
   // (`useMemo(() => extractFeatures(doc), [doc])`), so a change installs a
   // shallow snapshot: key order and nested row identity survive, while a
-  // selector can see that the document moved.
+  // selector can see that the document moved. `features` and `part_style` are
+  // the containers the page's identity memos read, and the in-place reconcile
+  // would otherwise leave them with the same identity; part_style's entries
+  // are copied too so a memo keyed on one entry moves as well.
   private publishDoc(target: PartDoc): PartDoc {
     const snapshot: PartDoc = {
       ...target,
       ...(target.features !== undefined && { features: [...target.features] }),
+      ...(target.part_style !== undefined && {
+        part_style: Object.fromEntries(
+          Object.entries(target.part_style).map(([id, entry]) => [id, { ...entry }]),
+        ),
+      }),
     }
     this.deps.doc.set(snapshot)
     return snapshot
