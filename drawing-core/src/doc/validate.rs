@@ -322,23 +322,30 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                     )),
                     _ => {}
                 }
+                // A one-anchor diameter may take a direction too: it then reads
+                // as a linear diameter across the circle.
+                let takes_along = dimension.kind == DimKind::Linear
+                    || (dimension.kind == DimKind::Diameter && dimension.b.is_none());
                 match (dimension.kind, dimension.along) {
                     (DimKind::Linear, None) => diagnostics.push(Diagnostic::new(
                         "missing-along",
                         format!("{label} is linear and needs its model direction"),
                     )),
-                    (DimKind::Linear, Some(along))
-                        if crate::mutations::unit_along(along).is_none() =>
+                    (_, Some(along))
+                        if takes_along && crate::mutations::unit_along(along).is_none() =>
                     {
                         diagnostics.push(Diagnostic::new(
                             "bad-along",
                             format!("{label} has a direction that is not a finite nonzero vector"),
                         ))
                     }
-                    (DimKind::Linear, _) | (_, None) => {}
+                    (_, None) => {}
+                    (_, Some(_)) if takes_along => {}
                     (_, Some(_)) => diagnostics.push(Diagnostic::new(
                         "extra-along",
-                        format!("{label} is not linear and takes no direction"),
+                        format!(
+                            "{label} is neither linear nor a one-anchor diameter and takes no direction"
+                        ),
                     )),
                 }
                 if !point_is_finite(dimension.text_at) {

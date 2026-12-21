@@ -788,65 +788,66 @@ export function dimensionTargets(picks: readonly DimensionPick[]): string[] {
   return picks.map(p => p.target)
 }
 
-export function resolveDimension(
-  picks: readonly DimensionPick[],
-  sketch?: ParallelCheckSketch,
-  _featureId?: string,
-): ResolvedDimension | null {
+/** Which `DIMENSION_RULES` trigger a pick set names, before any geometry:
+ *  the classification both the part sketcher and the drawing dimension tool
+ *  share. A lone vertex, a lone entity of no known kind, and any count other
+ *  than one or two name none. */
+export type DimensionTrigger = DimensionRule['trigger']
+
+export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrigger | null {
   if (picks.length === 1) {
     const [p] = picks
     if (p.isVertex || !p.entityKind) return null
-    const rule = DIMENSION_RULES.find(
-      r => r.trigger.type === 'single_entity' && r.trigger.entityKind === p.entityKind,
-    )
-    return rule ? { constraintKind: rule.constraintKind } : null
+    return { type: 'single_entity', entityKind: p.entityKind }
   }
 
   if (picks.length === 2) {
     const [a, b] = picks
-    // Same entity clicked twice -> resolve as its single-entity dim
-    // (line -> length, arc -> radius, circle -> diameter). A pair dim between an
-    // entity and itself is degenerate, so we never fall through to a two-entity
-    // distance. The entityKind must be known and equal on both picks; a null
-    // entityKind on either side can't identify the entity and falls through to
-    // the generic two-entity path (see DimensionTool null-entityKind bug guard).
+    // Same entity clicked twice -> its single-entity dim (line -> length, arc
+    // -> radius, circle -> diameter). A pair dim between an entity and itself
+    // is degenerate, so we never fall through to a two-entity distance. The
+    // entityKind must be known and equal on both picks; a null entityKind on
+    // either side can't identify the entity and falls through to the generic
+    // two-entity path (see DimensionTool null-entityKind bug guard).
     if (
       a.target === b.target
       && !a.isVertex && !b.isVertex
       && a.entityKind != null && a.entityKind === b.entityKind
     ) {
-      const rule = DIMENSION_RULES.find(
-        r => r.trigger.type === 'single_entity' && r.trigger.entityKind === a.entityKind,
-      )
-      return rule ? { constraintKind: rule.constraintKind } : null
+      return { type: 'single_entity', entityKind: a.entityKind }
     }
 
     const isCurve = (k?: string | null) => k === 'circle' || k === 'arc'
-    let triggerType: 'two_vertices' | 'two_lines' | 'two_curves' | 'two_entities' | 'mixed'
-    if (a.isVertex && b.isVertex) {
-      triggerType = 'two_vertices'
-    } else if (!a.isVertex && !b.isVertex) {
-      if (a.entityKind === 'line' && b.entityKind === 'line') {
-        triggerType = 'two_lines'
-      } else if (isCurve(a.entityKind) && isCurve(b.entityKind)) {
-        // Two circles/arcs -> dimension the radial gap between them.
-        triggerType = 'two_curves'
-      } else {
-        triggerType = 'two_entities'
-      }
-    } else {
-      triggerType = 'mixed'
-    }
-    // Two parallel lines -> distance, not angle: the angle is 0/180 by
-    // construction, so the angle dim has nothing to measure. Only applies when
-    // sketch geometry is available.
-    if (triggerType === 'two_lines' && sketch && linesAreParallel(picks, sketch)) {
-      const distRule = DIMENSION_RULES.find(r => r.trigger.type === 'two_entities')
-      return distRule ? { constraintKind: distRule.constraintKind } : null
-    }
-    const rule = DIMENSION_RULES.find(r => r.trigger.type === triggerType)
-    return rule ? { constraintKind: rule.constraintKind } : null
+    if (a.isVertex && b.isVertex) return { type: 'two_vertices' }
+    if (a.isVertex || b.isVertex) return { type: 'mixed' }
+    if (a.entityKind === 'line' && b.entityKind === 'line') return { type: 'two_lines' }
+    // Two circles/arcs -> dimension the radial gap between them.
+    if (isCurve(a.entityKind) && isCurve(b.entityKind)) return { type: 'two_curves' }
+    return { type: 'two_entities' }
   }
 
   return null
+}
+
+function sameTrigger(a: DimensionTrigger, b: DimensionTrigger): boolean {
+  if (a.type !== b.type) return false
+  return a.type !== 'single_entity' || (b.type === 'single_entity' && a.entityKind === b.entityKind)
+}
+
+export function resolveDimension(
+  picks: readonly DimensionPick[],
+  sketch?: ParallelCheckSketch,
+  _featureId?: string,
+): ResolvedDimension | null {
+  const trigger = dimensionTrigger(picks)
+  if (trigger === null) return null
+  // Two parallel lines -> distance, not angle: the angle is 0/180 by
+  // construction, so the angle dim has nothing to measure. Only applies when
+  // sketch geometry is available.
+  if (trigger.type === 'two_lines' && sketch && linesAreParallel(picks, sketch)) {
+    const distRule = DIMENSION_RULES.find(r => r.trigger.type === 'two_entities')
+    return distRule ? { constraintKind: distRule.constraintKind } : null
+  }
+  const rule = DIMENSION_RULES.find(r => sameTrigger(r.trigger, trigger))
+  return rule ? { constraintKind: rule.constraintKind } : null
 }

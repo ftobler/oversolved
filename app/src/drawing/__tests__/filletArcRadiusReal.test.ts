@@ -17,7 +17,7 @@ import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { fixtureSpecs, installProjectionKernel, oc, solveBytes } from '@/kernel/drawing/__tests__/projectTestUtils'
-import { radialKindForAnchorShape } from '@/drawing/dimensionPlacement'
+import { dimensionPickOf, inferDrawingDimension } from '@/drawing/dimensionPlacement'
 import type { DrawingAnchorResult } from '@/drawing/engine'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
@@ -106,15 +106,18 @@ describeReal('fillet arc radius through the dimension tool (real OCC + doc-wasm)
 
     const answer = arcPick(session)
     expect(answer.shape).toBe('arc')
-    const kind = radialKindForAnchorShape(answer.shape)
-    expect(kind).toBe('radius')
+    const pick = dimensionPickOf(answer)
+    if (pick === null) throw new Error('the arc is not a dimension pick')
+    const inferred = inferDrawingDimension([pick], [40, 20], { axonometric: false })
+    expect(inferred).toEqual({ status: 'hang', kind: { kind: 'radius' }, a: answer.anchor })
+    if (inferred.status !== 'hang') return
 
     // The tool's exact calls after the first pick and the text placement.
     host.seedAnchors('v1', [answer.anchor.ref])
     const started = session.beginPreview()
     if (!started.ok || started.id === undefined) throw new Error('no preview')
     const added = session.preview({
-      type: 'add_dimension', view: '@v1', kind: kind ?? 'diameter',
+      type: 'add_dimension', view: '@v1', kind: inferred.kind.kind,
       a: answer.anchor, text_at: [40, 20],
     })
     expect(added.ok, JSON.stringify(added)).toBe(true)

@@ -26,12 +26,12 @@ use crate::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
 use super::{exec_ok, session};
 
-const SOURCE: &str = "part-demo";
-const GENERATION: &str = "g1";
+pub(super) const SOURCE: &str = "part-demo";
+pub(super) const GENERATION: &str = "g1";
 /// The wedge's right end height: the 31.06 slope over 30 drops 8.045.
-const RIGHT_HEIGHT: f64 = 21.96 - 8.045;
+pub(super) const RIGHT_HEIGHT: f64 = 21.96 - 8.045;
 const BORE_ORIGIN: Vec3 = [15.0, 7.0, 0.0];
-const BORE_RADIUS: f64 = 3.0;
+pub(super) const BORE_RADIUS: f64 = 3.0;
 const TILTED_AXIS: Vec3 = [
     0.0,
     std::f64::consts::FRAC_1_SQRT_2,
@@ -60,7 +60,7 @@ fn point(name: &str) -> Vec3 {
 /// The wedge's model-space tables: named vertices, line edges, a bore circle
 /// on the front face (axis Z), a circle on a 45 degree tilted axis, a
 /// spline edge and the bore's cylinder face.
-fn wedge() -> Projection {
+pub(super) fn wedge() -> Projection {
     let mut strings = vec!["body".to_string()];
     let mut name = |text: &str| {
         strings.push(text.to_string());
@@ -175,7 +175,7 @@ fn wedge() -> Projection {
     }
 }
 
-fn base_view(id: &str, orientation: ViewOrientation) -> DrawingFeature {
+pub(super) fn base_view(id: &str, orientation: ViewOrientation) -> DrawingFeature {
     DrawingFeature::BaseView {
         id: id.to_string(),
         label: None,
@@ -216,7 +216,7 @@ fn placement_in(projection: &Projection, features: Vec<DrawingFeature>, id: &str
         .expect("the view is placed")
 }
 
-fn named(projection: &Projection, named: NamedView) -> Placement {
+pub(super) fn named(projection: &Projection, named: NamedView) -> Placement {
     placement_in(
         projection,
         vec![base_view("v1", ViewOrientation::Named { named })],
@@ -253,7 +253,7 @@ fn diagonal(projection: &Projection) -> Placement {
     )
 }
 
-fn store(projection: &Projection) -> ResolutionStore {
+pub(super) fn store(projection: &Projection) -> ResolutionStore {
     let mut store = ResolutionStore::default();
     store.merge(
         SOURCE,
@@ -282,7 +282,7 @@ fn anchor(query: &str, role: AnchorRole) -> Anchor {
     }
 }
 
-fn def(kind: DimKind, a: Anchor, b: Option<Anchor>) -> DimensionDef {
+pub(super) fn def(kind: DimKind, a: Anchor, b: Option<Anchor>) -> DimensionDef {
     DimensionDef {
         view: Ref::new("v1"),
         kind,
@@ -297,7 +297,7 @@ fn def(kind: DimKind, a: Anchor, b: Option<Anchor>) -> DimensionDef {
     }
 }
 
-fn measure(
+pub(super) fn measure(
     projection: &Projection,
     placement: &Placement,
     def: &DimensionDef,
@@ -319,13 +319,13 @@ fn measure(
     })
 }
 
-fn value_of(projection: &Projection, placement: &Placement, def: &DimensionDef) -> f64 {
+pub(super) fn value_of(projection: &Projection, placement: &Placement, def: &DimensionDef) -> f64 {
     let out = measure(projection, placement, def);
     assert_eq!(out.status, DimensionStatus::Ok, "{:?}", out.message);
     out.value.expect("a value")
 }
 
-fn close(actual: f64, expected: f64) {
+pub(super) fn close(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() <= 1e-9,
         "expected {expected}, got {actual}"
@@ -340,7 +340,7 @@ fn vertex(name: &str) -> Anchor {
     anchor(name, AnchorRole::Vertex)
 }
 
-fn whole(name: &str) -> Anchor {
+pub(super) fn whole(name: &str) -> Anchor {
     anchor(name, AnchorRole::Whole)
 }
 
@@ -562,7 +562,7 @@ fn linear_along_the_viewing_direction_refuses_with_its_message() {
 
 /// An angle dimension whose text sits `reach` along the bisector of the two
 /// model directions from `vertex`, as the view draws them.
-fn angle_def(
+pub(super) fn angle_def(
     placement: &Placement,
     a: &str,
     b: &str,
@@ -608,8 +608,6 @@ fn the_wedge_slope_angle_reads_the_same_in_the_front_and_the_isometric() {
     let down = [0.0, -1.0, 0.0];
     let along_slope = [30.0, RIGHT_HEIGHT - 21.96, 0.0];
     let expected = (8.045_f64 / slope_length()).acos().to_degrees();
-    // The sector runs counter-clockwise from the first anchor's ray to the
-    // second's, so the anchor order picks which pair of sectors is reachable.
     for placement in [
         named(&projection, NamedView::Front),
         named(&projection, NamedView::Iso),
@@ -1210,7 +1208,7 @@ fn an_axonometric_linear_dimension_extends_along_a_projected_model_axis() {
 
 /// The kind the dimension tool would insert with the text at `model` (a model
 /// point, projected into the view).
-fn inferred_at(
+pub(super) fn inferred_at(
     projection: &Projection,
     placement: &Placement,
     a: &Anchor,
@@ -1236,19 +1234,25 @@ fn inferred_at(
 }
 
 #[test]
-fn a_principal_placement_keeps_the_sheet_axis_rule() {
+fn a_principal_placement_takes_the_sketcher_box_rule() {
     let projection = wedge();
     let front = named(&projection, NamedView::Front);
     let a = vertex("fbl");
     let b = vertex("ftr");
-    // Below the pair: linear along sheet x, which is model X in the front.
+    // Straight below the pair's box: linear along sheet x, model X in the front.
     let below = inferred_at(&projection, &front, &a, Some(&b), [15.0, -20.0, 10.0]);
     assert_eq!(below.kind, DimKind::Linear);
     assert_eq!(below.along, Some(front.frame.x));
-    // Beside a wide pair: aligned.
+    // Straight beside it: linear along sheet y.
     let beside = inferred_at(&projection, &front, &a, Some(&b), [60.0, 7.0, 10.0]);
-    assert_eq!(beside.kind, DimKind::Aligned);
-    assert_eq!(beside.along, None);
+    assert_eq!(beside.kind, DimKind::Linear);
+    assert_eq!(beside.along, Some(front.frame.y));
+    // A diagonal corner and the box's inside: the direct distance.
+    for corner in [[60.0, 40.0, 10.0], [-20.0, -20.0, 10.0], [15.0, 7.0, 10.0]] {
+        let direct = inferred_at(&projection, &front, &a, Some(&b), corner);
+        assert_eq!(direct.kind, DimKind::Aligned, "{corner:?}");
+        assert_eq!(direct.along, None);
+    }
 }
 
 #[test]

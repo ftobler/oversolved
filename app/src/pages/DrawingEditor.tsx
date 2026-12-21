@@ -582,6 +582,7 @@ export default function DrawingEditor({
     reject,
   })
   const dimensionCancel = dimensionTool.cancel
+  const dimensionEscape = dimensionTool.escape
   const dimensionStart = dimensionTool.start
   const dimensionPlacing = dimensionTool.placing
   const onDimensionPlace = dimensionTool.onPlace
@@ -773,11 +774,13 @@ export default function DrawingEditor({
   const cancelEditOrPlacement = useCallback(() => {
     // The cancel_edit command is Escape's only owner. A gesture owns the press
     // when one is in progress and stops there; otherwise the card and then the
-    // selection answer it.
+    // selection answer it. The dimension tool takes two presses, as in the
+    // sketcher: the first drops its picks, the next ends the tool.
+    if (dimensionEscape()) return
     if (cancelGestures()) return
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [cancelGestures, closeEdit])
+  }, [dimensionEscape, cancelGestures, closeEdit])
 
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
@@ -1209,7 +1212,8 @@ export default function DrawingEditor({
                 paper={paper}
                 hovered={anchorMode ? null : hoveredPick}
                 anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : null}
-                armedPick={dimensionTool.armedPick}
+                armedPicks={dimensionTool.armedPicks}
+                passThroughPick={dimensionTool.previewPick}
                 selection={selection}
                 editingId={shownEditingId}
                 missingViews={missingViewIds}

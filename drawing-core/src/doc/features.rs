@@ -678,8 +678,10 @@ pub struct DimensionDef {
     pub view: Ref,
     pub kind: DimKind,
     /// A `linear` dimension's unit direction in the view source's model frame
-    /// (the part frame, or the assembly world); present exactly when the kind
-    /// is `linear`.
+    /// (the part frame, or the assembly world); always present on `linear`.
+    /// On a one-anchor `diameter` it is optional and makes the diameter
+    /// linear: measured across the circle between its two extremes along this
+    /// direction instead of by a radial leader. Every other kind has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "[f64; 3]"))]

@@ -1,8 +1,12 @@
-// The Drawing Dimension tool: arm through a view check, collect up to two
-// anchors (or one circle for a diameter, one arc for a radius), preview the
-// dimension at the text point and commit it as one undo entry for the gesture;
-// a drag later moves only its text. The hook owns the preview transaction; the
-// page owns selection, the edit card and the canvas wiring.
+// The Drawing Dimension tool: arm through a view check, then work like the
+// part sketcher's Dimension tool. Pick element A and, when A alone is
+// dimensionable, the dimension hangs at the cursor at once; the next click
+// either picks element B in the same view (the kind is re-inferred for the
+// pair) or, on empty paper, places it. With A and B the next click anywhere
+// places. The kind follows the picks and the cursor through
+// `inferDrawingDimension`, and the whole gesture banks one undo entry; a drag
+// later moves only its text. The hook owns the preview transaction; the page
+// owns selection, the edit card and the canvas wiring.
 //
 // Re-picking a note leader or a centre mark also lives here for now: it shares
 // one RepickState and one handleAnchorPick branch with a dimension's anchor
@@ -10,7 +14,7 @@
 // change, not this one.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { Anchor, DimKind, DrawingDoc } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc } from '@/types/generated/drawing'
 import type {
   DrawingAnchorHover,
   DrawingAnchorResult,
@@ -20,19 +24,25 @@ import type {
 } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import {
-  kindForPlacement,
+  dimensionPickOf,
+  inferDrawingDimension,
   obliqueRadialReject,
-  radialKindForAnchorShape,
+  sameAnchor,
   samePlacementKind,
+  type DrawingDimensionInference,
+  type DrawingDimensionPick,
   type PlacementKind,
 } from '@/drawing/dimensionPlacement'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
 import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
 
-export const DIMENSION_PICK_PROMPT = 'Pick an edge or point in a view'
-export const DIMENSION_PICK_SECOND_PROMPT = 'Pick a second element in the same view, or click empty paper for its length'
-export const DIMENSION_PLACING_PROMPT = 'Place the dimension text'
+export const DIMENSION_PICK_PROMPT = 'Pick an edge, a point or a circle'
+// A alone is dimensionable and hangs at the cursor; B is still optional.
+export const DIMENSION_HANGING_PROMPT = 'Place the dimension, or pick a second element'
+// A alone (a point) measures nothing yet.
+export const DIMENSION_PICK_SECOND_PROMPT = 'Pick a second element'
+export const DIMENSION_PLACING_PROMPT = 'Place the dimension'
 
 /** Soft snapping reaches this many screen pixels around the proposed text. */
 export const DIMENSION_SNAP_PIXELS = 8
@@ -62,25 +72,18 @@ function sameGuide(a: DrawingSnapResult | null, b: DrawingSnapResult | null): bo
   return samePoint(a.guide[0], b.guide[0]) && samePoint(a.guide[1], b.guide[1])
 }
 
-/** One anchor the dimension tool has collected, with its sheet point. */
-interface AnchorPick {
-  anchor: Anchor
+/** One element the dimension tool has collected: the inference's view of it
+ *  plus the canvas pick that lights it and the view it belongs to. */
+interface AnchorPick extends DrawingDimensionPick {
+  pick: string
   view: string
-  point?: [number, number]
-  span?: [[number, number], [number, number]]
-  shape?: string
-  origin?: [number, number]
+  origin: [number, number]
+  axonometric: boolean
 }
 
-/** Two anchors waiting for the text placement that decides the kind. */
-interface ArmedDimension {
-  view: string
-  a: Anchor
-  b?: Anchor
-  aPoint?: [number, number]
-  bPoint?: [number, number]
-  fixedKind?: DimKind
-  origin: [number, number]
+function sameOptionalAnchor(a: Anchor | undefined, b: Anchor | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  return sameAnchor(a, b)
 }
 
 /** What the canvas re-pick gesture repairs: one dimension slot, a note leader
@@ -95,6 +98,9 @@ interface DimensionTxn {
   id: string
   view: string
   kind: PlacementKind
+  // The second anchor the preview was added with; a pick that adds or drops
+  // it replaces the preview like a kind change.
+  b?: Anchor
   // The view-local text point last written into the preview, so an unchanged
   // move does not write a second mutation for the same position.
   written: [number, number]
@@ -120,7 +126,9 @@ export interface DimensionToolOptions {
 }
 
 export interface DimensionTool {
+  // Collecting anchors: clicks go to onAnchorPick.
   mode: boolean
+  // A dimension hangs at the cursor: moves go to onTextMove.
   placing: boolean
   picked: boolean
   repick: RepickState | null
@@ -129,17 +137,26 @@ export interface DimensionTool {
   // The anchor the pointer is over while collecting or re-picking, resolved
   // through anchorAt so the preview matches the click.
   anchorHover: DrawingAnchorHover | null
-  // The first anchor pick of a dimension gesture, kept lit until it commits or
-  // is cancelled.
-  armedPick: string | null
+  // The picks of the dimension gesture (A, then B), kept lit until it commits
+  // or is cancelled.
+  armedPicks: readonly string[]
+  // The hanging preview's own canvas pick: the dimension line runs through
+  // the cursor, so the canvas must not hit it or a click on B would land on
+  // the preview instead.
+  previewPick: string | null
   // The active snap guide while placing or dragging dimension text.
   snapGuide: DrawingSnapResult | null
   // The grid step label shown in the hint line while a grid snap holds.
   snapLabel: string | null
   start(): boolean
+  // Ends the tool, dropping every pick and the preview.
   cancel(): boolean
+  // Escape's first step: drop the picks and the preview and keep the tool
+  // armed. False when there was nothing to drop, so the next press ends the
+  // tool through cancel.
+  escape(): boolean
   onAnchorHover(pick: string | null, at?: [number, number]): void
-  onAnchorPick(pick: string | null, at: [number, number]): void
+  onAnchorPick(pick: string | null, at: [number, number], options?: DrawingSnapOptions): void
   onTextMove(at: [number, number], options?: DrawingSnapOptions): void
   onPlace(at: [number, number], options?: DrawingSnapOptions): void
   startRepick(kind: RepickState['kind'], id: string, view: string, which?: 'a' | 'b'): void
@@ -152,18 +169,25 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   const { session, doc, sheetId, seedAnchors, labelOf, closeEdit, select, reject } = options
   const [mode, setMode] = useState(false)
   const [placing, setPlacing] = useState(false)
-  // The hint advances once one line anchor is collected, before the second
-  // pick tells the user the one-view rule.
-  const [picked, setPicked] = useState(false)
   const [repick, setRepick] = useState<RepickState | null>(null)
   const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
-  const [armedPick, setArmedPick] = useState<string | null>(null)
+  // The collected picks' canvas ids, which also say how many there are.
+  const [armedPicks, setArmedPicks] = useState<readonly string[]>([])
   const [snapGuide, setSnapGuide] = useState<DrawingSnapResult | null>(null)
   const modeRef = useRef(false)
   const repickRef = useRef<RepickState | null>(null)
   const picksRef = useRef<AnchorPick[]>([])
-  const armedRef = useRef<ArmedDimension | null>(null)
+  // A dimension hangs at the cursor: the picks name one (A alone was
+  // dimensionable, or B is in).
+  const placingRef = useRef(false)
   const txnRef = useRef<DimensionTxn | null>(null)
+  // The hanging preview's canvas pick, published so the canvas lets clicks
+  // through it to the geometry underneath.
+  const [previewPick, setPreviewPick] = useState<string | null>(null)
+  const setTxn = useCallback((next: DimensionTxn | null) => {
+    txnRef.current = next
+    setPreviewPick(next === null ? null : `d:${next.id}`)
+  }, [])
   const dragRef = useRef<DimensionDrag | null>(null)
   const snapGuideRef = useRef<DrawingSnapResult | null>(null)
 
@@ -187,24 +211,49 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     return result.kind === null ? null : result
   }, [session])
 
-  const cancel = useCallback((): boolean => {
-    const wasActive = modeRef.current || armedRef.current !== null || txnRef.current !== null || repickRef.current !== null
+  // Publish the pick set: which picks are lit, whether clicks still collect
+  // anchors (fewer than two picks) and whether a dimension hangs.
+  const setPicks = useCallback((picks: AnchorPick[], hanging: boolean) => {
+    picksRef.current = picks
+    placingRef.current = hanging
+    const collecting = picks.length < 2
+    modeRef.current = collecting
+    setMode(collecting)
+    setPlacing(hanging)
+    setArmedPicks(picks.map(pick => pick.pick))
+  }, [])
+
+  const dropPreview = useCallback(() => {
     const txn = txnRef.current
     if (session && txn) session.cancelPreview(txn.txn)
-    txnRef.current = null
-    armedRef.current = null
-    picksRef.current = []
+    setTxn(null)
+    updateGuide(null)
+  }, [session, updateGuide, setTxn])
+
+  const cancel = useCallback((): boolean => {
+    const wasActive = modeRef.current || placingRef.current || txnRef.current !== null || repickRef.current !== null
+    dropPreview()
+    setPicks([], false)
     modeRef.current = false
-    repickRef.current = null
-    setPicked(false)
-    setPlacing(false)
     setMode(false)
+    repickRef.current = null
     setRepick(null)
     setAnchorHover(null)
-    setArmedPick(null)
-    updateGuide(null)
     return wasActive
-  }, [session, updateGuide])
+  }, [dropPreview, setPicks])
+
+  // Back to the armed tool with nothing picked.
+  const dropPicks = useCallback(() => {
+    dropPreview()
+    setPicks([], false)
+    setAnchorHover(null)
+  }, [dropPreview, setPicks])
+
+  const escape = useCallback((): boolean => {
+    if (repickRef.current !== null || (picksRef.current.length === 0 && txnRef.current === null)) return false
+    dropPicks()
+    return true
+  }, [dropPicks])
 
   const start = useCallback((): boolean => {
     cancel()
@@ -213,50 +262,46 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return false
     }
     closeEdit(true)
-    picksRef.current = []
-    armedRef.current = null
-    setPicked(false)
-    setPlacing(false)
-    modeRef.current = true
-    setMode(true)
+    setPicks([], false)
     return true
-  }, [cancel, doc, sheetId, reject, closeEdit])
+  }, [cancel, doc, sheetId, reject, closeEdit, setPicks])
 
-  const armDimension = useCallback((armed: ArmedDimension) => {
-    armedRef.current = armed
-    picksRef.current = []
-    setPicked(false)
-    modeRef.current = false
-    setMode(false)
-    setPlacing(true)
-    setAnchorHover(null)
-    updateGuide(null)
-  }, [updateGuide])
+  // What the picks name with the text at sheet point `at`. The engine judges
+  // a point pair against the anchors' model geometry in an axonometric view;
+  // a principal view takes the sketcher's sheet box rule.
+  const inferAt = useCallback((picks: readonly AnchorPick[], at: [number, number]): DrawingDimensionInference => {
+    const first = picks[0]
+    if (first === undefined) return { status: 'wait' }
+    return inferDrawingDimension(picks, at, {
+      axonometric: first.axonometric,
+      ...(session && {
+        engineKind: (a: Anchor, b: Anchor | undefined) =>
+          session.handle.dimensionKindAt(first.view, a, b, at[0], at[1]),
+      }),
+    })
+  }, [session])
 
-  // The first text point opens the preview: one undo entry for the whole
-  // gesture, and the kind comes from where the text was dragged.
+  // The preview for the current picks at the text point: one undo entry for
+  // the whole gesture, the kind decided by where the text is.
   const ensureDimensionTxn = useCallback(
     (at: [number, number]): DimensionTxn | null => {
-      if (!session) return null
-      const armed = armedRef.current
-      if (armed === null) return null
-      const local: [number, number] = [at[0] - armed.origin[0], at[1] - armed.origin[1]]
-      // The kind follows the final text point. A move that changes it replaces
-      // the still-uncommitted preview: nothing was recorded, so the gesture
-      // still banks one entry. The anchor points are absolute sheet points, so
-      // the deciding point is too; only the stored text is view-local. The
-      // engine judges the point against the anchors' model geometry (an
-      // axonometric view measures along model axes); the sheet rule stands in
-      // while the view has no projection yet.
-      const kind: PlacementKind = armed.fixedKind !== undefined
-        ? { kind: armed.fixedKind }
-        : session.handle.dimensionKindAt(armed.view, armed.a, armed.b, at[0], at[1])
-          ?? kindForPlacement(armed.aPoint, armed.bPoint, at)
+      if (!session || !placingRef.current) return null
+      const picks = picksRef.current
+      const first = picks[0]
+      if (first === undefined) return null
+      const inferred = inferAt(picks, at)
+      if (inferred.status !== 'hang') return null
+      const { kind, a, b } = inferred
+      const local: [number, number] = [at[0] - first.origin[0], at[1] - first.origin[1]]
+      // A move or a pick that changes the kind (or the anchors) replaces the
+      // still-uncommitted preview: nothing was recorded, so the gesture still
+      // banks one entry. The anchor points are absolute sheet points, so the
+      // deciding point is too; only the stored text is view-local.
       const existing = txnRef.current
       if (existing !== null) {
-        if (samePlacementKind(existing.kind, kind)) return existing
+        if (samePlacementKind(existing.kind, kind) && sameOptionalAnchor(existing.b, b)) return existing
         session.cancelPreview(existing.txn)
-        txnRef.current = null
+        setTxn(null)
       }
       const started = session.beginPreview()
       if (!started.ok || started.id === undefined) {
@@ -265,39 +310,46 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       }
       const added = session.preview({
         type: 'add_dimension',
-        view: `@${armed.view}`,
+        view: `@${first.view}`,
         kind: kind.kind,
         ...(kind.along !== undefined ? { along: kind.along } : {}),
-        a: armed.a,
-        ...(armed.b !== undefined ? { b: armed.b } : {}),
+        a,
+        ...(b !== undefined ? { b } : {}),
         text_at: local,
       })
       if (!added.ok || added.createdIds[0] === undefined) {
         session.cancelPreview(started.id)
         reject(added.ok ? 'The dimension could not be placed.' : added.message)
-        armedRef.current = null
-        setPlacing(false)
-        setAnchorHover(null)
-        setArmedPick(null)
-        updateGuide(null)
+        // A refused second pick keeps the first, as an inference refusal
+        // does; A's preview returns on the next move.
+        const earlier = picks.slice(0, -1)
+        if (earlier.length > 0) setPicks(earlier, inferAt(earlier, at).status === 'hang')
+        else dropPicks()
         return null
       }
-      const info: DimensionTxn = { txn: started.id, id: added.createdIds[0], view: armed.view, kind, written: local }
-      txnRef.current = info
+      const info: DimensionTxn = {
+        txn: started.id,
+        id: added.createdIds[0],
+        view: first.view,
+        kind,
+        ...(b !== undefined && { b }),
+        written: local,
+      }
+      setTxn(info)
       return info
     },
-    [session, reject, updateGuide],
+    [session, inferAt, reject, dropPicks, setPicks, setTxn],
   )
 
-  const onTextMove = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
-    if (!session) return
-    const info = ensureDimensionTxn(at)
-    const armed = armedRef.current
-    if (!info || armed === null) return
+  // Move the hanging text to the (snapped) point; the raw point already
+  // decided the kind.
+  const writeText = useCallback((info: DimensionTxn, at: [number, number], options?: DrawingSnapOptions) => {
+    const first = picksRef.current[0]
+    if (!session || first === undefined) return
     const snapped = snapSheetPoint(info.id, at, options)
     updateGuide(snapped)
     const target = snapped?.at ?? at
-    const local: [number, number] = [target[0] - armed.origin[0], target[1] - armed.origin[1]]
+    const local: [number, number] = [target[0] - first.origin[0], target[1] - first.origin[1]]
     if (samePoint(local, info.written)) return
     session.preview({
       type: 'move_dimension_text',
@@ -305,7 +357,12 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       to: local,
     })
     info.written = local
-  }, [session, ensureDimensionTxn, snapSheetPoint, updateGuide])
+  }, [session, snapSheetPoint, updateGuide])
+
+  const onTextMove = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
+    const info = ensureDimensionTxn(at)
+    if (info !== null) writeText(info, at, options)
+  }, [ensureDimensionTxn, writeText])
 
   const onPlace = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
     if (!session) return
@@ -314,32 +371,20 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       cancel()
       return
     }
-    const armed = armedRef.current
-    if (armed !== null) {
-      const snapped = snapSheetPoint(info.id, at, options)
-      const target = snapped?.at ?? at
-      const local: [number, number] = [target[0] - armed.origin[0], target[1] - armed.origin[1]]
-      if (!samePoint(local, info.written)) {
-        session.preview({
-          type: 'move_dimension_text',
-          target: `@${info.id}`,
-          to: local,
-        })
-        info.written = local
-      }
-    }
+    writeText(info, at, options)
     updateGuide(null)
     const committed = session.commitPreview(info.txn, 'add dimension')
-    txnRef.current = null
-    armedRef.current = null
-    setPlacing(false)
-    setArmedPick(null)
+    setTxn(null)
+    setPicks([], false)
+    modeRef.current = false
+    setMode(false)
+    setAnchorHover(null)
     if (!committed.ok) {
       reject(committed.message)
       return
     }
     select(info.id)
-  }, [session, ensureDimensionTxn, snapSheetPoint, updateGuide, cancel, reject, select])
+  }, [session, ensureDimensionTxn, writeText, updateGuide, cancel, setPicks, setTxn, reject, select])
 
   const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
     if (!session || pick === null || at === undefined || (!modeRef.current && repickRef.current === null)) {
@@ -360,7 +405,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     setAnchorHover({ pick, result })
   }, [session])
 
-  const onAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
+  const onAnchorPick = useCallback((pick: string | null, at: [number, number], options?: DrawingSnapOptions) => {
     if (!session) return
     const activeRepick = repickRef.current
     if (activeRepick !== null) {
@@ -435,91 +480,64 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     const picks = picksRef.current
-    if (pick === null) {
-      // An empty click after one line anchor finishes the pick set; a circle
-      // finished on its own.
-      const first = picks[0]
-      if (picks.length === 1 && first !== undefined && first.origin !== undefined) {
-        // A whole line already carries its two sheet ends, so the text point
-        // picks the kind through the same rule as a two-point dimension.
-        armDimension({
-          view: first.view,
-          a: first.anchor,
-          aPoint: first.span?.[0] ?? first.point,
-          ...(first.span !== undefined && { bPoint: first.span[1] }),
-          origin: first.origin,
-        })
-      } else {
-        picksRef.current = []
-        setPicked(false)
-        modeRef.current = false
-        setMode(false)
-        setAnchorHover(null)
-        setArmedPick(null)
-      }
-      return
-    }
-    const result: DrawingAnchorResult | null = session.handle.anchorAt(pick, at[0], at[1])
-    if (result === null || result.origin === undefined) {
-      reject('That element cannot be dimensioned.')
-      return
-    }
-    if (picks.length === 0) {
-      const radialKind = radialKindForAnchorShape(result.shape, result.space_default ?? '2d')
-      if (radialKind === null) {
-        const refusal = obliqueRadialReject(result.shape)
-        if (refusal !== null) {
-          reject(refusal)
-          return
-        }
-      }
-      setArmedPick(pick)
-      seedAnchors(result.view, result.anchor)
-      if (radialKind !== null) {
-        armDimension({
-          view: result.view,
-          a: result.anchor,
-          fixedKind: radialKind,
-          origin: result.origin,
-        })
+    const result: DrawingAnchorResult | null = pick === null ? null : session.handle.anchorAt(pick, at[0], at[1])
+    const candidate = result !== null && result.origin !== undefined ? dimensionPickOf(result) : null
+    if (pick === null || candidate === null || result === null || result.origin === undefined) {
+      // Empty paper, or something no dimension anchors to (the title block, a
+      // note, another dimension): it places the hanging dimension. With
+      // nothing hanging, an empty click ends a tool that has no picks yet and
+      // is ignored after a point; a click on an unanchorable element says so.
+      if (placingRef.current) {
+        onPlace(at, options)
         return
       }
-      picksRef.current = [{
-        anchor: result.anchor,
-        view: result.view,
-        ...(result.point !== undefined && { point: result.point }),
-        ...(result.span !== undefined && { span: result.span }),
-        ...(result.shape !== undefined && { shape: result.shape }),
-        origin: result.origin,
-      }]
-      setPicked(true)
+      if (pick !== null && picks.length === 0) {
+        reject('That element cannot be dimensioned.')
+        return
+      }
+      if (picks.length === 0) cancel()
       return
     }
     const first = picks[0]
-    if (result.view !== first.view) {
+    if (first !== undefined && result.view !== first.view) {
       reject(`A dimension stays in one view: pick in ${labelOf(first.view)}.`)
       return
     }
+    const next: AnchorPick[] = [...picks, {
+      ...candidate,
+      pick,
+      view: result.view,
+      origin: first?.origin ?? result.origin,
+      axonometric: (result.space_default ?? '2d') === '3d',
+    }]
+    // A pick that names nothing measurable is refused and the earlier picks
+    // stay: an oblique circle in a principal view, two concentric circles.
+    const inferred = inferAt(next, at)
+    if (inferred.status === 'refuse') {
+      reject(inferred.message)
+      return
+    }
     seedAnchors(result.view, result.anchor)
-    armDimension({
-      view: first.view,
-      a: first.anchor,
-      b: result.anchor,
-      ...(first.point !== undefined && { aPoint: first.point }),
-      ...(result.point !== undefined && { bPoint: result.point }),
-      origin: first.origin ?? result.origin,
-    })
-  }, [session, armDimension, reject, seedAnchors, labelOf])
+    setAnchorHover(null)
+    setPicks(next, inferred.status === 'hang')
+    // The dimension hangs at once, at the pick point, so it shows without a
+    // move; a second pick re-infers the open preview there.
+    if (inferred.status === 'hang') onTextMove(at, options)
+  }, [session, inferAt, onPlace, onTextMove, cancel, reject, seedAnchors, labelOf, setPicks])
 
   const startRepick = useCallback((kind: RepickState['kind'], id: string, view: string, which?: 'a' | 'b') => {
     const next: RepickState = kind === 'dimension'
       ? { kind, id, view, which: which ?? 'a' }
       : { kind, id, view }
+    // A re-pick replaces any dimension gesture in progress.
+    dropPreview()
+    setPicks([], false)
+    modeRef.current = false
+    setMode(false)
     repickRef.current = next
     setRepick(next)
     setAnchorHover(null)
-    setArmedPick(null)
-  }, [])
+  }, [dropPreview, setPicks])
 
   const onDragStart = useCallback((id: string, at: [number, number]) => {
     if (!session || !doc) return
@@ -581,25 +599,30 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     ? String(snapGuide.kind.grid.steps)
     : null
 
+  const picked = armedPicks.length > 0
   return useMemo<DimensionTool>(() => ({
     mode,
     placing,
     picked,
     repick,
     active: mode || placing || repick !== null,
-    prompt: placing
-      ? DIMENSION_PLACING_PROMPT
-      : picked
-        ? DIMENSION_PICK_SECOND_PROMPT
-        : mode
-          ? DIMENSION_PICK_PROMPT
-          : null,
+    prompt: repick !== null
+      ? null
+      : placing
+        ? mode ? DIMENSION_HANGING_PROMPT : DIMENSION_PLACING_PROMPT
+        : picked
+          ? DIMENSION_PICK_SECOND_PROMPT
+          : mode
+            ? DIMENSION_PICK_PROMPT
+            : null,
     anchorHover,
-    armedPick,
+    armedPicks,
+    previewPick,
     snapGuide,
     snapLabel,
     start,
     cancel,
+    escape,
     onAnchorHover,
     onAnchorPick,
     onTextMove,
@@ -609,8 +632,8 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     onDragMove,
     onDragEnd,
   }), [
-    mode, placing, picked, repick, anchorHover, armedPick, snapGuide, snapLabel,
-    start, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace,
+    mode, placing, picked, repick, anchorHover, armedPicks, previewPick, snapGuide, snapLabel,
+    start, cancel, escape, onAnchorHover, onAnchorPick, onTextMove, onPlace,
     startRepick, onDragStart, onDragMove, onDragEnd,
   ])
 }

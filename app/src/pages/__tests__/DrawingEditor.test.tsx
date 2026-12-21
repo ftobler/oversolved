@@ -1840,18 +1840,27 @@ describe('drawing dimension tool and card', () => {
 
     await waitForEdges(container)
     fireEvent.keyDown(window, { key: 'd' })
-    expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
+    expect(screen.getByText('Pick an edge, a point or a circle')).toBeInTheDocument()
     const edges = visibleEdges(container)
     expect(edges.length).toBeGreaterThan(1)
     clickEdge(edges[0]!, 100, 100)
-    expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
+    // One edge hangs its length at once and still takes a second element.
+    expect(screen.getByText('Place the dimension, or pick a second element')).toBeInTheDocument()
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    // The hanging preview sits under the cursor; clicks go through it to the
+    // edge underneath, or the second pick would hit the preview.
+    const hangingPick = dimensionPick(container)!.getAttribute('data-pick')!
+    const style = () => container.querySelector('svg style')?.textContent ?? ''
+    expect(style()).toContain(`.drawing-hit [data-pick="${hangingPick}"], .drawing-visible [data-pick="${hangingPick}"] { pointer-events: none !important; }`)
     clickEdge(visibleEdges(container)[1]!, 200, 100)
-    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
 
-    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
-    expect(screen.queryByText('Place the dimension text')).toBeNull()
+    await waitFor(() => expect(screen.queryByText('Place the dimension')).toBeNull())
+    expect(dimensionPick(container)).not.toBeNull()
+    // The committed dimension takes clicks again.
+    expect(style()).not.toContain('pointer-events: none !important')
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
@@ -1884,11 +1893,11 @@ describe('drawing dimension tool and card', () => {
     clickEdge(visibleEdges(container)[1]!, 200, 100)
     fireEvent(svg, mouse('pointermove', { clientX: 320, clientY: 240 }))
     await waitFor(() => expect(dimensionIds()).toBe(2))
-    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension')).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => {
-      expect(screen.queryByText('Place the dimension text')).toBeNull()
+      expect(screen.queryByText('Place the dimension')).toBeNull()
       expect(container.querySelector('.drawing-tool-hint')).toBeNull()
       expect(distinctPickCount(container, 'd:')).toBe(1)
     })
@@ -1938,7 +1947,7 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => expect(screen.getByLabelText('Dimension')).not.toBeDisabled())
     fireEvent.keyDown(window, { key: 'd' })
 
-    expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
+    expect(screen.getByText('Pick an edge, a point or a circle')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('Select a view first')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
@@ -1953,21 +1962,25 @@ describe('drawing dimension tool and card', () => {
 
     expect(await screen.findByText('add a view to dimension')).toBeInTheDocument()
     expect(container.querySelector('.drawing-tool-hint')).toBeNull()
-    expect(screen.queryByText('Pick an edge or point in a view')).toBeNull()
+    expect(screen.queryByText('Pick an edge, a point or a circle')).toBeNull()
   })
 
   it('refuses a second anchor from another view with the first view label and keeps the first pick', async () => {
     backend.content = drawingYaml(true)
+    // Each pick its own midpoint: one point picked twice, or two on the same
+    // sheet point, would be refused as coincident.
+    const seen: string[] = []
     anchorStub.reply = pick => {
       const view = pick.startsWith('e:v2:') ? 'v2' : 'v1'
-      const edge = view === 'v2' ? 8 : 5
+      if (!seen.includes(pick)) seen.push(pick)
+      const nth = seen.indexOf(pick)
       return {
-        anchor: { ref: fixtureEdge(edge), role: 'mid' },
+        anchor: { ref: fixtureEdge(view === 'v2' ? 8 : 5 + nth), role: 'mid' },
         view,
         source: 'part-1',
         generation: 'generation',
         shape: 'line',
-        point: [100, 100],
+        point: [100 + 10 * nth, 100],
         origin: [100, 100],
       }
     }
@@ -1989,7 +2002,7 @@ describe('drawing dimension tool and card', () => {
     anchorStub.calls = 0
 
     clickEdge(visibleEdges(container)[0]!, 100, 100)
-    expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
+    expect(screen.getByText('Pick a second element')).toBeInTheDocument()
     const otherEdgeAfterPick = container.querySelector<SVGElement>('[data-group-id="view:v2"] [data-pick^="e:"]')!
     clickEdge(otherEdgeAfterPick, 200, 100)
 
@@ -1999,7 +2012,7 @@ describe('drawing dimension tool and card', () => {
     expect(anchorStub.calls).toBe(2)
 
     clickEdge(visibleEdges(container)[1]!, 300, 100)
-    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension')).toBeInTheDocument()
     expect(anchorStub.calls).toBe(3)
   })
 
@@ -2019,16 +2032,18 @@ describe('drawing dimension tool and card', () => {
     clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
     expect(row.classList.contains('selected')).toBe(true)
     clickEdge(visibleEdges(container, 'v1')[1]!, 200, 100)
-    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension')).toBeInTheDocument()
+    expect(row.classList.contains('selected')).toBe(true)
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 220 }))
 
-    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    await waitFor(() => expect(screen.queryByText('Place the dimension')).toBeNull())
+    expect(dimensionPick(container)).not.toBeNull()
     expect(row.classList.contains('selected')).toBe(false)
     expect(row.classList.contains('related')).toBe(true)
   })
 
-  it('cancels the dimension gesture on Escape without creating a dimension', async () => {
+  it('steps back on Escape: the first press drops the picks and the preview, the next ends the tool', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -2038,23 +2053,30 @@ describe('drawing dimension tool and card', () => {
     canvasRect(svg)
 
     fireEvent.keyDown(window, { key: 'd' })
-    expect(screen.getByText('Pick an edge or point in a view')).toBeInTheDocument()
+    expect(screen.getByText('Pick an edge, a point or a circle')).toBeInTheDocument()
     clickEdge(visibleEdges(container)[0]!, 100, 100)
-    expect(screen.getByText('Pick a second element in the same view, or click empty paper for its length')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension, or pick a second element')).toBeInTheDocument()
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
     expect(pressEscapeOnce()).toBe(1)
-    expect(screen.queryByText('Pick a second element in the same view, or click empty paper for its length')).toBeNull()
+    await waitFor(() => expect(dimensionPick(container)).toBeNull())
+    expect(screen.getByText('Pick an edge, a point or a circle')).toBeInTheDocument()
+    expect(pressEscapeOnce()).toBe(1)
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
     expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
     expect(screen.getByLabelText('Undo')).toBeDisabled()
 
-    // Escape during text placement also drops the preview transaction.
+    // With both picks in, the first Escape still only steps back.
     fireEvent.keyDown(window, { key: 'd' })
     clickEdge(visibleEdges(container)[0]!, 100, 100)
     clickEdge(visibleEdges(container)[1]!, 200, 100)
-    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     expect(pressEscapeOnce()).toBe(1)
-    expect(screen.queryByText('Place the dimension text')).toBeNull()
+    expect(screen.queryByText('Place the dimension')).toBeNull()
+    expect(screen.getByText('Pick an edge, a point or a circle')).toBeInTheDocument()
+    expect(pressEscapeOnce()).toBe(1)
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
     expect(screen.queryByText('Dimension 1')).toBeNull()
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
@@ -2433,7 +2455,7 @@ describe('drawing dimension tool and card', () => {
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 
-  it('derives the kind at the final text point, replacing an interim preview', async () => {
+  it('measures two parallel plate edges as their distance wherever the text goes', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -2451,8 +2473,8 @@ describe('drawing dimension tool and card', () => {
     const right = visibleEdges(container).find(edge => (edge.getAttribute('data-pick') ?? '').includes('/right@'))
     if (right === undefined) throw new Error('the plate edges are not drawn')
     clickEdge(right, 200, 100)
-    // A diagonal interim point would read aligned; the perpendicular final
-    // point must win.
+    // Two parallel edges are the sketcher's line distance: aligned at any
+    // text point, through every interim move.
     fireEvent(svg, mouse('pointermove', { clientX: 750, clientY: 300 }))
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 450 }))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 450 }))
@@ -2464,7 +2486,7 @@ describe('drawing dimension tool and card', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(within(panel).getByText('linear X')).toBeTruthy()
+    expect(within(panel).getByText('aligned')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
@@ -2604,7 +2626,7 @@ describe('drawing dimension tool and card', () => {
     fireEvent(edge, mouse('pointermove', { clientX, clientY }))
     await waitFor(() => expect(container.querySelector('.drawing-anchor-dot')).not.toBeNull())
     fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByText('Pick an edge or point in a view')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Pick an edge, a point or a circle')).toBeNull())
     expect(container.querySelector('.drawing-anchor-dot')).toBeNull()
     expect(style()).not.toContain(`[data-pick="${pick}"]`)
   })
@@ -2629,17 +2651,13 @@ describe('drawing dimension tool and card', () => {
     const edge = visibleEdges(container, 'v1')[0]!
     const pick = edge.getAttribute('data-pick')!
     clickEdge(edge, 100, 100)
-    await waitFor(() => expect(
-      screen.getByText('Pick a second element in the same view, or click empty paper for its length'),
-    ).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Pick a second element')).toBeInTheDocument())
 
     const style = () => container.querySelector('svg style')?.textContent ?? ''
     expect(style()).toContain(`.drawing-visible [data-pick="${pick}"][stroke]:not([stroke="none"]) { stroke: var(--pick) !important; }`)
     expect(style()).toContain(`.drawing-visible [data-pick="${pick}"][fill="currentColor"] { fill: var(--pick) !important; }`)
     fireEvent.keyDown(window, { key: 'Escape' })
-    await waitFor(() => expect(
-      screen.queryByText('Pick a second element in the same view, or click empty paper for its length'),
-    ).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Pick a second element')).toBeNull())
     expect(style()).not.toContain(`[data-pick="${pick}"]`)
   })
 })
@@ -2729,16 +2747,16 @@ describe('drawing gesture reset and Escape order', () => {
     clickEdge(visibleEdges(container)[1]!, 200, 100)
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
     await waitFor(() => expect(distinctPickCount(container, 'd:')).toBe(1))
-    expect(screen.getByText('Place the dimension text')).toBeInTheDocument()
+    expect(screen.getByText('Place the dimension')).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
-    await waitFor(() => expect(screen.queryByText('Place the dimension text')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Place the dimension')).toBeNull())
     expect(screen.queryByRole('alert')).toBeNull()
     expect(container.querySelector('.drawing-tool-hint')).toBeNull()
     const dimensions = distinctPickCount(container, 'd:')
     fireEvent(svg, mouse('pointermove', { clientX: 340, clientY: 250 }))
     await act(async () => { await Promise.resolve() })
-    expect(screen.queryByText('Place the dimension text')).toBeNull()
+    expect(screen.queryByText('Place the dimension')).toBeNull()
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 340, clientY: 250 }))
     await act(async () => { await Promise.resolve() })
     expect(distinctPickCount(container, 'd:')).toBe(dimensions)

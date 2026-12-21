@@ -66,9 +66,12 @@ export interface DrawingCanvasProps {
   // Anchor-tool hover: the pick and its resolved anchor, lit on that single
   // element instead of the whole view. The page drops `hovered` while set.
   anchorHover?: DrawingAnchorHover | null
-  // The first anchor pick of a dimension gesture, held in the selection hue
-  // until the dimension commits or is cancelled.
-  armedPick?: string | null
+  // The anchor picks of a dimension gesture (A, then B), held in the
+  // selection hue until the dimension commits or is cancelled.
+  armedPicks?: readonly string[]
+  // A pick drawn under the cursor that clicks and hovers go through, such as
+  // the hanging dimension preview.
+  passThroughPick?: string | null
   selection: DrawingSelection
   // The feature whose edit card is open, so its sheet highlight reads as the
   // mutation rather than the orange selection.
@@ -106,11 +109,13 @@ export interface DrawingCanvasProps {
   // A placement gesture: the ghost follows the pointer and a click commits.
   ghost?: DrawingGhost | null
   onPlace?: (at: [number, number], options: DrawingSnapOptions) => void
-  // Anchor collection for the dimension tool: a click reports the pick and its
-  // sheet point instead of selecting or dragging.
-  onAnchorPick?: (pick: string | null, at: [number, number]) => void
+  // Anchor collection for the dimension tool: a click reports the pick, its
+  // sheet point and the snap options (an empty click may place hanging text)
+  // instead of selecting or dragging.
+  onAnchorPick?: (pick: string | null, at: [number, number], options: DrawingSnapOptions) => void
   // Text placement: a click reports its point, and a move reports the cursor so
-  // the dimension follows it.
+  // the dimension follows it. With `onAnchorPick` also set, clicks keep
+  // collecting anchors and only moves carry the text.
   placingText?: boolean
   onTextMove?: (at: [number, number], options: DrawingSnapOptions) => void
   // The active dimension snap guide, drawn in the overlay while a snap holds.
@@ -326,7 +331,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     paper,
     hovered,
     anchorHover,
-    armedPick,
+    armedPicks,
+    passThroughPick,
     selection,
     editingId,
     missingViews,
@@ -658,7 +664,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         longPress.onPointerDown(event, position => openContextAt(pressed, position))
       }
       if (anchorPickRef.current) {
-        anchorPickRef.current(pointerPick(event), clientToSheet(event.clientX, event.clientY))
+        anchorPickRef.current(pointerPick(event), clientToSheet(event.clientX, event.clientY), snapOptions(event))
         return
       }
       if (placingTextRef.current) {
@@ -864,7 +870,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       return
     }
     if (anchorPickRef.current) {
-      onHover(pointerPick(event), clientToSheet(event.clientX, event.clientY))
+      const at = clientToSheet(event.clientX, event.clientY)
+      onHover(pointerPick(event), at)
+      // A dimension can hang at the cursor while the tool still takes a
+      // second pick: the move carries its text too.
+      if (placingTextRef.current) {
+        setCursor(at)
+        textMoveRef.current?.(at, snapOptions(event))
+      }
       return
     }
     if (placingTextRef.current) {
@@ -965,10 +978,16 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
-    if (armedPick != null) {
+    for (const armedPick of armedPicks ?? []) {
       const selector = `.drawing-visible [data-pick="${cssString(armedPick)}"]`
       rules.push(`${selector}[stroke]:not([stroke="none"]) { stroke: var(--pick) !important; }`)
       rules.push(`${selector}[fill="currentColor"] { fill: var(--pick) !important; }`)
+    }
+    if (passThroughPick != null) {
+      // The hanging dimension follows the cursor, so its line and text sit
+      // under every click: the hit test must see the geometry beneath it.
+      const pick = cssString(passThroughPick)
+      rules.push(`.drawing-hit [data-pick="${pick}"], .drawing-visible [data-pick="${pick}"] { pointer-events: none !important; }`)
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
@@ -994,7 +1013,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
-  }, [hovered, anchorHover, armedPick, selection, editingId, missingViews, dimensionMarks, pickInfo])
+  }, [hovered, anchorHover, armedPicks, passThroughPick, selection, editingId, missingViews, dimensionMarks, pickInfo])
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
