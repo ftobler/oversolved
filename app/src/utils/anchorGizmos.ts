@@ -13,9 +13,10 @@
 // poses the solve's part-local anchors at the drawn pose (kernel/anchorPose.ts).
 
 import type { AnchorPose } from '@/kernel/partBundle'
-import { anchorIdByDescriptor } from '@/kernel/partBundle'
+import { anchorIdByDescriptor, anchorKindHasAxis } from '@/kernel/partBundle'
 import type { MateAnchorDescriptor, MateRef } from '@/types/cad'
 import {
+  refKey,
   resolveRevealCandidates,
   type EntityMateRefs,
 } from '@/utils/anchorCandidates'
@@ -30,7 +31,7 @@ export type AnchorTable = Record<string, Record<string, AnchorPose>>
 export type AnchorDescriptorTable = Record<string, Record<string, MateAnchorDescriptor>>
 
 export interface AnchorGizmo {
-  // Stable per-reference key; `${part}|${anchor}` on the id the solve resolved.
+  // Stable per-reference key: `refKey`, so a borrowed axis source is part of it.
   key: string
   ref: MateRef
   point: Vec3
@@ -88,6 +89,37 @@ export function lookupAnchor(
 ): AnchorPose | undefined {
   const id = resolvedAnchorId(table, ref, descriptors)
   return id === undefined ? undefined : table[ref.part]?.[id]
+}
+
+/**
+ * The frame a reference commits: `point` (and `kind`) from its own anchor,
+ * `axis` and `x_axis` from its borrowed `axis_anchor` when it names one. The
+ * one composition every frame reader goes through (capture, snap, gizmo,
+ * overlay, measurement), so what the ball shows is what the solve receives.
+ * Undefined when either id no longer resolves: a stale ref draws nothing
+ * rather than a frame about an invented axis.
+ */
+export function refFrame(
+  table: Readonly<AnchorTable>,
+  ref: MateRef,
+  descriptors?: Readonly<AnchorDescriptorTable>,
+): AnchorPose | undefined {
+  const own = lookupAnchor(table, ref, descriptors)
+  if (!own || !ref.axis_anchor) return own
+  const source = lookupAnchor(
+    table,
+    { part: ref.part, anchor: ref.axis_anchor, ...(ref.axis_descriptor && { anchor_descriptor: ref.axis_descriptor }) },
+    descriptors,
+  )
+  if (!source) return undefined
+  // A source without an axis lends nothing, the same rule the solve applies.
+  if (!anchorKindHasAxis(source.kind)) return own
+  return {
+    kind: own.kind,
+    point: own.point,
+    axis: source.axis,
+    ...(source.x_axis && { x_axis: source.x_axis }),
+  }
 }
 
 const WORLD_AXES: readonly Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
@@ -215,15 +247,19 @@ export function resolveAnchorGizmos(
   revealRefs?: Readonly<EntityMateRefs>,
 ): AnchorGizmo[] {
   const out: AnchorGizmo[] = []
-  for (const ref of resolveRevealCandidates(hits, entityMateRefs, revealRefs)) {
-    const anchor = lookupAnchor(table, ref, descriptors)
+  const aimedKey = aimedRef ? refKey(aimedRef) : undefined
+  // The table stamps each candidate's axis context, so a ball on a hovered
+  // face is oriented by (and aims) the face normal its click would commit.
+  for (const ref of resolveRevealCandidates(hits, entityMateRefs, revealRefs, table)) {
+    const anchor = refFrame(table, ref, descriptors)
     if (!anchor) continue
+    const key = refKey(ref)
     out.push({
-      key: `${ref.part}|${ref.anchor}`,
+      key,
       ref,
       point: [...anchor.point] as Vec3,
       axes: deriveAnchorFrame([...anchor.axis] as Vec3, basisByPart?.[ref.part]),
-      aimed: !!aimedRef && aimedRef.part === ref.part && aimedRef.anchor === ref.anchor,
+      aimed: aimedKey === key,
       // The armed chip's slot tags every candidate so an aimed ball's light
       // octants show the colour the click will commit; unaimed candidates keep
       // the rest tones.

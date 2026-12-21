@@ -85,3 +85,31 @@ describe('mate ref refusal codes', () => {
     expect(!result.ok && result.error.code).toBe('unknown-target')
   })
 })
+
+describe('axis_from refusals', () => {
+  it('refuses axis_from on the assembly frame at the shape check, resolver or not', () => {
+    const mutation = {
+      type: 'add_mate', featureId: 'm2', kind: 'fixed',
+      ref_a: { part: '__assembly', anchor: 'AssemblyOrigin', axis_from: { anchor: 'AssemblyTop' } },
+      ref_b: { part: 'pin', anchor: 'b' },
+    }
+    for (const context of [ctx, { doc, boundPartIds: ctx.boundPartIds }]) {
+      const result = validateAssemblyMutation(mutation, context)
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error.message).toMatch(/author their own axes/)
+    }
+  })
+
+  it('refuses axis_from on a pattern ref_a, which rebuilds each ref from its hole', () => {
+    const result = validateAssemblyMutation({
+      type: 'add_part_pattern', handlePrefix: 'nut', part: 'p', kind: 'fixed',
+      ref_a: {
+        part: 'plate', selector: { kind: 'face', where: { type: 'flatface' } },
+        axis_from: { anchor: 'Top' },
+      },
+      ref_b: { selector: { kind: 'face', where: { type: 'flatface' } } },
+    }, ctx)
+    expect(result.ok).toBe(false)
+    expect(!result.ok && result.error.message).toMatch(/takes no axis_from/)
+  })
+})

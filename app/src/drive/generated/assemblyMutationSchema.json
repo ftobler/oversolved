@@ -707,6 +707,14 @@
         },
         "anchor_descriptor": {
           "$ref": "#/$defs/MateAnchorDescriptor"
+        },
+        "axis_anchor": {
+          "description": "The anchor on the same part whose axis this reference borrows: the\nentity that was hovered when a point on its boundary was picked, so a\ncorner picked from a face takes that face's normal. Absent when the\nreference uses its own anchor's axis. Resolved by the same identity\nchain as `anchor`, never a frozen vector.",
+          "type": "string"
+        },
+        "axis_descriptor": {
+          "description": "Boxed: rare, and inline it doubles every mutation carrying a ref.",
+          "$ref": "#/$defs/MateAnchorDescriptor"
         }
       },
       "additionalProperties": false,

@@ -14,8 +14,9 @@ import { refKey } from '@/utils/anchorCandidates'
 
 export interface MateSolveKeyInput {
   kind: string
-  ref_a: { part: string; anchor: string }
-  ref_b: { part: string; anchor: string }
+  // `refKey` carries a borrowed axis source, which changes what the solve sees.
+  ref_a: { part: string; anchor: string; axis_anchor?: string }
+  ref_b: { part: string; anchor: string; axis_anchor?: string }
   flip?: boolean
   ratio?: NumberOrExpr
   offset?: MateOffset

@@ -14,9 +14,10 @@
 // that ref simply contributes no entity key and no gizmo rather than throwing.
 
 import type { MateFeatureDef, MateRef } from '@/types/cad'
-import type { EntityMateRefs } from '@/utils/anchorCandidates'
+import { refKey, type EntityMateRefs } from '@/utils/anchorCandidates'
 import {
   deriveAnchorFrame,
+  refFrame,
   resolvedAnchorId,
   type AnchorDescriptorTable,
   type AnchorGizmo,
@@ -142,12 +143,24 @@ export function mateRefOverlay(
     // The orb names the id the solve ACTUALLY resolved to, not the id the mate
     // persisted: after a re-mint the hover candidate carries the new id, and
     // keying on the stale one would draw the same anchor twice.
+    // A borrowed axis source is re-resolved the same way, so the key matches
+    // the hover candidate that names the source by its current id.
     const anchorId = resolvedAnchorId(anchors, ref, descriptors)
     if (anchorId === undefined) continue
-    const anchor = anchors[ref.part]?.[anchorId]
+    const axisId = ref.axis_anchor === undefined ? undefined : resolvedAnchorId(
+      anchors,
+      { part: ref.part, anchor: ref.axis_anchor, ...(ref.axis_descriptor && { anchor_descriptor: ref.axis_descriptor }) },
+      descriptors,
+    )
+    if (ref.axis_anchor !== undefined && axisId === undefined) continue
+    const resolvedRef: MateRef = {
+      ...ref,
+      anchor: anchorId,
+      ...(axisId !== undefined && { axis_anchor: axisId }),
+    }
+    const anchor = refFrame(anchors, resolvedRef, descriptors)
     if (!anchor) continue
-    const resolvedRef: MateRef = anchorId === ref.anchor ? ref : { ...ref, anchor: anchorId }
-    const key = `${ref.part}|${anchorId}`
+    const key = refKey(resolvedRef)
     // Two slots naming one anchor draw one orb: the gizmo list is keyed on the
     // reference, and a duplicate key would remount the same orb and warn. A
     // comes first, so the shared orb keeps A's slot and colour.

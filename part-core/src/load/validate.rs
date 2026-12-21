@@ -190,6 +190,13 @@ fn check_mate_ref(value: &Value, field: &str) -> R<()> {
     if let Some(descriptor) = reference.get("anchor_descriptor") {
         check_anchor_descriptor(descriptor, &format!("{field}.anchor_descriptor"))?;
     }
+    // Absent is the common case: only a borrowed axis spells its source.
+    if let Some(axis_anchor) = reference.get("axis_anchor") {
+        check_ref_opt(Some(axis_anchor), &format!("{field}.axis_anchor"))?;
+    }
+    if let Some(descriptor) = reference.get("axis_descriptor") {
+        check_anchor_descriptor(descriptor, &format!("{field}.axis_descriptor"))?;
+    }
     Ok(())
 }
 

@@ -53,7 +53,7 @@ import { useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import { useSectionPipelineEffects } from '@/viewport/useSection'
-import { ANCHOR_GIZMO_PX, lookupAnchor, mergeAnchorGizmos, orbAtCursor, resolveAnchorGizmos } from '@/utils/anchorGizmos'
+import { ANCHOR_GIZMO_PX, mergeAnchorGizmos, orbAtCursor, refFrame, resolveAnchorGizmos } from '@/utils/anchorGizmos'
 import { entityKeysForMate, mateRefOverlay } from '@/utils/mateHighlight'
 import {
   capBandsFor,
@@ -399,7 +399,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // re-render or re-solve.
   const selectedMate = selectedMateId ? mates.find(m => m.id === selectedMateId)?.mate : undefined
   const rollGuideAnchor = selectedMate && selectedMate.kind === 'fixed'
-    ? lookupAnchor(anchors, selectedMate.ref_a, anchorDescriptors)
+    ? refFrame(anchors, selectedMate.ref_a, anchorDescriptors)
     : undefined
   const rollGuideAngleDeg = typeof selectedMate?.angle === 'number' ? selectedMate.angle : 0
   // Selecting a mate in the tree highlights the geometry its refs resolve to,
@@ -835,7 +835,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         const css = cssCursorFromPointer(e)
         const orb = css ? orbAtCursor(orbs, toScreen, css, ANCHOR_GIZMO_PX) : null
         if (orb) {
-          store.pickOrb(orb.key)
+          store.pickOrb(orb.key, orb.ref)
           return
         }
       }

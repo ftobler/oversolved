@@ -183,7 +183,12 @@ const REF_NOTE =
   + 'anchor {part: <sub handle>, anchor: <childHandle>/<anchorId>} (or its four frame anchors), or names one '
   + 'leaf with leaf: "<childHandle>[/<grandchild>...]" plus query or selector; the leaf resolves on its own '
   + 'part index and the stored anchor id is prefixed with the leaf path. A query or selector on a sub-assembly '
-  + 'without leaf is refused. The selector is an authoring aid and is never stored.'
+  + 'without leaf is refused. The selector is an authoring aid and is never stored. '
+  + 'axis_from: {query | selector | anchor} on the same part (and leaf) borrows that entity\'s axis for an '
+  + 'axis-reading mate (fixed, sliding, rotating, sliding_rotating, parallel, parallel_plane_distance, '
+  + 'copy_rotation): a vertex point has no axis, so {part, query: <vertex>, axis_from: {query: <face>}} welds '
+  + 'the corner with the face normal. It is stored as axis_anchor and follows that entity through edits; '
+  + 'tangential and spherical ignore it. A part pick never infers it on the drive: name it.'
 
 // How `flip` reads, for every row that takes it: the axes as `select` lists
 // them, not an idealised face normal, because a circle edge's axis carries the
@@ -585,9 +590,28 @@ function refShapeProblem(value: unknown, label: string): string | null {
     return `${label}.leaf must be a non-empty leaf path`
   }
   for (const key of Object.keys(value)) {
-    if (!['part', 'query', 'selector', 'anchor', 'leaf'].includes(key)) return `${label} has no field ${json(key)}`
+    if (!['part', 'query', 'selector', 'anchor', 'leaf', 'axis_from'].includes(key)) return `${label} has no field ${json(key)}`
   }
-  return null
+  return value.axis_from === undefined ? null : axisFromShapeProblem(value.axis_from, value, label)
+}
+
+// The borrowed axis source is a pick of its own on the SAME part (and leaf):
+// it may repeat the part, never name another, and never borrow in turn.
+function axisFromShapeProblem(value: unknown, owner: { part?: unknown; leaf?: unknown }, label: string): string | null {
+  const field = `${label}.axis_from`
+  if (owner.part === ASSEMBLY_HANDLE) {
+    return `${field}: the assembly frame anchors author their own axes; axis_from applies to a part pick`
+  }
+  if (!isRecord(value)) return `${field} must be a ref object without part, got ${json(value)}`
+  if (value.part !== undefined && value.part !== owner.part) {
+    return `${field} must be on the same part as ${label} (${json(owner.part)}); a borrowed axis never crosses parts`
+  }
+  if (value.leaf !== undefined) return `${field} takes ${label}.leaf; do not repeat a leaf on it`
+  if (value.axis_from !== undefined) return `${field} cannot borrow an axis in turn`
+  return refShapeProblem(
+    { ...value, part: owner.part, ...(owner.leaf !== undefined && { leaf: owner.leaf }) },
+    field,
+  )
 }
 
 function offsetProblem(value: unknown, label: string): string | null {
@@ -665,7 +689,20 @@ function resolveRef(ctx: AssemblyValidationContext, ref: unknown, label: string)
     const resolved = ctx.resolveRef(drive)
     return resolved.ok ? resolved : { ok: false, message: resolved.message, code: resolved.code }
   }
-  if ('anchor' in drive) return { ok: true, ref: { part: drive.part, anchor: drive.anchor } }
+  const fromPick = drive.axis_from
+  if ('anchor' in drive && (fromPick === undefined || 'anchor' in fromPick)) {
+    return {
+      ok: true,
+      ref: { part: drive.part, anchor: drive.anchor, ...(fromPick && { axis_anchor: fromPick.anchor }) },
+    }
+  }
+  if ('anchor' in drive) {
+    return {
+      ok: false,
+      message: `${label}.axis_from uses a ${'query' in fromPick! ? 'query' : 'selector'}, which needs the part build; `
+        + 'the drive resolves it before the step runs',
+    }
+  }
   return {
     ok: false,
     message: `${label} uses a ${'query' in drive ? 'query' : 'selector'}, which needs the part build; `
@@ -893,6 +930,11 @@ function validateValues(
       const refAShape = refShapeProblem(raw.ref_a, 'ref_a')
       if (refAShape !== null) return fail('invalid-mutation', refAShape)
       const refA = raw.ref_a as { part: string }
+      // The pattern rebuilds each copy's ref from its hole alone, so a borrowed
+      // axis would validate and vanish; hole edges carry their own axis anyway.
+      if ('axis_from' in refA) {
+        return fail('invalid-mutation', 'ref_a of a pattern takes no axis_from: each hole edge carries its own axis')
+      }
       if (!('selector' in refA)) {
         return fail('invalid-mutation', 'ref_a of a pattern must use a selector that matches every hole, not a query or anchor')
       }

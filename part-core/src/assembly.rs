@@ -48,6 +48,18 @@ pub struct MateRef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub anchor_descriptor: Option<MateAnchorDescriptor>,
+    /// The anchor on the same part whose axis this reference borrows: the
+    /// entity that was hovered when a point on its boundary was picked, so a
+    /// corner picked from a face takes that face's normal. Absent when the
+    /// reference uses its own anchor's axis. Resolved by the same identity
+    /// chain as `anchor`, never a frozen vector.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub axis_anchor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    /// Boxed: rare, and inline it doubles every mutation carrying a ref.
+    pub axis_descriptor: Option<Box<MateAnchorDescriptor>>,
 }
 
 /// A mate offset authored as a vector in body A's local frame. Components are

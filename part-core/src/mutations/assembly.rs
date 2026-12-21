@@ -1111,6 +1111,8 @@ fn empty_mate_ref() -> MateRef {
         part: String::new(),
         anchor: String::new(),
         anchor_descriptor: None,
+        axis_anchor: None,
+        axis_descriptor: None,
     }
 }
 

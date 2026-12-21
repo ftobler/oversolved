@@ -10,6 +10,7 @@ import {
   lookupAnchor,
   mergeAnchorGizmos,
   orbAtCursor,
+  refFrame,
   resolveAnchorGizmos,
   type AnchorGizmo,
   type AnchorTable,
@@ -209,7 +210,9 @@ describe('resolveAnchorGizmos', () => {
       [{ entityKey: FACE }, { entityKey: edge }], refs, table,
       null, undefined, undefined, undefined, reveal,
     )
-    expect(gizmos.map(g => g.key)).toEqual([`${PART}|a_f`, `${PART}|a_b`, `${PART}|a_e`])
+    // The face's boundary edge borrows the face normal; the edge hit behind
+    // keeps its own direction.
+    expect(gizmos.map(g => g.key)).toEqual([`${PART}|a_f`, `${PART}|a_b|a_f`, `${PART}|a_e`])
   })
 
   it('a corner pixel with 3 face hits draws one face boundary plus the other hits own orbs', () => {
@@ -245,9 +248,53 @@ describe('resolveAnchorGizmos', () => {
       refs, table, null, undefined, undefined, undefined, reveal,
     )
     expect(gizmos.map(g => g.key)).toEqual([
-      `${PART}|a_f`, `${PART}|a_edge`, `${PART}|a_corner`, `${PART}|a_fb`, `${PART}|a_fc`,
+      `${PART}|a_f`, `${PART}|a_edge|a_f`, `${PART}|a_corner|a_f`, `${PART}|a_fb`, `${PART}|a_fc`,
     ])
     expect(new Set(gizmos.map(g => g.key)).size).toBe(gizmos.length)
+  })
+
+  it('every ball of a hovered plane face is oriented by the face normal', () => {
+    const reveal: EntityMateRefs = {
+      [FACE]: [
+        { part: PART, anchor: 'a_f' },
+        { part: PART, anchor: 'a_edge' },
+        { part: PART, anchor: 'a_corner' },
+      ],
+    }
+    const table = buildAnchorTable({
+      [PART]: {
+        a_f: { kind: 'plane', point: [1, 0, 0], axis: [0, 1, 0], x_axis: [1, 0, 0] },
+        a_edge: { kind: 'line', point: [2, 0, 0], axis: [1, 0, 0] },
+        a_corner: { kind: 'point', point: [3, 0, 0], axis: [0, 0, 1] },
+      },
+    })
+    const gizmos = resolveAnchorGizmos(
+      [{ entityKey: FACE }], { [FACE]: [{ part: PART, anchor: 'a_f' }] }, table,
+      null, undefined, undefined, undefined, reveal,
+    )
+    expect(gizmos.map(g => g.axes[0])).toEqual([[0, 1, 0], [0, 1, 0], [0, 1, 0]])
+    // Each ball still sits at its own point.
+    expect(gizmos.map(g => g.point[0])).toEqual([1, 2, 3])
+  })
+
+  it('aims the candidate whose borrowed axis matches the aimed ref, not its bare twin', () => {
+    const reveal: EntityMateRefs = {
+      [FACE]: [{ part: PART, anchor: 'a_f' }, { part: PART, anchor: 'a_corner' }],
+    }
+    const table = buildAnchorTable({
+      [PART]: {
+        a_f: { kind: 'plane', point: [1, 0, 0], axis: [0, 1, 0] },
+        a_corner: { kind: 'point', point: [3, 0, 0], axis: [0, 0, 1] },
+      },
+    })
+    const hits = [{ entityKey: FACE }]
+    const own = { [FACE]: [{ part: PART, anchor: 'a_f' }] }
+    const bare = resolveAnchorGizmos(hits, own, table, { part: PART, anchor: 'a_corner' },
+      undefined, undefined, undefined, reveal)
+    expect(bare.some(g => g.aimed)).toBe(false)
+    const stamped = resolveAnchorGizmos(hits, own, table, { part: PART, anchor: 'a_corner', axis_anchor: 'a_f' },
+      undefined, undefined, undefined, reveal)
+    expect(stamped.filter(g => g.aimed).map(g => g.key)).toEqual([`${PART}|a_corner|a_f`])
   })
 
   it('a 9-ref box face reveal draws 9 orbs with unique keys', () => {
@@ -349,5 +396,41 @@ describe('descriptor-aware lookup (C5)', () => {
     const gizmos = resolveAnchorGizmos([{ entityKey: FACE }], refs, TABLE, null, undefined, descriptors)
     expect(gizmos).toHaveLength(1)
     expect(gizmos[0].point).toEqual([1, 0, 0])
+  })
+})
+
+describe('refFrame', () => {
+  const table = buildAnchorTable({
+    [PART]: {
+      a_corner: { kind: 'point', point: [3, 0, 0], axis: [0, 0, 1], x_axis: [1, 0, 0] },
+      a_f: { kind: 'plane', point: [1, 0, 0], axis: [0, 1, 0], x_axis: [0, 0, 1] },
+    },
+  })
+
+  it('composes the point from the anchor and axis and x_axis from the axis source', () => {
+    expect(refFrame(table, { part: PART, anchor: 'a_corner', axis_anchor: 'a_f' })).toEqual({
+      kind: 'point', point: [3, 0, 0], axis: [0, 1, 0], x_axis: [0, 0, 1],
+    })
+  })
+
+  it('is the anchor itself without an axis source', () => {
+    expect(refFrame(table, { part: PART, anchor: 'a_corner' })).toEqual(table[PART].a_corner)
+  })
+
+  it('is undefined when either id is stale', () => {
+    expect(refFrame(table, { part: PART, anchor: 'gone', axis_anchor: 'a_f' })).toBeUndefined()
+    expect(refFrame(table, { part: PART, anchor: 'a_corner', axis_anchor: 'gone' })).toBeUndefined()
+  })
+})
+
+describe('refFrame with an axis-less source', () => {
+  it('keeps the own frame when the source is a point, as the solve does', () => {
+    const table = buildAnchorTable({
+      [PART]: {
+        a_v: { kind: 'point', point: [1, 0, 0], axis: [0, 0, 1] },
+        a_w: { kind: 'point', point: [2, 0, 0], axis: [1, 0, 0] },
+      },
+    })
+    expect(refFrame(table, { part: PART, anchor: 'a_v', axis_anchor: 'a_w' })).toEqual(table[PART].a_v)
   })
 })

@@ -324,16 +324,20 @@ describe('AssemblyViewport reveal orbs', () => {
     })
   }
 
+  // FACE_A owns a1; every other ball it reveals borrows a1's axis, and its key
+  // says so.
+  const NINE_KEYS = NINE_ANCHORS.map(a => (a === 'a1' ? 'p1|a1' : `p1|${a}|a1`)).join(',')
+
   it('a latched face hover holds all 9 box orbs and a plain click on one aims it', () => {
     setNineReveal()
     hits([{ layer: FACE_LAYER_NAME, entityKey: FACE_A }])
     armRef()
     const { container } = render(<AssemblyViewport />)
     move(container)
-    expect(orbs(container)?.dataset.keys).toBe(NINE_ANCHORS.map(a => `p1|${a}`).join(','))
+    expect(orbs(container)?.dataset.keys).toBe(NINE_KEYS)
     ctrlKey('keydown')
     expect(useAssemblyStore.getState().hoverLatched).toBe(true)
-    expect(orbs(container)?.dataset.keys).toBe(NINE_ANCHORS.map(a => `p1|${a}`).join(','))
+    expect(orbs(container)?.dataset.keys).toBe(NINE_KEYS)
 
     const readsBefore = pipeline.resolveAllSync.mock.calls.length
     const root = container.firstElementChild as HTMLElement
@@ -344,7 +348,7 @@ describe('AssemblyViewport reveal orbs', () => {
     })
 
     const store = useAssemblyStore.getState()
-    expect(store.activePickCandidate()).toEqual({ part: 'p1', anchor: 'a3' })
+    expect(store.activePickCandidate()).toEqual({ part: 'p1', anchor: 'a3', axis_anchor: 'a1' })
     expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
   })
 
@@ -364,7 +368,7 @@ describe('AssemblyViewport reveal orbs', () => {
         button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 20,
       })
     })
-    expect(useAssemblyStore.getState().activePickCandidate()).toEqual({ part: 'p1', anchor: 'a9' })
+    expect(useAssemblyStore.getState().activePickCandidate()).toEqual({ part: 'p1', anchor: 'a9', axis_anchor: 'a1' })
     expect(pipeline.resolveAllSync.mock.calls.length).toBe(readsBefore)
     act(() => {
       fireEvent.pointerUp(root, {

@@ -431,15 +431,46 @@ describe('pose capture on pick', () => {
   })
 
   it('cycling to a different anchor re-captures the side against the new geometry', () => {
-    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: CAPTURE_ANCHORS })
+    // The corner borrows the face under it (+Z, opposed to b_f); the edge
+    // behind it keeps its own -Z, the same side as b_f.
+    const anchors: AnchorTable = {
+      ...CAPTURE_ANCHORS,
+      [PART]: {
+        ...CAPTURE_ANCHORS[PART],
+        [SHARED_ANCHOR]: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, 1], x_axis: [0, 1, 0] },
+      },
+    }
+    const hits = [{ entityKey: VERT }, { entityKey: EDGE }, { entityKey: FACE_A }]
+    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: anchors })
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
     getState().pickFromHitsOrCycle([{ entityKey: FACE_B }])
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
-    getState().pickFromHitsOrCycle(CORNER_HITS)  // aims a_v: opposed to b_f
+    // A vertex hit borrows from the first later hit with an axis: the face.
+    getState().pickFromHitsOrCycle([{ entityKey: VERT }, { entityKey: FACE_A }])
+    expect(currentMate('m1').ref_a).toMatchObject({ part: PART, anchor: 'a_v', axis_anchor: SHARED_ANCHOR })
     expect(currentMate('m1').flip).toBe(true)
     getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
-    getState().pickFromHitsOrCycle(CORNER_HITS)  // cycles to a_e: same side as b_f
-    expect(currentMate('m1').ref_a).toEqual({ part: PART, anchor: 'a_e' })
+    getState().pickFromHitsOrCycle(hits)  // a new set: aims a_v, borrowing the edge's -Z
+    expect(currentMate('m1').ref_a).toEqual({ part: PART, anchor: 'a_v', axis_anchor: 'a_e' })
+    expect('flip' in currentMate('m1')).toBe(false)
+  })
+
+  it('a corner picked from a face snaps and flips by the face normal, not about +Z', () => {
+    // The vertex's own axis is a +Z placeholder. Picked from a face whose
+    // normal is -Z (the same side as b_f), the capture reads -Z: no flip.
+    const anchors: AnchorTable = {
+      ...CAPTURE_ANCHORS,
+      [PART]: {
+        ...CAPTURE_ANCHORS[PART],
+        [SHARED_ANCHOR]: { kind: 'plane', point: [0, 0, 0], axis: [0, 0, -1], x_axis: [0, 1, 0] },
+      },
+    }
+    getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: anchors })
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_b' })
+    getState().pickFromHitsOrCycle([{ entityKey: FACE_B }])
+    getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
+    getState().pickFromHitsOrCycle([{ entityKey: VERT }, { entityKey: FACE_A }])
+    expect(currentMate('m1').ref_a.axis_anchor).toBe(SHARED_ANCHOR)
     expect('flip' in currentMate('m1')).toBe(false)
   })
 

@@ -19,7 +19,7 @@
 
 import type { MateFeatureDef, MateOffsetVec, MateRef, Transform3D } from '@/types/cad'
 import { dot } from '@/utils/gizmoMath'
-import { lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
+import { refFrame, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import type { AnchorPose } from '@/kernel/partBundle'
 import type { MateParamPatch } from '@/utils/assemblyMutations'
 import { ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
@@ -107,8 +107,8 @@ export function measureMateRoll(
   descriptors?: Readonly<AnchorDescriptorTable>,
 ): number | null {
   if (isMateRefEmpty(refA) || isMateRefEmpty(refB)) return null
-  const poseA = lookupAnchor(anchors, refA!, descriptors)
-  const poseB = lookupAnchor(anchors, refB!, descriptors)
+  const poseA = refFrame(anchors, refA!, descriptors)
+  const poseB = refFrame(anchors, refB!, descriptors)
   if (!poseA || !poseB) return null
   const raw = roundedRollDeg(poseA, poseB)
   return raw === null ? null : normalizeMateLimitDeg(raw)
@@ -158,8 +158,8 @@ export function captureMateOrientationPatch(
   const params = mateParams(mate.kind)
   if (!params.includes('flip')) return null
   if (isMateRefEmpty(refA) || isMateRefEmpty(refB)) return null
-  const poseA = lookupAnchor(anchors, refA!, descriptors)
-  const poseB = lookupAnchor(anchors, refB!, descriptors)
+  const poseA = refFrame(anchors, refA!, descriptors)
+  const poseB = refFrame(anchors, refB!, descriptors)
   if (!poseA || !poseB) return null
 
   const patch: MateParamPatch = {
