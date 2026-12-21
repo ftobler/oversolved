@@ -78,6 +78,16 @@ export function isManipulable(inst: PartInstance | undefined): boolean {
   return !!inst && !inst.fixed
 }
 
+/**
+ * Whether the selected part gets the triad gizmo: a manipulable part the last
+ * full solve did not measure as fully held. `freeDof` undefined (no solve yet,
+ * a failed or poisoned solve) keeps the triad, so it never vanishes for lack
+ * of data. The body grab is not gated: a grab on a held part moves nothing.
+ */
+export function showsTriad(inst: PartInstance | undefined, freeDof: number | undefined): boolean {
+  return isManipulable(inst) && freeDof !== 0
+}
+
 /** Returns null when the handle is unknown or its instance is fixed. */
 export function beginManipulation(doc: AssemblyDoc, handle: string): ManipulationSession | null {
   const inst = findInstance(doc, handle)

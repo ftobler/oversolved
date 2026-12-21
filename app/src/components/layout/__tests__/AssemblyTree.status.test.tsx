@@ -184,6 +184,27 @@ describe('AssemblyTree solve-status marks', () => {
     expect(name.getAttribute('title')).toBe('The referenced part failed to load.')
   })
 
+  it('gives a part that can still move the blue free dot and names its freedom', () => {
+    const { container } = renderTree(status({
+      freeDof: { hGood: 2, hBad: 0 },
+    }))
+    const badge = rowByName(container, 'doc-hGood').querySelector('.row-icon > .row-badge')
+    expect(badge?.className).toBe('row-badge row-badge--free')
+    expect(healthOf(container, 'doc-hGood')).toBe('Free')
+    expect(nameByName(container, 'doc-hGood').getAttribute('title')).toBe('Free to move: 2 degrees of freedom.')
+    // A fully held part and an unmeasured one carry no dot.
+    expect(healthOf(container, 'doc-hBad')).toBeNull()
+    expect(healthOf(container, 'doc-hEmpty')).toBeNull()
+  })
+
+  it('keeps the error dot on a failed part the solve also measured as free', () => {
+    const { container } = renderTree(status({
+      freeDof: { hBad: 6 },
+      parts: { hBad: { failed: true, error: 'part doc not found: hBad' } },
+    }))
+    expect(healthOf(container, 'doc-hBad')).toBe('Error')
+  })
+
   it('badges an instance with no solid body and keeps its rebind repair', () => {
     const { container } = renderTree(status({
       parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },

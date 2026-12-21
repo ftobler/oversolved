@@ -4,9 +4,9 @@
 # mirror (mate-solver/src/mate.rs and app/src/kernel/solveAssembly.ts) and
 # MUST bump `magic` one rev. `magic` and `magic_out` are u32 values spelled in
 # little-endian bytes; `record_bytes` is the per-mate stride. `magic_out` is the
-# output handshake and moves independently of the input record: MTR5 adds the
-# per-body `moved` bytes between the limit flags and the diagnostics.
+# output handshake and moves independently of the input record: MTR6 adds the
+# per-body `free_dof` bytes after the `moved` bytes, ahead of the diagnostics.
 rev=6
 magic=0x3653544D
-magic_out=0x3552544D
+magic_out=0x3652544D
 record_bytes=228

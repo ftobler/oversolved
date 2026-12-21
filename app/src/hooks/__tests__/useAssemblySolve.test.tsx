@@ -1004,6 +1004,47 @@ describe('useAssemblySolve', () => {
     useAssemblyStore.getState().cancelPartManipulation()
   })
 
+  it('a live drag tick keeps the last full solve\'s per-part freedom', async () => {
+    setAssemblyCallbacks(null)
+    useAssemblyStore.getState().setSnapshot({
+      ...DEFAULT_ASSEMBLY_EDITOR_DATA,
+      doc: docWith(instance('p1'), instance('p2')),
+      transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
+    })
+    // What the pointer-down's full solve measured: p1 still turns, p2 is held.
+    // The solve owns this field, so the snapshot cannot write it.
+    useAssemblyStore.setState({
+      solveStatus: {
+        verdict: 'underconstrained', residualNorm: 0, rank: 5, dof: 1, iters: 1,
+        mates: {}, parts: {}, freeDof: { p1: 1, p2: 0 },
+      },
+    })
+    useAssemblyStore.getState().beginPartManipulation('p1')
+    useAssemblyStore.getState().dragPartTranslate([10, 0, 0])
+
+    // A live tick measures nothing: the solver's not-measured bytes decode to
+    // an empty map.
+    h.solveAssemblyViaWorker.mockResolvedValue({
+      id: 1, kind: 'solveAssembly' as const, ok: true as const,
+      payload: {
+        transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM } },
+        bodies: { p1: [meshPayload()], p2: [meshPayload()] },
+        status: {
+          verdict: 'underconstrained', residualNorm: 0, rank: 0, dof: 0, iters: 1,
+          mates: {}, parts: {}, freeDof: {},
+        },
+      },
+    })
+
+    const { result } = renderHook(() => useAssemblySolve('asm-1', docWith(instance('p1'), instance('p2'))))
+    await act(async () => { result.current.requestSolve() })
+
+    expect(useAssemblyStore.getState().solveStatus?.freeDof).toEqual({ p1: 1, p2: 0 })
+
+    setAssemblyCallbacks(null)
+    useAssemblyStore.getState().cancelPartManipulation()
+  })
+
   it('registers relay handlers that reach the workspace session and the OCC bundle builder', async () => {
     installSession()
     h.readEntry.mockResolvedValue({ kind: 'document', name: 'P', text: 'kind: part\nfeatures: []' })

@@ -16,7 +16,7 @@ import { EMPTY_PART_ERROR, type AssemblySolveStatus, type MateResult } from '@/k
 import type { MateFeatureDef } from '@/types/cad'
 import { isMateRefEmpty } from '@/utils/mateKinds'
 import { mateSolveKey, type MateSolveKeyInput } from '@/utils/mateSolveKey'
-import { NO_MARK, type StatusMark } from './statusMark'
+import { NO_MARK, type RowLevel, type StatusMark } from './statusMark'
 
 /**
  * The rigid-mate acceptance tolerance for one mate's weighted residual norm
@@ -241,6 +241,42 @@ export function partFailure(handle: string, status: AssemblySolveStatus | null):
     return OK
   }
   return { failed: true, level: 'error', message: result.error || 'The part failed to load.', cause: 'part' }
+}
+
+/** A part row's badge: its failure mark, or the `free` dot (statusMark.ts
+ *  `RowLevel`) when nothing failed and the part can still move. */
+export interface PartRowMark extends Omit<AssemblyMark, 'level' | 'cause'> {
+  level: RowLevel | null
+  cause?: AssemblyMark['cause'] | 'free'
+}
+
+/**
+ * How many independent ways the last measured solve says part `handle` can
+ * still move, or undefined when it was not measured (no solve yet, a failed
+ * or poisoned solve, a bundle that never entered the solver). Undefined is
+ * unknown, never held: the triad gate shows on it.
+ */
+export function partFreeDof(handle: string, status: AssemblySolveStatus | null): number | undefined {
+  return status?.freeDof?.[handle]
+}
+
+/**
+ * The assembly part row's badge. Failure outranks freedom: an error or a
+ * warning keeps its own dot, and only a healthy part that the last solve
+ * measured as still movable takes the blue `free` dot. A fully held, fixed or
+ * unmeasured part has none.
+ */
+export function partRowMark(handle: string, status: AssemblySolveStatus | null): PartRowMark {
+  const failure = partFailure(handle, status)
+  if (failure.level !== null) return failure
+  const free = partFreeDof(handle, status)
+  if (free === undefined || free <= 0) return failure
+  return {
+    failed: false,
+    level: 'free',
+    message: `Free to move: ${free} ${free === 1 ? 'degree' : 'degrees'} of freedom.`,
+    cause: 'free',
+  }
 }
 
 /**

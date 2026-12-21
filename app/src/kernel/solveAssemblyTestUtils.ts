@@ -144,43 +144,58 @@ export function makeRelay(): { relay: RelayService; partDocs: Map<string, Record
   }
 }
 
-/** Build a no-op solver that echoes the input transforms unchanged. */
-export function makeEchoSolver(): (input: Uint8Array) => Uint8Array {
-  return (input: Uint8Array): Uint8Array => {
-    // Decode the input to get the initial params.
-    // The input header is: magic(4) + n_bodies(4) + n_params(4) + n_mates(4) + n_fixed(4)
-    // Then n_bodies * 4 bytes of body indices, then paramsInitial (f64 each).
-    const view = new DataView(input.buffer, input.byteOffset, input.byteLength)
-    const nParts = view.getUint32(4, true)
-    const nParams = nParts * 7
-    const paramsOffset = 20 + nParts * 4
-    const params: number[] = []
-    for (let i = 0; i < nParams; i++) {
-      params.push(view.getFloat64(paramsOffset + i * 8, true))
-    }
+/** The seed params of a mate input buffer. The input header is magic(4) +
+ *  n_bodies(4) + n_params(4) + n_mates(4) + n_fixed(4), then n_bodies * 4
+ *  bytes of body indices, then paramsInitial (f64 each). */
+function readSeedParams(input: Uint8Array): { nParts: number; params: number[] } {
+  const view = new DataView(input.buffer, input.byteOffset, input.byteLength)
+  const nParts = view.getUint32(4, true)
+  const paramsOffset = 20 + nParts * 4
+  const params: number[] = []
+  for (let i = 0; i < nParts * 7; i++) {
+    params.push(view.getFloat64(paramsOffset + i * 8, true))
+  }
+  return { nParts, params }
+}
 
-    // Build output: magic(4) + n_params(4) + status(1) + params(nParams*8)
-    // + n_mates(4) + moved(nBodies) + diagnostics(28)
-    const outSize = 4 + 4 + 1 + nParams * 8 + 4 + nParts + 28
-    const outBuf = new ArrayBuffer(outSize)
-    const out = new DataView(outBuf)
-    let pos = 0
-    out.setUint32(pos, 0x3552544D, true); pos += 4  // MATE_MAGIC_OUT (MTR5)
-    out.setUint32(pos, nParams, true); pos += 4
-    out.setUint8(pos, 0); pos += 1  // fully constrained
-    for (let i = 0; i < nParams; i++) {
-      out.setFloat64(pos, params[i], true); pos += 8
-    }
-    out.setUint32(pos, 0, true); pos += 4  // n_mates
+/** A stand-in solver's reply on the MTR6 output wire, fully constrained with
+ *  no mate residuals: magic(4) + n_params(4) + status(1) + params(nParams*8) +
+ *  n_mates(4) + moved(nBodies) + free_dof(nBodies) + diagnostics(28). A body's
+ *  freedom defaults to the solver's not-measured byte, so a stand-in claims
+ *  no measurement it did not make. */
+function writeStandInOutput(
+  params: readonly number[],
+  moved: (part: number) => number,
+  freeDof: (part: number) => number = () => 0xFF,
+): Uint8Array {
+  const nParams = params.length
+  const nParts = nParams / 7
+  const out = new DataView(new ArrayBuffer(4 + 4 + 1 + nParams * 8 + 4 + nParts * 2 + 28))
+  let pos = 0
+  out.setUint32(pos, 0x3652544D, true); pos += 4  // MATE_MAGIC_OUT (MTR6)
+  out.setUint32(pos, nParams, true); pos += 4
+  out.setUint8(pos, 0); pos += 1  // fully constrained
+  for (let i = 0; i < nParams; i++) {
+    out.setFloat64(pos, params[i], true); pos += 8
+  }
+  out.setUint32(pos, 0, true); pos += 4  // n_mates
+  for (let i = 0; i < nParts; i++) out.setUint8(pos++, moved(i))
+  for (let i = 0; i < nParts; i++) out.setUint8(pos++, freeDof(i))
+  out.setFloat64(pos, 0.0, true); pos += 8  // residual_norm
+  out.setUint32(pos, 13, true); pos += 4  // rank
+  out.setUint32(pos, 1, true); pos += 4  // dof
+  out.setUint32(pos, 1, true); pos += 4  // iters
+  out.setFloat64(pos, 0.001, true); pos += 8  // ms
+  return new Uint8Array(out.buffer)
+}
+
+/** Build a no-op solver that echoes the input transforms unchanged. `freeDof`
+ *  gives each body's reported freedom by body index (absent: not measured). */
+export function makeEchoSolver(freeDof?: readonly number[]): (input: Uint8Array) => Uint8Array {
+  return (input: Uint8Array): Uint8Array => {
+    const { params } = readSeedParams(input)
     // The echo solver moved nothing: every body's moved byte is 0.
-    for (let i = 0; i < nParts; i++) out.setUint8(pos + i, 0)
-    pos += nParts
-    out.setFloat64(pos, 0.0, true); pos += 8  // residual_norm
-    out.setUint32(pos, 13, true); pos += 4  // rank
-    out.setUint32(pos, 1, true); pos += 4  // dof
-    out.setUint32(pos, 1, true); pos += 4  // iters
-    out.setFloat64(pos, 0.001, true); pos += 8  // ms
-    return new Uint8Array(outBuf)
+    return writeStandInOutput(params, () => 0, part => freeDof?.[part] ?? 0xFF)
   }
 }
 
@@ -201,39 +216,13 @@ export function makeWireStatusSolver(status: number): (input: Uint8Array) => Uin
 /** Build a solver that translates body1 by (dx,0,0). */
 export function makeTranslateSolver(dx: number): (input: Uint8Array) => Uint8Array {
   return (input: Uint8Array): Uint8Array => {
-    const view = new DataView(input.buffer, input.byteOffset, input.byteLength)
-    const nParts = view.getUint32(4, true)
-    const nParams = nParts * 7
-    const paramsOffset = 20 + nParts * 4
-    const params: number[] = []
-    for (let i = 0; i < nParams; i++) {
-      params.push(view.getFloat64(paramsOffset + i * 8, true))
-    }
+    const { nParts, params } = readSeedParams(input)
     // Translate the second body (indices 7-13)
     if (nParts >= 2) {
       params[7] += dx
     }
-
-    const outSize = 4 + 4 + 1 + nParams * 8 + 4 + nParts + 28
-    const outBuf = new ArrayBuffer(outSize)
-    const out = new DataView(outBuf)
-    let pos = 0
-    out.setUint32(pos, 0x3552544D, true); pos += 4
-    out.setUint32(pos, nParams, true); pos += 4
-    out.setUint8(pos, 0); pos += 1
-    for (let i = 0; i < nParams; i++) {
-      out.setFloat64(pos, params[i], true); pos += 8
-    }
-    out.setUint32(pos, 0, true); pos += 4  // n_mates
     // Part 1 is the one this stand-in moved.
-    for (let i = 0; i < nParts; i++) out.setUint8(pos + i, i === 1 && dx !== 0 ? 1 : 0)
-    pos += nParts
-    out.setFloat64(pos, 0.0, true); pos += 8
-    out.setUint32(pos, 13, true); pos += 4
-    out.setUint32(pos, 1, true); pos += 4
-    out.setUint32(pos, 1, true); pos += 4
-    out.setFloat64(pos, 0.001, true); pos += 8
-    return new Uint8Array(outBuf)
+    return writeStandInOutput(params, part => (part === 1 && dx !== 0 ? 1 : 0))
   }
 }
 
@@ -246,36 +235,10 @@ export function makeTranslateSolver(dx: number): (input: Uint8Array) => Uint8Arr
  */
 export function makeScaledQwSolver(partIndex: number, scale: number): (input: Uint8Array) => Uint8Array {
   return (input: Uint8Array): Uint8Array => {
-    const view = new DataView(input.buffer, input.byteOffset, input.byteLength)
-    const nParts = view.getUint32(4, true)
-    const nParams = nParts * 7
-    const paramsOffset = 20 + nParts * 4
-    const params: number[] = []
-    for (let i = 0; i < nParams; i++) {
-      params.push(view.getFloat64(paramsOffset + i * 8, true))
-    }
+    const { params } = readSeedParams(input)
     for (let c = 3; c < 7; c++) params[partIndex * 7 + c] *= scale
-
-    const outSize = 4 + 4 + 1 + nParams * 8 + 4 + nParts + 28
-    const outBuf = new ArrayBuffer(outSize)
-    const out = new DataView(outBuf)
-    let pos = 0
-    out.setUint32(pos, 0x3552544D, true); pos += 4
-    out.setUint32(pos, nParams, true); pos += 4
-    out.setUint8(pos, 0); pos += 1
-    for (let i = 0; i < nParams; i++) {
-      out.setFloat64(pos, params[i], true); pos += 8
-    }
-    out.setUint32(pos, 0, true); pos += 4  // n_mates
     // Only the scaled body's pose is meant to have changed.
-    for (let i = 0; i < nParts; i++) out.setUint8(pos + i, i === partIndex && scale !== 1 ? 1 : 0)
-    pos += nParts
-    out.setFloat64(pos, 0.0, true); pos += 8
-    out.setUint32(pos, 13, true); pos += 4
-    out.setUint32(pos, 1, true); pos += 4
-    out.setUint32(pos, 1, true); pos += 4
-    out.setFloat64(pos, 0.001, true); pos += 8
-    return new Uint8Array(outBuf)
+    return writeStandInOutput(params, part => (part === partIndex && scale !== 1 ? 1 : 0))
   }
 }
 

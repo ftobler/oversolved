@@ -164,6 +164,13 @@ export interface AssemblySolveStatus {
   mates: Record<string, MateResult>
   // Per-instance bundle failure, keyed by part handle.
   parts: Record<string, PartSolveResult>
+  // Per instance handle: how many independent ways the solve measured it can
+  // still move (0 fully held or fixed, up to 6), the motions it is carried by
+  // included. A handle is absent when nothing was measured (a live tick, a
+  // failed or poisoned solve, a bundle that never entered the solver), which
+  // readers treat as unknown, never as held. Its own map rather than a field
+  // on `parts`, whose entries mean a bundle verdict.
+  freeDof?: Record<string, number>
   // The measured phases, so the rebuild button can show what the last solve
   // cost. Optional so test doubles and older worker replies still type.
   timings?: AssemblyTimings
@@ -275,9 +282,13 @@ const ANCHOR_KIND_TO_U8: Record<string, number> = {
 // record gained the two limit fields and the output gained the per-mate limit
 // flags, and both magics bumped with them. MTR5 adds the per-body `moved` bytes
 // between the limit flags and the diagnostics, so the host's bake asks the
-// solver which parts it moved instead of applying a float envelope.
+// solver which parts it moved instead of applying a float envelope. MTR6 adds
+// the per-body `free_dof` bytes after them, the freedom the tree's dot reads.
 const MATE_MAGIC = 0x3653_544D  // "MTS6" in LE
-const MATE_MAGIC_OUT = 0x3552_544D  // "MTR5" in LE
+const MATE_MAGIC_OUT = 0x3652_544D  // "MTR6" in LE
+// The solver's per-body "not measured" byte (mate-solver FREE_DOF_UNKNOWN): a
+// live tick, a poisoned or refused solve.
+const FREE_DOF_UNKNOWN = 0xFF
 const BPB = 7  // params per body (tx,ty,tz,qx,qy,qz,qw) = 7 f64s = 56 bytes
 
 // ─── Quaternion math for transform application ───
@@ -506,6 +517,9 @@ interface DecodedMateOutput {
    *  crate's keep rung (`pose_keep_tol` in translation, `POSE_KEEP_ANGLE` in
    *  rotation). A fixed body always reads 0: the solver echoes its seed. */
   moved: Uint8Array
+  /** One byte per body: the independent directions it can still move (0..6),
+   *  carried motions included; `FREE_DOF_UNKNOWN` when not measured. */
+  freeDof: Uint8Array
   residualNorm: number
   rank: number
   dof: number
@@ -547,19 +561,24 @@ export function decodeMateOutput(buf: Uint8Array, expectedParams: number): Decod
   for (let i = 0; i < nMates; i++) {
     limitFlags[i] = r.getUint8(pos); pos += 1
   }
-  // One byte per body: the solver's moved report (MTR5). nParams / 7 is the
+  // One byte per body: the solver's moved report (since MTR5). nParams / 7 is the
   // body count the params count already fixed, so no separate header count.
   const nParts = nParams / BPB
   const moved = new Uint8Array(nParts)
   for (let i = 0; i < nParts; i++) {
     moved[i] = r.getUint8(pos); pos += 1
   }
+  // One byte per body again: its measured freedom (MTR6).
+  const freeDof = new Uint8Array(nParts)
+  for (let i = 0; i < nParts; i++) {
+    freeDof[i] = r.getUint8(pos); pos += 1
+  }
   const residualNorm = r.getFloat64(pos, true); pos += 8
   const rank = r.getUint32(pos, true); pos += 4
   const dof = r.getUint32(pos, true); pos += 4
   const iters = r.getUint32(pos, true); pos += 4
   const ms = r.getFloat64(pos, true); pos += 8
-  return { paramsSolved, overallStatus, mateResiduals, limitFlags, moved, residualNorm, rank, dof, iters, ms }
+  return { paramsSolved, overallStatus, mateResiduals, limitFlags, moved, freeDof, residualNorm, rank, dof, iters, ms }
 }
 
 // Codes are indices into MATE_STATUS_NAME. Throwing on an out-of-range code keeps a
@@ -1124,6 +1143,15 @@ export async function solveAssembly(
         }
         if (decoded.moved[partIndex] !== 0 || replaced) movedParts.push(part.handle)
       }
+      // A `fixed` part is grounded in the solver, so it reads 0 off the wire
+      // like any held part; only the not-measured byte is left out.
+      const freeDof: Record<string, number> = {}
+      for (const part of parts) {
+        const partIndex = handleToIndex.get(part.handle)
+        if (partIndex === undefined) continue
+        const free = decoded.freeDof[partIndex]
+        if (free !== undefined && free !== FREE_DOF_UNKNOWN) freeDof[part.handle] = free
+      }
       status = {
         verdict: mateVerdict(decoded.overallStatus),
         residualNorm: decoded.residualNorm,
@@ -1132,6 +1160,7 @@ export async function solveAssembly(
         iters: decoded.iters,
         mates: mateResults,
         parts: partResults,
+        freeDof,
       }
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : String(e)
@@ -1170,9 +1199,16 @@ export async function solveAssembly(
     for (const part of parts) {
       transforms[part.handle] = { ...part.transform }
     }
+    // No mate rows means no Jacobian to read, and none is needed: a part no
+    // mate holds keeps all six directions unless it is fixed. This is exactly
+    // what the solver would report for it.
+    const freeDof: Record<string, number> = {}
+    for (const part of parts) {
+      if (handleToIndex.has(part.handle)) freeDof[part.handle] = part.fixed ? 0 : 6
+    }
     status = {
       verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0,
-      mates: mateResults, parts: partResults,
+      mates: mateResults, parts: partResults, freeDof,
     }
   }
 

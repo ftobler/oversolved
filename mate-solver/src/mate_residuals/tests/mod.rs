@@ -8,6 +8,7 @@
 
 mod common;
 mod dynamics;
+mod freedom;
 mod jacobian_fd;
 mod limits;
 mod manifold;
