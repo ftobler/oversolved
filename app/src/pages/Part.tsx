@@ -723,11 +723,8 @@ export default function Part() {
   )
 
   const effectiveVisibleParts = useMemo(
-    // Keyed on the doc as well as part_style: the session reconciles part_style
-    // in place, so a visibility flag can change under the same object identity
-    // and the visible set must follow the document, not wait for a solve.
-    () => computeEffectiveVisibleParts(bodies, doc?.part_style ?? {}),
-    [bodies, doc],
+    () => computeEffectiveVisibleParts(bodies, partStyle),
+    [bodies, partStyle],
   )
 
   const activeSketchFeatureId = useMemo(() => {
