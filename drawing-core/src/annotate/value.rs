@@ -102,8 +102,14 @@ pub enum Measurement {
     },
     /// A point's perpendicular distance to a line.
     PointLine { point: [f64; 2], line: Line2 },
-    /// Two parallel lines' separation.
-    ParallelLines { first: Line2, second: Line2 },
+    /// Two parallel lines' separation, with each edge's projected span when it
+    /// has a visible extent (absent for an infinite line such as an axis).
+    ParallelLines {
+        first: Line2,
+        second: Line2,
+        first_span: Option<[[f64; 2]; 2]>,
+        second_span: Option<[[f64; 2]; 2]>,
+    },
     /// A circle or arc, drawn as a radius or a diameter leader. A radius on an
     /// arc clamps its arrow to the arc's angular span.
     Circle {
@@ -385,7 +391,15 @@ fn aligned(
             let across = length3(cross(first3.dir, second3.dir));
             if across <= 1e-9 {
                 let value = length3(cross(sub3(second3.point, first3.point), first3.dir));
-                return Ok((Measurement::ParallelLines { first, second }, value));
+                return Ok((
+                    Measurement::ParallelLines {
+                        first,
+                        second,
+                        first_span: a.view.span,
+                        second_span: b.view.span,
+                    },
+                    value,
+                ));
             }
             let angle = across.atan2(dot(first3.dir, second3.dir)).to_degrees();
             Err(format!(

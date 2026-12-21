@@ -42,7 +42,12 @@ pub(crate) fn dimension(context: &DimensionContext<'_>, value: &DimensionValue) 
             span,
         } => pen.ellipse(label, *centre, *u, *v, *diameter, *span),
         Measurement::PointLine { point, line } => pen.point_line(label, *point, *line),
-        Measurement::ParallelLines { first, second } => pen.parallel_lines(label, *first, *second),
+        Measurement::ParallelLines {
+            first,
+            second,
+            first_span,
+            second_span,
+        } => pen.parallel_lines(label, *first, *second, *first_span, *second_span),
         Measurement::Circle {
             centre,
             radius,
@@ -239,7 +244,6 @@ impl<'a> Pen<'a> {
         let pa = self.sheet(a);
         let pb = self.sheet(b);
         let centre = self.text_point();
-        let direction = unit([pb[0] - pa[0], pb[1] - pa[1]]).unwrap_or([1.0, 0.0]);
         // The dimension line is parallel to the measured direction and passes
         // through the text point; each extension line runs along `normal`
         // from its anchor until it meets that line. `normal` is perpendicular
@@ -258,10 +262,17 @@ impl<'a> Pen<'a> {
             text::width(&label.main, style::DIM_TEXT_HEIGHT_MM) * 0.5 + 1.0,
         ));
         self.broken_line(da, db, gap);
-        let outward = if (db[0] - da[0]) * direction[0] + (db[1] - da[1]) * direction[1] >= 0.0 {
-            [-direction[0], -direction[1]]
+        // Arrows point along the dimension line itself, not along the diagonal
+        // between the anchors: a linear dimension's picks may be offset across
+        // its axis. A zero-length dimension falls back to the perpendicular of
+        // its extension direction.
+        let line_dir = unit([db[0] - da[0], db[1] - da[1]])
+            .or_else(|| unit([-normal[1], normal[0]]))
+            .unwrap_or([1.0, 0.0]);
+        let outward = if (db[0] - da[0]) * line_dir[0] + (db[1] - da[1]) * line_dir[1] >= 0.0 {
+            [-line_dir[0], -line_dir[1]]
         } else {
-            direction
+            line_dir
         };
         self.arrow(da, outward);
         self.arrow(db, [-outward[0], -outward[1]]);
@@ -298,22 +309,63 @@ impl<'a> Pen<'a> {
         self.stacked(label, centre, angle);
     }
 
-    fn parallel_lines(&mut self, label: &Label, first: Line2, second: Line2) {
+    fn parallel_lines(
+        &mut self,
+        label: &Label,
+        first: Line2,
+        second: Line2,
+        first_span: Option<[[f64; 2]; 2]>,
+        second_span: Option<[[f64; 2]; 2]>,
+    ) {
         let base = self.sheet(first.point);
         let other = self.sheet(second.point);
         let dir = unit([first.dir[0], first.dir[1]]).unwrap_or([1.0, 0.0]);
         let normal = [-dir[1], dir[0]];
         let centre = self.text_point();
-        let along = (centre[0] - other[0]) * dir[0] + (centre[1] - other[1]) * dir[1];
-        let second_foot = [other[0] + dir[0] * along, other[1] + dir[1] * along];
-        let first_foot = [base[0] + dir[0] * along, base[1] + dir[1] * along];
+        // Both feet take the text's station along the edge direction, so the
+        // dimension line runs straight across between the parallel lines.
+        let foot = |point: [f64; 2]| {
+            let along = (centre[0] - point[0]) * dir[0] + (centre[1] - point[1]) * dir[1];
+            [point[0] + dir[0] * along, point[1] + dir[1] * along]
+        };
+        let first_foot = foot(base);
+        let second_foot = foot(other);
         self.line(first_foot, second_foot);
-        self.arrow(first_foot, [-normal[0], -normal[1]]);
-        self.arrow(second_foot, normal);
+        let line_dir = unit([
+            second_foot[0] - first_foot[0],
+            second_foot[1] - first_foot[1],
+        ])
+        .unwrap_or(normal);
+        self.arrow(first_foot, [-line_dir[0], -line_dir[1]]);
+        self.arrow(second_foot, line_dir);
+        self.parallel_extensions(first_foot, first_span, dir);
+        self.parallel_extensions(second_foot, second_span, dir);
         let angle = self.readable_angle(dir);
         let at = self.text_at(centre, &label.main, angle, true);
         self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
         self.stacked(label, centre, angle);
+    }
+
+    /// An extension line from an edge's nearest span end to its dimension-line
+    /// foot when the foot lies outside the edge, none when it lies on the edge.
+    fn parallel_extensions(&mut self, foot: [f64; 2], span: Option<[[f64; 2]; 2]>, dir: [f64; 2]) {
+        let Some(span) = span else {
+            return;
+        };
+        let ends = [self.sheet(span[0]), self.sheet(span[1])];
+        let station =
+            |point: [f64; 2]| (point[0] - foot[0]) * dir[0] + (point[1] - foot[1]) * dir[1];
+        let (first, second) = (station(ends[0]), station(ends[1]));
+        let ((low, low_end), (high, high_end)) = if first <= second {
+            ((first, ends[0]), (second, ends[1]))
+        } else {
+            ((second, ends[1]), (first, ends[0]))
+        };
+        if low > 1e-9 {
+            self.extension(low_end, foot);
+        } else if high < -1e-9 {
+            self.extension(high_end, foot);
+        }
     }
 
     fn circle(
@@ -752,6 +804,277 @@ mod tests {
             algo: crate::doc::features::HlrAlgo::Exact,
             bodies: None,
             instances: None,
+        }
+    }
+
+    fn sheet_placement() -> Placement {
+        Placement {
+            id: "v1".to_string(),
+            projection_view: "v1".to_string(),
+            sheet: "s1".to_string(),
+            source: SourceRef {
+                doc_id: "part-demo".to_string(),
+                kind: SourceKind::Part,
+            },
+            frame: ViewFrame::named(NamedView::Front),
+            at: [0.0, 0.0],
+            scale: 1.0,
+            box_centre: [0.0, 0.0],
+            box_size: [20.0, 20.0],
+            origin_on_sheet: [0.0, 0.0],
+            options: LineOptions::default(),
+            algo: crate::doc::features::HlrAlgo::Exact,
+            bodies: None,
+            instances: None,
+        }
+    }
+
+    fn test_def(text_at: [f64; 2]) -> DimensionDef {
+        DimensionDef {
+            view: Ref::new("v1"),
+            kind: DimKind::Aligned,
+            along: None,
+            space: None,
+            a: Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Vertex,
+                instance: None,
+            },
+            b: None,
+            text_at,
+            text: None,
+            precision: None,
+            tolerance: None,
+        }
+    }
+
+    fn test_context<'a>(
+        def: &'a DimensionDef,
+        placement: &'a Placement,
+        store: &'a ResolutionStore,
+    ) -> DimensionContext<'a> {
+        DimensionContext {
+            id: "d1",
+            def,
+            projection: None,
+            generation: None,
+            source_doc_id: "part-demo",
+            resolutions: store,
+            placement,
+            cut_depth: None,
+            standard: Standard::Iso,
+            unit: crate::doc::features::LengthUnit::Mm,
+            dimension_label: "Dimension 1".to_string(),
+            view_label: "Front".to_string(),
+        }
+    }
+
+    fn label(body: &str) -> Label {
+        Label {
+            main: body.to_string(),
+            suffix: None,
+            above: None,
+            below: None,
+        }
+    }
+
+    fn arrow_axes(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
+        primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::LwPolyline {
+                    points,
+                    closed: true,
+                    ..
+                } if points.len() == 3 => {
+                    let base = [
+                        (points[1][0] + points[2][0]) * 0.5,
+                        (points[1][1] + points[2][1]) * 0.5,
+                    ];
+                    Some((points[0], [points[0][0] - base[0], points[0][1] - base[1]]))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn two_points_primitives(
+        text_at: [f64; 2],
+        a: [f64; 2],
+        b: [f64; 2],
+        line: Option<[f64; 2]>,
+    ) -> Vec<Primitive> {
+        let placement = sheet_placement();
+        let store = ResolutionStore::default();
+        let def = test_def(text_at);
+        let context = test_context(&def, &placement, &store);
+        let mut pen = Pen::new(&context);
+        pen.two_points(&label("35"), a, b, line, &[]);
+        pen.primitives
+    }
+
+    fn parallel_primitives(
+        text_at: [f64; 2],
+        first: Line2,
+        second: Line2,
+        first_span: Option<[[f64; 2]; 2]>,
+        second_span: Option<[[f64; 2]; 2]>,
+    ) -> Vec<Primitive> {
+        let placement = sheet_placement();
+        let store = ResolutionStore::default();
+        let def = test_def(text_at);
+        let context = test_context(&def, &placement, &store);
+        let mut pen = Pen::new(&context);
+        pen.parallel_lines(&label("35"), first, second, first_span, second_span);
+        pen.primitives
+    }
+
+    fn line_segments(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
+        primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Line { a, b, .. } => Some((*a, *b)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn close_point(actual: [f64; 2], expected: [f64; 2]) {
+        assert!(
+            (actual[0] - expected[0]).abs() <= 1e-9 && (actual[1] - expected[1]).abs() <= 1e-9,
+            "expected {expected:?}, got {actual:?}"
+        );
+    }
+
+    fn assert_line(lines: &[([f64; 2], [f64; 2])], expected_a: [f64; 2], expected_b: [f64; 2]) {
+        let found = lines.iter().any(|(a, b)| {
+            let forward = (a[0] - expected_a[0]).abs() <= 1e-9
+                && (a[1] - expected_a[1]).abs() <= 1e-9
+                && (b[0] - expected_b[0]).abs() <= 1e-9
+                && (b[1] - expected_b[1]).abs() <= 1e-9;
+            let reverse = (a[0] - expected_b[0]).abs() <= 1e-9
+                && (a[1] - expected_b[1]).abs() <= 1e-9
+                && (b[0] - expected_a[0]).abs() <= 1e-9
+                && (b[1] - expected_a[1]).abs() <= 1e-9;
+            forward || reverse
+        });
+        assert!(
+            found,
+            "missing line {expected_a:?} -> {expected_b:?} in {lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_vertical_dimension_keeps_its_arrows_vertical_when_the_picks_are_offset() {
+        let primitives =
+            two_points_primitives([-20.0, 17.5], [0.0, 0.0], [40.0, 35.0], Some([0.0, 1.0]));
+        let axes = arrow_axes(&primitives);
+        assert_eq!(axes.len(), 2);
+        for (index, (tip, axis)) in axes.iter().enumerate() {
+            assert!(axis[0].abs() <= 1e-9, "arrow {index} axis tilts: {axis:?}");
+            let base = [tip[0] - axis[0], tip[1] - axis[1]];
+            assert!(
+                base[1] > 0.0 && base[1] < 35.0,
+                "arrow {index} base is not inside the dimension line: {base:?}"
+            );
+        }
+        close_point(axes[0].0, [-20.0, 0.0]);
+        close_point(axes[1].0, [-20.0, 35.0]);
+        assert!(axes[0].1[1] < 0.0, "the lower arrow points down");
+        assert!(axes[1].1[1] > 0.0, "the upper arrow points up");
+    }
+
+    #[test]
+    fn a_horizontal_dimension_keeps_its_arrows_horizontal_when_the_picks_are_offset() {
+        let primitives =
+            two_points_primitives([17.5, 60.0], [0.0, 0.0], [35.0, 40.0], Some([1.0, 0.0]));
+        let axes = arrow_axes(&primitives);
+        assert_eq!(axes.len(), 2);
+        for (index, (tip, axis)) in axes.iter().enumerate() {
+            assert!(axis[1].abs() <= 1e-9, "arrow {index} axis tilts: {axis:?}");
+            let base = [tip[0] - axis[0], tip[1] - axis[1]];
+            assert!(
+                base[0] > 0.0 && base[0] < 35.0,
+                "arrow {index} base is not inside the dimension line: {base:?}"
+            );
+        }
+        close_point(axes[0].0, [0.0, 60.0]);
+        close_point(axes[1].0, [35.0, 60.0]);
+        assert!(axes[0].1[0] < 0.0, "the left arrow points left");
+        assert!(axes[1].1[0] > 0.0, "the right arrow points right");
+    }
+
+    #[test]
+    fn an_aligned_dimension_is_unchanged() {
+        let primitives = two_points_primitives([20.0, 80.0], [0.0, 0.0], [40.0, 35.0], None);
+        let axes = arrow_axes(&primitives);
+        assert_eq!(axes.len(), 2);
+        let length = (40.0_f64.powi(2) + 35.0_f64.powi(2)).sqrt();
+        let direction = [40.0 / length, 35.0 / length];
+        for (_, axis) in &axes {
+            let cross = axis[0] * direction[1] - axis[1] * direction[0];
+            assert!(cross.abs() <= 1e-9, "axis {axis:?} left the anchor line");
+        }
+        let dot = axes[0].1[0] * direction[0] + axes[0].1[1] * direction[1];
+        assert!(dot < 0.0, "the first arrow points back toward its anchor");
+        let dot = axes[1].1[0] * direction[0] + axes[1].1[1] * direction[1];
+        assert!(dot > 0.0, "the second arrow points forward");
+    }
+
+    #[test]
+    fn a_zero_length_axis_dimension_does_not_panic() {
+        let primitives =
+            two_points_primitives([10.0, 10.0], [5.0, 5.0], [5.0, 5.0], Some([1.0, 0.0]));
+        let axes = arrow_axes(&primitives);
+        assert_eq!(axes.len(), 2);
+        for (_, axis) in &axes {
+            assert!(axis[0].hypot(axis[1]) > 0.5, "a real arrowhead: {axis:?}");
+        }
+    }
+
+    #[test]
+    fn parallel_lines_draw_extension_lines_beyond_their_edges() {
+        let first = Line2 {
+            point: [0.0, 0.0],
+            dir: [1.0, 0.0],
+        };
+        let second = Line2 {
+            point: [30.0, 35.0],
+            dir: [1.0, 0.0],
+        };
+        let first_span = Some([[0.0, 0.0], [10.0, 0.0]]);
+        let second_span = Some([[30.0, 35.0], [50.0, 35.0]]);
+
+        let outside = parallel_primitives([-10.0, 17.5], first, second, first_span, second_span);
+        let lines = line_segments(&outside);
+        assert_eq!(
+            lines.len(),
+            3,
+            "the dimension line and two extensions: {lines:?}"
+        );
+        assert_line(&lines, [-10.0, 0.0], [-10.0, 35.0]);
+        assert_line(&lines, [-1.0, 0.0], [-12.0, 0.0]);
+        assert_line(&lines, [29.0, 35.0], [-12.0, 35.0]);
+
+        let over_one = parallel_primitives([5.0, 17.5], first, second, first_span, second_span);
+        let lines = line_segments(&over_one);
+        assert_eq!(
+            lines.len(),
+            2,
+            "one extension, for the second edge: {lines:?}"
+        );
+        assert_line(&lines, [5.0, 0.0], [5.0, 35.0]);
+        assert_line(&lines, [29.0, 35.0], [3.0, 35.0]);
+    }
+
+    #[test]
+    fn a_vertical_dimension_between_pair_of_edges_keeps_its_arrows_vertical() {
+        let primitives =
+            two_points_primitives([-25.0, 17.5], [10.0, 0.0], [60.0, 35.0], Some([0.0, 1.0]));
+        let axes = arrow_axes(&primitives);
+        assert_eq!(axes.len(), 2);
+        for (_, axis) in &axes {
+            assert!(axis[0].abs() <= 1e-9, "arrow axis tilts: {axis:?}");
         }
     }
 

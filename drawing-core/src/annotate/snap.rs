@@ -189,11 +189,28 @@ pub(crate) fn geometry_from_measurement(
                 text,
             })
         }
-        Measurement::ParallelLines { .. } => {
-            // `ParallelLines` carries only the two lines, not the ends of their
-            // visible extent, so there is no station to measure a grid snap
-            // from; leave this kind unsnapped until the derive supplies one.
-            None
+        Measurement::ParallelLines {
+            first,
+            first_span,
+            second_span,
+            ..
+        } => {
+            // The dimension line runs across the edges; sliding it along the
+            // edges follows the text's along-edge station, measured from the
+            // outermost span end like the linear family.
+            let dir = unit(first.dir).unwrap_or([1.0, 0.0]);
+            let across = [-dir[1], dir[0]];
+            let mut anchors = Vec::new();
+            for span in [*first_span, *second_span].into_iter().flatten() {
+                anchors.push(placement.model_to_sheet(span[0]));
+                anchors.push(placement.model_to_sheet(span[1]));
+            }
+            if anchors.is_empty() {
+                // Infinite lines such as axis anchors have no visible-extent
+                // end to measure a grid snap from.
+                return None;
+            }
+            Some(linear_geometry(id, anchors, across, dir, text))
         }
         Measurement::Circle { centre, radius, .. } => {
             let c = placement.model_to_sheet(*centre);
@@ -918,6 +935,63 @@ mod tests {
             assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 5 }));
             close(snapped.at[1], expected);
         }
+    }
+
+    #[test]
+    fn parallel_lines_grid_snap_from_the_outermost_edge_end() {
+        let origin = placement([0.0, 0.0], 1.0, [0.0, 0.0]);
+        let geometry = geometry_from_measurement(
+            "parallel",
+            &def(DimKind::Aligned, [-9.4, 17.5]),
+            &Measurement::ParallelLines {
+                first: Line2 {
+                    point: [3.0, 0.0],
+                    dir: [1.0, 0.0],
+                },
+                second: Line2 {
+                    point: [33.0, 35.0],
+                    dir: [1.0, 0.0],
+                },
+                first_span: Some([[3.0, 0.0], [13.0, 0.0]]),
+                second_span: Some([[33.0, 35.0], [53.0, 35.0]]),
+            },
+            &origin,
+        )
+        .expect("parallel lines carry snap geometry");
+        assert_eq!(geometry.kind, SnapGeometryKind::Linear);
+        assert_eq!(geometry.anchors.len(), 4);
+        let snapped = snap_text(
+            &geometry,
+            &[],
+            SnapRequest {
+                at: [-9.4, 17.5],
+                tol_mm: 3.0,
+            },
+        );
+        assert_eq!(snapped.kind, Some(SnapKind::Grid { steps: 10 }));
+        close_point(snapped.at, [-7.0, 17.5]);
+
+        let infinite = geometry_from_measurement(
+            "axes",
+            &def(DimKind::Aligned, [0.0, 10.0]),
+            &Measurement::ParallelLines {
+                first: Line2 {
+                    point: [0.0, 0.0],
+                    dir: [1.0, 0.0],
+                },
+                second: Line2 {
+                    point: [0.0, 5.0],
+                    dir: [1.0, 0.0],
+                },
+                first_span: None,
+                second_span: None,
+            },
+            &origin,
+        );
+        assert!(
+            infinite.is_none(),
+            "lines with no visible extent stay unsnapped"
+        );
     }
 
     #[test]
