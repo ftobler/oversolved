@@ -172,4 +172,88 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
     expect(values()).toEqual({ d1: 8, d2: 40 })
     session.dispose()
   }, 180_000)
+
+  it('draws a linear_v between offset edge anchors with axis-aligned arrows', async () => {
+    const workspace = new MemoryWorkspace(partText(6))
+    const opened = newDrawingSession('iso', { seed: 7 })
+    if (!opened.ok) throw new Error(opened.message)
+    const session = opened.session
+    const execute = (mutation: unknown): void => {
+      const result = session.execute(mutation)
+      if (!result.ok) throw new Error(result.message)
+    }
+    execute({
+      type: 'add_base_view', id: 'v1', sheet: '@s1',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: 'front' }, at: [160, 180],
+    })
+    const projector = async (job: ProjectionJob) => {
+      const files = job.files ? new Map<string, Uint8Array>(Object.entries(job.files)) : undefined
+      const reply = await projectViews(job.spec, files, job.frames, job.anchors, job.unitScale)
+      return reply === null ? null : {
+        projections: reply.projections,
+        resolutions: reply.resolutions,
+        notes: reply.notes,
+      }
+    }
+    const host = createProjectionHost({ engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG })
+    await host.refresh()
+    expect(host.state().errors.size).toBe(0)
+
+    // Pick opposite horizontal ends: an edge anchor at the bottom left and
+    // one at the top right, offset across the vertical dimension axis.
+    const edgePicks = new Set<string>()
+    for (const group of session.handle.render('interactive')) {
+      for (const match of group.svg.matchAll(/data-pick="(e:v1:[^"]+)"/g)) {
+        edgePicks.add(match[1]!)
+      }
+    }
+    const horizontal = [...edgePicks].flatMap(pick => {
+      const whole = session.handle.anchorAt(pick, 0, 0)
+      const span = whole?.span
+      if (whole === null || span === undefined) return []
+      if (Math.abs(span[0][1] - span[1][1]) > 1e-6) return []
+      if (Math.abs(span[0][0] - span[1][0]) < 1) return []
+      return [{ pick, span, y: (span[0][1] + span[1][1]) / 2 }]
+    })
+    horizontal.sort((a, b) => a.y - b.y)
+    const bottom = horizontal[0]
+    const top = horizontal[horizontal.length - 1]
+    if (bottom === undefined || top === undefined || bottom.y >= top.y) {
+      throw new Error(`no bottom and top horizontal edges: ${JSON.stringify(horizontal)}`)
+    }
+    const bottomLow = bottom.span[0][0] <= bottom.span[1][0] ? bottom.span[0] : bottom.span[1]
+    const topHigh = top.span[0][0] >= top.span[1][0] ? top.span[0] : top.span[1]
+    const bottomEnd = session.handle.anchorAt(bottom.pick, bottomLow[0], bottomLow[1])
+    const topEnd = session.handle.anchorAt(top.pick, topHigh[0], topHigh[1])
+    if (bottomEnd === null || topEnd === null) throw new Error('the edge ends did not anchor')
+    expect(Math.abs((bottomEnd.point?.[0] ?? 0) - (topEnd.point?.[0] ?? 0))).toBeGreaterThan(1)
+    host.seedAnchors('v1', [bottomEnd.anchor.ref, topEnd.anchor.ref])
+    execute({
+      type: 'add_dimension', id: 'd3', view: '@v1', kind: 'linear', along: 'view_y',
+      a: bottomEnd.anchor, b: topEnd.anchor, text_at: [-25, 15],
+    })
+    const row = session.handle.dimensions().find(candidate => candidate.id === 'd3')
+    expect(row?.status, JSON.stringify(session.handle.dimensions())).toBe('ok')
+    expect(row?.value).toBeCloseTo(30, 6)
+
+    const group = session.handle.render('interactive').find(candidate => candidate.key === 'dimensions:v1')
+    if (group === undefined) throw new Error('no dimension render group')
+    const polygons = [...group.svg.matchAll(/<polygon points="([^"]+)"[^>]*data-pick="d:d3"/g)]
+    expect(polygons).toHaveLength(2)
+    for (const match of polygons) {
+      const points = (match[1] ?? '').split(' ').map(pair => pair.split(',').map(Number))
+      expect(points).toHaveLength(3)
+      const tip = points[0]!
+      const base = points[1]!
+      const third = points[2]!
+      const axis: [number, number] = [
+        tip[0]! - (base[0]! + third[0]!) / 2,
+        tip[1]! - (base[1]! + third[1]!) / 2,
+      ]
+      expect(Math.abs(axis[0]), `arrow tilts: ${JSON.stringify(axis)}`).toBeLessThan(1e-6)
+      expect(Math.abs(axis[1])).toBeGreaterThan(0.5)
+    }
+    session.dispose()
+  }, 180_000)
 })
