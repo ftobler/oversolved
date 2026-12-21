@@ -11,6 +11,7 @@ import { isAssemblyDoc, isPartDoc, type BoundDoc } from '@/drive/boundDoc'
 import { poseAnchor } from '@/kernel/anchorPose'
 import type { AnchorPose } from '@/kernel/partBundle'
 import { ASSEMBLY_BUILTIN_ANCHORS, ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
+import { refFrame } from '@/utils/anchorGizmos'
 import { partInstances, mateFeatures } from '@/utils/assemblyMutations'
 import { assemblyVerdict, currentMateResult, mateFailure } from '@/utils/core/assemblyStatus'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
@@ -68,6 +69,9 @@ export interface MateFrameSide {
   /** The stored anchor id (a part-frame name such as Origin resolves to the
    *  deterministic id `toPartBundle` mints for it). */
   anchor: string
+  /** The anchor whose axis this side borrows (`axis_from`); `axis` is then
+   *  that anchor's axis while `point` and `kind` stay the stored anchor's. */
+  axis_anchor?: string
   kind: string
   point: number[]
   axis: number[]
@@ -268,7 +272,10 @@ export function instancePoses(
 
 /** A part anchor at the pose the solve put its part, the frame a reply reports. */
 function solvedAnchor(ref: MateRef, response: AssemblyBuildResponse): AnchorPose | undefined {
-  const local = response.localAnchors[ref.part]?.[ref.anchor]
+  // `refFrame` composes a borrowed axis, so the reply shows the axis the solve
+  // used, not the vertex's placeholder. The descriptors re-find a re-minted id
+  // the way the solve's own resolve does.
+  const local = refFrame(response.localAnchors, ref, response.anchorDescriptors)
   const pose = response.transforms[ref.part]
   return local && pose ? poseAnchor(local, pose) : undefined
 }
@@ -280,6 +287,7 @@ function sideOf(ref: MateRef, response: AssemblyBuildResponse): MateFrameSide | 
   if (!pose) return undefined
   return {
     anchor: ref.anchor,
+    ...(ref.axis_anchor !== undefined && ref.part !== ASSEMBLY_HANDLE && { axis_anchor: ref.axis_anchor }),
     kind: pose.kind,
     point: pose.point.map(round),
     axis: pose.axis.map(round),

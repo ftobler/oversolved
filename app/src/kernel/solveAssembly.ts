@@ -45,6 +45,11 @@ export interface MateRefSpec {
    *  document, the drag objective, an assembly built-in) resolves exactly as it
    *  did before. See `anchorByDescriptor`. */
   anchor_descriptor?: MateAnchorDescriptor
+  /** The anchor on the same part whose axis an axis-reading mate uses instead
+   *  of the point anchor's own (a corner picked from a face takes the face
+   *  normal). Resolved by the same id/geom-hash/descriptor chain as `anchor`. */
+  axis_anchor?: string
+  axis_descriptor?: MateAnchorDescriptor
   /** Inline anchor geometry that bypasses the bundle/assembly-frame lookup.
    *  Set for synthetic mates whose anchor is not authored in any part document,
    *  the live drag objective being the one caller (see kernel/assemblyDrag.ts):
@@ -764,20 +769,40 @@ export async function solveAssembly(
     if (ref.part === ASSEMBLY_HANDLE) {
       return { anchor: assemblyAnchors[ref.anchor], partIndex }
     }
-    const b = partBundles.get(ref.part)
-    let anchor = b?.anchors[ref.anchor]
+    return { anchor: resolvePartAnchor(ref.part, ref.anchor, ref.anchor_descriptor), partIndex }
+  }
+
+  // One part anchor by its stored identity. Shared by a ref's point anchor and
+  // its borrowed axis source, so both survive the same re-keys.
+  const resolvePartAnchor = (
+    part: string, id: string, descriptor: MateAnchorDescriptor | undefined,
+  ): Anchor | undefined => {
+    const b = partBundles.get(part)
+    let anchor = b?.anchors[id]
     // A ref id that misses the dict may still be a deterministic id from a
     // build that re-keyed it (a migration against an older random-id bundle, a
     // collision-suffixed rebuild). Recompute the deterministic id over the
     // bundle's anchors and re-parent onto the geometrically identical element.
-    if (!anchor && b) anchor = anchorByGeomHash(b.anchors, ref.anchor)
+    if (!anchor && b) anchor = anchorByGeomHash(b.anchors, id)
     // The durable fallback: a persisted descriptor re-finds the element after
     // its geom_hash moved, with no cache at all. Skipped for a legacy ref and
     // for a `@u|` identity that no longer exists (fail-safe over fail-wrong).
-    if (!anchor && b && ref.anchor_descriptor) {
-      anchor = anchorByDescriptor(b.anchors, ref.anchor_descriptor)
-    }
-    return { anchor, partIndex }
+    if (!anchor && b && descriptor) anchor = anchorByDescriptor(b.anchors, descriptor)
+    return anchor
+  }
+
+  // The anchor an axis-reading mate sends for a ref: its point anchor with the
+  // axis of the borrowed source when the ref names one. `missing` is a named
+  // source that no longer resolves, a stale ref like a dead `anchor`. Only part
+  // refs borrow: an inline anchor and the assembly frame author their axes.
+  const withBorrowedAxis = (
+    ref: MateRefSpec, anchor: Anchor,
+  ): { anchor: Anchor; missing: boolean } => {
+    if (!ref.axis_anchor || ref.inlineAnchor || ref.part === ASSEMBLY_HANDLE) return { anchor, missing: false }
+    const source = resolvePartAnchor(ref.part, ref.axis_anchor, ref.axis_descriptor)
+    if (!source) return { anchor, missing: true }
+    if (!anchorKindHasAxis(source.kind)) return { anchor, missing: false }
+    return { anchor: { ...anchor, axis: source.axis }, missing: false }
   }
 
   // Belt-and-braces re-parent for a stale anchor id: recompute the
@@ -829,9 +854,18 @@ export async function solveAssembly(
 
     const rA = resolveRef(mate.ref_a)
     const rB = resolveRef(mate.ref_b)
+    // Only an axis-reading kind borrows. Tangential branches on its anchors'
+    // own kinds and axes, and mixing a line kind with a plane's normal there
+    // would pick the wrong formula; spherical reads points only. Both ignore
+    // `axis_anchor` entirely, so a dead one does not stale them either.
+    const borrows = mateReadsAxis(mate.kind as MateKind)
+    const borrowA = borrows && rA.anchor ? withBorrowedAxis(mate.ref_a, rA.anchor) : undefined
+    const borrowB = borrows && rB.anchor ? withBorrowedAxis(mate.ref_b, rB.anchor) : undefined
+    if (borrowA) rA.anchor = borrowA.anchor
+    if (borrowB) rB.anchor = borrowB.anchor
     const staleRefs: ('ref_a' | 'ref_b')[] = []
-    if (!rA.anchor) staleRefs.push('ref_a')
-    if (!rB.anchor) staleRefs.push('ref_b')
+    if (!rA.anchor || borrowA?.missing) staleRefs.push('ref_a')
+    if (!rB.anchor || borrowB?.missing) staleRefs.push('ref_b')
     if (staleRefs.length > 0) {
       mateResults[mate.id] = { solvedKey, stale: true, staleRefs }
       continue
@@ -861,12 +895,21 @@ export async function solveAssembly(
     // point-only paths never read the axis, so they stay legal on these
     // anchors. Only PART-bundle anchors can be placeholders: an inline anchor
     // (the drag objective) and the assembly frame's own origin/planes author
-    // their axes deliberately, even when the origin's kind is a point.
+    // their axes deliberately, even when the origin's kind is a point. A ref
+    // that borrows a resolved axis source with an axis has one (the anchor
+    // above already carries it), so the gate passes on own kind or source.
     const partAnchor = (ref: MateRefSpec) => ref.inlineAnchor === undefined && ref.part !== ASSEMBLY_HANDLE
-    const axisMissingA = partAnchor(mate.ref_a) && !anchorKindHasAxis(rA.anchor!.kind)
-    const axisMissingB = partAnchor(mate.ref_b) && !anchorKindHasAxis(rB.anchor!.kind)
-    if (mateReadsAxis(mate.kind as MateKind) && (axisMissingA || axisMissingB)) {
-      mateResults[mate.id] = { solvedKey, stale: true, error: `a ${mate.kind} mate needs an anchor with an axis` }
+    const hasAxis = (ref: MateRefSpec, own: Anchor) => anchorKindHasAxis(own.kind) || (
+      ref.axis_anchor !== undefined &&
+      anchorKindHasAxis(resolvePartAnchor(ref.part, ref.axis_anchor, ref.axis_descriptor)?.kind ?? 'point'))
+    const axisMissingA = partAnchor(mate.ref_a) && !hasAxis(mate.ref_a, rA.anchor!)
+    const axisMissingB = partAnchor(mate.ref_b) && !hasAxis(mate.ref_b, rB.anchor!)
+    if (borrows && (axisMissingA || axisMissingB)) {
+      mateResults[mate.id] = {
+        solvedKey,
+        stale: true,
+        error: `a ${mate.kind} mate needs an axis: pick this point from a face or edge so it takes that axis`,
+      }
       continue
     }
 

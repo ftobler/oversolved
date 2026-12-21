@@ -9,12 +9,14 @@ import type { AssemblyEntityFacts, AssemblyThreadFaces } from '@/utils/assemblyB
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import {
   cycleIndex,
+  refFromKey,
+  refKey,
   resolveCandidates,
   resolveRevealCandidates,
   sameCandidateSet,
   type EntityMateRefs,
 } from '@/utils/anchorCandidates'
-import { lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
+import { refFrame, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import { poseAnchorTable } from '@/kernel/anchorPose'
 import { findInstance, findMate, type MateParamPatch } from '@/utils/assemblyMutations'
 import type { AssemblyMutationWire } from '@/utils/assemblyMutationWire'
@@ -60,10 +62,6 @@ export interface EntityHit {
 
 function sameEntityHits(a: readonly EntityHit[], b: readonly EntityHit[]): boolean {
   return a.length === b.length && a.every((h, i) => h.entityKey === b[i].entityKey)
-}
-
-function refKeyOf(ref: MateRef): string {
-  return `${ref.part}|${ref.anchor}`
 }
 
 function sameAnchorPoint(a: readonly number[], b: readonly number[]): boolean {
@@ -508,7 +506,9 @@ interface AssemblyEditorState extends AssemblyEditorData {
    * candidate sits at the same point, in which case it advances through those
    * hidden coincident orbs.
    */
-  pickOrb: (key: string) => void
+  /** `ref` is the clicked orb's own reference, so a committed orb re-aims with
+   *  its descriptors intact; without it the key is parsed back to bare ids. */
+  pickOrb: (key: string, ref?: MateRef) => void
   // Write the aimed reference into the armed mate slot. No-op when none is armed.
   commitAimToMateField: () => void
   // Ctrl+click: aim the next candidate. No-op on an empty set.
@@ -616,8 +616,8 @@ function snappedPickPose(args: {
   if (!args.refA || !args.refB) return undefined
   const mover = snapMoverFor(args.doc, args.pickedField, args.refA, args.refB)
   if (!mover) return undefined
-  const poseA = lookupAnchor(args.anchors, args.refA, args.descriptors)
-  const poseB = lookupAnchor(args.anchors, args.refB, args.descriptors)
+  const poseA = refFrame(args.anchors, args.refA, args.descriptors)
+  const poseB = refFrame(args.anchors, args.refB, args.descriptors)
   if (!poseA || !poseB) return undefined
   // The assembly frame is stationary; a part's frame is its settled pose, the
   // same pose the anchor table was posed at, falling back to its authored seed
@@ -860,7 +860,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   })),
 
   setPickFromHits: (hits) => set((prev) => {
-    const pickCandidates = resolveCandidates(hits, prev.entityMateRefs)
+    const pickCandidates = resolveCandidates(hits, prev.entityMateRefs, prev.localAnchors)
     return { pickCandidates, pickIndex: pickCandidates.length > 0 ? 0 : -1 }
   }),
 
@@ -870,7 +870,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // under the cursor.
   pickFromHitsOrCycle: (hits) => {
     const prev = get()
-    const next = resolveCandidates(hits, prev.entityMateRefs)
+    // The plain click stamps the same axis context the drawn balls carry, so a
+    // corner pixel commits the corner with the first edge or face under it.
+    const next = resolveCandidates(hits, prev.entityMateRefs, prev.localAnchors)
     if (next.length > 0 && sameCandidateSet(next, prev.pickCandidates)) {
       prev.cyclePickCandidate()
     } else {
@@ -879,7 +881,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     get().commitAimToMateField()
   },
 
-  pickOrb: (key) => {
+  pickOrb: (key, orbRef) => {
     const prev = get()
     // Coincidence is judged where the orbs are drawn, the same table the
     // viewport draws them from.
@@ -887,37 +889,39 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // The drawn set is the reveal for the first hovered entity plus the other
     // hit entities' own refs, so an edge or corner orb on a face's border is a
     // member of the candidate set it aims into and can be cycled with the rest.
-    let candidates = resolveRevealCandidates(prev.hoverHits, prev.entityMateRefs, prev.entityRevealRefs)
-    let clicked = candidates.findIndex(ref => refKeyOf(ref) === key)
+    // The same table stamps the axis context, so the orb keys match the drawn
+    // ones and the committed ref carries the hovered entity's axis.
+    let candidates = resolveRevealCandidates(prev.hoverHits, prev.entityMateRefs, prev.entityRevealRefs, anchors)
+    let clicked = candidates.findIndex(ref => refKey(ref) === key)
     if (clicked < 0) {
       // A persistent committed orb of an open mate editor is drawn with the
       // latched hover set but need not be one of its candidates. Aim it alone
-      // when the table resolves its anchor; a key naming no live anchor is a
-      // no-op.
-      const sep = key.indexOf('|')
-      if (sep <= 0) return
-      const ref: MateRef = { part: key.slice(0, sep), anchor: key.slice(sep + 1) }
-      if (!lookupAnchor(anchors, ref, prev.anchorDescriptors)) return
+      // when the table resolves its frame; a key naming no live anchor is a
+      // no-op. The orb's own ref keeps the durable descriptors the commit
+      // rewrites; the parsed key (the overlay keys on resolved ids) is the
+      // fallback for a caller that has only the key.
+      const ref = orbRef !== undefined && refKey(orbRef) === key ? orbRef : refFromKey(key)
+      if (!ref || !refFrame(anchors, ref, prev.anchorDescriptors)) return
       candidates = [ref]
       clicked = 0
     }
     // Two references at one anchor location draw orbs on top of each other and
     // the cursor always resolves the earlier one; repeating the click advances
     // through the coincident group instead of re-aiming the same orb forever.
-    const clickedPoint = lookupAnchor(anchors, candidates[clicked], prev.anchorDescriptors)?.point
+    const clickedPoint = refFrame(anchors, candidates[clicked], prev.anchorDescriptors)?.point
     const coincident = clickedPoint
       ? candidates
           .map((ref, index) => ({ ref, index }))
           .filter(({ ref }) => {
-            const point = lookupAnchor(anchors, ref, prev.anchorDescriptors)?.point
+            const point = refFrame(anchors, ref, prev.anchorDescriptors)?.point
             return !!point && sameAnchorPoint(point, clickedPoint)
           })
           .map(({ index }) => index)
       : [clicked]
-    const currentKey = prev.pickIndex >= 0 ? refKeyOf(prev.pickCandidates[prev.pickIndex]) : null
+    const currentKey = prev.pickIndex >= 0 ? refKey(prev.pickCandidates[prev.pickIndex]) : null
     let nextIndex = clicked
     if (currentKey !== null) {
-      const activeInGroup = coincident.findIndex(index => refKeyOf(candidates[index]) === currentKey)
+      const activeInGroup = coincident.findIndex(index => refKey(candidates[index]) === currentKey)
       if (activeInGroup >= 0 && coincident.length > 1) {
         nextIndex = coincident[(activeInGroup + 1) % coincident.length]
       }

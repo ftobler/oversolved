@@ -491,6 +491,70 @@ mod tests {
         assert_eq!(error.message, "must be a non-empty id string, got a string");
     }
 
+    // A fixed mate on two corner anchors, `ref_b` borrowing a face's axis.
+    fn axis_borrowing_mate(axis_descriptor: serde_json::Value) -> serde_json::Value {
+        json!({
+            "version": 10, "kind": "assembly",
+            "features": [{
+                "id": "m1", "kind": "mate",
+                "mate": {
+                    "kind": "fixed",
+                    "ref_a": { "part": "latch", "anchor": "v1" },
+                    "ref_b": {
+                        "part": "slider", "anchor": "v2",
+                        "axis_anchor": "f3", "axis_descriptor": axis_descriptor
+                    }
+                }
+            }]
+        })
+    }
+
+    #[test]
+    fn a_mate_ref_round_trips_with_and_without_a_borrowed_axis() {
+        let loaded = load(
+            axis_borrowing_mate(json!({
+                "geom_hash": "face/3", "kind": "plane", "created_by": "pad", "point": [0, 0, 5]
+            })),
+            DocKind::Assembly,
+        )
+        .expect("an axis source on the same part loads");
+        let doc = read_assembly(loaded.doc).expect("the gate's output is type-readable");
+        let mate = doc.features.expect("features")[0]
+            .mate
+            .clone()
+            .expect("mate");
+        assert_eq!(mate.ref_a.axis_anchor, None);
+        assert_eq!(mate.ref_a.axis_descriptor, None);
+        assert_eq!(mate.ref_b.axis_anchor.as_deref(), Some("f3"));
+        let descriptor = mate
+            .ref_b
+            .axis_descriptor
+            .as_ref()
+            .expect("descriptor kept");
+        assert_eq!(descriptor.geom_hash, "face/3");
+        let written = serde_json::to_value(&mate).expect("serialise");
+        assert!(written["ref_a"].get("axis_anchor").is_none());
+        assert_eq!(written["ref_b"]["axis_anchor"], "f3");
+        let back: crate::assembly::MateFeatureDef =
+            serde_json::from_value(written).expect("read back");
+        assert_eq!(back, mate);
+    }
+
+    #[test]
+    fn a_malformed_axis_descriptor_is_refused_by_field() {
+        let error = load(
+            axis_borrowing_mate(
+                json!({ "geom_hash": "face/3", "kind": "plane", "point": [0, 0, 0] }),
+            ),
+            DocKind::Assembly,
+        )
+        .expect_err("the axis descriptor is checked like the anchor's");
+        assert_eq!(
+            error.field,
+            "features[0].mate.ref_b.axis_descriptor.created_by"
+        );
+    }
+
     #[test]
     fn a_malformed_version_stamp_runs_the_ladder_from_zero() {
         assert_eq!(doc_version(&json!({ "version": -1 })), 0.0);

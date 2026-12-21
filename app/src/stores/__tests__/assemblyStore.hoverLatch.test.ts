@@ -172,6 +172,15 @@ describe('assemblyStore pickOrb', () => {
     getState().pickOrb(`${PART}|a_committed`)
     expect(getState().pickCandidates).toEqual([{ part: PART, anchor: 'a_committed' }])
     expect(getState().pickIndex).toBe(0)
+
+    // The orb's own ref keeps its descriptors (and borrowed axis) on the re-aim.
+    const descriptor = { geom_hash: '@u|c', kind: 'point', created_by: 'pad', point: [1, 1, 1] as [number, number, number] }
+    const committed = {
+      part: PART, anchor: 'a_v', anchor_descriptor: descriptor,
+      axis_anchor: 'a_committed', axis_descriptor: { ...descriptor, kind: 'plane' },
+    }
+    getState().pickOrb(`${PART}|a_v|a_committed`, committed)
+    expect(getState().pickCandidates).toEqual([committed])
   })
 
   it('refreshes a stale candidate set even when the clicked ref is already aimed', () => {
@@ -199,16 +208,43 @@ describe('assemblyStore pickOrb', () => {
     getState().setHoverHits(CORNER_HITS, false)
     getState().setHoverLatch(true)
 
-    getState().pickOrb(`${PART}|a_v`)
+    // The corner's orb carries the edge's axis (the first hit behind it with
+    // one), and its key says so.
+    const corner = { part: PART, anchor: 'a_v', axis_anchor: 'a_e' }
+    getState().pickOrb(`${PART}|a_v|a_e`)
     expect(getState().pickIndex).toBe(0)
-    expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_v' })
+    expect(getState().activePickCandidate()).toEqual(corner)
 
-    getState().pickOrb(`${PART}|a_v`)
+    getState().pickOrb(`${PART}|a_v|a_e`)
     expect(getState().pickIndex).toBe(1)
     expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_e' })
 
-    getState().pickOrb(`${PART}|a_v`)
+    getState().pickOrb(`${PART}|a_v|a_e`)
     expect(getState().pickIndex).toBe(0)
-    expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_v' })
+    expect(getState().activePickCandidate()).toEqual(corner)
+  })
+
+  it('pickOrb on a corner of a hovered face commits the corner with the face axis', () => {
+    useAssemblyStore.setState({
+      localAnchors: {
+        [PART]: {
+          a_v: { kind: 'point', point: [1, 1, 1], axis: [0, 0, 1] },
+          a_e: { kind: 'line', point: [1, 0, 1], axis: [1, 0, 0] },
+          a_f: { kind: 'plane', point: [2, 2, 2], axis: [0, 1, 0] },
+        },
+      },
+      entityRevealRefs: {
+        ...ENTITY_MATE_REFS,
+        [FACE]: [{ part: PART, anchor: 'a_f' }, { part: PART, anchor: 'a_e' }, { part: PART, anchor: 'a_v' }],
+      },
+    })
+    getState().setHoverHits([{ entityKey: FACE }], false)
+    getState().setHoverLatch(true)
+
+    getState().pickOrb(`${PART}|a_v|a_f`)
+    expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_v', axis_anchor: 'a_f' })
+    // An edge midpoint picked from the face takes the face normal too.
+    getState().pickOrb(`${PART}|a_e|a_f`)
+    expect(getState().activePickCandidate()).toEqual({ part: PART, anchor: 'a_e', axis_anchor: 'a_f' })
   })
 })

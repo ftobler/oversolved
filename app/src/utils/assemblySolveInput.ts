@@ -3,8 +3,8 @@
 // both read this module, so the two drivers cannot disagree about which fields
 // travel to the solver (a test pins the hook's re-export to it).
 
-import type { AssemblyDoc, AssemblyFeature } from '@/types/cad'
-import type { MateSpec } from '@/kernel/solveAssembly'
+import type { AssemblyDoc, AssemblyFeature, MateRef } from '@/types/cad'
+import type { MateRefSpec, MateSpec } from '@/kernel/solveAssembly'
 import type { PartInputSpec } from '@/kernel/worker/solverProtocol'
 import { isMateRefEmpty } from '@/utils/mateKinds'
 
@@ -18,6 +18,16 @@ export function partSpecs(doc: AssemblyDoc): PartInputSpec[] {
       fixed: f.instance!.fixed,
       visible: f.instance!.visible,
     }))
+}
+
+function solveRef(ref: MateRef): MateRefSpec {
+  return {
+    part: ref.part,
+    anchor: ref.anchor,
+    anchor_descriptor: ref.anchor_descriptor,
+    ...(ref.axis_anchor !== undefined && { axis_anchor: ref.axis_anchor }),
+    ...(ref.axis_descriptor !== undefined && { axis_descriptor: ref.axis_descriptor }),
+  }
 }
 
 export function mateSpecs(doc: AssemblyDoc): MateSpec[] {
@@ -34,17 +44,10 @@ export function mateSpecs(doc: AssemblyDoc): MateSpec[] {
       // could carry a stray `inlineAnchor`; dropping it keeps the solve's
       // inline-anchor trust exemption (drag objective only) unreachable from a
       // document. `anchor_descriptor` is the durable identity and must ride
-      // along, or a cold-cache resolve loses the only fallback it has.
-      ref_a: {
-        part: f.mate!.ref_a.part,
-        anchor: f.mate!.ref_a.anchor,
-        anchor_descriptor: f.mate!.ref_a.anchor_descriptor,
-      },
-      ref_b: {
-        part: f.mate!.ref_b.part,
-        anchor: f.mate!.ref_b.anchor,
-        anchor_descriptor: f.mate!.ref_b.anchor_descriptor,
-      },
+      // along, or a cold-cache resolve loses the only fallback it has. The
+      // borrowed axis source rides the same way, with its own descriptor.
+      ref_a: solveRef(f.mate!.ref_a),
+      ref_b: solveRef(f.mate!.ref_b),
       flip: f.mate!.flip,
       // Passed through in its authored form, scalar or vector: normalizing it
       // needs the anchor axis, which only resolves inside the solve (see

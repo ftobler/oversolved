@@ -987,7 +987,19 @@ created_by: string,
  */
 point: [number, number, number], };
 
-export type MateRef = { part: string, anchor: string, anchor_descriptor?: MateAnchorDescriptor, };
+export type MateRef = { part: string, anchor: string, anchor_descriptor?: MateAnchorDescriptor,
+/**
+ * The anchor on the same part whose axis this reference borrows: the
+ * entity that was hovered when a point on its boundary was picked, so a
+ * corner picked from a face takes that face's normal. Absent when the
+ * reference uses its own anchor's axis. Resolved by the same identity
+ * chain as `anchor`, never a frozen vector.
+ */
+axis_anchor?: string,
+/**
+ * Boxed: rare, and inline it doubles every mutation carrying a ref.
+ */
+axis_descriptor?: MateAnchorDescriptor, };
 
 /**
  * A mate offset authored as a vector in body A's local frame. Components are

@@ -6,7 +6,11 @@ import {
   assemblyBuiltinEntityKey,
   assemblyEntityKey,
   cycleIndex,
+  refFromKey,
+  refKey,
   resolveCandidates,
+  resolveRevealCandidates,
+  type AnchorKindTable,
   type EntityMateRefs,
 } from '@/utils/anchorCandidates'
 import { ASSEMBLY_HANDLE, ASSEMBLY_TOP_ID } from '@/utils/assemblyBuiltins'
@@ -122,5 +126,99 @@ describe('cycleIndex', () => {
 
   it('lands on the only candidate of a single-element set', () => {
     expect(cycleIndex(1, 0)).toBe(0)
+  })
+})
+
+describe('axis context (stampAxisContext)', () => {
+  const FACE = CORNER_FACE[0]
+  const FACE_2 = CORNER_FACE[1]
+  const EDGE = CORNER_EDGE[0]
+  const ARC = assemblyEntityKey(PART, 0, 'edge', 7)
+  const KINDS: AnchorKindTable = {
+    [PART]: {
+      a_f0: { kind: 'plane' }, a_f1: { kind: 'plane' },
+      a_e0: { kind: 'line' }, a_v0: { kind: 'point' }, a_v1: { kind: 'point' },
+      a_arc: { kind: 'circle' }, a_arc_mid: { kind: 'point' },
+    },
+  }
+  const own: EntityMateRefs = {
+    [FACE]: [{ part: PART, anchor: 'a_f0' }],
+    [FACE_2]: [{ part: PART, anchor: 'a_f1' }],
+    [EDGE]: [{ part: PART, anchor: 'a_e0' }],
+    [CORNER_VERT]: [{ part: PART, anchor: 'a_v0' }],
+    [ARC]: [{ part: PART, anchor: 'a_arc' }, { part: PART, anchor: 'a_arc_mid' }],
+  }
+  const reveal: EntityMateRefs = {
+    ...own,
+    [FACE]: [{ part: PART, anchor: 'a_f0' }, { part: PART, anchor: 'a_e0' }, { part: PART, anchor: 'a_v0' }],
+    [EDGE]: [{ part: PART, anchor: 'a_e0' }, { part: PART, anchor: 'a_v0' }, { part: PART, anchor: 'a_v1' }],
+  }
+
+  it('a face hover stamps its edge midpoints and corners with the face and leaves its own ref bare', () => {
+    expect(resolveRevealCandidates([{ entityKey: FACE }], own, reveal, KINDS)).toEqual([
+      { part: PART, anchor: 'a_f0' },
+      { part: PART, anchor: 'a_e0', axis_anchor: 'a_f0' },
+      { part: PART, anchor: 'a_v0', axis_anchor: 'a_f0' },
+    ])
+  })
+
+  it('an edge hover stamps its ends with the edge and keeps its own direction', () => {
+    expect(resolveRevealCandidates([{ entityKey: EDGE }], own, reveal, KINDS)).toEqual([
+      { part: PART, anchor: 'a_e0' },
+      { part: PART, anchor: 'a_v0', axis_anchor: 'a_e0' },
+      { part: PART, anchor: 'a_v1', axis_anchor: 'a_e0' },
+    ])
+  })
+
+  it("an arc's mid-sweep point borrows the arc's normal", () => {
+    expect(resolveCandidates([{ entityKey: ARC }], own, KINDS)).toEqual([
+      { part: PART, anchor: 'a_arc' },
+      { part: PART, anchor: 'a_arc_mid', axis_anchor: 'a_arc' },
+    ])
+  })
+
+  it('a corner pixel stamps the vertex with the face behind it', () => {
+    expect(resolveCandidates([{ entityKey: CORNER_VERT }, { entityKey: FACE }], own, KINDS)).toEqual([
+      { part: PART, anchor: 'a_v0', axis_anchor: 'a_f0' },
+      { part: PART, anchor: 'a_f0' },
+    ])
+  })
+
+  it('leaves a point bare when no hit offers an axis', () => {
+    expect(resolveCandidates([{ entityKey: CORNER_VERT }], own, KINDS)).toEqual([{ part: PART, anchor: 'a_v0' }])
+  })
+
+  it('never borrows across parts', () => {
+    const other = assemblyEntityKey('other', 0, 'face', 0)
+    const refs = { ...own, [other]: [{ part: 'other', anchor: 'b_f' }] }
+    const kinds = { ...KINDS, other: { b_f: { kind: 'plane' as const } } }
+    expect(resolveCandidates([{ entityKey: CORNER_VERT }, { entityKey: other }], refs, kinds)[0])
+      .toEqual({ part: PART, anchor: 'a_v0' })
+  })
+
+  it('carries the source descriptor as axis_descriptor', () => {
+    const descriptor = { geom_hash: '@u|f0', kind: 'plane', created_by: 'pad', point: [0, 0, 0] as [number, number, number] }
+    const refs = { ...own, [FACE]: [{ part: PART, anchor: 'a_f0', anchor_descriptor: descriptor }] }
+    expect(resolveCandidates([{ entityKey: CORNER_VERT }, { entityKey: FACE }], refs, KINDS)[0])
+      .toEqual({ part: PART, anchor: 'a_v0', axis_anchor: 'a_f0', axis_descriptor: descriptor })
+  })
+
+  it('one corner under two faces keys apart', () => {
+    const fromFace = resolveRevealCandidates([{ entityKey: FACE }], own, reveal, KINDS)
+    const reveal2 = { ...reveal, [FACE_2]: [{ part: PART, anchor: 'a_f1' }, { part: PART, anchor: 'a_v0' }] }
+    const fromFace2 = resolveRevealCandidates([{ entityKey: FACE_2 }], own, reveal2, KINDS)
+    const corner1 = fromFace.find(ref => ref.anchor === 'a_v0')!
+    const corner2 = fromFace2.find(ref => ref.anchor === 'a_v0')!
+    expect(refKey(corner1)).not.toBe(refKey(corner2))
+    expect(refFromKey(refKey(corner1))).toEqual({ part: PART, anchor: 'a_v0', axis_anchor: 'a_f0' })
+    expect(refFromKey(`${PART}|a_v0`)).toEqual({ part: PART, anchor: 'a_v0' })
+    expect(refFromKey('nopipe')).toBeUndefined()
+  })
+
+  it('never stamps an assembly built-in', () => {
+    const top = assemblyBuiltinEntityKey(ASSEMBLY_TOP_ID)
+    const refs = { ...own, [top]: [{ part: ASSEMBLY_HANDLE, anchor: ASSEMBLY_TOP_ID }] }
+    expect(resolveCandidates([{ entityKey: top }, { entityKey: FACE }], refs, KINDS)[0])
+      .toEqual({ part: ASSEMBLY_HANDLE, anchor: ASSEMBLY_TOP_ID })
   })
 })

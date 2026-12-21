@@ -162,10 +162,82 @@ describe('part-frame mate refs', () => {
     expect(outcome.ok).toBe(true)
     expect(session.lastSolve()!.status.mates.m1).toMatchObject({
       stale: true,
-      error: 'a fixed mate needs an anchor with an axis',
+      error: 'a fixed mate needs an axis: pick this point from a face or edge so it takes that axis',
     })
   })
+
+  it('solves the vertex fixed mate once axis_from names a face on the same part', async () => {
+    setMateSolver(makeEchoSolver())
+    const session = sessionWith(['vert_a', 'vert_b'], vertexBundle)
+    const outcome = await session.run([
+      addPart('a', 'vert_a', { fixed: true }),
+      addPart('b', 'vert_b'),
+      {
+        mutation: {
+          type: 'add_mate', featureId: 'm1', kind: 'fixed',
+          ref_a: { part: 'a', anchor: 'Origin' },
+          ref_b: { part: 'b', anchor: VERTEX_ID, axis_from: { anchor: 'Top' } },
+        },
+      },
+    ])
+    expect(outcome.ok).toBe(true)
+    const ref = findMate(session.getDoc(), 'm1')!.ref_b
+    expect(ref.anchor).toBe(VERTEX_ID)
+    expect(ref.axis_anchor).toBe(partFrameAnchorId('Top'))
+    expect(ref.axis_descriptor?.kind).toBe('plane')
+    expect(session.lastSolve()!.status.mates.m1).toMatchObject({ stale: false })
+    // The pick snaps B so its borrowed Top normal meets A's Origin normal (+Z).
+    // The reply reports that borrowed axis; the vertex's own +Z placeholder,
+    // carried through the same quarter turn, would read along Y instead.
+    const frames = mateFrames(session.getDoc(), session.lastSolve()!).m1
+    const side = frames.ref_b!
+    expect(side).toMatchObject({ anchor: VERTEX_ID, axis_anchor: partFrameAnchorId('Top'), kind: 'point' })
+    expect(side.axis.map(Math.abs)).toEqual(frames.ref_a!.axis.map(Math.abs))
+    expect(frames.ref_a!.axis).toEqual([0, 0, 1])
+  })
+
+  it('refuses an axis_from on another part, and on the assembly frame', async () => {
+    setMateSolver(makeEchoSolver())
+    const session = sessionWith(['vert_a', 'vert_b'], vertexBundle)
+    const crossPart = await session.run([
+      addPart('a', 'vert_a', { fixed: true }),
+      addPart('b', 'vert_b'),
+      {
+        mutation: {
+          type: 'add_mate', featureId: 'm1', kind: 'fixed',
+          ref_a: { part: 'a', anchor: 'Origin' },
+          ref_b: { part: 'b', anchor: VERTEX_ID, axis_from: { part: 'a', anchor: 'Top' } },
+        },
+      },
+    ])
+    expect(crossPart.ok).toBe(false)
+    expect(JSON.stringify(crossPart)).toMatch(/same part/)
+
+    const frame = await sessionWith(['vert_a'], vertexBundle).run([
+      addPart('a', 'vert_a'),
+      {
+        mutation: {
+          type: 'add_mate', featureId: 'm1', kind: 'fixed',
+          ref_a: { part: '__assembly', anchor: 'AssemblyOrigin', axis_from: { anchor: 'AssemblyTop' } },
+          ref_b: { part: 'a', anchor: 'Origin' },
+        },
+      },
+    ])
+    expect(frame.ok).toBe(false)
+    expect(JSON.stringify(frame)).toMatch(/author their own axes/)
+  })
 })
+
+const VERTEX_ID = 'a_vertex'
+
+/** The frame bundle plus one vertex point anchor off the origin. */
+function vertexBundle(docId: string): PartBundle {
+  const bundle = frameBundle(docId)
+  bundle.anchors[VERTEX_ID] = {
+    kind: 'point', point: [5, 0, 0], axis: [0, 0, 1], geom_hash: '@u|v', created_by: '',
+  }
+  return bundle
+}
 
 describeSolve('the frame anchors solve with the real mate solver', () => {
   beforeEach(() => {
@@ -190,5 +262,36 @@ describeSolve('the frame anchors solve with the real mate solver', () => {
     expect(b.tx).toBeCloseTo(0, 6)
     expect(b.ty).toBeCloseTo(5, 6)
     expect(b.tz).toBeCloseTo(0, 6)
+  }, 60_000)
+
+  it('welds B\'s corner onto A\'s corner with both borrowing their Top normal', async () => {
+    const session = sessionWith(['vert_a', 'vert_b'], vertexBundle)
+    const outcome = await session.run([
+      addPart('a', 'vert_a', { fixed: true }),
+      addPart('b', 'vert_b', { position: [30, -20, 4] }),
+      {
+        mutation: {
+          type: 'add_mate', featureId: 'm1', kind: 'fixed',
+          ref_a: { part: 'a', anchor: VERTEX_ID, axis_from: { anchor: 'Top' } },
+          ref_b: { part: 'b', anchor: VERTEX_ID, axis_from: { anchor: 'Top' } },
+        },
+      },
+    ])
+    expect(outcome.ok).toBe(true)
+    const solve = session.lastSolve()!
+    expect(solve.status.mates.m1).toMatchObject({ stale: false })
+    expect(solve.status.verdict).toBe('fully_constrained')
+    // The two corners (5, 0, 0) coincide in the world. With the normals
+    // aligned (or opposed, by the captured flip), B's local +Y stays on the
+    // world Y line: its quaternion turns about Y only.
+    const b = solve.transforms.b
+    const bx = b.qw * b.qw + b.qx * b.qx - b.qy * b.qy - b.qz * b.qz
+    const by = 2 * (b.qx * b.qy + b.qw * b.qz)
+    const bz = 2 * (b.qx * b.qz - b.qw * b.qy)
+    expect(b.tx + 5 * bx).toBeCloseTo(5, 6)
+    expect(b.ty + 5 * by).toBeCloseTo(0, 6)
+    expect(b.tz + 5 * bz).toBeCloseTo(0, 6)
+    const yAxisY = 1 - 2 * (b.qx * b.qx + b.qz * b.qz)
+    expect(Math.abs(yAxisY)).toBeCloseTo(1, 6)
   }, 60_000)
 })

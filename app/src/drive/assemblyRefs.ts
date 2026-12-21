@@ -19,10 +19,15 @@ import { findInstance } from '@/utils/assemblyMutations'
 /** A mate ref as an agent authors it: a part pick, an anchor id, or the frame.
  *  The selector is raw JSON: it is validated where it is resolved, exactly like
  *  the `select` tool's argument, so the sugar and refusals cannot drift. */
-export type DriveMateRef =
-  | { part: string; query: string; leaf?: string }
-  | { part: string; selector: unknown; leaf?: string }
-  | { part: string; anchor: string; leaf?: string }
+export type DriveMateRef = DrivePick & { part: string; leaf?: string; axis_from?: DriveAxisFrom }
+
+/** One entity on a part, by any of the three authoring forms. */
+type DrivePick = { query: string } | { selector: unknown } | { anchor: string }
+
+/** The entity whose axis an axis-reading mate borrows: a pick on the ref's own
+ *  part and leaf. `part` may repeat the ref's; another part is refused at the
+ *  shape check. The drive never infers one: an agent names it. */
+export type DriveAxisFrom = DrivePick & { part?: string }
 
 /** The leaf part index and its path relative to the sub-assembly instance. */
 export interface LeafAnchorIndex {
@@ -252,6 +257,40 @@ function resolveOnIndex(
  * that leaf part's own index with the anchor id prefixed by the leaf path.
  */
 export function resolveDriveRef(
+  ref: DriveMateRef,
+  doc: AssemblyDoc,
+  indexFor: (handle: string) => PartAnchorIndex | Error,
+  context?: DriveRefContext,
+): ResolvedDriveRef {
+  const { axis_from: axisFrom, ...pick } = ref
+  const resolved = resolvePick(pick as DriveMateRef, doc, indexFor, context)
+  if (!resolved.ok || axisFrom === undefined) return resolved
+  if (ref.part === ASSEMBLY_HANDLE) {
+    return {
+      ok: false,
+      code: 'invalid-ref',
+      message: 'the assembly frame anchors author their own axes; axis_from applies to a part pick',
+    }
+  }
+  // The source resolves exactly like the ref itself, on the same part and leaf,
+  // so its stored id carries the same leaf prefix and descriptor.
+  const { part: _samePart, ...sourcePick } = axisFrom
+  const source = resolvePick(
+    { ...sourcePick, part: ref.part, ...(ref.leaf !== undefined && { leaf: ref.leaf }) } as DriveMateRef,
+    doc, indexFor, context,
+  )
+  if (!source.ok) return { ...source, message: `axis_from: ${source.message}` }
+  return {
+    ok: true,
+    ref: {
+      ...resolved.ref,
+      axis_anchor: source.ref.anchor,
+      ...(source.ref.anchor_descriptor && { axis_descriptor: source.ref.anchor_descriptor }),
+    },
+  }
+}
+
+function resolvePick(
   ref: DriveMateRef,
   doc: AssemblyDoc,
   indexFor: (handle: string) => PartAnchorIndex | Error,
