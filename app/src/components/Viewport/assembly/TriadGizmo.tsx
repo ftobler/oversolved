@@ -222,10 +222,10 @@ export default function TriadGizmo({ origin, orientation, hovered, drag }: Triad
               {drag?.kind === 'ring' && drag.axis === def.name && (
                 <AngleDial
                   def={def}
+                  ringColor={colorFor(gizmoHandleKey('rotate', def.name))}
                   datum={drag.datum}
                   swing={drag.swing}
                   snapped={drag.snapped}
-                  snapArmed={drag.snapArmed}
                 />
               )}
             </group>

@@ -11,7 +11,7 @@ import {
 } from '@/stores/assemblyStore'
 import { findInstance } from '@/utils/assemblyMutations'
 import { createAssemblyPointerAdapter, gestureAllowsSelect, missClearPlan, type GizmoMode, type PointerRef } from '@/picking/assemblyPointer'
-import { dialCounterRotation, dialSpoke, dialTicks, nearestTickIndex } from '@/utils/angleDialGeometry'
+import { dialCounterRotation, dialSpoke, dialTicks } from '@/utils/angleDialGeometry'
 import { signedAngleAbout, type Ray } from '@/utils/gizmoMath'
 import { GIZMO_AXES, GIZMO_PIXELS, RING_RADIUS, type GizmoAxisDef, type GizmoAxisName } from '@/utils/gizmoPickGeometry'
 import { manipulationDelta, triadTargetPose } from '@/utils/partManipulation'
@@ -978,20 +978,11 @@ describe('the angle dial as drawn through the drag pose', () => {
     for (const tick of ticks) {
       const drawn = bearingOf(def, dialQuat, tick.end)
       // Every tick must still sit on a multiple of the snap step in world, or a
-      // highlighted tick would advertise a bearing the part cannot snap to.
+      // tick would advertise a bearing the part cannot snap to.
       expect(Math.abs(drawn / 15 - Math.round(drawn / 15))).toBeLessThan(1e-6)
     }
     expect(bearingOf(def, dialQuat, ticks[0].end)).toBeCloseTo(0, 6)
     expect(drag.swing).toBeCloseTo(82.5 * DEG, 6)
-  })
-
-  it('the highlighted tick sits under the live line when the swing snapped', () => {
-    const def = GIZMO_AXES.find(a => a.name === 'y')!
-    const { drag, dialQuat } = dragRing(def, 40, 128)  // 88 pulls onto the 90 tick
-
-    const lit = dialTicks(def)[nearestTickIndex(drag.datum + drag.swing)]
-    const liveEnd = dialSpoke(def, drag.datum + drag.swing)[1]
-    expect(bearingOf(def, dialQuat, lit.end)).toBeCloseTo(bearingOf(def, dialQuat, liveEnd), 6)
   })
 })
 

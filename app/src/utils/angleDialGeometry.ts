@@ -91,13 +91,6 @@ export function dialTicks(def: GizmoRingBasis): DialTick[] {
   })
 }
 
-/** The index into `dialTicks` of the tick nearest `angle`, wrapping the turn. */
-export function nearestTickIndex(angle: number): number {
-  const count = snapTickAngles().length
-  const step = TURN / count
-  return ((Math.round(angle / step) % count) + count) % count
-}
-
 /** Hub-to-rim line, used for both the datum and the live bearing. */
 export function dialSpoke(def: GizmoRingBasis, angle: number): [Vec3, Vec3] {
   return [[0, 0, 0], dialPoint(def, angle, DIAL_RADIUS)]

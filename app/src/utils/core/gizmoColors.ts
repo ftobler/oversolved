@@ -24,9 +24,9 @@ export const TRIAD_COLOR = '#ecad2b'
 // is the whole reason the triad is uni-hue in the first place.
 const EMPHASIS_TINT = 0.45
 
-// How far a backgrounded handle is pushed toward black. The dial's datum spoke
-// and its ticks are reference marks behind the live reading, so they lose
-// brightness rather than gaining a hue of their own.
+// How far a backgrounded handle is pushed toward black. The dial's datum
+// spoke is a reference mark behind the live reading, so it loses brightness
+// rather than gaining a hue of its own.
 const DIM_SHADE = 0.42
 
 /**
@@ -51,7 +51,7 @@ export function darkenHex(hex: string, factor: number): string {
  */
 export const TRIAD_COLOR_HOVER = blendWhite(TRIAD_COLOR, EMPHASIS_TINT)
 
-/** The backgrounded shade: dial datum spoke and unlit ticks. */
+/** The backgrounded shade: the dial's datum spoke. */
 export const TRIAD_COLOR_DIM = darkenHex(TRIAD_COLOR, DIM_SHADE)
 
 // Plane quads are fills rather than line art, so they carry the hue at low
@@ -61,10 +61,3 @@ export const TRIAD_PLANE_OPACITY_HOVER = 0.62
 
 /** The dial's swept wedge: a tint over the body, never a solid. */
 export const DIAL_SWEEP_OPACITY = 0.22
-
-// Disarmed, the ticks are still drawn but faded almost out: removing them
-// entirely would make the dial jump every time the cursor crosses the ring,
-// while leaving them lit would advertise bearings the drag can no longer reach.
-// Fading says "still there, not in play", which is exactly the state.
-export const DIAL_TICK_OPACITY = 1
-export const DIAL_TICK_OPACITY_DISARMED = 0.18
