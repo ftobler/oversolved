@@ -108,7 +108,7 @@ export const EXTRUDE_SCHEMA: FeatureEditorSchema = {
       showWhen: showMergeTarget, transform: resolvePartPickRef, names: 'body', removeValue: undefined,
       emptyText: '(all parts)' },
     { type: 'select', key: 'direction', label: 'Direction', default: 'normal', presentation: 'segmented',
-      options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }, { value: 'symmetric', label: 'Symmetric' }] },
+      options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }, { value: 'symmetric', label: 'Sym', title: 'Symmetric' }] },
   ],
 }
 
@@ -126,7 +126,7 @@ export const REVOLVE_SCHEMA: FeatureEditorSchema = {
     // Revolve's two value rows mirror extrude's, so the sibling panels do not
     // disagree about how the same two choices are made.
     { type: 'select', key: 'direction', label: 'Direction', default: 'normal', presentation: 'segmented',
-      options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }, { value: 'symmetric', label: 'Symmetric' }] },
+      options: [{ value: 'normal', label: 'Normal' }, { value: 'reverse', label: 'Reverse' }, { value: 'symmetric', label: 'Sym', title: 'Symmetric' }] },
     { type: 'select', key: 'operation', label: 'Operation', default: 'add', presentation: 'segmented',
       options: [{ value: 'add', label: 'Add' }, { value: 'cut', label: 'Cut' }, { value: 'new', label: 'New' }] },
     { type: 'pick', key: 'merge_target', label: 'Merge Target',

@@ -181,4 +181,18 @@ describe('TabsFieldWidget labelled value row', () => {
       type: 'set_extrude_field', featureId: 'f1', field: 'operation', value: 'cut',
     })
   })
+
+  it('puts an option title on its button and leaves options without one untitled', () => {
+    const titledField: SelectFieldDef = {
+      ...valueField,
+      options: [
+        { value: 'add', label: 'Add', title: 'Add material' },
+        { value: 'cut', label: 'Cut' },
+        { value: 'new', label: 'New' },
+      ],
+    }
+    render(<TabsField {...valueProps} field={titledField} onMutation={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Add' })).toHaveAttribute('title', 'Add material')
+    expect(screen.getByRole('button', { name: 'Cut' })).not.toHaveAttribute('title')
+  })
 })

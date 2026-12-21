@@ -209,14 +209,16 @@ describe('direction segmented row', () => {
     })
   })
 
-  it('dispatches symmetric when Symmetric is clicked', () => {
+  it('dispatches symmetric when Sym is clicked, with Symmetric as its tip', () => {
     const onMutation = vi.fn()
     renderSidebar({
       features: [extrudeFeature],
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     }, { onMutation })
-    fireEvent.click(screen.getByRole('button', { name: 'Symmetric' }))
+    const sym = screen.getByRole('button', { name: 'Sym' })
+    expect(sym).toHaveAttribute('title', 'Symmetric')
+    fireEvent.click(sym)
     expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
       type: 'set_extrude_field',
       featureId: 'ex1',
@@ -236,7 +238,7 @@ describe('direction segmented row', () => {
     expect(onMutation).not.toHaveBeenCalled()
   })
 
-  it('shows Symmetric pressed and hides Taper and Twist for a symmetric extrude', () => {
+  it('shows Sym pressed and hides Taper and Twist for a symmetric extrude', () => {
     const symmetricFeature: PartFeature = {
       id: 'ex1',
       kind: 'extrude',
@@ -247,7 +249,7 @@ describe('direction segmented row', () => {
       visibleFeatures: new Set(['ex1']),
       editingFeatureId: 'ex1',
     })
-    expect(screen.getByRole('button', { name: 'Symmetric' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Sym' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByRole('textbox', { name: 'Taper (deg)' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Twist, degrees' })).toBeNull()
   })
