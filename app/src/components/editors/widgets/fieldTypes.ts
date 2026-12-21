@@ -48,7 +48,7 @@ export interface NumberFieldDef extends BaseFieldDef {
 export interface SelectFieldDef extends BaseFieldDef {
   type: 'select'
   default?: string
-  options: { value: string; label: string }[]
+  options: { value: string; label: string; title?: string }[]
   // A control the schema keeps visible but does not let the user write yet.
   // Rendered disabled with its `hint` as tooltip.
   disabled?: boolean

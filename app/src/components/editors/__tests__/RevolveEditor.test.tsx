@@ -124,6 +124,20 @@ describe('RevolveEditor segmented value rows', () => {
     })
   })
 
+  it('shows Sym with its Symmetric tip and dispatches symmetric when clicked', () => {
+    const onMutation = vi.fn()
+    renderSidebar([revolveFeature], 'rev1', { onMutation })
+    const sym = screen.getByRole('button', { name: 'Sym' })
+    expect(sym).toHaveAttribute('title', 'Symmetric')
+    fireEvent.click(sym)
+    expect(onMutation).toHaveBeenCalledWith<[Mutation]>({
+      type: 'set_revolve_field',
+      featureId: 'rev1',
+      field: 'direction',
+      value: 'symmetric',
+    })
+  })
+
   it('dispatches nothing when the pressed option is clicked again', () => {
     const onMutation = vi.fn()
     renderSidebar([revolveFeature], 'rev1', { onMutation })

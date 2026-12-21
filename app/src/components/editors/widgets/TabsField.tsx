@@ -71,7 +71,7 @@ export function TabsField({
             aria-selected={valueRow ? undefined : active}
             aria-pressed={valueRow ? active : undefined}
             tabIndex={i === focusIndex ? 0 : -1}
-            title={o.label}
+            title={o.title}
             className={`segment-item feature-field-tab${active ? ' active' : ''}`}
             ref={(el) => { buttonsRef.current[i] = el }}
             onClick={(e) => {
