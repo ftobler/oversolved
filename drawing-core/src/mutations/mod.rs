@@ -174,7 +174,8 @@ pub enum DrawingMutation {
         view: String,
         kind: DimKind,
         /// A linear dimension's model direction; required for `linear`,
-        /// refused for every other kind.
+        /// optional on a one-anchor `diameter` (a linear diameter across the
+        /// circle), refused for every other kind.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         along: Option<AlongInput>,

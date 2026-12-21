@@ -950,7 +950,7 @@
           "$ref": "#/$defs/DimKind"
         },
         "along": {
-          "description": "A `linear` dimension's unit direction in the view source's model frame\n(the part frame, or the assembly world); present exactly when the kind\nis `linear`.",
+          "description": "A `linear` dimension's unit direction in the view source's model frame\n(the part frame, or the assembly world); always present on `linear`.\nOn a one-anchor `diameter` it is optional and makes the diameter\nlinear: measured across the circle between its two extremes along this\ndirection instead of by a radial leader. Every other kind has none.",
           "type": "array",
           "items": {
             "type": "number",

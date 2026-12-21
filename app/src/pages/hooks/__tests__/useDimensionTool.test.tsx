@@ -4,82 +4,19 @@
 // preview when the kind changes, and bank one undo entry for the gesture.
 
 import { beforeAll, describe, expect, it, vi } from 'vitest'
-import { act, renderHook } from '@testing-library/react'
-import type { DrawingAnchorResult, DrawingSnapResult } from '@/drawing/engine'
+import { act } from '@testing-library/react'
+import type { DrawingSnapResult } from '@/drawing/engine'
 import { installDrawingWasm } from '@/drawing/engine'
-import { newDrawingSession, type DrawingSession } from '@/drawing/session'
-import { featureById, featureLabel } from '@/drawing/viewModel'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import {
+  DIMENSION_HANGING_PROMPT,
   DIMENSION_PICK_PROMPT,
   DIMENSION_PICK_SECOND_PROMPT,
   DIMENSION_PLACING_PROMPT,
-  useDimensionTool,
-  type DimensionToolOptions,
 } from '../useDimensionTool'
+import { lineResult, mount, newSession } from './dimensionToolFixtures'
 
 const wasm = loadDocWasmNode()
-
-function newSession(): DrawingSession {
-  const opened = newDrawingSession('iso', { seed: 1 })
-  if (!opened.ok) throw new Error(opened.message)
-  const session = opened.session
-  session.execute({
-    type: 'add_base_view', id: 'v1', sheet: '@s1',
-    source: { doc_id: 'part-1', kind: 'part' },
-    orientation: { named: 'front' }, at: [160, 180],
-  })
-  session.execute({
-    type: 'add_base_view', id: 'v2', sheet: '@s1',
-    source: { doc_id: 'part-1', kind: 'part' },
-    orientation: { named: 'top' }, at: [340, 180],
-  })
-  return session
-}
-
-function lineResult(
-  view: string,
-  ref: string,
-  point: [number, number],
-  origin: [number, number] = [100, 100],
-  overrides: Partial<DrawingAnchorResult> = {},
-): DrawingAnchorResult {
-  return {
-    anchor: { ref, role: 'mid' },
-    view,
-    source: 'part-1',
-    generation: 'g1',
-    shape: 'line',
-    point,
-    origin,
-    ...overrides,
-  }
-}
-
-function mount(session: DrawingSession) {
-  const seedAnchors = vi.fn()
-  const closeEdit = vi.fn()
-  const select = vi.fn()
-  const reject = vi.fn()
-  const options: DimensionToolOptions = {
-    session,
-    doc: session.doc(),
-    sheetId: 's1',
-    seedAnchors,
-    labelOf: id => {
-      const doc = session.doc()
-      const feature = featureById(doc, id)
-      return feature ? featureLabel(doc, feature) : 'View'
-    },
-    closeEdit,
-    select,
-    reject,
-  }
-  const hook = renderHook((props: DimensionToolOptions) => useDimensionTool(props), {
-    initialProps: options,
-  })
-  return { ...hook, options, seedAnchors, closeEdit, select, reject }
-}
 
 describe('useDimensionTool', () => {
   beforeAll(() => {
@@ -103,17 +40,21 @@ describe('useDimensionTool', () => {
     expect(result.current.mode).toBe(true)
     expect(result.current.prompt).toBe(DIMENSION_PICK_PROMPT)
 
+    // A point alone measures nothing: no preview yet.
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
     expect(result.current.picked).toBe(true)
+    expect(result.current.placing).toBe(false)
     expect(result.current.prompt).toBe(DIMENSION_PICK_SECOND_PROMPT)
+    expect(beginPreview).not.toHaveBeenCalled()
 
+    // The second point hangs the pair's dimension at the pick point at once.
     act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
     expect(result.current.mode).toBe(false)
     expect(result.current.placing).toBe(true)
     expect(result.current.prompt).toBe(DIMENSION_PLACING_PROMPT)
+    expect(beginPreview).toHaveBeenCalledTimes(1)
 
     act(() => result.current.onTextMove([150, 140]))
-    expect(beginPreview).toHaveBeenCalledTimes(1)
     expect(preview).toHaveBeenCalledWith({
       type: 'add_dimension',
       view: '@v1',
@@ -152,12 +93,13 @@ describe('useDimensionTool', () => {
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:hole', [100, 100]))
-    expect(result.current.mode).toBe(false)
+    // It hangs at once and still takes a second element.
+    expect(result.current.mode).toBe(true)
     expect(result.current.placing).toBe(true)
-    expect(result.current.prompt).toBe(DIMENSION_PLACING_PROMPT)
+    expect(result.current.prompt).toBe(DIMENSION_HANGING_PROMPT)
 
     act(() => result.current.onTextMove([130, 120]))
-    act(() => result.current.onPlace([130, 120]))
+    act(() => result.current.onAnchorPick(null, [130, 120]))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
@@ -184,9 +126,9 @@ describe('useDimensionTool', () => {
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:fillet', [100, 100]))
-    expect(result.current.mode).toBe(false)
+    expect(result.current.mode).toBe(true)
     expect(result.current.placing).toBe(true)
-    expect(result.current.prompt).toBe(DIMENSION_PLACING_PROMPT)
+    expect(result.current.prompt).toBe(DIMENSION_HANGING_PROMPT)
 
     act(() => result.current.onTextMove([130, 120]))
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({
@@ -194,7 +136,7 @@ describe('useDimensionTool', () => {
       kind: 'radius',
       a: { ref: 'fillet', role: 'whole' },
     }))
-    act(() => result.current.onPlace([130, 120]))
+    act(() => result.current.onAnchorPick(null, [130, 120]))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
@@ -361,11 +303,12 @@ describe('useDimensionTool', () => {
     expect(result.current.repick).not.toBeNull()
   })
 
-  it('inserts the kind and model direction the engine reads from the text point', () => {
+  it('inserts the kind and model direction the engine reads from the text point in an axonometric view', () => {
     const session = newSession()
+    const iso = { space_default: '3d' as const }
     session.handle.anchorAt = pick => {
-      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
-      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100], [100, 100], iso)
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100], [100, 100], iso)
       return null
     }
     // An axonometric answer: model Z, which no sheet axis names.
@@ -390,7 +333,7 @@ describe('useDimensionTool', () => {
     expect(dimension.dimension.along).toEqual([0, 0, 1])
   })
 
-  it('arms aligned from one slanted line pick then an empty click and keeps a only', () => {
+  it('hangs one line pick at once and commits it on the next empty click as one entry', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length
     const start: [number, number] = [100, 100]
@@ -402,18 +345,22 @@ describe('useDimensionTool', () => {
           span: [start, end],
         })
       : null
+    const preview = vi.spyOn(session, 'preview')
     const { result } = mount(session)
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:a', mid))
+    // No empty click is needed: the length already hangs at the pick point.
     expect(result.current.picked).toBe(true)
-    act(() => result.current.onAnchorPick(null, [180, 146]))
-    expect(result.current.mode).toBe(false)
+    expect(result.current.mode).toBe(true)
     expect(result.current.placing).toBe(true)
+    expect(result.current.prompt).toBe(DIMENSION_HANGING_PROMPT)
+    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: 'add_dimension', kind: 'aligned' }))
+    expect(session.doc().features.filter(feature => feature.kind === 'dimension')).toHaveLength(1)
 
-    // A diagonal drag along the edge reads aligned.
+    // Inside the edge's box (here along it) reads aligned.
     act(() => result.current.onTextMove([180, 146]))
-    act(() => result.current.onPlace([180, 146]))
+    act(() => result.current.onAnchorPick(null, [180, 146]))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
@@ -424,7 +371,7 @@ describe('useDimensionTool', () => {
     expect(session.history().undo.at(-1)).toBe('add dimension')
   })
 
-  it('opens linear along the view x from a perpendicular text drag after one slanted line pick', () => {
+  it('opens linear along the view x with the text above one slanted line', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length
     const start: [number, number] = [100, 100]
@@ -440,12 +387,11 @@ describe('useDimensionTool', () => {
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:a', mid))
-    act(() => result.current.onAnchorPick(null, [150, 90]))
     expect(result.current.placing).toBe(true)
 
-    // Straight up from the midpoint reads a horizontal linear dimension.
+    // Straight off the edge's box on the low side reads horizontal linear.
     act(() => result.current.onTextMove([150, 90]))
-    act(() => result.current.onPlace([150, 90]))
+    act(() => result.current.onAnchorPick(null, [150, 90]))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind !== 'dimension') return
@@ -586,7 +532,7 @@ describe('useDimensionTool', () => {
     act(() => result.current.cancel())
   })
 
-  it('keeps the first armed pick lit until commit or cancel', () => {
+  it('keeps both picks lit until commit or cancel', () => {
     const session = newSession()
     session.handle.anchorAt = pick => {
       if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
@@ -597,19 +543,19 @@ describe('useDimensionTool', () => {
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
-    expect(result.current.armedPick).toBe('e:v1:a')
+    expect(result.current.armedPicks).toEqual(['e:v1:a'])
     act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
     expect(result.current.placing).toBe(true)
-    expect(result.current.armedPick).toBe('e:v1:a')
+    expect(result.current.armedPicks).toEqual(['e:v1:a', 'e:v1:b'])
     act(() => result.current.onTextMove([150, 140]))
     act(() => result.current.onPlace([150, 140]))
-    expect(result.current.armedPick).toBeNull()
+    expect(result.current.armedPicks).toEqual([])
 
     act(() => result.current.start())
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
-    expect(result.current.armedPick).toBe('e:v1:a')
+    expect(result.current.armedPicks).toEqual(['e:v1:a'])
     act(() => result.current.cancel())
-    expect(result.current.armedPick).toBeNull()
+    expect(result.current.armedPicks).toEqual([])
   })
 
   it('accepts an arc shape as a centre-mark re-pick fallback', () => {
@@ -832,7 +778,7 @@ describe('useDimensionTool', () => {
     expect(result.current.snapLabel).toBeNull()
   })
 
-  it('clears the armed pick and hover when the preview add is refused', () => {
+  it('keeps the first pick and clears the hover when the preview add is refused', () => {
     const session = newSession()
     session.handle.anchorAt = pick => {
       if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
@@ -850,16 +796,18 @@ describe('useDimensionTool', () => {
     act(() => result.current.start())
     act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
     act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
-    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
-    expect(result.current.placing).toBe(true)
-    expect(result.current.armedPick).toBe('e:v1:a')
+    expect(result.current.armedPicks).toEqual(['e:v1:a'])
 
-    act(() => result.current.onTextMove([150, 140]))
+    // The second pick opens the preview at once, which the engine refuses.
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({ type: 'add_dimension' }))
     expect(cancelPreview).toHaveBeenCalledTimes(1)
     expect(reject).toHaveBeenCalledWith('That dimension cannot be placed.')
     expect(result.current.placing).toBe(false)
-    expect(result.current.armedPick).toBeNull()
+    // The point stays collected, waiting for another second element.
+    expect(result.current.armedPicks).toEqual(['e:v1:a'])
+    expect(result.current.prompt).toBe(DIMENSION_PICK_SECOND_PROMPT)
     expect(result.current.anchorHover).toBeNull()
+    expect(result.current.mode).toBe(true)
   })
 })

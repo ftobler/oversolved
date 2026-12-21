@@ -1553,7 +1553,7 @@
             "$ref": "#/$defs/DimKind"
           },
           "along": {
-            "description": "A linear dimension's model direction; required for `linear`,\nrefused for every other kind.",
+            "description": "A linear dimension's model direction; required for `linear`,\noptional on a one-anchor `diameter` (a linear diameter across the\ncircle), refused for every other kind.",
             "anyOf": [
               {
                 "$ref": "#/$defs/AlongInput"

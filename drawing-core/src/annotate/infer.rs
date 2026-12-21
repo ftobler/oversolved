@@ -1,9 +1,9 @@
 //! Which dimension a text point names for two picked anchors: the kind, and a
 //! linear dimension's model-space direction.
 //!
-//! A principal view keeps the drawing's midpoint rule in sheet terms (a drag
-//! across the pair reads linear along the view's sheet axis, a drag along it
-//! reads aligned), so its values are today's. An axonometric view has no sheet
+//! A principal view takes the part sketcher's box rule in sheet terms (a text
+//! straight above or below the pair reads linear along sheet x, straight
+//! beside it along sheet y, anywhere else aligned). An axonometric view has no sheet
 //! axes worth measuring along, so the same rule becomes candidate scoring:
 //! the model axes the anchors actually differ along and the direct aligned
 //! direction are scored by how perpendicular their projections lie to the
@@ -110,26 +110,19 @@ pub fn infer_kind(
     })
 }
 
-/// The midpoint rule in sheet terms: across a mostly horizontal pair, a text
-/// above or below reads linear along sheet x and one beside it aligned; a
-/// mostly vertical pair the other way round.
+/// The part sketcher's box rule over the pair's sheet box (its
+/// `pointDistanceKindAt`, which the dimension tool calls for principal views):
+/// a text straight above or below the box reads linear along sheet x, one
+/// straight beside it linear along sheet y, and anywhere else (inside the box
+/// or a diagonal corner) aligned. Box edges count as the strip.
 fn principal(placement: &Placement, pair: &Pair, text: [f64; 2]) -> InferredKind {
     let [a, b] = pair.sheet;
-    let dx = b[0] - a[0];
-    let dy = b[1] - a[1];
-    let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-    let ox = text[0] - mid[0];
-    let oy = text[1] - mid[1];
-    if dx.abs() >= dy.abs() {
-        if oy.abs() >= ox.abs() {
-            InferredKind::linear(placement.frame.x)
-        } else {
-            InferredKind::aligned()
-        }
-    } else if ox.abs() >= oy.abs() {
-        InferredKind::linear(placement.frame.y)
-    } else {
-        InferredKind::aligned()
+    let in_x = text[0] >= a[0].min(b[0]) && text[0] <= a[0].max(b[0]);
+    let in_y = text[1] >= a[1].min(b[1]) && text[1] <= a[1].max(b[1]);
+    match (in_x, in_y) {
+        (true, false) => InferredKind::linear(placement.frame.x),
+        (false, true) => InferredKind::linear(placement.frame.y),
+        _ => InferredKind::aligned(),
     }
 }
 

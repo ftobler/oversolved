@@ -1,8 +1,10 @@
 //! Shared helpers for the drawing document unit tests.
 
+mod angle_sectors;
 mod annotate;
 mod document;
 mod duplicate;
+mod linear_diameter;
 mod model_space;
 mod mutations;
 mod note;

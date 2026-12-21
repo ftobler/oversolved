@@ -103,6 +103,9 @@ fn resolve_along(doc: &DrawingDoc, view: &str, along: AlongInput) -> Result<[f64
         .ok_or_else(|| Refusal::refused("a linear direction must be a finite nonzero vector"))
 }
 
+/// The refusal for `along` on a kind that has no direction.
+const ALONG_KINDS: &str = "only a linear dimension or a one-anchor diameter takes `along`";
+
 /// A direction scaled to unit length, or `None` for a zero or non-finite one.
 pub(crate) fn unit_along(vector: [f64; 3]) -> Option<[f64; 3]> {
     let length = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
@@ -139,7 +142,8 @@ pub(crate) fn add_dimension(
                 "a linear dimension needs `along`: x, y, z, view_x, view_y or a vector",
             ))
         }
-        (_, Some(_)) => return Err(Refusal::refused("only a linear dimension takes `along`")),
+        (DimKind::Diameter, Some(along)) if b.is_none() => Some(resolve_along(doc, &view, along)?),
+        (_, Some(_)) => return Err(Refusal::refused(ALONG_KINDS)),
         (_, None) => None,
     };
     anchor_is_usable(doc, &view, &a)?;
@@ -265,6 +269,11 @@ pub(crate) fn set_dimension_field(
             }
             if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
                 dimension.kind = *kind;
+                // A radius has no linear form, so a linear diameter swapped to
+                // a radius drops its direction and draws radial.
+                if *kind == DimKind::Radius {
+                    dimension.along = None;
+                }
             }
         }
         (DimensionField::Space, DimensionFieldValue::Text(text)) => {
@@ -292,6 +301,22 @@ pub(crate) fn set_dimension_field(
             })?;
             set_along(doc, &id, AlongInput::Name(name))?;
         }
+        (DimensionField::Along, DimensionFieldValue::Clear(_)) => {
+            // Clearing returns a linear diameter to its radial leader; a
+            // linear dimension cannot lose the direction it measures along.
+            let kind = match doc.feature(&id) {
+                Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
+                _ => return Err(Refusal::refused("that dimension is not in the drawing")),
+            };
+            if kind != DimKind::Diameter {
+                return Err(Refusal::refused(
+                    "only a diameter can drop its direction; a linear dimension needs one",
+                ));
+            }
+            if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(&id) {
+                dimension.along = None;
+            }
+        }
         _ => return Err(Refusal::refused("that value is not valid for that field")),
     }
     let view = dimension_view(doc, &id);
@@ -302,16 +327,20 @@ pub(crate) fn set_dimension_field(
     })
 }
 
-/// Re-aim a linear dimension. Every other kind has no direction to set.
+/// Re-aim a linear dimension, or turn a one-anchor diameter linear. Every
+/// other kind has no direction to set.
 fn set_along(doc: &mut DrawingDoc, id: &str, input: AlongInput) -> Result<(), Refusal> {
-    let (kind, view) = match doc.feature(id) {
-        Some(DrawingFeature::Dimension { dimension, .. }) => {
-            (dimension.kind, dimension.view.target().to_string())
-        }
+    let (kind, has_second, view) = match doc.feature(id) {
+        Some(DrawingFeature::Dimension { dimension, .. }) => (
+            dimension.kind,
+            dimension.b.is_some(),
+            dimension.view.target().to_string(),
+        ),
         _ => return Err(Refusal::refused("that dimension is not in the drawing")),
     };
-    if kind != DimKind::Linear {
-        return Err(Refusal::refused("only a linear dimension takes `along`"));
+    let takes_along = kind == DimKind::Linear || (kind == DimKind::Diameter && !has_second);
+    if !takes_along {
+        return Err(Refusal::refused(ALONG_KINDS));
     }
     let along = resolve_along(doc, &view, input)?;
     if let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature_mut(id) {
@@ -365,12 +394,18 @@ pub(crate) fn reattach_anchor(
             anchor_is_usable(doc, &view, &anchor)?;
             // Every rule runs before the write, so a refusal leaves the
             // document (and its hash) exactly as it was.
-            let kind = match doc.feature(&id) {
-                Some(DrawingFeature::Dimension { dimension, .. }) => dimension.kind,
+            let (kind, linear_diameter) = match doc.feature(&id) {
+                Some(DrawingFeature::Dimension { dimension, .. }) => (
+                    dimension.kind,
+                    dimension.kind == DimKind::Diameter && dimension.along.is_some(),
+                ),
                 _ => return Err(Refusal::refused("that dimension is not in the drawing")),
             };
             if which == AnchorSlot::B && kind == DimKind::Radius {
                 return Err(Refusal::refused("a radius dimension takes one anchor"));
+            }
+            if which == AnchorSlot::B && linear_diameter {
+                return Err(Refusal::refused("a linear diameter takes one anchor"));
             }
             if kind == DimKind::Angle && anchor.role == AnchorRole::Vertex {
                 // An angle between two points has no direction, on either slot;

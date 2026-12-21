@@ -94,6 +94,10 @@ struct AnchorAtOut<'a> {
     shape: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     point: Option<[f64; 2]>,
+    /// A face-on circle or arc's radius in sheet millimetres, so the tool can
+    /// judge the cursor against the circle's box; `point` is then its centre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    radius: Option<f64>,
     /// A whole line's two ends in sheet millimetres, for a one-anchor extent.
     #[serde(skip_serializing_if = "Option::is_none")]
     span: Option<[[f64; 2]; 2]>,
@@ -547,6 +551,10 @@ impl DrawingEngine {
         let centre_mark =
             annotate::centre_mark_anchor_at(&target, &placement, &projection, [sheet_x, sheet_y]);
         let shape = geometry.as_ref().map(|geometry| geometry.class.as_str());
+        let radius = geometry
+            .as_ref()
+            .and_then(|geometry| geometry.circle)
+            .map(|circle| circle.radius * placement.scale);
         let point = geometry.map(|geometry| placement.model_to_sheet(geometry.point));
         // A fresh pick's minted query is current for this projection, so it
         // resolves without asking the Worker.
@@ -568,6 +576,7 @@ impl DrawingEngine {
             generation: &generation,
             shape,
             point,
+            radius,
             span,
             centre_mark,
             space_default: annotate::view_space(placement.frame).as_str(),
@@ -1718,6 +1727,32 @@ mod dimension_tests {
             assert!(point.get("span").is_none(), "{label}: {point}");
             assert_no_null(&point, label);
         }
+    }
+
+    #[test]
+    fn anchor_at_reports_a_face_on_circle_radius_in_sheet_millimetres() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let circle = rendered_picks(&mut engine, "e:v1:")
+            .into_iter()
+            .map(|pick| {
+                serde_json::from_str::<Value>(&engine.anchor_at(&pick, 0.0, 0.0)).expect("JSON")
+            })
+            .find(|answer| answer["shape"] == "circle")
+            .expect("the hole draws a face-on circle");
+        let radius = circle["radius"].as_f64().expect("a sheet radius");
+        assert!(radius > 0.0, "{circle}");
+        assert!(circle["point"].is_array(), "the centre: {circle}");
+        // A line answer carries no radius.
+        let line = rendered_picks(&mut engine, "e:v1:")
+            .into_iter()
+            .map(|pick| {
+                serde_json::from_str::<Value>(&engine.anchor_at(&pick, 0.0, 0.0)).expect("JSON")
+            })
+            .find(|answer| answer["shape"] == "line")
+            .expect("a box edge");
+        assert!(line.get("radius").is_none(), "{line}");
     }
 
     #[test]

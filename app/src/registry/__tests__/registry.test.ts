@@ -7,6 +7,7 @@ import {
   TOOLBAR_CONSTRAINTS,
   CONSTRAINT_SHORTCUTS,
   DIMENSION_RULES,
+  dimensionTrigger,
   resolveDimension,
   isDimensionKind,
   constraintOperandArity,
@@ -159,6 +160,39 @@ describe('dimension rules', () => {
       .toEqual({ constraintKind: 'diameter' })
     expect(resolveDimension([{ isVertex: false, target: 'L1', entityKind: 'line' }]))
       .toEqual({ constraintKind: 'length' })
+  })
+
+  it('dimensionTrigger names the rule trigger every resolveDimension answer comes from', () => {
+    const line = (target: string) => ({ isVertex: false, target, entityKind: 'line' })
+    const curve = (target: string, entityKind: 'arc' | 'circle') => ({ isVertex: false, target, entityKind })
+    const vertex = (target: string) => ({ isVertex: true, target })
+    expect(dimensionTrigger([line('L1')])).toEqual({ type: 'single_entity', entityKind: 'line' })
+    expect(dimensionTrigger([vertex('V1')])).toBeNull()
+    expect(dimensionTrigger([line('L1'), line('L1')])).toEqual({ type: 'single_entity', entityKind: 'line' })
+    expect(dimensionTrigger([vertex('V1'), vertex('V2')])).toEqual({ type: 'two_vertices' })
+    expect(dimensionTrigger([line('L1'), line('L2')])).toEqual({ type: 'two_lines' })
+    expect(dimensionTrigger([curve('A1', 'arc'), curve('C1', 'circle')])).toEqual({ type: 'two_curves' })
+    expect(dimensionTrigger([line('L1'), curve('C1', 'circle')])).toEqual({ type: 'two_entities' })
+    expect(dimensionTrigger([vertex('V1'), line('L1')])).toEqual({ type: 'mixed' })
+    expect(dimensionTrigger([curve('C1', 'circle'), vertex('V1')])).toEqual({ type: 'mixed' })
+    expect(dimensionTrigger([])).toBeNull()
+    // Each trigger maps to its own rule's kind.
+    for (const rule of DIMENSION_RULES) {
+      const picks = {
+        single_entity: [curve('X', 'arc')],
+        two_vertices: [vertex('V1'), vertex('V2')],
+        two_lines: [line('L1'), line('L2')],
+        two_curves: [curve('A1', 'arc'), curve('A2', 'arc')],
+        two_entities: [line('L1'), curve('C1', 'circle')],
+        mixed: [vertex('V1'), line('L1')],
+      }[rule.trigger.type]
+      if (rule.trigger.type === 'single_entity') {
+        const single = [{ isVertex: false, target: 'X', entityKind: rule.trigger.entityKind }]
+        expect(resolveDimension(single)).toEqual({ constraintKind: rule.constraintKind })
+      } else {
+        expect(resolveDimension(picks)).toEqual({ constraintKind: rule.constraintKind })
+      }
+    }
   })
 
   it('resolveDimension single pick: vertex or unknown returns null', () => {

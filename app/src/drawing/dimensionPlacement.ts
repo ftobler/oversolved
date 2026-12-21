@@ -1,24 +1,91 @@
-// The dimension kind a placement text point or a radial first pick names,
-// independent of the editor and the drawing session.
+// Which dimension the drawing Dimension tool inserts for its picks and the
+// cursor, independent of the editor and the drawing session. The pick set is
+// classified by the part sketcher's own trigger rule (`dimensionTrigger`) and
+// the cursor is judged by the sketcher's own region helpers, so both editors
+// infer a dimension the same way; only the mapping onto drawing kinds is here.
 
-import type { DrawingAnchorShape } from '@/drawing/engine'
-import type { AlongInput, DimKind, MeasureSpace } from '@/types/generated/drawing'
+import type { DrawingAnchorResult, DrawingAnchorShape } from '@/drawing/engine'
+import type { AlongInput, Anchor, DimKind } from '@/types/generated/drawing'
+import { dimensionTrigger } from '@/registry/constraintRegistry'
+import { circleDiameterAxisAt, pointDistanceKindAt } from '@/utils/geometry/dimensionPlacementRegion'
 
-/** The radial kind a first pick arms: an arc by radius, a full circle by
- *  diameter (ISO 129-1 drafting convention). A circle seen obliquely is still
- *  a circle in the model and reads its true size, but only in a view that
- *  measures in 3D; a principal view's 2D default refuses it. */
-export function radialKindForAnchorShape(
-  shape: DrawingAnchorShape | undefined,
-  space: MeasureSpace = '2d',
-): 'radius' | 'diameter' | null {
-  if (shape === 'arc') return 'radius'
-  if (shape === 'circle') return 'diameter'
-  if (space === '3d') {
-    if (shape === 'ellipse_arc') return 'radius'
-    if (shape === 'ellipse') return 'diameter'
+/** A placement's kind, with the model direction of a linear dimension or a
+ *  linear diameter. */
+export interface PlacementKind {
+  kind: DimKind
+  along?: AlongInput
+}
+
+/** Two placement kinds name the same dimension: an unchanged answer keeps
+ *  the open preview. */
+export function samePlacementKind(a: PlacementKind, b: PlacementKind): boolean {
+  if (a.kind !== b.kind) return false
+  if (a.along === undefined || b.along === undefined) return a.along === b.along
+  if (typeof a.along === 'string' || typeof b.along === 'string') return a.along === b.along
+  return a.along.every((value, axis) => Math.abs(value - (b.along as number[])[axis]) <= 1e-12)
+}
+
+/** What a picked element is to the inference, the sketcher's entity kinds. */
+export type DimensionPickShape = 'point' | 'line' | 'circle' | 'arc'
+
+/** One picked element, in sheet millimetres. */
+export interface DrawingDimensionPick {
+  anchor: Anchor
+  shape: DimensionPickShape
+  // A circle or arc seen obliquely (an ellipse on the sheet).
+  oblique: boolean
+  // The anchor point; a circle's or arc's centre.
+  point?: [number, number]
+  // A whole line's two ends.
+  span?: [[number, number], [number, number]]
+  // A face-on circle's radius.
+  radius?: number
+}
+
+/** Anchor roles that name one point of an element rather than the element. */
+const POINT_ROLES: ReadonlySet<string> = new Set(['start', 'end', 'mid', 'center', 'vertex'])
+
+/** The sketcher entity kind an anchor pick stands for, or null when the
+ *  element is nothing the tool measures. An outline extreme is a point (it
+ *  names one extreme of a face); a cylinder's axis and a section cut edge
+ *  are lines. */
+export function dimensionPickShape(
+  result: Pick<DrawingAnchorResult, 'anchor' | 'shape'>,
+): DimensionPickShape | null {
+  const role = result.anchor.role
+  if (typeof role === 'string' && POINT_ROLES.has(role)) return 'point'
+  if (typeof role === 'object' && 'outline' in role) return 'point'
+  switch (result.shape) {
+    case 'point':
+    case 'outline':
+      return 'point'
+    case 'line':
+    case 'axis':
+    case 'section_edge':
+      return 'line'
+    case 'circle':
+    case 'ellipse':
+      return 'circle'
+    case 'arc':
+    case 'ellipse_arc':
+      return 'arc'
+    default:
+      return null
   }
-  return null
+}
+
+/** A pick the tool can collect, built from the engine's anchor answer. */
+export function dimensionPickOf(result: DrawingAnchorResult): DrawingDimensionPick | null {
+  const shape = dimensionPickShape(result)
+  if (shape === null) return null
+  return {
+    anchor: result.anchor,
+    shape,
+    oblique: result.shape === 'ellipse' || result.shape === 'ellipse_arc',
+    ...(result.point !== undefined && { point: result.point }),
+    ...(result.span !== undefined && { span: result.span }),
+    ...(result.radius !== undefined && { radius: result.radius }),
+  }
 }
 
 /** The refusal shown when the user picks an oblique circle or arc for a radial
@@ -29,39 +96,147 @@ export function obliqueRadialReject(shape: DrawingAnchorShape | undefined): stri
   return `${noun} needs the circle seen face on in this view`
 }
 
-/** A placement's kind, with a linear dimension's model direction. */
-export interface PlacementKind {
-  kind: DimKind
-  along?: AlongInput
+export const CONCENTRIC_REJECT = 'These circles share a centre'
+export const COINCIDENT_REJECT = 'These points coincide'
+
+/** How the inference reads the view the picks are in. */
+export interface InferenceView {
+  // An axonometric view measures in 3D and has no sheet axes worth measuring
+  // along; a principal view uses the sketcher's sheet box rule.
+  axonometric: boolean
+  // The engine's model-aware kind for a point pair (or one line when `b` is
+  // absent) at the cursor, asked only in an axonometric view; null while the
+  // view has no current projection, which falls back to the sheet rule.
+  engineKind?: (a: Anchor, b: Anchor | undefined) => PlacementKind | null
 }
 
-/** The kind a text point names in sheet terms: a perpendicular drag reads
- *  linear along the view's sheet axis, a diagonal drag reads aligned, the
- *  same rule the sketch dimension tool uses. The engine's `dimensionKindAt`
- *  answers with model axes and is preferred; this is its fallback while a
- *  view has no current projection, which it matches in a principal view. */
-export function kindForPlacement(
-  a: [number, number] | undefined,
-  b: [number, number] | undefined,
-  text: [number, number],
-): PlacementKind {
-  if (a === undefined || b === undefined) return { kind: 'aligned' }
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const midpoint: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  const ox = text[0] - midpoint[0]
-  const oy = text[1] - midpoint[1]
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return Math.abs(oy) >= Math.abs(ox) ? { kind: 'linear', along: 'view_x' } : { kind: 'aligned' }
+/** The inference's answer: a dimension to hang at the cursor (with the
+ *  anchors it is built from), a pick set that needs a second element, or a
+ *  refusal sentence. */
+export type DrawingDimensionInference =
+  | { status: 'hang'; kind: PlacementKind; a: Anchor; b?: Anchor }
+  | { status: 'wait' }
+  | { status: 'refuse'; message: string }
+
+/** Two anchors name the same element in the same role. */
+export function sameAnchor(a: Anchor, b: Anchor): boolean {
+  return a.ref === b.ref && a.instance === b.instance && JSON.stringify(a.role) === JSON.stringify(b.role)
+}
+
+function samePoint(a: readonly [number, number], b: readonly [number, number]): boolean {
+  return Math.abs(a[0] - b[0]) <= 1e-6 && Math.abs(a[1] - b[1]) <= 1e-6
+}
+
+function linesParallel(a: DrawingDimensionPick, b: DrawingDimensionPick): boolean {
+  if (a.span === undefined || b.span === undefined) return false
+  const da = [a.span[1][0] - a.span[0][0], a.span[1][1] - a.span[0][1]]
+  const db = [b.span[1][0] - b.span[0][0], b.span[1][1] - b.span[0][1]]
+  const la = Math.hypot(da[0], da[1])
+  const lb = Math.hypot(db[0], db[1])
+  if (la <= 1e-12 || lb <= 1e-12) return false
+  return Math.abs(da[0] * db[1] - da[1] * db[0]) / (la * lb) <= 1e-9
+}
+
+/**
+ * The dimension a pick set names with the text at `cursor` (sheet mm):
+ *
+ * | Picks | Dimension |
+ * |---|---|
+ * | line | box rule over its ends: linear along sheet x / y, else aligned |
+ * | arc | radius |
+ * | circle | diameter: radial over it or in a corner, linear along sheet x above or below, along sheet y beside |
+ * | point | none yet: wait for a second element |
+ * | two points, point + circle, two circles | box rule between the points (circles by their centres) |
+ * | two lines | angle, or aligned (their distance) when parallel |
+ * | point + line, circle + line | aligned (perpendicular distance, a circle by its centre) |
+ * | the same element twice | as that element alone |
+ *
+ * In an axonometric view the engine's model-axis scoring replaces the sheet
+ * box rule, and a circle keeps its radial diameter.
+ */
+export function inferDrawingDimension(
+  picks: readonly DrawingDimensionPick[],
+  cursor: readonly [number, number],
+  view: InferenceView,
+): DrawingDimensionInference {
+  const keyed = picks.map(pick => ({
+    isVertex: pick.shape === 'point',
+    target: JSON.stringify([pick.anchor.ref, pick.anchor.instance ?? null, pick.anchor.role]),
+    entityKind: pick.shape === 'point' ? null : pick.shape,
+  }))
+  const trigger = dimensionTrigger(keyed)
+  if (trigger === null) return { status: 'wait' }
+  const [first, second] = picks
+
+  // The box rule between two sheet points, or the engine's answer for the
+  // same anchors in an axonometric view.
+  const pair = (
+    pa: [number, number] | undefined,
+    pb: [number, number] | undefined,
+    a: Anchor,
+    b: Anchor | undefined,
+  ): PlacementKind => {
+    if (view.axonometric) {
+      const engine = view.engineKind?.(a, b)
+      if (engine) return engine
+    }
+    if (pa === undefined || pb === undefined) return { kind: 'aligned' }
+    const region = pointDistanceKindAt(pa, pb, cursor)
+    if (region === 'point_distance_x') return { kind: 'linear', along: 'view_x' }
+    if (region === 'point_distance_y') return { kind: 'linear', along: 'view_y' }
+    return { kind: 'aligned' }
   }
-  return Math.abs(ox) >= Math.abs(oy) ? { kind: 'linear', along: 'view_y' } : { kind: 'aligned' }
-}
+  const hang = (kind: PlacementKind, b?: Anchor): DrawingDimensionInference =>
+    ({ status: 'hang', kind, a: first.anchor, ...(b !== undefined && { b }) })
 
-/** Two placement kinds name the same dimension: an unchanged answer keeps
- *  the open preview. */
-export function samePlacementKind(a: PlacementKind, b: PlacementKind): boolean {
-  if (a.kind !== b.kind) return false
-  if (a.along === undefined || b.along === undefined) return a.along === b.along
-  if (typeof a.along === 'string' || typeof b.along === 'string') return a.along === b.along
-  return a.along.every((value, axis) => Math.abs(value - (b.along as number[])[axis]) <= 1e-12)
+  if (trigger.type === 'single_entity') {
+    if (trigger.entityKind === 'line') {
+      return hang(pair(first.span?.[0], first.span?.[1], first.anchor, undefined))
+    }
+    // A radial dimension on an oblique circle reads its true size only in a
+    // view that measures in 3D.
+    if (first.oblique && !view.axonometric) {
+      const refusal = obliqueRadialReject(trigger.entityKind === 'arc' ? 'ellipse_arc' : 'ellipse')
+      return { status: 'refuse', message: refusal ?? 'That circle cannot be dimensioned here.' }
+    }
+    if (trigger.entityKind === 'arc') return hang({ kind: 'radius' })
+    if (!view.axonometric && first.point !== undefined && first.radius !== undefined) {
+      const axis = circleDiameterAxisAt(first.point, first.radius, cursor)
+      if (axis !== undefined) return hang({ kind: 'diameter', along: axis === 'x' ? 'view_x' : 'view_y' })
+    }
+    return hang({ kind: 'diameter' })
+  }
+
+  if (second === undefined) return { status: 'wait' }
+  // The same point twice, or two points one over the other in a view that
+  // measures in its plane, would hang a zero. An axonometric view keeps a
+  // pair that only lines up on paper: it differs in depth.
+  const coincident = sameAnchor(first.anchor, second.anchor)
+    || (!view.axonometric && first.point !== undefined && second.point !== undefined
+      && samePoint(first.point, second.point))
+  switch (trigger.type) {
+    case 'two_vertices':
+      if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
+      return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
+    case 'two_lines':
+      return linesParallel(first, second)
+        ? hang({ kind: 'aligned' }, second.anchor)
+        : hang({ kind: 'angle' }, second.anchor)
+    case 'two_curves':
+      // Two circles dimension their centres (user decision 2026-12-21); a
+      // shared centre has nothing to measure.
+      if (first.point !== undefined && second.point !== undefined && samePoint(first.point, second.point)) {
+        return { status: 'refuse', message: CONCENTRIC_REJECT }
+      }
+      return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
+    case 'mixed': {
+      const other = first.shape === 'point' ? second : first
+      if (other.shape === 'line') return hang({ kind: 'aligned' }, second.anchor)
+      if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
+      return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
+    }
+    default:
+      // A line and a circle: the circle's centre to the line.
+      return hang({ kind: 'aligned' }, second.anchor)
+  }
 }

@@ -17,7 +17,9 @@ use crate::projection::{SurfaceFacts, Vec3};
 use crate::style;
 
 use super::anchor::{self, project, AnchorGeometry, AnchorState, Line2};
-use super::model::{cross, dot, length3, normalised, projected_direction, scale3, sub3, Model3};
+use super::model::{
+    add3, cross, dot, length3, normalised, projected_direction, scale3, sub3, Circle3, Model3,
+};
 use super::{DimensionContext, DimensionStatus};
 
 /// The sentence a `linear` dimension refuses with when its direction points
@@ -521,6 +523,10 @@ fn radial(
     } else {
         circle3.radius
     };
+    if let (true, Some(along), None) = (diameter, def.along, b) {
+        let raw = a.raw.circle.unwrap_or(circle3);
+        return Ok((linear_diameter(frame, raw, along)?, value));
+    }
     let measurement = match a.view.circle {
         Some(circle) => Measurement::Circle {
             centre: circle.centre,
@@ -560,6 +566,25 @@ fn radial(
     Ok((measurement, value))
 }
 
+/// A linear diameter: the circle's two extremes along `along`, drawn as a
+/// linear dimension across the circle. The direction is taken into the
+/// circle's plane first, so the extremes are the ends of the diameter it names
+/// at any lean; the value stays the circle's own diameter.
+fn linear_diameter(frame: ViewFrame, circle: Circle3, along: Vec3) -> Result<Measurement, String> {
+    let across = normalised(circle.axis)
+        .and_then(|axis| normalised(sub3(along, scale3(axis, dot(along, axis)))))
+        .ok_or_else(|| "a linear diameter's direction runs along the circle's axis".to_string())?;
+    let direction = anchor::normalised2(projected_direction(frame, across))
+        .ok_or_else(|| ALONG_VIEW_DIRECTION.to_string())?;
+    let reach = scale3(across, circle.radius);
+    Ok(Measurement::TwoPoints {
+        a: project(frame, sub3(circle.centre, reach)),
+        b: project(frame, add3(circle.centre, reach)),
+        direction: Some(direction),
+        extensions: axonometric_extensions(frame, across),
+    })
+}
+
 /// The angle between two edges. The sector holding the text is chosen on the
 /// sheet, which fixes which ray of each line is meant; the value is the angle
 /// between those rays' model directions, so a right-angled corner reads 90 in
@@ -588,11 +613,18 @@ fn angle(
         context.def.text_at[1] / context.placement.scale.max(1e-12),
     ];
     let toward_text = [text[0] - vertex[0], text[1] - vertex[1]];
-    let (r1, r2, sweep) = angle_sector(first.dir, second.dir, toward_text)
+    let sector = angle_sector(first.dir, second.dir, toward_text)
         .ok_or_else(|| "needs two lines that are not parallel".to_string())?;
+    let (r1, r2, sweep) = (sector.from, sector.to, sector.sweep);
     let sign = |ray: [f64; 2], line: [f64; 2]| if dot2(ray, line) < 0.0 { -1.0 } else { 1.0 };
-    let d1 = scale3(first3.dir, sign(r1, first.dir));
-    let d2 = scale3(second3.dir, sign(r2, second.dir));
+    // Each ray lies on its own line: the sector may start on either anchor.
+    let ((from_line, from3), (to_line, to3)) = if sector.from_second {
+        ((second, second3), (first, first3))
+    } else {
+        ((first, first3), (second, second3))
+    };
+    let d1 = scale3(from3.dir, sign(r1, from_line.dir));
+    let d2 = scale3(to3.dir, sign(r2, to_line.dir));
     let across = length3(cross(d1, d2));
     if across <= 1e-9 {
         return Err("needs two lines that are not parallel".to_string());
@@ -608,34 +640,49 @@ fn angle(
     ))
 }
 
-/// The ray pair whose sector holds the text, as unit rays and a positive
-/// counter-clockwise sweep no larger than a straight angle.
-fn angle_sector(
-    first: [f64; 2],
-    second: [f64; 2],
-    toward_text: [f64; 2],
-) -> Option<([f64; 2], [f64; 2], f64)> {
+/// One sector between two lines: unit rays `from` and `to` and the positive
+/// counter-clockwise sweep from one to the other.
+#[derive(Clone, Copy)]
+struct Sector {
+    from: [f64; 2],
+    to: [f64; 2],
+    sweep: f64,
+    /// `from` lies on the second line (and `to` on the first).
+    from_second: bool,
+}
+
+/// The sector holding the text, its sweep no larger than a straight angle.
+/// Two crossing lines make four sectors, two acute and two obtuse, and the
+/// sweep may start on either line, so the text reaches every one of them,
+/// as the part sketcher's angle does; a text on no sector (exactly on a ray)
+/// takes the narrowest.
+fn angle_sector(first: [f64; 2], second: [f64; 2], toward_text: [f64; 2]) -> Option<Sector> {
     let text_angle = toward_text[1]
         .atan2(toward_text[0])
         .rem_euclid(std::f64::consts::TAU);
-    let mut best: Option<([f64; 2], [f64; 2], f64)> = None;
-    for d1 in [first, [-first[0], -first[1]]] {
-        for d2 in [second, [-second[0], -second[1]]] {
-            let sweep = d2[1].atan2(d2[0]) - d1[1].atan2(d1[0]);
-            let sweep = sweep.rem_euclid(std::f64::consts::TAU);
-            if sweep <= 1e-12 || sweep > std::f64::consts::PI + 1e-9 {
-                continue;
-            }
-            let start = d1[1].atan2(d1[0]).rem_euclid(std::f64::consts::TAU);
-            let inside = (text_angle - start).rem_euclid(std::f64::consts::TAU) <= sweep + 1e-9;
-            if inside {
-                return Some((d1, d2, sweep));
-            }
-            if match best {
-                None => true,
-                Some((_, _, seen)) => sweep < seen,
-            } {
-                best = Some((d1, d2, sweep));
+    let rays = |line: [f64; 2]| [line, [-line[0], -line[1]]];
+    let mut best: Option<Sector> = None;
+    for (from_second, starts, ends) in [(false, first, second), (true, second, first)] {
+        for from in rays(starts) {
+            for to in rays(ends) {
+                let sweep =
+                    (to[1].atan2(to[0]) - from[1].atan2(from[0])).rem_euclid(std::f64::consts::TAU);
+                if sweep <= 1e-12 || sweep > std::f64::consts::PI + 1e-9 {
+                    continue;
+                }
+                let sector = Sector {
+                    from,
+                    to,
+                    sweep,
+                    from_second,
+                };
+                let start = from[1].atan2(from[0]).rem_euclid(std::f64::consts::TAU);
+                if (text_angle - start).rem_euclid(std::f64::consts::TAU) <= sweep + 1e-9 {
+                    return Some(sector);
+                }
+                if best.is_none_or(|seen| sweep < seen.sweep) {
+                    best = Some(sector);
+                }
             }
         }
     }
