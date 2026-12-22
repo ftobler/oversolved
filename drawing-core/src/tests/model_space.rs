@@ -189,6 +189,7 @@ pub(super) fn base_view(id: &str, orientation: ViewOrientation) -> DrawingFeatur
             orientation,
             scale: None,
             at: [200.0, 150.0],
+            label_offset: None,
             hidden_lines: None,
             tangent_edges: None,
             algo: None,

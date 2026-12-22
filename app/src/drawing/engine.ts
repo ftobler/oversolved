@@ -279,6 +279,8 @@ export interface DrawingPickInfo {
   feature?: string
   field?: string
   instance?: string
+  // The sheet point a view label's text is centred on, where its drag starts.
+  at?: [number, number]
 }
 
 export interface DrawingSnapshot {

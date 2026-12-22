@@ -537,10 +537,13 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     },
     run: (ctx, params) => {
       if (ctx.sheetId === null) return errorResult('refused', 'the drawing has no sheet')
+      // The view is named after its document; the reducer adds the number.
+      const label = ctx.parts.find(part => part.id === params.source.doc_id)?.name
       return runMutation(ctx, {
         type: 'add_base_view',
         sheet: `@${ctx.sheetId}`,
         source: params.source,
+        ...(label !== undefined ? { label } : {}),
         orientation: params.orientation,
         at: params.at,
         ...(params.scale ? { scale: params.scale } : {}),

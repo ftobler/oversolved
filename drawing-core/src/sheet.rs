@@ -456,7 +456,7 @@ fn value_of(field: &str, sheet: &SheetDef, sheet_number: usize, sheet_count: usi
     }
 }
 
-fn scale_text(ratio: Ratio) -> String {
+pub(crate) fn scale_text(ratio: Ratio) -> String {
     format!("{}:{}", ratio.0, ratio.1)
 }
 

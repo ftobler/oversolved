@@ -78,6 +78,7 @@ fn base_view(id: &str, at: [f64; 2], named: NamedView) -> DrawingFeature {
             orientation: ViewOrientation::Named { named },
             scale: None,
             at,
+            label_offset: None,
             hidden_lines: None,
             tangent_edges: None,
             algo: None,

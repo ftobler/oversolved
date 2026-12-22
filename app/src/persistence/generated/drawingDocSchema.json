@@ -471,6 +471,16 @@
           "minItems": 2,
           "maxItems": 2
         },
+        "label_offset": {
+          "description": "Where the view's name and scale stand once dragged: sheet millimetres\nfrom `at` to the text's centre. Absent keeps the label above the view,\nfollowing its size.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
         "hidden_lines": {
           "type": "boolean"
         },

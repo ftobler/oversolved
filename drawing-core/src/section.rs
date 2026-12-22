@@ -1,5 +1,5 @@
 //! Section drawing: ISO 128-50 hatching, the parent's section line and the
-//! section view's own label.
+//! label beside a base, section or detail view.
 //!
 //! The cut itself is OCC work in the Worker. What crosses into Rust is the
 //! region table of the `DVP1` buffer: closed loops in the section view's 2D
@@ -7,11 +7,14 @@
 //! so the hatcher and the `SectionEdge` anchor are pure 2D over it.
 
 use export_2d::{Primitive, Style};
+use serde::Serialize;
 
 use crate::doc::features::{DrawingFeature, LineOrientation, SectionLine, Side, Standard};
 use crate::doc::DrawingDoc;
-use crate::layout::Placement;
+use crate::layout::{view_ratio, Placement};
 use crate::projection::{Curve2d, Projection, Region};
+use crate::render::derive::sentence;
+use crate::sheet::scale_text;
 use crate::style;
 
 /// ISO 128-50 thin hatch lines: 2.5 mm apart in sheet millimetres, so the
@@ -430,43 +433,79 @@ pub fn detail_mark_primitives(
     ]
 }
 
-/// The label text above a section or detail view: `A-A` for a section,
-/// `B (5:1)` for a detail.
-pub fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
-    let feature = doc.feature(id)?;
-    match feature {
+/// The text beside a view: `Gearbox 1 (1:2)` for a base view, `A-A` for a
+/// section, `B (5:1)` for a detail. A projected view has none, it shares its
+/// base view's name and scale.
+fn view_label_text(doc: &DrawingDoc, id: &str) -> Option<String> {
+    match doc.feature(id)? {
+        DrawingFeature::BaseView { label, .. } => {
+            let name = match label {
+                Some(name) => name.clone(),
+                None => sentence(doc.label_for(id)),
+            };
+            Some(format!("{name} ({})", scale_text(view_ratio(doc, id))))
+        }
         DrawingFeature::SectionView { .. } => {
             let letter = doc.view_letter(id)?;
             Some(format!("{letter}-{letter}"))
         }
         DrawingFeature::DetailView { detail_view, .. } => {
             let letter = doc.view_letter(id)?;
-            Some(format!(
-                "{letter} ({}:{})",
-                detail_view.scale.0, detail_view.scale.1
-            ))
+            Some(format!("{letter} ({})", scale_text(detail_view.scale)))
         }
         _ => None,
     }
 }
 
-/// The label above a section or detail view.
-pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<Primitive> {
+/// A view's label: its text and the sheet point the text is centred on.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ViewLabel {
+    pub text: String,
+    pub centre: [f64; 2],
+}
+
+const VIEW_LABEL_HEIGHT_MM: f64 = 5.0;
+const VIEW_LABEL_GAP_MM: f64 = 6.0;
+
+/// The label of a base, section or detail view: above the view's picture, or
+/// where a base view's label was dragged.
+pub fn view_label(doc: &DrawingDoc, placement: &Placement) -> Option<ViewLabel> {
     let text = view_label_text(doc, &placement.id)?;
-    // The label sits above the view's picture: `at` is its centre, so the box
-    // half-height reaches its top whatever the projection's box centre is. It
-    // is centred with the base-14 metrics, so a short `A-A` and a long
-    // `B (5:1)` both sit over the view rather than over a fixed offset.
-    let height = 5.0;
-    let top = placement.at[1] + placement.box_size[1] * placement.scale * 0.5;
-    let width = export_2d::text::width(&text, height);
-    Some(Primitive::Text {
-        at: [placement.at[0] - width * 0.5, top + 6.0],
-        height,
+    let dragged = match doc.feature(&placement.id) {
+        Some(DrawingFeature::BaseView { base_view, .. }) => base_view.label_offset,
+        _ => None,
+    };
+    // `at` is the picture's centre, so the box half-height reaches its top
+    // whatever the projection's box centre is.
+    let [dx, dy] = dragged.unwrap_or_else(|| {
+        let half_height = placement.box_size[1] * placement.scale * 0.5;
+        [
+            0.0,
+            half_height + VIEW_LABEL_GAP_MM + VIEW_LABEL_HEIGHT_MM * 0.5,
+        ]
+    });
+    Some(ViewLabel {
         text,
-        angle: 0.0,
-        style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
+        centre: [placement.at[0] + dx, placement.at[1] + dy],
     })
+}
+
+impl ViewLabel {
+    /// Centred with the base-14 metrics, so a short `A-A` and a long name both
+    /// sit over the view rather than over a fixed offset.
+    pub fn primitive(&self, pick: Option<String>) -> Primitive {
+        let width = export_2d::text::width(&self.text, VIEW_LABEL_HEIGHT_MM);
+        Primitive::Text {
+            at: [
+                self.centre[0] - width * 0.5,
+                self.centre[1] - VIEW_LABEL_HEIGHT_MM * 0.5,
+            ],
+            height: VIEW_LABEL_HEIGHT_MM,
+            text: self.text.clone(),
+            angle: 0.0,
+            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]).with_pick(pick),
+        }
+    }
 }
 
 #[cfg(test)]

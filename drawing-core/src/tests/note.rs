@@ -53,6 +53,7 @@ fn base_doc(standard: Standard, note: NoteDef) -> DrawingDoc {
             },
             scale: None,
             at: [200.0, 150.0],
+            label_offset: None,
             hidden_lines: None,
             tangent_edges: None,
             algo: None,
@@ -433,8 +434,9 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
     let placement_tip = placement.to_sheet([0.0, 0.0]);
     let deriver = rendered(&doc, projection, resolutions);
     let notes = &deriver.model().views[0].notes;
-    // The text and the grabbable tip, but no line that claims a target.
-    assert_eq!(notes.primitives.len(), 2);
+    // The text, the grabbable tip and the view's own label, but no line that
+    // claims a target.
+    assert_eq!(notes.primitives.len(), 3);
     assert!(matches!(&notes.primitives[0], Primitive::Text { .. }));
     assert_eq!(tip_of(&notes.primitives, "n1"), placement_tip);
     assert_eq!(notes.reports[0].status, "error");

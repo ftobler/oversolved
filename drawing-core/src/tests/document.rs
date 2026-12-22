@@ -44,6 +44,7 @@ fn base_view(id: &str, sheet: &str) -> DrawingFeature {
             },
             scale: None,
             at: [100.0, 100.0],
+            label_offset: None,
             hidden_lines: None,
             tangent_edges: None,
             algo: None,

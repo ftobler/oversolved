@@ -12,7 +12,7 @@ use doc_core::refusal::Refusal;
 
 use crate::context::DrawingContext;
 use crate::doc::features::{DrawingFeature, NoteAttach};
-use crate::doc::DrawingDoc;
+use crate::doc::{split_numbered_name, DrawingDoc};
 use crate::mutations::{finite_point, pick_id};
 use crate::sheet;
 
@@ -56,6 +56,17 @@ pub(crate) fn duplicate_feature(
             ));
         }
     }
+    let copy_name = match &copy {
+        DrawingFeature::BaseView {
+            label: Some(name), ..
+        } => {
+            // Count on from the original's own number, so a typed `Front 2024`
+            // copies to 2025; a name without one is the first of its kind.
+            let (stem, number) = split_numbered_name(name).unwrap_or((name, 1));
+            Some(doc.numbered_view_name(stem, number.saturating_add(1)))
+        }
+        _ => None,
+    };
     // Minted only once the copy is known to be valid, so a refusal leaves the
     // id source where it was.
     let id = pick_id(doc, ids, given_id)?;
@@ -78,11 +89,11 @@ pub(crate) fn duplicate_feature(
         ..
     } = &mut copy
     {
-        // A fresh label and a shown copy: a copy of a renamed view gets the
-        // next default name rather than a second "Front", and a copy of a
-        // hidden feature is visible so the user sees what the command made.
+        // A fresh label and a shown copy: a named view's copy counts on from
+        // that name rather than being a second "Front", and a copy of a hidden
+        // feature is visible so the user sees what the command made.
         *copy_id = id.clone();
-        *label = None;
+        *label = copy_name;
         *visible = None;
     }
     doc.features.push(copy);

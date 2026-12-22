@@ -632,8 +632,10 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Pick the source Part document with the Part chip.',
       'Choose a named Orientation or Custom and enter Direction and Up vectors.',
       'Set Scale and configure Hidden lines, Tangent edges and Algorithm.',
+      'Drag the label on the sheet to move it; it then keeps its place beside the view.',
     ],
     notes: [
+      'The label always shows the name and scale of the view; rename the view to change it.',
       'Custom orientation takes direction and up vectors; named views use standard projections.',
       'Hidden lines show or hide occluded edges; Tangent edges chooses Hidden, Thin or Visible.',
       'Exact HLR follows analytic curves; Polygonal is faster.',
