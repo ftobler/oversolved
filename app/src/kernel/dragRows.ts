@@ -35,21 +35,21 @@ export type SolveFrom = (
 ) => DecodedMateOutput
 
 /** One soft row set from the assembly frame (pinned at identity, so its side is
- *  world space) to a body. */
+ *  world space) to a part. */
 export function softRecord(
   kindCode: number,
   frame: { part: number; point: Vec3; axis: Vec3 },
-  body: { part: number; point: Vec3; axis: Vec3 },
+  part: { part: number; point: Vec3; axis: Vec3 },
 ): MateWireRecord {
   return {
     kindCode,
-    bodyA: frame.part, bodyB: body.part,
+    bodyA: frame.part, bodyB: part.part,
     anchorKindA: ANCHOR_POINT, anchorKindB: ANCHOR_POINT,
     pointA: frame.point, axisA: frame.axis,
-    pointB: body.point, axisB: body.axis,
+    pointB: part.point, axisB: part.axis,
     flip: false, offset: [0, 0, 0], ratio: 1, radius: 0, angle: 0,
     limitMin: 0, limitMax: 0, limitMinSet: false, limitMaxSet: false, angleSet: false,
-    perpA: canonicalPerp(frame.axis), perpB: canonicalPerp(body.axis),
+    perpA: canonicalPerp(frame.axis), perpB: canonicalPerp(part.axis),
     weight: DRAG_WEIGHT,
   }
 }
