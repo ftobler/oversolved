@@ -208,7 +208,8 @@ export interface DrawingExportResult {
   svg: string
   // The written bytes for `pdf` and `dxf`.
   bytes?: Uint8Array
-  // Non-fatal substitutions (a PDF text character outside WinAnsi).
+  // What the file prints differently: annotations without a current
+  // measurement, and PDF text characters outside WinAnsi.
   notes?: string[]
   features: DrawingFeatureRow[]
   views: DrawingViewRow[]
@@ -920,7 +921,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       }
     }
     await refresh()
-    const doc = handle.doc()
+    const doc = handle.savedDoc()
     const derive = handle.derive()
     const features = drawingFeatureRows(doc, derive, host.state())
     const views = viewRows(doc, handle, host)
@@ -940,7 +941,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
 
   const measure = async (): Promise<DrawingMeasureResult> => {
     await refresh()
-    const doc = handle.doc()
+    const doc = handle.savedDoc()
     const derive = handle.derive()
     const features = drawingFeatureRows(doc, derive, host.state())
     return {
@@ -976,7 +977,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     ok: boolean
   }> => {
     await refresh()
-    const doc = handle.doc()
+    const doc = handle.savedDoc()
     const derive = handle.derive()
     const features = drawingFeatureRows(doc, derive, host.state())
     const views = viewRows(doc, handle, host)
@@ -1007,8 +1008,10 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       }
     }
     let svg: string
+    let notes: string[]
     try {
       svg = handle.exportSvg(sheetId)
+      notes = handle.exportNotes()
     } catch (e) {
       return {
         ok: false,
@@ -1029,6 +1032,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
       sheet: sheetId,
       format: 'svg',
       svg,
+      ...(notes.length > 0 && { notes }),
       features,
       views,
     }
@@ -1087,6 +1091,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
     }
     try {
       const bytes = handle.exportDxf(sheetId, layers)
+      const notes = handle.exportNotes()
       return {
         ok,
         doc,
@@ -1095,6 +1100,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
         format: 'dxf',
         svg: '',
         bytes,
+        ...(notes.length > 0 && { notes }),
         features,
         views,
       }

@@ -56,10 +56,6 @@ export interface DrawingEditPanelProps {
   onRename: (id: string, currentName: string) => void
   onCommit: () => void
   onCancel: () => void
-  // The red dimension's repair path: start collecting an anchor for slot a/b.
-  onRepick: (dimensionId: string, which: 'a' | 'b') => void
-  // Re-pick a centre mark's target through the same reattach flow.
-  onRepickCentreMark: (markId: string) => void
   // The field to focus and select: a note's or text's 'text' (freshly placed
   // or double-clicked), or a title-block field named by a double-clicked
   // title cell. `seq` changes on every request, so a repeat still refocuses.
@@ -324,8 +320,6 @@ export function DrawingEditPanel({
   onRename,
   onCommit,
   onCancel,
-  onRepick,
-  onRepickCentreMark,
   focus,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
@@ -622,9 +616,6 @@ export function DrawingEditPanel({
   if (feature.kind === 'dimension') {
     const dimension = feature.dimension
     const row = session.handle.dimensions().find(candidate => candidate.id === feature.id)
-    const status = row?.status === 'ok'
-      ? row.text ?? String(row.value ?? '')
-      : row?.message ?? 'Not measured yet'
     return header(
       <div className="plane-editor">
         {(dimension.kind === 'radius' || (dimension.kind === 'diameter' && dimension.b === undefined)) ? (
@@ -645,8 +636,13 @@ export function DrawingEditPanel({
         ) : (
           <ReadOnlyRow label="Kind" value={dimensionKindLabel(dimension)} />
         )}
-        <ReadOnlyRow label="Value" value={status} />
-        {row !== undefined && (
+        {/* What is wrong with an unmeasured dimension is said once, by the
+            status panel under the card. */}
+        {row?.status === 'ok' && (
+          <ReadOnlyRow label="Value" value={row.text ?? String(row.value ?? '')} />
+        )}
+        {/* A lost dimension cannot be measured again, in either space. */}
+        {row !== undefined && row.lost !== true && (
           <SegmentedRow
             featureId={feature.id}
             label="Source space"
@@ -682,31 +678,6 @@ export function DrawingEditPanel({
             value: Math.max(0, Math.round(value)),
           })}
         />
-        {row?.status === 'error' && (
-          <>
-            <div className="feature-field-row feature-field-row--stacked">
-              <span className="feature-field-label">Reference</span>
-              <div className="feature-field-row">
-                <PickChip
-                  values={['Re-pick A']}
-                  isPicking={false}
-                  removable={false}
-                  onActivate={() => onRepick(feature.id, 'a')}
-                  onRemove={noRemove}
-                />
-                {dimension.b !== undefined && (
-                  <PickChip
-                    values={['Re-pick B']}
-                    isPicking={false}
-                    removable={false}
-                    onActivate={() => onRepick(feature.id, 'b')}
-                    onRemove={noRemove}
-                  />
-                )}
-              </div>
-            </div>
-          </>
-        )}
       </div>,
     )
   }
@@ -724,13 +695,6 @@ export function DrawingEditPanel({
           <span className="feature-field-label">Target</span>
           <div className="feature-field-row">
             <span className="feature-field-value">{anchorElementLabel(mark.anchor)}</span>
-            <PickChip
-              values={['Re-pick']}
-              isPicking={false}
-              removable={false}
-              onActivate={() => onRepickCentreMark(feature.id)}
-              onRemove={noRemove}
-            />
           </div>
         </div>
       </div>,

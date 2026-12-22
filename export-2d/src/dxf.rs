@@ -616,6 +616,10 @@ impl<'a> Writer<'a> {
         if entity_linetype != layer_linetype.as_str() {
             pair(out, 6, entity_linetype);
         }
+        // The colour sits on the entity, so a coloured shape keeps its layer.
+        if let Some(colour) = style.colour {
+            pair(out, 62, &colour.aci.to_string());
+        }
         out.push_str("100\n");
         out.push_str(subclass);
         out.push('\n');

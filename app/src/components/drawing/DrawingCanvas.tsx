@@ -154,10 +154,10 @@ export interface DrawingCanvasProps {
   onNoteDragStart?: (id: string, part: NoteDragPart) => void
   onNoteDragMove?: (move: NoteDragMove) => void
   onNoteDragEnd?: (moved: boolean) => void
-  // Dimensions whose value is red (error) or grey (pending), keyed by id.
+  // Dimensions and centre marks drawn red (error) or grey (pending), keyed by id.
   dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
-  // The status sentence a broken dimension's placeholder carries as its hover
-  // tip, keyed by dimension id.
+  // The status sentence a broken dimension or centre mark carries as its hover
+  // tip, keyed by feature id.
   dimensionTips?: ReadonlyMap<string, string>
   // The status sentence a note with a lost leader target carries as its hover
   // tip, keyed by note id.
@@ -413,18 +413,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // cancelled and so still rests on that element at its release.
   const longPress = useLongPress()
 
-  // The Rust group SVG carries no status text: stamp each broken dimension's
-  // placeholder or lost-leader note with its status sentence so the hover tip
+  // The Rust group SVG carries no status text: stamp each broken dimension,
+  // centre mark or lost-leader note with its status sentence so the hover tip
   // explains it. Runs when a group or a tip map changes: a changed group's
   // dangerouslySetInnerHTML replaces its DOM, and a changed tip map needs the
   // new sentence stamped onto the existing picks.
   useEffect(() => {
     const svg = svgRef.current
     if (!svg || groups.length === 0) return
-    for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"], [data-pick^="n:"]')) {
+    for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"], [data-pick^="m:"], [data-pick^="n:"]')) {
       const pick = node.getAttribute('data-pick') ?? ''
       const id = pick.replace(TIP_PICK, '$1').slice(2)
-      const tip = pick.startsWith('d:') ? dimensionTips?.get(id) : noteTips?.get(id)
+      const tip = pick.startsWith('n:') ? noteTips?.get(id) : dimensionTips?.get(id)
       if (tip !== undefined) node.setAttribute('title', tip)
       else node.removeAttribute('title')
     }
@@ -984,10 +984,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // The group selector matches a selected view's dimensions-group rule in
       // specificity and comes later, so an error or pending dimension keeps
       // its colour while its view is selected.
-      const selectors = [
-        `.drawing-visible [data-pick="d:${pick}"]`,
-        `.drawing-visible [data-group] [data-pick="d:${pick}"]`,
-      ]
+      const selectors = ['d', 'm'].flatMap(kind => [
+        `.drawing-visible [data-pick="${kind}:${pick}"]`,
+        `.drawing-visible [data-group] [data-pick="${kind}:${pick}"]`,
+      ])
       rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }

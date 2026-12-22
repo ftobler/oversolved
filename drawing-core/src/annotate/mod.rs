@@ -24,15 +24,16 @@ pub(crate) mod thread;
 mod tool;
 mod value;
 
+use export_2d::style::Colour;
 use export_2d::Primitive;
 
-use crate::doc::features::{DimensionDef, LengthUnit, Standard};
+use crate::doc::features::{DimensionDef, LastDimension, LengthUnit, Standard};
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
-pub(crate) use draw::{body_shown, centre_cross, centre_line};
+pub(crate) use draw::{body_shown, centre_mark, face_axis};
 pub use infer::{infer_kind, InferredKind};
 pub use snap::{
     snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,
@@ -44,6 +45,7 @@ pub use tool::{
 pub use value::{effective_space, view_space, DimensionValue, Label, Measurement};
 
 pub(crate) use snap::dimension_geometry;
+pub(crate) use value::lost_message;
 
 /// One dimension's three-valued render state. It is the same vocabulary the
 /// resolution states use: a pending dimension is grey, never a failure.
@@ -82,6 +84,9 @@ pub struct DimensionContext<'a> {
     pub unit: LengthUnit,
     pub dimension_label: String,
     pub view_label: String,
+    /// What the dimension last measured, for drawing it while it cannot be
+    /// measured. A snap reads no lost dimension, so it passes none.
+    pub last: Option<&'a LastDimension>,
 }
 
 /// One dimension's derived answer: its primitives, its value, and the state
@@ -90,23 +95,45 @@ pub struct DimensionOut {
     pub primitives: Vec<Primitive>,
     pub status: DimensionStatus,
     pub message: Option<String>,
+    /// An error no edit of the dimension can mend: its reference is gone.
+    pub lost: bool,
     pub value: Option<f64>,
     pub text: Option<String>,
     /// The text pieces, kept so a test and a future tolerance card can read
     /// them without re-measuring.
     pub label: Option<Label>,
+    /// The state to draw from once this dimension can no longer be measured;
+    /// present only when it was measured now.
+    pub measured: Option<LastDimension>,
 }
 
-/// Derive one dimension: resolve its anchors, measure, and draw.
+/// Print a failed annotation in red, so a reader sees it is not current.
+pub(crate) fn mark_lost(primitives: &mut [Primitive]) {
+    for primitive in primitives {
+        primitive.style_mut().colour = Some(Colour::RED);
+    }
+}
+
+/// Derive one dimension: resolve its anchors, measure, and draw. One that
+/// cannot be measured is drawn as it last measured, but reports no value: the
+/// old number must never pass for a current one.
 pub fn dimension(context: &DimensionContext<'_>) -> DimensionOut {
     let value = value::measure(context);
-    let primitives = if value.status == DimensionStatus::Ok {
-        draw::dimension(context, &value)
-    } else {
-        draw::placeholder(context)
+    let mut primitives = match (&value.label, &value.measurement, context.last) {
+        (Some(label), Some(measurement), _) => draw::dimension(context, label, measurement),
+        (_, _, Some(last)) => {
+            let (label, measurement) = value::recall(context, last);
+            draw::dimension(context, &label, &measurement)
+        }
+        _ => draw::placeholder(context),
     };
+    if value.status == DimensionStatus::Error {
+        mark_lost(&mut primitives);
+    }
     DimensionOut {
         primitives,
+        measured: value::remember(context, &value),
+        lost: value.lost,
         status: value.status,
         message: value.message.clone(),
         value: value.value,

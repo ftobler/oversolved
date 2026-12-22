@@ -9,6 +9,24 @@
 /// The ink colour every export writer paints on paper.
 pub const EXPORT_INK: &str = "#000000";
 
+/// A colour one primitive is printed in instead of the ink. DXF names its
+/// colours by index and the other two writers by value, so it carries both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colour {
+    /// `#rrggbb`, for SVG and PDF.
+    pub hex: &'static str,
+    /// The AutoCAD colour index, DXF code 62.
+    pub aci: u8,
+}
+
+impl Colour {
+    /// Dark enough to read as a line on white paper.
+    pub const RED: Colour = Colour {
+        hex: "#d00000",
+        aci: 1,
+    };
+}
+
 /// What a style fills its closed shapes with. `Ink` is the drawing's line
 /// colour: export writers paint it black, while the interactive SVG writer
 /// leaves it to the canvas theme through `currentColor`.

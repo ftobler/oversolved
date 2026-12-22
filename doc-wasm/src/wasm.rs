@@ -92,6 +92,10 @@ impl DrawingEngine {
         self.inner.doc_json()
     }
 
+    pub fn saved_json(&mut self) -> String {
+        self.inner.saved_json()
+    }
+
     pub fn doc_hash(&self) -> String {
         self.inner.doc_hash()
     }

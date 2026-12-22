@@ -134,7 +134,7 @@ describe('drawing canvas dimension tip', () => {
       expect(node?.textContent).toBe('42')
       expect(node?.getAttribute('title')).toBe('Dimension 1 is broken')
     })
-    expect(spy).toHaveBeenCalledWith('[data-pick^="d:"], [data-pick^="n:"]')
+    expect(spy).toHaveBeenCalledWith('[data-pick^="d:"], [data-pick^="m:"], [data-pick^="n:"]')
     expect(container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')).toBe(unchangedGroup)
     expect(container.querySelector('.drawing-visible [data-pick="n:n1"]')).toBe(unchangedNode)
     expect(unchangedNode.getAttribute('title')).toBe('Leader target lost')

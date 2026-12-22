@@ -18,6 +18,7 @@ use drawing_core::annotate::{self, AnchorPredicate};
 use drawing_core::context::DrawingContext;
 use drawing_core::doc::features::{Anchor, DrawingFeature, Standard};
 use drawing_core::doc::DrawingDoc;
+use drawing_core::last_good::LastGood;
 use drawing_core::mutations::DrawingMutation;
 use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SnapCache, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
@@ -34,9 +35,9 @@ pub struct DrawingEngine {
     /// Text moves and adds reuse it; anything that can move anchors or views
     /// clears it.
     snap_cache: SnapCache,
-    /// The notes of the last vector export: a PDF's outside-WinAnsi
-    /// substitutions. The bytes and the note cross the boundary separately
-    /// because wasm returns a byte array, not a record.
+    /// The notes of the last vector export: the annotations it printed without
+    /// a current measurement and a PDF's outside-WinAnsi substitutions. The
+    /// bytes and the notes cross the boundary separately because wasm returns a byte array, not a record.
     export_notes: Vec<String>,
 }
 
@@ -124,7 +125,7 @@ impl DrawingEngine {
             )
         })?;
         let context = DrawingContext::standard();
-        let loaded = load::<DrawingDoc>(value, &context).map_err(|refusal| {
+        let mut loaded = load::<DrawingDoc>(value, &context).map_err(|refusal| {
             load_report("ladder", refusal.code.as_str(), refusal.message, &[])
         })?;
         if !loaded.diagnostics.is_empty() {
@@ -141,11 +142,13 @@ impl DrawingEngine {
                 &loaded.diagnostics,
             ));
         }
+        // The session owns the authored document only.
+        let last_good = LastGood::take_from(&mut loaded.doc);
         Ok(Self {
             session: Session::new(loaded.doc, context, seed),
             projections: ProjectionStore::default(),
             resolutions: ResolutionStore::default(),
-            deriver: Deriver::new(),
+            deriver: Deriver::with_last_good(last_good),
             snap_cache: SnapCache::default(),
             export_notes: Vec::new(),
         })
@@ -295,6 +298,15 @@ impl DrawingEngine {
         serde_json::to_string(self.session.doc()).expect("a drawing document always serialises")
     }
 
+    /// The document as it is saved: the authored one plus what each dimension
+    /// and centre mark last measured. Every save path writes this; nothing in
+    /// it moves the version or the hash.
+    pub fn saved_json(&mut self) -> String {
+        self.update_deriver();
+        let saved = self.deriver.last_good().merged(self.session.doc());
+        serde_json::to_string(&saved).expect("a drawing document always serialises")
+    }
+
     pub fn doc_hash(&self) -> String {
         doc_core::hash::doc_hash_of(self.session.doc())
     }
@@ -405,7 +417,7 @@ impl DrawingEngine {
     /// One sheet as a complete standalone SVG.
     pub fn export_svg(&mut self, sheet: &str) -> Result<String, String> {
         self.update_deriver();
-        self.export_notes.clear();
+        self.export_notes = self.deriver.export_notes(Some(sheet), None);
         self.deriver
             .export_sheet(sheet)
             .ok_or_else(|| format!("unknown sheet \"{sheet}\""))
@@ -419,7 +431,8 @@ impl DrawingEngine {
             .deriver
             .export_pdf(&title)
             .ok_or_else(|| "the drawing has no sheet to export".to_string())?;
-        self.export_notes = export.notes;
+        self.export_notes = self.deriver.export_notes(None, None);
+        self.export_notes.extend(export.notes);
         Ok(export.bytes)
     }
 
@@ -443,7 +456,7 @@ impl DrawingEngine {
             .deriver
             .export_dxf(sheet, layers.as_deref())
             .ok_or_else(|| format!("unknown sheet \"{sheet}\""))?;
-        self.export_notes.clear();
+        self.export_notes = self.deriver.export_notes(Some(sheet), layers.as_deref());
         Ok(bytes)
     }
 

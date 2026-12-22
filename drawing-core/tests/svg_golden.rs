@@ -301,6 +301,7 @@ fn centre_mark(id: &str, view: &str, anchor: Anchor) -> DrawingFeature {
         centre_mark: drawing_core::doc::features::CentreMarkDef {
             view: Ref::new(view),
             anchor,
+            last: None,
         },
     }
 }
@@ -328,6 +329,7 @@ fn dimension(
             text: None,
             precision: None,
             tolerance: None,
+            last: None,
         },
     }
 }
@@ -1746,7 +1748,9 @@ fn a_centre_line_on_a_side_on_cylinder_reaches_past_the_outline() {
 }
 
 #[test]
-fn an_unresolved_centre_mark_draws_nothing_and_reports_its_status() {
+fn an_unresolved_centre_mark_that_never_stood_draws_nothing_and_reports_its_status() {
+    const LOST: &str =
+        "Centre mark 1 in Base view 1 lost its reference. Delete it and insert a new one.";
     use drawing_core::resolutions::{ResolutionRow, ResolutionStatus};
 
     let mut doc = DrawingDoc::new_default(Standard::Iso);
@@ -1786,7 +1790,7 @@ fn an_unresolved_centre_mark_draws_nothing_and_reports_its_status() {
     let rows: serde_json::Value =
         serde_json::from_str(&deriver.centre_mark_json()).expect("the rows are JSON");
     assert_eq!(rows[0]["status"], "error", "{rows}");
-    assert_eq!(rows[0]["message"], "Centre mark target lost", "{rows}");
+    assert_eq!(rows[0]["message"], LOST, "{rows}");
     let status = deriver
         .model()
         .statuses
@@ -1795,7 +1799,7 @@ fn an_unresolved_centre_mark_draws_nothing_and_reports_its_status() {
         .expect("the mark status");
     assert_eq!(status.kind, "centre_mark");
     assert_eq!(status.status, "error");
-    assert_eq!(status.message.as_deref(), Some("Centre mark target lost"));
+    assert_eq!(status.message.as_deref(), Some(LOST));
 }
 
 #[test]

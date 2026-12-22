@@ -249,72 +249,6 @@ describe('useDimensionTool', () => {
     expect(result.current.placing).toBe(true)
   })
 
-  it('re-picks a dimension anchor onto an ellipse when the dimension measures in 3D', () => {
-    const session = newSession()
-    const added = session.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
-      a: { ref: 'q1', role: 'whole' }, text_at: [50, 20],
-    })
-    expect(added.ok).toBe(true)
-    const forced = session.execute({
-      type: 'set_dimension_field', target: '@d1', field: 'space', value: '3d',
-    })
-    expect(forced.ok).toBe(true)
-    const execute = vi.spyOn(session, 'execute')
-    session.handle.anchorAt = pick => pick === 'e:v1:rim'
-      ? {
-          anchor: { ref: 'rim', role: 'whole' },
-          view: 'v1',
-          source: 'part-1',
-          generation: 'g1',
-          shape: 'ellipse',
-          space_default: '2d',
-          origin: [100, 100],
-        }
-      : null
-    const { result, reject, seedAnchors } = mount(session)
-
-    act(() => result.current.startRepick('dimension', 'd1', 'v1'))
-    act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
-    expect(reject).not.toHaveBeenCalled()
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ type: 'reattach_anchor', target: '@d1' }))
-    expect(seedAnchors).toHaveBeenCalledTimes(1)
-    expect(result.current.repick).toBeNull()
-    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
-    expect(dimension?.kind).toBe('dimension')
-    if (dimension?.kind !== 'dimension') return
-    expect(dimension.dimension.a).toEqual({ ref: 'rim', role: 'whole' })
-  })
-
-  it('rejects a radial re-pick onto an ellipse in a 2D view', () => {
-    const session = newSession()
-    const added = session.execute({
-      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
-      a: { ref: 'q1', role: 'whole' }, text_at: [50, 20],
-    })
-    expect(added.ok).toBe(true)
-    const execute = vi.spyOn(session, 'execute')
-    session.handle.anchorAt = pick => pick === 'e:v1:rim'
-      ? {
-          anchor: { ref: 'rim', role: 'whole' },
-          view: 'v1',
-          source: 'part-1',
-          generation: 'g1',
-          shape: 'ellipse',
-          space_default: '2d',
-          origin: [100, 100],
-        }
-      : null
-    const { result, reject, seedAnchors } = mount(session)
-
-    act(() => result.current.startRepick('dimension', 'd1', 'v1'))
-    act(() => result.current.onAnchorPick('e:v1:rim', [100, 100]))
-    expect(reject).toHaveBeenCalledWith('Diameter needs the circle seen face on in this view')
-    expect(execute).not.toHaveBeenCalled()
-    expect(seedAnchors).not.toHaveBeenCalled()
-    expect(result.current.repick).not.toBeNull()
-  })
-
   it('inserts the kind and model direction the engine reads from the text point in an axonometric view', () => {
     const session = newSession()
     const iso = { space_default: '3d' as const }
@@ -568,66 +502,6 @@ describe('useDimensionTool', () => {
     expect(result.current.armedPicks).toEqual(['e:v1:a'])
     act(() => result.current.cancel())
     expect(result.current.armedPicks).toEqual([])
-  })
-
-  it('accepts an arc shape as a centre-mark re-pick fallback', () => {
-    const session = newSession()
-    const added = session.execute({
-      type: 'add_centre_mark', id: 'm1', view: '@v1',
-      anchor: { ref: 'q1', role: 'center' },
-    })
-    expect(added.ok).toBe(true)
-    const execute = vi.spyOn(session, 'execute')
-    session.handle.anchorAt = pick => pick === 'e:v1:fillet'
-      ? {
-          anchor: { ref: 'fillet', role: 'whole' },
-          view: 'v1',
-          source: 'part-1',
-          generation: 'g1',
-          shape: 'arc',
-          origin: [100, 100],
-        }
-      : null
-    const { result } = mount(session)
-
-    act(() => result.current.startRepick('centre_mark', 'm1', 'v1'))
-    act(() => result.current.onAnchorPick('e:v1:fillet', [100, 100]))
-    expect(execute).toHaveBeenCalledWith({
-      type: 'reattach_anchor',
-      target: '@m1',
-      anchor: { ref: 'fillet', role: 'center' },
-    })
-  })
-
-  it('resolves hover during a re-pick and clears it when the re-pick ends', () => {
-    const session = newSession()
-    session.handle.anchorAt = pick => pick === 'e:v1:a'
-      ? lineResult('v1', 'edge-a', [100, 100])
-      : pick === 'e:v1:hole'
-        ? {
-            anchor: { ref: 'hole', role: 'whole' },
-            view: 'v1',
-            source: 'part-1',
-            generation: 'g1',
-            shape: 'circle',
-            origin: [100, 100],
-          }
-        : null
-    const { result } = mount(session)
-
-    act(() => result.current.startRepick('dimension', 'd1', 'v1', 'a'))
-    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
-    expect(result.current.anchorHover?.pick).toBe('e:v1:a')
-    act(() => result.current.cancel())
-    expect(result.current.anchorHover).toBeNull()
-
-    act(() => result.current.startRepick('centre_mark', 'm1', 'v1'))
-    act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
-    expect(result.current.anchorHover).toBeNull()
-    act(() => result.current.onAnchorHover('e:v1:hole', [100, 100]))
-    expect(result.current.anchorHover?.pick).toBe('e:v1:hole')
-    act(() => result.current.cancel())
-    expect(result.current.anchorHover).toBeNull()
   })
 
   it('snaps a placement move, writes the snapped text_at and clears the guide on commit', () => {

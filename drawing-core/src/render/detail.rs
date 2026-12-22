@@ -399,6 +399,7 @@ pub(super) fn detail_geometry(
             id: style.id,
             layer: style.layer.clone(),
             pick,
+            colour: style.colour,
         }
     };
     let mut primitives = Vec::new();

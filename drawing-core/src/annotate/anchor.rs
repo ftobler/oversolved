@@ -1,6 +1,8 @@
 //! Resolving one stored anchor to its view geometry (the projected 2D the
 //! draw step places) and its model-space twin (the 3D a value is taken from).
 
+use serde::{Deserialize, Serialize};
+
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
 use crate::layout;
@@ -24,7 +26,9 @@ pub enum AnchorState {
 }
 
 /// A projected line: one point and its unit direction in view 2D.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct Line2 {
     pub point: [f64; 2],
     pub dir: [f64; 2],

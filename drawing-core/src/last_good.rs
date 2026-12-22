@@ -1,0 +1,217 @@
+//! What each dimension and centre mark was last drawn from.
+//!
+//! An annotation stores its anchors, never what it measured, so one whose
+//! anchor stops resolving has nothing left to draw. This table keeps the last
+//! good state beside the session document: seeded from the file on open,
+//! replaced by every good derive, and written back into the document only when
+//! it is saved. It is derived data, not user intent, so it never reaches the
+//! session document, its version, its hash or its undo history.
+
+use std::collections::BTreeMap;
+
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+
+use crate::doc::features::{
+    Anchor, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, LastCentreMark, LastDimension,
+    MeasureSpace,
+};
+use crate::doc::DrawingDoc;
+use crate::frames::ViewFrame;
+use crate::layout;
+
+/// The parts of a dimension that decide what it measures. A state recorded
+/// under another identity answers a different question and counts as absent.
+#[derive(Clone, Debug, PartialEq)]
+struct DimensionIdentity {
+    view: String,
+    frame: ViewFrame,
+    kind: DimKind,
+    along: Option<[f64; 3]>,
+    space: Option<MeasureSpace>,
+    a: Anchor,
+    b: Option<Anchor>,
+}
+
+impl DimensionIdentity {
+    fn of(doc: &DrawingDoc, def: &DimensionDef) -> Option<Self> {
+        let view = def.view.target();
+        Some(Self {
+            view: view.to_string(),
+            frame: layout::view_frame(doc, view)?,
+            kind: def.kind,
+            along: def.along,
+            space: def.space,
+            a: def.a.clone(),
+            b: def.b.clone(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct CentreMarkIdentity {
+    view: String,
+    frame: ViewFrame,
+    anchor: Anchor,
+}
+
+impl CentreMarkIdentity {
+    fn of(doc: &DrawingDoc, def: &CentreMarkDef) -> Option<Self> {
+        let view = def.view.target();
+        Some(Self {
+            view: view.to_string(),
+            frame: layout::view_frame(doc, view)?,
+            anchor: def.anchor.clone(),
+        })
+    }
+}
+
+/// One view's states, both the ones a derive recorded and the ones it drew
+/// from. The latter are part of what the drawing shows, so a render revision
+/// hashes them.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub(crate) struct ViewStates {
+    pub dimensions: Vec<(String, LastDimension)>,
+    pub centre_marks: Vec<(String, LastCentreMark)>,
+}
+
+impl ViewStates {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.dimensions.is_empty() && self.centre_marks.is_empty()
+    }
+}
+
+/// How many answers one feature keeps. A user tries a few kinds or spaces, not
+/// more, and an undo returns to one of the latest.
+const ANSWERS_PER_FEATURE: usize = 8;
+
+/// One feature's last good states, newest last, one per question it was asked.
+/// Keeping the earlier questions lets an undone kind change find its answer
+/// even when the reference was lost in between.
+type Answers<I, S> = Vec<(I, S)>;
+
+fn answer<'a, I: PartialEq, S>(answers: &'a Answers<I, S>, identity: &I) -> Option<&'a S> {
+    answers
+        .iter()
+        .find(|(asked, _)| asked == identity)
+        .map(|(_, state)| state)
+}
+
+fn remember<I: PartialEq, S: Serialize + DeserializeOwned>(
+    answers: &mut Answers<I, S>,
+    identity: I,
+    state: S,
+) {
+    // A number JSON cannot hold would be saved as null, and the whole drawing
+    // would then refuse to open.
+    let readable =
+        serde_json::to_string(&state).is_ok_and(|text| serde_json::from_str::<S>(&text).is_ok());
+    if !readable {
+        return;
+    }
+    answers.retain(|(asked, _)| *asked != identity);
+    answers.push((identity, state));
+    if answers.len() > ANSWERS_PER_FEATURE {
+        answers.remove(0);
+    }
+}
+
+/// The last good states by feature id. An entry outlives its feature, so an
+/// undone delete finds it again.
+#[derive(Clone, Debug, Default)]
+pub struct LastGood {
+    dimensions: BTreeMap<String, Answers<DimensionIdentity, LastDimension>>,
+    centre_marks: BTreeMap<String, Answers<CentreMarkIdentity, LastCentreMark>>,
+}
+
+impl LastGood {
+    /// Move every stored state out of a freshly opened document, leaving the
+    /// authored document behind.
+    pub fn take_from(doc: &mut DrawingDoc) -> Self {
+        let mut taken = ViewStates::default();
+        for feature in &mut doc.features {
+            match feature {
+                DrawingFeature::Dimension { id, dimension, .. } => {
+                    if let Some(last) = dimension.last.take() {
+                        taken.dimensions.push((id.clone(), last));
+                    }
+                }
+                DrawingFeature::CentreMark {
+                    id, centre_mark, ..
+                } => {
+                    if let Some(last) = centre_mark.last.take() {
+                        taken.centre_marks.push((id.clone(), last));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut table = Self::default();
+        table.record(doc, &taken);
+        table
+    }
+
+    /// Replace the states a derive just measured.
+    pub(crate) fn record(&mut self, doc: &DrawingDoc, states: &ViewStates) {
+        for (id, last) in &states.dimensions {
+            let Some(DrawingFeature::Dimension { dimension, .. }) = doc.feature(id) else {
+                continue;
+            };
+            if let Some(identity) = DimensionIdentity::of(doc, dimension) {
+                let answers = self.dimensions.entry(id.clone()).or_default();
+                remember(answers, identity, last.clone());
+            }
+        }
+        for (id, last) in &states.centre_marks {
+            let Some(DrawingFeature::CentreMark { centre_mark, .. }) = doc.feature(id) else {
+                continue;
+            };
+            if let Some(identity) = CentreMarkIdentity::of(doc, centre_mark) {
+                let answers = self.centre_marks.entry(id.clone()).or_default();
+                remember(answers, identity, *last);
+            }
+        }
+    }
+
+    pub(crate) fn dimension(
+        &self,
+        doc: &DrawingDoc,
+        id: &str,
+        def: &DimensionDef,
+    ) -> Option<&LastDimension> {
+        answer(self.dimensions.get(id)?, &DimensionIdentity::of(doc, def)?)
+    }
+
+    pub(crate) fn centre_mark(
+        &self,
+        doc: &DrawingDoc,
+        id: &str,
+        def: &CentreMarkDef,
+    ) -> Option<LastCentreMark> {
+        answer(
+            self.centre_marks.get(id)?,
+            &CentreMarkIdentity::of(doc, def)?,
+        )
+        .copied()
+    }
+
+    /// The document as it is saved: the authored one with each state that
+    /// still belongs to its feature.
+    pub fn merged(&self, doc: &DrawingDoc) -> DrawingDoc {
+        let mut out = doc.clone();
+        for feature in &mut out.features {
+            match feature {
+                DrawingFeature::Dimension { id, dimension, .. } => {
+                    dimension.last = self.dimension(doc, id, dimension).cloned();
+                }
+                DrawingFeature::CentreMark {
+                    id, centre_mark, ..
+                } => {
+                    centre_mark.last = self.centre_mark(doc, id, centre_mark);
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+}

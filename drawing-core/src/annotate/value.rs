@@ -9,8 +9,10 @@
 //! `unit_to_mm` into the drawing's own unit, so a drawing's scale and the
 //! source's unit never leak into a number.
 
+use serde::{Deserialize, Serialize};
+
 use crate::doc::features::{
-    AnchorRole, DimKind, DimensionDef, LengthUnit, MeasureSpace, Tolerance,
+    AnchorRole, DimKind, DimensionDef, LastDimension, LengthUnit, MeasureSpace, Tolerance,
 };
 use crate::frames::ViewFrame;
 use crate::projection::{SurfaceFacts, Vec3};
@@ -38,7 +40,13 @@ pub struct DimensionValue {
     pub label: Option<Label>,
     pub status: DimensionStatus,
     pub message: Option<String>,
+    /// An anchor has no answer any more, so no edit of the dimension measures
+    /// again. A refused value (a wrong space, say) is an error but not lost.
+    pub lost: bool,
     pub measurement: Option<Measurement>,
+    /// The value before the drawing's unit: millimetres, or degrees for an
+    /// angle.
+    pub quantity: Option<f64>,
 }
 
 impl DimensionValue {
@@ -49,7 +57,16 @@ impl DimensionValue {
             label: None,
             status,
             message: Some(message),
+            lost: false,
             measurement: None,
+            quantity: None,
+        }
+    }
+
+    fn unanchored(status: DimensionStatus, message: String) -> Self {
+        Self {
+            lost: status == DimensionStatus::Error,
+            ..Self::failed(status, message)
         }
     }
 }
@@ -87,7 +104,9 @@ impl Label {
 
 /// The geometry a value is drawn from, in the view's model 2D frame. It never
 /// carries the value itself: that comes from the 3D anchors.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 pub enum Measurement {
     /// Two points joined by a dimension line. `direction` is that line's
     /// view-2D direction (absent: along `a` to `b`); `extensions` are the
@@ -97,6 +116,9 @@ pub enum Measurement {
     TwoPoints {
         a: [f64; 2],
         b: [f64; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "[f64; 2]"))]
         direction: Option<[f64; 2]>,
         extensions: Vec<[f64; 2]>,
     },
@@ -107,7 +129,13 @@ pub enum Measurement {
     ParallelLines {
         first: Line2,
         second: Line2,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "[[f64; 2]; 2]"))]
         first_span: Option<[[f64; 2]; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "[[f64; 2]; 2]"))]
         second_span: Option<[[f64; 2]; 2]>,
     },
     /// A circle or arc, drawn as a radius or a diameter leader. A radius on an
@@ -117,6 +145,9 @@ pub enum Measurement {
         centre: [f64; 2],
         radius: f64,
         diameter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "(f64, f64)"))]
         span: Option<(f64, f64)>,
     },
     /// A circle seen obliquely, which projects to the ellipse
@@ -128,6 +159,9 @@ pub enum Measurement {
         u: [f64; 2],
         v: [f64; 2],
         diameter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "(f64, f64)"))]
         span: Option<(f64, f64)>,
     },
     /// Two lines meeting at a vertex, with the drawn sweep in radians.
@@ -137,6 +171,82 @@ pub enum Measurement {
         r2: [f64; 2],
         sweep: f64,
     },
+}
+
+impl Measurement {
+    /// The same geometry in units `factor` times smaller. Directions, angular
+    /// spans and the sweep carry no length.
+    pub(crate) fn scaled(&self, factor: f64) -> Self {
+        let point = |p: [f64; 2]| [p[0] * factor, p[1] * factor];
+        let ends = |span: [[f64; 2]; 2]| span.map(point);
+        let line = |line: Line2| Line2 {
+            point: point(line.point),
+            dir: line.dir,
+        };
+        match self.clone() {
+            Self::TwoPoints {
+                a,
+                b,
+                direction,
+                extensions,
+            } => Self::TwoPoints {
+                a: point(a),
+                b: point(b),
+                direction,
+                extensions,
+            },
+            Self::PointLine { point: p, line: l } => Self::PointLine {
+                point: point(p),
+                line: line(l),
+            },
+            Self::ParallelLines {
+                first,
+                second,
+                first_span,
+                second_span,
+            } => Self::ParallelLines {
+                first: line(first),
+                second: line(second),
+                first_span: first_span.map(ends),
+                second_span: second_span.map(ends),
+            },
+            Self::Circle {
+                centre,
+                radius,
+                diameter,
+                span,
+            } => Self::Circle {
+                centre: point(centre),
+                radius: radius * factor,
+                diameter,
+                span,
+            },
+            Self::Ellipse {
+                centre,
+                u,
+                v,
+                diameter,
+                span,
+            } => Self::Ellipse {
+                centre: point(centre),
+                u: point(u),
+                v: point(v),
+                diameter,
+                span,
+            },
+            Self::Angle {
+                vertex,
+                r1,
+                r2,
+                sweep,
+            } => Self::Angle {
+                vertex: point(vertex),
+                r1,
+                r2,
+                sweep,
+            },
+        }
+    }
 }
 
 /// One anchor as a value reads it: its view geometry for drawing, its raw 3D
@@ -216,15 +326,12 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         } else {
             DimensionStatus::Pending
         };
-        return DimensionValue::failed(status, message);
+        return DimensionValue::unanchored(status, message);
     }
     let Some(geometry_a) = &a.geometry else {
-        return DimensionValue::failed(
+        return DimensionValue::unanchored(
             DimensionStatus::Error,
-            format!(
-                "{} in {} lost its reference",
-                context.dimension_label, context.view_label
-            ),
+            lost_message(&context.dimension_label, &context.view_label, None),
         );
     };
     let geometry_b = b.as_ref().and_then(|b| b.geometry.as_ref());
@@ -244,16 +351,6 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
             ),
         );
     }
-    let unit_to_mm = context
-        .projection
-        .map(|projection| projection.unit_to_mm)
-        .unwrap_or(1.0);
-    let per_unit = if context.unit == LengthUnit::Inch {
-        25.4
-    } else {
-        1.0
-    };
-    let to_value = |model: f64| model * unit_to_mm / per_unit;
     let outcome = match def.kind {
         DimKind::Linear => linear(context, space, &side_a, side_b.as_ref()),
         DimKind::Aligned => aligned(frame, &side_a, side_b.as_ref()),
@@ -268,24 +365,73 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         // status card shows exactly what the rule says.
         Err(message) => return DimensionValue::failed(DimensionStatus::Error, message),
     };
-    let degrees = def.kind == DimKind::Angle;
-    let value = if degrees {
+    let quantity = if def.kind == DimKind::Angle {
         model_value.to_degrees()
     } else {
-        to_value(model_value)
+        model_value * unit_to_mm(context)
     };
-    let precision = def
-        .precision
-        .unwrap_or_else(|| style::default_decimals(context.standard, context.unit, value));
-    let label = label_for(def, value, precision);
+    let (value, label) = printed(context, quantity);
     DimensionValue {
         value: Some(value),
         text: Some(label.flat()),
         label: Some(label),
         status: DimensionStatus::Ok,
         message: None,
+        lost: false,
         measurement: Some(measurement),
+        quantity: Some(quantity),
     }
+}
+
+/// A quantity as this dimension prints it: its value in the drawing's unit and
+/// the label with the text override, decimals and tolerance applied.
+fn printed(context: &DimensionContext<'_>, quantity: f64) -> (f64, Label) {
+    let def = context.def;
+    let value = if def.kind != DimKind::Angle && context.unit == LengthUnit::Inch {
+        quantity / 25.4
+    } else {
+        quantity
+    };
+    let precision = def
+        .precision
+        .unwrap_or_else(|| style::default_decimals(context.standard, context.unit, value));
+    (value, label_for(def, value, precision))
+}
+
+/// The unit the projection's coordinates are in. The placement of a view with
+/// no projection assumes millimetres too, so both agree.
+fn unit_to_mm(context: &DimensionContext<'_>) -> f64 {
+    context
+        .projection
+        .map(|projection| projection.unit_to_mm)
+        .unwrap_or(1.0)
+}
+
+/// What a good measurement leaves behind to draw a lost dimension from. It is
+/// in millimetres, so a source that changes its unit, or has not loaded yet,
+/// still places it right.
+pub(crate) fn remember(
+    context: &DimensionContext<'_>,
+    value: &DimensionValue,
+) -> Option<LastDimension> {
+    let quantity = value.quantity.filter(|quantity| quantity.is_finite())?;
+    Some(LastDimension {
+        quantity,
+        measurement: value.measurement.as_ref()?.scaled(unit_to_mm(context)),
+    })
+}
+
+/// The label and view geometry of a remembered measurement, ready to draw.
+pub(crate) fn recall(context: &DimensionContext<'_>, last: &LastDimension) -> (Label, Measurement) {
+    let (_, label) = printed(context, last.quantity);
+    (label, last.measurement.scaled(1.0 / unit_to_mm(context)))
+}
+
+/// The sentence a dimension or centre mark with a lost reference shows, with
+/// the reason when the view knows one.
+pub(crate) fn lost_message(label: &str, view: &str, detail: Option<&str>) -> String {
+    let detail = detail.map_or_else(String::new, |detail| format!(": {detail}"));
+    format!("{label} in {view} lost its reference{detail}. Delete it and insert a new one.")
 }
 
 /// The dimension-level state: any ambiguous or unresolved anchor is red, any
@@ -299,7 +445,7 @@ fn state_failure(
     let states = [Some(a.state), b.map(|b| b.state)];
     if states.contains(&Some(AnchorState::Ambiguous)) {
         return Some(format!(
-            "{} in {} reference is ambiguous: re-pick it",
+            "{} in {} matches more than one element. Delete it and insert a new one.",
             context.dimension_label, context.view_label
         ));
     }
@@ -308,16 +454,11 @@ fn state_failure(
             .into_iter()
             .flatten()
             .find_map(|detail| detail);
-        return Some(match detail {
-            Some(detail) => format!(
-                "{} in {} lost its reference: {detail}",
-                context.dimension_label, context.view_label
-            ),
-            None => format!(
-                "{} in {} lost its reference",
-                context.dimension_label, context.view_label
-            ),
-        });
+        return Some(lost_message(
+            &context.dimension_label,
+            &context.view_label,
+            detail,
+        ));
     }
     if states.contains(&Some(AnchorState::Pending)) {
         return Some(format!(

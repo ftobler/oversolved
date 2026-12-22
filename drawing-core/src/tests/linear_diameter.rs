@@ -50,6 +50,7 @@ fn snap_geometry(
         unit: LengthUnit::Mm,
         dimension_label: "Dimension 1".to_string(),
         view_label: "View".to_string(),
+        last: None,
     })
     .expect("a measured dimension has snap geometry")
 }

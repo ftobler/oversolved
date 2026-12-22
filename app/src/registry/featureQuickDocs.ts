@@ -719,13 +719,12 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Create a dimension by picking one or two anchors in a view and placing its text.',
       'Optionally enter Text to override the measured value, and set Decimals.',
-      'If the reference is lost, Re-pick A or B and then click the element in the view.',
     ],
     notes: [
       'A dimension stays in one view; both anchors must belong to it.',
       'A full circle defaults to diameter and an arc to radius; Kind swaps only between radius and diameter.',
       'Text overrides the measured value when set; Decimals sets the display precision.',
-      'Re-pick A or B, then click the element in the view, to repair a lost reference.',
+      'A dimension that lost its reference stays drawn in red with its last value; delete it and insert a new one.',
       'Dimension rename and per-dimension hide stay on MCP only.',
     ],
   },
@@ -735,12 +734,11 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     summary: 'A centre cross or centre line attached to a view element.',
     steps: [
       'Create a centre mark with the Centre mark tool on a face-on circle (cross) or side-on cylinder edge (line).',
-      'Use Re-pick to retarget the mark if its anchor changes.',
     ],
     notes: [
       'The anchor role chooses a centre mark or a centre line.',
       'Kind and View are read-only; the mark is stored under its view.',
-      'Re-pick opens the reattach flow for the target.',
+      'A mark that lost its target stays drawn in red where it last was; delete it and insert a new one.',
     ],
   },
 }
