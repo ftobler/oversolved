@@ -71,6 +71,18 @@ describe('resolveDriveRef', () => {
     })
   })
 
+  it('takes the centre of an edge that also offers its mid-sweep point', () => {
+    const centre: Anchor = { kind: 'ellipse', point: [1, 2, 3], axis: [0, 0, 1], geom_hash: '@u|arc', created_by: 'ex1' }
+    const mid: Anchor = { ...centre, kind: 'point', point: [4, 2, 3] }
+    const withArc: PartAnchorIndex = {
+      anchors: { a_centre: centre, a_mid: mid },
+      byQuery: new Map([['q_arc', ['a_centre', 'a_mid']]]),
+      parts: { body_ex1: PART },
+    }
+    const resolved = resolveDriveRef({ part: 'left', query: 'q_arc' }, doc(), () => withArc)
+    expect(resolved).toMatchObject({ ok: true, ref: { part: 'left', anchor: 'a_centre' } })
+  })
+
   it('refuses an entity that has no matable anchor', () => {
     const resolved = resolveDriveRef({ part: 'left', query: 'q_free' }, doc(), indexFor)
     expect(resolved).toMatchObject({ ok: false, code: 'unresolved-ref' })

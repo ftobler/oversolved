@@ -160,14 +160,11 @@ function queryRef(
     return {
       ok: false,
       code: 'unresolved-ref',
-      message: 'the entity has no matable anchor (freeform faces and ellipse/spline edges have none)',
+      message: 'the entity has no matable anchor (freeform faces and spline edges have none)',
     }
   }
-  if (ids.length > 1) {
-    // One anchor per entity by construction (toPartBundle mints one per
-    // element); more than one means the index is corrupt, so fail loud.
-    throw new Error(`ref index maps one query to ${ids.length} anchors: ${query}`)
-  }
+  // An open arc or ellipse edge lists its centre, then its mid-sweep point. A
+  // query names the whole edge, so it takes the first: the anchor with the axis.
   const anchor = index.anchors[ids[0]]
   if (!anchor) {
     return { ok: false, code: 'unresolved-ref', message: `query "${query}" names anchor ${ids[0]}, which the bundle does not carry` }

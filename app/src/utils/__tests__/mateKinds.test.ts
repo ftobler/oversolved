@@ -287,6 +287,7 @@ describe('mateRefLabel', () => {
       ['torus', 'Face of Part 1'],
       ['line', 'Edge of Part 1'],
       ['circle', 'Edge of Part 1'],
+      ['ellipse', 'Edge of Part 1'],
       ['point', 'Vertex of Part 1'],
       ['not_a_kind', 'Missing reference of Part 1'],
     ]
