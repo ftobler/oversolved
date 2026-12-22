@@ -68,12 +68,17 @@ vi.mock('@/components/Viewport/assembly/RollGuideGizmo', () => ({
     <div data-testid="roll-guide" data-point={spec ? JSON.stringify(spec.point) : ''} />
   ),
 }))
+vi.mock('@/components/Viewport/assembly/FlipAxisGizmo', () => ({
+  default: ({ axis, lit }: { axis: { point: number[]; direction: number[] }; lit: boolean }) => (
+    <div data-testid="flip-axis" data-axis={JSON.stringify(axis)} data-lit={String(lit)} />
+  ),
+}))
 vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => null }))
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import { appendMate, mateFeatures } from '@/utils/assemblyMutations'
-import type { AssemblyDoc, Transform3D } from '@/types/cad'
+import type { AssemblyDoc, MateFeatureDef, Transform3D } from '@/types/cad'
 import {
   IDENTITY_TRANSFORM, makeTransform, quatFromAxisAngle, rotateVector, transformQuat, type Vec3,
 } from '@/utils/transform3d'
@@ -85,8 +90,8 @@ installPointerEventStub('')
 const DEG = Math.PI / 180
 
 const LOCAL_ANCHORS = {
-  p1: { a1: { kind: 'plane' as const, point: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] } },
-  p2: { b1: { kind: 'plane' as const, point: [1, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number] } },
+  p1: { a1: { kind: 'plane' as const, point: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number], x_axis: [0, 1, 0] as [number, number, number] } },
+  p2: { b1: { kind: 'plane' as const, point: [1, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number], x_axis: [0, 1, 0] as [number, number, number] } },
 }
 
 // The last solve left both parts at the origin; p2's snap then lifted it 10 mm
@@ -197,5 +202,78 @@ describe('AssemblyViewport anchors follow the drawn pose', () => {
     expectVec(guide(), [1, 0, 0])
     settleP2()
     expectVec(guide(), [0, 1, 10])
+  })
+})
+
+describe('AssemblyViewport flip axis', () => {
+  const flipAxis = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>('[data-testid="flip-axis"]')
+
+  function showMate(kind: MateFeatureDef['kind'], id = 'm1'): void {
+    const doc = appendMate({ kind: 'assembly', features: [] }, kind, id, { ref_a: REF_A, ref_b: REF_B })
+    act(() => {
+      const store = useAssemblyStore.getState()
+      store.setSnapshot({ ...store, doc, mates: mateFeatures(doc) })
+    })
+  }
+
+  it('draws through B\'s anchor for a fixed and a sliding mate, not for a free roll', () => {
+    const { container } = render(<AssemblyViewport />)
+    for (const kind of ['fixed', 'sliding'] as const) {
+      showMate(kind)
+      const axis = JSON.parse(flipAxis(container)!.dataset.axis!) as { point: number[]; direction: number[] }
+      expectVec(axis.point, [1, 0, 0])
+      expectVec(axis.direction, [0, 1, 0])
+    }
+    showMate('sliding_rotating')
+    expect(flipAxis(container)).toBeNull()
+  })
+
+  it('follows the drawn part through a settle', () => {
+    const { container } = render(<AssemblyViewport />)
+    settleP2()
+    const axis = JSON.parse(flipAxis(container)!.dataset.axis!) as { point: number[]; direction: number[] }
+    expectVec(axis.point, [0, 1, 10])
+    expectVec(axis.direction, [-1, 0, 0])
+  })
+
+  it('draws neither mark when Reference A is a point without an axis', () => {
+    const store = useAssemblyStore.getState()
+    const a1 = { ...LOCAL_ANCHORS.p1.a1, kind: 'point' as const }
+    store.setSnapshot({ ...store, localAnchors: { ...LOCAL_ANCHORS, p1: { a1 } } })
+    const { container } = render(<AssemblyViewport />)
+    expect(flipAxis(container)).toBeNull()
+    expect(container.querySelector<HTMLElement>('[data-testid="roll-guide"]')!.dataset.point).toBe('')
+  })
+
+  it('draws for a mate that is only selected, and for none once neither holds', () => {
+    act(() => { useAssemblyStore.getState().closeEditor() })
+    act(() => { useAssemblyStore.getState().selectMate('m1') })
+    const { container } = render(<AssemblyViewport />)
+    expect(flipAxis(container)).not.toBeNull()
+    act(() => { useAssemblyStore.getState().selectMate(null) })
+    expect(flipAxis(container)).toBeNull()
+  })
+
+  it('stays on the open mate when another row is selected', () => {
+    let doc = fixedPair()
+    doc = appendMate(doc, 'fixed', 'm2', { ref_a: REF_B, ref_b: REF_A })
+    act(() => {
+      const store = useAssemblyStore.getState()
+      store.setSnapshot({ ...store, doc, mates: mateFeatures(doc) })
+      store.selectMate('m2')
+    })
+    expect(useAssemblyStore.getState().editingSubject).toEqual({ kind: 'mate', id: 'm1' })
+    const { container } = render(<AssemblyViewport />)
+    expectVec((JSON.parse(flipAxis(container)!.dataset.axis!) as { point: number[] }).point, [1, 0, 0])
+  })
+
+  it('brightens only while the open card\'s Flip row is active', () => {
+    const { container } = render(<AssemblyViewport />)
+    expect(flipAxis(container)!.dataset.lit).toBe('false')
+    act(() => { useAssemblyStore.getState().setFlipRowMate('m1') })
+    expect(flipAxis(container)!.dataset.lit).toBe('true')
+    act(() => { useAssemblyStore.getState().setFlipRowMate(null) })
+    expect(flipAxis(container)!.dataset.lit).toBe('false')
   })
 })

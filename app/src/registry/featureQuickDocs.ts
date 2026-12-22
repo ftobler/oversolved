@@ -480,7 +480,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'Offset is a 3D vector in A\'s local frame; a legacy scalar box is distance along A\'s axis, and clearing it switches to the X/Y/Z boxes.',
       'Angle sets the absolute roll in degrees; leave it empty for a free roll.',
-      'Flip swaps which side of A\'s axis B sits on.',
+      'Flip is a half turn about the line drawn through Reference B, not a mirror; adding 90 degrees to Angle turns that line a quarter turn relative to A.',
     ],
   },
   sliding: {
@@ -495,7 +495,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Sliding does not read Offset; use the Min and Max distance bounds to limit travel.',
       'Leave a bound empty for an open end; Min must not exceed Max.',
       'Bounds are distances along A\'s axis in document units.',
-      'Flip swaps which side of A\'s axis B sits on.',
+      'Flip is a half turn about the line drawn through Reference B, not a mirror; adding 90 degrees to Angle turns that line a quarter turn relative to A.',
     ],
   },
   rotating: {
@@ -511,7 +511,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Offset is a signed distance along A\'s axis.',
       'Leave Angle empty for a free hinge, or set it to lock the roll at that angle.',
       'Bounds are signed degrees in (-180, 180] about the canonical roll zero; leave a bound empty for an open end.',
-      'Flip swaps which side of A\'s axis B sits on.',
+      'With Angle set, Flip is a half turn about the line drawn through Reference B, not a mirror; adding 90 degrees to Angle turns that line a quarter turn relative to A.',
     ],
   },
   sliding_rotating: {

@@ -91,6 +91,20 @@ export function lookupAnchor(
   return id === undefined ? undefined : table[ref.part]?.[id]
 }
 
+/** The anchor a reference borrows its axis from, if it names a live one. */
+function lookupAxisSource(
+  table: Readonly<AnchorTable>,
+  ref: MateRef,
+  descriptors?: Readonly<AnchorDescriptorTable>,
+): AnchorPose | undefined {
+  if (!ref.axis_anchor) return undefined
+  return lookupAnchor(
+    table,
+    { part: ref.part, anchor: ref.axis_anchor, ...(ref.axis_descriptor && { anchor_descriptor: ref.axis_descriptor }) },
+    descriptors,
+  )
+}
+
 /**
  * The frame a reference commits: `point` (and `kind`) from its own anchor,
  * `axis` and `x_axis` from its borrowed `axis_anchor` when it names one. The
@@ -106,11 +120,7 @@ export function refFrame(
 ): AnchorPose | undefined {
   const own = lookupAnchor(table, ref, descriptors)
   if (!own || !ref.axis_anchor) return own
-  const source = lookupAnchor(
-    table,
-    { part: ref.part, anchor: ref.axis_anchor, ...(ref.axis_descriptor && { anchor_descriptor: ref.axis_descriptor }) },
-    descriptors,
-  )
+  const source = lookupAxisSource(table, ref, descriptors)
   if (!source) return undefined
   // A source without an axis lends nothing, the same rule the solve applies.
   if (!anchorKindHasAxis(source.kind)) return own
@@ -120,6 +130,25 @@ export function refFrame(
     axis: source.axis,
     ...(source.x_axis && { x_axis: source.x_axis }),
   }
+}
+
+/**
+ * Whether a reference's frame carries a real axis: its own anchor's, or a
+ * resolved `axis_anchor`'s. A bare point still has an `axis` field, but it is a
+ * placeholder the solve refuses on the axis kinds, so a mark drawn along it
+ * would show a direction nothing holds. The assembly frame's origin is the
+ * exception the solve makes too: it stands for the whole frame.
+ */
+export function refHasFrameAxis(
+  table: Readonly<AnchorTable>,
+  ref: MateRef,
+  descriptors?: Readonly<AnchorDescriptorTable>,
+): boolean {
+  const own = lookupAnchor(table, ref, descriptors)
+  if (!own) return false
+  if (ref.part === ASSEMBLY_HANDLE || anchorKindHasAxis(own.kind)) return true
+  const source = lookupAxisSource(table, ref, descriptors)
+  return source !== undefined && anchorKindHasAxis(source.kind)
 }
 
 const WORLD_AXES: readonly Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]

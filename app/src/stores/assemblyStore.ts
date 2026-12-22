@@ -214,6 +214,10 @@ export interface AssemblyEditorData {
   hoverLatched: boolean
   // The drawn orb the latched cursor would click, highlighted in the viewport.
   hoveredOrbKey: string | null
+  // The mate whose card has the pointer or keyboard focus on its Flip row. The
+  // viewport brightens that mate's flip axis, so the switch and the line it
+  // turns the part about read as one thing.
+  flipRowMateId: string | null
   /**
    * Child leaf rows hidden for viewing, keyed by the full tree handle path
    * (`<top>/<child>`). View state only: a child's own `visible` belongs to the
@@ -297,6 +301,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     hoverHits: [],
     hoverLatched: false,
     hoveredOrbKey: null,
+    flipRowMateId: null,
     hiddenLeafPaths: new Set(),
     flatInstances: new Set(),
     entitySelection: new Set(),
@@ -380,7 +385,7 @@ const STORE_OWNED_FIELDS = [
   'pickGeometryPose',
   'activeMateField', 'mateFieldDirty',
   'editingSubject',
-  'pickCandidates', 'pickIndex', 'hoverHits', 'hoverLatched', 'hoveredOrbKey',
+  'pickCandidates', 'pickIndex', 'hoverHits', 'hoverLatched', 'hoveredOrbKey', 'flipRowMateId',
   'hiddenLeafPaths',
   'flatInstances',
   'entitySelection', 'hoveredEntity',
@@ -536,6 +541,7 @@ interface AssemblyEditorState extends AssemblyEditorData {
   setHoverHits: (hits: readonly EntityHit[], ctrlKey: boolean) => void
   clearHover: () => void
   setHoveredOrbKey: (key: string | null) => void
+  setFlipRowMate: (id: string | null) => void
   // Add or remove one B-rep entity from the measurement selection.
   toggleSelection: (entityKey: string) => void
   clearSelection: () => void
@@ -1093,6 +1099,8 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   }),
 
   clearHover: () => set({ hoverHits: [], hoverLatched: false, hoveredOrbKey: null }),
+
+  setFlipRowMate: (id) => set({ flipRowMateId: id }),
 
   setHoveredOrbKey: (key) => set((prev) => (
     prev.hoveredOrbKey === key ? prev : { hoveredOrbKey: key }

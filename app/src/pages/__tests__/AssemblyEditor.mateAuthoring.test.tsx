@@ -183,6 +183,15 @@ describe('AssemblyEditor mate authoring (Stage 8)', () => {
     expect(screen.getByText('Vertex of hA')).toBeTruthy()
   })
 
+  it('the Flip row of the open card names its mate to the viewport while the pointer is on it', async () => {
+    await renderWithMate('fixed')
+    const row = screen.getByRole('switch', { name: 'Flip' }).closest('label')!
+    fireEvent.pointerEnter(row)
+    expect(useAssemblyStore.getState().flipRowMateId).toBe(mateId())
+    fireEvent.pointerLeave(row)
+    expect(useAssemblyStore.getState().flipRowMateId).toBeNull()
+  })
+
   it('a pick on an anchor-less entity commits nothing and leaves the slot empty', async () => {
     await renderWithMate('fixed')
     pick(FREEFORM)
