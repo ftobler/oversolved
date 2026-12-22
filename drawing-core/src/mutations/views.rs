@@ -88,10 +88,19 @@ pub(crate) fn add_projected_view(
     from: ProjectedSide,
     offset: f64,
 ) -> Result<Applied, Refusal> {
+    // A projected view only ever projects from a base view, so a view's
+    // placement chain is one step and the user never gets a view of a view.
     match doc.feature(parent) {
         None => return Err(Refusal::refused("the parent view is not in the drawing")),
         Some(feature) if !feature.is_view() => {
             return Err(Refusal::refused("the parent is not a view"));
+        }
+        Some(feature) if !feature.is_base_view() => {
+            return Err(Refusal::refused(format!(
+                "a projected view projects from a base view; {} is a {}",
+                doc.label_for(parent),
+                feature.kind_label()
+            )));
         }
         Some(_) => {}
     }

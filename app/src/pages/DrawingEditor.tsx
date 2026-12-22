@@ -49,6 +49,8 @@ import {
   noteTarget,
   noteTargetIsSheet,
   paperOf,
+  PROJECTED_VIEW_PICK_PROMPT,
+  projectionParent,
   resolveActiveSheet,
   sheetFeatures,
   sheetOfFeature,
@@ -93,9 +95,16 @@ import { useOpenEntryInNewTab } from '@/hooks/useOpenEntryInNewTab'
 import '@/pages/Part.css'
 import '@/pages/Drawing.css'
 
+// The Projected View tool runs in two steps: `projected_pick` waits for a view
+// click, then `projected` places around that view's base view. `parent` is set
+// only from `projectionParent`, so it is always a base view. `picked` is the
+// view the pick step took: a press inside it or the parent is not a placement
+// (the second press of a double-click on the picked view must not drop a view
+// onto it).
 type Placement =
   | { kind: 'base'; source: SourceRef }
-  | { kind: 'projected'; parent: string }
+  | { kind: 'projected_pick' }
+  | { kind: 'projected'; parent: string; picked: string }
 
 type PickerState =
   | { kind: 'base' }
@@ -600,13 +609,26 @@ export default function DrawingEditor({
   useEffect(() => {
     if (anchorMode) setHoveredPick(null)
   }, [anchorMode])
+  // The view a sheet pick lands in, or null for a note, a dimension, a centre
+  // mark, the title block or empty paper.
+  const viewOfPick = useCallback((pick: string | null): string | null => {
+    if (pick === null || !session || !doc) return null
+    const target = targetOfPick(session.handle.pickInfo(pick))
+    const feature = target === null ? undefined : featureById(doc, target)
+    return feature !== undefined && isView(feature) ? feature.id : null
+  }, [session, doc])
   const onCanvasHover = useCallback((pick: string | null, at?: [number, number]) => {
     if (activeAnchorTool !== null) {
       activeAnchorTool.onAnchorHover(pick, at)
       return
     }
+    // The projected-view pick step lights only what it would take: a view.
+    if (placementRef.current?.kind === 'projected_pick') {
+      setHoveredPick(viewOfPick(pick) === null ? null : pick)
+      return
+    }
     setHoveredPick(pick)
-  }, [activeAnchorTool])
+  }, [activeAnchorTool, viewOfPick])
   const canvasViewCenter = useCallback(
     (viewId: string) => canvasRef.current?.viewCenter(viewId) ?? null,
     [],
@@ -867,14 +889,43 @@ export default function DrawingEditor({
     if (!result.ok) toast.reject(result.message)
   }, [session, dimensionCancel, noteTool, centreMarkTool, closeEdit, toast])
 
+  // A single selected view skips the pick step: placement starts from that
+  // view's base view at once. Otherwise, or when the selected view cannot be
+  // projected from here, the tool waits for a view click.
   const startProjectedView = useCallback(() => {
-    if (selectedView === null) return
+    if (!doc) return
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
     closeEdit(true)
-    setPlacement({ kind: 'projected', parent: selectedView })
-  }, [selectedView, closeEdit, dimensionCancel, noteTool, centreMarkTool])
+    if (selectedView !== null) {
+      const resolved = projectionParent(doc, selectedView, sheetId)
+      if (resolved.ok) {
+        setPlacement({ kind: 'projected', parent: resolved.parent, picked: selectedView })
+        return
+      }
+      toast.reject(resolved.message)
+    }
+    // The pointer may already rest on a note or a dimension the pick step
+    // would not take; its plain hover goes until the next move filters it.
+    setHoveredPick(null)
+    setPlacement({ kind: 'projected_pick' })
+  }, [doc, selectedView, sheetId, closeEdit, dimensionCancel, noteTool, centreMarkTool, toast])
+
+  // The pick step's click: a view moves on to placement around its base view;
+  // a click on anything else leaves the tool armed.
+  const onProjectedPick = useCallback((pick: string | null) => {
+    if (placementRef.current?.kind !== 'projected_pick' || !doc) return
+    const view = viewOfPick(pick)
+    if (view === null) return
+    const resolved = projectionParent(doc, view, sheetId)
+    if (!resolved.ok) {
+      toast.reject(resolved.message)
+      return
+    }
+    setHoveredPick(null)
+    setPlacement({ kind: 'projected', parent: resolved.parent, picked: view })
+  }, [doc, sheetId, viewOfPick, toast])
 
 
 
@@ -904,7 +955,6 @@ export default function DrawingEditor({
     parts,
     selection,
     selectedFeature,
-    selectedView,
     sheetId,
     fromTaken: (parent, from: ProjectedSide) => doc ? takenFrom(doc, parent).has(from) : false,
     onExportSvg: openExport,
@@ -916,7 +966,7 @@ export default function DrawingEditor({
     startDimension,
     startCentreMark,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, selectedView, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startDimension, startCentreMark, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startDimension, startCentreMark, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -955,7 +1005,14 @@ export default function DrawingEditor({
       return
     }
     const current = placementRef.current
-    if (!current) return
+    // The pick step has no ghost, so it never places; its click is the pick.
+    if (!current || current.kind === 'projected_pick') return
+    if (current.kind === 'projected') {
+      const inside = (canvasRef.current?.selectionBoxes() ?? []).some(box =>
+        (box.id === current.parent || box.id === current.picked)
+        && at[0] >= box.minX && at[0] <= box.maxX && at[1] >= box.minY && at[1] <= box.maxY)
+      if (inside) return
+    }
     closeEdit(true)
     setPlacement(null)
     if (current.kind === 'base') {
@@ -1113,7 +1170,7 @@ export default function DrawingEditor({
   const placementParentAt: [number, number] | null = placement?.kind === 'projected' && doc
     ? canvasRef.current?.viewCenter(placement.parent) ?? viewPlacement(doc, placement.parent)
     : null
-  const ghost: DrawingGhost | null = placement === null
+  const ghost: DrawingGhost | null = placement === null || placement.kind === 'projected_pick'
     ? null
     : placement.kind === 'base'
       ? { kind: 'base', size: [40, 25] }
@@ -1171,6 +1228,7 @@ export default function DrawingEditor({
     ? featureById(doc, renameTarget.id)
     : undefined
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
+    ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
   const snapLabel = dimensionTool.snapLabel
 
   return (
@@ -1200,7 +1258,7 @@ export default function DrawingEditor({
               onCentreMark={() => { executeCommand('start_centre_mark') }}
               onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
               onFit={() => canvasRef.current?.fit()}
-              canProject={selectedView !== null}
+              canProject={commandRegistry.enabled('start_projected_view') === true}
               canNote={sheetId !== null}
               canDimension={commandRegistry.enabled('start_dimension') === true}
               canCentreMark={commandRegistry.enabled('start_centre_mark') === true}
@@ -1238,7 +1296,8 @@ export default function DrawingEditor({
                 dimensionMarks={dimensionMarks.marks}
                 dimensionTips={dimensionMarks.tips}
                 noteTips={noteTips}
-                onAnchorPick={activeAnchorTool?.onAnchorPick}
+                onAnchorPick={activeAnchorTool?.onAnchorPick
+                  ?? (placement?.kind === 'projected_pick' ? onProjectedPick : undefined)}
                 placingText={dimensionPlacing || noteTool.placing}
                 snapGuide={dimensionTool.snapGuide}
                 onTextMove={(at, options) => {

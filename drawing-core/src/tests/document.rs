@@ -476,30 +476,32 @@ fn validation_names_a_reference_of_the_wrong_kind() {
 }
 
 #[test]
-fn validation_names_a_projected_cycle() {
+fn validation_names_a_projected_view_projected_from_a_projected_view() {
+    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features
+        .push(projected("v2", "v1", ProjectedSide::Above, 10.0));
+    doc.features
+        .push(projected("v3", "v2", ProjectedSide::Right, 10.0));
+    assert_eq!(check(&doc), ["wrong-kind-ref"]);
+}
+
+#[test]
+fn validation_names_a_projected_cycle_as_a_wrong_parent_kind() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(projected("v1", "v2", ProjectedSide::Above, 10.0));
     doc.features
         .push(projected("v2", "v1", ProjectedSide::Below, 10.0));
-    let codes = check(&doc);
-    assert_eq!(
-        codes
-            .iter()
-            .filter(|code| *code == "projected-cycle")
-            .count(),
-        2
-    );
+    assert_eq!(check(&doc), ["wrong-kind-ref", "wrong-kind-ref"]);
 }
 
 #[test]
-fn validation_names_a_projected_root_that_is_not_a_base_view() {
+fn validation_names_a_projected_view_projected_from_a_sheet() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(projected("v1", "s1", ProjectedSide::Above, 10.0));
-    let codes = check(&doc);
-    assert!(codes.contains(&"projected-root".to_string()), "{codes:?}");
-    assert!(codes.contains(&"wrong-kind-ref".to_string()), "{codes:?}");
+    assert_eq!(check(&doc), ["wrong-kind-ref"]);
 }
 
 #[test]

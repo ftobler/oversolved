@@ -122,9 +122,13 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         "missing-ref",
                         format!("{label} references a parent view that is not in the drawing"),
                     )),
-                    Some(target) if !target.is_view() => diagnostics.push(Diagnostic::new(
+                    // The parent is a base view directly, so a projected view
+                    // can neither loop nor end anywhere else: section parents
+                    // are base or projected views and detail parents are not
+                    // details, which keeps every view chain finite.
+                    Some(target) if !target.is_base_view() => diagnostics.push(Diagnostic::new(
                         "wrong-kind-ref",
-                        format!("{label} references a feature that is not a view"),
+                        format!("{label} is projected from a feature that is not a base view"),
                     )),
                     Some(_) => {}
                 }
@@ -133,17 +137,6 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         "bad-offset",
                         format!("{label} has an offset that is not greater than zero"),
                     ));
-                }
-                match chain_problem(doc, feature.id()) {
-                    ChainProblem::Cycle => diagnostics.push(Diagnostic::new(
-                        "projected-cycle",
-                        format!("{label} sits in a projected-view chain that loops"),
-                    )),
-                    ChainProblem::Root => diagnostics.push(Diagnostic::new(
-                        "projected-root",
-                        format!("{label} is projected from something that is not a base view"),
-                    )),
-                    ChainProblem::Missing | ChainProblem::Base => {}
                 }
             }
             DrawingFeature::SectionView { section_view, .. } => {
@@ -551,34 +544,6 @@ fn bare_ref(label: &str, reference: &Ref) -> Option<Diagnostic> {
             format!("{label} has a reference that does not start with @"),
         )
     })
-}
-
-enum ChainProblem {
-    Base,
-    Cycle,
-    Root,
-    Missing,
-}
-
-fn chain_problem(doc: &DrawingDoc, id: &str) -> ChainProblem {
-    let mut current = id.to_string();
-    let mut visited: Vec<String> = Vec::new();
-    loop {
-        if visited.iter().any(|seen| seen == &current) {
-            return ChainProblem::Cycle;
-        }
-        visited.push(current.clone());
-        let Some(feature) = doc.feature(&current) else {
-            return ChainProblem::Missing;
-        };
-        match feature {
-            DrawingFeature::BaseView { .. } => return ChainProblem::Base,
-            _ => match feature.view_parent() {
-                Some(parent) => current = parent.target().to_string(),
-                None => return ChainProblem::Root,
-            },
-        }
-    }
 }
 
 fn duplicate_sides(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {

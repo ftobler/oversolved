@@ -245,7 +245,16 @@ fn random_add_projected_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutatio
     };
     DrawingMutation::AddProjectedView {
         id: explicit_or_minted(rng),
-        parent: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_view())),
+        // Mostly a base view, the only parent the reducer accepts; any view now
+        // and then keeps the not-a-base-view refusal exercised.
+        parent: maybe_missing(
+            rng.next_u32(),
+            if rng.next_u32() % 4 == 0 {
+                pick(doc, rng, |feature| feature.is_view())
+            } else {
+                pick(doc, rng, |feature| feature.is_base_view())
+            },
+        ),
         from,
         offset,
     }

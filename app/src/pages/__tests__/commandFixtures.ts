@@ -126,7 +126,6 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     parts: [{ id: 'part-1', name: 'Bracket' }],
     selection: ['v1'],
     selectedFeature: null,
-    selectedView: 'v1',
     sheetId: 's1',
     fromTaken: () => false,
     onExportSvg: () => {},

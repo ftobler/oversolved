@@ -133,7 +133,7 @@ export const DRAWING_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'ctrl+y',       command: 'redo',               label: 'Redo (alt)',        description: 'Redo the last undone drawing change' },
   { key: 'delete',       command: 'delete_selected',    label: 'Delete',            description: 'Delete the selected drawing row' },
   { key: 'backspace',    command: 'delete_selected',    label: 'Delete (alt)',      description: 'Delete the selected drawing row' },
-  { key: 'p',            command: 'start_projected_view', label: 'Projected view', description: 'Start placing a view projected from the selected view' },
+  { key: 'p',            command: 'start_projected_view', label: 'Projected view', description: 'Click any view, then place a view projected from its base view' },
   { key: 'n',            command: 'start_note',          label: 'Note',             description: 'Add a note to the selected sheet or view' },
   { key: 'd',            command: 'start_dimension',     label: 'Dimension',        description: 'Dimension an edge, a circle or a face outline in a view' },
   { key: 'c',            command: 'start_centre_mark',   label: 'Centre mark',      description: 'Add a centre mark on a circle or a cylinder edge in a view' },

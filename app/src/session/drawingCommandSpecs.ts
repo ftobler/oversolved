@@ -43,10 +43,9 @@ export interface DrawingCommandContext extends CommandContext {
   parts: readonly DrawingPartChoice[]
   // Every selected feature id; a sheet is only selected from the tree.
   selection: DrawingSelection
-  // The single-selection derived values the one-feature commands read. Both
-  // are null whenever the selection is not exactly one matching feature.
+  // The single selected feature the one-feature commands read, null whenever
+  // the selection is not exactly one feature.
   selectedFeature: string | null
-  selectedView: string | null
   // The sheet a fresh view or note lands on.
   sheetId: string | null
   // Whether `parent` already has a projected view whose viewer stands on
@@ -520,10 +519,11 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     id: 'start_projected_view',
     label: 'Projected view',
     params: noParams(),
+    // Any view on the sheet will do: the tool asks for a pick and projects
+    // from the picked view's base view, so the selection does not gate it.
     enabled: ctx => {
       if (!ctx.session) return 'no drawing is open'
-      if (ctx.selection.length > 1) return 'select exactly one view to project from'
-      if (ctx.selectedView === null) return 'select a view to project from'
+      if (!activeSheetHasView(ctx)) return 'add a base view first'
       return true
     },
     undoable: false,
@@ -577,12 +577,9 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     id: 'add_projected_view',
     label: 'Add projected view',
     params: projectedParams,
-    enabled: ctx => {
-      if (!ctx.session) return 'no drawing is open'
-      if (ctx.selection.length > 1) return 'select exactly one view to project from'
-      if (ctx.selectedView === null) return 'select a view to project from'
-      return true
-    },
+    // The parent is a param, not the selection; the reducer refuses a parent
+    // that is not a base view, so the editor and the MCP read one message.
+    enabled: ctx => ctx.session === null ? 'no drawing is open' : true,
     run: (ctx, params) => {
       if (ctx.fromTaken(params.parent, params.from)) {
         return errorResult('refused', `the ${params.from} view already exists`)

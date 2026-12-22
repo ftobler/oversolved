@@ -76,7 +76,8 @@ pub enum DrawingMutation {
         #[cfg_attr(test, ts(optional))]
         instances: Option<Vec<String>>,
     },
-    /// Add a projected view beside or below its parent.
+    /// Add a projected view beside, above or below its parent, which must be a
+    /// base view: a projected view is never projected from another view.
     AddProjectedView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]

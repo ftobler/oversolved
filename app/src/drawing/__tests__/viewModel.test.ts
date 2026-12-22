@@ -4,8 +4,12 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawingDoc, TitleBlock } from '@/types/generated/drawing'
 import {
+  BASE_VIEW_ON_OTHER_SHEET,
   groupsForSheet,
+  NO_BASE_VIEW_TO_PROJECT,
+  projectionParent,
   resolveActiveSheet,
+  rootBaseView,
   sheetOfFeature,
   sheetOfView,
   viewPlacement,
@@ -102,6 +106,38 @@ describe('view-to-sheet mapping', () => {
     }
     expect(viewPlacement(doc, 'p1')).toEqual([40, 100])
     expect(viewPlacement({ ...doc, projection: 'third_angle' }, 'p1')).toEqual([160, 100])
+  })
+})
+
+describe('projectionParent', () => {
+  it('resolves every view kind on the active sheet to its root base view', () => {
+    const doc = docWithTwoSheets()
+    for (const view of ['v1', 'p1', 'sec1']) {
+      expect(projectionParent(doc, view, 's1')).toEqual({ ok: true, parent: 'v1' })
+    }
+  })
+
+  it('walks a section of a projected view back to the base view', () => {
+    const doc = docWithTwoSheets()
+    doc.features.push({
+      id: 'sec2',
+      kind: 'section_view',
+      section_view: { parent: '@p1', line: { type: 'at', orientation: 'horizontal', position: 0 }, from: 'above', offset: 60 },
+    })
+    expect(rootBaseView(doc, 'sec2')?.id).toBe('v1')
+    expect(projectionParent(doc, 'sec2', 's1')).toEqual({ ok: true, parent: 'v1' })
+  })
+
+  it('refuses a detail view whose base view is on another sheet', () => {
+    expect(projectionParent(docWithTwoSheets(), 'd1', 's2'))
+      .toEqual({ ok: false, message: BASE_VIEW_ON_OTHER_SHEET })
+  })
+
+  it('refuses a view with no base view at the root', () => {
+    const doc = docWithTwoSheets()
+    doc.features.push({ id: 'p9', kind: 'projected_view', projected_view: { parent: '@gone', from: 'left', offset: 60 } })
+    expect(projectionParent(doc, 'p9', 's1')).toEqual({ ok: false, message: NO_BASE_VIEW_TO_PROJECT })
+    expect(projectionParent(doc, 'n1', 's1')).toEqual({ ok: false, message: NO_BASE_VIEW_TO_PROJECT })
   })
 })
 

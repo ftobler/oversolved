@@ -52,6 +52,33 @@ describeWasm('drawing refusal', () => {
     expect(refused.docHash).toBe(base.docHash)
   })
 
+  it('refuses a projected view projected from a projected view with the Rust message', async () => {
+    const base = await runDrawing({
+      doc: null,
+      sources: new Map(),
+      steps: [
+        ...BASE,
+        {
+          mutation: {
+            type: 'add_base_view', id: 'v1', sheet: '@s1',
+            source: { doc_id: 'part-demo', kind: 'part' },
+            orientation: { named: 'front' }, at: [100, 100],
+          },
+        },
+        { mutation: { type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 60 } },
+      ],
+    })
+    const refused = await runDrawing({
+      doc: base.doc,
+      sources: new Map(),
+      steps: [{ mutation: { type: 'add_projected_view', parent: '@v2', from: 'right', offset: 60 } }],
+    })
+    expect(refused.ok).toBe(false)
+    expect(refused.steps[0]!.error?.message)
+      .toBe('a projected view projects from a base view; projected view 1 is a projected view')
+    expect(refused.docHash).toBe(base.docHash)
+  })
+
   it('refuses edit-session steps as unsupported without touching the drawing', async () => {
     const base = await runDrawing({ doc: null, steps: BASE, sources: new Map() })
     for (const [step, id] of [

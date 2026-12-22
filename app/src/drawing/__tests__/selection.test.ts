@@ -131,9 +131,10 @@ describe('moving view roots', () => {
       { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
       { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
       { id: 'v2', kind: 'projected_view', projected_view: { parent: '@v1', from: 'above', offset: 50 } },
-      { id: 'v3', kind: 'projected_view', projected_view: { parent: '@v2', from: 'right', offset: 50 } },
+      // The grandchild is a section of the projected child: a projected view
+      // only ever projects from a base view.
+      { id: 'v3', kind: 'section_view', section_view: { parent: '@v2', line: { type: 'at', orientation: 'vertical', position: 0 }, from: 'right', offset: 50 } },
       { id: 'd1', kind: 'detail_view', detail_view: { parent: '@v1', center: [0, 0], radius: 10, scale: [2, 1], sheet: '@s1', at: [300, 100] } },
-      { id: 'p1', kind: 'projected_view', projected_view: { parent: '@d1', from: 'above', offset: 40 } },
     ],
   }
 
@@ -142,9 +143,9 @@ describe('moving view roots', () => {
     expect([...viewsMovedByRoots(VIEW_DOC, ['v1'])]).toEqual(['v1', 'v2', 'v3'])
   })
 
-  it('keeps a detail view a root beside its parent and moves its own projected child', () => {
+  it('keeps a detail view a root beside its ancestor: it owns its sheet position', () => {
     expect(viewMoveRoots(VIEW_DOC, ['v1', 'd1'])).toEqual(['v1', 'd1'])
-    expect([...viewsMovedByRoots(VIEW_DOC, ['v1', 'd1'])]).toEqual(['v1', 'v2', 'v3', 'd1', 'p1'])
-    expect([...viewsMovedByRoots(VIEW_DOC, ['d1'])]).toEqual(['d1', 'p1'])
+    expect([...viewsMovedByRoots(VIEW_DOC, ['v1', 'd1'])]).toEqual(['v1', 'v2', 'v3', 'd1'])
+    expect([...viewsMovedByRoots(VIEW_DOC, ['d1'])]).toEqual(['d1'])
   })
 })

@@ -309,6 +309,31 @@ export function rootBaseView(
   }
 }
 
+export const PROJECTED_VIEW_PICK_PROMPT = 'Click a view to project from'
+export const NO_BASE_VIEW_TO_PROJECT = 'this view has no base view to project from'
+export const BASE_VIEW_ON_OTHER_SHEET = 'its base view is on another sheet'
+
+/**
+ * The base view a Projected View placement starts from when the user picks
+ * `viewId` on the sheet `sheetId`: the root base view of whatever was picked,
+ * since a projected view only ever projects from a base view. A base view on
+ * another sheet is refused, because the new view would land on that sheet and
+ * not where the user places it (a detail view can sit on another sheet than
+ * its base view).
+ */
+export function projectionParent(
+  doc: DrawingDoc,
+  viewId: string,
+  sheetId: string | null,
+): { ok: true; parent: string } | { ok: false; message: string } {
+  const base = rootBaseView(doc, viewId)
+  if (base === null) return { ok: false, message: NO_BASE_VIEW_TO_PROJECT }
+  if (sheetId !== null && bareRef(base.base_view.sheet) !== sheetId) {
+    return { ok: false, message: BASE_VIEW_ON_OTHER_SHEET }
+  }
+  return { ok: true, parent: base.id }
+}
+
 export function sourceOfView(doc: DrawingDoc, viewId: string): string | null {
   return rootBaseView(doc, viewId)?.base_view.source.doc_id ?? null
 }

@@ -643,12 +643,15 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   projected_view: {
     label: 'Projected view',
     category: 'drawing',
-    summary: 'A view projected from a parent view on an axis side or a diagonal quadrant.',
+    summary: 'A view projected from a base view on an axis side or a diagonal quadrant.',
     steps: [
-      'Choose the parent view and projection side (or diagonal quadrant) when creating the view.',
+      'Start Projected view and click any view; the new view projects from its base view.',
+      'Move the pointer to the side (or diagonal quadrant) to project on and click to place it.',
       'Edit Hidden lines and Tangent edges in the card.',
     ],
     notes: [
+      'With one view selected the click is skipped and placement starts from that view\'s base view.',
+      'The parent is always a base view; a projected view is never projected from another view.',
       'The parent and From side are fixed at creation; re-create the view to change them.',
       'The projected view follows its parent and sheet placement.',
     ],

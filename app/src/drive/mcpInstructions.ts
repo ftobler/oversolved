@@ -45,7 +45,7 @@ export const SERVER_INSTRUCTIONS = 'Drive the CAD document headlessly: commands 
   + 'Drawings: a drawing document has standard (iso or ansi), projection (first_angle or third_angle; absent '
   + 'means the standard default) and length_unit (absent means mm), plus an ordered features log of sheet, '
   + 'base_view, projected_view, section_view, detail_view, note, dimension and centre_mark. Named orientations project to front (n +Z, x +X, y +Y), back, top, '
-  + 'bottom, left, right and iso (n = (1,1,1)/sqrt3); a projected view stores parent, from (the side or diagonal quadrant the '
+  + 'bottom, left, right and iso (n = (1,1,1)/sqrt3); a projected view stores parent (always a base view, never another projected, section or detail view), from (the side or diagonal quadrant the '
   + 'viewer stands on: left, right, above, below, above_left, above_right, below_left or below_right) and offset. First '
   + 'angle puts an axis side on the opposite sheet side while third angle puts it on the viewer side. A diagonal is a '
   + 'pictorial quadrant and is never mirrored between angles: its frame is the parent isometric from that corner, so '

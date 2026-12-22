@@ -297,8 +297,11 @@ function drawingYamlWithChainAndDetail(): string {
   session.execute({
     type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 50,
   })
+  // A projected view only projects from a base view, so the grandchild is a
+  // section cut through the projected child.
   session.execute({
-    type: 'add_projected_view', id: 'v3', parent: '@v2', from: 'right', offset: 50,
+    type: 'add_section_view', id: 'v3', parent: '@v2',
+    line: { type: 'at', orientation: 'vertical', position: 0 }, from: 'right', offset: 50,
   })
   session.execute({
     type: 'add_detail_view', id: 'd1', parent: '@v1',
@@ -1593,15 +1596,204 @@ describe('drawing editor page', () => {
     expect(rowFor('Note 1').classList.contains('selected')).toBe(false)
   })
 
-  it('disables Projected View when two views are selected', async () => {
+  it('enables Projected View with any selection once the sheet has a view', async () => {
     backend.content = drawingYaml(true)
     renderEditor()
     await screen.findByText('Base view 1')
-    fireEvent.click(rowFor('Base view 1'))
     expect(screen.getByLabelText('Projected View')).not.toBeDisabled()
+    fireEvent.click(rowFor('Base view 1'))
     fireEvent.click(rowFor('Projected view 1'), { ctrlKey: true })
-    expect(screen.getByLabelText('Projected View')).toBeDisabled()
+    expect(screen.getByLabelText('Projected View')).not.toBeDisabled()
     expect(screen.getByLabelText('Dimension')).not.toBeDisabled()
+  })
+
+  it('disables Projected View on a sheet with no view', async () => {
+    renderEditor()
+    await screen.findByText('Sheet 1')
+    expect(screen.getByLabelText('Projected View')).toBeDisabled()
+  })
+
+  it('asks for a view, then places from the picked projected view\'s base view', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(visibleEdges(container, 'v2').length).toBeGreaterThan(0))
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+
+    fireEvent.click(screen.getByLabelText('Projected View'))
+    expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
+    expect(svg.classList.contains('placing')).toBe(false)
+
+    // Hover lights the whole projected view the pick would take.
+    fireEvent.pointerMove(visibleEdges(container, 'v2')[0]!)
+    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v2"] [data-pick]')
+
+    clickEdge(visibleEdges(container, 'v2')[0]!)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+    expect(screen.queryByText('Click a view to project from')).toBeNull()
+
+    const [x, y] = clientForSheet(svg, 280, 180)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+    await waitFor(() => expect(rowFor('Projected view 2')).toBeTruthy())
+    const placed = anchorStub.opened!.doc().features.filter(feature => feature.kind === 'projected_view')
+    expect(placed).toHaveLength(2)
+    const added = placed.find(feature => feature.id !== 'v2')
+    expect(added?.kind === 'projected_view' && added.projected_view.parent).toBe('@v1')
+  })
+
+  it('resolves a picked section view and detail view to their root base view', async () => {
+    backend.content = drawingYamlWithChainAndDetail()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => {
+      expect(visibleEdges(container, 'v3').length).toBeGreaterThan(0)
+      expect(container.querySelector('[data-group-id="view:d1"] [data-pick]')).not.toBeNull()
+    })
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const session = anchorStub.opened!
+
+    // v1 sits at (120, 150) with its first-angle above view on the sheet below
+    // it; the left and upper sheet sides are free, one per pick.
+    for (const [pick, sheetAt] of [
+      [() => visibleEdges(container, 'v3')[0]!, [40, 150]],
+      [() => container.querySelector<SVGElement>('[data-group-id="view:d1"] [data-pick]')!, [120, 230]],
+    ] as const) {
+      // A pick on the tree selection would skip the pick step; drop it first.
+      fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 5, clientY: 5 }))
+      fireEvent(svg, mouse('pointerup', { clientX: 5, clientY: 5 }))
+      fireEvent.keyDown(window, { key: 'p' })
+      expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
+      clickEdge(pick())
+      await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+      const before = session.doc().features.length
+      const [x, y] = clientForSheet(svg, sheetAt[0], sheetAt[1])
+      fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+      await waitFor(() => expect(session.doc().features.length).toBe(before + 1))
+      const added = session.doc().features.at(-1)
+      expect(added?.kind === 'projected_view' && added.projected_view.parent).toBe('@v1')
+    }
+  })
+
+  it('keeps the pick armed on empty paper and cancels it with Escape', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.click(screen.getByLabelText('Projected View'))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 5, clientY: 5 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 5, clientY: 5 }))
+    expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
+    expect(svg.classList.contains('placing')).toBe(false)
+    expect(pressEscapeOnce()).toBe(1)
+    await waitFor(() => expect(screen.queryByText('Click a view to project from')).toBeNull())
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('skips the pick with a projected view selected and places from its base view', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.click(rowFor('Projected view 1'))
+    fireEvent.keyDown(window, { key: 'p' })
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+    expect(screen.queryByText('Click a view to project from')).toBeNull()
+    const [x, y] = clientForSheet(svg, 280, 180)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+    await waitFor(() => expect(rowFor('Projected view 2')).toBeTruthy())
+    const added = anchorStub.opened!.doc().features.at(-1)
+    expect(added?.kind === 'projected_view' && added.projected_view.parent).toBe('@v1')
+  })
+
+  it('refuses a side the base view already has with the existing message', async () => {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(visibleEdges(container, 'v1').length).toBeGreaterThan(0))
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.click(screen.getByLabelText('Projected View'))
+    clickEdge(visibleEdges(container, 'v1')[0]!)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+    // v2 sits on v1's above side; a pointer straight at it asks for that side
+    // again.
+    const v2 = anchorStub.opened!.doc().features.find(feature => feature.id === 'v2')
+    expect(v2?.kind === 'projected_view' && v2.projected_view.from).toBe('above')
+    const [x, y] = clientForSheet(svg, 160, 100)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('the above view already exists')
+    expect(anchorStub.opened!.doc().features.filter(feature => feature.kind === 'projected_view')).toHaveLength(1)
+  })
+
+  it('ignores the second press of a double-click on the picked view', async () => {
+    backend.content = drawingYaml(true)
+    // jsdom has no layout: each view group measures as a 40 x 30 box around
+    // its sheet centre (v1 at (160, 180), v2 on its first-angle above side).
+    const centres = { v1: [160, 180], v2: [160, 100] } as const
+    const proto = SVGElement.prototype as unknown as { getBBox?: unknown }
+    const had = Object.prototype.hasOwnProperty.call(proto, 'getBBox')
+    const old = proto.getBBox
+    Object.defineProperty(proto, 'getBBox', {
+      configurable: true,
+      writable: true,
+      value(this: SVGElement) {
+        const group = this.getAttribute('data-group') ?? ''
+        const centre = centres[group.slice('view:'.length) as keyof typeof centres]
+        if (!group.startsWith('view:') || !centre) throw new Error('no box')
+        return { x: centre[0] - 20, y: 297 - (centre[1] + 15), width: 40, height: 30 }
+      },
+    })
+    try {
+      const { container } = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitFor(() => expect(visibleEdges(container, 'v2').length).toBeGreaterThan(0))
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      fireEvent.click(screen.getByLabelText('Projected View'))
+      // v2's centre on the sheet: the pick and the repeat press land there.
+      const [x, y] = clientForSheet(svg, 160, 100)
+      const edge = visibleEdges(container, 'v2')[0]!
+      fireEvent(edge, mouse('pointerdown', { button: 0, clientX: x, clientY: y, buttons: 1 }))
+      fireEvent(edge, mouse('pointerup', { clientX: x, clientY: y }))
+      await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+      fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+      fireEvent(svg, mouse('pointerup', { clientX: x, clientY: y }))
+      expect(svg.classList.contains('placing')).toBe(true)
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(anchorStub.opened!.doc().features.filter(feature => feature.kind === 'projected_view')).toHaveLength(1)
+      // A press outside the picked view and its base view still places.
+      const [px, py] = clientForSheet(svg, 280, 180)
+      fireEvent(svg, mouse('pointerdown', { button: 0, clientX: px, clientY: py }))
+      await waitFor(() => expect(svg.classList.contains('placing')).toBe(false))
+      expect(anchorStub.opened!.doc().features.filter(feature => feature.kind === 'projected_view')).toHaveLength(2)
+    } finally {
+      if (had) Object.defineProperty(proto, 'getBBox', { configurable: true, writable: true, value: old })
+      else delete proto.getBBox
+    }
+  })
+
+  it('lights no note in the pick step', async () => {
+    backend.content = drawingYamlWithViewAndNote()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick^="n:"]')).not.toBeNull())
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const hoverStyle = () => container.querySelector('svg style')?.textContent ?? ''
+    fireEvent.pointerMove(container.querySelector('.drawing-visible [data-pick^="n:"]')!)
+    expect(hoverStyle()).toContain('brightness(1.5)')
+    fireEvent.keyDown(window, { key: 'p' })
+    expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
+    expect(hoverStyle()).not.toContain('brightness(1.5)')
+    fireEvent.pointerMove(container.querySelector('.drawing-visible [data-pick^="n:"]')!)
+    expect(hoverStyle()).not.toContain('brightness(1.5)')
+    fireEvent.pointerMove(visibleEdges(container, 'v1')[0]!)
+    expect(hoverStyle()).toContain('[data-group="view:v1"] [data-pick]')
   })
 
   it('drags two selected views and a selected sheet note by one exact delta and one undo step', async () => {
@@ -1774,10 +1966,10 @@ describe('drawing editor page', () => {
         expect(container.querySelector(`[data-group-id="view:${id}"] [data-pick^="e:"]`)).not.toBeNull()
       }
     })
-    fireEvent.click(rowFor('Projected view 2'))
+    fireEvent.click(rowFor('Section view 1'))
     fireEvent.click(rowFor('Base view 1'), { ctrlKey: true })
     expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
-    expect(rowFor('Projected view 2').classList.contains('selected')).toBe(true)
+    expect(rowFor('Section view 1').classList.contains('selected')).toBe(true)
     const svg = screen.getByRole('application')
     canvasRect(svg)
     const vb = viewBoxOf(svg)

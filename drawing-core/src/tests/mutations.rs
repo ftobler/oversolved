@@ -383,6 +383,56 @@ fn add_projected_view_refusals() {
 }
 
 #[test]
+fn add_projected_view_refuses_a_parent_that_is_not_a_base_view() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_section_view", "id": "v3", "parent": "@v1",
+            "line": {"type": "at", "orientation": "vertical", "position": 0},
+            "from": "right", "offset": 60
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_detail_view", "id": "v4", "parent": "@v1",
+            "center": [0, 0], "radius": 10, "scale": [2, 1],
+            "sheet": "@s1", "at": [300, 80]
+        }),
+    );
+    for (parent, kind) in [
+        ("@v2", "projected view 1 is a projected view"),
+        ("@v3", "section view 1 is a section view"),
+        ("@v4", "detail view 1 is a detail view"),
+    ] {
+        assert_eq!(
+            refusal(
+                &mut session,
+                json!({"type": "add_projected_view", "id": "v9", "parent": parent, "from": "left", "offset": 50}),
+            ),
+            format!("a projected view projects from a base view; {kind}")
+        );
+    }
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v9", "parent": "@v1", "from": "left", "offset": 50}),
+    );
+}
+
+#[test]
 fn add_projected_view_accepts_the_four_diagonals_and_refuses_a_duplicate() {
     let mut session = session();
     exec_ok(
@@ -1273,7 +1323,7 @@ fn cascade_family() -> Vec<Value> {
             "orientation": {"named": "front"}, "at": [100, 100]
         }),
         json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
-        json!({"type": "add_projected_view", "id": "v3", "parent": "@v2", "from": "right", "offset": 40}),
+        json!({"type": "add_projected_view", "id": "v3", "parent": "@v1", "from": "right", "offset": 40}),
         json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
         json!({"type": "add_note", "id": "n2", "attach": {"view": "@v2"}, "at": [0, 0], "text": "B"}),
         json!({"type": "add_note", "id": "n3", "attach": {"sheet": "@s1"}, "at": [10, 10], "text": "C"}),

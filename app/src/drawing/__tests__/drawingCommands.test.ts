@@ -75,7 +75,6 @@ function context(overrides: Partial<DrawingCommandContext> = {}): DrawingCommand
     parts: [{ id: 'part-1', name: 'Bracket' }],
     selection: [],
     selectedFeature: null,
-    selectedView: null,
     sheetId: 's1',
     fromTaken: (parent, from) => DOC.features.some(feature =>
       feature.kind === 'projected_view' &&
@@ -103,14 +102,21 @@ describe('drawing command table', () => {
       .toBe('there is no part in this workspace')
   })
 
-  it('refuses a projected view with no view to project from', () => {
-    expect(spec('add_projected_view').enabled(context()))
-      .toBe('select a view to project from')
-    expect(spec('add_projected_view').enabled(context({ selectedView: 'v1' }))).toBe(true)
+  it('enables add_projected_view with no selection: the parent is its param', () => {
+    expect(spec('add_projected_view').enabled(context())).toBe(true)
+    expect(spec('add_projected_view').enabled(context({ selection: ['v1', 'v2'] }))).toBe(true)
+    expect(spec('add_projected_view').enabled(context({ session: null }))).toBe('no drawing is open')
+  })
+
+  it('enables start_projected_view whenever the active sheet has a view', () => {
+    expect(spec('start_projected_view').enabled(context())).toBe(true)
+    expect(spec('start_projected_view').enabled(context({ selection: ['v1', 'v2'] }))).toBe(true)
+    const empty: DrawingDoc = { ...DOC, features: DOC.features.filter(feature => feature.kind === 'sheet') }
+    expect(spec('start_projected_view').enabled(context({ doc: empty }))).toBe('add a base view first')
   })
 
   it('refuses a projected side the parent already uses', () => {
-    const ctx = context({ selectedView: 'v1' })
+    const ctx = context()
     const result = spec('add_projected_view').run(ctx as never, { parent: 'v1', from: 'left', offset: 60 } as never)
     expect(result.ok).toBe(false)
     if (result.ok) return
@@ -272,7 +278,7 @@ describe('drawing command table', () => {
   })
 
   it('runs a free projected side and passes the viewer side through', () => {
-    const ctx = context({ selectedView: 'v1' })
+    const ctx = context()
     const result = spec('add_projected_view').run(ctx as never, { parent: 'v1', from: 'right', offset: 75 } as never)
     expect(result.ok).toBe(true)
     expect(ctx.executed).toHaveBeenCalledWith({
@@ -332,20 +338,13 @@ describe('drawing command table', () => {
     expect(ctx.deleteSelected).toHaveBeenCalled()
   })
 
-  it('refuses projected view with more than one feature selected', () => {
-    expect(spec('start_projected_view').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
-      .toBe('select exactly one view to project from')
-    expect(spec('add_projected_view').enabled(context({ selection: ['v1', 'v2'], selectedView: null })))
-      .toBe('select exactly one view to project from')
-  })
-
   it('enables start_dimension with an empty or multi-view selection when the sheet has a view', () => {
-    expect(spec('start_dimension').enabled(context({ selection: [], selectedView: null }))).toBe(true)
-    expect(spec('start_dimension').enabled(context({ selection: ['v1', 'v2'], selectedView: null }))).toBe(true)
+    expect(spec('start_dimension').enabled(context({ selection: [] }))).toBe(true)
+    expect(spec('start_dimension').enabled(context({ selection: ['v1', 'v2'] }))).toBe(true)
   })
 
   it('enables start_centre_mark whenever a drawing is open, with no selection', () => {
-    const ctx = context({ selection: [], selectedFeature: null, selectedView: null })
+    const ctx = context({ selection: [], selectedFeature: null })
     expect(spec('start_centre_mark').enabled(ctx)).toBe(true)
     expect(spec('start_centre_mark').label).toBe('Centre mark')
     expect(spec('start_centre_mark').shortcut).toBe('c')

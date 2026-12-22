@@ -482,18 +482,15 @@ function refId(ref: string): string {
   return ref.startsWith('@') ? ref.slice(1) : ref
 }
 
+// A base view is its own root and a projected view's parent is always a base
+// view (the validator refuses anything else), so the walk is at most one step.
 function rootBaseView(doc: DrawingDoc, id: string): Extract<DrawingFeature, { kind: 'base_view' }> | null {
-  let current = id
-  const seen = new Set<string>()
-  for (;;) {
-    if (seen.has(current)) return null
-    seen.add(current)
-    const feature = featureById(doc, current)
-    if (feature === undefined) return null
-    if (isBaseView(feature)) return feature
-    if (!isProjectedView(feature)) return null
-    current = refId(feature.projected_view.parent)
-  }
+  const feature = featureById(doc, id)
+  if (feature === undefined) return null
+  if (isBaseView(feature)) return feature
+  if (!isProjectedView(feature)) return null
+  const parent = featureById(doc, refId(feature.projected_view.parent))
+  return parent !== undefined && isBaseView(parent) ? parent : null
 }
 
 function sheetOfView(doc: DrawingDoc, view: string): string {
@@ -1155,7 +1152,6 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       parts: [{ id: 'sources', name: 'sources' }],
       selection: [],
       selectedFeature: null,
-      selectedView: null,
       sheetId: session.doc().features.find(isSheet)?.id ?? null,
       fromTaken: () => false,
       onExportSvg: () => {},
