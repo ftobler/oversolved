@@ -26,13 +26,12 @@ import { getFileRegistry } from '@/persistence/fileRegistry'
 import { workspaceStoreRevision } from '@/workspace/storeEvents'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { dragTargetMate } from '@/kernel/assemblyDrag'
 import { extractErrorMessage } from '@/kernel/errors'
 import { findInstance, partInstances } from '@/utils/assemblyMutations'
 import { assemblyHashes, workspaceAssemblySource } from '@/kernel/assemblyGraph'
 import { createCompositeMemo, resolveSubassemblyBundles } from '@/kernel/assemblyComposite'
 import type { EntryMeta } from '@/workspace/types'
-import { triadPoseDrag } from '@/utils/partManipulation'
+import { liveDrag } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
 // A failure the user walked into is not an error to toast: a cancel kills the
@@ -275,11 +274,10 @@ export function useAssemblySolve(
       useAssemblyStore.setState({ manipulation: null, gizmoDrag: null })
       manip = null
     }
-    // A drag in progress means a live tick: pin the grabbed part where the
-    // pointer put it and let the mates pull the rest. Read fresh each run so the
-    // final run after pointer-up (manipulation cleared) is an ordinary full solve.
+    // A drag in progress means a live tick, solved subject to every mate.
+    // Read fresh each run so the final run after pointer-up (manipulation
+    // cleared) is an ordinary full solve.
     const live = manip !== null
-    const dragObjective = manip?.dragObjective ?? null
     if (!live) {
       // Mirror into the solver store so LoadingOverlay (mounted in the assembly
       // editor) renders the spinner and cancel button for the full solve; the
@@ -294,20 +292,14 @@ export function useAssemblySolve(
     }
     try {
       const parts = partSpecs(current)
-      let mates = mateSpecs(current)
-      if (live && dragObjective) {
-        // A body grab: the grabbed part is NOT pinned. A soft drag mate pulls its
-        // grab point to the cursor, and it solves alongside the rest, so the pose
-        // it comes back with respects the mates -- rigid, never stretched toward a
-        // cursor the constraints cannot reach.
-        mates = [...mates, dragTargetMate(dragObjective)]
-      }
-      // A triad gizmo drag asks for a pose of the grabbed part. The request
-      // lives in poseObjective, not in the solved `current` the render and
-      // commit read, so a held part's tick cannot collapse the next request
-      // onto the held pose. The part is NOT pinned, so its own mates stay in
-      // the solve while the drag is on screen.
-      const poseDrag = manip ? triadPoseDrag(manip, store.settledPoses()) : undefined
+      const mates = mateSpecs(current)
+      // A body grab asks for a point of the grabbed part, a triad drag for a
+      // pose of it. The request lives in its objective field, not in the solved
+      // `current` the render and commit read, so a tick the mates refuse cannot
+      // collapse the next request onto the held pose. The part is NOT pinned:
+      // its own mates stay in the solve, so it comes back rigid, never stretched
+      // toward a pointer the mates cannot reach.
+      const drag = manip ? liveDrag(manip, store.settledPoses()) : undefined
       // Hashes are stable across a drag burst; a live tick reuses the last
       // solve's map only while the uuid and the workspace revision still match,
       // so a doc swap or a mid-burst edit invalidates rather than feeding stale
@@ -378,7 +370,7 @@ export function useAssemblySolve(
             ? part
             : { ...part, bundle: resolution.overrides[part.handle] }
         ))
-      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live, index.docIds, poseDrag)
+      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live, index.docIds, drag)
       // A sub-assembly that could not be resolved at all is a named failure on
       // its instance row, even though the worker also tried to load the doc as a
       // part and failed it with its own message. The resolver's reason is the one

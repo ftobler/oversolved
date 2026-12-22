@@ -40,10 +40,8 @@ export function mateSpecs(doc: AssemblyDoc): MateSpec[] {
     .map(f => ({
       id: f.id,
       kind: f.mate!.kind,
-      // Rebuild each ref from its authored fields only. A hand-edited YAML
-      // could carry a stray `inlineAnchor`; dropping it keeps the solve's
-      // inline-anchor trust exemption (drag objective only) unreachable from a
-      // document. `anchor_descriptor` is the durable identity and must ride
+      // Rebuild each ref from its authored fields only, so a stray key of a
+      // hand-edited YAML never reaches the solve. `anchor_descriptor` is the durable identity and must ride
       // along, or a cold-cache resolve loses the only fallback it has. The
       // borrowed axis source rides the same way, with its own descriptor.
       ref_a: solveRef(f.mate!.ref_a),

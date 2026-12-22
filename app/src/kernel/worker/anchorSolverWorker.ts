@@ -201,7 +201,7 @@ export async function handleSolveAssembly(
       relay,
       solver,
       req.workingSet,
-      req.poseDrag,
+      req.drag,
     )
 
     return {

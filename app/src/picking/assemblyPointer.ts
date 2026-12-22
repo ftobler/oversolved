@@ -10,10 +10,11 @@
 //   axis   - a triad arrow: slide along one world axis
 //   ring   - a triad ring: swing about one world axis, pivoting on the gizmo
 //
-// A part carrying the instance-level `fixed` flag (not the fixed mate) still
-// selects on click but never opens a session: beginPartManipulation refuses it,
-// and we leave no gesture behind, so the following move/up are inert. Fixing a
-// part declares it the assembly's static frame, and it is enforced again in
+// A part that cannot move still selects on click but never opens a session: the
+// store refuses it (`canMove`), and we leave no gesture behind, so the following
+// move/up are inert. That is a part its mates hold in every direction, and one
+// carrying the instance-level `fixed` flag (not the fixed mate). Fixing a part
+// declares it the assembly's static frame, and it is enforced again in
 // setInstanceTransform: the UI is not the only guard.
 
 import {

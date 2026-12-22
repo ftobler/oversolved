@@ -17,6 +17,7 @@ import { loadPkgNodeExport, PKG_MATE } from '../../wasm-kernel/loadPkgNode'
 import { bundleCachePut, resetBundleDbConnection } from '../bundleCache'
 import { BUNDLE_SCHEMA, type Anchor, type PartBundle } from '../partBundle'
 import type { PoseDrag } from '../poseDrag'
+import { MATE_RESIDUAL_TOL } from '@/utils/core/assemblyStatus'
 import { solveAssembly, type AssemblyBuildResponse, type MateSpec } from '../solveAssembly'
 import type { RelayService } from '../worker/solverProtocol'
 
@@ -65,7 +66,11 @@ const BUNDLE: PartBundle = {
     edges: [],
     entityAnchors: { faces: [], edges: [], vertices: [] },
   }],
-  anchors: { hub: anchor([0, 0, 0], Z), side: anchor([0, 0, 0], X) },
+  anchors: {
+    hub: anchor([0, 0, 0], Z), side: anchor([0, 0, 0], X),
+    // The four-bar's pins, at their distance along the link.
+    ...Object.fromEntries([0, 30, 80, 90, 100].map(x => [`x${x}`, anchor([x, 0, 0], Z)])),
+  },
 }
 
 const relay: RelayService = {
@@ -242,6 +247,29 @@ describeReal('an arrow on a part', () => {
       for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
         expect(Math.abs(g.pose()[k] - identity()[k])).toBeLessThanOrEqual(1e-4)
       }
+    }
+  })
+})
+
+// A slide the mates refuse used to leave them bent by a share of the distance:
+// past the row mark's tolerance from a few millimetres, so a red dot was drawn.
+describeReal('an arrow never bends the mates', () => {
+  const poses = { ground: FAR, p1: FAR }
+
+  it.each(['fixed', 'rotating', 'sliding', 'spherical', 'sliding_rotating'] as const)(
+    'holds a %s mate however far the arrow goes', async (kind) => {
+      const g = gesture({ mates: [mate(kind)], poses, pivot: [30, 0, 0] })
+      for (const d of [1, 10, 100, 1000]) {
+        const res = await g.slide([d, d, d])
+        expect(res.status.mates.m1.residual).toBeLessThan(MATE_RESIDUAL_TOL / 100)
+      }
+    })
+
+  it('still slides a slider the whole way along its axis', async () => {
+    const g = gesture({ mates: [mate('sliding')], poses, pivot: [30, 0, 0] })
+    for (const d of [1, 10, 100, 1000]) {
+      await g.slide([d, d, d])
+      expect(Math.abs(g.pose().tz - d)).toBeLessThan(Math.max(0.01, d * 1e-3))
     }
   })
 })
@@ -432,7 +460,7 @@ describeReal('a part with companions', () => {
   // between them while the crank goes round.
   it('drives a four-bar linkage without a jump', async () => {
     const at = (x: number, y: number, deg = 0) => makeTransform([x, y, 0], [0, 0, Math.sin(deg * DEG / 2), Math.cos(deg * DEG / 2)])
-    const pin = (part: string, x: number) => ({ part, anchor: '', inlineAnchor: anchor([x, 0, 0], Z) })
+    const pin = (part: string, x: number) => ({ part, anchor: `x${x}` })
     // Crank 30, coupler 100 and rocker 80 over a base of 90 (Grashof), closed at crank 90 degrees.
     const close = (r: number) => {
       const d = Math.hypot(90, r)

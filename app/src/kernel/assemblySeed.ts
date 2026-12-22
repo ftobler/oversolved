@@ -216,8 +216,8 @@ export function seedAssembly(
     let best: MateWireRecord | null = null
     for (const m of mates) {
       if (m.weight !== 1 || m.bodyA === m.bodyB || !PLACING_KINDS.has(m.kindCode)) continue
-      // A negative index is the wire's dropped-body sentinel (an inline anchor on
-      // a handle that names no loaded part); the solver drops that mate too.
+      // An index that names no body is the wire's dropped-body sentinel; the
+      // solver drops that mate too.
       if (m.bodyA < 0 || m.bodyB < 0 || m.bodyA >= partCount || m.bodyB >= partCount) continue
       if (placed[m.bodyA] === placed[m.bodyB]) continue
       if (best === null || PLACE_RANK[m.kindCode] < PLACE_RANK[best.kindCode]) best = m

@@ -13,54 +13,39 @@
 // viewport only feeds pointer data into:
 //   - capture:   the model-space point under the cursor at drag start
 //                (captureGrabPoint), so the objective is stable as the part moves
-//   - objective: a synthetic soft mate that pulls the grab point to the cursor
-//                (dragTargetMate) -- a Spherical (point coincidence) mate, whose
-//                rotation price (the solver's seed anchor weighs a spin by the
-//                lever the grab point swings) makes a FREE body translate to
-//                reach the target and only a rotation-constrained one turn (the
-//                crank/piston split)
-//   - solve:     solveDragPose, which appends the objective and runs solveAssembly
+//   - objective: a soft point coincidence that pulls the grab point to the cursor
+//                (grabRecord), whose rotation price (the solver's seed anchor
+//                weighs a spin by the lever the grab point swings) makes a FREE
+//                body translate to reach the target and only a
+//                rotation-constrained one turn (the crank/piston split)
+//   - solve:     solveGrabDrag, the pull beside the real mates, then the real
+//                mates alone
 //
-// Nothing three.js or React reaches here; everything is plain vectors and specs.
+// Nothing three.js or React reaches here; everything is plain vectors and records.
 
 import type { Transform3D } from '../types/cad'
-import type { Anchor } from './partBundle'
-import type { MateSpec } from './solveAssembly'
-import { solveAssembly, type AssemblyBuildResponse } from './solveAssembly'
-import type { RelayService } from './worker/solverProtocol'
-import { ASSEMBLY_HANDLE } from '../utils/assemblyBuiltins'
+import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 import { invertTransform, rotateVector, type Vec3 } from '../utils/transform3d'
+import { KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
 
-/** The synthetic drag mate's feature id, reserved so nothing authored collides. */
-export const DRAG_MATE_ID = '__drag_target__'
-
-/**
- * Row scale the live drag objective is authored with. Small enough that a real
- * mate wins wherever the two disagree (the cost contribution is `s^2 * r^2`, so
- * 1e-3 against a weight-1 mate is a factor 1e6), while a direction the mates
- * leave free still tracks the cursor.
- *
- * The plan's starting 1e-4 was tuned up deliberately, not abandoned: solver-core
- * adds a Tikhonov seed anchor (`mu`, a pull toward the seed) that is the same
- * order as `s^2` at 1e-4, so a free part settles halfway to the cursor (measured
- * 52%). At 1e-3 the seed anchor no longer competes, while the constrained
- * violation a six-unit unreachable demand leaves is ~6e-6 mm and free directions
- * track within ~8e-3. Both stay inside the 1e-4 mm/rad real-mate backstop that
- * `assemblyRigidity.test.ts` pins once the drag objective is dropped. If the
- * live feel ever reads wrong the principled fix is the special-mate manifold
- * projection, not a larger weight.
- */
-export const DRAG_WEIGHT = 1e-3
-
-/** The grab point and where the pointer is dragging it, both in world space at
- *  capture, but `localGrab` is the SAME point expressed in the part's own frame
- *  so it rides the part through the solve. */
+/** What a body grab asks of the live solve: a point of the part, and where the
+ *  pointer is dragging it. */
 export interface DragObjective {
   handle: string
-  // The grabbed point in the part's local frame (captureGrabPoint output).
+  // Tells a grab from the triad's `turn` and `slide` in a LiveDrag.
+  kind: 'grab'
+  // The grabbed point in the part's local frame (captureGrabPoint output), so
+  // it rides the part through the solve.
   localGrab: Vec3
   // The world point the grab point is being pulled to (the live cursor).
   target: Vec3
+}
+
+/** `DragObjective` over part indices, the form the wire works in. */
+export interface GrabDragPart extends Pick<DragObjective, 'localGrab' | 'target'> {
+  part: number
+  // The assembly frame's part: pinned at identity, so it carries world points.
+  frame: number
 }
 
 /** Apply a rigid transform to a point: rotate, then translate. */
@@ -79,49 +64,42 @@ export function captureGrabPoint(worldGrab: Vec3, partWorld: Transform3D): Vec3 
   return applyToPoint(invertTransform(partWorld), worldGrab)
 }
 
-function pointAnchor(point: Vec3): Anchor {
-  // axis is unused by a Spherical mate (point coincidence only); a unit +Z keeps
-  // the anchor well-formed for the wire encoder, which reads an axis regardless.
-  return { kind: 'point', point, axis: [0, 0, 1], geom_hash: '', created_by: DRAG_MATE_ID }
-}
+// A point coincidence never reads an axis; the wire carries a unit one.
+const UNREAD_AXIS: Vec3 = [0, 0, 1]
 
 /**
- * The soft objective that drives a drag: a Spherical (point coincidence) mate
- * between the grabbed part's grab point and a world point at the cursor. The
- * cursor point rides the assembly's own frame (pinned at identity), so it is a
- * fixed world target the grab point is pulled onto.
+ * The soft objective that drives a drag: a point coincidence between the grabbed
+ * part's grab point and the world point at the cursor.
  *
- * Spherical is deliberate over a positional pin on the whole part. It constrains
- * a single point, so translation-priority falls out of the solver's seed anchor:
- * a free body reaches the target by sliding (the anchor prices a spin by the
- * lever the grab point swings, so a large lever no longer turns the part),
- * while a body whose translation is spent (revolute/pinned) can only turn to
- * close the gap, which reads as the drag applying a moment.
+ * A single point is deliberate over a positional pin on the whole part:
+ * translation-priority falls out of the solver's seed anchor. A free body
+ * reaches the target by sliding (the anchor prices a spin by the lever the grab
+ * point swings, so a large lever no longer turns the part), while a body whose
+ * translation is spent (revolute/pinned) can only turn to close the gap, which
+ * reads as the drag applying a moment.
  */
-export function dragTargetMate(drag: DragObjective): MateSpec {
-  return {
-    id: DRAG_MATE_ID,
-    kind: 'spherical',
-    ref_a: { part: drag.handle, anchor: DRAG_MATE_ID, inlineAnchor: pointAnchor(drag.localGrab) },
-    ref_b: { part: ASSEMBLY_HANDLE, anchor: DRAG_MATE_ID, inlineAnchor: pointAnchor(drag.target) },
-    weight: DRAG_WEIGHT,
-  }
+export function grabRecord(drag: GrabDragPart): MateWireRecord {
+  return softRecord(
+    KIND_SPHERICAL,
+    { part: drag.frame, point: drag.target, axis: UNREAD_AXIS },
+    { part: drag.part, point: drag.localGrab, axis: UNREAD_AXIS },
+  )
 }
 
 /**
- * Solve the assembly with the drag objective appended. The grabbed part is NOT
- * pinned: it solves like any other body, so the returned transform for it is the
- * constraint-respecting pose, never the raw cursor. When the cursor is out of
- * reach the real mates outvote the soft drag mate and the part settles at the
- * nearest reachable pose rather than detaching toward the pointer.
+ * Solve one body grab tick. The grabbed part is NOT pinned: it solves like any
+ * other body, so its pose is the constraint-respecting one, never the raw
+ * cursor. The pull bends the mates a little on the way, in proportion to how far
+ * out of reach the cursor is, so the reply is the solve of the real mates alone
+ * from there: exact on its mates, one residual per mate.
  */
-export function solveDragPose(
-  parts: Parameters<typeof solveAssembly>[0],
-  hashes: Record<string, string>,
-  mates: MateSpec[],
-  drag: DragObjective,
-  relay: RelayService,
-  solveMateFn: ((input: Uint8Array) => Uint8Array) | null,
-): Promise<AssemblyBuildResponse> {
-  return solveAssembly(parts, hashes, [...mates, dragTargetMate(drag)], relay, solveMateFn)
+export function solveGrabDrag(
+  seeds: Float64Array,
+  fixedMask: Uint8Array,
+  records: readonly MateWireRecord[],
+  drag: GrabDragPart,
+  solve: SolveFrom,
+): DecodedMateOutput {
+  const pulled = solve(seeds, fixedMask, [...records, grabRecord(drag)], seeds)
+  return settleOnMates(pulled, seeds, fixedMask, records, solve)
 }

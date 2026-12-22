@@ -166,9 +166,9 @@ describe('handleSolveAssembly', () => {
   it('hands a triad drag request through to the solve', async () => {
     const relay = fakeRelay()
     const pose = { tx: 1, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
-    const poseDrag = { handle: 'p1', kind: 'turn' as const, pivot: [1, 2, 3] as [number, number, number], target: pose, current: { p1: pose } }
-    await handleSolveAssembly(makeReq({ live: true, poseDrag }), relay.service)
-    expect(vi.mocked(solveAssembly).mock.lastCall?.[6]).toEqual(poseDrag)
+    const drag = { handle: 'p1', kind: 'turn' as const, pivot: [1, 2, 3] as [number, number, number], target: pose, current: { p1: pose } }
+    await handleSolveAssembly(makeReq({ live: true, drag }), relay.service)
+    expect(vi.mocked(solveAssembly).mock.lastCall?.[6]).toEqual(drag)
   })
 
   it('wraps solveAssembly result into ok response', async () => {

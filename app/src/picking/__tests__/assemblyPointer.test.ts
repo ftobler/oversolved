@@ -56,8 +56,9 @@ function mountHost(initial: AssemblyDoc) {
   useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: initial })
   // A committed drag leaves a render offset owed until the solve re-bakes the
   // bodies, and setSnapshot preserves it (it is store-owned); a fresh host is a
-  // fresh scene, so it starts with none.
-  useAssemblyStore.setState({ settlingOffsets: {} })
+  // fresh scene, so it starts with none. The last solve's freedom is kept the
+  // same way, and it decides whether a drag may open.
+  useAssemblyStore.setState({ settlingOffsets: {}, solveStatus: null })
   const store = useAssemblyStore.getState()
   // The swing angles are recorded on the way through: a drag past a half turn
   // is only observable frame by frame, since +190 and -170 end in the very same
@@ -122,6 +123,26 @@ describe('assembly pointer adapter (body drag)', () => {
     useAssemblyStore.getState().cancelPartManipulation()
     useAssemblyStore.getState().selectPart(null)
     setAssemblyCallbacks(null)
+  })
+
+  it('selects a part its mates hold, and opens no session on it', () => {
+    const { host, requestSolve, adapter } = mountHost(docWith(instance('p1')))
+    const before = host.doc
+    useAssemblyStore.setState({
+      solveStatus: {
+        verdict: 'fully_constrained', residualNorm: 0, rank: 6, dof: 0, iters: 1, mates: {}, parts: {}, freeDof: { p1: 0 },
+      },
+    })
+
+    expect(adapter.onBodyPointerDown('p1', [0, 0, 0], VIEW_NORMAL)).toBe(false)
+    expect(useAssemblyStore.getState().subject).toMatchObject({ kind: 'part', handle: 'p1' })
+    expect(adapter.isActive()).toBe(false)
+    adapter.onPointerMove(ray([50, 0, 10], [0, 0, -1]))
+    adapter.onPointerUp()
+
+    expect(useAssemblyStore.getState().manipulation).toBeNull()
+    expect(requestSolve).not.toHaveBeenCalled()
+    expect(host.doc).toBe(before)
   })
 
   it('opens a session, targets the cursor world point, and re-solves on the move', () => {

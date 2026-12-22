@@ -1,0 +1,74 @@
+// The wire pieces both live drags are built from: the body grab
+// (kernel/assemblyDrag.ts) and the triad (kernel/poseDrag.ts).
+
+import { canonicalPerp } from '@/utils/mateOrientation'
+import type { Vec3 } from '@/utils/transform3d'
+import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
+
+// Wire codes (mate.rs MateKind::to_u8, AnchorKind::to_u8) a request is built from.
+export const KIND_SPHERICAL = 1
+export const KIND_PARALLEL = 2
+const ANCHOR_POINT = 6
+
+/**
+ * Row scale of a drag request.
+ *
+ * A soft quadratic objective trades error against the real mates: least squares
+ * of both rows at weight `s` leaves the real row off by about `s^2` of the
+ * unreachable distance (a constrained part stretches toward the cursor by that
+ * much). So the weight is chosen small enough that the real mates hold (1e-3
+ * against a weight-1 mate is a factor 1e6), while a direction the mates leave
+ * free still tracks the pointer. What is left of the error grows with the
+ * distance to the pointer, which has no bound, so a drag still ends on a solve
+ * of the real mates alone (`settleOnMates`).
+ *
+ * 1e-3 rather than 1e-4: solver-core adds a Tikhonov seed anchor (`mu`, a pull
+ * toward the seed) that is the same order as `s^2` at 1e-4, so a free part
+ * settles halfway to the cursor (measured 52%). At 1e-3 the seed anchor no
+ * longer competes.
+ */
+export const DRAG_WEIGHT = 1e-3
+
+/** The encoded mate solve, from the start pose it is given. */
+export type SolveFrom = (
+  seeds: Float64Array, fixedMask: Uint8Array, records: readonly MateWireRecord[], start: Float64Array,
+) => DecodedMateOutput
+
+/** One soft row set from the assembly frame (pinned at identity, so its side is
+ *  world space) to a body. */
+export function softRecord(
+  kindCode: number,
+  frame: { part: number; point: Vec3; axis: Vec3 },
+  body: { part: number; point: Vec3; axis: Vec3 },
+): MateWireRecord {
+  return {
+    kindCode,
+    bodyA: frame.part, bodyB: body.part,
+    anchorKindA: ANCHOR_POINT, anchorKindB: ANCHOR_POINT,
+    pointA: frame.point, axisA: frame.axis,
+    pointB: body.point, axisB: body.axis,
+    flip: false, offset: [0, 0, 0], ratio: 1, radius: 0, angle: 0,
+    limitMin: 0, limitMax: 0, limitMinSet: false, limitMaxSet: false, angleSet: false,
+    perpA: canonicalPerp(frame.axis), perpB: canonicalPerp(body.axis),
+    weight: DRAG_WEIGHT,
+  }
+}
+
+/**
+ * The real mates alone, solved from where the request left the parts, so a drag
+ * is drawn on its mates and a residual means a broken mate and nothing else.
+ * The answer starts the descent; the seeds stay the document's, the reference
+ * for `moved` and for a gear's turn. What the request moved along a free
+ * direction is kept: the solver's anchor pulls toward the start.
+ */
+export function settleOnMates(
+  answer: DecodedMateOutput,
+  seeds: Float64Array,
+  fixedMask: Uint8Array,
+  mates: readonly MateWireRecord[],
+  solve: SolveFrom,
+): DecodedMateOutput {
+  // Nothing to hold to: the request was met on its own.
+  if (mates.length === 0) return { ...answer, mateResiduals: new Float64Array(0), limitFlags: new Uint8Array(0) }
+  return solve(seeds, fixedMask, mates, answer.paramsSolved)
+}

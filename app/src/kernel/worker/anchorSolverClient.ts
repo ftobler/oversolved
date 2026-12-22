@@ -39,9 +39,8 @@ import type {
   AssemblyWorkerResponse,
   PartInputSpec,
 } from './solverProtocol'
-import type { MateSpec } from '../solveAssembly'
+import type { LiveDrag, MateSpec } from '../solveAssembly'
 import type { PartBundle } from '../partBundle'
-import type { PoseDrag } from '../poseDrag'
 import { extractErrorMessage } from '../errors'
 import { markAnchorStarted, markAnchorReady } from './kernelReady'
 
@@ -357,7 +356,7 @@ export function solveAssemblyViaWorker(
   mates: MateSpec[],
   live = false,
   workingSet?: string[],
-  poseDrag?: PoseDrag,
+  drag?: LiveDrag,
 ): Promise<AssemblySolveOkResponse | null> {
   if (workerCrashAt !== 0 && Date.now() - workerCrashAt < crashCooldownMs) {
     // The last trap is still inside the cooldown: spawning a fresh worker now
@@ -378,7 +377,7 @@ export function solveAssemblyViaWorker(
       ...(workingSet !== undefined && { workingSet }),
       mates,
       live,
-      ...(poseDrag !== undefined && { poseDrag }),
+      ...(drag !== undefined && { drag }),
     }
     // Post before registering the pending entry: a throw here (a non-cloneable
     // payload, or a worker that died between ensureWorker and the post) must
