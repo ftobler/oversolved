@@ -57,11 +57,14 @@ describe('drawing canvas snap guide', () => {
   it('draws a grid tick in the overlay with a non-scaling stroke', () => {
     const { container } = renderCanvas({
       at: [150, 145],
-      kind: { grid: { steps: 10 } },
+      kind: 'grid',
       guide: [[148, 145], [152, 145]],
+      centre_guide: null,
     })
     const line = container.querySelector('.drawing-snap-guide-line')
     expect(line).not.toBeNull()
+    expect(line?.getAttribute('stroke-dasharray')).toBeNull()
+    expect(container.querySelector('.drawing-snap-guide-centre')).toBeNull()
     expect(line?.getAttribute('vector-effect')).toBe('non-scaling-stroke')
     expect(line?.getAttribute('x1')).toBe('148')
     expect(line?.getAttribute('y1')).toBe('145')
@@ -77,11 +80,43 @@ describe('drawing canvas snap guide', () => {
       at: [150, 145],
       kind: { align: { other: 'd2' } },
       guide: [[100, 145], [150, 145]],
+      centre_guide: null,
     })
     const line = container.querySelector('.drawing-snap-guide-line')
     expect(line).not.toBeNull()
     expect(line?.getAttribute('stroke-dasharray')).toBe('4 3')
     expect(line?.getAttribute('vector-effect')).toBe('non-scaling-stroke')
+  })
+
+  it('draws the centre tick in addition to the offset guide', () => {
+    const { container } = renderCanvas({
+      at: [150, 145],
+      kind: 'grid',
+      guide: [[148, 145], [152, 145]],
+      centre_guide: [[150, 143], [150, 147]],
+    })
+    const lines = container.querySelectorAll('.drawing-snap-guide-line')
+    expect(lines).toHaveLength(2)
+    const centre = container.querySelector('.drawing-snap-guide-centre')
+    expect(centre).toBe(lines[1])
+    expect(centre?.getAttribute('x1')).toBe('150')
+    expect(centre?.getAttribute('y1')).toBe('143')
+    expect(centre?.getAttribute('x2')).toBe('150')
+    expect(centre?.getAttribute('y2')).toBe('147')
+    expect(centre?.getAttribute('stroke-dasharray')).toBeNull()
+    expect(centre?.getAttribute('vector-effect')).toBe('non-scaling-stroke')
+  })
+
+  it('draws a centre tick alone when only the along axis snapped', () => {
+    const { container } = renderCanvas({
+      at: [150, 145],
+      kind: null,
+      guide: null,
+      centre_guide: [[150, 143], [150, 147]],
+    })
+    const lines = container.querySelectorAll('.drawing-snap-guide-line')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]?.classList.contains('drawing-snap-guide-centre')).toBe(true)
   })
 
   it('passes Alt and the current millimetres per pixel on a text move', () => {

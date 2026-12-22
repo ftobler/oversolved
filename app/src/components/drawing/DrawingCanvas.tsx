@@ -15,7 +15,9 @@ import type {
   DrawingPickInfo,
   DrawingSnapOptions,
   DrawingSnapResult,
+  DrawingSnapSegment,
 } from '@/drawing/engine'
+import { isAlignSnap } from '@/drawing/engine'
 import type { ProjectionAngle } from '@/types/generated/drawing'
 import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import { isLongPressPointer, useLongPress } from '@/hooks/useLongPress'
@@ -291,6 +293,29 @@ function unionBounds(first: SheetBounds | undefined, next: SheetBounds): SheetBo
     maxX: Math.max(first.maxX, next.maxX),
     maxY: Math.max(first.maxY, next.maxY),
   }
+}
+
+/** One snap guide segment in sheet millimetres; an alignment guide is
+ *  dashed, a grid or centre tick solid. */
+function SnapGuideLine({ className, segment, dashed }: {
+  className: string
+  segment: DrawingSnapSegment
+  dashed: boolean
+}) {
+  return (
+    <line
+      className={className}
+      x1={segment[0][0]}
+      y1={segment[0][1]}
+      x2={segment[1][0]}
+      y2={segment[1][1]}
+      fill="none"
+      strokeWidth="0.35"
+      strokeDasharray={dashed ? '4 3' : undefined}
+      vectorEffect="non-scaling-stroke"
+      pointerEvents="none"
+    />
+  )
 }
 
 function regionBetween(a: [number, number], b: [number, number]): SelectRegion {
@@ -1116,20 +1141,23 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           />
         </g>
       )}
-      {snapGuide?.guide !== null && snapGuide?.guide !== undefined && (
+      {snapGuide !== null && snapGuide !== undefined
+        && (snapGuide.guide !== null || snapGuide.centre_guide !== null) && (
         <g className="drawing-snap-guide" transform={`translate(0 ${paper[1]}) scale(1 -1)`}>
-          <line
-            className="drawing-snap-guide-line"
-            x1={snapGuide.guide[0][0]}
-            y1={snapGuide.guide[0][1]}
-            x2={snapGuide.guide[1][0]}
-            y2={snapGuide.guide[1][1]}
-            fill="none"
-            strokeWidth="0.35"
-            strokeDasharray={snapGuide.kind !== null && 'align' in snapGuide.kind ? '4 3' : undefined}
-            vectorEffect="non-scaling-stroke"
-            pointerEvents="none"
-          />
+          {snapGuide.guide !== null && (
+            <SnapGuideLine
+              className="drawing-snap-guide-line"
+              segment={snapGuide.guide}
+              dashed={isAlignSnap(snapGuide.kind)}
+            />
+          )}
+          {snapGuide.centre_guide !== null && (
+            <SnapGuideLine
+              className="drawing-snap-guide-line drawing-snap-guide-centre"
+              segment={snapGuide.centre_guide}
+              dashed={false}
+            />
+          )}
         </g>
       )}
     </svg>

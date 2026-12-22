@@ -94,10 +94,6 @@
   pointer-events: none;
 }
 
-.drawing-tool-hint-snap {
-  font: var(--text-small-strong);
-}
-
 /* The one tree card gets the part editor's panel drawer centring: auto block
    margins centre it when it fits and start it at the top when the column
    scrolls. */
