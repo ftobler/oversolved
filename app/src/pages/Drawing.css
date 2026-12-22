@@ -60,6 +60,12 @@
   pointer-events: none;
 }
 
+/* The box around a hovered view, and around a dragged view's family. Quieter
+   than the ink it surrounds. */
+.drawing-view-outline {
+  stroke: var(--text-3);
+}
+
 /* Snap guides use the same brightened ink as hover, never a new hue. */
 .drawing-snap-guide-line {
   stroke: var(--text);

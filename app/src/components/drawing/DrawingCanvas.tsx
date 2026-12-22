@@ -38,6 +38,8 @@ import {
   type ViewBox,
   type ViewSize,
 } from './viewBox'
+import { cssString, sheetBoundsOf, unionBounds, viewGroupBounds, type SheetBounds } from './sheetBounds'
+import { ViewOutlines } from './ViewOutlines'
 
 export interface DrawingCanvasHandle {
   fit(): void
@@ -66,8 +68,9 @@ export interface DrawingCanvasProps {
   groups: readonly DrawingEngineGroup[]
   paper: [number, number]
   hovered: string | null
-  // Anchor-tool hover: the pick and its resolved anchor, lit on that single
-  // element instead of the whole view. The page drops `hovered` while set.
+  // Anchor-tool hover: the pick and its resolved anchor. It lights the element
+  // like `hovered`, plus a dot for a point anchor. The page drops `hovered`
+  // while set.
   anchorHover?: DrawingAnchorHover | null
   // The anchor picks of a dimension gesture (A, then B), held in the
   // selection hue until the dimension commits or is cancelled.
@@ -86,6 +89,9 @@ export interface DrawingCanvasProps {
   // Anchor mode reports the pointer point with the pick so the page can resolve
   // through anchorAt; outside anchor mode only the pick is reported.
   onHover: (pick: string | null, at?: [number, number]) => void
+  // The view the pointer is over, asked on every free move in every mode; its
+  // outline marks which view a click or a pick lands in.
+  viewUnder?: (pick: string | null, at: [number, number]) => string | null
   onPick: (pick: string, info: DrawingPickInfo | null, additive?: boolean) => void
   // A double-click on a sheet element: the page opens the picked feature's
   // card. Empty paper reports nothing.
@@ -106,6 +112,8 @@ export interface DrawingCanvasProps {
   onViewDragStart?: (viewId: string) => void
   onViewDragMove?: (to: [number, number]) => void
   onViewDragEnd?: (moved: boolean) => void
+  // While a view drag runs, the views whose association it shows.
+  dragFamily?: readonly string[] | null
   // A placement gesture: the ghost follows the pointer and a click commits.
   ghost?: DrawingGhost | null
   onPlace?: (at: [number, number], options: DrawingSnapOptions) => void
@@ -164,13 +172,6 @@ interface LassoState {
   additive: boolean
 }
 
-interface SheetBounds {
-  minX: number
-  minY: number
-  maxX: number
-  maxY: number
-}
-
 interface PanState {
   pointerId: number
   // The right button's pan doubles as the menu click: a release that never
@@ -192,10 +193,6 @@ interface PinchState {
   startViewBox: ViewBox
 }
 
-function cssString(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-}
-
 const PICK_SELECTOR = '[data-pick]'
 
 // React rewrites dangerouslySetInnerHTML when the prop object is fresh, which
@@ -211,86 +208,6 @@ function stableGroupHtml(group: DrawingEngineGroup): { __html: string } {
   const html = { __html: group.svg }
   GROUP_HTML_CACHE.set(group.key, { rev: group.rev, svg: group.svg, html })
   return html
-}
-
-// The one DOM-to-sheet box adapter: the svg root is y-down while the sheet is
-// y-up millimetres. A headless DOM throws or has no getBBox, which reads as no
-// box rather than a fake one.
-function sheetBoundsOf(
-  element: SVGGraphicsElement,
-  paperHeight: number,
-  svg?: SVGSVGElement | null,
-): SheetBounds | null {
-  // A rendered primitive's own transform is not part of its local getBBox
-  // (a note's unflip-translate is one), so an element inside a group measures
-  // through the screen rect and the svg's inverse CTM when the browser has
-  // them. Groups and headless DOMs keep the group getBBox path.
-  if (svg && !element.hasAttribute('data-group')
-    && typeof svg.getScreenCTM === 'function'
-    && typeof element.getBoundingClientRect === 'function') {
-    try {
-      const rect = element.getBoundingClientRect()
-      const matrix = svg.getScreenCTM()
-      // A horizontal or vertical line has one zero screen dimension; the
-      // collapsed rect still carries its other extent and position.
-      if ((rect.width > 0 || rect.height > 0) && matrix) {
-        const inverse = matrix.inverse()
-        let minX = Infinity
-        let maxX = -Infinity
-        let minY = Infinity
-        let maxY = -Infinity
-        for (const [sx, sy] of [
-          [rect.left, rect.top],
-          [rect.right, rect.top],
-          [rect.left, rect.bottom],
-          [rect.right, rect.bottom],
-        ] as const) {
-          const x = inverse.a * sx + inverse.c * sy + inverse.e
-          const y = paperHeight - (inverse.b * sx + inverse.d * sy + inverse.f)
-          minX = Math.min(minX, x)
-          maxX = Math.max(maxX, x)
-          minY = Math.min(minY, y)
-          maxY = Math.max(maxY, y)
-        }
-        return { minX, minY, maxX, maxY }
-      }
-    } catch {
-      // Fall through to the headless getBBox path.
-    }
-  }
-  if (typeof element.getBBox !== 'function') return null
-  try {
-    const box = element.getBBox()
-    if (!(box.width > 0 || box.height > 0)) return null
-    // A group bbox already carries the child flip into the svg root's y-down
-    // space; a primitive bbox stays in its sheet-local y-up space.
-    if (element.hasAttribute('data-group')) {
-      return {
-        minX: box.x,
-        minY: paperHeight - (box.y + box.height),
-        maxX: box.x + box.width,
-        maxY: paperHeight - box.y,
-      }
-    }
-    return {
-      minX: box.x,
-      minY: box.y,
-      maxX: box.x + box.width,
-      maxY: box.y + box.height,
-    }
-  } catch {
-    return null
-  }
-}
-
-function unionBounds(first: SheetBounds | undefined, next: SheetBounds): SheetBounds {
-  if (!first) return next
-  return {
-    minX: Math.min(first.minX, next.minX),
-    minY: Math.min(first.minY, next.minY),
-    maxX: Math.max(first.maxX, next.maxX),
-    maxY: Math.max(first.maxY, next.maxY),
-  }
 }
 
 /** One snap guide segment in sheet millimetres; an alignment guide is
@@ -361,6 +278,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     pickInfo,
     viewAt,
     onHover,
+    viewUnder,
     onPick,
     onEditPick,
     onContextPick,
@@ -370,6 +288,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onViewDragStart,
     onViewDragMove,
     onViewDragEnd,
+    dragFamily,
     ghost,
     onPlace,
     onAnchorPick,
@@ -404,6 +323,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const paperRef = useRef(paper)
   const dragRef = useRef<DragState | null>(null)
   const lassoRef = useRef<LassoState | null>(null)
+  const [hoverView, setHoverView] = useState<string | null>(null)
   const [lassoRegion, setLassoRegion] = useState<SelectRegion | null>(null)
   const panRef = useRef<PanState | null>(null)
   const pointers = useRef(new Map<number, [number, number]>())
@@ -547,20 +467,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     commitViewBox(fitViewBox(paper, sizeRef.current, obstructionAtFit()))
   }, [paper, commitViewBox, obstructionAtFit])
 
+  const viewCenterOf = useCallback((viewId: string): [number, number] | null => {
+    const svg = svgRef.current
+    const bounds = svg ? viewGroupBounds(svg, viewId, paperRef.current[1]) : null
+    if (!bounds) return viewAt(viewId)
+    return [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2]
+  }, [viewAt])
+
   useImperativeHandle(ref, () => ({
     fit,
     viewCenter(viewId: string): [number, number] | null {
-      const svg = svgRef.current
-      if (svg) {
-        const group = svg.querySelector<SVGGraphicsElement>(`[data-group="view:${cssString(viewId)}"]`)
-        if (group) {
-          const bounds = sheetBoundsOf(group, paperRef.current[1], svg)
-          if (bounds) {
-            return [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2]
-          }
-        }
-      }
-      return viewAt(viewId)
+      return viewCenterOf(viewId)
     },
     cancelGesture,
     selectionBoxes(): SelectBox[] {
@@ -590,7 +507,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       return [...boxes].map(([id, bounds]) => ({ id, ...bounds }))
     },
-  }), [fit, viewAt, pickInfo, cancelGesture])
+  }), [fit, viewCenterOf, pickInfo, cancelGesture])
 
   const clientToRoot = useCallback((clientX: number, clientY: number): [number, number] => {
     const svg = svgRef.current
@@ -795,20 +712,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
-  const viewCenterOf = (viewId: string): [number, number] | null => {
-    const svg = svgRef.current
-    if (svg) {
-      const group = svg.querySelector<SVGGraphicsElement>(`[data-group="view:${cssString(viewId)}"]`)
-      if (group) {
-        const bounds = sheetBoundsOf(group, paperRef.current[1], svg)
-        if (bounds) {
-          return [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2]
-        }
-      }
-    }
-    return viewAt(viewId)
-  }
-
   const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (pointers.current.has(event.pointerId)) {
       pointers.current.set(event.pointerId, [event.clientX, event.clientY])
@@ -855,6 +758,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!lasso.active) {
         if (Math.hypot(dx, dy) < 4) return
         lasso.active = true
+        setHoverView(null)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
         }
@@ -869,6 +773,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!drag.active) {
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
+        // A drag reports no hover, so the outline would freeze where it began.
+        setHoverView(null)
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
         else if (drag.kind === 'note') onNoteDragStart?.(drag.viewId)
         else onViewDragStart?.(drag.viewId)
@@ -891,9 +797,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       ])
       return
     }
+    const at = clientToSheet(event.clientX, event.clientY)
+    const pick = pointerPick(event)
+    setHoverView(viewUnder?.(pick, at) ?? null)
     if (anchorPickRef.current) {
-      const at = clientToSheet(event.clientX, event.clientY)
-      onHover(pointerPick(event), at)
+      onHover(pick, at)
       // A dimension can hang at the cursor while the tool still takes a
       // second pick: the move carries its text too.
       if (placingTextRef.current) {
@@ -903,16 +811,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       return
     }
     if (placingTextRef.current) {
-      const at = clientToSheet(event.clientX, event.clientY)
       setCursor(at)
       textMoveRef.current?.(at, snapOptions(event))
       return
     }
     if (ghostRef.current) {
-      setCursor(clientToSheet(event.clientX, event.clientY))
+      setCursor(at)
       return
     }
-    onHover(pointerPick(event))
+    onHover(pick)
   }
 
   const finishPointer = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -980,16 +887,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // their own `pointer-events="all"` must survive the stroke-only rule.
       '.drawing-hit [data-pick][pointer-events="all"] { pointer-events: all !important; }',
     ]
-    const hoverTarget = anchorHover == null && hovered !== null
-      ? targetOfPick(pickInfo(hovered))
-      : null
-    // Anchor hover lights exactly the picked element; the plain hover keeps the
-    // whole-feature target set so a hovered view is the same group a click
-    // selects. Both use the same brightness step, colour only.
-    if (anchorHover != null) {
-      rules.push(`.drawing-visible [data-pick="${cssString(anchorHover.pick)}"] { filter: brightness(1.5) !important; }`)
-    } else if (hoverTarget !== null) {
-      rules.push(`${visibleSelectors(hoverTarget).join(',\n')} { filter: brightness(1.5) !important; }`)
+    // Hover lights exactly the element under the pointer, whichever way it was
+    // found; a click may still act on the whole view it belongs to, which the
+    // view outline shows.
+    const litPick = anchorHover?.pick ?? hovered
+    if (litPick !== null) {
+      rules.push(`.drawing-visible [data-pick="${cssString(litPick)}"] { filter: brightness(1.5) !important; }`)
     }
     for (const featureId of selection) {
       const selectors = visibleSelectors(featureId)
@@ -1036,7 +939,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
-  }, [hovered, anchorHover, armedPicks, passThroughPick, selection, missingViews, dimensionMarks, pickInfo])
+  }, [hovered, anchorHover, armedPicks, passThroughPick, selection, missingViews, dimensionMarks])
+
+  // A view drag's family replaces the hover outline.
+  const outlinedViews = useMemo(
+    () => dragFamily ?? (hoverView === null ? [] : [hoverView]),
+    [dragFamily, hoverView],
+  )
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
@@ -1067,7 +976,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointer}
       onPointerCancel={cancelPointer}
-      onPointerLeave={() => { if (!dragRef.current && !pinchRef.current) onHover(null) }}
+      onPointerLeave={() => {
+        if (dragRef.current || pinchRef.current) return
+        onHover(null)
+        setHoverView(null)
+      }}
       onDoubleClick={event => {
         // Both clicks already ran as a pick (the first selected, a press with
         // no travel never commits a drag), so the double-click only opens the
@@ -1097,6 +1010,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           <g key={`hit:${group.key}:${group.rev}`} dangerouslySetInnerHTML={groupHtml.get(group.key)} />
         ))}
       </g>
+      <ViewOutlines
+        ids={outlinedViews}
+        dashed={dragFamily != null}
+        groups={groups}
+        paperHeight={paper[1]}
+      />
       {lassoRegion && (
         <rect
           className="drawing-lasso"

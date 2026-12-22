@@ -142,6 +142,12 @@ describe('drawing canvas selection style', () => {
     expect(css).toContain('filter: brightness(1.5) !important')
   })
 
+  it('lights a hovered dimension by its own pick, not its view', () => {
+    const css = renderStyle({ hovered: 'd:d1' })
+    const lit = visibleRules(css).filter(rule => rule.body.includes('brightness'))
+    expect(lit.map(rule => rule.selectors)).toEqual([['.drawing-visible [data-pick="d:d1"]']])
+  })
+
   it('keeps missing-view and dimension-mark overlays colour-only', () => {
     const css = renderStyle({
       selection: ['v1', 'd1'],

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // In anchor mode the canvas reports the pointer point with the pick, lights
-// only the resolved pick instead of the whole view, and draws a non-scaling
+// only the resolved pick, as the plain hover does, and draws a non-scaling
 // dot for a point anchor.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -148,12 +148,12 @@ describe('drawing canvas anchor hover', () => {
     expect(container.querySelector('.drawing-anchor-dot')).toBeNull()
   })
 
-  it('keeps the whole-view hover outside anchor mode', () => {
+  it('lights only the hovered element outside anchor mode too', () => {
     const { container } = renderCanvas({ hovered: 'e:v1:q' })
     const style = container.querySelector('style')?.textContent ?? ''
 
-    expect(style).toContain('.drawing-visible [data-group="view:v1"] [data-pick]')
-    expect(style).toContain('filter: brightness(1.5) !important;')
-    expect(style).not.toContain('[data-pick="e:v1:q"]')
+    expect(style).toContain('.drawing-visible [data-pick="e:v1:q"] { filter: brightness(1.5) !important; }')
+    expect(style).not.toContain('[data-group="view:v1"]')
+    expect(style.match(/brightness/g)).toHaveLength(1)
   })
 })
