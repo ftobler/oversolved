@@ -134,6 +134,16 @@ describe('drawing canvas view outline', () => {
     expect(outlines(container).some(outline => outline.dashed)).toBe(false)
   })
 
+  it('drops the hover box when a press leaves the sheet before it travels', () => {
+    const { container } = render(<DrawingCanvas {...props} onViewDragStart={() => {}} />)
+    const edge = container.querySelector('.drawing-visible [data-pick="e:v1:a"]')!
+    fireEvent(edge, pointer('pointermove', { clientX: 10, clientY: 10 }))
+    fireEvent(edge, pointer('pointerdown', { button: 0, clientX: 10, clientY: 10, buttons: 1 }))
+    expect(outlines(container)).toHaveLength(1)
+    fireEvent.pointerLeave(container.querySelector('svg')!)
+    expect(outlines(container)).toEqual([])
+  })
+
   it('drops the hover box when a drag or a lasso starts', () => {
     const { container } = render(
       <DrawingCanvas {...props} onViewDragStart={() => {}} onViewDragMove={() => {}} onViewDragEnd={() => {}} />,

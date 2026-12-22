@@ -1632,7 +1632,7 @@ describe('drawing editor page', () => {
     expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
     expect(svg.classList.contains('placing')).toBe(false)
 
-    // Hover lights the edge; the outline names the view the pick would take.
+    // Hover lights the edge under the pointer.
     const edge = visibleEdges(container, 'v2')[0]!
     fireEvent.pointerMove(edge)
     expect(container.querySelector('svg style')?.textContent)
@@ -1822,8 +1822,9 @@ describe('drawing editor page', () => {
     expect(hoverStyle()).not.toContain('brightness(1.5)')
     fireEvent.pointerMove(container.querySelector('.drawing-visible [data-pick^="n:"]')!)
     expect(hoverStyle()).not.toContain('brightness(1.5)')
-    fireEvent.pointerMove(visibleEdges(container, 'v1')[0]!)
-    expect(hoverStyle()).toContain('brightness(1.5)')
+    const edge = visibleEdges(container, 'v1')[0]!
+    fireEvent.pointerMove(edge)
+    expect(hoverStyle()).toContain(`[data-pick="${edge.getAttribute('data-pick')}"] { filter: brightness(1.5)`)
   })
 
   describe('view outlines', () => {
@@ -1877,6 +1878,14 @@ describe('drawing editor page', () => {
       fireEvent.keyDown(window, { key: 'd' })
       move(svg, [160, 180])
       expect(views(container)).toEqual(['v1'])
+    })
+
+    it('outlines the view the projected-view pick step would take', async () => {
+      const { container } = await mount()
+      fireEvent.keyDown(window, { key: 'p' })
+      expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
+      fireEvent.pointerMove(visibleEdges(container, 'v2')[0]!)
+      expect(views(container)).toEqual(['v2'])
     })
 
     it('shows the dashed family while a projected view is dragged, and drops it on release and Escape', async () => {

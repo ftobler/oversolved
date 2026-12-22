@@ -977,9 +977,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerUp={finishPointer}
       onPointerCancel={cancelPointer}
       onPointerLeave={() => {
+        // Even mid-press: a press that leaves before it travels is not captured,
+        // so no later move would clear the outline.
+        setHoverView(null)
         if (dragRef.current || pinchRef.current) return
         onHover(null)
-        setHoverView(null)
       }}
       onDoubleClick={event => {
         // Both clicks already ran as a pick (the first selected, a press with
