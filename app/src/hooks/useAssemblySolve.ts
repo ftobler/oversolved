@@ -488,6 +488,10 @@ export function useAssemblySolve(
             error: reason, mates: {}, parts: {},
           },
         })
+      } else if (!live) {
+        // The solve that would have measured this document never finished. The
+        // last one may hold a part the edit released.
+        useAssemblyStore.getState().releaseHeldParts()
       }
     } finally {
       if (!live) {

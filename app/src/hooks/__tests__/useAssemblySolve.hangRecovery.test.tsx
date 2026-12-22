@@ -104,6 +104,23 @@ describe('assembly solve hang recovery', () => {
     expect(useSolverStore.getState().isSolving).toBe(false)
   })
 
+  it('a cancelled solve forgets the freedom the last one measured, so no part stays locked', async () => {
+    useAssemblyStore.getState().setSnapshot({ ...DEFAULT_ASSEMBLY_EDITOR_DATA, doc: docWith(instance('p1')) })
+    useAssemblyStore.setState({
+      solveStatus: {
+        verdict: 'fully_constrained', residualNorm: 0, rank: 6, dof: 0, iters: 1, mates: {}, parts: {}, freeDof: { p1: 0 },
+      },
+    })
+    expect(useAssemblyStore.getState().beginPartDrag('p1', [0, 0, 0])).toBe(false)
+    h.solveAssemblyViaWorker.mockRejectedValueOnce(new Error('assembly solve cancelled'))
+
+    const { result } = renderHook(() => useAssemblySolve('asm-1', docWith(instance('p1'))))
+    await act(async () => { result.current.requestSolve() })
+
+    expect(useAssemblyStore.getState().solveStatus?.verdict).toBe('fully_constrained')
+    expect(useAssemblyStore.getState().beginPartDrag('p1', [0, 0, 0])).toBe(true)
+  })
+
   // A live drag tick is deliberately spinner-free (the overlay would cover the
   // scene being dragged), so a tick that hangs leaves the queue -- and the
   // pointer-up full solve queued behind it -- with no cancel affordance at all.

@@ -824,6 +824,32 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(2)
   })
 
+  // A held part starts no drag, so the 0 the fixed part was measured at must not
+  // outlive the flag: nothing re-solves here, and the part would stay locked.
+  it('an unfixed part can be dragged at once', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    fireEvent.click(screen.getByLabelText('Part options'))
+    fireEvent.click(screen.getByText('Fix'))
+    await tick()
+    const { handle } = useAssemblyStore.getState().instances[0]
+    act(() => useAssemblyStore.setState({
+      solveStatus: {
+        verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: {}, parts: {},
+        freeDof: { [handle]: 0, other: 3 },
+      },
+    }))
+    expect(useAssemblyStore.getState().beginPartDrag(handle, [0, 0, 0])).toBe(false)
+
+    fireEvent.click(screen.getByLabelText('Part options'))
+    fireEvent.click(screen.getByText('Unfix'))
+    await tick()
+
+    expect(useAssemblyStore.getState().solveStatus?.freeDof).toEqual({ other: 3 })
+    act(() => { expect(useAssemblyStore.getState().beginPartDrag(handle, [0, 0, 0])).toBe(true) })
+    act(() => useAssemblyStore.getState().cancelPartManipulation())
+  })
+
   it('delete removes the instance', async () => {
     await renderLoaded()
     await insertPart('Bracket')

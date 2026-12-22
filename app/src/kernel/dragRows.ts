@@ -56,10 +56,13 @@ export function softRecord(
 
 /**
  * The real mates alone, solved from where the request left the parts, so a drag
- * is drawn on its mates and a residual means a broken mate and nothing else.
+ * is drawn on its mates and a residual names a mate that is really broken.
  * The answer starts the descent; the seeds stay the document's, the reference
  * for `moved` and for a gear's turn. What the request moved along a free
  * direction is kept: the solver's anchor pulls toward the start.
+ *
+ * One known gap: a gear pair of a ratio other than 1 stalls where its driven
+ * part has turned a full 360 degrees, and this solve cannot step off that cut.
  */
 export function settleOnMates(
   answer: DecodedMateOutput,
