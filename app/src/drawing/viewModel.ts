@@ -11,6 +11,7 @@ import type {
   ProjectionAngle,
   SheetDef,
   SheetSize,
+  Side,
 } from '@/types/generated/drawing'
 
 // The drawing-core context's portrait millimetre table. It is repeated here so
@@ -40,33 +41,25 @@ export function paperOf(sheet: SheetDef): [number, number] {
   return sheet.orientation === 'portrait' ? portrait : [portrait[1], portrait[0]]
 }
 
-const DIAGONAL = 1 / Math.SQRT2
-
-const SIDE_OPPOSITE: Record<ProjectedSide, ProjectedSide> = {
+const SIDE_OPPOSITE: Record<Side, Side> = {
   left: 'right',
   right: 'left',
   above: 'below',
   below: 'above',
-  above_left: 'below_right',
-  above_right: 'below_left',
-  below_left: 'above_right',
-  below_right: 'above_left',
 }
 
-const SIDE_DIRECTION: Record<ProjectedSide, [number, number]> = {
+/** The unit sheet direction of each axis side. A diagonal has none: an
+ *  isometric view is placed freely, not along a line from its parent. */
+const SIDE_DIRECTION: Record<Side, [number, number]> = {
   right: [1, 0],
   left: [-1, 0],
   above: [0, 1],
   below: [0, -1],
-  above_left: [-DIAGONAL, DIAGONAL],
-  above_right: [DIAGONAL, DIAGONAL],
-  below_left: [-DIAGONAL, -DIAGONAL],
-  below_right: [DIAGONAL, -DIAGONAL],
 }
 
-/** The unit sheet direction of a projected side. */
-export function projectedSideDirection(side: ProjectedSide): [number, number] {
-  return SIDE_DIRECTION[side]
+/** The unit sheet direction of an axis side, or null for a diagonal. */
+export function axisSideDirection(side: ProjectedSide): [number, number] | null {
+  return side in SIDE_DIRECTION ? SIDE_DIRECTION[side as Side] : null
 }
 
 export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
@@ -74,11 +67,23 @@ export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
   return doc.standard === 'ansi' ? 'third_angle' : 'first_angle'
 }
 
-/** The sheet side a stored viewer side appears on. An axis mirrors in first
- *  angle; a diagonal is a pictorial quadrant and never mirrors. */
-function sheetSideOfFrom(angle: ProjectionAngle, from: ProjectedSide): ProjectedSide {
-  if (angle === 'third_angle' || from.includes('_')) return from
-  return SIDE_OPPOSITE[from]
+/** The sheet side a view seen from an axis side appears on: the opposite one
+ *  in first angle. */
+function sheetSideOfFrom(angle: ProjectionAngle, from: Side): Side {
+  return angle === 'third_angle' ? from : SIDE_OPPOSITE[from]
+}
+
+/** A projected or section view's centre relative to its parent's. An isometric
+ *  view stores it; an aligned view derives it from its offset. Null when the
+ *  stored placement is not the one its side takes. */
+function shiftFromParent(
+  doc: DrawingDoc,
+  view: { from: ProjectedSide; offset?: number; shift?: [number, number] },
+): [number, number] | null {
+  if (axisSideDirection(view.from) === null) return view.shift ?? null
+  if (view.offset === undefined) return null
+  const [dx, dy] = SIDE_DIRECTION[sheetSideOfFrom(effectiveProjection(doc), view.from as Side)]
+  return [dx * view.offset, dy * view.offset]
 }
 
 export type DrawingViewFeature = Extract<
@@ -361,29 +366,14 @@ export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [numb
   if (!feature) return null
   if (feature.kind === 'base_view') return feature.base_view.at
   if (feature.kind === 'detail_view') return feature.detail_view.at
-  let from: ProjectedSide
-  let parentId: string
-  let offset: number
-  if (feature.kind === 'projected_view') {
-    from = feature.projected_view.from
-    parentId = feature.projected_view.parent
-    offset = feature.projected_view.offset
-  } else if (feature.kind === 'section_view') {
-    from = feature.section_view.from
-    parentId = feature.section_view.parent
-    offset = feature.section_view.offset
-  } else {
-    return null
-  }
-  const parent = viewPlacement(doc, bareRef(parentId), depth + 1)
-  if (parent === null) return null
-  const angle = effectiveProjection(doc)
-  const side = sheetSideOfFrom(angle, from)
-  const direction = projectedSideDirection(side)
-  return [
-    parent[0] + direction[0] * offset,
-    parent[1] + direction[1] * offset,
-  ]
+  const view = feature.kind === 'projected_view'
+    ? feature.projected_view
+    : feature.kind === 'section_view' ? feature.section_view : null
+  if (view === null) return null
+  const parent = viewPlacement(doc, bareRef(view.parent), depth + 1)
+  const shift = shiftFromParent(doc, view)
+  if (parent === null || shift === null) return null
+  return [parent[0] + shift[0], parent[1] + shift[1]]
 }
 
 

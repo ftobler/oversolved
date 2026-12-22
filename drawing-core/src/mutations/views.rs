@@ -1,8 +1,10 @@
 //! View mutations: base and projected views, placement and per-view options.
 //!
-//! A projected view stores no sheet coordinate. Its placement is derived from
-//! the parent, the side its viewer stands on and the projection angle, so the
-//! only authored value a drag can move is its offset along that derived side.
+//! A projected view stores no sheet coordinate, only its place from the parent.
+//! An axis view's direction is derived from the side its viewer stands on and
+//! the projection angle, so a drag moves only its offset along that side. A
+//! diagonal (isometric) view has no alignment to keep: a drag writes its shift
+//! freely, and the corner it looks from never changes.
 
 use doc_core::document::Applied;
 use doc_core::ids::IdSource;
@@ -19,7 +21,7 @@ use crate::mutations::family::{
 };
 use crate::mutations::{finite_point, pick_id, ratio_must_be_valid};
 
-/// A projected view dragged across its parent stops just short of it rather
+/// An axis view dragged across its parent stops just short of it rather
 /// than collapsing onto the parent's centre.
 pub const MIN_PROJECTED_OFFSET: f64 = 0.001;
 
@@ -86,7 +88,8 @@ pub(crate) fn add_projected_view(
     given_id: Option<&str>,
     parent: &str,
     from: ProjectedSide,
-    offset: f64,
+    offset: Option<f64>,
+    shift: Option<[f64; 2]>,
 ) -> Result<Applied, Refusal> {
     // A projected view only ever projects from a base view, so a view's
     // placement chain is one step and the user never gets a view of a view.
@@ -104,8 +107,8 @@ pub(crate) fn add_projected_view(
         }
         Some(_) => {}
     }
-    if !offset.is_finite() || offset <= 0.0 {
-        return Err(Refusal::refused("the offset must be greater than zero"));
+    if let Some(problem) = from.placement_problem(offset, shift) {
+        return Err(Refusal::refused(problem));
     }
     let parent_target = crate::doc::refs::Ref::new(parent).target().to_string();
     let side_taken = doc.features.iter().any(|feature| match feature {
@@ -128,6 +131,7 @@ pub(crate) fn add_projected_view(
             parent: crate::doc::refs::Ref::new(parent),
             from,
             offset,
+            shift,
             hidden_lines: None,
             tangent_edges: None,
             _legacy_centre_marks: None,
@@ -448,7 +452,15 @@ pub(crate) fn set_detail_field(
 enum MovePlan {
     Base,
     Offset(f64),
+    Shift([f64; 2]),
     Free,
+}
+
+/// The offset of an aligned view asked to sit at `shift` from its parent: only
+/// the component along its derived sheet side counts.
+fn offset_along(doc: &DrawingDoc, side: Side, shift: [f64; 2]) -> f64 {
+    let [dx, dy] = doc.side_sheet_direction(side);
+    (shift[0] * dx + shift[1] * dy).max(MIN_PROJECTED_OFFSET)
 }
 
 pub(crate) fn move_view(
@@ -467,17 +479,18 @@ pub(crate) fn move_view(
             let parent = doc
                 .view_position(projected_view.parent.target())
                 .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?;
-            let [dx, dy] = doc.projected_sheet_direction(projected_view);
-            let along = (to[0] - parent[0]) * dx + (to[1] - parent[1]) * dy;
-            MovePlan::Offset(along.max(MIN_PROJECTED_OFFSET))
+            let shift = [to[0] - parent[0], to[1] - parent[1]];
+            match projected_view.from.axis() {
+                Some(side) => MovePlan::Offset(offset_along(doc, side, shift)),
+                None => MovePlan::Shift(shift),
+            }
         }
         DrawingFeature::SectionView { section_view, .. } => {
             let parent = doc
                 .view_position(section_view.parent.target())
                 .ok_or_else(|| Refusal::refused("the view has no usable parent chain"))?;
-            let [dx, dy] = doc.section_sheet_direction(section_view);
-            let along = (to[0] - parent[0]) * dx + (to[1] - parent[1]) * dy;
-            MovePlan::Offset(along.max(MIN_PROJECTED_OFFSET))
+            let shift = [to[0] - parent[0], to[1] - parent[1]];
+            MovePlan::Offset(offset_along(doc, section_view.from, shift))
         }
         DrawingFeature::DetailView { .. } => MovePlan::Free,
         _ => return Err(Refusal::refused("that target is not a view")),
@@ -487,7 +500,10 @@ pub(crate) fn move_view(
             base_view.at = to;
         }
         (Some(DrawingFeature::ProjectedView { projected_view, .. }), MovePlan::Offset(offset)) => {
-            projected_view.offset = offset;
+            projected_view.offset = Some(offset);
+        }
+        (Some(DrawingFeature::ProjectedView { projected_view, .. }), MovePlan::Shift(shift)) => {
+            projected_view.shift = Some(shift);
         }
         (Some(DrawingFeature::SectionView { section_view, .. }), MovePlan::Offset(offset)) => {
             section_view.offset = offset;

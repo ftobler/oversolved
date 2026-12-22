@@ -132,10 +132,13 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                     )),
                     Some(_) => {}
                 }
-                if !projected_view.offset.is_finite() || projected_view.offset <= 0.0 {
+                if let Some(problem) = projected_view
+                    .from
+                    .placement_problem(projected_view.offset, projected_view.shift)
+                {
                     diagnostics.push(Diagnostic::new(
                         "bad-offset",
-                        format!("{label} has an offset that is not greater than zero"),
+                        format!("{label} is placed wrongly: {problem}"),
                     ));
                 }
             }

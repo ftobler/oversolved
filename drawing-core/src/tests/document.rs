@@ -62,12 +62,23 @@ fn projected(id: &str, parent: &str, from: ProjectedSide, offset: f64) -> Drawin
         projected_view: ProjectedViewDef {
             parent: Ref::new(parent),
             from,
-            offset,
+            offset: Some(offset),
+            shift: None,
             hidden_lines: None,
             tangent_edges: None,
             _legacy_centre_marks: None,
         },
     }
+}
+
+/// A diagonal projected view: an isometric placed by a free shift.
+fn isometric(id: &str, parent: &str, from: ProjectedSide, shift: [f64; 2]) -> DrawingFeature {
+    let mut feature = projected(id, parent, from, 0.0);
+    if let DrawingFeature::ProjectedView { projected_view, .. } = &mut feature {
+        projected_view.offset = None;
+        projected_view.shift = Some(shift);
+    }
+    feature
 }
 
 fn note(id: &str, attach: NoteAttach, text: &str, height: Option<f64>) -> DrawingFeature {
@@ -224,44 +235,51 @@ fn changing_the_standard_changes_only_that_field() {
 }
 
 #[test]
-fn projected_sheet_direction_does_not_mirror_diagonals() {
-    let view = |from| ProjectedViewDef {
-        parent: Ref::new("v1"),
-        from,
-        offset: 10.0,
-        hidden_lines: None,
-        tangent_edges: None,
-        _legacy_centre_marks: None,
-    };
-    let diagonal = 1.0 / 2.0_f64.sqrt();
-    let close = |got: [f64; 2], want: [f64; 2]| {
-        assert!((got[0] - want[0]).abs() <= 1e-12, "{got:?}");
-        assert!((got[1] - want[1]).abs() <= 1e-12, "{got:?}");
-    };
+fn the_projection_angle_mirrors_an_axis_view_but_not_an_isometric() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
+    doc.features.push(base_view("v1", "s1"));
+    doc.features
+        .push(projected("v2", "v1", ProjectedSide::Above, 10.0));
+    doc.features.push(isometric(
+        "v3",
+        "v1",
+        ProjectedSide::AboveRight,
+        [80.0, -10.0],
+    ));
+    let shift_of = |doc: &DrawingDoc, id: &str| {
+        let parent = doc.view_position("v1").expect("the base view is placed");
+        let at = doc.view_position(id).expect("the view is placed");
+        [at[0] - parent[0], at[1] - parent[1]]
+    };
     assert_eq!(doc.effective_projection(), ProjectionAngle::FirstAngle);
-    close(
-        doc.projected_sheet_direction(&view(ProjectedSide::AboveRight)),
-        [diagonal, diagonal],
-    );
-    close(
-        doc.projected_sheet_direction(&view(ProjectedSide::BelowLeft)),
-        [-diagonal, -diagonal],
-    );
-    assert_eq!(
-        doc.projected_sheet_direction(&view(ProjectedSide::Above)),
-        [0.0, -1.0]
-    );
+    assert_eq!(shift_of(&doc, "v2"), [0.0, -10.0]);
+    assert_eq!(shift_of(&doc, "v3"), [80.0, -10.0]);
     doc.projection = Some(ProjectionAngle::ThirdAngle);
-    close(
-        doc.projected_sheet_direction(&view(ProjectedSide::AboveRight)),
-        [diagonal, diagonal],
-    );
-    assert_eq!(
-        doc.projected_sheet_direction(&view(ProjectedSide::Above)),
-        [0.0, 1.0],
-        "an axis side still follows the angle"
-    );
+    assert_eq!(shift_of(&doc, "v2"), [0.0, 10.0]);
+    assert_eq!(shift_of(&doc, "v3"), [80.0, -10.0]);
+}
+
+#[test]
+fn validation_refuses_the_placement_of_the_other_side_kind() {
+    let check_with = |feature: DrawingFeature| {
+        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        doc.features.push(base_view("v1", "s1"));
+        doc.features.push(feature);
+        (check(&doc), doc.view_position("v2").is_some())
+    };
+    // How a diagonal was stored before the free shift: named, never converted,
+    // and without a position rather than a panic.
+    let (findings, placed) = check_with(projected("v2", "v1", ProjectedSide::AboveRight, 60.0));
+    assert_eq!(findings, ["bad-offset"]);
+    assert!(!placed);
+    let (findings, placed) = check_with(isometric("v2", "v1", ProjectedSide::Above, [0.0, 60.0]));
+    assert_eq!(findings, ["bad-offset"]);
+    assert!(!placed);
+    // An isometric may sit anywhere, on top of its parent included.
+    let (findings, placed) =
+        check_with(isometric("v2", "v1", ProjectedSide::AboveRight, [0.0, 0.0]));
+    assert!(findings.is_empty(), "{findings:?}");
+    assert!(placed);
 }
 
 #[test]
@@ -308,11 +326,14 @@ fn an_old_side_and_a_diagonal_projected_view_round_trip() {
     );
 
     let mut with_diagonal = loaded.doc;
-    with_diagonal
-        .features
-        .push(projected("v3", "v1", ProjectedSide::AboveRight, 60.0));
+    with_diagonal.features.push(isometric(
+        "v3",
+        "v1",
+        ProjectedSide::AboveRight,
+        [60.0, 45.0],
+    ));
     let text = serde_json::to_string(&with_diagonal).expect("the document serialises");
-    assert!(text.contains("\"from\":\"above_right\""));
+    assert!(text.contains("\"from\":\"above_right\",\"shift\":[60.0,45.0]"));
     let reloaded = doc_core::load::<DrawingDoc>(
         serde_json::from_str(&text).expect("the document parses"),
         &DrawingContext::standard(),
@@ -330,10 +351,18 @@ fn an_old_side_and_a_diagonal_projected_view_round_trip() {
 fn validation_names_a_duplicate_diagonal_side() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features.push(base_view("v1", "s1"));
-    doc.features
-        .push(projected("v2", "v1", ProjectedSide::AboveRight, 10.0));
-    doc.features
-        .push(projected("v3", "v1", ProjectedSide::AboveRight, 20.0));
+    doc.features.push(isometric(
+        "v2",
+        "v1",
+        ProjectedSide::AboveRight,
+        [10.0, 10.0],
+    ));
+    doc.features.push(isometric(
+        "v3",
+        "v1",
+        ProjectedSide::AboveRight,
+        [20.0, 20.0],
+    ));
     assert_eq!(check(&doc), ["duplicate-side"]);
 }
 

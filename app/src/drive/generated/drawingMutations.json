@@ -1061,7 +1061,7 @@
     },
     {
       "type": "add_projected_view",
-      "description": "Add a projected view beside, above or below its parent, which must be a\nbase view: a projected view is never projected from another view.",
+      "description": "Add a projected view beside, above or below its parent, which must be a\nbase view: a projected view is never projected from another view. An axis\nside (left, right, above, below) takes `offset`, its distance from the\nparent; a diagonal side (an isometric view) takes `shift` instead, its\nfree centre position [x, y] from the parent's centre in sheet millimetres.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1078,15 +1078,29 @@
             "$ref": "#/$defs/ProjectedSide"
           },
           "offset": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "format": "double"
+          },
+          "shift": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
           }
         },
         "additionalProperties": false,
         "required": [
           "parent",
-          "from",
-          "offset"
+          "from"
         ]
       },
       "example": {
@@ -1297,7 +1311,7 @@
     },
     {
       "type": "move_view",
-      "description": "Move a view, keeping a projected or section view on its derived sheet\nside.",
+      "description": "Move a view. A section view and an axis projected view keep to their\nderived sheet side; every other view, a diagonal one included, moves\nfreely.",
       "schema": {
         "type": "object",
         "properties": {

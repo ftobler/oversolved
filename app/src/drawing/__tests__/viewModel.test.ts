@@ -90,19 +90,23 @@ describe('view-to-sheet mapping', () => {
     expect(resolveActiveSheet(doc, 'deleted')?.id).toBe('s1')
   })
 
-  it('places a diagonal projected view on its quadrant in both projection angles', () => {
+  it('places an isometric view at its parent plus its shift in both projection angles', () => {
     const doc = docWithTwoSheets()
     doc.features.push({
       id: 'pd',
       kind: 'projected_view',
-      projected_view: { parent: '@v1', from: 'above_right', offset: 60 },
+      projected_view: { parent: '@v1', from: 'above_right', shift: [80, -10] },
     })
-    const step = 60 / Math.SQRT2
+    // The stored form of a diagonal before the free shift has no place.
+    doc.features.push({
+      id: 'old',
+      kind: 'projected_view',
+      projected_view: { parent: '@v1', from: 'above_left', offset: 60 },
+    })
     for (const angle of [undefined, 'third_angle'] as const) {
       const positioned = angle === undefined ? doc : { ...doc, projection: angle }
-      const at = viewPlacement(positioned, 'pd')!
-      expect(at[0]).toBeCloseTo(100 + step, 10)
-      expect(at[1]).toBeCloseTo(100 + step, 10)
+      expect(viewPlacement(positioned, 'pd')).toEqual([180, 90])
+      expect(viewPlacement(positioned, 'old')).toBeNull()
     }
     expect(viewPlacement(doc, 'p1')).toEqual([40, 100])
     expect(viewPlacement({ ...doc, projection: 'third_angle' }, 'p1')).toEqual([160, 100])

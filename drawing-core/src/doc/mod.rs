@@ -10,8 +10,8 @@ use doc_core::document::{Diagnostic, Document, Rung};
 
 use crate::context::DrawingContext;
 use features::{
-    DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SectionViewDef,
-    SheetSize, Standard,
+    DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SheetSize, Side,
+    Standard,
 };
 use refs::Ref;
 
@@ -140,30 +140,31 @@ impl DrawingDoc {
         format!("{} {ordinal}", feature.kind_label())
     }
 
-    /// The sheet direction a projected view sits along, in sheet millimetres
-    /// with +y up. First-angle projection puts an axis side on the opposite
-    /// sheet side; a diagonal quadrant is pictorial and is never mirrored.
-    pub fn projected_sheet_direction(&self, view: &ProjectedViewDef) -> [f64; 2] {
-        let [x, y] = view.from.sheet_vector();
-        if view.from.axis().is_none() {
-            return [x, y];
-        }
+    /// The sheet direction a view seen from `side` sits along, in sheet
+    /// millimetres with +y up. First-angle projection puts it on the opposite
+    /// sheet side.
+    pub fn side_sheet_direction(&self, side: Side) -> [f64; 2] {
         let sign = match self.effective_projection() {
             ProjectionAngle::FirstAngle => -1.0,
             ProjectionAngle::ThirdAngle => 1.0,
         };
+        let [x, y] = side.sheet_vector();
         [x * sign, y * sign]
     }
 
-    /// The section view's sheet side: the mirror rule of a projected view,
-    /// keyed on the section's own viewer side.
-    pub fn section_sheet_direction(&self, view: &SectionViewDef) -> [f64; 2] {
-        let sign = match self.effective_projection() {
-            ProjectionAngle::FirstAngle => -1.0,
-            ProjectionAngle::ThirdAngle => 1.0,
-        };
-        let [x, y] = view.from.sheet_vector();
-        [x * sign, y * sign]
+    /// A projected view's centre relative to its parent's, in sheet
+    /// millimetres. An axis view sits at its offset along the derived side; a
+    /// diagonal is pictorial, so its stored shift holds in both projection
+    /// angles. None when the stored placement is not the one its side takes.
+    pub fn projected_shift(&self, view: &ProjectedViewDef) -> Option<[f64; 2]> {
+        match view.from.axis() {
+            Some(side) => {
+                let offset = view.offset?;
+                let [dx, dy] = self.side_sheet_direction(side);
+                Some([dx * offset, dy * offset])
+            }
+            None => view.shift,
+        }
     }
 
     /// The next free drafting letter in log order, skipping I, O and Q. Both
@@ -267,13 +268,13 @@ impl DrawingDoc {
                     return Some([base_view.at[0] + offset[0], base_view.at[1] + offset[1]]);
                 }
                 DrawingFeature::ProjectedView { projected_view, .. } => {
-                    let [dx, dy] = self.projected_sheet_direction(projected_view);
-                    offset[0] += dx * projected_view.offset;
-                    offset[1] += dy * projected_view.offset;
+                    let [dx, dy] = self.projected_shift(projected_view)?;
+                    offset[0] += dx;
+                    offset[1] += dy;
                     current = projected_view.parent.clone();
                 }
                 DrawingFeature::SectionView { section_view, .. } => {
-                    let [dx, dy] = self.section_sheet_direction(section_view);
+                    let [dx, dy] = self.side_sheet_direction(section_view.from);
                     offset[0] += dx * section_view.offset;
                     offset[1] += dy * section_view.offset;
                     current = section_view.parent.clone();

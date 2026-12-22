@@ -242,7 +242,8 @@ fn diagonal(projection: &Projection) -> Placement {
                 projected_view: ProjectedViewDef {
                     parent: Ref::new("v1"),
                     from: ProjectedSide::AboveRight,
-                    offset: 120.0,
+                    offset: None,
+                    shift: Some([85.0, 85.0]),
                     hidden_lines: None,
                     tangent_edges: None,
                     _legacy_centre_marks: None,
