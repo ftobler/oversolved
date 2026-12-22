@@ -94,7 +94,7 @@ export function DimensionPreview({
     return <DiameterDimension cid='__dim-preview__' dim={render as { kind: string; p1: [number, number]; p2: [number, number]; value: number; pos?: [number, number] }} planeTransform={planeTransform} />
   }
   if (render.kind === 'dim_angle') {
-    return <AngleDimension cid='__dim-preview__' dim={render as { kind: string; p1: [number, number]; p2: [number, number]; p3: [number, number]; p4: [number, number]; value: number; pos?: [number, number] }} planeTransform={planeTransform} />
+    return <AngleDimension cid='__dim-preview__' dim={render as { kind: string; p1: [number, number]; p2: [number, number]; p3: [number, number]; p4: [number, number]; value: number; pos?: [number, number] }} planeTransform={planeTransform} freeWedge />
   }
   return null
 }

@@ -43,11 +43,14 @@ function cameraMoved(camera: Camera, snapshot: number[]): boolean {
   return moved
 }
 
-export function AngleDimension({ cid, dim, interaction, planeTransform }: {
+export function AngleDimension({ cid, dim, interaction, planeTransform, freeWedge = false }: {
   cid: string
-  dim: { kind: string; p1: [number, number]; p2: [number, number]; p3: [number, number]; p4: [number, number]; value: number; pos?: [number, number] }
+  dim: { kind: string; p1: [number, number]; p2: [number, number]; p3: [number, number]; p4: [number, number]; value: number; pos?: [number, number]; supplement?: true }
   interaction?: DimInteraction
   planeTransform?: PlaneTransform
+  // The placement preview: no row exists yet, so the wedge follows the cursor
+  // the way the click will author it, instead of holding an unflagged pair.
+  freeWedge?: boolean
 }) {
   // Angle dimensions carry an orientation sign (which handedness the value
   // pins). The edit dialog's Flip side button swaps it; the current handedness
@@ -74,14 +77,18 @@ export function AngleDimension({ cid, dim, interaction, planeTransform }: {
   const effectivePos: [number, number] | undefined = draggedPos
     ? [draggedPos[0] - base.vx, draggedPos[1] - base.vy]
     : dim.pos
+  // At rest the label keeps its authored wedge pair, however the lines move.
+  // A drag follows the pointer into any wedge, previewing the number the drop
+  // will store (`set_constraint_pos` flips the pair from the drop point).
   const {
     vx, vy, arcR, a0deg, a1deg, arcSpan, labelAngleDeg, labelX, labelY, isSupplement,
-  } = computeAngleDimension(dim.p1, dim.p2, dim.p3, dim.p4, effectivePos)
+  } = computeAngleDimension(
+    dim.p1, dim.p2, dim.p3, dim.p4, effectivePos,
+    draggedPos || freeWedge ? undefined : dim.supplement === true,
+  )
 
-  // The constraint stores the angle between the two lines (theta). When the
-  // label sits in a supplement quadrant the arc subtends 180 - theta, so the
-  // label shows that. The edit dialog sends the number shown; the constraint
-  // applier reads it against this label's stored pos and stores theta again.
+  // The render value is theta, the angle the lines pin. A label in a
+  // supplement wedge shows 180 - theta, which is the number the row stores.
   const displayedValue = isSupplement ? 180 - dim.value : dim.value
   const valueText = `${displayedValue % 1 === 0 ? displayedValue : displayedValue.toFixed(1)}°`
 

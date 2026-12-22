@@ -19,9 +19,8 @@ export interface AngleDimGeometry {
   isInside: boolean
   // True when the chosen wedge subtends the supplement (180 - theta) rather than
   // theta itself. The two lines' four rays carve the plane into four quadrants:
-  // two subtend theta (the stored constraint value) and two subtend 180 - theta.
-  // Placing the label in a supplement quadrant must display, and edit against,
-  // 180 - value, the actual angle drawn there.
+  // two subtend theta (what the lines pin) and two subtend 180 - theta. Given an
+  // authored pair this always equals it; left free it follows `pos`.
   isSupplement: boolean
 }
 
@@ -75,15 +74,30 @@ function chooseWedge(
   return { a0, a1, isSupplement: !isTheta }
 }
 
+/** The bisector of the wedge in the named pair nearest `target`. The theta
+ *  wedges span the shorter arc between dirA and dirB and its opposite; the
+ *  supplement wedges sit a quarter turn from those. */
+function nearestPairBisector(dirA: number, dirB: number, target: number, supplement: boolean): number {
+  const thetaBisector = dirA + shorterSpan(dirA, dirB) / 2
+  const first = thetaBisector + (supplement ? 90 : 0)
+  const second = first + 180
+  return Math.abs(shorterSpan(target, first)) <= Math.abs(shorterSpan(target, second)) ? first : second
+}
+
 /** Compute angular dimension geometry.
  *  p1,p2 = line A endpoints; p3,p4 = line B endpoints.
- *  pos (if present) is the label offset relative to the arc vertex. */
+ *  pos (if present) is the label offset relative to the arc vertex.
+ *  supplement (if given) is the row's authored wedge pair: the label is drawn
+ *  in that pair whatever the geometry, in the wedge `pos` points into when it
+ *  lies in the pair and otherwise on the bisector of the nearer one. Left out,
+ *  the wedge follows `pos` freely (a placement preview, a label drag). */
 export function computeAngleDimension(
   p1: [number, number],
   p2: [number, number],
   p3: [number, number],
   p4: [number, number],
   pos?: [number, number],
+  supplement?: boolean,
 ): AngleDimGeometry {
   const [ax1, ay1] = p1
   const [ax2, ay2] = p2
@@ -140,6 +154,16 @@ export function computeAngleDimension(
     const dB = Math.hypot(midBx - vx, midBy - vy)
     arcR = Math.min(dA, dB) || 1e-6
     labelAngleDeg = a0deg + shorterSpan(a0deg, a1deg) / 2
+  }
+  // The geometry moved the lines past the label's direction: the authored pair
+  // still holds, so the label moves to the nearer wedge of that pair rather
+  // than the label reading the other pair's number.
+  if (supplement !== undefined && isSupplement !== supplement) {
+    labelAngleDeg = nearestPairBisector(dirA, dirB, labelAngleDeg, supplement)
+    const w = chooseWedge(dirA, dirB, labelAngleDeg)
+    a0deg = w.a0
+    a1deg = w.a1
+    isSupplement = supplement
   }
 
   const arcSpan = shorterSpan(a0deg, a1deg)

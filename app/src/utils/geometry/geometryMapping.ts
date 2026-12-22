@@ -321,10 +321,9 @@ function renderValue(constraint: PartConstraint, ctx: ConstraintRenderContext): 
       : undefined
   if (value === undefined) return undefined
   if (!Number.isFinite(value)) return 0
-  // A stored string is the displayed number; the solve and the renderer both
-  // read theta, so a supplement-quadrant label converts here. A stored number
-  // is already theta.
-  return typeof raw === 'string' && constraint.supplement === true ? 180 - value : value
+  // An angle stores the number its label shows; the render carries theta (what
+  // the lines pin) plus the flag, so a supplement-wedge label converts here.
+  return constraint.kind === 'angle' && constraint.supplement === true ? 180 - value : value
 }
 
 function computeConstraintRenderCore(
@@ -576,6 +575,7 @@ function computeConstraintRenderCore(
       entity: eid,
       ...operandMembers(resolved.a, resolved.b),
       ...(resolved.pos && { pos: resolved.pos }),
+      ...(constraint.supplement === true && { supplement: true as const }),
     }
   }
 

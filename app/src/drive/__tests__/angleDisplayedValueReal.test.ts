@@ -3,10 +3,10 @@
 // The bug-1 trapezoid of the mcp-practice drawing run, rebuilt as a cut into a
 // 9 x 2.5 x 4 block. Its stored line directions make both wall corners theta
 // 135, while the corner a person reads on the drawing is the supplement, 45.
-// An `angle` mutation's value is now that read number, so typing 45 must store
-// 135 and leave the authored walls where they are; before the change the solver
-// satisfied 45 by swinging each wall outward and the cut measured 0.45 in3 too
-// large. The 135 spelling (what the old document stored) must still mean theta.
+// An `angle` mutation's value is that read number, so typing 45 must store 45
+// flagged `supplement` (the solve reads theta 135) and leave the authored walls
+// where they are; reading 45 as theta swings each wall outward and the cut
+// measures 0.45 in3 too large. The 135 spelling must still mean theta.
 // Real OCC + Rust solver, gated like the other drive suites.
 
 import { describe, it, expect } from 'vitest'
@@ -105,8 +105,11 @@ describe.skipIf(!ready)('an angle value is the corner the label shows (real OCC 
 
     const angles = sketch.constraints!.filter(c => c.kind === 'angle')
     expect(angles).toHaveLength(2)
+    // The row stores the number typed, flagged into the supplement wedge, so
+    // the solve reads theta 135.
     for (const angle of angles) {
-      expect(angle.value).toBe(135)
+      expect(angle.value).toBe(45)
+      expect(angle.supplement).toBe(true)
       expect(angle.pos).toBeDefined()
     }
   }, 240_000)
@@ -122,6 +125,7 @@ describe.skipIf(!ready)('an angle value is the corner the label shows (real OCC 
     expect(sketch.initial!.l4[0]).toBeCloseTo(3, 4)
     for (const angle of sketch.constraints!.filter(c => c.kind === 'angle')) {
       expect(angle.value).toBe(135)
+      expect(angle.supplement).toBeUndefined()
       expect(angle.pos).toBeUndefined()
     }
   }, 240_000)
@@ -136,7 +140,8 @@ describe.skipIf(!ready)('an angle value is the corner the label shows (real OCC 
     expect(sketch.initial!.l2[2]).toBeCloseTo(6, 4)
     expect(sketch.initial!.l4[0]).toBeCloseTo(3, 4)
     for (const angle of sketch.constraints!.filter(c => c.kind === 'angle')) {
-      expect(angle.value).toBe(135)
+      expect(angle.value).toBe(45)
+      expect(angle.supplement).toBe(true)
       expect(angle.sign).toBe(1)
     }
   }, 240_000)

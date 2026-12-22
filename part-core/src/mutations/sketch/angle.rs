@@ -1,12 +1,13 @@
-//! The angular dimension's stored value (`angleStoredValue`).
+//! The angular dimension's authored wedge.
 //!
-//! An angle edit types the number the label shows for the wedge it already
-//! sits in. The two crossing lines carve the plane into four wedges: two
-//! subtend theta (the stored constraint value) and two subtend its supplement.
-//! A label in a supplement quadrant must display, and edit against,
-//! `180 - value`. A fresh label (`add_constraint` with no `pos`) has no wedge
-//! of its own: the typed number picks the one nearest the drawn corner, and the
-//! answer carries the `pos` that places the label there.
+//! The two crossing lines carve the plane into four wedges: two subtend theta
+//! (the angle the solve pins between the direction vectors) and two subtend its
+//! supplement. An angle row stores the number its label shows as `value`, and
+//! `supplement: true` when the label sits in a supplement wedge, so the solve
+//! reads `180 - value`. The wedge is authored, never re-read from `pos` against
+//! moving geometry: placement decides it (a fresh label with no `pos` lets the
+//! typed number pick the pair nearest the drawn corner), and a label drop into
+//! the other pair flips it. Nothing else touches it.
 //!
 //! The geometry is read the way `unflattenGeometry` plus the angle branch of
 //! `computeConstraintRender` read it, so the JavaScript arithmetic order is kept
@@ -27,73 +28,90 @@ type Point = [f64; 2];
 /// One segment's endpoints, in the order the renderer reads them.
 type Segment = (Point, Point);
 
-/// What the document stores for an angle value: theta, plus a label offset
-/// when a fresh label lands in a supplement wedge.
+/// The wedge a fresh angle label authors: whether it reads the supplement, plus
+/// a label offset when the typed number alone picked a supplement wedge.
 pub(crate) struct AngleStored {
-    pub theta: f64,
+    pub supplement: bool,
     pub pos: Option<Point>,
 }
 
-/// `set_constraint_value`'s reading: the stored theta an edit lands on for an
-/// existing row, or None when the render has no angle wedge.
-pub(crate) fn stored_theta(
-    constraint: &Map<String, Value>,
-    value: f64,
-    feature: &Map<String, Value>,
-) -> Option<f64> {
-    let (_, placed) = constraint_geometry(constraint, feature)?;
-    Some(if placed.is_supplement {
-        180.0 - value
-    } else {
-        value
-    })
+/// What a label drop into the other wedge pair writes: the new flag, and the
+/// value restated in that pair (None when the value is absent or unreadable).
+pub(crate) struct LabelFlip {
+    pub supplement: bool,
+    pub value: Option<Value>,
 }
 
-/// Whether an existing angle row's label sits in a supplement quadrant. A text
-/// value stores `180 - value` as theta through this flag instead of converting
-/// at write time, which would lose what the user typed.
-pub(crate) fn stored_supplement(
+/// The flip an angle label dropped at `pos` makes, or None when it stays in its
+/// flagged pair (or the row is not an angle over two crossing segments). A
+/// number restates as `180 - value`; an expression wraps as `180 - (text)`, and
+/// a wrapped one unwraps, so theta never moves.
+pub(crate) fn label_drop_flip(
     constraint: &Map<String, Value>,
     feature: &Map<String, Value>,
-) -> Option<bool> {
-    let (_, placed) = constraint_geometry(constraint, feature)?;
-    Some(placed.is_supplement)
-}
-
-/// The row's label offset and the wedge it reads, or None when the row is not
-/// an angle over two drawable segments.
-fn constraint_geometry(
-    constraint: &Map<String, Value>,
-    feature: &Map<String, Value>,
-) -> Option<(Option<Point>, AngleGeometry)> {
+    pos: Point,
+) -> Option<LabelFlip> {
     if constraint.get("kind").and_then(Value::as_str) != Some("angle") {
         return None;
     }
-    let (p1, p2) = render_segment(feature, constraint.get("a")?)?;
-    let (p3, p4) = render_segment(feature, constraint.get("b")?)?;
-    if segments_are_parallel((p1, p2), (p3, p4)) {
+    let a = render_segment(feature, constraint.get("a")?)?;
+    let b = render_segment(feature, constraint.get("b")?)?;
+    if segments_are_parallel(a, b) {
         return None;
     }
-    let pos = constraint
-        .get("pos")
-        .and_then(Value::as_array)
-        .and_then(|pair| Some([pair.first()?.as_f64()?, pair.get(1)?.as_f64()?]));
-    let label_pos = pos.filter(|pos| pos[0].is_finite() && pos[1].is_finite());
-    Some((
-        label_pos,
-        compute_angle_dimension((p1, p2), (p3, p4), label_pos),
-    ))
+    let flagged = constraint.get("supplement") == Some(&Value::Bool(true));
+    let dropped = compute_angle_dimension(a, b, Some(pos)).is_supplement;
+    if dropped == flagged {
+        return None;
+    }
+    let value = match constraint.get("value") {
+        Some(Value::Number(n)) => n.as_f64().map(|value| {
+            crate::mutations::defs::num(crate::mutations::round_stored(180.0 - value))
+        }),
+        Some(Value::String(text)) => Some(Value::String(supplement_text(text))),
+        _ => None,
+    };
+    Some(LabelFlip {
+        supplement: dropped,
+        value,
+    })
 }
 
-/// `angleStoredValue` over the row's `a`/`b` operands. None when they do not
-/// resolve to two non-parallel lines or arcs.
-pub(crate) fn angle_stored_value(
+/// `180 - (text)`, or the inner text when `text` is already that wrap.
+fn supplement_text(text: &str) -> String {
+    let trimmed = text.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix("180 - (")
+        .and_then(|rest| rest.strip_suffix(')'))
+    {
+        // The wrap's own parentheses must pair with each other, not close an
+        // inner group: `180 - (a) * (b)` is no wrap.
+        let mut depth = 0i32;
+        let balanced = inner.chars().all(|c| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            depth >= 0
+        });
+        if balanced && depth == 0 {
+            return inner.to_string();
+        }
+    }
+    format!("180 - ({trimmed})")
+}
+
+/// The wedge a fresh angle label over the row's `a`/`b` operands authors. A
+/// `pos` names its wedge; without one a typed number picks the pair nearest the
+/// drawn corner, and an expression takes the default label's wedge. None when
+/// the operands do not resolve to two non-parallel lines or arcs.
+pub(crate) fn placed_angle_wedge(
     a: Option<&Value>,
     b: Option<&Value>,
-    value: f64,
+    value: Option<f64>,
     feature: &Map<String, Value>,
     pos: Option<Point>,
-    new_label: bool,
 ) -> Option<AngleStored> {
     let (p1, p2) = render_segment(feature, a?)?;
     let (p3, p4) = render_segment(feature, b?)?;
@@ -102,26 +120,25 @@ pub(crate) fn angle_stored_value(
     }
     let label_pos = pos.filter(|pos| pos[0].is_finite() && pos[1].is_finite());
     let placed = compute_angle_dimension((p1, p2), (p3, p4), label_pos);
-    if !new_label || label_pos.is_some() {
-        let theta = if placed.is_supplement {
-            180.0 - value
-        } else {
-            value
-        };
-        return Some(AngleStored { theta, pos: None });
-    }
+    let Some(value) = value.filter(|_| label_pos.is_none()) else {
+        return Some(AngleStored {
+            supplement: placed.is_supplement,
+            pos: None,
+        });
+    };
     let theta0 = line_pair_angle(p1, p2, p3, p4);
-    let supplement = 180.0 - value;
-    if (supplement - theta0).abs() < (value - theta0).abs() {
+    if ((180.0 - value) - theta0).abs() < (value - theta0).abs() {
         let label_angle = nearest_supplement_bisector(p1, p2, p3, p4, &placed);
         let rad = label_angle * (std::f64::consts::PI / 180.0);
         return Some(AngleStored {
-            theta: supplement,
+            supplement: true,
             pos: Some([placed.arc_r * rad.cos(), placed.arc_r * rad.sin()]),
         });
     }
+    // The typed number names the theta pair. Without a pos the default label
+    // could still land in a supplement wedge; the flag keeps it on theta.
     Some(AngleStored {
-        theta: value,
+        supplement: false,
         pos: None,
     })
 }

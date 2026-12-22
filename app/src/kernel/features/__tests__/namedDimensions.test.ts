@@ -178,11 +178,11 @@ describe.skipIf(!solveBytes)('named sketch dimensions in the expression scope', 
     // value; the driven measurement is absent.
     expect(variableScopeAt(features, 1)).toEqual({ base_len: 7 })
 
-    // A numeric angle in a supplement wedge stores theta with no wedge flag,
-    // so the static fallback keeps that stored theta.
+    // An angle stores the number its label shows, flagged or not, so the
+    // static fallback publishes that number without solved geometry.
     const angleFeature: PartFeature = {
       id: 'sk2', kind: 'sketch',
-      constraints: [{ id: 'c_a', kind: 'angle', value: 120, name: 'wedge' }],
+      constraints: [{ id: 'c_a', kind: 'angle', value: 120, supplement: true, name: 'wedge' }],
     }
     expect(variableScopeAt([angleFeature], 1)).toEqual({ wedge: 120 })
   })

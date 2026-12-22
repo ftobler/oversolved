@@ -1342,10 +1342,9 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
 
     // The measured value the insert carries. An angle label placed in a
-    // supplement quadrant shows (and edits against) 180 - theta, so the insert
-    // carries that displayed supplement to match the live preview label; the
-    // applier reads it against the label's wedge and stores theta, the one
-    // place that conversion lives.
+    // supplement quadrant shows 180 - theta, so the insert carries that number
+    // to match the live preview label; the applier stores it as is and flags
+    // the wedge the label's `pos` names.
     const naturalValue = sketch
       ? computeNaturalDimensionValue(constraintKind, targets, sketch, featureId, activeOriginLocal)
       : null

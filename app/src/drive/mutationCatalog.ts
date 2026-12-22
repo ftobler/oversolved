@@ -827,11 +827,10 @@ const CONSTRAINT_DUPLICATE_NOTE =
   '(either order for a symmetric kind), same value and sign. A dimension with a different value is a ' +
   'conflict, not a duplicate, so it is authored.'
 
-// An angle is the one dimension whose stored value is not the number the label
-// shows: the solver stores the unsigned angle between the two lines' direction
-// vectors, while a label in a supplement wedge shows 180 - that. The appliers
-// translate the mutation value through `angleStoredValue`
-// (utils/geometry/dimensionNaturalValue.ts), so the drive and the UI agree.
+// An angle's label can show the angle between the lines' direction vectors
+// (theta) or, in a supplement wedge, 180 - theta. The row stores the number
+// shown and an authored `supplement` flag for the wedge, so the drive and the
+// UI type the same number and the solve does the one conversion.
 // The tangent's accepted pairs are a table rather than one common group, and a
 // spline pair has a contact requirement the other pairs do not. T4 pins both
 // facts on the add_constraint row, and the TS/Rust table agreement test pins
@@ -845,10 +844,14 @@ export const TANGENT_PAIR_NOTE =
   'tangent itself names the spline\'s start or end; without one the tangent is ignored.'
 
 const ANGLE_VALUE_NOTE =
-  'An `angle` value is the corner the label shows, the angle between the two lines as drawn. ' +
-  'The document stores the angle between their direction vectors, theta, which is the same number ' +
-  'in a theta wedge and 180 - value in a supplement wedge. `add_constraint` without `pos` takes the ' +
-  'corner nearest the authored geometry and writes a label `pos` there.'
+  'An `angle` value is the corner the label shows, the angle between the two lines as drawn, and the ' +
+  'document stores it as given. The solve pins the angle between their direction vectors, theta: the ' +
+  'value itself in a theta wedge, and 180 - value when the row carries `supplement: true` (its label ' +
+  'sits in a supplement wedge). Placement sets the flag from the label `pos`; `add_constraint` without ' +
+  '`pos` takes the corner nearest the authored geometry and writes a label `pos` there. ' +
+  '`set_constraint_value` keeps the flag, so it types into the same wedge however the geometry moved; ' +
+  '`set_constraint_pos` into the other wedge pair flips the flag and restates the value (180 - value, ' +
+  'or `180 - (text)` for an expression), so the geometry does not move.'
 
 // The sign of a directional dimension is the one field whose meaning depends on
 // the kind, and the three behaviours differ: the axis kinds and `angle` keep the
@@ -881,9 +884,11 @@ const HELD_CONSTRAINT_NOTE =
   'the cleanup command does not sweep it.'
 
 const ANGLE_SET_VALUE_NOTE =
-  'An `angle` value is the corner the label shows: the constraint\'s stored `pos`, or the ' +
-  'renderer\'s default wedge when it has none, picks the wedge, and the document stores the ' +
-  'direction-vector angle theta.'
+  'An `angle` value is the corner the label shows, and the document stores it as given. The row\'s ' +
+  '`supplement` flag, never its `pos` or the current geometry, says which wedge that is, and this ' +
+  'write keeps it: the solve pins the direction-vector angle theta as the value, or 180 - value ' +
+  'when the row carries `supplement: true`. Moving the label with `set_constraint_pos` is what ' +
+  'switches the wedge.'
 
 // The reply-size rule shared by the sketch copy sugar: `scriptRunner.ts` names
 // the ids up to the limit and reports a count past it.

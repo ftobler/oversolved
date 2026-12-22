@@ -689,7 +689,8 @@ describe('sketchEditorStore', () => {
       setSketchCallback('onMutation', handler)
       // The bug-1 trapezoid corner: the stored directions make theta 135 and the
       // corner drawn at the vertex is its supplement, 45. A click in that wedge
-      // must insert 45 with the label pos; the applier stores theta.
+      // must insert 45 with the label pos; the applier stores 45 and flags the
+      // supplement wedge from that pos.
       setSketchCallback('getSketch', () => ({
         L1: { start: [2.5, 0], end: [6.5, 0] },
         L2: { start: [6.5, 0], end: [6, 0.5] },

@@ -362,8 +362,8 @@ describe('applyFilletCorners coordinate-only corner', () => {
   it('keeps the measured corner angle when the interior is the supplement wedge', () => {
     // The bug-1 trapezoid corner at (6.5, 0): the stored directions make theta
     // 135, while the corner the label sits in subtends 45. The plan hands the
-    // applier the displayed 45 and the applier stores 135 again; passing the raw
-    // theta here would store 45 and swing the wall.
+    // applier the displayed 45 and the applier stores it flagged supplement, so
+    // the solve still reads theta 135 and the wall stays.
     const doc: PartDoc = {
       features: [{
         id: 'sk', kind: 'sketch', plane: '@builtin_plane_front',
@@ -376,7 +376,8 @@ describe('applyFilletCorners coordinate-only corner', () => {
     const f = feat(doc)
     const angle = f.constraints.find(c => c.kind === 'angle')
     expect(angle).toBeDefined()
-    expect(angle!.value).toBeCloseTo(135, 6)
+    expect(angle!.value).toBeCloseTo(45, 6)
+    expect(angle!.supplement).toBe(true)
     const p = f.initial.a
     const q = f.initial.b
     const geo = computeAngleDimension(
@@ -384,7 +385,6 @@ describe('applyFilletCorners coordinate-only corner', () => {
       angle!.pos as [number, number],
     )
     expect(geo.isSupplement).toBe(true)
-    expect(180 - (angle!.value as number)).toBeCloseTo(45, 6)
   })
 
   it('carries the construction flag only when both sides are construction', () => {

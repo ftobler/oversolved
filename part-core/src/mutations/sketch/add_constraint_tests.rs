@@ -206,7 +206,7 @@ fn an_expression_angle_in_the_supplement_quadrant_stores_the_text_and_flag() {
 }
 
 #[test]
-fn a_fresh_angle_label_typed_as_the_supplement_stores_theta_and_a_pos() {
+fn a_fresh_angle_label_typed_as_the_supplement_stores_the_number_a_flag_and_a_pos() {
     let mut doc = sketch(
         json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]),
         json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] }),
@@ -215,8 +215,63 @@ fn a_fresh_angle_label_typed_as_the_supplement_stores_theta_and_a_pos() {
     let mut add = ConstraintAdd::plain("angle", targets(&["entity:sk:l1", "entity:sk:l2"]));
     add.value = Some(ConstraintValue::Number(45.0));
     run(&mut doc, add);
-    assert_eq!(rows(&doc)[0]["value"], 135.0);
+    assert_eq!(rows(&doc)[0]["value"], 45.0);
+    assert_eq!(rows(&doc)[0]["supplement"], true);
     assert!(rows(&doc)[0]["pos"].is_array());
+}
+
+#[test]
+fn an_angle_duplicate_compares_theta_across_the_wedge_pairs() {
+    // The stored row shows 45 in a supplement wedge: theta 135.
+    let stored = || {
+        sketch(
+            json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]),
+            json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] }),
+            json!([{
+                "id": "c_angle", "kind": "angle", "a": "$l1", "b": "$l2",
+                "value": 45, "supplement": true, "pos": [-2, 1],
+            }]),
+        )
+    };
+    // 135 placed in a theta wedge is the same theta: a duplicate.
+    let mut doc = stored();
+    let mut add = ConstraintAdd::plain("angle", targets(&["$l1", "$l2"]));
+    add.value = Some(ConstraintValue::Number(135.0));
+    add.pos = Some([2.0, 1.0]);
+    assert_eq!(run(&mut doc, add).0, Outcome::Duplicate);
+    // 45 placed in a theta wedge is theta 45: a conflict, authored.
+    let mut doc = stored();
+    let mut add = ConstraintAdd::plain("angle", targets(&["$l1", "$l2"]));
+    add.value = Some(ConstraintValue::Number(45.0));
+    add.pos = Some([2.0, 1.0]);
+    assert_eq!(run(&mut doc, add).0, Outcome::Added);
+}
+
+#[test]
+fn a_number_placed_in_a_supplement_wedge_is_stored_as_typed_with_the_flag() {
+    let mut doc = sketch(
+        json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]),
+        json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] }),
+        json!([]),
+    );
+    let mut add = ConstraintAdd::plain("angle", targets(&["$l1", "$l2"]));
+    add.value = Some(ConstraintValue::Number(45.0));
+    add.pos = Some([-2.0, 1.0]);
+    run(&mut doc, add);
+    assert_eq!(rows(&doc)[0]["value"], 45.0);
+    assert_eq!(rows(&doc)[0]["supplement"], true);
+
+    let mut doc = sketch(
+        json!([{ "id": "l1", "kind": "line" }, { "id": "l2", "kind": "line" }]),
+        json!({ "l1": [2.5, 0, 6.5, 0], "l2": [6.5, 0, 6, 0.5] }),
+        json!([]),
+    );
+    let mut add = ConstraintAdd::plain("angle", targets(&["$l1", "$l2"]));
+    add.value = Some(ConstraintValue::Number(135.0));
+    add.pos = Some([2.0, 1.0]);
+    run(&mut doc, add);
+    assert_eq!(rows(&doc)[0]["value"], 135.0);
+    assert!(rows(&doc)[0].get("supplement").is_none());
 }
 
 #[test]

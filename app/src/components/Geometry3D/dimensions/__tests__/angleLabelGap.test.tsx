@@ -363,9 +363,9 @@ describe('angle label gap', () => {
   })
 
   it('cuts a supplement-quadrant arc around its label too', () => {
-    // The label at 315 degrees picks the supplement wedge, drawn from 0 down
-    // to -90, so the gap has to land on that arc.
-    const dim: Dim = { ...RIGHT_ANGLE, value: 120, pos: [50, -50] }
+    // The row is flagged supplement and its label at 315 degrees sits in that
+    // pair, drawn from 0 down to -90, so the gap has to land on that arc.
+    const dim: Dim = { ...RIGHT_ANGLE, value: 120, pos: [50, -50], supplement: true }
     const { container } = render(<AngleDimension cid="c1" dim={dim} />)
     stubTextSize(textDiv(container))
     seams.frame?.()

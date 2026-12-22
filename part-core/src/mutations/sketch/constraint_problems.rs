@@ -846,6 +846,7 @@ fn duplicate_constraint_of<'a>(
     targets: &[String],
     value: Option<&ConstraintValue>,
     sign: Option<f64>,
+    supplement: Option<bool>,
 ) -> Option<&'a Map<String, Value>> {
     if targets.is_empty() {
         return None;
@@ -869,7 +870,15 @@ fn duplicate_constraint_of<'a>(
         let held_value = c.get("value");
         if value.is_some() || held_value.is_some() {
             let same = match (held_value, value) {
-                (Some(held), Some(wanted)) => stored_value_matches(held, wanted),
+                (Some(held), Some(wanted)) => match supplement {
+                    Some(flag) => angle_value_matches(
+                        held,
+                        c.get("supplement") == Some(&Value::Bool(true)),
+                        wanted,
+                        flag,
+                    ),
+                    None => stored_value_matches(held, wanted),
+                },
                 _ => false,
             };
             if !same {
@@ -906,15 +915,47 @@ fn stored_value_matches(held: &Value, wanted: &ConstraintValue) -> bool {
     }
 }
 
-/// `duplicateConstraintProblem`.
+/// Whether two angle rows pin the same theta. The value is what each label
+/// shows and the flag names its wedge, so 45 flagged and 135 unflagged are the
+/// same constraint while 45 flagged and 45 unflagged conflict. An expression
+/// cannot be compared numerically: the same text in the same wedge only.
+fn angle_value_matches(
+    held: &Value,
+    held_supplement: bool,
+    wanted: &ConstraintValue,
+    wanted_supplement: bool,
+) -> bool {
+    let theta = |value: f64, flagged: bool| {
+        if flagged {
+            round_stored(180.0 - value)
+        } else {
+            value
+        }
+    };
+    match wanted {
+        ConstraintValue::Number(number) if number.is_finite() => {
+            held.as_f64().is_some_and(|held| {
+                theta(held, held_supplement) == theta(round_stored(*number), wanted_supplement)
+            })
+        }
+        ConstraintValue::Expr(_) => {
+            held_supplement == wanted_supplement && stored_value_matches(held, wanted)
+        }
+        ConstraintValue::Number(_) => false,
+    }
+}
+
+/// `duplicateConstraintProblem`. `supplement` is a new angle row's authored
+/// wedge, so its value compares as theta; None for every other kind.
 pub(crate) fn duplicate_constraint_problem(
     facts: &SketchFacts,
     kind: &str,
     targets: &[String],
     value: Option<&ConstraintValue>,
     sign: Option<f64>,
+    supplement: Option<bool>,
 ) -> Option<String> {
-    let duplicate = duplicate_constraint_of(facts, kind, targets, value, sign)?;
+    let duplicate = duplicate_constraint_of(facts, kind, targets, value, sign, supplement)?;
     let id = duplicate.get("id").and_then(Value::as_str).unwrap_or("");
     let name = constraint_display_name(&facts.sketch_value(), id)
         .unwrap_or_else(|| "the same constraint".to_string());

@@ -321,10 +321,12 @@ describe('live preview writes', () => {
     expect(handler).toHaveBeenCalledTimes(3)
   })
 
-  it('hands a supplement angle back in the label space it displays', () => {
+  it('hands an angle back as the number it stores, which is the number it shows', () => {
+    // A supplement-wedge angle stores its shown number and a flag, so the
+    // restore needs no wedge reading of its own.
     const handler = vi.fn()
     setSketchCallback('onMutation', handler)
-    const dialog = open({ kind: 'angle', quantity: 'angle', value: 30, storedValue: 150 })
+    const dialog = open({ kind: 'angle', quantity: 'angle', value: 30, storedValue: 30 })
     dialog.onPreview!('35')
     dialog.onPreview!('30')
     expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ value: 30 }))
