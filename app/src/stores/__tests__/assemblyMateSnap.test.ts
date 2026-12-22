@@ -1,8 +1,9 @@
-// The editor's completing pick snaps the parts together: only `flip` is
-// authored from the pose, the picked part (or the other one when the picked part
-// is pinned) moves to the pose the mate's current angle/offset asks for, and both
-// the reference and the pose land in one undo step. No viewport, no ID buffer:
-// the anchor table is handed to the store the way the solve publishes it.
+// The editor's completing pick snaps the parts together: only `flip` and the
+// nearest quarter turn are inferred from the pose, the picked part (or the other
+// one when the picked part is pinned) moves to the pose the mate's params ask
+// for, and both the reference and the pose land in one undo step. No viewport, no
+// ID buffer: the anchor table is handed to the store the way the solve publishes
+// it.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
@@ -189,7 +190,8 @@ describe('a completing pick snaps one part', () => {
     const written = mate()
     expect(written.ref_a.part).toBe('p1')
     expect(written.ref_b.part).toBe('p2')
-    // The on-screen angle and gap are NOT authored: a fresh weld is zero/zero.
+    // The on-screen angle and gap are NOT authored: 20 degrees is nearest to 0,
+    // which is stored as absent.
     expect('angle' in written).toBe(false)
     expect('offset' in written).toBe(false)
     expect('flip' in written).toBe(false)
@@ -218,6 +220,21 @@ describe('a completing pick snaps one part', () => {
     expect(findMate(restored, 'm1')!.ref_b).toEqual({ part: '', anchor: '' })
     expect(findMate(restored, 'm1')!.ref_a.part).toBe('p1')
     expect(findInstance(restored, 'p2')!.transform).toEqual(TURNED_POSE)
+  })
+
+  it('rolls the part to the nearest quarter, and one undo takes angle and pose back', () => {
+    const turned = makeTransform([20, 0, 0], quatFromAxisAngle([0, 0, 1], 100 * DEG))
+    const { history } = mountHost(docWith('fixed', [instance('p1', 'doc-p1'), instance('p2', 'doc-p2', false, turned)]))
+    getState().setSolveResult(solveWith(turned))
+    pickPair()
+
+    expect(mate().angle).toBe(90)
+    expect('offset' in mate()).toBe(false)
+    expect(transformsEqual(poseOf('p2'), makeTransform([0, 0, 0], quatFromAxisAngle([0, 0, 1], 90 * DEG)))).toBe(true)
+
+    expect(history.undo()).toBe(true)
+    expect('angle' in findMate(history.doc()!, 'm1')!).toBe(false)
+    expect(findInstance(history.doc()!, 'p2')!.transform).toEqual(turned)
   })
 
   it('keeps flip from the pose so the snap is the smaller motion', () => {

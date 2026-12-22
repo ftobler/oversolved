@@ -11,7 +11,7 @@ import type { AnchorPose } from '@/kernel/partBundle'
 import { cross, dot, normalize } from '@/utils/gizmoMath'
 import { mateOffsetVector } from '@/utils/mateKinds'
 import { rollAboutAxisDeg } from '@/utils/mateOrientation'
-import { snapPoseForMate, type MateMover, type MateSnapParams } from '@/utils/mateSnap'
+import { nearestQuarterTurnDeg, snapPoseForMate, type MateMover, type MateSnapParams } from '@/utils/mateSnap'
 import {
   makeTransform, quatFromAxisAngle, quatMultiply, quatNormalize, rotateVector, transformQuat,
   transformTranslation, type Quat, type Vec3,
@@ -230,6 +230,91 @@ describe('snapPoseForMate residual table', () => {
     for (const kind of ['tangential', 'copy_rotation'] as MateKind[]) {
       const next = snapPoseForMate(kind, { offset }, A0, B0, { a: POSE_A, b: POSE_B }, 'b')
       expect(next).toBe(POSE_B)
+    }
+  })
+})
+
+// ─── The quarter turn a pick infers ───
+
+/** A part turned `roll` degrees about the shared axis of A, on the side `flip`
+ *  names, its axis then tilted off A's by `tilt` degrees. The tilt axis is
+ *  square to A's axis, so the snap's minimal alignment undoes exactly it. */
+function rolledPose(roll: number, flip: boolean, tilt: number): Transform3D {
+  const about = (axis: Vec3, deg: number): Quat => quatFromAxisAngle(axis, deg * DEG)
+  // A half turn about the frame vector (+Y local) opposes the axes and keeps
+  // that vector, so the roll reads the same on either side.
+  const side: Quat = flip ? about([0, 1, 0], 180) : [0, 0, 0, 1]
+  const local = quatMultiply(about([0.6, 0.8, 0], tilt), quatMultiply(about([0, 0, 1], roll), side))
+  return makeTransform([20, -7, 3], quatMultiply(transformQuat(POSE_A), local))
+}
+
+/** How far the snap to `angle` rolls the mover once its axes are aligned: the
+ *  alignment is the roll-free snap, so what separates the two is the roll. */
+function snapRollDeg(b: Transform3D, flip: boolean, angle: number, mover: MateMover): number {
+  const anchorB = posed(b, LOCAL_B)
+  const poses = { a: POSE_A, b }
+  const [aligned, snapped] = (['parallel', 'fixed'] as const).map(kind => (
+    transformQuat(snapPoseForMate(kind, { flip, angle }, A0, anchorB, poses, mover))
+  ))
+  const d = Math.abs(aligned.reduce((sum, c, i) => sum + c * snapped[i], 0))
+  return (2 * Math.acos(Math.min(1, d))) / DEG
+}
+
+describe('nearestQuarterTurnDeg', () => {
+  const EXPECTED: [number, number][] = [[10, 0], [80, 90], [100, 90], [200, 180], [280, 270], [350, 0]]
+
+  for (const flip of [false, true]) {
+    for (const tilt of [0, 30]) {
+      it(`takes the nearest quarter (flip ${flip}, axes tilted ${tilt})`, () => {
+        for (const [roll, quarter] of EXPECTED) {
+          const b = rolledPose(roll, flip, tilt)
+          expect(nearestQuarterTurnDeg(A0, posed(b, LOCAL_B), flip), `roll ${roll}`).toBe(quarter)
+        }
+      })
+    }
+  }
+
+  it('takes the smaller angle exactly between two quarters, whatever the rounding', () => {
+    for (const [middle, quarter] of [[45, 0], [135, 90], [225, 180], [315, 0]]) {
+      for (const noise of [-5e-7, 0, 5e-7]) {
+        const b = rolledPose(middle + noise, false, 0)
+        expect(nearestQuarterTurnDeg(A0, posed(b, LOCAL_B), false), `${middle} ${noise}`).toBe(quarter)
+      }
+    }
+    expect(nearestQuarterTurnDeg(A0, posed(rolledPose(45.001, false, 0), LOCAL_B), false)).toBe(90)
+  })
+
+  it('measures after the axes are aligned, so a steep tilt cannot shift the quarter', () => {
+    for (const [roll, quarter] of [[44, 0], [46, 90], [134, 90], [136, 180]]) {
+      const b = rolledPose(roll, false, 70)
+      expect(nearestQuarterTurnDeg(A0, posed(b, LOCAL_B), false), `roll ${roll}`).toBe(quarter)
+    }
+  })
+
+  it('has nothing to measure without a posed frame', () => {
+    expect(nearestQuarterTurnDeg(A0, { ...B0, x_axis: undefined }, false)).toBeNull()
+  })
+
+  it('needs no more roll than any other quarter, whichever part moves', () => {
+    // A seeded LCG: the poses are random but the same on every run.
+    let seed = 20261222
+    const next = (): number => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296
+      return seed / 4294967296
+    }
+    for (let i = 0; i < 200; i++) {
+      const q = quatNormalize([next() - 0.5, next() - 0.5, next() - 0.5, next() - 0.5])
+      const b = makeTransform([next() * 50, next() * 50, next() * 50], q)
+      const anchorB = posed(b, LOCAL_B)
+      const flip = dot(A0.axis, anchorB.axis) < 0
+      const picked = nearestQuarterTurnDeg(A0, anchorB, flip)!
+      for (const mover of ['a', 'b'] as const) {
+        const roll = snapRollDeg(b, flip, picked, mover)
+        expect(roll).toBeLessThan(45 + 1e-4)
+        for (const other of [0, 90, 180, 270]) {
+          expect(roll).toBeLessThan(snapRollDeg(b, flip, other, mover) + 1e-4)
+        }
+      }
     }
   })
 })

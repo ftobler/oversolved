@@ -244,8 +244,8 @@ pub struct Mate {
     pub radius: f64,
     /// Absolute roll target in radians, read by `Fixed` and `Sliding` (and by
     /// `Rotating` when `angle_set`). The drive's opt-in capture freezes it from
-    /// the on-screen pose when the references are picked; an editor pick leaves
-    /// it alone and snaps the part to it. Either way it is authored data rather
+    /// the on-screen pose when the references are picked; an editor pick writes
+    /// the nearest quarter turn (not on a hinge). Either way it is authored data rather
     /// than seed state; `abs_roll_residual` measures it from the wire perps.
     pub angle: f64,
     /// Rotating only: the roll is locked to `angle` (one extra row). Unset, the
