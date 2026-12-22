@@ -159,6 +159,42 @@ impl LabelBox {
             )
     }
 
+    /// Where the infinite line through `origin` along the unit `direction`
+    /// enters and leaves the label's rectangle grown by `margin` on every
+    /// side, as stations from `origin`; None when it passes that by. A
+    /// centred label tilted against its line (ANSI text on an inclined
+    /// dimension) is entered later than its nearest corner, so this is where
+    /// a line must stop, not `span_along`; the margin keeps the stop that far
+    /// clear of the text itself, whatever the line's angle.
+    pub(crate) fn clip_along(
+        &self,
+        origin: [f64; 2],
+        direction: [f64; 2],
+        margin: f64,
+    ) -> Option<(f64, f64)> {
+        let p = self.local(origin);
+        let d = [
+            direction[0] * self.dir[0] + direction[1] * self.dir[1],
+            direction[0] * self.up[0] + direction[1] * self.up[1],
+        ];
+        let low = [-margin, self.bottom - margin];
+        let high = [self.width + margin, self.top + margin];
+        let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
+        for axis in 0..2 {
+            if d[axis].abs() <= 1e-15 {
+                if p[axis] < low[axis] || p[axis] > high[axis] {
+                    return None;
+                }
+                continue;
+            }
+            let t0 = (low[axis] - p[axis]) / d[axis];
+            let t1 = (high[axis] - p[axis]) / d[axis];
+            enter = enter.max(t0.min(t1));
+            leave = leave.min(t0.max(t1));
+        }
+        (enter <= leave).then_some((enter, leave))
+    }
+
     /// An ANSI landing beside a horizontal centred label: the shoulder start
     /// and its end, `LABEL_GAP_MM` clear of the label's near side at its
     /// vertical middle. The near side faces back toward the leader: the left

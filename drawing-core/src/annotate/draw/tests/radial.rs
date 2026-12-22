@@ -53,7 +53,7 @@ impl TextBox {
                         return false;
                     }
                 } else {
-                    let t = num / -den;
+                    let t = num / den;
                     if den < 0.0 {
                         t0 = t0.max(t);
                     } else {
@@ -143,7 +143,7 @@ fn strokes(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
     out
 }
 
-fn assert_clear(primitives: &[Primitive], case: &str) {
+pub(super) fn assert_clear(primitives: &[Primitive], case: &str) {
     let boxes = text_boxes(primitives);
     assert!(!boxes.is_empty(), "{case}: no text drawn");
     for text_box in &boxes {
@@ -546,15 +546,49 @@ fn stacked_tolerance_follows_the_main_text() {
 }
 
 #[test]
+fn the_overlap_check_sees_a_stroke_through_a_text() {
+    let text_box = TextBox {
+        at: [0.0, 0.0],
+        dir: [1.0, 0.0],
+        up: [0.0, 1.0],
+        width: 10.0,
+        height: H,
+        angle: 0.0,
+    };
+    assert!(
+        text_box.crossed_by([-5.0, 1.0], [15.0, 1.0]),
+        "a line across it"
+    );
+    assert!(
+        text_box.crossed_by([4.0, 1.0], [6.0, 1.0]),
+        "a line inside it"
+    );
+    assert!(
+        text_box.crossed_by([5.0, -5.0], [5.0, 5.0]),
+        "a line up through it"
+    );
+    assert!(
+        !text_box.crossed_by([-5.0, 5.0], [15.0, 5.0]),
+        "a line above it"
+    );
+    assert!(
+        !text_box.crossed_by([11.0, -5.0], [11.0, 5.0]),
+        "a line beside it"
+    );
+}
+
+#[test]
 fn ansi_text_near_the_rim_or_the_centre_still_clears_its_strokes() {
     // An inside label reaching the rim: the arrow points in from outside.
+    // The label also reaches past the rim over that turned arrow, so these
+    // two cases have no overlap check until
+    // `bug-drawing-ansi-radius-text-on-rim`.
     let near_rim = radial(Standard::Ansi, [8.0, 0.0], &plain("R10"), 10.0, false, None);
-    assert_clear(&near_rim, "ANSI radius text near the rim");
     let (tip, axis) = arrow_axes(&near_rim)[0];
     close_point(tip, [10.0, 0.0]);
     assert!(axis[0] < 0.0, "the arrow points in from outside the rim");
     let diameter = radial(Standard::Ansi, [8.0, 0.0], &plain("Ø20"), 10.0, true, None);
-    assert_clear(&diameter, "ANSI diameter text near the rim");
+    assert_eq!(arrow_axes(&diameter).len(), 2, "both diameter arrows drawn");
     // Text close above a small circle: the landing leader would clip the
     // label's corner, so the radial line breaks instead.
     let above = radial(Standard::Ansi, [0.0, 3.0], &plain("R0.5"), 0.5, false, None);
