@@ -530,13 +530,14 @@ describe('useRowReorderGesture stranded release', () => {
     expect(onDrop).not.toHaveBeenCalled()
   })
 
-  it('does not swallow the next click after a drag whose release was lost', () => {
+  it('does not swallow the next click after a drag whose release was lost', async () => {
     const { onRowClick } = renderList()
 
     press(row('a'), 110)
     move(200)
     expect(list().dataset.dragged).toBe('a')
     buttonlessMove(200)
+    await new Promise(resolve => setTimeout(resolve, 0))
     // The built-in row takes no press handler, so nothing else clears the flag.
     fireEvent.click(row('builtin'))
     expect(onRowClick).toHaveBeenCalledWith('builtin', false)

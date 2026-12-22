@@ -345,10 +345,9 @@ export function useRowReorderGesture({
       // A finger only sends moves while it touches; a mouse and a hovering pen
       // keep moving after the release.
       if (run.pointerType !== 'touch' && (e.buttons & 1) === 0) {
-        finish(false)
-        // The release is already past, so its click can no longer arrive: a
-        // suppression left armed would eat an unrelated later one.
-        suppressRowClickRef.current = false
+        // Unlike the other abandons the button is known to be up, so this is a
+        // release: the click suppression ends with it.
+        finish()
         return
       }
       run.lastX = e.clientX
