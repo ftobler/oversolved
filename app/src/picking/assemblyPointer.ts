@@ -45,7 +45,8 @@ export interface AssemblyPointerStore {
   beginPartDrag: (handle: string, worldGrab: Vec3) => boolean
   // Where the grab point is being pulled to, in world space.
   setDragTarget: (target: Vec3) => void
-  dragPartTranslate: (delta: Vec3) => void
+  // Both take the gizmo's anchor at the press: the point the gesture is about.
+  dragPartTranslate: (delta: Vec3, pivot?: Vec3) => void
   rotatePartGizmo: (axis: Vec3, angle: number, pivot?: Vec3) => void
   endPartManipulation: () => void
   cancelPartManipulation: () => void
@@ -114,7 +115,7 @@ type Gesture =
   // the SOLVED pose drives the part. Distinct from `plane` (a triad handle),
   // which drives the part geometrically by a translation delta.
   | { kind: 'bodyDrag'; grab: Vec3; normal: Vec3 }
-  | { kind: 'plane'; grab: Vec3; normal: Vec3 }
+  | { kind: 'plane'; grab: Vec3; normal: Vec3; origin: Vec3 }
   | { kind: 'axis'; axis: Vec3; origin: Vec3; startParam: number }
   // The ring's running swing, datum and grab arm live in the shared drag state
   // (`utils/ringDrag.ts`), which carries the raw unwrapped total frame to frame.
@@ -253,7 +254,7 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
       // The grab is on the plane already, so the drag needs no other anchor:
       // every later hit lands on the same plane and the difference is the move.
       store.setGizmoDrag({ kind: 'plane', axis: axisName })
-      return openGesture({ kind: 'plane', grab: hit, normal: axis }, 'gizmo', pointer)
+      return openGesture({ kind: 'plane', grab: hit, normal: axis, origin }, 'gizmo', pointer)
     }
 
     // Without a screen sample the shared law re-intersects the ray it was
@@ -293,7 +294,7 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
       if (!hit) return
       const delta = sub(hit, gesture.grab)
       if (delta[0] !== 0 || delta[1] !== 0 || delta[2] !== 0) machine.markMoved()
-      store.dragPartTranslate(delta)
+      store.dragPartTranslate(delta, gesture.origin)
       return
     }
 
@@ -301,7 +302,7 @@ export function createAssemblyPointerAdapter(store: AssemblyPointerStore): Assem
       const param = closestParamOnAxis(ray, gesture.origin, gesture.axis)
       if (param === null) return
       if (param !== gesture.startParam) machine.markMoved()
-      store.dragPartTranslate(scale(gesture.axis, param - gesture.startParam))
+      store.dragPartTranslate(scale(gesture.axis, param - gesture.startParam), gesture.origin)
       return
     }
 

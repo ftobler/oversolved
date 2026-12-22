@@ -35,7 +35,7 @@ function partDict(...handles: string[]): Record<string, PartResult> {
 }
 
 function session(handle: string, seed: Transform3D, current: Transform3D): ManipulationSession {
-  return { handle, seed, current }
+  return { handle, seed, base: seed, current }
 }
 
 /** One rectangle flat at the origin, in the part's own frame. */

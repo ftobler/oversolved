@@ -381,10 +381,25 @@ fn geometry_scale(x0: &[f64], mates: &[Mate]) -> f64 {
 
 impl MateProblem {
     pub fn new(input: &MateInput) -> Self {
+        Self::starting_at(input, None)
+    }
+
+    /// As `new`, with the descent beginning at `start` (one 7-param block per
+    /// body, the same length as the seeds) instead of at the input's seeds. The
+    /// seeds stay the reference CopyRotation measures its twists from. A
+    /// grounded body ignores its start: its pose is the seed, bit-exact.
+    pub(crate) fn starting_at(input: &MateInput, start: Option<&[f64]>) -> Self {
         let n_bodies = input.bodies.len();
         let grounded: Vec<bool> = (0..n_bodies).map(|i| input.is_fixed(i)).collect();
 
-        let x0: Vec<f64> = input.params_initial.clone();
+        let mut x0: Vec<f64> = input.params_initial.clone();
+        if let Some(start) = start.filter(|s| s.len() == x0.len()) {
+            for (bi, block) in start.chunks_exact(7).enumerate() {
+                if !grounded.get(bi).copied().unwrap_or(true) {
+                    x0[bi * 7..bi * 7 + 7].copy_from_slice(block);
+                }
+            }
+        }
         // The param dimension the solver optimizes IS the seed buffer: every
         // LM-side slice (step vector, J^T J diagonal, damping scale) is sized
         // from x0's length, so reporting bodies*7 here would desync the
@@ -538,14 +553,18 @@ impl MateProblem {
             if m.kind == MateKind::CopyRotation {
                 let off_a = m.a.body_index as usize * 7;
                 let off_b = m.b.body_index as usize * 7;
-                let a_w = world_direction(&x0, off_a, &m.a.geometry.axis);
-                let b_w = world_direction(&x0, off_b, &m.b.geometry.axis);
+                // The seeds, never the start: the link is between the turns
+                // made since the seed, wherever the descent begins.
+                let seed = &input.params_initial;
+                let a_w = world_direction(seed, off_a, &m.a.geometry.axis);
+                let b_w = world_direction(seed, off_b, &m.b.geometry.axis);
                 let seed_a = normalise_axis(&a_w);
                 let seed_b = normalise_axis(&b_w);
                 seed_axes[i] = Some((seed_a, seed_b));
 
-                let qa = (x0[off_a + 3], x0[off_a + 4], x0[off_a + 5], x0[off_a + 6]);
-                let qb = (x0[off_b + 3], x0[off_b + 4], x0[off_b + 5], x0[off_b + 6]);
+                let quat =
+                    |off: usize| (seed[off + 3], seed[off + 4], seed[off + 5], seed[off + 6]);
+                let (qa, qb) = (quat(off_a), quat(off_b));
                 let twist_a0 = twist_angle(qa.0, qa.1, qa.2, qa.3, &seed_a);
                 let twist_b0 = twist_angle(qb.0, qb.1, qb.2, qb.3, &seed_b);
                 seed_twist[i] = (twist_a0, twist_b0);
@@ -1612,7 +1631,7 @@ fn moved_bodies(input: &MateInput, params_solved: &[f64], scale: f64) -> Vec<u8>
 
 /// Run the mate solver: build a Problem, call solve_lm, compute status, build output.
 pub fn solve_mate(input: &MateInput) -> MateOutput {
-    solve_mate_impl(input, DENSE_CELL_BUDGET, false)
+    solve_mate_impl(input, None, DENSE_CELL_BUDGET, false)
 }
 
 /// Live-drag variant of `solve_mate`: identical solve and pose, but the dense
@@ -1620,15 +1639,21 @@ pub fn solve_mate(input: &MateInput) -> MateOutput {
 /// reported as 0. A live drag tick reads only the pose and discards the
 /// diagnostics, so the SVD is pure per-frame cost. Kept as a separate entry
 /// point rather than a wire/record flag so the mate record layout, and the
-/// `MATE_MAGIC` bump a width change needs, stay untouched.
-pub fn solve_mate_live(input: &MateInput) -> MateOutput {
-    solve_mate_impl(input, DENSE_CELL_BUDGET, true)
+/// `MATE_MAGIC` bump a width change needs, stay untouched. `start` is where the
+/// descent begins when that is not the seeds (`MateProblem::starting_at`).
+pub fn solve_mate_live(input: &MateInput, start: Option<&[f64]>) -> MateOutput {
+    solve_mate_impl(input, start, DENSE_CELL_BUDGET, true)
 }
 
 /// `solve_mate` with the dense-cell ceiling injected (test hook; production
 /// always passes `DENSE_CELL_BUDGET`) and the live fast-path selected.
-fn solve_mate_impl(input: &MateInput, budget: usize, live: bool) -> MateOutput {
-    let problem = MateProblem::new(input);
+fn solve_mate_impl(
+    input: &MateInput,
+    start: Option<&[f64]>,
+    budget: usize,
+    live: bool,
+) -> MateOutput {
+    let problem = MateProblem::starting_at(input, start);
     let m = problem.m;
     let n_red = problem.n_red;
 

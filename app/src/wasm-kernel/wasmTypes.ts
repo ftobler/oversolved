@@ -11,6 +11,10 @@
 /** A solver entry point: flat typed-array bytes in, flat typed-array bytes out. */
 export type SolveBytes = (input: Uint8Array) => Uint8Array
 
+/** The mate solve. The live entry point also takes the pose the descent begins
+ *  at (7 params per body); the full solve ignores it and begins at the seeds. */
+export type MateSolveBytes = (input: Uint8Array, start?: Float64Array) => Uint8Array
+
 /** The topology/area-builder entry point (`detect_topology_bytes`). */
 export type TopologyBytes = (input: Uint8Array) => Uint8Array
 

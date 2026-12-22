@@ -6,7 +6,7 @@
 //! `#[wasm_bindgen]` wrapper lives in `wasm.rs` (compiled only for wasm32) and
 //! delegates here.
 
-use crate::codec::CodecError;
+use crate::codec::{finite, CodecError};
 use crate::mate::{decode_mate_input, encode_mate_output};
 use crate::mate_residuals::{solve_mate, solve_mate_live};
 
@@ -30,9 +30,22 @@ pub fn solve_mate_bytes(input: &[u8]) -> Result<Vec<u8>, CodecError> {
 /// pose, so this removes a full SVD per drag tick with no numerical change.
 /// A separate function rather than a flag in the mate record, so the record
 /// layout (and its magic) is untouched.
-pub fn solve_mate_bytes_live(input: &[u8]) -> Result<Vec<u8>, CodecError> {
+///
+/// `start` is the pose the descent begins at, for a drag that already knows
+/// where the part is asked to be. It is separate from the input's seeds because
+/// those are a reference too: a copy-rotation mate links the turns made SINCE
+/// the seed, and the moved report compares against it.
+pub fn solve_mate_bytes_live(input: &[u8], start: Option<&[f64]>) -> Result<Vec<u8>, CodecError> {
     let inp = decode_mate_input(input)?;
-    let out = solve_mate_live(&inp);
+    if let Some(start) = start {
+        if start.len() != inp.params_initial.len() {
+            return Err(CodecError::ParamCountMismatch);
+        }
+        for &v in start {
+            finite(v)?;
+        }
+    }
+    let out = solve_mate_live(&inp, start);
     Ok(encode_mate_output(&out))
 }
 
@@ -108,7 +121,7 @@ mod tests {
         let bytes = encode_mate_input(&input);
         let full =
             decode_mate_output(&solve_mate_bytes(&bytes).expect("full solve")).expect("decode");
-        let live = decode_mate_output(&solve_mate_bytes_live(&bytes).expect("live solve"))
+        let live = decode_mate_output(&solve_mate_bytes_live(&bytes, None).expect("live solve"))
             .expect("decode");
 
         assert_eq!(full.params_solved.len(), live.params_solved.len());
@@ -122,6 +135,19 @@ mod tests {
         }
         assert_eq!(live.diagnostics.rank, 0);
         assert_eq!(live.diagnostics.dof, 0);
+    }
+
+    #[test]
+    fn solve_mate_bytes_live_refuses_a_malformed_start() {
+        let bytes = encode_mate_input(&spherical_fixture(1));
+        assert_eq!(
+            solve_mate_bytes_live(&bytes, Some(&[0.0; 7])),
+            Err(CodecError::ParamCountMismatch)
+        );
+        assert_eq!(
+            solve_mate_bytes_live(&bytes, Some(&[f64::NAN; 14])),
+            Err(CodecError::NonFinite)
+        );
     }
 
     #[test]

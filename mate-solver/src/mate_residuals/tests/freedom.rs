@@ -214,7 +214,7 @@ fn separate_clusters_are_measured_on_their_own() {
 
 #[test]
 fn a_live_tick_measures_nothing() {
-    let out = solve_mate_live(&two_link_chain(1.0));
+    let out = solve_mate_live(&two_link_chain(1.0), None);
     assert_eq!(out.free_dof, vec![FREE_DOF_UNKNOWN; 3]);
 }
 

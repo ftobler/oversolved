@@ -1083,7 +1083,7 @@ fn solve_mate_refuses_an_assembly_past_the_dense_budget_without_allocating() {
     // untouched and the failing status comes back instead of the worker
     // dying inside a dense factorization it can never finish.
     let input = two_body_input();
-    let out = solve_mate_impl(&input, 40, false);
+    let out = solve_mate_impl(&input, None, 40, false);
     assert_eq!(out.overall_status, MateStatus::Overconstrained.to_u8());
     assert_eq!(out.params_solved, input.params_initial);
     assert_eq!(out.diagnostics.iters, 0);

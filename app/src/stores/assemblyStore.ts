@@ -558,7 +558,8 @@ interface AssemblyEditorState extends AssemblyEditorData {
    *  commits), so the part shows the SOLVED pose rather than the raw cursor. */
   setDragSolvedPose: (solvedGrab: Transform3D) => void
   // `delta` / `angle` are measured from pointer-down, not from the last frame.
-  dragPartTranslate: (delta: Vec3) => void
+  // `pivot` is the world point the gesture is about, at pointer-down.
+  dragPartTranslate: (delta: Vec3, pivot?: Vec3) => void
   rotatePartGizmo: (axis: Vec3, angle: number, pivot?: Vec3) => void
   // Pointer-up: write the seed transform, then re-solve once if it moved.
   endPartManipulation: () => void
@@ -1105,7 +1106,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   beginPartManipulation: (handle) => {
     const doc = get().doc
     if (!doc) return false
-    const session = beginManipulation(doc, handle)
+    const session = beginManipulation(doc, handle, get().settledPose(handle))
     if (!session) return false
     set({ manipulation: session })
     return true
@@ -1147,10 +1148,10 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // seed and still owes a solve, and dragging back to zero after a landed tick
   // must re-solve so the old pose is not committed. A zero-delta click from
   // rest asks for none, so a plain select stays free.
-  dragPartTranslate: (delta) => {
+  dragPartTranslate: (delta, pivot) => {
     const { manipulation } = get()
     if (!manipulation) return
-    const next = dragTranslate(manipulation, delta)
+    const next = dragTranslate(manipulation, delta, pivot)
     set({ manipulation: next })
     if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve()
   },

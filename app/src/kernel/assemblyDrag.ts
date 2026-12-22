@@ -6,6 +6,9 @@
 // bring the grabbed POINT under the cursor, subject to every mate", and then draw
 // whatever pose the solver returns.
 //
+// That is the body grab. The triad asks for a pose rather than a point and is
+// solved by kernel/poseDrag.ts.
+//
 // This module builds that objective and runs the solve. It owns three pieces the
 // viewport only feeds pointer data into:
 //   - capture:   the model-space point under the cursor at drag start
@@ -26,8 +29,6 @@ import type { MateSpec } from './solveAssembly'
 import { solveAssembly, type AssemblyBuildResponse } from './solveAssembly'
 import type { RelayService } from './worker/solverProtocol'
 import { ASSEMBLY_HANDLE } from '../utils/assemblyBuiltins'
-import { canonicalPerp, rollAboutAxisDeg } from '../utils/mateOrientation'
-import { normalizeMateAngleDeg } from '../utils/mateKinds'
 import { invertTransform, rotateVector, type Vec3 } from '../utils/transform3d'
 
 /** The synthetic drag mate's feature id, reserved so nothing authored collides. */
@@ -103,50 +104,6 @@ export function dragTargetMate(drag: DragObjective): MateSpec {
     kind: 'spherical',
     ref_a: { part: drag.handle, anchor: DRAG_MATE_ID, inlineAnchor: pointAnchor(drag.localGrab) },
     ref_b: { part: ASSEMBLY_HANDLE, anchor: DRAG_MATE_ID, inlineAnchor: pointAnchor(drag.target) },
-    weight: DRAG_WEIGHT,
-  }
-}
-
-/**
- * The triad gizmo's target-pose objective: a weighted `fixed` mate from the
- * assembly frame to the grabbed part that is exactly solved by `target`.
- *
- * The assembly frame is pinned at identity, so the world frame `(0,0,0), +Z`
- * is its anchor. The part side carries that same frame INVERSE-transformed by
- * the target pose: a point and axis that, once the part sits at `target`, land
- * exactly on the assembly frame's. That makes translation and axis alignment
- * exact at the target regardless of the target's rotation.
- *
- * The roll target still has to be authored, because the solver recomputes each
- * side's roll reference as `canonicalPerp(LOCAL axis)` carried into world (see
- * utils/mateOrientation.ts); the canonical perp is not the rotated perp, so the
- * authored angle is measured with the same frame rule a capture uses -- with
- * `rollAboutAxisDeg` over the two posed canonical frames.
- */
-export function dragTargetPoseMate(handle: string, target: Transform3D): MateSpec {
-  const inv = invertTransform(target)
-  const inverseQ: [number, number, number, number] = [inv.qx, inv.qy, inv.qz, inv.qw]
-  const aAxis: Vec3 = [0, 0, 1]
-  const bPoint = applyToPoint(inv, [0, 0, 0])
-  const bAxis = rotateVector(inverseQ, aAxis)
-  const targetQ: [number, number, number, number] = [target.qx, target.qy, target.qz, target.qw]
-  const aPerpWorld = canonicalPerp(aAxis)
-  const bPerpWorld = rotateVector(targetQ, canonicalPerp(bAxis))
-  const angle = normalizeMateAngleDeg(rollAboutAxisDeg(aPerpWorld, bPerpWorld, aAxis))
-  return {
-    id: DRAG_MATE_ID,
-    kind: 'fixed',
-    ref_a: {
-      part: ASSEMBLY_HANDLE,
-      anchor: DRAG_MATE_ID,
-      inlineAnchor: { kind: 'point', point: [0, 0, 0], axis: aAxis, geom_hash: '', created_by: DRAG_MATE_ID },
-    },
-    ref_b: {
-      part: handle,
-      anchor: DRAG_MATE_ID,
-      inlineAnchor: { kind: 'point', point: bPoint, axis: bAxis, geom_hash: '', created_by: DRAG_MATE_ID },
-    },
-    angle,
     weight: DRAG_WEIGHT,
   }
 }

@@ -59,7 +59,7 @@ const ELL: Vec3[] = [
 ]
 
 function session(handle: string, seed: Transform3D, current: Transform3D): ManipulationSession {
-  return { handle, seed, current }
+  return { handle, seed, base: seed, current }
 }
 
 function expectVec(actual: Vec3 | null | undefined, expected: Vec3): void {

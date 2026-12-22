@@ -196,7 +196,7 @@ describe('AssemblyViewport turntable', () => {
     expect(session!.current).toEqual(session!.seed)
     act(() => {
       useAssemblyStore.getState().setDragSolvedPose(
-        triadTargetPose(session!, useAssemblyStore.getState().settledPose('p1')),
+        triadTargetPose(session!),
       )
     })
     const moved = useAssemblyStore.getState().manipulation!

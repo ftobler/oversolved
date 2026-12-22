@@ -26,13 +26,13 @@ import { getFileRegistry } from '@/persistence/fileRegistry'
 import { workspaceStoreRevision } from '@/workspace/storeEvents'
 import { partSpecs, mateSpecs } from '@/utils/assemblySolveInput'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { dragTargetMate, dragTargetPoseMate } from '@/kernel/assemblyDrag'
+import { dragTargetMate } from '@/kernel/assemblyDrag'
 import { extractErrorMessage } from '@/kernel/errors'
 import { findInstance, partInstances } from '@/utils/assemblyMutations'
 import { assemblyHashes, workspaceAssemblySource } from '@/kernel/assemblyGraph'
 import { createCompositeMemo, resolveSubassemblyBundles } from '@/kernel/assemblyComposite'
 import type { EntryMeta } from '@/workspace/types'
-import { triadTargetPose } from '@/utils/partManipulation'
+import { triadPoseDrag } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
 // A failure the user walked into is not an error to toast: a cancel kills the
@@ -301,16 +301,13 @@ export function useAssemblySolve(
         // it comes back with respects the mates -- rigid, never stretched toward a
         // cursor the constraints cannot reach.
         mates = [...mates, dragTargetMate(dragObjective)]
-      } else if (live) {
-        // A triad gizmo drag: a soft target-pose objective pulls the grabbed
-        // part to the requested delta composed over its settled pose. The
-        // request lives in poseObjective, not in the solved `current` the
-        // render and commit read, so a held part's tick cannot collapse the
-        // next request onto the held pose. The part is NOT pinned, so its own
-        // mates stay in the solve while the drag is on screen.
-        const target = triadTargetPose(manip!, store.settledPose(manip!.handle))
-        mates = [...mates, dragTargetPoseMate(manip!.handle, target)]
       }
+      // A triad gizmo drag asks for a pose of the grabbed part. The request
+      // lives in poseObjective, not in the solved `current` the render and
+      // commit read, so a held part's tick cannot collapse the next request
+      // onto the held pose. The part is NOT pinned, so its own mates stay in
+      // the solve while the drag is on screen.
+      const poseDrag = manip ? triadPoseDrag(manip, store.settledPoses()) : undefined
       // Hashes are stable across a drag burst; a live tick reuses the last
       // solve's map only while the uuid and the workspace revision still match,
       // so a doc swap or a mid-burst edit invalidates rather than feeding stale
@@ -381,7 +378,7 @@ export function useAssemblySolve(
             ? part
             : { ...part, bundle: resolution.overrides[part.handle] }
         ))
-      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live, index.docIds)
+      const res = await solveAssemblyViaWorker(uuid, solveParts, hashes, mates, live, index.docIds, poseDrag)
       // A sub-assembly that could not be resolved at all is a named failure on
       // its instance row, even though the worker also tried to load the doc as a
       // part and failed it with its own message. The resolver's reason is the one

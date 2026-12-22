@@ -22,7 +22,7 @@
  * URL is fetched at runtime instead.
  */
 
-import type { ProfileLoopsBytes, SheetCodesBytes, SheetFlatDxfBytes, SheetRecognizeBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
+import type { MateSolveBytes, ProfileLoopsBytes, SheetCodesBytes, SheetFlatDxfBytes, SheetRecognizeBytes, SketchCutsBytes, SolveBytes, TopologyBytes } from './wasmTypes'
 
 /** wasm-bindgen's init signature since 0.2.93: one options object. The
  *  positional wasm path is still accepted but logs the deprecation warning on
@@ -48,7 +48,7 @@ interface MateModule {
   // The live-drag entry point beside the full solve. A build that predates it
   // returns undefined, which the loader surfaces as null and the worker falls
   // back to the full solve for.
-  solve_mate_bytes_live?: SolveBytes
+  solve_mate_bytes_live?: MateSolveBytes
 }
 
 /** Base URL the `--target web` pkgs are served from. Override per deployment. */
@@ -146,7 +146,7 @@ export function loadMateWasm(base = DEFAULT_WASM_BASE): Promise<SolveBytes | nul
  *  (`solve_mate_bytes_live`), the same package as `loadMateWasm`. Returns null
  *  when the build predates the entry point; the caller falls back to the full
  *  solve. */
-export function loadMateWasmLive(base = DEFAULT_WASM_BASE): Promise<SolveBytes | null> {
+export function loadMateWasmLive(base = DEFAULT_WASM_BASE): Promise<MateSolveBytes | null> {
   return loadWasmPackage<MateModule>('mate_solver', base).then((m) => m?.solve_mate_bytes_live ?? null)
 }
 

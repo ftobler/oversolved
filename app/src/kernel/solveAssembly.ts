@@ -20,6 +20,8 @@ import type { AssemblyBundle, AssemblyLeaf } from './assemblyBundle'
 import { isDevOrTestBuild } from './isDevBuild'
 import { STATUS_NAME } from '@/wasm-kernel/codec'
 import { seedAssembly } from './assemblySeed'
+import { solvePoseDrag, type PoseDrag } from './poseDrag'
+import type { MateSolveBytes } from '@/wasm-kernel/wasmTypes'
 import { mateSolveKey } from '../utils/mateSolveKey'
 
 export type { AnchorPose }
@@ -508,7 +510,7 @@ export function encodeMateInput(
   return new Uint8Array(buf)
 }
 
-interface DecodedMateOutput {
+export interface DecodedMateOutput {
   paramsSolved: Float64Array
   overallStatus: number
   mateResiduals: Float64Array
@@ -648,8 +650,10 @@ export async function solveAssembly(
   hashes: Record<string, string>,
   mates: MateSpec[],
   relay: RelayService,
-  solveMateFn: ((input: Uint8Array) => Uint8Array) | null,
+  solveMateFn: MateSolveBytes | null,
   workingSet?: Iterable<string>,
+  // A triad drag in progress: the pose it asks of one part (kernel/poseDrag.ts).
+  poseDrag?: PoseDrag,
 ): Promise<AssemblyBuildResponse> {
   // Pin every document in this solve's closure (and every instance doc) so a
   // put in the middle of the loop can never evict a bundle the same solve has
@@ -751,11 +755,15 @@ export async function solveAssembly(
   // 40-part solve touches the working set without 40 readwrite transactions.
   await touchBundlesBestEffort(cacheHits)
 
+  // A drag whose part never loaded has no body to move.
+  const dragBody = poseDrag === undefined ? undefined : handleToIndex.get(poseDrag.handle)
+
   // The assembly frame is a synthetic body pinned at identity, allocated only
-  // when a mate references it (MateRef.part === ASSEMBLY_HANDLE). It grounds
+  // when a mate references it (MateRef.part === ASSEMBLY_HANDLE) or a pose drag
+  // needs a world to aim in. It grounds
   // mates that fasten a part to the assembly's own origin/planes; its solved
   // transform is discarded (it never moves and has no mesh).
-  const usesAssemblyFrame = mates.some(
+  const usesAssemblyFrame = dragBody !== undefined || mates.some(
     m => m.ref_a.part === ASSEMBLY_HANDLE || m.ref_b.part === ASSEMBLY_HANDLE,
   )
   const assemblyPartIndex = usesAssemblyFrame ? handleIndex : -1
@@ -1022,20 +1030,17 @@ export async function solveAssembly(
   const fixedMaskLen = pinnedMaskBytes(partCount)
   const fixedMask = new Uint8Array(fixedMaskLen)
 
+  const writePose = (params: Float64Array, body: number, t: Transform3D): void => {
+    params.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], body * BPB)
+  }
+
   // Read part transforms + fixed mask from parts (not bundles), keyed by the
   // body index the part actually took. A failed part has no index and
   // contributes no solver state; its seed is echoed below.
   for (const part of parts) {
     const pi = handleToIndex.get(part.handle)
     if (pi === undefined) continue
-    const t = part.transform
-    paramsInitial[pi * BPB + 0] = t.tx
-    paramsInitial[pi * BPB + 1] = t.ty
-    paramsInitial[pi * BPB + 2] = t.tz
-    paramsInitial[pi * BPB + 3] = t.qx
-    paramsInitial[pi * BPB + 4] = t.qy
-    paramsInitial[pi * BPB + 5] = t.qz
-    paramsInitial[pi * BPB + 6] = t.qw
+    writePose(paramsInitial, pi, part.transform)
     // An instance carrying the `fixed` flag (PartInstance.fixed, not a fixed
     // mate) is the assembly's static reference frame: pin it out of the moving
     // DOF so mates pull the other parts onto it rather than dragging it off its
@@ -1060,13 +1065,28 @@ export async function solveAssembly(
   // keeps its authored poses. A part is echoed from `part.transform` whenever
   // the solve does not run, so nothing downstream reads the seeded copy.
   const seeded = seedAssembly(paramsInitial, fixedMask, mateRecords)
-  const encoded = encodeMateInput(partCount, seeded, fixedMask, mateRecords)
+  const solveFrom = (
+    solve: MateSolveBytes, seeds: Float64Array, records: MateWireRecord[], start?: Float64Array,
+  ): DecodedMateOutput =>
+    decodeMateOutput(solve(encodeMateInput(partCount, seeds, fixedMask, records), start), paramCount)
+  const solveMates = (solve: MateSolveBytes): DecodedMateOutput => {
+    if (poseDrag === undefined || dragBody === undefined) return solveFrom(solve, seeded, mateRecords)
+    const current = Float64Array.from(seeded)
+    for (const [handle, pose] of Object.entries(poseDrag.current)) {
+      const body = handleToIndex.get(handle)
+      if (body !== undefined) writePose(current, body, pose)
+    }
+    return solvePoseDrag(
+      seeded, fixedMask, mateRecords,
+      { ...poseDrag, body: dragBody, frame: assemblyPartIndex, current },
+      (seeds, records, start) => solveFrom(solve, seeds, records, start),
+    )
+  }
   let status: AssemblySolveStatus
 
-  if (solveMateFn && mateRecords.length > 0) {
+  if (solveMateFn && (mateRecords.length > 0 || dragBody !== undefined)) {
     try {
-      const outputBytes = solveMateFn(encoded)
-      const decoded = decodeMateOutput(outputBytes, paramCount)
+      const decoded = solveMates(solveMateFn)
 
       // Fold the solver's per-mate residual norms onto the mate marks, one per
       // encoded record. A non-finite value is the solver's sentinel for a mate

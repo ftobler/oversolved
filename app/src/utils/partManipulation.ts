@@ -16,11 +16,14 @@
 import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 import { findInstance, setInstanceTransform } from '@/utils/assemblyMutations'
 import { captureGrabPoint, type DragObjective } from '@/kernel/assemblyDrag'
+import type { PoseDrag } from '@/kernel/poseDrag'
 import {
   composeTransforms,
   IDENTITY_TRANSFORM,
+  invertTransform,
   relativeTransform,
   rotateTransformAboutPoint,
+  rotateVector,
   translateTransform,
   transformTranslation,
   transformsEqual,
@@ -29,8 +32,13 @@ import {
 
 export interface PoseObjective {
   handle: string
-  // The requested rigid motion since pointer-down, as a delta over the seed.
+  // The requested rigid motion since pointer-down, in world space.
   delta: Transform3D
+  // A ring turns the part, an arrow or a plane handle slides it. What the mates
+  // must give up first depends on which was asked (kernel/poseDrag.ts).
+  kind: PoseDrag['kind']
+  // The world point the gesture is about, at pointer-down.
+  pivot: Vec3
 }
 
 /**
@@ -44,8 +52,13 @@ export const DRAG_UNMOVED_EPS = 1e-4
 
 export interface ManipulationSession {
   handle: string
-  // The instance transform at pointer-down; every delta composes against it.
+  // The instance transform at pointer-down; `current` is measured against it.
   seed: Transform3D
+  // The pose the part was DRAWN at on pointer-down: a mate can hold it off its
+  // seed. Frozen for the gesture, because the requested motion and its pivot
+  // are: a full solve landing mid-drag re-bakes the part, and composing the old
+  // request onto that new pose would throw it.
+  base: Transform3D
   // The live pose the last solve returned; written only by setDragSolvedPose.
   // The render offset and the commit read this, never the pointer request.
   current: Transform3D
@@ -61,9 +74,9 @@ export interface ManipulationSession {
   dragRequested?: boolean
   /**
    * Set for a triad gizmo drag: the rigid motion the pointer has requested
-   * since pointer-down. The live solve targets composeTransforms(delta,
-   * settled ?? seed), keeping the user's request in its own field so a solve
-   * result folded into `current` cannot overwrite it.
+   * since pointer-down. The live solve targets composeTransforms(delta, base),
+   * keeping the user's request in its own field so a solve result folded into
+   * `current` cannot overwrite it.
    */
   poseObjective?: PoseObjective
   // True once a live solve result has been folded into the session. Cancel
@@ -88,15 +101,22 @@ export function showsTriad(inst: PartInstance | undefined, freeDof: number | und
   return isManipulable(inst) && freeDof !== 0
 }
 
-/** Returns null when the handle is unknown or its instance is fixed. */
-export function beginManipulation(doc: AssemblyDoc, handle: string): ManipulationSession | null {
+/** Returns null when the handle is unknown or its instance is fixed. `drawn` is
+ *  the part's on-screen pose; omitted before any solve has posed it. */
+export function beginManipulation(
+  doc: AssemblyDoc,
+  handle: string,
+  drawn?: Transform3D,
+): ManipulationSession | null {
   const inst = findInstance(doc, handle)
   if (!isManipulable(inst)) return null
+  const base = { ...(drawn ?? inst!.transform) }
   return {
     handle,
     seed: { ...inst!.transform },
+    base,
     current: { ...inst!.transform },
-    poseObjective: { handle, delta: IDENTITY_TRANSFORM },
+    poseObjective: { handle, delta: IDENTITY_TRANSFORM, kind: 'slide', pivot: transformTranslation(base) },
   }
 }
 
@@ -112,13 +132,14 @@ export function beginPartManipulation(
   worldGrab: Vec3,
   drawnWorld: Transform3D,
 ): ManipulationSession | null {
-  const session = beginManipulation(doc, handle)
+  const session = beginManipulation(doc, handle, drawnWorld)
   if (!session) return null
   // Copy the seeded fields explicitly so the triad's poseObjective does not
   // leak onto a body grab, which is driven by dragObjective instead.
   return {
     handle: session.handle,
     seed: session.seed,
+    base: session.base,
     current: session.current,
     dragObjective: { handle, localGrab: captureGrabPoint(worldGrab, drawnWorld), target: worldGrab },
   }
@@ -147,15 +168,24 @@ export function setDragSolvedPose(
   return { ...session, current: composeTransforms(delta, session.seed), tickLanded: true }
 }
 
-function setPoseDelta(session: ManipulationSession, delta: Transform3D): ManipulationSession {
-  const poseObjective = session.poseObjective ?? { handle: session.handle, delta: IDENTITY_TRANSFORM }
-  return { ...session, poseObjective: { ...poseObjective, delta } }
+function requestPose(
+  session: ManipulationSession,
+  kind: PoseObjective['kind'],
+  pivot: Vec3,
+  asked: Transform3D,
+): ManipulationSession {
+  const delta = relativeTransform(asked, session.base)
+  return { ...session, poseObjective: { handle: session.handle, delta, kind, pivot } }
 }
 
-/** `delta` is the world-space translation since pointer-down. */
-export function dragTranslate(session: ManipulationSession, delta: Vec3): ManipulationSession {
-  const current = translateTransform(session.seed, delta)
-  return setPoseDelta(session, relativeTransform(current, session.seed))
+/**
+ * `delta` is the world-space translation since pointer-down. `pivot` is the
+ * point that is being pulled, which decides how a hinged part swings to follow;
+ * like a turn's it defaults to the part's own origin.
+ */
+export function dragTranslate(session: ManipulationSession, delta: Vec3, pivot?: Vec3): ManipulationSession {
+  const p = pivot ?? transformTranslation(session.base)
+  return requestPose(session, 'slide', p, translateTransform(session.base, delta))
 }
 
 /**
@@ -169,23 +199,42 @@ export function gizmoRotate(
   angle: number,
   pivot?: Vec3,
 ): ManipulationSession {
-  const p = pivot ?? transformTranslation(session.seed)
-  const current = rotateTransformAboutPoint(session.seed, axis, angle, p)
-  return setPoseDelta(session, relativeTransform(current, session.seed))
+  const p = pivot ?? transformTranslation(session.base)
+  return requestPose(session, 'turn', p, rotateTransformAboutPoint(session.base, axis, angle, p))
 }
 
 /**
- * The world target of a triad drag: the requested delta carried onto the pose
- * the last solve left the part at. The live solve reads this instead of
+ * The world target of a triad drag: the requested motion carried onto the pose
+ * the part was drawn at on pointer-down. The live solve reads this instead of
  * `current`, so a solve result folded into the session cannot collapse the next
  * request back onto the held pose.
  */
-export function triadTargetPose(
-  session: ManipulationSession,
-  settled: Transform3D | undefined,
-): Transform3D {
+export function triadTargetPose(session: ManipulationSession): Transform3D {
   const delta = session.poseObjective?.delta ?? IDENTITY_TRANSFORM
-  return composeTransforms(delta, settled ?? session.seed)
+  return composeTransforms(delta, session.base)
+}
+
+/**
+ * What a triad drag asks of the next live solve, or undefined for a body grab.
+ * `settled` is every part's settled pose; the grabbed part stands at its live
+ * solved pose instead, which the session holds.
+ */
+export function triadPoseDrag(
+  session: ManipulationSession,
+  settled: Record<string, Transform3D>,
+): PoseDrag | undefined {
+  if (!session.poseObjective) return undefined
+  const { handle, base } = session
+  const { kind, pivot } = session.poseObjective
+  const inverse = invertTransform(base)
+  const local = rotateVector([inverse.qx, inverse.qy, inverse.qz, inverse.qw], pivot)
+  return {
+    handle,
+    kind,
+    pivot: [local[0] + inverse.tx, local[1] + inverse.ty, local[2] + inverse.tz],
+    target: triadTargetPose(session),
+    current: { ...settled, [handle]: livePartPose(session, settled[handle]) },
+  }
 }
 
 /**

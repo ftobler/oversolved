@@ -99,7 +99,7 @@ interface RingSample {
  * superseded never applies. `resolve` delivers one queued result, in whatever
  * order the caller wants.
  */
-function fakeSolveDriver(handle: string) {
+function fakeSolveDriver() {
   const pending: Array<{ seq: number; pose: Transform3D }> = []
   let seq = 0
   return {
@@ -109,7 +109,7 @@ function fakeSolveDriver(handle: string) {
       seq += 1
       // The live triad target is the requested delta composed over the settled
       // pose, never the solved `current` the render reads.
-      pending.push({ seq, pose: triadTargetPose(store.manipulation, store.settledPose(handle)) })
+      pending.push({ seq, pose: triadTargetPose(store.manipulation) })
     },
     pending: () => pending.length,
     resolve(index = 0, { guard = true }: { guard?: boolean } = {}) {
@@ -262,7 +262,7 @@ describe('ring drag replay', () => {
   // which live solves happen to land: an out-of-order tick that moved the part
   // back would show as a jump of a whole snapped step.
   function twoSwingReplay() {
-    const solver = fakeSolveDriver('p1')
+    const solver = fakeSolveDriver()
     const replay = mountReplay(docWith(instance('p1')), () => solver.request())
     expect(replay.grab(FACE_ON, project([0, RIM_WORLD, 0]))).toBe(true)
     const armAt = (bearingDeg: number): [number, number] => {

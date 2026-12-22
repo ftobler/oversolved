@@ -6,10 +6,10 @@
 // processes) -- the split is about what each one has to fetch and compile.
 
 import { loadMateWasm, loadMateWasmLive } from './solverWasm'
-import type { SolveBytes } from './wasmTypes'
+import type { MateSolveBytes, SolveBytes } from './wasmTypes'
 
 let mateSolver: SolveBytes | null = null
-let mateSolverLive: SolveBytes | null = null
+let mateSolverLive: MateSolveBytes | null = null
 
 /** Load the mate solver WASM once. Safe to call multiple times, subsequent
  *  calls are no-ops when already loaded. Returns a Promise that resolves when
@@ -28,6 +28,6 @@ export function getMateSolver(): SolveBytes | null {
 
 /** The Rust `solve_mate_bytes_live` function, or null when the loaded build
  *  predates it. The worker falls back to `getMateSolver` for a null. */
-export function getMateSolverLive(): SolveBytes | null {
+export function getMateSolverLive(): MateSolveBytes | null {
   return mateSolverLive
 }
