@@ -35,6 +35,7 @@ import { isMateRefEmpty } from '@/utils/mateKinds'
 import { ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
 import type { AssemblyMenuSubject } from '@/utils/assemblyContextMenu'
 import type { AssemblyPickPart } from '@/utils/assemblyPick'
+import { dropHiddenPicks } from '@/utils/assemblyVisibility'
 import type { GizmoDragState } from '@/types/drag'
 import {
   composeTransforms, IDENTITY_TRANSFORM, relativeTransform, transformsEqual, type Vec3,
@@ -705,7 +706,9 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
         : findMate(data.doc, id) !== undefined)
     ))
     if (nextRows !== prev.rowSelection) merged.rowSelection = nextRows
-    return merged
+    // Every document hide (the eye, the row menu, a key, an undo) arrives here,
+    // so this is where a hidden part lets go of its measurement and hover picks.
+    return { ...merged, ...dropHiddenPicks(prev, prev, merged) }
   }),
   // A part pick replaces the subject wholesale, which is what drops any
   // previously selected mate: there is one slot, so exclusion is structural
@@ -779,7 +782,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     const next = new Set(prev.hiddenLeafPaths)
     if (visible) next.delete(key)
     else next.add(key)
-    return { hiddenLeafPaths: next }
+    return { hiddenLeafPaths: next, ...dropHiddenPicks(prev, prev, { ...prev, hiddenLeafPaths: next }) }
   }),
 
   toggleInstanceFlat: (handle) => set(prev => {

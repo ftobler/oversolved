@@ -76,7 +76,8 @@ import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { GIZMO_PIXELS, parseGizmoHandleKey } from '@/utils/gizmoPickGeometry'
 import { canMove } from '@/utils/partManipulation'
 import { partFreeDof } from '@/utils/core/assemblyStatus'
-import { offsetPickParts } from '@/utils/assemblyPick'
+import { drawnPickParts, offsetPickParts } from '@/utils/assemblyPick'
+import { drawnPartIds } from '@/utils/assemblyVisibility'
 import { readRowSelection, readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit, entityHitsOf } from '@/utils/assemblyHitDecision'
 import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
@@ -323,6 +324,17 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const drawnPickGeometry = useMemo(
     () => offsetPickParts(pickGeometry, pickGeometryPose, drawnPoses),
     [pickGeometry, pickGeometryPose, drawnPoses],
+  )
+  // Only what is drawn takes a pick. Keyed on what decides that, not on `groups`,
+  // which is rebuilt on every drag tick and selection. The selection highlight
+  // keeps the full list: a selected mate still outlines a hidden part's face.
+  const drawnIds = useMemo(
+    () => drawnPartIds({ parts, instances, hiddenLeafPaths }),
+    [parts, instances, hiddenLeafPaths],
+  )
+  const pickableGeometry = useMemo(
+    () => drawnPickParts(drawnPickGeometry, drawnIds),
+    [drawnPickGeometry, drawnIds],
   )
   // Every anchor at the drawn pose, the one table the hover balls, the committed
   // orbs, the orb click test and the roll guide read, so an orb sits on the part
@@ -662,6 +674,15 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // Shading/Edges change the ID layers; the toggle must dirty the buffer and
   // drop the hover resolved against the old ones, exactly as in the part editor.
   useLayerPipelineEffects(clearHover)
+  // The store already let go of a hidden part's picks, but a readback queued
+  // before the hide still reads its ids and would light it up again. Only a body
+  // that left counts: `drawnIds` is also rebuilt on every live drag tick.
+  const lastDrawnIds = useRef(drawnIds)
+  useEffect(() => {
+    const left = [...lastDrawnIds.current].some(id => !drawnIds.has(id))
+    lastDrawnIds.current = drawnIds
+    if (left) clearHover()
+  }, [drawnIds, clearHover])
   // The section's frame, its gizmo's presses and its armed chip's clicks.
   const section = useAssemblySection({
     anchors, descriptors: anchorDescriptors, groups, pointerClaims, clearHover,
@@ -1101,7 +1122,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         />
 
         <IdPickingDriver onReady={onPipelineReady} />
-        <AssemblyPickLayers parts={drawnPickGeometry} showFaces={shading} showEdges={edges} />
+        <AssemblyPickLayers parts={pickableGeometry} showFaces={shading} showEdges={edges} />
         {collisionDebug && <IdDebugOverlay />}
 
         <Suspense fallback={null}>

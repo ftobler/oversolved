@@ -4,7 +4,7 @@
 // this pins that wiring with the R3F mocks the other viewport tests use.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useEffect } from 'react'
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 
 const captured = vi.hoisted(() => ({
   pickBodies: undefined as unknown,
@@ -45,12 +45,26 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
 import type { AssemblyPickPart } from '@/utils/assemblyPick'
+import type { PartInstance, PartResult } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
-function pickPart(): AssemblyPickPart {
+const instance = (handle: string, visible?: boolean): PartInstance => ({
+  handle, doc_id: `doc-${handle}`, doc_rev: 1, transform: IDENTITY_TRANSFORM,
+  ...(visible !== undefined && { visible }),
+})
+
+const solvedPart = (handle: string, index = 0, leafPath?: string): PartResult => ({
+  id: `${handle}:body_${index}`,
+  created_by: handle,
+  modified_by: [],
+  mesh: { vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), faces: new Uint32Array([0, 1, 2]) },
+  ...(leafPath !== undefined && { leaf_path: leafPath }),
+})
+
+function pickPart(handle = 'p1', index = 0): AssemblyPickPart {
   return {
-    handle: 'p1',
-    partKey: 'p1:body_0',
+    handle,
+    partKey: `${handle}:body_${index}`,
     faces: {
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
       triangleToFace: new Uint32Array([0]),
@@ -68,6 +82,7 @@ beforeEach(() => {
   useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   useAssemblyStore.setState({
     pickGeometry: [], pickGeometryPose: {}, transforms: {}, settlingOffsets: {},
+    instances: [instance('p1')], parts: { 'p1:body_0': solvedPart('p1') }, hiddenLeafPaths: new Set(),
     entitySelection: new Set(),
   } as never)
 })
@@ -108,5 +123,53 @@ describe('AssemblyViewport drawn pick geometry', () => {
   it('mounts the selection highlight in the plain settled state', () => {
     const { queryByTestId } = render(<AssemblyViewport />)
     expect(queryByTestId('assembly-selection-highlight')).not.toBeNull()
+  })
+})
+
+// What is drawn is what can be picked. The eye runs no solve, so the baked pick
+// geometry stays as it was and the pick layers alone follow the drawn set.
+describe('AssemblyViewport hidden parts', () => {
+  const setInstances = (instances: PartInstance[]) => act(() => {
+    const store = useAssemblyStore.getState()
+    store.setSnapshot({ ...store, instances })
+  })
+  const picked = () => captured.pickBodies as AssemblyPickPart[]
+
+  it('takes a hidden part out of the pick layers and puts the same object back', () => {
+    const [a, b] = [pickPart('p1'), pickPart('p2')]
+    useAssemblyStore.setState({
+      pickGeometry: [a, b],
+      instances: [instance('p1'), instance('p2')],
+      parts: { 'p1:body_0': solvedPart('p1'), 'p2:body_0': solvedPart('p2') },
+    })
+    render(<AssemblyViewport />)
+    expect(picked()).toEqual([a, b])
+
+    setInstances([instance('p1', false), instance('p2')])
+    expect(picked()).toHaveLength(1)
+    expect(picked()[0]).toBe(b)
+    // A selected or edited mate still outlines its reference on a hidden part.
+    expect(captured.highlightBodies).toEqual([a, b])
+
+    setInstances([instance('p1', true), instance('p2')])
+    expect(picked()[0]).toBe(a)
+    expect(picked()[1]).toBe(b)
+  })
+
+  it('takes a hidden sub-assembly child out and keeps its siblings', () => {
+    const [left, right] = [pickPart('sub', 0), pickPart('sub', 1)]
+    useAssemblyStore.setState({
+      pickGeometry: [left, right],
+      instances: [instance('sub')],
+      parts: { 'sub:body_0': solvedPart('sub', 0, 'left'), 'sub:body_1': solvedPart('sub', 1, 'right') },
+    })
+    render(<AssemblyViewport />)
+
+    act(() => { useAssemblyStore.getState().setLeafVisible('sub/left', false) })
+    expect(picked()).toHaveLength(1)
+    expect(picked()[0]).toBe(right)
+
+    act(() => { useAssemblyStore.getState().setLeafVisible('sub/left', true) })
+    expect(picked()[0]).toBe(left)
   })
 })
