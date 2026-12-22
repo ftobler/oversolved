@@ -1002,10 +1002,10 @@ fn supplied_perp_drives_the_roll() {
 #[test]
 fn zero_length_perp_makes_the_roll_row_unsatisfiable() {
     // Deliberate: a zero-length wire perp has no direction to measure a roll
-    // from, and the old `atan2(0, 0)` read that as a satisfied row. The cone
-    // guard now fades the row to +pi at every pose, so a Fixed mate with a
-    // malformed perp fails loud as Overconstrained instead of being silently
-    // accepted with a phantom zero roll.
+    // from, and a bare `atan2(0, 0)` would read that as a satisfied row. The
+    // row reads pi at every pose instead, so a Fixed mate with a malformed perp
+    // fails loud as Overconstrained rather than being silently accepted with a
+    // phantom zero roll.
     let mut a = mate_ref(0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Plane);
     a.geometry.perp = [0.0, 0.0, 0.0];
     let mut b = mate_ref(1, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Plane);
@@ -1027,7 +1027,7 @@ fn zero_length_perp_makes_the_roll_row_unsatisfiable() {
     let roll = p.abs_roll_residual(&x, 0, 0, 7, 0.0);
     assert!(
         (roll - std::f64::consts::PI).abs() < 1e-12,
-        "a zero-length perp must fade the roll to pi, got {roll}"
+        "a zero-length perp must read the roll as pi, got {roll}"
     );
 
     let out = solve_mate(&input);

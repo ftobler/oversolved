@@ -39,15 +39,24 @@ fn antiparallel_seed_escapes() {
     );
 }
 
-/// A fixed mate seeded 150 degrees round the shared axis: satisfiable, but
-/// the first descent stalls (measured: residual 1.34 after 20 iterations).
+/// Three parts welded in a ring, seeded 120 degrees of roll apart: one full turn
+/// is wound round the ring. All three at one roll satisfies it, but each weld
+/// pulls its two parts equally hard, so the descent has nowhere to go.
 #[test]
 fn stalled_but_satisfiable_reads_not_converged() {
-    let mut input = antiparallel_input();
-    input.mates[0].kind = MateKind::Fixed;
-    let half = 150.0f64.to_radians() / 2.0;
-    input.params_initial[10] = half.sin();
-    input.params_initial[13] = half.cos();
+    let anchor = |body| mate_ref(body, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, AnchorKind::Line);
+    let weld = |a, b| mate(MateKind::Fixed, anchor(a), anchor(b), false, 0.0, 1.0, 0.0);
+    let mut params_initial = Vec::new();
+    for deg in [0.0, 120.0, 240.0] {
+        let (qz, qw) = quat_roll_z(deg);
+        params_initial.extend([0.0, 0.0, 0.0, 0.0, 0.0, qz, qw]);
+    }
+    let input = MateInput {
+        bodies: vec![RigidBody; 3],
+        params_initial,
+        fixed_mask: vec![0b0000_0001],
+        mates: vec![weld(0, 1), weld(1, 2), weld(2, 0)],
+    };
     let out = solve_mate(&input);
     assert_eq!(out.overall_status, MateStatus::NotConverged.to_u8());
 }

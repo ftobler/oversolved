@@ -137,11 +137,9 @@ describeReal('the drawn flip axis against the real solver', () => {
 
   it('a sliding mate keeps the line\'s direction and turns the part\'s orientation about it', async () => {
     // Where along its axis the part comes to rest is free, so only the
-    // orientation is the mate's to fix. No roll is authored here: from some
-    // seeds a sliding solve stalls in a local minimum
-    // (bug-sliding-mate-local-minimum), which is not this test's subject.
-    const sliding = mateWith({ kind: 'sliding' })
-    const flipped = mateWith({ kind: 'sliding', flip: true })
+    // orientation is the mate's to fix.
+    const sliding = mateWith({ kind: 'sliding', angle: 215 })
+    const flipped = mateWith({ kind: 'sliding', angle: 215, flip: true })
     const before = await solve(sliding, 'pa', { pa: START_A, pb: START_B })
     const axis = mateFlipAxis(sliding, before.anchors)!
     const after = await solve(flipped, 'pa', before.transforms)
