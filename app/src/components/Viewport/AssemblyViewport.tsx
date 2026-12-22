@@ -11,7 +11,7 @@
 // picking/assemblyPointer.ts, and the anchor set under the cursor comes from
 // utils/anchorGizmos.ts, all viewport-free and unit-tested.
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, Suspense } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, Suspense } from 'react'
 import type { ReactNode } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { Environment } from '@react-three/drei'
@@ -45,15 +45,17 @@ import { poseAnchorTable } from '@/kernel/anchorPose'
 import IdPickingDriver from '@/picking/IdPickingDriver'
 import type { IdPipeline } from '@/picking'
 import {
-  EDGE_LAYER_NAME, FACE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME, ORIGIN_LAYER_NAME,
-  PLANE_LAYER_NAME, VERTEX_LAYER_NAME,
+  EDGE_LAYER_NAME, FACE_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME,
+  ORIGIN_LAYER_NAME, PLANE_LAYER_NAME, VERTEX_LAYER_NAME,
 } from '@/picking'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
-import { useSectionPipelineEffects } from '@/viewport/useSection'
+import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
+import { sectionSourceForHit, useAssemblySection } from '@/components/Viewport/assembly/useAssemblySection'
+import { SECTION_PICK_LAYERS } from '@/viewport/sectionPick'
 import { ANCHOR_GIZMO_PX, mergeAnchorGizmos, orbAtCursor, refFrame, refHasFrameAxis, resolveAnchorGizmos } from '@/utils/anchorGizmos'
 import { mateFlipAxis } from '@/utils/flipAxis'
 import { entityKeysForMate, mateRefOverlay } from '@/utils/mateHighlight'
@@ -75,7 +77,7 @@ import { canMove } from '@/utils/partManipulation'
 import { partFreeDof } from '@/utils/core/assemblyStatus'
 import { offsetPickParts } from '@/utils/assemblyPick'
 import { readRowSelection, readSelection } from '@/utils/assemblySelection'
-import { decideAssemblyHit } from '@/utils/assemblyHitDecision'
+import { decideAssemblyHit, entityHitsOf } from '@/utils/assemblyHitDecision'
 import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
 import { useLongPress } from '@/hooks/useLongPress'
 import { executeCommand } from '@/hooks/commandRegistry'
@@ -85,15 +87,19 @@ import type { Ray } from '@/utils/gizmoMath'
 import { rotateVector, type Vec3 } from '@/utils/transform3d'
 
 // Everything an assembly can resolve from one pixel: a part's B-rep entities,
-// the assembly's own frame, and the triad handle. One set for hover, click,
-// aim and gizmo capture, so decideAssemblyHit is the single arbiter of what is
-// on top; the gizmo is no longer kept out of the pick set and filtered by hand
-// at each call site. A handle is a drag affordance, never a mate reference or a
-// measurement target, and decideAssemblyHit is what enforces that now.
+// the assembly's own frame, the triad handle and the section's arrow and rings.
+// One set for hover, click, aim and handle capture, so decideAssemblyHit is the
+// single arbiter of what is on top; a handle is not kept out of the pick set and
+// filtered by hand at each call site. A handle is a drag affordance, never a
+// mate reference or a measurement target, and decideAssemblyHit enforces that.
+// The one exception is an armed section chip, which narrows to a face or plane.
 const ASSEMBLY_PICK_LAYERS: ReadonlySet<string> = new Set([
   FACE_LAYER_NAME, EDGE_LAYER_NAME, VERTEX_LAYER_NAME, PLANE_LAYER_NAME, ORIGIN_LAYER_NAME,
-  GIZMO_HANDLE_LAYER_NAME,
+  GIZMO_HANDLE_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME,
 ])
+
+// The controls drawn over the canvas. A press on one is never a press on the pane.
+const HUD_SELECTOR = '.viewport-hud'
 
 // Stable identity: AssemblyPartMesh memoizes its edge buffer on `curves`, so a fresh
 // [] per render would rebuild every body's line geometry on every frame.
@@ -197,7 +203,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // With no chip armed the viewport is a plain B-rep selector instead (faces,
   // edges, planes for measurement), which is the part editor's normal mode.
   const activeMateField = useAssemblyStore(s => s.activeMateField)
-  const aiming = activeMateField !== null
+  const mateAiming = activeMateField !== null
+  // The section card's chip arms the same way: no part is grabbed and no triad
+  // is drawn over the face being aimed at. Only one of the two is ever armed.
+  const sectionAiming = useSectionStore(s => s.picking)
+  const aiming = mateAiming || sectionAiming
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // The manipulation sessions own their pointer from the press, synchronously;
   // `orbitEnabled={!manipulating}` only lands on a React commit.
@@ -224,6 +234,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // Which triad handle the cursor is over, so it can light up. Viewport-local:
   // it is a drag affordance's highlight, not part of the document selection.
   const [hoveredGizmo, setHoveredGizmo] = useState<string | null>(null)
+  // The section's arrow or ring under the cursor, for the same reason.
+  const [hoveredSection, setHoveredSection] = useState<string | null>(null)
 
   const adapter = useMemo(() => createAssemblyPointerAdapter({
     beginPartManipulation: (h) => useAssemblyStore.getState().beginPartManipulation(h),
@@ -323,20 +335,6 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // Section cap render-order bands, one per drawn body across every part group.
   const capBands = useMemo(() => capBandsFor(groups), [groups])
 
-  // The assembly has no planar-face frames to resolve a picked section plane
-  // against, so the section card does not offer the face/plane pick here. Clear
-  // any pick armed in the part editor as the assembly takes over: an armed flag
-  // with no consumer would swallow the next part click. The assembly's section
-  // is builtin, offset and flip only, so a tilt left by the part editor is
-  // dropped too rather than clipping the assembly at an angle its UI cannot
-  // show or clear. Laid out, not passive: the clip plane is published in a
-  // layout effect, so a passive reset would let the first assembly frame paint
-  // the part editor's angled cut.
-  useLayoutEffect(() => {
-    useSectionStore.getState().setPicking(false)
-    useSectionStore.getState().resetTilt()
-  }, [])
-
   // Same scene-wide auto range as the part viewport: the component bodies each
   // know only their own field.
   useEffect(() => {
@@ -389,8 +387,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // disarming does not clear `hoverHits`, and a stale hover must not outlive the
   // aiming gate the old `aiming &&` render gave it.
   const orbs = useMemo(
-    () => mergeAnchorGizmos(mateRefs.gizmos, aiming ? gizmos : []),
-    [mateRefs, aiming, gizmos],
+    () => mergeAnchorGizmos(mateRefs.gizmos, mateAiming ? gizmos : []),
+    [mateRefs, mateAiming, gizmos],
   )
 
   const selectedMate = selectedMateId ? mates.find(m => m.id === selectedMateId)?.mate : undefined
@@ -441,7 +439,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // A `fixed` part is the assembly's static frame: it selects, but it gets no
   // gizmo, because there is nothing the gizmo could move. The same holds for a
   // part the last solve measured as fully held by its mates (`canMove`).
-  // Nor does any part while a mate chip is armed: the triad's arrows sit over
+  // Nor does any part while a pick chip is armed: the triad's arrows sit over
   // the very geometry the user is aiming at, and grabbing one would move the
   // part instead of picking it.
   const triad = useMemo(() => {
@@ -618,18 +616,19 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       if (store.activeMateField !== null && store.hoverLatched) return
       const decision = decideAssemblyHit(hits)
       setHoveredGizmo(decision.gizmoHandle)
+      setHoveredSection(decision.sectionHandle)
+      if (useSectionStore.getState().picking) {
+        // Light only what the click would take; a curved face stays dark.
+        const hit = hits[0]
+        store.setHoveredEntity(hit && sectionSourceForHit(hit) !== null ? hit.entityKey : null)
+        return
+      }
       // Aiming reveals the hovered entity's anchor orbs; the plain selector just
       // highlights the single top entity a click would toggle. Read the mode
       // from the store, not a captured prop, so a mid-hover mode switch is never
       // one frame stale.
       if (store.activeMateField !== null) {
-        // The anchor resolver only knows B-rep entity keys, so the handle is
-        // stripped from what it sees: a triad is a drag affordance, not a dock
-        // connector, and it must not appear in the hover set.
-        const entityHits = decision.gizmoHandle === null
-          ? hits
-          : hits.filter(h => h.layer !== GIZMO_HANDLE_LAYER_NAME)
-        store.setHoverHits(entityHits, hoverCtrlRef.current)
+        store.setHoverHits(entityHitsOf(hits), hoverCtrlRef.current)
         // The orbs name the refs but not the face or edge they came from, so the
         // same entity is highlighted here too. A handle on top still occludes,
         // and an entity with no mate refs is not offered as a pick, so neither
@@ -653,6 +652,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const clearHover = useCallback(() => {
     hoverScheduler.clear()
     setHoveredGizmo(null)
+    setHoveredSection(null)
     const store = useAssemblyStore.getState()
     store.clearHover()  // the anchor hover and its Ctrl latch
     store.setHoveredEntity(null)  // the B-rep highlight in either mode
@@ -661,8 +661,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // Shading/Edges change the ID layers; the toggle must dirty the buffer and
   // drop the hover resolved against the old ones, exactly as in the part editor.
   useLayerPipelineEffects(clearHover)
-  // Same section debt as the part editor: the pick buffer follows the cut.
-  useSectionPipelineEffects(clearHover)
+  // The section's frame, its gizmo's presses and its armed chip's clicks.
+  const section = useAssemblySection({
+    anchors, descriptors: anchorDescriptors, groups, pointerClaims, clearHover,
+  })
+  const {
+    beginPress: beginSectionPress, grab: grabSection, isHeld: sectionHeld,
+    tookPress: sectionTookPress, release: releaseSection, pickClick: pickSectionClick,
+  } = section
 
   const scheduleHover = useCallback((e: React.PointerEvent) => {
     // A held button means an orbit is in progress. Every frame of it would
@@ -687,7 +693,10 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       return
     }
     hoverCtrlRef.current = e.ctrlKey
-    hoverScheduler.schedule({ cursor, allowed: ASSEMBLY_PICK_LAYERS })
+    hoverScheduler.schedule({
+      cursor,
+      allowed: useSectionStore.getState().picking ? SECTION_PICK_LAYERS : ASSEMBLY_PICK_LAYERS,
+    })
   }, [clearHover, cssCursorFromPointer, cursorFromPointer, hoverScheduler, orbs, toScreen])
 
   // Unmounting mid-hover leaves the store's anchor/highlight fields behind:
@@ -726,11 +735,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const handleGrabPart = useCallback((handle: string, point: Vec3, pointer: PointerRef) => {
     const camera = cameraRef.current
     if (!camera) return
-    // The triad already claimed this pointer-down in the capture phase below.
-    // AssemblyPartMesh's R3F handler runs later (R3F listens natively on its own
-    // canvas wrapper, which this div encloses), so without this the body grab
-    // would overwrite the gesture the user actually started.
-    if (adapter.isActive()) return
+    // The triad or the section already claimed this pointer-down in the capture
+    // phase below. AssemblyPartMesh's R3F handler runs later (R3F listens
+    // natively on its own canvas wrapper, which this div encloses), so without
+    // this the body grab would overwrite the gesture the user actually started.
+    if (adapter.isActive() || sectionHeld()) return
     // Free drag happens in the plane facing the camera through the grab point,
     // so the part follows the cursor exactly under any view direction.
     const forward = camera.getWorldDirection(new THREE.Vector3())
@@ -742,9 +751,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       // part, so anchors held over from before the grab would trail behind it.
       clearHover()
     }
-  }, [adapter, clearHover, pointerClaims])
+  }, [adapter, clearHover, pointerClaims, sectionHeld])
 
-  // The triad's pointer-down, run in the CAPTURE phase. React registers capture
+  // The handles' pointer-down, run in the CAPTURE phase. React registers capture
   // listeners on its root container, an ancestor of this div, so this fires
   // while the event is still travelling down -- before it reaches the canvas
   // wrapper R3F listens on, and therefore before AssemblyPartMesh's body grab. That
@@ -752,12 +761,33 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // too, with the ID buffer's layer priority as the single arbiter of what the
   // pixel under the cursor belongs to.
   const handleGizmoPointerDownCapture = useCallback((e: React.PointerEvent) => {
+    // The HUD lies over the canvas and keeps its releases to itself, so a handle
+    // under the cube or an open card must not be grabbed through it: nothing
+    // would ever let it go.
+    if (e.target instanceof Element && e.target.closest(HUD_SELECTOR)) return
     // A second touch must not open a session over the live one. Mirror the body
     // grab's guard: the machine would refuse the foreign pointer, but the store
     // write happens first unless this returns here.
-    if (adapter.isActive()) return
-    if (e.button !== 0 || e.ctrlKey || !selectedPartHandle || !triad) return
-    const handle = parseGizmoHandleKey(decideAssemblyHit(resolveHitsAt(e)).gizmoHandle)
+    if (adapter.isActive() || !beginSectionPress()) return
+    if (e.button !== 0 || e.ctrlKey) return
+    const store = useSectionStore.getState()
+    // An armed section chip aims at faces and planes only, so its own arrow is
+    // not in the way of the next pick. A second finger never grabs: the first
+    // one is a pinch or an orbit, the part dispatcher's rule.
+    const sectionGrabs = store.enabled && !store.picking && e.isPrimary !== false
+    const triadGrabs = selectedPartHandle !== null && triad !== null
+    if (!sectionGrabs && !triadGrabs) return
+    // A drawn anchor orb outranks a handle for an armed mate chip, as it
+    // outranks every pixel under it in the press below.
+    const css = mateAiming ? cssCursorFromPointer(e) : null
+    if (css && orbAtCursor(orbs, toScreen, css, ANCHOR_GIZMO_PX)) return
+    const hits = resolveHitsAt(e)
+    if (sectionGrabs && grabSection(hits, e)) {
+      clearHover()
+      return
+    }
+    if (!triadGrabs) return
+    const handle = parseGizmoHandleKey(decideAssemblyHit(hits).gizmoHandle)
     if (!handle) return
     const ray = rayFromEvent(e)
     if (!ray) return
@@ -783,7 +813,10 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       pointerClaims.claim(e.pointerId)
       clearHover()  // the gizmo moves the part too; same stale-anchor trail
     }
-  }, [adapter, clearHover, pointerClaims, rayFromEvent, resolveHitsAt, selectedPartHandle, triad])
+  }, [
+    adapter, beginSectionPress, clearHover, cssCursorFromPointer, grabSection, mateAiming, orbs, pointerClaims,
+    rayFromEvent, resolveHitsAt, selectedPartHandle, toScreen, triad,
+  ])
 
   // A stationary right release and a touch or pen hold are the same request:
   // the part menu under the pointer, with the clicked part selected first so
@@ -793,9 +826,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // all parts) and selects nothing. Every orbit ends here and the hit resolve is
   // a GPU sync, so only the stationary release pays for it.
   const openPartMenuAt = useCallback((x: number, y: number, longPress: boolean) => {
+    // A touch hold on the section's arrow or ring is a grab, not a menu request.
+    if (sectionTookPress()) return
     const store = useAssemblyStore.getState()
     const subject = rightClickMenuSubject(adapter.clickState, resolveHitsAt({ clientX: x, clientY: y }), {
-      aiming: store.activeMateField !== null,
+      aiming: store.activeMateField !== null || useSectionStore.getState().picking,
       dragging: store.manipulation !== null,
       longPress,
     })
@@ -804,14 +839,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       store.selectPart(subject.handle, { from: 'viewport' })
     }
     store.openContextMenu([x, y], subject)
-  }, [adapter, resolveHitsAt])
+  }, [adapter, resolveHitsAt, sectionTookPress])
 
   // The press arrives in the capture phase: a part's own R3F handler opens the
   // body grab for the same press on the canvas wrapper inside this div, and the
   // capture runs before it. The HUD is a control surface of its own, never the
   // pane, so a hold there opens nothing.
   const longPress = useLongPress({
-    pressIgnoreSelector: '.viewport-hud',
+    pressIgnoreSelector: HUD_SELECTOR,
     onHold: ([x, y]) => openPartMenuAt(x, y, true),
   })
 
@@ -820,6 +855,12 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // grazes the pane edge, and guarantees the release reaches us wherever it
   // lands, otherwise a session would hang with the camera locked.
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
+    // The section took this press in the capture phase, or holds another
+    // pointer: either way it opens no part gesture and no click.
+    if (sectionHeld()) {
+      if (pointerClaims.isClaimed(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId)
+      return
+    }
     // A stale claim for this id must not survive into a press that opens no
     // session. A live one is left alone: a body grab or a gizmo press already
     // claimed it in the target or capture phase of this very event.
@@ -840,9 +881,11 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // holds the hover latch and on a plain armed-chip click (latched or not), with
     // no readback. Off every orb the pixel decides, and landing on the set's pixel
     // advances the cycle.
-    if (e.button === 0 && (e.ctrlKey || aiming)) {
+    // The section chip's click is not one of these: it is read on the release,
+    // so a drag that starts over a part can still orbit.
+    if (e.button === 0 && !sectionAiming && (e.ctrlKey || mateAiming)) {
       const store = useAssemblyStore.getState()
-      if (store.hoverLatched || aiming) {
+      if (store.hoverLatched || mateAiming) {
         const css = cssCursorFromPointer(e)
         const orb = css ? orbAtCursor(orbs, toScreen, css, ANCHOR_GIZMO_PX) : null
         if (orb) {
@@ -851,19 +894,20 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         }
       }
       const hits = resolveHitsAt(e)
-      // A gizmo handle on top makes the pixel a drag affordance, never a mate
-      // reference, so it cannot aim either. The handle is also stripped from the
-      // list handed on, so the one decision is the only gizmo gate the picker
+      // A handle on top makes the pixel a drag affordance, never a mate
+      // reference, so it cannot aim either. Handles are also stripped from the
+      // list handed on, so the one decision is the only handle gate the picker
       // relies on.
-      if (decideAssemblyHit(hits).gizmoHandle === null) {
-        store.pickFromHitsOrCycle(
-          hits.filter(h => h.layer !== GIZMO_HANDLE_LAYER_NAME),
-        )
+      const decision = decideAssemblyHit(hits)
+      if (decision.gizmoHandle === null && decision.sectionHandle === null) {
+        store.pickFromHitsOrCycle(entityHitsOf(hits))
       }
     }
-  }, [adapter, aiming, cssCursorFromPointer, orbs, pointerClaims, resolveHitsAt, toScreen])
+  }, [adapter, cssCursorFromPointer, mateAiming, orbs, pointerClaims, resolveHitsAt, sectionAiming, sectionHeld, toScreen])
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
+    // The section handle follows the pointer through its own window listeners.
+    if (sectionHeld()) return
     // Latch the travel as it happens: an orbit that swings out and comes back
     // would read as a stationary click if only the two end points were compared.
     // The pointer id rides along so a second touch cannot latch the opener's
@@ -889,13 +933,22 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       ? ringScreenSample(camera, gl.domElement, e.clientX, e.clientY) ?? undefined
       : undefined
     adapter.onPointerMove(ray, camera ? GIZMO_PIXELS * p2w(camera) : undefined, screen)
-  }, [adapter, rayFromEvent, scheduleHover])
+  }, [adapter, rayFromEvent, scheduleHover, sectionHeld])
 
   // The cursor left the pane, so nothing is under it. Gizmos drawn from the last
   // hover would sit there advertising a pick the pointer can no longer make.
   const handlePointerLeave = useCallback(() => { clearHover() }, [clearHover])
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
+    // The section's own release selects nothing, clears nothing and opens no
+    // menu. Another pointer's release under a held handle does nothing visible
+    // either, but the gesture machine must hear it: a pointer it still counts as
+    // the opener would refuse every later press.
+    if (sectionHeld()) {
+      if (!releaseSection(e.pointerId)) adapter.onPointerUp(pointerOf(e), e.clientX, e.clientY)
+      else if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+      return
+    }
     // A release that does not own the gesture (another button, another pointer)
     // ends nothing: it must not commit a pose the user is still holding, and it
     // must not drop the pointer capture the live drag still needs. On the owned
@@ -929,9 +982,15 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (store.activeMateField !== null || e.button !== 0 || e.ctrlKey) return
     const click = adapter.clickState
     if (click.button !== 0 || click.wasDrag) return
+    if (useSectionStore.getState().picking) {
+      pickSectionClick(resolveHitsAt(e, SECTION_PICK_LAYERS))
+      return
+    }
     const target = decideAssemblyHit(resolveHitsAt(e)).entityKey
     if (target !== null) store.toggleSelection(target)
-  }, [adapter, longPress, openPartMenuAt, pointerClaims, resolveHitsAt])
+  }, [
+    adapter, longPress, openPartMenuAt, pickSectionClick, pointerClaims, releaseSection, resolveHitsAt, sectionHeld,
+  ])
 
   // The browser tore the gesture away (a touch became a scroll, the pointer was
   // lost). Abandon it rather than commit a pose the user never released on.
@@ -945,8 +1004,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // The browser tore the gesture away: the claim goes with it, or the camera
     // could stay locked with no pointerup left to release it.
     pointerClaims.release(e.pointerId)
+    if (releaseSection(e.pointerId)) return
     adapter.pointerCancel(pointerOf(e))
-  }, [adapter, pointerClaims])
+  }, [adapter, pointerClaims, releaseSection])
 
   // Unmounting mid-drag means the pointerup never arrives, and both the session
   // and the published gizmoDrag live outside React (a closure and a module-level
@@ -975,6 +1035,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // The click that follows a recognised hold belongs to the menu it opened;
     // it is not a miss behind the menu.
     if (longPress.suppressClick()) return
+    // The section took this press, as a grab or as its chip's pick. The click
+    // tracker never saw a grab, so its verdict below would be an older click's.
+    if (sectionTookPress()) return
     // R3F counts `contextmenu` as a click event, and Chrome on Linux fires it on
     // the pointer-DOWN that starts a right-button orbit -- so this handler runs
     // at the very start of every camera rotation, with a travel distance of zero
@@ -993,7 +1056,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     store.selectPart(null)
     store.setActiveMateField(null)
     if (plan.clearEntitySelection) store.clearSelection()
-  }, [adapter, longPress])
+  }, [adapter, longPress, sectionTookPress])
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => { e.preventDefault() }, [])
 
@@ -1078,7 +1141,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         {/* Hover draws in both modes: aiming writes the entity its anchor orbs
             came from, so the face or edge under the cursor still lights up. The
             measurement selection set is selector-mode only, because a click
-            aims instead of selecting while a mate chip is armed. The open mate's
+            aims instead of selecting while a chip is armed; an armed section
+            chip lights the face it holds in that place. The open mate's
             refs are a separate, persistent layer: A in the selected colour and B
             in the violet-blue, so they survive the aiming gate; when the tree's
             selected mate IS that edited mate its refs are not also painted in
@@ -1089,7 +1153,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
         {!manipulating && (
           <AssemblySelectionHighlight
             pickParts={drawnPickGeometry}
-            selection={aiming ? EMPTY_ENTITIES : entitySelection}
+            selection={aiming ? section.heldKeys : entitySelection}
             hovered={hoveredEntity}
             mateHighlighted={selectedMateId !== null && selectedMateId === editingMateId ? EMPTY_ENTITIES : mateHighlighted}
             mateRefsA={mateRefs.entityKeysA}
@@ -1102,7 +1166,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             user can see the committed anchors before the first pick. Both are
             held off mid-drag like every highlight, and a stale hover must still
             draw nothing outside aiming mode. */}
-        {!manipulating && (aiming || orbs.length > 0) && <AnchorGizmos gizmos={orbs} hoveredKey={hoveredOrbKey} />}
+        {!manipulating && (mateAiming || orbs.length > 0) && <AnchorGizmos gizmos={orbs} hoveredKey={hoveredOrbKey} />}
         <RollGuideGizmo spec={rollGuideSpec} />
         {flipAxis && <FlipAxisGizmo axis={flipAxis} lit={flipRowMateId !== null && flipRowMateId === editingMateId} />}
 
@@ -1111,6 +1175,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             <TriadGizmo origin={triad.anchor} orientation={triad.orientation} hovered={hoveredGizmo} drag={gizmoDrag} />
             <GizmoPickLayer origin={triad.anchor} orientation={triad.orientation} enabled={!manipulating} />
           </>
+        )}
+
+        {section.enabled && (
+          <SectionPlaneHandle
+            frame={section.frame}
+            modelBounds={section.modelBounds}
+            hoveredKey={hoveredSection}
+          />
         )}
       </Canvas>
 

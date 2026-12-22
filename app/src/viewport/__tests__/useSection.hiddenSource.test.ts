@@ -4,7 +4,7 @@ import { renderHook, act, cleanup } from '@testing-library/react'
 import type { PartResult, FaceData, Mesh3D } from '@/types/cad'
 import { DEFAULT_PART_EDITOR_DATA, usePartEditorStore } from '@/stores/partEditorStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
-import { useSectionClip, useSectionFrame } from '@/viewport/useSection'
+import { usePartSectionFrame, useSectionClip } from '@/viewport/useSection'
 import { resetSectionClippingForTest } from '@/viewport/sectionClipping'
 
 function faceData(): FaceData {
@@ -52,13 +52,13 @@ describe('section on a solve-derived face source', () => {
     // Hiding a body leaves it in the solve but unregisters its Part3D hover
     // callbacks. The old frame lookup read that registry and turned the section
     // off with "source gone"; the solve-derived frame does not.
-    const { result } = renderHook(() => useSectionClip())
+    const { result } = renderHook(() => useSectionClip(usePartSectionFrame()))
     expect(result.current.active).toBe(true)
     expect(result.current.frame?.point[2]).toBe(0)
   })
 
   it('follows the face when a re-solve moves it', () => {
-    const { result, rerender } = renderHook(() => useSectionFrame())
+    const { result, rerender } = renderHook(() => usePartSectionFrame())
     expect(result.current?.point[2]).toBe(0)
 
     act(() => { setParts(3) })

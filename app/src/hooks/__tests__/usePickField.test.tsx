@@ -13,7 +13,6 @@ import { act, render, fireEvent } from '@testing-library/react'
 import { usePickField } from '@/hooks/usePickField'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
-import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { MIRROR_SCHEMA } from '@/components/editors/featureEditorSchemas'
@@ -38,7 +37,6 @@ beforeEach(() => {
     modeStack: [],
   })
   usePartEditorStore.setState({ features: [], parts: {}, pickParts: {} })
-  useSectionStore.setState({ ...DEFAULT_SECTION_STATE })
 })
 
 /** Minimal render-helper that mounts a component to exercise the hook. */
@@ -989,41 +987,6 @@ describe('usePickField  -  a refusal keeps the chip mirror', () => {
   })
 })
 
-
-describe('usePickField  -  one armed pick', () => {
-  it('arming a feature pick cancels an armed section pick', () => {
-    // Both surfaces arm the same viewport click; they must never coexist.
-    useSectionStore.setState({ enabled: true, picking: true })
-    const spy = mountPickField('sk1', 'plane', vi.fn())
-
-    spy.toggle()
-    expect(useSectionStore.getState().picking).toBe(false)
-
-    useSectionStore.getState().setPicking(true)
-    spy.activate()
-    expect(useSectionStore.getState().picking).toBe(false)
-  })
-
-  it('cancels the section from the store action every armer calls', () => {
-    // Plane editors and the Add Feature buttons arm through setActivePickField
-    // directly, bypassing the hook, so the rule has to live in the action.
-    useSectionStore.setState({ enabled: true, picking: true })
-    act(() => {
-      useSketchEditorStore.getState().setActivePickField({ featureId: 'ex1', field: 'faces' })
-    })
-    expect(useSectionStore.getState().picking).toBe(false)
-  })
-
-  it('leaves an armed section alone when a field is only disarmed', () => {
-    // The section's own arm path calls setActivePickField(null) before setting
-    // its pick; routine disarms must not cancel it.
-    useSectionStore.setState({ enabled: true, picking: true })
-    act(() => {
-      useSketchEditorStore.getState().setActivePickField(null)
-    })
-    expect(useSectionStore.getState().picking).toBe(true)
-  })
-})
 
 describe('usePickField  -  toggle', () => {
   it('toggle activates the field when it is not active', () => {

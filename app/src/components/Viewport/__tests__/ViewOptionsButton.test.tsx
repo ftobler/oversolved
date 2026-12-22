@@ -13,17 +13,6 @@ import { setViewOptionDispatcher, useViewOptionsStore } from '@/stores/viewOptio
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { subscribeWarmupStages } from '@/components/Viewport/warmupIntent'
 
-const h = vi.hoisted(() => ({ notify: vi.fn() }))
-vi.mock('@/contexts/ToastContext', () => ({
-  useToastSafe: () => ({
-    notify: h.notify,
-    reject: h.notify,
-    warn: h.notify,
-    info: h.notify,
-    succeed: h.notify,
-  }),
-}))
-
 const SHOW_STATES: Record<ShowGroup, ShowGroupState> = {
   planes: { visible: true, disabled: false },
   sketches: { visible: false, disabled: false },
@@ -52,7 +41,6 @@ const row = (name: string) => screen.getByRole('menuitemcheckbox', { name })
 beforeEach(() => {
   localStorage.clear()
   vi.restoreAllMocks()
-  h.notify.mockClear()
   reset()
 })
 
@@ -429,13 +417,6 @@ describe('ViewOptionsButton Section', () => {
     open()
 
     expect(screen.getByRole('status').textContent).toContain('no longer resolves')
-  })
-
-  it('toasts a pick reason even when the card is closed', () => {
-    useSectionStore.setState({ enabled: true, pickError: 'Click a flat face or a reference plane.' })
-    render(<ViewOptionsButton />)
-
-    expect(h.notify).toHaveBeenCalledWith('Click a flat face or a reference plane.')
   })
 })
 

@@ -13,7 +13,7 @@ import type { PickBatch } from '@/utils/query/pickIntake'
 
 import type { PartDoc, PartFeature } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
-import { useSectionStore, DEFAULT_SECTION_STATE } from '@/stores/sectionStore'
+import { SECTION_HANDLE_FEATURE_ID } from '@/viewport/sectionHandle'
 
 const EMPTY_FILLET: PartFeature = { id: 'fil1', kind: 'fillet', label: 'Fillet 1', fillet: { edges: [], radius: 1 } }
 const FILLED_FILLET: PartFeature = {
@@ -62,7 +62,6 @@ beforeEach(() => {
     normalSelection: new Set(),
     chipOwnedSelection: new Set(),
   })
-  useSectionStore.setState({ ...DEFAULT_SECTION_STATE })
 })
 
 describe('useEditFeature arms an empty first pick field on open', () => {
@@ -153,15 +152,14 @@ describe('useEditFeature arms an empty first pick field on open', () => {
   })
 
   it('does not steal an armed section pick', () => {
-    useSectionStore.setState({ ...DEFAULT_SECTION_STATE, enabled: true, picking: true })
+    // The section chip is an ordinary armed field, so the one rule covers it.
+    const sectionField = { featureId: SECTION_HANDLE_FEATURE_ID, field: 'plane' }
+    useEditorState.setState({ activePickField: sectionField })
     const { result } = setup([EMPTY_FILLET])
 
     act(() => { result.current.enterEditFeature('fil1') })
 
-    // setActivePickField cancels a section pick, so the auto-arm must skip
-    // before it, not cancel the gesture the user just made.
-    expect(useSectionStore.getState().picking).toBe(true)
-    expect(useEditorState.getState().activePickField).toBeNull()
+    expect(useEditorState.getState().activePickField).toEqual(sectionField)
   })
 
   it('does not steal a bug report pick', () => {

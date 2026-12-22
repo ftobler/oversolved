@@ -216,18 +216,6 @@ describe('Viewport pointer capture for box drags', () => {
     expect(onRightClick).toHaveBeenCalledWith([12, 34])
   })
 
-  it('an armed section pick keeps right-click for its cancel gesture', () => {
-    useSectionStore.setState({ enabled: true, picking: true })
-    const onRightClick = vi.fn()
-    const { container } = render(<Viewport onRightClick={onRightClick} />)
-    const el = container.firstChild as Element
-    captureStubs(el)
-
-    fireEvent.pointerDown(el, { button: 2, isPrimary: true, clientX: 12, clientY: 34 })
-    fireEvent.pointerUp(el, { button: 2, isPrimary: true, clientX: 12, clientY: 34 })
-    expect(onRightClick).not.toHaveBeenCalled()
-  })
-
   it('a press with a dimension placement pending never opens a rubber band', () => {
     const { container } = render(<Viewport />)
     const el = container.firstChild as Element

@@ -7,7 +7,7 @@
 // the one shared THREE.Plane is built from. It also fits the faint guide
 // rectangle: the model's bounds projected onto those same axes.
 import * as THREE from 'three'
-import type { PartResult, PlaneTransform } from '@/types/cad'
+import type { MateRef, PartResult, PlaneTransform } from '@/types/cad'
 import { BUILTIN_PLANES } from '@/kernel/solverConstants'
 import { normalToFrame } from '@/kernel/types3d'
 import { add, cross, dot, scale, sub, type Vec3 } from '@/utils/vec3'
@@ -70,6 +70,9 @@ export interface SectionFrameSources {
   // them from the normal with the pre-world-up face rule, which keeps the
   // section rings where they were; face sketches now use the world-up rule.
   faceFrame: (query: string, pickKey?: string) => Pick<SectionFrame, 'normal' | 'point'> | null
+  // The normal and point of a planar face named by an assembly reference, at
+  // the pose the part is drawn in, or null when it is gone.
+  mateRefFrame: (ref: MateRef) => Pick<SectionFrame, 'normal' | 'point'> | null
 }
 
 function unitNormal(normal: readonly number[]): [number, number, number] | null {
@@ -98,14 +101,25 @@ function planeAxes(normal: Vec3, uRow?: readonly number[]): { u: Vec3; v: Vec3 }
   return v ? { u, v } : { u: fallback.x_axis, v: fallback.y_axis }
 }
 
+/** A face's normal and point as a full frame: a face has no authored spin, so
+ *  its in-plane axes come from the normal alone, in both editors. */
+function faceSectionFrame(face: Pick<SectionFrame, 'normal' | 'point'> | null): SectionFrame | null {
+  if (!face) return null
+  const normal = unitNormal(face.normal)
+  if (!normal) return null
+  const { u, v } = planeAxes(normal)
+  return { normal, point: [face.point[0], face.point[1], face.point[2]], u, v }
+}
+
 /**
  * The frame a source names right now, or null when it no longer resolves. A
- * builtin always resolves; a query stops resolving when its plane feature or
+ * builtin always resolves; a query or a reference stops resolving when its plane feature or
  * face left the document after a solve, which is what disables the section with
  * a reason rather than clipping against a stale plane.
  */
 export function resolveSectionFrame(source: SectionPlaneSource, sources: SectionFrameSources): SectionFrame | null {
   if (source.kind === 'builtin') return builtinSectionFrame(source.id)
+  if (source.kind === 'mate_ref') return faceSectionFrame(sources.mateRefFrame(source.ref))
 
   const transform = sources.planeTransform(source.query)
   if (transform) {
@@ -120,12 +134,7 @@ export function resolveSectionFrame(source: SectionPlaneSource, sources: Section
     }
   }
 
-  const face = sources.faceFrame(source.query, source.pickKey)
-  if (!face) return null
-  const normal = unitNormal(face.normal)
-  if (!normal) return null
-  const { u, v } = planeAxes(normal)
-  return { normal, point: [face.point[0], face.point[1], face.point[2]], u, v }
+  return faceSectionFrame(sources.faceFrame(source.query, source.pickKey))
 }
 
 /** Move a frame's point along its own normal. */

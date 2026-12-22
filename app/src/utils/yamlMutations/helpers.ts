@@ -4,6 +4,7 @@ import { isVertexPointKey } from '@/types/vertexKeys'
 import { selectionToQuery, parseSelectionId, stripSelectionWrapper } from '@/utils/query/selectionId'
 import { emitWire } from '@/utils/query'
 import { failLoud } from '@/utils/core/failLoud'
+import { roundTo } from '@/utils/core/round'
 
 // The optional chain is the repo-wide rule for import.meta.env (see
 // deployBase.test.ts): this module loads under plain Node through the fuzz
@@ -19,19 +20,6 @@ export class MutationRefusal extends Error {
     super(message)
     this.name = 'MutationRefusal'
   }
-}
-
-/** Round to the given quantum; the document's stored grid is `round` below.
- *  Two edge spellings are folded here because every caller persists what this
- *  returns: a tiny negative would reach the YAML as `-0`, which the repo
- *  elsewhere treats as junk, and a huge finite input overflows `v * quantum` to
- *  Infinity, so the vetted input spelling is kept rather than emerging
- *  non-finite. round(NaN) is still NaN: the finiteness gates beside every caller
- *  stay the gate. */
-export const roundTo = (v: number, quantum: number) => {
-  const r = Math.round(v * quantum) / quantum
-  if (!Number.isFinite(r)) return v
-  return r === 0 ? 0 : r  // + 0 folds the -0
 }
 
 /** The document's stored number precision: one step of the storage grid. Also

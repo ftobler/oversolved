@@ -32,7 +32,6 @@ describe('sectionStore across a document switch', () => {
       plane: { kind: 'query', query: '?04;face', pickKey: 'ex1/body_ex1#face#0' },
       offset: 12,
       picking: true,
-      pickError: 'stale',
     })
   })
 
@@ -48,6 +47,5 @@ describe('sectionStore across a document switch', () => {
     expect(state.plane).toEqual({ kind: 'builtin', id: 'front' })
     expect(state.offset).toBe(0)
     expect(state.picking).toBe(false)
-    expect(state.pickError).toBeNull()
   })
 })

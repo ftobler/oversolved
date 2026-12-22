@@ -26,9 +26,9 @@ export function QuickDocTip({ content, children }: { content: ReactNode; childre
   }, [])
 
   // A press or Escape anywhere means the user is acting, not reading. Window
-  // capture, because an armed section pick stops Escape there already and the
-  // cards stop presses further in; the event itself goes on, so Escape still
-  // cancels what it cancels. A resize moves the card away from a placed tip.
+  // capture, because the cards stop presses further in; the event itself goes
+  // on, so Escape still cancels what it cancels. A resize moves the card away
+  // from a placed tip.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close()

@@ -21,7 +21,7 @@ import PreviewEdgeOverlay from '@/components/Geometry3D/PreviewEdgeOverlay'
 import OriginMarker from '@/components/Viewport/OriginMarker'
 import FeatureHandles from '@/components/Viewport/FeatureHandles'
 import { FlangeStartMarkers } from '@/components/Viewport/FlangeStartMarkers'
-import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
+import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
 import ReferencePlane from '@/components/Viewport/ReferencePlane'
 import SceneController from '@/components/Viewport/SceneController'
 import FrameFit from '@/components/Viewport/FrameFit'
@@ -32,7 +32,7 @@ import { useShaderProbe } from '@/components/Viewport/shaderProbe'
 import { useDocCrossingProbe } from '@/components/Viewport/useDocCrossingProbe'
 import ShaderWarmup from '@/components/Viewport/ShaderWarmup'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
-import { useSectionPipelineEffects } from '@/viewport/useSection'
+import { usePartSectionFrame, useSectionPipelineEffects } from '@/viewport/useSection'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { MsaaRender } from '@/components/Viewport/MsaaRender'
 import { INITIAL_CAMERA } from '@/components/Viewport/cameraConstants'
@@ -246,17 +246,10 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   })
 
   // The pane's one context-menu entry, shared by the stationary right release
-  // and the touch or pen hold. An armed section pick owns the release as its
-  // cancel gesture: the hold's swallowed `contextmenu` no longer reaches the
-  // dispatcher's own cancel, so this entry cancels it here. A fit spline's
-  // pending stamp-down turns the click into a commit; both gates apply to a
-  // hold too, so the two gestures cannot disagree about a stationary release.
+  // and the touch or pen hold. A fit spline's pending stamp-down turns the click
+  // into a commit; the gate applies to a hold too, so the two gestures cannot
+  // disagree about a stationary release.
   const openViewportMenuAt = useCallback((clientX: number, clientY: number) => {
-    const section = useSectionStore.getState()
-    if (section.picking) {
-      section.cancelPicking()
-      return
-    }
     if (useSketchEditorStore.getState().finishDraw()) return
     onRightClick?.([clientX, clientY])
   }, [onRightClick])
@@ -280,7 +273,8 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   // hooks dirty the buffer themselves; this adds the hover half.
   useLayerPipelineEffects(clearIdBufferHover)
   // The section changes what the pick buffer sees without a camera move.
-  useSectionPipelineEffects(clearIdBufferHover)
+  const sectionFrame = usePartSectionFrame()
+  useSectionPipelineEffects(sectionFrame, clearIdBufferHover)
 
   // Bumped when the scene-side prerequisites of a fit become live (the
   // Canvas-owned camera via SceneController, gl/scene via onCreated). R3F
@@ -1016,7 +1010,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
         {/* The section plane's faint outline and its offset drag arrow. Only
             mounted while a section is on: it owns the same screen-scaled arrow
             machinery as a feature handle, which needs a live camera. */}
-        {sectionEnabled && <SectionPlaneHandle />}
+        {sectionEnabled && <PartSectionHandle frame={sectionFrame} />}
       </Canvas>
 
       {/* Reads the pick pass in words while the collision debug view is on:

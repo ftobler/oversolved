@@ -18,6 +18,7 @@ import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
 import AssemblyViewport, { type AssemblyViewportHandle } from '@/components/Viewport/AssemblyViewport'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import { SectionPanel } from '@/components/Viewport/SectionPanel'
+import { SectionAssemblyPick } from '@/components/Viewport/SectionAssemblyPick'
 import { sectionCardVisible, useSectionStore } from '@/stores/sectionStore'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { discardUnsavedEdits } from '@/recovery/discardUnsavedEdits'
@@ -919,6 +920,14 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // does not also rewind the edit behind it (mirrors cancel_draw's stand-down).
   const handleCancelEdit = useCallback(() => {
     if (modalOwnsEscape()) return
+    // A held section handle or an armed section chip is the nearer thing to
+    // cancel; the edit stays open. The handle abandons its own drag.
+    const section = useSectionStore.getState()
+    if (section.handleHeld) return
+    if (section.picking) {
+      section.cancelPicking()
+      return
+    }
     const subject = useAssemblyStore.getState().editingSubject
     if (subject.kind === 'instance') handleCancelInstance()
     else if (subject.kind === 'mate') handleCancelMate()
@@ -1324,7 +1333,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                     renderInstanceEditor={renderInstanceEditor}
                     renderMateEditor={(mate) => renderMateEditor(mate)}
                   />
-                  <SectionPanel allowPick={false} />
+                  <SectionPanel pick={<SectionAssemblyPick labelFor={labelFor} kindOf={kindOf} />} />
                 </div>
               </div>
             )}

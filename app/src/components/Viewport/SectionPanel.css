@@ -17,16 +17,8 @@
   color: var(--text);
 }
 
-/* The plane strip shares a row with its label, so the row's inset already
-   applies and the strip drops its own. */
-.feature-field-tabs.section-panel-planes {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-
 /* The phone card is 240px wide, so the shared label-column token (96px) leaves
-   each of the four plane buttons too little room: "Right" clips. Drop the label
+   each of the three plane buttons under 45px: "Front" clips. Drop the label
    above the strip and the buttons get the whole row. The editor's phone
    breakpoint is width or landscape height, the same pair Part.css uses. */
 @media (max-width: 768px), (max-height: 480px) {
@@ -39,31 +31,6 @@
   .section-panel-plane-row .section-panel-plane-label {
     width: auto;
   }
-}
-
-/* The picked plane sits where a fourth segment would, so the three directions
-   never jump when the picked label is long. */
-.section-panel-pick {
-  flex: 1.4 1 0;
-  justify-content: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* While armed the pick reads as an input of the open pick: the mutation hue. */
-.section-panel-pick[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 1px var(--mutation);
-  color: var(--mutation-text);
-}
-
-/* The assembly's standing explanation, not a warning: the section itself is
-   working, it just has no face pick there. */
-.section-panel-note {
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--text-3);
-  padding-left: var(--space-1);
 }
 
 /* A neutral well like the fields beside it, brightening on hover. */

@@ -6,6 +6,7 @@
 // wiring so the renderer-free pieces stay testable on their own.
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type * as THREE from 'three'
+import type { PartResult, PlaneTransform } from '@/types/cad'
 import { getLivePipeline } from '@/picking/IdPipelineContext'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { SECTION_SOURCE_GONE_REASON, useSectionStore } from '@/stores/sectionStore'
@@ -15,30 +16,52 @@ import {
   sectionFrameKey,
   sectionPlaneFromFrame,
   type SectionFrame,
+  type SectionFrameSources,
   type SectionTilt,
 } from '@/viewport/sectionPlane'
 import { applySectionClipping, setSectionClipPlane } from '@/viewport/sectionClipping'
 
-/**
- * The frame the section's source names right now, or null when a picked plane
- * or face no longer resolves. Recomputed when the solve result changes, which
- * is what makes a deleted plane turn the section off instead of leaving it
- * clipping against stale geometry. A hidden source body keeps its mesh in the
- * solve, so hiding it no longer switches the section off.
- */
-export function useSectionFrame(): SectionFrame | null {
-  const source = useSectionStore(s => s.plane)
-  const solveResults = usePartEditorStore(s => s.solveResults) as
-    | Record<string, { plane_transform?: { rotation: number[]; origin: number[] } }>
-    | undefined
-  const parts = usePartEditorStore(s => s.parts)
-  return useMemo(() => resolveSectionFrame(source, {
+type PartSolveResults =
+  | Record<string, { plane_transform?: Pick<PlaneTransform, 'rotation' | 'origin'> }>
+  | undefined
+
+/** The part editor's lookup: a user plane from the solve, a face from the
+ *  bodies. It has no instances, so an assembly reference names nothing here. */
+export function partSectionSources(
+  solveResults: PartSolveResults,
+  parts: Record<string, PartResult> | undefined,
+): SectionFrameSources {
+  return {
     planeTransform: query => solveResults?.[query]?.plane_transform ?? null,
     faceFrame: (query, pickKey) => {
       const frame = faceFrameFromSolve(parts, query, pickKey)
       return frame ? { normal: frame.normal, point: frame.center } : null
     },
-  }), [source, solveResults, parts])
+    mateRefFrame: () => null,
+  }
+}
+
+/** The live part lookup, shared by the section frame and the chip's rule. */
+export function usePartSectionSources(): SectionFrameSources {
+  const solveResults = usePartEditorStore(s => s.solveResults) as PartSolveResults
+  const parts = usePartEditorStore(s => s.parts)
+  return useMemo(() => partSectionSources(solveResults, parts), [solveResults, parts])
+}
+
+/**
+ * The frame the section's source names right now in the part editor, or null
+ * when a picked plane or face no longer resolves. Recomputed when the solve
+ * result changes, which is what makes a deleted plane turn the section off
+ * instead of leaving it clipping against stale geometry. A hidden source body
+ * keeps its mesh in the solve, so hiding it no longer switches the section off.
+ *
+ * Each viewport resolves its own frame once and hands it to everything below:
+ * the hooks here read no document store, so the assembly passes its own.
+ */
+export function usePartSectionFrame(): SectionFrame | null {
+  const source = useSectionStore(s => s.plane)
+  const sources = usePartSectionSources()
+  return useMemo(() => resolveSectionFrame(source, sources), [source, sources])
 }
 
 export interface SectionClipState {
@@ -51,16 +74,15 @@ export interface SectionClipState {
 }
 
 /**
- * Resolve the section and publish its plane to the one shared instance. Every
- * clipped component calls this; the layout effect makes the plane current
- * before the frame the store change already requested is drawn.
+ * Publish the plane of the viewport's resolved frame to the one shared
+ * instance. The layout effect makes the plane current before the frame the
+ * store change already requested is drawn.
  */
-export function useSectionClip(): SectionClipState {
+export function useSectionClip(frame: SectionFrame | null): SectionClipState {
   const enabled = useSectionStore(s => s.enabled)
   const offset = useSectionStore(s => s.offset)
   const flipped = useSectionStore(s => s.flipped)
   const tilt = useSectionStore(s => s.tilt)
-  const frame = useSectionFrame()
   const active = enabled && frame !== null
 
   useLayoutEffect(() => {
@@ -121,13 +143,13 @@ export function notifySectionChange(target: SectionChangeTarget): void {
  * skipped: mounting does not change the cut, and the registration hooks already
  * dirty the buffer for their own initial state.
  */
-export function useSectionPipelineEffects(clearHover: () => void): void {
+export function useSectionPipelineEffects(frame: SectionFrame | null, clearHover: () => void): void {
   const enabled = useSectionStore(s => s.enabled)
   const source = useSectionStore(s => s.plane)
   const offset = useSectionStore(s => s.offset)
   const flipped = useSectionStore(s => s.flipped)
   const tilt = useSectionStore(s => s.tilt)
-  const { active, frame } = useSectionClip()
+  const { active } = useSectionClip(frame)
   const mounted = useRef(false)
 
   // Publish the derived boolean for the render path, and let a fresh viewport
