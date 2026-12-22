@@ -10,6 +10,7 @@
 import type { AssemblyDoc, PartResult, PartInstance, Transform3D } from '@/types/cad'
 import type { PartRenderItem } from '@/utils/partRender'
 import { getPartsToRender } from '@/utils/partRender'
+import { isPartShown } from '@/utils/assemblyVisibility'
 import type { BundleSheet } from '@/kernel/partBundle'
 import { flatDisplayMesh, poseFlatDisplay } from '@/utils/flatDisplayMesh'
 import { poseOffsetFor, drawnPose, type ManipulationSession } from '@/utils/partManipulation'
@@ -178,13 +179,8 @@ export function getAssemblyPartGroups(
   const hiddenLeaves = view.hiddenLeafPaths
   const tintsWholePart = view.subjectFrom !== 'viewport'
   for (const inst of instances) {
-    if (inst.visible === false) continue
     const all = byHandle.get(inst.handle)
-    // A child eye is a view filter over the composite's leaves, keyed by the
-    // full handle path the tree shows. A direct part has no leaf path.
-    const items = hiddenLeaves === undefined
-      ? all
-      : all?.filter(item => item.leafPath === undefined || !hiddenLeaves.has(`${inst.handle}/${item.leafPath}`))
+    const items = all?.filter(item => isPartShown(inst, item.leafPath, hiddenLeaves))
     if (!items || items.length === 0) continue
 
     const manipulating = manipulation?.handle === inst.handle

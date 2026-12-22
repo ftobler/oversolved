@@ -268,6 +268,20 @@ function isIdentityOffset(t: Transform3D): boolean {
 }
 
 /**
+ * The pick parts a click may land on: only the drawn ones (`drawnPartIds`). The
+ * snapshot is baked per solve and a hide runs none, so the filter follows the eye
+ * live. Kept parts stay the same objects, which is what lets a toggle register or
+ * free one part instead of the whole scene.
+ */
+export function drawnPickParts(
+  pickParts: AssemblyPickPart[],
+  drawnIds: ReadonlySet<string>,
+): AssemblyPickPart[] {
+  const kept = pickParts.filter(part => drawnIds.has(part.partKey))
+  return kept.length === pickParts.length ? pickParts : kept
+}
+
+/**
  * Translate a baked pick snapshot onto the drawn pose. Each body carries its
  * instance handle; its offset is the drawn pose relative to the pose the
  * snapshot was baked at. Parts already at their drawn pose are returned by

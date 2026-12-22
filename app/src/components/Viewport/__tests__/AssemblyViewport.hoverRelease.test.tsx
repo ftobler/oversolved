@@ -60,6 +60,7 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 import AssemblyViewport from '../AssemblyViewport'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 // The MouseEvent-based stub keeps `buttons` on the fired event.
@@ -81,7 +82,7 @@ beforeEach(() => {
     frames.push(() => cb(0))
     return frames.length
   })
-  vi.stubGlobal('cancelAnimationFrame', () => {})
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => { frames[id - 1] = () => {} })
   pipeline.resolveAllSync.mockReset()
   pipeline.resolveAllSync.mockImplementation(() => [])
   pipeline.isDirty.mockReset()
@@ -147,6 +148,36 @@ describe('AssemblyViewport hover through a rebuilding id buffer', () => {
 
     pipeline.resolveAllSync.mockImplementation(() => [])
     move(container)
+    expect(useAssemblyStore.getState().hoveredEntity).toBeNull()
+  })
+})
+
+describe('AssemblyViewport hover queued when its part is hidden', () => {
+  it('drops the queued readback, which would still find the hidden part', () => {
+    pipeline.resolveAllSync.mockImplementation(() => [{ layer: FACE_LAYER_NAME, entityKey: 'p1|0|face|0' }])
+    const instance = { handle: 'p1', doc_id: 'd1', doc_rev: 1, transform: IDENTITY_TRANSFORM }
+    useAssemblyStore.setState({
+      instances: [instance],
+      parts: {
+        'p1:body_0': {
+          id: 'p1:body_0', created_by: 'p1', modified_by: [],
+          mesh: { vertices: new Float32Array(9), faces: new Uint32Array([0, 1, 2]) },
+        },
+      },
+    })
+    const { container } = render(<AssemblyViewport />)
+    move(container)
+    expect(useAssemblyStore.getState().hoveredEntity).toBe('p1|0|face|0')
+
+    // The pointer moves once more, then the part is hidden before that frame runs.
+    act(() => {
+      fireEvent.pointerMove(container.firstElementChild!, { clientX: 33, clientY: 32, buttons: 0 })
+    })
+    act(() => {
+      const store = useAssemblyStore.getState()
+      store.setSnapshot({ ...store, instances: [{ ...instance, visible: false }] })
+    })
+    act(() => { flushFrames() })
     expect(useAssemblyStore.getState().hoveredEntity).toBeNull()
   })
 })
