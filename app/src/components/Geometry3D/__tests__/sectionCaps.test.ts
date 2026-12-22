@@ -7,6 +7,7 @@ import * as THREE from 'three'
 import {
   SECTION_CAP_BASE_ORDER,
   SECTION_CAP_MAX_BAND,
+  SECTION_CAP_ORDER_STEP,
   SECTION_OVERLAP_CLEAR_ORDER,
   SECTION_OVERLAP_COUNT_ORDER,
   SECTION_OVERLAP_FILL_ORDER,
@@ -77,14 +78,15 @@ describe('section cap render-order bands', () => {
 
   it('gives every body three contiguous orders, after the bodies and below highlights', () => {
     const orders = [0, 1, 2, 40].map(sectionCapRenderOrders)
-    expect(orders[0]).toEqual([SECTION_CAP_BASE_ORDER, SECTION_CAP_BASE_ORDER + 1, SECTION_CAP_BASE_ORDER + 2])
-    expect(orders[1]).toEqual([orders[0][2] + 1, orders[0][2] + 2, orders[0][2] + 3])
+    expect(orders[0]).toEqual([0, 1, 2].map(i => SECTION_CAP_BASE_ORDER + i * SECTION_CAP_ORDER_STEP))
+    expect(orders[1]).toEqual([1, 2, 3].map(i => orders[0][2] + i * SECTION_CAP_ORDER_STEP))
     // Strictly increasing across bodies: no interleaving of another body's
     // back pass between this body's count and fill.
     const flat = orders.flat()
     expect(flat).toEqual([...flat].sort((a, b) => a - b))
     expect(new Set(flat).size).toBe(flat.length)
-    expect(SECTION_CAP_MAX_BAND).toBeGreaterThan(40)
+    // Room for a large imported assembly, one band per body.
+    expect(SECTION_CAP_MAX_BAND).toBeGreaterThan(4000)
     expect(orders.at(-1)![2]).toBeLessThan(999)
   })
 })

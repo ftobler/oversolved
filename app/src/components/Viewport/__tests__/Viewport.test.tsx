@@ -7,7 +7,9 @@ import Viewport from '@/components/Viewport'
 import { useEditorState } from '@/hooks/useEditorState'
 
 vi.mock('@react-three/fiber', () => ({
-  Canvas: ({ children }: { children: React.ReactNode }) => <div data-testid="canvas">{children}</div>,
+  Canvas: ({ children, gl }: { children: React.ReactNode; gl?: { stencil?: boolean } }) => (
+    <div data-testid="canvas" data-stencil={String(gl?.stencil)}>{children}</div>
+  ),
   useFrame: () => {},
   // Selector-aware with a callable invalidate, like the real hook:
   // RenderOnChange reads the Canvas's invalidate through a selector.
@@ -167,6 +169,11 @@ const sketch: Feature = makeFeature('sk1', 'sketch')
 const extrude: Feature = makeFeature('ex1', 'extrude')
 
 describe('Viewport section overlap mark', () => {
+  it('asks for a stencil, so a glass body does not refract the cap quads unmasked', () => {
+    const { getByTestId } = render(<Viewport />)
+    expect(getByTestId('canvas').dataset.stencil).toBe('true')
+  })
+
   it('is mounted once and follows Shading, like the caps it paints over', () => {
     const shading = useViewOptionsStore.getState().shading
     act(() => useViewOptionsStore.setState({ shading: true }))

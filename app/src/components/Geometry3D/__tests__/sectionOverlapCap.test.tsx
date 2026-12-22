@@ -14,6 +14,9 @@ import {
   SECTION_OVERLAP_COUNT_ORDER,
   SECTION_OVERLAP_FILL_ORDER,
 } from '@/components/Geometry3D/sectionCaps'
+import { COLOR_ERROR } from '@/components/Geometry3D/constants'
+import { markColor } from '@/components/Viewport/markColor'
+import { useViewOptionsStore } from '@/stores/viewOptionsStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import {
   getSectionClipPlane, isPointClipped, resetSectionClippingForTest, setSectionClipPlane,
@@ -238,6 +241,16 @@ describe('section overlap colour', () => {
 })
 
 describe('section overlap passes', () => {
+  it('fills with the error red, held on its token when the brightness moves', async () => {
+    await mountBodies([])
+    const fill = () => (drawnMeshes().at(-1)!.material as THREE.ShaderMaterial).uniforms.uColor.value.toArray()
+    const before = useViewOptionsStore.getState().brightness
+    expect(fill()).toEqual(markColor(COLOR_ERROR, before).toArray())
+    await act(async () => { useViewOptionsStore.setState({ brightness: before * 1.5 }) })
+    expect(fill()).toEqual(markColor(COLOR_ERROR, before * 1.5).toArray())
+    await act(async () => { useViewOptionsStore.setState({ brightness: before }) })
+  })
+
   const orders = () => drawnMeshes().map(mesh => mesh.renderOrder)
 
   it('adds two count passes per counted body and none for a doomed one', async () => {

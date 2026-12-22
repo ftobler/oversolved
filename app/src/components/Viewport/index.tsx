@@ -102,9 +102,12 @@ const CANVAS_STYLE = { width: '100%', height: '100%', background: VIEWPORT_BACKG
 // `alpha` is stated rather than inherited: the presenter clears its target
 // opaque on screen but transparent for the thumbnail capture, and the
 // empty-frame check reads that cleared alpha, so a renderer that turned alpha
-// off would make every empty view look like content. The stencil is the
-// presenter's target, not the canvas, so the part canvas needs none.
-const CANVAS_GL = { antialias: false, logarithmicDepthBuffer: true, alpha: true }
+// off would make every empty view look like content. The scene is drawn into the
+// presenter's target, which owns its own stencil, but three gives the target of
+// its transmission pass a stencil only when the renderer was created with one.
+// Without it every stencil test passes there, and a glass body on a section
+// would refract the cap quads as solid planes, the red overlap one on top.
+const CANVAS_GL = { antialias: false, logarithmicDepthBuffer: true, alpha: true, stencil: true }
 // `isolation: isolate` makes this div a stacking context, which pens every
 // overlay drei portals next to the canvas inside the viewport. drei hands each
 // `<Html>` a z-index interpolated over its default range -- up to ~16.8 million

@@ -10,7 +10,7 @@
 // The three passes of one body must be contiguous: three sorts the whole scene
 // by renderOrder, so a shared order would run every body's back pass first and
 // each later body's `clearStencil` would wipe the count the previous body left.
-// Each body therefore owns a band of three consecutive orders, assigned by its
+// Each body therefore owns a band of three successive orders, assigned by its
 // position in the render list (see sectionCapRenderOrders).
 //
 // Overlapping material gets one more count, above every band: all bodies'
@@ -28,13 +28,15 @@ export const SECTION_OVERLAP_CLEAR_ORDER = RENDER_ORDER_HIGHLIGHT - 3
 export const SECTION_OVERLAP_COUNT_ORDER = RENDER_ORDER_HIGHLIGHT - 2
 export const SECTION_OVERLAP_FILL_ORDER = RENDER_ORDER_HIGHLIGHT - 1
 
-// The first body's back-face order. The band width is three; a scene with more
-// than 282 bodies would cross SECTION_OVERLAP_CLEAR_ORDER (996) and wipe the
-// overlap count half way, which no real document reaches. The cap draws after
-// the bodies (order 0) and before the highlights, so a hovered face is never
-// buried by the fill.
+// The first body's back-face order. The band width is three steps, and a step is
+// a fraction of an order (exact in binary, and three only compares them) so that
+// a large imported assembly, over 4500 bodies, still fits below
+// SECTION_OVERLAP_CLEAR_ORDER: a band crossing it would mix its count into the
+// overlap count and show a false red. The cap draws after the bodies (order 0)
+// and before the highlights, so a hovered face is never buried by the fill.
 export const SECTION_CAP_BASE_ORDER = RENDER_ORDER_SECTION_CAP
-export const SECTION_CAP_BAND = 3
+export const SECTION_CAP_ORDER_STEP = 1 / 16
+export const SECTION_CAP_BAND = 3 * SECTION_CAP_ORDER_STEP
 export const SECTION_CAP_MAX_BAND = Math.floor(
   (SECTION_OVERLAP_CLEAR_ORDER - SECTION_CAP_BASE_ORDER - SECTION_CAP_BAND) / SECTION_CAP_BAND,
 )
@@ -45,7 +47,7 @@ export const SECTION_CAP_MAX_BAND = Math.floor(
  */
 export function sectionCapRenderOrders(band: number): [number, number, number] {
   const base = SECTION_CAP_BASE_ORDER + Math.max(0, Math.floor(band)) * SECTION_CAP_BAND
-  return [base, base + 1, base + 2]
+  return [base, base + SECTION_CAP_ORDER_STEP, base + 2 * SECTION_CAP_ORDER_STEP]
 }
 
 const CAP_NORMAL = new THREE.Vector3(0, 0, 1)
