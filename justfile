@@ -8,7 +8,7 @@
 #              licenses, build), rust-test, rust-lint, rust-fmt
 #   fuzz       fuzz (the full main-gate suite), fuzz-session, action-matrix,
 #              fuzz-geometry, fuzz-sketch
-#   assets     wasm, doc-types, icons
+#   assets     wasm, wasm-release, doc-types, icons
 #   setup      install (install-npm, install-wasm-pack, install-occ), worktree, mcp-config
 #   occt       occt-repo, occt (build repo recipes), occt-diff
 #   cleanup    clean, deepclean
@@ -63,7 +63,8 @@ dev:
 # is static files, so any file server can host it and there is nothing to
 # configure per deployment. Assumes public/occ + public/wasm are already
 # provisioned by `just install` (occ:provision needs the downloaded OCCT
-# release, so it belongs to install, not to every build).
+# release, so it belongs to install, not to every build). Install leaves the
+# WASM without wasm-opt: run `just wasm-release` first for a build to deploy.
 
 # Build the deployable static app into app/dist.
 [working-directory: "app"]
@@ -344,16 +345,31 @@ rust-fmt:
 # The web target and the other five builds stay feature-free (the production
 # WASM binary never pays for the oracle).
 
-# Build every Rust package to WASM and copy them into the app.
+# wasm-opt is most of the build time and Cargo's own opt-level and LTO already
+# carry the solver speed, so the everyday `wasm` skips it. CI and a local
+# `wasm-release` run it. Both write the same directories, so a local production
+# build ships whichever ran last. wasm-opt ignores Cargo's job limit, hence its
+# own BINARYEN_CORES in the budget.
+
+# Build every Rust package to WASM without wasm-opt and copy them into the app.
 wasm:
+    @just wasm-build --no-opt
+
+# Build every Rust package to WASM fully optimized, as CI does.
+wasm-release:
+    @just wasm-build
+
+# Run the six package builds with extra wasm-pack flags.
+[private]
+wasm-build *flags:
     mkdir -p tmp
-    . {{machine_budget}} CARGO_BUILD_JOBS && { \
-        (cd sketch-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
-        (cd sketch-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release -- --features fuzz) && \
-        (cd mate-solver && {{wasm_pack}} build --target web --out-dir pkg --release) && \
-        (cd mate-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release) && \
-        (cd doc-wasm && {{wasm_pack}} build --target web --out-dir pkg --release) && \
-        (cd doc-wasm && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release) && \
+    . {{machine_budget}} CARGO_BUILD_JOBS BINARYEN_CORES && { \
+        (cd sketch-solver && {{wasm_pack}} build --target web --out-dir pkg --release {{flags}}) && \
+        (cd sketch-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release {{flags}} -- --features fuzz) && \
+        (cd mate-solver && {{wasm_pack}} build --target web --out-dir pkg --release {{flags}}) && \
+        (cd mate-solver && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release {{flags}}) && \
+        (cd doc-wasm && {{wasm_pack}} build --target web --out-dir pkg --release {{flags}}) && \
+        (cd doc-wasm && {{wasm_pack}} build --target nodejs --out-dir pkg-node --release {{flags}}) && \
         (cd app && node scripts/copyWasm.mjs); \
     } 2>&1 | tee tmp/wasm.log
 

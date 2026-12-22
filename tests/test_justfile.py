@@ -179,6 +179,35 @@ def test_worktree_copies_the_solver_wasm_instead_of_linking_it() -> None:
     assert "wasm_pack := justfile_directory()" in justfile
 
 
+def test_only_the_everyday_wasm_build_skips_wasm_opt() -> None:
+    """`just wasm` skips wasm-opt, `just wasm-release` builds what CI builds.
+
+    Both go through one recipe, so the six builds cannot drift apart. The fuzz
+    oracle belongs to the sketch node package alone and must never ship.
+    """
+    assert recipe_body("wasm").strip() == "@just wasm-build --no-opt"
+    assert recipe_body("wasm-release").strip() == "@just wasm-build"
+    body = recipe_body("wasm-build")
+    builds = [line for line in body.splitlines() if "{{wasm_pack}} build" in line]
+    targets = {
+        (crate, target, out)
+        for crate in ("sketch-solver", "mate-solver", "doc-wasm")
+        for target, out in (("web", "pkg"), ("nodejs", "pkg-node"))
+    }
+    found = set()
+    for line in builds:
+        match = re.search(r"cd (\S+) && .* --target (\S+) --out-dir (\S+) --release \{\{flags\}\}", line)
+        assert match, f"this build ignores the shared flags: {line.strip()}"
+        build = (match.group(1), match.group(2), match.group(3))
+        found.add(build)
+        fuzz = build == ("sketch-solver", "nodejs", "pkg-node")
+        assert ("-- --features fuzz" in line) == fuzz, f"wrong features: {line.strip()}"
+    assert found == targets
+    assert len(builds) == len(targets)
+    assert "--no-opt" not in body
+    assert "node scripts/copyWasm.mjs" in body
+
+
 def test_fuzz_recipe_is_the_full_main_gate_suite() -> None:
     """`just fuzz` is the local aggregate of the main-gate suite.
 
@@ -399,7 +428,7 @@ def test_cargo_recipes_honour_the_budget() -> None:
         "rust-test": ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS"),
         "rust-lint": ("CARGO_BUILD_JOBS",),
         "fuzz-sketch": ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS"),
-        "wasm": ("CARGO_BUILD_JOBS",),
+        "wasm-build": ("CARGO_BUILD_JOBS", "BINARYEN_CORES"),
         "install-wasm-pack": ("CARGO_BUILD_JOBS",),
     }
     for name, limits in sized.items():

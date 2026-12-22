@@ -111,11 +111,11 @@ so that N x `OVERSOLVED_CPUS` stays within the machine's cores.
 
 Precedence, most specific first: a tool's own variable (`VITEST_MAX_FORKS`,
 `FUZZ_SHARDS`, `ACTION_MATRIX_SHARDS`, `CARGO_BUILD_JOBS`,
-`RUST_TEST_THREADS`, `ROBUSTNESS_FUZZ_WORKERS`), then `OVERSOLVED_CPUS` from
-the environment, then from `.env`, then the gate's own default. A recipe's width
-argument asks for a width; the budget lowers it when it is smaller, so the
-budget is a ceiling and never raises a width. Vitest has no width argument of
-its own, and the two sharded sweeps size themselves the same way: a set budget
+`BINARYEN_CORES`, `RUST_TEST_THREADS`, `ROBUSTNESS_FUZZ_WORKERS`), then
+`OVERSOLVED_CPUS` from the environment, then from `.env`, then the gate's own
+default. A recipe's width argument asks for a width; the budget lowers it when
+it is smaller, so the budget is a ceiling and never raises a width.
+Vitest has no width argument of its own, and the two sharded sweeps size themselves the same way: a set budget
 is the count directly, and half the host's CPU count is only the default when no
 budget is set, capped at the shard files on disk. A tool variable still
 overrides either. A value that is not a positive integer is ignored with one
