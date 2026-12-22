@@ -5,8 +5,8 @@
 // with the step report that names it, and -- with the real Rust mate solver but
 // no OCC -- that the captured orientation is exactly what the solve holds. The
 // captured orientation is exactly what the solve holds. The full capture helper
-// is pinned in utils/__tests__/mateCapture.test.ts (the editor's pick uses its
-// flip-only half, then snaps: utils/__tests__/mateSnap.test.ts); this file is
+// is pinned in utils/__tests__/mateCapture.test.ts (the editor's pick infers
+// only the side and a quarter turn, then snaps: utils/__tests__/mateSnap.test.ts); this file is
 // the headless twin.
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest'

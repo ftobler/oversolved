@@ -42,8 +42,8 @@
 //! exception is CopyRotation, whose whole point is linking FUTURE rotation, so
 //! it alone keeps a seed-relative twist. The drive's opt-in capture freezes
 //! `flip`/`angle` from the on-screen pose when the references are picked; an
-//! editor pick captures only `flip` and snaps the part to the stored
-//! angle/offset, which is how "hold what I placed" still works without the
+//! editor pick infers `flip` and the nearest quarter turn and snaps the part to
+//! them, which is how "hold what I placed" still works without the
 //! solver remembering anything: deriving these from the seed instead made
 //! every solve inherit the last solve's rounding error (baked into the doc on
 //! drag pointer-up) -- welded parts drifted apart rotationally, an authored

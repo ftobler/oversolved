@@ -137,6 +137,7 @@ describe('assembly owned state reset on doc swap', () => {
       hoveredEntity: 'P|1|face|0',
       subject: { kind: 'part', handle: 'pA', from: 'tree' },
       activeMateField: { featureId: 'm1', field: 'ref_a' },
+      inferredMateAngles: { m1: [90] },
       mateFieldDirty: true,
     })
     expect(useAssemblyStore.getState().manipulation).not.toBeNull()
@@ -161,6 +162,7 @@ describe('assembly owned state reset on doc swap', () => {
     expect(reset.hoveredEntity).toBeNull()
     expect(reset.subject).toBeNull()
     expect(reset.activeMateField).toBeNull()
+    expect(reset.inferredMateAngles).toEqual({})
     expect(reset.mateFieldDirty).toBe(false)
     // History is cleared by clearAssemblyHistory on the load path, never by the
     // transient reset; see the dedicated reset-preserves-stacks test below.

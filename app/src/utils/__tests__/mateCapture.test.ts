@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { AnchorPose } from '@/kernel/partBundle'
 import type { MateRef } from '@/types/cad'
 import type { AnchorDescriptorTable, AnchorTable } from '@/utils/anchorGizmos'
-import { captureMateFlipPatch, captureMateOrientationPatch, measureMateRoll } from '@/utils/mateCapture'
+import { captureMateOrientationPatch, captureMatePickPatch, measureMateRoll } from '@/utils/mateCapture'
 
 const A = { part: 'pa', anchor: 'top' }
 const B = { part: 'pb', anchor: 'bottom' }
@@ -102,31 +102,44 @@ describe('captureMateOrientationPatch', () => {
   })
 })
 
-describe('captureMateFlipPatch', () => {
-  it('captures the side from the pose and nothing else', () => {
-    const t = table({}, { axis: [0, 0, -1], x_axis: [0, -1, 0] })
-    expect(captureMateFlipPatch({ kind: 'fixed' }, A, B, t)).toEqual({ flip: true })
-    // No angle key at all: the angle stays whatever the mate holds, and the
-    // editor snaps the part to it instead of authoring the pose it found.
-    const patch = captureMateFlipPatch({ kind: 'fixed' }, A, B, t)
-    expect(patch && 'angle' in patch).toBe(false)
-    expect(patch && 'offset' in patch).toBe(false)
+describe('captureMatePickPatch', () => {
+  const pick = (kind: 'fixed' | 'sliding' | 'rotating' | 'spherical', t: AnchorTable, inferAngle = true) => (
+    captureMatePickPatch({ kind }, A, B, t, undefined, inferAngle)
+  )
+
+  it('infers the side and the nearest quarter, never the measured roll', () => {
+    expect(pick('fixed', rolled(37.418))).toEqual({ flip: undefined, angle: undefined })
+    expect(pick('sliding', rolled(62.5))).toEqual({ flip: undefined, angle: 90 })
+    const opposed = table({}, { axis: [0, 0, -1], x_axis: [0, -1, 0] })
+    expect(pick('fixed', opposed)).toEqual({ flip: true, angle: 180 })
   })
 
-  it('reports flip undefined when the axes already share a side', () => {
-    expect(captureMateFlipPatch({ kind: 'sliding' }, A, B, table({}, {}))).toEqual({ flip: undefined })
+  it('names the angle key for an inferred 0, so an earlier quarter is deleted', () => {
+    const patch = pick('fixed', table({}, {}))
+    expect(patch && 'angle' in patch).toBe(true)
+    expect(patch?.angle).toBeUndefined()
+    // No posed frame, nothing to measure: also back to the default.
+    const unposed = pick('fixed', table({ x_axis: undefined }, {}))
+    expect(unposed && 'angle' in unposed).toBe(true)
+    expect(unposed?.angle).toBeUndefined()
+  })
+
+  it('leaves the angle out when the mate holds the user\'s own', () => {
+    const patch = pick('fixed', rolled(100), false)
+    expect(patch).toEqual({ flip: undefined })
+    expect(patch && 'angle' in patch).toBe(false)
+  })
+
+  it('leaves a hinge free and never touches the offset', () => {
+    const hinge = pick('rotating', rolled(100))
+    expect(hinge && 'angle' in hinge).toBe(false)
+    const weld = pick('fixed', rolled(100))
+    expect(weld && 'offset' in weld).toBe(false)
   })
 
   it('captures nothing for kinds without a flip or an unfinished pair', () => {
-    expect(captureMateFlipPatch({ kind: 'spherical' }, A, B, table({}, {}))).toBeNull()
-    expect(captureMateFlipPatch({ kind: 'fixed' }, A, { part: '', anchor: '' }, table({}, {}))).toBeNull()
-  })
-
-  it('is the full capture with the angle/offset arms switched off', () => {
-    const t = table({}, { axis: [0, 0, -1], x_axis: [0, -1, 0] })
-    const full = captureMateOrientationPatch({ kind: 'fixed' }, A, B, t)
-    expect(full).toEqual({ flip: true, angle: 180 })
-    expect(captureMateFlipPatch({ kind: 'fixed' }, A, B, t)).toEqual({ flip: true })
+    expect(pick('spherical', table({}, {}))).toBeNull()
+    expect(captureMatePickPatch({ kind: 'fixed' }, A, { part: '', anchor: '' }, table({}, {}), undefined, true)).toBeNull()
   })
 })
 
