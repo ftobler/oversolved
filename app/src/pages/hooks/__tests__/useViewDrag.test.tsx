@@ -24,7 +24,7 @@ function newSession(): DrawingSession {
   })
   session.execute({
     type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
-    at: [20, 20], text: 'NOTE', height: 3.5,
+    at: [20, 20], text: 'NOTE',
   })
   return session
 }

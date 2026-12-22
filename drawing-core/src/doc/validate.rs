@@ -456,15 +456,6 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a position that is not finite"),
                     ));
                 }
-                if note
-                    .height
-                    .is_some_and(|height| !height.is_finite() || height <= 0.0)
-                {
-                    diagnostics.push(Diagnostic::new(
-                        "bad-note-height",
-                        format!("{label} has a text height that is not greater than zero"),
-                    ));
-                }
                 if let Some(leader) = &note.leader {
                     if note.attach.is_sheet() {
                         diagnostics.push(Diagnostic::new(

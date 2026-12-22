@@ -13,7 +13,7 @@ import type {
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
-import { anchorElementLabel, featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
+import { anchorElementLabel, featureById, featureKindName, featureLabel } from '@/drawing/viewModel'
 import '@/components/layout/Glass.css'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -50,8 +50,6 @@ export interface DrawingEditPanelProps {
   onCancel: () => void
   // The red dimension's repair path: start collecting an anchor for slot a/b.
   onRepick: (dimensionId: string, which: 'a' | 'b') => void
-  // Re-pick a note leader's target through the same reattach flow.
-  onRepickNote: (noteId: string) => void
   // Re-pick a centre mark's target through the same reattach flow.
   onRepickCentreMark: (markId: string) => void
   // The field to focus and select: a note's 'text' (a freshly placed or
@@ -318,7 +316,6 @@ export function DrawingEditPanel({
   onCommit,
   onCancel,
   onRepick,
-  onRepickNote,
   onRepickCentreMark,
   focus,
 }: DrawingEditPanelProps) {
@@ -743,37 +740,6 @@ export function DrawingEditPanel({
           onChange={value => execute({ type: 'set_note_field', target, field: 'text', value })}
         />
       </label>
-      <NumberField
-        label="Height"
-        value={note.height ?? 3.5}
-        onChange={value => execute({ type: 'set_note_field', target, field: 'height', value })}
-      />
-      <ReadOnlyRow
-        label="Attached to"
-        value={noteTargetIsSheet(feature) ? 'Sheet' : featureKindNameById(doc, noteTarget(feature))}
-      />
-      {note.leader !== undefined && (
-        <div className="feature-field-row feature-field-row--stacked">
-          <span className="feature-field-label">Leader</span>
-          <div className="feature-field-row">
-            <span className="feature-field-value">{anchorElementLabel(note.leader.anchor)}</span>
-            <PickChip
-              values={['Re-pick']}
-              isPicking={false}
-              removable={false}
-              onActivate={() => onRepickNote(feature.id)}
-              onRemove={noRemove}
-            />
-            <PickChip
-              values={['Remove']}
-              isPicking={false}
-              removable={false}
-              onActivate={() => execute({ type: 'set_note_field', target, field: 'leader', value: null })}
-              onRemove={noRemove}
-            />
-          </div>
-        </div>
-      )}
     </div>,
   )
 }

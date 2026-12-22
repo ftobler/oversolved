@@ -242,7 +242,6 @@ export interface AddNoteParams {
   attach: { sheet: string } | { view: string }
   at: [number, number]
   text: string
-  height?: number
   leader?: { anchor: Anchor; at: [number, number] }
 }
 
@@ -251,7 +250,6 @@ const noteParams: ParamsSpec<AddNoteParams> = {
     { name: 'attach', type: 'object' },
     { name: 'at', type: '[number, number]' },
     { name: 'text', type: 'string' },
-    { name: 'height', type: 'number?' },
     { name: 'leader', type: '{anchor, at}?' },
   ],
   parse(raw: unknown): ParseOutcome<AddNoteParams> {
@@ -275,10 +273,6 @@ const noteParams: ParamsSpec<AddNoteParams> = {
     if (typeof record.text !== 'string' || record.text.trim() === '') {
       return { ok: false, error: 'field "text": expected a non-empty string' }
     }
-    const height = record.height
-    if (height !== undefined && (typeof height !== 'number' || !Number.isFinite(height))) {
-      return { ok: false, error: 'field "height": expected a number' }
-    }
     const leader = record.leader === undefined ? undefined : noteLeaderOf(record.leader)
     if (record.leader !== undefined && leader === null) {
       return { ok: false, error: 'field "leader": expected {anchor, at}' }
@@ -289,7 +283,6 @@ const noteParams: ParamsSpec<AddNoteParams> = {
         attach: ref,
         at,
         text: record.text,
-        ...(height !== undefined ? { height } : {}),
         ...(leader !== null && leader !== undefined ? { leader } : {}),
       },
     }
@@ -625,7 +618,6 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
         : { view: documentRef(params.attach.view) },
       at: params.at,
       text: params.text,
-      ...(params.height !== undefined ? { height: params.height } : {}),
       ...(params.leader !== undefined ? { leader: params.leader } : {}),
     }),
   }),

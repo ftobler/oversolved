@@ -37,7 +37,6 @@ import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
-  bareRef,
   centreMarkView,
   dimensionView,
   effectiveProjection,
@@ -46,8 +45,6 @@ import {
   featureLabel,
   groupsForSheet,
   isView,
-  noteTarget,
-  noteTargetIsSheet,
   paperOf,
   PROJECTED_VIEW_PICK_PROMPT,
   projectionParent,
@@ -1382,13 +1379,6 @@ export default function DrawingEditor({
                       noteTool.cancel()
                       centreMarkTool.cancel()
                       dimensionTool.startRepick('dimension', id, dimensionView(feature), which)
-                    }}
-                    onRepickNote={(id) => {
-                      const feature = doc ? featureById(doc, id) : undefined
-                      if (feature === undefined || feature.kind !== 'note' || noteTargetIsSheet(feature)) return
-                      noteTool.cancel()
-                      centreMarkTool.cancel()
-                      dimensionTool.startRepick('note', id, bareRef(noteTarget(feature)))
                     }}
                     onRepickCentreMark={(id) => {
                       const feature = doc ? featureById(doc, id) : undefined

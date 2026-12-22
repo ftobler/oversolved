@@ -79,7 +79,6 @@ describe('useNoteTool', () => {
       attach: { view: '@v1' },
       at: [50, 40],
       text: 'NOTE',
-      height: 3.5,
       leader: { anchor: ANCHOR, at: [10, 20] },
     })
 
@@ -116,7 +115,6 @@ describe('useNoteTool', () => {
       attach: { view: '@v1' },
       at: [30, 40],
       text: 'NOTE',
-      height: 3.5,
     })
     expect(options.beginEdit).toHaveBeenCalledWith('n-exec', { selectText: true })
   })
@@ -146,7 +144,6 @@ describe('useNoteTool', () => {
       attach: { sheet: '@s1' },
       at: [130, 140],
       text: 'NOTE',
-      height: 3.5,
     })
     expect(options.beginEdit).toHaveBeenCalledWith('n-exec', { selectText: true })
   })

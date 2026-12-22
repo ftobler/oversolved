@@ -883,10 +883,6 @@
         "text": {
           "type": "string"
         },
-        "height": {
-          "type": "number",
-          "format": "double"
-        },
         "leader": {
           "$ref": "#/$defs/NoteLeader"
         }

@@ -127,7 +127,6 @@ function renderPanel(
   } as unknown as DrawingSession
   const onPickPart = vi.fn()
   const onRepick = vi.fn()
-  const onRepickNote = vi.fn()
   const onRepickCentreMark = vi.fn()
   const utils = render(
     <DrawingEditPanel
@@ -142,12 +141,11 @@ function renderPanel(
       onCommit={vi.fn()}
       onCancel={vi.fn()}
       onRepick={onRepick}
-      onRepickNote={onRepickNote}
       onRepickCentreMark={onRepickCentreMark}
     />,
   )
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
-  return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote, onRepickCentreMark }
+  return { ...utils, panel, execute, onPickPart, onRepick, onRepickCentreMark }
 }
 
 afterEach(() => { vi.useRealTimers() })
@@ -314,17 +312,10 @@ describe('DrawingEditPanel property rows', () => {
     expect(execute).toHaveBeenLastCalledWith({
       type: 'set_note_field', target: '@n1', field: 'text', value: 'NEW',
     })
-
-    fireEvent.change(within(panel).getByLabelText('Height'), { target: { value: '5' } })
-    expect(execute).toHaveBeenLastCalledWith({
-      type: 'set_note_field', target: '@n1', field: 'height', value: 5,
-    })
-    const attached = within(panel).getByText('Attached to').closest('.feature-field-row')!
-    expect(attached.querySelector('.feature-field-value')).toHaveTextContent('Sheet')
   })
 
-  it('shows a note leader label and dispatches re-pick and remove', () => {
-    const LEADER_NOTE: DrawingFeature = {
+  it('shows only the text of a note with a leader', () => {
+    const { panel } = renderPanel({
       kind: 'note',
       id: 'n1',
       note: {
@@ -333,18 +324,13 @@ describe('DrawingEditPanel property rows', () => {
         text: 'NOTE',
         leader: { anchor: { ref: 'q1', role: 'whole' }, at: [2, 3] },
       },
-    }
-    const { panel, execute, onRepickNote } = renderPanel(LEADER_NOTE)
-    expectSharedRows(panel)
-    const leaderRow = within(panel).getByText('Leader').closest('.feature-field-row') as HTMLElement
-    expect(leaderRow.textContent).toContain('Edge')
-    expect(leaderRow.textContent).not.toContain('q1')
-    fireEvent.click(within(leaderRow).getByText('Re-pick'))
-    expect(onRepickNote).toHaveBeenCalledWith('n1')
-    fireEvent.click(within(leaderRow).getByText('Remove'))
-    expect(execute).toHaveBeenLastCalledWith({
-      type: 'set_note_field', target: '@n1', field: 'leader', value: null,
     })
+    expectSharedRows(panel)
+    const labels = [...panel.querySelectorAll('.feature-field-label')].map(node => node.textContent)
+    expect(labels).toEqual(['Text'])
+    for (const gone of ['Height', 'Attached to', 'Leader', 'Re-pick', 'Remove']) {
+      expect(within(panel).queryByText(gone)).toBeNull()
+    }
   })
 
   it('draws the dimension fields and re-pick anchors as PickChip slots', () => {
@@ -548,7 +534,6 @@ describe('DrawingEditPanel property rows', () => {
       onCommit: vi.fn(),
       onCancel: vi.fn(),
       onRepick: vi.fn(),
-      onRepickNote: vi.fn(),
       onRepickCentreMark: vi.fn(),
     })
     const { container, rerender } = render(<DrawingEditPanel {...props(SHEET)} />)
@@ -579,7 +564,6 @@ describe('DrawingEditPanel focus on open', () => {
         onCommit={vi.fn()}
         onCancel={vi.fn()}
         onRepick={vi.fn()}
-        onRepickNote={vi.fn()}
         onRepickCentreMark={vi.fn()}
         focus={focus}
       />

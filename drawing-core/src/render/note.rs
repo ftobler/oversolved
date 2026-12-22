@@ -52,7 +52,7 @@ pub(super) fn view_notes(
     for (id, note) in notes {
         let pick = format!("n:{id}");
         let at = placement.to_sheet(note.at);
-        let height = super::derive::note_height(note);
+        let height = style::NOTE_TEXT_HEIGHT_MM;
         primitives.push(Primitive::Text {
             at,
             height,

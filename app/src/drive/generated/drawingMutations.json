@@ -645,7 +645,6 @@
       "enum": [
         "text",
         "at",
-        "height",
         "leader"
       ]
     },
@@ -662,10 +661,6 @@
           },
           "minItems": 2,
           "maxItems": 2
-        },
-        {
-          "type": "number",
-          "format": "double"
         },
         {
           "$ref": "#/$defs/NoteLeader"
@@ -1400,13 +1395,6 @@
           "text": {
             "type": "string"
           },
-          "height": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
           "leader": {
             "$ref": "#/$defs/NoteLeader"
           }
@@ -1443,7 +1431,7 @@
     },
     {
       "type": "set_note_field",
-      "description": "Set one note field: its text, position, text height or leader.",
+      "description": "Set one note field: its text, position or leader.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1467,8 +1455,8 @@
       "example": {
         "type": "set_note_field",
         "target": "@n1",
-        "field": "height",
-        "value": 3.5
+        "field": "text",
+        "value": "Deburr all edges."
       }
     },
     {

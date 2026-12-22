@@ -19,7 +19,6 @@ pub(crate) fn add_note(
     attach: NoteAttach,
     at: [f64; 2],
     text: &str,
-    height: Option<f64>,
     leader: Option<NoteLeader>,
 ) -> Result<Applied, Refusal> {
     // The payload boundary already normalises; direct construction is held to
@@ -42,13 +41,6 @@ pub(crate) fn add_note(
         return Err(Refusal::refused("a note needs text"));
     }
     finite_point(at, "note position")?;
-    if let Some(height) = height {
-        if !height.is_finite() || height <= 0.0 {
-            return Err(Refusal::refused(
-                "the text height must be greater than zero",
-            ));
-        }
-    }
     if let Some(leader) = &leader {
         if attach.is_sheet() {
             return Err(Refusal::refused("a sheet note cannot have a leader"));
@@ -65,7 +57,6 @@ pub(crate) fn add_note(
             attach,
             at,
             text: text.to_string(),
-            height,
             leader,
         },
     });
@@ -102,21 +93,6 @@ pub(crate) fn set_note_field(
             finite_point(*at, "note position")?;
             if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
                 note.at = *at;
-            }
-        }
-        (NoteField::Height, NoteFieldValue::Height(height)) => {
-            if !height.is_finite() || *height <= 0.0 {
-                return Err(Refusal::refused(
-                    "the text height must be greater than zero",
-                ));
-            }
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.height = Some(*height);
-            }
-        }
-        (NoteField::Height, NoteFieldValue::Clear(_)) => {
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.height = None;
             }
         }
         (NoteField::Leader, NoteFieldValue::Leader(leader)) => {

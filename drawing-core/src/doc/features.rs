@@ -817,10 +817,6 @@ pub struct NoteDef {
     /// Sheet millimetres for a sheet note, view-local for a view note.
     pub at: [f64; 2],
     pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    #[cfg_attr(test, schemars(with = "f64"))]
-    pub height: Option<f64>,
     // An optional leader on a view note; absent keeps a plain text label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

@@ -872,7 +872,7 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
     for (note_id, note) in notes {
         primitives.push(Primitive::Text {
             at: note.at,
-            height: note_height(note),
+            height: style::NOTE_TEXT_HEIGHT_MM,
             text: note.text.clone(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
@@ -892,13 +892,6 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
         primitives,
         picks,
         rev: context.rev,
-    }
-}
-
-pub(super) fn note_height(note: &NoteDef) -> f64 {
-    match note.height {
-        Some(height) if height > 0.0 => height,
-        _ => 3.5,
     }
 }
 

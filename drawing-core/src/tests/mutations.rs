@@ -11,6 +11,7 @@ use super::{
     projected_feature, refusal, session, session_for, sheet_feature,
 };
 use crate::doc::features::Standard;
+use crate::mutations::DrawingMutation;
 
 #[test]
 fn set_drawing_field_sets_one_field() {
@@ -858,7 +859,7 @@ fn add_note_attaches_to_a_sheet() {
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-            "at": [20, 20], "text": "All dimensions in millimetres.", "height": 3.5
+            "at": [20, 20], "text": "All dimensions in millimetres."
         }),
     );
     let expected = document(vec![
@@ -869,8 +870,7 @@ fn add_note_attaches_to_a_sheet() {
             "note": {
                 "attach": {"sheet": "@s1"},
                 "at": [20.0, 20.0],
-                "text": "All dimensions in millimetres.",
-                "height": 3.5
+                "text": "All dimensions in millimetres."
             }
         }),
     ]);
@@ -928,7 +928,7 @@ fn add_note_refusals() {
 }
 
 #[test]
-fn set_note_field_sets_text_height_and_clears_the_height() {
+fn set_note_field_sets_the_text() {
     let mut session = session();
     exec_ok(
         &mut session,
@@ -945,28 +945,22 @@ fn set_note_field_sets_text_height_and_clears_the_height() {
     expected["note"]["text"] = json!("Updated");
     assert_doc(
         &session,
-        document(vec![sheet_feature("s1"), expected.clone()]),
+        document(vec![sheet_feature("s1"), expected]),
     );
+}
 
-    exec_ok(
-        &mut session,
+#[test]
+fn a_note_height_is_an_unknown_field() {
+    for payload in [
+        json!({
+            "type": "add_note", "attach": {"sheet": "@s1"},
+            "at": [10, 10], "text": "A note", "height": 3.5
+        }),
         json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": 5.0}),
-    );
-    expected["note"]["height"] = json!(5.0);
-    assert_doc(
-        &session,
-        document(vec![sheet_feature("s1"), expected.clone()]),
-    );
-
-    exec_ok(
-        &mut session,
-        json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": null}),
-    );
-    expected["note"]
-        .as_object_mut()
-        .expect("the note is an object")
-        .remove("height");
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    ] {
+        let error = serde_json::from_value::<DrawingMutation>(payload).unwrap_err();
+        assert!(error.to_string().contains("height"), "{error}");
+    }
 }
 
 fn view_with_note(leader: Value) -> super::DrawingSession {
@@ -1134,7 +1128,7 @@ fn set_note_field_refusals() {
     assert_eq!(
         refusal(
             &mut session,
-            json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": 5}),
+            json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": [1, 2]}),
         ),
         "that value is not valid for that field"
     );

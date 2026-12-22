@@ -315,11 +315,6 @@ fn random_add_note(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
         } else {
             random_label(rng)
         },
-        height: match rng.next_u32() % 4 {
-            0 => None,
-            1 => Some(0.0),
-            _ => Some(2.5),
-        },
         leader: (rng.next_u32() % 3 == 0).then(|| NoteLeader {
             anchor: random_anchor(rng),
             at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
@@ -328,18 +323,16 @@ fn random_add_note(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
 }
 
 fn random_note_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let field = match rng.next_u32() % 4 {
+    let field = match rng.next_u32() % 3 {
         0 => NoteField::Text,
         1 => NoteField::At,
-        2 => NoteField::Height,
         _ => NoteField::Leader,
     };
-    let value = match rng.next_u32() % 6 {
+    let value = match rng.next_u32() % 5 {
         0 => NoteFieldValue::Text(random_label(rng)),
         1 => NoteFieldValue::Text(String::new()),
         2 => NoteFieldValue::At([1.0, 2.0]),
-        3 => NoteFieldValue::Height(3.5),
-        4 => NoteFieldValue::Leader(NoteLeader {
+        3 => NoteFieldValue::Leader(NoteLeader {
             anchor: random_anchor(rng),
             at: [1.0, 2.0],
         }),

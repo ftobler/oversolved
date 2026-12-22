@@ -286,7 +286,7 @@ mod tests {
             ),
             (
                 "set_note_field",
-                json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": 3.5}),
+                json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": "Deburr all edges."}),
             ),
             (
                 "rename_feature",

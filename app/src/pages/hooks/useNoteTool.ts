@@ -106,7 +106,6 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       attach: { view: `@${target.view}` },
       at: localAt,
       text: 'NOTE',
-      height: 3.5,
       leader: { anchor: target.anchor, at: target.hint },
     })
     if (!added.ok || added.createdIds[0] === undefined) {
@@ -176,7 +175,6 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       attach,
       at: noteAt,
       text: 'NOTE',
-      height: 3.5,
     })
     if (!result.ok) {
       reject(result.message)

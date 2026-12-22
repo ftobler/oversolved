@@ -64,7 +64,7 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
       steps: [{
         mutation: {
           type: 'add_note', id: 'n1', attach: { view: '@v1' },
-          at: [80, 80], text: 'HOLE', height: 3.5,
+          at: [80, 80], text: 'HOLE',
           leader: { anchor: hole, at: [50, 50] },
         },
       }],

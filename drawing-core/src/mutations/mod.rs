@@ -158,13 +158,10 @@ pub enum DrawingMutation {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
-        height: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
         #[cfg_attr(test, schemars(with = "crate::doc::features::NoteLeader"))]
         leader: Option<crate::doc::features::NoteLeader>,
     },
-    /// Set one note field: its text, position, text height or leader.
+    /// Set one note field: its text, position or leader.
     SetNoteField {
         target: String,
         field: NoteField,
@@ -286,7 +283,6 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             Self::SetNoteField { field, .. } => match field {
                 NoteField::Text => "set note text".to_string(),
                 NoteField::At => "move note".to_string(),
-                NoteField::Height => "set note height".to_string(),
                 NoteField::Leader => "set note leader".to_string(),
             },
             Self::AddDimension { .. } => "add dimension".to_string(),
@@ -456,7 +452,6 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 attach,
                 at,
                 text,
-                height,
                 leader,
             } => notes::add_note(
                 doc,
@@ -465,7 +460,6 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 attach.clone(),
                 *at,
                 text,
-                *height,
                 leader.clone(),
             ),
             Self::SetNoteField {

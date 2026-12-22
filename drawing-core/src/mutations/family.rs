@@ -161,7 +161,6 @@ pub enum DetailFieldValue {
 pub enum NoteField {
     Text,
     At,
-    Height,
     Leader,
 }
 
@@ -172,7 +171,6 @@ pub enum NoteField {
 pub enum NoteFieldValue {
     Text(String),
     At([f64; 2]),
-    Height(f64),
     Leader(NoteLeader),
     Clear(Clear),
 }

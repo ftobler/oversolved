@@ -81,7 +81,7 @@ fn isometric(id: &str, parent: &str, from: ProjectedSide, shift: [f64; 2]) -> Dr
     feature
 }
 
-fn note(id: &str, attach: NoteAttach, text: &str, height: Option<f64>) -> DrawingFeature {
+fn note(id: &str, attach: NoteAttach, text: &str) -> DrawingFeature {
     DrawingFeature::Note {
         id: id.to_string(),
         label: None,
@@ -90,7 +90,6 @@ fn note(id: &str, attach: NoteAttach, text: &str, height: Option<f64>) -> Drawin
             attach,
             at: [10.0, 10.0],
             text: text.to_string(),
-            height,
             leader: None,
         },
     }
@@ -138,7 +137,6 @@ fn full_document() -> DrawingDoc {
         "n1",
         NoteAttach::View(Ref::new("v1")),
         "All dimensions in millimetres.",
-        Some(3.5),
     ));
     doc
 }
@@ -401,7 +399,6 @@ fn validation_names_a_bare_stored_reference() {
         "n1",
         NoteAttach::View(Ref::bare("v1")),
         "A note",
-        None,
     ));
     let codes = check(&doc);
     assert_eq!(
@@ -440,7 +437,6 @@ fn validation_names_a_non_finite_note_position() {
         "n1",
         NoteAttach::Sheet(Ref::new("s1")),
         "A note",
-        None,
     ));
     if let DrawingFeature::Note { note, .. } = &mut doc.features[1] {
         note.at = [0.0, f64::INFINITY];
@@ -658,7 +654,7 @@ fn an_old_note_without_a_leader_loads_and_resaves_without_the_key() {
 #[test]
 fn validation_names_a_leader_on_a_sheet_note() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
-    let mut feature = note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note", None);
+    let mut feature = note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note");
     if let DrawingFeature::Note { note, .. } = &mut feature {
         note.leader = Some(NoteLeader {
             anchor: Anchor {
@@ -674,13 +670,11 @@ fn validation_names_a_leader_on_a_sheet_note() {
 }
 
 #[test]
-fn validation_names_an_empty_note_and_a_bad_height() {
+fn validation_names_an_empty_note() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
-        .push(note("n1", NoteAttach::Sheet(Ref::new("s1")), "", Some(0.0)));
-    let codes = check(&doc);
-    assert!(codes.contains(&"empty-note-text".to_string()), "{codes:?}");
-    assert!(codes.contains(&"bad-note-height".to_string()), "{codes:?}");
+        .push(note("n1", NoteAttach::Sheet(Ref::new("s1")), ""));
+    assert_eq!(check(&doc), ["empty-note-text"]);
 }
 
 #[test]

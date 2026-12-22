@@ -172,7 +172,6 @@ fn edge_leader(standard: Standard, text_side: f64) -> LeaderFixture {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
             text: "NOTE".to_string(),
-            height: None,
             leader: None,
         },
     );
@@ -226,7 +225,6 @@ fn a_note_leader_anchor_is_requested_with_its_view() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
             text: "NOTE".to_string(),
-            height: None,
             leader: Some(NoteLeader {
                 anchor: Anchor {
                     r#ref: "q1".to_string(),
@@ -396,7 +394,6 @@ fn a_section_region_target_gets_a_dot_not_an_arrow() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [5.0, -20.0],
             text: "WALL".to_string(),
-            height: None,
             leader: Some(NoteLeader {
                 anchor: Anchor {
                     r#ref: "wall".to_string(),
@@ -457,7 +454,6 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
                 attach: NoteAttach::View(Ref::new("v1")),
                 at: [0.0, 0.0],
                 text: "NOTE".to_string(),
-                height: None,
                 leader: None,
             },
         ),
@@ -470,7 +466,6 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [5.0, -20.0],
             text: "NOTE".to_string(),
-            height: None,
             leader: Some(NoteLeader {
                 anchor: Anchor {
                     r#ref: query,
@@ -569,7 +564,6 @@ fn a_circle_leader_snaps_to_the_circle_nearest_the_hint() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
             text: "HOLE".to_string(),
-            height: None,
             leader: None,
         },
     );

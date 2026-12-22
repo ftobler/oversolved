@@ -354,7 +354,7 @@ function drawingYamlWithLeaderNote(anchorRef: string): string {
   })
   session.execute({
     type: 'add_note', id: 'n1', attach: { view: '@v1' },
-    at: [20, 20], text: 'NOTE', height: 3.5,
+    at: [20, 20], text: 'NOTE',
     leader: { anchor: { ref: anchorRef, role: 'whole' }, at: [0, 0] },
   })
   const text = saveDrawingYaml(session.handle)
@@ -610,7 +610,7 @@ describe('drawing editor page', () => {
     expect(container.querySelector('.drawing-visible [data-pick]')?.getAttribute('stroke')).toBe('currentColor')
   })
 
-  it('places a leader note from an edge click and a second click, and opens the card with its leader row', async () => {
+  it('places a leader note from an edge click and a second click, and opens its card', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -630,8 +630,7 @@ describe('drawing editor page', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    await waitFor(() => expect(within(panel).getByText('Leader')).toBeInTheDocument())
-    expect(within(panel).getByText('Edge')).toBeInTheDocument()
+    expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('NOTE')
     // The leader primitives are drawn on the DIM layer with the note pick.
     await waitFor(() => {
       const group = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')
@@ -2526,7 +2525,7 @@ describe('drawing dimension tool and card', () => {
     expect(container.querySelector('.drawing-status-panel')).toBeNull()
   })
 
-  it('gives a lost note leader a tree badge, a hover tip and a re-pick repair', async () => {
+  it('gives a lost note leader a tree badge and a hover tip', async () => {
     backend.content = drawingYamlWithLeaderNote('missing-query')
     const { container } = renderEditor()
     const viewRow = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
@@ -2539,29 +2538,6 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => {
       const note = container.querySelector('.drawing-visible [data-pick="n:n1"]')
       expect(note?.getAttribute('title')).toBe('Leader target lost')
-    })
-
-    fireEvent.doubleClick(screen.getByText('Note 1'))
-    const panel = await waitFor(() => {
-      const found = container.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
-    await waitFor(() => expect(within(panel).getByText('Re-pick')).toBeInTheDocument())
-    fireEvent.click(within(panel).getByText('Re-pick'))
-
-    const svg = screen.getByRole('application')
-    canvasRect(svg)
-    const edge = container.querySelector<SVGElement>('.drawing-visible [data-pick^="e:"]')!
-    clickEdge(edge, 100, 100)
-
-    await waitFor(() => {
-      expect(viewRow.querySelector('.row-badge--error')).toBeNull()
-      expect(container.querySelector('.feature-status-panel--error')).toBeNull()
-    })
-    await waitFor(() => {
-      const group = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')
-      expect(group?.querySelector('polygon[data-pick="n:n1"]')).not.toBeNull()
     })
   })
 
