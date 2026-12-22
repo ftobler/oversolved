@@ -80,6 +80,16 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     return wasActive
   }, [clearPreview, setStep])
 
+  // The tip fixed the note to its sheet, so once another one is shown the note
+  // is dropped: the second click would place the text where nobody sees it.
+  const tipSheetRef = useRef<string | null>(null)
+  const stillPlacing = useCallback((): boolean => {
+    if (stepRef.current !== 'note') return false
+    if (tipSheetRef.current === sheetId) return true
+    cancel()
+    return false
+  }, [sheetId, cancel])
+
   const arm = useCallback((next: 'tip' | 'text') => {
     if (!session) return
     clearPreview()
@@ -147,6 +157,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
 
   const pickTip = useCallback((pick: string | null, at: [number, number]) => {
     if (!session) return
+    tipSheetRef.current = sheetId
     if (pick === null) {
       const frame = frameAt(at)
       if (frame === null) {
@@ -173,7 +184,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       origin,
       leader: { anchor: result.anchor, at: within(origin, at) },
     }
-  }, [session, frameAt, seedAnchors, reject, cancel, setStep])
+  }, [session, sheetId, frameAt, seedAnchors, reject, cancel, setStep])
 
   const placeText = useCallback((at: [number, number]) => {
     if (!session) return
@@ -203,11 +214,11 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
   }, [pickTip, placeText])
 
   const onTextMove = useCallback((at: [number, number]) => {
-    if (stepRef.current === 'note') ensurePreview(at)
-  }, [ensurePreview])
+    if (stillPlacing()) ensurePreview(at)
+  }, [stillPlacing, ensurePreview])
 
   const onPlace = useCallback((at: [number, number]) => {
-    if (stepRef.current !== 'note' || !session) return
+    if (!session || !stillPlacing()) return
     const info = ensurePreview(at)
     if (info === null) {
       cancel()
@@ -221,7 +232,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       return
     }
     beginEdit(info.id, { selectText: true })
-  }, [session, ensurePreview, cancel, reject, beginEdit, setStep])
+  }, [session, stillPlacing, ensurePreview, cancel, reject, beginEdit, setStep])
 
   return useMemo<NoteTool>(() => ({
     armed: step === 'tip' || step === 'text',

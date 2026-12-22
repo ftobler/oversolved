@@ -7,7 +7,7 @@ import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import type { DrawingPickInfo } from '@/drawing/engine'
-import { DrawingCanvas, type DrawingCanvasHandle, type NoteDragMove } from '@/components/drawing/DrawingCanvas'
+import { DrawingCanvas, type DrawingCanvasHandle, type DrawingCanvasProps, type NoteDragMove } from '@/components/drawing/DrawingCanvas'
 
 const RECT = {
   left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}),
@@ -69,7 +69,7 @@ const INFO: Record<string, DrawingPickInfo> = {
   'n:n1:tip': { kind: 'note_tip', feature: 'n1' },
 }
 
-function renderCanvas(hovered: string | null = null) {
+function renderCanvas(hovered: string | null = null, extra: Partial<DrawingCanvasProps> = {}) {
   const handlers = {
     onNoteDragStart: vi.fn(),
     onNoteDragMove: vi.fn(),
@@ -91,6 +91,7 @@ function renderCanvas(hovered: string | null = null) {
       viewAt={() => null}
       onHover={() => {}}
       {...handlers}
+      {...extra}
     />,
   )
   const svg = utils.container.querySelector<SVGSVGElement>('svg')!
@@ -152,6 +153,35 @@ describe('drawing canvas note drag', () => {
     const { svg } = renderCanvas('n:n1:tip')
     expect(svg.querySelector('style')?.textContent)
       .toContain('.drawing-visible [data-pick="n:n1"] { filter: brightness(1.5) !important; }')
+  })
+
+  it.each([
+    ['a tool collects picks', { onAnchorPick: () => {} }, true],
+    ['another note tip is dragged', { passThroughPicks: ['n:n2', 'n:n2:tip'] }, true],
+    ['nothing looks for an element', {}, false],
+  ])('steps every tip aside only while an element is looked for: %s', (_name, extra, aside) => {
+    const { svg } = renderCanvas(null, extra)
+    const style = svg.querySelector('style')?.textContent ?? ''
+    expect(style.includes('.drawing-hit [data-pick^="n:"][data-pick$=":tip"]')).toBe(aside)
+  })
+
+  it('reads Alt at the release of a tip drag', () => {
+    const h = renderCanvas()
+    const tip = h.svg.querySelector<SVGElement>('[data-pick="n:n1:tip"]')!
+    fireEvent(tip, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(h.svg, pointer('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
+    expect(h.onNoteDragMove).toHaveBeenLastCalledWith(expect.objectContaining({ alt: false }))
+    fireEvent(h.svg, pointer('pointerup', { clientX: 160, clientY: 100, altKey: true }))
+    expect(h.onNoteDragMove).toHaveBeenLastCalledWith(expect.objectContaining({ alt: true }))
+    expect(h.onNoteDragEnd).toHaveBeenCalledWith(true)
+  })
+
+  it('hits a sheet note over the view it overlaps', () => {
+    const { svg } = renderCanvas(null, {
+      groups: ['sheet:s1', 'view:v1'].map(key => ({ key, rev: '1', svg: `<g data-group="${key}"></g>` })),
+    })
+    const order = [...svg.querySelectorAll('.drawing-hit [data-group]')].map(node => node.getAttribute('data-group'))
+    expect(order).toEqual(['view:v1', 'sheet:s1'])
   })
 
   it('selects a note pressed and released within the drag threshold', () => {

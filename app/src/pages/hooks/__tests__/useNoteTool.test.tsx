@@ -186,6 +186,22 @@ describe('useNoteTool', () => {
     expect(result.current.armed || result.current.placing).toBe(false)
   })
 
+  it('drops a half-placed note when another sheet is shown', () => {
+    const fake = fakeSession()
+    const options = toolOptions(fake.session)
+    const { result, rerender } = renderHook(props => useNoteTool(props), { initialProps: options })
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick(null, [130, 140]))
+    act(() => result.current.onTextMove([150, 160]))
+    rerender({ ...options })
+    expect(result.current.placing).toBe(true)
+    rerender({ ...options, sheetId: 's2' })
+    act(() => result.current.onPlace([150, 160]))
+    expect(result.current.placing).toBe(false)
+    expect(fake.cancelPreview).toHaveBeenCalledWith('txn1')
+    expect(fake.commitPreview).not.toHaveBeenCalled()
+  })
+
   it('resolves the leader anchor on hover and clears it on a miss or leaving the armed mode', () => {
     const anchor: DrawingAnchorResult = {
       anchor: ANCHOR,

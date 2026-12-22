@@ -348,6 +348,26 @@ function drawingYamlWithSheetFamily(): string {
   return text
 }
 
+function drawingYamlWithLeaderNoteAndSecondView(): string {
+  const opened = newDrawingSession('iso', { seed: 1 })
+  if (!opened.ok) throw new Error(opened.message)
+  const session = opened.session
+  for (const [id, x] of [['v1', 120], ['v2', 300]] as const) {
+    session.execute({
+      type: 'add_base_view', id, sheet: '@s1',
+      source: { doc_id: 'part-1', kind: 'part' },
+      orientation: { named: 'front' }, at: [x, 180],
+    })
+  }
+  session.execute({
+    type: 'add_note', id: 'n1', attach: { view: '@v1' },
+    at: [20, 20], text: 'NOTE', leader: { at: [0, 0] },
+  })
+  const text = saveDrawingYaml(session.handle)
+  session.dispose()
+  return text
+}
+
 function drawingYamlWithLeaderNote(anchorRef: string): string {
   const opened = newDrawingSession('iso', { seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
@@ -2147,7 +2167,7 @@ describe('drawing editor page', () => {
       overElement(edge)
       press()
       point('pointermove', middle, { altKey: true })
-      point('pointerup', middle)
+      point('pointerup', middle, { altKey: true })
       expect(noteOf().leader.anchor).toBeUndefined()
       const origin = anchorStub.opened!.handle.viewOrigin('v1')!
       expect(noteOf().leader.at[0]).toBeCloseTo(middle[0] - origin[0], 6)
@@ -2178,6 +2198,16 @@ describe('drawing editor page', () => {
       fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
       await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
       expect(noteOf()).toEqual(before)
+    })
+
+    it('stays free over an element of another view', async () => {
+      const { container, press, point, middle } = await setup(drawingYamlWithLeaderNoteAndSecondView())
+      overElement(visibleEdges(container, 'v2')[0]!)
+      press()
+      point('pointermove', middle)
+      point('pointerup', middle)
+      expect(noteOf().attach).toEqual({ view: '@v1' })
+      expect(noteOf().leader.anchor).toBeUndefined()
     })
 
     it('records nothing when Escape ends the drag over an edge', async () => {

@@ -41,6 +41,18 @@ describeWasm('drawing determinism', () => {
     expect(first.steps[0].createdIds[0]).not.toBe(first.steps[1].createdIds[0])
   })
 
+  it('refuses a note without a leader and one with a height', async () => {
+    const note = { type: 'add_note', attach: { sheet: '@s1' }, at: [10, 10], text: 'NOTE' }
+    for (const [mutation, reason] of [
+      [note, 'missing field `leader`'],
+      [{ ...note, leader: { at: [0, 0] }, height: 5 }, 'unknown field `height`'],
+    ] as const) {
+      const run = await runDrawing({ doc: null, steps: [{ mutation }], sources: SOURCES })
+      expect(run.ok).toBe(false)
+      expect(run.steps[0].error?.message).toContain(reason)
+    }
+  })
+
   it('mints the same ids when the script is split across two calls', async () => {
     const whole = await runDrawing({ doc: null, steps: STEPS, sources: SOURCES })
     const head = await runDrawing({ doc: null, steps: STEPS.slice(0, 2), sources: SOURCES })

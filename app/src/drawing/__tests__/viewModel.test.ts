@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawingDoc, TitleBlock } from '@/types/generated/drawing'
 import {
+  featureLabel,
   BASE_VIEW_ON_OTHER_SHEET,
   groupsForSheet,
   NO_BASE_VIEW_TO_PROJECT,
@@ -190,5 +191,23 @@ describe('groupsForSheet', () => {
     expect(groupsForSheet(doc, groups, null)).toEqual([])
     expect(groupsForSheet(doc, [...groups, { key: 'other', rev: '1' }], 's1')).not.toContainEqual({ key: 'other', rev: '1' })
     expect(groupsForSheet(doc, groups, 'missing')).toEqual([])
+  })
+})
+
+describe('featureLabel', () => {
+  it('counts texts and notes separately', () => {
+    const place = { attach: { sheet: '@s1' }, at: [0, 0] as [number, number], text: 'X' }
+    const doc: DrawingDoc = {
+      oversolved: 1,
+      kind: 'drawing',
+      standard: 'iso',
+      features: [
+        { id: 'n1', kind: 'note', note: { ...place, leader: { at: [5, 5] } } },
+        { id: 't1', kind: 'text', text: place },
+        { id: 't2', kind: 'text', text: place },
+        { id: 'n2', kind: 'note', note: { ...place, leader: { at: [5, 5] } } },
+      ],
+    }
+    expect(doc.features.map(feature => featureLabel(doc, feature))).toEqual(['Note 1', 'Text 1', 'Text 2', 'Note 2'])
   })
 })

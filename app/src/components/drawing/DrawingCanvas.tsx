@@ -333,6 +333,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     for (const group of groups) live.set(group.key, stableGroupHtml(group))
     return live
   }, [groups])
+  // The sheet's own group is hit last: its notes and title cells would otherwise
+  // lie under the wide hit strokes of any view they overlap.
+  const hitGroups = useMemo(() => {
+    const isSheet = (group: DrawingEngineGroup) => group.key.startsWith('sheet:')
+    return [...groups.filter(group => !isSheet(group)), ...groups.filter(isSheet)]
+  }, [groups])
   const [viewBox, setViewBox] = useState<ViewBox>(() => fitViewBox(paper))
   const [size, setSize] = useState<ViewSize | null>(null)
   const [cursor, setCursor] = useState<[number, number] | null>(null)
@@ -593,6 +599,16 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     return target !== null && svgRef.current?.contains(target) ? pointerPick({ target }) : null
   }
 
+  const reportNoteMove = (drag: DragState, event: ReactPointerEvent<SVGSVGElement>) => {
+    const at = clientToSheet(event.clientX, event.clientY)
+    onNoteDragMove?.({
+      delta: [at[0] - drag.startSheet[0], at[1] - drag.startSheet[1]],
+      at,
+      pick: drag.kind === 'tip' ? pickUnder(event) : null,
+      alt: event.altKey === true,
+    })
+  }
+
   const emitPick = (
     pick: string,
     info: DrawingPickInfo | null,
@@ -817,12 +833,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         return
       }
       if (drag.kind === 'note' || drag.kind === 'tip') {
-        onNoteDragMove?.({
-          delta: [sheet[0] - drag.startSheet[0], sheet[1] - drag.startSheet[1]],
-          at: sheet,
-          pick: drag.kind === 'tip' ? pickUnder(event) : null,
-          alt: event.altKey === true,
-        })
+        reportNoteMove(drag, event)
         return
       }
       onViewDragMove?.([
@@ -884,6 +895,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (drag && drag.pointerId === event.pointerId) {
       dragRef.current = null
       if (drag.active) {
+        // Alt may have changed since the last move, and it decides the landing.
+        if (drag.kind === 'tip') reportNoteMove(drag, event)
         endDrag(drag, true)
         return
       }
@@ -913,7 +926,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
-  const collectingPicks = onAnchorPick !== undefined
+  // Note tips lie right on elements, so they step aside while a pick is being
+  // looked for: a tool's click, or the landing of another note's dragged tip.
+  const tipsStepAside = onAnchorPick !== undefined
+    || (passThroughPicks ?? []).some(pick => TIP_PICK.test(pick))
   const style = useMemo(() => {
     const rules = [
       '.drawing-hit { pointer-events: none; }',
@@ -945,11 +961,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selector}[fill="currentColor"] { fill: var(--pick) !important; }`)
     }
     // A preview that follows the cursor sits under every click: the hit test
-    // must see the geometry beneath it. While a tool collects clicks the note
-    // tips step aside too, since each lies right on an element to be picked.
-    // The extra attribute keeps the rule above the hit areas' own.
+    // must see the geometry beneath it. The extra attribute keeps the rule above
+    // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
-    if (collectingPicks) passThrough.push('[data-pick^="n:"][data-pick$=":tip"]')
+    if (tipsStepAside) passThrough.push('[data-pick^="n:"][data-pick$=":tip"]')
     for (const pick of passThrough) {
       rules.push(`.drawing-hit ${pick}[data-pick], .drawing-visible ${pick} { pointer-events: none !important; }`)
     }
@@ -977,7 +992,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
-  }, [hovered, anchorHover, armedPicks, passThroughPicks, collectingPicks, selection, missingViews, dimensionMarks])
+  }, [hovered, anchorHover, armedPicks, passThroughPicks, tipsStepAside, selection, missingViews, dimensionMarks])
 
   // A view drag's family replaces the hover outline.
   const outlinedViews = useMemo(
@@ -1046,7 +1061,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         ))}
       </g>
       <g className="drawing-hit" aria-hidden="true">
-        {groups.map(group => (
+        {hitGroups.map(group => (
           <g key={`hit:${group.key}:${group.rev}`} dangerouslySetInnerHTML={groupHtml.get(group.key)} />
         ))}
       </g>
