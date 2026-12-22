@@ -131,7 +131,7 @@ fn run_phase(
     // A proximal phase re-centres the anchor after every accepted step, so its
     // anchor never chooses WHERE to land; it only regularises the step. There
     // the lever-priced weight would instead price a constrained rotation by a
-    // lever it does not swing (an absolute angle row's curvature is 1 whatever
+    // lever it does not swing (an unweighed angle row's curvature is 1 whatever
     // the lever), and a 10000-unit lever's anchor cost would refuse every roll
     // correction the polish needs to make. Such a phase therefore states the
     // single-scale entry (`None`), whose anchor shares the damping's prices,

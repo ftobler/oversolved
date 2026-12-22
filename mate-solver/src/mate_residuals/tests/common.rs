@@ -262,3 +262,25 @@ pub(super) fn copy_rotation_input(ratio: f64, seed_a_deg: f64, seed_b_deg: f64) 
         )],
     }
 }
+
+/// Deterministic uniform draws in [-1, 1): a small LCG, so a failing seed number
+/// names one reproducible problem.
+pub(super) struct Draw(pub(super) u64);
+
+impl Draw {
+    pub(super) fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 33) as f64 / (1u64 << 31) as f64) * 2.0 - 1.0
+    }
+
+    pub(super) fn vec(&mut self, size: f64) -> [f64; 3] {
+        [self.next() * size, self.next() * size, self.next() * size]
+    }
+
+    pub(super) fn unit(&mut self) -> [f64; 3] {
+        normalise_axis(&self.vec(1.0))
+    }
+}

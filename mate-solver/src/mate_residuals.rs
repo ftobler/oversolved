@@ -132,6 +132,9 @@ pub struct MateProblem {
     /// them. `mate_status` reads each row against the tolerance of its class,
     /// because the vector mixes displacements with scale-free angles.
     row_classes: Vec<RowClass>,
+    /// What each row counts for in the descent, in the same order. See
+    /// `descent_weights`.
+    row_weights: Vec<f64>,
 }
 
 /// How much stiffer the solver prices a free body's rotation than its
@@ -379,6 +382,81 @@ fn geometry_scale(x0: &[f64], mates: &[Mate]) -> f64 {
     (dx * dx + dy * dy + dz * dz).sqrt().max(1.0)
 }
 
+/// The longest arm a mate's rows swing when a free part turns: from a part's
+/// origin to its anchor, or between the two anchors where the mate measures
+/// along an axis that turns. Floored at 1.0, like `geometry_scale`.
+///
+/// Not `geometry_scale` itself: that one grows with how far apart the parts of
+/// an assembly are placed, which a turn does not swing.
+fn mate_reach(x0: &[f64], mates: &[Mate], is_free: impl Fn(usize) -> bool) -> f64 {
+    let length = |v: &[f64; 3]| dot3(v, v).sqrt();
+    let mut reach = 1.0_f64;
+    for m in mates.iter().filter(|m| m.weight == 1.0) {
+        let (ia, ib) = (m.a.body_index as usize, m.b.body_index as usize);
+        // These two have no row that reads a position.
+        if matches!(m.kind, MateKind::Parallel | MateKind::CopyRotation) {
+            continue;
+        }
+        if is_free(ia) {
+            let a = m.a.geometry.point;
+            // A weld's or hinge's offset turns with A, so it lengthens A's arm.
+            let offset = match m.kind {
+                MateKind::Fixed => m.offset,
+                MateKind::Rotating => m.axial_offset_vector(),
+                _ => [0.0; 3],
+            };
+            let arm = [a[0] + offset[0], a[1] + offset[1], a[2] + offset[2]];
+            reach = reach.max(length(&arm));
+            if matches!(
+                m.kind,
+                MateKind::Sliding | MateKind::SlidingRotating | MateKind::ParallelPlaneDistance
+            ) {
+                let pa = world_point(x0, ia * 7, &a);
+                let pb = world_point(x0, ib * 7, &m.b.geometry.point);
+                reach = reach.max(length(&[pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]]));
+            }
+        }
+        if is_free(ib) {
+            reach = reach.max(length(&m.b.geometry.point));
+        }
+    }
+    // An in-memory caller can hand over an infinite point; the residuals report
+    // it, and a finite weight keeps them from turning into NaN on the way.
+    if reach.is_finite() {
+        reach
+    } else {
+        1.0
+    }
+}
+
+/// What each row counts for in the least-squares sum: a length row 1, an angle
+/// row the arc one radian sweeps at the assembly's reach (`mate_reach`).
+///
+/// Unweighed, a radian counts as one drawing unit. On a part whose anchor sits
+/// 600 units from its origin the length rows then outweigh the angle rows by the
+/// lever squared, the descent follows a narrow curved valley between the two,
+/// and most satisfiable mates ran out of iterations (`tests/misaligned_seed.rs`,
+/// `tests/long_lever_loop.rs`). Counted as an arc both kinds are lengths, and
+/// past a reach of one unit a solve takes about the same steps at any size.
+///
+/// They only help the descent find a pose that satisfies the mates, which does so
+/// under any weight. The verdict and every reported residual use the plain rows,
+/// and mates that conflict are solved on them (`on_plain_rows`).
+/// A soft objective (a live drag) keeps its rows as authored: its weight already
+/// states how a turn trades against a slide, and a part dragged round its hinge
+/// has to give up the held orientation cheaply.
+fn descent_weights(mates: &[Mate], reach: f64) -> Vec<f64> {
+    let mut weights = Vec::new();
+    for mate in mates {
+        let angle = if mate.weight == 1.0 { reach } else { 1.0 };
+        weights.extend(mate_row_classes(mate).iter().map(|class| match class {
+            RowClass::Length => 1.0,
+            RowClass::Angle => angle,
+        }));
+    }
+    weights
+}
+
 impl MateProblem {
     pub fn new(input: &MateInput) -> Self {
         Self::starting_at(input, None)
@@ -578,6 +656,8 @@ impl MateProblem {
         }
 
         let scale = geometry_scale(&x0, &mates);
+        let reach = mate_reach(&x0, &mates, |bi| body_col[bi].is_some());
+        let row_weights = descent_weights(&mates, reach);
 
         MateProblem {
             n,
@@ -595,6 +675,7 @@ impl MateProblem {
             roll_frames,
             scale,
             row_classes,
+            row_weights,
         }
     }
 
@@ -1090,10 +1171,83 @@ impl MateProblem {
     }
 
     /// Residuals over the reduced state (the closure
-    /// LM driver walks). Identical rows to `residuals` on the
-    /// pose it expands to.
+    /// LM driver walks): the rows of `residuals` on the
+    /// pose it expands to, each times its `descent_weights` entry.
     pub(crate) fn residuals_reduced(&self, y: &[f64]) -> Vec<f64> {
-        self.residuals(&self.expand(y))
+        let mut r = self.residuals(&self.expand(y));
+        for (row, weight) in r.iter_mut().zip(&self.row_weights) {
+            *row *= weight;
+        }
+        r
+    }
+
+    /// Whether every real mate holds at the pose `x`. A soft objective is left
+    /// out: missing a drag request the mates refuse is no conflict.
+    fn real_mates_hold(&self, x: &[f64]) -> bool {
+        let rows = self.residuals(x);
+        let mut start = 0;
+        self.mates.iter().all(|mate| {
+            let block = start..start + mate_residual_count(mate);
+            start = block.end;
+            let classes = &self.row_classes[block.clone()];
+            mate.weight != 1.0 || rows_within_tolerance(&rows[block], classes, self.scale)
+        })
+    }
+
+    /// The same problem with every row counting as it reads, for mates that
+    /// conflict. How a conflict splits its misses follows the weights, and those
+    /// follow the longest arm in the whole assembly: a large part elsewhere, or
+    /// the triad drag solving about another pivot, would move parts that have
+    /// nothing to do with it.
+    fn on_plain_rows(mut self) -> Self {
+        self.row_weights.fill(1.0);
+        self
+    }
+
+    /// One full descent from the start pose, over the rows as `row_weights` has
+    /// them.
+    fn descend(&self) -> lm::LmResult {
+        let y0 = self.reduced_x0();
+        let residuals_fn = self.residuals_fn();
+        let jacobian_fn = self.jacobian_fn();
+
+        // Rotation vectors are priced stiffer than translations so an
+        // underdetermined solve slides a part rather than spinning it
+        // (ROT_DAMP_SCALE). The Marquardt damping and the seed anchor take
+        // separate scales because they price different things: the damping weighs
+        // each column's own curvature (which already carries the lever), while the
+        // anchor is absolute and must be handed the lever, so a body's rotation
+        // entry is `ROT_DAMP_SCALE * lever^2` there. Neither scale is ever part of
+        // the residual, so the reported diagnostics below are untouched and a mate
+        // that needs a rotation still reaches it.
+        // Cost note: the scales share one seed-Jacobian build, an O(m*n) pass per
+        // solve, the same order as one LM iteration, and it runs on every live drag
+        // tick too. If the sparse-LM migration ever lands, fold this into the driver
+        // so the seed Jacobian is built once with the rest.
+        let (damp_scale, anchor_scale) = self.reduced_scales();
+        // The retraction hook: it folds a rotation vector that has strayed past
+        // the chart's radius back onto its reference, which is what keeps the
+        // LM steps' Jacobians (the driver asks only after retracting) away from
+        // the degeneracy of `exp` at a full turn. The manifold phase's trials are
+        // the exception: they evaluate unretracted, since retracting a refused
+        // trial would move `q_ref` under an iterate that stayed put. They start
+        // at a retracted point and their tangent shrinks `w` toward the seed, so
+        // they stay well inside the chart. The pose is unchanged by the fold, so
+        // the residual the accept test priced still holds.
+        let mut retract = |y: &mut [f64]| self.retract(y);
+        // The projected driver lands every free DOF (a plane contact's spin, a
+        // slide along a rail) at the seed anchor's minimiser on the solution set,
+        // so where a part ends up is a property of the seed and the mates, not of
+        // the descent's path. The verdict retry below keeps the plain driver: it
+        // asks only whether a tolerance-meeting pose exists, never where.
+        lm::solve_lm_anchor_projected(
+            &y0,
+            &residuals_fn,
+            &jacobian_fn,
+            &damp_scale,
+            Some(&anchor_scale),
+            &mut retract,
+        )
     }
 
     /// Build the residuals closure over the reduced state.
@@ -1660,7 +1814,7 @@ fn solve_mate_impl(
     budget: usize,
     live: bool,
 ) -> MateOutput {
-    let problem = MateProblem::starting_at(input, start);
+    let mut problem = MateProblem::starting_at(input, start);
     let m = problem.m;
     let n_red = problem.n_red;
 
@@ -1691,47 +1845,20 @@ fn solve_mate_impl(
         };
     }
 
-    let y0 = problem.reduced_x0();
-    let residuals_fn = problem.residuals_fn();
-    let jacobian_fn = problem.jacobian_fn();
-
-    // Rotation vectors are priced stiffer than translations so an
-    // underdetermined solve slides a part rather than spinning it
-    // (ROT_DAMP_SCALE). The Marquardt damping and the seed anchor take
-    // separate scales because they price different things: the damping weighs
-    // each column's own curvature (which already carries the lever), while the
-    // anchor is absolute and must be handed the lever, so a body's rotation
-    // entry is `ROT_DAMP_SCALE * lever^2` there. Neither scale is ever part of
-    // the residual, so the reported diagnostics below are untouched and a mate
-    // that needs a rotation still reaches it.
-    // Cost note: the scales share one seed-Jacobian build, an O(m*n) pass per
-    // solve, the same order as one LM iteration, and it runs on every live drag
-    // tick too. If the sparse-LM migration ever lands, fold this into the driver
-    // so the seed Jacobian is built once with the rest.
-    let (damp_scale, anchor_scale) = problem.reduced_scales();
-    // The retraction hook: it folds a rotation vector that has strayed past
-    // the chart's radius back onto its reference, which is what keeps the
-    // LM steps' Jacobians (the driver asks only after retracting) away from
-    // the degeneracy of `exp` at a full turn. The manifold phase's trials are
-    // the exception: they evaluate unretracted, since retracting a refused
-    // trial would move `q_ref` under an iterate that stayed put. They start
-    // at a retracted point and their tangent shrinks `w` toward the seed, so
-    // they stay well inside the chart. The pose is unchanged by the fold, so
-    // the residual the accept test priced still holds.
-    let mut retract = |y: &mut [f64]| problem.retract(y);
-    // The projected driver lands every free DOF (a plane contact's spin, a
-    // slide along a rail) at the seed anchor's minimiser on the solution set,
-    // so where a part ends up is a property of the seed and the mates, not of
-    // the descent's path. The verdict retry below keeps the plain driver: it
-    // asks only whether a tolerance-meeting pose exists, never where.
-    let lm_result = lm::solve_lm_anchor_projected(
-        &y0,
-        &residuals_fn,
-        &jacobian_fn,
-        &damp_scale,
-        Some(&anchor_scale),
-        &mut retract,
-    );
+    let mut lm_result = problem.descend();
+    // Mates that miss after the weighed descent conflict, or it stalled. Either
+    // way the plain rows have the last word, from the seeds again: the chart has
+    // moved, and the weighed landing is not where a plain descent would pass. A
+    // poisoned solve has nothing to redo; its verdict is settled below.
+    if lm_result.residual_norm.is_finite()
+        && lm_result.jacobian_finite
+        && !problem.real_mates_hold(&problem.expand(&lm_result.x))
+    {
+        let spent = lm_result.iters;
+        problem = MateProblem::starting_at(input, start).on_plain_rows();
+        lm_result = problem.descend();
+        lm_result.iters += spent;
+    }
 
     // Rank analysis via SVD. Skipped on a live drag tick, which reads only the
     // pose and discards the verdict: the SVD is pure per-frame cost there, and
@@ -1779,10 +1906,11 @@ fn solve_mate_impl(
     // quaternions here is the only place the reduced state and the seed buffer
     // meet. A grounded body comes back as its own seed bytes, bit-exact.
     let params_solved: Vec<f64> = problem.expand(&lm_result.x);
-    // The very rows the solver minimised over, at the pose it reports. The
+    // The plain rows at the reported pose, without the descent's weights. The
     // verdict reads them per class; the per-mate norms below reuse them, so a
     // host re-deriving a residual from the poses it shows sees the same numbers.
     let solved_residuals = problem.residuals(&params_solved);
+    let residual_norm = solved_residuals.iter().map(|v| v * v).sum::<f64>().sqrt();
 
     // A Jacobian that could not be decomposed is not evidence of a satisfied
     // assembly: the rank pass above was skipped, so `dof` is a placeholder.
@@ -1856,7 +1984,7 @@ fn solve_mate_impl(
         moved,
         free_dof,
         diagnostics: MateDiagnostics {
-            residual_norm: lm_result.residual_norm,
+            residual_norm,
             rank,
             dof,
             iters: lm_result.iters,

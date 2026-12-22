@@ -109,6 +109,7 @@ fn roll_jacobian_sums_both_passes_for_a_self_mate() {
         roll_frames: vec![Some(([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]))],
         scale: 1.0,
         row_classes: vec![RowClass::Angle],
+        row_weights: vec![1.0],
     };
     let x = problem.x0.clone();
     let mut j = DMatrix::zeros(1, 7);
