@@ -176,11 +176,11 @@ pub(crate) fn geometry_from_measurement(
             let normal = [-dir[1], dir[0]];
             let along = (p[0] - base[0]) * dir[0] + (p[1] - base[1]) * dir[1];
             let foot = [base[0] + dir[0] * along, base[1] + dir[1] * along];
-            // No centre station: the point and its foot share one station
-            // along the line, and the drawn dimension (`Pen::point_line`)
-            // spans a different extent, so a centre here would not be the
-            // middle of what is drawn.
-            Some(linear_geometry(id, vec![p, foot], dir, normal, text))
+            // The dimension line runs across the gap from the foot to the
+            // point and slides along the line, as `Pen::point_line` draws it.
+            let mut geometry = linear_geometry(id, vec![p, foot], normal, dir, text);
+            geometry.midpoint = Some(halfway(p, foot));
+            Some(geometry)
         }
         Measurement::Ellipse { centre, u, v, .. } => {
             // The reach toward the current text stands in for a radius; the
@@ -1020,11 +1020,11 @@ mod tests {
 
         let point_line = geometry_from_measurement(
             "point",
-            &def(DimKind::Aligned, [0.0, 30.0]),
+            &def(DimKind::Aligned, [20.0, 30.0]),
             &Measurement::PointLine {
                 point: [0.0, 7.0],
                 line: Line2 {
-                    point: [0.0, 0.0],
+                    point: [-3.0, 0.0],
                     dir: [1.0, 0.0],
                 },
             },
@@ -1034,9 +1034,11 @@ mod tests {
         assert_eq!(point_line.kind, SnapGeometryKind::Linear);
         close_point(point_line.anchors[0], [10.0, 34.0]);
         close_point(point_line.anchors[1], [10.0, 20.0]);
-        close_point(point_line.normal, [0.0, 1.0]);
-        close(point_line.offset, 16.0);
-        assert_eq!(point_line.midpoint, None);
+        // The dimension line runs across the gap and slides along the edge.
+        close_point(point_line.along, [0.0, 1.0]);
+        close_point(point_line.normal, [1.0, 0.0]);
+        close(point_line.offset, 20.0);
+        close_point(point_line.midpoint.expect("a centre station"), [10.0, 27.0]);
 
         let origin = placement([0.0, 0.0], 2.0, [0.0, 0.0]);
         let circle = geometry_from_measurement(
@@ -1221,6 +1223,29 @@ mod tests {
             },
         );
         assert_eq!(off_centre, SnapResult::free([5.0, 15.0]));
+    }
+
+    #[test]
+    fn a_point_to_line_text_snaps_to_the_centre_between_the_point_and_its_foot() {
+        let at = [15.0, 6.0];
+        let own = geometry_from_measurement(
+            "d1",
+            &def(DimKind::Aligned, at),
+            &Measurement::PointLine {
+                point: [0.0, 13.0],
+                line: Line2 {
+                    point: [-4.0, 0.0],
+                    dir: [1.0, 0.0],
+                },
+            },
+            &placement([0.0, 0.0], 1.0, [0.0, 0.0]),
+        )
+        .expect("a point-line geometry");
+        let snapped = snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 });
+        // Offset 15 is 5 from either grid line: only the along axis snaps,
+        // halfway up the 13 mm gap.
+        close_point(snapped.at, [15.0, 6.5]);
+        assert!(snapped.centre_guide.is_some(), "a centre tick");
     }
 
     #[test]

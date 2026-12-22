@@ -107,9 +107,9 @@ impl<'a> Pen<'a> {
         });
     }
 
-    /// A dimension line that ANSI breaks around its text: the stretch the
-    /// label covers along the line, `LABEL_GAP_MM` wider on each side, stays
-    /// open. ISO keeps one line and stands the text above it.
+    /// A dimension line that ANSI breaks around its text: the stretch where
+    /// the line runs within `LABEL_GAP_MM` of the label stays open. ISO keeps
+    /// one line and stands the text above it.
     fn broken_line(&mut self, a: [f64; 2], b: [f64; 2], gap: Option<&LabelBox>) {
         let Some(label_box) = gap else {
             self.line(a, b);
@@ -119,8 +119,10 @@ impl<'a> Pen<'a> {
         let Some(direction) = unit([b[0] - a[0], b[1] - a[1]]) else {
             return;
         };
-        let (low, high) = label_box.span_along(a, direction);
-        let (low, high) = (low - LABEL_GAP_MM, high + LABEL_GAP_MM);
+        let Some((low, high)) = label_box.clip_along(a, direction, LABEL_GAP_MM) else {
+            self.line(a, b);
+            return;
+        };
         if low >= length || high <= 0.0 {
             self.line(a, b);
             return;
@@ -243,15 +245,6 @@ impl<'a> Pen<'a> {
         let db = offset(pb);
         self.extension(pa, da);
         self.extension(pb, db);
-        let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
-        let lift = if self.standard == Standard::Iso {
-            Lift::Above
-        } else {
-            Lift::Centred
-        };
-        let label_box = LabelBox::new(centre, label, angle, lift);
-        let gap = (self.standard == Standard::Ansi).then_some(&label_box);
-        self.broken_line(da, db, gap);
         // Arrows point along the dimension line itself, not along the diagonal
         // between the anchors: a linear dimension's picks may be offset across
         // its axis. A zero-length dimension falls back to the perpendicular of
@@ -259,38 +252,107 @@ impl<'a> Pen<'a> {
         let line_dir = unit([db[0] - da[0], db[1] - da[1]])
             .or_else(|| unit([-normal[1], normal[0]]))
             .unwrap_or([1.0, 0.0]);
-        let outward = if (db[0] - da[0]) * line_dir[0] + (db[1] - da[1]) * line_dir[1] >= 0.0 {
-            [-line_dir[0], -line_dir[1]]
-        } else {
-            line_dir
-        };
-        self.arrow(da, outward);
-        self.arrow(db, [-outward[0], -outward[1]]);
+        let label_box = self.linear_label(centre, label, line_dir);
+        self.linear_run(da, db, line_dir, &label_box);
         self.label(&label_box);
     }
 
+    /// The label of a linear dimension, read along its dimension line: ISO
+    /// stands it above the line, ANSI centres it on the line.
+    fn linear_label(&self, centre: [f64; 2], label: &Label, line_dir: [f64; 2]) -> LabelBox {
+        let lift = if self.standard == Standard::Iso {
+            Lift::Above
+        } else {
+            Lift::Centred
+        };
+        LabelBox::new(centre, label, self.readable_angle(line_dir), lift)
+    }
+
+    /// The dimension line between the extension-line tips `da` and `db`, and
+    /// its two arrowheads with their tips on those lines.
+    ///
+    /// With the text between the extension lines and room for both arrows,
+    /// the line is `da..db` and the arrows point outward from inside it. A
+    /// label reaching past either extension line, or extension lines too
+    /// close for two arrowheads, turns the arrows outside, pointing in at the
+    /// extension lines: the line then continues past each arrow by a tail
+    /// and, on the text's side, on under the label (ISO, text above the line)
+    /// or up to `LABEL_GAP_MM` short of it (ANSI, text on the line). The
+    /// stretch between the extension lines stays drawn throughout.
+    fn linear_run(&mut self, da: [f64; 2], db: [f64; 2], line_dir: [f64; 2], label_box: &LabelBox) {
+        let iso = self.standard == Standard::Iso;
+        // Stations along the line from `da`; `db` sits at `length` because
+        // `line_dir` runs from `da` toward `db` whenever they differ.
+        let length = distance(da, db);
+        let (low, high) = if iso {
+            label_box.span_along(da, line_dir)
+        } else {
+            label_box
+                .clip_along(da, line_dir, 0.0)
+                .unwrap_or_else(|| label_box.span_along(da, line_dir))
+        };
+        let past_low = low < -1e-9;
+        let past_high = high > length + 1e-9;
+        let room = 2.0 * self.arrows.length_mm + style::INSIDE_ARROWS_CLEARANCE_MM;
+        let gap = (!iso).then_some(label_box);
+        let back = [-line_dir[0], -line_dir[1]];
+        if !past_low && !past_high && length >= room {
+            self.broken_line(da, db, gap);
+            self.arrow(da, back);
+            self.arrow(db, line_dir);
+            return;
+        }
+        let tail = self.arrows.length_mm + style::OUTSIDE_ARROW_TAIL_MM;
+        let (mut start, mut end) = (-tail, length + tail);
+        // A label wider than the whole span reaches past both lines; its
+        // centre decides which side it reads from.
+        let text_high = past_high && (!past_low || low + high >= length);
+        let text_low = past_low && !text_high;
+        // ISO runs on under the label to its far edge; ANSI stops
+        // `LABEL_GAP_MM` clear of its near edge, and the break clears whatever
+        // of the label still lies over the tail.
+        let (clear_low, clear_high) = label_box
+            .clip_along(da, line_dir, LABEL_GAP_MM)
+            .unwrap_or((low - LABEL_GAP_MM, high + LABEL_GAP_MM));
+        if text_high {
+            end = end.max(if iso { high + LABEL_GAP_MM } else { clear_low });
+        }
+        if text_low {
+            start = start.min(if iso { low - LABEL_GAP_MM } else { clear_high });
+        }
+        let at = |station: f64| [da[0] + line_dir[0] * station, da[1] + line_dir[1] * station];
+        self.broken_line(at(start), at(end), gap);
+        self.arrow(da, line_dir);
+        self.arrow(db, back);
+    }
+
+    /// A point's distance to a line: the dimension line runs across the gap
+    /// from the point's perpendicular foot on the line to the point, slid
+    /// along the line to the text's station, and both extension lines run
+    /// parallel to the line out to it.
     fn point_line(&mut self, label: &Label, point: [f64; 2], line: Line2) {
         let p = self.sheet(point);
         let base = self.sheet(line.point);
         let dir = unit([line.dir[0], line.dir[1]]).unwrap_or([1.0, 0.0]);
         let normal = [-dir[1], dir[0]];
-        let on_normal =
-            |from: [f64; 2]| (p[0] - from[0]) * normal[0] + (p[1] - from[1]) * normal[1];
+        let station =
+            |from: [f64; 2], to: [f64; 2]| (to[0] - from[0]) * dir[0] + (to[1] - from[1]) * dir[1];
         let foot = [
-            base[0] + normal[0] * on_normal(base),
-            base[1] + normal[1] * on_normal(base),
+            base[0] + dir[0] * station(base, p),
+            base[1] + dir[1] * station(base, p),
         ];
         let centre = self.text_point();
-        let shift = (centre[0] - foot[0]) * normal[0] + (centre[1] - foot[1]) * normal[1];
-        let da = [foot[0] + normal[0] * shift, foot[1] + normal[1] * shift];
-        let db = [p[0] + normal[0] * shift, p[1] + normal[1] * shift];
+        let shift = station(foot, centre);
+        let da = [foot[0] + dir[0] * shift, foot[1] + dir[1] * shift];
+        let db = [p[0] + dir[0] * shift, p[1] + dir[1] * shift];
         self.extension(foot, da);
         self.extension(p, db);
-        self.line(da, db);
-        self.arrow(da, [-normal[0], -normal[1]]);
-        self.arrow(db, normal);
-        let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
-        self.label(&LabelBox::new(centre, label, angle, Lift::Above));
+        // A point on the line measures zero; its dimension line still reads
+        // across the line.
+        let line_dir = unit([db[0] - da[0], db[1] - da[1]]).unwrap_or(normal);
+        let label_box = self.linear_label(centre, label, line_dir);
+        self.linear_run(da, db, line_dir, &label_box);
+        self.label(&label_box);
     }
 
     fn parallel_lines(
@@ -314,18 +376,16 @@ impl<'a> Pen<'a> {
         };
         let first_foot = foot(base);
         let second_foot = foot(other);
-        self.line(first_foot, second_foot);
         let line_dir = unit([
             second_foot[0] - first_foot[0],
             second_foot[1] - first_foot[1],
         ])
         .unwrap_or(normal);
-        self.arrow(first_foot, [-line_dir[0], -line_dir[1]]);
-        self.arrow(second_foot, line_dir);
+        let label_box = self.linear_label(centre, label, line_dir);
+        self.linear_run(first_foot, second_foot, line_dir, &label_box);
         self.parallel_extensions(first_foot, first_span, dir);
         self.parallel_extensions(second_foot, second_span, dir);
-        let angle = self.readable_angle(dir);
-        self.label(&LabelBox::new(centre, label, angle, Lift::Above));
+        self.label(&label_box);
     }
 
     /// An extension line from an edge's nearest span end to its dimension-line

@@ -9,6 +9,7 @@ use crate::layout::Placement;
 use crate::resolutions::ResolutionStore;
 use crate::style::LineOptions;
 
+mod linear;
 mod radial;
 
 /// A view whose model coordinates are sheet millimetres.
@@ -211,7 +212,9 @@ fn a_horizontal_dimension_keeps_its_arrows_horizontal_when_the_picks_are_offset(
 
 #[test]
 fn an_aligned_dimension_is_unchanged() {
-    let primitives = two_points_primitives([20.0, 80.0], [0.0, 0.0], [40.0, 35.0], None);
+    // The text stands off the middle of the anchor line, between the
+    // extension lines, so the arrows stay inside.
+    let primitives = two_points_primitives([0.0, 40.0], [0.0, 0.0], [40.0, 35.0], None);
     let axes = arrow_axes(&primitives);
     assert_eq!(axes.len(), 2);
     let length = (40.0_f64.powi(2) + 35.0_f64.powi(2)).sqrt();
