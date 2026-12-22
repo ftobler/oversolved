@@ -122,6 +122,9 @@ export interface DrawingDimensionRow {
   space_default: MeasureSpace
   status: 'ok' | 'pending' | 'error'
   message?: string
+  // The reference is gone, so no edit of the dimension measures it again.
+  // Absent on a refused value, which another kind or space may mend.
+  lost?: boolean
   value?: number
   text?: string
 }
@@ -288,6 +291,10 @@ export interface DrawingHandle {
   doc(): DrawingDoc
   snapshot(): DrawingSnapshot
   docJson(): string
+  // The document as every save path writes it: the authored one plus what each
+  // dimension and centre mark last measured. That part is derived, so it moves
+  // neither `version` nor `hash`, and `doc()` never carries it.
+  savedDoc(): DrawingDoc
   hash(): string
   history(): DrawingHistory
   execute(mutation: unknown): DrawingResult
@@ -314,7 +321,8 @@ export interface DrawingHandle {
   exportPdf(): Uint8Array
   // One sheet as DXF; `layers` keeps only the named layers.
   exportDxf(sheet: string, layers?: readonly string[]): Uint8Array
-  // The notes of the last vector export (PDF WinAnsi substitutions).
+  // The notes of the last vector export: the annotations it printed
+  // without a current measurement, and PDF WinAnsi substitutions.
   exportNotes(): string[]
   pickInfo(pick: string): DrawingPickInfo | null
   // Every dimension's value, text and status, in document order.
@@ -519,6 +527,7 @@ function wrap(
     doc,
     snapshot,
     docJson: () => engine.doc_json(),
+    savedDoc: () => JSON.parse(engine.saved_json()) as DrawingDoc,
     hash: () => engine.doc_hash(),
     history: () => JSON.parse(engine.history_json()) as DrawingHistory,
     execute,

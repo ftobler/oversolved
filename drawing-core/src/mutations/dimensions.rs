@@ -172,6 +172,7 @@ pub(crate) fn add_dimension(
             text: None,
             precision: None,
             tolerance: None,
+            last: None,
         },
     });
     Ok(Applied {

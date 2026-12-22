@@ -110,8 +110,9 @@ export class DocHandleStore {
   }
 
   /** Store a drawing under the Rust engine's own `doc_hash`, which is the
-   *  handle every drawing reply names. A drawing document is authored intent
-   *  only, so there is no binding to fold in. */
+   *  handle every drawing reply names. There is no binding to fold in. The
+   *  document also carries what its dimensions last measured, which the hash
+   *  leaves out: the latest reply's state is the one kept. */
   putDrawing(doc: DrawingDoc, hash: string): string {
     return this.remember(hash, { kind: 'drawing', doc: structuredClone(doc) })
   }

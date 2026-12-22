@@ -28,6 +28,7 @@ use crate::doc::features::{
 };
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
+use crate::last_good::LastGood;
 use crate::layout::{plan_views, Placement};
 use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection};
 use crate::resolutions::ResolutionStore;
@@ -493,6 +494,7 @@ fn snap_context<'a>(
             .unwrap_or(crate::doc::features::LengthUnit::Mm),
         dimension_label: doc.label_for(id),
         view_label: doc.label_for(&placement.id),
+        last: None,
     }
 }
 
@@ -679,7 +681,7 @@ impl ProjectionStore {
             key: key.to_string(),
             view: view.to_string(),
             generation: generation.to_string(),
-            content_rev: 0,
+            content_rev: content_rev(format!("{projection:?}").as_bytes()),
             projection,
         };
         self.slots.push(slot);
@@ -1100,6 +1102,7 @@ pub struct Deriver {
     sheets: HashMap<String, Cached<SheetModel>>,
     groups: HashMap<String, CachedText>,
     last: DrawingModel,
+    last_good: LastGood,
 }
 
 #[derive(Serialize)]
@@ -1173,6 +1176,8 @@ struct CentreMarkInput<'a> {
 struct DimensionsInput<'a> {
     version: &'static str,
     id: &'a str,
+    /// Decides whether a last good state still belongs to the view.
+    frame: RequestFrameOut,
     cut_depth: Option<f64>,
     origin: [f64; 2],
     paper_height: f64,
@@ -1279,6 +1284,18 @@ fn rev_of<T: Serialize>(value: &T) -> u64 {
 impl Deriver {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A deriver that already knows what a reopened drawing last measured.
+    pub fn with_last_good(last_good: LastGood) -> Self {
+        Self {
+            last_good,
+            ..Self::default()
+        }
+    }
+
+    pub fn last_good(&self) -> &LastGood {
+        &self.last_good
     }
 
     /// Rebuild the model, reusing a view's geometry and notes when their inputs
@@ -1499,6 +1516,7 @@ impl Deriver {
             let dimensions_input = DimensionsInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
+                frame: request_frame(placement.frame),
                 cut_depth,
                 origin: placement.origin_on_sheet,
                 paper_height,
@@ -1533,7 +1551,9 @@ impl Deriver {
                         standard,
                         doc.length_unit
                             .unwrap_or(crate::doc::features::LengthUnit::Mm),
+                        &self.last_good,
                     ));
+                    self.last_good.record(doc, &derived.measured);
                     self.dimensions.insert(
                         placement.id.clone(),
                         Cached {
@@ -1543,6 +1563,13 @@ impl Deriver {
                     );
                     derived
                 }
+            };
+            // A lost annotation shows a state the inputs above do not name, so
+            // the published revision covers it too.
+            let dimensions_rev = if dimensions.recalled.is_empty() {
+                dimensions_rev
+            } else {
+                rev_of(&(dimensions_rev, &dimensions.recalled))
             };
 
             for (pick, target) in &geometry.picks {
@@ -1896,6 +1923,26 @@ impl Deriver {
     /// Every note's leader status, in document order.
     pub fn note_json(&self) -> String {
         serde_json::to_string(&self.last.note_reports).expect("the note rows serialise")
+    }
+
+    /// What an export of `sheet` (every sheet when absent) says about the
+    /// annotations it prints without a current measurement, keeping to `layers`
+    /// when they are filtered.
+    pub fn export_notes(&self, sheet: Option<&str>, layers: Option<&[String]>) -> Vec<String> {
+        self.last
+            .views
+            .iter()
+            .filter(|view| sheet.is_none_or(|sheet| view.sheet == sheet))
+            .flat_map(|view| &view.dimensions.export_notes)
+            .filter(|note| {
+                layers.is_none_or(|names| {
+                    note.layers
+                        .iter()
+                        .any(|layer| names.iter().any(|name| name.eq_ignore_ascii_case(layer)))
+                })
+            })
+            .map(|note| note.text.clone())
+            .collect()
     }
 
     /// One sheet as a complete standalone SVG.

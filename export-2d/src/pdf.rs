@@ -18,7 +18,7 @@
 use std::collections::HashSet;
 use std::f64::consts::{PI, TAU};
 
-use crate::style::{StyleDef, StyleTable};
+use crate::style::{StyleDef, StyleTable, EXPORT_INK};
 use crate::text;
 use crate::{Primitive, P2};
 
@@ -51,6 +51,13 @@ pub fn write_pdf(pages: &[Page], styles: &StyleTable, title: &str) -> PdfExport 
         body.push_str("q\n1 j\n0 0 0 RG\n0 0 0 rg\n");
         let mut seen = HashSet::new();
         for primitive in &page.primitives {
+            // The page strokes in black, so a coloured primitive sets its own
+            // stroke inside a saved state and the next one is black again.
+            let colour = primitive.style().colour;
+            if let Some(colour) = colour {
+                body.push_str("q\n");
+                stroke_color(&mut body, colour.hex);
+            }
             write_primitive(
                 &mut body,
                 primitive,
@@ -60,6 +67,9 @@ pub fn write_pdf(pages: &[Page], styles: &StyleTable, title: &str) -> PdfExport 
                 &mut notes,
                 &mut seen,
             );
+            if colour.is_some() {
+                body.push_str("Q\n");
+            }
         }
         body.push_str("Q\n");
         contents.push(body);
@@ -140,7 +150,10 @@ fn write_primitive(
 ) {
     let style = primitive.style();
     let def = styles.resolve(style.id, &style.layer);
-    let fill = def.fill.colour();
+    let fill = def
+        .fill
+        .colour()
+        .map(|fill| style.colour.map_or(fill, |colour| colour.hex));
     // A zero-width unfilled shape is the title block's invisible hit area. The
     // canvas needs it to pick an empty cell; paper never prints it.
     if def.width_mm == 0.0 && fill.is_none() {
@@ -258,6 +271,7 @@ fn write_primitive(
                 *height,
                 content,
                 *angle,
+                style.colour.map_or(EXPORT_INK, |colour| colour.hex),
                 &mut TextSink {
                     page,
                     label,
@@ -275,6 +289,7 @@ fn write_text(
     height: f64,
     content: &str,
     angle: f64,
+    color: &str,
     sink: &mut TextSink<'_>,
 ) {
     if height <= 0.0 || !height.is_finite() {
@@ -283,10 +298,12 @@ fn write_text(
     let (sin, cos) = angle.sin_cos();
     let below = [sin, -cos];
     out.push_str("BT\n");
-    out.push_str(&format!(
-        "0 g\n/F1 {} Tf\n",
-        num(pt(text::font_size(height)))
-    ));
+    if color == EXPORT_INK {
+        out.push_str("0 g\n");
+    } else {
+        fill_color(out, color);
+    }
+    out.push_str(&format!("/F1 {} Tf\n", num(pt(text::font_size(height)))));
     for (line, body) in content.split('\n').enumerate() {
         let step = line as f64 * height * text::LINE_ADVANCE;
         let baseline = [at[0] + below[0] * step, at[1] + below[1] * step];
@@ -337,6 +354,11 @@ fn stroke_style(out: &mut String, def: &StyleDef) {
         }
         None => out.push_str("[] 0 d\n"),
     }
+}
+
+fn stroke_color(out: &mut String, color: &str) {
+    let (r, g, b) = parse_color(color);
+    out.push_str(&format!("{} {} {} RG\n", num(r), num(g), num(b)));
 }
 
 fn fill_color(out: &mut String, color: &str) {

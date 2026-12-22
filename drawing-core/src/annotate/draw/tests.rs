@@ -51,6 +51,7 @@ fn test_def(text_at: [f64; 2]) -> DimensionDef {
         text: None,
         precision: None,
         tolerance: None,
+        last: None,
     }
 }
 
@@ -72,6 +73,7 @@ fn test_context<'a>(
         unit: crate::doc::features::LengthUnit::Mm,
         dimension_label: "Dimension 1".to_string(),
         view_label: "Front".to_string(),
+        last: None,
     }
 }
 

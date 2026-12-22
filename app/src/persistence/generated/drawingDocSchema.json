@@ -1054,6 +1054,10 @@
         },
         "tolerance": {
           "$ref": "#/$defs/Tolerance"
+        },
+        "last": {
+          "description": "What the dimension last measured, written on save and never authored:\na dimension that lost its reference is drawn from it.",
+          "$ref": "#/$defs/LastDimension"
         }
       },
       "additionalProperties": false,
@@ -1161,6 +1165,372 @@
         }
       ]
     },
+    "LastDimension": {
+      "description": "A dimension's last good measurement. The quantity is stored rather than the\nprinted text, so the unit, decimals, text override and tolerance still\napply to it.",
+      "type": "object",
+      "properties": {
+        "quantity": {
+          "description": "Millimetres, or degrees for an angle.",
+          "type": "number",
+          "format": "double"
+        },
+        "measurement": {
+          "description": "The view geometry it was drawn from, in the view's model frame in\nmillimetres.",
+          "$ref": "#/$defs/Measurement"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "quantity",
+        "measurement"
+      ]
+    },
+    "Measurement": {
+      "description": "The geometry a value is drawn from, in the view's model 2D frame. It never\ncarries the value itself: that comes from the 3D anchors.",
+      "oneOf": [
+        {
+          "description": "Two points joined by a dimension line. `direction` is that line's\nview-2D direction (absent: along `a` to `b`); `extensions` are the\nextension-line directions an axonometric view offers, the projected\nmodel axes perpendicular in 3D to what is measured (empty: extension\nlines run perpendicular to the dimension line).",
+          "type": "object",
+          "properties": {
+            "two_points": {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "b": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "direction": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "extensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "extensions"
+              ]
+            }
+          },
+          "required": [
+            "two_points"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A point's perpendicular distance to a line.",
+          "type": "object",
+          "properties": {
+            "point_line": {
+              "type": "object",
+              "properties": {
+                "point": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "line": {
+                  "$ref": "#/$defs/Line2"
+                }
+              },
+              "required": [
+                "point",
+                "line"
+              ]
+            }
+          },
+          "required": [
+            "point_line"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Two parallel lines' separation, with each edge's projected span when it\nhas a visible extent (absent for an infinite line such as an axis).",
+          "type": "object",
+          "properties": {
+            "parallel_lines": {
+              "type": "object",
+              "properties": {
+                "first": {
+                  "$ref": "#/$defs/Line2"
+                },
+                "second": {
+                  "$ref": "#/$defs/Line2"
+                },
+                "first_span": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "second_span": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "first",
+                "second"
+              ]
+            }
+          },
+          "required": [
+            "parallel_lines"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A circle or arc, drawn as a radius or a diameter leader. A radius on an\narc carries its angular span, so a leader past the sweep overreaches\nthe arc with an extension arc.",
+          "type": "object",
+          "properties": {
+            "circle": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "radius": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "diameter": {
+                  "type": "boolean"
+                },
+                "span": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    {
+                      "type": "number",
+                      "format": "double"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "centre",
+                "radius",
+                "diameter"
+              ]
+            }
+          },
+          "required": [
+            "circle"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "A circle seen obliquely, which projects to the ellipse\n`centre + cos t * u + sin t * v`; its leader ends on that ellipse.\nAn arc carries its projected angular span `(start, end)` so a radius\nleader past the drawn sweep overreaches it as a face-on arc does.",
+          "type": "object",
+          "properties": {
+            "ellipse": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "u": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "v": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "diameter": {
+                  "type": "boolean"
+                },
+                "span": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    {
+                      "type": "number",
+                      "format": "double"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": [
+                "centre",
+                "u",
+                "v",
+                "diameter"
+              ]
+            }
+          },
+          "required": [
+            "ellipse"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Two lines meeting at a vertex, with the drawn sweep in radians.",
+          "type": "object",
+          "properties": {
+            "angle": {
+              "type": "object",
+              "properties": {
+                "vertex": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "r1": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "r2": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "sweep": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "vertex",
+                "r1",
+                "r2",
+                "sweep"
+              ]
+            }
+          },
+          "required": [
+            "angle"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Line2": {
+      "description": "A projected line: one point and its unit direction in view 2D.",
+      "type": "object",
+      "properties": {
+        "point": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "dir": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "point",
+        "dir"
+      ]
+    },
     "CentreMarkDef": {
       "description": "An authored centre mark: a cross on a circle seen face-on, or a centre line\nalong a cylinder or cone seen side-on. The anchor's role chooses which.",
       "type": "object",
@@ -1171,12 +1541,95 @@
         "anchor": {
           "description": "A circle edge (role `center`) or an axial face (role `axis`).",
           "$ref": "#/$defs/Anchor"
+        },
+        "last": {
+          "description": "Where the mark last stood, written on save and never authored: a mark\nthat lost its target is drawn from it.",
+          "$ref": "#/$defs/LastCentreMark"
         }
       },
       "additionalProperties": false,
       "required": [
         "view",
         "anchor"
+      ]
+    },
+    "LastCentreMark": {
+      "description": "A centre mark's last good geometry, in the view's model frame in\nmillimetres.",
+      "oneOf": [
+        {
+          "description": "The marked circle.",
+          "type": "object",
+          "properties": {
+            "cross": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "radius": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "centre",
+                "radius"
+              ]
+            }
+          },
+          "required": [
+            "cross"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "The face's axis: a point on it, its unit direction, and how far the\nface reaches along it on either side of the point.",
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "object",
+              "properties": {
+                "centre": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "dir": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "reach": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "centre",
+                "dir",
+                "reach"
+              ]
+            }
+          },
+          "required": [
+            "line"
+          ],
+          "additionalProperties": false
+        }
       ]
     }
   }

@@ -9,7 +9,7 @@
 
 use crate::style::{Fill, StyleDef, StyleTable, EXPORT_INK};
 use crate::text;
-use crate::{Primitive, P2};
+use crate::{Primitive, Style, P2};
 use std::f64::consts::{PI, TAU};
 
 /// Which of the two documents the writer produces.
@@ -98,7 +98,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             out.push_str("<line");
             point_attrs(out, "x1", "y1", *a);
             point_attrs(out, "x2", "y2", *b);
-            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            stroke_attrs(out, &def, style, mode);
             out.push_str("/>\n");
         }
         Primitive::Arc {
@@ -127,7 +127,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 out.push_str("<circle");
                 point_attrs(out, "cx", "cy", *centre);
                 out.push_str(&format!(" r=\"{}\"", number(*radius)));
-                stroke_attrs(out, &def, style.pick.as_deref(), mode);
+                stroke_attrs(out, &def, style, mode);
                 out.push_str("/>\n");
                 return;
             }
@@ -145,14 +145,14 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 number(end[1])
             ));
             out.push('"');
-            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            stroke_attrs(out, &def, style, mode);
             out.push_str("/>\n");
         }
         Primitive::Circle { centre, radius, .. } => {
             out.push_str("<circle");
             point_attrs(out, "cx", "cy", *centre);
             out.push_str(&format!(" r=\"{}\"", number(*radius)));
-            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            stroke_attrs(out, &def, style, mode);
             out.push_str("/>\n");
         }
         Primitive::EllipseArc {
@@ -205,7 +205,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 ));
             }
             out.push('"');
-            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            stroke_attrs(out, &def, style, mode);
             out.push_str("/>\n");
         }
         Primitive::LwPolyline { points, closed, .. } => {
@@ -224,7 +224,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 out.push_str(&format!("{},{}", number(point[0]), number(point[1])));
             }
             out.push('"');
-            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            stroke_attrs(out, &def, style, mode);
             out.push_str("/>\n");
         }
         Primitive::Spline { poles, .. } => {
@@ -242,7 +242,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 out.push_str(&format!("{},{}", number(point[0]), number(point[1])));
             }
             out.push('"');
-            stroke_attrs(out, &def, style.pick.as_deref(), mode);
+            stroke_attrs(out, &def, style, mode);
             out.push_str("/>\n");
         }
         Primitive::Text {
@@ -273,7 +273,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                     number(text::font_size(*height))
                 ));
                 pick_attrs(out, style.pick.as_deref(), &style.layer, mode);
-                out.push_str(&format!(" fill=\"{}\">", ink(mode)));
+                out.push_str(&format!(" fill=\"{}\">", ink(style, mode)));
                 out.push_str(&escape(body));
                 out.push_str("</text>\n");
             }
@@ -281,30 +281,33 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
     }
 }
 
-/// The SVG ink colour for a mode: literal black in export, theme-owned in the
-/// editor canvas.
-fn ink(mode: Mode) -> &'static str {
+/// The colour one primitive's ink is written in: its own colour or literal
+/// black in export, theme-owned in the editor canvas.
+fn ink(style: &Style, mode: Mode) -> &'static str {
     match mode {
-        Mode::Export => EXPORT_INK,
+        Mode::Export => style.colour.map_or(EXPORT_INK, |colour| colour.hex),
         Mode::Interactive => "currentColor",
     }
 }
 
-fn fill_attr(fill: &Fill, mode: Mode) -> String {
+fn fill_attr(fill: &Fill, style: &Style, mode: Mode) -> String {
     match fill {
         Fill::None => "none".to_string(),
-        Fill::Ink => ink(mode).to_string(),
+        Fill::Colour(_) if mode == Mode::Export && style.colour.is_some() => {
+            ink(style, mode).to_string()
+        }
+        Fill::Ink => ink(style, mode).to_string(),
         Fill::Colour(colour) => escape(colour),
     }
 }
 
-fn stroke_attrs(out: &mut String, def: &StyleDef, pick: Option<&str>, mode: Mode) {
+fn stroke_attrs(out: &mut String, def: &StyleDef, style: &Style, mode: Mode) {
     // The cap and join follow the shared ISO 128 rule (`StyleDef::round_cap`),
     // the same one the PDF writer uses.
     out.push_str(&format!(
         " fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{}\" stroke-linejoin=\"round\"",
-        fill_attr(&def.fill, mode),
-        ink(mode),
+        fill_attr(&def.fill, style, mode),
+        ink(style, mode),
         number(def.width_mm),
         if def.round_cap() { "round" } else { "butt" }
     ));
@@ -323,7 +326,7 @@ fn stroke_attrs(out: &mut String, def: &StyleDef, pick: Option<&str>, mode: Mode
         }
         out.push('"');
     }
-    pick_attrs(out, pick, &def.layer, mode);
+    pick_attrs(out, style.pick.as_deref(), &def.layer, mode);
 }
 
 fn pick_attrs(out: &mut String, pick: Option<&str>, layer: &str, mode: Mode) {
@@ -420,7 +423,7 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Style, Unit};
+    use crate::Unit;
 
     fn styles() -> StyleTable {
         StyleTable::new([

@@ -41,6 +41,10 @@ pub struct Style {
     pub id: u32,
     pub layer: String,
     pub pick: Option<String>,
+    /// Replaces the ink for the stroke, the fill and the text alike; absent
+    /// prints in the ink. Only the export writers read it: the interactive SVG
+    /// leaves every colour to the canvas theme.
+    pub colour: Option<style::Colour>,
 }
 
 impl Style {
@@ -49,11 +53,17 @@ impl Style {
             id,
             layer: layer.into(),
             pick: None,
+            colour: None,
         }
     }
 
     pub fn with_pick(mut self, pick: Option<String>) -> Style {
         self.pick = pick;
+        self
+    }
+
+    pub fn with_colour(mut self, colour: Option<style::Colour>) -> Style {
+        self.colour = colour;
         self
     }
 }
@@ -119,6 +129,18 @@ pub enum Primitive {
 
 impl Primitive {
     pub fn style(&self) -> &Style {
+        match self {
+            Primitive::Line { style, .. }
+            | Primitive::Arc { style, .. }
+            | Primitive::Circle { style, .. }
+            | Primitive::EllipseArc { style, .. }
+            | Primitive::LwPolyline { style, .. }
+            | Primitive::Spline { style, .. }
+            | Primitive::Text { style, .. } => style,
+        }
+    }
+
+    pub fn style_mut(&mut self) -> &mut Style {
         match self {
             Primitive::Line { style, .. }
             | Primitive::Arc { style, .. }

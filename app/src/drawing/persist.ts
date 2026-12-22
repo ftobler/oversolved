@@ -1,10 +1,11 @@
 // Drawing persistence at the TypeScript edge: the workspace stores YAML, and
 // the engine speaks JSON. Load parses YAML and stringifies the object into the
-// engine's open; save reads the engine's snapshot and writes YAML. Neither side
+// engine's open; save reads the engine's saved document and writes YAML. Neither side
 // keeps a second document: the YAML text is the store's representation of what
 // the engine already owns.
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import type { DrawingDoc } from '@/types/generated/drawing'
 
 export type DrawingYamlResult =
   | { ok: true; json: string }
@@ -28,17 +29,12 @@ export function drawingYamlToJson(text: string): DrawingYamlResult {
   }
 }
 
-/** The saved YAML text of an engine snapshot. */
-export function drawingJsonToYaml(json: string): string {
-  return stringifyYaml(JSON.parse(json) as unknown)
-}
-
 /**
  * Save a drawing handle. `kind: drawing` stays in the payload, so the stored
  * file names its own document kind the way a part or assembly does.
  */
-export function saveDrawingYaml(handle: { docJson(): string }): string {
-  return drawingJsonToYaml(handle.docJson())
+export function saveDrawingYaml(handle: { savedDoc(): DrawingDoc }): string {
+  return stringifyYaml(handle.savedDoc())
 }
 
 function messageOf(error: unknown): string {

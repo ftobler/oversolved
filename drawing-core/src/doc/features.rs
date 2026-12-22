@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::refs::Ref;
+use crate::annotate::Measurement;
 
 /// The document's format discriminator. It is a unit enum rather than a free
 /// string so a part or assembly file cannot be opened as a drawing by accident.
@@ -754,6 +755,26 @@ pub struct DimensionDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "Tolerance"))]
     pub tolerance: Option<Tolerance>,
+    /// What the dimension last measured, written on save and never authored:
+    /// a dimension that lost its reference is drawn from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "LastDimension"))]
+    pub last: Option<LastDimension>,
+}
+
+/// A dimension's last good measurement. The quantity is stored rather than the
+/// printed text, so the unit, decimals, text override and tolerance still
+/// apply to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct LastDimension {
+    /// Millimetres, or degrees for an angle.
+    pub quantity: f64,
+    /// The view geometry it was drawn from, in the view's model frame in
+    /// millimetres.
+    pub measurement: Measurement,
 }
 
 /// An authored centre mark: a cross on a circle seen face-on, or a centre line
@@ -765,6 +786,47 @@ pub struct CentreMarkDef {
     pub view: Ref,
     /// A circle edge (role `center`) or an axial face (role `axis`).
     pub anchor: Anchor,
+    /// Where the mark last stood, written on save and never authored: a mark
+    /// that lost its target is drawn from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "LastCentreMark"))]
+    pub last: Option<LastCentreMark>,
+}
+
+/// A centre mark's last good geometry, in the view's model frame in
+/// millimetres.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LastCentreMark {
+    /// The marked circle.
+    Cross { centre: [f64; 2], radius: f64 },
+    /// The face's axis: a point on it, its unit direction, and how far the
+    /// face reaches along it on either side of the point.
+    Line {
+        centre: [f64; 2],
+        dir: [f64; 2],
+        reach: f64,
+    },
+}
+
+impl LastCentreMark {
+    /// The same mark in units `factor` times smaller.
+    pub(crate) fn scaled(self, factor: f64) -> Self {
+        let point = |p: [f64; 2]| [p[0] * factor, p[1] * factor];
+        match self {
+            Self::Cross { centre, radius } => Self::Cross {
+                centre: point(centre),
+                radius: radius * factor,
+            },
+            Self::Line { centre, dir, reach } => Self::Line {
+                centre: point(centre),
+                dir,
+                reach: reach * factor,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

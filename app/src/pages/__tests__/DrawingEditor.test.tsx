@@ -17,6 +17,7 @@ import { installDrawingWasm, type DrawingAnchorResult } from '@/drawing/engine'
 import { newDrawingSession } from '@/drawing/session'
 import { drawingYamlToJson, saveDrawingYaml } from '@/drawing/persist'
 import type { DrawingDoc } from '@/types/generated/drawing'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
 import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
 import type { ProjectionJob, ProjectionProjector } from '@/drawing/projectionHost'
@@ -206,6 +207,19 @@ function drawingYamlWithDimension(aRef?: string, bRef?: string, secondView = fal
   const text = saveDrawingYaml(session.handle)
   session.dispose()
   return text
+}
+
+/** A 40 mm dimension whose edges are gone, as a save left it. */
+function drawingYamlWithLostDimension(): string {
+  const doc = parseYaml(drawingYamlWithDimension('missing-query', fixtureEdge(8))) as DrawingDoc
+  for (const feature of doc.features) {
+    if (feature.kind !== 'dimension') continue
+    feature.dimension.last = {
+      quantity: 40,
+      measurement: { two_points: { a: [0, 15], b: [40, 15], direction: [1, 0], extensions: [[0, 1], [0, 1]] } },
+    }
+  }
+  return stringifyYaml(doc)
 }
 
 function drawingYamlWithViewAndNote(): string {
@@ -402,25 +416,6 @@ function drawingYamlWithCentreMark(): string {
   session.execute({
     type: 'add_centre_mark', id: 'm1', view: '@v1',
     anchor: { ref: fixtureEdge(12), role: 'center' },
-  })
-  const text = saveDrawingYaml(session.handle)
-  session.dispose()
-  return text
-}
-
-function drawingYamlWithOneAnchorDimension(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
-  if (!opened.ok) throw new Error(opened.message)
-  const session = opened.session
-  session.execute({
-    type: 'add_base_view', id: 'v1', sheet: '@s1',
-    source: { doc_id: 'part-1', kind: 'part' },
-    orientation: { named: 'front' }, at: [160, 180],
-  })
-  session.execute({
-    type: 'add_dimension', id: 'd1', view: '@v1', kind: 'diameter',
-    a: { ref: 'missing-query', role: 'whole' },
-    text_at: [40, 20],
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -2564,7 +2559,7 @@ describe('drawing dimension tool and card', () => {
     expect(treeAfter.querySelector('[aria-label^="Hide Dimension"]')).toBeNull()
   })
 
-  it('gives a broken dimension placeholder its status sentence on hover and in the edit card', async () => {
+  it('gives a never measured dimension a red mark with its status sentence on hover and under the card', async () => {
     backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8))
     const { container } = renderEditor()
     await waitFor(() => expect(container.querySelector('.drawing-visible [data-pick^="d:"]')).not.toBeNull())
@@ -2580,7 +2575,9 @@ describe('drawing dimension tool and card', () => {
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(panel.textContent).toContain('lost its reference')
+    // The status panel under the card says it; the card does not repeat it.
+    expect(panel.textContent).not.toContain('lost its reference')
+    expect(container.querySelector('.feature-status-panel--error')?.textContent).toContain('lost its reference')
   })
 
   it('moves a dimension text as one render group and one undo entry', async () => {
@@ -2714,53 +2711,85 @@ describe('drawing dimension tool and card', () => {
     expect(textX()).toBeCloseTo(x0, 6)
   })
 
-  it('offers Re-pick A on a red dimension and restores it from the canvas', async () => {
-    backend.content = drawingYamlWithDimension('missing-query', fixtureEdge(8), true)
+  it('shows a red dimension as last measured, says why once, and deletes and restores it', async () => {
+    backend.content = drawingYamlWithLostDimension()
     const { container } = renderEditor()
-    // A broken dimension still draws a red, pickable placeholder.
-    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
-    await waitFor(() => expect(container.querySelector('[data-group="view:v2"] [data-pick^="e:"]')).not.toBeNull())
     const viewRow = (await screen.findByText('Base view 1')).closest('li') as HTMLElement
     await waitFor(() => {
       expect(viewRow.querySelector('.row-badge--error')).not.toBeNull()
-      const title = viewRow.querySelector('.feature-name')?.getAttribute('title') ?? ''
-      expect(title).toContain('Dimension 1')
-      expect(title).toContain('lost its reference')
+      expect(viewRow.querySelector('.feature-name')?.getAttribute('title') ?? '').toContain('lost its reference')
     })
+    const parts = () => [...container.querySelectorAll('.drawing-visible [data-pick="d:d1"]')]
+    // Extension lines, the dimension line, two arrowheads and the old value.
+    await waitFor(() => expect(parts().map(part => part.tagName).sort())
+      .toEqual(['line', 'line', 'line', 'polygon', 'polygon', 'text']))
+    expect(parts().find(part => part.tagName === 'text')?.textContent).toBe('40')
+    const redRules = () => [...container.querySelectorAll('style')]
+      .flatMap(style => (style.textContent ?? '').split('}'))
+      .filter(rule => rule.includes('[data-pick="d:d1"]') && rule.includes('#ff6b61'))
+    const strokeRule = redRules().find(rule => rule.includes('stroke: #ff6b61'))
+    const fillRule = redRules().find(rule => rule.includes('fill: #ff6b61'))
+    expect(strokeRule).toBeDefined()
+    expect(fillRule).toBeDefined()
+    // Each part is painted in the ink the overlay recolours.
+    for (const part of parts()) {
+      const inkStroke = (part.getAttribute('stroke') ?? 'none') !== 'none'
+      expect(inkStroke || part.getAttribute('fill') === 'currentColor').toBe(true)
+    }
 
     doubleClickPick(() => dimensionPick(container))
-    const panel = await waitFor(() => {
-      const found = container.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
     const status = await waitFor(() => {
       const found = container.querySelector('.feature-status-panel--error')
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect(status.textContent).toContain('lost its reference')
-    expect(panel.nextElementSibling).toBe(status)
-    fireEvent.click(within(panel).getByText('Re-pick A'))
+    // The fixture answers a reference the view does not draw, so the sentence
+    // carries that reason.
+    expect(status.textContent).toBe(
+      'Dimension 1 in Base view 1 lost its reference: its reference is not in this view. Delete it and insert a new one.',
+    )
+    expect(container.querySelector('.drawing-edit-panel')?.textContent).not.toContain('lost its reference')
 
-    const svg = screen.getByRole('application')
-    canvasRect(svg)
-    const wrongViewEdge = container.querySelector<SVGElement>('[data-group="view:v2"] [data-pick^="e:"]')!
-    clickEdge(wrongViewEdge, 100, 100)
-    expect(await screen.findByText("Re-pick an element in the dimension's view.")).toBeInTheDocument()
-    const edge = container.querySelector<SVGElement>('.drawing-visible [data-group="view:v1"] [data-pick^="e:"]')!
-    clickEdge(edge, 100, 100)
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(parts()).toHaveLength(0))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(parts()).toHaveLength(6))
+    expect(redRules().length).toBeGreaterThan(0)
+  })
 
-    await waitFor(() => {
-      expect(container.querySelector('.feature-status-panel')).toBeNull()
-    })
-    await waitFor(() => {
-      expect(viewRow.querySelector('.row-badge--error')).toBeNull()
-      const title = viewRow.querySelector('.feature-name')?.getAttribute('title') ?? ''
-      expect(title).not.toContain('Dimension 1')
-    })
-    expect(within(panel).queryByText('Re-pick A')).toBeNull()
-    expect(container.querySelector('.drawing-status-panel')).toBeNull()
+  it('shows a lost centre mark where it last was, selects it on click, and deletes and restores it', async () => {
+    const doc = parseYaml(drawingYamlWithCentreMark().replaceAll(fixtureEdge(12), 'missing-query')) as DrawingDoc
+    for (const feature of doc.features) {
+      if (feature.kind === 'centre_mark') feature.centre_mark.last = { cross: { centre: [20, 15], radius: 4 } }
+    }
+    backend.content = stringifyYaml(doc)
+    const { container } = renderEditor()
+    const strokes = () => container.querySelectorAll('.drawing-visible [data-pick="m:m1"]')
+    await waitFor(() => expect(strokes()).toHaveLength(2))
+    await waitFor(() => expect(strokes()[0]?.getAttribute('title')).toContain('lost its reference'))
+    expect([...container.querySelectorAll('style')].some(style =>
+      /"m:m1"\][^}]*#ff6b61/.test(style.textContent ?? ''))).toBe(true)
+
+    canvasRect(screen.getByRole('application'))
+    clickEdge(hitPick(container, 'm:m1'))
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(strokes()).toHaveLength(0))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(strokes()).toHaveLength(2))
+  })
+
+  it('saves what a dimension last measured without marking the drawing changed', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await waitFor(() => expect(
+      [...container.querySelectorAll('.drawing-visible [data-pick="d:d1"]')].some(part => part.textContent === '40'),
+    ).toBe(true))
+    expect(useUnsavedChangesStore.getState().dirty).toBe(false)
+    vi.mocked(backend.save).mockClear()
+    fireEvent.click(screen.getByLabelText('Save'))
+    await waitFor(() => expect(backend.save).toHaveBeenCalled())
+    expect(vi.mocked(backend.save).mock.calls.at(-1)?.[1].content).toContain('two_points')
+    expect(useUnsavedChangesStore.getState().dirty).toBe(false)
   })
 
   it('gives a lost note leader a tree badge and a hover tip', async () => {
@@ -2777,69 +2806,6 @@ describe('drawing dimension tool and card', () => {
       const note = container.querySelector('.drawing-visible [data-pick="n:n1"]')
       expect(note?.getAttribute('title')).toBe('Leader target lost')
     })
-  })
-
-  it('re-picks a centre mark from a circle, refusing a line and another view', async () => {
-    backend.content = drawingYamlWithCentreMark()
-    let reply: (pick: string, x: number, y: number) => DrawingAnchorResult | null = () => null
-    anchorStub.reply = (pick, x, y) => reply(pick, x, y)
-    const { container } = renderEditor()
-    await waitFor(() => {
-      expect(container.querySelector('.drawing-visible [data-pick="m:m1"]')).not.toBeNull()
-    })
-    doubleClickPick(() => container.querySelector('.drawing-visible [data-pick="m:m1"]'))
-    const panel = await waitFor(() => {
-      const found = container.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
-    await waitFor(() => expect(within(panel).getByText('Re-pick')).toBeInTheDocument())
-    fireEvent.click(within(panel).getByText('Re-pick'))
-    const svg = screen.getByRole('application')
-    canvasRect(svg)
-
-    reply = () => ({
-      anchor: { ref: fixtureEdge(5), role: 'mid' },
-      view: 'v1', source: 'part-1', generation: 'generation', shape: 'line', origin: [100, 100],
-    })
-    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
-    expect(await screen.findByText('Click a circle or a cylinder edge.')).toBeInTheDocument()
-
-    reply = () => ({
-      anchor: { ref: fixtureEdge(13), role: 'whole' },
-      centre_mark: { ref: fixtureEdge(13), role: 'center' },
-      view: 'v2', source: 'part-1', generation: 'generation', shape: 'circle', origin: [100, 100],
-    })
-    clickEdge(visibleEdges(container, 'v2')[0]!, 100, 100)
-    expect(await screen.findByText("Re-pick an element in the centre mark's view.")).toBeInTheDocument()
-
-    reply = () => ({
-      anchor: { ref: fixtureEdge(13), role: 'whole' },
-      centre_mark: { ref: fixtureEdge(13), role: 'center' },
-      view: 'v1', source: 'part-1', generation: 'generation', shape: 'circle', origin: [100, 100],
-    })
-    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
-    await waitFor(() => {
-      expect(container.querySelector('.drawing-visible [data-pick="m:m1"]')).not.toBeNull()
-    })
-    // The repair ended the re-pick gesture: the next edge click selects its view
-    // and closes the mark card instead of collecting another anchor.
-    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
-    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toBeNull())
-  })
-
-  it('offers only Re-pick A on a one-anchor dimension', async () => {
-    backend.content = drawingYamlWithOneAnchorDimension()
-    const { container } = renderEditor()
-    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
-    doubleClickPick(() => dimensionPick(container))
-    const panel = await waitFor(() => {
-      const found = container.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
-    await waitFor(() => expect(within(panel).getByText('Re-pick A')).toBeTruthy())
-    expect(within(panel).queryByText('Re-pick B')).toBeNull()
   })
 
   it('selects a dimension on the sheet, marks its view row related, and deletes it in one entry', async () => {

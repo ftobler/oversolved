@@ -719,6 +719,7 @@ mod tests {
             text: None,
             precision: None,
             tolerance: None,
+            last: None,
         }
     }
 

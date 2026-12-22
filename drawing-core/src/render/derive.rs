@@ -6,9 +6,11 @@ use export_2d::{Primitive, Style};
 
 use crate::annotate::{self, AnchorState, DimensionContext};
 use crate::doc::features::{
-    AnchorRole, DrawingFeature, LengthUnit, ProjectionAngle, SheetDef, Standard, TextItem,
+    AnchorRole, CentreMarkDef, DrawingFeature, LastCentreMark, LengthUnit, ProjectionAngle,
+    SheetDef, Standard, TextItem,
 };
 use crate::doc::DrawingDoc;
+use crate::last_good::{LastGood, ViewStates};
 use crate::layout::{sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
 use crate::projection::{Curve2d, Projection, Segment, SurfaceFacts};
@@ -481,6 +483,10 @@ pub struct DimensionReport {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// True when the reference is gone, so no edit of the dimension measures
+    /// it again; absent otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -505,6 +511,52 @@ pub struct DerivedDimensions {
     pub picks: Vec<(String, super::PickTarget)>,
     pub reports: Vec<DimensionReport>,
     pub centre_mark_reports: Vec<CentreMarkReport>,
+    /// The states measured now, for the last-good table.
+    pub(super) measured: ViewStates,
+    /// The last good states drawn in place of a measurement.
+    pub(super) recalled: ViewStates,
+    pub(super) export_notes: Vec<ExportNote>,
+}
+
+/// What an export says about an annotation it could not measure.
+#[derive(Clone, Debug)]
+pub(super) struct ExportNote {
+    /// The layers the annotation prints on. A layer filter that drops all of
+    /// them drops the note.
+    pub layers: Vec<String>,
+    pub text: String,
+}
+
+impl ExportNote {
+    /// None when nothing prints that a reader could take for current.
+    fn of(
+        status: &str,
+        recalled: bool,
+        label: &str,
+        view: &str,
+        primitives: &[Primitive],
+    ) -> Option<Self> {
+        let text = match (status, recalled) {
+            _ if primitives.is_empty() => return None,
+            ("error", true) => format!(
+                "{label} in {view} is no longer valid; it is printed in red as it last was."
+            ),
+            ("error", false) => {
+                format!("{label} in {view} is no longer valid; it is printed as a red mark.")
+            }
+            ("pending", true) => {
+                format!("{label} in {view} was not measured again; it is printed as it last was.")
+            }
+            _ => return None,
+        };
+        let mut layers: Vec<String> = primitives
+            .iter()
+            .map(|shape| shape.style().layer.clone())
+            .collect();
+        layers.sort_unstable();
+        layers.dedup();
+        Some(Self { layers, text })
+    }
 }
 
 /// The dimensions and centre marks a view owns.
@@ -518,11 +570,15 @@ pub(super) fn view_dimensions(
     resolutions: &ResolutionStore,
     standard: Standard,
     unit: LengthUnit,
+    last_good: &LastGood,
 ) -> DerivedDimensions {
     let mut primitives = Vec::new();
     let mut picks = Vec::new();
     let mut reports = Vec::new();
     let mut centre_mark_reports = Vec::new();
+    let mut measured = ViewStates::default();
+    let mut recalled = ViewStates::default();
+    let mut export_notes = Vec::new();
     for feature in &doc.features {
         match feature {
             DrawingFeature::Dimension {
@@ -534,6 +590,7 @@ pub(super) fn view_dimensions(
                 if dimension.view.target() != placement.id || *visible == Some(false) {
                     continue;
                 }
+                let last = last_good.dimension(doc, id, dimension);
                 let context = DimensionContext {
                     id,
                     def: dimension,
@@ -547,8 +604,21 @@ pub(super) fn view_dimensions(
                     unit,
                     dimension_label: sentence(doc.label_for(id)),
                     view_label: sentence(doc.label_for(&placement.id)),
+                    last,
                 };
                 let out = annotate::dimension(&context);
+                export_notes.extend(ExportNote::of(
+                    out.status.as_str(),
+                    last.is_some(),
+                    &context.dimension_label,
+                    &context.view_label,
+                    &out.primitives,
+                ));
+                match (out.measured, last) {
+                    (Some(state), _) => measured.dimensions.push((id.clone(), state)),
+                    (None, Some(last)) => recalled.dimensions.push((id.clone(), last.clone())),
+                    (None, None) => {}
+                }
                 primitives.extend(out.primitives);
                 picks.push((
                     format!("d:{id}"),
@@ -565,6 +635,7 @@ pub(super) fn view_dimensions(
                     space_default: annotate::view_space(placement.frame).as_str(),
                     status: out.status.as_str(),
                     message: out.message,
+                    lost: out.lost,
                     value: out.value,
                     text: out.text,
                 });
@@ -579,14 +650,47 @@ pub(super) fn view_dimensions(
                     continue;
                 }
                 let pick = format!("m:{id}");
-                let (strokes, status, message) = centre_mark_geometry(
-                    placement,
-                    projection,
-                    generation,
-                    resolutions,
-                    centre_mark,
-                    &pick,
-                );
+                let label = sentence(doc.label_for(id));
+                let view_label = sentence(doc.label_for(&placement.id));
+                let unit_to_mm = projection.map_or(1.0, |projection| projection.unit_to_mm);
+                let state =
+                    centre_mark_state(placement, projection, generation, resolutions, centre_mark);
+                let last = last_good.centre_mark(doc, id, centre_mark);
+                let (mark, status, message) = match state {
+                    MarkState::Shown(mark) => {
+                        let state = mark.scaled(unit_to_mm);
+                        measured.centre_marks.push((id.clone(), state));
+                        (Some(mark), "ok", None)
+                    }
+                    MarkState::Hidden => (None, "ok", None),
+                    MarkState::Pending | MarkState::Lost => {
+                        recalled
+                            .centre_marks
+                            .extend(last.map(|last| (id.clone(), last)));
+                        let mark = last.map(|last| last.scaled(1.0 / unit_to_mm));
+                        if matches!(state, MarkState::Pending) {
+                            let message =
+                                format!("{label} in {view_label} waits for the projection");
+                            (mark, "pending", Some(message))
+                        } else {
+                            let message = annotate::lost_message(&label, &view_label, None);
+                            (mark, "error", Some(message))
+                        }
+                    }
+                };
+                let mut strokes = mark.map_or_else(Vec::new, |mark| {
+                    annotate::centre_mark(placement, mark, &pick)
+                });
+                if status == "error" {
+                    annotate::mark_lost(&mut strokes);
+                }
+                export_notes.extend(ExportNote::of(
+                    status,
+                    last.is_some(),
+                    &label,
+                    &view_label,
+                    &strokes,
+                ));
                 primitives.extend(strokes);
                 picks.push((
                     pick,
@@ -610,19 +714,29 @@ pub(super) fn view_dimensions(
         picks,
         reports,
         centre_mark_reports,
+        measured,
+        recalled,
+        export_notes,
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn centre_mark_geometry(
+/// What one authored centre mark's target answers now.
+enum MarkState {
+    Pending,
+    Shown(LastCentreMark),
+    /// Resolved, but on a body the view leaves out.
+    Hidden,
+    Lost,
+}
+
+fn centre_mark_state(
     placement: &Placement,
     projection: Option<&Projection>,
     generation: Option<&str>,
     resolutions: &ResolutionStore,
-    def: &crate::doc::features::CentreMarkDef,
-    pick: &str,
-) -> (Vec<Primitive>, &'static str, Option<String>) {
-    let answer = crate::annotate::anchor::resolve(
+    def: &CentreMarkDef,
+) -> MarkState {
+    let answer = annotate::anchor::resolve(
         &def.anchor,
         projection,
         placement.frame,
@@ -631,66 +745,41 @@ fn centre_mark_geometry(
         resolutions,
         placement.scale,
     );
-    let lost = || {
-        (
-            Vec::new(),
-            "error",
-            Some("Centre mark target lost".to_string()),
-        )
-    };
-    let pending = || {
-        (
-            Vec::new(),
-            "pending",
-            Some("Centre mark target pending".to_string()),
-        )
-    };
-    match (answer.state, answer.geometry) {
-        (AnchorState::Pending, _) => pending(),
-        (AnchorState::Resolved, Some(geometry)) => {
-            let Some(projection) = projection else {
-                return pending();
-            };
-            if !annotate::body_shown(projection, geometry.body, placement.bodies.as_deref()) {
-                return (Vec::new(), "ok", None);
-            }
-            match def.anchor.role {
-                AnchorRole::Center => {
-                    let (Some(circle), Some(axis)) = (geometry.circle, geometry.axis) else {
-                        return lost();
-                    };
-                    if !annotate::anchor::face_on(axis, placement.frame.n) {
-                        return lost();
-                    }
-                    let strokes =
-                        annotate::centre_cross(placement, circle.centre, circle.radius, pick);
-                    (strokes, "ok", None)
-                }
-                AnchorRole::Axis => {
-                    let Some(face_index) = geometry.face else {
-                        return lost();
-                    };
-                    let Some(face) = projection.faces.get(face_index) else {
-                        return lost();
-                    };
-                    let (origin, axis) = match &face.facts {
-                        SurfaceFacts::Cylinder { origin, axis, .. }
-                        | SurfaceFacts::Cone { origin, axis, .. } => (*origin, *axis),
-                        _ => return lost(),
-                    };
-                    let strokes = annotate::centre_line(
-                        placement, projection, face_index, origin, axis, pick,
-                    );
-                    if strokes.is_empty() {
-                        return lost();
-                    }
-                    (strokes, "ok", None)
-                }
-                _ => lost(),
-            }
-        }
-        _ => lost(),
+    if answer.state == AnchorState::Pending {
+        return MarkState::Pending;
     }
+    let Some(geometry) = answer.geometry else {
+        return MarkState::Lost;
+    };
+    let Some(projection) = projection else {
+        return MarkState::Pending;
+    };
+    if !annotate::body_shown(projection, geometry.body, placement.bodies.as_deref()) {
+        return MarkState::Hidden;
+    }
+    let mark = match def.anchor.role {
+        AnchorRole::Center => geometry
+            .circle
+            .zip(geometry.axis)
+            .filter(|(_, axis)| annotate::anchor::face_on(*axis, placement.frame.n))
+            .map(|(circle, _)| LastCentreMark::Cross {
+                centre: circle.centre,
+                radius: circle.radius,
+            }),
+        AnchorRole::Axis => {
+            geometry
+                .face
+                .and_then(|index| match &projection.faces.get(index)?.facts {
+                    SurfaceFacts::Cylinder { origin, axis, .. }
+                    | SurfaceFacts::Cone { origin, axis, .. } => {
+                        annotate::face_axis(placement, projection, index, *origin, *axis)
+                    }
+                    _ => None,
+                })
+        }
+        _ => None,
+    };
+    mark.map_or(MarkState::Lost, MarkState::Shown)
 }
 
 /// A message's first word: the label rule's lowercase kind is the start of a
