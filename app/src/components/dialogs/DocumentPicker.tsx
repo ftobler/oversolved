@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import TilePickerDialog, { type TilePickerGroup, type TilePickerItem } from '@/components/dialogs/TilePickerDialog'
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
 import type { WorkspaceSession } from '@/workspace/session'
 import type { EntryMeta } from '@/workspace/types'
 import { interpretEntry } from '@/workspace/kinds'
@@ -13,8 +14,8 @@ import { interpretEntry } from '@/workspace/kinds'
 export type PickerDocumentKind = 'part' | 'assembly'
 
 const INSERTABLE_GROUPS: readonly TilePickerGroup[] = [
-  { key: 'part', label: 'Parts' },
-  { key: 'assembly', label: 'Assemblies', icon: 'account_tree' },
+  { key: 'part', label: 'Parts', icon: DOCUMENT_KIND_ICONS.part },
+  { key: 'assembly', label: 'Assemblies', icon: DOCUMENT_KIND_ICONS.assembly },
 ]
 
 function insertableKind(entry: EntryMeta): PickerDocumentKind | null {

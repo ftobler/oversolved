@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import Dialog from '@/components/dialogs/Dialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import ExportDialog, { type ExportRequest } from '@/components/dialogs/ExportDialog'
+import { Icon } from '@/components/shared/Icon'
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
 import { LoadingState } from '@/components/shared/LoadingState'
 import DocTilePreview from '@/components/shared/DocTilePreview'
 import { formatRelativeDate } from '@/utils/core/relativeDate'
@@ -628,7 +630,7 @@ export default function WorkspaceView() {
             aria-label="New part"
             onClick={() => { setNewName(''); setAddKind('part') }}
           >
-            <span className="material-icons">add_box</span>
+            <Icon src={DOCUMENT_KIND_ICONS.part} />
           </button>
           <button
             className="btn btn-tile-action"
@@ -636,7 +638,7 @@ export default function WorkspaceView() {
             aria-label="New assembly"
             onClick={() => { setNewName(''); setAddKind('assembly') }}
           >
-            <span className="material-icons">library_add</span>
+            <Icon src={DOCUMENT_KIND_ICONS.assembly} />
           </button>
           <button
             className="btn btn-tile-action"
@@ -644,10 +646,7 @@ export default function WorkspaceView() {
             aria-label="New drawing"
             onClick={() => { setNewName(''); setAddKind('drawing') }}
           >
-            {/* An icon-font glyph like its neighbours, so it takes the row's
-                colour states; the generated drawing SVG is black and stays
-                black on this dark card. */}
-            <span className="material-icons">image</span>
+            <Icon src={DOCUMENT_KIND_ICONS.drawing} />
           </button>
           {/* The row's replace control's pattern: a label around a visually
               hidden input keeps the picker in the tab order, which

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 import type { ComponentProps } from 'react'
 import type { WorkspaceSession } from '@/workspace/session'
 import type { EntryMeta } from '@/workspace/types'
@@ -79,6 +81,16 @@ describe('AssemblyPartPicker (workspace scoped)', () => {
     expect(screen.getByLabelText('Assemblies')).toBeInTheDocument()
     expect(screen.getByText('Other Assembly')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Insert' })).toBeDisabled()
+  })
+
+  it('heads each group with its kind\'s shared icon', () => {
+    renderPicker({
+      entries: [entry('part-1', 'Bracket', 5, 'part'), entry('asm-2', 'Other Assembly', 1, 'assembly')],
+    })
+    const headingIcon = (name: string) =>
+      iconMaskSrc(screen.getByRole('heading', { name }).querySelector('.icon'))
+    expect(headingIcon('Parts')).toBe(DOCUMENT_KIND_ICONS.part)
+    expect(headingIcon('Assemblies')).toBe(DOCUMENT_KIND_ICONS.assembly)
   })
 
   it('keeps an assembly tile pickable when no cycle forbids it', () => {

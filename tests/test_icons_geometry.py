@@ -243,3 +243,32 @@ def test_draw_plane_grid_traces_the_perimeter_and_keeps_internal_lines_inside(mo
     for point in starts[1:] + ends[3:]:
         assert min_x <= point[0] <= max_x
         assert min_y <= point[1] <= max_y
+
+
+def test_assembly_icon_is_centred_with_room_for_its_stroke(monkeypatch):
+    icons = _load(monkeypatch)
+    ctx = RecordingCtx()
+
+    icons.ui.assembly(ctx)
+
+    points = ctx.points("move_to") + ctx.points("line_to")
+    half_stroke = 1.5 / 24 / 2
+    for axis in (0, 1):
+        low, high = min(p[axis] for p in points), max(p[axis] for p in points)
+        assert low >= half_stroke
+        assert high <= 1 - half_stroke
+        assert (low + high) / 2 == pytest.approx(0.5)
+
+
+def test_part_cube_shows_its_three_visible_edges(monkeypatch):
+    icons = _load(monkeypatch)
+    ctx = RecordingCtx()
+
+    icons.helpers._part_cube(ctx, 0.5, 0.5, 0.2)
+
+    # The silhouette is the first move and five lines; the rest are inner edges.
+    inner = ctx.points("line_to")[5:]
+    assert ctx.points("move_to")[1:] == [(0.5, 0.5)] * 3
+    # Up right, up left and straight down: an edge to a lower corner would be a
+    # hidden one.
+    assert inner == [pytest.approx(p) for p in ((0.7, 0.4), (0.5, 0.7), (0.3, 0.4))]

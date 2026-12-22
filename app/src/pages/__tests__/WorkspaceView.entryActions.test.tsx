@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
 import { ToastProvider } from '@/contexts/ToastContext'
@@ -127,6 +129,20 @@ describe('WorkspaceView add buttons', () => {
     expect(screen.getByLabelText('Upload file')).toBeTruthy()
     fireEvent.click(screen.getByLabelText('New part'))
     expect(screen.queryByLabelText('Entry kind')).toBeNull()
+  })
+
+  it('draws each New button with its kind\'s shared icon, tinted by the button', async () => {
+    installSession()
+    renderView()
+    await screen.findByText('Bracket')
+
+    for (const kind of ['part', 'assembly', 'drawing'] as const) {
+      const button = screen.getByLabelText(`New ${kind}`)
+      expect(iconMaskSrc(button.querySelector('.icon'))).toBe(DOCUMENT_KIND_ICONS[kind])
+      expect(button.querySelector('.material-icons')).toBeNull()
+    }
+    // An <img> of a generated SVG would stay black on this dark card.
+    expect(document.querySelector('.workspace-entries-header img')).toBeNull()
   })
 
   it('New assembly adds an assembly under the typed name and opens it', async () => {

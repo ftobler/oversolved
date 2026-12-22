@@ -1,3 +1,5 @@
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { BrowserRouter, MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
@@ -37,6 +39,15 @@ async function openAddDialog() {
   })
   await waitFor(() => expect(screen.getByPlaceholderText('Workspace name')).toBeInTheDocument())
 }
+
+describe('Workspaces header create buttons', () => {
+  it.each(['part', 'assembly', 'drawing'] as const)('draws the shared %s icon', async (kind) => {
+    wrap()
+    const button = await screen.findByTitle(`New ${kind} workspace`)
+    expect(iconMaskSrc(button.querySelector('.icon'))).toBe(DOCUMENT_KIND_ICONS[kind])
+    expect(button.querySelector('.material-icons')).toBeNull()
+  })
+})
 
 describe('Workspaces create dialog', () => {
   it('shows the empty-name message when submitting a blank name', async () => {

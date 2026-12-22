@@ -2,7 +2,7 @@ import math
 
 from icon_cairo import icon, px, stroke
 
-from .helpers import _arrowhead, _draw_arrow, _draw_iso_cube, _draw_x
+from .helpers import _arrowhead, _draw_arrow, _draw_x, _page, _part_cube
 
 
 @icon("app/src/assets/icons/viewport-reset.svg")
@@ -229,10 +229,37 @@ def icon_download(ctx):
     icon_upload(ctx)
 
 
+@icon("app/src/assets/icons/assembly.svg")
+def assembly(ctx):
+    """An assembly document: three equal part boxes as a standing L, one on top
+    of the corner box and one in front of it to the right."""
+    r = 0.25
+    # Centres the L, whose span is -1..2 across and -2..1.5 down in box units.
+    cx, cy = 0.5 - r / 2, 0.5 + r / 4
+
+    def trace(*points):
+        ctx.move_to(cx + points[0][0] * r, cy + points[0][1] * r)
+        for x, y in points[1:]:
+            ctx.line_to(cx + x * r, cy + y * r)
+
+    # One silhouette, no hidden edges. Lighter than the part icon's 2: at that
+    # width boxes this small clog at 18 px.
+    trace((0, -2), (1, -1.5), (1, -0.5), (2, 0), (2, 1), (1, 1.5), (0, 1), (-1, 0.5), (-1, -1.5))
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    trace((-1, -1.5), (0, -1), (1, -1.5))
+    trace((0, -1), (0, 1))
+    trace((-1, -0.5), (0, 0), (1, -0.5))
+    trace((0, 0), (1, 0.5), (2, 0))
+    trace((1, 0.5), (1, 1.5))
+    stroke(ctx, 1.25)
+
+
 @icon("app/src/assets/icons/import-assembly.svg")
 def import_assembly(ctx):
     """Icon for importing a STEP as an assembly: one part sitting in a holder."""
-    _draw_iso_cube(ctx, 0.5, 0.37, 0.21)
+    _part_cube(ctx, 0.5, 0.37, 0.21, outline=1.5, inner=1.2)
     # The holder is the assembly: a bracket under the part, the upload glyph's
     # shape so a container reads as a container rather than as a second part.
     ctx.move_to(0.2, 0.64)
@@ -246,28 +273,11 @@ def import_assembly(ctx):
 def import_assembly_parts(ctx):
     """Icon for importing a STEP as a part per solid: several parts in a holder."""
     for cx in (0.18, 0.5, 0.82):
-        _draw_iso_cube(ctx, cx, 0.37, 0.115)
+        _part_cube(ctx, cx, 0.37, 0.115, outline=1.5, inner=1.2)
     ctx.move_to(0.14, 0.64)
     ctx.line_to(0.14, 0.84)
     ctx.line_to(0.86, 0.84)
     ctx.line_to(0.86, 0.64)
-    stroke(ctx, 1.5)
-
-
-def _page(ctx, x0, y0, x1, y1, ear):
-    # A sheet with its top right corner folded over: the shape that says "a
-    # file" before anything is drawn on it.
-    ctx.move_to(x0, y0)
-    ctx.line_to(x1 - ear, y0)
-    ctx.line_to(x1, y0 + ear)
-    ctx.line_to(x1, y1)
-    ctx.line_to(x0, y1)
-    ctx.close_path()
-    stroke(ctx, 1.5)
-
-    ctx.move_to(x1 - ear, y0)
-    ctx.line_to(x1 - ear, y0 + ear)
-    ctx.line_to(x1, y0 + ear)
     stroke(ctx, 1.5)
 
 

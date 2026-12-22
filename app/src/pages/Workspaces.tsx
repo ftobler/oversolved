@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AppHeader from '@/components/layout/AppHeader'
 import { Icon } from '@/components/shared/Icon'
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
 import Dialog from '@/components/dialogs/Dialog'
 import MessageDialog from '@/components/dialogs/MessageDialog'
 import TileMenu from '@/components/dialogs/TileMenu'
@@ -30,7 +31,6 @@ import StepImportDialog from '@/components/dialogs/StepImportDialog'
 import { canPickDirectory, canPickWorkspaceZip, pickLibraryDirectory, pickWorkspaceZip } from '@/adapters/fileSystemAccess'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { newDrawingText } from '@/drawing/newDocument'
-import drawingIcon from '@/assets/icons/drawing.svg'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
 import { gridSlotAt, liftedTileOffset, type GridPoint, type GridTileRect } from '@/pages/workspaceGridSlot'
 import { SortToggle } from '@/components/shared/SortToggle'
@@ -590,21 +590,21 @@ export default function Workspaces() {
             onClick={() => { setShowCreate(true); setNewKind('part') }}
             title="New part workspace"
           >
-            <span className="material-icons">add</span>
+            <Icon className="toolbar-icon" src={DOCUMENT_KIND_ICONS.part} />
           </button>
           <button
             className="toolbar-btn"
             onClick={() => { setShowCreate(true); setNewKind('assembly') }}
             title="New assembly workspace"
           >
-            <span className="material-icons">account_tree</span>
+            <Icon className="toolbar-icon" src={DOCUMENT_KIND_ICONS.assembly} />
           </button>
           <button
             className="toolbar-btn"
             onClick={() => { setShowCreate(true); setNewKind('drawing') }}
             title="New drawing workspace"
           >
-            <Icon className="toolbar-icon" src={drawingIcon} />
+            <Icon className="toolbar-icon" src={DOCUMENT_KIND_ICONS.drawing} />
           </button>
           <button
             ref={importButtonRef}

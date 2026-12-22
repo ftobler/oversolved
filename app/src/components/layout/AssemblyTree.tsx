@@ -40,7 +40,7 @@ import {
 } from '@/utils/assemblyContextMenu'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 import { assemblyTimingRows } from '@/components/rebuild/timingRows'
-import featurePartIcon from '@/assets/icons/feature-part.svg'
+import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -469,8 +469,8 @@ export function AssemblyTree({
                 {/* A child document that could not be read is the row's error. */}
                 <RowIcon level={child.failed ? 'error' : null}>
                   {child.kind === 'assembly'
-                    ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                    : <Icon className="feature-icon" src={featurePartIcon} />}
+                    ? <Icon className="feature-icon subassembly-node-icon" src={DOCUMENT_KIND_ICONS.assembly} />
+                    : <Icon className="feature-icon" src={DOCUMENT_KIND_ICONS.part} />}
                 </RowIcon>
                 <span className="feature-name">{child.label}</span>
                 {/* The disclosure follows the name so the icon column stays
@@ -639,8 +639,8 @@ export function AssemblyTree({
                 <div className="feature-item-title">
                   <RowIcon level={rowMark.level}>
                     {isAssembly
-                      ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                      : <Icon className="feature-icon" src={featurePartIcon} />}
+                      ? <Icon className="feature-icon subassembly-node-icon" src={DOCUMENT_KIND_ICONS.assembly} />
+                      : <Icon className="feature-icon" src={DOCUMENT_KIND_ICONS.part} />}
                   </RowIcon>
                   <span
                     className="feature-name"
