@@ -151,8 +151,8 @@ const WORLD_AXES: readonly Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 /**
  * The request as soft rows from the assembly frame to the grabbed part, in the
  * pivot frame. The orientation is all three axes rather than one axis and a
- * roll: a roll is undefined where the two axes stand square, which left a free
- * part stuck in the wrong pose at a quarter turn.
+ * roll: a roll is undefined where the two axes point opposite ways, and three
+ * axes have no such pose.
  */
 function requestRecords(drag: PoseDragPart): MateWireRecord[] {
   const { target } = drag

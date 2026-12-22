@@ -254,20 +254,19 @@ fn an_inverted_range_has_no_satisfying_pose() {
 
 #[test]
 fn an_undefined_rotating_roll_has_no_bound_row_and_no_flag() {
-    // B's canonical perp leans onto A's axis (the axes are perpendicular), so
-    // the dihedral has no honest angle. The authored maximum must still hold
-    // its row slot, but the row and the report stay zero rather than inventing
-    // a bound from an arbitrary atan2.
+    // The axes point exactly opposite to what the mate asks, so no smallest
+    // swing aligns them and the roll has no angle. The authored maximum must
+    // still hold its row slot, but the row and the report stay zero, even for a
+    // bound that an arbitrary atan2 reading of 0 would break.
     let mut m = rotating_mate();
-    m.limit_max = 10.0_f64.to_radians();
+    m.limit_max = -10.0_f64.to_radians();
     m.limit_max_set = true;
-    let half = std::f64::consts::FRAC_1_SQRT_2;
     let input = MateInput {
         bodies: (0..2).map(|_| RigidBody).collect(),
         params_initial: vec![
             0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-            // +90 degrees about X: B's +Y perp points along A's +Z axis.
-            0.0, 0.0, 0.0, half, 0.0, 0.0, half,
+            // A half turn about X: B's +Z axis points along A's -Z.
+            0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
         ],
         fixed_mask: vec![0b0000_0001],
         mates: vec![m],

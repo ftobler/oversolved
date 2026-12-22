@@ -27,14 +27,20 @@ const BPB = 7
 // Wire kind codes (mate.rs MateKind::to_u8) this module can place from.
 const KIND_FIXED = 0
 const KIND_SPHERICAL = 1
+const KIND_SLIDING = 3
 const KIND_ROTATING = 4
 const KIND_SLIDING_ROTATING = 5
 
-const PLACING_KINDS: ReadonlySet<number> = new Set([KIND_FIXED, KIND_SPHERICAL, KIND_ROTATING, KIND_SLIDING_ROTATING])
+const PLACING_KINDS: ReadonlySet<number> = new Set([
+  KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING,
+])
 
 const PLACE_RANK: Record<number, number> = {
-  [KIND_FIXED]: 0, [KIND_ROTATING]: 1, [KIND_SLIDING_ROTATING]: 1, [KIND_SPHERICAL]: 2,
+  [KIND_FIXED]: 0, [KIND_SLIDING]: 1, [KIND_ROTATING]: 1, [KIND_SLIDING_ROTATING]: 1, [KIND_SPHERICAL]: 2,
 }
+
+/** The kinds that leave the slide along the shared axis free. */
+const slides = (kind: number): boolean => kind === KIND_SLIDING || kind === KIND_SLIDING_ROTATING
 
 /** A mate already holding within this (model units / unit axis) keeps its seed. */
 const SATISFIED_TOL = 1e-6
@@ -129,8 +135,26 @@ function satisfied(a: Pose, b: Pose, m: MateWireRecord): boolean {
   if (m.kindCode === KIND_ROTATING) {
     return Math.hypot(...sub(add3(pa, scale(aw, axialOffset(m))), pb)) <= SATISFIED_TOL
   }
-  if (m.kindCode === KIND_SLIDING_ROTATING) return Math.hypot(...cross(sub(pa, pb), aw)) <= SATISFIED_TOL
+  if (slides(m.kindCode)) {
+    if (Math.hypot(...cross(sub(pa, pb), aw)) > SATISFIED_TOL) return false
+    return m.kindCode !== KIND_SLIDING || Math.abs(wrapPi(roll(a, b, m) - m.angle)) <= SATISFIED_TOL
+  }
   return true
+}
+
+/** B's orientation from A's where the mate fixes all of it: axis and roll. */
+function weldedB(a: Pose, m: MateWireRecord): Quat {
+  const aw = unit(dir(a, m.axisA))
+  const bAxis = scale(aw, m.flip ? -1 : 1)
+  const xb = rotateVector(quatFromAxisAngle(aw, m.angle), dir(a, m.perpA))
+  return quatFromFrames(frame(m.axisB, m.perpB), [bAxis, xb, cross(bAxis, xb)])
+}
+
+/** A's orientation from B's, the same with the roles swapped. */
+function weldedA(b: Pose, m: MateWireRecord): Quat {
+  const aAxis = scale(unit(dir(b, m.axisB)), m.flip ? -1 : 1)
+  const xa = rotateVector(quatFromAxisAngle(aAxis, -m.angle), dir(b, m.perpB))
+  return quatFromFrames(frame(m.axisA, m.perpA), [aAxis, xa, cross(aAxis, xa)])
 }
 
 /** B's pose from A's, closed form. Null when this mate cannot place B. */
@@ -142,19 +166,18 @@ function placeB(a: Pose, b: Pose, m: MateWireRecord): Pose | null {
     return { t: add3(b.t, sub(pa, point(b, m.pointB))), q: b.q }
   }
   if (m.kindCode === KIND_FIXED) {
-    const xa = dir(a, m.perpA)
-    const xb = rotateVector(quatFromAxisAngle(aw, m.angle), xa)
-    const bAxis = scale(aw, s)
-    const q = quatFromFrames(frame(m.axisB, m.perpB), [bAxis, xb, cross(bAxis, xb)])
+    const q = weldedB(a, m)
     const target = add3(pa, dir(a, m.offset))
     return { t: sub(target, rotateVector(q, m.pointB)), q }
   }
-  if (m.kindCode === KIND_ROTATING || m.kindCode === KIND_SLIDING_ROTATING) {
-    const q = quatNormalize(quatMultiply(quatBetweenDirections(dir(b, m.axisB), scale(aw, s)), b.q))
+  if (m.kindCode === KIND_ROTATING || slides(m.kindCode)) {
+    const q = m.kindCode === KIND_SLIDING
+      ? weldedB(a, m)
+      : quatNormalize(quatMultiply(quatBetweenDirections(dir(b, m.axisB), scale(aw, s)), b.q))
     const moved: Pose = { t: b.t, q }
     const target = m.kindCode === KIND_ROTATING ? add3(pa, scale(aw, axialOffset(m))) : pa
     const gap = sub(target, point(moved, m.pointB))
-    // Rotating pins the point; sliding-rotating leaves the slide along the axis free.
+    // Rotating pins the point; the sliding kinds leave the slide along the axis free.
     const shift = m.kindCode === KIND_ROTATING ? gap : sub(gap, scale(aw, dot(gap, aw)))
     return { t: add3(b.t, shift), q }
   }
@@ -170,14 +193,14 @@ function placeA(a: Pose, b: Pose, m: MateWireRecord): Pose | null {
     return { t: add3(a.t, sub(pb, point(a, m.pointA))), q: a.q }
   }
   if (m.kindCode === KIND_FIXED) {
-    const aAxis = scale(bw, s)
-    const xa = rotateVector(quatFromAxisAngle(aAxis, -m.angle), dir(b, m.perpB))
-    const q = quatFromFrames(frame(m.axisA, m.perpA), [aAxis, xa, cross(aAxis, xa)])
+    const q = weldedA(b, m)
     const pointOffset = add3(m.pointA, m.offset)
     return { t: sub(pb, rotateVector(q, pointOffset)), q }
   }
-  if (m.kindCode === KIND_ROTATING || m.kindCode === KIND_SLIDING_ROTATING) {
-    const q = quatNormalize(quatMultiply(quatBetweenDirections(dir(a, m.axisA), scale(bw, s)), a.q))
+  if (m.kindCode === KIND_ROTATING || slides(m.kindCode)) {
+    const q = m.kindCode === KIND_SLIDING
+      ? weldedA(b, m)
+      : quatNormalize(quatMultiply(quatBetweenDirections(dir(a, m.axisA), scale(bw, s)), a.q))
     const moved: Pose = { t: a.t, q }
     // A's axis lands on s * B's, so A's anchor sits `offset` back along it.
     const target = m.kindCode === KIND_ROTATING ? sub(pb, scale(bw, s * axialOffset(m))) : pb
@@ -209,7 +232,7 @@ export function seedAssembly(
   for (let i = 0; i < partCount; i++) placed[i] = grounded(i)
 
   // Each round places the one unplaced body reachable through the most
-  // constraining placing mate (fixed before rotating before spherical), ties by
+  // constraining placing mate (fixed, then the axis joints, then spherical), ties by
   // mate order: a spherical listed before a fixed weld on the same pair must not
   // win and leave the half turn to the solver.
   for (;;) {

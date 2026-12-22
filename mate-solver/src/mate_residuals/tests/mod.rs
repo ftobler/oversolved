@@ -5,7 +5,8 @@
 //! `limits` covers the one-sided joint ranges, `manifold` covers the
 //! unit-quaternion and grounded-body guarantees at the output, and `roll_scale`
 //! covers wraparound, rank scale and the unsupported-pair backstop, and
-//! `start_pose` covers the live solve that begins away from its seeds.
+//! `start_pose` covers the live solve that begins away from its seeds, and
+//! `misaligned_seed` covers convergence from any orientation.
 
 mod common;
 mod dynamics;
@@ -13,6 +14,7 @@ mod freedom;
 mod jacobian_fd;
 mod limits;
 mod manifold;
+mod misaligned_seed;
 mod parallel_precision;
 mod roll_scale;
 mod seed_moved;

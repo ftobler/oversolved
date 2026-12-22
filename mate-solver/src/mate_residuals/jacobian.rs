@@ -488,9 +488,9 @@ impl MateProblem {
         }
     }
 
-    /// Absolute roll residual for mate `mi` at x (Fixed and Sliding both carry
-    /// their target in `mate.angle`). Used by `fill_roll_fd` for finite
-    /// differencing.
+    /// Absolute roll residual for mate `mi` at x (its target is
+    /// `mate.angle`), for tests that difference the row themselves.
+    #[cfg(test)]
     pub(super) fn roll_residual_at_mate(&self, mi: usize, x: &[f64]) -> f64 {
         let mate = &self.mates[mi];
         let off_a = mate.a.body_index as usize * 7;
@@ -498,16 +498,14 @@ impl MateProblem {
         self.abs_roll_residual(x, mi, off_a, off_b, mate.angle)
     }
 
-    /// Finite-difference Jacobian for the absolute roll residual (Fixed and
-    /// Sliding). The residual measures the dihedral about A's CURRENT world
+    /// Finite-difference Jacobian for the absolute roll residual (Fixed,
+    /// Sliding and a locked Rotating). The residual measures the dihedral about A's CURRENT world
     /// axis (see `abs_roll_residual`), so the axis itself moves with the
     /// quaternion; central differencing captures that coupling exactly, whereas
     /// the old analytic `fill_copy_rotation` filler linearised about a fixed
     /// seed axis and disagreed with the residual off the seed. Same trusted
     /// pattern as `fill_tangential`; the roll row is a single residual, so this
-    /// is cheap. The cone guard inside `abs_roll_residual` is what keeps this
-    /// difference well-posed: the residual it differentiates is continuous and
-    /// bounded in slope everywhere, so no guard is needed on top.
+    /// is cheap.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn fill_roll_fd(
         &self,
@@ -519,6 +517,14 @@ impl MateProblem {
         x: &[f64],
         scratch: &mut [f64],
     ) {
+        let mate = &self.mates[mi];
+        let read = |x: &[f64]| {
+            (
+                self.roll_error(x, mi, off_a, off_b, mate.angle),
+                self.roll_weight(x, mi, off_a, off_b),
+            )
+        };
+        let (error, weight) = read(x);
         let eps = 1e-6;
         let xp = scratch;
         xp.clone_from_slice(x);
@@ -526,13 +532,13 @@ impl MateProblem {
             for col in base..base + 7 {
                 let orig = xp[col];
                 xp[col] = orig + eps;
-                let fp = self.roll_residual_at_mate(mi, xp);
+                let (ep, wp) = read(xp);
                 xp[col] = orig - eps;
-                let fm = self.roll_residual_at_mate(mi, xp);
+                let (em, wm) = read(xp);
                 xp[col] = orig;
                 // Wrap the DIFFERENCE, not just the samples: when the pose sits
                 // on the residual's +/-pi branch cut (a weld a full half-turn
-                // from its authored roll), fp and fm land on opposite branches
+                // from its authored roll), ep and em land on opposite branches
                 // and their raw difference reads ~2*pi -- a ~1e6 phantom slope
                 // that swamps the normal equations and stalls LM on the spot.
                 // The wrapped difference is the true local slope across the cut.
@@ -543,7 +549,7 @@ impl MateProblem {
                 // the same column. `=` would let the second silently discard the
                 // first; the cells start at zero, so summing is identical for
                 // distinct bodies.
-                j[(row, col)] += wrap_to_pi(fp - fm) / (2.0 * eps);
+                j[(row, col)] += (weight * wrap_to_pi(ep - em) + error * (wp - wm)) / (2.0 * eps);
             }
         }
     }
@@ -580,6 +586,9 @@ impl MateProblem {
             return;
         }
         let wraps = mate.kind == MateKind::Rotating;
+        let (min_excess, max_excess) = self.limit_excesses(x, mi);
+        let excess = if upper { max_excess } else { min_excess };
+        let weight = self.limit_weight(x, mi);
         let eps = 1e-6;
         let xp = scratch;
         xp.clone_from_slice(x);
@@ -588,8 +597,10 @@ impl MateProblem {
                 let orig = xp[col];
                 xp[col] = orig + eps;
                 let fp = self.limit_coordinate(xp, mi).unwrap_or(value);
+                let wp = self.limit_weight(xp, mi);
                 xp[col] = orig - eps;
                 let fm = self.limit_coordinate(xp, mi).unwrap_or(value);
+                let wm = self.limit_weight(xp, mi);
                 xp[col] = orig;
                 let delta = fp - fm;
                 let slope = if wraps { wrap_to_pi(delta) } else { delta } / (2.0 * eps);
@@ -598,7 +609,7 @@ impl MateProblem {
                 // slope is the negated coordinate slope.
                 let sign = if upper { 1.0 } else { -1.0 };
                 // `+=` for the same self-mate reason as fill_roll_fd.
-                j[(row, col)] += sign * slope;
+                j[(row, col)] += weight * sign * slope + excess * (wp - wm) / (2.0 * eps);
             }
         }
     }
