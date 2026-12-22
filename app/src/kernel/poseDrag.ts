@@ -239,7 +239,7 @@ export function solvePoseDrag(
     for (const b of pins) mask[b >> 3] |= 1 << (b & 7)
     return mask
   }
-  /** Solve from `start`, with the bodies in `pins` held where it puts them. */
+  // Solve from `start`, with the bodies in `pins` held where it puts them.
   const attempt = (start: Float64Array, pins: readonly number[] = []): Attempt => {
     // The solver echoes a pinned body's seed, so the seed has to be the start.
     const from = Float64Array.from(pivotSeeds)

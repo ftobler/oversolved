@@ -494,7 +494,7 @@ export interface SolveAssemblyRequest {
   /** True for a live drag tick. The worker routes it to the live WASM entry
    *  point, which skips the dense rank/dof SVD the drag path discards. */
   live?: boolean
-  /** The pose a triad drag asks of one part on this live tick. */
+  // The pose a triad drag asks of one part on this live tick.
   poseDrag?: PoseDrag
 }
 
