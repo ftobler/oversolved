@@ -7,13 +7,18 @@ import * as THREE from 'three'
 import {
   SECTION_CAP_BASE_ORDER,
   SECTION_CAP_MAX_BAND,
+  SECTION_OVERLAP_CLEAR_ORDER,
+  SECTION_OVERLAP_COUNT_ORDER,
+  SECTION_OVERLAP_FILL_ORDER,
   buildSectionCapFillMaterial,
   buildSectionCapStencilMaterial,
+  buildSectionOverlapFillMaterial,
   placeSectionCapQuad,
   sectionCapRenderOrders,
 } from '@/components/Geometry3D/sectionCaps'
 import { getSectionClipPlane, getSectionClipPlaneList, resetSectionClippingForTest, setSectionClipPlane } from '@/viewport/sectionClipping'
 import { sectionPlaneFromFrame } from '@/viewport/sectionPlane'
+import { RENDER_ORDER_HIGHLIGHT } from '@/utils/core/partColors'
 
 describe('section cap materials', () => {
   beforeEach(() => resetSectionClippingForTest())
@@ -49,7 +54,27 @@ describe('section cap materials', () => {
   })
 })
 
+describe('section overlap fill material', () => {
+  it('wins over the coplanar caps through a polygon offset the depth write cannot cancel', () => {
+    const fill = buildSectionOverlapFillMaterial()
+    expect(fill.polygonOffset).toBe(true)
+    expect(fill.polygonOffsetFactor).toBeLessThan(0)
+    expect(fill.polygonOffsetUnits).toBeLessThan(0)
+    // A log-depth chunk writes gl_FragDepth, and the offset would be lost.
+    expect(fill.vertexShader + fill.fragmentShader).not.toMatch(/logdepthbuf|gl_FragDepth/)
+  })
+})
+
 describe('section cap render-order bands', () => {
+  it('counts overlaps above every body band and below the highlights', () => {
+    const [, , lastFill] = sectionCapRenderOrders(SECTION_CAP_MAX_BAND)
+    const orders = [
+      lastFill, SECTION_OVERLAP_CLEAR_ORDER, SECTION_OVERLAP_COUNT_ORDER, SECTION_OVERLAP_FILL_ORDER,
+      RENDER_ORDER_HIGHLIGHT,
+    ]
+    expect(orders).toEqual([...new Set(orders)].sort((a, b) => a - b))
+  })
+
   it('gives every body three contiguous orders, after the bodies and below highlights', () => {
     const orders = [0, 1, 2, 40].map(sectionCapRenderOrders)
     expect(orders[0]).toEqual([SECTION_CAP_BASE_ORDER, SECTION_CAP_BASE_ORDER + 1, SECTION_CAP_BASE_ORDER + 2])

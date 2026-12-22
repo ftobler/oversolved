@@ -54,6 +54,7 @@ import { useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
+import SectionOverlapCap from '@/components/Geometry3D/SectionOverlapCap'
 import { sectionSourceForHit, useAssemblySection } from '@/components/Viewport/assembly/useAssemblySection'
 import { SECTION_PICK_LAYERS } from '@/viewport/sectionPick'
 import { ANCHOR_GIZMO_PX, mergeAnchorGizmos, orbAtCursor, refFrame, refHasFrameAxis, resolveAnchorGizmos } from '@/utils/anchorGizmos'
@@ -1137,6 +1138,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             ))}
           </group>
         ))}
+
+        {/* Red where two bodies claim the same cut face, as in the part editor. */}
+        {shading && <SectionOverlapCap />}
 
         {/* Hover draws in both modes: aiming writes the entity its anchor orbs
             came from, so the face or edge under the cursor still lights up. The

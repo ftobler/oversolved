@@ -64,6 +64,10 @@ vi.mock('../../Geometry3D/PreviewEdgeOverlay', () => ({
   __esModule: true,
 }))
 
+vi.mock('../../Geometry3D/SectionOverlapCap', () => ({
+  default: () => <div data-testid="section-overlap-cap" />,
+}))
+
 vi.mock('../../misc/CubeGizmo', () => ({
   CubeGizmoCanvas: () => <div data-testid="cube-gizmo" />,
 }))
@@ -161,6 +165,18 @@ beforeEach(() => {
 
 const sketch: Feature = makeFeature('sk1', 'sketch')
 const extrude: Feature = makeFeature('ex1', 'extrude')
+
+describe('Viewport section overlap mark', () => {
+  it('is mounted once and follows Shading, like the caps it paints over', () => {
+    const shading = useViewOptionsStore.getState().shading
+    act(() => useViewOptionsStore.setState({ shading: true }))
+    const { queryAllByTestId } = render(<Viewport />)
+    expect(queryAllByTestId('section-overlap-cap')).toHaveLength(1)
+    act(() => useViewOptionsStore.setState({ shading: false }))
+    expect(queryAllByTestId('section-overlap-cap')).toHaveLength(0)
+    act(() => useViewOptionsStore.setState({ shading }))
+  })
+})
 
 describe('Viewport body interactivity', () => {
   it('does not force bodies inert when no feature is active', () => {

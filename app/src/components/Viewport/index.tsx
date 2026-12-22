@@ -22,6 +22,7 @@ import OriginMarker from '@/components/Viewport/OriginMarker'
 import FeatureHandles from '@/components/Viewport/FeatureHandles'
 import { FlangeStartMarkers } from '@/components/Viewport/FlangeStartMarkers'
 import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
+import SectionOverlapCap from '@/components/Geometry3D/SectionOverlapCap'
 import ReferencePlane from '@/components/Viewport/ReferencePlane'
 import SceneController from '@/components/Viewport/SceneController'
 import FrameFit from '@/components/Viewport/FrameFit'
@@ -1002,6 +1003,10 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
             <SheetFlatAnnotations items={partItems} />
           </>
         )}
+
+        {/* Red where two bodies claim the same cut face. Follows Shading, like
+            the caps it paints over. */}
+        {shading && <SectionOverlapCap />}
 
         {/* Draggable editing arrow for the feature open in the editor panel. */}
         <FeatureHandles />
