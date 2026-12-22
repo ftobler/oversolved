@@ -28,7 +28,7 @@ import {
 import { runAssemblyOperation } from '@/utils/assemblyOperations'
 import { partFreeDof } from '@/utils/core/assemblyStatus'
 import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
-import { captureMateFlipPatch } from '@/utils/mateCapture'
+import { captureMatePickPatch } from '@/utils/mateCapture'
 import { snapPoseForMate, type MateMover } from '@/utils/mateSnap'
 import { isMateRefEmpty } from '@/utils/mateKinds'
 import { ASSEMBLY_HANDLE } from '@/utils/assemblyBuiltins'
@@ -190,6 +190,14 @@ export interface AssemblyEditorData {
   // The reference slot an aimed pick writes into. Null means picks only aim.
   activeMateField: MateFieldTarget | null
   /**
+   * The non-default angle the last pick inferred, per mate id. While a mate
+   * still holds it (or holds no angle) a re-pick may infer again; any other
+   * value was authored by the user and is kept. An inferred 0 is stored as an
+   * absent angle and leaves no entry, so an explicitly typed 0 counts as typed.
+   * Session knowledge only, never in the document.
+   */
+  inferredMateAngles: Readonly<Record<string, number>>
+  /**
    * A reference was written since the field was armed. Committing a pick does not
    * re-solve (that would drop `pickCandidates` and kill the cycle), so the solve
    * is owed until the field closes.
@@ -291,6 +299,7 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     contextMenu: null,
     editingSubject: { kind: 'none' },
     activeMateField: null,
+    inferredMateAngles: {},
     mateFieldDirty: false,
     pickCandidates: [],
     pickIndex: -1,
@@ -378,7 +387,7 @@ export function sameInstances(a: readonly PartInstance[], b: readonly PartInstan
 const STORE_OWNED_FIELDS = [
   'subject', 'rowSelection', 'contextMenu', 'manipulation', 'gizmoDrag', 'settlingOffsets',
   'pickGeometryPose',
-  'activeMateField', 'mateFieldDirty',
+  'activeMateField', 'inferredMateAngles', 'mateFieldDirty',
   'editingSubject',
   'pickCandidates', 'pickIndex', 'hoverHits', 'hoverLatched', 'hoveredOrbKey',
   'hiddenLeafPaths',
@@ -615,9 +624,9 @@ function snapMoverFor(
 }
 
 /** The pose write a completing pick adds to its set_mate_ref step, or undefined
- *  when no part may move or nothing resolves. The pose targets the mate's
- *  CURRENT params (a flip just captured, the angle/offset the mate holds), so a
- *  re-pick re-snaps and a typed offset survives. */
+ *  when no part may move or nothing resolves. The pose targets the params the
+ *  mate holds once this pick lands (the flip and angle just inferred, else what
+ *  is authored), so a re-pick re-snaps and a typed offset or angle survives. */
 function snappedPickPose(args: {
   doc: AssemblyDoc
   mate: MateFeatureDef
@@ -646,20 +655,14 @@ function snappedPickPose(args: {
   const poses = { a: poseOf(args.refA), b: poseOf(args.refB) }
   if (!poses.a || !poses.b) return undefined
   const current = mover.side === 'a' ? poses.a : poses.b
-  // The flip measured by this pick is the one the mate will hold; every other
-  // param is whatever is already authored.
-  const flip = args.patch !== null && 'flip' in args.patch
-    ? args.patch.flip === true
-    : args.mate.flip === true
+  // A key the patch names is what the mate will hold, `undefined` included (it
+  // deletes the key); every other param is whatever is already authored.
+  const { flip, offset, angle } = { ...args.mate, ...args.patch }
   // An expression-valued angle/offset has no number to snap to yet: it reads as
   // 0 here, and the solve re-lands the part at the value once it evaluates.
   const transform = snapPoseForMate(
     args.mate.kind,
-    {
-      flip,
-      offset: args.mate.offset,
-      angle: typeof args.mate.angle === 'number' ? args.mate.angle : undefined,
-    },
+    { flip, offset, angle: typeof angle === 'number' ? angle : undefined },
     poseA,
     poseB,
     { a: poses.a, b: poses.b },
@@ -985,11 +988,12 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // of re-aiming A. Once either slot is filled, the armed field is the one the
     // user chose and re-aim/cycle stays there.
     const advance = !!mate && isMateRefEmpty(mate[activeMateField.field]) && isMateRefEmpty(otherRef)
-    // The pick that completes (or re-aims) the pair measures only `flip`: which
-    // of the two alignments is nearer the pose the parts are already in. Angle
-    // and offset stay at what the mate holds (absent = 0), and the picked part is
-    // snapped to that pose in the same step below, so two free parts visibly meet
-    // instead of the solver splitting the correction between them.
+    // The pick that completes (or re-aims) the pair infers `flip` and the nearest
+    // quarter turn: which of the square positions is nearest the pose the parts
+    // are already in. Offset stays at what the mate holds (absent = 0), and the
+    // picked part is snapped to that pose in the same step below, so two free
+    // parts visibly meet instead of the solver splitting the correction between
+    // them.
     const refA = activeMateField.field === 'ref_a' ? ref : mate?.ref_a
     const refB = activeMateField.field === 'ref_b' ? ref : mate?.ref_b
     // The flip and the snap measure the parts where they are drawn. The snap
@@ -999,8 +1003,12 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // re-pick made while an earlier snap still settles in the wrong place.
     const settled = get().settledPoses()
     const anchors = poseAnchorTable(get().localAnchors, settled)
+    // An angle the last pick did not infer is the user's own and stays.
+    const inferAngle = mate !== undefined && (
+      mate.angle === undefined || mate.angle === get().inferredMateAngles[activeMateField.featureId]
+    )
     const patch = mate
-      ? captureMateFlipPatch(mate, refA, refB, anchors, get().anchorDescriptors)
+      ? captureMatePickPatch(mate, refA, refB, anchors, get().anchorDescriptors, inferAngle)
       : null
     const snap = mate
       ? snappedPickPose({
@@ -1050,6 +1058,19 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       }
     }
     set({ mateFieldDirty: true })
+    // A pick that met a typed angle forgets the inferred one, so typing that
+    // same number later cannot pass for an inference. A pick that could measure
+    // nothing (half a pair) leaves the entry: the mate still holds that value.
+    if (!inferAngle || (patch !== null && 'angle' in patch)) {
+      set(({ inferredMateAngles }) => {
+        const { [activeMateField.featureId]: _, ...others } = inferredMateAngles
+        return {
+          inferredMateAngles: typeof patch?.angle === 'number'
+            ? { ...others, [activeMateField.featureId]: patch.angle }
+            : others,
+        }
+      })
+    }
     if (advance) {
       set({ activeMateField: { featureId: activeMateField.featureId, field: otherField } })
     }

@@ -1,5 +1,5 @@
-// Authoring-time pose facts (the drive's opt-in capture, and the editor's
-// flip-only half). When both of a mate's references are picked, `flip` is read
+// Authoring-time pose facts (the drive's opt-in capture, and what an editor pick
+// infers). When both of a mate's references are picked, `flip` is read
 // from which way the two anchor axes currently point. The drive's `capture: true`
 // also freezes the on-screen pose into the authored `angle` (fixed/sliding) and,
 // for a fixed weld, the translation into `offset`, so an MCP author who placed
@@ -10,12 +10,13 @@
 // reseed (ratchet), and the weld side flipped with the seed (see
 // mate_residuals.rs header).
 //
-// An EDITOR pick takes only `flip`. Angle and offset stay at whatever the mate
-// holds (absent = 0) and the picked part is snapped to that pose by
-// utils/mateSnap.ts: authoring a weld at the current gap froze the gap, while
-// what a user means by picking two faces is that they meet. `flip` still comes
-// from the pose because it only chooses which of the two alignments is nearer,
-// so the snap is the smaller motion and faces keep the side they already had.
+// An EDITOR pick never freezes the pose: authoring a weld at the current gap
+// froze the gap, while what a user means by picking two faces is that they meet.
+// It takes `flip` and, for the kinds with an authored roll, the quarter turn
+// nearest the pose as `angle`, because both only choose which of a few square
+// positions is nearest, so the snap (utils/mateSnap.ts) is the smaller motion.
+// The measured roll itself is never authored, an angle the user typed wins over
+// the inferred one, and offset stays at whatever the mate holds (absent = 0).
 
 import type { MateFeatureDef, MateOffsetVec, MateRef, Transform3D } from '@/types/cad'
 import { dot } from '@/utils/gizmoMath'
@@ -27,6 +28,7 @@ import {
   isMateRefEmpty, mateCapturesAngle, mateParams, normalizeMateAngleDeg, normalizeMateLimitDeg,
 } from '@/utils/mateKinds'
 import { rollAboutAxisDeg } from '@/utils/mateOrientation'
+import { nearestQuarterTurnDeg } from '@/utils/mateSnap'
 import { IDENTITY_TRANSFORM, rotateVector, transformQuat, type Quat } from '@/utils/transform3d'
 
 /** Round to make the captured value read like a number a user typed. 3
@@ -116,8 +118,7 @@ export function measureMateRoll(
 
 /**
  * Which pose facts a capture may write. The drive's `capture: true` takes the
- * whole set; an editor pick takes only `flip` and snaps the part to the mate's
- * existing angle/offset instead (utils/mateSnap.ts).
+ * whole set; an editor pick takes only `flip` from it (captureMatePickPatch).
  */
 export interface MateCaptureScope {
   angle: boolean
@@ -139,8 +140,8 @@ const FLIP_ONLY: MateCaptureScope = { angle: false, offset: false }
  * translation as `offset` when `partPoses` names A's pose: a weld freezes the
  * whole relative pose, and the offset is carried into A's own frame (see
  * `fixedCapturedOffset`). The assembly frame is stationary, so its pose is the
- * identity. `scope` is what makes the editor's flip-only call the one
- * implementation of the flip math: the roll/offset arms are simply not taken.
+ * identity. `scope` is what gives the editor's pick and the full capture one
+ * implementation of the flip math: the pick simply takes no roll/offset arm.
  *
  * A captured value equal to its default (`flip: false`, `angle: 0`, a zero
  * offset) comes back `undefined` so updateMate deletes the key: the YAML stays
@@ -192,17 +193,29 @@ export function captureMateOrientationPatch(
 }
 
 /**
- * The editor's flip-only capture: the current pose says which side the pair
- * already faces, and nothing else is authored. Delegates to the full function so
- * there is one flip implementation; kinds without `flip` (spherical, tangential,
- * copy_rotation) get null and the snap is free to move them.
+ * What an editor pick infers from the pose: `flip`, the side the pair already
+ * faces, and for the kinds with an authored roll the quarter turn nearest the
+ * current pose as `angle`. The part is then snapped to those params, so it takes
+ * the smallest motion that still lands square. Kinds without `flip` (spherical,
+ * tangential, copy_rotation) get null and the snap is free to move them.
+ *
+ * `inferAngle` is false when the mate holds an angle the user authored: the
+ * patch then leaves the key out, so the typed value survives the re-pick. An
+ * inferred 0 is the default and comes back `undefined`, like a missing posed
+ * frame, so a quarter inferred off different anchors never lingers.
  */
-export function captureMateFlipPatch(
+export function captureMatePickPatch(
   mate: Pick<MateFeatureDef, 'kind'>,
   refA: MateRef | undefined,
   refB: MateRef | undefined,
   anchors: Readonly<AnchorTable>,
-  descriptors?: Readonly<AnchorDescriptorTable>,
+  descriptors: Readonly<AnchorDescriptorTable> | undefined,
+  inferAngle: boolean,
 ): MateParamPatch | null {
-  return captureMateOrientationPatch(mate, refA, refB, anchors, descriptors, undefined, FLIP_ONLY)
+  const patch = captureMateOrientationPatch(mate, refA, refB, anchors, descriptors, undefined, FLIP_ONLY)
+  if (patch === null || !inferAngle || !mateCapturesAngle(mate.kind)) return patch
+  const poseA = refFrame(anchors, refA!, descriptors)
+  const poseB = refFrame(anchors, refB!, descriptors)
+  const quarter = poseA && poseB ? nearestQuarterTurnDeg(poseA, poseB, patch.flip === true) : null
+  return { ...patch, angle: quarter || undefined }
 }

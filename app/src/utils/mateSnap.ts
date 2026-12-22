@@ -1,11 +1,12 @@
 // The authoring-time snap: when a pick completes a mate's reference pair, the
 // picked part (or the other one, when the picked part is fixed) moves to the
-// pose the mate at its CURRENT params asks for. The editor no longer freezes the
+// pose the mate at its CURRENT params asks for. The editor does not freeze the
 // on-screen angle/offset into the mate (that is the drive's opt-in capture), so
 // without this a free pair would be split between the two parts by the solver's
 // seed anchor and neither would visibly land on the other. The mate's params are
-// the target: an absent angle/offset means 0, so a fresh weld snaps the anchors
-// together.
+// the target: the pick fills `angle` with the quarter turn nearest the pose
+// (nearestQuarterTurnDeg, wired by utils/mateCapture.ts), an absent offset means
+// 0, so a fresh weld snaps the anchors together with the least roll.
 //
 // Pure: world-space anchor poses plus both parts' transforms in, a snapped
 // transform out. Viewport-free and store-free, so the pose maths is unit-tested
@@ -88,6 +89,65 @@ function axialScalar(offset: Vec3, poseA: AnchorPose, poses: MateSnapPoses): num
   return n < 1e-10 ? 0 : dot(offset, axisALocal) / n
 }
 
+/** The pair after the minimal rotation that brings the mover's axis onto the
+ *  other side's, before any roll is applied. */
+interface AlignedPair {
+  // That rotation, as a world delta on the mover.
+  delta: Quat
+  // A's (unit) axis after it: the axis the roll is measured and applied about.
+  axis: Vec3
+  // The roll left between the canonical frames, or null when either anchor
+  // carries no posed frame to measure from.
+  rollDeg: number | null
+}
+
+/** Align the pair's axes and measure the roll that remains. The snap and the
+ *  quarter-turn pick both read the roll from here: measured on the unaligned
+ *  anchors it is off as soon as the faces are tilted, and the pick would then
+ *  choose a quarter the snap does not find nearest. */
+function alignPair(poseA: AnchorPose, poseB: AnchorPose, flip: boolean, mover: MateMover): AlignedPair {
+  const s = flip ? -1 : 1
+  const aAxis = unit(poseA.axis)
+  const bAxis = unit(poseB.axis)
+  // The residual is `a_w - s * b_w`; the mover's axis is driven onto the other
+  // side's target, whichever side moves.
+  const [from, to] = mover === 'b' ? [bAxis, scale(aAxis, s)] : [aAxis, scale(bAxis, s)]
+  const delta = quatBetweenDirections(from, to)
+  // A's axis only moves when A is the mover; a delta applied to B leaves it alone.
+  const axis = mover === 'b' ? aAxis : rotateVector(delta, aAxis)
+  if (poseA.x_axis === undefined || poseB.x_axis === undefined) return { delta, axis, rollDeg: null }
+  // The solver's perps are rigid to each part, so the moving side's world frame
+  // is carried through the delta.
+  const xa = mover === 'b' ? poseA.x_axis : rotateVector(delta, poseA.x_axis)
+  const xb = mover === 'b' ? rotateVector(delta, poseB.x_axis) : poseB.x_axis
+  return { delta, axis, rollDeg: rollAboutAxisDeg(xa, xb, axis) }
+}
+
+/** How close to the middle of two quarters a roll still counts as the middle. */
+const QUARTER_TIE_DEG = 1e-6
+
+/**
+ * The quarter turn (0, 90, 180 or 270) nearest the roll the pair is in once its
+ * axes are aligned, or null when an anchor carries no posed frame. Snapping to
+ * it rolls the part by at most 45 degrees.
+ *
+ * Exactly between two quarters the smaller angle wins, so rounding noise in a
+ * part placed at 45 degrees cannot decide the result. Which part will move does
+ * not matter here: the minimal alignment leaves the same relative roll either
+ * way.
+ */
+export function nearestQuarterTurnDeg(poseA: AnchorPose, poseB: AnchorPose, flip: boolean): number | null {
+  const { rollDeg } = alignPair(poseA, poseB, flip, 'b')
+  if (rollDeg === null) return null
+  let best = 0
+  for (const quarter of [90, 180, 270]) {
+    const gain = Math.abs(wrapDeg(rollDeg - best)) - Math.abs(wrapDeg(rollDeg - quarter))
+    // A roll e past the middle is 2e nearer to the far quarter.
+    if (gain > 2 * QUARTER_TIE_DEG) best = quarter
+  }
+  return best
+}
+
 /** The orientation the snapped part should hold: the minimal rotation onto the
  *  other anchor's axis (respecting `flip`), then, for the kinds that read an
  *  absolute roll target, the twist to the mate's `angle` about the shared axis.
@@ -102,33 +162,16 @@ function snappedQuat(
   current: Quat,
 ): Quat {
   if (!mateReadsAxis(kind)) return current
-  const s = params.flip === true ? -1 : 1
-  const aAxis = unit(poseA.axis)
-  const bAxis = unit(poseB.axis)
-  // The residual is `a_w - s * b_w`; the mover's axis is driven onto the other
-  // side's target, whichever side moves.
-  const [from, to] = mover === 'b' ? [bAxis, scale(aAxis, s)] : [aAxis, scale(bAxis, s)]
-  let q = quatNormalize(quatMultiply(quatBetweenDirections(from, to), current))
+  const { delta: aligning, axis, rollDeg } = alignPair(poseA, poseB, params.flip === true, mover)
+  const aligned = quatNormalize(quatMultiply(aligning, current))
+  if (!mateCapturesAngle(kind) || rollDeg === null) return aligned
 
-  if (!mateCapturesAngle(kind) || poseA.x_axis === undefined || poseB.x_axis === undefined) return q
-
-  // The rotation the alignment just applied, as a world delta: the solver's
-  // perps are rigid to each part, so the moving side's world frame must be
-  // carried through the delta rather than through the absolute orientation.
-  const aligned: Quat = quatNormalize(quatMultiply(q, invertQuat(current)))
-  // A's axis is the roll measurement's reference. It only moves when A is the
-  // mover; an alignment delta applied to B leaves it alone.
-  const axis = mover === 'b' ? aAxis : rotateVector(aligned, aAxis)
-  const xa = mover === 'b' ? poseA.x_axis : rotateVector(aligned, poseA.x_axis)
-  const xb = mover === 'b' ? rotateVector(aligned, poseB.x_axis) : poseB.x_axis
   const target = typeof params.angle === 'number' ? params.angle : 0
-  const roll = rollAboutAxisDeg(xa, xb, axis)
   // `abs_roll_residual` measures xa -> xb about A's (unit) axis. Moving B by +d
   // about that axis raises the roll by d; moving A by +d lowers it by d because
   // xa is the frame that turned behind the measurement.
-  const delta = wrapDeg(mover === 'b' ? target - roll : roll - target)
-  q = quatNormalize(quatMultiply(quatFromAxisAngle(axis, delta * DEG), q))
-  return q
+  const delta = wrapDeg(mover === 'b' ? target - rollDeg : rollDeg - target)
+  return quatNormalize(quatMultiply(quatFromAxisAngle(axis, delta * DEG), aligned))
 }
 
 /** The world point the mover's anchor should land on, or undefined to keep the
