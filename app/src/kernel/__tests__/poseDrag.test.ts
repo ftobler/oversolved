@@ -381,6 +381,53 @@ describeReal('a part with companions', () => {
     }
   })
 
+  it('keeps a crank welded to a hinged wheel in gear with its partner', async () => {
+    const g = gesture({
+      mates: [
+        link('h1', 'rotating', 'ground', 'q'), link('w', 'fixed', 'q', 'p1', 200),
+        link('h2', 'rotating', 'ground', 'p2'), { ...link('g', 'copy_rotation', 'p1', 'p2'), ratio: 2 },
+      ],
+      poses: { ground: FAR, q: FAR, p1: beside, p2: FAR }, pivot,
+    })
+    for (const deg of [15, 30, 45, 60, 90, 120, 150]) {
+      await g.turn(Z, deg)
+      expect(spinZ(g.pose(), deg)).toBeCloseTo(deg, 0)
+      expect(Math.abs(spinZ(g.all().p2, 2 * deg) - 2 * spinZ(g.pose(), deg))).toBeLessThan(0.1)
+    }
+  })
+
+  it('leaves the car standing though two of its other mates conflict', async () => {
+    const g = gesture({
+      mates: [
+        link('h', 'rotating', 'car', 'p1'),
+        link('c1', 'fixed', 'car', 'cap', 200), link('c2', 'fixed', 'car', 'cap', 204),
+      ],
+      poses: { car: FAR, p1: FAR, cap: makeTransform([1202, 500, 0], [0, 0, 0, 1]) }, pivot,
+    })
+    await g.turn(Z, 90)
+    expect(spinZ(g.pose(), 90)).toBeCloseTo(90, 0)
+    expect(apart(g.all().car, FAR)).toBeLessThan(0.01)
+  })
+
+  it('reports only what moved, whatever dust a settled pose carries', async () => {
+    const dusty = { ...beside, tx: beside.tx + 1e-10 }
+    const parts = [{ handle: 'p1', doc_id: 'doc', transform: FAR }, { handle: 'p2', doc_id: 'doc', transform: beside }]
+    const res = await solveAssembly(parts, { doc: '1' }, [], relay, solveLive!, undefined, {
+      handle: 'p1', kind: 'turn', pivot, target: rotateTransformAboutPoint(FAR, Z, 1, worldPoint(FAR, pivot)),
+      current: { p1: FAR, p2: dusty },
+    })
+    expect(res.movedParts).toEqual(['p1'])
+  })
+
+  it('turns a free pair at a plane distance as one body', async () => {
+    const mates: MateSpec[] = [{ ...link('d', 'parallel_plane_distance', 'p1', 'p2'), offset: 200 }]
+    const above = makeTransform([1000, 500, 200], [0, 0, 0, 1])
+    const g = gesture({ mates, poses: { p1: FAR, p2: above }, pivot })
+    const { target } = await g.turn(OBLIQUE, 90)
+    expect(apart(g.pose(), target)).toBeLessThan(0.05)
+    expect(distance(worldPoint(g.pose(), pivot), g.world)).toBeLessThan(1e-2)
+  })
+
   // A closed loop has two ways to assemble. Carrying its links must not hop
   // between them while the crank goes round.
   it('drives a four-bar linkage without a jump', async () => {

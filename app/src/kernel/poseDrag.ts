@@ -23,7 +23,8 @@
 import { canonicalPerp } from '@/utils/mateOrientation'
 import type { Transform3D } from '@/types/cad'
 import {
-  composeTransforms, invertTransform, makeTransform, relativeTransform, rotateVector, type Quat, type Vec3,
+  composeTransforms, invertTransform, makeTransform, relativeTransform, rotateVector,
+  transformsEqual, type Quat, type Vec3,
 } from '@/utils/transform3d'
 import { seedAssembly } from './assemblySeed'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
@@ -37,17 +38,20 @@ const KIND_PARALLEL = 2
 const KIND_SLIDING = 3
 const KIND_ROTATING = 4
 const KIND_SLIDING_ROTATING = 5
+const KIND_TANGENTIAL = 6
 const KIND_COPY_ROTATION = 7
+const KIND_PLANE_DISTANCE = 8
 const ANCHOR_POINT = 6
 
 /** Mates that weld two parts into one body. */
 const WELDS: ReadonlySet<number> = new Set([KIND_FIXED])
 
 /** Mates that hold one part ON another, so carrying one carries the other. A
- *  parallel or tangential neighbour is only aligned with it: carried, it would
- *  sweep across the scene for a turn it can answer in place. */
+ *  parallel neighbour is only aligned with it: carried, it would sweep across
+ *  the scene for a turn it can answer in place. */
 const JOINTS: ReadonlySet<number> = new Set([
-  KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING,
+  KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING, KIND_TANGENTIAL,
+  KIND_PLANE_DISTANCE,
 ])
 
 /**
@@ -60,9 +64,12 @@ const REQUEST_WEIGHT = 1e-3
 /** A request met this closely (model units / unit axis) needs no second try. */
 const MET = 1e-3
 
-/** A real mate residual up to this reads as held. Well above the 2e-6 a request
+/** Real mates left with a residual up to this read as held. Well above the 2e-6 a request
  *  the mates refuse leaves behind, well below a pose that broke one. */
 const HELD = 1e-3
+
+/** A held part this close to its document pose has not moved. */
+const KEPT = 1e-6
 
 /** What the triad asks of the live solve. */
 export interface PoseDrag {
@@ -175,13 +182,15 @@ interface Attempt {
   out: DecodedMateOutput
   // How far the request is missed, in model units and unit axes.
   miss: number
-  // The worst residual a real mate is left with.
+  // The squared residual the real mates are left with: what the solver
+  // minimises, so an authored conflict costs every feasible pose the same.
   broken: number
 }
 
 /** Whether `a` holds the mates as well as `b` does. A conflict the user
- *  authored breaks them from every start, so it is judged by comparison. */
-const holdsLike = (a: Attempt, b: Attempt): boolean => a.broken <= Math.max(HELD, b.broken * 1.05)
+ *  authored breaks them from every start, so it is judged by comparison: what
+ *  `a` breaks on top of it counts in full, give or take its convergence. */
+const holdsLike = (a: Attempt, b: Attempt): boolean => a.broken <= HELD * HELD + b.broken * 1.001
 
 /** The attempt at the request, or the one from where the part stands. A tie
  *  goes to the latter: at exactly half a turn both branches miss equally. */
@@ -238,20 +247,20 @@ export function solvePoseDrag(
     const out = solve(from, withPins(pins), rows, start)
     // With its seed replaced the solver cannot tell that a pinned body left the
     // document's pose; the bake must still hear of it.
-    for (const b of pins) {
-      const at = b * BPB
-      out.moved[b] = pivotSeeds.subarray(at, at + BPB).some((v, k) => v !== from[at + k]) ? 1 : 0
-    }
+    for (const b of pins) out.moved[b] = transformsEqual(poseAt(pivotSeeds, b), poseAt(from, b), KEPT) ? 0 : 1
     // A mate the solver could not evaluate has no residual to compare; it is as
     // dead in every attempt.
     const real = [...out.mateResiduals.subarray(0, mates.length)].filter(Number.isFinite)
     return {
       out,
       miss: Math.hypot(...out.mateResiduals.subarray(mates.length)) / REQUEST_WEIGHT,
-      broken: Math.max(0, ...real),
+      broken: real.reduce((sum, r) => sum + r * r, 0),
     }
   }
-  const met = (a: Attempt): boolean => a.miss <= MET && a.broken <= HELD
+  let standing: Attempt | undefined
+  const stand = () => standing ??= attempt(seedAssembly(atPivot(current), fixedMask, mates))
+  // Asked in this order, so the standing solve runs only when a mate is broken.
+  const met = (a: Attempt): boolean => a.miss <= MET && (a.broken <= HELD * HELD || holdsLike(a, stand()))
 
   const pick = (): Attempt => {
     // The part and what is welded to it, everything else held still. A gear has
@@ -268,15 +277,16 @@ export function solvePoseDrag(
     // The part with everything jointed to it. Held first at the pose its own
     // mates allow nearest the request: the soft request is outvoted by the seed
     // anchor of a long linkage, which then lags the pointer, though the links
-    // could close around the part exactly.
+    // could close around the part exactly. Not a gear: held, its seed is where
+    // it stands, and its partner would read no turn at all.
     const jointed = companions(body, JOINTS, records, fixedMask, count)
     const carried = seedAssembly(carrying(jointed), fixedMask, mates)
-    if (jointed.size > 1) {
+    if (jointed.size > 1 && !geared.has(body)) {
       const held = attempt(carried, [body])
       if (met(held)) return held
     }
     const asked = attempt(carried)
-    return met(asked) ? asked : closer(asked, attempt(seedAssembly(atPivot(current), fixedMask, mates)))
+    return met(asked) ? asked : closer(asked, stand())
   }
   const { out } = pick()
   return {
