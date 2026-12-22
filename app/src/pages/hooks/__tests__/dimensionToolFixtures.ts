@@ -78,6 +78,7 @@ export function mount(session: DrawingSession) {
   const seedAnchors = vi.fn()
   const closeEdit = vi.fn()
   const select = vi.fn()
+  const beginEdit = vi.fn()
   const reject = vi.fn()
   const options: DimensionToolOptions = {
     session,
@@ -91,10 +92,11 @@ export function mount(session: DrawingSession) {
     },
     closeEdit,
     select,
+    beginEdit,
     reject,
   }
   const hook = renderHook((props: DimensionToolOptions) => useDimensionTool(props), {
     initialProps: options,
   })
-  return { ...hook, options, seedAnchors, closeEdit, select, reject }
+  return { ...hook, options, seedAnchors, closeEdit, select, beginEdit, reject }
 }

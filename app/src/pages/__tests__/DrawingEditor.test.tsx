@@ -534,11 +534,19 @@ function dimensionPick(container: HTMLElement): SVGElement | null {
   return container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')
 }
 
-function clickDimension(container: HTMLElement, clientX = 100, clientY = 100): void {
-  const pick = dimensionPick(container)
-  if (pick === null) throw new Error('the dimension is not drawn')
-  fireEvent(pick, mouse('pointerdown', { button: 0, clientX, clientY, buttons: 1 }))
-  fireEvent(pick, mouse('pointerup', { clientX, clientY }))
+// A double-click as the browser delivers it: both presses pick, then the
+// dblclick opens the card.
+function doubleClickPick(pickOf: () => Element | null): void {
+  for (let press = 0; press < 2; press++) {
+    const pick = pickOf()
+    if (pick === null) throw new Error('the pick is not drawn')
+    clickEdge(pick)
+  }
+  fireEvent.doubleClick(pickOf()!)
+}
+
+function editPanel(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('.drawing-edit-panel')
 }
 
 // One Escape press as the keyboard dispatcher sees it, returning how many
@@ -2329,7 +2337,7 @@ describe('drawing dimension tool and card', () => {
       expect(placeholder?.getAttribute('title') ?? '').toContain('lost its reference')
     })
 
-    clickDimension(container)
+    doubleClickPick(() => dimensionPick(container))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -2483,7 +2491,7 @@ describe('drawing dimension tool and card', () => {
       expect(title).toContain('lost its reference')
     })
 
-    clickDimension(container)
+    doubleClickPick(() => dimensionPick(container))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -2565,9 +2573,7 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => {
       expect(container.querySelector('.drawing-visible [data-pick="m:m1"]')).not.toBeNull()
     })
-    const mark = container.querySelector<SVGElement>('.drawing-visible [data-pick="m:m1"]')!
-    fireEvent(mark, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
-    fireEvent(mark, mouse('pointerup', { clientX: 100, clientY: 100 }))
+    doubleClickPick(() => container.querySelector('.drawing-visible [data-pick="m:m1"]'))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -2612,7 +2618,7 @@ describe('drawing dimension tool and card', () => {
     backend.content = drawingYamlWithOneAnchorDimension()
     const { container } = renderEditor()
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
-    clickDimension(container)
+    doubleClickPick(() => dimensionPick(container))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -2629,7 +2635,7 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
     expect(row.classList.contains('related')).toBe(false)
 
-    clickDimension(container)
+    doubleClickPick(() => dimensionPick(container))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
@@ -2702,12 +2708,7 @@ describe('drawing dimension tool and card', () => {
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 450 }))
 
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
-    clickDimension(container)
-    const panel = await waitFor(() => {
-      const found = container.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
+    const panel = await editPanelKind()
     expect(within(panel).getByText('aligned')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
@@ -2774,7 +2775,6 @@ describe('drawing dimension tool and card', () => {
       point: index === 0 ? [150, 150] : [190, 150],
     }))
     await previewAtTextThenPlace(container, svg)
-    clickDimension(container)
     const panel = await editPanelKind()
     // A front view's sheet x is model X.
     expect(within(panel).getByText('linear X')).toBeTruthy()
@@ -2785,7 +2785,6 @@ describe('drawing dimension tool and card', () => {
       shape: 'outline',
     }))
     await previewAtTextThenPlace(container, svg)
-    clickDimension(container)
     const panel = await editPanelKind()
     expect(within(panel).getByText('aligned')).toBeTruthy()
   })
@@ -2881,6 +2880,188 @@ describe('drawing dimension tool and card', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByText('Pick a second element')).toBeNull())
     expect(style()).not.toContain(`[data-pick="${pick}"]`)
+  })
+})
+
+describe('drawing placement chain', () => {
+  const DIMENSION_PROMPT = 'Pick an edge, a point or a circle'
+  const MARK_PROMPT = 'Click a circle for a centre mark, or a cylinder edge for a centre line.'
+
+  async function openWithView(): Promise<{ container: HTMLElement; svg: Element }> {
+    backend.content = drawingYaml(true)
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitForEdges(container)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    return { container, svg }
+  }
+
+  // Two picks and an empty click, with the tool already armed.
+  function placeDimension(container: HTMLElement, svg: Element, clientX: number, clientY: number): void {
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    clickEdge(visibleEdges(container, 'v1')[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX, clientY }))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX, clientY }))
+    fireEvent(svg, mouse('pointerup', { clientX, clientY }))
+  }
+
+  function dimensionTexts(): Array<string | undefined> {
+    return anchorStub.opened!.doc().features.flatMap(feature =>
+      feature.kind === 'dimension' ? [feature.dimension.text ?? undefined] : [])
+  }
+
+  function textField(): HTMLInputElement {
+    return within(editPanel()!).getByLabelText('Text') as HTMLInputElement
+  }
+
+  it('places dimension after dimension, committing each open card on the next pick', async () => {
+    const { container, svg } = await openWithView()
+    fireEvent.keyDown(window, { key: 'd' })
+    placeDimension(container, svg, 300, 220)
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    expect(screen.getByText(DIMENSION_PROMPT)).toBeInTheDocument()
+    expect(editPanel()!.textContent).toContain('Dimension 1')
+
+    fireEvent.change(textField(), { target: { value: 'FIRST' } })
+    // The next dimension's first pick is the card's OK.
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    expect(editPanel()).toBeNull()
+    expect(dimensionTexts()[0]).toBe('FIRST')
+    expect(anchorStub.opened!.history().undo).toHaveLength(2)
+
+    clickEdge(visibleEdges(container, 'v1')[1]!, 200, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 320, clientY: 260 }))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 320, clientY: 260 }))
+    await waitFor(() => expect(editPanel()?.textContent).toContain('Dimension 2'))
+    expect(screen.getByText(DIMENSION_PROMPT)).toBeInTheDocument()
+    expect(dimensionTexts()).toEqual(['FIRST', undefined])
+
+    // Undo walks back one step at a time: the second placement, the first
+    // card's edit, then the first placement.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(dimensionTexts()).toEqual(['FIRST']))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(dimensionTexts()).toEqual([undefined]))
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(dimensionTexts()).toEqual([]))
+    expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('places centre mark after centre mark, each with its own card and undo entry', async () => {
+    anchorStub.reply = pick => {
+      const ref = fixtureEdge(pick === firstPick ? 12 : 13)
+      return {
+        anchor: { ref, role: 'whole' },
+        view: 'v1',
+        source: 'part-1',
+        generation: 'generation',
+        shape: 'circle',
+        centre_mark: { ref, role: 'center' },
+        origin: [100, 100],
+      }
+    }
+    let firstPick = ''
+    const { container } = await openWithView()
+    firstPick = visibleEdges(container, 'v1')[0]!.getAttribute('data-pick')!
+    fireEvent.keyDown(window, { key: 'c' })
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    await waitFor(() => expect(editPanel()?.textContent).toContain('Centre mark 1'))
+    expect(screen.getByText(MARK_PROMPT)).toBeInTheDocument()
+
+    clickEdge(visibleEdges(container, 'v1')[1]!, 200, 100)
+    await waitFor(() => expect(editPanel()?.textContent).toContain('Centre mark 2'))
+    expect(screen.getByText(MARK_PROMPT)).toBeInTheDocument()
+    expect(distinctPickCount(container, 'm:')).toBe(2)
+    expect(anchorStub.opened!.history().undo).toHaveLength(2)
+
+    // A circle that already has its mark refuses and leaves the card open.
+    clickEdge(visibleEdges(container, 'v1')[1]!, 400, 300)
+    expect(await screen.findByText('That circle already has a centre mark.')).toBeInTheDocument()
+    expect(editPanel()?.textContent).toContain('Centre mark 2')
+    expect(anchorStub.opened!.history().undo).toHaveLength(2)
+
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    await waitFor(() => expect(distinctPickCount(container, 'm:')).toBe(1))
+  })
+
+  it('ends the dimension tool on Escape and keeps the open card with its edit', async () => {
+    const { container, svg } = await openWithView()
+    fireEvent.keyDown(window, { key: 'd' })
+    placeDimension(container, svg, 300, 220)
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    fireEvent.change(textField(), { target: { value: 'KEPT' } })
+
+    expect(pressEscapeOnce()).toBe(1)
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
+    expect(textField().value).toBe('KEPT')
+    expect(dimensionTexts()).toEqual(['KEPT'])
+
+    // With no tool left the card answers the key, as every card does.
+    expect(pressEscapeOnce()).toBe(1)
+    expect(editPanel()).toBeNull()
+    expect(dimensionTexts()).toEqual([undefined])
+  })
+
+  it('ends the centre mark tool on Escape and keeps the open card', async () => {
+    const circle = fixtureEdge(12)
+    anchorStub.reply = () => ({
+      anchor: { ref: circle, role: 'whole' },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'generation',
+      shape: 'circle',
+      centre_mark: { ref: circle, role: 'center' },
+      origin: [100, 100],
+    })
+    const { container } = await openWithView()
+    fireEvent.keyDown(window, { key: 'c' })
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    expect(pressEscapeOnce()).toBe(1)
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
+    expect(editPanel()).not.toBeNull()
+  })
+
+  it('takes a double-click placement as one press', async () => {
+    const { container, svg } = await openWithView()
+    fireEvent.keyDown(window, { key: 'd' })
+    placeDimension(container, svg, 300, 220)
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 301, clientY: 220 }))
+    fireEvent(svg, mouse('pointerup', { clientX: 301, clientY: 220 }))
+    expect(screen.getByText(DIMENSION_PROMPT)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(editPanel()).not.toBeNull()
+    expect(dimensionTexts()).toHaveLength(1)
+  })
+
+  it('deletes the last dimension without banking the one that hangs', async () => {
+    const { container, svg } = await openWithView()
+    fireEvent.keyDown(window, { key: 'd' })
+    placeDimension(container, svg, 300, 220)
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 320, clientY: 260 }))
+    expect(dimensionTexts()).toHaveLength(2)
+
+    fireEvent.keyDown(window, { key: 'Delete' })
+    await waitFor(() => expect(dimensionTexts()).toEqual([]))
+    expect(screen.getByText(DIMENSION_PROMPT)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(anchorStub.opened!.history().undo).toHaveLength(2)
+  })
+
+  it('drops a hanging dimension instead of banking it when a tree row opens a card', async () => {
+    const { container, svg } = await openWithView()
+    fireEvent.keyDown(window, { key: 'd' })
+    clickEdge(visibleEdges(container, 'v1')[0]!, 100, 100)
+    fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    fireEvent.doubleClick(rowFor('Base view 1'))
+    await waitFor(() => expect(rowFor('Base view 1').classList.contains('editing')).toBe(true))
+    expect(dimensionTexts()).toEqual([])
+    expect(container.querySelector('.drawing-tool-hint')).toBeNull()
   })
 })
 
@@ -3346,6 +3527,52 @@ describe('drawing sheet edit affordances', () => {
     await waitFor(() => expect(document.activeElement).toBe(within(panel).getByLabelText('Drawn By')))
   })
 
+  it.each([
+    ['a dimension', () => drawingYamlWithDimension(), 'd:d1'],
+    ['a centre mark', () => drawingYamlWithCentreMark(), 'm:m1'],
+    ['a note', () => drawingYamlWithViewAndNote(), 'n:n1'],
+  ])('selects %s on a click without a card and opens it on a double-click', async (_name, yaml, pick) => {
+    backend.content = yaml()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(container.querySelector(`.drawing-hit [data-pick="${pick}"]`)).not.toBeNull())
+    const style = () => container.querySelector('svg style')?.textContent ?? ''
+    const selected = `.drawing-visible [data-pick="${pick}"][fill="currentColor"]`
+
+    clickEdge(hitPick(container, pick))
+    expect(style()).toContain(selected)
+    expect(editPanel()).toBeNull()
+
+    doubleClickPick(() => hitPick(container, pick))
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    // The open card adds no colour of its own to the sheet.
+    expect(style()).toContain(selected)
+    expect(style()).toContain('var(--pick)')
+    expect(style()).not.toContain('--mutation-light')
+  })
+
+  it('opens no card for a dimension text drag and closes the one it had', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(dimensionPick(container)?.closest('[data-group]')?.querySelector('text')?.textContent).toBe('40'))
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    const drag = () => {
+      fireEvent(dimensionPick(container)!, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
+      fireEvent(svg, mouse('pointerup', { clientX: 160, clientY: 100 }))
+    }
+    drag()
+    expect(editPanel()).toBeNull()
+    expect(anchorStub.opened!.history().undo.at(-1)).toBe('move dimension text')
+
+    doubleClickPick(() => dimensionPick(container))
+    await waitFor(() => expect(editPanel()).not.toBeNull())
+    drag()
+    expect(editPanel()).toBeNull()
+  })
+
   it('keeps one edit transaction when an edited dimension is double-clicked', async () => {
     backend.content = drawingYamlWithDimension()
     const { container } = renderEditor()
@@ -3353,10 +3580,10 @@ describe('drawing sheet edit affordances', () => {
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
     const session = anchorStub.opened!
     const openEdit = vi.spyOn(session, 'openEdit')
-    clickDimension(container)
+    doubleClickPick(() => dimensionPick(container))
     await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).not.toBeNull())
     expect(openEdit).toHaveBeenCalledTimes(1)
-    fireEvent.doubleClick(dimensionPick(container)!)
+    doubleClickPick(() => dimensionPick(container))
     expect(openEdit).toHaveBeenCalledTimes(1)
     expect(container.querySelector('.drawing-edit-panel')).not.toBeNull()
   })

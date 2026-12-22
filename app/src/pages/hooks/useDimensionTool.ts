@@ -4,9 +4,11 @@
 // either picks element B in the same view (the kind is re-inferred for the
 // pair) or, on empty paper, places it. With A and B the next click anywhere
 // places. The kind follows the picks and the cursor through
-// `inferDrawingDimension`, and the whole gesture banks one undo entry; a drag
-// later moves only its text. The hook owns the preview transaction; the page
-// owns selection, the edit card and the canvas wiring.
+// `inferDrawingDimension`, and the whole gesture banks one undo entry. A
+// placement opens the new dimension's card and leaves the tool armed; the next
+// dimension's first pick commits that card, so a run of dimensions never needs
+// its OK button. A drag later moves only the text. The hook owns the preview
+// transaction; the page owns selection, the edit card and the canvas wiring.
 //
 // Re-picking a note leader or a centre mark also lives here for now: it shares
 // one RepickState and one handleAnchorPick branch with a dimension's anchor
@@ -35,6 +37,7 @@ import {
   type DrawingDimensionPick,
   type PlacementKind,
 } from '@/drawing/dimensionPlacement'
+import { isRepeatPress, type PlacedPress } from '@/drawing/repeatPress'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
 import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
@@ -125,6 +128,7 @@ export interface DimensionToolOptions {
   labelOf: (id: string) => string
   closeEdit: (commit: boolean) => void
   select: (id: string) => void
+  beginEdit: (id: string) => void
   reject: (message: string) => void
 }
 
@@ -167,7 +171,7 @@ export interface DimensionTool {
 }
 
 export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
-  const { session, doc, sheetId, seedAnchors, labelOf, closeEdit, select, reject } = options
+  const { session, doc, sheetId, seedAnchors, labelOf, closeEdit, select, beginEdit, reject } = options
   const [mode, setMode] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [repick, setRepick] = useState<RepickState | null>(null)
@@ -190,6 +194,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     setPreviewPick(next === null ? null : `d:${next.id}`)
   }, [])
   const dragRef = useRef<DimensionDrag | null>(null)
+  const placedRef = useRef<PlacedPress | null>(null)
   const snapGuideRef = useRef<DrawingSnapResult | null>(null)
 
   const updateGuide = useCallback((next: DrawingSnapResult | null) => {
@@ -376,16 +381,16 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     updateGuide(null)
     const committed = session.commitPreview(info.txn, 'add dimension')
     setTxn(null)
+    // Back to the armed tool with nothing picked, ready for the next one.
     setPicks([], false)
-    modeRef.current = false
-    setMode(false)
     setAnchorHover(null)
     if (!committed.ok) {
       reject(committed.message)
       return
     }
-    select(info.id)
-  }, [session, ensureDimensionTxn, writeText, updateGuide, cancel, setPicks, setTxn, reject, select])
+    placedRef.current = { at, time: performance.now() }
+    beginEdit(info.id)
+  }, [session, ensureDimensionTxn, writeText, updateGuide, cancel, setPicks, setTxn, reject, beginEdit])
 
   const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
     if (!session || pick === null || at === undefined || (!modeRef.current && repickRef.current === null)) {
@@ -481,6 +486,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       return
     }
     const picks = picksRef.current
+    if (picks.length === 0 && isRepeatPress(placedRef.current, at, performance.now(), options?.mmPerPx)) return
     const result: DrawingAnchorResult | null = pick === null ? null : session.handle.anchorAt(pick, at[0], at[1])
     const candidate = result !== null && result.origin !== undefined ? dimensionPickOf(result) : null
     if (pick === null || candidate === null || result === null || result.origin === undefined) {
@@ -518,13 +524,16 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       reject(inferred.message)
       return
     }
+    // The first accepted pick starts the next dimension: the card still open
+    // on the last one commits as its OK would, before any preview begins.
+    if (first === undefined) closeEdit(true)
     seedAnchors(result.view, result.anchor)
     setAnchorHover(null)
     setPicks(next, inferred.status === 'hang')
     // The dimension hangs at once, at the pick point, so it shows without a
     // move; a second pick re-infers the open preview there.
     if (inferred.status === 'hang') onTextMove(at, options)
-  }, [session, inferAt, onPlace, onTextMove, cancel, reject, seedAnchors, labelOf, setPicks])
+  }, [session, inferAt, onPlace, onTextMove, cancel, closeEdit, reject, seedAnchors, labelOf, setPicks])
 
   const startRepick = useCallback((kind: RepickState['kind'], id: string, view: string, which?: 'a' | 'b') => {
     const next: RepickState = kind === 'dimension'

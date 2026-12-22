@@ -29,6 +29,9 @@ function toolOptions(session: DrawingSession, overrides: Partial<Parameters<type
   return {
     session,
     seedAnchors: vi.fn(),
+    editingIdRef: { current: null },
+    closeEdit: vi.fn(),
+    beginEdit: vi.fn(),
     reject: vi.fn(),
     ...overrides,
   }
@@ -63,7 +66,18 @@ describe('useCentreMarkTool', () => {
     })
     expect(tool.current.armed).toBe(true)
 
+    // The card opens on the new mark, and the previous card commits before the
+    // add so the mark is not folded into that edit's undo entry.
+    expect(options.beginEdit).toHaveBeenCalledExactlyOnceWith('m1')
+    expect(options.closeEdit).toHaveBeenCalledExactlyOnceWith(true)
+    expect(vi.mocked(options.closeEdit).mock.invocationCallOrder[0]!)
+      .toBeLessThan(fake.execute.mock.invocationCallOrder[0]!)
+
+    // The second press of a double-click is not another mark.
     act(() => tool.current.onAnchorPick('e:v1:q1', [110, 120]))
+    expect(fake.execute).toHaveBeenCalledTimes(1)
+
+    act(() => tool.current.onAnchorPick('e:v1:q1', [150, 120]))
     expect(fake.execute).toHaveBeenCalledTimes(2)
     expect(tool.current.armed).toBe(true)
   })
@@ -129,6 +143,8 @@ describe('useCentreMarkTool', () => {
     expect(options.reject).toHaveBeenCalledWith('Click a circle or a cylinder edge.')
     expect(fake.execute).not.toHaveBeenCalled()
     expect(options.seedAnchors).not.toHaveBeenCalled()
+    // A refused click starts nothing, so an open card stays as it is.
+    expect(options.closeEdit).not.toHaveBeenCalled()
     expect(tool.current.armed).toBe(true)
   })
 
