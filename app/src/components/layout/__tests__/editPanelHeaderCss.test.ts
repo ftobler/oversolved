@@ -89,7 +89,10 @@ describe('edit card header grid', () => {
   })
 
   it('colours the title and its icon with the mutation text colour', () => {
-    expect(CARD_HEADER_CSS).toMatch(/\.card-header > \.feature-icon\s*\{[^}]*color:\s*var\(--mutation-text\)/)
+    expect(CARD_HEADER_CSS).toMatch(
+      // Bare, or inside the hover target of a card with a quick doc.
+      /\.card-header > \.feature-icon,\s*\n\.card-header > \.quick-doc-anchor > \.feature-icon\s*\{[^}]*color:\s*var\(--mutation-text\)/,
+    )
     expect(CARD_HEADER_CSS).toMatch(/\.card-header-title\s*\{[^}]*color:\s*var\(--mutation-text\)/)
   })
 

@@ -10,7 +10,8 @@ import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
-import { QuickDocButton, QuickDocPanel } from '@/components/shared/QuickDoc'
+import { QuickDocContent } from '@/components/shared/QuickDocTip'
+import { quickDocFor } from '@/registry/featureQuickDocs'
 import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import { canRenameFeature } from '@/pages/buildContextMenu'
 import { featureDisplayName } from '@/utils/core/displayNames'
@@ -84,6 +85,7 @@ export function FeatureEditPanel() {
   const renameSeed = typeof feature.label === 'string' && feature.label.trim() !== ''
     ? feature.label
     : displayName
+  const quickDoc = quickDocFor(feature.kind)
 
   // Two siblings, not a wrapper: the part page mounts this inside the right
   // overlay stack, whose 12px gap is what separates the panel, the status card
@@ -94,6 +96,7 @@ export function FeatureEditPanel() {
         <CardHeader
           icon={getFeatureIcon(feature.kind)}
           iconAlt={feature.kind || 'feature'}
+          iconTip={quickDoc && <QuickDocContent doc={quickDoc} />}
           title={displayName}
           actions={(
             <>
@@ -112,7 +115,6 @@ export function FeatureEditPanel() {
                   <Icon src={renameIcon} />
                 </button>
               )}
-              <QuickDocButton kind={feature.kind} />
               <button className="feature-ok-btn" {...okPress} title="OK">
                 <Icon src={okIcon} label="OK" />
               </button>
@@ -137,7 +139,6 @@ export function FeatureEditPanel() {
         </div>
       </div>
       <StatusPanel mark={cardMark} />
-      <QuickDocPanel kind={feature.kind} />
     </>
   )
 }
