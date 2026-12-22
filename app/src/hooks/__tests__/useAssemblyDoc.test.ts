@@ -57,6 +57,7 @@ vi.mock('@/adapters/backend', () => ({
 import { useAssemblyDoc } from '@/hooks/useAssemblyDoc'
 import { CURRENT_DOC_VERSION } from '@/persistence/docSchema'
 import { useAssemblyStore, DEFAULT_ASSEMBLY_EDITOR_DATA } from '@/stores/assemblyStore'
+import { useSectionStore } from '@/stores/sectionStore'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 
 const tick = () => act(async () => { await new Promise(r => setTimeout(r, 0)) })
@@ -84,6 +85,18 @@ describe('useAssemblyDoc', () => {
     expect(result.current.doc?.kind).toBe('assembly')
     expect(result.current.docName).toBe('Asm')
     expect(result.current.loading).toBe(false)
+  })
+
+  it('starts another assembly uncut, as a part load does', async () => {
+    useSectionStore.setState({
+      enabled: true, offset: 12, tilt: { pitch: 0.4, yaw: 0 },
+      plane: { kind: 'mate_ref', ref: { part: 'gone', anchor: 'f0' } },
+    })
+    renderHookStrict(() => useAssemblyDoc('S'))
+    await tick()
+    expect(useSectionStore.getState()).toMatchObject({
+      enabled: false, offset: 0, tilt: { pitch: 0, yaw: 0 }, plane: { kind: 'builtin', id: 'front' },
+    })
   })
 
   // The stored document that failed to open: no `oversolved`, `version` or

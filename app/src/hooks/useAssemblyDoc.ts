@@ -14,6 +14,7 @@ import { ASSEMBLY_HISTORY_CAP, assemblyHistory } from '@/stores/assemblyHistory'
 import { cryptoGenerationSeed } from '@/drive/seededIds'
 import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { useAssemblyStore } from '@/stores/assemblyStore'
+import { useSectionStore } from '@/stores/sectionStore'
 import { mateFeatures, partInstances } from '@/utils/assemblyMutations'
 import { ASSEMBLY_BUILTIN_DEFAULTS } from '@/utils/assemblyBuiltins'
 import { useDocPersistence } from '@/hooks/useDocPersistence'
@@ -81,6 +82,9 @@ export function useAssemblyDoc(uuid: string | undefined, workspace?: string) {
 
   useEffect(() => {
     if (!uuid) return
+    // The section is a momentary inspection view, as in a part load: a tilt or a
+    // picked face from another document means nothing here.
+    useSectionStore.getState().reset()
     let cancelled = false
     const sink: AssemblyLoadSink = { docRef, setDoc, setDocName, setLoading, setError, setLoadFailure }
     // A new load clears the previous failure: otherwise a stale error would

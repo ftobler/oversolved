@@ -5,10 +5,10 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  EDGE_LAYER_NAME, FACE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME,
+  EDGE_LAYER_NAME, FACE_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME, GIZMO_HANDLE_LAYER_NAME,
   ORIGIN_LAYER_NAME, PLANE_LAYER_NAME, VERTEX_LAYER_NAME,
 } from '@/picking'
-import { decideAssemblyHit, type AssemblyHit } from '@/utils/assemblyHitDecision'
+import { decideAssemblyHit, entityHitsOf, type AssemblyHit } from '@/utils/assemblyHitDecision'
 import { buildAssemblySelectionGeometry } from '@/utils/assemblySelectionGeometry'
 import type { AssemblyPickPart } from '@/utils/assemblyPick'
 
@@ -19,7 +19,7 @@ describe('decideAssemblyHit through the one layer set', () => {
   for (const layer of [FACE_LAYER_NAME, EDGE_LAYER_NAME, VERTEX_LAYER_NAME, PLANE_LAYER_NAME, ORIGIN_LAYER_NAME]) {
     it(`names the top entity for both framings on layer '${layer}'`, () => {
       const decision = decideAssemblyHit([{ entityKey: 'k', layer }])
-      expect(decision).toEqual({ gizmoHandle: null, entityKey: 'k' })
+      expect(decision).toEqual({ gizmoHandle: null, sectionHandle: null, entityKey: 'k' })
       expect(decision.entityKey).toBe('k')
     })
   }
@@ -35,6 +35,25 @@ describe('decideAssemblyHit through the one layer set', () => {
     // A click resolving the old no-gizmo layer set would have named 'k'; the
     // shared decision is what makes both framings agree on null.
     expect(decision.entityKey).toBeNull()
+  })
+
+  it('reports a section handle as neither an entity nor a triad handle', () => {
+    const hits: AssemblyHit[] = [
+      { entityKey: 'fhandle:__section__:offset', layer: FEATURE_HANDLE_LAYER_NAME },
+      { entityKey: 'k', layer: FACE_LAYER_NAME },
+    ]
+    expect(decideAssemblyHit(hits)).toEqual({
+      gizmoHandle: null, sectionHandle: 'fhandle:__section__:offset', entityKey: null,
+    })
+  })
+
+  it('strips both handle kinds from what the mate picker sees', () => {
+    const face: AssemblyHit = { entityKey: 'k', layer: FACE_LAYER_NAME }
+    expect(entityHitsOf([
+      { entityKey: 'gizmo', layer: GIZMO_HANDLE_LAYER_NAME },
+      { entityKey: 'fhandle:__section__:offset', layer: FEATURE_HANDLE_LAYER_NAME },
+      face,
+    ])).toEqual([face])
   })
 
   it('an empty hit list names nothing in either framing', () => {

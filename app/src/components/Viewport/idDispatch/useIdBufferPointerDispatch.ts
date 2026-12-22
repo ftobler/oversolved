@@ -22,10 +22,8 @@ import { createHandleGestureOwner } from './handleGestureOwner'
 import type { PointerClaims } from '@/viewport/pointerClaim'
 import { missClearsNormalSelection } from '@/components/Viewport/emptyClickClear'
 import { dimensionLabelDomHit } from '@/picking/dimensionLabelDom'
-import { usePartEditorStore } from '@/stores/partEditorStore'
-import { useSectionStore, SECTION_FACE_NOT_FLAT_REASON, SECTION_PICK_MISS_REASON } from '@/stores/sectionStore'
-import { sectionPickLayers, sectionPickSource } from '@/viewport/sectionPick'
-import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
+import { SECTION_HANDLE_FEATURE_ID } from '@/viewport/sectionHandle'
+import { sectionPickLayers } from '@/viewport/sectionPick'
 import {
   DIMENSION_LABEL_LAYER_NAME, FACE_LAYER_NAME, EDGE_LAYER_NAME, VERTEX_LAYER_NAME,
   PLANE_LAYER_NAME, SKETCH_ENTITY_LAYER_NAME, SKETCH_VERTEX_LAYER_NAME, ORIGIN_LAYER_NAME,
@@ -303,9 +301,11 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
     let allowedCache: ReadonlySet<string> | null = null
     let allowedCacheTool: ActiveTool | undefined
     let allowedCacheSectionPicking: boolean | undefined
+    const sectionChipArmed = () =>
+      useSketchEditorStore.getState().activePickField?.featureId === SECTION_HANDLE_FEATURE_ID
     const computeAllowed = (): ReadonlySet<string> => {
       const tool = useSketchEditorStore.getState().activeTool
-      const sectionPicking = useSectionStore.getState().picking
+      const sectionPicking = sectionChipArmed()
       if (
         allowedCache === null
         || tool !== allowedCacheTool
@@ -313,9 +313,9 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       ) {
         allowedCacheTool = tool
         allowedCacheSectionPicking = sectionPicking
-        // An armed section pick is a face/plane gesture. Hover uses the same
-        // narrow set as the click, so the highlight cannot promise an edge the
-        // pick will refuse.
+        // The armed section chip takes a face or a plane only. Hover and click
+        // share the narrow set, so an edge a few pixels away neither lights nor
+        // takes the click.
         allowedCache = sectionPicking
           ? sectionPickLayers(consumedLayers)
           : effectiveAllowedLayers(consumedLayers, tool)
@@ -523,8 +523,12 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
     // Arming or disarming a section pick changes which layer set hover may
     // resolve from. Drop the highlight now instead of waiting for the pointer
     // to move: an edge lit under the armed cursor is a promise the pick refuses.
-    const unsubSectionPicking = useSectionStore.subscribe((state, prev) => {
-      if (state.picking !== prev.picking) clearHover()
+    let sectionWasArmed = sectionChipArmed()
+    const unsubSectionPicking = useSketchEditorStore.subscribe(() => {
+      const armed = sectionChipArmed()
+      if (armed === sectionWasArmed) return
+      sectionWasArmed = armed
+      clearHover()
     })
 
     /**
@@ -645,44 +649,7 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
         setLastClickIdHit(true)
         return
       }
-      // An armed section pick owns this click: resolve against the editor's
-      // consumed layers, narrowed to the face and plane layers. Under a drawing
-      // tool the face and plane layers are excluded from hover, but a section
-      // pick is a distinct gesture and must still see them.
-      const sectionPicking = useSectionStore.getState().picking
-      const hit = sectionPicking && glRef.current
-        ? resolvePickAtEvent(e, attached, glRef.current, sectionPickLayers(consumedLayers))
-        : resolveSync(e, attached)
-      if (sectionPicking) {
-        const source = hit ? sectionPickSource(hit) : null
-        if (!source) {
-          // A miss over the model is not a cancel: the first one says what the
-          // pick expects and stays armed. A second miss means the user cannot
-          // find a target, so it disarms rather than leaving every later click
-          // swallowed.
-          if (useSectionStore.getState().pickError !== null) {
-            useSectionStore.getState().cancelPicking()
-          } else {
-            useSectionStore.getState().setPickError(SECTION_PICK_MISS_REASON)
-          }
-          setLastClickIdHit(true)
-          return
-        }
-        // A curved face has no planar frame to cut with. Refuse it and say
-        // why, instead of storing a source that would auto-disable later.
-        if (
-          hit!.layer === FACE_LAYER_NAME
-          && !faceFrameFromSolve(usePartEditorStore.getState().parts, hit!.entityKey, hit!.pickKey)
-        ) {
-          useSectionStore.getState().setPickError(SECTION_FACE_NOT_FLAT_REASON)
-          setLastClickIdHit(true)
-          return
-        }
-        useSectionStore.getState().setPlane(source)
-        useSectionStore.getState().setPicking(false)
-        setLastClickIdHit(true)
-        return
-      }
+      const hit = resolveSync(e, attached)
       if (!hit) {
         // Empty-space click during dimension placement -> finalise.
         // The store decides whether the current picks are enough to dispatch.
@@ -785,20 +752,6 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       }
     }
 
-    // The armed section pick owns Escape and the context menu while it is on:
-    // without a cancel path a miss would keep swallowing every canvas click.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !useSectionStore.getState().picking) return
-      e.preventDefault()
-      e.stopPropagation()
-      useSectionStore.getState().cancelPicking()
-    }
-    const onContextMenu = (e: MouseEvent) => {
-      if (!useSectionStore.getState().picking) return
-      e.preventDefault()
-      useSectionStore.getState().cancelPicking()
-    }
-
     const onPointerDown = (e: MouseEvent) => {
       // A second finger must not take a gesture that is already owned or start a
       // parallel one; the Viewport's parent press handler applies the same rule.
@@ -878,8 +831,6 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
       c.addEventListener('pointercancel', onPointerUpRelease)
       c.addEventListener('click', onClick)
       c.addEventListener('dblclick', onDoubleClick)
-      c.addEventListener('contextmenu', onContextMenu)
-      window.addEventListener('keydown', onKeyDown, true)
       // A DOM overlay inside the R3F container (constraint tile, dimension
       // label) is a sibling of the canvas, not a descendant, so moving onto one
       // fires pointerleave here. The move/click listeners never see those
@@ -916,8 +867,6 @@ export function useIdBufferPointerDispatch({ canvasRef, glRef, consumedLayers, p
         attached.removeEventListener('pointercancel', onPointerUpRelease)
         attached.removeEventListener('click', onClick)
         attached.removeEventListener('dblclick', onDoubleClick)
-        attached.removeEventListener('contextmenu', onContextMenu)
-        window.removeEventListener('keydown', onKeyDown, true)
         attached.removeEventListener('pointerleave', clearHover)
         attached = null
       }

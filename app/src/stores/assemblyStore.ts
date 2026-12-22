@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { mergeSnapshot, pickOwnedFields } from '@/stores/storeSnapshot'
 import { assemblyHistory, setAssemblyHistoryMirror } from '@/stores/assemblyHistory'
+import { useSectionStore } from '@/stores/sectionStore'
 import type { HistoryEntry } from '@/session/History'
 import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef, MateRef, MateRefField, MateAnchorDescriptor, Transform3D, PartResult } from '@/types/cad'
 import type { BundleSheet, EdgeCurve } from '@/kernel/partBundle'
@@ -838,6 +839,8 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // and the entities behind the vertex would be unreachable.
   setActiveMateField: (target) => {
     const owed = target === null && get().mateFieldDirty
+    // One click cannot serve two armed chips.
+    if (target !== null) useSectionStore.getState().cancelPicking()
     set(prev => ({ activeMateField: target, mateFieldDirty: owed ? false : prev.mateFieldDirty }))
     if (owed) callbacks?.requestSolve()
   },

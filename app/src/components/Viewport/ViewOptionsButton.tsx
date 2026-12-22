@@ -28,7 +28,6 @@ import {
 import { useSectionStore } from '@/stores/sectionStore'
 import { GizmoCornerButton } from '@/components/misc/GizmoCorner'
 import { requestWarmupStage } from '@/components/Viewport/warmupIntent'
-import { useToastSafe } from '@/contexts/ToastContext'
 import type { CurvatureKind } from '@/adapters/preferences'
 import { MAX_ZEBRA_STRIPES, MIN_ZEBRA_STRIPES } from '@/adapters/preferences'
 import { brightnessToSlider, sliderToBrightness } from '@/components/Viewport/brightnessScale'
@@ -120,8 +119,6 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
   const orbitAroundCursor = useViewOptionsStore(s => s.orbit_around_cursor)
   const sectionEnabled = useSectionStore(s => s.enabled)
   const sectionReason = useSectionStore(s => s.disabledReason)
-  const sectionPickError = useSectionStore(s => s.pickError)
-  const toast = useToastSafe()
 
   const setShading = useViewOptionsStore(s => s.setShading)
   const setEdges = useViewOptionsStore(s => s.setEdges)
@@ -196,13 +193,6 @@ export default function ViewOptionsButton({ show, onToggleShow, allowAmbientOccl
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [open])
-
-  // The section card shows this reason inline, but on a phone the right stack
-  // scrolls as one unit and the card can sit off-screen while the user is
-  // picking in the viewport. Toast it as well so a missed pick is never silent.
-  useEffect(() => {
-    if (sectionPickError) toast.warn(sectionPickError)
-  }, [sectionPickError, toast])
 
   // One roving order over the interactive rows. Buttons already answer
   // Space/Enter; this adds the pointer-free movement the plan asks for.

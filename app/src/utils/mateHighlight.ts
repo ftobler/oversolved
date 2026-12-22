@@ -82,6 +82,14 @@ function entityKeysForRefs(
   return out.size > 0 ? out : EMPTY_KEYS
 }
 
+/** The entity one reference highlights, as a set for the highlight layer. */
+export function entityKeysForRef(
+  ref: MateRef | undefined,
+  entityMateRefs: Readonly<EntityMateRefs>,
+): ReadonlySet<string> {
+  return ref ? entityKeysForRefs([ref], entityMateRefs) : EMPTY_KEYS
+}
+
 /**
  * The entity keys that draw a mate's highlight: the primary owner of `ref_a` and
  * the primary owner of `ref_b`. An empty or stale ref matches none -- both are

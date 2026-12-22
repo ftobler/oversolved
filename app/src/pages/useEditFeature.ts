@@ -4,7 +4,6 @@ import { errorResult, type Result } from '@/session/result'
 import { editorState } from '@/stores/editorState'
 import { useEditorState } from '@/hooks/useEditorState'
 import { useSketchEditorStore, useSketchUiStore } from '@/stores/sketchEditorStore'
-import { useSectionStore } from '@/stores/sectionStore'
 import { firstEmptyPickField } from '@/pages/firstPickField'
 import { endEditExitSolve } from '@/session/editExitSolve'
 
@@ -151,14 +150,11 @@ export function useEditFeature({
     store.setEditingFeatureId(featureId)
     setEditForcedVisible(new Set([featureId]))
     // An empty first pick field is the only next step the editor offers, so it
-    // opens armed exactly as the add path arms it. Arming cancels a section pick
-    // and replaces any other armed field, so a section or bug-report pick the
-    // user has standing wins: merely opening an editor never cancels their
-    // gesture.
+    // opens armed exactly as the add path arms it. Arming
+    // replaces any other armed field, so a section or bug-report pick the user
+    // has standing wins: merely opening an editor never cancels their gesture.
     const firstEmpty = firstEmptyPickField(feature)
-    if (firstEmpty !== undefined
-      && editorState.getState().activePickField === null
-      && !useSectionStore.getState().picking) {
+    if (firstEmpty !== undefined && editorState.getState().activePickField === null) {
       editorState.getState().setActivePickField({ featureId, ...firstEmpty })
     }
     requestSolve()

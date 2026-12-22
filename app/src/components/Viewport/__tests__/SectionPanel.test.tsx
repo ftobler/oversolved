@@ -1,18 +1,35 @@
-// The section card's own controls: plane tabs, re-pick, offset box, reverse and
-// Exit. It is presentational over the section store, so these tests need no
-// viewport and no document: the store is the subject's whole input.
+// The section card's own controls: plane tabs, the face-or-plane chip, offset
+// box, tilt, reverse and Exit. It is presentational over the section store, so
+// these tests need no viewport and no document: the store is the subject's whole
+// input. The card is one component in both editors; only the chip differs.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { SectionPanel } from '@/components/Viewport/SectionPanel'
-import {
-  DEFAULT_SECTION_STATE,
-  SECTION_PICK_HINT,
-  SECTION_PICK_UNAVAILABLE_NOTE,
-  useSectionStore,
-} from '@/stores/sectionStore'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { SectionPanel as SectionCard, type SectionPanelProps } from '@/components/Viewport/SectionPanel'
+import { SectionPartPick } from '@/components/Viewport/SectionPartPick'
+import { SectionAssemblyPick } from '@/components/Viewport/SectionAssemblyPick'
+import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { usePartEditorStore } from '@/stores/partEditorStore'
+import { DEFAULT_ASSEMBLY_EDITOR_DATA, useAssemblyStore } from '@/stores/assemblyStore'
+import { SECTION_HANDLE_FEATURE_ID } from '@/viewport/sectionHandle'
 import type { PartFeature } from '@/types/cad'
+
+/** The card as the part editor mounts it. */
+function SectionPanel(props: Omit<SectionPanelProps, 'pick'>) {
+  return <SectionCard pick={<SectionPartPick />} {...props} />
+}
+
+/** The card as the assembly editor mounts it. */
+function AssemblySectionPanel() {
+  return (
+    <SectionCard
+      pick={<SectionAssemblyPick labelFor={() => 'Bracket'} kindOf={() => 'plane'} />}
+    />
+  )
+}
+
+const chipText = () => document.querySelector('.section-panel .feature-pick-chip')!.textContent
+const FACE_REF = { part: 'inst_a', anchor: 'f0' }
 
 const FEATURES = [
   { id: 'ex1', kind: 'extrude', label: 'Extrude 1', extrude: { sketch: [], distance: 1 } },
@@ -26,6 +43,8 @@ function reset(): void {
     partLabels: { body_ex1: 'Plate' },
     features: FEATURES,
   })
+  useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
+  useAssemblyStore.setState({ activeMateField: null })
 }
 
 const offsetBox = () => screen.getByRole('textbox', { name: /Section offset/ }) as HTMLInputElement
@@ -70,8 +89,10 @@ describe('SectionPanel visibility', () => {
 
 describe('SectionPanel Exit', () => {
   it('sits last in the header and turns the section off', () => {
-    useSectionStore.setState({ enabled: true, picking: true, pickError: 'missed' })
+    useSectionStore.setState({ enabled: true })
     render(<SectionPanel />)
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    expect(useSketchEditorStore.getState().activePickField?.featureId).toBe(SECTION_HANDLE_FEATURE_ID)
 
     const header = document.querySelector('.card-header')!
     const exit = screen.getByRole('button', { name: 'Exit section view' })
@@ -79,8 +100,8 @@ describe('SectionPanel Exit', () => {
 
     fireEvent.click(exit)
     expect(useSectionStore.getState().enabled).toBe(false)
-    expect(useSectionStore.getState().picking).toBe(false)
-    expect(useSectionStore.getState().pickError).toBeNull()
+    // An armed chip nobody can see would eat the next click.
+    expect(useSketchEditorStore.getState().activePickField).toBeNull()
     expect(screen.queryByText('Section')).toBeNull()
   })
 })
@@ -97,27 +118,40 @@ describe('SectionPanel plane', () => {
     expect(screen.getByRole('button', { name: 'Front' })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('arms a viewport pick, shows the hint, and cancels from the same button', () => {
-    useSectionStore.setState({ enabled: true })
-    render(<SectionPanel />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Pick' }))
-    expect(useSectionStore.getState().picking).toBe(true)
-    expect(screen.getByText(SECTION_PICK_HINT)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel pick' }))
-    expect(useSectionStore.getState().picking).toBe(false)
-    expect(screen.queryByText(SECTION_PICK_HINT)).toBeNull()
-  })
-
-  it('disarms an armed feature pick before arming its own', () => {
+  it('arms the shared pick field from the chip and disarms it from the same chip', () => {
     useSectionStore.setState({ enabled: true })
     useSketchEditorStore.setState({ activePickField: { featureId: 'ex1', field: 'faces' } })
     render(<SectionPanel />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Pick' }))
+    // One armed field at a time: the feature's own chip gives way.
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    expect(useSketchEditorStore.getState().activePickField)
+      .toMatchObject({ featureId: SECTION_HANDLE_FEATURE_ID, field: 'plane' })
+    fireEvent.click(screen.getByText('(pick face or plane)'))
     expect(useSketchEditorStore.getState().activePickField).toBeNull()
-    expect(useSectionStore.getState().picking).toBe(true)
+  })
+
+  it('lights no segment for a picked face, and a segment click empties the chip', () => {
+    useSectionStore.setState({ enabled: true, plane: { kind: 'query', query: '@body_ex1/face/3' } })
+    render(<SectionPanel />)
+
+    for (const name of ['Front', 'Top', 'Right']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Top' }))
+    expect(screen.getByRole('button', { name: 'Top' })).toHaveAttribute('aria-pressed', 'true')
+    expect(chipText()).toBe('(pick face or plane)')
+  })
+
+  it('returns to the last builtin plane from the chip X and arms the chip', () => {
+    useSectionStore.setState({ enabled: true })
+    render(<SectionPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Right' }))
+    act(() => { useSectionStore.getState().setPlane({ kind: 'query', query: '@body_ex1/face/3' }) })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Face of Extrude 1' }))
+    expect(useSectionStore.getState().plane).toEqual({ kind: 'builtin', id: 'right' })
+    expect(useSketchEditorStore.getState().activePickField?.featureId).toBe(SECTION_HANDLE_FEATURE_ID)
   })
 
   it('names a picked body-face query by the face, not the whole part', () => {
@@ -129,7 +163,7 @@ describe('SectionPanel plane', () => {
     })
     render(<SectionPanel />)
 
-    expect(screen.getByRole('button', { name: 'Face of Extrude 1' })).toBeInTheDocument()
+    expect(chipText()).toBe('Face of Extrude 1')
     expect(screen.queryByText('Plate')).toBeNull()
     expect(screen.queryByText('@body_ex1/face/3')).toBeNull()
   })
@@ -141,43 +175,66 @@ describe('SectionPanel plane', () => {
     })
     render(<SectionPanel />)
 
-    expect(screen.getByRole('button', { name: 'Face of Extrude 1' })).toBeInTheDocument()
+    expect(chipText()).toBe('Face of Extrude 1')
     expect(screen.queryByText('?9;@body_ex1:flatface')).toBeNull()
   })
 
   it('resolves a user plane stored as a bare feature id', () => {
-    // `sectionPickSource` keeps the solve-result key, which has no `@`.
+    // The source keeps the solve-result key, which has no `@`.
     useSectionStore.setState({
       enabled: true,
       plane: { kind: 'query', query: 'pln1' },
     })
     render(<SectionPanel />)
 
-    expect(screen.getByRole('button', { name: 'Plane 1' })).toBeInTheDocument()
+    expect(chipText()).toBe('Plane 1')
     expect(screen.queryByText('pln1')).toBeNull()
   })
+})
 
-  it('shows a refused pick reason', () => {
-    useSectionStore.setState({ enabled: true, pickError: 'Pick a flat face or a plane.' })
-    render(<SectionPanel />)
-    expect(screen.getByText('Pick a flat face or a plane.')).toBeInTheDocument()
+describe('SectionPanel in the assembly', () => {
+  const rowLabels = () => [...document.querySelectorAll('.section-panel .feature-field-label')].map(el => el.textContent)
+
+  it('shows the same rows in the same order as the part editor', () => {
+    useSectionStore.setState({ enabled: true })
+    const part = render(<SectionPanel />)
+    const rows = rowLabels()
+    part.unmount()
+    render(<AssemblySectionPanel />)
+    expect(rowLabels()).toEqual(rows)
+    expect(rows).toEqual(['Plane', 'Face or plane', 'Offset', 'Pitch', 'Yaw', 'Tilt', 'Reverse'])
+    expect(chipText()).toBe('(pick face or plane)')
   })
 
-  it('offers only the builtin planes and says why when picking is unavailable', () => {
-    useSectionStore.setState({ enabled: true })
-    render(<SectionPanel allowPick={false} />)
+  it('names a picked face by its instance and returns to the last builtin on X', () => {
+    useSectionStore.setState({ enabled: true, lastBuiltin: 'top', plane: { kind: 'mate_ref', ref: FACE_REF } })
+    render(<AssemblySectionPanel />)
 
-    expect(screen.queryByRole('button', { name: 'Pick' })).toBeNull()
-    expect(screen.getByText(SECTION_PICK_UNAVAILABLE_NOTE)).toBeInTheDocument()
+    expect(chipText()).toBe('Face of Bracket')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Face of Bracket' }))
+    expect(useSectionStore.getState().plane).toEqual({ kind: 'builtin', id: 'top' })
+    expect(useSectionStore.getState().picking).toBe(true)
   })
 
-  it('hides the tilt rows in the assembly, whose section is builtin, offset and flip', () => {
+  it('arms one chip at a time, section or mate', () => {
     useSectionStore.setState({ enabled: true })
-    render(<SectionPanel allowPick={false} />)
+    useAssemblyStore.setState({ activeMateField: { featureId: 'm1', field: 'ref_a' } })
+    render(<AssemblySectionPanel />)
 
-    expect(screen.queryByRole('textbox', { name: /Section pitch/ })).toBeNull()
-    expect(screen.queryByRole('textbox', { name: /Section yaw/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reset tilt' })).toBeNull()
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    expect(useSectionStore.getState().picking).toBe(true)
+    expect(useAssemblyStore.getState().activeMateField).toBeNull()
+
+    act(() => { useAssemblyStore.getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' }) })
+    expect(useSectionStore.getState().picking).toBe(false)
+  })
+
+  it('disarms when the card goes away', () => {
+    useSectionStore.setState({ enabled: true })
+    const { unmount } = render(<AssemblySectionPanel />)
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    unmount()
+    expect(useSectionStore.getState().picking).toBe(false)
   })
 })
 
@@ -308,7 +365,7 @@ describe('SectionPanel plane track', () => {
     expect(track.firstElementChild).toBe(thumbs[0])
     expect(thumbs[0]).toHaveAttribute('aria-hidden', 'true')
     expect(track.querySelectorAll('.feature-field-tab')).toHaveLength(3)
+    expect(track.querySelectorAll('button')).toHaveLength(3)
     expect(screen.getByRole('button', { name: 'Front' })).toHaveClass('segment-item')
-    expect(screen.getByRole('button', { name: 'Pick' })).not.toHaveClass('segment-item')
   })
 })

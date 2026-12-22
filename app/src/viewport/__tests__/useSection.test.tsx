@@ -8,7 +8,15 @@ import type { IdPipeline } from '@/picking/IdPipeline'
 import { setLivePipeline } from '@/picking/IdPipelineContext'
 import { DEFAULT_PART_EDITOR_DATA, usePartEditorStore } from '@/stores/partEditorStore'
 import { DEFAULT_SECTION_STATE, SECTION_SOURCE_GONE_REASON, useSectionStore } from '@/stores/sectionStore'
-import { notifySectionChange, useSectionActive, useSectionPipelineEffects } from '@/viewport/useSection'
+import {
+  notifySectionChange, usePartSectionFrame, useSectionActive,
+  useSectionPipelineEffects as useFramePipelineEffects,
+} from '@/viewport/useSection'
+
+/** The effects as the part viewport runs them, on its own resolved frame. */
+function useSectionPipelineEffects(clearHover: () => void): void {
+  useFramePipelineEffects(usePartSectionFrame(), clearHover)
+}
 
 function fakePipeline(): IdPipeline {
   return {

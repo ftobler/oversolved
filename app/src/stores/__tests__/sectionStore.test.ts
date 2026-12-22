@@ -20,8 +20,8 @@ describe('section store', () => {
     expect(state.offset).toBe(0)
     expect(state.flipped).toBe(false)
     expect(state.disabledReason).toBeNull()
-    expect(state.pickError).toBeNull()
     expect(state.picking).toBe(false)
+    expect(state.handleHeld).toBe(false)
     expect(state.resolved).toBe(false)
     expect(state.capturing).toBe(false)
   })
@@ -89,21 +89,26 @@ describe('section store', () => {
     expect(useSectionStore.getState().picking).toBe(false)
   })
 
-  it('keeps a refused pick message until the pick is re-armed', () => {
-    useSectionStore.getState().setPickError('Pick a flat face or a plane.')
-    expect(useSectionStore.getState().pickError).toBe('Pick a flat face or a plane.')
-    useSectionStore.getState().setPicking(true)
-    expect(useSectionStore.getState().pickError).toBeNull()
+  it('rounds the offset to three decimals and folds a negative zero', () => {
+    useSectionStore.getState().setOffset(1.23456)
+    expect(useSectionStore.getState().offset).toBe(1.235)
+    useSectionStore.getState().setOffset(-0.0001)
+    expect(Object.is(useSectionStore.getState().offset, 0)).toBe(true)
   })
 
-  it('cancels an armed pick without changing the section or leaving an error', () => {
+  it('returns a removed pick to the last builtin plane used', () => {
+    useSectionStore.getState().setPlane({ kind: 'builtin', id: 'right' })
+    useSectionStore.getState().setPlane({ kind: 'query', query: '?04;abcd' })
+    useSectionStore.getState().clearPicked()
+    expect(useSectionStore.getState().plane).toEqual({ kind: 'builtin', id: 'right' })
+  })
+
+  it('cancels an armed pick without changing the section', () => {
     useSectionStore.getState().setEnabled(true)
     useSectionStore.getState().setPicking(true)
-    useSectionStore.getState().setPickError('Click a flat face or a reference plane.')
     useSectionStore.getState().cancelPicking()
 
     expect(useSectionStore.getState().picking).toBe(false)
-    expect(useSectionStore.getState().pickError).toBeNull()
     expect(useSectionStore.getState().plane).toEqual({ kind: 'builtin', id: 'front' })
   })
 
