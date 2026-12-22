@@ -5,13 +5,12 @@
 // `.drawing-field*` markup survives. Each control still issues the same
 // drawing-session mutation the card issued before the restyle.
 
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi, afterEach } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingDimensionRow } from '@/drawing/engine'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
-import { useQuickDocStore } from '@/stores/quickDocStore'
 import { fieldLabelOffenders } from '@/testing/fieldBudgets'
 import { DrawingEditPanel } from '../DrawingEditPanel'
 
@@ -151,9 +150,7 @@ function renderPanel(
   return { ...utils, panel, execute, onPickPart, onRepick, onRepickNote, onRepickCentreMark }
 }
 
-beforeEach(() => {
-  useQuickDocStore.setState({ open: false })
-})
+afterEach(() => { vi.useRealTimers() })
 
 // The shared row invariant the restyle is for.
 function expectSharedRows(panel: HTMLElement): void {
@@ -499,17 +496,19 @@ describe('DrawingEditPanel property rows', () => {
     expect(panel.querySelector('.feature-field-hint:not(.feature-field-hint--input)')).toBeNull()
   })
 
-  it('docks the quick doc under the drawing edit card', () => {
+  it('explains the drawing feature from the header icon', () => {
+    vi.useFakeTimers()
     const { panel } = renderPanel(NOTE)
-    const button = within(panel).getByRole('button', { name: 'Quick doc' })
-    fireEvent.click(button)
-    const about = panel.nextElementSibling as HTMLElement
-    expect(about.classList.contains('feature-quick-doc-panel')).toBe(true)
-    expect(about.getAttribute('aria-label')).toBe('About Note')
-    expect(about.textContent).toContain(QUICK_DOCS.note.summary)
-    expect(about.textContent).toContain(QUICK_DOCS.note.steps[0])
-    fireEvent.click(button)
-    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
+    expect(within(panel).queryByRole('button', { name: 'Quick doc' })).toBeNull()
+    // The tab stop has a name of its own; the row title sits beside it.
+    const icon = within(panel).getByRole('img', { name: 'Note' })
+    fireEvent.pointerEnter(icon.parentElement as HTMLElement)
+    act(() => { vi.advanceTimersByTime(500) })
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('About Note')
+    expect(tip.textContent).toContain(QUICK_DOCS.note.summary)
+    expect(tip.textContent).toContain(QUICK_DOCS.note.steps[0])
+    expect(panel.nextElementSibling).toBeNull()
   })
 
   it('offers only the A anchor chip on a one-anchor dimension', () => {

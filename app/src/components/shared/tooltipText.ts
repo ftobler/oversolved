@@ -11,6 +11,14 @@ export interface TipContent {
 // must not flash a label.
 export const TIP_SHOW_DELAY_MS = 300
 
+// The quick doc waits longer than a label: it is a card to read, large enough
+// to hide what is beside the panel, so only a deliberate rest opens it.
+export const QUICK_DOC_SHOW_DELAY_MS = 500
+
+// Gap between the anchor and the tip, and the margin kept to the window edge.
+export const TIP_GAP = 6
+export const TIP_EDGE = 8
+
 /** Splits "Dimension (D)" into the label and its shortcut; no suffix, no chip. */
 export function parseTip(text: string): TipContent {
   const m = /^(.*\S)\s+\(([^()]+)\)$/.exec(text)

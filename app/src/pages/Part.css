@@ -216,13 +216,6 @@
   margin-top: calc(var(--space-1) - var(--right-stack-gap));
 }
 
-/* The quick-doc card docks the same way, under the panel or after the status
-   card when both show. */
-.feature-edit-panel + .feature-quick-doc-panel,
-.feature-status-panel + .feature-quick-doc-panel {
-  margin-top: calc(var(--space-1) - var(--right-stack-gap));
-}
-
 /* The sheet card sits in its own glass card after the feature card, so it can
    stay open beside an editor and scrolls with the column. The header is the
    shared CardHeader row; only the body scrolls, and only the table scrolls

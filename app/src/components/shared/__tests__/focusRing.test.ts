@@ -54,7 +54,9 @@ const FOCUS_STATE = /:focus(?:-visible|-within)?\b/
 const RING = /(?:^|[;\s])(?:outline(?:-[a-z]+)?|box-shadow|border(?!-radius)(?:-[a-z]+)*)\s*:/
 const OUTLINE_NONE = /(?:^|[;\s])outline\s*:\s*(?:none|0)\s*(?:;|$)/
 // A styled object keyed on a focus state, including the legacy focus class.
-const INLINE_FOCUS = /['"`]&?:focus|Mui-focusVisible/
+// Asking an element how it was focused (`.matches(':focus-visible')`) styles
+// nothing, so that one call is not an offence.
+const INLINE_FOCUS = /(?<!\.matches\()['"`]&?:focus|Mui-focusVisible/
 
 const isGlobal = (r: { sheet: string; selector: string }) =>
   r.sheet === GLOBAL_SHEET && r.selector === GLOBAL_SELECTOR
@@ -115,5 +117,6 @@ describe('focus ring', () => {
     expect(INLINE_FOCUS.test("sx={{ '&:focus-visible': { outline: 0 } }}")).toBe(true)
     expect(INLINE_FOCUS.test("sx={{ '&.Mui-focusVisible': {} }}")).toBe(true)
     expect(INLINE_FOCUS.test('input.focus()')).toBe(false)
+    expect(INLINE_FOCUS.test("el.matches(':focus-visible')")).toBe(false)
   })
 })

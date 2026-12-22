@@ -1,5 +1,5 @@
-// The one quick-doc text for every feature and editor: the edit card's About
-// panel and the /docs Features page both read it. Plain strings instead of
+// The one quick-doc text for every feature and editor: the edit card's
+// hover tip and the /docs Features page both read it. Plain strings instead of
 // markup so either surface can render the same content without a shared parser.
 
 export type QuickDocCategory = 'part' | 'assembly' | 'drawing'

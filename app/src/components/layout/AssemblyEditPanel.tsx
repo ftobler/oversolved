@@ -7,7 +7,8 @@ import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { StatusPanel } from '@/components/shared/StatusPanel'
-import { QuickDocButton, QuickDocPanel } from '@/components/shared/QuickDoc'
+import { QuickDocContent } from '@/components/shared/QuickDocTip'
+import { quickDocFor } from '@/registry/featureQuickDocs'
 import { MATE_KIND_ICONS } from '@/components/layout/mateKindIcons'
 import '@/components/layout/Glass.css'
 import okIcon from '@/assets/icons/dialog-ok.svg'
@@ -67,6 +68,7 @@ interface EditCardProps {
 // The one card frame both subjects share. Splitting it out keeps the instance
 // and mate branches below as plain data resolution, with no duplicated header.
 function EditCard({ icon, alt, title, quickDocKind, mark, onCommit, onCancel, onRename, children }: EditCardProps) {
+  const quickDoc = quickDocFor(quickDocKind)
   // Two siblings: the page mounts this inside the same right overlay stack the
   // part editor uses, so the status card follows the panel with that gap.
   return (
@@ -75,6 +77,7 @@ function EditCard({ icon, alt, title, quickDocKind, mark, onCommit, onCancel, on
         <CardHeader
           icon={icon}
           iconAlt={alt}
+          iconTip={quickDoc && <QuickDocContent doc={quickDoc} />}
           title={title}
           actions={(
             <>
@@ -89,7 +92,6 @@ function EditCard({ icon, alt, title, quickDocKind, mark, onCommit, onCancel, on
                   <Icon src={renameIcon} />
                 </button>
               )}
-              <QuickDocButton kind={quickDocKind} />
               <button className="feature-ok-btn" onClick={onCommit} title="OK">
                 <Icon src={okIcon} label="OK" />
               </button>
@@ -104,7 +106,6 @@ function EditCard({ icon, alt, title, quickDocKind, mark, onCommit, onCancel, on
         </div>
       </div>
       <StatusPanel mark={mark} />
-      <QuickDocPanel kind={quickDocKind} />
     </>
   )
 }

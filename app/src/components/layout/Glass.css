@@ -120,49 +120,6 @@
   color: var(--text);
 }
 
-.feature-info-btn[aria-pressed="true"] {
-  background: var(--raised);
-  color: var(--text);
-}
-
-/* The quick-doc card docked under an edit card: neutral frost, plain prose
-   steps and optional notes, so it reads as reference material beside the form
-   rather than as a warning. */
-.feature-quick-doc-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: var(--space-2) var(--space-3);
-  flex-shrink: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-2);
-}
-
-.feature-quick-doc-title {
-  margin: 0;
-  font: var(--text-small-strong);
-  color: var(--text);
-}
-
-.feature-quick-doc-summary {
-  margin: 0;
-  color: var(--text);
-}
-
-.feature-quick-doc-steps,
-.feature-quick-doc-notes {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.feature-quick-doc-notes {
-  color: var(--text-3);
-}
-
 /* A text action (a value dialog's extra action without an icon) keeps the
    neutral button's palette without the 28px icon-button box. */
 .feature-neutral-btn--text {
