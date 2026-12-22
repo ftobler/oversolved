@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
-    BaseViewDef, DrawingFeature, NamedView, SourceKind, SourceRef, Standard, ViewOrientation,
+    BaseViewDef, DrawingFeature, NamedView, SourceKind, SourceRef, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -24,8 +24,8 @@ fn fixture_bytes(stem: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
 }
 
-fn drawing(standard: Standard, named: NamedView, hidden_lines: Option<bool>) -> DrawingDoc {
-    let mut doc = DrawingDoc::new_default(standard);
+fn drawing(named: NamedView, hidden_lines: Option<bool>) -> DrawingDoc {
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(DrawingFeature::BaseView {
         id: "v1".to_string(),
         label: None,
@@ -102,8 +102,8 @@ fn the_fixture_carries_one_thread_row() {
 }
 
 #[test]
-fn an_iso_front_view_looking_into_the_bore_draws_the_three_quarter_arc() {
-    let doc = drawing(Standard::Iso, NamedView::Front, None);
+fn a_front_view_looking_into_the_bore_draws_the_three_quarter_arc() {
+    let doc = drawing(NamedView::Front, None);
     let deriver = derived(&doc, "threaded-plate-front");
     let arcs: Vec<Primitive> = primitives(&deriver)
         .into_iter()
@@ -121,7 +121,7 @@ fn an_iso_front_view_looking_into_the_bore_draws_the_three_quarter_arc() {
 
 #[test]
 fn a_side_view_through_solid_material_draws_the_thread_as_hidden_lines() {
-    let doc = drawing(Standard::Iso, NamedView::Top, None);
+    let doc = drawing(NamedView::Top, None);
     let deriver = derived(&doc, "threaded-plate-top");
     let s = scale(&deriver);
     let hidden: Vec<f64> = primitives(&deriver)
@@ -147,7 +147,7 @@ fn a_side_view_through_solid_material_draws_the_thread_as_hidden_lines() {
     );
 
     // Hidden lines off: the whole thread representation goes with them.
-    let off = drawing(Standard::Iso, NamedView::Top, Some(false));
+    let off = drawing(NamedView::Top, Some(false));
     let deriver = derived(&off, "threaded-plate-top");
     assert!(primitives(&deriver)
         .iter()
@@ -156,7 +156,7 @@ fn a_side_view_through_solid_material_draws_the_thread_as_hidden_lines() {
 
 #[test]
 fn an_oblique_view_draws_no_thread() {
-    let doc = drawing(Standard::Iso, NamedView::Iso, None);
+    let doc = drawing(NamedView::Iso, None);
     let deriver = derived(&doc, "threaded-plate-iso");
     assert!(primitives(&deriver)
         .iter()
@@ -164,23 +164,8 @@ fn an_oblique_view_draws_no_thread() {
 }
 
 #[test]
-fn ansi_draws_the_end_view_as_a_hidden_circle() {
-    let doc = drawing(Standard::Ansi, NamedView::Front, None);
-    let deriver = derived(&doc, "threaded-plate-front");
-    let s = scale(&deriver);
-    let circles = primitives(&deriver)
-        .into_iter()
-        .filter(|primitive| {
-            matches!(primitive, Primitive::Circle { radius, .. } if (radius - 3.0 * s).abs() < 1e-9)
-                && primitive.style().id == style::HIDDEN
-        })
-        .count();
-    assert_eq!(circles, 1);
-}
-
-#[test]
 fn the_dxf_writes_the_thread_arc_on_the_thin_layer() {
-    let doc = drawing(Standard::Iso, NamedView::Front, None);
+    let doc = drawing(NamedView::Front, None);
     let deriver = derived(&doc, "threaded-plate-front");
     let dxf = deriver.export_dxf("s1", None).expect("the DXF exports");
     let dxf = String::from_utf8(dxf).expect("the DXF is UTF-8");

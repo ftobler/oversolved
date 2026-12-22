@@ -1,16 +1,12 @@
-//! Sheet frame and the ISO 7200 / ASME Y14.1 title block.
+//! Sheet frame and the ISO 7200 title block.
 //!
-//! The border has even margins: 10 mm on every side for ISO and one width per
-//! size for ANSI (the user chose an even frame over the ISO 5457 / ASME filing
-//! margin, 2026-12-18). The title block is one layout per standard, bottom
-//! right; the projection symbol is ordinary primitives so it prints and picks.
+//! The title block is one layout, bottom right on the frame; the projection
+//! symbol is ordinary primitives so it prints and picks.
 
 use export_2d::{Primitive, Style, P2};
 
 use crate::context::DrawingContext;
-use crate::doc::features::{
-    DrawingFeature, ProjectionAngle, Ratio, SheetDef, SheetSize, Standard, TitleBlock,
-};
+use crate::doc::features::{DrawingFeature, ProjectionAngle, Ratio, SheetDef, TitleBlock};
 use crate::style;
 
 /// A rectangle with an increasing y-up corner pair.
@@ -36,14 +32,9 @@ impl Rect {
     }
 }
 
-/// Distance from each paper edge to the frame line, in millimetres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Margins {
-    pub left: f64,
-    pub right: f64,
-    pub top: f64,
-    pub bottom: f64,
-}
+/// Distance from every paper edge to the frame line, on every sheet size. The
+/// user chose an even frame over the ISO 5457 filing margin (2026-12-18).
+pub const FRAME_MARGIN_MM: f64 = 10.0;
 
 /// One title block field cell. `field` is the pick and title block spelling.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,66 +64,23 @@ pub struct ProjectionSymbol {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetLayout {
     pub paper_mm: [f64; 2],
-    pub standard: Standard,
-    pub margins: Margins,
     pub frame: Rect,
     pub title_block: Rect,
     pub cells: Vec<TitleCell>,
     pub symbol: ProjectionSymbol,
 }
 
-/// The title block width shared by both standards; the layouts differ in rows,
-/// not footprint.
+/// The title block's footprint, which shrinks only on a smaller frame.
 pub const TITLE_BLOCK_WIDTH_MM: f64 = 180.0;
 pub const TITLE_BLOCK_HEIGHT_MM: f64 = 50.0;
 
-/// The margins a standard uses for a sheet size.
-pub fn margins(standard: Standard, size: &SheetSize) -> Margins {
-    match standard {
-        // The user chose an even frame over the ISO 5457 / ASME filing margin
-        // (2026-12-18).
-        Standard::Iso => Margins {
-            left: 10.0,
-            right: 10.0,
-            top: 10.0,
-            bottom: 10.0,
-        },
-        // ASME Y14.1 margin widths, reconstructed from the commonly published
-        // table and NOT verified against a primary copy here: 0.25 in for A and
-        // B, 0.375 in for C, 0.50 in for D and E. A custom sheet takes the A
-        // format's margins; verify these widths against the current edition.
-        Standard::Ansi => match size {
-            SheetSize::A0 | SheetSize::AnsiE => ansi_margin(12.7),
-            SheetSize::A1 | SheetSize::AnsiD => ansi_margin(12.7),
-            SheetSize::A2 | SheetSize::AnsiC => ansi_margin(9.525),
-            SheetSize::A3 | SheetSize::AnsiB => ansi_margin(6.35),
-            SheetSize::A4 | SheetSize::AnsiA | SheetSize::Custom { .. } => ansi_margin(6.35),
-        },
-    }
-}
-
-fn ansi_margin(width: f64) -> Margins {
-    Margins {
-        left: width,
-        right: width,
-        top: width,
-        bottom: width,
-    }
-}
-
 /// Lay a sheet out: paper, border, title block and symbol.
-pub fn layout(
-    paper_mm: [f64; 2],
-    standard: Standard,
-    size: &SheetSize,
-    angle: ProjectionAngle,
-) -> SheetLayout {
-    let margins = margins(standard, size);
+pub fn layout(paper_mm: [f64; 2], angle: ProjectionAngle) -> SheetLayout {
     let frame = Rect {
-        x0: margins.left,
-        y0: margins.bottom,
-        x1: paper_mm[0] - margins.right,
-        y1: paper_mm[1] - margins.top,
+        x0: FRAME_MARGIN_MM,
+        y0: FRAME_MARGIN_MM,
+        x1: paper_mm[0] - FRAME_MARGIN_MM,
+        y1: paper_mm[1] - FRAME_MARGIN_MM,
     };
     let title_block = Rect {
         x0: frame.x1 - TITLE_BLOCK_WIDTH_MM.min(frame.width().max(0.0)),
@@ -140,15 +88,10 @@ pub fn layout(
         x1: frame.x1,
         y1: frame.y0 + TITLE_BLOCK_HEIGHT_MM.min(frame.height().max(0.0)),
     };
-    let (cells, symbol_cell) = match standard {
-        Standard::Iso => iso_cells(title_block),
-        Standard::Ansi => ansi_cells(title_block),
-    };
+    let (cells, symbol_cell) = title_cells(title_block);
     let symbol = projection_symbol(symbol_cell, angle);
     SheetLayout {
         paper_mm,
-        standard,
-        margins,
         frame,
         title_block,
         cells,
@@ -156,7 +99,8 @@ pub fn layout(
     }
 }
 
-fn iso_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
+/// The title block's field cells and the cell the projection symbol sits in.
+fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
     let (x0, y0, x1, y1) = (block.x0, block.y0, block.x1, block.y1);
     let sx = block.width() / TITLE_BLOCK_WIDTH_MM;
     let sy = block.height() / TITLE_BLOCK_HEIGHT_MM;
@@ -235,73 +179,6 @@ fn iso_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             3.5,
         ),
         cell("company", "COMPANY", x0, x1, rows[3], rows[2], 3.5),
-    ];
-    (cells, symbol)
-}
-
-fn ansi_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
-    let (x0, y0, x1, y1) = (block.x0, block.y0, block.x1, block.y1);
-    let sx = block.width() / TITLE_BLOCK_WIDTH_MM;
-    let sy = block.height() / TITLE_BLOCK_HEIGHT_MM;
-    let rows = [y1 - 20.0 * sy, y1 - 30.0 * sy, y1 - 40.0 * sy, y0];
-    let w = |value: f64| value * sx;
-    let symbol = Rect {
-        x0: x1 - w(30.0),
-        y0: rows[0],
-        x1,
-        y1,
-    };
-    let cells = vec![
-        cell("title", "TITLE", x0, x1 - w(30.0), rows[0], y1, 5.0),
-        cell("number", "DWG No.", x0, x0 + w(90.0), rows[1], rows[0], 3.5),
-        cell(
-            "revision",
-            "REV",
-            x0 + w(90.0),
-            x0 + w(120.0),
-            rows[1],
-            rows[0],
-            3.5,
-        ),
-        cell("sheet", "SHEET", x0 + w(120.0), x1, rows[1], rows[0], 3.5),
-        cell(
-            "material",
-            "MATERIAL",
-            x0,
-            x0 + w(60.0),
-            rows[2],
-            rows[1],
-            3.5,
-        ),
-        cell(
-            "scale",
-            "SCALE",
-            x0 + w(60.0),
-            x0 + w(90.0),
-            rows[2],
-            rows[1],
-            3.5,
-        ),
-        cell("date", "DATE", x0 + w(90.0), x1, rows[2], rows[1], 3.5),
-        cell("drawn_by", "DRAWN", x0, x0 + w(60.0), rows[3], rows[2], 3.5),
-        cell(
-            "checked_by",
-            "CHECKED",
-            x0 + w(60.0),
-            x0 + w(120.0),
-            rows[3],
-            rows[2],
-            3.5,
-        ),
-        cell(
-            "company",
-            "COMPANY",
-            x0 + w(120.0),
-            x1,
-            rows[3],
-            rows[2],
-            3.5,
-        ),
     ];
     (cells, symbol)
 }
@@ -539,7 +416,7 @@ pub fn symbol_circle_side(symbol: &ProjectionSymbol) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::features::{Orientation, SheetSize, Standard};
+    use crate::doc::features::{Orientation, SheetSize};
 
     fn sheet(size: SheetSize, orientation: Orientation, scale: Ratio) -> SheetDef {
         SheetDef {
@@ -551,54 +428,32 @@ mod tests {
     }
 
     #[test]
-    fn iso_margins_are_10_on_every_side() {
-        for size in [
-            SheetSize::A0,
-            SheetSize::A1,
-            SheetSize::A2,
-            SheetSize::A3,
-            SheetSize::A4,
-        ] {
-            let m = margins(Standard::Iso, &size);
+    fn every_sheet_size_has_a_10_mm_frame() {
+        let custom = SheetSize::Custom {
+            width: 300.0,
+            height: 400.0,
+        };
+        for size in [SheetSize::A0, SheetSize::A4, SheetSize::AnsiB, custom] {
+            let def = sheet(size, Orientation::Portrait, Ratio::ONE_TO_ONE);
+            let paper = paper_of(&def, &DrawingContext::standard()).expect("a known size");
             assert_eq!(
-                m,
-                Margins {
-                    left: 10.0,
-                    right: 10.0,
-                    top: 10.0,
-                    bottom: 10.0
+                layout(paper, ProjectionAngle::FirstAngle).frame,
+                Rect {
+                    x0: 10.0,
+                    y0: 10.0,
+                    x1: paper[0] - 10.0,
+                    y1: paper[1] - 10.0
                 },
-                "{size:?}"
+                "{:?}",
+                def.size
             );
-        }
-    }
-
-    #[test]
-    fn ansi_margins_are_even_and_move_with_the_sheet_size() {
-        for (size, width) in [
-            (SheetSize::AnsiA, 6.35),
-            (SheetSize::AnsiB, 6.35),
-            (SheetSize::AnsiC, 9.525),
-            (SheetSize::AnsiD, 12.7),
-            (SheetSize::AnsiE, 12.7),
-        ] {
-            let m = margins(Standard::Ansi, &size);
-            assert_eq!(m.left, width, "{size:?}");
-            assert_eq!(m.left, m.right, "{size:?}");
-            assert_eq!(m.left, m.top, "{size:?}");
-            assert_eq!(m.left, m.bottom, "{size:?}");
         }
     }
 
     #[test]
     fn an_a3_frame_is_a_420_by_297_page_with_even_margins() {
         let paper = [420.0, 297.0];
-        let layout = layout(
-            paper,
-            Standard::Iso,
-            &SheetSize::A3,
-            ProjectionAngle::FirstAngle,
-        );
+        let layout = layout(paper, ProjectionAngle::FirstAngle);
         assert_eq!(
             layout.frame,
             Rect {
@@ -716,7 +571,7 @@ mod tests {
         assert_eq!(centres.len(), 2, "horizontal and vertical centre lines");
         assert!(centres.contains(&symbol.axis));
         assert!(centres.contains(&symbol.centre_v));
-        let table = style::table(Standard::Iso);
+        let table = style::table();
         assert_eq!(
             table.get(style::CENTER_SYMBOL).expect("symbol style").layer,
             "CENTER"
@@ -773,46 +628,41 @@ mod tests {
 
     #[test]
     fn the_projection_symbol_fits_its_title_cell() {
-        for standard in [Standard::Iso, Standard::Ansi] {
-            for angle in [ProjectionAngle::FirstAngle, ProjectionAngle::ThirdAngle] {
-                let laid_out = layout([420.0, 297.0], standard, &SheetSize::A3, angle);
-                let cell = match standard {
-                    Standard::Iso => iso_cells(laid_out.title_block).1,
-                    Standard::Ansi => ansi_cells(laid_out.title_block).1,
-                };
-                let symbol = laid_out.symbol;
-                let mut min = [f64::INFINITY, f64::INFINITY];
-                let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
-                let mut include = |point: P2| {
-                    min[0] = min[0].min(point[0]);
-                    min[1] = min[1].min(point[1]);
-                    max[0] = max[0].max(point[0]);
-                    max[1] = max[1].max(point[1]);
-                };
-                for point in symbol.trapezoid {
-                    include(point);
-                }
-                for (centre, radius) in symbol.circles {
-                    include([centre[0] - radius, centre[1] - radius]);
-                    include([centre[0] + radius, centre[1] + radius]);
-                }
-                for point in symbol.axis.into_iter().chain(symbol.centre_v) {
-                    include(point);
-                }
-                assert!(
-                    min[0] >= cell.x0 && min[1] >= cell.y0,
-                    "{standard:?} {angle:?}: {min:?} outside {cell:?}"
-                );
-                assert!(
-                    max[0] <= cell.x1 && max[1] <= cell.y1,
-                    "{standard:?} {angle:?}: {max:?} outside {cell:?}"
-                );
+        for angle in [ProjectionAngle::FirstAngle, ProjectionAngle::ThirdAngle] {
+            let laid_out = layout([420.0, 297.0], angle);
+            let (_, cell) = title_cells(laid_out.title_block);
+            let symbol = laid_out.symbol;
+            let mut min = [f64::INFINITY, f64::INFINITY];
+            let mut max = [f64::NEG_INFINITY, f64::NEG_INFINITY];
+            let mut include = |point: P2| {
+                min[0] = min[0].min(point[0]);
+                min[1] = min[1].min(point[1]);
+                max[0] = max[0].max(point[0]);
+                max[1] = max[1].max(point[1]);
+            };
+            for point in symbol.trapezoid {
+                include(point);
             }
+            for (centre, radius) in symbol.circles {
+                include([centre[0] - radius, centre[1] - radius]);
+                include([centre[0] + radius, centre[1] + radius]);
+            }
+            for point in symbol.axis.into_iter().chain(symbol.centre_v) {
+                include(point);
+            }
+            assert!(
+                min[0] >= cell.x0 && min[1] >= cell.y0,
+                "{angle:?}: {min:?} outside {cell:?}"
+            );
+            assert!(
+                max[0] <= cell.x1 && max[1] <= cell.y1,
+                "{angle:?}: {max:?} outside {cell:?}"
+            );
         }
     }
 
     #[test]
-    fn the_symbol_center_dash_leaves_gaps_and_inks_the_overshoots_in_both_standards() {
+    fn the_symbol_center_dash_leaves_gaps_and_inks_the_overshoots() {
         let cell = Rect {
             x0: 380.0,
             y0: 42.0,
@@ -826,42 +676,40 @@ mod tests {
         let vertical = ((symbol.centre_v[1][0] - symbol.centre_v[0][0]).powi(2)
             + (symbol.centre_v[1][1] - symbol.centre_v[0][1]).powi(2))
         .sqrt();
-        for standard in [Standard::Iso, Standard::Ansi] {
-            let table = style::table(standard);
-            let symbol_style = table
-                .get(style::CENTER_SYMBOL)
-                .expect("the symbol CENTER style");
-            let dash = symbol_style
-                .dash
-                .as_ref()
-                .expect("a dash-dot symbol pattern");
-            assert_eq!(symbol_style.layer, "CENTER");
-            assert_eq!(symbol_style.linetype.as_deref(), Some("CENTER_SYMBOL"));
-            let ink_at = |x: f64| {
-                let cycle: f64 = dash.iter().sum();
-                let mut position = x.rem_euclid(cycle);
-                let mut ink = true;
-                for segment in dash {
-                    if position < *segment {
-                        return ink;
-                    }
-                    position -= segment;
-                    ink = !ink;
+        let table = style::table();
+        let symbol_style = table
+            .get(style::CENTER_SYMBOL)
+            .expect("the symbol CENTER style");
+        let dash = symbol_style
+            .dash
+            .as_ref()
+            .expect("a dash-dot symbol pattern");
+        assert_eq!(symbol_style.layer, "CENTER");
+        assert_eq!(symbol_style.linetype.as_deref(), Some("CENTER_SYMBOL"));
+        let ink_at = |x: f64| {
+            let cycle: f64 = dash.iter().sum();
+            let mut position = x.rem_euclid(cycle);
+            let mut ink = true;
+            for segment in dash {
+                if position < *segment {
+                    return ink;
                 }
-                true
-            };
-            for (name, length) in [("horizontal", horizontal), ("vertical", vertical)] {
-                assert!(ink_at(0.0), "{standard:?} {name}: starts with ink");
-                let gap_at = dash[0] + dash[1] * 0.5;
-                assert!(
-                    length > gap_at && !ink_at(gap_at),
-                    "{standard:?} {name}: the line is long enough to show a gap"
-                );
-                assert!(
-                    ink_at(length - 1e-9),
-                    "{standard:?} {name}: ends with ink on the overshoot"
-                );
+                position -= segment;
+                ink = !ink;
             }
+            true
+        };
+        for (name, length) in [("horizontal", horizontal), ("vertical", vertical)] {
+            assert!(ink_at(0.0), "{name}: starts with ink");
+            let gap_at = dash[0] + dash[1] * 0.5;
+            assert!(
+                length > gap_at && !ink_at(gap_at),
+                "{name}: the line is long enough to show a gap"
+            );
+            assert!(
+                ink_at(length - 1e-9),
+                "{name}: ends with ink on the overshoot"
+            );
         }
     }
 
@@ -874,30 +722,8 @@ mod tests {
     }
 
     #[test]
-    fn a_custom_sheet_uses_the_iso_margins() {
-        let m = margins(
-            Standard::Iso,
-            &SheetSize::Custom {
-                width: 300.0,
-                height: 400.0,
-            },
-        );
-        assert_eq!(m.left, 10.0);
-        assert_eq!(m.right, 10.0);
-    }
-
-    #[test]
     fn a_title_block_never_outgrows_its_frame() {
-        let paper = [100.0, 80.0];
-        let layout = layout(
-            paper,
-            Standard::Iso,
-            &SheetSize::Custom {
-                width: 100.0,
-                height: 80.0,
-            },
-            ProjectionAngle::FirstAngle,
-        );
+        let layout = layout([100.0, 80.0], ProjectionAngle::FirstAngle);
         assert!(layout.title_block.x0 >= layout.frame.x0);
         assert!(layout.title_block.y1 <= layout.frame.y1);
         assert!(layout
@@ -908,13 +734,7 @@ mod tests {
 
     #[test]
     fn primitives_include_the_frame_cells_and_symbol() {
-        let paper = [420.0, 297.0];
-        let layout = layout(
-            paper,
-            Standard::Iso,
-            &SheetSize::A3,
-            ProjectionAngle::FirstAngle,
-        );
+        let layout = layout([420.0, 297.0], ProjectionAngle::FirstAngle);
         let mut sheet = sheet(SheetSize::A3, Orientation::Landscape, Ratio::ONE_TO_ONE);
         sheet.title_block = TitleBlock {
             title: "Bracket".to_string(),
@@ -963,37 +783,32 @@ mod tests {
     #[test]
     fn primitives_have_no_marks_between_the_paper_edge_and_the_frame() {
         let paper = [420.0, 297.0];
-        for standard in [Standard::Iso, Standard::Ansi] {
-            let layout = layout(paper, standard, &SheetSize::A3, ProjectionAngle::FirstAngle);
-            let sheet = sheet(SheetSize::A3, Orientation::Landscape, Ratio::ONE_TO_ONE);
-            let in_margin = |point: P2| {
-                point[0] >= 0.0
-                    && point[0] <= paper[0]
-                    && point[1] >= 0.0
-                    && point[1] <= paper[1]
-                    && (point[0] < layout.frame.x0
-                        || point[0] > layout.frame.x1
-                        || point[1] < layout.frame.y0
-                        || point[1] > layout.frame.y1)
-            };
-            let outside = primitives(&layout, "s1", &sheet, 1, 1)
-                .iter()
-                .filter(|primitive| match primitive {
-                    Primitive::Line { a, b, .. } => in_margin(*a) || in_margin(*b),
-                    Primitive::LwPolyline { points, .. } => points.iter().any(|p| in_margin(*p)),
-                    Primitive::Circle { centre, radius, .. } => {
-                        in_margin(*centre)
-                            || in_margin([centre[0] - radius, centre[1] - radius])
-                            || in_margin([centre[0] + radius, centre[1] + radius])
-                    }
-                    Primitive::Text { at, .. } => in_margin(*at),
-                    other => panic!("unexpected sheet primitive {other:?}"),
-                })
-                .count();
-            assert_eq!(
-                outside, 0,
-                "{standard:?}: no centring ticks outside the frame"
-            );
-        }
+        let layout = layout(paper, ProjectionAngle::FirstAngle);
+        let sheet = sheet(SheetSize::A3, Orientation::Landscape, Ratio::ONE_TO_ONE);
+        let in_margin = |point: P2| {
+            point[0] >= 0.0
+                && point[0] <= paper[0]
+                && point[1] >= 0.0
+                && point[1] <= paper[1]
+                && (point[0] < layout.frame.x0
+                    || point[0] > layout.frame.x1
+                    || point[1] < layout.frame.y0
+                    || point[1] > layout.frame.y1)
+        };
+        let outside = primitives(&layout, "s1", &sheet, 1, 1)
+            .iter()
+            .filter(|primitive| match primitive {
+                Primitive::Line { a, b, .. } => in_margin(*a) || in_margin(*b),
+                Primitive::LwPolyline { points, .. } => points.iter().any(|p| in_margin(*p)),
+                Primitive::Circle { centre, radius, .. } => {
+                    in_margin(*centre)
+                        || in_margin([centre[0] - radius, centre[1] - radius])
+                        || in_margin([centre[0] + radius, centre[1] + radius])
+                }
+                Primitive::Text { at, .. } => in_margin(*at),
+                other => panic!("unexpected sheet primitive {other:?}"),
+            })
+            .count();
+        assert_eq!(outside, 0, "no centring ticks outside the frame");
     }
 }

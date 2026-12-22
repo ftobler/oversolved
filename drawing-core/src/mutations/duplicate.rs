@@ -140,7 +140,7 @@ fn clamp_to_frame(
     let Some(paper) = sheet::paper_of(def, ctx) else {
         return at;
     };
-    let frame = sheet::layout(paper, doc.standard, &def.size, doc.effective_projection()).frame;
+    let frame = sheet::layout(paper, doc.effective_projection()).frame;
     [
         at[0].clamp(frame.x0.min(frame.x1), frame.x0.max(frame.x1)),
         at[1].clamp(frame.y0.min(frame.y1), frame.y0.max(frame.y1)),

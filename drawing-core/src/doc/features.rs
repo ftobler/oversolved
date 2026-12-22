@@ -22,27 +22,8 @@ pub enum DrawingKind {
     Drawing,
 }
 
-/// ISO or ANSI selects the default projection angle, the line widths, the
-/// sheet margins and the title block layout.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum Standard {
-    Iso,
-    Ansi,
-}
-
-impl Standard {
-    pub fn default_projection(self) -> ProjectionAngle {
-        match self {
-            Self::Iso => ProjectionAngle::FirstAngle,
-            Self::Ansi => ProjectionAngle::ThirdAngle,
-        }
-    }
-}
-
 /// The angle the drawing is projected under. The stored value is the authored
-/// choice; a missing value means the standard's default.
+/// choice; a missing value means first angle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -556,9 +537,8 @@ pub struct DetailViewDef {
     pub letter: Option<String>,
 }
 
-/// The dimension kinds. A kind names what is measured, never how it is drawn:
-/// the standard picks the presentation (ISO aligned, ANSI horizontal). A
-/// `linear` dimension measures along its stored model-space `along`
+/// The dimension kinds. A kind names what is measured, never how it is drawn.
+/// A `linear` dimension measures along its stored model-space `along`
 /// direction, never along a sheet axis, so it keeps its meaning in an
 /// axonometric view and when a view's orientation is edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -660,10 +640,10 @@ pub struct Anchor {
 }
 
 /// A dimension's tolerance. A tolerance is authored data, so every value is
-/// stored; the standard only decides how it is written. `symmetric` is one
-/// non-negative bound (`+/- value`); `deviation` and `limits` carry two signed
-/// deviations from the measured value, and `limits` only changes the spelling
-/// (value + upper / value + lower instead of +upper / -lower).
+/// stored. `symmetric` is one non-negative bound (`+/- value`); `deviation` and
+/// `limits` carry two signed deviations from the measured value, and `limits`
+/// only changes the spelling (value + upper / value + lower instead of
+/// +upper / -lower).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -753,7 +733,7 @@ pub struct DimensionDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "String"))]
     pub text: Option<String>,
-    /// Decimals; absent means the standard's default (style.rs).
+    /// Decimals; absent means the unit's default (style.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "u8"))]

@@ -7,7 +7,7 @@ use export_2d::{Primitive, Style};
 use crate::annotate::{self, AnchorState, DimensionContext};
 use crate::doc::features::{
     AnchorRole, CentreMarkDef, DrawingFeature, LastCentreMark, LengthUnit, ProjectionAngle,
-    SheetDef, Standard, TextItem,
+    SheetDef, TextItem,
 };
 use crate::doc::DrawingDoc;
 use crate::last_good::{LastGood, ViewStates};
@@ -22,7 +22,6 @@ pub(super) fn geometry(
     placement: &Placement,
     projection: Option<&Projection>,
     used_fallback: bool,
-    standard: Standard,
 ) -> super::DerivedGeometry {
     let Some(projection) = projection else {
         return placeholder(placement);
@@ -98,9 +97,7 @@ pub(super) fn geometry(
     // A cosmetic thread is no geometry, so HLR never draws its major diameter
     // or its end. It is derived last: over the hatch and the outlines, and
     // clipped with them when a detail view takes this geometry.
-    primitives.extend(annotate::thread::thread_marks(
-        placement, projection, standard,
-    ));
+    primitives.extend(annotate::thread::thread_marks(placement, projection));
     picks.insert(
         format!("v:{}", placement.id),
         super::PickTarget::View {
@@ -568,7 +565,6 @@ pub(super) fn view_dimensions(
     generation: Option<&str>,
     cut_depth: Option<f64>,
     resolutions: &ResolutionStore,
-    standard: Standard,
     unit: LengthUnit,
     last_good: &LastGood,
 ) -> DerivedDimensions {
@@ -600,7 +596,6 @@ pub(super) fn view_dimensions(
                     resolutions,
                     placement,
                     cut_depth,
-                    standard,
                     unit,
                     dimension_label: sentence(doc.label_for(id)),
                     view_label: sentence(doc.label_for(&placement.id)),
@@ -867,7 +862,6 @@ pub(super) fn view_marks(
                         coordinate,
                         section_view.from,
                         placement,
-                        doc.standard,
                     ));
                 }
                 marks.push(MarkInput {
@@ -909,7 +903,6 @@ pub(super) fn view_marks(
 pub(super) struct SheetContext<'a> {
     pub id: &'a str,
     pub sheet: &'a SheetDef,
-    pub standard: Standard,
     pub angle: ProjectionAngle,
     pub paper: [f64; 2],
     pub number: usize,
@@ -921,12 +914,11 @@ pub(super) struct SheetContext<'a> {
 pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
     let id = context.id;
     let sheet_def = context.sheet;
-    let standard = context.standard;
     let angle = context.angle;
     let paper = context.paper;
     let number = context.number;
     let count = context.count;
-    let layout = sheet::layout(paper, standard, &sheet_def.size, angle);
+    let layout = sheet::layout(paper, angle);
     let mut primitives = sheet::primitives(&layout, id, sheet_def, number, count);
     let mut picks = Vec::new();
     for cell in &layout.cells {
@@ -1042,15 +1034,6 @@ mod tests {
             hidden_lines: true,
             tangent_edges: crate::doc::features::TangentEdges::Hidden,
         }
-    }
-
-    /// These tests are about segments, not the standard, so they derive as ISO.
-    fn geometry(
-        placement: &Placement,
-        projection: Option<&Projection>,
-        used_fallback: bool,
-    ) -> crate::render::DerivedGeometry {
-        super::geometry(placement, projection, used_fallback, Standard::Iso)
     }
 
     #[test]

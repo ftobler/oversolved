@@ -9,7 +9,7 @@
 use std::time::Instant;
 
 use drawing_core::doc::features::{
-    BaseViewDef, DrawingFeature, NamedView, SourceKind, SourceRef, Standard, ViewOrientation,
+    BaseViewDef, DrawingFeature, NamedView, SourceKind, SourceRef, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -155,7 +155,7 @@ fn median(values: &mut [f64]) -> f64 {
 #[test]
 #[ignore]
 fn derive_bench() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(DrawingFeature::BaseView {
         id: "v1".to_string(),
         label: None,

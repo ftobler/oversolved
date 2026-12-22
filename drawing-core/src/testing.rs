@@ -12,8 +12,8 @@ use doc_core::testing::{run_document_fuzz, FuzzDocument, FUZZ_SEEDS, FUZZ_STEPS}
 use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, NamedView, NoteAttach,
-    NoteLeader, Orientation, ProjectedSide, Ratio, SheetSize, SourceKind, SourceRef, Standard,
-    TangentEdges, Tolerance, ViewOrientation,
+    NoteLeader, Orientation, ProjectedSide, Ratio, SheetSize, SourceKind, SourceRef, TangentEdges,
+    Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -27,7 +27,7 @@ impl FuzzDocument for DrawingDoc {
     type FuzzMutation = DrawingMutation;
 
     fn seed_doc() -> Self {
-        DrawingDoc::new_default(Standard::Iso)
+        DrawingDoc::new_default()
     }
 
     fn context() -> Self::Context {
@@ -76,12 +76,8 @@ impl FuzzDocument for DrawingDoc {
 }
 
 fn random_drawing_field(rng: &mut Prng) -> DrawingMutation {
-    let (field, value) = match rng.next_u32() % 3 {
+    let (field, value) = match rng.next_u32() % 2 {
         0 => (
-            DrawingField::Standard,
-            ["iso", "ansi", "bogus"][(rng.next_u32() % 3) as usize],
-        ),
-        1 => (
             DrawingField::Projection,
             ["first_angle", "third_angle", "sideways"][(rng.next_u32() % 3) as usize],
         ),

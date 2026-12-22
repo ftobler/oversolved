@@ -529,12 +529,12 @@ mod tests {
     use super::*;
     use crate::doc::features::{
         BaseViewDef, DrawingFeature as Feature, NamedView, Orientation, ProjectedSide,
-        ProjectedViewDef, Ratio, SheetDef, SheetSize, SourceKind, Standard,
+        ProjectedViewDef, Ratio, SheetDef, SheetSize, SourceKind,
     };
     use crate::doc::refs::Ref;
 
     fn doc_with(views: Vec<Feature>, scale: Ratio) -> DrawingDoc {
-        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        let mut doc = DrawingDoc::new_default();
         if let Some(Feature::Sheet { sheet, .. }) = doc.features.first_mut() {
             *sheet = SheetDef {
                 size: SheetSize::A3,

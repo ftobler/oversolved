@@ -12,11 +12,8 @@
     "kind": {
       "$ref": "#/$defs/DrawingKind"
     },
-    "standard": {
-      "$ref": "#/$defs/Standard"
-    },
     "projection": {
-      "description": "Absent means the standard's default.",
+      "description": "Absent means first angle.",
       "$ref": "#/$defs/ProjectionAngle"
     },
     "length_unit": {
@@ -34,7 +31,6 @@
   "required": [
     "oversolved",
     "kind",
-    "standard",
     "features"
   ],
   "$defs": {
@@ -45,16 +41,8 @@
         "drawing"
       ]
     },
-    "Standard": {
-      "description": "ISO or ANSI selects the default projection angle, the line widths, the\nsheet margins and the title block layout.",
-      "type": "string",
-      "enum": [
-        "iso",
-        "ansi"
-      ]
-    },
     "ProjectionAngle": {
-      "description": "The angle the drawing is projected under. The stored value is the authored\nchoice; a missing value means the standard's default.",
+      "description": "The angle the drawing is projected under. The stored value is the authored\nchoice; a missing value means first angle.",
       "type": "string",
       "enum": [
         "first_angle",
@@ -1056,7 +1044,7 @@
           "type": "string"
         },
         "precision": {
-          "description": "Decimals; absent means the standard's default (style.rs).",
+          "description": "Decimals; absent means the unit's default (style.rs).",
           "type": "integer",
           "format": "uint8",
           "minimum": 0,
@@ -1079,7 +1067,7 @@
       ]
     },
     "DimKind": {
-      "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal). A\n`linear` dimension measures along its stored model-space `along`\ndirection, never along a sheet axis, so it keeps its meaning in an\naxonometric view and when a view's orientation is edited.",
+      "description": "The dimension kinds. A kind names what is measured, never how it is drawn.\nA `linear` dimension measures along its stored model-space `along`\ndirection, never along a sheet axis, so it keeps its meaning in an\naxonometric view and when a view's orientation is edited.",
       "type": "string",
       "enum": [
         "linear",
@@ -1098,7 +1086,7 @@
       ]
     },
     "Tolerance": {
-      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written. `symmetric` is one\nnon-negative bound (`+/- value`); `deviation` and `limits` carry two signed\ndeviations from the measured value, and `limits` only changes the spelling\n(value + upper / value + lower instead of +upper / -lower).",
+      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored. `symmetric` is one non-negative bound (`+/- value`); `deviation` and\n`limits` carry two signed deviations from the measured value, and `limits`\nonly changes the spelling (value + upper / value + lower instead of\n+upper / -lower).",
       "oneOf": [
         {
           "type": "object",

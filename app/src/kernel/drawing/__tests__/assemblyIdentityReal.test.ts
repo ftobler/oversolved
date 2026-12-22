@@ -109,7 +109,7 @@ describeReal('assembly instance identity (real OCC + doc-wasm)', () => {
       kind: 'assembly',
       features: [instance('i1', 'a', 0), instance('i2', 'b', 40)],
     })
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

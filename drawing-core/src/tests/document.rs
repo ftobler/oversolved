@@ -6,13 +6,13 @@ use serde_json::{json, Value};
 use doc_core::document::Document;
 use doc_core::hash::doc_hash_of;
 
-use super::{assert_doc, default_document, exec_ok, session, session_for};
+use super::{assert_doc, default_document, exec_ok, session};
 use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, HlrAlgo,
     LengthUnit, NoteAttach, NoteDef, NoteLeader, Orientation, ProjectedSide, ProjectedViewDef,
-    ProjectionAngle, Ratio, SheetDef, SheetSize, SourceKind, SourceRef, Standard, TangentEdges,
-    TitleBlock, Tolerance, ViewOrientation,
+    ProjectionAngle, Ratio, SheetDef, SheetSize, SourceKind, SourceRef, TangentEdges, TitleBlock,
+    Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -100,7 +100,7 @@ fn note(id: &str, attach: NoteAttach, text: &str) -> DrawingFeature {
 }
 
 fn full_document() -> DrawingDoc {
-    let mut doc = DrawingDoc::new_default(Standard::Ansi);
+    let mut doc = DrawingDoc::new_default();
     doc.projection = Some(ProjectionAngle::ThirdAngle);
     doc.length_unit = Some(LengthUnit::Inch);
     doc.features[0] = DrawingFeature::Sheet {
@@ -153,7 +153,7 @@ fn a_new_drawing_is_one_a3_sheet() {
 
 #[test]
 fn the_document_round_trips_through_json_byte_for_byte() {
-    for doc in [DrawingDoc::new_default(Standard::Iso), full_document()] {
+    for doc in [DrawingDoc::new_default(), full_document()] {
         let first = serde_json::to_string(&doc).expect("the document serialises");
         let second = serde_json::to_string(&doc).expect("the document serialises again");
         assert_eq!(first, second, "serialisation is stable");
@@ -172,7 +172,7 @@ fn the_document_round_trips_through_json_byte_for_byte() {
 
 #[test]
 fn no_serialised_fixture_contains_a_written_null() {
-    for doc in [DrawingDoc::new_default(Standard::Iso), full_document()] {
+    for doc in [DrawingDoc::new_default(), full_document()] {
         let value = serde_json::to_value(&doc).expect("the document serialises");
         doc_core::testing::assert_no_json_nulls(&value).expect("no null in a document");
         assert!(!value.to_string().contains("null"));
@@ -211,34 +211,17 @@ fn changing_the_projection_changes_only_that_field() {
 }
 
 #[test]
-fn changing_the_standard_changes_only_that_field() {
-    let mut session = session_for(Standard::Iso);
-    exec_ok(
-        &mut session,
-        json!({
-            "type": "add_base_view", "id": "v1", "sheet": "@s1",
-            "source": {"doc_id": "part-demo", "kind": "part"},
-            "orientation": {"named": "front"}, "at": [100, 100]
-        }),
-    );
-    exec_ok(
-        &mut session,
-        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
-    );
-    let before = serde_json::to_value(session.doc()).expect("the document serialises");
-    exec_ok(
-        &mut session,
-        json!({"type": "set_drawing_field", "field": "standard", "value": "ansi"}),
-    );
-    let after = serde_json::to_value(session.doc()).expect("the document serialises");
-    let mut expected = before;
-    expected["standard"] = json!("ansi");
-    assert_eq!(after, expected);
+fn a_document_with_a_drawing_standard_is_refused() {
+    // The field drawings carried while they still had an ISO and an ANSI look.
+    let mut value = default_document();
+    value["standard"] = json!("iso");
+    let error = serde_json::from_value::<DrawingDoc>(value).expect_err("the field refuses");
+    assert!(error.to_string().contains("standard"), "{error}");
 }
 
 #[test]
 fn the_projection_angle_mirrors_an_axis_view_but_not_an_isometric() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features
         .push(projected("v2", "v1", ProjectedSide::Above, 10.0));
@@ -264,7 +247,7 @@ fn the_projection_angle_mirrors_an_axis_view_but_not_an_isometric() {
 #[test]
 fn validation_refuses_the_placement_of_the_other_side_kind() {
     let check_with = |feature: DrawingFeature| {
-        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        let mut doc = DrawingDoc::new_default();
         doc.features.push(base_view("v1", "s1"));
         doc.features.push(feature);
         (check(&doc), doc.view_position("v2").is_some())
@@ -289,7 +272,6 @@ fn an_old_side_and_a_diagonal_projected_view_round_trip() {
     let value = json!({
         "oversolved": 1,
         "kind": "drawing",
-        "standard": "iso",
         "features": [
             {
                 "kind": "sheet",
@@ -351,7 +333,7 @@ fn an_old_side_and_a_diagonal_projected_view_round_trip() {
 
 #[test]
 fn validation_names_a_duplicate_diagonal_side() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features.push(isometric(
         "v2",
@@ -370,7 +352,7 @@ fn validation_names_a_duplicate_diagonal_side() {
 
 #[test]
 fn validation_names_an_empty_id() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     if let DrawingFeature::Sheet { id, .. } = &mut doc.features[0] {
         id.clear();
     }
@@ -379,7 +361,7 @@ fn validation_names_an_empty_id() {
 
 #[test]
 fn validation_names_an_id_that_starts_with_at() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     if let DrawingFeature::Sheet { id, .. } = &mut doc.features[0] {
         *id = "@bad".to_string();
     }
@@ -388,7 +370,7 @@ fn validation_names_an_id_that_starts_with_at() {
 
 #[test]
 fn validation_names_a_bare_stored_reference() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     let mut view = base_view("v1", "s1");
     if let DrawingFeature::BaseView { base_view, .. } = &mut view {
         base_view.sheet = Ref::bare("s1");
@@ -411,7 +393,7 @@ fn validation_names_a_bare_stored_reference() {
 
 #[test]
 fn validation_names_an_unknown_sheet_size_against_a_restricted_table() {
-    let doc = DrawingDoc::new_default(Standard::Iso);
+    let doc = DrawingDoc::new_default();
     let restricted = DrawingContext::with_sizes(vec![
         (SheetSize::A4, [210.0, 297.0]),
         (SheetSize::AnsiA, [215.9, 279.4]),
@@ -422,7 +404,7 @@ fn validation_names_an_unknown_sheet_size_against_a_restricted_table() {
 
 #[test]
 fn validation_names_a_non_finite_base_view_position() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     let mut view = base_view("v1", "s1");
     if let DrawingFeature::BaseView { base_view, .. } = &mut view {
         base_view.at = [f64::NAN, 0.0];
@@ -433,7 +415,7 @@ fn validation_names_a_non_finite_base_view_position() {
 
 #[test]
 fn validation_names_a_non_finite_note_position() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note"));
     if let DrawingFeature::Note { note, .. } = &mut doc.features[1] {
@@ -444,8 +426,8 @@ fn validation_names_a_non_finite_note_position() {
 
 #[test]
 fn a_stored_bare_reference_is_a_validation_finding() {
-    let mut value = serde_json::to_value(DrawingDoc::new_default(Standard::Iso))
-        .expect("the document serialises");
+    let mut value =
+        serde_json::to_value(DrawingDoc::new_default()).expect("the document serialises");
     value["features"]
         .as_array_mut()
         .expect("the features are a list")
@@ -479,28 +461,28 @@ fn a_stored_bare_reference_is_a_validation_finding() {
 
 #[test]
 fn validation_names_a_duplicate_id() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(doc.features[0].clone());
     assert_eq!(check(&doc), ["duplicate-id"]);
 }
 
 #[test]
 fn validation_names_a_missing_reference() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features = vec![base_view("v1", "missing")];
     assert_eq!(check(&doc), ["missing-ref"]);
 }
 
 #[test]
 fn validation_names_a_reference_of_the_wrong_kind() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "v1"));
     assert_eq!(check(&doc), ["wrong-kind-ref"]);
 }
 
 #[test]
 fn validation_names_a_projected_view_projected_from_a_projected_view() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features
         .push(projected("v2", "v1", ProjectedSide::Above, 10.0));
@@ -511,7 +493,7 @@ fn validation_names_a_projected_view_projected_from_a_projected_view() {
 
 #[test]
 fn validation_names_a_projected_cycle_as_a_wrong_parent_kind() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(projected("v1", "v2", ProjectedSide::Above, 10.0));
     doc.features
@@ -521,7 +503,7 @@ fn validation_names_a_projected_cycle_as_a_wrong_parent_kind() {
 
 #[test]
 fn validation_names_a_projected_view_projected_from_a_sheet() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(projected("v1", "s1", ProjectedSide::Above, 10.0));
     assert_eq!(check(&doc), ["wrong-kind-ref"]);
@@ -529,7 +511,7 @@ fn validation_names_a_projected_view_projected_from_a_sheet() {
 
 #[test]
 fn validation_names_a_bad_ratio() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     if let DrawingFeature::Sheet { sheet, .. } = &mut doc.features[0] {
         sheet.scale = Ratio(0, 1);
     }
@@ -538,7 +520,7 @@ fn validation_names_a_bad_ratio() {
 
 #[test]
 fn validation_names_a_bad_offset() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features
         .push(projected("v2", "v1", ProjectedSide::Above, 0.0));
@@ -552,7 +534,6 @@ fn a_rewritten_base_view_source_loads_clean() {
     let rewritten = r#"{
         "oversolved": 1,
         "kind": "drawing",
-        "standard": "iso",
         "features": [
             {
                 "id": "s1",
@@ -596,7 +577,7 @@ fn a_rewritten_base_view_source_loads_clean() {
 
 #[test]
 fn validation_names_an_empty_source() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     let mut view = base_view("v1", "s1");
     if let DrawingFeature::BaseView { base_view, .. } = &mut view {
         base_view.source.doc_id.clear();
@@ -607,7 +588,7 @@ fn validation_names_an_empty_source() {
 
 #[test]
 fn validation_names_a_parallel_frame() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     let mut view = base_view("v1", "s1");
     if let DrawingFeature::BaseView { base_view, .. } = &mut view {
         base_view.orientation = ViewOrientation::Dir {
@@ -620,8 +601,7 @@ fn validation_names_a_parallel_frame() {
 }
 
 fn load_with(features: Vec<serde_json::Value>) -> Result<DrawingDoc, String> {
-    let mut value =
-        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    let mut value = serde_json::to_value(DrawingDoc::new_default()).expect("the doc serialises");
     value["features"]
         .as_array_mut()
         .expect("the features are a list")
@@ -689,7 +669,7 @@ fn a_text_with_a_leader_is_refused() {
 
 #[test]
 fn validation_names_an_anchored_tip_on_a_sheet_note() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     let mut feature = note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note");
     if let DrawingFeature::Note { note, .. } = &mut feature {
         note.leader.anchor = Some(Anchor {
@@ -704,7 +684,7 @@ fn validation_names_an_anchored_tip_on_a_sheet_note() {
 
 #[test]
 fn validation_names_an_empty_note() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(note("n1", NoteAttach::Sheet(Ref::new("s1")), ""));
     assert_eq!(check(&doc), ["empty-note-text"]);
@@ -712,7 +692,7 @@ fn validation_names_an_empty_note() {
 
 #[test]
 fn validation_names_two_views_on_the_same_side() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features
         .push(projected("v2", "v1", ProjectedSide::Above, 10.0));
@@ -723,15 +703,15 @@ fn validation_names_two_views_on_the_same_side() {
 
 #[test]
 fn validation_names_a_format_mismatch() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.oversolved = 2;
     assert_eq!(check(&doc), ["format"]);
 }
 
 #[test]
 fn an_unknown_feature_field_is_refused_by_name() {
-    let mut value = serde_json::to_value(DrawingDoc::new_default(Standard::Iso))
-        .expect("the document serialises");
+    let mut value =
+        serde_json::to_value(DrawingDoc::new_default()).expect("the document serialises");
     value["features"][0]["bogus"] = json!(1);
     let error = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
         .expect_err("the unknown field refuses");
@@ -740,7 +720,7 @@ fn an_unknown_feature_field_is_refused_by_name() {
 
 #[test]
 fn a_centre_mark_round_trips_through_json() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features.push(DrawingFeature::CentreMark {
         id: "m1".to_string(),
@@ -769,8 +749,7 @@ fn a_centre_mark_round_trips_through_json() {
 
 #[test]
 fn an_old_base_view_centre_marks_option_loads_and_resaves_without_the_key() {
-    let mut value =
-        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    let mut value = serde_json::to_value(DrawingDoc::new_default()).expect("the doc serialises");
     value["features"]
         .as_array_mut()
         .expect("the features are a list")
@@ -799,8 +778,7 @@ fn an_old_base_view_centre_marks_option_loads_and_resaves_without_the_key() {
 
 #[test]
 fn an_old_projected_view_centre_marks_option_loads_and_resaves_without_the_key() {
-    let mut value =
-        serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
+    let mut value = serde_json::to_value(DrawingDoc::new_default()).expect("the doc serialises");
     value["features"]
         .as_array_mut()
         .expect("the features are a list")
@@ -841,7 +819,7 @@ fn an_old_projected_view_centre_marks_option_loads_and_resaves_without_the_key()
 
 #[test]
 fn validation_names_a_bad_centre_mark_role() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features.push(DrawingFeature::CentreMark {
         id: "m1".to_string(),
@@ -862,7 +840,7 @@ fn validation_names_a_bad_centre_mark_role() {
 
 #[test]
 fn validation_names_a_centre_mark_that_targets_a_sheet() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(DrawingFeature::CentreMark {
         id: "m1".to_string(),
         label: None,
@@ -889,14 +867,14 @@ fn the_full_document_is_valid() {
 fn the_default_document_hashes_stably() {
     let session = session();
     let first = doc_hash_of(session.doc());
-    let second = doc_hash_of(&DrawingDoc::new_default(Standard::Iso));
+    let second = doc_hash_of(&DrawingDoc::new_default());
     assert_eq!(first, second);
     assert_eq!(first.len(), 64);
 }
 
 #[test]
 fn validation_names_a_negative_symmetric_tolerance() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view("v1", "s1"));
     doc.features.push(DrawingFeature::Dimension {
         id: "d1".to_string(),

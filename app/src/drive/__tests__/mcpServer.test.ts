@@ -324,7 +324,7 @@ describe('createMcpServer', () => {
       name: 'select',
       arguments: {
         kind: 'drawing',
-        doc: { oversolved: 1, kind: 'drawing', standard: 'iso', features: [] },
+        doc: { oversolved: 1, kind: 'drawing', features: [] },
         sources: {},
         selector: { view: 'v1', source: 'edge', orientation: 'horizontal', longest: true },
       },

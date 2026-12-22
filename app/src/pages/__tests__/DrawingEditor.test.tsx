@@ -133,7 +133,7 @@ let defaultValue = ''
 
 function drawingYaml(withViews: boolean, source = 'part-1', sourceKind: 'part' | 'assembly' = 'part'): string {
   if (!withViews) return defaultValue
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -150,7 +150,7 @@ function drawingYaml(withViews: boolean, source = 'part-1', sourceKind: 'part' |
 }
 
 function drawingYamlWithTwoSheets(withViews = true): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -183,7 +183,7 @@ function fixtureEdge(index: number): string {
 }
 
 function drawingYamlWithDimension(aRef?: string, bRef?: string, secondView = false): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -223,7 +223,7 @@ function drawingYamlWithLostDimension(): string {
 }
 
 function drawingYamlWithViewAndNote(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -241,7 +241,7 @@ function drawingYamlWithViewAndNote(): string {
 }
 
 function drawingYamlWithParentChildAndSheetNote(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -263,7 +263,7 @@ function drawingYamlWithParentChildAndSheetNote(): string {
 }
 
 function drawingYamlWithThreeViews(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   for (const [id, x] of [['v1', 100], ['v2', 160], ['v3', 230]] as const) {
@@ -279,7 +279,7 @@ function drawingYamlWithThreeViews(): string {
 }
 
 function drawingYamlWithTwoViewsAndNote(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -303,7 +303,7 @@ function drawingYamlWithTwoViewsAndNote(): string {
 }
 
 function drawingYamlWithChainAndDetail(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -330,7 +330,7 @@ function drawingYamlWithChainAndDetail(): string {
 }
 
 function drawingYamlWithSheetFamily(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -363,7 +363,7 @@ function drawingYamlWithSheetFamily(): string {
 }
 
 function drawingYamlWithLeaderNoteAndSecondView(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   for (const [id, x] of [['v1', 120], ['v2', 300]] as const) {
@@ -383,7 +383,7 @@ function drawingYamlWithLeaderNoteAndSecondView(): string {
 }
 
 function drawingYamlWithLeaderNote(anchorRef: string): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -402,7 +402,7 @@ function drawingYamlWithLeaderNote(anchorRef: string): string {
 }
 
 function drawingYamlWithCentreMark(): string {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({
@@ -592,7 +592,7 @@ function distinctPickCount(container: HTMLElement, prefix: 'd:' | 'n:' | 'm:'): 
 
 beforeAll(() => {
   installDrawingWasm(docWasm)
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   defaultValue = saveDrawingYaml(opened.session.handle)
   backend.content = defaultValue
@@ -1250,7 +1250,7 @@ describe('drawing editor page', () => {
   })
 
   it('renames a view named after its old document when its source is replaced', async () => {
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     opened.session.execute({
       type: 'add_base_view', id: 'v1', sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' },

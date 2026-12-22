@@ -158,10 +158,9 @@ export function openDrawingSession(
 }
 
 export function newDrawingSession(
-  standard: 'iso' | 'ansi',
   options?: DrawingOpenOptions,
 ): { ok: true; session: DrawingSession } | { ok: false; code: string; message: string } {
-  const opened = newDrawing(standard, options)
+  const opened = newDrawing(options)
   if (!opened.ok) return { ok: false, code: opened.code, message: opened.message }
   return { ok: true, session: wrapDrawingSession(opened.handle) }
 }

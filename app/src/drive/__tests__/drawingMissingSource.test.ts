@@ -14,7 +14,7 @@ const docWasm = loadDocWasmNode()
 const describeWasm = docWasm ? describe : describe.skip
 
 function docWithView(): DrawingDoc {
-  const opened = newDrawing('iso')
+  const opened = newDrawing()
   if (!opened.ok) throw new Error(opened.message)
   try {
     const doc = opened.handle.doc()

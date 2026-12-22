@@ -1,14 +1,14 @@
 //! Turning a measured dimension into styled primitives, and one authored
 //! centre mark or centre line.
 //!
-//! The drafting constants and the ISO/ANSI arrowheads live in `style.rs`; this
-//! module only places them. Both standards draw every dimension on the `DIM`
-//! layer, whose fill is the arrowhead ink.
+//! The drafting constants and the arrowhead live in `style.rs`; this module
+//! only places them. Every dimension draws on the `DIM` layer, whose fill is
+//! the arrowhead ink.
 
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
-use crate::doc::features::{LastCentreMark, Standard};
+use crate::doc::features::LastCentreMark;
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::style;
@@ -69,7 +69,6 @@ pub(crate) fn dimension(
 
 struct Pen<'a> {
     placement: &'a Placement,
-    standard: Standard,
     text_at: [f64; 2],
     primitives: Vec<Primitive>,
     arrows: style::ArrowHead,
@@ -80,10 +79,9 @@ impl<'a> Pen<'a> {
     fn new(context: &'a DimensionContext<'_>) -> Self {
         Self {
             placement: context.placement,
-            standard: context.standard,
             text_at: context.def.text_at,
             primitives: Vec::new(),
-            arrows: style::arrow_head(context.standard),
+            arrows: style::arrow_head(),
             pick: format!("d:{}", context.id),
         }
     }
@@ -104,35 +102,6 @@ impl<'a> Pen<'a> {
             b,
             style: self.pen_style(),
         });
-    }
-
-    /// A dimension line that ANSI breaks around its text: the stretch where
-    /// the line runs within `LABEL_GAP_MM` of the label stays open. ISO keeps
-    /// one line and stands the text above it.
-    fn broken_line(&mut self, a: [f64; 2], b: [f64; 2], gap: Option<&LabelBox>) {
-        let Some(label_box) = gap else {
-            self.line(a, b);
-            return;
-        };
-        let length = distance(a, b);
-        let Some(direction) = unit([b[0] - a[0], b[1] - a[1]]) else {
-            return;
-        };
-        let Some((low, high)) = label_box.clip_along(a, direction, LABEL_GAP_MM) else {
-            self.line(a, b);
-            return;
-        };
-        if low >= length || high <= 0.0 {
-            self.line(a, b);
-            return;
-        }
-        let at = |station: f64| [a[0] + direction[0] * station, a[1] + direction[1] * station];
-        if low > 0.0 {
-            self.line(a, at(low));
-        }
-        if high < length {
-            self.line(at(high), b);
-        }
     }
 
     /// A filled arrowhead whose tip is `tip` and which points along `direction`.
@@ -205,12 +174,8 @@ impl<'a> Pen<'a> {
         }
     }
 
-    /// The ISO reading angle: along the line and never upside down. ANSI keeps
-    /// its text horizontal.
+    /// The angle a label reads at: along the line and never upside down.
     fn readable_angle(&self, line: [f64; 2]) -> f64 {
-        if self.standard != Standard::Iso {
-            return 0.0;
-        }
         let Some(direction) = unit(line) else {
             return 0.0;
         };
@@ -267,15 +232,10 @@ impl<'a> Pen<'a> {
         self.label(&label_box);
     }
 
-    /// The label of a linear dimension, read along its dimension line: ISO
-    /// stands it above the line, ANSI centres it on the line.
+    /// The label of a linear dimension, standing above its dimension line and
+    /// read along it.
     fn linear_label(&self, centre: [f64; 2], label: &Label, line_dir: [f64; 2]) -> LabelBox {
-        let lift = if self.standard == Standard::Iso {
-            Lift::Above
-        } else {
-            Lift::Centred
-        };
-        LabelBox::new(centre, label, self.readable_angle(line_dir), lift)
+        LabelBox::new(centre, label, self.readable_angle(line_dir), Lift::Above)
     }
 
     /// The dimension line between the extension-line tips `da` and `db`, and
@@ -286,27 +246,18 @@ impl<'a> Pen<'a> {
     /// label reaching past either extension line, or extension lines too
     /// close for two arrowheads, turns the arrows outside, pointing in at the
     /// extension lines: the line then continues past each arrow by a tail
-    /// and, on the text's side, on under the label (ISO, text above the line)
-    /// or up to `LABEL_GAP_MM` short of it (ANSI, text on the line). The
-    /// stretch between the extension lines stays drawn throughout.
+    /// and, on the text's side, on under the label. The stretch between the
+    /// extension lines stays drawn throughout.
     fn linear_run(&mut self, da: [f64; 2], db: [f64; 2], line_dir: [f64; 2], label_box: &LabelBox) {
-        let iso = self.standard == Standard::Iso;
         // Stations along the line from `da`; `db` sits at `length` because
         // `line_dir` runs from `da` toward `db` whenever they differ.
         let length = distance(da, db);
-        let (low, high) = if iso {
-            label_box.span_along(da, line_dir)
-        } else {
-            label_box
-                .clip_along(da, line_dir, 0.0)
-                .unwrap_or_else(|| label_box.span_along(da, line_dir))
-        };
+        let (low, high) = label_box.span_along(da, line_dir);
         let past_low = low < -1e-9;
         let past_high = high > length + 1e-9;
-        let gap = (!iso).then_some(label_box);
         let back = [-line_dir[0], -line_dir[1]];
         if !past_low && !past_high && self.arrows_fit(2, length) {
-            self.broken_line(da, db, gap);
+            self.line(da, db);
             self.arrow(da, back);
             self.arrow(db, line_dir);
             return;
@@ -317,20 +268,14 @@ impl<'a> Pen<'a> {
         // centre decides which side it reads from.
         let text_high = past_high && (!past_low || low + high >= length);
         let text_low = past_low && !text_high;
-        // ISO runs on under the label to its far edge; ANSI stops
-        // `LABEL_GAP_MM` clear of its near edge, and the break clears whatever
-        // of the label still lies over the tail.
-        let (clear_low, clear_high) = label_box
-            .clip_along(da, line_dir, LABEL_GAP_MM)
-            .unwrap_or((low - LABEL_GAP_MM, high + LABEL_GAP_MM));
         if text_high {
-            end = end.max(if iso { high + LABEL_GAP_MM } else { clear_low });
+            end = end.max(high + LABEL_GAP_MM);
         }
         if text_low {
-            start = start.min(if iso { low - LABEL_GAP_MM } else { clear_high });
+            start = start.min(low - LABEL_GAP_MM);
         }
         let at = |station: f64| [da[0] + line_dir[0] * station, da[1] + line_dir[1] * station];
-        self.broken_line(at(start), at(end), gap);
+        self.line(at(start), at(end));
         self.arrow(da, line_dir);
         self.arrow(db, back);
     }
@@ -419,10 +364,9 @@ impl<'a> Pen<'a> {
         }
     }
 
-    /// An angle's arc through the text point between its two legs. ISO
-    /// reads the text along the arc's tangent there, lifted to the side away
-    /// from the vertex; ANSI keeps it horizontal and breaks the arc around
-    /// it. An arc too short for both arrows, or a label reaching past a leg
+    /// An angle's arc through the text point between its two legs. The text
+    /// reads along the arc's tangent there, lifted to the side away from the
+    /// vertex. An arc too short for both arrows, or a label reaching past a leg
     /// or over an arrow, turns the arrows outside: they point in at the legs
     /// and the arc continues past each leg by a tail.
     fn angle(&mut self, label: &Label, vertex: [f64; 2], r1: [f64; 2], r2: [f64; 2], sweep: f64) {
@@ -436,23 +380,14 @@ impl<'a> Pen<'a> {
         let middle = start + sweep * 0.5;
         let toward = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([middle.cos(), middle.sin()]);
         let on_arc = [c[0] + toward[0] * radius, c[1] + toward[1] * radius];
-        let label_box = if self.standard == Standard::Iso {
-            let angle = self.readable_angle([-toward[1], toward[0]]);
-            let up = [-angle.sin(), angle.cos()];
-            let lift = if up[0] * toward[0] + up[1] * toward[1] >= 0.0 {
-                Lift::Above
-            } else {
-                Lift::Below
-            };
-            LabelBox::new(on_arc, label, angle, lift)
+        let angle = self.readable_angle([-toward[1], toward[0]]);
+        let up = [-angle.sin(), angle.cos()];
+        let lift = if up[0] * toward[0] + up[1] * toward[1] >= 0.0 {
+            Lift::Above
         } else {
-            LabelBox::new(on_arc, label, 0.0, Lift::Centred)
+            Lift::Below
         };
-        let gap = if self.standard == Standard::Ansi {
-            label_box.directions_from(c, |_| LABEL_GAP_MM / radius)
-        } else {
-            None
-        };
+        let label_box = LabelBox::new(on_arc, label, angle, lift);
         let tangent_start = [-start.sin(), start.cos()];
         let tangent_end = [-end.sin(), end.cos()];
         let inside = [
@@ -483,16 +418,14 @@ impl<'a> Pen<'a> {
         } else {
             (inside, 0.0)
         };
-        for (from, to) in subtract_gap((start - tail, end + tail), gap) {
-            self.primitives.push(Primitive::Arc {
-                centre: c,
-                radius,
-                start_angle: from,
-                end_angle: to,
-                ccw: true,
-                style: self.pen_style(),
-            });
-        }
+        self.primitives.push(Primitive::Arc {
+            centre: c,
+            radius,
+            start_angle: start - tail,
+            end_angle: end + tail,
+            ccw: true,
+            style: self.pen_style(),
+        });
         // The extension lines run from the vertex a little past the arc.
         let reach = radius + style::EXTENSION_OVERSHOOT_MM;
         let a = [c[0] + r1[0] * reach, c[1] + r1[1] * reach];
@@ -510,42 +443,11 @@ impl<'a> Pen<'a> {
 /// the direction `middle`, seen from its vertex `c`. A label over the vertex
 /// itself covers both.
 fn label_passes_leg(label_box: &LabelBox, c: [f64; 2], middle: f64, sweep: f64) -> bool {
-    let Some((low, high)) = label_box.directions_from(c, |_| 0.0) else {
+    let Some((low, high)) = label_box.directions_from(c) else {
         return true;
     };
     let off = wrap_half_turn((low + high) * 0.5 - middle).abs();
     off + (high - low) * 0.5 > sweep * 0.5 + 1e-9
-}
-
-/// The pieces of the counter-clockwise arc `(start, end)` left after taking
-/// out `gap` at any whole turn.
-fn subtract_gap(arc: (f64, f64), gap: Option<(f64, f64)>) -> Vec<(f64, f64)> {
-    let mut pieces = vec![arc];
-    let Some((low, high)) = gap else {
-        return pieces;
-    };
-    for turn in -2..=2 {
-        let shift = f64::from(turn) * std::f64::consts::TAU;
-        let (low, high) = (low + shift, high + shift);
-        pieces = pieces
-            .into_iter()
-            .flat_map(|(from, to)| {
-                if high <= from || low >= to {
-                    return vec![(from, to)];
-                }
-                let mut kept = Vec::new();
-                if low > from {
-                    kept.push((from, low));
-                }
-                if high < to {
-                    kept.push((high, to));
-                }
-                kept
-            })
-            .collect();
-    }
-    pieces.retain(|(from, to)| to - from > 1e-9);
-    pieces
 }
 
 /// The dimension line direction and the extension direction

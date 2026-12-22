@@ -30,7 +30,7 @@ describeWasm('drawing engine boundary', () => {
   })
 
   const openDefault = () => {
-    const result = newDrawing('iso')
+    const result = newDrawing()
     if (!result.ok) throw new Error(result.message)
     return result.handle
   }
@@ -250,7 +250,7 @@ describeWasm('drawing engine boundary', () => {
 
   it('hands each executed mutation to the journal sink', () => {
     const changes: DrawingJournalChange[] = []
-    const result = newDrawing('iso', { journal: change => changes.push(change) })
+    const result = newDrawing({ journal: change => changes.push(change) })
     if (!result.ok) throw new Error(result.message)
     result.handle.execute({ type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] })
     expect(changes).toHaveLength(1)
@@ -274,7 +274,7 @@ describeWasm('drawing engine boundary', () => {
 
   it('reports a redo that commits an open preview as a change', () => {
     const resets: string[] = []
-    const result = newDrawing('iso', { onReset: reason => resets.push(reason) })
+    const result = newDrawing({ onReset: reason => resets.push(reason) })
     if (!result.ok) throw new Error(result.message)
     const handle = result.handle
     handle.execute(ADD_VIEW)
@@ -292,7 +292,7 @@ describeWasm('drawing engine boundary', () => {
 
   it('resets the journal on undo, redo and cancel', () => {
     let resets = 0
-    const result = newDrawing('iso', { onReset: () => resets++ })
+    const result = newDrawing({ onReset: () => resets++ })
     if (!result.ok) throw new Error(result.message)
     const handle = result.handle
     handle.execute(ADD_VIEW)
@@ -471,11 +471,15 @@ describeWasm('drawing engine boundary', () => {
     handle.dispose()
   })
 
-  it('refuses an unknown standard', () => {
-    // The TS union does not admit it; a script or a drive step can still send
-    // one, so the boundary reports it as a refusal instead of throwing.
-    const result = newDrawing('din' as unknown as 'iso')
+  it('refuses a drawing saved with the removed standard field', () => {
+    const handle = openDefault()
+    const text = saveDrawingYaml(handle)
+    handle.dispose()
+    const reopened = openDrawing(text)
+    expect(reopened.ok).toBe(true)
+    if (reopened.ok) reopened.handle.dispose()
+    const result = openDrawing(`${text}standard: iso\n`)
     expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.message).toContain('unknown standard "din"')
+    if (!result.ok) expect(result.message).toContain('standard')
   })
 })

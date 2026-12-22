@@ -16,7 +16,7 @@ use doc_core::session::{BeginOptions, Session, TransactionKind};
 
 use drawing_core::annotate::{self, AnchorPredicate};
 use drawing_core::context::DrawingContext;
-use drawing_core::doc::features::{Anchor, DrawingFeature, Standard};
+use drawing_core::doc::features::{Anchor, DrawingFeature};
 use drawing_core::doc::DrawingDoc;
 use drawing_core::last_good::LastGood;
 use drawing_core::mutations::DrawingMutation;
@@ -154,31 +154,15 @@ impl DrawingEngine {
         })
     }
 
-    pub fn new_default(standard: &str, seed: u32) -> Result<Self, String> {
-        let standard = match standard {
-            "iso" => Standard::Iso,
-            "ansi" => Standard::Ansi,
-            other => {
-                return Err(load_report(
-                    "parse",
-                    RefusalCode::Refused.as_str(),
-                    format!("unknown standard \"{other}\""),
-                    &[],
-                ));
-            }
-        };
-        Ok(Self {
-            session: Session::new(
-                DrawingDoc::new_default(standard),
-                DrawingContext::standard(),
-                seed,
-            ),
+    pub fn new_default(seed: u32) -> Self {
+        Self {
+            session: Session::new(DrawingDoc::new_default(), DrawingContext::standard(), seed),
             projections: ProjectionStore::default(),
             resolutions: ResolutionStore::default(),
             deriver: Deriver::new(),
             snap_cache: SnapCache::default(),
             export_notes: Vec::new(),
-        })
+        }
     }
 
     pub fn execute(&mut self, mutation_json: &str) -> String {
@@ -859,7 +843,7 @@ mod tests {
     use super::*;
 
     fn engine() -> DrawingEngine {
-        DrawingEngine::new_default("iso", 7).expect("the default drawing opens")
+        DrawingEngine::new_default(7)
     }
 
     fn execute(engine: &mut DrawingEngine, mutation: Value) -> Value {
@@ -870,6 +854,18 @@ mod tests {
     fn preview(engine: &mut DrawingEngine, mutation: Value) -> Value {
         let text = engine.preview(&mutation.to_string());
         serde_json::from_str(&text).expect("the result is JSON")
+    }
+
+    #[test]
+    fn a_drawing_without_a_sheet_refuses_the_pdf() {
+        let mut engine = engine();
+        let deleted = execute(
+            &mut engine,
+            serde_json::json!({"type": "delete_feature", "target": "@s1", "cascade": false}),
+        );
+        assert_eq!(deleted["ok"], true, "{deleted}");
+        let error = engine.export_pdf().expect_err("there is no sheet");
+        assert_eq!(error, "the drawing has no sheet to export");
     }
 
     fn add_base_view() -> Value {
@@ -974,7 +970,7 @@ mod tests {
 
     #[test]
     fn an_unknown_field_is_refused_by_name() {
-        let doc = DrawingDoc::new_default(Standard::Iso);
+        let doc = DrawingDoc::new_default();
         let mut value: Value = serde_json::to_value(&doc).expect("the document serialises");
         value["bogus"] = serde_json::json!(1);
         let error = DrawingEngine::open(&value.to_string(), 7)
@@ -985,7 +981,7 @@ mod tests {
 
     #[test]
     fn a_future_format_is_refused_by_number() {
-        let doc = DrawingDoc::new_default(Standard::Iso);
+        let doc = DrawingDoc::new_default();
         let mut value: Value = serde_json::to_value(&doc).expect("the document serialises");
         value["oversolved"] = serde_json::json!(2);
         let error = DrawingEngine::open(&value.to_string(), 7)
@@ -996,7 +992,7 @@ mod tests {
 
     #[test]
     fn an_invalid_document_names_each_problem() {
-        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        let mut doc = DrawingDoc::new_default();
         doc.features.clear();
         doc.features
             .push(drawing_core::doc::features::DrawingFeature::BaseView {
@@ -1474,7 +1470,7 @@ mod dimension_tests {
     use serde_json::{json, Value};
 
     fn engine() -> DrawingEngine {
-        DrawingEngine::new_default("iso", 7).expect("the default drawing opens")
+        DrawingEngine::new_default(7)
     }
 
     fn add_view(engine: &mut DrawingEngine) {

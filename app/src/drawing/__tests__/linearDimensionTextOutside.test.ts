@@ -24,7 +24,7 @@ interface Drawn {
 }
 
 function openWithBoxFront(): DrawingHandle {
-  const result = newDrawing('iso')
+  const result = newDrawing()
   if (!result.ok) throw new Error(result.message)
   const handle = result.handle
   expect(handle.execute({

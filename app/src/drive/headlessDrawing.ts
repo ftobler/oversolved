@@ -11,7 +11,7 @@
 // bytes the engine stored, never from the SVG.
 
 import { readFileSync } from 'node:fs'
-import type { DrawingDoc, DrawingFeature, Ratio, Standard, TangentEdges } from '@/types/generated/drawing'
+import type { DrawingDoc, DrawingFeature, Ratio, TangentEdges } from '@/types/generated/drawing'
 import type { AssemblyDoc, PartDoc } from '@/types/cad'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import { docHashOf } from '@/drive/docHash'
@@ -138,9 +138,8 @@ export interface AssemblySourceDoc {
 export type DrawingSourceDoc = PartDoc | AssemblySourceDoc
 
 export interface HeadlessDrawingOptions {
-  // Null opens `new_default(standard)`.
+  // Null opens `new_default()`.
   doc: DrawingDoc | null
-  standard?: Standard
   sources: ReadonlyMap<string, DrawingSourceDoc>
   // The engine's id seed for construction; every step reseeds anyway.
   seed?: number
@@ -817,7 +816,7 @@ function openHandle(options: HeadlessDrawingOptions): DrawingHandle {
     throw new Error('the drawing document package is not available in this build')
   }
   if (options.doc === null) {
-    const opened = newDrawing(options.standard ?? 'iso', { ...(options.seed !== undefined && { seed: options.seed }) })
+    const opened = newDrawing({ ...(options.seed !== undefined && { seed: options.seed }) })
     if (!opened.ok) throw new Error(opened.message)
     return opened.handle
   }
@@ -1145,7 +1144,7 @@ export function createHeadlessDrawing(options: HeadlessDrawingOptions): Headless
  *  reading the catalog runs no command. */
 export function drawingCommandCatalog(): CommandCatalogEntry[] {
   if (!ensureNodeDrawingWasm()) return commandCatalog(DRAWING_COMMAND_SPECS, () => 'the drawing document package is not available')
-  const opened = newDrawing('iso')
+  const opened = newDrawing()
   if (!opened.ok) return commandCatalog(DRAWING_COMMAND_SPECS, () => opened.message)
   const session = wrapDrawingSession(opened.handle)
   try {

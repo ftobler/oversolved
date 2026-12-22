@@ -9,7 +9,7 @@ use export_2d::{text, Primitive};
 
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DrawingFeature, NamedView, NoteAttach, NoteDef, NoteLeader,
-    SourceKind, SourceRef, Standard, TextDef, ViewOrientation,
+    SourceKind, SourceRef, TextDef, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -36,8 +36,8 @@ fn fixture(name: &str) -> Projection {
     decode(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"))
 }
 
-fn base_doc(standard: Standard, note: NoteDef) -> DrawingDoc {
-    let mut doc = DrawingDoc::new_default(standard);
+fn base_doc(note: NoteDef) -> DrawingDoc {
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(DrawingFeature::BaseView {
         id: "v1".to_string(),
         label: None,
@@ -165,18 +165,15 @@ struct LeaderFixture {
 fn edge_leader(content: &str, text_side: f64) -> LeaderFixture {
     let projection = fixture("box-front");
     let anchor_role = AnchorRole::Whole;
-    let mut doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::View(Ref::new("v1")),
+    let mut doc = base_doc(NoteDef {
+        attach: NoteAttach::View(Ref::new("v1")),
+        at: [0.0, 0.0],
+        text: content.to_string(),
+        leader: NoteLeader {
+            anchor: None,
             at: [0.0, 0.0],
-            text: content.to_string(),
-            leader: NoteLeader {
-                anchor: None,
-                at: [0.0, 0.0],
-            },
         },
-    );
+    });
     let placement = placement_of(&doc, &projection);
     let (query, a, b) = edge_line(&projection, &placement);
     let hint_sheet = [a[0] + (b[0] - a[0]) * 0.25, a[1] + (b[1] - a[1]) * 0.25];
@@ -205,22 +202,19 @@ fn edge_leader(content: &str, text_side: f64) -> LeaderFixture {
 
 #[test]
 fn a_note_leader_anchor_is_requested_with_its_view() {
-    let doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::View(Ref::new("v1")),
-            at: [0.0, 0.0],
-            text: "NOTE".to_string(),
-            leader: NoteLeader {
-                anchor: Some(Anchor {
-                    r#ref: "q1".to_string(),
-                    role: AnchorRole::Whole,
-                    instance: None,
-                }),
-                at: [1.0, 2.0],
-            },
+    let doc = base_doc(NoteDef {
+        attach: NoteAttach::View(Ref::new("v1")),
+        at: [0.0, 0.0],
+        text: "NOTE".to_string(),
+        leader: NoteLeader {
+            anchor: Some(Anchor {
+                r#ref: "q1".to_string(),
+                role: AnchorRole::Whole,
+                instance: None,
+            }),
+            at: [1.0, 2.0],
         },
-    );
+    });
     let requests = crate::render::projection_requests(&doc);
     let anchors = &requests
         .iter()
@@ -353,22 +347,19 @@ fn a_face_leader_ends_bare_on_the_tip() {
         threads: Vec::new(),
         hlr_ms: 0.0,
     };
-    let doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::View(Ref::new("v1")),
-            at: [5.0, -20.0],
-            text: "WALL".to_string(),
-            leader: NoteLeader {
-                anchor: Some(Anchor {
-                    r#ref: "wall".to_string(),
-                    role: AnchorRole::SectionEdge { extreme: None },
-                    instance: None,
-                }),
-                at: [5.0, 0.0],
-            },
+    let doc = base_doc(NoteDef {
+        attach: NoteAttach::View(Ref::new("v1")),
+        at: [5.0, -20.0],
+        text: "WALL".to_string(),
+        leader: NoteLeader {
+            anchor: Some(Anchor {
+                r#ref: "wall".to_string(),
+                role: AnchorRole::SectionEdge { extreme: None },
+                instance: None,
+            }),
+            at: [5.0, 0.0],
         },
-    );
+    });
     let mut resolutions = ResolutionStore::default();
     resolved(&mut resolutions, "wall");
     let deriver = rendered(&doc, projection, resolutions);
@@ -383,37 +374,31 @@ fn a_face_leader_ends_bare_on_the_tip() {
 fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
     let projection = fixture("box-front");
     let placement = placement_of(
-        &base_doc(
-            Standard::Iso,
-            NoteDef {
-                attach: NoteAttach::View(Ref::new("v1")),
+        &base_doc(NoteDef {
+            attach: NoteAttach::View(Ref::new("v1")),
+            at: [0.0, 0.0],
+            text: "NOTE".to_string(),
+            leader: NoteLeader {
+                anchor: None,
                 at: [0.0, 0.0],
-                text: "NOTE".to_string(),
-                leader: NoteLeader {
-                    anchor: None,
-                    at: [0.0, 0.0],
-                },
             },
-        ),
+        }),
         &projection,
     );
     let (query, _, _) = edge_line(&projection, &placement);
-    let doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::View(Ref::new("v1")),
-            at: [5.0, -20.0],
-            text: "NOTE".to_string(),
-            leader: NoteLeader {
-                anchor: Some(Anchor {
-                    r#ref: query,
-                    role: AnchorRole::Whole,
-                    instance: None,
-                }),
-                at: [0.0, 0.0],
-            },
+    let doc = base_doc(NoteDef {
+        attach: NoteAttach::View(Ref::new("v1")),
+        at: [5.0, -20.0],
+        text: "NOTE".to_string(),
+        leader: NoteLeader {
+            anchor: Some(Anchor {
+                r#ref: query,
+                role: AnchorRole::Whole,
+                instance: None,
+            }),
+            at: [0.0, 0.0],
         },
-    );
+    });
     let mut resolutions = ResolutionStore::default();
     resolutions.merge(
         SOURCE,
@@ -474,18 +459,15 @@ fn a_circle_leader_snaps_to_the_circle_nearest_the_hint() {
             _ => None,
         })
         .expect("a circular edge");
-    let mut doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::View(Ref::new("v1")),
+    let mut doc = base_doc(NoteDef {
+        attach: NoteAttach::View(Ref::new("v1")),
+        at: [0.0, 0.0],
+        text: "HOLE".to_string(),
+        leader: NoteLeader {
+            anchor: None,
             at: [0.0, 0.0],
-            text: "HOLE".to_string(),
-            leader: NoteLeader {
-                anchor: None,
-                at: [0.0, 0.0],
-            },
         },
-    );
+    });
     let placement = placement_of(&doc, &projection);
     let circle = match &projection.edges[edge_index].geom {
         EdgeGeom::Circle { center, radius, .. } => (*center, *radius),
@@ -518,15 +500,12 @@ fn free_leader(at: [f64; 2]) -> NoteLeader {
 
 #[test]
 fn a_free_tip_is_drawn_where_it_is_stored_and_requests_nothing() {
-    let mut doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::View(Ref::new("v1")),
-            at: [30.0, 20.0],
-            text: "NOTE".to_string(),
-            leader: free_leader([4.0, -3.0]),
-        },
-    );
+    let mut doc = base_doc(NoteDef {
+        attach: NoteAttach::View(Ref::new("v1")),
+        at: [30.0, 20.0],
+        text: "NOTE".to_string(),
+        leader: free_leader([4.0, -3.0]),
+    });
     let requests = crate::render::projection_requests(&doc);
     assert!(requests.iter().all(|request| request.anchors.is_empty()));
 
@@ -549,15 +528,12 @@ fn a_free_tip_is_drawn_where_it_is_stored_and_requests_nothing() {
 
 #[test]
 fn a_sheet_note_draws_its_leader_and_a_text_draws_none() {
-    let mut doc = base_doc(
-        Standard::Iso,
-        NoteDef {
-            attach: NoteAttach::Sheet(Ref::new("s1")),
-            at: [60.0, 50.0],
-            text: "SEE SHEET 2".to_string(),
-            leader: free_leader([40.0, 30.0]),
-        },
-    );
+    let mut doc = base_doc(NoteDef {
+        attach: NoteAttach::Sheet(Ref::new("s1")),
+        at: [60.0, 50.0],
+        text: "SEE SHEET 2".to_string(),
+        leader: free_leader([40.0, 30.0]),
+    });
     doc.features.push(DrawingFeature::Text {
         id: "t1".to_string(),
         label: None,

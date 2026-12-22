@@ -27,7 +27,7 @@ mod value;
 use export_2d::style::Colour;
 use export_2d::Primitive;
 
-use crate::doc::features::{DimensionDef, LastDimension, LengthUnit, Standard};
+use crate::doc::features::{DimensionDef, LastDimension, LengthUnit};
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
@@ -80,7 +80,6 @@ pub struct DimensionContext<'a> {
     /// units: the depth of every cut curve, which the projection alone does
     /// not carry. Absent for any other view.
     pub cut_depth: Option<f64>,
-    pub standard: Standard,
     pub unit: LengthUnit,
     pub dimension_label: String,
     pub view_label: String,

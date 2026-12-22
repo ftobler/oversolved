@@ -19,8 +19,7 @@ pub(crate) const DESCENDER: f64 = 0.25;
 /// The clear gap between a line and the label standing above or below it.
 const LIFT_CLEARANCE_MM: f64 = style::DIM_TEXT_HEIGHT_MM * 0.25;
 
-/// The gap between a label and a line that stops at it: an ANSI break, the end
-/// of an ISO leader past its text, the end of an ANSI landing.
+/// How far a line running under a label carries on past its far edge.
 pub(crate) const LABEL_GAP_MM: f64 = 1.0;
 
 /// The tolerance or limit text starts this far after the main value.
@@ -29,13 +28,11 @@ const STACK_GAP_MM: f64 = 0.5;
 /// Where a label sits against the line through its text point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Lift {
-    /// Clear of the line on the reading frame's up side (ISO).
+    /// Clear of the line on the reading frame's up side.
     Above,
-    /// Clear of the line on the down side: an ISO angle text read upside the
+    /// Clear of the line on the down side: an angle text read upside the
     /// vertex.
     Below,
-    /// Centred across the line, which is broken or ends beside it (ANSI).
-    Centred,
 }
 
 /// One line of label text: its baseline start, height and body.
@@ -100,7 +97,6 @@ impl LabelBox {
         let shift = match lift {
             Lift::Above => LIFT_CLEARANCE_MM - bottom,
             Lift::Below => -(LIFT_CLEARANCE_MM + top),
-            Lift::Centred => -(top + bottom) * 0.5,
         };
         let baseline = [
             centre[0] - dir[0] * main_width * 0.5 + up[0] * shift,
@@ -159,78 +155,16 @@ impl LabelBox {
             )
     }
 
-    /// Where the infinite line through `origin` along the unit `direction`
-    /// enters and leaves the label's rectangle grown by `margin` on every
-    /// side, as stations from `origin`; None when it passes that by. A
-    /// centred label tilted against its line (ANSI text on an inclined
-    /// dimension) is entered later than its nearest corner, so this is where
-    /// a line must stop, not `span_along`; the margin keeps the stop that far
-    /// clear of the text itself, whatever the line's angle.
-    pub(crate) fn clip_along(
-        &self,
-        origin: [f64; 2],
-        direction: [f64; 2],
-        margin: f64,
-    ) -> Option<(f64, f64)> {
-        let p = self.local(origin);
-        let d = [
-            direction[0] * self.dir[0] + direction[1] * self.dir[1],
-            direction[0] * self.up[0] + direction[1] * self.up[1],
-        ];
-        let low = [-margin, self.bottom - margin];
-        let high = [self.width + margin, self.top + margin];
-        let (mut enter, mut leave) = (f64::NEG_INFINITY, f64::INFINITY);
-        for axis in 0..2 {
-            if d[axis].abs() <= 1e-15 {
-                if p[axis] < low[axis] || p[axis] > high[axis] {
-                    return None;
-                }
-                continue;
-            }
-            let t0 = (low[axis] - p[axis]) / d[axis];
-            let t1 = (high[axis] - p[axis]) / d[axis];
-            enter = enter.max(t0.min(t1));
-            leave = leave.min(t0.max(t1));
-        }
-        (enter <= leave).then_some((enter, leave))
-    }
-
-    /// An ANSI landing beside a horizontal centred label: the shoulder start
-    /// and its end, `LABEL_GAP_MM` clear of the label's near side at its
-    /// vertical middle. The near side faces back toward the leader: the left
-    /// side when the leader runs rightward (`rightward`), else the right.
-    pub(crate) fn landing(&self, rightward: bool) -> ([f64; 2], [f64; 2]) {
-        let corners = self.corners();
-        let (left, right) = corners
-            .iter()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), corner| {
-                (low.min(corner[0]), high.max(corner[0]))
-            });
-        let middle = corners.iter().map(|corner| corner[1]).sum::<f64>() * 0.25;
-        if rightward {
-            let end = left - LABEL_GAP_MM;
-            ([end - style::LEADER_LANDING_MM, middle], [end, middle])
-        } else {
-            let end = right + LABEL_GAP_MM;
-            ([end + style::LEADER_LANDING_MM, middle], [end, middle])
-        }
-    }
-
     /// Whether `point` lies inside the label's rectangle.
-    pub(crate) fn contains(&self, point: [f64; 2]) -> bool {
+    fn contains(&self, point: [f64; 2]) -> bool {
         let [along, across] = self.local(point);
         (0.0..=self.width).contains(&along) && (self.bottom..=self.top).contains(&across)
     }
 
     /// The directions from `origin` the label covers, as absolute angles
-    /// `(low, high)`, each corner widened by `pad` of its distance from
-    /// `origin`. None when the label covers `origin` itself, where every
+    /// `(low, high)`. None when the label covers `origin` itself, where every
     /// direction meets it.
-    pub(crate) fn directions_from(
-        &self,
-        origin: [f64; 2],
-        pad: impl Fn(f64) -> f64,
-    ) -> Option<(f64, f64)> {
+    pub(crate) fn directions_from(&self, origin: [f64; 2]) -> Option<(f64, f64)> {
         if self.contains(origin) {
             return None;
         }
@@ -247,8 +181,7 @@ impl LabelBox {
             .map(|corner| [corner[0] - origin[0], corner[1] - origin[1]])
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), [x, y]| {
                 let offset = wrap_half_turn(y.atan2(x) - centre);
-                let pad = pad(x.hypot(y));
-                (low.min(offset - pad), high.max(offset + pad))
+                (low.min(offset), high.max(offset))
             });
         Some((centre + low, centre + high))
     }
@@ -263,7 +196,7 @@ impl LabelBox {
 
     /// Whether the segment `a..b` enters the label's rectangle (a clip of the
     /// segment against the box in its own frame).
-    pub(crate) fn crossed_by(&self, a: [f64; 2], b: [f64; 2]) -> bool {
+    fn crossed_by(&self, a: [f64; 2], b: [f64; 2]) -> bool {
         let (p, q) = (self.local(a), self.local(b));
         let low = [0.0, self.bottom];
         let high = [self.width, self.top];
@@ -465,7 +398,7 @@ pub(crate) fn wrap_half_turn(angle: f64) -> f64 {
 /// Clamp a direction angle into a counter-clockwise arc span `(start, end)`,
 /// picking the nearer arc end when the direction lies outside the sweep. A
 /// direction inside the sweep comes back unchanged, bit for bit.
-pub(crate) fn clamp_angle_into_span(angle: f64, start: f64, end: f64) -> f64 {
+fn clamp_angle_into_span(angle: f64, start: f64, end: f64) -> f64 {
     let sweep = end - start;
     if !sweep.is_finite() || sweep <= 0.0 {
         return start;

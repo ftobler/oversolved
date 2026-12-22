@@ -113,7 +113,7 @@ function docWith(feature: DrawingFeature): DrawingDoc {
   const features = feature.kind === 'centre_mark'
     ? [SHEET, BASE_VIEW, feature]
     : [SHEET, feature]
-  return { oversolved: 1, kind: 'drawing', standard: 'iso', features }
+  return { oversolved: 1, kind: 'drawing', features }
 }
 
 function renderPanel(

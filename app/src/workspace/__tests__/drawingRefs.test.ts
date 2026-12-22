@@ -13,7 +13,6 @@ const docWasm = loadDocWasmNode()
 const drawingText = (partId: string): string => [
   'oversolved: 1',
   'kind: drawing',
-  'standard: iso',
   'features:',
   '  - id: s1',
   '    kind: sheet',

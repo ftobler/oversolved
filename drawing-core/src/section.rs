@@ -9,7 +9,7 @@
 use export_2d::{Primitive, Style};
 use serde::Serialize;
 
-use crate::doc::features::{DrawingFeature, LineOrientation, SectionLine, Side, Standard};
+use crate::doc::features::{DrawingFeature, LineOrientation, SectionLine, Side};
 use crate::doc::DrawingDoc;
 use crate::layout::{view_ratio, Placement};
 use crate::projection::{Curve2d, Projection, Region};
@@ -336,7 +336,6 @@ pub fn section_line_primitives(
     coordinate: f64,
     from: Side,
     parent: &Placement,
-    standard: Standard,
 ) -> Vec<Primitive> {
     // The line runs across the whole parent picture, so its extent is the
     // parent's own box on the line's axis, in view-local sheet millimetres.
@@ -372,7 +371,7 @@ pub fn section_line_primitives(
     // The arrows point the way the viewer looks: away from the viewer's side.
     let [dir_x, dir_y] = from.sheet_vector();
     let direction = [-dir_x, -dir_y];
-    let arrow = style::arrow_head(standard);
+    let arrow = style::arrow_head();
     for along in [start, end] {
         let tip = line_point(along);
         let base = [
@@ -674,14 +673,8 @@ mod tests {
     #[test]
     fn the_parent_line_spans_the_box_and_carries_arrows_and_letters() {
         let placement = placement();
-        let out = section_line_primitives(
-            "A",
-            LineOrientation::Vertical,
-            5.0,
-            Side::Right,
-            &placement,
-            Standard::Iso,
-        );
+        let out =
+            section_line_primitives("A", LineOrientation::Vertical, 5.0, Side::Right, &placement);
         let lines: Vec<([f64; 2], [f64; 2])> = out
             .iter()
             .filter_map(|primitive| match primitive {

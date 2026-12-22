@@ -35,11 +35,11 @@ impl DrawingEngine {
     }
 
     #[wasm_bindgen(js_name = new_default)]
-    pub fn new_default(standard: &str, id_seed: &[u8]) -> Result<DrawingEngine, JsValue> {
+    pub fn new_default(id_seed: &[u8]) -> DrawingEngine {
         let seed = crate::drawing::seed_from_bytes(id_seed);
-        crate::drawing::DrawingEngine::new_default(standard, seed)
-            .map(|inner| Self { inner })
-            .map_err(|report| JsValue::from_str(&report))
+        Self {
+            inner: crate::drawing::DrawingEngine::new_default(seed),
+        }
     }
 
     pub fn execute(&mut self, mutation_json: &str) -> String {

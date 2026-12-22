@@ -48,7 +48,6 @@ const SAMPLE_ASSEMBLY = [
 const SAMPLE_DRAWING = [
   'oversolved: 1',
   'kind: drawing',
-  'standard: iso',
   'features:',
   '  - id: s1',
   '    kind: sheet',

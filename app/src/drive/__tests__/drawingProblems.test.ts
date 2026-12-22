@@ -12,7 +12,6 @@ import { drawingFeatureRows } from '../headlessDrawing'
 const DOC: DrawingDoc = {
   oversolved: 1,
   kind: 'drawing',
-  standard: 'iso',
   features: [{
     kind: 'base_view',
     id: 'v1',

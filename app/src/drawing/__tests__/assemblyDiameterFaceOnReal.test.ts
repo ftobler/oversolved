@@ -125,7 +125,7 @@ describeReal('assembly diameter on a nearly face-on rim (real OCC + doc-wasm)', 
       { id: 'part-a', name: 'Plate', docKind: 'part', doc: PLATE },
       { id: 'machine', name: 'Machine', docKind: 'assembly', doc: assembly() },
     ])
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

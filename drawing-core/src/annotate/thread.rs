@@ -16,7 +16,6 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use export_2d::{Primitive, Style};
 
-use crate::doc::features::Standard;
 use crate::layout::Placement;
 use crate::projection::{EdgeGeom, Projection, ThreadRow};
 use crate::style::{self, LineOptions};
@@ -49,47 +48,31 @@ pub(crate) struct ThreadStyle {
 /// view shows a three-quarter thin arc when the bore is visible and nothing
 /// when it is hidden. Where the bore is hidden in a side view the whole
 /// representation is hidden lines, and absent when hidden lines are off.
-///
-/// ASME Y14.6 simplified draws the major diameter and the thread end as hidden
-/// lines in a side view, sectioned or not, and a hidden circle in an end view.
 pub(crate) fn thread_style(
-    standard: Standard,
     view: ThreadView,
     bore_visible: bool,
     options: LineOptions,
 ) -> Option<ThreadStyle> {
-    match (standard, view, bore_visible) {
-        (Standard::Iso, ThreadView::Side, true) => Some(ThreadStyle {
+    match (view, bore_visible) {
+        (ThreadView::Side, true) => Some(ThreadStyle {
             major: style::THIN,
             end: style::VISIBLE,
         }),
-        (Standard::Iso, ThreadView::Side, false) | (Standard::Ansi, ThreadView::Side, false) => {
-            options.hidden_lines.then_some(ThreadStyle {
-                major: style::HIDDEN,
-                end: style::HIDDEN,
-            })
-        }
-        (Standard::Iso, ThreadView::End, true) => Some(ThreadStyle {
+        (ThreadView::Side, false) => options.hidden_lines.then_some(ThreadStyle {
+            major: style::HIDDEN,
+            end: style::HIDDEN,
+        }),
+        (ThreadView::End, true) => Some(ThreadStyle {
             major: style::THIN,
             end: style::THIN,
         }),
-        (Standard::Ansi, ThreadView::Side, true) | (Standard::Ansi, ThreadView::End, true) => {
-            Some(ThreadStyle {
-                major: style::HIDDEN,
-                end: style::HIDDEN,
-            })
-        }
-        (_, ThreadView::End, false) => None,
+        (ThreadView::End, false) => None,
     }
 }
 
 /// A view's derived thread representation, one set of primitives per tapped
 /// bore in the projection's thread table.
-pub(crate) fn thread_marks(
-    placement: &Placement,
-    projection: &Projection,
-    standard: Standard,
-) -> Vec<Primitive> {
+pub(crate) fn thread_marks(placement: &Placement, projection: &Projection) -> Vec<Primitive> {
     let mut primitives = Vec::new();
     for row in &projection.threads {
         if !row_allowed(placement, projection, row) {
@@ -105,7 +88,7 @@ pub(crate) fn thread_marks(
             ThreadView::Side => side_visible(projection, row),
             ThreadView::End => end_visible(projection, row, axis),
         };
-        let Some(look) = thread_style(standard, view, visible, placement.options) else {
+        let Some(look) = thread_style(view, visible, placement.options) else {
             continue;
         };
         let pen = Pen {
@@ -113,7 +96,7 @@ pub(crate) fn thread_marks(
         };
         match view {
             ThreadView::Side => side_marks(&pen, placement, row, axis, look, &mut primitives),
-            ThreadView::End => end_marks(&pen, placement, row, standard, look, &mut primitives),
+            ThreadView::End => end_marks(&pen, placement, row, look, &mut primitives),
         }
     }
     primitives
@@ -277,33 +260,23 @@ fn side_marks(
     });
 }
 
-/// The major diameter seen along the bore: ISO's three-quarter arc with the
-/// open quarter in the upper right of the sheet, or ANSI's full hidden circle.
+/// The major diameter seen along the bore: a three-quarter arc with the open
+/// quarter in the upper right of the sheet.
 fn end_marks(
     pen: &Pen,
     placement: &Placement,
     row: &ThreadRow,
-    standard: Standard,
     look: ThreadStyle,
     out: &mut Vec<Primitive>,
 ) {
-    let centre = placement.model_to_sheet(project(placement.frame, row.center));
-    let radius = row.major * placement.scale;
-    match standard {
-        Standard::Iso => out.push(Primitive::Arc {
-            centre,
-            radius,
-            start_angle: FRAC_PI_2,
-            end_angle: TAU,
-            ccw: true,
-            style: pen.style(look.major),
-        }),
-        Standard::Ansi => out.push(Primitive::Circle {
-            centre,
-            radius,
-            style: pen.style(look.major),
-        }),
-    }
+    out.push(Primitive::Arc {
+        centre: placement.model_to_sheet(project(placement.frame, row.center)),
+        radius: row.major * placement.scale,
+        start_angle: FRAC_PI_2,
+        end_angle: TAU,
+        ccw: true,
+        style: pen.style(look.major),
+    });
 }
 
 fn unit3(vector: [f64; 3]) -> Option<[f64; 3]> {
@@ -459,9 +432,9 @@ mod tests {
     }
 
     #[test]
-    fn an_iso_side_view_with_the_bore_in_front_draws_thin_major_lines_and_a_thick_end() {
+    fn a_side_view_with_the_bore_in_front_draws_thin_major_lines_and_a_thick_end() {
         let projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
-        let out = thread_marks(&placement(true), &projection, Standard::Iso);
+        let out = thread_marks(&placement(true), &projection);
         assert_eq!(
             style_ids(&out),
             vec![style::THIN, style::THIN, style::VISIBLE]
@@ -497,7 +470,7 @@ mod tests {
     #[test]
     fn every_thread_primitive_picks_the_view() {
         let projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
-        let out = thread_marks(&placement(true), &projection, Standard::Iso);
+        let out = thread_marks(&placement(true), &projection);
         assert!(!out.is_empty());
         for primitive in &out {
             assert_eq!(primitive.style().pick.as_deref(), Some("v:v1"));
@@ -505,18 +478,16 @@ mod tests {
     }
 
     #[test]
-    fn an_iso_side_view_with_the_bore_hidden_is_all_hidden_lines_or_nothing() {
+    fn a_side_view_with_the_bore_hidden_is_all_hidden_lines_or_nothing() {
         let hidden = vec![segment(0x10, 1, 0)];
         let on = thread_marks(
             &placement(true),
             &projection(hidden.clone(), Vec::new(), Vec::new(), ACROSS),
-            Standard::Iso,
         );
         assert_eq!(style_ids(&on), vec![style::HIDDEN; 3]);
         let off = thread_marks(
             &placement(false),
             &projection(hidden, Vec::new(), Vec::new(), ACROSS),
-            Standard::Iso,
         );
         assert!(off.is_empty());
     }
@@ -540,7 +511,6 @@ mod tests {
         let out = thread_marks(
             &placement(true),
             &projection(Vec::new(), Vec::new(), vec![region], ACROSS),
-            Standard::Iso,
         );
         assert_eq!(
             style_ids(&out),
@@ -549,14 +519,14 @@ mod tests {
     }
 
     #[test]
-    fn an_iso_end_view_with_the_entry_visible_draws_a_three_quarter_arc_open_upper_right() {
+    fn an_end_view_with_the_entry_visible_draws_a_three_quarter_arc_open_upper_right() {
         let projection = projection(
             vec![segment(0x01, 0, 0)],
             vec![bore_circle()],
             Vec::new(),
             ALONG,
         );
-        let out = thread_marks(&placement(true), &projection, Standard::Iso);
+        let out = thread_marks(&placement(true), &projection);
         assert_eq!(out.len(), 1);
         let Primitive::Arc {
             centre,
@@ -579,14 +549,14 @@ mod tests {
     }
 
     #[test]
-    fn an_iso_end_view_with_the_entry_hidden_draws_nothing() {
+    fn an_end_view_with_the_entry_hidden_draws_nothing() {
         let projection = projection(
             vec![segment(0x00, 0, 0)],
             vec![bore_circle()],
             Vec::new(),
             ALONG,
         );
-        assert!(thread_marks(&placement(true), &projection, Standard::Iso).is_empty());
+        assert!(thread_marks(&placement(true), &projection).is_empty());
     }
 
     #[test]
@@ -596,55 +566,21 @@ mod tests {
             *radius = 6.0;
         }
         let wide = projection(vec![segment(0x01, 0, 0)], vec![other], Vec::new(), ALONG);
-        assert!(thread_marks(&placement(true), &wide, Standard::Iso).is_empty());
+        assert!(thread_marks(&placement(true), &wide).is_empty());
 
         let mut off_axis = bore_circle();
         if let EdgeGeom::Circle { center, .. } = &mut off_axis.geom {
             center[0] += 5.0;
         }
         let aside = projection(vec![segment(0x01, 0, 0)], vec![off_axis], Vec::new(), ALONG);
-        assert!(thread_marks(&placement(true), &aside, Standard::Iso).is_empty());
-    }
-
-    #[test]
-    fn ansi_draws_the_major_diameter_as_hidden_lines_and_a_hidden_circle() {
-        let side = thread_marks(
-            &placement(true),
-            &projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS),
-            Standard::Ansi,
-        );
-        assert_eq!(style_ids(&side), vec![style::HIDDEN; 3]);
-
-        let end = thread_marks(
-            &placement(true),
-            &projection(
-                vec![segment(0x01, 0, 0)],
-                vec![bore_circle()],
-                Vec::new(),
-                ALONG,
-            ),
-            Standard::Ansi,
-        );
-        assert_eq!(end.len(), 1);
-        let Primitive::Circle { radius, style, .. } = &end[0] else {
-            panic!("a circle expected, got {:?}", end[0]);
-        };
-        assert_eq!(style.id, style::HIDDEN);
-        assert!((radius - 3.0).abs() < 1e-9);
-
-        let hidden_off = thread_marks(
-            &placement(false),
-            &projection(vec![segment(0x10, 1, 0)], Vec::new(), Vec::new(), ACROSS),
-            Standard::Ansi,
-        );
-        assert!(hidden_off.is_empty());
+        assert!(thread_marks(&placement(true), &aside).is_empty());
     }
 
     #[test]
     fn an_oblique_view_draws_nothing() {
         let tilted = [0.0, 0.6, 0.8];
         let projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), tilted);
-        assert!(thread_marks(&placement(true), &projection, Standard::Iso).is_empty());
+        assert!(thread_marks(&placement(true), &projection).is_empty());
     }
 
     #[test]
@@ -652,69 +588,48 @@ mod tests {
         let projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
         let mut shown = placement(true);
         shown.bodies = Some(vec!["body".to_string()]);
-        assert_eq!(thread_marks(&shown, &projection, Standard::Iso).len(), 3);
+        assert_eq!(thread_marks(&shown, &projection).len(), 3);
 
         let mut filtered = placement(true);
         filtered.bodies = Some(vec!["another".to_string()]);
-        assert!(thread_marks(&filtered, &projection, Standard::Iso).is_empty());
+        assert!(thread_marks(&filtered, &projection).is_empty());
 
         // The part source has no instance path, so an instance filter excludes it.
         let mut instanced = placement(true);
         instanced.instances = Some(vec!["inst".to_string()]);
-        assert!(thread_marks(&instanced, &projection, Standard::Iso).is_empty());
+        assert!(thread_marks(&instanced, &projection).is_empty());
     }
 
     #[test]
     fn a_projection_without_threads_draws_nothing() {
         let mut bare = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
         bare.threads.clear();
-        assert!(thread_marks(&placement(true), &bare, Standard::Iso).is_empty());
+        assert!(thread_marks(&placement(true), &bare).is_empty());
     }
 
     #[test]
     fn the_style_table_pins_every_row() {
         let on = options(true);
         let off = options(false);
-        let table =
-            |standard, view, visible, options| thread_style(standard, view, visible, options);
         let rows = |major, end| Some(ThreadStyle { major, end });
 
         assert_eq!(
-            table(Standard::Iso, ThreadView::Side, true, on),
+            thread_style(ThreadView::Side, true, on),
             rows(style::THIN, style::VISIBLE)
         );
         assert_eq!(
-            table(Standard::Iso, ThreadView::Side, true, off),
+            thread_style(ThreadView::Side, true, off),
             rows(style::THIN, style::VISIBLE)
         );
         assert_eq!(
-            table(Standard::Iso, ThreadView::Side, false, on),
+            thread_style(ThreadView::Side, false, on),
             rows(style::HIDDEN, style::HIDDEN)
         );
-        assert_eq!(table(Standard::Iso, ThreadView::Side, false, off), None);
+        assert_eq!(thread_style(ThreadView::Side, false, off), None);
         assert_eq!(
-            table(Standard::Iso, ThreadView::End, true, on),
+            thread_style(ThreadView::End, true, on),
             rows(style::THIN, style::THIN)
         );
-        assert_eq!(table(Standard::Iso, ThreadView::End, false, on), None);
-
-        assert_eq!(
-            table(Standard::Ansi, ThreadView::Side, true, on),
-            rows(style::HIDDEN, style::HIDDEN)
-        );
-        assert_eq!(
-            table(Standard::Ansi, ThreadView::Side, true, off),
-            rows(style::HIDDEN, style::HIDDEN)
-        );
-        assert_eq!(
-            table(Standard::Ansi, ThreadView::Side, false, on),
-            rows(style::HIDDEN, style::HIDDEN)
-        );
-        assert_eq!(table(Standard::Ansi, ThreadView::Side, false, off), None);
-        assert_eq!(
-            table(Standard::Ansi, ThreadView::End, true, on),
-            rows(style::HIDDEN, style::HIDDEN)
-        );
-        assert_eq!(table(Standard::Ansi, ThreadView::End, false, on), None);
+        assert_eq!(thread_style(ThreadView::End, false, on), None);
     }
 }

@@ -20,22 +20,13 @@ use doc_core::refusal::Refusal;
 use doc_core::session::Session;
 
 use crate::context::DrawingContext;
-use crate::doc::features::Standard;
 use crate::doc::DrawingDoc;
 use crate::mutations::DrawingMutation;
 
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
 
-fn session_for(standard: Standard) -> DrawingSession {
-    Session::new(
-        DrawingDoc::new_default(standard),
-        DrawingContext::standard(),
-        7,
-    )
-}
-
 fn session() -> DrawingSession {
-    session_for(Standard::Iso)
+    Session::new(DrawingDoc::new_default(), DrawingContext::standard(), 7)
 }
 
 fn exec(session: &mut DrawingSession, mutation: Value) -> Result<Applied, Refusal> {
@@ -137,7 +128,6 @@ fn document(features: Vec<Value>) -> Value {
     json!({
         "oversolved": 1,
         "kind": "drawing",
-        "standard": "iso",
         "features": features
     })
 }

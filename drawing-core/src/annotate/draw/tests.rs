@@ -1,7 +1,7 @@
 use super::*;
 use crate::annotate::{DimensionContext, Label};
 use crate::doc::features::{
-    Anchor, AnchorRole, DimKind, DimensionDef, NamedView, SourceKind, SourceRef, Standard,
+    Anchor, AnchorRole, DimKind, DimensionDef, NamedView, SourceKind, SourceRef,
 };
 use crate::doc::refs::Ref;
 use crate::frames::ViewFrame;
@@ -70,7 +70,6 @@ fn test_context<'a>(
         resolutions: store,
         placement,
         cut_depth: None,
-        standard: Standard::Iso,
         unit: crate::doc::features::LengthUnit::Mm,
         dimension_label: "Dimension 1".to_string(),
         view_label: "Front".to_string(),

@@ -394,7 +394,7 @@ fn printed(context: &DimensionContext<'_>, quantity: f64) -> (f64, Label) {
     };
     let precision = def
         .precision
-        .unwrap_or_else(|| style::default_decimals(context.standard, context.unit, value));
+        .unwrap_or_else(|| style::default_decimals(context.unit, value));
     (value, label_for(def, value, precision))
 }
 

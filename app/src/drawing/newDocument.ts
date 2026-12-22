@@ -2,7 +2,6 @@
 // only host that fetches `doc-wasm`; the solvers' Workers never do. A host that
 // has already installed it (a test, a headless run) is left alone.
 
-import type { Standard } from '@/types/generated/drawing'
 import { loadDocWasm } from '@/wasm-kernel/docWasm'
 import { drawingWasmInstalled, installDrawingWasm, newDrawing } from './engine'
 import { saveDrawingYaml } from './persist'
@@ -26,11 +25,11 @@ export function ensureDrawingWasm(): Promise<boolean> {
 
 /** The YAML a new drawing entry is born with: `DrawingEngine.new_default`'s
  *  one A3 landscape sheet, run through the same save path as every later edit. */
-export async function newDrawingText(standard: Standard): Promise<string> {
+export async function newDrawingText(): Promise<string> {
   if (!await ensureDrawingWasm()) {
     throw new Error('the drawing document package is not available in this build')
   }
-  const result = newDrawing(standard)
+  const result = newDrawing()
   if (!result.ok) throw new Error(result.message)
   try {
     return saveDrawingYaml(result.handle)

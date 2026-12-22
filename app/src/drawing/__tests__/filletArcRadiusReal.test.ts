@@ -79,7 +79,7 @@ describeReal('fillet arc radius through the dimension tool (real OCC + doc-wasm)
 
   it('dimensions the fillet arc as a radius and derives R3', async () => {
     const workspace = new MemoryWorkspace(stringifyYaml({ kind: 'part', features: spec.features }))
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {
@@ -129,8 +129,8 @@ describeReal('fillet arc radius through the dimension tool (real OCC + doc-wasm)
     expect(rows[0]?.value).toBeCloseTo(3, 6)
     expect(rows[0]?.text).toBe('R3')
 
-    // The rendered leader keeps off its text: ISO reads the text along the
-    // leader and stands its baseline half a text height above it.
+    // The rendered leader keeps off its text: the text reads along the
+    // leader, its baseline half a text height above it.
     const id = rows[0]!.id
     const first = dimensionStrokes(session, id)
     expect(first.lines, JSON.stringify(first)).toHaveLength(1)

@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::annotate::{self, DimensionContext, DimensionStatus};
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, LengthUnit,
-    MeasureSpace, NamedView, ProjectedSide, ProjectedViewDef, SourceKind, SourceRef, Standard,
+    MeasureSpace, NamedView, ProjectedSide, ProjectedViewDef, SourceKind, SourceRef,
     ViewOrientation,
 };
 use crate::doc::refs::Ref;
@@ -203,7 +203,7 @@ pub(super) fn base_view(id: &str, orientation: ViewOrientation) -> DrawingFeatur
 /// The placement of view `id` in a drawing holding `features`, every view
 /// reading the one wedge projection.
 fn placement_in(projection: &Projection, features: Vec<DrawingFeature>, id: &str) -> Placement {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.extend(features);
     let projections: HashMap<String, &Projection> = doc
         .features
@@ -315,7 +315,6 @@ pub(super) fn measure(
         resolutions: &store,
         placement,
         cut_depth: None,
-        standard: Standard::Iso,
         unit: LengthUnit::Mm,
         dimension_label: "Dimension 1".to_string(),
         view_label: "View".to_string(),
@@ -990,7 +989,7 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
         })
         .expect("the far-left visible edge");
 
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(base_view(
         "v1",
         ViewOrientation::Named {

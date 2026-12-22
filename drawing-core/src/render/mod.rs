@@ -23,9 +23,7 @@ use export_2d::{dxf, pdf, svg, Drawing, Primitive, Unit};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::doc::features::{
-    DrawingFeature, ProjectionAngle, SourceRef, Standard, TangentEdges, TextItem,
-};
+use crate::doc::features::{DrawingFeature, ProjectionAngle, SourceRef, TangentEdges, TextItem};
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::last_good::LastGood;
@@ -488,7 +486,6 @@ fn snap_context<'a>(
             .cut_depth_by_view
             .get(&placement.projection_view)
             .copied(),
-        standard: doc.standard,
         unit: doc
             .length_unit
             .unwrap_or(crate::doc::features::LengthUnit::Mm),
@@ -893,7 +890,6 @@ pub enum GroupRef {
 /// The whole derived drawing: views, sheets, the pick registry and statuses.
 #[derive(Clone, Debug, Default)]
 pub struct DrawingModel {
-    pub standard: Option<Standard>,
     pub views: Vec<ViewModel>,
     pub sheets: Vec<SheetModel>,
     pub groups: Vec<GroupRef>,
@@ -1141,7 +1137,6 @@ struct GeometryInput<'a> {
     algo: &'static str,
     bodies: Option<Vec<String>>,
     instances: Option<Vec<String>>,
-    standard: &'static str,
     /// A detail draws its parent's primitives, so the parent's own geometry
     /// revision is part of the detail's input.
     parent_view: Option<&'a str>,
@@ -1164,7 +1159,6 @@ struct NotesInput<'a> {
     marks: Vec<derive::MarkInput>,
     /// The view's own label, so a rename, a scale or a drag redraws it.
     label: Option<&'a crate::section::ViewLabel>,
-    standard: &'static str,
     /// The resolution answers the note leaders read, so an answer that changes
     /// a tip or status moves the group's revision.
     answers: Vec<(String, Option<&'a crate::resolutions::ResolutionRow>)>,
@@ -1204,7 +1198,6 @@ struct DimensionsInput<'a> {
     scale: f64,
     bodies: Option<Vec<String>>,
     instances: Option<Vec<String>>,
-    standard: &'static str,
     unit: &'static str,
     view_label: String,
     dimensions: Vec<DimensionInput<'a>>,
@@ -1269,19 +1262,11 @@ struct SheetInput<'a> {
     version: &'static str,
     id: &'a str,
     sheet: &'a crate::doc::features::SheetDef,
-    standard: &'static str,
     angle: ProjectionAngle,
     paper: [f64; 2],
     number: usize,
     count: usize,
     items: Vec<TextItem<'a>>,
-}
-
-fn standard_str(standard: Standard) -> &'static str {
-    match standard {
-        Standard::Iso => "iso",
-        Standard::Ansi => "ansi",
-    }
 }
 
 fn tangent_str(tangent: TangentEdges) -> &'static str {
@@ -1322,7 +1307,6 @@ impl Deriver {
         store: &mut ProjectionStore,
         resolutions: &ResolutionStore,
     ) {
-        let standard = doc.standard;
         let angle = doc.effective_projection();
         let requests = projection_requests_with_store(doc, store, resolutions);
         store.note_requests(&requests);
@@ -1390,7 +1374,6 @@ impl Deriver {
                 algo: request_options(placement).algo,
                 bodies: placement.bodies.clone(),
                 instances: placement.instances.clone(),
-                standard: standard_str(standard),
                 parent_view: parent_view.as_deref(),
                 parent_geometry_rev,
             };
@@ -1411,18 +1394,13 @@ impl Deriver {
                                         parent_placement,
                                         &parent_geometry.value,
                                     ),
-                                    None => derive::geometry(placement, None, false, standard),
+                                    None => derive::geometry(placement, None, false),
                                 }
                             }
-                            None => derive::geometry(placement, None, false, standard),
+                            None => derive::geometry(placement, None, false),
                         }
                     } else {
-                        derive::geometry(
-                            placement,
-                            slot.map(|s| &s.projection),
-                            used_fallback,
-                            standard,
-                        )
+                        derive::geometry(placement, slot.map(|s| &s.projection), used_fallback)
                     });
                     self.geometry.insert(
                         placement.id.clone(),
@@ -1472,7 +1450,6 @@ impl Deriver {
                 items: attached.clone(),
                 marks: marks.clone(),
                 label: label.as_ref(),
-                standard: standard_str(standard),
                 answers: note_answers,
             };
             let notes_rev = rev_of(&notes_input);
@@ -1542,7 +1519,6 @@ impl Deriver {
                 scale: placement.scale,
                 bodies: placement.bodies.clone(),
                 instances: placement.instances.clone(),
-                standard: standard_str(standard),
                 unit: unit_str(
                     doc.length_unit
                         .unwrap_or(crate::doc::features::LengthUnit::Mm),
@@ -1563,7 +1539,6 @@ impl Deriver {
                         generation,
                         cut_depth,
                         resolutions,
-                        standard,
                         doc.length_unit
                             .unwrap_or(crate::doc::features::LengthUnit::Mm),
                         &self.last_good,
@@ -1627,7 +1602,6 @@ impl Deriver {
                 version: RENDER_VERSION,
                 id,
                 sheet,
-                standard: standard_str(standard),
                 angle,
                 paper,
                 number,
@@ -1641,7 +1615,6 @@ impl Deriver {
                     let context = derive::SheetContext {
                         id,
                         sheet,
-                        standard,
                         angle,
                         paper,
                         number,
@@ -1821,7 +1794,6 @@ impl Deriver {
         }
 
         self.last = DrawingModel {
-            standard: Some(standard),
             views,
             sheets,
             groups,
@@ -1845,10 +1817,7 @@ impl Deriver {
     /// Every render group, interactive or plain. The group cache keeps a view's
     /// SVG when its revision did not move.
     pub fn render(&mut self, mode: SvgMode) -> Vec<RenderGroup> {
-        let Some(standard) = self.last.standard else {
-            return Vec::new();
-        };
-        let styles = style::table(standard);
+        let styles = style::table();
         let mut out = Vec::new();
         for group in &self.last.groups {
             let Some((key, rev, primitives, height)) = self.group_data(*group) else {
@@ -1962,8 +1931,7 @@ impl Deriver {
 
     /// One sheet as a complete standalone SVG.
     pub fn export_sheet(&self, sheet_id: &str) -> Option<String> {
-        let standard = self.last.standard?;
-        let styles = style::table(standard);
+        let styles = style::table();
         let sheet = self.last.sheets.iter().find(|sheet| sheet.id == sheet_id)?;
         let mut groups = Vec::new();
         groups.push(svg::Group {
@@ -1994,11 +1962,14 @@ impl Deriver {
         ))
     }
 
-    /// Every sheet as a PDF page in document order. `title` goes to the info
-    /// dictionary; the engine reads it from the first sheet's title block.
+    /// Every sheet as a PDF page in document order, None without a sheet.
+    /// `title` goes to the info dictionary; the engine reads it from the first
+    /// sheet's title block.
     pub fn export_pdf(&self, title: &str) -> Option<PdfExport> {
-        let standard = self.last.standard?;
-        let styles = style::table(standard);
+        if self.last.sheets.is_empty() {
+            return None;
+        }
+        let styles = style::table();
         let pages: Vec<pdf::Page> = self
             .last
             .sheets
@@ -2015,8 +1986,7 @@ impl Deriver {
     /// One sheet as AC1015 DXF in paper millimetres. `layers` keeps only the
     /// named layers when a caller needs a profile importable round trip.
     pub fn export_dxf(&self, sheet_id: &str, layers: Option<&[String]>) -> Option<Vec<u8>> {
-        let standard = self.last.standard?;
-        let styles = style::table(standard);
+        let styles = style::table();
         let sheet = self.last.sheets.iter().find(|sheet| sheet.id == sheet_id)?;
         let drawing = Drawing::with_layers(
             Unit::Millimetre,
@@ -2141,7 +2111,7 @@ mod tests {
     }
 
     fn drawing(line: SectionLine) -> DrawingDoc {
-        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        let mut doc = DrawingDoc::new_default();
         doc.features.push(DrawingFeature::BaseView {
             id: "v1".to_string(),
             label: None,

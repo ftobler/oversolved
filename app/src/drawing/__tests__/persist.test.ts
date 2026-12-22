@@ -18,7 +18,7 @@ describeWasm('drawing persistence', () => {
   })
 
   const handle = () => {
-    const result = newDrawing('iso')
+    const result = newDrawing()
     if (!result.ok) throw new Error(result.message)
     return result.handle
   }

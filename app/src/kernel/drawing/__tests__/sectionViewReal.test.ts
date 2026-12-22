@@ -224,7 +224,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     if (!docWasm) return
     const hole = await holeAxisQuery(constrainedPlate())
     const workspace = new MemoryWorkspace(plateText(20, 15))
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

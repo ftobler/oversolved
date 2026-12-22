@@ -136,7 +136,6 @@ describe('rollUpViewStatus', () => {
     const doc: DrawingDoc = {
       oversolved: 1,
       kind: 'drawing',
-      standard: 'iso',
       features: [
         { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
         { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
@@ -162,7 +161,6 @@ describe('rollUpViewStatus', () => {
     const doc: DrawingDoc = {
       oversolved: 1,
       kind: 'drawing',
-      standard: 'iso',
       features: [
         { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
         { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
