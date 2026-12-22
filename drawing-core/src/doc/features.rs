@@ -254,6 +254,13 @@ pub struct BaseViewDef {
     pub scale: Option<Ratio>,
     /// Sheet millimetres, the view centre.
     pub at: [f64; 2],
+    /// Where the view's name and scale stand once dragged: sheet millimetres
+    /// from `at` to the text's centre. Absent keeps the label above the view,
+    /// following its size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub label_offset: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]

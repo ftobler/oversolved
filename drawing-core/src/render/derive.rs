@@ -783,8 +783,8 @@ fn centre_mark_state(
 }
 
 /// A message's first word: the label rule's lowercase kind is the start of a
-/// sentence in the status card.
-fn sentence(text: String) -> String {
+/// sentence in the status card, and of a default view name on the sheet.
+pub(crate) fn sentence(text: String) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),

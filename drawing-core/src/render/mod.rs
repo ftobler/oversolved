@@ -7,7 +7,7 @@
 //! per-view geometry and annotation groups are reused when their inputs and
 //! projection bytes did not move.
 
-mod derive;
+pub(crate) mod derive;
 mod detail;
 mod note;
 
@@ -717,6 +717,12 @@ pub enum PickTarget {
     View {
         view: String,
     },
+    /// A base view's label, dragged on its own; `at` is the sheet point the
+    /// text is centred on.
+    ViewLabel {
+        view: String,
+        at: [f64; 2],
+    },
     Note {
         feature: String,
     },
@@ -940,6 +946,9 @@ impl DrawingModel {
                 .face(face.clone())
                 .instance(instance.clone()),
             PickTarget::View { view } => PickInfo::new("view").view(view.clone()),
+            PickTarget::ViewLabel { view, at } => {
+                PickInfo::new("view_label").view(view.clone()).at(*at)
+            }
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
@@ -1019,6 +1028,8 @@ struct PickInfo {
     field: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instance: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<[f64; 2]>,
 }
 
 impl PickInfo {
@@ -1032,7 +1043,13 @@ impl PickInfo {
             feature: None,
             field: None,
             instance: None,
+            at: None,
         }
+    }
+
+    fn at(mut self, value: [f64; 2]) -> Self {
+        self.at = Some(value);
+        self
     }
 
     fn view(mut self, value: impl Into<String>) -> Self {
@@ -1145,9 +1162,8 @@ struct NotesInput<'a> {
     items: Vec<TextItem<'a>>,
     /// The section lines and detail circles this view's children draw on it.
     marks: Vec<derive::MarkInput>,
-    /// The view's own label text (`A-A`, `B (5:1)`), when it has one.
-    label: Option<String>,
-    box_size: [f64; 2],
+    /// The view's own label, so a rename, a scale or a drag redraws it.
+    label: Option<&'a crate::section::ViewLabel>,
     standard: &'static str,
     /// The resolution answers the note leaders read, so an answer that changes
     /// a tip or status moves the group's revision.
@@ -1455,8 +1471,7 @@ impl Deriver {
                 scale: placement.scale,
                 items: attached.clone(),
                 marks: marks.clone(),
-                label: crate::section::view_label_text(doc, &placement.id),
-                box_size: placement.box_size,
+                label: label.as_ref(),
                 standard: standard_str(standard),
                 answers: note_answers,
             };
@@ -1473,8 +1488,8 @@ impl Deriver {
                     );
                     derived.primitives.extend(mark_primitives);
                     derived.picks.extend(mark_picks);
-                    if let Some(label) = label {
-                        derived.primitives.push(label);
+                    if let Some(label) = &label {
+                        note::push_view_label(&mut derived, doc, placement, label);
                     }
                     let derived = Arc::new(derived);
                     self.notes.insert(
@@ -2142,6 +2157,7 @@ mod tests {
                 },
                 scale: None,
                 at: [100.0, 100.0],
+                label_offset: None,
                 hidden_lines: None,
                 tangent_edges: None,
                 algo: None,

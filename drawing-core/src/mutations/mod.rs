@@ -25,9 +25,9 @@ use crate::doc::DrawingDoc;
 pub(crate) use dimensions::unit_along;
 pub use dimensions::{AlongInput, AlongName, AnchorSlot, DimensionField, DimensionFieldValue};
 pub use family::{
-    Clear, DetailField, DetailFieldValue, DrawingField, NoteField, NoteFieldValue, NotePlacement,
-    SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField, TextFieldValue,
-    TitleBlockField, ViewField, ViewFieldValue,
+    Clear, DetailField, DetailFieldValue, DrawingField, NamedSource, NoteField, NoteFieldValue,
+    NotePlacement, SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField,
+    TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
 };
 
 use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
@@ -67,6 +67,12 @@ pub enum DrawingMutation {
         id: Option<String>,
         sheet: String,
         source: crate::doc::features::SourceRef,
+        /// What to name the view after, usually its source document: the
+        /// lowest free number is added, so `Gearbox` becomes `Gearbox 1`.
+        /// Absent leaves the view its default name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        label: Option<String>,
         orientation: crate::doc::features::ViewOrientation,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -219,6 +225,9 @@ pub enum DrawingMutation {
     },
     /// Move a dimension's text to a view-local sheet point.
     MoveDimensionText { target: String, to: [f64; 2] },
+    /// Move a base view's label, its name and scale, so that the text is centred
+    /// on a sheet point. The label then keeps its place relative to the view.
+    MoveViewLabel { target: String, to: [f64; 2] },
     /// Set one dimension field: its text, precision, tolerance, kind, space or
     /// linear direction.
     SetDimensionField {
@@ -311,6 +320,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             Self::AddDimension { .. } => "add dimension".to_string(),
             Self::AddCentreMark { .. } => "add centre mark".to_string(),
             Self::MoveDimensionText { .. } => "move dimension text".to_string(),
+            Self::MoveViewLabel { .. } => "move view label".to_string(),
             Self::SetDimensionField { field, .. } => match field {
                 DimensionField::Text => "set dimension text".to_string(),
                 DimensionField::Precision => "set dimension precision".to_string(),
@@ -349,6 +359,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::SetNoteField { .. }
             | Self::SetTextField { .. }
             | Self::MoveDimensionText { .. }
+            | Self::MoveViewLabel { .. }
             | Self::SetDimensionField { .. }
             | Self::ReattachAnchor { .. }
             | Self::RenameFeature { .. }
@@ -396,6 +407,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 id,
                 sheet,
                 source,
+                label,
                 orientation,
                 scale,
                 at,
@@ -406,6 +418,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 id.as_deref(),
                 sheet,
                 source.clone(),
+                label.as_deref(),
                 orientation.clone(),
                 *scale,
                 *at,
@@ -528,6 +541,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             Self::MoveDimensionText { target, to } => {
                 dimensions::move_dimension_text(doc, target, *to)
             }
+            Self::MoveViewLabel { target, to } => views::move_view_label(doc, target, *to),
             Self::SetDimensionField {
                 target,
                 field,

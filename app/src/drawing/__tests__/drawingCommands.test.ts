@@ -278,9 +278,20 @@ describe('drawing command table', () => {
       type: 'add_base_view',
       sheet: '@s1',
       source: { doc_id: 'part-1', kind: 'part' },
+      label: 'Bracket',
       orientation: { named: 'front' },
       at: [120, 80],
     })
+  })
+
+  it('leaves a view of an unlisted document its default name', () => {
+    const ctx = context()
+    spec('add_base_view').run(ctx as never, {
+      source: { doc_id: 'gone', kind: 'part' },
+      orientation: { named: 'front' },
+      at: [120, 80],
+    } as never)
+    expect(ctx.executed.mock.calls[0]![0]).not.toHaveProperty('label')
   })
 
   it('runs a free projected side and passes the viewer side through', () => {

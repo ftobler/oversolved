@@ -44,7 +44,7 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing export formats over MCP',
             {
               mutation: {
                 type: 'add_base_view', id: 'v1', sheet: '@s1',
-                source: { doc_id: 'part-1', kind: 'part' },
+                source: { doc_id: 'part-1', kind: 'part' }, label: 'Plate',
                 orientation: { named: 'front' }, at: [160, 180],
               },
             },
@@ -72,6 +72,7 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing export formats over MCP',
       const pdfText = pdfBytes.toString('latin1')
       expect(pdfText).toContain('/Count 2')
       expect(pdfText.match(/\/Type \/Page /g)).toHaveLength(2)
+      expect(pdfText).toContain('Plate 1 \\(1:1\\)')
 
       const dxfFile = path.join(OUT, 'probe.dxf')
       const dxf = toolPayload(await client.request('tools/call', {
@@ -88,6 +89,7 @@ describe.skipIf(!oc || !solveBytes || !strip)('drawing export formats over MCP',
       const text = readFileSync(dxfFile, 'utf8')
       expect(text).toContain('$ACADVER\n1\nAC1015\n')
       expect(text).toContain('2\nVISIBLE\n')
+      expect(text).toContain('Plate 1 (1:1)')
     } finally {
       await client.close()
     }

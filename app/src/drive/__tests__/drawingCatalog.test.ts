@@ -42,7 +42,7 @@ describeWasm('drawing mutation catalog', () => {
 
   it('has one documented, schematised row per mutation', () => {
     expect(catalog.format).toBe(1)
-    expect(catalog.mutations).toHaveLength(26)
+    expect(catalog.mutations).toHaveLength(27)
     expect(Object.keys(catalog.$defs).length).toBeGreaterThan(0)
     for (const row of catalog.mutations) {
       expect(row.description.length).toBeGreaterThan(0)

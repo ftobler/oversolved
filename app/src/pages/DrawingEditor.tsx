@@ -76,6 +76,7 @@ import { useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
 import { useViewDrag } from '@/pages/hooks/useViewDrag'
+import { useViewLabelDrag } from '@/pages/hooks/useViewLabelDrag'
 import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
 import { DrawingCanvas, type DrawingCanvasHandle, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
 import type { FitObstruction } from '@/components/drawing/viewBox'
@@ -742,6 +743,8 @@ export default function DrawingEditor({
     reject,
   })
 
+  const viewLabelDrag = useViewLabelDrag({ session, closeEdit, select: selectOnly, reject })
+
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
     const tips = new Map<string, string>()
@@ -985,9 +988,23 @@ export default function DrawingEditor({
       return
     }
     if (!session) return
-    const result = session.execute({ type: 'set_view_field', target: `@${current.viewId}`, field: 'source', value: { doc_id: docId, kind } })
+    const view = featureById(session.doc(), current.viewId)
+    const oldName = view?.kind === 'base_view' ? nameOf(view.base_view.source.doc_id) : undefined
+    const newName = nameOf(docId)
+    const source: SourceRef = { doc_id: docId, kind }
+    // The drawing stores no document names, so the reducer needs both to tell
+    // a view named after its old document from one the user named. A deleted
+    // source has no name left to compare, and the view keeps its own.
+    const result = session.execute({
+      type: 'set_view_field',
+      target: `@${current.viewId}`,
+      field: 'source',
+      value: oldName !== undefined && newName !== undefined
+        ? { source, old_name: oldName, new_name: newName }
+        : source,
+    })
     if (!result.ok) toast.reject(result.message)
-  }, [entries, picker, session, toast])
+  }, [entries, nameOf, picker, session, toast])
 
   const onPlace = useCallback((at: [number, number], options?: DrawingSnapOptions) => {
     if (noteTool.placing) {
@@ -1292,6 +1309,9 @@ export default function DrawingEditor({
                 onViewDragStart={viewDrag.onDragStart}
                 onViewDragMove={viewDrag.onDragMove}
                 onViewDragEnd={viewDrag.onDragEnd}
+                onViewLabelDragStart={viewLabelDrag.onDragStart}
+                onViewLabelDragMove={viewLabelDrag.onDragMove}
+                onViewLabelDragEnd={viewLabelDrag.onDragEnd}
                 dragFamily={viewDrag.family}
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}

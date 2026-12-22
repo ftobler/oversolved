@@ -126,6 +126,22 @@ afterEach(() => {
 })
 
 describe('drawing canvas lasso', () => {
+  it('leaves a view label out of the lasso boxes, wherever it was dragged', () => {
+    const infos: Record<string, DrawingPickInfo> = {
+      'vl:v1': { kind: 'view_label', view: 'v1', at: [300, 20] },
+      'n:n1': { kind: 'note', feature: 'n1' },
+    }
+    const { ref } = renderCanvas({
+      groups: [{
+        key: 'annotations:v1',
+        rev: '1',
+        svg: '<g data-group="annotations:v1"><text data-pick="vl:v1">V</text><text data-pick="n:n1">N</text></g>',
+      }],
+      pickInfo: pick => infos[pick] ?? null,
+    })
+    expect(ref.current!.selectionBoxes().map(box => box.id)).toEqual(['n1'])
+  })
+
   it('reports an empty-paper drag as a sheet-coordinate region, drawn as an overlay', () => {
     const { svg, container, onLassoSelect, onBackgroundPick } = renderCanvas()
     const start = sheetPoint(svg, 100, 100)

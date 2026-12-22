@@ -82,6 +82,18 @@ pub enum ViewField {
     Instances,
 }
 
+/// A view's new source with the names of the old and the new document, which
+/// the drawing does not store. A view still named after the old document takes
+/// the new one's name; a name the user typed stays.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NamedSource {
+    pub source: SourceRef,
+    pub old_name: String,
+    pub new_name: String,
+}
+
 /// A view field's value. A `null` payload clears an optional field; the
 /// reducer refuses a value that does not fit the named field.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -93,6 +105,7 @@ pub enum ViewFieldValue {
     Toggle(bool),
     Orientation(ViewOrientation),
     Source(SourceRef),
+    NamedSource(NamedSource),
     Tangent(TangentEdges),
     Algo(HlrAlgo),
     Bodies(Vec<String>),

@@ -128,6 +128,11 @@ export interface DrawingCanvasProps {
   onViewDragStart?: (viewId: string) => void
   onViewDragMove?: (to: [number, number]) => void
   onViewDragEnd?: (moved: boolean) => void
+  // A drag of a base view's label alone. The move reports the sheet point the
+  // text is centred on.
+  onViewLabelDragStart?: (viewId: string) => void
+  onViewLabelDragMove?: (to: [number, number]) => void
+  onViewLabelDragEnd?: (moved: boolean) => void
   // While a view drag runs, the views whose association it shows.
   dragFamily?: readonly string[] | null
   // A placement gesture: the ghost follows the pointer and a click commits.
@@ -169,12 +174,14 @@ export interface DrawingCanvasProps {
 }
 
 interface DragState {
-  // `note` is a note's or text's words, `tip` a note's leader tip.
-  kind: 'view' | 'dimension' | 'note' | 'tip'
+  // `label` is a base view's name and scale, `note` a note's or text's words,
+  // `tip` a note's leader tip.
+  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip'
   // The dragged feature's id: a view, a dimension, a note or a text by kind.
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
+  // The start centre of a dragged view or label.
   viewAt: [number, number]
   active: boolean
   pointerId: number
@@ -307,6 +314,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onViewDragStart,
     onViewDragMove,
     onViewDragEnd,
+    onViewLabelDragStart,
+    onViewLabelDragMove,
+    onViewLabelDragEnd,
     dragFamily,
     ghost,
     onPlace,
@@ -373,8 +383,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const endDrag = useCallback((drag: DragState, moved: boolean) => {
     if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
     else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragEnd?.(moved)
+    else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onNoteDragEnd, onViewDragEnd])
+  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -525,7 +536,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           const pick = element.getAttribute('data-pick')
           // A tip is an unpainted handle, not part of what the note draws.
           if (!pick || pick.startsWith('t:') || TIP_PICK.test(pick)) continue
-          const id = targetOfPick(pickInfo(pick))
+          const info = pickInfo(pick)
+          // A label can be dragged anywhere; a view is where its picture is.
+          if (info?.kind === 'view_label') continue
+          const id = targetOfPick(info)
           if (id === null) continue
           const bounds = sheetBoundsOf(element, paperHeight, svg)
           if (bounds) add(id, bounds)
@@ -717,13 +731,15 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         emitPick(pick, info, event)
         return
       }
-      const at = viewCenterOf(view)
+      // A label press never becomes a view drag: it drags the label or selects.
+      const isLabel = info.kind === 'view_label'
+      const at = isLabel ? onViewLabelDragStart && info.at : viewCenterOf(view)
       if (!at) {
         emitPick(pick, info, event)
         return
       }
       dragRef.current = {
-        kind: 'view',
+        kind: isLabel ? 'label' : 'view',
         viewId: view,
         startClient: [event.clientX, event.clientY],
         startSheet: clientToSheet(event.clientX, event.clientY),
@@ -822,6 +838,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         setHoverView(null)
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
         else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragStart?.(drag.viewId, drag.kind === 'tip' ? 'tip' : 'text')
+        else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
@@ -836,7 +853,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         reportNoteMove(drag, event)
         return
       }
-      onViewDragMove?.([
+      const reportMove = drag.kind === 'label' ? onViewLabelDragMove : onViewDragMove
+      reportMove?.([
         drag.viewAt[0] + (sheet[0] - drag.startSheet[0]),
         drag.viewAt[1] + (sheet[1] - drag.startSheet[1]),
       ])

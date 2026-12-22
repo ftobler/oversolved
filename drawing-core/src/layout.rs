@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
 use crate::doc::features::{
-    DrawingFeature, HlrAlgo, Side, SourceRef, TangentEdges, ViewOrientation,
+    DrawingFeature, HlrAlgo, Ratio, Side, SourceRef, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
@@ -400,10 +400,9 @@ fn pose(doc: &DrawingDoc, id: &str) -> Option<(ViewFrame, [f64; 2])> {
 }
 
 /// The effective ratio a view draws at: the base view's authored ratio, else
-/// the sheet's. A detail divides by this to turn its own ratio into a scale.
-fn parent_ratio(doc: &DrawingDoc, view: &str) -> f64 {
-    let ratio = doc
-        .root_base_view(view)
+/// the sheet's.
+pub(crate) fn view_ratio(doc: &DrawingDoc, view: &str) -> Ratio {
+    doc.root_base_view(view)
         .and_then(|root| match root {
             DrawingFeature::BaseView { base_view, .. } => Some(base_view.scale),
             _ => None,
@@ -416,7 +415,12 @@ fn parent_ratio(doc: &DrawingDoc, view: &str) -> f64 {
                 _ => None,
             }
         })
-        .unwrap_or(crate::doc::features::Ratio::ONE_TO_ONE);
+        .unwrap_or(Ratio::ONE_TO_ONE)
+}
+
+/// A detail divides by its parent's ratio to turn its own into a scale.
+fn parent_ratio(doc: &DrawingDoc, view: &str) -> f64 {
+    let ratio = view_ratio(doc, view);
     ratio.0 as f64 / ratio.1 as f64
 }
 
@@ -557,6 +561,7 @@ mod tests {
                 orientation: ViewOrientation::Named { named },
                 scale: None,
                 at,
+                label_offset: None,
                 hidden_lines: None,
                 tangent_edges: None,
                 algo: None,

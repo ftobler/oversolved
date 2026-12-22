@@ -35,6 +35,16 @@ fn letter_name(index: usize) -> String {
     }
 }
 
+/// The stem and number of a name [`DrawingDoc::numbered_view_name`] could have
+/// written: `Gearbox` and 2 for `Gearbox 2`, None for a name without such a
+/// number.
+pub fn split_numbered_name(name: &str) -> Option<(&str, u32)> {
+    let (stem, digits) = name.rsplit_once(' ')?;
+    let number: u32 = digits.parse().ok()?;
+    let generated = number >= 1 && number.to_string() == digits && !stem.is_empty();
+    generated.then_some((stem, number))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -143,6 +153,20 @@ impl DrawingDoc {
             .count()
             + 1;
         format!("{} {ordinal}", feature.kind_label())
+    }
+
+    /// `stem` with the lowest number from `first` that no view is named by yet.
+    pub fn numbered_view_name(&self, stem: &str, first: u32) -> String {
+        let used: Vec<String> = self
+            .features
+            .iter()
+            .filter(|feature| feature.is_view())
+            .map(|feature| self.label_for(feature.id()))
+            .collect();
+        (u64::from(first)..)
+            .map(|number| format!("{stem} {number}"))
+            .find(|candidate| !used.contains(candidate))
+            .expect("a drawing holds fewer views than there are numbers")
     }
 
     /// The sheet direction a view seen from `side` sits along, in sheet

@@ -15,9 +15,10 @@ use crate::doc::features::{
     SectionLine, SectionViewDef, Side, SourceRef, TangentEdges, ViewOrientation,
 };
 use crate::doc::refs::Ref;
-use crate::doc::DrawingDoc;
+use crate::doc::{split_numbered_name, DrawingDoc};
 use crate::mutations::family::{
-    DetailField, DetailFieldValue, SectionField, SectionFieldValue, ViewField, ViewFieldValue,
+    DetailField, DetailFieldValue, NamedSource, SectionField, SectionFieldValue, ViewField,
+    ViewFieldValue,
 };
 use crate::mutations::{finite_point, pick_id, ratio_must_be_valid};
 
@@ -32,6 +33,7 @@ pub(crate) fn add_base_view(
     given_id: Option<&str>,
     sheet: &str,
     source: SourceRef,
+    name: Option<&str>,
     orientation: ViewOrientation,
     scale: Option<Ratio>,
     at: [f64; 2],
@@ -56,10 +58,11 @@ pub(crate) fn add_base_view(
         ratio_must_be_valid(scale)?;
     }
     finite_point(at, "view position")?;
+    let label = name.map(|name| numbered_after(doc, name)).transpose()?;
     let id = pick_id(doc, ids, given_id)?;
     doc.features.push(DrawingFeature::BaseView {
         id: id.clone(),
-        label: None,
+        label,
         visible: None,
         base_view: BaseViewDef {
             sheet: crate::doc::refs::Ref::new(sheet),
@@ -67,6 +70,7 @@ pub(crate) fn add_base_view(
             orientation,
             scale,
             at,
+            label_offset: None,
             hidden_lines: None,
             tangent_edges: None,
             algo: None,
@@ -80,6 +84,15 @@ pub(crate) fn add_base_view(
         scaled: None,
         touched: vec![id],
     })
+}
+
+/// The name of a view of the document called `name`.
+fn numbered_after(doc: &DrawingDoc, name: &str) -> Result<String, Refusal> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Refusal::refused("a label cannot be empty"));
+    }
+    Ok(doc.numbered_view_name(name, 1))
 }
 
 pub(crate) fn add_projected_view(
@@ -529,10 +542,33 @@ pub(crate) fn move_view(
     })
 }
 
+/// Store where a base view's label was dropped, relative to the view, so a
+/// later view move carries it along.
+pub(crate) fn move_view_label(
+    doc: &mut DrawingDoc,
+    target: &str,
+    to: [f64; 2],
+) -> Result<Applied, Refusal> {
+    finite_point(to, "label position")?;
+    let Some(feature) = doc.feature_mut(target) else {
+        return Err(Refusal::refused("that view is not in the drawing"));
+    };
+    let DrawingFeature::BaseView { id, base_view, .. } = feature else {
+        return Err(Refusal::refused("only a base view's label can be moved"));
+    };
+    base_view.label_offset = Some([to[0] - base_view.at[0], to[1] - base_view.at[1]]);
+    Ok(Applied {
+        created: Vec::new(),
+        scaled: None,
+        touched: vec![id.clone()],
+    })
+}
+
 enum ViewUpdate {
     Scale(Option<Ratio>),
     Orientation(ViewOrientation),
-    Source(SourceRef),
+    /// The new source, and the view's new name when it follows the source's.
+    Source(SourceRef, Option<String>),
     HiddenLines(Option<bool>),
     TangentEdges(Option<TangentEdges>),
     Algo(Option<HlrAlgo>),
@@ -602,16 +638,20 @@ pub(crate) fn set_view_field(
             }
             _ => return Err(value_does_not_fit()),
         },
-        ViewField::Source => match value {
-            ViewFieldValue::Source(source) => {
-                if source.doc_id.is_empty() {
-                    return Err(Refusal::refused("the view needs a source document"));
+        ViewField::Source => {
+            let (source, renamed) = match value {
+                ViewFieldValue::Source(source) => (source, None),
+                ViewFieldValue::NamedSource(named) => {
+                    (&named.source, name_after_rebind(doc, feature, named)?)
                 }
-                propagated = true;
-                ViewUpdate::Source(source.clone())
+                _ => return Err(value_does_not_fit()),
+            };
+            if source.doc_id.is_empty() {
+                return Err(Refusal::refused("the view needs a source document"));
             }
-            _ => return Err(value_does_not_fit()),
-        },
+            propagated = true;
+            ViewUpdate::Source(source.clone(), renamed)
+        }
         ViewField::HiddenLines => match value {
             ViewFieldValue::Toggle(hidden) => ViewUpdate::HiddenLines(Some(*hidden)),
             ViewFieldValue::Clear(_) => ViewUpdate::HiddenLines(None),
@@ -648,8 +688,16 @@ pub(crate) fn set_view_field(
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Orientation(orientation)) => {
             base_view.orientation = orientation;
         }
-        (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::Source(source)) => {
+        (
+            DrawingFeature::BaseView {
+                label, base_view, ..
+            },
+            ViewUpdate::Source(source, renamed),
+        ) => {
             base_view.source = source;
+            if renamed.is_some() {
+                *label = renamed;
+            }
         }
         (DrawingFeature::BaseView { base_view, .. }, ViewUpdate::HiddenLines(hidden)) => {
             base_view.hidden_lines = hidden;
@@ -694,6 +742,24 @@ pub(crate) fn set_view_field(
         scaled: None,
         touched,
     })
+}
+
+/// The name a view takes with its new source, or None when it keeps its own:
+/// only the generated name of the old document follows.
+fn name_after_rebind(
+    doc: &DrawingDoc,
+    view: &DrawingFeature,
+    named: &NamedSource,
+) -> Result<Option<String>, Refusal> {
+    let old_name = named.old_name.trim();
+    let generated = view
+        .label()
+        .and_then(split_numbered_name)
+        .is_some_and(|(stem, _)| stem == old_name);
+    if !generated || old_name == named.new_name.trim() {
+        return Ok(None);
+    }
+    numbered_after(doc, &named.new_name).map(Some)
 }
 
 fn value_does_not_fit() -> Refusal {

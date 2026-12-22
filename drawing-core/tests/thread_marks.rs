@@ -39,6 +39,7 @@ fn drawing(standard: Standard, named: NamedView, hidden_lines: Option<bool>) -> 
             orientation: ViewOrientation::Named { named },
             scale: None,
             at: [200.0, 150.0],
+            label_offset: None,
             hidden_lines,
             tangent_edges: None,
             algo: None,

@@ -26,6 +26,7 @@ fn full_view() -> Value {
             "orientation": {"named": "front"},
             "scale": [1, 2],
             "at": [100.0, 100.0],
+            "label_offset": [30.0, -45.0],
             "hidden_lines": true,
             "tangent_edges": "thin",
             "algo": "exact",
@@ -129,7 +130,7 @@ fn a_base_view_copies_every_def_field_and_nothing_else() {
 
     let mut expected = full_view();
     expected["id"] = json!("v9");
-    expected.as_object_mut().unwrap().remove("label");
+    expected["label"] = json!("Front 2");
     expected.as_object_mut().unwrap().remove("visible");
     expected["base_view"]["at"] = json!([120.0, 80.0]);
     assert_eq!(feature_of(&session, "v9"), expected);
