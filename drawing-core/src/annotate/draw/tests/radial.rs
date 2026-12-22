@@ -12,7 +12,7 @@ const H: f64 = style::DIM_TEXT_HEIGHT_MM;
 const SHRINK: f64 = 0.05;
 
 #[derive(Debug)]
-struct TextBox {
+pub(super) struct TextBox {
     at: [f64; 2],
     dir: [f64; 2],
     up: [f64; 2],
@@ -28,6 +28,13 @@ impl TextBox {
             offset[0] * self.dir[0] + offset[1] * self.dir[1],
             offset[0] * self.up[0] + offset[1] * self.up[1],
         ]
+    }
+
+    /// Whether `point` lies in the box grown by `margin`.
+    pub(super) fn within(&self, margin: f64, point: [f64; 2]) -> bool {
+        let [along, across] = self.local(point);
+        (-margin..=self.width + margin).contains(&along)
+            && (-self.height * DESCENDER - margin..=self.height + margin).contains(&across)
     }
 
     fn centre(&self) -> [f64; 2] {
@@ -66,7 +73,7 @@ impl TextBox {
     }
 }
 
-fn text_boxes(primitives: &[Primitive]) -> Vec<TextBox> {
+pub(super) fn text_boxes(primitives: &[Primitive]) -> Vec<TextBox> {
     primitives
         .iter()
         .filter_map(|primitive| match primitive {
@@ -156,7 +163,7 @@ pub(super) fn assert_clear(primitives: &[Primitive], case: &str) {
     }
 }
 
-fn lines(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
+pub(super) fn lines(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
     primitives
         .iter()
         .filter_map(|primitive| match primitive {
@@ -166,7 +173,7 @@ fn lines(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
         .collect()
 }
 
-fn arcs(primitives: &[Primitive]) -> Vec<([f64; 2], f64, f64, f64)> {
+pub(super) fn arcs(primitives: &[Primitive]) -> Vec<([f64; 2], f64, f64, f64)> {
     primitives
         .iter()
         .filter_map(|primitive| match primitive {
@@ -187,21 +194,21 @@ fn cross(a: [f64; 2], b: [f64; 2]) -> f64 {
 }
 
 /// Whether `point` lies on the line through the origin along unit `dir`.
-fn on_ray(point: [f64; 2], dir: [f64; 2]) -> bool {
+pub(super) fn on_ray(point: [f64; 2], dir: [f64; 2]) -> bool {
     cross(point, dir).abs() <= 1e-9
 }
 
-fn polar(degrees: f64, length: f64) -> [f64; 2] {
+pub(super) fn polar(degrees: f64, length: f64) -> [f64; 2] {
     let angle = degrees.to_radians();
     [angle.cos() * length, angle.sin() * length]
 }
 
-fn plain(body: &str) -> Label {
+pub(super) fn plain(body: &str) -> Label {
     label(body)
 }
 
 /// Draw one radial dimension about the sheet origin.
-fn radial(
+pub(super) fn radial(
     standard: Standard,
     text_at: [f64; 2],
     body: &Label,
@@ -221,7 +228,11 @@ fn radial(
     pen.primitives
 }
 
-fn angle_dimension(standard: Standard, sweep_degrees: f64, text_at: [f64; 2]) -> Vec<Primitive> {
+pub(super) fn angle_dimension(
+    standard: Standard,
+    sweep_degrees: f64,
+    text_at: [f64; 2],
+) -> Vec<Primitive> {
     let placement = sheet_placement();
     let store = ResolutionStore::default();
     let def = test_def(text_at);
@@ -579,18 +590,33 @@ fn the_overlap_check_sees_a_stroke_through_a_text() {
 
 #[test]
 fn ansi_text_near_the_rim_or_the_centre_still_clears_its_strokes() {
-    // An inside label reaching the rim: the arrow points in from outside.
-    // The label also reaches past the rim over that turned arrow, so these
-    // two cases have no overlap check until
-    // `bug-drawing-ansi-radius-text-on-rim`.
-    let near_rim = radial(Standard::Ansi, [8.0, 0.0], &plain("R10"), 10.0, false, None);
-    let (tip, axis) = arrow_axes(&near_rim)[0];
-    close_point(tip, [10.0, 0.0]);
-    assert!(axis[0] < 0.0, "the arrow points in from outside the rim");
-    let diameter = radial(Standard::Ansi, [8.0, 0.0], &plain("Ø20"), 10.0, true, None);
-    assert_eq!(arrow_axes(&diameter).len(), 2, "both diameter arrows drawn");
+    // The label covers the rim point toward the text, where neither arrow
+    // side is clear: the leader turns until it passes beside the label.
+    for (body, diameter) in [("R10", false), ("Ø20", true)] {
+        for text_at in [[8.0, 0.0], [-8.0, 0.0], [12.0, 0.0], [7.0, 3.0]] {
+            let primitives = radial(Standard::Ansi, text_at, &plain(body), 10.0, diameter, None);
+            let case = format!("ANSI {body} at {text_at:?}");
+            assert_clear(&primitives, &case);
+            let leader = lines(&primitives);
+            assert_eq!(leader.len(), 1, "{case}: one unbroken leader {leader:?}");
+            for (tip, axis) in arrow_axes(&primitives) {
+                assert!(
+                    (tip[0].hypot(tip[1]) - 10.0).abs() <= 1e-9,
+                    "{case}: on the rim"
+                );
+                assert!(
+                    on_ray(axis, unit(tip).unwrap()),
+                    "{case}: the arrow is radial"
+                );
+                assert!(
+                    on_ray(leader[0].1, unit(tip).unwrap()),
+                    "{case}: on its leader"
+                );
+            }
+        }
+    }
     // Text close above a small circle: the landing leader would clip the
-    // label's corner, so the radial line breaks instead.
+    // label's corner, so the leader passes under the text instead.
     let above = radial(Standard::Ansi, [0.0, 3.0], &plain("R0.5"), 0.5, false, None);
     assert_clear(&above, "ANSI text close above a small circle");
 }

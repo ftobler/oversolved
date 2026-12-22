@@ -14,10 +14,11 @@ use crate::projection::Projection;
 use crate::style;
 
 use super::anchor::{project, Line2};
-use super::label::{LabelBox, Lift, Rim, LABEL_GAP_MM};
+use super::label::{wrap_half_turn, LabelBox, Lift, LABEL_GAP_MM};
 use super::value::Measurement;
 use super::{DimensionContext, Label};
 
+mod radial;
 #[cfg(test)]
 mod tests;
 
@@ -162,6 +163,17 @@ impl<'a> Pen<'a> {
         ])
     }
 
+    /// Whether `count` arrowheads fit a dimension line of `length` from the
+    /// inside. Every kind turns its arrows outside when they do not.
+    fn arrows_fit(&self, count: u32, length: f64) -> bool {
+        length >= f64::from(count) * self.arrows.length_mm + style::INSIDE_ARROWS_CLEARANCE_MM
+    }
+
+    /// How far the dimension line runs on past the tip of an outside arrow.
+    fn outside_tail(&self) -> f64 {
+        self.arrows.length_mm + style::OUTSIDE_ARROW_TAIL_MM
+    }
+
     /// An extension line from `object` toward `dimension`, 1 mm clear at the
     /// object and 2 mm past the dimension line.
     fn extension(&mut self, object: [f64; 2], dimension: [f64; 2]) {
@@ -291,16 +303,15 @@ impl<'a> Pen<'a> {
         };
         let past_low = low < -1e-9;
         let past_high = high > length + 1e-9;
-        let room = 2.0 * self.arrows.length_mm + style::INSIDE_ARROWS_CLEARANCE_MM;
         let gap = (!iso).then_some(label_box);
         let back = [-line_dir[0], -line_dir[1]];
-        if !past_low && !past_high && length >= room {
+        if !past_low && !past_high && self.arrows_fit(2, length) {
             self.broken_line(da, db, gap);
             self.arrow(da, back);
             self.arrow(db, line_dir);
             return;
         }
-        let tail = self.arrows.length_mm + style::OUTSIDE_ARROW_TAIL_MM;
+        let tail = self.outside_tail();
         let (mut start, mut end) = (-tail, length + tail);
         // A label wider than the whole span reaches past both lines; its
         // centre decides which side it reads from.
@@ -408,128 +419,12 @@ impl<'a> Pen<'a> {
         }
     }
 
-    fn circle(
-        &mut self,
-        label: &Label,
-        centre: [f64; 2],
-        radius: f64,
-        diameter: bool,
-        span: Option<(f64, f64)>,
-    ) {
-        let rim = Rim::circle(self.sheet(centre), radius * self.placement.scale);
-        self.radial(label, rim, diameter, span);
-    }
-
-    /// A radius or diameter on a circle seen obliquely: the leader runs from
-    /// the projected centre toward the text and its arrow tip lands where that
-    /// ray meets the projected ellipse, as on a face-on circle.
-    #[allow(clippy::too_many_arguments)]
-    fn ellipse(
-        &mut self,
-        label: &Label,
-        centre: [f64; 2],
-        u: [f64; 2],
-        v: [f64; 2],
-        diameter: bool,
-        span: Option<(f64, f64)>,
-    ) {
-        let scale = self.placement.scale;
-        let u = [u[0] * scale, u[1] * scale];
-        let v = [v[0] * scale, v[1] * scale];
-        let Some(rim) = Rim::ellipse(self.sheet(centre), u, v) else {
-            return;
-        };
-        self.radial(label, rim, diameter, span);
-    }
-
-    /// A radius or diameter leader on a circle or ellipse. The leader is one
-    /// straight line through the centre toward the text, never bent: ISO
-    /// stands the text above it and runs it on past the label, ANSI ends it
-    /// in a landing beside horizontal text, and with the text inside the rim
-    /// ISO lifts the text while ANSI breaks the line around it. A radius on
-    /// an arc whose leader leaves the drawn sweep overreaches the arc with an
-    /// extension from its nearer end, so the arrow never lands on empty
-    /// paper.
-    fn radial(&mut self, label: &Label, rim: Rim, diameter: bool, span: Option<(f64, f64)>) {
-        let c = rim.centre;
-        let text = self.text_point();
-        let toward = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
-        let iso = self.standard == Standard::Iso;
-        let lift = if iso { Lift::Above } else { Lift::Centred };
-        let label_box = LabelBox::new(text, label, self.readable_angle(toward), lift);
-        let outside = distance(c, text) > rim.reach(toward);
-        // Where the line ends past the rim, and the ANSI shoulder after it.
-        // ANSI aims its leader at the landing's start, so the landing beside
-        // the text decides the leader direction; a landing that would start
-        // inside the rim falls back to the inside drawing.
-        let mut leader = toward;
-        let mut tail: Option<[f64; 2]> = None;
-        let mut landing: Option<([f64; 2], [f64; 2])> = None;
-        if outside && iso {
-            let (_, far) = label_box.span_along(c, toward);
-            let end = (far + LABEL_GAP_MM).max(rim.reach(toward));
-            tail = Some([c[0] + toward[0] * end, c[1] + toward[1] * end]);
-        } else if outside {
-            let shoulder = label_box.landing(toward[0] >= 0.0);
-            let from = shoulder.0;
-            // A leader that would clip the label's near corner (text close
-            // above or below the centre) also falls back.
-            if let Some(direction) = unit([from[0] - c[0], from[1] - c[1]]) {
-                if distance(c, from) > rim.reach(direction) && !label_box.crossed_by(c, from) {
-                    leader = direction;
-                    tail = Some(from);
-                    landing = Some(shoulder);
-                }
-            }
-        }
-        let reach = rim.reach(leader);
-        let edge = [c[0] + leader[0] * reach, c[1] + leader[1] * reach];
-        let start = if diameter {
-            [c[0] - leader[0] * reach, c[1] - leader[1] * reach]
-        } else {
-            c
-        };
-        match tail {
-            Some(end) => self.line(start, end),
-            None => self.broken_line(start, edge, (!iso).then_some(&label_box)),
-        }
-        // An inside label reaching the rim would cover an arrow drawn inside
-        // it; such an arrow turns round and points in from outside the rim,
-        // the drafting answer to a radius with no room inside.
-        let outward = |tip: [f64; 2], direction: [f64; 2]| {
-            let inside = self.arrow_points(tip, direction);
-            if tail.is_none() && inside.is_some_and(|points| label_box.crossed_by_polygon(&points))
-            {
-                [-direction[0], -direction[1]]
-            } else {
-                direction
-            }
-        };
-        let start_arrow = outward(start, [-leader[0], -leader[1]]);
-        let edge_arrow = outward(edge, leader);
-        if diameter {
-            self.arrow(start, start_arrow);
-        } else if let Some(span) = span {
-            if let Some((from, to)) = rim.extension(
-                span,
-                leader,
-                style::EXTENSION_GAP_MM,
-                style::EXTENSION_OVERSHOOT_MM,
-            ) {
-                self.primitives.push(rim.arc(from, to, self.pen_style()));
-            }
-        }
-        self.arrow(edge, edge_arrow);
-        if let Some((from, to)) = landing {
-            self.line(from, to);
-        }
-        self.label(&label_box);
-    }
-
     /// An angle's arc through the text point between its two legs. ISO
     /// reads the text along the arc's tangent there, lifted to the side away
     /// from the vertex; ANSI keeps it horizontal and breaks the arc around
-    /// it.
+    /// it. An arc too short for both arrows, or a label reaching past a leg
+    /// or over an arrow, turns the arrows outside: they point in at the legs
+    /// and the arc continues past each leg by a tail.
     fn angle(&mut self, label: &Label, vertex: [f64; 2], r1: [f64; 2], r2: [f64; 2], sweep: f64) {
         let c = self.sheet(vertex);
         let text = self.text_point();
@@ -554,11 +449,41 @@ impl<'a> Pen<'a> {
             LabelBox::new(on_arc, label, 0.0, Lift::Centred)
         };
         let gap = if self.standard == Standard::Ansi {
-            angular_gap(c, radius, toward, &label_box)
+            label_box.directions_from(c, |_| LABEL_GAP_MM / radius)
         } else {
             None
         };
-        for (from, to) in subtract_gap((start, end), gap) {
+        let tangent_start = [-start.sin(), start.cos()];
+        let tangent_end = [-end.sin(), end.cos()];
+        let inside = [
+            (arc_a, [-tangent_start[0], -tangent_start[1]]),
+            (arc_b, tangent_end),
+        ];
+        let turned = !self.arrows_fit(2, radius * sweep)
+            || label_passes_leg(&label_box, c, middle, sweep)
+            || inside
+                .iter()
+                .filter_map(|(tip, direction)| self.arrow_points(*tip, *direction))
+                .any(|points| label_box.crossed_by_polygon(&points));
+        let (arrows, tail) = if turned {
+            // An arrowhead is straight: along the chord of its own length its
+            // base lands on the arc, where the tangent would leave a small one.
+            let lean = (self.arrows.length_mm * 0.5 / radius).min(1.0).asin();
+            let (low, high) = (start - lean, end + lean);
+            // The tails share what the sweep leaves of the turn and keep a
+            // third of it open between them.
+            let open = (std::f64::consts::TAU - sweep).max(0.0) / 3.0;
+            (
+                [
+                    (arc_a, [-low.sin(), low.cos()]),
+                    (arc_b, [high.sin(), -high.cos()]),
+                ],
+                (self.outside_tail() / radius).min(open),
+            )
+        } else {
+            (inside, 0.0)
+        };
+        for (from, to) in subtract_gap((start - tail, end + tail), gap) {
             self.primitives.push(Primitive::Arc {
                 centre: c,
                 radius,
@@ -574,42 +499,22 @@ impl<'a> Pen<'a> {
         let b = [c[0] + r2[0] * reach, c[1] + r2[1] * reach];
         self.line(c, a);
         self.line(c, b);
-        let tangent_start = [-start.sin(), start.cos()];
-        let tangent_end = [-end.sin(), end.cos()];
-        self.arrow(arc_a, [-tangent_start[0], -tangent_start[1]]);
-        self.arrow(arc_b, tangent_end);
+        for (tip, direction) in arrows {
+            self.arrow(tip, direction);
+        }
         self.label(&label_box);
     }
 }
 
-/// The angular stretch of an arc of `radius` about `c` that a label covers,
-/// `LABEL_GAP_MM` of arc wider on each side, as absolute angles around the
-/// label's direction `toward`. None when the label covers the vertex itself,
-/// where no break can clear it.
-fn angular_gap(
-    c: [f64; 2],
-    radius: f64,
-    toward: [f64; 2],
-    label_box: &LabelBox,
-) -> Option<(f64, f64)> {
-    if label_box.contains(c) {
-        return None;
-    }
-    let centre = toward[1].atan2(toward[0]);
-    // A box that misses the vertex spans less than half a turn around it, and
-    // its own centre lies in that span, so offsets from `centre` never wrap.
-    let (low, high) = label_box
-        .corners()
-        .iter()
-        .map(|corner| {
-            let angle = (corner[1] - c[1]).atan2(corner[0] - c[0]) - centre;
-            (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
-        })
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), offset| {
-            (low.min(offset), high.max(offset))
-        });
-    let margin = LABEL_GAP_MM / radius;
-    Some((centre + low - margin, centre + high + margin))
+/// Whether a label reaches past either leg of the sector `sweep` wide about
+/// the direction `middle`, seen from its vertex `c`. A label over the vertex
+/// itself covers both.
+fn label_passes_leg(label_box: &LabelBox, c: [f64; 2], middle: f64, sweep: f64) -> bool {
+    let Some((low, high)) = label_box.directions_from(c, |_| 0.0) else {
+        return true;
+    };
+    let off = wrap_half_turn((low + high) * 0.5 - middle).abs();
+    off + (high - low) * 0.5 > sweep * 0.5 + 1e-9
 }
 
 /// The pieces of the counter-clockwise arc `(start, end)` left after taking

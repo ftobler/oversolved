@@ -222,6 +222,37 @@ impl LabelBox {
         (0.0..=self.width).contains(&along) && (self.bottom..=self.top).contains(&across)
     }
 
+    /// The directions from `origin` the label covers, as absolute angles
+    /// `(low, high)`, each corner widened by `pad` of its distance from
+    /// `origin`. None when the label covers `origin` itself, where every
+    /// direction meets it.
+    pub(crate) fn directions_from(
+        &self,
+        origin: [f64; 2],
+        pad: impl Fn(f64) -> f64,
+    ) -> Option<(f64, f64)> {
+        if self.contains(origin) {
+            return None;
+        }
+        let corners = self.corners();
+        let middle = [
+            (corners[0][0] + corners[2][0]) * 0.5 - origin[0],
+            (corners[0][1] + corners[2][1]) * 0.5 - origin[1],
+        ];
+        // A box that misses the origin spans less than half a turn around it,
+        // and its own middle lies in that span, so the offsets never wrap.
+        let centre = middle[1].atan2(middle[0]);
+        let (low, high) = corners
+            .iter()
+            .map(|corner| [corner[0] - origin[0], corner[1] - origin[1]])
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), [x, y]| {
+                let offset = wrap_half_turn(y.atan2(x) - centre);
+                let pad = pad(x.hypot(y));
+                (low.min(offset - pad), high.max(offset + pad))
+            });
+        Some((centre + low, centre + high))
+    }
+
     fn local(&self, point: [f64; 2]) -> [f64; 2] {
         let offset = [point[0] - self.baseline[0], point[1] - self.baseline[1]];
         [
@@ -423,6 +454,12 @@ impl Rim {
             ))
         }
     }
+}
+
+/// The same direction as `angle`, within half a turn of zero.
+pub(crate) fn wrap_half_turn(angle: f64) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    (angle + PI).rem_euclid(TAU) - PI
 }
 
 /// Clamp a direction angle into a counter-clockwise arc span `(start, end)`,
