@@ -19,7 +19,8 @@ import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
 import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
 import { StatusPanel } from '@/components/shared/StatusPanel'
-import { QuickDocButton, QuickDocPanel } from '@/components/shared/QuickDoc'
+import { QuickDocContent } from '@/components/shared/QuickDocTip'
+import { quickDocFor } from '@/registry/featureQuickDocs'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
@@ -330,12 +331,15 @@ export function DrawingEditPanel({
   const mark = statusMark(rollUpViewStatus(statuses, feature.id, annotationStatusRefs(doc)))
   const execute = (mutation: unknown) => { session.execute(mutation) }
   const target = `@${feature.id}`
+  const quickDoc = quickDocFor(feature.kind)
 
   const header = (children: ReactNode) => (
     <>
       <div className="glass-panel feature-edit-panel drawing-edit-panel">
         <CardHeader
           icon={iconFor(feature)}
+          iconAlt={quickDoc?.label}
+          iconTip={quickDoc && <QuickDocContent doc={quickDoc} />}
           title={name}
           actions={(
             <>
@@ -346,7 +350,6 @@ export function DrawingEditPanel({
                   <Icon src={renameIcon} />
                 </button>
               )}
-              <QuickDocButton kind={feature.kind} />
               <button className="feature-ok-btn" onClick={onCommit} title="OK"><Icon src={okIcon} label="OK" /></button>
               <button className="feature-cancel-btn" onClick={onCancel} title="Cancel"><Icon src={cancelIcon} label="Cancel" /></button>
             </>
@@ -355,7 +358,6 @@ export function DrawingEditPanel({
         <div className="feature-edit-panel-body">{children}</div>
       </div>
       <StatusPanel mark={mark} />
-      <QuickDocPanel kind={feature.kind} />
     </>
   )
 

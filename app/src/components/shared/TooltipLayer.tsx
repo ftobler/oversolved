@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { parseTip, TIP_SHOW_DELAY_MS, type TipContent } from './tooltipText'
+import { parseTip, TIP_EDGE, TIP_GAP, TIP_SHOW_DELAY_MS, type TipContent } from './tooltipText'
 import './TooltipLayer.css'
 
 // Every element that names itself takes the styled tip, by construction: no
@@ -8,9 +8,6 @@ import './TooltipLayer.css'
 // that must keep the browser's own tip, and `data-tip` is for a label that
 // changes while the pointer rests on the control, so it never needs stashing.
 const TIP_TARGET = '[title]:not([data-native-tip]), [data-tip]'
-// Gap between the anchor and the tip, and the margin kept to the window edge.
-const GAP = 6
-const EDGE = 8
 
 interface Shown extends TipContent {
   // The anchor's centre and vertical bounds, kept so the layout effect can
@@ -169,11 +166,11 @@ export function TooltipLayer() {
     if (!shown || !ref.current) return
     const half = ref.current.offsetWidth / 2
     const height = ref.current.offsetHeight
-    const left = Math.min(Math.max(shown.x, half + EDGE), window.innerWidth - half - EDGE)
-    const below = shown.bottom + GAP
-    const above = shown.top - GAP - height
-    const fitsBelow = below + height <= window.innerHeight - EDGE
-    setPlacement({ left, top: fitsBelow ? below : Math.max(EDGE, above), above: !fitsBelow })
+    const left = Math.min(Math.max(shown.x, half + TIP_EDGE), window.innerWidth - half - TIP_EDGE)
+    const below = shown.bottom + TIP_GAP
+    const above = shown.top - TIP_GAP - height
+    const fitsBelow = below + height <= window.innerHeight - TIP_EDGE
+    setPlacement({ left, top: fitsBelow ? below : Math.max(TIP_EDGE, above), above: !fitsBelow })
   }, [shown])
 
   if (!shown) return null
@@ -185,7 +182,7 @@ export function TooltipLayer() {
       data-placement={placement?.above ? 'above' : 'below'}
       style={{
         left: placement?.left ?? shown.x,
-        top: placement?.top ?? shown.bottom + GAP,
+        top: placement?.top ?? shown.bottom + TIP_GAP,
       }}
     >
       <span>{shown.label}</span>

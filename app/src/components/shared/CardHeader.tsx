@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Icon } from '@/components/shared/Icon'
+import { QuickDocTip } from '@/components/shared/QuickDocTip'
 import '@/components/layout/CardHeader.css'
 
 export interface CardHeaderProps {
@@ -7,6 +8,9 @@ export interface CardHeaderProps {
   // Decorative by default: the title names the subject, and a caller whose
   // icon carries meaning of its own passes a label for it.
   iconAlt?: string
+  // What resting on the icon explains (an edit card's quick doc). Absent, the
+  // icon is plain: no hover target and no tab stop.
+  iconTip?: ReactNode
   title: string
   // A card that reads its title differently (the section card keeps its grey)
   // adds its own class on top of the shared one.
@@ -27,13 +31,15 @@ export interface CardHeaderProps {
 export function CardHeader({
   icon,
   iconAlt = '',
+  iconTip,
   title,
   titleClassName,
   actions,
 }: CardHeaderProps) {
+  const glyph = <Icon className="feature-icon" src={icon} label={iconAlt || undefined} />
   return (
     <div className="card-header">
-      <Icon className="feature-icon" src={icon} label={iconAlt || undefined} />
+      {iconTip ? <QuickDocTip content={iconTip}>{glyph}</QuickDocTip> : glyph}
       <span className={titleClassName ? `card-header-title ${titleClassName}` : 'card-header-title'}>
         {title}
       </span>

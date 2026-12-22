@@ -395,21 +395,6 @@ def status_success(ctx):
     stroke(ctx, 2)
 
 
-@icon("app/src/assets/icons/info.svg")
-def icon_info(ctx):
-    """Icon for the quick-doc toggle: a circled lowercase i."""
-    cx, cy = 0.5, 0.5
-    ctx.arc(cx, cy, 0.42, 0, 2 * math.pi)
-    stroke(ctx, 1.5)
-
-    ctx.arc(cx, 0.31, px(2), 0, 2 * math.pi)
-    ctx.fill()
-
-    ctx.move_to(cx, 0.43)
-    ctx.line_to(cx, 0.7)
-    stroke(ctx, 2)
-
-
 @icon("app/src/assets/icons/rename.svg")
 def icon_rename(ctx):
     """Icon for Rename: a text cursor"""

@@ -30,7 +30,8 @@
 
 /* The open edit's title and its icon share the mutation text colour: the title
    is the one thing in the panel that says an edit is open. */
-.card-header > .feature-icon {
+.card-header > .feature-icon,
+.card-header > .quick-doc-anchor > .feature-icon {
   color: var(--mutation-text);
 }
 

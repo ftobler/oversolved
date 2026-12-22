@@ -10,7 +10,7 @@
  * selector and the STEP file row. The feature's solve mark is a separate card
  * under the panel, pinned here for its place outside the panel and its icon.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, fireEvent } from '@testing-library/react'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
 import { FeatureTree } from '@/components/layout/FeatureTree'
@@ -23,7 +23,6 @@ import { useEditorState } from '@/hooks/useEditorState'
 import { ToastProvider } from '@/contexts/ToastContext'
 import { EDITOR_SCHEMAS } from '@/components/editors/featureEditorSchemas'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
-import { useQuickDocStore } from '@/stores/quickDocStore'
 import renameIcon from '@/assets/icons/rename.svg'
 import errorIcon from '@/assets/icons/status-error.svg'
 import warningIcon from '@/assets/icons/status-warning.svg'
@@ -139,7 +138,6 @@ function sheetResult(): SheetResult {
 
 beforeEach(() => {
   seedStores([])
-  useQuickDocStore.setState({ open: false })
 })
 
 describe('FeatureEditPanel', () => {
@@ -182,7 +180,7 @@ describe('FeatureEditPanel', () => {
 
     const header = document.querySelector('.card-header') as HTMLElement
     const titles = Array.from(header.querySelectorAll('button')).map(b => b.getAttribute('title'))
-    expect(titles).toEqual(['Rename', 'Quick doc', 'OK', 'Cancel'])
+    expect(titles).toEqual(['Rename', 'OK', 'Cancel'])
 
     const rename = screen.getByRole('button', { name: 'Rename' })
     expect(rename.getAttribute('class')).toBe('feature-rename-btn')
@@ -541,91 +539,71 @@ describe('FeatureEditPanel', () => {
 })
 
 describe('FeatureEditPanel quick doc', () => {
-  it('shows the info button only when the kind has a quick doc', () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  // Rests the pointer on the header icon until its tip opens.
+  function openQuickDoc(): HTMLElement {
+    fireEvent.pointerEnter(document.querySelector('.quick-doc-anchor') as HTMLElement)
+    act(() => { vi.advanceTimersByTime(500) })
+    return screen.getByRole('tooltip')
+  }
+
+  it('explains the kind from the header icon only when it has a quick doc', () => {
     const wrapView = renderPanel([wrapFeature], 'wr1')
-    expect(screen.getByRole('button', { name: 'Quick doc' })).toBeInTheDocument()
+    expect(document.querySelector('.card-header .quick-doc-anchor .feature-icon')).not.toBeNull()
     wrapView.unmount()
 
     const importFeature: PartFeature = { id: 'IM1', kind: 'import_step', file_id: '' }
     renderPanel([importFeature], 'IM1')
-    expect(screen.queryByRole('button', { name: 'Quick doc' })).toBeNull()
+    expect(document.querySelector('.card-header > .feature-icon')).not.toBeNull()
+    expect(document.querySelector('.quick-doc-anchor')).toBeNull()
   })
 
-  it('docks the About card on toggle and hides it again, writing no document change', () => {
+  it('shows the doc on hover with no header button, no docked card and no document change', () => {
     const onMutation = vi.fn()
     const onEditCommit = vi.fn()
     const onEditCancel = vi.fn()
     renderPanel([wrapFeature], 'wr1', { onMutation, onEditCommit, onEditCancel })
-    const button = screen.getByRole('button', { name: 'Quick doc' })
-    expect(button.getAttribute('aria-pressed')).toBe('false')
-    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Quick doc' })).toBeNull()
 
-    fireEvent.click(button)
-    const doc = QUICK_DOCS.wrap
-    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
-    expect(panel).not.toBeNull()
-    expect(panel.getAttribute('aria-label')).toBe('About wrap')
-    expect(panel.textContent).toContain('About wrap')
-    expect(panel.textContent).toContain(doc.summary)
-    for (const step of doc.steps) expect(panel.textContent).toContain(step)
-    expect(button.getAttribute('aria-pressed')).toBe('true')
+    const tip = openQuickDoc()
+    expect(tip.textContent).toContain('About wrap')
+    expect(tip.textContent).toContain(QUICK_DOCS.wrap.summary)
+    for (const step of QUICK_DOCS.wrap.steps) expect(tip.textContent).toContain(step)
+    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
+    expect(document.querySelector('.feature-edit-panel')!.nextElementSibling).toBeNull()
+
+    fireEvent.pointerLeave(document.querySelector('.quick-doc-anchor') as HTMLElement)
+    expect(screen.queryByRole('tooltip')).toBeNull()
     expect(onMutation).not.toHaveBeenCalled()
     expect(onEditCommit).not.toHaveBeenCalled()
     expect(onEditCancel).not.toHaveBeenCalled()
-
-    fireEvent.click(button)
-    expect(document.querySelector('.feature-quick-doc-panel')).toBeNull()
-    expect(button.getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('stays open across feature edits and shows the new kind doc', () => {
+  it('follows the open feature under a resting pointer', () => {
     renderPanel([wrapFeature, mirrorFeature], 'wr1')
-    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
-    expect(document.querySelector('.feature-quick-doc-panel')?.getAttribute('aria-label')).toBe('About wrap')
+    expect(openQuickDoc().textContent).toContain('About wrap')
 
     act(() => { useEditorState.setState({ editingFeatureId: 'mi1' }) })
-    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
-    expect(panel.getAttribute('aria-label')).toBe('About mirror')
-    expect(panel.textContent).toContain(QUICK_DOCS.mirror.summary)
-    expect(panel.textContent).toContain(QUICK_DOCS.mirror.steps[0])
+    const tip = screen.getByRole('tooltip')
+    expect(tip.textContent).toContain('About mirror')
+    expect(tip.textContent).toContain(QUICK_DOCS.mirror.summary)
   })
 
-  it('offers the plane quick doc on an authored plane card', () => {
+  it('explains an authored plane card', () => {
     const plane: PartFeature = { id: 'pl1', kind: 'plane', definition: { mode: 'offset' } }
     renderPanel([plane], 'pl1', {}, { version: 1, kind: 'part', features: [plane] })
-    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
-    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
-    expect(panel.getAttribute('aria-label')).toBe('About plane')
-    expect(panel.textContent).toContain(QUICK_DOCS.plane.summary)
+    const tip = openQuickDoc()
+    expect(tip.textContent).toContain('About plane')
+    expect(tip.textContent).toContain(QUICK_DOCS.plane.summary)
   })
 
-  it('offers the sketch quick doc on the sketch card', () => {
+  it('explains the sketch card', () => {
     const sketch: PartFeature = { id: 'sk1', kind: 'sketch', label: 'Sketch 1', plane: '@builtin_plane_top' }
     renderPanel([sketch], 'sk1', {}, { version: 1, kind: 'part', features: [sketch] })
-    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
-    const panel = document.querySelector('.feature-quick-doc-panel') as HTMLElement
-    expect(panel.getAttribute('aria-label')).toBe('About sketch')
-    expect(panel.textContent).toContain(QUICK_DOCS.sketch.summary)
-  })
-
-  it('docks after the status card when both show', () => {
-    seedStores([wrapFeature])
-    usePartEditorStore.setState({
-      solveResults: { wr1: { status: 'exception', exception: 'wrap: requires a profile' } },
-    })
-    useEditorState.setState({ editingFeatureId: 'wr1' })
-    render(
-      <PartEditorProvider value={makeCallbacks()}>
-        <FeatureEditPanel />
-      </PartEditorProvider>,
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Quick doc' }))
-    const panel = document.querySelector('.feature-edit-panel') as HTMLElement
-    const status = document.querySelector('.feature-status-panel') as HTMLElement
-    const about = document.querySelector('.feature-quick-doc-panel') as HTMLElement
-    expect(panel.nextElementSibling).toBe(status)
-    expect(status.nextElementSibling).toBe(about)
-    expect(about.classList.contains('glass-panel')).toBe(true)
-    expect(about.querySelector('.feature-status-icon')).toBeNull()
+    const tip = openQuickDoc()
+    expect(tip.textContent).toContain('About sketch')
+    expect(tip.textContent).toContain(QUICK_DOCS.sketch.summary)
   })
 })
