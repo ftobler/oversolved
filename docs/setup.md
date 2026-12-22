@@ -182,11 +182,15 @@ back up server-side.
 ```bash
 just python      # mypy + ruff + lint.py + pytest over the Python tooling (CI still runs flake8)
 just app    # icons check + lint + typecheck + test + licenses + build
-just wasm        # rebuild both Rust solvers (web + nodejs targets)
+just wasm        # rebuild the three Rust packages (web + nodejs), without wasm-opt
+just wasm-release # the same packages fully optimized, as CI builds them
 just rust-test   # cargo test over the solver workspace
 just icons       # regenerate app/src/assets/icons from oversolved/icons.py
 just icons-check # fail if a committed SVG differs from its generator (writes nothing)
 ```
+
+`just build` packages the WASM that was built last. Run `just wasm-release`
+before deploying a local build or judging its performance.
 
 ## Testing
 

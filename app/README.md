@@ -21,7 +21,8 @@ just app   # icons check + lint + typecheck + vitest + licenses + build
 ## Rebuilding the WASM kernels
 
 ```bash
-just wasm               # every wasm crate, web + nodejs targets
+just wasm               # every wasm crate, web + nodejs targets, without wasm-opt
+just wasm-release       # the same, fully optimized as CI builds it
 npm run regen:corpus    # regenerate the full-doc regression baseline
 ```
 
