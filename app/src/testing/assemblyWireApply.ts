@@ -16,6 +16,7 @@ import {
   duplicateInstance,
   moveInstance,
   moveMate,
+  pasteParts,
   removeInstance,
   removeMate,
   setBuiltinVisible,
@@ -82,6 +83,10 @@ export function applyAssemblyWire(doc: AssemblyDoc, mutation: AssemblyMutationWi
           ...(part.fixed !== undefined && { fixed: part.fixed }),
         }),
         next,
+      ))
+    case 'paste_parts':
+      return baked(doc, mutation.transforms ?? {}, mutation.moved, next => pasteParts(
+        next, mutation.parts, mutation.mates,
       ))
     case 'duplicate_part':
       return baked(doc, mutation.transforms ?? {}, mutation.moved, next => duplicateInstance(

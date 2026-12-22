@@ -7,6 +7,7 @@ export const ASSEMBLY_UNDO_LABELS = {
   addPart: 'Add part',
   addPartPattern: 'Add part pattern',
   duplicatePart: 'Duplicate part',
+  pasteParts: 'Paste parts',
   deletePart: 'Delete part',
   toggleVisibility: 'Toggle visibility',
   togglePlaneVisibility: 'Toggle plane visibility',

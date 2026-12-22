@@ -5,6 +5,7 @@ import { errorMessage } from '@/utils/core/errorMessage'
 import { useAssemblySolve } from '@/hooks/useAssemblySolve'
 import { capturePreview } from '@/persistence/previewStore/capture'
 import { useAssemblyUndoRedo } from '@/hooks/useAssemblyUndoRedo'
+import { useAssemblyClipboard } from '@/hooks/useAssemblyClipboard'
 import { useViewOptionsDocument } from '@/hooks/useViewOptionsDocument'
 import { ASSEMBLY_UNDO_LABELS } from '@/utils/core/assemblyUndoLabels'
 import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
@@ -577,6 +578,25 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       requestSolveOrDefer: () => useAssemblyStore.getState().requestSolveOrDefer(),
     })
   }, [docRef, mutate, mutateOneShot, requestSolve, uuid, effectiveReferences, docNames])
+
+  // Ctrl+C / Ctrl+V of part instances. The guard sets and names are read at
+  // event time through the hook's ref, so a paste checks the list as it stands.
+  useAssemblyClipboard({
+    liveDoc: () => assemblyHistory.doc(),
+    workspace: workspaceId ?? session?.workspace ?? uuid,
+    knownPartIds: () => knownPartIds.current,
+    knownAssemblyIds: () => knownAssemblyIds.current,
+    nameOf: (docId: string) => docNames[docId],
+    cycleReasonFor,
+    // The pasted rows become the subject, so an open editor on another subject
+    // commits and closes first, as opening any other editor does.
+    paste: input => {
+      closeOpenEditor()
+      runOperation('paste_parts', input)
+    },
+    reject: toast.reject,
+    info: toast.info,
+  })
 
   // Insert a mate with both references empty, open its editor and arm ref_a, so
   // the very next click in the viewport aims the first reference. The append

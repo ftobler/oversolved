@@ -84,6 +84,46 @@
       ]
     },
     {
+      "description": "The clipboard paste: append the instances, then the mates between them,\nas one step. The page mints every handle and id; a mate whose ref names\nneither a pasted nor an existing instance refuses the whole paste.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "paste_parts"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AddPartInput"
+          }
+        },
+        "mates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MateFeature"
+          },
+          "default": []
+        },
+        "transforms": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Transform3D"
+          },
+          "default": {}
+        },
+        "moved": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "parts"
+      ]
+    },
+    {
       "description": "Copy an instance at its own pose; `fixed` and mates do not ride along.",
       "type": "object",
       "properties": {
@@ -640,46 +680,70 @@
       },
       "additionalProperties": false
     },
-    "InstancePosition": {
-      "description": "A numeric position written by the inline instance editor.",
+    "MateFeature": {
+      "description": "A mate feature: its id travels with the payload because the solver keys its\nper-mate marks by it.",
       "type": "object",
       "properties": {
-        "tx": {
-          "type": "number"
+        "id": {
+          "type": "string"
         },
-        "ty": {
-          "type": "number"
-        },
-        "tz": {
-          "type": "number"
+        "mate": {
+          "$ref": "#/$defs/MateFeatureDef"
         }
       },
       "additionalProperties": false,
       "required": [
-        "tx",
-        "ty",
-        "tz"
+        "id",
+        "mate"
       ]
     },
-    "EulerDeg": {
-      "description": "An orientation in degrees, the mate editor's authoring unit.",
+    "MateFeatureDef": {
       "type": "object",
       "properties": {
-        "rx": {
+        "kind": {
+          "$ref": "#/$defs/MateKind"
+        },
+        "label": {
+          "description": "The user-facing name minted when the mate is appended.",
+          "type": "string"
+        },
+        "ref_a": {
+          "$ref": "#/$defs/MateRef"
+        },
+        "ref_b": {
+          "$ref": "#/$defs/MateRef"
+        },
+        "flip": {
+          "type": "boolean"
+        },
+        "ratio": {
           "type": "number"
         },
-        "ry": {
-          "type": "number"
+        "offset": {
+          "$ref": "#/$defs/MateOffset"
         },
-        "rz": {
-          "type": "number"
+        "angle": {
+          "description": "Degrees. Mate expressions are refused by the solve today; send numbers.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "radius": {
+          "description": "Millimetres. Mate expressions are refused by the solve today; send\nnumbers.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_min": {
+          "description": "One-sided joint bound: degrees on a rotating hinge (about the same zero\nas `angle`, inside (-180, 180]), millimetres of axial separation on a\nsliding joint. Absent means an open end. Mate expressions are refused by\nthe solve today; send numbers.",
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_max": {
+          "description": "The other end of the joint range; absent means open. Both bounds are\ninclusive and contribute no constraint while the joint is inside them.\nMate expressions are refused by the solve today; send numbers.",
+          "$ref": "#/$defs/NumberOrExpr"
         }
       },
       "additionalProperties": false,
       "required": [
-        "rx",
-        "ry",
-        "rz"
+        "kind",
+        "ref_a",
+        "ref_b"
       ]
     },
     "MateKind": {
@@ -756,34 +820,6 @@
         "point"
       ]
     },
-    "MatePatch": {
-      "description": "The tunable half of a mate. `None` leaves a key untouched, `Some(None)`\ndeletes it and `Some(Some(value))` writes it. The outer and inner option are\nseparate because the TypeScript patch spells a clear as an explicitly\n`undefined` key, which this crate's JSON normalisation sends as `null`;\nan absent key and a deleted key must stay distinguishable or a keystroke\nthat clears one parameter would silently preserve it.",
-      "type": "object",
-      "properties": {
-        "flip": {
-          "type": "boolean"
-        },
-        "ratio": {
-          "type": "number"
-        },
-        "offset": {
-          "$ref": "#/$defs/MateOffset"
-        },
-        "radius": {
-          "$ref": "#/$defs/NumberOrExpr"
-        },
-        "angle": {
-          "$ref": "#/$defs/NumberOrExpr"
-        },
-        "limit_min": {
-          "$ref": "#/$defs/NumberOrExpr"
-        },
-        "limit_max": {
-          "$ref": "#/$defs/NumberOrExpr"
-        }
-      },
-      "additionalProperties": false
-    },
     "MateOffset": {
       "description": "A mate offset in either authoring form. A bare number is a signed distance\nalong body A's anchor axis, which is the vector `offset * axis_a` in that\nsame local frame; a vector is in body A's local frame, and a missing\ncomponent is 0. B's anchor sits at A's anchor plus the offset (fixed);\nparallel_plane_distance reads it as the plane separation along A's normal\nand tangential as a surface clearance. Mate expressions are refused by the\nsolve today; send numbers.",
       "anyOf": [
@@ -824,6 +860,76 @@
           "type": "string"
         }
       ]
+    },
+    "InstancePosition": {
+      "description": "A numeric position written by the inline instance editor.",
+      "type": "object",
+      "properties": {
+        "tx": {
+          "type": "number"
+        },
+        "ty": {
+          "type": "number"
+        },
+        "tz": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tx",
+        "ty",
+        "tz"
+      ]
+    },
+    "EulerDeg": {
+      "description": "An orientation in degrees, the mate editor's authoring unit.",
+      "type": "object",
+      "properties": {
+        "rx": {
+          "type": "number"
+        },
+        "ry": {
+          "type": "number"
+        },
+        "rz": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rx",
+        "ry",
+        "rz"
+      ]
+    },
+    "MatePatch": {
+      "description": "The tunable half of a mate. `None` leaves a key untouched, `Some(None)`\ndeletes it and `Some(Some(value))` writes it. The outer and inner option are\nseparate because the TypeScript patch spells a clear as an explicitly\n`undefined` key, which this crate's JSON normalisation sends as `null`;\nan absent key and a deleted key must stay distinguishable or a keystroke\nthat clears one parameter would silently preserve it.",
+      "type": "object",
+      "properties": {
+        "flip": {
+          "type": "boolean"
+        },
+        "ratio": {
+          "type": "number"
+        },
+        "offset": {
+          "$ref": "#/$defs/MateOffset"
+        },
+        "radius": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "angle": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_min": {
+          "$ref": "#/$defs/NumberOrExpr"
+        },
+        "limit_max": {
+          "$ref": "#/$defs/NumberOrExpr"
+        }
+      },
+      "additionalProperties": false
     },
     "MateRefField": {
       "description": "The two reference slots of a mate.",

@@ -16,6 +16,7 @@ const ALL_ASSEMBLY_UNDO_LABELS = [
   'Edit mate',
   'Fix/unfix part',
   'Move part',
+  'Paste parts',
   'Pick mate reference',
   'Rename mate',
   'Reorder mate',

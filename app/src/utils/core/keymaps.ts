@@ -44,10 +44,13 @@ export const CORE_KEYBINDINGS: readonly CoreKeybinding[] = [
 // Commands the browser itself owns: Ctrl+C and Ctrl+V must reach the native
 // copy and paste events, so these rows are listed for the keyboard help but are
 // deliberately absent from every keymap. dispatchKey therefore never sees them
-// and never calls preventDefault; useSketchClipboard's document listeners are
-// the handlers. A name here is not a COMMAND_NAMES entry: it is the browser's
-// action, not a registry command.
-export type NativeCommandName = 'copy_sketch_selection' | 'paste_sketch_clipboard'
+// and never calls preventDefault; useSketchClipboard's (part editor) and
+// useAssemblyClipboard's (assembly editor) document listeners are the handlers.
+// A name here is not a COMMAND_NAMES entry: it is the browser's action, not a
+// registry command.
+export type NativeCommandName =
+  | 'copy_sketch_selection' | 'paste_sketch_clipboard'
+  | 'copy_assembly_parts' | 'paste_assembly_parts'
 
 export interface NativeKeybinding {
   key: string
@@ -59,6 +62,9 @@ export interface NativeKeybinding {
 export const NATIVE_KEYBINDINGS: readonly NativeKeybinding[] = [
   { key: 'ctrl+c', command: 'copy_sketch_selection', label: 'Copy', description: 'Copy selected sketch entities to the clipboard' },
   { key: 'ctrl+v', command: 'paste_sketch_clipboard', label: 'Paste', description: 'Paste sketch entities from the clipboard' },
+  // The assembly editor's twin, the same native events (useAssemblyClipboard).
+  { key: 'ctrl+c', command: 'copy_assembly_parts', label: 'Copy parts', description: 'Copy the selected assembly parts and the mates between them' },
+  { key: 'ctrl+v', command: 'paste_assembly_parts', label: 'Paste parts', description: 'Paste assembly parts from the clipboard at their copied pose' },
 ]
 
 // Derive the flat key->command record from CORE_KEYBINDINGS.

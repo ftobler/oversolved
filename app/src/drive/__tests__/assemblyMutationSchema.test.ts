@@ -20,8 +20,9 @@ import {
 // `set_part_transform` is the bake-carrying whole-pose write (the drive spells
 // the authoring forms as set_part_position/set_part_rotation), and
 // `set_view_option` is the editor's view-options row, which the MCP catalog
-// does not expose for assemblies.
-const INTERNAL_ONLY = new Set(['add_parts', 'set_part_transform', 'set_view_option'])
+// does not expose for assemblies. `paste_parts` is the editor's clipboard
+// paste; a headless author adds parts and mates one by one.
+const INTERNAL_ONLY = new Set(['add_parts', 'paste_parts', 'set_part_transform', 'set_view_option'])
 const MACROS = new Set(['add_part_pattern', 'add_step_part'])
 
 interface Branch {

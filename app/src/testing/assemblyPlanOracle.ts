@@ -25,6 +25,7 @@ import {
   duplicateInstance,
   moveInstance,
   moveMate,
+  pasteParts,
   removeInstance,
   removeMate,
   setBuiltinVisible,
@@ -68,6 +69,7 @@ function addPart(doc: AssemblyDoc, part: AddPartInput): AssemblyDoc {
 const APPLY: { readonly [K in AssemblyOperationId]: Applier } = {
   add_part: (doc, input: AddPartInput) => addPart(doc, input),
   add_parts: (doc, parts: readonly AddPartInput[]) => parts.reduce(addPart, doc),
+  paste_parts: (doc, input: AssemblyOperationInputs['paste_parts']) => pasteParts(doc, input.parts, input.mates),
   duplicate_part: (doc, input: string | { handle: string; newHandle?: string; featureId?: string }) => (
     typeof input === 'string'
       ? duplicateInstance(doc, input)

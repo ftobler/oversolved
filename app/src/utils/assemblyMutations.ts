@@ -8,7 +8,7 @@ import type {
 } from '@/types/cad'
 import { randomId } from '@/utils/yamlMutations/helpers'
 import { EMPTY_MATE_REF, MATE_KIND_LABELS } from '@/utils/mateKinds'
-import { ASSEMBLY_ORIGIN_ID } from '@/utils/assemblyBuiltins'
+import { ASSEMBLY_HANDLE, ASSEMBLY_ORIGIN_ID } from '@/utils/assemblyBuiltins'
 import { IDENTITY_TRANSFORM, quatFromEulerXyz, quatToEulerXyz } from '@/utils/transform3d'
 
 export { IDENTITY_TRANSFORM }
@@ -542,6 +542,61 @@ export function appendMate(
     mate: options.patch ? applyMatePatch(base, options.patch) : base,
   }
   return { ...doc, features: [...features(doc), feature] }
+}
+
+/** One pasted instance: the page mints the handle and feature id. */
+export interface PastedInstance {
+  docId: string
+  docRev: number
+  handle?: string
+  featureId?: string
+  transform?: Transform3D
+  fixed?: boolean
+}
+
+/**
+ * The TypeScript twin of the Rust `paste_parts` reducer: append the instances,
+ * then the mates. A handle or id the document already holds throws, and so does
+ * a mate ref that names neither an instance now in the document nor the
+ * assembly frame, so the oracle refuses where the engine refuses. An unlabelled
+ * mate takes the next free default name, minted against the mates appended
+ * before it.
+ */
+export function pasteParts(
+  doc: AssemblyDoc,
+  parts: readonly PastedInstance[],
+  mates: readonly MateFeature[],
+): AssemblyDoc {
+  let next = doc
+  for (const part of parts) {
+    if (part.handle !== undefined && existingHandles(next).has(part.handle)) {
+      throw new Error(`The pasted part handle ${part.handle} is already in the assembly`)
+    }
+    if (part.featureId !== undefined && features(next).some(f => f.id === part.featureId)) {
+      throw new Error(`The pasted feature id ${part.featureId} is already in the assembly`)
+    }
+    next = appendPartInstance(next, part.docId, part.docRev, {
+      ...(part.handle !== undefined && { handle: part.handle }),
+      ...(part.featureId !== undefined && { featureId: part.featureId }),
+      ...(part.transform !== undefined && { transform: part.transform }),
+      ...(part.fixed !== undefined && { fixed: part.fixed }),
+    })
+  }
+  for (const pasted of mates) {
+    if (features(next).some(f => f.id === pasted.id)) {
+      throw new Error(`The pasted mate id ${pasted.id} is already in the assembly`)
+    }
+    const handles = existingHandles(next)
+    for (const ref of [pasted.mate.ref_a, pasted.mate.ref_b]) {
+      if (ref.part !== ASSEMBLY_HANDLE && !handles.has(ref.part)) {
+        throw new Error(`A pasted mate names part ${JSON.stringify(ref.part)}, which is not in the assembly`)
+      }
+    }
+    const label = pasted.mate.label?.trim() ? pasted.mate.label : defaultMateName(next, pasted.mate.kind)
+    const feature: AssemblyFeature = { id: pasted.id, kind: 'mate', mate: { ...pasted.mate, label } }
+    next = { ...next, features: [...features(next), feature] }
+  }
+  return next
 }
 
 export function removeMate(doc: AssemblyDoc, featureId: string): AssemblyDoc {

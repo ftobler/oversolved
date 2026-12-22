@@ -61,7 +61,7 @@ function validate(raw: unknown, doc: AssemblyDoc | null = docWithLeft(), boundPa
 describe('ASSEMBLY_MUTATION_CATALOG', () => {
   it('covers every operation except the hidden fold and batch twins', () => {
     const expected = (Object.keys(ASSEMBLY_OPERATIONS) as AssemblyOperationId[])
-      .filter(id => id !== 'set_part_fixed_oneshot' && id !== 'add_parts')
+      .filter(id => id !== 'set_part_fixed_oneshot' && id !== 'add_parts' && id !== 'paste_parts')
     // The two macros expand in the drive session: add_part_pattern into
     // add_part and add_mate operations, add_step_part into a bound part plus
     // an add_part (or add_parts, split). Neither has an operation of its own.

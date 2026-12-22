@@ -24,7 +24,8 @@ use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
 use crate::assembly::{
-    AssemblyDoc, AssemblyFeature, MateFeatureDef, MateOffset, MateRef, PartInstance, Transform3D,
+    AssemblyDoc, AssemblyFeature, MateFeature, MateFeatureDef, MateOffset, MateRef, PartInstance,
+    Transform3D,
 };
 use crate::kinds::{AssemblyFeatureKind, MateKind, MateRefField};
 use crate::load::CURRENT_DOC_VERSION;
@@ -34,6 +35,10 @@ use crate::shared::NumberOrExpr;
 /// Spelled here, not imported from the TypeScript builtins module, so the
 /// refusal works in a headless run too.
 pub const ASSEMBLY_ORIGIN_ID: &str = "AssemblyOrigin";
+
+/// The pseudo-handle a mate ref uses for the assembly frame (TypeScript
+/// `ASSEMBLY_HANDLE`). A pasted mate may name it beside the instances.
+const ASSEMBLY_FRAME_HANDLE: &str = "__assembly";
 
 const IDENTITY_TRANSFORM: Transform3D = Transform3D {
     tx: 0.0,
@@ -182,6 +187,18 @@ pub enum AssemblyMutation {
     /// The split STEP import's batch twin: one entry and one solve for the set.
     AddParts {
         parts: Vec<AddPartInput>,
+        #[serde(default)]
+        transforms: BTreeMap<String, Transform3D>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved: Option<Vec<String>>,
+    },
+    /// The clipboard paste: append the instances, then the mates between them,
+    /// as one step. The page mints every handle and id; a mate whose ref names
+    /// neither a pasted nor an existing instance refuses the whole paste.
+    PasteParts {
+        parts: Vec<AddPartInput>,
+        #[serde(default)]
+        mates: Vec<MateFeature>,
         #[serde(default)]
         transforms: BTreeMap<String, Transform3D>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +368,7 @@ fn allowed_keys(kind: &str) -> Option<&'static [&'static str]> {
             "moved",
         ],
         "add_parts" => &["type", "parts", "transforms", "moved"],
+        "paste_parts" => &["type", "parts", "mates", "transforms", "moved"],
         "duplicate_part" => &[
             "type",
             "handle",
@@ -430,6 +448,7 @@ impl AssemblyMutation {
     pub fn label(&self) -> String {
         match self {
             Self::AddPart { .. } | Self::AddParts { .. } => "Add part",
+            Self::PasteParts { .. } => "Paste parts",
             Self::DuplicatePart { .. } => "Duplicate part",
             Self::DeletePart { .. } => "Delete part",
             Self::SetPartVisible { .. } => "Toggle visibility",
@@ -464,6 +483,7 @@ impl AssemblyMutation {
         match self {
             Self::AddPart { .. }
             | Self::AddParts { .. }
+            | Self::PasteParts { .. }
             | Self::DuplicatePart { .. }
             | Self::DeletePart { .. }
             | Self::SetPartVisible { .. }
@@ -521,6 +541,18 @@ impl AssemblyMutation {
                     append_part_instance(next, part, ids);
                 }
                 Ok(())
+            }),
+            Self::PasteParts {
+                parts,
+                mates,
+                transforms,
+                moved,
+            } => with_bake(doc, transforms, moved.as_deref(), |next| {
+                for part in parts {
+                    refuse_taken_identity(next, part)?;
+                    append_part_instance(next, part, ids);
+                }
+                paste_mates(next, mates)
             }),
             Self::DuplicatePart {
                 handle,
@@ -1150,6 +1182,70 @@ fn append_mate(
         visible: None,
     };
     features_mut(doc).push(feature);
+}
+
+/// A paste names its own handles and feature ids so the page can select and
+/// remap them; one that collides with the document would make two rows share an
+/// identity, which every handle-keyed map downstream reads as one part.
+fn refuse_taken_identity(doc: &AssemblyDoc, part: &AddPartInput) -> Result<(), Refusal> {
+    if let Some(handle) = part.handle.as_deref() {
+        if existing_handles(doc).contains(handle) {
+            return Err(Refusal::refused(format!(
+                "The pasted part handle {handle} is already in the assembly"
+            )));
+        }
+    }
+    if let Some(id) = part.feature_id.as_deref() {
+        if features(doc).iter().any(|feature| feature.id == id) {
+            return Err(Refusal::refused(format!(
+                "The pasted feature id {id} is already in the assembly"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Append the pasted mates after the pasted instances. Every ref must name an
+/// instance already in the document (the batch was appended first) or the
+/// assembly frame: a clip carries only mates internal to the copy, so a ref to
+/// anything else is a hand edit or a stale clip, and the whole paste refuses
+/// rather than landing a mate that points nowhere. A mate without a label gets
+/// the next free default name, minted against the mates appended before it.
+fn paste_mates(doc: &mut AssemblyDoc, mates: &[MateFeature]) -> Result<(), Refusal> {
+    for pasted in mates {
+        if features(doc).iter().any(|feature| feature.id == pasted.id) {
+            return Err(Refusal::refused(format!(
+                "The pasted mate id {} is already in the assembly",
+                pasted.id
+            )));
+        }
+        let handles = existing_handles(doc);
+        for reference in [&pasted.mate.ref_a, &pasted.mate.ref_b] {
+            if reference.part != ASSEMBLY_FRAME_HANDLE && !handles.contains(&reference.part) {
+                return Err(Refusal::refused(format!(
+                    "A pasted mate names part {:?}, which is not in the assembly",
+                    reference.part
+                )));
+            }
+        }
+        let mut mate = pasted.mate.clone();
+        if mate
+            .label
+            .as_deref()
+            .is_none_or(|label| label.trim().is_empty())
+        {
+            mate.label = Some(default_mate_name(doc, mate.kind, None));
+        }
+        features_mut(doc).push(AssemblyFeature {
+            id: pasted.id.clone(),
+            kind: AssemblyFeatureKind::Mate,
+            instance: None,
+            mate: Some(mate),
+            definition: None,
+            visible: None,
+        });
+    }
+    Ok(())
 }
 
 fn remove_mate(doc: &mut AssemblyDoc, id: &str) {

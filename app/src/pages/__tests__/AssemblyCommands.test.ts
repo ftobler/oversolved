@@ -103,6 +103,9 @@ describe('assembly operation coverage', () => {
     // runOperation directly (one undo entry for one part per solid), so no
     // command reaches it.
     invoked.add('add_parts')
+    // paste_parts is the native paste handler's (useAssemblyClipboard), which
+    // the keyboard registry never dispatches.
+    invoked.add('paste_parts')
     for (const id of Object.keys(ASSEMBLY_OPERATIONS) as AssemblyOperationId[]) {
       expect(invoked.has(id), `operation "${id}" is not wired to any command`).toBe(true)
     }
