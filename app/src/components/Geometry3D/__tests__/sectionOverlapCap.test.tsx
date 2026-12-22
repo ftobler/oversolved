@@ -33,7 +33,7 @@ const FRAME = {
   v: [0, 1, 0] as [number, number, number],
 }
 
-interface BodySpec {
+interface PartSpec {
   at?: [number, number, number]
   rotation?: [number, number, number]
   size?: number
@@ -44,7 +44,7 @@ interface BodySpec {
 
 const surfaceMaterial = new THREE.MeshBasicMaterial({ name: 'surface' })
 
-function Body({ spec, band }: { spec: BodySpec; band: number }) {
+function CappedPart({ spec, band }: { spec: PartSpec; band: number }) {
   const size = spec.size ?? 10
   const geometry = new THREE.BoxGeometry(size, size, size)
   return (
@@ -149,10 +149,10 @@ function bothSides(): { removed: THREE.Camera; kept: THREE.Camera } {
   return { removed: cameraFrom(removed.toArray()), kept: cameraFrom(kept.toArray()) }
 }
 
-async function mountBodies(specs: BodySpec[]): Promise<void> {
+async function mountParts(specs: PartSpec[]): Promise<void> {
   await mount(
     <>
-      {specs.map((spec, i) => <Body key={i} spec={spec} band={i} />)}
+      {specs.map((spec, i) => <CappedPart key={i} spec={spec} band={i} />)}
       <SectionOverlapCap />
     </>,
   )
@@ -173,14 +173,14 @@ afterEach(async () => {
 })
 
 // Two boxes overlapping for x in 1..5 on the cut plane.
-const LEFT: BodySpec = { at: [0, 0, 0] }
-const RIGHT: BodySpec = { at: [6, 0, 0] }
+const LEFT: PartSpec = { at: [0, 0, 0] }
+const RIGHT: PartSpec = { at: [6, 0, 0] }
 const IN_BOTH: [number, number, number] = [3.1, 1.3, 0]
 const IN_LEFT: [number, number, number] = [-2.1, 1.3, 0]
 
 describe('section overlap colour', () => {
   it('paints red only where two bodies overlap', async () => {
-    await mountBodies([LEFT, RIGHT])
+    await mountParts([LEFT, RIGHT])
     const { removed } = bothSides()
     expect(pixel(removed, IN_BOTH)).toBe('red')
     expect(pixel(removed, IN_LEFT)).toBe('cap')
@@ -188,12 +188,12 @@ describe('section overlap colour', () => {
   })
 
   it('stays red where three bodies share the spot', async () => {
-    await mountBodies([LEFT, RIGHT, { at: [3, 0, 0], size: 6 }])
+    await mountParts([LEFT, RIGHT, { at: [3, 0, 0], size: 6 }])
     expect(pixel(bothSides().removed, IN_BOTH)).toBe('red')
   })
 
   it('leaves two boxes that only share a face alone', async () => {
-    await mountBodies([LEFT, { at: [10, 0, 0] }])
+    await mountParts([LEFT, { at: [10, 0, 0] }])
     const { removed } = bothSides()
     expect(pixel(removed, [4.9, 1.3, 0])).toBe('cap')
     expect(pixel(removed, [5.1, 1.3, 0])).toBe('cap')
@@ -206,7 +206,7 @@ describe('section overlap colour', () => {
     ['flipped and tilted', true, { pitch: 0.4, yaw: -0.3 }],
   ])('counts the same from either side of a %s plane', async (_name, flipped, tilt) => {
     cut(0, flipped, tilt)
-    await mountBodies([{ ...LEFT, surface: false }, { ...RIGHT, surface: false }])
+    await mountParts([{ ...LEFT, surface: false }, { ...RIGHT, surface: false }])
     // Points on the live plane, whatever its tilt.
     const onPlane = (p: [number, number, number]) =>
       getSectionClipPlane().projectPoint(new THREE.Vector3(...p), new THREE.Vector3()).toArray()
@@ -219,30 +219,30 @@ describe('section overlap colour', () => {
   })
 
   it('is hidden behind an opaque body seen from the kept side', async () => {
-    await mountBodies([LEFT, RIGHT])
+    await mountParts([LEFT, RIGHT])
     expect(pixel(bothSides().kept, IN_BOTH)).toBe('surface')
   })
 
   it('follows a posed body', async () => {
-    await mountBodies([LEFT, { at: [6, 0, 0], rotation: [0.3, 0.5, 0.2] }])
+    await mountParts([LEFT, { at: [6, 0, 0], rotation: [0.3, 0.5, 0.2] }])
     expect(pixel(bothSides().removed, IN_BOTH)).toBe('red')
     expect(pixel(bothSides().removed, IN_LEFT)).toBe('cap')
   })
 
   it('does not count a body the open edit consumes', async () => {
-    await mountBodies([LEFT, { ...RIGHT, doomed: true }])
+    await mountParts([LEFT, { ...RIGHT, doomed: true }])
     expect(pixel(bothSides().removed, IN_BOTH)).toBe('cap')
   })
 
   it('clears a count left over from before it', async () => {
-    await mountBodies([])
+    await mountParts([])
     expect(pixel(bothSides().removed, IN_BOTH, 7)).toBe('empty')
   })
 })
 
 describe('section overlap passes', () => {
   it('fills with the error red, held on its token when the brightness moves', async () => {
-    await mountBodies([])
+    await mountParts([])
     const fill = () => (drawnMeshes().at(-1)!.material as THREE.ShaderMaterial).uniforms.uColor.value.toArray()
     const before = useViewOptionsStore.getState().brightness
     expect(fill()).toEqual(markColor(COLOR_ERROR, before).toArray())
@@ -254,12 +254,12 @@ describe('section overlap passes', () => {
   const orders = () => drawnMeshes().map(mesh => mesh.renderOrder)
 
   it('adds two count passes per counted body and none for a doomed one', async () => {
-    await mountBodies([LEFT, RIGHT, { doomed: true }])
+    await mountParts([LEFT, RIGHT, { doomed: true }])
     expect(orders().filter(order => order === SECTION_OVERLAP_COUNT_ORDER)).toHaveLength(4)
   })
 
   it('never clears the stencil between the bodies it counts', async () => {
-    await mountBodies([LEFT, RIGHT])
+    await mountParts([LEFT, RIGHT])
     const clearStencil = vi.fn()
     const camera = cameraFrom([0, 0, 1])
     for (const mesh of drawnMeshes().filter(m => m.renderOrder === SECTION_OVERLAP_COUNT_ORDER)) {
@@ -271,7 +271,7 @@ describe('section overlap passes', () => {
   })
 
   it('cannot be culled or picked', async () => {
-    await mountBodies([])
+    await mountParts([])
     const meshes = drawnMeshes()
     expect(meshes.map(m => m.renderOrder)).toEqual([SECTION_OVERLAP_CLEAR_ORDER, SECTION_OVERLAP_FILL_ORDER])
     const raycaster = new THREE.Raycaster(new THREE.Vector3(0, 0, 50), new THREE.Vector3(0, 0, -1))
@@ -282,7 +282,7 @@ describe('section overlap passes', () => {
   })
 
   it('exists only while the section is on and its plane resolves', async () => {
-    await mountBodies([])
+    await mountParts([])
     expect(orders()).toHaveLength(2)
     await act(async () => { useSectionStore.setState({ resolved: false }) })
     expect(orders()).toHaveLength(0)
