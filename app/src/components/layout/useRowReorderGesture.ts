@@ -112,7 +112,12 @@ export interface RowReorderGesture {
  * under a document that kept the committed one: the window losing focus
  * abandons the gesture, and a later press carrying the tracked pointer is proof
  * the release was lost, so it abandons the stranded gesture before its own
- * release can commit that stale preview.
+ * release can commit that stale preview. So is a mouse or pen move with the
+ * button up: before activation there is no pointer capture, so a release
+ * outside the window never reaches the page, and the next plain move would
+ * otherwise lift a row nobody holds. The pointer listeners run in the capture
+ * phase, so no handler below the window can hide a release, and a gesture torn
+ * down while a row is lifted puts the row back.
  *
  * A touch or pen hold that is released where it started is the same hold
  * `useLongPress` recognises, so `onHold` reports it as the row's menu: the lift
@@ -337,6 +342,15 @@ export function useRowReorderGesture({
 
     const onMove = (e: PointerEvent) => {
       if (!ownsPointer(e)) return
+      // A finger only sends moves while it touches; a mouse and a hovering pen
+      // keep moving after the release.
+      if (run.pointerType !== 'touch' && (e.buttons & 1) === 0) {
+        finish(false)
+        // The release is already past, so its click can no longer arrive: a
+        // suppression left armed would eat an unrelated later one.
+        suppressRowClickRef.current = false
+        return
+      }
       run.lastX = e.clientX
       run.lastY = e.clientY
       if (!run.active) {
@@ -439,9 +453,9 @@ export function useRowReorderGesture({
       }, LONG_PRESS_HOLD_MS)
     }
     window.addEventListener('pointerdown', onPressDown, { capture: true })
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('pointermove', onMove, { capture: true })
+    window.addEventListener('pointerup', onUp, { capture: true })
+    window.addEventListener('pointercancel', onCancel, { capture: true })
     window.addEventListener('lostpointercapture', onLostCapture)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('blur', onBlur)
@@ -451,14 +465,17 @@ export function useRowReorderGesture({
       if (run.blocker !== null) window.removeEventListener('touchmove', run.blocker)
       if (run.frame !== null) cancelAnimationFrame(run.frame)
       window.removeEventListener('pointerdown', onPressDown, { capture: true })
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('pointermove', onMove, { capture: true })
+      window.removeEventListener('pointerup', onUp, { capture: true })
+      window.removeEventListener('pointercancel', onCancel, { capture: true })
       window.removeEventListener('lostpointercapture', onLostCapture)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('contextmenu', onContextMenu, { capture: true })
       finishRef.current = null
+      // Torn down with the row still lifted (the options changed, a hot
+      // reload): the listeners that would put it back are gone.
+      if (run.active) finish(false)
     }
   }, [gesture, listRef, rowSelector, minSlot])
 

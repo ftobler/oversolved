@@ -152,7 +152,7 @@ export function grabRollback(bar: Element) {
 }
 
 export function movePointer(clientY: number, clientX = 0, pointerId = 0) {
-  fireEvent.pointerMove(window, { clientY, clientX, pointerId })
+  fireEvent.pointerMove(window, { clientY, clientX, pointerId, buttons: 1 })
 }
 
 export function releasePointer(clientY: number, clientX = 0, pointerId = 0) {

@@ -107,7 +107,7 @@ describe('DrawingTree edit button', () => {
     const sheetRow = rowOf('Sheet 1')
     const pencil = within(sheetRow).getByRole('button', { name: 'Edit Sheet' })
     fireEvent.pointerDown(pencil, { button: 0, isPrimary: true, pointerId: 1, clientX: 10, clientY: 10 })
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 10, clientY: 80 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 10, clientY: 80, buttons: 1 })
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 10, clientY: 80 })
     fireEvent.click(pencil)
     expect(props.onEdit).toHaveBeenCalledTimes(1)

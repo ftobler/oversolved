@@ -347,7 +347,7 @@ describe('assembly tree Shift+click range', () => {
     fireEvent.pointerDown(row, {
       bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 1, clientX: 0, clientY: 50, shiftKey: true,
     })
-    fireEvent.pointerMove(window, { clientX: 0, clientY: 10, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 0, clientY: 10, pointerId: 1, buttons: 1 })
     fireEvent.pointerUp(window, { clientX: 0, clientY: 10, pointerId: 1 })
 
     expect(row).not.toHaveClass('dragging')

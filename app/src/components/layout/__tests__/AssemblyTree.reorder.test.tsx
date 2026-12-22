@@ -131,7 +131,7 @@ function pressRow(
 }
 
 function movePointer(clientY: number, clientX = 0, pointerId = 0) {
-  fireEvent.pointerMove(window, { clientY, clientX, pointerId })
+  fireEvent.pointerMove(window, { clientY, clientX, pointerId, buttons: 1 })
 }
 
 function releasePointer(clientY: number, clientX = 0, pointerId = 0) {
@@ -144,6 +144,17 @@ afterEach(() => {
 })
 
 describe('AssemblyTree reorder on pointer events', () => {
+  it('does not lift a row when the pointer moves after a release the page never saw', () => {
+    // The reported bug: a Parts row turned blue with no button held.
+    const { container } = renderTree()
+    layoutRows(container)
+
+    pressRow(rowByName(container, 'Gamma'), { clientY: 80 })
+    fireEvent.pointerMove(window, { clientY: 10, pointerId: 0, buttons: 0 })
+    expect(container.querySelector('.dragging')).toBeNull()
+    expect(partOrder(container)).toEqual(['Alpha', 'Beta', 'Gamma'])
+  })
+
   it('reorders a part above an earlier one', () => {
     const onReorderInstance = vi.fn()
     const { container } = renderTree({ onReorderInstance })
