@@ -3,7 +3,7 @@ import '@/pages/Features.css'
 
 /**
  * The /docs Features page: the same QUICK_DOCS entries the edit cards show in
- * their About panels, grouped by editor so one text serves both places.
+ * their quick-doc tips, grouped by editor so one text serves both places.
  */
 export default function Features() {
   return (
@@ -12,7 +12,7 @@ export default function Features() {
         <h1>Features</h1>
         <p>
           Quick reference for each feature and edit dialog. The same text opens
-          from the info button in an edit card.
+          when the pointer rests on the icon of an edit card.
         </p>
         {QUICK_DOC_GROUPS.map(group => {
           const entries = Object.entries(QUICK_DOCS).filter(([, doc]) => doc.category === group.id)

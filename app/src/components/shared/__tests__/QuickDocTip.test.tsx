@@ -75,6 +75,7 @@ describe('QuickDocTip', () => {
     ['blur', anchor => fireEvent.blur(anchor)],
     ['Escape', () => fireEvent.keyDown(document.body, { key: 'Escape' })],
     ['a press elsewhere', () => fireEvent.pointerDown(document.body)],
+    ['a window resize', () => fireEvent(window, new Event('resize'))],
   ])('closes on %s', (_name, close) => {
     const { anchor } = renderHeader()
     openByHover(anchor)
@@ -85,8 +86,10 @@ describe('QuickDocTip', () => {
   it('closes on a press or Escape whose propagation a handler stops', () => {
     const { anchor } = renderHeader()
     const stop = (event: Event) => event.stopPropagation()
-    document.body.addEventListener('pointerdown', stop)
-    document.body.addEventListener('keydown', stop)
+    // Where an armed section pick stops Escape: earlier than any document
+    // listener, so only a listener on the window itself still hears it.
+    window.addEventListener('pointerdown', stop, { capture: true })
+    window.addEventListener('keydown', stop, { capture: true })
     try {
       openByHover(anchor)
       fireEvent.pointerDown(anchor)
@@ -96,8 +99,8 @@ describe('QuickDocTip', () => {
       fireEvent.keyDown(anchor, { key: 'Escape' })
       expect(screen.queryByRole('tooltip')).toBeNull()
     } finally {
-      document.body.removeEventListener('pointerdown', stop)
-      document.body.removeEventListener('keydown', stop)
+      window.removeEventListener('pointerdown', stop, { capture: true })
+      window.removeEventListener('keydown', stop, { capture: true })
     }
   })
 
@@ -145,6 +148,27 @@ describe('QuickDocTip', () => {
     act(() => { anchor.focus() })
     wait(2000)
     expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('places the tip beside the whole card, not just the icon', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(320)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this.classList.contains('glass-panel')
+        ? new DOMRect(700, 100, 280, 400)
+        : new DOMRect(712, 110, 20, 20)
+    })
+    const { container } = render(
+      <div className="glass-panel">
+        <CardHeader icon={icon} title="Extrude 1" iconTip={<QuickDocContent doc={QUICK_DOCS.extrude} />} />
+      </div>,
+    )
+    openByHover(container.querySelector('.quick-doc-anchor') as HTMLElement)
+    const tip = screen.getByRole('tooltip')
+    expect(tip.dataset.placement).toBe('left')
+    // The card's left edge less the 6 px gap and the tip's own 320.
+    expect(tip.style.left).toBe('374px')
+    expect(tip.style.top).toBe('110px')
   })
 
   it('takes no title, so the global tooltip layer cannot add a second tip', () => {
