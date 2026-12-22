@@ -703,7 +703,7 @@ describe('assembly pointer adapter (triad plane handles)', () => {
   it('the plane handle and the arrow both slide about the gizmo anchor', () => {
     const { adapter } = mountHost(docWith(instance('p1')))
     const anchor: Vec3 = [3, 2, 0]
-    for (const mode of ['plane', 'axis'] as const) {
+    for (const mode of ['plane', 'translate'] as const) {
       const axis: Vec3 = mode === 'plane' ? [0, 0, 1] : [1, 0, 0]
       const reference: Vec3 = mode === 'plane' ? [1, 0, 0] : [0, 1, 0]
       adapter.onGizmoPointerDown('p1', mode, mode === 'plane' ? 'z' : 'x', axis, reference, anchor, ray([4, 2, 10], [0, 0, -1]))
