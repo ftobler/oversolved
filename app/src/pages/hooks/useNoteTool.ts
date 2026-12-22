@@ -88,7 +88,7 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
   const start = useCallback(() => arm('tip'), [arm])
   const startText = useCallback(() => arm('text'), [arm])
 
-  /** The view under a sheet point, else the sheet, as an attachment frame. */
+  // The view under a sheet point, else the sheet, as an attachment frame.
   const frameAt = useCallback((at: [number, number]): Omit<NoteTip, 'leader'> | null => {
     if (!session || sheetId === null) return null
     const inside = session.handle.viewAt(sheetId, at[0], at[1])
