@@ -128,6 +128,82 @@ describeReal('fillet arc radius through the dimension tool (real OCC + doc-wasm)
     expect(rows[0]?.status, JSON.stringify(rows)).toBe('ok')
     expect(rows[0]?.value).toBeCloseTo(3, 6)
     expect(rows[0]?.text).toBe('R3')
+
+    // The rendered leader keeps off its text: ISO reads the text along the
+    // leader and stands its baseline half a text height above it.
+    const id = rows[0]!.id
+    const first = dimensionStrokes(session, id)
+    expect(first.lines, JSON.stringify(first)).toHaveLength(1)
+    expect(first.texts).toHaveLength(1)
+    const leader = first.lines[0]!
+    const text = first.texts[0]!
+    const along = unit([leader[2] - leader[0], leader[3] - leader[1]])
+    const textDir: [number, number] = [Math.cos(text.angle), Math.sin(text.angle)]
+    expect(Math.abs(along[0] * textDir[1] - along[1] * textDir[0])).toBeLessThan(1e-6)
+    const offset = Math.abs(along[0] * (text.at[1] - leader[1]) - along[1] * (text.at[0] - leader[0]))
+    expect(offset).toBeGreaterThanOrEqual(TEXT_HEIGHT_MM * 0.5 - 1e-6)
+
+    // Dragged around the fillet, the leader stays one straight line from the
+    // centre: past the quarter arc's ends an extension arc overreaches it,
+    // inside its sweep none is drawn.
+    if (answer.point === undefined || answer.origin === undefined || answer.radius === undefined) {
+      throw new Error('the arc pick carries no centre')
+    }
+    const centre: [number, number] = [answer.point[0] - answer.origin[0], answer.point[1] - answer.origin[1]]
+    let extended = 0
+    let plain = 0
+    for (let step = 0; step < 8; step += 1) {
+      const angle = (step * Math.PI) / 4 + 0.2
+      const to: [number, number] = [
+        centre[0] + Math.cos(angle) * (answer.radius + 15),
+        centre[1] + Math.sin(angle) * (answer.radius + 15),
+      ]
+      execute({ type: 'move_dimension_text', target: `@${id}`, to })
+      const drawn = dimensionStrokes(session, id)
+      expect(drawn.lines, `step ${step}: ${JSON.stringify(drawn)}`).toHaveLength(1)
+      const line = drawn.lines[0]!
+      expect(Math.hypot(line[0] - answer.point[0], line[1] - answer.point[1])).toBeLessThan(1e-6)
+      const direction = unit([line[2] - line[0], line[3] - line[1]])
+      expect(Math.abs(direction[0] - Math.cos(angle)), `step ${step}`).toBeLessThan(1e-6)
+      expect(Math.abs(direction[1] - Math.sin(angle)), `step ${step}`).toBeLessThan(1e-6)
+      expect(drawn.paths, `step ${step}`).toBeLessThanOrEqual(1)
+      if (drawn.paths === 1) extended += 1
+      else plain += 1
+    }
+    expect(extended).toBeGreaterThan(0)
+    expect(plain).toBeGreaterThan(0)
     session.dispose()
   }, 180_000)
 })
+
+const TEXT_HEIGHT_MM = 3.5
+
+function unit(vector: [number, number]): [number, number] {
+  const length = Math.hypot(vector[0], vector[1])
+  return [vector[0] / length, vector[1] / length]
+}
+
+interface DimensionStrokes {
+  lines: [number, number, number, number][]
+  paths: number
+  texts: { at: [number, number], angle: number }[]
+}
+
+// The dimension's own lines, arcs and text read back from its rendered SVG.
+function dimensionStrokes(session: DrawingSession, id: string): DimensionStrokes {
+  const group = session.handle.render('interactive').find(candidate => candidate.key === 'dimensions:v1')
+  if (group === undefined) throw new Error('no dimension render group')
+  const pick = `data-pick="d:${id}"`
+  const elements = group.svg.split('\n').filter(line => line.includes(pick))
+  const lines = elements.flatMap(element => {
+    const match = /<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/.exec(element)
+    return match === null ? [] : [[Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])] as [number, number, number, number]]
+  })
+  const paths = elements.filter(element => element.startsWith('<path')).length
+  const texts = elements.flatMap(element => {
+    const match = /<text [^>]*transform="translate\(([^ ]+) ([^)]+)\)(?: rotate\(([^)]+)\))?/.exec(element)
+    if (match === null) return []
+    return [{ at: [Number(match[1]), Number(match[2])] as [number, number], angle: (Number(match[3] ?? 0) * Math.PI) / 180 }]
+  })
+  return { lines, paths, texts }
+}

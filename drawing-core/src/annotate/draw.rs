@@ -14,8 +14,12 @@ use crate::projection::Projection;
 use crate::style;
 
 use super::anchor::{project, Line2};
+use super::label::{LabelBox, Lift, Rim, LABEL_GAP_MM};
 use super::value::Measurement;
 use super::{DimensionContext, DimensionValue, Label};
+
+#[cfg(test)]
+mod tests;
 
 const HALF_PI: f64 = std::f64::consts::FRAC_PI_2;
 
@@ -103,59 +107,59 @@ impl<'a> Pen<'a> {
         });
     }
 
-    /// A dimension line that ANSI breaks around its text. ISO keeps one line
-    /// and stands the text above it.
-    fn broken_line(&mut self, a: [f64; 2], b: [f64; 2], gap: Option<([f64; 2], f64)>) {
-        let Some((centre, half)) = gap else {
+    /// A dimension line that ANSI breaks around its text: the stretch the
+    /// label covers along the line, `LABEL_GAP_MM` wider on each side, stays
+    /// open. ISO keeps one line and stands the text above it.
+    fn broken_line(&mut self, a: [f64; 2], b: [f64; 2], gap: Option<&LabelBox>) {
+        let Some(label_box) = gap else {
             self.line(a, b);
             return;
         };
+        let length = distance(a, b);
         let Some(direction) = unit([b[0] - a[0], b[1] - a[1]]) else {
             return;
         };
-        let along = |point: [f64; 2]| {
-            (point[0] - centre[0]) * direction[0] + (point[1] - centre[1]) * direction[1]
-        };
-        if along(a) < -half {
-            self.line(
-                a,
-                [
-                    centre[0] - direction[0] * half,
-                    centre[1] - direction[1] * half,
-                ],
-            );
+        let (low, high) = label_box.span_along(a, direction);
+        let (low, high) = (low - LABEL_GAP_MM, high + LABEL_GAP_MM);
+        if low >= length || high <= 0.0 {
+            self.line(a, b);
+            return;
         }
-        if along(b) > half {
-            self.line(
-                [
-                    centre[0] + direction[0] * half,
-                    centre[1] + direction[1] * half,
-                ],
-                b,
-            );
+        let at = |station: f64| [a[0] + direction[0] * station, a[1] + direction[1] * station];
+        if low > 0.0 {
+            self.line(a, at(low));
+        }
+        if high < length {
+            self.line(at(high), b);
         }
     }
 
     /// A filled arrowhead whose tip is `tip` and which points along `direction`.
     fn arrow(&mut self, tip: [f64; 2], direction: [f64; 2]) {
-        let Some(direction) = unit(direction) else {
+        let Some(points) = self.arrow_points(tip, direction) else {
             return;
         };
+        self.primitives.push(Primitive::LwPolyline {
+            points: points.to_vec(),
+            closed: true,
+            style: self.pen_style(),
+        });
+    }
+
+    /// The arrowhead triangle `arrow` would draw: tip, then its base corners.
+    fn arrow_points(&self, tip: [f64; 2], direction: [f64; 2]) -> Option<[[f64; 2]; 3]> {
+        let direction = unit(direction)?;
         let base = [
             tip[0] - direction[0] * self.arrows.length_mm,
             tip[1] - direction[1] * self.arrows.length_mm,
         ];
         let across = [-direction[1], direction[0]];
         let half = self.arrows.half_width_mm;
-        self.primitives.push(Primitive::LwPolyline {
-            points: vec![
-                tip,
-                [base[0] + across[0] * half, base[1] + across[1] * half],
-                [base[0] - across[0] * half, base[1] - across[1] * half],
-            ],
-            closed: true,
-            style: self.pen_style(),
-        });
+        Some([
+            tip,
+            [base[0] + across[0] * half, base[1] + across[1] * half],
+            [base[0] - across[0] * half, base[1] - across[1] * half],
+        ])
     }
 
     /// An extension line from `object` toward `dimension`, 1 mm clear at the
@@ -175,36 +179,18 @@ impl<'a> Pen<'a> {
         self.line(start, end);
     }
 
-    fn text(&mut self, at: [f64; 2], height: f64, body: &str, angle: f64) {
-        if body.is_empty() {
-            return;
+    /// Every line of a laid-out label: the main value, then any tolerance or
+    /// limit text after it.
+    fn label(&mut self, label_box: &LabelBox) {
+        for part in &label_box.texts {
+            self.primitives.push(Primitive::Text {
+                at: part.at,
+                height: part.height,
+                text: part.body.clone(),
+                angle: label_box.angle,
+                style: self.text_style(),
+            });
         }
-        self.primitives.push(Primitive::Text {
-            at,
-            height,
-            text: body.to_string(),
-            angle,
-            style: self.text_style(),
-        });
-    }
-
-    /// The baseline point of a line of dimension text centred on `centre`.
-    /// The half-width runs along the text's own direction, so an aligned
-    /// vertical or diagonal label centres along its line rather than in sheet
-    /// x.
-    fn text_at(&self, centre: [f64; 2], body: &str, angle: f64, above: bool) -> [f64; 2] {
-        let width = text::width(body, style::DIM_TEXT_HEIGHT_MM);
-        let dir = [angle.cos(), angle.sin()];
-        let up = [-angle.sin(), angle.cos()];
-        let shift = if above {
-            style::DIM_TEXT_HEIGHT_MM * 0.5
-        } else {
-            -style::DIM_TEXT_HEIGHT_MM * 0.5
-        };
-        [
-            centre[0] - dir[0] * width * 0.5 + up[0] * shift,
-            centre[1] - dir[1] * width * 0.5 + up[1] * shift,
-        ]
     }
 
     /// The ISO reading angle: along the line and never upside down. ANSI keeps
@@ -257,10 +243,14 @@ impl<'a> Pen<'a> {
         let db = offset(pb);
         self.extension(pa, da);
         self.extension(pb, db);
-        let gap = (self.standard == Standard::Ansi).then_some((
-            centre,
-            text::width(&label.main, style::DIM_TEXT_HEIGHT_MM) * 0.5 + 1.0,
-        ));
+        let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
+        let lift = if self.standard == Standard::Iso {
+            Lift::Above
+        } else {
+            Lift::Centred
+        };
+        let label_box = LabelBox::new(centre, label, angle, lift);
+        let gap = (self.standard == Standard::Ansi).then_some(&label_box);
         self.broken_line(da, db, gap);
         // Arrows point along the dimension line itself, not along the diagonal
         // between the anchors: a linear dimension's picks may be offset across
@@ -276,11 +266,7 @@ impl<'a> Pen<'a> {
         };
         self.arrow(da, outward);
         self.arrow(db, [-outward[0], -outward[1]]);
-        let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
-        let above = self.standard == Standard::Iso;
-        let at = self.text_at(centre, &label.main, angle, above);
-        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
-        self.stacked(label, centre, angle);
+        self.label(&label_box);
     }
 
     fn point_line(&mut self, label: &Label, point: [f64; 2], line: Line2) {
@@ -304,9 +290,7 @@ impl<'a> Pen<'a> {
         self.arrow(da, [-normal[0], -normal[1]]);
         self.arrow(db, normal);
         let angle = self.readable_angle([db[0] - da[0], db[1] - da[1]]);
-        let at = self.text_at(centre, &label.main, angle, true);
-        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
-        self.stacked(label, centre, angle);
+        self.label(&LabelBox::new(centre, label, angle, Lift::Above));
     }
 
     fn parallel_lines(
@@ -341,9 +325,7 @@ impl<'a> Pen<'a> {
         self.parallel_extensions(first_foot, first_span, dir);
         self.parallel_extensions(second_foot, second_span, dir);
         let angle = self.readable_angle(dir);
-        let at = self.text_at(centre, &label.main, angle, true);
-        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
-        self.stacked(label, centre, angle);
+        self.label(&LabelBox::new(centre, label, angle, Lift::Above));
     }
 
     /// An extension line from an edge's nearest span end to its dimension-line
@@ -376,49 +358,13 @@ impl<'a> Pen<'a> {
         diameter: bool,
         span: Option<(f64, f64)>,
     ) {
-        let c = self.sheet(centre);
-        let r = radius * self.placement.scale;
-        let text = self.text_point();
-        let direction = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
-        if diameter {
-            let p1 = [c[0] - direction[0] * r, c[1] - direction[1] * r];
-            let p2 = [c[0] + direction[0] * r, c[1] + direction[1] * r];
-            self.line(p1, p2);
-            self.arrow(p1, [-direction[0], -direction[1]]);
-            self.arrow(p2, direction);
-            if distance(c, text) > r {
-                self.line(p2, text);
-            }
-        } else {
-            // A radius on an arc aims at the arc's nearest drawn end when the
-            // text sits outside its sweep, so the arrow never lands on empty
-            // space where the full circle would continue.
-            let leader = match span {
-                Some((start, end)) => {
-                    let angle = direction[1].atan2(direction[0]);
-                    let clamped = clamp_angle_into_span(angle, start, end);
-                    [clamped.cos(), clamped.sin()]
-                }
-                None => direction,
-            };
-            let edge = [c[0] + leader[0] * r, c[1] + leader[1] * r];
-            self.line(c, edge);
-            self.arrow(edge, leader);
-            if distance(c, text) > r {
-                self.line(edge, text);
-            }
-        }
-        let angle = self.readable_angle(direction);
-        let at = self.text_at(text, &label.main, angle, false);
-        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
-        self.stacked(label, text, angle);
+        let rim = Rim::circle(self.sheet(centre), radius * self.placement.scale);
+        self.radial(label, rim, diameter, span);
     }
 
     /// A radius or diameter on a circle seen obliquely: the leader runs from
     /// the projected centre toward the text and its arrow tip lands where that
-    /// ray meets the projected ellipse. A radius on an arc clamps its direction
-    /// into the arc's projected angular span, so the arrow ends on the drawn
-    /// part of the ellipse.
+    /// ray meets the projected ellipse, as on a face-on circle.
     #[allow(clippy::too_many_arguments)]
     fn ellipse(
         &mut self,
@@ -429,39 +375,103 @@ impl<'a> Pen<'a> {
         diameter: bool,
         span: Option<(f64, f64)>,
     ) {
-        let c = self.sheet(centre);
         let scale = self.placement.scale;
         let u = [u[0] * scale, u[1] * scale];
         let v = [v[0] * scale, v[1] * scale];
-        let text = self.text_point();
-        let direction = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
-        let leader = match (span, diameter) {
-            (Some((start, end)), false) => {
-                let angle = direction[1].atan2(direction[0]);
-                let clamped = clamp_angle_into_span(angle, start, end);
-                [clamped.cos(), clamped.sin()]
-            }
-            _ => direction,
+        let Some(rim) = Rim::ellipse(self.sheet(centre), u, v) else {
+            return;
         };
-        let reach = ellipse_reach(u, v, leader);
-        let p2 = [c[0] + leader[0] * reach, c[1] + leader[1] * reach];
-        if diameter {
-            let p1 = [c[0] - leader[0] * reach, c[1] - leader[1] * reach];
-            self.line(p1, p2);
-            self.arrow(p1, [-leader[0], -leader[1]]);
-        } else {
-            self.line(c, p2);
-        }
-        self.arrow(p2, leader);
-        if distance(c, text) > reach {
-            self.line(p2, text);
-        }
-        let angle = self.readable_angle(direction);
-        let at = self.text_at(text, &label.main, angle, false);
-        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
-        self.stacked(label, text, angle);
+        self.radial(label, rim, diameter, span);
     }
 
+    /// A radius or diameter leader on a circle or ellipse. The leader is one
+    /// straight line through the centre toward the text, never bent: ISO
+    /// stands the text above it and runs it on past the label, ANSI ends it
+    /// in a landing beside horizontal text, and with the text inside the rim
+    /// ISO lifts the text while ANSI breaks the line around it. A radius on
+    /// an arc whose leader leaves the drawn sweep overreaches the arc with an
+    /// extension from its nearer end, so the arrow never lands on empty
+    /// paper.
+    fn radial(&mut self, label: &Label, rim: Rim, diameter: bool, span: Option<(f64, f64)>) {
+        let c = rim.centre;
+        let text = self.text_point();
+        let toward = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
+        let iso = self.standard == Standard::Iso;
+        let lift = if iso { Lift::Above } else { Lift::Centred };
+        let label_box = LabelBox::new(text, label, self.readable_angle(toward), lift);
+        let outside = distance(c, text) > rim.reach(toward);
+        // Where the line ends past the rim, and the ANSI shoulder after it.
+        // ANSI aims its leader at the landing's start, so the landing beside
+        // the text decides the leader direction; a landing that would start
+        // inside the rim falls back to the inside drawing.
+        let mut leader = toward;
+        let mut tail: Option<[f64; 2]> = None;
+        let mut landing: Option<([f64; 2], [f64; 2])> = None;
+        if outside && iso {
+            let (_, far) = label_box.span_along(c, toward);
+            let end = (far + LABEL_GAP_MM).max(rim.reach(toward));
+            tail = Some([c[0] + toward[0] * end, c[1] + toward[1] * end]);
+        } else if outside {
+            let shoulder = label_box.landing(toward[0] >= 0.0);
+            let from = shoulder.0;
+            // A leader that would clip the label's near corner (text close
+            // above or below the centre) also falls back.
+            if let Some(direction) = unit([from[0] - c[0], from[1] - c[1]]) {
+                if distance(c, from) > rim.reach(direction) && !label_box.crossed_by(c, from) {
+                    leader = direction;
+                    tail = Some(from);
+                    landing = Some(shoulder);
+                }
+            }
+        }
+        let reach = rim.reach(leader);
+        let edge = [c[0] + leader[0] * reach, c[1] + leader[1] * reach];
+        let start = if diameter {
+            [c[0] - leader[0] * reach, c[1] - leader[1] * reach]
+        } else {
+            c
+        };
+        match tail {
+            Some(end) => self.line(start, end),
+            None => self.broken_line(start, edge, (!iso).then_some(&label_box)),
+        }
+        // An inside label reaching the rim would cover an arrow drawn inside
+        // it; such an arrow turns round and points in from outside the rim,
+        // the drafting answer to a radius with no room inside.
+        let outward = |tip: [f64; 2], direction: [f64; 2]| {
+            let inside = self.arrow_points(tip, direction);
+            if tail.is_none() && inside.is_some_and(|points| label_box.crossed_by_polygon(&points))
+            {
+                [-direction[0], -direction[1]]
+            } else {
+                direction
+            }
+        };
+        let start_arrow = outward(start, [-leader[0], -leader[1]]);
+        let edge_arrow = outward(edge, leader);
+        if diameter {
+            self.arrow(start, start_arrow);
+        } else if let Some(span) = span {
+            if let Some((from, to)) = rim.extension(
+                span,
+                leader,
+                style::EXTENSION_GAP_MM,
+                style::EXTENSION_OVERSHOOT_MM,
+            ) {
+                self.primitives.push(rim.arc(from, to, self.pen_style()));
+            }
+        }
+        self.arrow(edge, edge_arrow);
+        if let Some((from, to)) = landing {
+            self.line(from, to);
+        }
+        self.label(&label_box);
+    }
+
+    /// An angle's arc through the text point between its two legs. ISO
+    /// reads the text along the arc's tangent there, lifted to the side away
+    /// from the vertex; ANSI keeps it horizontal and breaks the arc around
+    /// it.
     fn angle(&mut self, label: &Label, vertex: [f64; 2], r1: [f64; 2], r2: [f64; 2], sweep: f64) {
         let c = self.sheet(vertex);
         let text = self.text_point();
@@ -470,14 +480,36 @@ impl<'a> Pen<'a> {
         let end = start + sweep;
         let arc_a = [c[0] + radius * start.cos(), c[1] + radius * start.sin()];
         let arc_b = [c[0] + radius * end.cos(), c[1] + radius * end.sin()];
-        self.primitives.push(Primitive::Arc {
-            centre: c,
-            radius,
-            start_angle: start,
-            end_angle: end,
-            ccw: true,
-            style: self.pen_style(),
-        });
+        let middle = start + sweep * 0.5;
+        let toward = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([middle.cos(), middle.sin()]);
+        let on_arc = [c[0] + toward[0] * radius, c[1] + toward[1] * radius];
+        let label_box = if self.standard == Standard::Iso {
+            let angle = self.readable_angle([-toward[1], toward[0]]);
+            let up = [-angle.sin(), angle.cos()];
+            let lift = if up[0] * toward[0] + up[1] * toward[1] >= 0.0 {
+                Lift::Above
+            } else {
+                Lift::Below
+            };
+            LabelBox::new(on_arc, label, angle, lift)
+        } else {
+            LabelBox::new(on_arc, label, 0.0, Lift::Centred)
+        };
+        let gap = if self.standard == Standard::Ansi {
+            angular_gap(c, radius, toward, &label_box)
+        } else {
+            None
+        };
+        for (from, to) in subtract_gap((start, end), gap) {
+            self.primitives.push(Primitive::Arc {
+                centre: c,
+                radius,
+                start_angle: from,
+                end_angle: to,
+                ccw: true,
+                style: self.pen_style(),
+            });
+        }
         // The extension lines run from the vertex a little past the arc.
         let reach = radius + style::EXTENSION_OVERSHOOT_MM;
         let a = [c[0] + r1[0] * reach, c[1] + r1[1] * reach];
@@ -488,35 +520,69 @@ impl<'a> Pen<'a> {
         let tangent_end = [-end.sin(), end.cos()];
         self.arrow(arc_a, [-tangent_start[0], -tangent_start[1]]);
         self.arrow(arc_b, tangent_end);
-        let angle = self.readable_angle([arc_b[0] - arc_a[0], arc_b[1] - arc_a[1]]);
-        let at = self.text_at(text, &label.main, angle, false);
-        self.text(at, style::DIM_TEXT_HEIGHT_MM, &label.main, angle);
-        self.stacked(label, text, angle);
+        self.label(&label_box);
     }
+}
 
-    /// The 0.7-height tolerance or limit text beside the main line: an inline
-    /// symmetric tolerance, or a stacked deviation or limit pair.
-    fn stacked(&mut self, label: &Label, at: [f64; 2], angle: f64) {
-        let small = style::DIM_TEXT_HEIGHT_MM * style::TOLERANCE_TEXT_SCALE;
-        let offset = text::width(&label.main, style::DIM_TEXT_HEIGHT_MM) + 0.5;
-        let dir = [angle.cos(), angle.sin()];
-        let up = [-angle.sin(), angle.cos()];
-        let place = |along: f64, across: f64| {
-            [
-                at[0] + dir[0] * along + up[0] * across,
-                at[1] + dir[1] * along + up[1] * across,
-            ]
-        };
-        if let Some(inline) = &label.suffix {
-            self.text(place(offset, 0.0), small, inline, angle);
-        }
-        if let Some(above) = &label.above {
-            self.text(place(offset, small * 0.2), small, above, angle);
-        }
-        if let Some(below) = &label.below {
-            self.text(place(offset, -small * 1.3), small, below, angle);
-        }
+/// The angular stretch of an arc of `radius` about `c` that a label covers,
+/// `LABEL_GAP_MM` of arc wider on each side, as absolute angles around the
+/// label's direction `toward`. None when the label covers the vertex itself,
+/// where no break can clear it.
+fn angular_gap(
+    c: [f64; 2],
+    radius: f64,
+    toward: [f64; 2],
+    label_box: &LabelBox,
+) -> Option<(f64, f64)> {
+    if label_box.contains(c) {
+        return None;
     }
+    let centre = toward[1].atan2(toward[0]);
+    // A box that misses the vertex spans less than half a turn around it, and
+    // its own centre lies in that span, so offsets from `centre` never wrap.
+    let (low, high) = label_box
+        .corners()
+        .iter()
+        .map(|corner| {
+            let angle = (corner[1] - c[1]).atan2(corner[0] - c[0]) - centre;
+            (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+        })
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), offset| {
+            (low.min(offset), high.max(offset))
+        });
+    let margin = LABEL_GAP_MM / radius;
+    Some((centre + low - margin, centre + high + margin))
+}
+
+/// The pieces of the counter-clockwise arc `(start, end)` left after taking
+/// out `gap` at any whole turn.
+fn subtract_gap(arc: (f64, f64), gap: Option<(f64, f64)>) -> Vec<(f64, f64)> {
+    let mut pieces = vec![arc];
+    let Some((low, high)) = gap else {
+        return pieces;
+    };
+    for turn in -2..=2 {
+        let shift = f64::from(turn) * std::f64::consts::TAU;
+        let (low, high) = (low + shift, high + shift);
+        pieces = pieces
+            .into_iter()
+            .flat_map(|(from, to)| {
+                if high <= from || low >= to {
+                    return vec![(from, to)];
+                }
+                let mut kept = Vec::new();
+                if low > from {
+                    kept.push((from, low));
+                }
+                if high < to {
+                    kept.push((high, to));
+                }
+                kept
+            })
+            .collect();
+    }
+    pieces.retain(|(from, to)| to - from > 1e-9);
+    pieces
 }
 
 /// The dimension line direction and the extension direction
@@ -751,400 +817,5 @@ fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {
         None
     } else {
         Some([vector[0] / length, vector[1] / length])
-    }
-}
-
-/// Clamp a direction angle into a counter-clockwise arc span `(start, end)`,
-/// picking the nearer arc end when the direction lies outside the sweep.
-fn clamp_angle_into_span(angle: f64, start: f64, end: f64) -> f64 {
-    let sweep = end - start;
-    if !sweep.is_finite() || sweep <= 0.0 {
-        return start;
-    }
-    let offset = (angle - start).rem_euclid(std::f64::consts::TAU);
-    if offset <= sweep + 1e-12 {
-        return angle;
-    }
-    if offset - sweep <= std::f64::consts::TAU - offset {
-        end
-    } else {
-        start
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::annotate::{DimensionContext, Label};
-    use crate::doc::features::{
-        Anchor, AnchorRole, DimKind, DimensionDef, NamedView, SourceKind, SourceRef, Standard,
-    };
-    use crate::doc::refs::Ref;
-    use crate::frames::ViewFrame;
-    use crate::layout::Placement;
-    use crate::resolutions::ResolutionStore;
-    use crate::style::LineOptions;
-
-    fn placement() -> Placement {
-        Placement {
-            id: "v1".to_string(),
-            projection_view: "v1".to_string(),
-            sheet: "s1".to_string(),
-            source: SourceRef {
-                doc_id: "part-demo".to_string(),
-                kind: SourceKind::Part,
-            },
-            frame: ViewFrame::named(NamedView::Front),
-            at: [100.0, 100.0],
-            scale: 2.0,
-            box_centre: [0.0, 0.0],
-            box_size: [20.0, 20.0],
-            origin_on_sheet: [90.0, 90.0],
-            options: LineOptions::default(),
-            algo: crate::doc::features::HlrAlgo::Exact,
-            bodies: None,
-            instances: None,
-        }
-    }
-
-    fn sheet_placement() -> Placement {
-        Placement {
-            id: "v1".to_string(),
-            projection_view: "v1".to_string(),
-            sheet: "s1".to_string(),
-            source: SourceRef {
-                doc_id: "part-demo".to_string(),
-                kind: SourceKind::Part,
-            },
-            frame: ViewFrame::named(NamedView::Front),
-            at: [0.0, 0.0],
-            scale: 1.0,
-            box_centre: [0.0, 0.0],
-            box_size: [20.0, 20.0],
-            origin_on_sheet: [0.0, 0.0],
-            options: LineOptions::default(),
-            algo: crate::doc::features::HlrAlgo::Exact,
-            bodies: None,
-            instances: None,
-        }
-    }
-
-    fn test_def(text_at: [f64; 2]) -> DimensionDef {
-        DimensionDef {
-            view: Ref::new("v1"),
-            kind: DimKind::Aligned,
-            along: None,
-            space: None,
-            a: Anchor {
-                r#ref: "q1".to_string(),
-                role: AnchorRole::Vertex,
-                instance: None,
-            },
-            b: None,
-            text_at,
-            text: None,
-            precision: None,
-            tolerance: None,
-        }
-    }
-
-    fn test_context<'a>(
-        def: &'a DimensionDef,
-        placement: &'a Placement,
-        store: &'a ResolutionStore,
-    ) -> DimensionContext<'a> {
-        DimensionContext {
-            id: "d1",
-            def,
-            projection: None,
-            generation: None,
-            source_doc_id: "part-demo",
-            resolutions: store,
-            placement,
-            cut_depth: None,
-            standard: Standard::Iso,
-            unit: crate::doc::features::LengthUnit::Mm,
-            dimension_label: "Dimension 1".to_string(),
-            view_label: "Front".to_string(),
-        }
-    }
-
-    fn label(body: &str) -> Label {
-        Label {
-            main: body.to_string(),
-            suffix: None,
-            above: None,
-            below: None,
-        }
-    }
-
-    fn arrow_axes(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
-        primitives
-            .iter()
-            .filter_map(|primitive| match primitive {
-                Primitive::LwPolyline {
-                    points,
-                    closed: true,
-                    ..
-                } if points.len() == 3 => {
-                    let base = [
-                        (points[1][0] + points[2][0]) * 0.5,
-                        (points[1][1] + points[2][1]) * 0.5,
-                    ];
-                    Some((points[0], [points[0][0] - base[0], points[0][1] - base[1]]))
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn two_points_primitives(
-        text_at: [f64; 2],
-        a: [f64; 2],
-        b: [f64; 2],
-        line: Option<[f64; 2]>,
-    ) -> Vec<Primitive> {
-        let placement = sheet_placement();
-        let store = ResolutionStore::default();
-        let def = test_def(text_at);
-        let context = test_context(&def, &placement, &store);
-        let mut pen = Pen::new(&context);
-        pen.two_points(&label("35"), a, b, line, &[]);
-        pen.primitives
-    }
-
-    fn parallel_primitives(
-        text_at: [f64; 2],
-        first: Line2,
-        second: Line2,
-        first_span: Option<[[f64; 2]; 2]>,
-        second_span: Option<[[f64; 2]; 2]>,
-    ) -> Vec<Primitive> {
-        let placement = sheet_placement();
-        let store = ResolutionStore::default();
-        let def = test_def(text_at);
-        let context = test_context(&def, &placement, &store);
-        let mut pen = Pen::new(&context);
-        pen.parallel_lines(&label("35"), first, second, first_span, second_span);
-        pen.primitives
-    }
-
-    fn line_segments(primitives: &[Primitive]) -> Vec<([f64; 2], [f64; 2])> {
-        primitives
-            .iter()
-            .filter_map(|primitive| match primitive {
-                Primitive::Line { a, b, .. } => Some((*a, *b)),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn close_point(actual: [f64; 2], expected: [f64; 2]) {
-        assert!(
-            (actual[0] - expected[0]).abs() <= 1e-9 && (actual[1] - expected[1]).abs() <= 1e-9,
-            "expected {expected:?}, got {actual:?}"
-        );
-    }
-
-    fn assert_line(lines: &[([f64; 2], [f64; 2])], expected_a: [f64; 2], expected_b: [f64; 2]) {
-        let found = lines.iter().any(|(a, b)| {
-            let forward = (a[0] - expected_a[0]).abs() <= 1e-9
-                && (a[1] - expected_a[1]).abs() <= 1e-9
-                && (b[0] - expected_b[0]).abs() <= 1e-9
-                && (b[1] - expected_b[1]).abs() <= 1e-9;
-            let reverse = (a[0] - expected_b[0]).abs() <= 1e-9
-                && (a[1] - expected_b[1]).abs() <= 1e-9
-                && (b[0] - expected_a[0]).abs() <= 1e-9
-                && (b[1] - expected_a[1]).abs() <= 1e-9;
-            forward || reverse
-        });
-        assert!(
-            found,
-            "missing line {expected_a:?} -> {expected_b:?} in {lines:?}"
-        );
-    }
-
-    #[test]
-    fn a_vertical_dimension_keeps_its_arrows_vertical_when_the_picks_are_offset() {
-        let primitives =
-            two_points_primitives([-20.0, 17.5], [0.0, 0.0], [40.0, 35.0], Some([0.0, 1.0]));
-        let axes = arrow_axes(&primitives);
-        assert_eq!(axes.len(), 2);
-        for (index, (tip, axis)) in axes.iter().enumerate() {
-            assert!(axis[0].abs() <= 1e-9, "arrow {index} axis tilts: {axis:?}");
-            let base = [tip[0] - axis[0], tip[1] - axis[1]];
-            assert!(
-                base[1] > 0.0 && base[1] < 35.0,
-                "arrow {index} base is not inside the dimension line: {base:?}"
-            );
-        }
-        close_point(axes[0].0, [-20.0, 0.0]);
-        close_point(axes[1].0, [-20.0, 35.0]);
-        assert!(axes[0].1[1] < 0.0, "the lower arrow points down");
-        assert!(axes[1].1[1] > 0.0, "the upper arrow points up");
-    }
-
-    #[test]
-    fn a_horizontal_dimension_keeps_its_arrows_horizontal_when_the_picks_are_offset() {
-        let primitives =
-            two_points_primitives([17.5, 60.0], [0.0, 0.0], [35.0, 40.0], Some([1.0, 0.0]));
-        let axes = arrow_axes(&primitives);
-        assert_eq!(axes.len(), 2);
-        for (index, (tip, axis)) in axes.iter().enumerate() {
-            assert!(axis[1].abs() <= 1e-9, "arrow {index} axis tilts: {axis:?}");
-            let base = [tip[0] - axis[0], tip[1] - axis[1]];
-            assert!(
-                base[0] > 0.0 && base[0] < 35.0,
-                "arrow {index} base is not inside the dimension line: {base:?}"
-            );
-        }
-        close_point(axes[0].0, [0.0, 60.0]);
-        close_point(axes[1].0, [35.0, 60.0]);
-        assert!(axes[0].1[0] < 0.0, "the left arrow points left");
-        assert!(axes[1].1[0] > 0.0, "the right arrow points right");
-    }
-
-    #[test]
-    fn an_aligned_dimension_is_unchanged() {
-        let primitives = two_points_primitives([20.0, 80.0], [0.0, 0.0], [40.0, 35.0], None);
-        let axes = arrow_axes(&primitives);
-        assert_eq!(axes.len(), 2);
-        let length = (40.0_f64.powi(2) + 35.0_f64.powi(2)).sqrt();
-        let direction = [40.0 / length, 35.0 / length];
-        for (_, axis) in &axes {
-            let cross = axis[0] * direction[1] - axis[1] * direction[0];
-            assert!(cross.abs() <= 1e-9, "axis {axis:?} left the anchor line");
-        }
-        let dot = axes[0].1[0] * direction[0] + axes[0].1[1] * direction[1];
-        assert!(dot < 0.0, "the first arrow points back toward its anchor");
-        let dot = axes[1].1[0] * direction[0] + axes[1].1[1] * direction[1];
-        assert!(dot > 0.0, "the second arrow points forward");
-    }
-
-    #[test]
-    fn a_zero_length_axis_dimension_does_not_panic() {
-        let primitives =
-            two_points_primitives([10.0, 10.0], [5.0, 5.0], [5.0, 5.0], Some([1.0, 0.0]));
-        let axes = arrow_axes(&primitives);
-        assert_eq!(axes.len(), 2);
-        for (_, axis) in &axes {
-            assert!(axis[0].hypot(axis[1]) > 0.5, "a real arrowhead: {axis:?}");
-        }
-    }
-
-    #[test]
-    fn parallel_lines_draw_extension_lines_beyond_their_edges() {
-        let first = Line2 {
-            point: [0.0, 0.0],
-            dir: [1.0, 0.0],
-        };
-        let second = Line2 {
-            point: [30.0, 35.0],
-            dir: [1.0, 0.0],
-        };
-        let first_span = Some([[0.0, 0.0], [10.0, 0.0]]);
-        let second_span = Some([[30.0, 35.0], [50.0, 35.0]]);
-
-        let outside = parallel_primitives([-10.0, 17.5], first, second, first_span, second_span);
-        let lines = line_segments(&outside);
-        assert_eq!(
-            lines.len(),
-            3,
-            "the dimension line and two extensions: {lines:?}"
-        );
-        assert_line(&lines, [-10.0, 0.0], [-10.0, 35.0]);
-        assert_line(&lines, [-1.0, 0.0], [-12.0, 0.0]);
-        assert_line(&lines, [29.0, 35.0], [-12.0, 35.0]);
-
-        let over_one = parallel_primitives([5.0, 17.5], first, second, first_span, second_span);
-        let lines = line_segments(&over_one);
-        assert_eq!(
-            lines.len(),
-            2,
-            "one extension, for the second edge: {lines:?}"
-        );
-        assert_line(&lines, [5.0, 0.0], [5.0, 35.0]);
-        assert_line(&lines, [29.0, 35.0], [3.0, 35.0]);
-    }
-
-    #[test]
-    fn a_vertical_dimension_between_pair_of_edges_keeps_its_arrows_vertical() {
-        let primitives =
-            two_points_primitives([-25.0, 17.5], [10.0, 0.0], [60.0, 35.0], Some([0.0, 1.0]));
-        let axes = arrow_axes(&primitives);
-        assert_eq!(axes.len(), 2);
-        for (_, axis) in &axes {
-            assert!(axis[0].abs() <= 1e-9, "arrow axis tilts: {axis:?}");
-        }
-    }
-
-    #[test]
-    fn a_radius_on_an_arc_clamps_its_arrow_to_the_arc_span() {
-        // A 0..90 degree arc centred on the view origin, with the text placed
-        // at 180 degrees, outside the arc and outside the circle.
-        let placement = placement();
-        let def = DimensionDef {
-            view: Ref::new("v1"),
-            kind: DimKind::Radius,
-            along: None,
-            space: None,
-            a: Anchor {
-                r#ref: "q1".to_string(),
-                role: AnchorRole::Whole,
-                instance: None,
-            },
-            b: None,
-            text_at: [-10.0, 10.0],
-            text: None,
-            precision: None,
-            tolerance: None,
-        };
-        let store = ResolutionStore::default();
-        let context = DimensionContext {
-            id: "d1",
-            def: &def,
-            projection: None,
-            generation: None,
-            source_doc_id: "part-demo",
-            resolutions: &store,
-            placement: &placement,
-            cut_depth: None,
-            standard: Standard::Iso,
-            unit: crate::doc::features::LengthUnit::Mm,
-            dimension_label: "Dimension 1".to_string(),
-            view_label: "Front".to_string(),
-        };
-        let mut pen = Pen::new(&context);
-        let label = Label {
-            main: "R5".to_string(),
-            suffix: None,
-            above: None,
-            below: None,
-        };
-        pen.circle(&label, [0.0, 0.0], 5.0, false, Some((0.0, HALF_PI)));
-        assert_eq!(
-            pen.primitives.len(),
-            4,
-            "radius line, arrow, leader bend and text"
-        );
-        let arrow = pen
-            .primitives
-            .iter()
-            .find_map(|primitive| match primitive {
-                Primitive::LwPolyline { points, .. } => points.first().copied(),
-                _ => None,
-            })
-            .expect("the arrowhead");
-        // The arrow tip sits at the arc's 90 degree end, not at the 180
-        // degree text direction where the full circle would continue.
-        let tip = [100.0, 110.0];
-        assert!(
-            (arrow[0] - tip[0]).abs() < 1e-9 && (arrow[1] - tip[1]).abs() < 1e-9,
-            "expected the arc end {tip:?}, got {arrow:?}"
-        );
-        assert!(
-            (arrow[0] - 90.0).abs() > 1.0,
-            "the arrow did not stay at the 180 degree text direction"
-        );
     }
 }

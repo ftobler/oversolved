@@ -358,8 +358,9 @@ fn circle_geometry(
     // The projected circle may run clockwise when the edge's axis points away
     // from the viewer, so the span is re-expressed as a view 2D CCW interval.
     // An oblique arc's projection is an ellipse, but its polar angle about the
-    // centre still sweeps monotonically, so the same screen-angle span clamps
-    // a leader on it.
+    // centre still sweeps monotonically, so the same screen-angle span tells
+    // a radius leader whether it left the drawn arc and which end its
+    // extension grows from.
     let arc_span = if !full_turn {
         let angle_of = |point: [f64; 2]| {
             let radial = [point[0] - centre[0], point[1] - centre[1]];
