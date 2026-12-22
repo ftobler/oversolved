@@ -69,6 +69,12 @@ impl Default for LineOptions {
 // overshoot, and an arrowhead 3 mm long with a 1:3 width-to-length ratio.
 pub const EXTENSION_GAP_MM: f64 = 1.0;
 pub const EXTENSION_OVERSHOOT_MM: f64 = 2.0;
+/// An arrowhead turned outside its extension line keeps this much dimension
+/// line behind its base, so it has a tail to read as an arrow.
+pub const OUTSIDE_ARROW_TAIL_MM: f64 = 1.0;
+/// Between extension lines closer than two arrowheads plus this, the arrows
+/// go outside: inside they would touch or overlap.
+pub const INSIDE_ARROWS_CLEARANCE_MM: f64 = 1.0;
 pub const DIM_TEXT_HEIGHT_MM: f64 = 3.5;
 /// ISO 129-1 clause 5.3 writes a tolerance and its stacked deviations at 0.7 of
 /// the dimension text height.
