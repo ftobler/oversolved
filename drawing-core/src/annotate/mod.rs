@@ -17,6 +17,7 @@
 pub(crate) mod anchor;
 mod draw;
 mod infer;
+mod label;
 pub(crate) mod model;
 mod snap;
 pub(crate) mod thread;
