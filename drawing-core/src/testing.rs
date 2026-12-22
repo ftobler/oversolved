@@ -243,6 +243,8 @@ fn random_add_projected_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutatio
         1 => -10.0,
         _ => 20.0 + (rng.next_u32() % 100) as f64,
     };
+    // Now and then the wrong placement kind for the side, so both refusals run.
+    let shifted = from.axis().is_none() != (rng.next_u32() % 8 == 0);
     DrawingMutation::AddProjectedView {
         id: explicit_or_minted(rng),
         // Mostly a base view, the only parent the reducer accepts; any view now
@@ -256,7 +258,8 @@ fn random_add_projected_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutatio
             },
         ),
         from,
-        offset,
+        offset: (!shifted).then_some(offset),
+        shift: shifted.then(|| [offset, (rng.next_u32() % 200) as f64 - 100.0]),
     }
 }
 

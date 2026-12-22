@@ -77,14 +77,22 @@ pub enum DrawingMutation {
         instances: Option<Vec<String>>,
     },
     /// Add a projected view beside, above or below its parent, which must be a
-    /// base view: a projected view is never projected from another view.
+    /// base view: a projected view is never projected from another view. An axis
+    /// side (left, right, above, below) takes `offset`, its distance from the
+    /// parent; a diagonal side (an isometric view) takes `shift` instead, its
+    /// free centre position [x, y] from the parent's centre in sheet millimetres.
     AddProjectedView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
         id: Option<String>,
         parent: String,
         from: crate::doc::features::ProjectedSide,
-        offset: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        offset: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        shift: Option<[f64; 2]>,
     },
     /// Add a section view cut through its parent and placed on a sheet side.
     AddSectionView {
@@ -127,8 +135,9 @@ pub enum DrawingMutation {
         field: DetailField,
         value: DetailFieldValue,
     },
-    /// Move a view, keeping a projected or section view on its derived sheet
-    /// side.
+    /// Move a view. A section view and an axis projected view keep to their
+    /// derived sheet side; every other view, a diagonal one included, moves
+    /// freely.
     MoveView { target: String, to: [f64; 2] },
     /// Set one view field: scale, orientation, hidden lines, tangent edges,
     /// hidden-line algorithm or the body list.
@@ -386,7 +395,8 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 parent,
                 from,
                 offset,
-            } => views::add_projected_view(doc, ids, id.as_deref(), parent, *from, *offset),
+                shift,
+            } => views::add_projected_view(doc, ids, id.as_deref(), parent, *from, *offset, *shift),
             Self::AddSectionView {
                 id,
                 parent,

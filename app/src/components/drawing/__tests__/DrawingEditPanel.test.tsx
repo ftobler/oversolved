@@ -281,7 +281,7 @@ describe('DrawingEditPanel property rows', () => {
     const diagonal: DrawingFeature = {
       kind: 'projected_view',
       id: 'v2',
-      projected_view: { parent: '@v1', from: 'above_left', offset: 60 },
+      projected_view: { parent: '@v1', from: 'above_left', shift: [-60, 45] },
     }
     const { panel } = renderPanel(diagonal)
     expect(panel.querySelector('.feature-field-value')).toHaveTextContent('Above left')

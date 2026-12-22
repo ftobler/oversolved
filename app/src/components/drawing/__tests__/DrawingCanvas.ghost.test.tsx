@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 //
-// While placing a projected view the ghost sits at the snapped eight-sector
-// slot around the parent centre, not under the raw pointer.
+// While placing a projected view the ghost sits where the click would commit:
+// on the axis line from the parent centre, or under the pointer for a diagonal.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import { DrawingCanvas, type DrawingGhost } from '@/components/drawing/DrawingCanvas'
-import { projectedPlacement } from '@/session/drawingCommandSpecs'
 
 const RECT = {
   left: 0,
@@ -44,7 +43,10 @@ afterEach(() => {
 })
 
 describe('drawing canvas placement ghost', () => {
-  it('sits at the snapped projected slot rather than the raw pointer', () => {
+  it.each([
+    { name: 'snaps an axis view onto its line', pointer: [160, 110], expected: [160, 100] },
+    { name: 'follows the pointer for an isometric view', pointer: [160, 150], expected: [160, 150] },
+  ])('$name', ({ pointer, expected }) => {
     const parentAt: [number, number] = [100, 100]
     const ghost: DrawingGhost = {
       kind: 'projected',
@@ -65,16 +67,12 @@ describe('drawing canvas placement ghost', () => {
       />,
     )
     const svg = container.querySelector('svg')!
-    const pointer: [number, number] = [160, 150]
-    const [clientX, clientY] = clientForSheet(svg, pointer[0], pointer[1])
+    const [clientX, clientY] = clientForSheet(svg, pointer[0]!, pointer[1]!)
     fireEvent(svg, new MouseEvent('pointermove', { bubbles: true, clientX, clientY }))
     const rect = container.querySelector('.drawing-ghost rect')!
     expect(rect).not.toBeNull()
 
-    const expected = projectedPlacement(parentAt, 'first_angle', pointer).at
-    expect(expected[0]).toBeCloseTo(155, 6)
-    expect(expected[1]).toBeCloseTo(155, 6)
-    expect(Number(rect.getAttribute('x')) + 20).toBeCloseTo(expected[0], 6)
-    expect(Number(rect.getAttribute('y')) + 12.5).toBeCloseTo(expected[1], 6)
+    expect(Number(rect.getAttribute('x')) + 20).toBeCloseTo(expected[0]!, 6)
+    expect(Number(rect.getAttribute('y')) + 12.5).toBeCloseTo(expected[1]!, 6)
   })
 })

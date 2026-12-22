@@ -1709,6 +1709,27 @@ describe('drawing editor page', () => {
     expect(added?.kind === 'projected_view' && added.projected_view.parent).toBe('@v1')
   })
 
+  it('places an isometric view exactly at an off-diagonal click', async () => {
+    backend.content = drawingYaml(true)
+    renderEditor()
+    await screen.findByText('Base view 1')
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    fireEvent.click(rowFor('Projected view 1'))
+    fireEvent.keyDown(window, { key: 'p' })
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+    // v1 sits at (160, 180); the click is up right of it but off the 45 degrees.
+    const [x, y] = clientForSheet(svg, 260, 240)
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
+    await waitFor(() => expect(rowFor('Projected view 2')).toBeTruthy())
+    const added = anchorStub.opened!.doc().features.at(-1)
+    const placed = added?.kind === 'projected_view' ? added.projected_view : null
+    expect(placed?.from).toBe('above_right')
+    expect(placed?.offset).toBeUndefined()
+    expect(placed?.shift?.[0]).toBeCloseTo(100, 6)
+    expect(placed?.shift?.[1]).toBeCloseTo(60, 6)
+  })
+
   it('refuses a side the base view already has with the existing message', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()

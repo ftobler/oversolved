@@ -351,6 +351,35 @@ impl ProjectedSide {
             Self::BelowRight => [diagonal, -diagonal],
         }
     }
+
+    /// Why a stored placement does not fit this side, or None when it does. An
+    /// axis view keeps its alignment with the parent, so it stores a distance
+    /// only; a diagonal is a pictorial view with no alignment to keep, so it
+    /// stores a free shift. The reducer and the validator share this rule.
+    pub fn placement_problem(
+        self,
+        offset: Option<f64>,
+        shift: Option<[f64; 2]>,
+    ) -> Option<&'static str> {
+        if self.axis().is_some() {
+            return match (offset, shift) {
+                (_, Some(_)) => Some("an axis side takes an offset, not a shift"),
+                (None, None) => Some("an axis side needs an offset"),
+                (Some(offset), None) if !offset.is_finite() || offset <= 0.0 => {
+                    Some("the offset must be greater than zero")
+                }
+                (Some(_), None) => None,
+            };
+        }
+        match (offset, shift) {
+            (Some(_), _) => Some("a diagonal side takes a shift [x, y], not an offset"),
+            (None, None) => Some("a diagonal side needs a shift [x, y]"),
+            (None, Some(shift)) if !shift.iter().all(|value| value.is_finite()) => {
+                Some("the shift must be two finite numbers")
+            }
+            (None, Some(_)) => None,
+        }
+    }
 }
 
 impl From<Side> for ProjectedSide {
@@ -365,16 +394,28 @@ impl From<Side> for ProjectedSide {
 }
 
 /// A projected view stores only what it owns: its parent, the side its viewer
-/// stands on and its offset. Scale, source and orientation basis are the
-/// parent's, and its sheet side is derived, so no coordinate can be overruled.
+/// stands on and its placement from the parent. Scale, source and orientation
+/// basis are the parent's. An axis side's sheet direction is derived, so its
+/// alignment cannot be overruled; a diagonal is placed freely, and `from` keeps
+/// naming the corner it looks from wherever it sits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ProjectedViewDef {
     pub parent: Ref,
     pub from: ProjectedSide,
-    /// Centre distance from the parent along the derived sheet side, millimetres.
-    pub offset: f64,
+    /// Axis sides only: centre distance from the parent along the derived sheet
+    /// side, millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "f64"))]
+    pub offset: Option<f64>,
+    /// Diagonal sides only: centre position from the parent's centre, sheet
+    /// millimetres with +y up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub shift: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]

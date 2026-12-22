@@ -12,7 +12,7 @@ import type { Anchor, DrawingDoc, ProjectedSide, ProjectionAngle, SourceRef, Tit
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
-import { projectedSideDirection, resolveActiveSheet, sheetOfView, viewFeatures } from '@/drawing/viewModel'
+import { axisSideDirection, resolveActiveSheet, sheetOfView, viewFeatures } from '@/drawing/viewModel'
 import type { CommandName } from '@/utils/core/commandNames'
 import { DRAWING_KEYBINDINGS } from '@/utils/core/keymaps'
 import {
@@ -194,17 +194,21 @@ const addBaseParams: ParamsSpec<AddBaseViewParams> = {
   },
 }
 
+// An axis side takes `offset` and a diagonal `shift`; the reducer owns that
+// rule, so the command only checks the shapes.
 export interface AddProjectedViewParams {
   parent: string
   from: ProjectedSide
-  offset: number
+  offset?: number
+  shift?: [number, number]
 }
 
 const projectedParams: ParamsSpec<AddProjectedViewParams> = {
   fields: [
     { name: 'parent', type: 'string' },
     { name: 'from', type: 'left | right | above | below | above_left | above_right | below_left | below_right' },
-    { name: 'offset', type: 'number' },
+    { name: 'offset', type: 'number?' },
+    { name: 'shift', type: '[number, number]?' },
   ],
   parse(raw: unknown): ParseOutcome<AddProjectedViewParams> {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
@@ -216,10 +220,21 @@ const projectedParams: ParamsSpec<AddProjectedViewParams> = {
     }
     const from = sideOf(record.from)
     if (from === null) return { ok: false, error: 'field "from": expected a view side' }
-    if (typeof record.offset !== 'number' || !Number.isFinite(record.offset) || record.offset <= 0) {
+    const offset = record.offset
+    if (offset !== undefined && (typeof offset !== 'number' || !Number.isFinite(offset) || offset <= 0)) {
       return { ok: false, error: 'field "offset": expected a positive number' }
     }
-    return { ok: true, value: { parent: record.parent, from, offset: record.offset } }
+    const shift = record.shift === undefined ? undefined : finitePoint(record.shift)
+    if (shift === null) return { ok: false, error: 'field "shift": expected a finite point' }
+    return {
+      ok: true,
+      value: {
+        parent: record.parent,
+        from,
+        ...(offset !== undefined ? { offset } : {}),
+        ...(shift !== undefined ? { shift } : {}),
+      },
+    }
   },
 }
 
@@ -302,7 +317,7 @@ function spec<P>(options: SpecOptions<P>): DrawingCommandSpec {
   }
 }
 
-/** The minimum centre distance a projected view keeps from its parent. */
+/** The minimum centre distance a new axis view keeps from its parent. */
 export const MIN_PROJECTED_OFFSET = 20
 
 /**
@@ -340,15 +355,18 @@ export function sheetSideOfOffset(dx: number, dy: number): ProjectedSide {
 
 export interface ProjectedPlacement {
   from: ProjectedSide
-  offset: number
-  // The snapped view centre on the sheet, in millimetres.
+  // What the document stores: an axis view's offset or an isometric's shift.
+  place: { offset: number } | { shift: [number, number] }
+  // The view centre on the sheet, in millimetres.
   at: [number, number]
 }
 
 /**
  * The projected view a pointer position places around a parent centre. The
- * ghost and the click call this one helper, so the preview and the committed
- * slot cannot disagree.
+ * pointer's sector picks the side; an axis view then snaps onto its line from
+ * the parent, while an isometric lands exactly at the pointer. The ghost and
+ * the click call this one helper, so the preview and the committed slot cannot
+ * disagree.
  */
 export function projectedPlacement(
   parentAt: [number, number],
@@ -359,12 +377,14 @@ export function projectedPlacement(
   const dy = pointer[1] - parentAt[1]
   const side = sheetSideOfOffset(dx, dy)
   const from = projectedFromForSheetSide(angle, side)
-  const [ux, uy] = projectedSideDirection(side)
+  const direction = axisSideDirection(side)
+  if (direction === null) return { from, place: { shift: [dx, dy] }, at: pointer }
+  const [ux, uy] = direction
   const along = dx * ux + dy * uy
   const offset = Math.max(MIN_PROJECTED_OFFSET, along)
   return {
     from,
-    offset,
+    place: { offset },
     at: [parentAt[0] + ux * offset, parentAt[1] + uy * offset],
   }
 }
@@ -588,7 +608,8 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
         type: 'add_projected_view',
         parent: `@${params.parent}`,
         from: params.from,
-        offset: params.offset,
+        ...(params.offset !== undefined ? { offset: params.offset } : {}),
+        ...(params.shift !== undefined ? { shift: params.shift } : {}),
       })
     },
   }),

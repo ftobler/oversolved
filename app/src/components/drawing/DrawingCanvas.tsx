@@ -53,8 +53,9 @@ export interface DrawingGhost {
   kind: 'base' | 'projected'
   // The paper footprint the ghost paints while the pointer moves.
   size: [number, number]
-  // A projected placement snaps the ghost to the same eight-sector slot the
-  // click commits, around the parent view's sheet centre.
+  // A projected placement draws the ghost where the click would commit: snapped
+  // onto an axis line from the parent view's sheet centre, or under the pointer
+  // in a diagonal sector.
   snap?: {
     parentAt: [number, number]
     angle: ProjectionAngle
