@@ -12,6 +12,7 @@ import { QUICK_DOCS } from '@/registry/featureQuickDocs'
 import type { MateFeature, PartInstance } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import mateRotatingIcon from '@/assets/icons/mate-rotating.svg'
 import renameIcon from '@/assets/icons/rename.svg'
@@ -86,6 +87,14 @@ describe('AssemblyEditPanel', () => {
     // The real instance editor, not a stub: its Fixed box and the position row.
     expect(screen.getByLabelText('Fixed')).toBeInTheDocument()
     expect(screen.getByLabelText('Position X, millimetres')).toBeInTheDocument()
+  })
+
+  it('shows the assembly icon for a placed sub-assembly', () => {
+    const { container } = renderPanel({
+      editing: { kind: 'instance', handle: 'p1' },
+      docKindOf: docId => (docId === 'doc-p1' ? 'assembly' : 'part'),
+    })
+    expect(iconMaskSrc(container.querySelector('.card-header .icon'))).toBe(DOCUMENT_KIND_ICONS.assembly)
   })
 
   it('falls back to the document id when the part has no display name', () => {

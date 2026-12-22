@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
-import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import { iconMaskSrc } from '@/components/shared/iconMask'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'

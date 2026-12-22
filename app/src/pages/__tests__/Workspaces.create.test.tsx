@@ -1,4 +1,4 @@
-import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import { iconMaskSrc } from '@/components/shared/iconMask'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'

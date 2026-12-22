@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
-import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import { iconMaskSrc } from '@/components/shared/iconMask'
 import type { AssemblyDoc, PartInstance } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'

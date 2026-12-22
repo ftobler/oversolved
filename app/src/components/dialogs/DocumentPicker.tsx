@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef } from 'react'
 import TilePickerDialog, { type TilePickerGroup, type TilePickerItem } from '@/components/dialogs/TilePickerDialog'
-import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import type { WorkspaceSession } from '@/workspace/session'
 import type { EntryMeta } from '@/workspace/types'
 import { interpretEntry } from '@/workspace/kinds'

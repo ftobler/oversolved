@@ -1,7 +1,7 @@
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import { featureById, featureLabel, isTextItem, isView, rootBaseView } from '@/drawing/viewModel'
-import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import iconRenameIcon from '@/assets/icons/rename.svg'

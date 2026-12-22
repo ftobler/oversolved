@@ -372,11 +372,12 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     setPicker(null)
   }, [])
 
+  // Read from the landed list's state, not the refs the commands use, so a row,
+  // a menu or a card drawn before the list landed redraws with the right kind.
   const knownKind = useCallback((docId: string): 'part' | 'assembly' | undefined => {
-    if (knownAssemblyIds.current?.has(docId)) return 'assembly'
-    if (knownPartIds.current?.has(docId)) return 'part'
-    return undefined
-  }, [])
+    if (rebindTargets.assemblies.has(docId)) return 'assembly'
+    return rebindTargets.ids.has(docId) ? 'part' : undefined
+  }, [rebindTargets])
 
   // The tree needs each referenced sub-assembly's own instance list, at any
   // depth, to draw its child rows. A failed read lands as `null`, which the
@@ -1031,6 +1032,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     ? assemblyMenuItems(contextMenu.subject, {
         instances, mates, status: solveStatus, flatAvailable, flatInstances,
         selectedHandles: [...readRowSelection(rowSelection, 'part')],
+        docKindOf: knownKind,
       },
       // eslint-disable-next-line react-hooks/refs -- callbacks are stored, not called, here
       {
@@ -1051,7 +1053,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     : null), [
     contextMenu, instances, mates, solveStatus, flatAvailable, flatInstances,
     rowSelection, handleRebindInstance, handleEditInstance, handleOpenPartNewTab,
-    requestRenameMate, runCommand, handleSetVisible,
+    requestRenameMate, runCommand, handleSetVisible, knownKind,
   ])
 
   const selectedMate = doc && selectedMateId ? findMate(doc, selectedMateId) : undefined
@@ -1325,6 +1327,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                     mates={mates}
                     status={solveStatus}
                     labelFor={labelFor}
+                    docKindOf={knownKind}
                     onCommitInstance={handleCommitInstance}
                     onCancelInstance={handleCancelInstance}
                     onCommitMate={handleCommitMate}

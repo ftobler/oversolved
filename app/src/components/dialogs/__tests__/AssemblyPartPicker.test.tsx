@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { DOCUMENT_KIND_ICONS } from '@/components/shared/documentKindIcons'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import { iconMaskSrc } from '@/components/shared/iconMask'
 import type { ComponentProps } from 'react'
 import type { WorkspaceSession } from '@/workspace/session'

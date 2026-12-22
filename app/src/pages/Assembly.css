@@ -170,10 +170,6 @@
   color: #fff;
 }
 
-.subassembly-node-icon {
-  color: #9fc7ea;
-}
-
 .assembly-subtree {
   flex: none;
   overflow: visible;
