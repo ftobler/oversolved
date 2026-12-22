@@ -688,15 +688,28 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
   note: {
     label: 'Note',
     category: 'drawing',
-    summary: 'A text note placed on a sheet or view, optionally with a leader.',
+    summary: 'A text with a leader line that points at a spot on the drawing.',
     steps: [
-      'Type the note Text and set its Height.',
-      'When a leader exists, use Re-pick to retarget it or Remove to drop it.',
+      'Click where the note points, then click where its text goes.',
+      'Type the Text.',
     ],
     notes: [
-      'A newly placed note opens with its text selected for typing.',
-      'Attached to names the sheet or owning view.',
-      'A leader points at an anchor element; re-pick it if the target changes.',
+      'Drag the text to move it, or drag the tip to point the note elsewhere.',
+      'A tip on an edge or face follows it when the part changes; hold Alt while dragging for a free tip.',
+      'A tip whose target is gone draws no line; drag the tip onto something else.',
+    ],
+  },
+  text: {
+    label: 'Text',
+    category: 'drawing',
+    summary: 'A plain text placed on a sheet or a view, without a leader.',
+    steps: [
+      'Click where the text goes.',
+      'Type the Text.',
+    ],
+    notes: [
+      'A text placed inside a view moves with that view.',
+      'Drag the text to move it.',
     ],
   },
   dimension: {

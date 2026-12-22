@@ -23,7 +23,9 @@ use export_2d::{dxf, pdf, svg, Drawing, Primitive, Unit};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::doc::features::{DrawingFeature, ProjectionAngle, SourceRef, Standard, TangentEdges};
+use crate::doc::features::{
+    DrawingFeature, ProjectionAngle, SourceRef, Standard, TangentEdges, TextItem,
+};
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::layout::{plan_views, Placement};
@@ -531,8 +533,8 @@ pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
                     && !note.attach.is_sheet()
                     && note.attach.target().target() == view =>
             {
-                if let Some(leader) = &note.leader {
-                    push(&leader.anchor);
+                if let Some(anchor) = &note.leader.anchor {
+                    push(anchor);
                 }
             }
             DrawingFeature::CentreMark {
@@ -546,6 +548,18 @@ pub fn dimension_anchors(doc: &DrawingDoc, view: &str) -> Vec<RequestAnchor> {
         }
     }
     anchors
+}
+
+/// The shown notes and texts attached to one sheet or view, in document order.
+fn attached_items<'a>(doc: &'a DrawingDoc, to_sheet: bool, target: &str) -> Vec<TextItem<'a>> {
+    doc.features
+        .iter()
+        .filter(|feature| feature.visible() != Some(false))
+        .filter_map(DrawingFeature::text_item)
+        .filter(|item| {
+            item.attach.is_sheet() == to_sheet && item.attach.target().target() == target
+        })
+        .collect()
 }
 
 /// Why a projection could not be stored.
@@ -704,6 +718,13 @@ pub enum PickTarget {
     Note {
         feature: String,
     },
+    /// The free end of a note's leader, dragged on its own.
+    NoteTip {
+        feature: String,
+    },
+    Text {
+        feature: String,
+    },
     Title {
         sheet: String,
         field: String,
@@ -810,7 +831,7 @@ impl RenderDrops {
     }
 }
 
-/// One note's derived status: a plain note is ok, a leader note reports a
+/// One note's derived status: a free tip is ok, an anchored one reports a
 /// pending or lost target the way a dimension row does.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct NoteReport {
@@ -918,6 +939,8 @@ impl DrawingModel {
                 .instance(instance.clone()),
             PickTarget::View { view } => PickInfo::new("view").view(view.clone()),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
+            PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
+            PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
                 .feature(sheet.clone())
                 .field(field.clone()),
@@ -1116,7 +1139,7 @@ struct NotesInput<'a> {
     used_fallback: bool,
     at: [f64; 2],
     scale: f64,
-    notes: Vec<(&'a str, &'a crate::doc::features::NoteDef)>,
+    items: Vec<TextItem<'a>>,
     /// The section lines and detail circles this view's children draw on it.
     marks: Vec<derive::MarkInput>,
     /// The view's own label text (`A-A`, `B (5:1)`), when it has one.
@@ -1230,7 +1253,7 @@ struct SheetInput<'a> {
     paper: [f64; 2],
     number: usize,
     count: usize,
-    notes: Vec<(&'a str, &'a crate::doc::features::NoteDef)>,
+    items: Vec<TextItem<'a>>,
 }
 
 fn standard_str(standard: Standard) -> &'static str {
@@ -1379,21 +1402,7 @@ impl Deriver {
                 }
             };
 
-            let attached: Vec<(&str, &crate::doc::features::NoteDef)> = doc
-                .features
-                .iter()
-                .filter_map(|feature| match feature {
-                    DrawingFeature::Note {
-                        id, note, visible, ..
-                    } if !matches!(visible, Some(false))
-                        && !note.attach.is_sheet()
-                        && note.attach.target().target() == placement.id =>
-                    {
-                        Some((id.as_str(), note))
-                    }
-                    _ => None,
-                })
-                .collect();
+            let attached = attached_items(doc, false, &placement.id);
             let (mark_primitives, mark_picks, marks) = derive::view_marks(
                 doc,
                 placement,
@@ -1406,11 +1415,12 @@ impl Deriver {
                 Vec::new();
             if let Some(generation) = generation {
                 if let Some(table) = resolutions.table(&placement.source.doc_id, generation) {
-                    for (_, note) in &attached {
-                        if let Some(leader) = &note.leader {
+                    for item in &attached {
+                        if let Some(anchor) = item.leader.and_then(|leader| leader.anchor.as_ref())
+                        {
                             note_answers.push((
-                                leader.anchor.r#ref.clone(),
-                                table.row(&leader.anchor.r#ref, leader.anchor.instance.as_deref()),
+                                anchor.r#ref.clone(),
+                                table.row(&anchor.r#ref, anchor.instance.as_deref()),
                             ));
                         }
                     }
@@ -1426,7 +1436,7 @@ impl Deriver {
                 used_fallback,
                 at: placement.at,
                 scale: placement.scale,
-                notes: attached.clone(),
+                items: attached.clone(),
                 marks: marks.clone(),
                 label: crate::section::view_label_text(doc, &placement.id),
                 box_size: placement.box_size,
@@ -1437,7 +1447,7 @@ impl Deriver {
             let notes = match self.notes.get(&placement.id) {
                 Some(cached) if cached.rev == notes_rev => cached.value.clone(),
                 _ => {
-                    let mut derived = note::view_notes(
+                    let mut derived = note::view_items(
                         placement,
                         &attached,
                         slot.map(|s| &s.projection),
@@ -1570,24 +1580,7 @@ impl Deriver {
                 continue;
             };
             let (number, count) = sheet::sheet_number(doc, id).unwrap_or((1, 1));
-            let attached: Vec<(&str, &crate::doc::features::NoteDef)> = doc
-                .features
-                .iter()
-                .filter_map(|other| match other {
-                    DrawingFeature::Note {
-                        id: note_id,
-                        note,
-                        visible,
-                        ..
-                    } if !matches!(visible, Some(false))
-                        && note.attach.is_sheet()
-                        && note.attach.target().target() == id =>
-                    {
-                        Some((note_id.as_str(), note))
-                    }
-                    _ => None,
-                })
-                .collect();
+            let attached = attached_items(doc, true, id);
             let input = SheetInput {
                 version: RENDER_VERSION,
                 id,
@@ -1597,7 +1590,7 @@ impl Deriver {
                 paper,
                 number,
                 count,
-                notes: attached.clone(),
+                items: attached.clone(),
             };
             let rev = rev_of(&input);
             let model = match self.sheets.get(id) {
@@ -1612,7 +1605,7 @@ impl Deriver {
                         number,
                         count,
                         rev,
-                        notes: &attached,
+                        items: &attached,
                     };
                     let model = Arc::new(derive::sheet_model(&context));
                     self.sheets.insert(
@@ -1662,6 +1655,7 @@ impl Deriver {
                     }
                 }
                 DrawingFeature::Note { .. }
+                | DrawingFeature::Text { .. }
                 | DrawingFeature::Dimension { .. }
                 | DrawingFeature::CentreMark { .. } => {}
             }
@@ -1687,7 +1681,7 @@ impl Deriver {
             .flat_map(|view| view.notes.reports.iter())
             .map(|report| (report.id.as_str(), report.clone()))
             .collect();
-        // A sheet note has no leader and is simply ok; view notes take the
+        // A sheet note's tip is free and simply ok; view notes take the
         // derived report so the measure rows stay in document order.
         let note_reports: Vec<NoteReport> = doc
             .features
@@ -1716,12 +1710,14 @@ impl Deriver {
         let mut statuses = Vec::new();
         for feature in &doc.features {
             let status = match feature {
-                DrawingFeature::Sheet { id, .. } => FeatureStatus {
-                    id: id.clone(),
-                    kind: "sheet",
-                    status: "ok",
-                    message: None,
-                },
+                DrawingFeature::Sheet { id, .. } | DrawingFeature::Text { id, .. } => {
+                    FeatureStatus {
+                        id: id.clone(),
+                        kind: feature.kind_name(),
+                        status: "ok",
+                        message: None,
+                    }
+                }
                 DrawingFeature::BaseView { id, .. }
                 | DrawingFeature::ProjectedView { id, .. }
                 | DrawingFeature::SectionView { id, .. }

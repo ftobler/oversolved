@@ -6,8 +6,8 @@ use doc_core::document::Applied;
 use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
-    DrawingFeature, HlrAlgo, LengthUnit, NoteLeader, Orientation, ProjectionAngle, Ratio,
-    SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
+    DrawingFeature, HlrAlgo, LengthUnit, NoteAttach, NoteLeader, Orientation, ProjectionAngle,
+    Ratio, SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -162,6 +162,8 @@ pub enum NoteField {
     Text,
     At,
     Leader,
+    /// The note's sheet or view, with the text and tip points in its frame.
+    Attach,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -172,7 +174,35 @@ pub enum NoteFieldValue {
     Text(String),
     At([f64; 2]),
     Leader(NoteLeader),
-    Clear(Clear),
+    Attach(NotePlacement),
+}
+
+/// A note moved into another frame. Its points are local to the sheet or view
+/// it is attached to, so the attachment never changes without them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct NotePlacement {
+    pub attach: NoteAttach,
+    pub at: [f64; 2],
+    pub leader: NoteLeader,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum TextField {
+    Text,
+    At,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(untagged)]
+#[cfg_attr(test, ts(untagged))]
+pub enum TextFieldValue {
+    Text(String),
+    At([f64; 2]),
 }
 
 /// The unit struct an untagged payload uses to mean `null`: clear the optional
@@ -251,6 +281,7 @@ fn set_label(feature: &mut DrawingFeature, label: &str) {
         | DrawingFeature::SectionView { label: slot, .. }
         | DrawingFeature::DetailView { label: slot, .. }
         | DrawingFeature::Note { label: slot, .. }
+        | DrawingFeature::Text { label: slot, .. }
         | DrawingFeature::Dimension { label: slot, .. }
         | DrawingFeature::CentreMark { label: slot, .. } => *slot = Some(label.to_string()),
     }
@@ -275,6 +306,7 @@ pub fn set_feature_visible(
         | DrawingFeature::SectionView { visible: slot, .. }
         | DrawingFeature::DetailView { visible: slot, .. }
         | DrawingFeature::Note { visible: slot, .. }
+        | DrawingFeature::Text { visible: slot, .. }
         | DrawingFeature::Dimension { visible: slot, .. }
         | DrawingFeature::CentreMark { visible: slot, .. } => {
             // A shown feature stores no flag, so the document stays canonical
@@ -410,6 +442,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     let mut section_views = 0;
     let mut detail_views = 0;
     let mut notes = 0;
+    let mut texts = 0;
     let mut dimensions = 0;
     let mut centre_marks = 0;
     for id in removal {
@@ -422,6 +455,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
             Some(DrawingFeature::SectionView { .. }) => section_views += 1,
             Some(DrawingFeature::DetailView { .. }) => detail_views += 1,
             Some(DrawingFeature::Note { .. }) => notes += 1,
+            Some(DrawingFeature::Text { .. }) => texts += 1,
             Some(DrawingFeature::Dimension { .. }) => dimensions += 1,
             Some(DrawingFeature::CentreMark { .. }) => centre_marks += 1,
             _ => {}
@@ -443,6 +477,9 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     }
     if notes > 0 {
         parts.push(plural("note", "notes", notes));
+    }
+    if texts > 0 {
+        parts.push(plural("text", "texts", texts));
     }
     if dimensions > 0 {
         parts.push(plural("dimension", "dimensions", dimensions));

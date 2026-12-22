@@ -174,17 +174,35 @@ letter?: string, };
 export type NoteAttach = { "sheet": Ref } | { "view": Ref };
 
 /**
- * A view note's leader target and where on it the user pointed. The target is
- * resolved like a dimension anchor and the tip snaps to the nearest point of
- * that element to `at`.
+ * Where a note's leader points. With an `anchor` the tip sits on that element
+ * of the note's view: the anchor resolves like a dimension's and the tip snaps
+ * to the element's nearest point to `at`. Without one the tip is free and
+ * stays exactly at `at`. Only a view note can hold an anchor.
  */
-export type NoteLeader = { anchor: Anchor, at: [number, number], };
+export type NoteLeader = { anchor?: Anchor, 
+/**
+ * The tip in the note's own frame: sheet millimetres for a sheet note,
+ * view-local for a view note.
+ */
+at: [number, number], };
 
+/**
+ * A text that points at something: it always has a leader.
+ */
 export type NoteDef = { attach: NoteAttach, 
 /**
  * Sheet millimetres for a sheet note, view-local for a view note.
  */
-at: [number, number], text: string, leader?: NoteLeader, };
+at: [number, number], text: string, leader: NoteLeader, };
+
+/**
+ * A plain text on a sheet or a view, a note without the leader.
+ */
+export type TextDef = { attach: NoteAttach, 
+/**
+ * Sheet millimetres for a sheet text, view-local for a view text.
+ */
+at: [number, number], text: string, };
 
 /**
  * The dimension kinds. A kind names what is measured, never how it is drawn:
@@ -272,7 +290,7 @@ anchor: Anchor, };
  * One entry of the ordered feature log, tagged by `kind` with the base fields
  * flat and the kind's parameters under the kind key.
  */
-export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "section_view", id: string, label?: string, visible?: boolean, section_view: SectionViewDef, } | { "kind": "detail_view", id: string, label?: string, visible?: boolean, detail_view: DetailViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, } | { "kind": "centre_mark", id: string, label?: string, visible?: boolean, centre_mark: CentreMarkDef, };
+export type DrawingFeature = { "kind": "sheet", id: string, label?: string, sheet: SheetDef, } | { "kind": "base_view", id: string, label?: string, visible?: boolean, base_view: BaseViewDef, } | { "kind": "projected_view", id: string, label?: string, visible?: boolean, projected_view: ProjectedViewDef, } | { "kind": "section_view", id: string, label?: string, visible?: boolean, section_view: SectionViewDef, } | { "kind": "detail_view", id: string, label?: string, visible?: boolean, detail_view: DetailViewDef, } | { "kind": "note", id: string, label?: string, visible?: boolean, note: NoteDef, } | { "kind": "text", id: string, label?: string, visible?: boolean, text: TextDef, } | { "kind": "dimension", id: string, label?: string, visible?: boolean, dimension: DimensionDef, } | { "kind": "centre_mark", id: string, label?: string, visible?: boolean, centre_mark: CentreMarkDef, };
 
 export type DrawingDoc = { 
 /**
@@ -335,9 +353,19 @@ export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "
  */
 export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | Clear;
 
-export type NoteField = "text" | "at" | "leader";
+export type NoteField = "text" | "at" | "leader" | "attach";
 
-export type NoteFieldValue = string | [number, number] | NoteLeader | Clear;
+export type NoteFieldValue = string | [number, number] | NoteLeader | NotePlacement;
+
+/**
+ * A note moved into another frame. Its points are local to the sheet or view
+ * it is attached to, so the attachment never changes without them.
+ */
+export type NotePlacement = { attach: NoteAttach, at: [number, number], leader: NoteLeader, };
+
+export type TextField = "text" | "at";
+
+export type TextFieldValue = string | [number, number];
 
 export type DimensionField = "text" | "precision" | "tolerance" | "kind" | "space" | "along";
 
@@ -369,7 +397,7 @@ export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, leader: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "add_text", id?: string, attach: NoteAttach, at: [number, number], text: string, } | { "type": "set_text_field", target: string, field: TextField, value: TextFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
 /**
  * A linear dimension's model direction; required for `linear`,
  * optional on a one-anchor `diameter` (a linear diameter across the

@@ -16,10 +16,10 @@ const describeWasm = docWasm ? describe : describe.skip
 
 const STEPS: DrawingScriptStep[] = [
   { mutation: { type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] } },
-  { mutation: { type: 'add_note', attach: { sheet: '@s1' }, at: [10, 10], text: 'FIRST' } },
+  { mutation: { type: 'add_note', attach: { sheet: '@s1' }, at: [10, 10], text: 'FIRST', leader: { at: [0, 0] } } },
   { mutation: { type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket' } },
   { mutation: { type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] } },
-  { mutation: { type: 'add_note', attach: { sheet: '@s1' }, at: [20, 20], text: 'SECOND' } },
+  { mutation: { type: 'add_note', attach: { sheet: '@s1' }, at: [20, 20], text: 'SECOND', leader: { at: [0, 0] } } },
 ]
 
 const SOURCES = new Map()

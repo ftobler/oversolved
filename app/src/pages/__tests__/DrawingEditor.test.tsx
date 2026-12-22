@@ -4,7 +4,7 @@
 // path, one edit-card transaction, and the delete cascade. The projection is a
 // real DVP fixture served by a fake projector, so no OCC Worker is involved.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -219,6 +219,7 @@ function drawingYamlWithViewAndNote(): string {
   })
   session.execute({
     type: 'add_note', id: 'n1', attach: { view: '@v1' }, at: [-40, -30], text: 'DEBURR ALL EDGES',
+    leader: { at: [0, 0] },
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -240,6 +241,7 @@ function drawingYamlWithParentChildAndSheetNote(): string {
   session.execute({
     type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
     at: [60, 30], text: 'NOTE',
+    leader: { at: [0, 0] },
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -279,6 +281,7 @@ function drawingYamlWithTwoViewsAndNote(): string {
   session.execute({
     type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
     at: [60, 30], text: 'NOTE',
+    leader: { at: [0, 0] },
   })
   const text = saveDrawingYaml(session.handle)
   session.dispose()
@@ -327,10 +330,12 @@ function drawingYamlWithSheetFamily(): string {
   session.execute({
     type: 'add_note', id: 'n1', attach: { view: '@v1' },
     at: [10, 10], text: 'VIEW NOTE',
+    leader: { at: [0, 0] },
   })
   session.execute({
     type: 'add_note', id: 'n2', attach: { sheet: '@s1' },
     at: [20, 20], text: 'SHEET NOTE',
+    leader: { at: [0, 0] },
   })
   session.execute({
     type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
@@ -564,7 +569,9 @@ function pressEscapeOnce(): number {
 function distinctPickCount(container: HTMLElement, prefix: 'd:' | 'n:' | 'm:'): number {
   return new Set(
     [...container.querySelectorAll(`.drawing-visible [data-pick^="${prefix}"]`)]
-      .map(element => element.getAttribute('data-pick')),
+      .map(element => element.getAttribute('data-pick'))
+      // A note's leader tip is a handle of the note, not a second note.
+      .filter(pick => !pick?.endsWith(':tip')),
   ).size
 }
 
@@ -769,7 +776,7 @@ describe('drawing editor page', () => {
     expect(within(reopened).getByRole('switch', { name: 'Hidden lines' })).toBeChecked()
   })
 
-  it('runs the p, n and c shortcuts: a projected ghost, the Note and Centre mark tools', async () => {
+  it('runs the p, n, t and c shortcuts: a projected ghost, the Note, Text and Centre mark tools', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
     await screen.findByText('Base view 1')
@@ -790,15 +797,19 @@ describe('drawing editor page', () => {
     })
 
     fireEvent.keyDown(window, { key: 'n' })
-    expect(screen.getByText('Click an edge to point at, or empty paper for a plain note.')).toBeInTheDocument()
+    expect(screen.getByText('Click where the note points')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 't' })
+    expect(screen.queryByText('Click where the note points')).toBeNull()
+    expect(screen.getByText('Click to place the text')).toBeInTheDocument()
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
     const panel = await waitFor(() => {
       const found = container.querySelector('.drawing-edit-panel')
       expect(found).not.toBeNull()
       return found as HTMLElement
     })
-    expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('NOTE')
-    expect(screen.queryByText('Click an edge to point at, or empty paper for a plain note.')).toBeNull()
+    expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('TEXT')
+    expect(rowFor('Text 1')).toBeInTheDocument()
+    expect(screen.queryByText('Click to place the text')).toBeNull()
   })
 
   it('yields one undo entry for a view drag and restores the geometry with Ctrl+Z', async () => {
@@ -1985,6 +1996,112 @@ describe('drawing editor page', () => {
     })
   })
 
+  describe('note tip drag', () => {
+    const noteOf = () => {
+      const feature = anchorStub.opened!.doc().features.find(candidate => candidate.id === 'n1')
+      if (feature?.kind !== 'note') throw new Error('the note is gone')
+      return feature.note
+    }
+
+    // The element under the pointer, which a real browser finds by hit test.
+    function overElement(target: Element): void {
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => target })
+    }
+    afterEach(() => { Reflect.deleteProperty(document, 'elementFromPoint') })
+
+    async function setup(yaml: string) {
+      backend.content = yaml
+      const { container } = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitForEdges(container)
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      const edge = visibleEdges(container, 'v1')[0]!
+      const ends = ['x1', 'y1', 'x2', 'y2'].map(name => Number(edge.getAttribute(name)))
+      const middle: [number, number] = [(ends[0]! + ends[2]!) / 2, (ends[1]! + ends[3]!) / 2]
+      const press = () => fireEvent(
+        container.querySelector('.drawing-visible [data-pick="n:n1:tip"]')!,
+        mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }),
+      )
+      const point = (type: string, at: [number, number], init: MouseEventInit = {}) => {
+        const [clientX, clientY] = clientForSheet(svg, at[0], at[1])
+        fireEvent(svg, mouse(type, { clientX, clientY, buttons: 1, ...init }))
+      }
+      return { container, svg, edge, middle, press, point }
+    }
+
+    it('drops a lost tip on an edge of its view in one undo entry', async () => {
+      const { container, edge, middle, press, point } = await setup(drawingYamlWithLeaderNote('missing-query'))
+      await waitFor(() => expect(container.querySelector('.row-badge--error')).not.toBeNull())
+      const before = noteOf()
+      overElement(edge)
+      press()
+      point('pointermove', middle)
+      const style = container.querySelector('svg style')?.textContent ?? ''
+      expect(style).toContain(`[data-pick="${edge.getAttribute('data-pick')!}"] { filter: brightness(1.5)`)
+      expect(style).toContain('.drawing-hit [data-pick="n:n1:tip"][data-pick]')
+      point('pointerup', middle)
+
+      await waitFor(() => expect(container.querySelector('.row-badge--error')).toBeNull())
+      expect(noteOf().leader.anchor?.ref).not.toBe('missing-query')
+      expect(noteOf().at).toEqual(before.at)
+      expect(container.querySelectorAll('.drawing-visible line[data-pick="n:n1"]')).toHaveLength(2)
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+      expect(noteOf()).toEqual(before)
+    })
+
+    it('leaves the tip free on empty paper, and over an edge while Alt is held', async () => {
+      const { edge, middle, press, point, svg } = await setup(drawingYamlWithLeaderNote('missing-query'))
+      overElement(edge)
+      press()
+      point('pointermove', middle, { altKey: true })
+      point('pointerup', middle)
+      expect(noteOf().leader.anchor).toBeUndefined()
+      const origin = anchorStub.opened!.handle.viewOrigin('v1')!
+      expect(noteOf().leader.at[0]).toBeCloseTo(middle[0] - origin[0], 6)
+      expect(noteOf().leader.at[1]).toBeCloseTo(middle[1] - origin[1], 6)
+
+      overElement(svg)
+      press()
+      point('pointermove', [30, 270])
+      point('pointerup', [30, 270])
+      expect(noteOf().leader.anchor).toBeUndefined()
+      expect(noteOf().leader.at[0]).toBeCloseTo(30 - origin[0], 6)
+    })
+
+    it('moves a sheet note into the view its tip lands in without moving its text', async () => {
+      const { edge, middle, press, point } = await setup(drawingYamlWithTwoViewsAndNote())
+      const before = noteOf()
+      expect(before.attach).toEqual({ sheet: '@s1' })
+      overElement(edge)
+      press()
+      point('pointermove', middle)
+      point('pointerup', middle)
+      const after = noteOf()
+      const origin = anchorStub.opened!.handle.viewOrigin('v1')!
+      expect(after.attach).toEqual({ view: '@v1' })
+      expect(after.leader.anchor).toBeDefined()
+      expect(after.at[0] + origin[0]).toBeCloseTo(before.at[0], 6)
+      expect(after.at[1] + origin[1]).toBeCloseTo(before.at[1], 6)
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+      expect(noteOf()).toEqual(before)
+    })
+
+    it('records nothing when Escape ends the drag over an edge', async () => {
+      const { edge, middle, press, point } = await setup(drawingYamlWithTwoViewsAndNote())
+      const before = noteOf()
+      overElement(edge)
+      press()
+      point('pointermove', middle)
+      expect(pressEscapeOnce()).toBe(1)
+      point('pointerup', middle)
+      expect(noteOf()).toEqual(before)
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+    })
+  })
+
   it('drags a selected grandchild once with its selected ancestor across an unselected parent', async () => {
     backend.content = drawingYamlWithChainAndDetail()
     const { container } = renderEditor()
@@ -2071,7 +2188,7 @@ describe('drawing dimension tool and card', () => {
     // edge underneath, or the second pick would hit the preview.
     const hangingPick = dimensionPick(container)!.getAttribute('data-pick')!
     const style = () => container.querySelector('svg style')?.textContent ?? ''
-    expect(style()).toContain(`.drawing-hit [data-pick="${hangingPick}"], .drawing-visible [data-pick="${hangingPick}"] { pointer-events: none !important; }`)
+    expect(style()).toContain(`.drawing-hit [data-pick="${hangingPick}"][data-pick], .drawing-visible [data-pick="${hangingPick}"] { pointer-events: none !important; }`)
     clickEdge(visibleEdges(container)[1]!, 200, 100)
     expect(screen.getByText('Place the dimension')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
@@ -2080,7 +2197,7 @@ describe('drawing dimension tool and card', () => {
     await waitFor(() => expect(screen.queryByText('Place the dimension')).toBeNull())
     expect(dimensionPick(container)).not.toBeNull()
     // The committed dimension takes clicks again.
-    expect(style()).not.toContain('pointer-events: none !important')
+    expect(style()).not.toContain(`[data-pick="${hangingPick}"][data-pick]`)
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
@@ -3050,13 +3167,13 @@ describe('drawing gesture reset and Escape order', () => {
     const svg = screen.getByRole('application')
     canvasRect(svg)
     const [plainX, plainY] = clientForSheet(svg, 20, 280)
-    fireEvent.keyDown(window, { key: 'n' })
+    fireEvent.keyDown(window, { key: 't' })
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: plainX, clientY: plainY }))
     await waitFor(() => expect(distinctPickCount(container, 'n:')).toBe(1))
     const afterFirst = container.querySelector('.drawing-visible')!.innerHTML
 
     fireEvent.keyDown(window, { key: 'n' })
-    expect(screen.getByText('Click an edge to point at, or empty paper for a plain note.')).toBeInTheDocument()
+    expect(screen.getByText('Click where the note points')).toBeInTheDocument()
     clickEdge(visibleEdges(container)[0]!, 100, 100)
     expect(screen.getByText('Click to place the note')).toBeInTheDocument()
     fireEvent(svg, mouse('pointermove', { clientX: 300, clientY: 220 }))
@@ -3224,14 +3341,14 @@ describe('drawing editor layout', () => {
     expect(within(header).getByLabelText('Redo')).toBeInTheDocument()
     expect(within(header).getByLabelText('Save')).toBeInTheDocument()
     expect(within(header).getByLabelText('Clone document')).toBeInTheDocument()
-    for (const name of ['Base View', 'Projected View', 'Note', 'Dimension', 'Centre mark', 'Export', 'Fit sheet']) {
+    for (const name of ['Base View', 'Projected View', 'Note', 'Text', 'Dimension', 'Centre mark', 'Export', 'Fit sheet']) {
       expect(within(header).queryByLabelText(name)).toBeNull()
     }
 
     const tools = container.querySelector('.editor-toolbar') as HTMLElement
     expect(tools).not.toBeNull()
     const labels = within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Note', 'Dimension', 'Centre mark', 'Export', 'Fit sheet'])
+    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Note', 'Text', 'Dimension', 'Centre mark', 'Export', 'Fit sheet'])
     const dimensionIcon = iconMaskSrc(within(tools).getByLabelText('Dimension').querySelector('.icon'))
     const noteIcon = iconMaskSrc(within(tools).getByLabelText('Note').querySelector('.icon'))
     expect(dimensionIcon).toBe(drawingDimensionIcon)

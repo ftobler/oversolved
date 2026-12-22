@@ -25,8 +25,9 @@ use crate::doc::DrawingDoc;
 pub(crate) use dimensions::unit_along;
 pub use dimensions::{AlongInput, AlongName, AnchorSlot, DimensionField, DimensionFieldValue};
 pub use family::{
-    Clear, DetailField, DetailFieldValue, DrawingField, NoteField, NoteFieldValue, SectionField,
-    SectionFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField, ViewFieldValue,
+    Clear, DetailField, DetailFieldValue, DrawingField, NoteField, NoteFieldValue, NotePlacement,
+    SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField, TextFieldValue,
+    TitleBlockField, ViewField, ViewFieldValue,
 };
 
 use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
@@ -146,8 +147,10 @@ pub enum DrawingMutation {
         field: ViewField,
         value: ViewFieldValue,
     },
-    /// Add a note attached to a sheet or a view, with an optional leader on a
-    /// view note.
+    /// Add a note attached to a sheet or a view. Its leader points at an
+    /// element of the view (`anchor`) or, without one, at the free point `at`;
+    /// a sheet note's leader is always free. For a text without a leader use
+    /// `add_text`.
     AddNote {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -156,20 +159,34 @@ pub enum DrawingMutation {
         attach: crate::doc::features::NoteAttach,
         at: [f64; 2],
         text: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
-        #[cfg_attr(test, schemars(with = "crate::doc::features::NoteLeader"))]
-        leader: Option<crate::doc::features::NoteLeader>,
+        leader: crate::doc::features::NoteLeader,
     },
-    /// Set one note field: its text, position or leader.
+    /// Set one note field: its text, position or leader, or `attach` to move it
+    /// to another sheet or view with its position and leader in that frame.
     SetNoteField {
         target: String,
         field: NoteField,
         value: NoteFieldValue,
     },
+    /// Add a plain text without a leader, attached to a sheet or a view.
+    AddText {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        #[serde(deserialize_with = "normalized_attach")]
+        attach: crate::doc::features::NoteAttach,
+        at: [f64; 2],
+        text: String,
+    },
+    /// Set one field of a plain text: its text or position.
+    SetTextField {
+        target: String,
+        field: TextField,
+        value: TextFieldValue,
+    },
     /// Rename a feature with a non-empty label.
     RenameFeature { target: String, label: String },
-    /// Show or hide a view or a note.
+    /// Show or hide a view, a note or a text.
     SetFeatureVisible { target: String, visible: bool },
     /// Move a feature within the ordered list of its own kind.
     MoveFeature { target: String, index: u32 },
@@ -218,7 +235,7 @@ pub enum DrawingMutation {
         which: Option<AnchorSlot>,
         anchor: Anchor,
     },
-    /// Copy a base view or a note, shifted by `offset` sheet millimetres and
+    /// Copy a base view, a note or a text, shifted by `offset` sheet millimetres and
     /// kept inside the sheet frame; a view's children and annotations are not
     /// copied.
     DuplicateFeature {
@@ -228,7 +245,7 @@ pub enum DrawingMutation {
         id: Option<String>,
         offset: [f64; 2],
     },
-    /// Delete a feature, optionally with the views and notes that depend on it.
+    /// Delete a feature, optionally with the views, notes and texts that depend on it.
     DeleteFeature { target: String, cascade: bool },
 }
 
@@ -284,6 +301,12 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 NoteField::Text => "set note text".to_string(),
                 NoteField::At => "move note".to_string(),
                 NoteField::Leader => "set note leader".to_string(),
+                NoteField::Attach => "attach note".to_string(),
+            },
+            Self::AddText { .. } => "add text".to_string(),
+            Self::SetTextField { field, .. } => match field {
+                TextField::Text => "set text".to_string(),
+                TextField::At => "move text".to_string(),
             },
             Self::AddDimension { .. } => "add dimension".to_string(),
             Self::AddCentreMark { .. } => "add centre mark".to_string(),
@@ -324,6 +347,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::SetSectionField { .. }
             | Self::SetDetailField { .. }
             | Self::SetNoteField { .. }
+            | Self::SetTextField { .. }
             | Self::MoveDimensionText { .. }
             | Self::SetDimensionField { .. }
             | Self::ReattachAnchor { .. }
@@ -336,6 +360,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::AddSectionView { .. }
             | Self::AddDetailView { .. }
             | Self::AddNote { .. }
+            | Self::AddText { .. }
             | Self::AddDimension { .. }
             | Self::AddCentreMark { .. }
             | Self::DuplicateFeature { .. }
@@ -467,6 +492,17 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 field,
                 value,
             } => notes::set_note_field(doc, target, *field, value),
+            Self::AddText {
+                id,
+                attach,
+                at,
+                text,
+            } => notes::add_text(doc, ids, id.as_deref(), attach.clone(), *at, text),
+            Self::SetTextField {
+                target,
+                field,
+                value,
+            } => notes::set_text_field(doc, target, *field, value),
             Self::AddDimension {
                 id,
                 view,

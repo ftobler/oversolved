@@ -90,7 +90,10 @@ fn note(id: &str, attach: NoteAttach, text: &str) -> DrawingFeature {
             attach,
             at: [10.0, 10.0],
             text: text.to_string(),
-            leader: None,
+            leader: NoteLeader {
+                anchor: None,
+                at: [0.0, 0.0],
+            },
         },
     }
 }
@@ -615,52 +618,87 @@ fn validation_names_a_parallel_frame() {
     assert_eq!(check(&doc), ["parallel-frame"]);
 }
 
-#[test]
-fn an_old_note_without_a_leader_loads_and_resaves_without_the_key() {
+fn load_with(features: Vec<serde_json::Value>) -> Result<DrawingDoc, String> {
     let mut value =
         serde_json::to_value(DrawingDoc::new_default(Standard::Iso)).expect("the doc serialises");
     value["features"]
         .as_array_mut()
         .expect("the features are a list")
-        .push(json!({
+        .extend(features);
+    doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .map(|loaded| loaded.doc)
+        .map_err(|refusal| refusal.message)
+}
+
+fn leaderless(id: &str) -> serde_json::Value {
+    json!({
+        "kind": "note",
+        "id": id,
+        "note": {"attach": {"sheet": "@s1"}, "at": [10.0, 10.0], "text": "A note"}
+    })
+}
+
+#[test]
+fn a_leaderless_note_fails_to_load_and_is_named() {
+    let mut readable = leaderless("n1");
+    readable["note"]["leader"] = json!({"at": [1.0, 2.0]});
+    assert_eq!(
+        load_with(vec![readable.clone(), leaderless("n2")]).expect_err("the note is refused"),
+        "document cannot be read: note 2: missing field `leader`"
+    );
+    let mut labelled = leaderless("n2");
+    labelled["label"] = json!("Callout");
+    assert_eq!(
+        load_with(vec![readable, labelled]).expect_err("the note is refused"),
+        "document cannot be read: Callout: missing field `leader`"
+    );
+}
+
+#[test]
+fn a_text_and_a_free_tip_load_and_resave_unchanged() {
+    let features = vec![
+        json!({
             "kind": "note",
             "id": "n1",
             "note": {
                 "attach": {"sheet": "@s1"},
                 "at": [10.0, 10.0],
-                "text": "A note"
+                "text": "A note",
+                "leader": {"at": [1.0, 2.0]}
             }
-        }));
-    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
-        .expect("the old note loads");
-    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
-    let DrawingFeature::Note { note, .. } = &loaded.doc.features[1] else {
-        panic!("the second feature is a note");
-    };
-    assert!(note.leader.is_none());
-    let saved = serde_json::to_value(&loaded.doc).expect("the loaded doc serialises");
+        }),
+        super::text_feature("t1", json!({"sheet": "@s1"})),
+    ];
+    let doc = load_with(features.clone()).expect("both load");
+    assert!(check(&doc).is_empty());
+    let saved = serde_json::to_value(&doc).expect("the doc serialises");
+    assert_eq!(saved["features"].as_array().unwrap()[1..], features);
+}
+
+#[test]
+fn a_text_with_a_leader_is_refused() {
+    let mut text = super::text_feature("t1", json!({"sheet": "@s1"}));
+    text["text"]["leader"] = json!({"at": [1.0, 2.0]});
+    let message = load_with(vec![text]).expect_err("a text has no leader");
     assert!(
-        saved["features"][1]["note"].get("leader").is_none(),
-        "the absent leader stays omitted: {saved}"
+        message.contains("text 1: unknown field `leader`"),
+        "{message}"
     );
 }
 
 #[test]
-fn validation_names_a_leader_on_a_sheet_note() {
+fn validation_names_an_anchored_tip_on_a_sheet_note() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     let mut feature = note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note");
     if let DrawingFeature::Note { note, .. } = &mut feature {
-        note.leader = Some(NoteLeader {
-            anchor: Anchor {
-                r#ref: "q1".to_string(),
-                role: AnchorRole::Whole,
-                instance: None,
-            },
-            at: [2.0, 3.0],
+        note.leader.anchor = Some(Anchor {
+            r#ref: "q1".to_string(),
+            role: AnchorRole::Whole,
+            instance: None,
         });
     }
     doc.features.push(feature);
-    assert_eq!(check(&doc), ["leader-on-sheet"]);
+    assert_eq!(check(&doc), ["leader-anchor-on-sheet"]);
 }
 
 #[test]

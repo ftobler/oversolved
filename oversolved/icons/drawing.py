@@ -60,6 +60,20 @@ def drawing_note(ctx):
     stroke(ctx, 1.5)
 
 
+@icon("app/src/assets/icons/drawing-text.svg")
+def drawing_text(ctx):
+    """A plain text: a serif capital T, with no page or leader of a note."""
+    ctx.move_to(0.24, 0.66)
+    ctx.line_to(0.24, 0.78)
+    ctx.line_to(0.76, 0.78)
+    ctx.line_to(0.76, 0.66)
+    ctx.move_to(0.5, 0.78)
+    ctx.line_to(0.5, 0.22)
+    ctx.move_to(0.4, 0.22)
+    ctx.line_to(0.6, 0.22)
+    stroke(ctx, 1.5)
+
+
 @icon("app/src/assets/icons/drawing-centre-mark.svg")
 def drawing_centre_mark(ctx):
     """A centre mark: a circle with its centre cross."""

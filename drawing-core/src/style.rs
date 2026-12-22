@@ -18,7 +18,7 @@ pub const TEXT: u32 = 5;
 pub const HATCH: u32 = 6;
 pub const FRAME: u32 = 7;
 pub const TITLE: u32 = 8;
-/// An invisible, pickable cell area. It shares the `TITLE` layer and paints
+/// An invisible, pickable area (a title cell, a note's leader tip). It shares the `TITLE` layer and paints
 /// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
 pub const HIT: u32 = 9;
 /// A centre mark's cross, on the `CENTER` layer but solid: a dashed cross is
@@ -91,6 +91,8 @@ pub const LEADER_LANDING_MM: f64 = 3.0;
 /// A note's leader runs into a line under the whole note, this far below the
 /// last baseline so it clears the descenders.
 pub const NOTE_UNDERLINE_GAP_MM: f64 = NOTE_TEXT_HEIGHT_MM * 0.3;
+/// The unpainted disc around a note's leader tip that a drag can grab.
+pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
 
 /// A dimension arrowhead's half width, from the standards' length and angle.
 #[derive(Clone, Copy, Debug, PartialEq)]

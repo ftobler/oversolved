@@ -5,6 +5,7 @@ pub mod refs;
 pub mod validate;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use doc_core::document::{Diagnostic, Document, Rung};
 
@@ -68,6 +69,10 @@ impl Document for DrawingDoc {
 
     fn validate(&self, ctx: &Self::Context) -> Vec<Diagnostic> {
         validate::validate(self, ctx)
+    }
+
+    fn describe_read_error(value: &Value, error: serde_json::Error) -> String {
+        validate::unreadable_feature(value).unwrap_or_else(|| error.to_string())
     }
 }
 
@@ -319,15 +324,13 @@ impl DrawingDoc {
         }
     }
 
-    /// The notes attached to any of `ids`, in document order.
+    /// The notes and texts attached to any of `ids`, in document order.
     pub fn notes_attached_to(&self, ids: &[String]) -> Vec<String> {
         self.features
             .iter()
-            .filter(|feature| match feature {
-                DrawingFeature::Note { note, .. } => {
-                    ids.iter().any(|id| id == note.attach.target().target())
-                }
-                _ => false,
+            .filter(|feature| match feature.text_item() {
+                Some(item) => ids.iter().any(|id| id == item.attach.target().target()),
+                None => false,
             })
             .map(|feature| feature.id().to_string())
             .collect()

@@ -1,12 +1,21 @@
 // The view drag gesture: one preview transaction for the selection's movable
-// view roots and any selected notes that do not ride a moving view. Every move
+// view roots and any selected notes and texts that do not ride a moving view. Every move
 // is one delta from the drag-start snapshot so previews never accumulate. The
 // page keeps selection, the edit card transaction and the canvas wiring.
 
 import { useCallback, useMemo, useRef } from 'react'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
-import { bareRef, featureById, noteTarget, viewPlacement } from '@/drawing/viewModel'
+import {
+  bareRef,
+  featureById,
+  isTextItem,
+  setTextItemField,
+  textItemDef,
+  textItemTarget,
+  viewPlacement,
+  type TextItemFeature,
+} from '@/drawing/viewModel'
 import {
   replace,
   viewMoveRoots,
@@ -15,14 +24,14 @@ import {
 } from '@/drawing/selection'
 
 /** One view drag's snapshot: the preview transaction, the dragged view's start
- *  centre, the selection's movable view roots and selected notes that do not
+ *  centre, the selection's movable view roots and selected texts that do not
  *  ride a moving view. Captured at drag start so every preview is one delta
  *  from the same baseline, never accumulating across pointer moves. */
 interface ViewDragState {
   viewId: string
   startAt: [number, number]
   roots: Array<{ id: string; at: [number, number] }>
-  notes: Array<{ id: string; at: [number, number] }>
+  texts: TextItemFeature[]
   label: string
 }
 
@@ -65,13 +74,12 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
       if (at !== null) roots.push({ id, at })
     }
     const movedViews = viewsMovedByRoots(doc, roots.map(root => root.id))
-    const notes: Array<{ id: string; at: [number, number] }> = []
+    const texts: TextItemFeature[] = []
     for (const id of current) {
       const feature = featureById(doc, id)
-      if (feature === undefined || feature.kind !== 'note') continue
-      const attach = bareRef(noteTarget(feature))
-      if (movedViews.has(attach)) continue
-      notes.push({ id: feature.id, at: feature.note.at })
+      if (feature === undefined || !isTextItem(feature)) continue
+      if (movedViews.has(bareRef(textItemTarget(feature)))) continue
+      texts.push(feature)
     }
     const startAt = viewCenter(viewId) ?? viewPlacement(doc, viewId)
     if (startAt === null) return
@@ -91,8 +99,8 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
       viewId,
       startAt,
       roots,
-      notes,
-      label: roots.length + notes.length > 1 ? 'move views' : 'move view',
+      texts,
+      label: roots.length + texts.length > 1 ? 'move views' : 'move view',
     }
   }, [session, doc, selectionRef, setSelection, editingIdRef, setEditingId, editTxnRef, closeEdit, viewCenter, reject])
 
@@ -109,13 +117,18 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
         to: [root.at[0] + dx, root.at[1] + dy],
       })
     }
-    for (const note of drag.notes) {
-      session.preview({
-        type: 'set_note_field',
-        target: `@${note.id}`,
-        field: 'at',
-        value: [note.at[0] + dx, note.at[1] + dy],
-      })
+    const shifted = (at: readonly [number, number]): [number, number] => [at[0] + dx, at[1] + dy]
+    for (const item of drag.texts) {
+      session.preview(setTextItemField(item, { field: 'at', value: shifted(textItemDef(item).at) }))
+      // A free tip moves with its note; an anchored one stays on its element.
+      if (item.kind === 'note' && item.note.leader.anchor === undefined) {
+        session.preview({
+          type: 'set_note_field',
+          target: `@${item.id}`,
+          field: 'leader',
+          value: { at: shifted(item.note.leader.at) },
+        })
+      }
     }
   }, [session, editTxnRef])
 

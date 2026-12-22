@@ -2,7 +2,7 @@
 //
 // A leader note authored through the MCP operations: select answers an anchor,
 // add_note stores it as the leader target, measure reports its status and the
-// SVG export draws the text.
+// SVG export draws it beside a free-tipped note and a plain text.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
@@ -67,6 +67,13 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
           at: [80, 80], text: 'HOLE',
           leader: { anchor: hole, at: [50, 50] },
         },
+      }, {
+        mutation: {
+          type: 'add_note', id: 'n2', attach: { sheet: '@s1' },
+          at: [40, 60], text: 'LOOSE', leader: { at: [30, 40] },
+        },
+      }, {
+        mutation: { type: 'add_text', id: 't1', attach: { sheet: '@s1' }, at: [40, 30], text: 'PLAIN' },
       }],
       sources,
       cache,
@@ -78,9 +85,14 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
     const row = measured.notes.find(note => note.id === 'n1')
     expect(row?.status).toBe('ok')
     expect(row?.view).toBe('v1')
+    // A free tip has nothing to lose, and a text has no leader to report.
+    expect(measured.notes.find(note => note.id === 'n2')?.status).toBe('ok')
+    expect(measured.notes.some(note => note.id === 't1')).toBe(false)
 
     const exported = await exportDrawing(noted.doc, { sources, cache, format: 'svg' })
     expect(exported.ok, exported.error).toBe(true)
-    expect(exported.svg).toContain('>HOLE<')
+    for (const text of ['HOLE', 'LOOSE', 'PLAIN']) expect(exported.svg).toContain(`>${text}<`)
+    // The sheet note's leader starts at its free tip.
+    expect(exported.svg).toMatch(/<line x1="30" y1="40"/)
   }, 180_000)
 })

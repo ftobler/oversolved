@@ -18,7 +18,7 @@ const describeWasm = docWasm ? describe : describe.skip
 const STEPS: DrawingScriptStep[] = [
   { mutation: { type: 'add_sheet', size: 'A4', orientation: 'portrait', scale: [1, 1] } },
   { mutation: { type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket' } },
-  { mutation: { type: 'add_note', attach: { sheet: '@s1' }, at: [10, 10], text: 'NOTE' } },
+  { mutation: { type: 'add_note', attach: { sheet: '@s1' }, at: [10, 10], text: 'NOTE', leader: { at: [0, 0] } } },
 ]
 
 describeWasm('drawing replay', () => {

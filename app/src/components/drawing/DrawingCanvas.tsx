@@ -23,6 +23,7 @@ import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import { isLongPressPointer, useLongPress } from '@/hooks/useLongPress'
 import { CLICK_THRESHOLD_PX } from '@/utils/pointerAbstraction'
 import {
+  isTextPick,
   targetOfPick,
   type DrawingSelection,
   type SelectBox,
@@ -62,6 +63,21 @@ export interface DrawingGhost {
   }
 }
 
+/** The part of a note a press took hold of. */
+export type NoteDragPart = 'text' | 'tip'
+
+/** One pointer move of a note drag, in sheet millimetres. */
+export interface NoteDragMove {
+  // The travel since the press.
+  delta: [number, number]
+  // The pointer itself.
+  at: [number, number]
+  // The element under the pointer, for a tip to land on.
+  pick: string | null
+  // Alt held: the tip stays free over an element.
+  alt: boolean
+}
+
 export interface DrawingCanvasProps {
   groups: readonly DrawingEngineGroup[]
   paper: [number, number]
@@ -74,7 +90,7 @@ export interface DrawingCanvasProps {
   armedPicks?: readonly string[]
   // A pick drawn under the cursor that clicks and hovers go through, such as
   // the hanging dimension preview.
-  passThroughPick?: string | null
+  passThroughPicks?: readonly string[]
   selection: DrawingSelection
   // Views whose source the workspace lost: recolour their Rust geometry red
   // rather than drawing a second shape.
@@ -126,10 +142,9 @@ export interface DrawingCanvasProps {
   onDimensionDragStart?: (dimensionId: string, at: [number, number]) => void
   onDimensionDragMove?: (at: [number, number], options: DrawingSnapOptions) => void
   onDimensionDragEnd?: (moved: boolean) => void
-  // A note drag. The move reports the sheet-space delta from the press, so the
-  // page adds it to the note's own start point in whichever frame it lives.
-  onNoteDragStart?: (noteId: string) => void
-  onNoteDragMove?: (delta: [number, number]) => void
+  // A drag of a note's or text's words, or of a note's leader tip.
+  onNoteDragStart?: (id: string, part: NoteDragPart) => void
+  onNoteDragMove?: (move: NoteDragMove) => void
   onNoteDragEnd?: (moved: boolean) => void
   // Dimensions whose value is red (error) or grey (pending), keyed by id.
   dimensionMarks?: ReadonlyMap<string, 'error' | 'pending'>
@@ -146,8 +161,9 @@ export interface DrawingCanvasProps {
 }
 
 interface DragState {
-  kind: 'view' | 'dimension' | 'note'
-  // The dragged feature's id: a view, a dimension or a note by kind.
+  // `note` is a note's or text's words, `tip` a note's leader tip.
+  kind: 'view' | 'dimension' | 'note' | 'tip'
+  // The dragged feature's id: a view, a dimension, a note or a text by kind.
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
@@ -197,6 +213,8 @@ function cssString(value: string): string {
 }
 
 const PICK_SELECTOR = '[data-pick]'
+// The end of a note's leader-tip pick, `n:<note>:tip`.
+const TIP_SUFFIX = /:tip$/
 
 // React rewrites dangerouslySetInnerHTML when the prop object is fresh, which
 // drops the status titles DrawingCanvas stamps onto its nodes. A group's HTML
@@ -355,7 +373,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     hovered,
     anchorHover,
     armedPicks,
-    passThroughPick,
+    passThroughPicks,
     selection,
     missingViews,
     pickInfo,
@@ -427,7 +445,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // Ends the gesture in progress without banking it, by the kind it started as.
   const endDrag = useCallback((drag: DragState, moved: boolean) => {
     if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
-    else if (drag.kind === 'note') onNoteDragEnd?.(moved)
+    else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragEnd?.(moved)
     else onViewDragEnd?.(moved)
   }, [onDimensionDragEnd, onNoteDragEnd, onViewDragEnd])
   const abandonDrag = useCallback(() => {
@@ -478,7 +496,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (!svg || groups.length === 0) return
     for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"], [data-pick^="n:"]')) {
       const pick = node.getAttribute('data-pick') ?? ''
-      const id = pick.slice(2)
+      const id = pick.slice(2).replace(TIP_SUFFIX, '')
       const tip = pick.startsWith('d:') ? dimensionTips?.get(id) : noteTips?.get(id)
       if (tip !== undefined) node.setAttribute('title', tip)
       else node.removeAttribute('title')
@@ -581,7 +599,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (!key.startsWith('annotations:') && !key.startsWith('dimensions:') && !key.startsWith('sheet:')) continue
         for (const element of group.querySelectorAll<SVGGraphicsElement>('[data-pick]')) {
           const pick = element.getAttribute('data-pick')
-          if (!pick || pick.startsWith('t:')) continue
+          // A tip is an unpainted handle, not part of what the note draws.
+          if (!pick || pick.startsWith('t:') || TIP_SUFFIX.test(pick)) continue
           const id = targetOfPick(pickInfo(pick))
           if (id === null) continue
           const bounds = sheetBoundsOf(element, paperHeight, svg)
@@ -646,6 +665,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const target = event.target
     if (!(target instanceof Element)) return null
     return target.closest(PICK_SELECTOR)?.getAttribute('data-pick') ?? null
+  }
+
+  // The capture a drag takes retargets its moves to the svg, so the element
+  // under the pointer comes from the hit test instead of the event.
+  const pickUnder = (event: ReactPointerEvent<SVGSVGElement>): string | null => {
+    if (typeof document.elementFromPoint !== 'function') return pointerPick(event)
+    const target = document.elementFromPoint(event.clientX, event.clientY)
+    return target !== null && svgRef.current?.contains(target) ? pointerPick({ target }) : null
   }
 
   const emitPick = (
@@ -729,11 +756,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         }
         return
       }
-      if (info?.kind === 'note') {
-        // A note press never becomes a view drag: it drags the note or selects.
+      if (info !== null && isTextPick(info)) {
+        // A note or text press never becomes a view drag: it drags the words or
+        // the tip, or selects.
         if (info.feature && onNoteDragStart) {
           dragRef.current = {
-            kind: 'note',
+            kind: info.kind === 'note_tip' ? 'tip' : 'note',
             viewId: info.feature,
             startClient: [event.clientX, event.clientY],
             startSheet: clientToSheet(event.clientX, event.clientY),
@@ -870,7 +898,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
-        else if (drag.kind === 'note') onNoteDragStart?.(drag.viewId)
+        else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragStart?.(drag.viewId, drag.kind === 'tip' ? 'tip' : 'text')
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
@@ -881,8 +909,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         onDimensionDragMove?.(sheet, snapOptions(event))
         return
       }
-      if (drag.kind === 'note') {
-        onNoteDragMove?.([sheet[0] - drag.startSheet[0], sheet[1] - drag.startSheet[1]])
+      if (drag.kind === 'note' || drag.kind === 'tip') {
+        onNoteDragMove?.({
+          delta: [sheet[0] - drag.startSheet[0], sheet[1] - drag.startSheet[1]],
+          at: sheet,
+          pick: drag.kind === 'tip' ? pickUnder(event) : null,
+          alt: event.altKey === true,
+        })
         return
       }
       onViewDragMove?.([
@@ -972,6 +1005,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
+  const collectingPicks = onAnchorPick !== undefined
   const style = useMemo(() => {
     const rules = [
       '.drawing-hit { pointer-events: none; }',
@@ -1006,11 +1040,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selector}[stroke]:not([stroke="none"]) { stroke: var(--pick) !important; }`)
       rules.push(`${selector}[fill="currentColor"] { fill: var(--pick) !important; }`)
     }
-    if (passThroughPick != null) {
-      // The hanging dimension follows the cursor, so its line and text sit
-      // under every click: the hit test must see the geometry beneath it.
-      const pick = cssString(passThroughPick)
-      rules.push(`.drawing-hit [data-pick="${pick}"], .drawing-visible [data-pick="${pick}"] { pointer-events: none !important; }`)
+    // A preview that follows the cursor sits under every click: the hit test
+    // must see the geometry beneath it. While a tool collects clicks the note
+    // tips step aside too, since each lies right on an element to be picked.
+    // The extra attribute keeps the rule above the hit areas' own.
+    const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
+    if (collectingPicks) passThrough.push('[data-pick^="n:"][data-pick$=":tip"]')
+    for (const pick of passThrough) {
+      rules.push(`.drawing-hit ${pick}[data-pick], .drawing-visible ${pick} { pointer-events: none !important; }`)
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
@@ -1036,7 +1073,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
-  }, [hovered, anchorHover, armedPicks, passThroughPick, selection, missingViews, dimensionMarks, pickInfo])
+  }, [hovered, anchorHover, armedPicks, passThroughPicks, collectingPicks, selection, missingViews, dimensionMarks, pickInfo])
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The Note tool's gesture: an element click arms a leader preview that follows
-// the cursor and commits once; an empty-paper first click adds a plain label
-// in the view under the cursor or on the sheet; Escape cancels without a
-// committed change.
+// the cursor and commits once; an empty-paper first click makes a free tip in
+// the view under the cursor or on the sheet; the Text tool places in one click;
+// Escape cancels without a committed change.
 
 import { describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
@@ -10,7 +10,7 @@ import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingAnchorResult, DrawingViewAt } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import { okResult } from '@/session/result'
-import { NOTE_PLACING_PROMPT, NOTE_TOOL_PROMPT, useNoteTool } from '../useNoteTool'
+import { NOTE_PLACING_PROMPT, NOTE_TOOL_PROMPT, TEXT_TOOL_PROMPT, useNoteTool } from '../useNoteTool'
 
 const ANCHOR: Anchor = { ref: 'q1', role: 'whole' }
 
@@ -95,7 +95,7 @@ describe('useNoteTool', () => {
     act(() => result.current.onPlace([160, 150]))
     expect(fake.commitPreview).toHaveBeenCalledWith('txn1', 'add note')
     expect(fake.execute).not.toHaveBeenCalled()
-    expect(result.current.active).toBe(false)
+    expect(result.current.armed || result.current.placing).toBe(false)
     expect(options.beginEdit).toHaveBeenCalledWith('n-preview', { selectText: true })
     const addNotes = fake.preview.mock.calls
       .map(call => call[0] as { type?: string })
@@ -103,23 +103,51 @@ describe('useNoteTool', () => {
     expect(addNotes).toHaveLength(1)
   })
 
-  it('adds a plain label inside the view under the cursor, not attached to it as a leader', () => {
-    const fake = fakeSession({ viewAt: () => ({ view: 'v1', origin: [100, 100] }) })
+  it.each([
+    ['in the view under the cursor', { view: 'v1', origin: [100, 100] as [number, number] }, { view: '@v1' }, [30, 40], [50, 60]],
+    ['on the sheet outside every view', null, { sheet: '@s1' }, [130, 140], [150, 160]],
+  ])('sets a free tip %s and places the text with the second click', (_name, inside, attach, tip, at) => {
+    const fake = fakeSession({ viewAt: () => inside })
     const options = toolOptions(fake.session)
     const { result } = renderHook(() => useNoteTool(options))
     act(() => result.current.start())
     act(() => result.current.onAnchorPick(null, [130, 140]))
     expect(fake.viewAt).toHaveBeenCalledWith('s1', 130, 140)
-    expect(fake.execute).toHaveBeenCalledWith({
-      type: 'add_note',
-      attach: { view: '@v1' },
-      at: [30, 40],
-      text: 'NOTE',
-    })
-    expect(options.beginEdit).toHaveBeenCalledWith('n-exec', { selectText: true })
+    expect(result.current.placing).toBe(true)
+    expect(fake.execute).not.toHaveBeenCalled()
+
+    act(() => result.current.onPlace([150, 160]))
+    expect(fake.preview).toHaveBeenCalledWith({ type: 'add_note', attach, at, text: 'NOTE', leader: { at: tip } })
+    expect(fake.commitPreview).toHaveBeenCalledTimes(1)
+    expect(options.seedAnchors).not.toHaveBeenCalled()
+    expect(options.beginEdit).toHaveBeenCalledWith('n-preview', { selectText: true })
   })
 
-  it('refuses a non-anchorable pick instead of placing a plain label', () => {
+  it.each([
+    ['in the view under the cursor', { view: 'v1', origin: [100, 100] as [number, number] }, { view: '@v1' }, [30, 40]],
+    ['on the sheet outside every view', null, { sheet: '@s1' }, [130, 140]],
+  ])('places a text %s in one click and never lights an element', (_name, inside, attach, at) => {
+    const fake = fakeSession({
+      viewAt: () => inside,
+      anchor: { anchor: ANCHOR, view: 'v1', source: 'part-1', generation: 'g1' },
+    })
+    const options = toolOptions(fake.session)
+    const { result } = renderHook(() => useNoteTool(options))
+    act(() => result.current.startText())
+    expect(result.current.armed).toBe(true)
+    expect(result.current.prompt).toBe(TEXT_TOOL_PROMPT)
+    act(() => result.current.onAnchorHover('e:v1:q1', [130, 140]))
+    expect(result.current.anchorHover).toBeNull()
+
+    // An element under the click does not matter to a text.
+    act(() => result.current.onAnchorPick('e:v1:q1', [130, 140]))
+    expect(fake.execute).toHaveBeenCalledTimes(1)
+    expect(fake.execute).toHaveBeenCalledWith({ type: 'add_text', attach, at, text: 'TEXT' })
+    expect(options.beginEdit).toHaveBeenCalledWith('n-exec', { selectText: true })
+    expect(result.current.armed).toBe(false)
+  })
+
+  it('refuses a non-anchorable pick instead of setting a free tip', () => {
     const fake = fakeSession({ anchor: null, viewAt: () => ({ view: 'v1', origin: [100, 100] }) })
     const options = toolOptions(fake.session)
     const { result } = renderHook(() => useNoteTool(options))
@@ -130,22 +158,6 @@ describe('useNoteTool', () => {
     expect(options.beginEdit).not.toHaveBeenCalled()
     expect(fake.viewAt).not.toHaveBeenCalled()
     expect(result.current.armed).toBe(true)
-  })
-
-  it('adds a sheet note when the click is outside every view', () => {
-    const fake = fakeSession({ viewAt: () => null })
-    const options = toolOptions(fake.session)
-    const { result } = renderHook(() => useNoteTool(options))
-    act(() => result.current.start())
-    act(() => result.current.onAnchorPick(null, [130, 140]))
-    expect(fake.viewAt).toHaveBeenCalledWith('s1', 130, 140)
-    expect(fake.execute).toHaveBeenCalledWith({
-      type: 'add_note',
-      attach: { sheet: '@s1' },
-      at: [130, 140],
-      text: 'NOTE',
-    })
-    expect(options.beginEdit).toHaveBeenCalledWith('n-exec', { selectText: true })
   })
 
   it('drops an open preview without committing when cancel runs', () => {
@@ -171,7 +183,7 @@ describe('useNoteTool', () => {
     expect(fake.commitPreview).not.toHaveBeenCalled()
     expect(fake.execute).not.toHaveBeenCalled()
     expect(options.beginEdit).not.toHaveBeenCalled()
-    expect(result.current.active).toBe(false)
+    expect(result.current.armed || result.current.placing).toBe(false)
   })
 
   it('resolves the leader anchor on hover and clears it on a miss or leaving the armed mode', () => {

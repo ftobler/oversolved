@@ -25,6 +25,7 @@ function newSession(): DrawingSession {
   session.execute({
     type: 'add_note', id: 'n1', attach: { sheet: '@s1' },
     at: [20, 20], text: 'NOTE',
+    leader: { at: [0, 0] },
   })
   return session
 }
@@ -160,6 +161,9 @@ describe('useViewDrag', () => {
     expect(session.history().undo).toHaveLength(undoBefore + 1)
     expect(session.history().undo.at(-1)).toBe('move views')
     expect(noteAt(session)).toEqual([30, 25])
+    // The free tip kept its place against the text.
+    const note = session.doc().features.find(feature => feature.id === 'n1')
+    expect(note?.kind === 'note' ? note.note.leader : null).toEqual({ at: [10, 5] })
   })
 
   it('cancels a drag without a history entry and closes an open edit first', () => {

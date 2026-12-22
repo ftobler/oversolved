@@ -83,7 +83,7 @@ const DETAIL_VIEW: DrawingFeature = {
 const NOTE: DrawingFeature = {
   kind: 'note',
   id: 'n1',
-  note: { attach: { sheet: '@s1' }, at: [20, 20], text: 'NOTE' },
+  note: { attach: { sheet: '@s1' }, at: [20, 20], text: 'NOTE', leader: { at: [0, 0] } },
 }
 
 const DIMENSION: DrawingFeature = {

@@ -1,22 +1,26 @@
-// The Note tool: an armed mode whose first click either picks a view element
-// as the leader target or places a plain label, and whose second click commits
-// a leader note with one undo entry. The hook owns the preview transaction;
-// the page owns selection, the edit card and the canvas wiring.
+// The Note and Text tools: one armed mode with two flavours. A note takes two
+// clicks, the tip and then the text, and hangs as a preview between them. A
+// text takes one. The hook owns the preview transaction; the page owns
+// selection, the edit card and the canvas wiring.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { Anchor } from '@/types/generated/drawing'
+import type { Anchor, NoteAttach, NoteLeader } from '@/types/generated/drawing'
 import type { DrawingAnchorHover } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 
-export const NOTE_TOOL_PROMPT = 'Click an edge to point at, or empty paper for a plain note.'
+export const NOTE_TOOL_PROMPT = 'Click where the note points'
 export const NOTE_PLACING_PROMPT = 'Click to place the note'
+export const TEXT_TOOL_PROMPT = 'Click to place the text'
 
-interface NoteLeaderTarget {
-  view: string
-  anchor: Anchor
+// `tip` waits for a note's first click, `note` for its second, `text` for a
+// text's only one.
+type ToolStep = 'idle' | 'tip' | 'note' | 'text'
+
+/** The frame the first click landed in and the leader it made. */
+interface NoteTip {
+  attach: NoteAttach
   origin: [number, number]
-  // View-local sheet millimetres of the first click.
-  hint: [number, number]
+  leader: NoteLeader
 }
 
 export interface NoteToolOptions {
@@ -28,12 +32,14 @@ export interface NoteToolOptions {
 }
 
 export interface NoteTool {
+  // A click is still to be collected on the sheet itself: a tip or a text.
   armed: boolean
+  // A note's text hangs at the cursor.
   placing: boolean
-  active: boolean
   prompt: string | null
   anchorHover: DrawingAnchorHover | null
   start(): void
+  startText(): void
   cancel(): boolean
   onAnchorHover(pick: string | null, at?: [number, number]): void
   onAnchorPick(pick: string | null, at: [number, number]): void
@@ -41,15 +47,25 @@ export interface NoteTool {
   onPlace(at: [number, number]): void
 }
 
+function within(origin: [number, number], at: [number, number]): [number, number] {
+  return [at[0] - origin[0], at[1] - origin[1]]
+}
+
 export function useNoteTool(options: NoteToolOptions): NoteTool {
   const { session, sheetId, seedAnchors, beginEdit, reject } = options
-  const [armed, setArmed] = useState(false)
-  const [placing, setPlacing] = useState(false)
+  const [step, setStepState] = useState<ToolStep>('idle')
   const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
-  const armedRef = useRef(false)
-  const placingRef = useRef(false)
-  const targetRef = useRef<NoteLeaderTarget | null>(null)
+  const stepRef = useRef<ToolStep>('idle')
+  const tipRef = useRef<NoteTip | null>(null)
   const previewRef = useRef<{ txn: string; id: string } | null>(null)
+
+  // The ref answers pointer events that arrive before the next render.
+  const setStep = useCallback((next: ToolStep) => {
+    stepRef.current = next
+    setStepState(next)
+    setAnchorHover(null)
+    if (next !== 'note') tipRef.current = null
+  }, [])
 
   const clearPreview = useCallback(() => {
     const preview = previewRef.current
@@ -58,33 +74,33 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
   }, [session])
 
   const cancel = useCallback((): boolean => {
-    const wasActive = armedRef.current || placingRef.current || previewRef.current !== null
+    const wasActive = stepRef.current !== 'idle'
     clearPreview()
-    targetRef.current = null
-    armedRef.current = false
-    placingRef.current = false
-    setArmed(false)
-    setPlacing(false)
-    setAnchorHover(null)
+    setStep('idle')
     return wasActive
-  }, [clearPreview])
+  }, [clearPreview, setStep])
 
-  const start = useCallback(() => {
+  const arm = useCallback((next: 'tip' | 'text') => {
     if (!session) return
     clearPreview()
-    targetRef.current = null
-    armedRef.current = true
-    placingRef.current = false
-    setAnchorHover(null)
-    setArmed(true)
-    setPlacing(false)
-  }, [session, clearPreview])
+    setStep(next)
+  }, [session, clearPreview, setStep])
+  const start = useCallback(() => arm('tip'), [arm])
+  const startText = useCallback(() => arm('text'), [arm])
+
+  /** The view under a sheet point, else the sheet, as an attachment frame. */
+  const frameAt = useCallback((at: [number, number]): Omit<NoteTip, 'leader'> | null => {
+    if (!session || sheetId === null) return null
+    const inside = session.handle.viewAt(sheetId, at[0], at[1])
+    return inside !== null
+      ? { attach: { view: `@${inside.view}` }, origin: inside.origin }
+      : { attach: { sheet: `@${sheetId}` }, origin: [0, 0] }
+  }, [session, sheetId])
 
   const ensurePreview = useCallback((at: [number, number]): { txn: string; id: string } | null => {
-    if (!session) return null
-    const target = targetRef.current
-    if (target === null) return null
-    const localAt: [number, number] = [at[0] - target.origin[0], at[1] - target.origin[1]]
+    const tip = tipRef.current
+    if (!session || tip === null) return null
+    const localAt = within(tip.origin, at)
     const existing = previewRef.current
     if (existing !== null) {
       const moved = session.preview({
@@ -103,26 +119,25 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     }
     const added = session.preview({
       type: 'add_note',
-      attach: { view: `@${target.view}` },
+      attach: tip.attach,
       at: localAt,
       text: 'NOTE',
-      leader: { anchor: target.anchor, at: target.hint },
+      leader: tip.leader,
     })
     if (!added.ok || added.createdIds[0] === undefined) {
       session.cancelPreview(started.id)
       reject(added.ok ? 'The note could not be placed.' : added.message)
-      targetRef.current = null
-      placingRef.current = false
-      setPlacing(false)
+      setStep('idle')
       return null
     }
     const info = { txn: started.id, id: added.createdIds[0] }
     previewRef.current = info
     return info
-  }, [session, reject])
+  }, [session, reject, setStep])
 
   const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
-    if (!armedRef.current || !session || pick === null || at === undefined) {
+    // Only a note's tip lands on an element; a text goes wherever it is put.
+    if (stepRef.current !== 'tip' || !session || pick === null || at === undefined) {
       setAnchorHover(null)
       return
     }
@@ -130,51 +145,49 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     setAnchorHover(result === null ? null : { pick, result })
   }, [session])
 
-  const onAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
-    if (!armedRef.current || !session) return
-    if (pick !== null) {
-      const result = session.handle.anchorAt(pick, at[0], at[1])
-      if (result === null) {
-        // Only truly empty paper places a plain label; a title block, note,
-        // dimension or other non-anchorable pick is refused.
-        reject('That element cannot be a note leader target.')
+  const pickTip = useCallback((pick: string | null, at: [number, number]) => {
+    if (!session) return
+    if (pick === null) {
+      const frame = frameAt(at)
+      if (frame === null) {
+        cancel()
+        reject('the drawing has no sheet')
         return
       }
-      seedAnchors(result.view, result.anchor)
-      const origin = result.origin ?? session.handle.viewOrigin(result.view) ?? [0, 0]
-      targetRef.current = {
-        view: result.view,
-        anchor: result.anchor,
-        origin,
-        hint: [at[0] - origin[0], at[1] - origin[1]],
-      }
-      armedRef.current = false
-      placingRef.current = true
-      setAnchorHover(null)
-      setArmed(false)
-      setPlacing(true)
+      setStep('note')
+      tipRef.current = { ...frame, leader: { at: within(frame.origin, at) } }
       return
     }
-    if (sheetId === null) {
-      cancel()
+    const result = session.handle.anchorAt(pick, at[0], at[1])
+    if (result === null) {
+      // Only truly empty paper takes a free tip; a title block, a note, a
+      // dimension or any other pick that is no anchor is refused.
+      reject('That element cannot be a note leader target.')
+      return
+    }
+    seedAnchors(result.view, result.anchor)
+    const origin = result.origin ?? session.handle.viewOrigin(result.view) ?? [0, 0]
+    setStep('note')
+    tipRef.current = {
+      attach: { view: `@${result.view}` },
+      origin,
+      leader: { anchor: result.anchor, at: within(origin, at) },
+    }
+  }, [session, frameAt, seedAnchors, reject, cancel, setStep])
+
+  const placeText = useCallback((at: [number, number]) => {
+    if (!session) return
+    const frame = frameAt(at)
+    setStep('idle')
+    if (frame === null) {
       reject('the drawing has no sheet')
       return
     }
-    armedRef.current = false
-    setAnchorHover(null)
-    setArmed(false)
-    const inside = session.handle.viewAt(sheetId, at[0], at[1])
-    const attach = inside !== null
-      ? { view: `@${inside.view}` }
-      : { sheet: `@${sheetId}` }
-    const noteAt: [number, number] = inside !== null
-      ? [at[0] - inside.origin[0], at[1] - inside.origin[1]]
-      : at
     const result = session.execute({
-      type: 'add_note',
-      attach,
-      at: noteAt,
-      text: 'NOTE',
+      type: 'add_text',
+      attach: frame.attach,
+      at: within(frame.origin, at),
+      text: 'TEXT',
     })
     if (!result.ok) {
       reject(result.message)
@@ -182,15 +195,19 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     }
     const id = result.createdIds[0]
     if (id !== undefined) beginEdit(id, { selectText: true })
-  }, [session, sheetId, seedAnchors, beginEdit, reject, cancel])
+  }, [session, frameAt, beginEdit, reject, setStep])
+
+  const onAnchorPick = useCallback((pick: string | null, at: [number, number]) => {
+    if (stepRef.current === 'tip') pickTip(pick, at)
+    else if (stepRef.current === 'text') placeText(at)
+  }, [pickTip, placeText])
 
   const onTextMove = useCallback((at: [number, number]) => {
-    if (!placingRef.current) return
-    ensurePreview(at)
+    if (stepRef.current === 'note') ensurePreview(at)
   }, [ensurePreview])
 
   const onPlace = useCallback((at: [number, number]) => {
-    if (!placingRef.current || !session) return
+    if (stepRef.current !== 'note' || !session) return
     const info = ensurePreview(at)
     if (info === null) {
       cancel()
@@ -198,30 +215,32 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
     }
     const committed = session.commitPreview(info.txn, 'add note')
     previewRef.current = null
-    targetRef.current = null
-    placingRef.current = false
-    armedRef.current = false
-    setAnchorHover(null)
-    setPlacing(false)
-    setArmed(false)
+    setStep('idle')
     if (!committed.ok) {
       reject(committed.message)
       return
     }
     beginEdit(info.id, { selectText: true })
-  }, [session, ensurePreview, cancel, reject, beginEdit])
+  }, [session, ensurePreview, cancel, reject, beginEdit, setStep])
 
   return useMemo<NoteTool>(() => ({
-    armed,
-    placing,
-    active: armed || placing,
-    prompt: placing ? NOTE_PLACING_PROMPT : armed ? NOTE_TOOL_PROMPT : null,
+    armed: step === 'tip' || step === 'text',
+    placing: step === 'note',
+    prompt: PROMPTS[step],
     anchorHover,
     start,
+    startText,
     cancel,
     onAnchorHover,
     onAnchorPick,
     onTextMove,
     onPlace,
-  }), [armed, placing, anchorHover, start, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace])
+  }), [step, anchorHover, start, startText, cancel, onAnchorHover, onAnchorPick, onTextMove, onPlace])
+}
+
+const PROMPTS: Record<ToolStep, string | null> = {
+  idle: null,
+  tip: NOTE_TOOL_PROMPT,
+  note: NOTE_PLACING_PROMPT,
+  text: TEXT_TOOL_PROMPT,
 }

@@ -57,9 +57,9 @@ function docWithTwoSheets(): DrawingDoc {
           at: [80, 80],
         },
       },
-      { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET NOTE' } },
-      { id: 'n2', kind: 'note', note: { attach: { view: '@p1' }, at: [0, 0], text: 'VIEW NOTE' } },
-      { id: 'n3', kind: 'note', note: { attach: { view: '@d1' }, at: [0, 0], text: 'DETAIL NOTE' } },
+      { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET NOTE', leader: { at: [0, 0] } } },
+      { id: 'n2', kind: 'note', note: { attach: { view: '@p1' }, at: [0, 0], text: 'VIEW NOTE', leader: { at: [0, 0] } } },
+      { id: 'n3', kind: 'note', note: { attach: { view: '@d1' }, at: [0, 0], text: 'DETAIL NOTE', leader: { at: [0, 0] } } },
     ],
   }
 }

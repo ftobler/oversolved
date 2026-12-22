@@ -19,8 +19,8 @@ use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 use crate::mutations::{
     AlongInput, AlongName, AnchorSlot, Clear, DimensionField, DimensionFieldValue, DrawingField,
-    DrawingMutation, NoteField, NoteFieldValue, SheetField, SheetFieldValue, TitleBlockField,
-    ViewField, ViewFieldValue,
+    DrawingMutation, NoteField, NoteFieldValue, NotePlacement, SheetField, SheetFieldValue,
+    TextField, TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
 };
 
 impl FuzzDocument for DrawingDoc {
@@ -35,7 +35,7 @@ impl FuzzDocument for DrawingDoc {
     }
 
     fn random_mutation(doc: &Self, rng: &mut Prng) -> Self::FuzzMutation {
-        match rng.next_u32() % 20 {
+        match rng.next_u32() % 22 {
             0 => random_drawing_field(rng),
             1 => random_add_sheet(rng),
             2 => random_sheet_field(doc, rng),
@@ -61,6 +61,8 @@ impl FuzzDocument for DrawingDoc {
             16 => random_reattach_anchor(doc, rng),
             17 => random_add_centre_mark(doc, rng),
             18 => random_duplicate_feature(doc, rng),
+            19 => random_add_text(doc, rng),
+            20 => random_text_field(doc, rng),
             _ => DrawingMutation::DeleteFeature {
                 target: pick(doc, rng, |_| true),
                 cascade: rng.next_u32() % 2 == 0,
@@ -301,42 +303,76 @@ fn random_view_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
 }
 
 fn random_add_note(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let attach = if rng.next_u32() % 2 == 0 {
-        NoteAttach::Sheet(Ref::new(&pick(doc, rng, |feature| feature.is_sheet())))
-    } else {
-        NoteAttach::View(Ref::new(&pick(doc, rng, |feature| feature.is_view())))
-    };
     DrawingMutation::AddNote {
         id: explicit_or_minted(rng),
-        attach,
+        attach: random_attach(doc, rng),
         at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
         text: if rng.next_u32() % 8 == 0 {
             String::new()
         } else {
             random_label(rng)
         },
-        leader: (rng.next_u32() % 3 == 0).then(|| NoteLeader {
-            anchor: random_anchor(rng),
-            at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
-        }),
+        leader: random_leader(rng),
+    }
+}
+
+fn random_attach(doc: &DrawingDoc, rng: &mut Prng) -> NoteAttach {
+    if rng.next_u32() % 2 == 0 {
+        NoteAttach::Sheet(Ref::new(&pick(doc, rng, |feature| feature.is_sheet())))
+    } else {
+        NoteAttach::View(Ref::new(&pick(doc, rng, |feature| feature.is_view())))
+    }
+}
+
+fn random_leader(rng: &mut Prng) -> NoteLeader {
+    NoteLeader {
+        anchor: (rng.next_u32() % 3 == 0).then(|| random_anchor(rng)),
+        at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
+    }
+}
+
+fn random_add_text(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    DrawingMutation::AddText {
+        id: explicit_or_minted(rng),
+        attach: random_attach(doc, rng),
+        at: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
+        text: random_label(rng),
+    }
+}
+
+fn random_text_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
+    DrawingMutation::SetTextField {
+        target: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_text())),
+        field: if rng.next_u32() % 2 == 0 {
+            TextField::Text
+        } else {
+            TextField::At
+        },
+        value: match rng.next_u32() % 3 {
+            0 => TextFieldValue::Text(random_label(rng)),
+            1 => TextFieldValue::Text(String::new()),
+            _ => TextFieldValue::At([3.0, 4.0]),
+        },
     }
 }
 
 fn random_note_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let field = match rng.next_u32() % 3 {
+    let field = match rng.next_u32() % 4 {
         0 => NoteField::Text,
         1 => NoteField::At,
+        2 => NoteField::Attach,
         _ => NoteField::Leader,
     };
     let value = match rng.next_u32() % 5 {
         0 => NoteFieldValue::Text(random_label(rng)),
         1 => NoteFieldValue::Text(String::new()),
         2 => NoteFieldValue::At([1.0, 2.0]),
-        3 => NoteFieldValue::Leader(NoteLeader {
-            anchor: random_anchor(rng),
-            at: [1.0, 2.0],
+        3 => NoteFieldValue::Leader(random_leader(rng)),
+        _ => NoteFieldValue::Attach(NotePlacement {
+            attach: random_attach(doc, rng),
+            at: [5.0, 6.0],
+            leader: random_leader(rng),
         }),
-        _ => NoteFieldValue::Clear(Clear),
     };
     DrawingMutation::SetNoteField {
         target: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_note())),

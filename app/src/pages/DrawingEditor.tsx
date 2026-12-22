@@ -61,6 +61,7 @@ import {
   lassoSelect,
   prune,
   replace,
+  isTextPick,
   targetOfPick,
   toggle,
   type DrawingSelection,
@@ -72,6 +73,7 @@ import {
   type DrawingPartChoice,
 } from '@/session/drawingCommandSpecs'
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
+import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
 import { useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
@@ -195,7 +197,6 @@ export default function DrawingEditor({
   const editTxnRef = useRef<string | null>(null)
   const editingIdRef = useRef<string | null>(null)
   const selectionRef = useRef<DrawingSelection>([])
-  const noteDragRef = useRef<{ txn: string; id: string; at: [number, number] } | null>(null)
   const placementRef = useRef<Placement | null>(null)
   // The session captures its onReset at open time; the ref reaches the latest
   // teardown closure after the tools and canvas handles exist.
@@ -725,47 +726,14 @@ export default function DrawingEditor({
     setPlacement(null)
   }, [dimensionCancel, dimensionStart, noteTool, centreMarkTool])
 
-  // A note drag moves only the note's own `at`. A view note's `at` is relative
-  // to its view's annotation origin, which does not move during the gesture, so
-  // the sheet delta applies unchanged in either frame.
-  const onNoteDragStart = useCallback((id: string) => {
-    if (!session || !doc) return
-    const feature = featureById(doc, id)
-    if (feature === undefined || feature.kind !== 'note') return
-    closeEdit(true)
-    const started = session.beginPreview()
-    if (!started.ok || started.id === undefined) {
-      toast.reject(started.ok ? 'The note could not be moved.' : started.message)
-      return
-    }
-    noteDragRef.current = { txn: started.id, id, at: [feature.note.at[0], feature.note.at[1]] }
-    setSelection(replace(id))
-  }, [session, doc, closeEdit, toast])
-
-  const onNoteDragMove = useCallback((delta: [number, number]) => {
-    if (!session) return
-    const drag = noteDragRef.current
-    if (drag === null) return
-    session.preview({
-      type: 'set_note_field',
-      target: `@${drag.id}`,
-      field: 'at',
-      value: [drag.at[0] + delta[0], drag.at[1] + delta[1]],
-    })
-  }, [session])
-
-  const onNoteDragEnd = useCallback((moved: boolean) => {
-    if (!session) return
-    const drag = noteDragRef.current
-    noteDragRef.current = null
-    if (drag === null) return
-    if (moved) {
-      const result = session.commitPreview(drag.txn, 'move note')
-      if (!result.ok) toast.reject(result.message)
-    } else {
-      session.cancelPreview(drag.txn)
-    }
-  }, [session, toast])
+  const noteDrag = useNoteDrag({
+    session,
+    doc,
+    seedAnchors: seedNoteAnchor,
+    closeEdit,
+    select: selectOnly,
+    reject,
+  })
 
   const dimensionMarks = useMemo(() => {
     const marks = new Map<string, 'error' | 'pending'>()
@@ -880,14 +848,21 @@ export default function DrawingEditor({
     }
   }, [session, sheetId, toast])
 
-  const startNote = useCallback(() => {
-    if (!session || sheetId === null) return
+  // The note and the text tool are one hook, so arming either ends the other.
+  const readyTextTool = useCallback((): boolean => {
+    if (!session || sheetId === null) return false
     dimensionCancel()
     centreMarkTool.cancel()
     closeEdit(true)
     setPlacement(null)
-    noteTool.start()
-  }, [session, sheetId, dimensionCancel, centreMarkTool, closeEdit, noteTool])
+    return true
+  }, [session, sheetId, dimensionCancel, centreMarkTool, closeEdit])
+  const startNote = useCallback(() => {
+    if (readyTextTool()) noteTool.start()
+  }, [readyTextTool, noteTool])
+  const startText = useCallback(() => {
+    if (readyTextTool()) noteTool.startText()
+  }, [readyTextTool, noteTool])
 
   const addSheet = useCallback(() => {
     if (!session) return
@@ -974,10 +949,11 @@ export default function DrawingEditor({
     deleteSelected: () => { if (selection.length > 0) deleteFeatures(selection) },
     startProjectedView,
     startNote,
+    startText,
     startDimension,
     startCentreMark,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startDimension, startCentreMark, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startText, startDimension, startCentreMark, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -1065,13 +1041,13 @@ export default function DrawingEditor({
   }, [selectFeature])
 
   // A sheet double-click opens the picked feature's card, the tree row's
-  // double-click on the sheet. A note opens with its text ready to type and a
+  // double-click on the sheet. A note or text opens with its words ready to type and a
   // title cell opens the sheet with that field focused. The canvas already
   // skips it while a tool owns the clicks.
   const onEditPick = useCallback((_pick: string, info: DrawingPickInfo | null) => {
     const feature = targetOfPick(info)
     if (feature === null) return
-    if (info?.kind === 'note') beginEdit(feature, { selectText: true })
+    if (info !== null && isTextPick(info)) beginEdit(feature, { selectText: true })
     else if (info?.kind === 'title' && info.field !== undefined) beginEdit(feature, { focusField: info.field })
     else beginEdit(feature)
   }, [beginEdit])
@@ -1246,6 +1222,9 @@ export default function DrawingEditor({
   const renameFeature = doc !== null && renameTarget !== null
     ? featureById(doc, renameTarget.id)
     : undefined
+  const passThroughPicks = dimensionTool.previewPick !== null
+    ? [dimensionTool.previewPick]
+    : noteDrag.ownPicks
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
     ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
 
@@ -1272,6 +1251,7 @@ export default function DrawingEditor({
               onBaseView={() => pickPart({ kind: 'base' })}
               onProjectedView={() => { executeCommand('start_projected_view') }}
               onNote={() => { executeCommand('start_note') }}
+              onText={() => { executeCommand('start_text') }}
               onDimension={() => { executeCommand('start_dimension') }}
               onCentreMark={() => { executeCommand('start_centre_mark') }}
               onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
@@ -1287,9 +1267,9 @@ export default function DrawingEditor({
                 groups={visibleGroups}
                 paper={paper}
                 hovered={anchorMode ? null : hoveredPick}
-                anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : null}
+                anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : noteDrag.anchorHover}
                 armedPicks={dimensionTool.armedPicks}
-                passThroughPick={dimensionTool.previewPick}
+                passThroughPicks={passThroughPicks}
                 selection={selection}
                 missingViews={missingViewIds}
                 pickInfo={pick => session.handle.pickInfo(pick)}
@@ -1307,9 +1287,9 @@ export default function DrawingEditor({
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}
                 onDimensionDragEnd={dimensionTool.onDragEnd}
-                onNoteDragStart={onNoteDragStart}
-                onNoteDragMove={onNoteDragMove}
-                onNoteDragEnd={onNoteDragEnd}
+                onNoteDragStart={noteDrag.onDragStart}
+                onNoteDragMove={noteDrag.onDragMove}
+                onNoteDragEnd={noteDrag.onDragEnd}
                 dimensionMarks={dimensionMarks.marks}
                 dimensionTips={dimensionMarks.tips}
                 noteTips={noteTips}

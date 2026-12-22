@@ -126,7 +126,7 @@ describeReal('drawing editor end to end (real OCC + doc-wasm)', () => {
     execute(projected('v2', 'v1', 'above', 90))
     execute(projected('v3', 'v1', 'right', 100))
     execute(baseView('v4', [330, 180], 'iso'))
-    execute({ type: 'add_note', id: 'n1', attach: { view: '@v1' }, at: [-40, -30], text: 'DEBURR ALL EDGES' })
+    execute({ type: 'add_text', id: 'n1', attach: { view: '@v1' }, at: [-40, -30], text: 'DEBURR ALL EDGES' })
     expect(saveDrawingYaml(session.handle)).toContain('kind: drawing')
 
     let jobs = 0

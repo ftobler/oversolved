@@ -219,6 +219,28 @@ fn a_sheet_note_is_clamped_to_the_frame() {
 }
 
 #[test]
+fn a_free_tip_moves_with_its_copy_by_the_clamped_shift() {
+    let mut session = session_with(family());
+    // The sheet note sits on the frame's lower edge, so only x can move.
+    exec_ok(&mut session, duplicate("@n2", "n9", [20.0, -20.0]));
+    assert_eq!(
+        feature_of(&session, "n9")["note"]["leader"],
+        json!({"at": [20.0, 0.0]})
+    );
+}
+
+#[test]
+fn a_text_copies_and_stays_on_the_sheet() {
+    let mut features = family();
+    features.push(super::text_feature("t1", json!({"sheet": "@s1"})));
+    let mut session = session_with(features);
+    exec_ok(&mut session, duplicate("@t1", "t9", [20.0, -20.0]));
+    let mut expected = super::text_feature("t9", json!({"sheet": "@s1"}));
+    expected["text"]["at"] = json!([30.0, 10.0]);
+    assert_eq!(feature_of(&session, "t9"), expected);
+}
+
+#[test]
 fn a_minted_copy_gets_a_fresh_id() {
     let mut session = session_with(family());
     let applied = exec_ok(
@@ -236,7 +258,7 @@ fn every_other_kind_is_refused_by_name() {
     for target in ["@s1", "@v2", "@v3", "@v4", "@d1", "@m1"] {
         assert_eq!(
             refusal(&mut session, duplicate(target, "x9", [20.0, -20.0])),
-            "only a base view or a note can be duplicated",
+            "only a base view, a note or a text can be duplicated",
             "{target}"
         );
     }
