@@ -137,7 +137,7 @@ describe('assembly owned state reset on doc swap', () => {
       hoveredEntity: 'P|1|face|0',
       subject: { kind: 'part', handle: 'pA', from: 'tree' },
       activeMateField: { featureId: 'm1', field: 'ref_a' },
-      inferredMateAngles: { m1: 90 },
+      inferredMateAngles: { m1: [90] },
       mateFieldDirty: true,
     })
     expect(useAssemblyStore.getState().manipulation).not.toBeNull()

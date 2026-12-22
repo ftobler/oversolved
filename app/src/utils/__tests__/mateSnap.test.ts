@@ -284,6 +284,13 @@ describe('nearestQuarterTurnDeg', () => {
     expect(nearestQuarterTurnDeg(A0, posed(rolledPose(45.001, false, 0), LOCAL_B), false)).toBe(90)
   })
 
+  it('measures after the axes are aligned, so a steep tilt cannot shift the quarter', () => {
+    for (const [roll, quarter] of [[44, 0], [46, 90], [134, 90], [136, 180]]) {
+      const b = rolledPose(roll, false, 70)
+      expect(nearestQuarterTurnDeg(A0, posed(b, LOCAL_B), false), `roll ${roll}`).toBe(quarter)
+    }
+  })
+
   it('has nothing to measure without a posed frame', () => {
     expect(nearestQuarterTurnDeg(A0, { ...B0, x_axis: undefined }, false)).toBeNull()
   })

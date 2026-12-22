@@ -493,12 +493,15 @@ describe('pose capture on pick', () => {
       getState().setActiveMateField({ featureId: 'm1', field })
       getState().pickFromHitsOrCycle([{ entityKey }])
     }
+    // The page's onUpdate: the edit is announced, then written.
     const type = (angle: number | undefined) => {
+      getState().forgetInferredMateAngle('m1')
       mutateDoc('', { type: 'update_mate', id: 'm1', patch: { angle: angle ?? null } } as AssemblyMutationWire)
     }
 
     beforeEach(() => {
       getState().resetTransientAssemblyState()
+      getState().clearAssemblyHistory()
       getState().setSolveResult({ ...SOLVE_RESULT, localAnchors: ROLLED_ANCHORS })
     })
 
@@ -531,6 +534,31 @@ describe('pose capture on pick', () => {
       pick('ref_a', FACE_A)
       expect(currentMate('m1').angle).toBe(270)
       pick('ref_a', EDGE)
+      expect('angle' in currentMate('m1')).toBe(false)
+    })
+
+    it('still knows an inferred angle an undo or a cancelled edit put back', () => {
+      pick('ref_a', FACE_A)
+      pick('ref_b', FACE_B)
+      const first = getState().doc
+      pick('ref_a', VERT)
+      expect(currentMate('m1').angle).toBe(90)
+      // Both restore the older document; an undo also runs the transient reset.
+      getState().resetTransientAssemblyState()
+      getState().setSnapshot({ ...getState(), doc: first })
+      expect(currentMate('m1').angle).toBe(270)
+      pick('ref_a', EDGE)
+      expect('angle' in currentMate('m1')).toBe(false)
+    })
+
+    it('re-infers when repeated clicks cycle the corner', () => {
+      pick('ref_b', FACE_B)
+      getState().setActiveMateField({ featureId: 'm1', field: 'ref_a' })
+      const corner = [{ entityKey: FACE_A }, { entityKey: EDGE }]
+      getState().pickFromHitsOrCycle(corner)
+      expect(currentMate('m1').angle).toBe(270)
+      getState().pickFromHitsOrCycle(corner)
+      expect(currentMate('m1').ref_a.anchor).toBe('a_e')
       expect('angle' in currentMate('m1')).toBe(false)
     })
 

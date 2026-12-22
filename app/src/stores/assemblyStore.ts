@@ -190,13 +190,14 @@ export interface AssemblyEditorData {
   // The reference slot an aimed pick writes into. Null means picks only aim.
   activeMateField: MateFieldTarget | null
   /**
-   * The non-default angle the last pick inferred, per mate id. While a mate
-   * still holds it (or holds no angle) a re-pick may infer again; any other
-   * value was authored by the user and is kept. An inferred 0 is stored as an
-   * absent angle and leaves no entry, so an explicitly typed 0 counts as typed.
-   * Session knowledge only, never in the document.
+   * The non-default quarter turns picks have inferred, per mate id. While a mate
+   * holds one of them (or no angle) a re-pick may infer again; any other value
+   * was authored by the user and is kept. All of them, not just the last: an
+   * undo or a cancelled edit puts an earlier one back. An inferred 0 is stored
+   * as an absent angle and leaves no entry, so a typed 0 counts as typed.
+   * Lives as long as the undo history, never in the document.
    */
-  inferredMateAngles: Readonly<Record<string, number>>
+  inferredMateAngles: Readonly<Record<string, readonly number[]>>
   /**
    * A reference was written since the field was armed. Committing a pick does not
    * re-solve (that would drop `pickCandidates` and kill the cycle), so the solve
@@ -535,6 +536,9 @@ interface AssemblyEditorState extends AssemblyEditorData {
   pickOrb: (key: string, ref?: MateRef) => void
   // Write the aimed reference into the armed mate slot. No-op when none is armed.
   commitAimToMateField: () => void
+  // The user edited this mate's angle: from now on whatever it holds is theirs,
+  // even a number an earlier pick had inferred.
+  forgetInferredMateAngle: (id: string) => void
   // Ctrl+click: aim the next candidate. No-op on an empty set.
   cyclePickCandidate: () => void
   clearPickCandidates: () => void
@@ -798,12 +802,17 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   // The document swapped: the History (and through it the mirror) must not
   // carry the previous document's entries into the new one.
-  clearAssemblyHistory: () => assemblyHistory.clear(),
+  clearAssemblyHistory: () => {
+    assemblyHistory.clear()
+    set({ inferredMateAngles: {} })
+  },
 
   resetTransientAssemblyState: () => set(() =>
     // The stacks are omitted: a doc load clears them via clearAssemblyHistory,
-    // and the reset is about interaction residue, not history.
-    pickOwnedFields(createDefaultAssemblyEditorData(), STORE_OWNED_FIELDS, ['undoStack', 'redoStack'] as const),
+    // and the reset is about interaction residue, not history. The inferred
+    // angles go with them: an undo runs this reset and must not turn an inferred
+    // angle into a typed one.
+    pickOwnedFields(createDefaultAssemblyEditorData(), STORE_OWNED_FIELDS, ['undoStack', 'redoStack', 'inferredMateAngles'] as const),
   ),
 
   // The disarm is a required coupling, not incidental: the [Delete] path routes
@@ -1003,9 +1012,10 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     // re-pick made while an earlier snap still settles in the wrong place.
     const settled = get().settledPoses()
     const anchors = poseAnchorTable(get().localAnchors, settled)
-    // An angle the last pick did not infer is the user's own and stays.
+    // An angle no pick inferred is the user's own and stays.
     const inferAngle = mate !== undefined && (
-      mate.angle === undefined || mate.angle === get().inferredMateAngles[activeMateField.featureId]
+      mate.angle === undefined ||
+      (get().inferredMateAngles[activeMateField.featureId] ?? []).some(quarter => quarter === mate.angle)
     )
     const patch = mate
       ? captureMatePickPatch(mate, refA, refB, anchors, get().anchorDescriptors, inferAngle)
@@ -1058,23 +1068,25 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
       }
     }
     set({ mateFieldDirty: true })
-    // A pick that met a typed angle forgets the inferred one, so typing that
-    // same number later cannot pass for an inference. A pick that could measure
-    // nothing (half a pair) leaves the entry: the mate still holds that value.
-    if (!inferAngle || (patch !== null && 'angle' in patch)) {
+    const quarter = patch?.angle
+    if (typeof quarter === 'number') {
+      const id = activeMateField.featureId
       set(({ inferredMateAngles }) => {
-        const { [activeMateField.featureId]: _, ...others } = inferredMateAngles
-        return {
-          inferredMateAngles: typeof patch?.angle === 'number'
-            ? { ...others, [activeMateField.featureId]: patch.angle }
-            : others,
-        }
+        const known = inferredMateAngles[id] ?? []
+        return known.includes(quarter)
+          ? {}
+          : { inferredMateAngles: { ...inferredMateAngles, [id]: [...known, quarter] } }
       })
     }
     if (advance) {
       set({ activeMateField: { featureId: activeMateField.featureId, field: otherField } })
     }
   },
+
+  forgetInferredMateAngle: (id) => set(({ inferredMateAngles }) => {
+    const { [id]: _, ...others } = inferredMateAngles
+    return { inferredMateAngles: others }
+  }),
 
   cyclePickCandidate: () => set((prev) => ({
     pickIndex: cycleIndex(prev.pickCandidates.length, prev.pickIndex),

@@ -1105,7 +1105,10 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       kindOf={kindOf}
       onArmField={handleArmMateField}
       onClearRef={field => runOperation('clear_mate_ref', { id: mate.id, field })}
-      onUpdate={patch => runCommand('update_mate', { id: mate.id, patch })}
+      onUpdate={patch => {
+        if ('angle' in patch) useAssemblyStore.getState().forgetInferredMateAngle(mate.id)
+        runCommand('update_mate', { id: mate.id, patch })
+      }}
     />
   ), [solveStatus, activeMateField, labelFor, kindOf, handleArmMateField, runOperation, runCommand])
 
