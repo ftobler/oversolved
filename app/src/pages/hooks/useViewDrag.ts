@@ -3,12 +3,13 @@
 // is one delta from the drag-start snapshot so previews never accumulate. The
 // page keeps selection, the edit card transaction and the canvas wiring.
 
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import { bareRef, featureById, noteTarget, viewPlacement } from '@/drawing/viewModel'
 import {
   replace,
+  viewDragFamily,
   viewMoveRoots,
   viewsMovedByRoots,
   type DrawingSelection,
@@ -40,6 +41,9 @@ export interface ViewDragOptions {
 }
 
 export interface ViewDrag {
+  /** The views the running drag outlines to show what belongs together; null
+   *  while no drag runs. */
+  family: readonly string[] | null
   onDragStart(viewId: string): void
   onDragMove(to: [number, number]): void
   onDragEnd(moved: boolean): void
@@ -52,6 +56,7 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
     editTxnRef, closeEdit, viewCenter, reject,
   } = options
   const dragRef = useRef<ViewDragState | null>(null)
+  const [family, setFamily] = useState<readonly string[] | null>(null)
 
   const onDragStart = useCallback((viewId: string) => {
     if (!session || !doc) return
@@ -94,6 +99,7 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
       notes,
       label: roots.length + notes.length > 1 ? 'move views' : 'move view',
     }
+    setFamily(viewDragFamily(doc, viewId, roots.map(root => root.id)))
   }, [session, doc, selectionRef, setSelection, editingIdRef, setEditingId, editTxnRef, closeEdit, viewCenter, reject])
 
   const onDragMove = useCallback((to: [number, number]) => {
@@ -124,6 +130,7 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
     const drag = dragRef.current
     editTxnRef.current = null
     dragRef.current = null
+    setFamily(null)
     if (!session || txn === null) return
     if (moved) {
       const result = session.commitPreview(txn, drag?.label ?? 'move view')
@@ -140,9 +147,10 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
   }, [onDragEnd])
 
   return useMemo<ViewDrag>(() => ({
+    family,
     onDragStart,
     onDragMove,
     onDragEnd,
     cancel,
-  }), [onDragStart, onDragMove, onDragEnd, cancel])
+  }), [family, onDragStart, onDragMove, onDragEnd, cancel])
 }

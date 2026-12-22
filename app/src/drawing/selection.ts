@@ -13,6 +13,7 @@ import {
   isFeatureOrDescendant,
   isView,
   noteTarget,
+  rootBaseView,
   viewFeatures,
   viewParent,
 } from './viewModel'
@@ -192,6 +193,18 @@ export function viewsMovedByRoots(doc: DrawingDoc, roots: readonly string[]): Re
   return moved
 }
 
+/** The views a drag of `viewId` outlines to show their association: the base
+ *  view it descends from with everything projected, cut or detailed from it,
+ *  plus the other moving roots. Riding is not the question here, so a freely
+ *  placed detail view belongs to its family too. */
+export function viewDragFamily(doc: DrawingDoc, viewId: string, roots: readonly string[]): string[] {
+  const base = rootBaseView(doc, viewId)?.id ?? bareRef(viewId)
+  const others = new Set(roots.map(bareRef))
+  return viewFeatures(doc)
+    .filter(view => others.has(view.id) || isFeatureOrDescendant(doc, view.id, base))
+    .map(view => view.id)
+}
+
 /** Drop ids a delete or undo removed from the document. */
 export function prune(doc: DrawingDoc, selection: DrawingSelection): DrawingSelection {
   const live = new Set(doc.features.map(feature => feature.id))
@@ -201,8 +214,8 @@ export function prune(doc: DrawingDoc, selection: DrawingSelection): DrawingSele
 
 /**
  * The feature a pick stands for: a view primitive names its view, a note or
- * dimension names itself, and the title block names its sheet. Hover and click
- * both resolve through this, so they can never disagree about the target.
+ * dimension names itself, and the title block names its sheet. Every click,
+ * menu and lasso resolves through this; hover lights the picked element itself.
  */
 export function targetOfPick(info: DrawingPickInfo | null | undefined): string | null {
   if (!info) return null

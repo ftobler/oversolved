@@ -599,8 +599,8 @@ export default function DrawingEditor({
   const dimensionStart = dimensionTool.start
   const dimensionPlacing = dimensionTool.placing
   const onDimensionPlace = dimensionTool.onPlace
-  // Every anchor tool shares one hover path: while one is armed the plain
-  // view-wide hover is dropped and the tool resolves the pick through anchorAt.
+  // Every anchor tool shares one hover path: while one is armed the plain hover
+  // is dropped and the tool resolves the pick through anchorAt.
   const anchorMode = noteTool.armed || centreMarkTool.armed
     || dimensionTool.mode || dimensionTool.repick !== null
   const activeAnchorTool = noteTool.armed
@@ -633,6 +633,15 @@ export default function DrawingEditor({
     }
     setHoveredPick(pick)
   }, [activeAnchorTool, viewOfPick])
+  // The view the pointer is over, for its outline: the picked element's own
+  // view (its pick reaches a little past the geometry), else the view whose box
+  // holds the point, so an empty spot inside a view counts. The title block
+  // covers whatever lies under it.
+  const viewUnder = useCallback((pick: string | null, at: [number, number]): string | null => {
+    if (!session || sheetId === null) return null
+    if (pick !== null && session.handle.pickInfo(pick)?.kind === 'title') return null
+    return viewOfPick(pick) ?? session.handle.viewAt(sheetId, at[0], at[1])?.view ?? null
+  }, [session, sheetId, viewOfPick])
   const canvasViewCenter = useCallback(
     (viewId: string) => canvasRef.current?.viewCenter(viewId) ?? null,
     [],
@@ -1298,6 +1307,7 @@ export default function DrawingEditor({
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
                 onHover={onCanvasHover}
+                viewUnder={viewUnder}
                 onPick={onPick}
                 onEditPick={onEditPick}
                 onContextPick={onContextPick}
@@ -1307,6 +1317,7 @@ export default function DrawingEditor({
                 onViewDragStart={viewDrag.onDragStart}
                 onViewDragMove={viewDrag.onDragMove}
                 onViewDragEnd={viewDrag.onDragEnd}
+                dragFamily={viewDrag.family}
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}
                 onDimensionDragEnd={dimensionTool.onDragEnd}
