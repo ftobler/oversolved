@@ -756,14 +756,14 @@ export async function solveAssembly(
   await touchBundlesBestEffort(cacheHits)
 
   // A drag whose part never loaded has no body to move.
-  const dragBody = poseDrag === undefined ? undefined : handleToIndex.get(poseDrag.handle)
+  const dragPart = poseDrag === undefined ? undefined : handleToIndex.get(poseDrag.handle)
 
   // The assembly frame is a synthetic body pinned at identity, allocated only
   // when a mate references it (MateRef.part === ASSEMBLY_HANDLE) or a pose drag
   // needs a world to aim in. It grounds
   // mates that fasten a part to the assembly's own origin/planes; its solved
   // transform is discarded (it never moves and has no mesh).
-  const usesAssemblyFrame = dragBody !== undefined || mates.some(
+  const usesAssemblyFrame = dragPart !== undefined || mates.some(
     m => m.ref_a.part === ASSEMBLY_HANDLE || m.ref_b.part === ASSEMBLY_HANDLE,
   )
   const assemblyPartIndex = usesAssemblyFrame ? handleIndex : -1
@@ -1030,8 +1030,8 @@ export async function solveAssembly(
   const fixedMaskLen = pinnedMaskBytes(partCount)
   const fixedMask = new Uint8Array(fixedMaskLen)
 
-  const writePose = (params: Float64Array, body: number, t: Transform3D): void => {
-    params.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], body * BPB)
+  const writePose = (params: Float64Array, part: number, t: Transform3D): void => {
+    params.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], part * BPB)
   }
 
   // Read part transforms + fixed mask from parts (not bundles), keyed by the
@@ -1070,21 +1070,21 @@ export async function solveAssembly(
   ): DecodedMateOutput =>
     decodeMateOutput(solve(encodeMateInput(partCount, seeds, mask, records), start), paramCount)
   const solveMates = (solve: MateSolveBytes): DecodedMateOutput => {
-    if (poseDrag === undefined || dragBody === undefined) return solveFrom(solve, seeded, fixedMask, mateRecords)
+    if (poseDrag === undefined || dragPart === undefined) return solveFrom(solve, seeded, fixedMask, mateRecords)
     const current = Float64Array.from(seeded)
     for (const [handle, pose] of Object.entries(poseDrag.current)) {
-      const body = handleToIndex.get(handle)
-      if (body !== undefined) writePose(current, body, pose)
+      const part = handleToIndex.get(handle)
+      if (part !== undefined) writePose(current, part, pose)
     }
     return solvePoseDrag(
       seeded, fixedMask, mateRecords,
-      { ...poseDrag, body: dragBody, frame: assemblyPartIndex, current },
+      { ...poseDrag, part: dragPart, frame: assemblyPartIndex, current },
       (...problem) => solveFrom(solve, ...problem),
     )
   }
   let status: AssemblySolveStatus
 
-  if (solveMateFn && (mateRecords.length > 0 || dragBody !== undefined)) {
+  if (solveMateFn && (mateRecords.length > 0 || dragPart !== undefined)) {
     try {
       const decoded = solveMates(solveMateFn)
 

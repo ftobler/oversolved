@@ -1,12 +1,12 @@
 // The triad's live solve: bring the grabbed part to a requested pose, subject
 // to every mate.
 //
-// The solver measures a body about its own frame origin, and its seed anchor
+// The solver measures a part about its own frame origin, and its seed anchor
 // prices a turn by the lever its mates reach from there. A request authored
 // about any other point therefore loses: turning a part about its box centre
 // from a frame 1000 mm away cost the solver so much rotation that it met only
 // the translation half, and the part flew off along the arc it should have
-// turned through. So the grabbed body is solved in a frame centred on the pivot
+// turned through. So the grabbed part is solved in a frame centred on the pivot
 // of the gesture, where a turn is a pure rotation and a slide a pure
 // translation, and neither can be bought with the other.
 //
@@ -43,7 +43,7 @@ const KIND_COPY_ROTATION = 7
 const KIND_PLANE_DISTANCE = 8
 const ANCHOR_POINT = 6
 
-/** Mates that weld two parts into one body. */
+/** Mates that weld two parts into one rigid body. */
 const WELDS: ReadonlySet<number> = new Set([KIND_FIXED])
 
 /** Mates that hold one part ON another, so carrying one carries the other. A
@@ -88,31 +88,31 @@ export interface PoseDrag {
   current: Record<string, Transform3D>
 }
 
-/** `PoseDrag` over body indices, the form the wire works in. */
-export interface PoseDragBody extends Pick<PoseDrag, 'kind' | 'pivot' | 'target'> {
-  body: number
-  // The assembly frame's body: pinned at identity, so it carries world anchors.
+/** `PoseDrag` over part indices, the form the wire works in. */
+export interface PoseDragPart extends Pick<PoseDrag, 'kind' | 'pivot' | 'target'> {
+  part: number
+  // The assembly frame's part: pinned at identity, so it carries world anchors.
   frame: number
   current: Float64Array
 }
 
-const isPinned = (mask: Uint8Array, body: number): boolean => ((mask[body >> 3] >> (body & 7)) & 1) === 1
+const isPinned = (mask: Uint8Array, part: number): boolean => ((mask[part >> 3] >> (part & 7)) & 1) === 1
 
-const poseAt = (p: Float64Array, body: number): Transform3D => {
-  const o = body * BPB
+const poseAt = (p: Float64Array, part: number): Transform3D => {
+  const o = part * BPB
   return makeTransform([p[o], p[o + 1], p[o + 2]], quatAt(p, o))
 }
 
-function setPose(p: Float64Array, body: number, t: Transform3D): void {
-  p.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], body * BPB)
+function setPose(p: Float64Array, part: number, t: Transform3D): void {
+  p.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], part * BPB)
 }
 
-/** The movable bodies reached from `body` through mates of `kinds`, itself included. */
+/** The movable parts reached from `part` through mates of `kinds`, itself included. */
 function companions(
-  body: number, kinds: ReadonlySet<number>, records: readonly MateWireRecord[], mask: Uint8Array, count: number,
+  part: number, kinds: ReadonlySet<number>, records: readonly MateWireRecord[], mask: Uint8Array, count: number,
 ): Set<number> {
   const movable = (b: number) => b >= 0 && b < count && !isPinned(mask, b)
-  const group = new Set([body])
+  const group = new Set([part])
   // A Set visits what is added to it while it is walked, so this is the closure.
   for (const at of group) {
     for (const m of records) {
@@ -126,10 +126,10 @@ function companions(
 
 const quatAt = (p: Float64Array, o: number): Quat => [p[o + 3], p[o + 4], p[o + 5], p[o + 6]]
 
-/** Move one body's frame origin by `by` (its own axes), leaving it where it is. */
-function shiftFrame(params: Float64Array, body: number, by: Vec3): Float64Array {
+/** Move one part's frame origin by `by` (its own axes), leaving it where it is. */
+function shiftFrame(params: Float64Array, part: number, by: Vec3): Float64Array {
   const out = Float64Array.from(params)
-  const o = body * BPB
+  const o = part * BPB
   const r = rotateVector(quatAt(params, o), by)
   for (let k = 0; k < 3; k++) out[o + k] += r[k]
   return out
@@ -137,24 +137,24 @@ function shiftFrame(params: Float64Array, body: number, by: Vec3): Float64Array 
 
 const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 
-/** The mates with every anchor on `body` re-expressed from the pivot. */
-function aboutPivot(records: readonly MateWireRecord[], body: number, pivot: Vec3): MateWireRecord[] {
+/** The mates with every anchor on `part` re-expressed from the pivot. */
+function aboutPivot(records: readonly MateWireRecord[], part: number, pivot: Vec3): MateWireRecord[] {
   return records.map(m => ({
     ...m,
-    ...(m.bodyA === body && { pointA: minus(m.pointA, pivot) }),
-    ...(m.bodyB === body && { pointB: minus(m.pointB, pivot) }),
+    ...(m.bodyA === part && { pointA: minus(m.pointA, pivot) }),
+    ...(m.bodyB === part && { pointB: minus(m.pointB, pivot) }),
   }))
 }
 
 const WORLD_AXES: readonly Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 
 /**
- * The request as soft rows from the assembly frame to the grabbed body, in the
+ * The request as soft rows from the assembly frame to the grabbed part, in the
  * pivot frame. The orientation is all three axes rather than one axis and a
  * roll: a roll is undefined where the two axes stand square, which left a free
  * part stuck in the wrong pose at a quarter turn.
  */
-function requestRecords(drag: PoseDragBody): MateWireRecord[] {
+function requestRecords(drag: PoseDragPart): MateWireRecord[] {
   const { target } = drag
   const arm = rotateVector([target.qx, target.qy, target.qz, target.qw], drag.pivot)
   const pivotTarget: Vec3 = [target.tx + arm[0], target.ty + arm[1], target.tz + arm[2]]
@@ -164,7 +164,7 @@ function requestRecords(drag: PoseDragBody): MateWireRecord[] {
     const axisB = rotateVector(q, axis)
     return {
       kindCode,
-      bodyA: drag.frame, bodyB: drag.body,
+      bodyA: drag.frame, bodyB: drag.part,
       anchorKindA: ANCHOR_POINT, anchorKindB: ANCHOR_POINT,
       pointA: worldPoint, axisA: axis,
       pointB: [0, 0, 0], axisB,
@@ -214,22 +214,22 @@ export function solvePoseDrag(
   seeds: Float64Array,
   fixedMask: Uint8Array,
   records: readonly MateWireRecord[],
-  drag: PoseDragBody,
+  drag: PoseDragPart,
   solve: SolveFrom,
 ): DecodedMateOutput {
-  const { body, pivot, target, current } = drag
+  const { part, pivot, target, current } = drag
   const count = seeds.length / BPB
-  const mates = aboutPivot(records, body, pivot)
-  const atPivot = (params: Float64Array) => shiftFrame(params, body, pivot)
+  const mates = aboutPivot(records, part, pivot)
+  const atPivot = (params: Float64Array) => shiftFrame(params, part, pivot)
 
   const pivotSeeds = atPivot(seeds)
 
   // Every start moves its group by the one rigid motion the request asks for.
-  const motion = relativeTransform(target, poseAt(current, body))
+  const motion = relativeTransform(target, poseAt(current, part))
   const carrying = (group: Set<number>): Float64Array => {
     const start = Float64Array.from(current)
     for (const b of group) setPose(start, b, composeTransforms(motion, poseAt(current, b)))
-    setPose(start, body, target)
+    setPose(start, part, target)
     return atPivot(start)
   }
 
@@ -239,13 +239,13 @@ export function solvePoseDrag(
     for (const b of pins) mask[b >> 3] |= 1 << (b & 7)
     return mask
   }
-  // Solve from `start`, with the bodies in `pins` held where it puts them.
+  // Solve from `start`, with the parts in `pins` held where it puts them.
   const attempt = (start: Float64Array, pins: readonly number[] = []): Attempt => {
-    // The solver echoes a pinned body's seed, so the seed has to be the start.
+    // The solver echoes a pinned part's seed, so the seed has to be the start.
     const from = Float64Array.from(pivotSeeds)
     for (const b of pins) setPose(from, b, poseAt(start, b))
     const out = solve(from, withPins(pins), rows, start)
-    // With its seed replaced the solver cannot tell that a pinned body left the
+    // With its seed replaced the solver cannot tell that a pinned part left the
     // document's pose; the bake must still hear of it.
     for (const b of pins) out.moved[b] = transformsEqual(poseAt(pivotSeeds, b), poseAt(from, b), KEPT) ? 0 : 1
     // A mate the solver could not evaluate has no residual to compare; it is as
@@ -265,7 +265,7 @@ export function solvePoseDrag(
   const pick = (): Attempt => {
     // The part and what is welded to it, everything else held still. A gear has
     // to turn with its partner, so neither of a geared pair is held.
-    const welded = companions(body, WELDS, records, fixedMask, count)
+    const welded = companions(part, WELDS, records, fixedMask, count)
     const geared = new Set(records.filter(m => m.kindCode === KIND_COPY_ROTATION).flatMap(m => [m.bodyA, m.bodyB]))
     const others = Array.from({ length: count }, (_, b) => b)
       .filter(b => !isPinned(fixedMask, b) && !welded.has(b) && !geared.has(b))
@@ -279,10 +279,10 @@ export function solvePoseDrag(
     // anchor of a long linkage, which then lags the pointer, though the links
     // could close around the part exactly. Not a gear: held, its seed is where
     // it stands, and its partner would read no turn at all.
-    const jointed = companions(body, JOINTS, records, fixedMask, count)
+    const jointed = companions(part, JOINTS, records, fixedMask, count)
     const carried = seedAssembly(carrying(jointed), fixedMask, mates)
-    if (jointed.size > 1 && !geared.has(body)) {
-      const held = attempt(carried, [body])
+    if (jointed.size > 1 && !geared.has(part)) {
+      const held = attempt(carried, [part])
       if (met(held)) return held
     }
     const asked = attempt(carried)
@@ -291,7 +291,7 @@ export function solvePoseDrag(
   const { out } = pick()
   return {
     ...out,
-    paramsSolved: shiftFrame(out.paramsSolved, body, [-pivot[0], -pivot[1], -pivot[2]]),
+    paramsSolved: shiftFrame(out.paramsSolved, part, [-pivot[0], -pivot[1], -pivot[2]]),
     mateResiduals: out.mateResiduals.slice(0, mates.length),
     limitFlags: out.limitFlags.slice(0, mates.length),
   }
