@@ -6,7 +6,7 @@ use export_2d::{Primitive, Style};
 
 use crate::annotate::{self, AnchorState, DimensionContext};
 use crate::doc::features::{
-    AnchorRole, DrawingFeature, LengthUnit, NoteDef, ProjectionAngle, SheetDef, Standard,
+    AnchorRole, DrawingFeature, LengthUnit, ProjectionAngle, SheetDef, Standard, TextItem,
 };
 use crate::doc::DrawingDoc;
 use crate::layout::{sweep_of, Bbox, Placement};
@@ -817,25 +817,6 @@ pub(super) fn view_marks(
     (primitives, Vec::new(), marks)
 }
 
-/// The view-local notes attached to a view, in document order.
-pub(super) fn view_notes(
-    placement: &Placement,
-    notes: &[(&str, &NoteDef)],
-    projection: Option<&Projection>,
-    generation: Option<&str>,
-    resolutions: &ResolutionStore,
-    standard: Standard,
-) -> super::DerivedNotes {
-    super::note::view_notes(
-        placement,
-        notes,
-        projection,
-        generation,
-        resolutions,
-        standard,
-    )
-}
-
 pub(super) struct SheetContext<'a> {
     pub id: &'a str,
     pub sheet: &'a SheetDef,
@@ -845,7 +826,7 @@ pub(super) struct SheetContext<'a> {
     pub number: usize,
     pub count: usize,
     pub rev: u64,
-    pub notes: &'a [(&'a str, &'a NoteDef)],
+    pub items: &'a [TextItem<'a>],
 }
 
 pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
@@ -856,7 +837,6 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
     let paper = context.paper;
     let number = context.number;
     let count = context.count;
-    let notes = context.notes;
     let layout = sheet::layout(paper, standard, &sheet_def.size, angle);
     let mut primitives = sheet::primitives(&layout, id, sheet_def, number, count);
     let mut picks = Vec::new();
@@ -869,22 +849,7 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
             },
         ));
     }
-    for (note_id, note) in notes {
-        primitives.push(Primitive::Text {
-            at: note.at,
-            height: note_height(note),
-            text: note.text.clone(),
-            angle: 0.0,
-            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
-                .with_pick(Some(format!("n:{note_id}"))),
-        });
-        picks.push((
-            format!("n:{note_id}"),
-            super::PickTarget::Note {
-                feature: (*note_id).to_string(),
-            },
-        ));
-    }
+    super::note::sheet_items(&mut primitives, &mut picks, context.items);
     super::SheetModel {
         id: id.to_string(),
         layout,
@@ -892,13 +857,6 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
         primitives,
         picks,
         rev: context.rev,
-    }
-}
-
-pub(super) fn note_height(note: &NoteDef) -> f64 {
-    match note.height {
-        Some(height) if height > 0.0 => height,
-        _ => 3.5,
     }
 }
 

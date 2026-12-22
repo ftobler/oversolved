@@ -796,19 +796,24 @@ impl NoteAttach {
     }
 }
 
-/// A view note's leader target and where on it the user pointed. The target is
-/// resolved like a dimension anchor and the tip snaps to the nearest point of
-/// that element to `at`.
+/// Where a note's leader points. With an `anchor` the tip sits on that element
+/// of the note's view: the anchor resolves like a dimension's and the tip snaps
+/// to the element's nearest point to `at`. Without one the tip is free and
+/// stays exactly at `at`. Only a view note can hold an anchor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct NoteLeader {
-    // The element pointed at, resolved like a dimension anchor.
-    pub anchor: Anchor,
-    // View-local sheet millimetres: where on the element the user clicked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Anchor"))]
+    pub anchor: Option<Anchor>,
+    /// The tip in the note's own frame: sheet millimetres for a sheet note,
+    /// view-local for a view note.
     pub at: [f64; 2],
 }
 
+/// A text that points at something: it always has a leader.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -817,15 +822,29 @@ pub struct NoteDef {
     /// Sheet millimetres for a sheet note, view-local for a view note.
     pub at: [f64; 2],
     pub text: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    #[cfg_attr(test, schemars(with = "f64"))]
-    pub height: Option<f64>,
-    // An optional leader on a view note; absent keeps a plain text label.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    #[cfg_attr(test, schemars(with = "NoteLeader"))]
-    pub leader: Option<NoteLeader>,
+    pub leader: NoteLeader,
+}
+
+/// A plain text on a sheet or a view, a note without the leader.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct TextDef {
+    pub attach: NoteAttach,
+    /// Sheet millimetres for a sheet text, view-local for a view text.
+    pub at: [f64; 2],
+    pub text: String,
+}
+
+/// The part a note and a text share, so attachment, rendering and validation
+/// follow one path for both. Only a note has a leader.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct TextItem<'a> {
+    pub id: &'a str,
+    pub attach: &'a NoteAttach,
+    pub at: [f64; 2],
+    pub text: &'a str,
+    pub leader: Option<&'a NoteLeader>,
 }
 
 /// One entry of the ordered feature log, tagged by `kind` with the base fields
@@ -902,6 +921,18 @@ pub enum DrawingFeature {
         visible: Option<bool>,
         note: NoteDef,
     },
+    Text {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        text: TextDef,
+    },
     Dimension {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -937,6 +968,7 @@ impl DrawingFeature {
             | Self::SectionView { id, .. }
             | Self::DetailView { id, .. }
             | Self::Note { id, .. }
+            | Self::Text { id, .. }
             | Self::Dimension { id, .. }
             | Self::CentreMark { id, .. } => id,
         }
@@ -950,6 +982,7 @@ impl DrawingFeature {
             | Self::SectionView { label, .. }
             | Self::DetailView { label, .. }
             | Self::Note { label, .. }
+            | Self::Text { label, .. }
             | Self::Dimension { label, .. }
             | Self::CentreMark { label, .. } => label.as_deref(),
         }
@@ -964,6 +997,7 @@ impl DrawingFeature {
             Self::SectionView { .. } => "section_view",
             Self::DetailView { .. } => "detail_view",
             Self::Note { .. } => "note",
+            Self::Text { .. } => "text",
             Self::Dimension { .. } => "dimension",
             Self::CentreMark { .. } => "centre_mark",
         }
@@ -978,6 +1012,7 @@ impl DrawingFeature {
             Self::SectionView { .. } => "section view",
             Self::DetailView { .. } => "detail view",
             Self::Note { .. } => "note",
+            Self::Text { .. } => "text",
             Self::Dimension { .. } => "dimension",
             Self::CentreMark { .. } => "centre mark",
         }
@@ -992,6 +1027,7 @@ impl DrawingFeature {
             | Self::SectionView { visible, .. }
             | Self::DetailView { visible, .. }
             | Self::Note { visible, .. }
+            | Self::Text { visible, .. }
             | Self::Dimension { visible, .. }
             | Self::CentreMark { visible, .. } => *visible,
         }
@@ -1032,6 +1068,31 @@ impl DrawingFeature {
 
     pub fn is_note(&self) -> bool {
         matches!(self, Self::Note { .. })
+    }
+
+    pub fn is_text(&self) -> bool {
+        matches!(self, Self::Text { .. })
+    }
+
+    /// The feature as a placed text, if it is a note or a text.
+    pub fn text_item(&self) -> Option<TextItem<'_>> {
+        match self {
+            Self::Note { id, note, .. } => Some(TextItem {
+                id,
+                attach: &note.attach,
+                at: note.at,
+                text: &note.text,
+                leader: Some(&note.leader),
+            }),
+            Self::Text { id, text, .. } => Some(TextItem {
+                id,
+                attach: &text.attach,
+                at: text.at,
+                text: &text.text,
+                leader: None,
+            }),
+            _ => None,
+        }
     }
 
     pub fn is_dimension(&self) -> bool {

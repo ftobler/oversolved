@@ -7,7 +7,7 @@ import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import type { DrawingPickInfo } from '@/drawing/engine'
-import { DrawingCanvas, type DrawingCanvasHandle } from '@/components/drawing/DrawingCanvas'
+import { DrawingCanvas, type DrawingCanvasHandle, type DrawingCanvasProps, type NoteDragMove } from '@/components/drawing/DrawingCanvas'
 
 const RECT = {
   left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}),
@@ -66,9 +66,10 @@ function stubScreenCTM(svg: SVGSVGElement): void {
 
 const INFO: Record<string, DrawingPickInfo> = {
   'n:n1': { kind: 'note', feature: 'n1' },
+  'n:n1:tip': { kind: 'note_tip', feature: 'n1' },
 }
 
-function renderCanvas() {
+function renderCanvas(hovered: string | null = null, extra: Partial<DrawingCanvasProps> = {}) {
   const handlers = {
     onNoteDragStart: vi.fn(),
     onNoteDragMove: vi.fn(),
@@ -82,14 +83,15 @@ function renderCanvas() {
   const utils = render(
     <DrawingCanvas
       ref={ref}
-      groups={[{ key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">N</text></g>' }]}
+      groups={[{ key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">N</text><circle data-pick="n:n1:tip" pointer-events="all"/><line data-pick="e:v1:q"/></g>' }]}
       paper={[420, 297]}
-      hovered={null}
+      hovered={hovered}
       selection={[]}
       pickInfo={pick => INFO[pick] ?? null}
       viewAt={() => null}
       onHover={() => {}}
       {...handlers}
+      {...extra}
     />,
   )
   const svg = utils.container.querySelector<SVGSVGElement>('svg')!
@@ -114,8 +116,9 @@ describe('drawing canvas note drag', () => {
     fireEvent(h.note, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
     expect(h.onNoteDragStart).not.toHaveBeenCalled()
     fireEvent(h.svg, pointer('pointermove', { clientX: 100 + 10 * pxPerMm, clientY: 100 + 5 * (RECT.height / vb.h), buttons: 1 }))
-    expect(h.onNoteDragStart).toHaveBeenCalledWith('n1')
-    const delta = h.onNoteDragMove.mock.calls.at(-1)![0] as [number, number]
+    expect(h.onNoteDragStart).toHaveBeenCalledWith('n1', 'text')
+    const { delta, pick } = h.onNoteDragMove.mock.calls.at(-1)![0] as NoteDragMove
+    expect(pick).toBeNull()
     expect(delta[0]).toBeCloseTo(10, 6)
     expect(Math.abs(delta[1])).toBeCloseTo(5, 6)
     fireEvent(h.svg, pointer('pointerup', { clientX: 100 + 10 * pxPerMm, clientY: 100 }))
@@ -123,6 +126,62 @@ describe('drawing canvas note drag', () => {
     expect(h.onViewDragStart).not.toHaveBeenCalled()
     expect(h.onViewDragMove).not.toHaveBeenCalled()
     expect(h.onViewDragEnd).not.toHaveBeenCalled()
+  })
+
+  it('drags a leader tip on its own, reporting the element under the pointer and Alt', () => {
+    const h = renderCanvas()
+    const tip = h.svg.querySelector<SVGElement>('[data-pick="n:n1:tip"]')!
+    const edge = h.svg.querySelector<SVGElement>('[data-pick="e:v1:q"]')!
+    fireEvent(tip, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    // The captured move is retargeted to the svg; the hit test still sees the edge.
+    const hitTest = vi.fn(() => edge)
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: hitTest })
+    try {
+      fireEvent(h.svg, pointer('pointermove', { clientX: 160, clientY: 100, buttons: 1, altKey: true }))
+    } finally {
+      Reflect.deleteProperty(document, 'elementFromPoint')
+    }
+    expect(h.onNoteDragStart).toHaveBeenCalledWith('n1', 'tip')
+    expect(hitTest).toHaveBeenCalledWith(160, 100)
+    expect(h.onNoteDragMove).toHaveBeenLastCalledWith(expect.objectContaining({ pick: 'e:v1:q', alt: true }))
+    fireEvent(h.svg, pointer('pointerup', { clientX: 160, clientY: 100 }))
+    expect(h.onNoteDragEnd).toHaveBeenCalledWith(true)
+    expect(h.onViewDragStart).not.toHaveBeenCalled()
+  })
+
+  it('lights the note while its unpainted tip is hovered', () => {
+    const { svg } = renderCanvas('n:n1:tip')
+    expect(svg.querySelector('style')?.textContent)
+      .toContain('.drawing-visible [data-pick="n:n1"] { filter: brightness(1.5) !important; }')
+  })
+
+  it.each([
+    ['a tool collects picks', { onAnchorPick: () => {} }, true],
+    ['another note tip is dragged', { passThroughPicks: ['n:n2', 'n:n2:tip'] }, true],
+    ['nothing looks for an element', {}, false],
+  ])('steps every tip aside only while an element is looked for: %s', (_name, extra, aside) => {
+    const { svg } = renderCanvas(null, extra)
+    const style = svg.querySelector('style')?.textContent ?? ''
+    expect(style.includes('.drawing-hit [data-pick^="n:"][data-pick$=":tip"]')).toBe(aside)
+  })
+
+  it('reads Alt at the release of a tip drag', () => {
+    const h = renderCanvas()
+    const tip = h.svg.querySelector<SVGElement>('[data-pick="n:n1:tip"]')!
+    fireEvent(tip, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(h.svg, pointer('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
+    expect(h.onNoteDragMove).toHaveBeenLastCalledWith(expect.objectContaining({ alt: false }))
+    fireEvent(h.svg, pointer('pointerup', { clientX: 160, clientY: 100, altKey: true }))
+    expect(h.onNoteDragMove).toHaveBeenLastCalledWith(expect.objectContaining({ alt: true }))
+    expect(h.onNoteDragEnd).toHaveBeenCalledWith(true)
+  })
+
+  it('hits a sheet note over the view it overlaps', () => {
+    const { svg } = renderCanvas(null, {
+      groups: ['sheet:s1', 'view:v1'].map(key => ({ key, rev: '1', svg: `<g data-group="${key}"></g>` })),
+    })
+    const order = [...svg.querySelectorAll('.drawing-hit [data-group]')].map(node => node.getAttribute('data-group'))
+    expect(order).toEqual(['view:v1', 'sheet:s1'])
   })
 
   it('selects a note pressed and released within the drag threshold', () => {

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawingDoc, TitleBlock } from '@/types/generated/drawing'
 import {
+  featureLabel,
   BASE_VIEW_ON_OTHER_SHEET,
   groupsForSheet,
   NO_BASE_VIEW_TO_PROJECT,
@@ -57,9 +58,9 @@ function docWithTwoSheets(): DrawingDoc {
           at: [80, 80],
         },
       },
-      { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET NOTE' } },
-      { id: 'n2', kind: 'note', note: { attach: { view: '@p1' }, at: [0, 0], text: 'VIEW NOTE' } },
-      { id: 'n3', kind: 'note', note: { attach: { view: '@d1' }, at: [0, 0], text: 'DETAIL NOTE' } },
+      { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET NOTE', leader: { at: [0, 0] } } },
+      { id: 'n2', kind: 'note', note: { attach: { view: '@p1' }, at: [0, 0], text: 'VIEW NOTE', leader: { at: [0, 0] } } },
+      { id: 'n3', kind: 'note', note: { attach: { view: '@d1' }, at: [0, 0], text: 'DETAIL NOTE', leader: { at: [0, 0] } } },
     ],
   }
 }
@@ -190,5 +191,23 @@ describe('groupsForSheet', () => {
     expect(groupsForSheet(doc, groups, null)).toEqual([])
     expect(groupsForSheet(doc, [...groups, { key: 'other', rev: '1' }], 's1')).not.toContainEqual({ key: 'other', rev: '1' })
     expect(groupsForSheet(doc, groups, 'missing')).toEqual([])
+  })
+})
+
+describe('featureLabel', () => {
+  it('counts texts and notes separately', () => {
+    const place = { attach: { sheet: '@s1' }, at: [0, 0] as [number, number], text: 'X' }
+    const doc: DrawingDoc = {
+      oversolved: 1,
+      kind: 'drawing',
+      standard: 'iso',
+      features: [
+        { id: 'n1', kind: 'note', note: { ...place, leader: { at: [5, 5] } } },
+        { id: 't1', kind: 'text', text: place },
+        { id: 't2', kind: 'text', text: place },
+        { id: 'n2', kind: 'note', note: { ...place, leader: { at: [5, 5] } } },
+      ],
+    }
+    expect(doc.features.map(feature => featureLabel(doc, feature))).toEqual(['Note 1', 'Text 1', 'Text 2', 'Note 2'])
   })
 })

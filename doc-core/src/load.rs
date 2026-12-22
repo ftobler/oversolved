@@ -66,10 +66,11 @@ pub fn load<D: Document>(mut value: Value, ctx: &D::Context) -> Result<Loaded<D>
         map.insert(FORMAT_KEY.to_string(), Value::from(D::FORMAT));
     }
 
-    let doc: D = serde_json::from_value(value).map_err(|error| {
+    let doc = D::deserialize(&value).map_err(|error| {
+        let reason = D::describe_read_error(&value, error);
         Refusal::new(
             RefusalCode::Refused,
-            format!("document cannot be read: {error}"),
+            format!("document cannot be read: {reason}"),
         )
     })?;
     let diagnostics = doc.validate(ctx);

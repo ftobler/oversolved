@@ -18,7 +18,7 @@ pub const TEXT: u32 = 5;
 pub const HATCH: u32 = 6;
 pub const FRAME: u32 = 7;
 pub const TITLE: u32 = 8;
-/// An invisible, pickable cell area. It shares the `TITLE` layer and paints
+/// An invisible, pickable area (a title cell, a note's leader tip). It shares the `TITLE` layer and paints
 /// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
 pub const HIT: u32 = 9;
 /// A centre mark's cross, on the `CENTER` layer but solid: a dashed cross is
@@ -76,6 +76,8 @@ pub const OUTSIDE_ARROW_TAIL_MM: f64 = 1.0;
 /// go outside: inside they would touch or overlap.
 pub const INSIDE_ARROWS_CLEARANCE_MM: f64 = 1.0;
 pub const DIM_TEXT_HEIGHT_MM: f64 = 3.5;
+/// Every note draws at this one height; a note stores none of its own.
+pub const NOTE_TEXT_HEIGHT_MM: f64 = 3.5;
 /// ISO 129-1 clause 5.3 writes a tolerance and its stacked deviations at 0.7 of
 /// the dimension text height.
 pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
@@ -83,11 +85,14 @@ pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
 pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
 /// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
 pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
-/// ISO 128-22 / ASME Y14.2: a note leader ends in a short horizontal landing
-/// line, and a leader that terminates inside a surface ends in a dot about 1 mm
-/// across.
-pub const NOTE_LANDING_MM: f64 = 3.0;
-pub const NOTE_DOT_DIAMETER_MM: f64 = 1.0;
+/// ASME Y14.2: a radial dimension's leader meets its text through a short
+/// horizontal landing.
+pub const LEADER_LANDING_MM: f64 = 3.0;
+/// A note's leader runs into a line under the whole note, this far below the
+/// last baseline so it clears the descenders.
+pub const NOTE_UNDERLINE_GAP_MM: f64 = NOTE_TEXT_HEIGHT_MM * 0.3;
+/// The unpainted disc around a note's leader tip that a drag can grab.
+pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
 
 /// A dimension arrowhead's half width, from the standards' length and angle.
 #[derive(Clone, Copy, Debug, PartialEq)]

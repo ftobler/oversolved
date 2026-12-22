@@ -33,6 +33,6 @@ export function goldenSteps(): DrawingScriptStep[] {
     { mutation: { type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above', offset: 90 } },
     { mutation: { type: 'add_projected_view', id: 'v3', parent: '@v1', from: 'right', offset: 100 } },
     { mutation: { type: 'add_base_view', id: 'v4', sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'iso' }, at: [330, 180] } },
-    { mutation: { type: 'add_note', id: 'n1', attach: { view: '@v1' }, at: [-40, -30], text: 'DEBURR ALL EDGES' } },
+    { mutation: { type: 'add_text', id: 'n1', attach: { view: '@v1' }, at: [-40, -30], text: 'DEBURR ALL EDGES' } },
   ]
 }

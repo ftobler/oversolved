@@ -236,6 +236,33 @@
           "properties": {
             "kind": {
               "type": "string",
+              "const": "text"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "text": {
+              "$ref": "#/$defs/TextDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
               "const": "dimension"
             },
             "id": {
@@ -865,6 +892,7 @@
       ]
     },
     "NoteDef": {
+      "description": "A text that points at something: it always has a leader.",
       "type": "object",
       "properties": {
         "attach": {
@@ -883,10 +911,6 @@
         "text": {
           "type": "string"
         },
-        "height": {
-          "type": "number",
-          "format": "double"
-        },
         "leader": {
           "$ref": "#/$defs/NoteLeader"
         }
@@ -895,7 +919,8 @@
       "required": [
         "attach",
         "at",
-        "text"
+        "text",
+        "leader"
       ]
     },
     "NoteAttach": {
@@ -927,13 +952,14 @@
       ]
     },
     "NoteLeader": {
-      "description": "A view note's leader target and where on it the user pointed. The target is\nresolved like a dimension anchor and the tip snaps to the nearest point of\nthat element to `at`.",
+      "description": "Where a note's leader points. With an `anchor` the tip sits on that element\nof the note's view: the anchor resolves like a dimension's and the tip snaps\nto the element's nearest point to `at`. Without one the tip is free and\nstays exactly at `at`. Only a view note can hold an anchor.",
       "type": "object",
       "properties": {
         "anchor": {
           "$ref": "#/$defs/Anchor"
         },
         "at": {
+          "description": "The tip in the note's own frame: sheet millimetres for a sheet note,\nview-local for a view note.",
           "type": "array",
           "items": {
             "type": "number",
@@ -945,8 +971,35 @@
       },
       "additionalProperties": false,
       "required": [
-        "anchor",
         "at"
+      ]
+    },
+    "TextDef": {
+      "description": "A plain text on a sheet or a view, a note without the leader.",
+      "type": "object",
+      "properties": {
+        "attach": {
+          "$ref": "#/$defs/NoteAttach"
+        },
+        "at": {
+          "description": "Sheet millimetres for a sheet text, view-local for a view text.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attach",
+        "at",
+        "text"
       ]
     },
     "DimensionDef": {

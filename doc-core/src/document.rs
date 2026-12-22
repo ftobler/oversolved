@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::ids::IdSource;
 use crate::refusal::Refusal;
@@ -101,6 +102,12 @@ pub trait Document: Clone + PartialEq + Serialize + DeserializeOwned + Sized {
     fn rungs() -> &'static [Rung];
 
     fn validate(&self, ctx: &Self::Context) -> Vec<Diagnostic>;
+
+    /// Why the typed reader refused the upgraded JSON. The default is the
+    /// reader's own sentence; a kind overrides it to name the feature.
+    fn describe_read_error(_value: &Value, error: serde_json::Error) -> String {
+        error.to_string()
+    }
 
     /// Whether two documents differ for a transaction's push decision. The
     /// default is exact equality. A kind whose solver writes fields back into

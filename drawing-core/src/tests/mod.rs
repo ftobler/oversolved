@@ -119,7 +119,15 @@ fn note_feature(id: &str, attach: Value) -> Value {
     json!({
         "kind": "note",
         "id": id,
-        "note": {"attach": attach, "at": [10.0, 10.0], "text": "A note"}
+        "note": {"attach": attach, "at": [10.0, 10.0], "text": "A note", "leader": {"at": [0.0, 0.0]}}
+    })
+}
+
+fn text_feature(id: &str, attach: Value) -> Value {
+    json!({
+        "kind": "text",
+        "id": id,
+        "text": {"attach": attach, "at": [10.0, 10.0], "text": "A text"}
     })
 }
 

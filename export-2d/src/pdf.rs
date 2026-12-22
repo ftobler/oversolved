@@ -288,7 +288,7 @@ fn write_text(
         num(pt(text::font_size(height)))
     ));
     for (line, body) in content.split('\n').enumerate() {
-        let step = line as f64 * height * 1.3;
+        let step = line as f64 * height * text::LINE_ADVANCE;
         let baseline = [at[0] + below[0] * step, at[1] + below[1] * step];
         let (bytes, missing) = encode_text(body);
         for code in missing {

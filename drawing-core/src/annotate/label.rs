@@ -209,10 +209,10 @@ impl LabelBox {
         let middle = corners.iter().map(|corner| corner[1]).sum::<f64>() * 0.25;
         if rightward {
             let end = left - LABEL_GAP_MM;
-            ([end - style::NOTE_LANDING_MM, middle], [end, middle])
+            ([end - style::LEADER_LANDING_MM, middle], [end, middle])
         } else {
             let end = right + LABEL_GAP_MM;
-            ([end + style::NOTE_LANDING_MM, middle], [end, middle])
+            ([end + style::LEADER_LANDING_MM, middle], [end, middle])
         }
     }
 

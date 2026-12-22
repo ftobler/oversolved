@@ -222,6 +222,7 @@ describe('control names', () => {
           onBaseView={() => {}}
           onProjectedView={() => {}}
           onNote={() => {}}
+          onText={() => {}}
           onDimension={() => {}}
           onCentreMark={() => {}}
           onExportSvg={() => {}}

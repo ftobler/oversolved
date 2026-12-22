@@ -9,11 +9,12 @@ import {
   featureById,
   featureKindName,
   featureLabel,
+  isTextItem,
   isView,
-  noteTarget,
-  notesOf,
   sheetFeatures,
   sheetOfView,
+  textItemTarget,
+  textItemsOf,
   viewFeatures,
   viewParent,
 } from '@/drawing/viewModel'
@@ -26,6 +27,7 @@ import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
+import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
 import iconEyeOffIcon from '@/assets/icons/icon-eye-off.svg'
 import { Icon } from '@/components/shared/Icon'
@@ -64,13 +66,14 @@ function iconFor(feature: TreeFeature): string {
     case 'section_view': return drawingProjectedViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
+    case 'text': return drawingTextIcon
   }
 }
 
 /**
  * The drawing's document tree: sheets over the views they hold and the notes
- * attached to each. Dimensions are annotations edited on the sheet, never tree
- * rows; a view row's mark rolls up its dimensions' trouble. The tree mirrors
+ * and texts attached to each. Dimensions are annotations edited on the sheet,
+ * never tree rows; a view row's mark rolls up its dimensions' trouble. The tree mirrors
  * the part and assembly trees' row markup and gesture (drag a sheet row to
  * reorder it), and every mutation goes back through the page where it becomes
  * one engine `execute`.
@@ -96,7 +99,7 @@ export function DrawingTree({
   const [menu, setMenu] = useState<{ position: [number, number]; id: string } | null>(null)
   const sheets = useMemo(() => sheetFeatures(doc), [doc])
   const views = useMemo(() => viewFeatures(doc), [doc])
-  const notes = useMemo(() => notesOf(doc), [doc])
+  const textItems = useMemo(() => textItemsOf(doc), [doc])
   const annotationRefs = useMemo(() => annotationStatusRefs(doc), [doc])
   const selectedSet = useMemo(() => new Set(selection), [selection])
   // A selected view marks its attached notes related; a selected dimension
@@ -107,8 +110,8 @@ export function DrawingTree({
     for (const id of selection) {
       const feature = featureById(doc, id)
       if (!feature || !isView(feature)) continue
-      for (const note of notes) {
-        if (bareRef(noteTarget(note)) === feature.id) related.add(note.id)
+      for (const item of textItems) {
+        if (bareRef(textItemTarget(item)) === feature.id) related.add(item.id)
       }
     }
     for (const annotation of annotationRefs) {
@@ -116,7 +119,7 @@ export function DrawingTree({
     }
     for (const id of selection) related.delete(id)
     return related
-  }, [doc, selection, selectedSet, annotationRefs, notes])
+  }, [doc, selection, selectedSet, annotationRefs, textItems])
 
   const reorder = useRowReorderGesture({
     listRef,
@@ -125,7 +128,7 @@ export function DrawingTree({
   })
 
   const viewsOfSheet = (sheetId: string) => views.filter(view => sheetOfView(doc, view.id) === sheetId)
-  const notesOfTarget = (target: string) => notes.filter(note => bareRef(noteTarget(note)) === bareRef(target))
+  const textItemsOfTarget = (target: string) => textItems.filter(item => bareRef(textItemTarget(item)) === bareRef(target))
   const childViews = (parentId: string) =>
     views.filter(view => {
       const parent = viewParent(view)
@@ -138,12 +141,12 @@ export function DrawingTree({
       if (feature.kind === 'sheet') {
         return [
           ...views.filter(view => view.kind === 'base_view' && sheetOfView(doc, view.id) === feature.id),
-          ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
+          ...textItems.filter(item => bareRef(textItemTarget(item)) === feature.id),
         ]
       }
-      if (feature.kind === 'note' || feature.kind === 'dimension' || feature.kind === 'centre_mark') return []
+      if (isTextItem(feature) || feature.kind === 'dimension' || feature.kind === 'centre_mark') return []
       return [
-        ...notes.filter(note => bareRef(noteTarget(note)) === feature.id),
+        ...textItems.filter(item => bareRef(textItemTarget(item)) === feature.id),
         ...childViews(feature.id),
       ]
     }
@@ -152,14 +155,14 @@ export function DrawingTree({
       for (const child of childrenOf(feature)) visit(child)
     }
     for (const sheet of sheets) visit(sheet)
-    for (const note of notes) {
-      if (featureById(doc, noteTarget(note)) === undefined) visit(note)
+    for (const item of textItems) {
+      if (featureById(doc, textItemTarget(item)) === undefined) visit(item)
     }
     return order
     // The view helpers read the same doc-derived arrays above; the row order
     // only moves when the document's features do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, sheets, views, notes])
+  }, [doc, sheets, views, textItems])
 
   const rangeTarget = useMemo(() => ({
     selection: () => selectedSet,
@@ -294,15 +297,15 @@ export function DrawingTree({
   }
 
   // A sheet renders its views and notes; a view renders its projected children
-  // and its own notes; a note has no children. Dimensions and centre marks stay
-  // off the tree: they are annotations of a view and are edited on the sheet.
+  // and its own notes and texts, which have no children. Dimensions and centre
+  // marks stay off the tree: they are annotations of a view and are edited on the sheet.
   const renderFeature = (feature: TreeFeature, depth: number, index?: number): React.ReactNode => {
     const children: TreeFeature[] = []
     if (feature.kind === 'sheet') {
       children.push(...viewsOfSheet(feature.id).filter(view => view.kind === 'base_view'))
-      children.push(...notesOfTarget(feature.id))
-    } else if (feature.kind !== 'note') {
-      children.push(...notesOfTarget(feature.id))
+      children.push(...textItemsOfTarget(feature.id))
+    } else if (!isTextItem(feature)) {
+      children.push(...textItemsOfTarget(feature.id))
       children.push(...childViews(feature.id))
     }
     return (
@@ -324,11 +327,11 @@ export function DrawingTree({
           aria-label="Sheets and views"
         >
           {sheets.map((sheet, index) => renderFeature(sheet, 0, index))}
-          {/* A note whose attachment vanished is still shown so it can be deleted. */}
-          {notes.filter(note => featureById(doc, noteTarget(note)) === undefined).map(note =>
-            renderFeature(note, 1))}
+          {/* A note or text whose attachment vanished is still shown so it can be deleted. */}
+          {textItems.filter(item => featureById(doc, textItemTarget(item)) === undefined).map(item =>
+            renderFeature(item, 1))}
         </ul>
-        {views.length === 0 && notes.length === 0 && (
+        {views.length === 0 && textItems.length === 0 && (
           <p className="drawing-tree-hint">Use Base View to place a projection of a part.</p>
         )}
       </div>

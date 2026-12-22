@@ -141,8 +141,9 @@ describe('rollUpViewStatus', () => {
         { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
         { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
         { kind: 'note', id: 'n1', note: { attach: { view: '@v1' }, at: [0, 0], text: 'LEADER', leader: { anchor: { ref: 'q1', role: 'whole' }, at: [0, 0] } } },
-        { kind: 'note', id: 'n2', note: { attach: { view: '@v1' }, at: [0, 0], text: 'PLAIN' } },
-        { kind: 'note', id: 'n3', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET', leader: { anchor: { ref: 'q2', role: 'whole' }, at: [0, 0] } } },
+        { kind: 'note', id: 'n2', note: { attach: { view: '@v1' }, at: [0, 0], text: 'FREE', leader: { at: [0, 0] } } },
+        { kind: 'note', id: 'n3', note: { attach: { sheet: '@s1' }, at: [10, 10], text: 'SHEET', leader: { at: [0, 0] } } },
+        { kind: 'text', id: 't1', text: { attach: { view: '@v1' }, at: [0, 0], text: 'TEXT' } },
       ],
     }
     expect(noteStatusRefs(doc)).toEqual([{ id: 'n1', view: 'v1', label: 'Note 1' }])

@@ -10,6 +10,11 @@
 /// Helvetica's cap height as a fraction of the em, from the AFM `CapHeight`.
 pub const CAP_HEIGHT: f64 = 0.718;
 
+/// The baseline step between the lines of a multi-line text, in text heights.
+/// Every writer lays lines out with it, so a caller can place geometry under
+/// the last line.
+pub const LINE_ADVANCE: f64 = 1.3;
+
 /// The font size that makes capitals stand `height` millimetres tall.
 pub fn font_size(height: f64) -> f64 {
     height / CAP_HEIGHT

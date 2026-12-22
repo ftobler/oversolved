@@ -1,6 +1,6 @@
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
-import { featureById, featureLabel, isView, rootBaseView } from '@/drawing/viewModel'
+import { featureById, featureLabel, isTextItem, isView, rootBaseView } from '@/drawing/viewModel'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import assemblySourceIcon from '@/assets/icons/import-assembly-parts.svg'
@@ -31,7 +31,7 @@ export interface DrawingMenuHandlers {
  *
  * Every feature has an edit card, so Edit leads. Every view opens the document
  * it draws, found through its root base view; a sheet or an annotation has no
- * source. Only a base view or a note duplicates: a projected view's side of
+ * source. Only a base view, a note or a text duplicates: a projected view's side of
  * its parent is unique, a section or detail letter is one per cut, a sheet
  * would have to bring everything on it, and a second annotation on the same
  * anchors is noise. A dimension or centre mark is an annotation of its view
@@ -66,7 +66,7 @@ export function drawingContextMenuItems(
       onClick: () => handlers.onOpenSourceNewTab(source.doc_id),
     })
   }
-  if (feature.kind === 'base_view' || feature.kind === 'note') {
+  if (feature.kind === 'base_view' || isTextItem(feature)) {
     items.push({
       label: 'Duplicate',
       icon: contextDuplicateIcon,

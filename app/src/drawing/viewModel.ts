@@ -7,11 +7,13 @@ import type {
   Anchor,
   DrawingDoc,
   DrawingFeature,
+  DrawingMutation,
   ProjectedSide,
   ProjectionAngle,
   SheetDef,
   SheetSize,
   Side,
+  TextDef,
 } from '@/types/generated/drawing'
 
 // The drawing-core context's portrait millimetre table. It is repeated here so
@@ -128,6 +130,7 @@ export const DRAWING_FEATURE_KIND_NAMES: Record<DrawingFeature['kind'], string> 
   section_view: 'Section view',
   detail_view: 'Detail view',
   note: 'Note',
+  text: 'Text',
   dimension: 'Dimension',
   centre_mark: 'Centre mark',
 }
@@ -188,9 +191,10 @@ export function sheetOfFeature(doc: DrawingDoc, featureId: string): string | nul
   if (!feature) return null
   switch (feature.kind) {
     case 'sheet': return feature.id
-    case 'note': {
-      const target = noteTarget(feature)
-      return noteTargetIsSheet(feature) ? bareRef(target) : sheetOfView(doc, target)
+    case 'note':
+    case 'text': {
+      const target = textItemTarget(feature)
+      return textItemOnSheet(feature) ? bareRef(target) : sheetOfView(doc, target)
     }
     case 'dimension': return sheetOfView(doc, dimensionView(feature))
     case 'centre_mark': return sheetOfView(doc, centreMarkView(feature))
@@ -250,13 +254,41 @@ export function centreMarkView(mark: Extract<DrawingFeature, { kind: 'centre_mar
   return bareRef(mark.centre_mark.view)
 }
 
-/** The note's attachment target id (sheet or view). */
-export function noteTarget(note: Extract<DrawingFeature, { kind: 'note' }>): string {
-  return 'sheet' in note.note.attach ? note.note.attach.sheet : note.note.attach.view
+/** A note or a text: the two kinds that are words placed on a sheet or view. */
+export type TextItemFeature = Extract<DrawingFeature, { kind: 'note' | 'text' }>
+
+export function isTextItem(feature: DrawingFeature): feature is TextItemFeature {
+  return feature.kind === 'note' || feature.kind === 'text'
 }
 
-export function noteTargetIsSheet(note: Extract<DrawingFeature, { kind: 'note' }>): boolean {
-  return 'sheet' in note.note.attach
+export function textItemsOf(doc: DrawingDoc): TextItemFeature[] {
+  return doc.features.filter(isTextItem)
+}
+
+/** The part a note and a text share: the attachment, the place and the words. */
+export function textItemDef(item: TextItemFeature): TextDef {
+  return item.kind === 'note' ? item.note : item.text
+}
+
+/** The attachment target id (sheet or view) of a note or a text. */
+export function textItemTarget(item: TextItemFeature): string {
+  const { attach } = textItemDef(item)
+  return 'sheet' in attach ? attach.sheet : attach.view
+}
+
+export function textItemOnSheet(item: TextItemFeature): boolean {
+  return 'sheet' in textItemDef(item).attach
+}
+
+/** The mutation that sets a note's or a text's words or place. */
+export function setTextItemField(
+  item: TextItemFeature,
+  change: { field: 'text'; value: string } | { field: 'at'; value: [number, number] },
+): DrawingMutation {
+  const target = `@${item.id}`
+  return item.kind === 'note'
+    ? { type: 'set_note_field', target, ...change }
+    : { type: 'set_text_field', target, ...change }
 }
 
 /** The human label for an anchor target, never the raw minted query. */

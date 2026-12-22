@@ -19,8 +19,8 @@ mod tests {
     use crate::mutations::{
         AlongInput, AlongName, AnchorSlot, Clear, DetailField, DetailFieldValue, DimensionField,
         DimensionFieldValue, DrawingField, DrawingMutation, NoteField, NoteFieldValue,
-        SectionField, SectionFieldValue, SheetField, SheetFieldValue, TitleBlockField, ViewField,
-        ViewFieldValue,
+        NotePlacement, SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField,
+        TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
     };
 
     fn repo_path(relative: &str) -> PathBuf {
@@ -100,6 +100,7 @@ mod tests {
             NoteAttach,
             NoteLeader,
             NoteDef,
+            TextDef,
             DimKind,
             MeasureSpace,
             Extreme,
@@ -123,6 +124,9 @@ mod tests {
             DetailFieldValue,
             NoteField,
             NoteFieldValue,
+            NotePlacement,
+            TextField,
+            TextFieldValue,
             DimensionField,
             AnchorSlot,
             DimensionFieldValue,
@@ -280,13 +284,27 @@ mod tests {
                     "id": "n1",
                     "attach": {"view": "@v1"},
                     "at": [0, -25],
-                    "text": "All dimensions in millimetres.",
+                    "text": "Deburr this edge.",
                     "leader": {"anchor": {"ref": "q1", "role": "whole"}, "at": [10, 0]}
                 }),
             ),
             (
                 "set_note_field",
-                json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": 3.5}),
+                json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": "Deburr all edges."}),
+            ),
+            (
+                "add_text",
+                json!({
+                    "type": "add_text",
+                    "id": "t1",
+                    "attach": {"sheet": "@s1"},
+                    "at": [30, 30],
+                    "text": "All dimensions in millimetres."
+                }),
+            ),
+            (
+                "set_text_field",
+                json!({"type": "set_text_field", "target": "@t1", "field": "at", "value": [30, 40]}),
             ),
             (
                 "rename_feature",
@@ -366,7 +384,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 24, "one row per mutation type");
+        assert_eq!(rows.len(), 26, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
             DrawingDoc::new_default(Standard::Iso),

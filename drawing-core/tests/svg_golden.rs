@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DetailViewDef, DimKind, DimensionDef, DrawingFeature, Extreme,
-    LineOrientation, NamedView, NoteAttach, NoteDef, Orientation, ProjectedSide, ProjectedViewDef,
+    LineOrientation, NamedView, NoteAttach, Orientation, ProjectedSide, ProjectedViewDef,
     ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind,
-    SourceRef, Standard, TitleBlock, ViewOrientation,
+    SourceRef, Standard, TextDef, TitleBlock, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -155,17 +155,15 @@ fn detail_view(
     }
 }
 
-fn note(id: &str, attach: NoteAttach, at: [f64; 2], text: &str) -> DrawingFeature {
-    DrawingFeature::Note {
+fn text(id: &str, attach: NoteAttach, at: [f64; 2], text: &str) -> DrawingFeature {
+    DrawingFeature::Text {
         id: id.to_string(),
         label: None,
         visible: None,
-        note: NoteDef {
+        text: TextDef {
             attach,
             at,
             text: text.to_string(),
-            height: None,
-            leader: None,
         },
     }
 }
@@ -419,7 +417,7 @@ fn sheet_twin(standard: Standard) -> (DrawingDoc, String) {
         .push(projected_view("v3", "v1", ProjectedSide::Right, 100.0));
     doc.features
         .push(base_view("v4", [330.0, 180.0], NamedView::Iso));
-    doc.features.push(note(
+    doc.features.push(text(
         "n1",
         NoteAttach::View(Ref::new("v1")),
         [-40.0, -30.0],
@@ -743,7 +741,7 @@ fn a_note_is_xml_escaped_and_moves_with_its_view() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
-    doc.features.push(note(
+    doc.features.push(text(
         "n1",
         NoteAttach::View(Ref::new("v1")),
         [5.0, 5.0],
@@ -784,7 +782,7 @@ fn the_deriver_reuses_a_view_when_its_inputs_do_not_move() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
-    doc.features.push(note(
+    doc.features.push(text(
         "n1",
         NoteAttach::View(Ref::new("v1")),
         [5.0, 5.0],
@@ -815,8 +813,8 @@ fn the_deriver_reuses_a_view_when_its_inputs_do_not_move() {
         .clone();
     assert_eq!(view_second, view_rev);
 
-    if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut("n1") {
-        note.text = "second".to_string();
+    if let Some(DrawingFeature::Text { text, .. }) = doc.feature_mut("n1") {
+        text.text = "second".to_string();
     }
     deriver.update(&doc, &mut store, &ResolutionStore::default());
     let third = deriver.render(Mode::Interactive);
@@ -872,7 +870,7 @@ fn pick_info_answers_each_scheme() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
-    doc.features.push(note(
+    doc.features.push(text(
         "n1",
         NoteAttach::View(Ref::new("v1")),
         [5.0, 5.0],
@@ -891,8 +889,8 @@ fn pick_info_answers_each_scheme() {
     assert!(info["minted"].as_str().is_some());
     let view = model.pick_info("v:v1").expect("view info");
     assert_eq!(view["kind"], "view");
-    let note = model.pick_info("n:n1").expect("note info");
-    assert_eq!(note["kind"], "note");
+    let note = model.pick_info("n:n1").expect("text info");
+    assert_eq!(note["kind"], "text");
     assert_eq!(note["feature"], "n1");
     let title = model.pick_info("t:s1:scale").expect("title info");
     assert_eq!(title["kind"], "title");

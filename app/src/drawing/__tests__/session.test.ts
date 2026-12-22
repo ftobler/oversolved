@@ -61,6 +61,7 @@ describeWasm('drawing session preview tracking', () => {
     expect(session.execute(ADD_VIEW).ok).toBe(true)
     expect(session.execute({
       type: 'add_note', id: 'n1', attach: { sheet: '@s1' }, at: [10, 10], text: 'NOTE',
+      leader: { at: [0, 0] },
     }).ok).toBe(true)
     expect(session.execute({
       type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',

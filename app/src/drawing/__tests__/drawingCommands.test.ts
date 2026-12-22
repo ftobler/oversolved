@@ -295,29 +295,27 @@ describe('drawing command table', () => {
     })
   })
 
-  it('runs a note attached to a view or a sheet', () => {
-    const ctx = context()
-    spec('add_note').run(ctx as never, { attach: { view: '@v1' }, at: [0, -20], text: 'DEBURR' } as never)
-    expect(ctx.executed).toHaveBeenCalledWith({
-      type: 'add_note',
-      attach: { view: '@v1' },
-      at: [0, -20],
-      text: 'DEBURR',
-    })
+  it('passes a note with an anchored or a free tip through add_note', () => {
+    const base = { attach: { view: '@v1' }, at: [0, -20], text: 'DEBURR' }
+    for (const leader of [{ anchor: { ref: 'q1', role: 'whole' }, at: [1, 2] }, { at: [1, 2] }]) {
+      const ctx = context()
+      spec('add_note').run(ctx as never, { ...base, leader } as never)
+      expect(ctx.executed).toHaveBeenCalledWith({ type: 'add_note', ...base, leader })
+    }
   })
 
-  it('passes an optional note leader through add_note', () => {
+  it('refuses a note without a leader and one with a malformed anchor', () => {
+    const base = { attach: { sheet: 's1' }, at: [0, 0], text: 'DEBURR' }
+    const refusal = { ok: false, error: 'field "leader": expected {anchor?, at}' }
+    expect(spec('add_note').params.parse(base)).toEqual(refusal)
+    expect(spec('add_note').params.parse({ ...base, leader: { anchor: {}, at: [1, 2] } })).toEqual(refusal)
+  })
+
+  it('runs a text attached to a view or a sheet', () => {
     const ctx = context()
-    const leader = { anchor: { ref: 'q1', role: 'whole' }, at: [1, 2] }
-    spec('add_note').run(ctx as never, {
-      attach: { view: '@v1' }, at: [0, -20], text: 'DEBURR', leader,
-    } as never)
+    spec('add_text').run(ctx as never, { attach: { sheet: 's1' }, at: [5, 6], text: 'PLAIN' } as never)
     expect(ctx.executed).toHaveBeenCalledWith({
-      type: 'add_note',
-      attach: { view: '@v1' },
-      at: [0, -20],
-      text: 'DEBURR',
-      leader,
+      type: 'add_text', attach: { sheet: '@s1' }, at: [5, 6], text: 'PLAIN',
     })
   })
 
@@ -372,7 +370,7 @@ describe('drawing command table', () => {
   })
 
   it('reports why undo and delete are unavailable', () => {
-    expect(spec('delete_selected').enabled(context())).toBe('select a sheet, view or note first')
+    expect(spec('delete_selected').enabled(context())).toBe('select a sheet, view, note or text first')
     const { session } = fakeSession()
     session.canUndo = () => false
     expect(spec('undo').enabled(context({ session }))).toBe('there is nothing to undo')

@@ -8,10 +8,12 @@
 //! Every message names a feature by label or by kind and ordinal, never by id.
 
 use doc_core::document::{Diagnostic, Document};
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    AnchorRole, DimKind, DrawingFeature, SheetSize, SourceKind, ViewOrientation,
+    Anchor, AnchorRole, DimKind, DrawingFeature, NoteAttach, SheetSize, SourceKind, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -416,12 +418,15 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                     _ => {}
                 }
             }
-            DrawingFeature::Note { note, .. } => {
+            DrawingFeature::Note { .. } | DrawingFeature::Text { .. } => {
+                let Some(note) = feature.text_item() else {
+                    continue;
+                };
                 if let Some(finding) = bare_ref(&label, note.attach.target()) {
                     diagnostics.push(finding);
                 }
                 let target = doc.feature(note.attach.target().target());
-                let wrong_kind = match (&note.attach, target) {
+                let wrong_kind = match (note.attach, target) {
                     (_, None) => Some("missing-ref"),
                     (attachment, Some(feature)) => {
                         let wanted = attachment.is_sheet();
@@ -456,53 +461,15 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a position that is not finite"),
                     ));
                 }
-                if note
-                    .height
-                    .is_some_and(|height| !height.is_finite() || height <= 0.0)
-                {
-                    diagnostics.push(Diagnostic::new(
-                        "bad-note-height",
-                        format!("{label} has a text height that is not greater than zero"),
-                    ));
-                }
                 if let Some(leader) = &note.leader {
-                    if note.attach.is_sheet() {
-                        diagnostics.push(Diagnostic::new(
-                            "leader-on-sheet",
-                            format!("{label} has a leader but is attached to a sheet"),
-                        ));
-                    }
                     if !point_is_finite(leader.at) {
                         diagnostics.push(Diagnostic::new(
                             "not-finite",
                             format!("{label} has a leader position that is not finite"),
                         ));
                     }
-                    if leader.anchor.r#ref.is_empty() {
-                        diagnostics.push(Diagnostic::new(
-                            "empty-anchor",
-                            format!("{label} has a leader anchor with no reference"),
-                        ));
-                    }
-                    let assembly_view = matches!(
-                        doc.root_base_view(note.attach.target().target()),
-                        Some(DrawingFeature::BaseView { base_view, .. })
-                            if base_view.source.kind == SourceKind::Assembly
-                    );
-                    match &leader.anchor.instance {
-                        None if assembly_view => diagnostics.push(Diagnostic::new(
-                            "missing-instance",
-                            format!(
-                                "{label} has a leader anchor without an instance in an assembly view"
-                            ),
-                        )),
-                        Some(instance) if instance.is_empty() => {
-                            diagnostics.push(Diagnostic::new(
-                                "empty-instance",
-                                format!("{label} has a leader anchor with an empty instance"),
-                            ))
-                        }
-                        _ => {}
+                    if let Some(anchor) = &leader.anchor {
+                        leader_anchor(doc, &label, note.attach, anchor, &mut diagnostics);
                     }
                 }
             }
@@ -512,6 +479,75 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
     duplicate_sides(doc, &mut diagnostics);
     duplicate_letters(doc, &mut diagnostics);
     diagnostics
+}
+
+/// An anchored tip names an element of the note's view, so a sheet note can
+/// only have a free one.
+fn leader_anchor(
+    doc: &DrawingDoc,
+    label: &str,
+    attach: &NoteAttach,
+    anchor: &Anchor,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if attach.is_sheet() {
+        diagnostics.push(Diagnostic::new(
+            "leader-anchor-on-sheet",
+            format!("{label} points at an element but is attached to a sheet"),
+        ));
+        return;
+    }
+    if anchor.r#ref.is_empty() {
+        diagnostics.push(Diagnostic::new(
+            "empty-anchor",
+            format!("{label} has a leader anchor with no reference"),
+        ));
+    }
+    let assembly_view = matches!(
+        doc.root_base_view(attach.target().target()),
+        Some(DrawingFeature::BaseView { base_view, .. })
+            if base_view.source.kind == SourceKind::Assembly
+    );
+    match &anchor.instance {
+        None if assembly_view => diagnostics.push(Diagnostic::new(
+            "missing-instance",
+            format!("{label} has a leader anchor without an instance in an assembly view"),
+        )),
+        Some(instance) if instance.is_empty() => diagnostics.push(Diagnostic::new(
+            "empty-instance",
+            format!("{label} has a leader anchor with an empty instance"),
+        )),
+        _ => {}
+    }
+}
+
+/// Name the first feature that cannot be read. The typed reader only says what
+/// is wrong (`missing field `leader``), not where in the log it is.
+pub(super) fn unreadable_feature(value: &Value) -> Option<String> {
+    let features = value.get("features")?.as_array()?;
+    let kind_of = |feature: &Value| {
+        feature
+            .get("kind")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    features.iter().enumerate().find_map(|(index, feature)| {
+        let error = DrawingFeature::deserialize(feature).err()?;
+        let kind = kind_of(feature);
+        let label = match (feature.get("label").and_then(Value::as_str), &kind) {
+            (Some(label), _) => label.to_string(),
+            (None, Some(name)) => {
+                let ordinal = features[..index]
+                    .iter()
+                    .filter(|other| kind_of(other) == kind)
+                    .count()
+                    + 1;
+                format!("{} {ordinal}", name.replace('_', " "))
+            }
+            (None, None) => format!("feature {}", index + 1),
+        };
+        Some(format!("{label}: {error}"))
+    })
 }
 
 fn duplicate_letters(doc: &DrawingDoc, diagnostics: &mut Vec<Diagnostic>) {

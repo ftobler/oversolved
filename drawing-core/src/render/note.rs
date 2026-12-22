@@ -1,11 +1,12 @@
-//! View note leaders: resolving the anchor to a tip, placing the landing line
-//! against the text, and choosing the arrowhead or surface dot.
+//! Notes and texts: the text itself, and a note's bare leader line that bends
+//! into an underline. A view note's tip may sit on an element, resolved here;
+//! a free tip is drawn where it is stored.
 
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
-use crate::annotate::anchor::{self, AnchorClass, AnchorGeometry, AnchorState};
-use crate::doc::features::{NoteDef, Standard};
+use crate::annotate::anchor::{self, AnchorGeometry, AnchorState};
+use crate::doc::features::{Anchor, TextItem};
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
@@ -13,106 +14,113 @@ use crate::style;
 
 use super::{DerivedNotes, NoteReport, PickTarget};
 
-/// ISO 128-22 / ASME Y14.2: how a leader ends at its target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Termination {
-    Arrow,
-    Dot,
-}
-
-/// The termination rule in one place. An edge, outline or vertex takes the
-/// standard's dimension arrowhead; a surface takes a filled dot. In v1 the
-/// only surface target is a section region face, whose `SectionEdge` anchor
-/// names the face cut; a later face anchor can reuse this function.
-fn termination_for(class: AnchorClass) -> Termination {
-    match class {
-        AnchorClass::SectionEdge => Termination::Dot,
-        AnchorClass::Point
-        | AnchorClass::Line
-        | AnchorClass::Circle
-        | AnchorClass::Arc
-        | AnchorClass::Ellipse
-        | AnchorClass::EllipseArc => Termination::Arrow,
-        AnchorClass::Outline => Termination::Arrow,
-        AnchorClass::Axis => Termination::Arrow,
-    }
-}
-
-pub(super) fn view_notes(
+/// The view-local notes and texts of a view, in document order.
+pub(super) fn view_items(
     placement: &Placement,
-    notes: &[(&str, &NoteDef)],
+    items: &[TextItem<'_>],
     projection: Option<&Projection>,
     generation: Option<&str>,
     resolutions: &ResolutionStore,
-    standard: Standard,
 ) -> DerivedNotes {
-    let mut primitives = Vec::new();
-    let mut picks = Vec::new();
-    let mut reports = Vec::new();
-    for (id, note) in notes {
-        let pick = format!("n:{id}");
-        let at = placement.to_sheet(note.at);
-        let height = super::derive::note_height(note);
-        primitives.push(Primitive::Text {
-            at,
-            height,
-            text: note.text.clone(),
-            angle: 0.0,
-            style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
-                .with_pick(Some(pick.clone())),
-        });
-        picks.push((
-            pick.clone(),
-            PickTarget::Note {
-                feature: (*id).to_string(),
-            },
-        ));
-        let (status, message) = match &note.leader {
-            None => ("ok", None),
-            Some(leader) => {
-                let answer = anchor::resolve(
-                    &leader.anchor,
-                    projection,
-                    placement.frame,
-                    generation,
-                    placement.source.doc_id.as_str(),
-                    resolutions,
-                    placement.scale,
-                );
-                match (answer.state, answer.geometry) {
-                    (AnchorState::Resolved, Some(geometry)) => {
-                        let tip = nearest_tip(&geometry, placement, leader.at);
-                        draw_leader(
-                            &mut primitives,
-                            note,
-                            height,
-                            at,
-                            tip,
-                            &geometry,
-                            &pick,
-                            standard,
-                        );
-                        ("ok", None)
-                    }
-                    (AnchorState::Pending, _) => {
-                        ("pending", Some("Leader target pending".to_string()))
-                    }
-                    _ => ("error", Some("Leader target lost".to_string())),
-                }
+    let mut derived = DerivedNotes::default();
+    let DerivedNotes {
+        primitives,
+        picks,
+        reports,
+    } = &mut derived;
+    let tip_on = |anchor: &Anchor, hint: [f64; 2]| {
+        let answer = anchor::resolve(
+            anchor,
+            projection,
+            placement.frame,
+            generation,
+            placement.source.doc_id.as_str(),
+            resolutions,
+            placement.scale,
+        );
+        match (answer.state, answer.geometry) {
+            (AnchorState::Resolved, Some(geometry)) => Ok(nearest_tip(&geometry, placement, hint)),
+            (AnchorState::Pending, _) => Err(("pending", "Leader target pending")),
+            _ => Err(("error", "Leader target lost")),
+        }
+    };
+    for item in items {
+        let at = placement.to_sheet(item.at);
+        push_text(primitives, picks, item, at);
+        let Some(leader) = item.leader else {
+            continue;
+        };
+        let stored = placement.to_sheet(leader.at);
+        let tip = match &leader.anchor {
+            None => Ok(stored),
+            Some(anchor) => tip_on(anchor, leader.at),
+        };
+        let (status, message) = match tip {
+            Ok(tip) => {
+                push_leader(primitives, picks, item, at, tip);
+                ("ok", None)
+            }
+            Err((status, message)) => {
+                // No line may claim a target that is gone, but the tip stays
+                // grabbable where it was, since dragging it is the repair.
+                push_tip(primitives, picks, item, stored);
+                (status, Some(message.to_string()))
             }
         };
         reports.push(NoteReport {
-            id: (*id).to_string(),
+            id: item.id.to_string(),
             view: Some(placement.id.clone()),
             status,
             message,
         });
     }
-    DerivedNotes {
-        primitives,
-        picks,
-        reports,
+    derived
+}
+
+/// The notes and texts of a sheet. A sheet note's tip is always free, so there
+/// is nothing to resolve and nothing to report.
+pub(super) fn sheet_items(
+    primitives: &mut Vec<Primitive>,
+    picks: &mut Vec<(String, PickTarget)>,
+    items: &[TextItem<'_>],
+) {
+    for item in items {
+        push_text(primitives, picks, item, item.at);
+        if let Some(leader) = item.leader {
+            push_leader(primitives, picks, item, item.at, leader.at);
+        }
     }
+}
+
+/// The pick of a note's or a text's own shapes.
+fn item_pick(item: &TextItem<'_>) -> String {
+    format!("n:{}", item.id)
+}
+
+fn push_text(
+    primitives: &mut Vec<Primitive>,
+    picks: &mut Vec<(String, PickTarget)>,
+    item: &TextItem<'_>,
+    at: [f64; 2],
+) {
+    let pick = item_pick(item);
+    primitives.push(Primitive::Text {
+        at,
+        height: style::NOTE_TEXT_HEIGHT_MM,
+        text: item.text.to_string(),
+        angle: 0.0,
+        style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
+            .with_pick(Some(pick.clone())),
+    });
+    let feature = item.id.to_string();
+    picks.push((
+        pick,
+        if item.leader.is_some() {
+            PickTarget::Note { feature }
+        } else {
+            PickTarget::Text { feature }
+        },
+    ));
 }
 
 /// The element point nearest the user's hint. A line or section curve clamps
@@ -157,84 +165,59 @@ fn closest_on_segment(a: [f64; 2], b: [f64; 2], point: [f64; 2]) -> [f64; 2] {
     [a[0] + dx * t, a[1] + dy * t]
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_leader(
+/// The leader and the underline as one bent line: the underline spans the
+/// whole note under its last line, and the leader runs from the tip to the end
+/// of it that faces the tip.
+fn push_leader(
     primitives: &mut Vec<Primitive>,
-    note: &NoteDef,
-    height: f64,
+    picks: &mut Vec<(String, PickTarget)>,
+    item: &TextItem<'_>,
     text_at: [f64; 2],
     tip: [f64; 2],
-    geometry: &AnchorGeometry,
-    pick: &str,
-    standard: Standard,
 ) {
-    let dim_style = || {
-        Style::new(style::DIM, style::LAYERS[style::DIM as usize]).with_pick(Some(pick.to_string()))
-    };
-    let width = text::width(&note.text, height);
-    let mid_y = text_at[1] + height * 0.5;
-    let text_center = text_at[0] + width * 0.5;
-    let (landing_outer, landing_inner) = if text_center >= tip[0] {
-        (
-            [text_at[0] - style::NOTE_LANDING_MM, mid_y],
-            [text_at[0], mid_y],
-        )
+    let height = style::NOTE_TEXT_HEIGHT_MM;
+    let width = text::width(item.text, height);
+    let last_line = item.text.matches('\n').count() as f64;
+    let y = text_at[1] - last_line * height * text::LINE_ADVANCE - style::NOTE_UNDERLINE_GAP_MM;
+    let left = [text_at[0], y];
+    let right = [text_at[0] + width, y];
+    let near = if text_at[0] + width * 0.5 >= tip[0] {
+        left
     } else {
-        (
-            [text_at[0] + width + style::NOTE_LANDING_MM, mid_y],
-            [text_at[0] + width, mid_y],
-        )
+        right
     };
-    primitives.push(Primitive::Line {
-        a: tip,
-        b: landing_outer,
-        style: dim_style(),
-    });
-    primitives.push(Primitive::Line {
-        a: landing_outer,
-        b: landing_inner,
-        style: dim_style(),
-    });
-    match termination_for(geometry.class) {
-        Termination::Arrow => push_arrow(primitives, tip, landing_outer, standard, dim_style()),
-        Termination::Dot => primitives.push(Primitive::Circle {
-            centre: tip,
-            radius: style::NOTE_DOT_DIAMETER_MM * 0.5,
-            style: dim_style(),
-        }),
+    for (a, b) in [(tip, near), (left, right)] {
+        primitives.push(Primitive::Line {
+            a,
+            b,
+            style: Style::new(style::DIM, style::LAYERS[style::DIM as usize])
+                .with_pick(Some(item_pick(item))),
+        });
     }
+    push_tip(primitives, picks, item, tip);
 }
 
-fn push_arrow(
+/// The unpainted disc that makes the tip its own drag target. It comes after
+/// the leader line so it wins the pick where the two meet; no export draws it.
+fn push_tip(
     primitives: &mut Vec<Primitive>,
+    picks: &mut Vec<(String, PickTarget)>,
+    item: &TextItem<'_>,
     tip: [f64; 2],
-    from: [f64; 2],
-    standard: Standard,
-    style: Style,
 ) {
-    let dx = tip[0] - from[0];
-    let dy = tip[1] - from[1];
-    let length = (dx * dx + dy * dy).sqrt();
-    if !length.is_finite() || length <= 1e-12 {
-        return;
-    }
-    let direction = [dx / length, dy / length];
-    let head = style::arrow_head(standard);
-    let base = [
-        tip[0] - direction[0] * head.length_mm,
-        tip[1] - direction[1] * head.length_mm,
-    ];
-    let across = [-direction[1], direction[0]];
-    let half = head.half_width_mm;
-    primitives.push(Primitive::LwPolyline {
-        points: vec![
-            tip,
-            [base[0] + across[0] * half, base[1] + across[1] * half],
-            [base[0] - across[0] * half, base[1] - across[1] * half],
-        ],
-        closed: true,
-        style,
+    let pick = format!("{}:tip", item_pick(item));
+    primitives.push(Primitive::Circle {
+        centre: tip,
+        radius: style::NOTE_TIP_HIT_RADIUS_MM,
+        style: Style::new(style::HIT, style::LAYERS[style::TITLE as usize])
+            .with_pick(Some(pick.clone())),
     });
+    picks.push((
+        pick,
+        PickTarget::NoteTip {
+            feature: item.id.to_string(),
+        },
+    ));
 }
 
 #[cfg(test)]

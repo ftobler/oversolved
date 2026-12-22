@@ -1,17 +1,16 @@
-//! Note mutations: attaching a text item to a sheet or a view, and its
-//! optional view leader.
+//! Note and text mutations: a text item attached to a sheet or a view, with a
+//! leader (a note) or without one (a text).
 
 use doc_core::document::Applied;
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
-use crate::doc::features::{DrawingFeature, NoteAttach, NoteDef, NoteLeader};
+use crate::doc::features::{DrawingFeature, NoteAttach, NoteDef, NoteLeader, TextDef};
 use crate::doc::DrawingDoc;
 use crate::mutations::dimensions::anchor_is_usable;
-use crate::mutations::family::{NoteField, NoteFieldValue};
+use crate::mutations::family::{NoteField, NoteFieldValue, TextField, TextFieldValue};
 use crate::mutations::{finite_point, pick_id};
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn add_note(
     doc: &mut DrawingDoc,
     ids: &mut IdSource,
@@ -19,43 +18,15 @@ pub(crate) fn add_note(
     attach: NoteAttach,
     at: [f64; 2],
     text: &str,
-    height: Option<f64>,
-    leader: Option<NoteLeader>,
+    leader: NoteLeader,
 ) -> Result<Applied, Refusal> {
     // The payload boundary already normalises; direct construction is held to
     // the same stored spelling here.
     let attach = attach.normalized();
-    let target = doc.feature(attach.target().target());
-    let kind_ok = match (&attach, target) {
-        (_, None) => false,
-        (NoteAttach::Sheet(_), Some(feature)) => feature.is_sheet(),
-        (NoteAttach::View(_), Some(feature)) => feature.is_view(),
-    };
-    if !kind_ok {
-        return Err(Refusal::refused(match target {
-            None if attach.is_sheet() => "that sheet is not in the drawing",
-            None => "that view is not in the drawing",
-            Some(_) => "the note is attached to a feature of the wrong kind",
-        }));
-    }
-    if text.is_empty() {
-        return Err(Refusal::refused("a note needs text"));
-    }
+    attach_is_usable(doc, &attach, "note")?;
+    text_is_usable(text, "note")?;
     finite_point(at, "note position")?;
-    if let Some(height) = height {
-        if !height.is_finite() || height <= 0.0 {
-            return Err(Refusal::refused(
-                "the text height must be greater than zero",
-            ));
-        }
-    }
-    if let Some(leader) = &leader {
-        if attach.is_sheet() {
-            return Err(Refusal::refused("a sheet note cannot have a leader"));
-        }
-        finite_point(leader.at, "leader position")?;
-        anchor_is_usable(doc, attach.target().target(), &leader.anchor)?;
-    }
+    leader_is_usable(doc, &attach, &leader)?;
     let id = pick_id(doc, ids, given_id)?;
     doc.features.push(DrawingFeature::Note {
         id: id.clone(),
@@ -65,15 +36,36 @@ pub(crate) fn add_note(
             attach,
             at,
             text: text.to_string(),
-            height,
             leader,
         },
     });
-    Ok(Applied {
-        created: vec![id.clone()],
-        scaled: None,
-        touched: vec![id],
-    })
+    Ok(added(id))
+}
+
+pub(crate) fn add_text(
+    doc: &mut DrawingDoc,
+    ids: &mut IdSource,
+    given_id: Option<&str>,
+    attach: NoteAttach,
+    at: [f64; 2],
+    text: &str,
+) -> Result<Applied, Refusal> {
+    let attach = attach.normalized();
+    attach_is_usable(doc, &attach, "text")?;
+    text_is_usable(text, "text")?;
+    finite_point(at, "text position")?;
+    let id = pick_id(doc, ids, given_id)?;
+    doc.features.push(DrawingFeature::Text {
+        id: id.clone(),
+        label: None,
+        visible: None,
+        text: TextDef {
+            attach,
+            at,
+            text: text.to_string(),
+        },
+    });
+    Ok(added(id))
 }
 
 pub(crate) fn set_note_field(
@@ -82,66 +74,126 @@ pub(crate) fn set_note_field(
     field: NoteField,
     value: &NoteFieldValue,
 ) -> Result<Applied, Refusal> {
-    let Some(feature) = doc.feature(target) else {
-        return Err(Refusal::refused("that note is not in the drawing"));
+    // Edited as a copy and written back whole, so a refusal half way through a
+    // placement leaves the document as it was.
+    let (id, mut next) = match doc.feature(target) {
+        None => return Err(Refusal::refused("that note is not in the drawing")),
+        Some(DrawingFeature::Note { id, note, .. }) => (id.clone(), note.clone()),
+        Some(_) => return Err(Refusal::refused("that target is not a note")),
     };
-    if !feature.is_note() {
-        return Err(Refusal::refused("that target is not a note"));
-    }
-    let id = feature.id().to_string();
     match (field, value) {
         (NoteField::Text, NoteFieldValue::Text(text)) => {
-            if text.is_empty() {
-                return Err(Refusal::refused("a note needs text"));
-            }
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.text = text.clone();
-            }
+            text_is_usable(text, "note")?;
+            next.text = text.clone();
         }
         (NoteField::At, NoteFieldValue::At(at)) => {
             finite_point(*at, "note position")?;
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.at = *at;
-            }
-        }
-        (NoteField::Height, NoteFieldValue::Height(height)) => {
-            if !height.is_finite() || *height <= 0.0 {
-                return Err(Refusal::refused(
-                    "the text height must be greater than zero",
-                ));
-            }
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.height = Some(*height);
-            }
-        }
-        (NoteField::Height, NoteFieldValue::Clear(_)) => {
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.height = None;
-            }
+            next.at = *at;
         }
         (NoteField::Leader, NoteFieldValue::Leader(leader)) => {
-            let Some(DrawingFeature::Note { note, .. }) = doc.feature(&id) else {
-                return Err(Refusal::refused("that target is not a note"));
-            };
-            if note.attach.is_sheet() {
-                return Err(Refusal::refused("a sheet note cannot have a leader"));
-            }
-            finite_point(leader.at, "leader position")?;
-            anchor_is_usable(doc, note.attach.target().target(), &leader.anchor)?;
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.leader = Some(leader.clone());
-            }
+            leader_is_usable(doc, &next.attach, leader)?;
+            next.leader = leader.clone();
         }
-        (NoteField::Leader, NoteFieldValue::Clear(_)) => {
-            if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                note.leader = None;
-            }
+        (NoteField::Attach, NoteFieldValue::Attach(placement)) => {
+            let attach = placement.attach.normalized();
+            attach_is_usable(doc, &attach, "note")?;
+            finite_point(placement.at, "note position")?;
+            leader_is_usable(doc, &attach, &placement.leader)?;
+            next.attach = attach;
+            next.at = placement.at;
+            next.leader = placement.leader.clone();
         }
         _ => return Err(Refusal::refused("that value is not valid for that field")),
     }
-    Ok(Applied {
+    if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
+        *note = next;
+    }
+    Ok(changed(id))
+}
+
+pub(crate) fn set_text_field(
+    doc: &mut DrawingDoc,
+    target: &str,
+    field: TextField,
+    value: &TextFieldValue,
+) -> Result<Applied, Refusal> {
+    let (id, def) = match doc.feature_mut(target) {
+        None => return Err(Refusal::refused("that text is not in the drawing")),
+        Some(DrawingFeature::Text { id, text, .. }) => (id.clone(), text),
+        Some(_) => return Err(Refusal::refused("that target is not a text")),
+    };
+    match (field, value) {
+        (TextField::Text, TextFieldValue::Text(text)) => {
+            text_is_usable(text, "text")?;
+            def.text = text.clone();
+        }
+        (TextField::At, TextFieldValue::At(at)) => {
+            finite_point(*at, "text position")?;
+            def.at = *at;
+        }
+        _ => return Err(Refusal::refused("that value is not valid for that field")),
+    }
+    Ok(changed(id))
+}
+
+fn attach_is_usable(doc: &DrawingDoc, attach: &NoteAttach, what: &str) -> Result<(), Refusal> {
+    let Some(feature) = doc.feature(attach.target().target()) else {
+        return Err(Refusal::refused(if attach.is_sheet() {
+            "that sheet is not in the drawing"
+        } else {
+            "that view is not in the drawing"
+        }));
+    };
+    let kind_ok = match attach {
+        NoteAttach::Sheet(_) => feature.is_sheet(),
+        NoteAttach::View(_) => feature.is_view(),
+    };
+    if kind_ok {
+        Ok(())
+    } else {
+        Err(Refusal::refused(format!(
+            "the {what} is attached to a feature of the wrong kind"
+        )))
+    }
+}
+
+fn text_is_usable(text: &str, what: &str) -> Result<(), Refusal> {
+    if text.is_empty() {
+        return Err(Refusal::refused(format!("a {what} needs text")));
+    }
+    Ok(())
+}
+
+fn leader_is_usable(
+    doc: &DrawingDoc,
+    attach: &NoteAttach,
+    leader: &NoteLeader,
+) -> Result<(), Refusal> {
+    finite_point(leader.at, "leader position")?;
+    let Some(anchor) = &leader.anchor else {
+        return Ok(());
+    };
+    if attach.is_sheet() {
+        return Err(Refusal::refused(SHEET_NOTE_ANCHOR));
+    }
+    anchor_is_usable(doc, attach.target().target(), anchor)
+}
+
+pub(crate) const SHEET_NOTE_ANCHOR: &str =
+    "a sheet note cannot point at an element; attach it to the element's view";
+
+fn added(id: String) -> Applied {
+    Applied {
+        created: vec![id.clone()],
+        scaled: None,
+        touched: vec![id],
+    }
+}
+
+fn changed(id: String) -> Applied {
+    Applied {
         created: Vec::new(),
         scaled: None,
         touched: vec![id],
-    })
+    }
 }
