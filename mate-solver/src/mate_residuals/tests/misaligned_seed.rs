@@ -9,27 +9,21 @@ use crate::mate_residuals::*;
 
 const SEEDS: u64 = 24;
 
-/// Deterministic uniform draws in [-1, 1): a small LCG, so a failing seed number
-/// names one reproducible problem.
-struct Draw(u64);
-
-impl Draw {
-    fn next(&mut self) -> f64 {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        ((self.0 >> 33) as f64 / (1u64 << 31) as f64) * 2.0 - 1.0
-    }
-
-    fn vec(&mut self, size: f64) -> [f64; 3] {
-        [self.next() * size, self.next() * size, self.next() * size]
-    }
-
-    fn unit(&mut self) -> [f64; 3] {
-        normalise_axis(&self.vec(1.0))
-    }
+/// How far the grid's anchors sit from their part origins and the parts from the
+/// world origin, and the offset the mates author, in drawing units.
+#[derive(Debug, Clone, Copy)]
+struct Reach {
+    anchor: f64,
+    place: f64,
+    offset: f64,
 }
+
+/// Parts whose anchors sit beside their origin.
+const NEAR: Reach = Reach {
+    anchor: 6.0,
+    place: 15.0,
+    offset: 2.0,
+};
 
 /// What the grid authors on a hinge's roll. Fixed and Sliding always pin theirs.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,12 +49,19 @@ const AXIS_KINDS: [(MateKind, Roll); 10] = [
     (MateKind::ParallelPlaneDistance, Plain),
 ];
 
-fn problem(kind: MateKind, roll: Roll, flip: bool, pinned: u8, seed: u64) -> MateInput {
+fn problem(
+    kind: MateKind,
+    roll: Roll,
+    flip: bool,
+    pinned: u8,
+    seed: u64,
+    reach: Reach,
+) -> MateInput {
     let mut draw = Draw(seed * 7919 + 17);
     let mut side = |body: u32| {
         let axis = draw.unit();
         let perp = normalise_axis(&cross3(&axis, &draw.unit()));
-        let point = draw.vec(6.0);
+        let point = draw.vec(reach.anchor);
         MateRef {
             body_index: body,
             geometry: MateGeometry { point, axis, perp },
@@ -69,7 +70,7 @@ fn problem(kind: MateKind, roll: Roll, flip: bool, pinned: u8, seed: u64) -> Mat
     };
     let (a, b) = (side(0), side(1));
     let angle = draw.next() * std::f64::consts::PI;
-    let mut m = mate_with_angle(kind, a, b, flip, 2.0, 1.0, 0.0, angle);
+    let mut m = mate_with_angle(kind, a, b, flip, reach.offset, 1.0, 0.0, angle);
     m.angle_set = roll == Locked;
     if let Within(limit) = roll {
         (m.limit_min, m.limit_max) = (-limit, limit);
@@ -77,7 +78,7 @@ fn problem(kind: MateKind, roll: Roll, flip: bool, pinned: u8, seed: u64) -> Mat
     }
     let mut params_initial = Vec::new();
     for _ in 0..2 {
-        params_initial.extend(draw.vec(15.0));
+        params_initial.extend(draw.vec(reach.place));
         let w = draw.unit().map(|c| c * std::f64::consts::PI * draw.next());
         params_initial.extend(quat_exp(&w));
     }
@@ -95,7 +96,7 @@ fn problem(kind: MateKind, roll: Roll, flip: bool, pinned: u8, seed: u64) -> Mat
 fn the_roll_rows_have_their_true_slope_at_a_misaligned_pose() {
     for roll in [Locked, Within(0.2)] {
         for seed in 0..SEEDS {
-            let p = MateProblem::new(&problem(MateKind::Rotating, roll, false, 0b01, seed));
+            let p = MateProblem::new(&problem(MateKind::Rotating, roll, false, 0b01, seed, NEAR));
             let y = p.reduced_x0();
             let fd = solver_core::lm::fd_jacobian(&p.residuals_fn(), &y, p.m);
             compare_jacobians(&p.jacobian_reduced(&y), &fd, 1e-4);
@@ -126,13 +127,13 @@ fn solve_or_note(input: &MateInput, what: &str, seed: u64, failures: &mut Vec<St
 
 /// Every problem of the grid, solved cold, then handed on with Flip toggled on
 /// the solved pose.
-fn for_each_toggled(mut visit: impl FnMut(MateInput, u64, &mut Vec<String>)) {
+fn for_each_toggled(reach: Reach, mut visit: impl FnMut(MateInput, u64, &mut Vec<String>)) {
     let mut failures = Vec::new();
     for (kind, roll) in AXIS_KINDS {
         for flip in [false, true] {
             for pinned in [0b01, 0b10] {
                 for seed in 0..SEEDS {
-                    let mut input = problem(kind, roll, flip, pinned, seed);
+                    let mut input = problem(kind, roll, flip, pinned, seed, reach);
                     input.params_initial = solve_or_note(&input, "cold", seed, &mut failures);
                     input.mates[0].flip = !flip;
                     visit(input, seed, &mut failures);
@@ -150,8 +151,65 @@ fn for_each_toggled(mut visit: impl FnMut(MateInput, u64, &mut Vec<String>)) {
 
 #[test]
 fn a_satisfiable_axis_mate_converges_cold_and_after_a_flip() {
-    for_each_toggled(|input, seed, failures| {
+    for_each_toggled(NEAR, |input, seed, failures| {
         solve_or_note(&input, "toggled", seed, failures);
+    });
+}
+
+// A part whose anchor sits far from its own origin: a turn swings that anchor
+// much further than the mate's axes turn, and the descent crept between the two
+// until its iterations ran out. Each length is also tried alone, since a far
+// placement and a long offset are levers of their own.
+fn converges_at(reach: Reach) {
+    for_each_toggled(reach, |input, seed, failures| {
+        solve_or_note(&input, "toggled", seed, failures);
+    });
+}
+
+fn all_at(size: f64) -> Reach {
+    Reach {
+        anchor: size,
+        place: size,
+        offset: size,
+    }
+}
+
+#[test]
+fn a_200_unit_lever_converges_cold_and_after_a_flip() {
+    converges_at(all_at(200.0));
+}
+
+#[test]
+fn a_600_unit_lever_converges_cold_and_after_a_flip() {
+    converges_at(all_at(600.0));
+}
+
+#[test]
+fn a_3000_unit_lever_converges_cold_and_after_a_flip() {
+    converges_at(all_at(3000.0));
+}
+
+#[test]
+fn a_far_anchor_alone_converges() {
+    converges_at(Reach {
+        anchor: 600.0,
+        ..NEAR
+    });
+}
+
+#[test]
+fn a_far_placement_alone_converges() {
+    converges_at(Reach {
+        place: 600.0,
+        ..NEAR
+    });
+}
+
+#[test]
+fn a_long_offset_alone_converges() {
+    converges_at(Reach {
+        offset: 600.0,
+        ..NEAR
     });
 }
 
@@ -159,7 +217,7 @@ fn a_satisfiable_axis_mate_converges_cold_and_after_a_flip() {
 // rather than on it, and at any roll.
 #[test]
 fn a_seed_tilted_off_the_opposite_pole_converges() {
-    for_each_toggled(|mut input, seed, failures| {
+    for_each_toggled(NEAR, |mut input, seed, failures| {
         let free = if input.fixed_mask[0] == 0b01 { 1 } else { 0 };
         let solved = input.params_initial.clone();
         let mut draw = Draw(seed + 5);

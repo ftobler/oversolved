@@ -437,6 +437,27 @@ describeReal('a part with companions', () => {
     expect(apart(g.all().car, FAR)).toBeLessThan(0.01)
   })
 
+  // A weld and a ball that split a length against a turn: how they split must not
+  // depend on the pivot or on what an attempt pins, or the attempts cannot be compared.
+  it('leaves the car standing though a weld and a ball on it conflict', async () => {
+    const mates = [
+      { ...link('h', 'rotating', 'car', 'p1'), ref_a: { part: 'car', anchor: 'x100' }, ref_b: { part: 'p1', anchor: 'x100' } },
+      { ...link('c1', 'fixed', 'car', 'cap'), offset: { x: 0, y: 0, z: 4 } },
+      { ...link('c2', 'spherical', 'car', 'cap'), ref_a: { part: 'car', anchor: 'x30' }, ref_b: { part: 'cap', anchor: 'x30' } },
+    ]
+    const parts = ['car', 'p1', 'cap'].map(handle => ({ handle, doc_id: 'doc', transform: FAR }))
+    const rest = (await solveAssembly(parts, { doc: '1' }, mates, relay, solveFull!)).transforms
+    const g = gesture({ mates, poses: { car: rest.car, p1: rest.p1, cap: rest.cap }, pivot: [100, 0, 0] })
+    // The conflict tilts the car a little, and the hinge with it.
+    const hinge = rotateVector(quat(rest.car), Z)
+    for (const deg of [30, 60, 90]) {
+      const { target } = await g.turn(hinge, deg)
+      expect(apart(g.pose(), target)).toBeLessThan(0.05)
+      expect(apart(g.all().car, rest.car)).toBeLessThan(0.01)
+      expect(apart(g.all().cap, rest.cap)).toBeLessThan(0.01)
+    }
+  })
+
   it('reports only what moved, whatever dust a settled pose carries', async () => {
     const dusty = { ...beside, tx: beside.tx + 1e-10 }
     const parts = [{ handle: 'p1', doc_id: 'doc', transform: FAR }, { handle: 'p2', doc_id: 'doc', transform: beside }]

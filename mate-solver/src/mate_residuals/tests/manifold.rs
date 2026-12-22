@@ -214,13 +214,9 @@ fn lever_arm_sweep() {
     // The same mate with the anchor at 1, 10, 100, 1000 and 10000 units from
     // the rail's own origin. Every one must converge to the same honest pose:
     // a point gap the host can reproduce from the wire and a unit quaternion.
-    // The iteration count is bounded but DOES grow with the lever: the damping
-    // scale is divided by the seed's J^T J diagonal so lambda0 stops tracking
-    // the lever, while the seed anchor's absolute price grows with the lever
-    // squared, and the seeded 12 degree roll is an absolute angle row whose
-    // curvature is 1 whatever the lever. The tight bound therefore covers the
-    // working range (levers up to 1000); the 10000 end is documented on its own
-    // rather than hidden inside one loose bound.
+    // The iteration count must not grow with the lever either: the damping scale
+    // is divided by the seed's J^T J diagonal, and the seeded 12 degree roll
+    // counts as the arc it sweeps at the lever (`descent_weights`).
     for lever in [1.0, 10.0, 100.0, 1000.0, 10000.0] {
         let input = lever_arm_input(lever, 5.0, 12.0);
         let out = solve_mate(&input);
@@ -232,11 +228,9 @@ fn lever_arm_sweep() {
             out.overall_status,
             out.diagnostics.residual_norm
         );
-        // Measured: 14, 17, 23, 41 at levers 1..1000, and 207 at 10000 (the
-        // pre-anchor counts were 11, 14, 19, 24, 31). The 10000 end stays under
-        // the driver's own phase budgets; it is not a burn-down from the 200
-        // iteration cap.
-        let bound = if lever <= 1000.0 { 60 } else { 250 };
+        // Measured: 13 to 15 at every lever. With the roll row unweighed they
+        // were 14, 17, 23, 41 and 207.
+        let bound = 30;
         assert!(
             out.diagnostics.iters < bound,
             "lever {}: iters={} (bound {})",

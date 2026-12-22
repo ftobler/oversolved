@@ -271,6 +271,10 @@ impl MateProblem {
                 }
             }
         }
+        // The weights `residuals_reduced` gives the same rows.
+        for (row, &weight) in self.row_weights.iter().enumerate() {
+            scale_rows(&mut j, row, row + 1, weight);
+        }
         j
     }
 
@@ -719,9 +723,8 @@ impl MateProblem {
     }
 }
 
-/// Multiply Jacobian rows `start..end` by a mate's weight. The identity
-/// fast-path keeps unweighted mates (every real mate) at exactly the arithmetic
-/// they had before the weighting existed.
+/// Multiply Jacobian rows `start..end` by a weight: a mate's own, or a row's in
+/// the descent. The identity fast path skips the rows that carry none.
 fn scale_rows(j: &mut DMatrix<f64>, start: usize, end: usize, w: f64) {
     if w == 1.0 {
         return;
