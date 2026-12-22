@@ -22,9 +22,9 @@ const DOC: AssemblyDoc = {
       ref_b: { part: '__assembly', anchor: 'AssemblyTop' },
       flip: true,
       offset: { z: 5 },
-      // A hand-edited YAML could carry an inline anchor; the adapter drops it.
+      // A hand-edited YAML could carry a stray key; the adapter drops it.
       // (Type-level it is not on MateRef, so the cast stands in for the YAML.)
-      ...({ ref_b: { part: '__assembly', anchor: 'AssemblyTop', inlineAnchor: { kind: 'point' } } } as object),
+      ...({ ref_b: { part: '__assembly', anchor: 'AssemblyTop', stray: { kind: 'point' } } } as object),
     } },
   ],
 }
@@ -42,7 +42,7 @@ describe('assemblySolveInput', () => {
     }])
   })
 
-  it('drops inlineAnchor and keeps the durable descriptor', () => {
+  it('drops an unknown ref key and keeps the durable descriptor', () => {
     const [mate] = mateSpecs(DOC)
     expect(mate.ref_a).toEqual({
       part: 'left', anchor: 'a', anchor_descriptor: { geom_hash: '@u|a', kind: 'plane', created_by: 'ex1', point: [0, 0, 0] },

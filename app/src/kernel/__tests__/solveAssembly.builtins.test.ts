@@ -191,29 +191,6 @@ describe('solveAssembly', () => {
     expect(result.status.mates['spherical'].stale).toBe(false)
   })
 
-  it('keeps an axis-reading mate with an inline anchor legal (the drag objective authors its own axis)', async () => {
-    const { relay, partDocs } = makeRelay()
-    partDocs.set('doc-a', { kind: 'part', features: [] })
-    await bundleCachePut(makeBundle('doc-a', '1'))
-
-    const parts = [
-      { handle: 'p1', doc_id: 'doc-a', transform: identityTransform() },
-    ]
-    // The triad drag objective: a fixed mate whose anchors are synthetic points
-    // carrying an authored axis. A point kind here is not a B-rep placeholder.
-    const mates: MateSpec[] = [{
-      id: 'drag',
-      kind: 'fixed',
-      ref_a: { part: ASSEMBLY_HANDLE, anchor: 'drag', inlineAnchor: { kind: 'point', point: [0, 0, 0], axis: [0, 0, 1], geom_hash: '', created_by: 'drag' } },
-      ref_b: { part: 'p1', anchor: 'drag', inlineAnchor: { kind: 'point', point: [0, 0, 0], axis: [0, 0, 1], geom_hash: '', created_by: 'drag' } },
-    }]
-    const { solver, captured } = makeCaptureSolver()
-    const result = await solveAssembly(parts, { 'doc-a': '1' }, mates, relay, solver)
-
-    expect(result.status.mates['drag'].stale).toBe(false)
-    expect(captured.input!.mates).toHaveLength(1)
-  })
-
   it('trusts the assembly frame origin axis even though its kind is a point', async () => {
     const { relay, partDocs } = makeRelay()
     partDocs.set('doc-a', { kind: 'part', features: [] })

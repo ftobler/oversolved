@@ -18,30 +18,30 @@
 // flipped branch, where from the standing poses nothing ever flips. So the solve
 // climbs that ladder and stops at the first answer that meets the request.
 //
+// The answer is then settled on the real mates alone: a slide they refuse bends
+// them in proportion to how far the pointer went.
+//
 // Pure: no store, no worker, no solver import. The caller hands in the solve.
 
-import { canonicalPerp } from '@/utils/mateOrientation'
 import type { Transform3D } from '@/types/cad'
 import {
   composeTransforms, invertTransform, makeTransform, relativeTransform, rotateVector,
   transformsEqual, type Quat, type Vec3,
 } from '@/utils/transform3d'
 import { seedAssembly } from './assemblySeed'
+import { DRAG_WEIGHT, KIND_PARALLEL, KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 
 const BPB = 7
 
-// Wire codes (mate.rs MateKind::to_u8, AnchorKind::to_u8) the request is built from.
+// The wire codes (mate.rs MateKind::to_u8) of the mates a request carries along.
 const KIND_FIXED = 0
-const KIND_SPHERICAL = 1
-const KIND_PARALLEL = 2
 const KIND_SLIDING = 3
 const KIND_ROTATING = 4
 const KIND_SLIDING_ROTATING = 5
 const KIND_TANGENTIAL = 6
 const KIND_COPY_ROTATION = 7
 const KIND_PLANE_DISTANCE = 8
-const ANCHOR_POINT = 6
 
 /** Mates that weld two parts into one rigid body. */
 const WELDS: ReadonlySet<number> = new Set([KIND_FIXED])
@@ -53,13 +53,6 @@ const JOINTS: ReadonlySet<number> = new Set([
   KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING, KIND_TANGENTIAL,
   KIND_PLANE_DISTANCE,
 ])
-
-/**
- * Row scale of the request. The same trade the body grab's DRAG_WEIGHT makes
- * (kernel/assemblyDrag.ts): small enough that a real mate wins wherever the two
- * disagree, large enough that a free direction follows.
- */
-const REQUEST_WEIGHT = 1e-3
 
 /** A request met this closely (model units / unit axis) needs no second try. */
 const MET = 1e-3
@@ -105,6 +98,13 @@ const poseAt = (p: Float64Array, part: number): Transform3D => {
 
 function setPose(p: Float64Array, part: number, t: Transform3D): void {
   p.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], part * BPB)
+}
+
+/** The mask with `pins` held as well. */
+function withPins(mask: Uint8Array, pins: readonly number[]): Uint8Array {
+  const out = Uint8Array.from(mask)
+  for (const b of pins) out[b >> 3] |= 1 << (b & 7)
+  return out
 }
 
 /** The movable parts reached from `part` through mates of `kinds`, itself included. */
@@ -160,20 +160,11 @@ function requestRecords(drag: PoseDragPart): MateWireRecord[] {
   const pivotTarget: Vec3 = [target.tx + arm[0], target.ty + arm[1], target.tz + arm[2]]
   const inverse = invertTransform(target)
   const q: Quat = [inverse.qx, inverse.qy, inverse.qz, inverse.qw]
-  const row = (kindCode: number, worldPoint: Vec3, axis: Vec3): MateWireRecord => {
-    const axisB = rotateVector(q, axis)
-    return {
-      kindCode,
-      bodyA: drag.frame, bodyB: drag.part,
-      anchorKindA: ANCHOR_POINT, anchorKindB: ANCHOR_POINT,
-      pointA: worldPoint, axisA: axis,
-      pointB: [0, 0, 0], axisB,
-      flip: false, offset: [0, 0, 0], ratio: 1, radius: 0, angle: 0,
-      limitMin: 0, limitMax: 0, limitMinSet: false, limitMaxSet: false, angleSet: false,
-      perpA: canonicalPerp(axis), perpB: canonicalPerp(axisB),
-      weight: REQUEST_WEIGHT,
-    }
-  }
+  const row = (kindCode: number, worldPoint: Vec3, axis: Vec3): MateWireRecord => softRecord(
+    kindCode,
+    { part: drag.frame, point: worldPoint, axis },
+    { part: drag.part, point: [0, 0, 0], axis: rotateVector(q, axis) },
+  )
   const turn = WORLD_AXES.map(axis => row(KIND_PARALLEL, [0, 0, 0], axis))
   return drag.kind === 'turn' ? turn : [...turn, row(KIND_SPHERICAL, pivotTarget, [0, 0, 1])]
 }
@@ -185,6 +176,8 @@ interface Attempt {
   // The squared residual the real mates are left with: what the solver
   // minimises, so an authored conflict costs every feasible pose the same.
   broken: number
+  // The parts the attempt held still.
+  pins: readonly number[]
 }
 
 /** Whether `a` holds the mates as well as `b` does. A conflict the user
@@ -199,11 +192,6 @@ function closer(asked: Attempt, standing: Attempt): Attempt {
   if (!holdsLike(standing, asked)) return asked
   return asked.miss < standing.miss - MET ? asked : standing
 }
-
-/** The encoded mate solve, from the start pose it is given. */
-type SolveFrom = (
-  seeds: Float64Array, fixedMask: Uint8Array, records: MateWireRecord[], start: Float64Array,
-) => DecodedMateOutput
 
 /**
  * Solve one triad tick. `seeds` are the document's poses, the reference the
@@ -234,27 +222,27 @@ export function solvePoseDrag(
   }
 
   const rows = [...mates, ...requestRecords(drag)]
-  const withPins = (pins: readonly number[]): Uint8Array => {
-    const mask = Uint8Array.from(fixedMask)
-    for (const b of pins) mask[b >> 3] |= 1 << (b & 7)
-    return mask
-  }
   // Solve from `start`, with the parts in `pins` held where it puts them.
-  const attempt = (start: Float64Array, pins: readonly number[] = []): Attempt => {
+  const solvePinned = (pins: readonly number[]): SolveFrom => (seeds, mask, records, start) => {
     // The solver echoes a pinned part's seed, so the seed has to be the start.
-    const from = Float64Array.from(pivotSeeds)
+    const from = Float64Array.from(seeds)
     for (const b of pins) setPose(from, b, poseAt(start, b))
-    const out = solve(from, withPins(pins), rows, start)
+    const out = solve(from, withPins(mask, pins), records, start)
     // With its seed replaced the solver cannot tell that a pinned part left the
     // document's pose; the bake must still hear of it.
-    for (const b of pins) out.moved[b] = transformsEqual(poseAt(pivotSeeds, b), poseAt(from, b), KEPT) ? 0 : 1
+    for (const b of pins) out.moved[b] = transformsEqual(poseAt(seeds, b), poseAt(from, b), KEPT) ? 0 : 1
+    return out
+  }
+  const attempt = (start: Float64Array, pins: readonly number[] = []): Attempt => {
+    const out = solvePinned(pins)(pivotSeeds, fixedMask, rows, start)
     // A mate the solver could not evaluate has no residual to compare; it is as
     // dead in every attempt.
     const real = [...out.mateResiduals.subarray(0, mates.length)].filter(Number.isFinite)
     return {
       out,
-      miss: Math.hypot(...out.mateResiduals.subarray(mates.length)) / REQUEST_WEIGHT,
+      miss: Math.hypot(...out.mateResiduals.subarray(mates.length)) / DRAG_WEIGHT,
       broken: real.reduce((sum, r) => sum + r * r, 0),
+      pins,
     }
   }
   let standing: Attempt | undefined
@@ -270,7 +258,7 @@ export function solvePoseDrag(
     const others = Array.from({ length: count }, (_, b) => b)
       .filter(b => !isPinned(fixedMask, b) && !welded.has(b) && !geared.has(b))
     if (others.length > 0) {
-      const alone = attempt(seedAssembly(carrying(welded), withPins(others), mates), others)
+      const alone = attempt(seedAssembly(carrying(welded), withPins(fixedMask, others), mates), others)
       if (met(alone)) return alone
     }
 
@@ -288,11 +276,10 @@ export function solvePoseDrag(
     const asked = attempt(carried)
     return met(asked) ? asked : closer(asked, stand())
   }
-  const { out } = pick()
-  return {
-    ...out,
-    paramsSolved: shiftFrame(out.paramsSolved, part, [-pivot[0], -pivot[1], -pivot[2]]),
-    mateResiduals: out.mateResiduals.slice(0, mates.length),
-    limitFlags: out.limitFlags.slice(0, mates.length),
-  }
+  const picked = pick()
+  // The parts that stood still keep standing; the grabbed one is never held, or
+  // it could not come back to a mate it was pulled off.
+  const still = solvePinned(picked.pins.filter(b => b !== part))
+  const out = settleOnMates(picked.out, pivotSeeds, fixedMask, mates, still)
+  return { ...out, paramsSolved: shiftFrame(out.paramsSolved, part, [-pivot[0], -pivot[1], -pivot[2]]) }
 }

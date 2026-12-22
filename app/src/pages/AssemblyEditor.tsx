@@ -576,6 +576,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       applyOneShot: mutateOneShot,
       requestSolve,
       requestSolveOrDefer: () => useAssemblyStore.getState().requestSolveOrDefer(),
+      releaseHeldParts: () => useAssemblyStore.getState().releaseHeldParts(),
     })
   }, [docRef, mutate, mutateOneShot, requestSolve, uuid, effectiveReferences, docNames])
 

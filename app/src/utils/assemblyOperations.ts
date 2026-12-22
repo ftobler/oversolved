@@ -26,7 +26,9 @@ import {
 import type { EulerDeg, MateParamPatch } from '@/utils/assemblyMutations'
 
 export type AssemblyUndoPolicy = 'one-shot' | 'fold'
-export type AssemblySolvePolicy = 'solve' | 'defer' | 'skip'
+/** `release` runs no solve either, but the change may let a held part move, so
+ *  the last solve's "held" readings no longer count. */
+export type AssemblySolvePolicy = 'solve' | 'defer' | 'skip' | 'release'
 
 // The payload each operation reads. Keeping them in one map makes the
 // operation id an enumerable union and gives runAssemblyOperation a typed input
@@ -152,13 +154,14 @@ export const ASSEMBLY_OPERATIONS: {
   set_part_fixed: {
     // Fixing a part adds no geometric constraint at its solved pose, so the
     // current view is already correct; baking keeps the seeds in step for the
-    // next real solve. The editor checkbox folds into the session's step.
-    id: 'set_part_fixed', label: ASSEMBLY_UNDO_LABELS.fixUnfixPart, bake: true, undo: 'fold', solve: 'skip',
+    // next real solve. Unfixing frees it and what is mated to it. The editor
+    // checkbox folds into the session's step.
+    id: 'set_part_fixed', label: ASSEMBLY_UNDO_LABELS.fixUnfixPart, bake: true, undo: 'fold', solve: 'release',
   },
   set_part_fixed_oneshot: {
     // The options-menu toggle is a structural op: its own step even while an
     // editor session is open.
-    id: 'set_part_fixed_oneshot', label: ASSEMBLY_UNDO_LABELS.fixUnfixPart, bake: true, undo: 'one-shot', solve: 'skip',
+    id: 'set_part_fixed_oneshot', label: ASSEMBLY_UNDO_LABELS.fixUnfixPart, bake: true, undo: 'one-shot', solve: 'release',
   },
   set_part_position: {
     id: 'set_part_position', label: ASSEMBLY_UNDO_LABELS.setPosition, bake: true, undo: 'fold', solve: 'solve',
@@ -250,6 +253,8 @@ export interface AssemblyOperationHost extends AssemblyOperationContext {
   applyOneShot: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
   requestSolve: () => void
   requestSolveOrDefer: () => void
+  // Absent on a host with no drag to gate (the headless session).
+  releaseHeldParts?: () => void
 }
 
 function addPartWire(part: AddPartInput): AddPartWire {
@@ -517,4 +522,5 @@ export function runAssemblyOperation<K extends AssemblyOperationId>(
   if (!applied) return
   if (plan.solve === 'solve') host.requestSolve()
   else if (plan.solve === 'defer') host.requestSolveOrDefer()
+  else if (plan.solve === 'release') host.releaseHeldParts?.()
 }

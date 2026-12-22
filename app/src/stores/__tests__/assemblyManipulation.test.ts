@@ -84,10 +84,10 @@ describe('assemblyStore part manipulation', () => {
   beforeEach(() => {
     useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
     useAssemblyStore.getState().cancelPartManipulation()
-    // Store-owned, so setSnapshot preserves both: a committed drag would
+    // Store-owned, so setSnapshot preserves them: a committed drag would
     // otherwise carry its offset, and its pick-buffer base pose, into the next
     // test.
-    useAssemblyStore.setState({ settlingOffsets: {}, pickGeometryPose: {} })
+    useAssemblyStore.setState({ settlingOffsets: {}, pickGeometryPose: {}, solveStatus: null })
     setAssemblyCallbacks(null)
   })
 
@@ -599,6 +599,48 @@ describe('assemblyStore part manipulation', () => {
     useAssemblyStore.getState().cancelPartManipulation()
 
     expect(requestSolve).toHaveBeenCalledTimes(2)  // target move + restore for in-flight tick
+  })
+
+  // A pull on a part its mates hold bent them a little: a red mate dot while the
+  // button was down, then an undo entry for a part that never moved.
+  describe('a part its mates hold', () => {
+    const measured = (freeDof?: Record<string, number>) => useAssemblyStore.setState({
+      solveStatus: {
+        verdict: 'none', residualNorm: 0, rank: 0, dof: 0, iters: 0, mates: {}, parts: {},
+        ...(freeDof && { freeDof }),
+      },
+    })
+    const paths = [
+      ['body', () => useAssemblyStore.getState().beginPartDrag('p1', [0, 0, 0])],
+      ['triad', () => useAssemblyStore.getState().beginPartManipulation('p1')],
+    ] as const
+
+    it.each(paths)('starts no drag by its %s', (_path, begin) => {
+      const { host, requestSolve } = mountHost(docWith(instance('p1')))
+      const before = host.doc
+      measured({ p1: 0 })
+
+      expect(begin()).toBe(false)
+      expect(useAssemblyStore.getState().manipulation).toBeNull()
+      useAssemblyStore.getState().setDragTarget([50, 0, 0])
+      useAssemblyStore.getState().dragPartTranslate([50, 0, 0])
+      useAssemblyStore.getState().endPartManipulation()
+
+      expect(requestSolve).not.toHaveBeenCalled()
+      expect(host.doc).toBe(before)
+    })
+
+    it.each(paths)('starts a drag by its %s when it can move or was not measured', (_path, begin) => {
+      mountHost(docWith(instance('p1')))
+      const movable: (Record<string, number> | undefined)[] = [{ p1: 1 }, { p1: 6 }, { other: 0 }, undefined]
+      for (const freeDof of movable) {
+        measured(freeDof)
+        expect(begin()).toBe(true)
+        useAssemblyStore.getState().cancelPartManipulation()
+      }
+      useAssemblyStore.setState({ solveStatus: null })
+      expect(begin()).toBe(true)
+    })
   })
 
   // T6: a free part tracks the solver one tick behind and commits the last

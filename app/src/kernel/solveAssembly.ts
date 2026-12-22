@@ -20,6 +20,8 @@ import type { AssemblyBundle, AssemblyLeaf } from './assemblyBundle'
 import { isDevOrTestBuild } from './isDevBuild'
 import { STATUS_NAME } from '@/wasm-kernel/codec'
 import { seedAssembly } from './assemblySeed'
+import { solveGrabDrag, type DragObjective } from './assemblyDrag'
+import type { SolveFrom } from './dragRows'
 import { solvePoseDrag, type PoseDrag } from './poseDrag'
 import type { MateSolveBytes } from '@/wasm-kernel/wasmTypes'
 import { mateSolveKey } from '../utils/mateSolveKey'
@@ -44,7 +46,7 @@ export interface MateRefSpec {
   anchor: string
   /** The durable geometric identity the anchor id was minted from. Authoring-
    *  only: it never reaches the render path, and a ref without one (a legacy
-   *  document, the drag objective, an assembly built-in) resolves exactly as it
+   *  document, an assembly built-in) resolves exactly as it
    *  did before. See `anchorByDescriptor`. */
   anchor_descriptor?: MateAnchorDescriptor
   /** The anchor on the same part whose axis an axis-reading mate uses instead
@@ -52,12 +54,11 @@ export interface MateRefSpec {
    *  normal). Resolved by the same id/geom-hash/descriptor chain as `anchor`. */
   axis_anchor?: string
   axis_descriptor?: MateAnchorDescriptor
-  /** Inline anchor geometry that bypasses the bundle/assembly-frame lookup.
-   *  Set for synthetic mates whose anchor is not authored in any part document,
-   *  the live drag objective being the one caller (see kernel/assemblyDrag.ts):
-   *  its grab point is a per-drag point on the part, not a picked B-rep entity. */
-  inlineAnchor?: Anchor
 }
+
+/** What a live tick asks of one part: the body grab pulls a point of it, the
+ *  triad turns or slides it. A request, never one of the authored mates. */
+export type LiveDrag = DragObjective | PoseDrag
 
 export interface MateSpec {
   id: string
@@ -77,10 +78,6 @@ export interface MateSpec {
   // them. Authored values, kept in their authored form like the rest.
   limit_min?: NumberOrExpr
   limit_max?: NumberOrExpr
-  /** Row scale on this mate's solver rows. Authored mates leave it undefined
-   *  (the wire writes 1); the live drag objective writes the small drag weight
-   *  so it yields to the real mates. */
-  weight?: number
 }
 
 export interface MateResult {
@@ -429,7 +426,7 @@ export function encodeMateInput(
   partCount: number,
   params: Float64Array,  // 7 * bodyCount
   fixedMask: Uint8Array,  // ceil(bodyCount/8) bytes
-  mates: MateWireRecord[],
+  mates: readonly MateWireRecord[],
 ): Uint8Array {
   const maskLen = pinnedMaskBytes(partCount)
   // header: magic(4) + n_bodies(4) + n_params(4) + n_mates(4) + n_fixed(4) = 20
@@ -652,8 +649,9 @@ export async function solveAssembly(
   relay: RelayService,
   solveMateFn: MateSolveBytes | null,
   workingSet?: Iterable<string>,
-  // A triad drag in progress: the pose it asks of one part (kernel/poseDrag.ts).
-  poseDrag?: PoseDrag,
+  // A drag in progress. Its solve starts from the last answer, which only the
+  // live entry point can do.
+  drag?: LiveDrag,
 ): Promise<AssemblyBuildResponse> {
   // Pin every document in this solve's closure (and every instance doc) so a
   // put in the middle of the loop can never evict a bundle the same solve has
@@ -756,10 +754,10 @@ export async function solveAssembly(
   await touchBundlesBestEffort(cacheHits)
 
   // A drag whose part never loaded has no body to move.
-  const dragPart = poseDrag === undefined ? undefined : handleToIndex.get(poseDrag.handle)
+  const dragPart = drag === undefined ? undefined : handleToIndex.get(drag.handle)
 
   // The assembly frame is a synthetic body pinned at identity, allocated only
-  // when a mate references it (MateRef.part === ASSEMBLY_HANDLE) or a pose drag
+  // when a mate references it (MateRef.part === ASSEMBLY_HANDLE) or a drag
   // needs a world to aim in. It grounds
   // mates that fasten a part to the assembly's own origin/planes; its solved
   // transform is discarded (it never moves and has no mesh).
@@ -790,9 +788,6 @@ export async function solveAssembly(
     const partIndex = ref.part === ASSEMBLY_HANDLE
       ? assemblyPartIndex
       : (handleToIndex.get(ref.part) ?? -1)
-    // An inline anchor is authored on the ref itself (the drag objective), so it
-    // resolves against neither a part bundle nor the static assembly frame.
-    if (ref.inlineAnchor) return { anchor: ref.inlineAnchor, partIndex }
     if (ref.part === ASSEMBLY_HANDLE) {
       return { anchor: assemblyAnchors[ref.anchor], partIndex }
     }
@@ -821,11 +816,11 @@ export async function solveAssembly(
   // The anchor an axis-reading mate sends for a ref: its point anchor with the
   // axis of the borrowed source when the ref names one. `missing` is a named
   // source that no longer resolves, a stale ref like a dead `anchor`. Only part
-  // refs borrow: an inline anchor and the assembly frame author their axes.
+  // refs borrow: the assembly frame authors its axes.
   const withBorrowedAxis = (
     ref: MateRefSpec, anchor: Anchor,
   ): { anchor: Anchor; missing: boolean } => {
-    if (!ref.axis_anchor || ref.inlineAnchor || ref.part === ASSEMBLY_HANDLE) return { anchor, missing: false }
+    if (!ref.axis_anchor || ref.part === ASSEMBLY_HANDLE) return { anchor, missing: false }
     const source = resolvePartAnchor(ref.part, ref.axis_anchor, ref.axis_descriptor)
     if (!source) return { anchor, missing: true }
     if (!anchorKindHasAxis(source.kind)) return { anchor, missing: false }
@@ -920,12 +915,12 @@ export async function solveAssembly(
     // parallel_plane_distance/copy_rotation) would weld about that invented
     // direction, so refuse it. Spherical and tangential are exempt: their
     // point-only paths never read the axis, so they stay legal on these
-    // anchors. Only PART-bundle anchors can be placeholders: an inline anchor
-    // (the drag objective) and the assembly frame's own origin/planes author
-    // their axes deliberately, even when the origin's kind is a point. A ref
+    // anchors. Only PART-bundle anchors can be placeholders: the assembly
+    // frame's own origin/planes author their axes deliberately, even though the
+    // origin's kind is a point. A ref
     // that borrows a resolved axis source with an axis has one (the anchor
     // above already carries it), so the gate passes on own kind or source.
-    const partAnchor = (ref: MateRefSpec) => ref.inlineAnchor === undefined && ref.part !== ASSEMBLY_HANDLE
+    const partAnchor = (ref: MateRefSpec) => ref.part !== ASSEMBLY_HANDLE
     const hasAxis = (ref: MateRefSpec, own: Anchor) => anchorKindHasAxis(own.kind) || (
       ref.axis_anchor !== undefined &&
       anchorKindHasAxis(resolvePartAnchor(ref.part, ref.axis_anchor, ref.axis_descriptor)?.kind ?? 'point'))
@@ -1017,7 +1012,7 @@ export async function solveAssembly(
       angleSet: mate.kind === 'rotating' && typeof mate.angle === 'number',
       perpA: canonicalPerp(rA.anchor!.axis),
       perpB: canonicalPerp(rB.anchor!.axis),
-      weight: typeof mate.weight === 'number' ? mate.weight : 1,
+      weight: 1,
     })
     mateRecordIds.push(mate.id)
     mateResults[mate.id] = { solvedKey, stale: false }
@@ -1066,21 +1061,22 @@ export async function solveAssembly(
   // the solve does not run, so nothing downstream reads the seeded copy.
   const seeded = seedAssembly(paramsInitial, fixedMask, mateRecords)
   const solveFrom = (
-    solve: MateSolveBytes, seeds: Float64Array, mask: Uint8Array, records: MateWireRecord[], start?: Float64Array,
+    solve: MateSolveBytes, seeds: Float64Array, mask: Uint8Array, records: readonly MateWireRecord[], start?: Float64Array,
   ): DecodedMateOutput =>
     decodeMateOutput(solve(encodeMateInput(partCount, seeds, mask, records), start), paramCount)
   const solveMates = (solve: MateSolveBytes): DecodedMateOutput => {
-    if (poseDrag === undefined || dragPart === undefined) return solveFrom(solve, seeded, fixedMask, mateRecords)
+    if (drag === undefined || dragPart === undefined) return solveFrom(solve, seeded, fixedMask, mateRecords)
+    const solveStarted: SolveFrom = (...problem) => solveFrom(solve, ...problem)
+    const request = { part: dragPart, frame: assemblyPartIndex }
+    if (drag.kind === 'grab') {
+      return solveGrabDrag(seeded, fixedMask, mateRecords, { ...drag, ...request }, solveStarted)
+    }
     const current = Float64Array.from(seeded)
-    for (const [handle, pose] of Object.entries(poseDrag.current)) {
+    for (const [handle, pose] of Object.entries(drag.current)) {
       const part = handleToIndex.get(handle)
       if (part !== undefined) writePose(current, part, pose)
     }
-    return solvePoseDrag(
-      seeded, fixedMask, mateRecords,
-      { ...poseDrag, part: dragPart, frame: assemblyPartIndex, current },
-      (...problem) => solveFrom(solve, ...problem),
-    )
+    return solvePoseDrag(seeded, fixedMask, mateRecords, { ...drag, ...request, current }, solveStarted)
   }
   let status: AssemblySolveStatus
 

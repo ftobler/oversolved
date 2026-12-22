@@ -17,6 +17,7 @@ import type { AssemblyDoc, PartInstance, Transform3D } from '@/types/cad'
 import { findInstance, setInstanceTransform } from '@/utils/assemblyMutations'
 import { captureGrabPoint, type DragObjective } from '@/kernel/assemblyDrag'
 import type { PoseDrag } from '@/kernel/poseDrag'
+import type { LiveDrag } from '@/kernel/solveAssembly'
 import {
   composeTransforms,
   IDENTITY_TRANSFORM,
@@ -92,16 +93,17 @@ export function isManipulable(inst: PartInstance | undefined): boolean {
 }
 
 /**
- * Whether the selected part gets the triad gizmo: a manipulable part the last
- * full solve did not measure as fully held. `freeDof` undefined (no solve yet,
- * a failed or poisoned solve) keeps the triad, so it never vanishes for lack
- * of data. The body grab is not gated: a grab on a held part moves nothing.
+ * Whether a drag may move the part, by its body or by the triad: a manipulable
+ * part the last full solve did not measure as fully held. `freeDof` undefined
+ * (no solve yet, a failed or conflicting solve) can move, so a part the user
+ * must reseed is never locked for lack of data.
  */
-export function showsTriad(inst: PartInstance | undefined, freeDof: number | undefined): boolean {
+export function canMove(inst: PartInstance | undefined, freeDof: number | undefined): boolean {
   return isManipulable(inst) && freeDof !== 0
 }
 
-/** Returns null when the handle is unknown or its instance is fixed. `drawn` is
+/** Returns null when the handle is unknown or its instance is fixed. Whether the
+ *  mates leave the part any freedom is the store's gate (`canMove`). `drawn` is
  *  the part's on-screen pose; omitted before any solve has posed it. */
 export function beginManipulation(
   doc: AssemblyDoc,
@@ -141,7 +143,7 @@ export function beginPartManipulation(
     seed: session.seed,
     base: session.base,
     current: session.current,
-    dragObjective: { handle, localGrab: captureGrabPoint(worldGrab, drawnWorld), target: worldGrab },
+    dragObjective: { handle, kind: 'grab', localGrab: captureGrabPoint(worldGrab, drawnWorld), target: worldGrab },
   }
 }
 
@@ -235,6 +237,14 @@ export function triadPoseDrag(
     target: triadTargetPose(session),
     current: { ...settled, [handle]: livePartPose(session, settled[handle]) },
   }
+}
+
+/** What the drag in progress asks of the next live solve. */
+export function liveDrag(
+  session: ManipulationSession,
+  settled: Record<string, Transform3D>,
+): LiveDrag | undefined {
+  return session.dragObjective ?? triadPoseDrag(session, settled)
 }
 
 /**

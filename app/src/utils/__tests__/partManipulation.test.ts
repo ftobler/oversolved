@@ -12,7 +12,7 @@ import {
   poseOffsetFor,
   setDragSolvedPose,
   settledTransforms,
-  showsTriad,
+  canMove,
   triadPoseDrag,
   triadTargetPose,
 } from '@/utils/partManipulation'
@@ -50,20 +50,20 @@ describe('isManipulable', () => {
   })
 })
 
-describe('showsTriad', () => {
+describe('canMove', () => {
   it('hides the triad on a part the solve measured as fully held', () => {
-    expect(showsTriad(instance('p1'), 0)).toBe(false)
+    expect(canMove(instance('p1'), 0)).toBe(false)
   })
 
   it('shows it on a part that can still move, and when nothing was measured', () => {
-    expect(showsTriad(instance('p1'), 1)).toBe(true)
-    expect(showsTriad(instance('p1'), 6)).toBe(true)
-    expect(showsTriad(instance('p1'), undefined)).toBe(true)
+    expect(canMove(instance('p1'), 1)).toBe(true)
+    expect(canMove(instance('p1'), 6)).toBe(true)
+    expect(canMove(instance('p1'), undefined)).toBe(true)
   })
 
   it('never shows it on a fixed or missing part, whatever the freedom', () => {
-    expect(showsTriad(instance('p1', { fixed: true }), undefined)).toBe(false)
-    expect(showsTriad(undefined, 3)).toBe(false)
+    expect(canMove(instance('p1', { fixed: true }), undefined)).toBe(false)
+    expect(canMove(undefined, 3)).toBe(false)
   })
 })
 

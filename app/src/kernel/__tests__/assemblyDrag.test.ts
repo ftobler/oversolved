@@ -1,30 +1,36 @@
-// The drag objective: capture, the synthetic mate, and the solve through it.
+// The drag objective: capture, the soft row, and the solve through it.
 //
-// The pure parts (captureGrabPoint, dragTargetMate) run with no solver. The five
+// The pure parts (captureGrabPoint, grabRecord) run with no solver. The
 // behaviour tests run the REAL mate solver, the same harness solveAssemblyReal
-// uses, and skip when `mate-solver/pkg-node` has not been built. They pin the two
-// user-visible promises of the rework:
+// uses, and skip when `mate-solver/pkg-node` has not been built. They pin the
+// user-visible promises:
 //   A. rigid, no stretch  -- an unreachable cursor returns the constrained pose
 //   B. grab-point drag     -- a free part translates its grab point to the cursor,
 //                             a revolute part turns its grab point toward it (a
 //                             moment, not just translation)
+//   C. never bent          -- the mates hold exactly however far off the cursor is
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { captureGrabPoint, dragTargetMate, solveDragPose, DRAG_MATE_ID, DRAG_WEIGHT } from '../assemblyDrag'
+import { captureGrabPoint, grabRecord } from '../assemblyDrag'
+import { DRAG_WEIGHT } from '../dragRows'
 import { identity } from '@/__tests__/fixtures'
 import { bundleCachePut, resetBundleDbConnection } from '../bundleCache'
 import { loadPkgNodeExport, PKG_MATE } from '../../wasm-kernel/loadPkgNode'
 import { BUNDLE_SCHEMA, type PartBundle, type Anchor } from '../partBundle'
 import { solveAssembly, type MateSpec } from '../solveAssembly'
 import type { Transform3D } from '../../types/cad'
+import { mateKindCode } from '../../utils/mateKinds'
+import { MATE_RESIDUAL_TOL } from '../../utils/core/assemblyStatus'
+import type { MateSolveBytes } from '../../wasm-kernel/wasmTypes'
 import type { RelayService } from '../worker/solverProtocol'
 import { ASSEMBLY_ORIGIN_ID, ASSEMBLY_RIGHT_ID } from '../../utils/assemblyBuiltins'
 import { makeTransform, rotateVector, quatFromAxisAngle, type Vec3 } from '../../utils/transform3d'
 
 const solveMate = loadPkgNodeExport<(input: Uint8Array) => Uint8Array>('solve_mate_bytes', PKG_MATE)
-const describeReal = solveMate ? describe : describe.skip
+const solveLive = loadPkgNodeExport<MateSolveBytes>('solve_mate_bytes_live', PKG_MATE)
+const describeReal = solveMate && solveLive ? describe : describe.skip
 
 /** Apply a rigid transform to a point, the world position of a local grab. */
 function worldPoint(t: Transform3D, p: Vec3): Vec3 {
@@ -61,6 +67,12 @@ const relay: RelayService = {
 
 const revs = { 'doc-free': '1', 'doc-slide': '1', 'doc-crank': '1' }
 
+type Parts = Parameters<typeof solveAssembly>[0]
+
+/** One live tick with `handle` grabbed at `localGrab` and pulled to `target`. */
+const grab = (parts: Parts, mates: MateSpec[], localGrab: Vec3, target: Vec3, handle = 'p1') =>
+  solveAssembly(parts, revs, mates, relay, solveLive!, undefined, { handle, kind: 'grab', localGrab, target })
+
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
   resetBundleDbConnection()
@@ -86,22 +98,18 @@ describe('captureGrabPoint', () => {
   })
 })
 
-describe('dragTargetMate', () => {
-  it('is a spherical mate between the grab point and the world target', () => {
-    const mate = dragTargetMate({ handle: 'p1', localGrab: [1, 2, 3], target: [4, 5, 6] })
-    expect(mate.id).toBe(DRAG_MATE_ID)
-    expect(mate.kind).toBe('spherical')
-    expect(mate.ref_a.part).toBe('p1')
-    expect(mate.ref_a.inlineAnchor?.point).toEqual([1, 2, 3])
-    // ref_b rides the assembly frame (pinned at identity), so its point is world.
-    expect(mate.ref_b.part).toBe('__assembly')
-    expect(mate.ref_b.inlineAnchor?.point).toEqual([4, 5, 6])
+describe('grabRecord', () => {
+  it('is a soft point coincidence between the world target and the grab point', () => {
+    const row = grabRecord({ part: 3, frame: 7, localGrab: [1, 2, 3], target: [4, 5, 6] })
+    expect(row.kindCode).toBe(mateKindCode('spherical'))
+    // The frame body is pinned at identity, so its point is world space.
+    expect(row).toMatchObject({ bodyA: 7, pointA: [4, 5, 6], bodyB: 3, pointB: [1, 2, 3] })
     // The soft weight is what makes it yield to the real mates.
-    expect(mate.weight).toBe(DRAG_WEIGHT)
+    expect(row.weight).toBe(DRAG_WEIGHT)
   })
 })
 
-describeReal('solveDragPose through the real mate solver', () => {
+describeReal('a body grab through the real mate solver', () => {
   // Change B (translation): a FREE part grabbed off its origin must translate so
   // the grabbed POINT lands under the cursor, and it must get there by sliding,
   // not by rotating (translation is the default priority).
@@ -110,12 +118,12 @@ describeReal('solveDragPose through the real mate solver', () => {
     const localGrab: Vec3 = [0, 3, 0]  // off the origin
     const target: Vec3 = [5, 8, 0]
 
-    const res = await solveDragPose(parts, revs, [], { handle: 'p1', localGrab, target }, relay, solveMate!)
+    const res = await grab(parts, [], localGrab, target)
 
     const t = res.transforms['p1']
-    const grab = worldPoint(t, localGrab)
-    expect(grab[0]).toBeCloseTo(5, 1)
-    expect(grab[1]).toBeCloseTo(8, 1)
+    const grabbed = worldPoint(t, localGrab)
+    expect(grabbed[0]).toBeCloseTo(5, 1)
+    expect(grabbed[1]).toBeCloseTo(8, 1)
     // Reached by translation, not a turn: the quaternion stays near identity.
     expect(t.qw).toBeGreaterThan(0.98)
   })
@@ -129,12 +137,12 @@ describeReal('solveDragPose through the real mate solver', () => {
     const localGrab: Vec3 = [0, 120, 0]
     const target: Vec3 = [40, 120, 0]
 
-    const res = await solveDragPose(parts, revs, [], { handle: 'p1', localGrab, target }, relay, solveMate!)
+    const res = await grab(parts, [], localGrab, target)
 
     const t = res.transforms['p1']
-    const grab = worldPoint(t, localGrab)
-    expect(grab[0]).toBeCloseTo(40, 1)
-    expect(grab[1]).toBeCloseTo(120, 1)
+    const grabbed = worldPoint(t, localGrab)
+    expect(grabbed[0]).toBeCloseTo(40, 1)
+    expect(grabbed[1]).toBeCloseTo(120, 1)
     // The part's own origin slid with the grab point: a solve that reached the
     // cursor by swinging the body round its origin would leave tx near 0.
     expect(t.tx).toBeCloseTo(40, 0)
@@ -156,19 +164,19 @@ describeReal('solveDragPose through the real mate solver', () => {
     const localGrab: Vec3 = [0, 2, 0]  // rides 2 above the slide axis
     const target: Vec3 = [5, 8, 0]     // 8 in Y is unreachable on an X slider
 
-    const res = await solveDragPose(parts, revs, mates, { handle: 'p1', localGrab, target }, relay, solveMate!)
+    const res = await grab(parts, mates, localGrab, target)
 
     const t = res.transforms['p1']
-    const grab = worldPoint(t, localGrab)
+    const grabbed = worldPoint(t, localGrab)
     // X slides toward the cursor; Y stays on the slider. The soft drag mate is
     // outvoted on the unreachable Y, which is the whole point -- the part never
     // detaches to chase the raw cursor, it settles on the axis the constraint
     // allows.
-    expect(grab[0]).toBeGreaterThan(2)
+    expect(grabbed[0]).toBeGreaterThan(2)
     // The slider holds to the user's tolerance, not the old 1 mm slack: the
     // grab point rides 2 above the axis, exactly.
-    expect(Math.abs(grab[1] - 2)).toBeLessThanOrEqual(1e-4)
-    expect(Math.abs(grab[1] - 8)).toBeGreaterThan(4)  // never the raw target
+    expect(Math.abs(grabbed[1] - 2)).toBeLessThanOrEqual(1e-4)
+    expect(Math.abs(grabbed[1] - 8)).toBeGreaterThan(4)  // never the raw target
     // And the roll about Z did not drift (the broken solve turned ~75 deg): the
     // sliding mate pins all three rotational DOF.
     const rollZ = 2 * Math.atan2(t.qz, t.qw)
@@ -189,7 +197,7 @@ describeReal('solveDragPose through the real mate solver', () => {
     const localGrab: Vec3 = [0, 2, 0]
     const target: Vec3 = [5, 8, 0]
 
-    const dragRes = await solveDragPose(parts, revs, mates, { handle: 'p1', localGrab, target }, relay, solveMate!)
+    const dragRes = await grab(parts, mates, localGrab, target)
     const dropped = dragRes.transforms['p1']
 
     // The commit path bakes the dropped pose into the seed, then cold-solves the
@@ -217,7 +225,7 @@ describeReal('solveDragPose through the real mate solver', () => {
     const localGrab: Vec3 = [10, 0, 0]  // a point on the rim, radius 10
     const target: Vec3 = [7, 7, 0]      // tangential pull, ~45 deg around
 
-    const res = await solveDragPose(parts, revs, mates, { handle: 'p1', localGrab, target }, relay, solveMate!)
+    const res = await grab(parts, mates, localGrab, target)
 
     const t = res.transforms['p1']
     // The part turned about Z: a real angle change, not a translation.
@@ -226,7 +234,84 @@ describeReal('solveDragPose through the real mate solver', () => {
     // The hub stayed pinned at the origin (translation is spent, so it is a spin).
     expect(Math.hypot(t.tx, t.ty)).toBeLessThan(0.1)
     // And the grab point swung toward the cursor's bearing.
-    const grab = worldPoint(t, localGrab)
-    expect(grab[1]).toBeGreaterThan(3)
+    const grabbed = worldPoint(t, localGrab)
+    expect(grabbed[1]).toBeGreaterThan(3)
+  })
+})
+
+// The pull is soft, so the first answer trades a little of every mate for the
+// cursor, in proportion to its distance: at 10 mm that already read as a broken
+// mate and drew a red dot over it. What the drag shows must sit on its mates.
+describeReal('a body grab never bends the mates', () => {
+  const base = makeTransform([10, 20, 5], quatFromAxisAngle([0, 0, 1], 0.3))
+  const localGrab: Vec3 = [30, 0, 0]
+  const ground = { handle: 'g', doc_id: 'doc-crank', transform: base, fixed: true }
+  const p1 = { handle: 'p1', doc_id: 'doc-crank', transform: base }
+  const mate = (kind: MateSpec['kind'], a = 'g', b = 'p1', extra: Partial<MateSpec> = {}): MateSpec => ({
+    id: `${a}-${b}`, kind, ref_a: { part: a, anchor: 'hub' }, ref_b: { part: b, anchor: 'hub' }, ...extra,
+  })
+  const pull = (d: number): Vec3 => {
+    const at = worldPoint(base, localGrab)
+    return [at[0] + d, at[1] + d, at[2] + d]
+  }
+  const turnZ = (t: Transform3D): number => 2 * Math.atan2(t.qz, t.qw) * 180 / Math.PI
+  const residuals = (res: Awaited<ReturnType<typeof grab>>) =>
+    Object.values(res.status.mates).map(m => m.residual ?? NaN)
+
+  describe.each([1, 10, 100, 1000])('with the cursor pulled %d mm along x, y and z', (d) => {
+    it.each(['fixed', 'rotating', 'sliding', 'spherical'] as const)('holds a %s mate', async (kind) => {
+      const res = await grab([ground, p1], [mate(kind)], localGrab, pull(d))
+      expect(Object.keys(res.status.mates)).toEqual(['g-p1'])
+      expect(res.status.mates['g-p1'].residual).toBeLessThan(MATE_RESIDUAL_TOL / 100)
+    })
+
+    it('leaves a welded part where it stands, and reports it unmoved', async () => {
+      const res = await grab([ground, p1], [mate('fixed')], localGrab, pull(d))
+      for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
+        expect(Math.abs(res.transforms.p1[k] - base[k])).toBeLessThan(1e-6)
+      }
+    })
+
+    it('slides a slider the whole way along its axis', async () => {
+      const res = await grab([ground, p1], [mate('sliding')], localGrab, pull(d))
+      expect(Math.abs(res.transforms.p1.tz - base.tz - d)).toBeLessThan(Math.max(0.01, d * 1e-3))
+    })
+
+    it('turns a hinge to face the cursor', async () => {
+      const res = await grab([ground, p1], [mate('rotating')], localGrab, pull(d))
+      const target = pull(d)
+      const wanted = Math.atan2(target[1] - base.ty, target[0] - base.tx) * 180 / Math.PI
+      expect(turnZ(res.transforms.p1)).toBeCloseTo(wanted, 0)
+    })
+  })
+
+  it('swings a part welded to a hinged one', async () => {
+    const parts = [ground, { ...p1, handle: 'arm' }, p1]
+    const res = await grab(parts, [mate('rotating', 'g', 'arm'), mate('fixed', 'arm', 'p1')], localGrab, pull(100))
+    for (const r of residuals(res)) expect(r).toBeLessThan(MATE_RESIDUAL_TOL / 100)
+    expect(turnZ(res.transforms.p1) - turnZ(base)).toBeGreaterThan(20)
+    expect(turnZ(res.transforms.arm)).toBeCloseTo(turnZ(res.transforms.p1), 4)
+  })
+
+  // The gear reads its turns from the document's seeds. The second solve must
+  // not take the first one's answer for that reference.
+  it('keeps a geared pair in gear', async () => {
+    const parts = [ground, p1, { ...p1, handle: 'p2' }]
+    const mates = [
+      mate('rotating'), mate('rotating', 'g', 'p2'),
+      mate('copy_rotation', 'p1', 'p2', { ratio: 2 }),
+    ]
+    const res = await grab(parts, mates, localGrab, pull(20))
+    for (const r of residuals(res)) expect(r).toBeLessThan(MATE_RESIDUAL_TOL / 100)
+    const turned = turnZ(res.transforms.p1) - turnZ(base)
+    expect(Math.abs(turned)).toBeGreaterThan(5)
+    expect(turnZ(res.transforms.p2) - turnZ(base)).toBeCloseTo(2 * turned, 3)
+    expect(res.movedParts).toEqual(expect.arrayContaining(['p1', 'p2']))
+  })
+
+  it('still marks mates that conflict with each other', async () => {
+    const mates = [mate('fixed'), { ...mate('fixed', 'g', 'p1', { offset: { x: 4, y: 0, z: 0 } }), id: 'other' }]
+    const res = await grab([ground, p1], mates, localGrab, pull(10))
+    for (const r of residuals(res)) expect(r).toBeGreaterThan(1)
   })
 })

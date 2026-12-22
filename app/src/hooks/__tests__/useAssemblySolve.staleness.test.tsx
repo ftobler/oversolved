@@ -247,6 +247,11 @@ describe('useAssemblySolve staleness', () => {
     })
     expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1)
     expect(h.solveAssemblyViaWorker.mock.calls[0][4]).toBe(true)
+    // The grab travels as a request beside the mates, never as one of them.
+    expect(h.solveAssemblyViaWorker.mock.calls[0][3]).toEqual([])
+    expect(h.solveAssemblyViaWorker.mock.calls[0][6]).toEqual({
+      handle: 'p1', kind: 'grab', localGrab: [0, 0, 0], target: [5, 0, 0],
+    })
 
     act(() => { useAssemblyStore.getState().cancelPartManipulation() })
     expect(useAssemblyStore.getState().manipulation).toBeNull()

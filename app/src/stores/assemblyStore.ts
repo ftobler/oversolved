@@ -26,6 +26,7 @@ import {
   type AssemblyRowSelection, type AssemblySubject,
 } from '@/utils/assemblySelection'
 import { runAssemblyOperation } from '@/utils/assemblyOperations'
+import { partFreeDof } from '@/utils/core/assemblyStatus'
 import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
 import { captureMateFlipPatch } from '@/utils/mateCapture'
 import { snapPoseForMate, type MateMover } from '@/utils/mateSnap'
@@ -70,6 +71,7 @@ function sameAnchorPoint(a: readonly number[], b: readonly number[]): boolean {
 import {
   beginPartManipulation,
   beginManipulation,
+  canMove,
   commitManipulation,
   DRAG_UNMOVED_EPS,
   dragTranslate,
@@ -80,6 +82,12 @@ import {
   settledTransforms,
   type ManipulationSession,
 } from '@/utils/partManipulation'
+
+/** The one gate on opening a drag: here rather than in the pointer adapter, so no
+ *  path opens a session on a part its mates hold. */
+function partCanMove(doc: AssemblyDoc, handle: string, status: AssemblySolveStatus | null): boolean {
+  return canMove(findInstance(doc, handle), partFreeDof(handle, status))
+}
 
 /**
  * Whether a triad move must ask for a solve. Returning to the seed after a
@@ -491,6 +499,10 @@ interface AssemblyEditorState extends AssemblyEditorData {
   setActiveMateField: (target: MateFieldTarget | null) => void
   // Push a mate edit to the solver, unless a chip is armed; then it is owed.
   requestSolveOrDefer: () => void
+  /** Forget which parts the last solve measured as held, when the document moved
+   *  on without a new measurement. Unknown can be dragged, and the drag's own
+   *  solve measures again. */
+  releaseHeldParts: () => void
   setSolveResult: (result: AssemblySolveResult) => void
   /**
    * A live-drag solve: merge the follower parts' new poses over the current
@@ -544,12 +556,12 @@ interface AssemblyEditorState extends AssemblyEditorData {
   drawnAnchors: () => AnchorTable
   // Publish the triad gesture in progress, or null to retire it.
   setGizmoDrag: (drag: GizmoDragState | null) => void
-  // Pointer-down on a part body or its triad. No-op for a `fixed` instance.
+  // Pointer-down on the triad. No-op for a part that cannot move (`canMove`).
   beginPartManipulation: (handle: string) => boolean
   /**
    * Pointer-down on a part body: begin a solver-driven grab, capturing the model
    * point under the cursor. `worldGrab` is that point in world space. No-op for a
-   * `fixed` instance.
+   * part that cannot move (`canMove`).
    */
   beginPartDrag: (handle: string, worldGrab: Vec3) => boolean
   // Move where the grabbed point is pulled to; re-solves so the part tracks it.
@@ -823,6 +835,15 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     }
     callbacks?.requestSolve()
   },
+
+  releaseHeldParts: () => set(({ solveStatus }) => (solveStatus?.freeDof
+    ? {
+      solveStatus: {
+        ...solveStatus,
+        freeDof: Object.fromEntries(Object.entries(solveStatus.freeDof).filter(([, free]) => free !== 0)),
+      },
+    }
+    : {})),
 
   setSolveResult: (result) => set((prev) => ({
     ...result,
@@ -1105,7 +1126,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   beginPartManipulation: (handle) => {
     const doc = get().doc
-    if (!doc) return false
+    if (!doc || !partCanMove(doc, handle, get().solveStatus)) return false
     const session = beginManipulation(doc, handle, get().settledPose(handle))
     if (!session) return false
     set({ manipulation: session })
@@ -1114,7 +1135,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   beginPartDrag: (handle, worldGrab) => {
     const { doc } = get()
-    if (!doc) return false
+    if (!doc || !partCanMove(doc, handle, get().solveStatus)) return false
     // The grab landed on where the part is DRAWN: its settled pose, falling back
     // to the doc seed before the first solve.
     const drawn = get().settledPose(handle) ?? findInstance(doc, handle)?.transform

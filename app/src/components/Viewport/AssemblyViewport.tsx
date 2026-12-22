@@ -69,7 +69,7 @@ import type { PointerRef } from '@/utils/assemblyGesture'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import { ringScreenSample } from '@/components/Viewport/ringScreen'
 import { GIZMO_PIXELS, parseGizmoHandleKey } from '@/utils/gizmoPickGeometry'
-import { showsTriad } from '@/utils/partManipulation'
+import { canMove } from '@/utils/partManipulation'
 import { partFreeDof } from '@/utils/core/assemblyStatus'
 import { offsetPickParts } from '@/utils/assemblyPick'
 import { readRowSelection, readSelection } from '@/utils/assemblySelection'
@@ -437,14 +437,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const onPipelineReady = useCallback((p: IdPipeline) => { pipelineRef.current = p }, [])
   // A `fixed` part is the assembly's static frame: it selects, but it gets no
   // gizmo, because there is nothing the gizmo could move. The same holds for a
-  // part the last solve measured as fully held by its mates (`showsTriad`).
+  // part the last solve measured as fully held by its mates (`canMove`).
   // Nor does any part while a mate chip is armed: the triad's arrows sit over
   // the very geometry the user is aiming at, and grabbing one would move the
   // part instead of picking it.
   const triad = useMemo(() => {
     if (aiming) return null
     const inst = instances.find(i => i.handle === selectedPartHandle)
-    if (!showsTriad(inst, selectedFreeDof)) return null
+    if (!canMove(inst, selectedFreeDof)) return null
     return gizmoFrame(selectedPartHandle, groups, drawnPoses, transforms, instances)
   }, [aiming, selectedPartHandle, selectedFreeDof, groups, drawnPoses, transforms, instances])
 
