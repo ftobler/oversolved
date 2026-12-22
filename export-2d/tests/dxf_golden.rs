@@ -380,6 +380,36 @@ fn text_rotation_and_alignment_reach_the_file() {
 }
 
 #[test]
+fn a_multi_line_text_is_one_entity_per_line() {
+    let drawing = Drawing::with_layers(
+        Unit::Millimetre,
+        vec![Primitive::Text {
+            at: [5.0, 50.0],
+            height: 10.0,
+            text: "FIRST\nSECOND".to_string(),
+            angle: 0.0,
+            style: Style::new(5, "TEXT"),
+        }],
+        ["TEXT"],
+    )
+    .with_styles(drawing_styles());
+    let text = write_dxf(&drawing);
+    let all = pairs(&text);
+    let lines: Vec<(Option<String>, Option<String>)> = records(section(&all, "ENTITIES"))
+        .iter()
+        .filter(|(kind, _)| kind == "TEXT")
+        .map(|(_, groups)| {
+            (
+                value(groups, 1).map(str::to_string),
+                value(groups, 20).map(str::to_string),
+            )
+        })
+        .collect();
+    let row = |text: &str, y: &str| (Some(text.to_string()), Some(y.to_string()));
+    assert_eq!(lines, [row("FIRST", "50"), row("SECOND", "37")]);
+}
+
+#[test]
 fn a_layer_filter_keeps_only_the_named_layer() {
     let filtered = write_dxf_filtered(&dashed(), Some(&["visible".to_string()]));
     let all = pairs(&filtered);

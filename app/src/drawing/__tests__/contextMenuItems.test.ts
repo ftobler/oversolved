@@ -19,6 +19,7 @@ const DOC = docOf([
   { kind: 'section_view', id: 'v4', section_view: { parent: '@v3' } },
   { kind: 'detail_view', id: 'v5', detail_view: { parent: '@v1' } },
   { kind: 'note', id: 'n1' },
+  { kind: 'text', id: 't1' },
   { kind: 'dimension', id: 'd1' },
   { kind: 'centre_mark', id: 'm1' },
 ])
@@ -56,8 +57,10 @@ describe('drawingContextMenuItems', () => {
     expect(labels('s1')).toEqual(['Edit', 'Rename', 'Delete'])
   })
 
-  it('duplicates but does not open a note', () => {
-    expect(labels('n1')).toEqual(['Edit', 'Duplicate', 'Rename', 'Hide', 'Delete'])
+  it('duplicates but does not open a note or a text', () => {
+    for (const id of ['n1', 't1']) {
+      expect(labels(id)).toEqual(['Edit', 'Duplicate', 'Rename', 'Hide', 'Delete'])
+    }
   })
 
   it('gives a dimension and a centre mark Edit and Delete only', () => {

@@ -10,10 +10,9 @@
 // its OK button. A drag later moves only the text. The hook owns the preview
 // transaction; the page owns selection, the edit card and the canvas wiring.
 //
-// Re-picking a note leader or a centre mark also lives here for now: it shares
-// one RepickState and one handleAnchorPick branch with a dimension's anchor
-// re-pick. Moving those two to the note and centre-mark hooks is a later
-// change, not this one.
+// Re-picking a centre mark also lives here for now: it shares one RepickState
+// and one onAnchorPick branch with a dimension's anchor re-pick. Moving it to
+// the centre-mark hook is a later change, not this one.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor, DrawingDoc } from '@/types/generated/drawing'
@@ -92,11 +91,10 @@ function sameOptionalAnchor(a: Anchor | undefined, b: Anchor | undefined): boole
   return sameAnchor(a, b)
 }
 
-/** What the canvas re-pick gesture repairs: one dimension slot, a note leader
- *  or a centre mark target. */
+/** What the canvas re-pick gesture repairs: one dimension slot or a
+ *  centre mark target. */
 export type RepickState =
   | { kind: 'dimension'; id: string; view: string; which: 'a' | 'b' }
-  | { kind: 'note'; id: string; view: string }
   | { kind: 'centre_mark'; id: string; view: string }
 
 interface DimensionTxn {
@@ -422,11 +420,9 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         return
       }
       if (result.view !== activeRepick.view) {
-        reject(activeRepick.kind === 'note'
-          ? "Re-pick an element in the note's view."
-          : activeRepick.kind === 'centre_mark'
-            ? "Re-pick an element in the centre mark's view."
-            : "Re-pick an element in the dimension's view.")
+        reject(activeRepick.kind === 'centre_mark'
+          ? "Re-pick an element in the centre mark's view."
+          : "Re-pick an element in the dimension's view.")
         return
       }
       if (activeRepick.kind === 'centre_mark') {
@@ -451,31 +447,22 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         setAnchorHover(null)
         return
       }
-      if (activeRepick.kind === 'dimension') {
-        const refusal = obliqueRadialReject(result.shape)
-        const existing = featureById(session.doc(), activeRepick.id)
-        const radial = existing?.kind === 'dimension'
-          && (existing.dimension.kind === 'radius' || existing.dimension.kind === 'diameter')
-          && (existing.dimension.space ?? result.space_default ?? '2d') === '2d'
-        if (refusal !== null && radial) {
-          reject(refusal)
-          return
-        }
+      const refusal = obliqueRadialReject(result.shape)
+      const existing = featureById(session.doc(), activeRepick.id)
+      const radial = existing?.kind === 'dimension'
+        && (existing.dimension.kind === 'radius' || existing.dimension.kind === 'diameter')
+        && (existing.dimension.space ?? result.space_default ?? '2d') === '2d'
+      if (refusal !== null && radial) {
+        reject(refusal)
+        return
       }
       seedAnchors(result.view, result.anchor)
-      const done = session.execute(activeRepick.kind === 'note'
-        ? {
-            type: 'reattach_anchor',
-            target: `@${activeRepick.id}`,
-            which: 'a',
-            anchor: result.anchor,
-          }
-        : {
-            type: 'reattach_anchor',
-            target: `@${activeRepick.id}`,
-            which: activeRepick.which,
-            anchor: result.anchor,
-          })
+      const done = session.execute({
+        type: 'reattach_anchor',
+        target: `@${activeRepick.id}`,
+        which: activeRepick.which,
+        anchor: result.anchor,
+      })
       if (!done.ok) {
         reject(done.message)
         return

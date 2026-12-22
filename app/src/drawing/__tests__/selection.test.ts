@@ -28,7 +28,7 @@ const DOC: DrawingDoc = {
     { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
     { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
     { id: 'v2', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'top' }, at: [200, 100] } },
-    { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [20, 20], text: 'NOTE' } },
+    { id: 'n1', kind: 'note', note: { attach: { sheet: '@s1' }, at: [20, 20], text: 'NOTE', leader: { at: [0, 0] } } },
     { id: 'd1', kind: 'dimension', dimension: { view: '@v1', kind: 'linear', along: [1, 0, 0], a: { ref: 'a', role: 'mid' }, b: { ref: 'b', role: 'mid' }, text_at: [0, 0] } },
   ],
 }
@@ -69,11 +69,13 @@ describe('drawing selection operations', () => {
 })
 
 describe('targetOfPick', () => {
-  it('maps a view line, a note, a dimension and the title block to features', () => {
+  it('maps a view line, a note, its tip, a text, a dimension and the title block to features', () => {
     expect(targetOfPick({ kind: 'edge', view: 'v1', minted: 'q' })).toBe('v1')
     expect(targetOfPick({ kind: 'outline', view: 'v2', face: 'f' })).toBe('v2')
     expect(targetOfPick({ kind: 'view', view: 'v1' })).toBe('v1')
     expect(targetOfPick({ kind: 'note', feature: 'n1' })).toBe('n1')
+    expect(targetOfPick({ kind: 'note_tip', feature: 'n1' })).toBe('n1')
+    expect(targetOfPick({ kind: 'text', feature: 't1' })).toBe('t1')
     expect(targetOfPick({ kind: 'dimension', feature: 'd1', view: 'v1' })).toBe('d1')
     expect(targetOfPick({ kind: 'title', feature: 's1', field: 'title' })).toBe('s1')
     expect(targetOfPick(null)).toBeNull()

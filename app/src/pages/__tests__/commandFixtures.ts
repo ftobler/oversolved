@@ -132,6 +132,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     onFit: () => {},
     startProjectedView: () => {},
     startNote: () => {},
+    startText: () => {},
     startDimension: () => {},
     startCentreMark: () => {},
     cancelEdit: () => {},
@@ -154,7 +155,8 @@ const DRAWING_PARAMS: Readonly<Record<string, unknown>> = {
     at: [120, 80],
   },
   add_projected_view: { parent: 'v1', from: 'right', offset: 60 },
-  add_note: { attach: { view: '@v1' }, at: [0, -20], text: 'NOTE' },
+  add_note: { attach: { view: '@v1' }, at: [0, -20], text: 'NOTE', leader: { at: [0, 0] } },
+  add_text: { attach: { view: '@v1' }, at: [0, -20], text: 'TEXT' },
   export_svg: 's1',
 }
 

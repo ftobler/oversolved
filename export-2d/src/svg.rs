@@ -263,7 +263,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             };
             let below = [angle.sin(), -angle.cos()];
             for (line, body) in content.split('\n').enumerate() {
-                let step = line as f64 * height * 1.3;
+                let step = line as f64 * height * text::LINE_ADVANCE;
                 let baseline = [at[0] + below[0] * step, at[1] + below[1] * step];
                 out.push_str(&format!(
                     "<text x=\"0\" y=\"0\" transform=\"translate({} {}){} scale(1 -1)\" font-family=\"Helvetica, Arial, 'Liberation Sans', sans-serif\" font-size=\"{}\"",

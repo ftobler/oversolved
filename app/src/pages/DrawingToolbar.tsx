@@ -10,6 +10,7 @@ import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
+import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
 import drawingCentreMarkIcon from '@/assets/icons/drawing-centre-mark.svg'
 import exportIcon from '@/assets/icons/icon-download.svg'
@@ -103,6 +104,7 @@ export interface DrawingToolRowProps {
   onBaseView: () => void
   onProjectedView: () => void
   onNote: () => void
+  onText: () => void
   onDimension: () => void
   onCentreMark: () => void
   onExportSvg: () => void
@@ -125,6 +127,7 @@ export function DrawingToolRow({
   onBaseView,
   onProjectedView,
   onNote,
+  onText,
   onDimension,
   onCentreMark,
   onExportSvg,
@@ -160,6 +163,15 @@ export function DrawingToolRow({
         disabled={!canNote}
       >
         <Icon src={drawingNoteIcon} />
+      </button>
+      <button
+        className="editor-btn"
+        aria-label="Text"
+        title="Text (T)"
+        onClick={onText}
+        disabled={!canNote}
+      >
+        <Icon src={drawingTextIcon} />
       </button>
       <button
         className="editor-btn"

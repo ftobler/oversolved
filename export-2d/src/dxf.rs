@@ -530,17 +530,24 @@ impl<'a> Writer<'a> {
                 angle,
                 ..
             } => {
-                self.entity_start(out, "TEXT", &style, &def, "AcDbText");
-                point(out, 10, *at);
-                pair(out, 40, &number(*height));
-                pair(out, 1, &single_line(text));
-                pair(out, 50, &degrees(*angle));
-                pair(out, 7, "Standard");
-                // 72/73 are horizontal and vertical alignment: left and
-                // baseline, matching the SVG writer's baseline placement.
-                pair(out, 72, "0");
-                point(out, 11, *at);
-                pair(out, 73, "0");
+                // A TEXT entity is one line, so a multi-line text is one entity
+                // per line on the baselines the SVG and PDF writers use.
+                let below = [angle.sin(), -angle.cos()];
+                for (line, body) in text.split('\n').enumerate() {
+                    let step = line as f64 * height * crate::text::LINE_ADVANCE;
+                    let at = [at[0] + below[0] * step, at[1] + below[1] * step];
+                    self.entity_start(out, "TEXT", &style, &def, "AcDbText");
+                    point(out, 10, at);
+                    pair(out, 40, &number(*height));
+                    pair(out, 1, &single_line(body));
+                    pair(out, 50, &degrees(*angle));
+                    pair(out, 7, "Standard");
+                    // 72/73 are horizontal and vertical alignment: left and
+                    // baseline, matching the SVG writer's baseline placement.
+                    pair(out, 72, "0");
+                    point(out, 11, at);
+                    pair(out, 73, "0");
+                }
             }
         }
     }

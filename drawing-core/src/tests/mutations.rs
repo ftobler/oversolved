@@ -11,6 +11,7 @@ use super::{
     projected_feature, refusal, session, session_for, sheet_feature,
 };
 use crate::doc::features::Standard;
+use crate::mutations::DrawingMutation;
 
 #[test]
 fn set_drawing_field_sets_one_field() {
@@ -858,7 +859,8 @@ fn add_note_attaches_to_a_sheet() {
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-            "at": [20, 20], "text": "All dimensions in millimetres.", "height": 3.5
+            "at": [20, 20], "text": "All dimensions in millimetres.",
+            "leader": {"at": [0, 0]}
         }),
     );
     let expected = document(vec![
@@ -870,7 +872,7 @@ fn add_note_attaches_to_a_sheet() {
                 "attach": {"sheet": "@s1"},
                 "at": [20.0, 20.0],
                 "text": "All dimensions in millimetres.",
-                "height": 3.5
+                "leader": {"at": [0.0, 0.0]}
             }
         }),
     ]);
@@ -884,7 +886,8 @@ fn add_note_stores_a_bare_attach_as_an_at_reference() {
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "s1"},
-            "at": [10, 10], "text": "A note"
+            "at": [10, 10], "text": "A note",
+            "leader": {"at": [0, 0]}
         }),
     );
     let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
@@ -900,7 +903,8 @@ fn add_note_refusals() {
             &mut session,
             json!({
                 "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-                "at": [20, 20], "text": ""
+                "at": [20, 20], "text": "",
+                "leader": {"at": [0, 0]}
             }),
         ),
         "a note needs text"
@@ -910,7 +914,8 @@ fn add_note_refusals() {
             &mut session,
             json!({
                 "type": "add_note", "id": "n1", "attach": {"sheet": "@missing"},
-                "at": [20, 20], "text": "x"
+                "at": [20, 20], "text": "x",
+                "leader": {"at": [0, 0]}
             }),
         ),
         "that sheet is not in the drawing"
@@ -920,7 +925,8 @@ fn add_note_refusals() {
             &mut session,
             json!({
                 "type": "add_note", "id": "n1", "attach": {"view": "@missing"},
-                "at": [20, 20], "text": "x"
+                "at": [20, 20], "text": "x",
+                "leader": {"at": [0, 0]}
             }),
         ),
         "that view is not in the drawing"
@@ -928,13 +934,14 @@ fn add_note_refusals() {
 }
 
 #[test]
-fn set_note_field_sets_text_height_and_clears_the_height() {
+fn set_note_field_sets_the_text() {
     let mut session = session();
     exec_ok(
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-            "at": [10, 10], "text": "A note"
+            "at": [10, 10], "text": "A note",
+            "leader": {"at": [0, 0]}
         }),
     );
     exec_ok(
@@ -943,30 +950,22 @@ fn set_note_field_sets_text_height_and_clears_the_height() {
     );
     let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
     expected["note"]["text"] = json!("Updated");
-    assert_doc(
-        &session,
-        document(vec![sheet_feature("s1"), expected.clone()]),
-    );
-
-    exec_ok(
-        &mut session,
-        json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": 5.0}),
-    );
-    expected["note"]["height"] = json!(5.0);
-    assert_doc(
-        &session,
-        document(vec![sheet_feature("s1"), expected.clone()]),
-    );
-
-    exec_ok(
-        &mut session,
-        json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": null}),
-    );
-    expected["note"]
-        .as_object_mut()
-        .expect("the note is an object")
-        .remove("height");
     assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+}
+
+#[test]
+fn a_note_height_is_an_unknown_field() {
+    for payload in [
+        json!({
+            "type": "add_note", "attach": {"sheet": "@s1"},
+            "at": [10, 10], "text": "A note", "height": 3.5,
+            "leader": {"at": [0, 0]}
+        }),
+        json!({"type": "set_note_field", "target": "@n1", "field": "height", "value": 5.0}),
+    ] {
+        let error = serde_json::from_value::<DrawingMutation>(payload).unwrap_err();
+        assert!(error.to_string().contains("height"), "{error}");
+    }
 }
 
 fn view_with_note(leader: Value) -> super::DrawingSession {
@@ -1015,8 +1014,11 @@ fn add_note_round_trips_a_leader() {
     assert_doc(&session, expected);
 }
 
+const SHEET_ANCHOR: &str =
+    "a sheet note cannot point at an element; attach it to the element's view";
+
 #[test]
-fn add_note_refuses_a_leader_on_a_sheet_note() {
+fn add_note_refuses_an_anchored_tip_on_a_sheet_and_a_missing_leader() {
     let mut session = session();
     assert_eq!(
         refusal(
@@ -1030,58 +1032,169 @@ fn add_note_refuses_a_leader_on_a_sheet_note() {
                 }
             }),
         ),
-        "a sheet note cannot have a leader"
+        SHEET_ANCHOR
+    );
+    let error = serde_json::from_value::<DrawingMutation>(json!({
+        "type": "add_note", "attach": {"sheet": "@s1"}, "at": [1, 2], "text": "NOTE"
+    }))
+    .unwrap_err();
+    assert!(error.to_string().contains("leader"), "{error}");
+}
+
+fn note_of(session: &super::DrawingSession) -> Value {
+    super::doc_value(session)["features"]
+        .as_array()
+        .expect("features are a list")
+        .iter()
+        .find(|feature| feature["id"] == "n1")
+        .expect("the note is in the document")["note"]
+        .clone()
+}
+
+#[test]
+fn a_leader_moves_between_an_element_and_a_free_point() {
+    let mut session = view_with_note(json!({"at": [1.0, 1.0]}));
+    let anchored = json!({"anchor": {"ref": "q1", "role": "whole"}, "at": [2.0, 3.0]});
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_note_field", "target": "@n1", "field": "leader", "value": anchored
+        }),
+    );
+    assert_eq!(note_of(&session)["leader"], anchored);
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "set_note_field", "target": "@n1", "field": "leader",
+            "value": {"at": [5.0, 6.0]}
+        }),
+    );
+    assert_eq!(note_of(&session)["leader"], json!({"at": [5.0, 6.0]}));
+    assert!(
+        serde_json::from_value::<DrawingMutation>(json!({
+            "type": "set_note_field", "target": "@n1", "field": "leader", "value": null
+        }))
+        .is_err(),
+        "a note always has a leader"
     );
 }
 
 #[test]
-fn set_note_field_sets_and_clears_the_leader() {
-    let mut session = view_with_note(json!(null));
+fn reattach_anchor_ties_a_free_tip_to_an_element() {
+    let mut session = view_with_note(json!({"at": [2.5, 4.0]}));
     exec_ok(
         &mut session,
         json!({
-            "type": "set_note_field", "target": "@n1", "field": "leader",
-            "value": {
-                "anchor": {"ref": "q1", "role": "whole"},
-                "at": [2.0, 3.0]
-            }
+            "type": "reattach_anchor", "target": "@n1", "which": "a",
+            "anchor": {"ref": "q2", "role": "end"}
         }),
     );
-    let mut expected = note_feature("n1", json!({"view": "@v1"}));
-    expected["note"]["at"] = json!([10.0, 10.0]);
-    expected["note"]["text"] = json!("NOTE");
-    expected["note"]["leader"] = json!({
-        "anchor": {"ref": "q1", "role": "whole"},
-        "at": [2.0, 3.0]
-    });
-    assert_doc(
-        &session,
-        document(vec![
-            sheet_feature("s1"),
-            base_view_feature("v1", "@s1"),
-            expected.clone(),
-        ]),
+    assert_eq!(
+        note_of(&session)["leader"],
+        json!({"anchor": {"ref": "q2", "role": "end"}, "at": [2.5, 4.0]})
     );
+}
 
+#[test]
+fn attach_moves_a_note_into_another_frame_with_its_points() {
+    let anchored = json!({"anchor": {"ref": "q1", "role": "whole"}, "at": [2.0, 3.0]});
+    let mut session = view_with_note(anchored.clone());
+    let place = |attach: Value, leader: &Value| {
+        json!({
+            "type": "set_note_field", "target": "@n1", "field": "attach",
+            "value": {"attach": attach, "at": [50.0, 60.0], "leader": leader}
+        })
+    };
+    let before = super::doc_value(&session);
+    assert_eq!(
+        refusal(&mut session, place(json!({"sheet": "@s1"}), &anchored)),
+        SHEET_ANCHOR
+    );
+    assert_eq!(
+        super::doc_value(&session),
+        before,
+        "a refusal changes nothing"
+    );
+    assert_eq!(
+        refusal(&mut session, place(json!({"view": "@s1"}), &anchored)),
+        "the note is attached to a feature of the wrong kind"
+    );
+    let free = json!({"at": [70.0, 80.0]});
+    exec_ok(&mut session, place(json!({"sheet": "s1"}), &free));
+    assert_eq!(
+        note_of(&session),
+        json!({"attach": {"sheet": "@s1"}, "at": [50.0, 60.0], "text": "NOTE", "leader": free})
+    );
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({
+                "type": "reattach_anchor", "target": "@n1", "which": "a",
+                "anchor": {"ref": "q2", "role": "end"}
+            }),
+        ),
+        SHEET_ANCHOR
+    );
+    exec_ok(&mut session, place(json!({"view": "@v1"}), &anchored));
+    assert_eq!(note_of(&session)["attach"], json!({"view": "@v1"}));
+    assert_eq!(note_of(&session)["leader"], anchored);
+}
+
+#[test]
+fn a_text_is_added_edited_and_deleted() {
+    let mut session = session();
     exec_ok(
         &mut session,
         json!({
-            "type": "set_note_field", "target": "@n1", "field": "leader",
-            "value": null
+            "type": "add_text", "id": "t1", "attach": {"sheet": "s1"},
+            "at": [10, 10], "text": "A text"
         }),
     );
-    expected["note"]
-        .as_object_mut()
-        .expect("the note is an object")
-        .remove("leader");
+    let mut expected = super::text_feature("t1", json!({"sheet": "@s1"}));
     assert_doc(
         &session,
-        document(vec![
-            sheet_feature("s1"),
-            base_view_feature("v1", "@s1"),
-            expected,
-        ]),
+        document(vec![sheet_feature("s1"), expected.clone()]),
     );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_text_field", "target": "@t1", "field": "at", "value": [30, 40]}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "set_text_field", "target": "@t1", "field": "text", "value": "New"}),
+    );
+    expected["text"]["at"] = json!([30.0, 40.0]);
+    expected["text"]["text"] = json!("New");
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    for (mutation, reason) in [
+        (
+            json!({"type": "set_text_field", "target": "@t1", "field": "text", "value": ""}),
+            "a text needs text",
+        ),
+        (
+            json!({"type": "set_text_field", "target": "@t1", "field": "at", "value": "x"}),
+            "that value is not valid for that field",
+        ),
+        (
+            json!({"type": "set_text_field", "target": "@s1", "field": "text", "value": "x"}),
+            "that target is not a text",
+        ),
+        (
+            json!({"type": "set_note_field", "target": "@t1", "field": "text", "value": "x"}),
+            "that target is not a note",
+        ),
+        (
+            json!({"type": "delete_feature", "target": "@s1", "cascade": false}),
+            "sheet 1 has 1 text",
+        ),
+    ] {
+        assert_eq!(refusal(&mut session, mutation), reason);
+    }
+    exec_ok(
+        &mut session,
+        json!({"type": "delete_feature", "target": "@s1", "cascade": true}),
+    );
+    assert!(ids(&session).is_empty());
 }
 
 #[test]
@@ -1121,7 +1234,8 @@ fn set_note_field_refusals() {
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-            "at": [20, 20], "text": "A note"
+            "at": [20, 20], "text": "A note",
+            "leader": {"at": [0, 0]}
         }),
     );
     assert_eq!(
@@ -1134,7 +1248,7 @@ fn set_note_field_refusals() {
     assert_eq!(
         refusal(
             &mut session,
-            json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": 5}),
+            json!({"type": "set_note_field", "target": "@n1", "field": "text", "value": [1, 2]}),
         ),
         "that value is not valid for that field"
     );
@@ -1273,7 +1387,8 @@ fn delete_feature_deletes_a_note() {
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-            "at": [20, 20], "text": "A note"
+            "at": [20, 20], "text": "A note",
+            "leader": {"at": [0, 0]}
         }),
     );
     exec_ok(
@@ -1290,7 +1405,8 @@ fn delete_feature_refuses_a_note_on_a_childless_sheet() {
         &mut session,
         json!({
             "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"},
-            "at": [10, 10], "text": "A note"
+            "at": [10, 10], "text": "A note",
+            "leader": {"at": [0, 0]}
         }),
     );
     assert_eq!(
@@ -1320,7 +1436,7 @@ fn delete_feature_refuses_a_note_on_a_childless_base_view() {
     );
     exec_ok(
         &mut session,
-        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
+        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A", "leader": {"at": [0, 0]}}),
     );
     assert_eq!(
         refusal(
@@ -1357,7 +1473,7 @@ fn delete_feature_refusal_names_the_dependents() {
     );
     exec_ok(
         &mut session,
-        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
+        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A", "leader": {"at": [0, 0]}}),
     );
     assert_eq!(
         refusal(
@@ -1406,9 +1522,9 @@ fn cascade_family() -> Vec<Value> {
         }),
         json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
         json!({"type": "add_projected_view", "id": "v3", "parent": "@v1", "from": "right", "offset": 40}),
-        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A"}),
-        json!({"type": "add_note", "id": "n2", "attach": {"view": "@v2"}, "at": [0, 0], "text": "B"}),
-        json!({"type": "add_note", "id": "n3", "attach": {"sheet": "@s1"}, "at": [10, 10], "text": "C"}),
+        json!({"type": "add_note", "id": "n1", "attach": {"view": "@v1"}, "at": [0, 0], "text": "A", "leader": {"at": [0, 0]}}),
+        json!({"type": "add_note", "id": "n2", "attach": {"view": "@v2"}, "at": [0, 0], "text": "B", "leader": {"at": [0, 0]}}),
+        json!({"type": "add_note", "id": "n3", "attach": {"sheet": "@s1"}, "at": [10, 10], "text": "C", "leader": {"at": [0, 0]}}),
     ]
 }
 

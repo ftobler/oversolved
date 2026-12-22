@@ -618,13 +618,14 @@
       "type": "string"
     },
     "NoteLeader": {
-      "description": "A view note's leader target and where on it the user pointed. The target is\nresolved like a dimension anchor and the tip snaps to the nearest point of\nthat element to `at`.",
+      "description": "Where a note's leader points. With an `anchor` the tip sits on that element\nof the note's view: the anchor resolves like a dimension's and the tip snaps\nto the element's nearest point to `at`. Without one the tip is free and\nstays exactly at `at`. Only a view note can hold an anchor.",
       "type": "object",
       "properties": {
         "anchor": {
           "$ref": "#/$defs/Anchor"
         },
         "at": {
+          "description": "The tip in the note's own frame: sheet millimetres for a sheet note,\nview-local for a view note.",
           "type": "array",
           "items": {
             "type": "number",
@@ -636,17 +637,24 @@
       },
       "additionalProperties": false,
       "required": [
-        "anchor",
         "at"
       ]
     },
     "NoteField": {
-      "type": "string",
-      "enum": [
-        "text",
-        "at",
-        "height",
-        "leader"
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "text",
+            "at",
+            "leader"
+          ]
+        },
+        {
+          "description": "The note's sheet or view, with the text and tip points in its frame.",
+          "type": "string",
+          "const": "attach"
+        }
       ]
     },
     "NoteFieldValue": {
@@ -664,14 +672,60 @@
           "maxItems": 2
         },
         {
-          "type": "number",
-          "format": "double"
-        },
-        {
           "$ref": "#/$defs/NoteLeader"
         },
         {
-          "$ref": "#/$defs/Clear"
+          "$ref": "#/$defs/NotePlacement"
+        }
+      ]
+    },
+    "NotePlacement": {
+      "description": "A note moved into another frame. Its points are local to the sheet or view\nit is attached to, so the attachment never changes without them.",
+      "type": "object",
+      "properties": {
+        "attach": {
+          "$ref": "#/$defs/NoteAttach"
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "leader": {
+          "$ref": "#/$defs/NoteLeader"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attach",
+        "at",
+        "leader"
+      ]
+    },
+    "TextField": {
+      "type": "string",
+      "enum": [
+        "text",
+        "at"
+      ]
+    },
+    "TextFieldValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
         }
       ]
     },
@@ -1375,7 +1429,7 @@
     },
     {
       "type": "add_note",
-      "description": "Add a note attached to a sheet or a view, with an optional leader on a\nview note.",
+      "description": "Add a note attached to a sheet or a view. Its leader points at an\nelement of the view (`anchor`) or, without one, at the free point `at`;\na sheet note's leader is always free. For a text without a leader use\n`add_text`.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1400,13 +1454,6 @@
           "text": {
             "type": "string"
           },
-          "height": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double"
-          },
           "leader": {
             "$ref": "#/$defs/NoteLeader"
           }
@@ -1415,7 +1462,8 @@
         "required": [
           "attach",
           "at",
-          "text"
+          "text",
+          "leader"
         ]
       },
       "example": {
@@ -1428,7 +1476,7 @@
           0,
           -25
         ],
-        "text": "All dimensions in millimetres.",
+        "text": "Deburr this edge.",
         "leader": {
           "anchor": {
             "ref": "q1",
@@ -1443,7 +1491,7 @@
     },
     {
       "type": "set_note_field",
-      "description": "Set one note field: its text, position, text height or leader.",
+      "description": "Set one note field: its text, position or leader, or `attach` to move it\nto another sheet or view with its position and leader in that frame.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1467,8 +1515,89 @@
       "example": {
         "type": "set_note_field",
         "target": "@n1",
-        "field": "height",
-        "value": 3.5
+        "field": "text",
+        "value": "Deburr all edges."
+      }
+    },
+    {
+      "type": "add_text",
+      "description": "Add a plain text without a leader, attached to a sheet or a view.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attach": {
+            "$ref": "#/$defs/NoteAttach"
+          },
+          "at": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "attach",
+          "at",
+          "text"
+        ]
+      },
+      "example": {
+        "type": "add_text",
+        "id": "t1",
+        "attach": {
+          "sheet": "@s1"
+        },
+        "at": [
+          30,
+          30
+        ],
+        "text": "All dimensions in millimetres."
+      }
+    },
+    {
+      "type": "set_text_field",
+      "description": "Set one field of a plain text: its text or position.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "field": {
+            "$ref": "#/$defs/TextField"
+          },
+          "value": {
+            "$ref": "#/$defs/TextFieldValue"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_text_field",
+        "target": "@t1",
+        "field": "at",
+        "value": [
+          30,
+          40
+        ]
       }
     },
     {
@@ -1498,7 +1627,7 @@
     },
     {
       "type": "set_feature_visible",
-      "description": "Show or hide a view or a note.",
+      "description": "Show or hide a view, a note or a text.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1768,7 +1897,7 @@
     },
     {
       "type": "duplicate_feature",
-      "description": "Copy a base view or a note, shifted by `offset` sheet millimetres and\nkept inside the sheet frame; a view's children and annotations are not\ncopied.",
+      "description": "Copy a base view, a note or a text, shifted by `offset` sheet millimetres and\nkept inside the sheet frame; a view's children and annotations are not\ncopied.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1809,7 +1938,7 @@
     },
     {
       "type": "delete_feature",
-      "description": "Delete a feature, optionally with the views and notes that depend on it.",
+      "description": "Delete a feature, optionally with the views, notes and texts that depend on it.",
       "schema": {
         "type": "object",
         "properties": {

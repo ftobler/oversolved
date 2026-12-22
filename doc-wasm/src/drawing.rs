@@ -1246,7 +1246,8 @@ mod tests {
                     "id": "n1",
                     "attach": { "sheet": "@s1" },
                     "at": [10.0, 10.0],
-                    "text": "DIA \u{2300}"
+                    "text": "DIA \u{2300}",
+                    "leader": {"at": [0, 0]}
                 })
                 .to_string(),
             ),

@@ -364,17 +364,12 @@ pub(crate) fn reattach_anchor(
         DrawingFeature::Note { id, note, .. } => {
             let id = id.clone();
             if note.attach.is_sheet() {
-                return Err(Refusal::refused("a sheet note cannot have a leader"));
-            }
-            if note.leader.is_none() {
-                return Err(Refusal::refused("that note has no leader"));
+                return Err(Refusal::refused(crate::mutations::notes::SHEET_NOTE_ANCHOR));
             }
             let view = note.attach.target().target().to_string();
             anchor_is_usable(doc, &view, &anchor)?;
             if let Some(DrawingFeature::Note { note, .. }) = doc.feature_mut(&id) {
-                if let Some(leader) = &mut note.leader {
-                    leader.anchor = anchor;
-                }
+                note.leader.anchor = Some(anchor);
             }
             Ok(Applied {
                 created: Vec::new(),

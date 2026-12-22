@@ -41,6 +41,7 @@ function largeDrawingYaml(): string {
         attach: { sheet: '@s1' },
         at: [index, index],
         text: `Note ${index}`,
+        leader: { at: [0, 0] },
       },
     })
   }

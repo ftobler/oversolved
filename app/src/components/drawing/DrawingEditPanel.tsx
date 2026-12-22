@@ -13,7 +13,14 @@ import type {
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingPartChoice } from '@/session/drawingCommandSpecs'
 import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewStatus } from '@/drawing/status'
-import { anchorElementLabel, featureById, featureKindName, featureLabel, noteTarget, noteTargetIsSheet } from '@/drawing/viewModel'
+import {
+  anchorElementLabel,
+  featureById,
+  featureKindName,
+  featureLabel,
+  setTextItemField,
+  textItemDef,
+} from '@/drawing/viewModel'
 import '@/components/layout/Glass.css'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -31,6 +38,7 @@ import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
+import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
 import drawingCentreMarkIcon from '@/assets/icons/drawing-centre-mark.svg'
 import renameIcon from '@/assets/icons/rename.svg'
@@ -50,12 +58,10 @@ export interface DrawingEditPanelProps {
   onCancel: () => void
   // The red dimension's repair path: start collecting an anchor for slot a/b.
   onRepick: (dimensionId: string, which: 'a' | 'b') => void
-  // Re-pick a note leader's target through the same reattach flow.
-  onRepickNote: (noteId: string) => void
   // Re-pick a centre mark's target through the same reattach flow.
   onRepickCentreMark: (markId: string) => void
-  // The field to focus and select: a note's 'text' (a freshly placed or
-  // double-clicked note), or a title-block field named by a double-clicked
+  // The field to focus and select: a note's or text's 'text' (freshly placed
+  // or double-clicked), or a title-block field named by a double-clicked
   // title cell. `seq` changes on every request, so a repeat still refocuses.
   focus?: { field: string; seq: number } | null
 }
@@ -106,6 +112,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'section_view': return drawingProjectedViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
+    case 'text': return drawingTextIcon
     case 'dimension': return drawingDimensionIcon
     case 'centre_mark': return drawingCentreMarkIcon
   }
@@ -224,7 +231,7 @@ function TextField({ label, value, onChange, focusKey = null }: {
   )
 }
 
-function NoteTextarea({ value, onChange, focusKey }: {
+function TextItemTextarea({ value, onChange, focusKey }: {
   value: string
   onChange: (value: string) => void
   focusKey: number | null
@@ -318,7 +325,6 @@ export function DrawingEditPanel({
   onCommit,
   onCancel,
   onRepick,
-  onRepickNote,
   onRepickCentreMark,
   focus,
 }: DrawingEditPanelProps) {
@@ -731,49 +737,17 @@ export function DrawingEditPanel({
     )
   }
 
-  // Note
-  const note = feature.note
+  // A note or a text: the card holds the words, the sheet holds the rest.
   return header(
     <div className="plane-editor">
       <label className="feature-field-row feature-field-row--stacked">
         <span className="feature-field-label">Text</span>
-        <NoteTextarea
-          value={note.text}
+        <TextItemTextarea
+          value={textItemDef(feature).text}
           focusKey={focus?.field === 'text' ? focus.seq : null}
-          onChange={value => execute({ type: 'set_note_field', target, field: 'text', value })}
+          onChange={value => execute(setTextItemField(feature, { field: 'text', value }))}
         />
       </label>
-      <NumberField
-        label="Height"
-        value={note.height ?? 3.5}
-        onChange={value => execute({ type: 'set_note_field', target, field: 'height', value })}
-      />
-      <ReadOnlyRow
-        label="Attached to"
-        value={noteTargetIsSheet(feature) ? 'Sheet' : featureKindNameById(doc, noteTarget(feature))}
-      />
-      {note.leader !== undefined && (
-        <div className="feature-field-row feature-field-row--stacked">
-          <span className="feature-field-label">Leader</span>
-          <div className="feature-field-row">
-            <span className="feature-field-value">{anchorElementLabel(note.leader.anchor)}</span>
-            <PickChip
-              values={['Re-pick']}
-              isPicking={false}
-              removable={false}
-              onActivate={() => onRepickNote(feature.id)}
-              onRemove={noRemove}
-            />
-            <PickChip
-              values={['Remove']}
-              isPicking={false}
-              removable={false}
-              onActivate={() => execute({ type: 'set_note_field', target, field: 'leader', value: null })}
-              onRemove={noRemove}
-            />
-          </div>
-        </div>
-      )}
     </div>,
   )
 }

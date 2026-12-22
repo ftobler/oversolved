@@ -1,6 +1,6 @@
-//! Note leader rendering over the DVP fixtures: tip snapping, the landing
-//! against either text edge, arrow versus dot, the lost-target status and the
-//! standard arrowhead.
+//! Note leader rendering over the DVP fixtures: tip snapping, the underline
+//! the leader bends into from either side, the bare tip and the lost-target
+//! status.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -9,7 +9,7 @@ use export_2d::{text, Primitive};
 
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DrawingFeature, NamedView, NoteAttach, NoteDef, NoteLeader,
-    SourceKind, SourceRef, Standard, ViewOrientation,
+    SourceKind, SourceRef, Standard, TextDef, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -158,22 +158,22 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 struct LeaderFixture {
     deriver: Deriver,
     tip: [f64; 2],
-    landing_outer: [f64; 2],
-    landing_inner: [f64; 2],
     text_at: [f64; 2],
 }
 
-fn edge_leader(standard: Standard, text_side: f64) -> LeaderFixture {
+fn edge_leader(content: &str, text_side: f64) -> LeaderFixture {
     let projection = fixture("box-front");
     let anchor_role = AnchorRole::Whole;
     let mut doc = base_doc(
-        standard,
+        Standard::Iso,
         NoteDef {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
-            text: "NOTE".to_string(),
-            height: None,
-            leader: None,
+            text: content.to_string(),
+            leader: NoteLeader {
+                anchor: None,
+                at: [0.0, 0.0],
+            },
         },
     );
     let placement = placement_of(&doc, &projection);
@@ -184,27 +184,13 @@ fn edge_leader(standard: Standard, text_side: f64) -> LeaderFixture {
     let note_at = local(&placement, text_sheet);
     let note = note_mut(&mut doc);
     note.at = note_at;
-    note.leader = Some(NoteLeader {
-        anchor: Anchor {
+    note.leader = NoteLeader {
+        anchor: Some(Anchor {
             r#ref: query.clone(),
             role: anchor_role,
             instance: None,
-        },
+        }),
         at: hint,
-    });
-    let height = 3.5;
-    let width = text::width("NOTE", height);
-    let mid_y = text_sheet[1] + height * 0.5;
-    let (landing_outer, landing_inner) = if text_side > 0.0 {
-        (
-            [text_sheet[0] - style::NOTE_LANDING_MM, mid_y],
-            [text_sheet[0], mid_y],
-        )
-    } else {
-        (
-            [text_sheet[0] + width + style::NOTE_LANDING_MM, mid_y],
-            [text_sheet[0] + width, mid_y],
-        )
     };
     let mut resolutions = ResolutionStore::default();
     resolved(&mut resolutions, &query);
@@ -212,8 +198,6 @@ fn edge_leader(standard: Standard, text_side: f64) -> LeaderFixture {
     LeaderFixture {
         deriver,
         tip: hint_sheet,
-        landing_outer,
-        landing_inner,
         text_at: text_sheet,
     }
 }
@@ -226,15 +210,14 @@ fn a_note_leader_anchor_is_requested_with_its_view() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
             text: "NOTE".to_string(),
-            height: None,
-            leader: Some(NoteLeader {
-                anchor: Anchor {
+            leader: NoteLeader {
+                anchor: Some(Anchor {
                     r#ref: "q1".to_string(),
                     role: AnchorRole::Whole,
                     instance: None,
-                },
+                }),
                 at: [1.0, 2.0],
-            }),
+            },
         },
     );
     let requests = crate::render::projection_requests(&doc);
@@ -248,108 +231,87 @@ fn a_note_leader_anchor_is_requested_with_its_view() {
     assert_eq!(anchors[0].instance, None);
 }
 
-#[test]
-fn an_edge_leader_draws_a_line_landing_and_arrow_tip_on_the_nearest_edge_point() {
-    let fixture = edge_leader(Standard::Iso, 1.0);
-    let notes = &fixture.deriver.model().views[0].notes;
-    assert_eq!(notes.reports[0].status, "ok");
-    assert!(notes.reports[0].message.is_none());
-
-    let text_primitive = notes
-        .primitives
-        .iter()
-        .find(|primitive| matches!(primitive, Primitive::Text { .. }))
-        .expect("the note text");
-    let Primitive::Text { at, .. } = text_primitive else {
-        unreachable!();
-    };
-    assert!(
-        distance(*at, fixture.text_at) <= 1e-9,
-        "text stays put: {at:?} vs {:?}",
-        fixture.text_at
-    );
-
-    let lines: Vec<([f64; 2], [f64; 2])> = notes
-        .primitives
-        .iter()
-        .filter_map(|primitive| match primitive {
-            Primitive::Line { a, b, .. } => Some((*a, *b)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(lines.len(), 2, "one leader and one landing");
-    let leader = lines
-        .iter()
-        .find(|(a, b)| distance(*a, fixture.tip) <= 1e-6 || distance(*b, fixture.tip) <= 1e-6)
-        .expect("the leader line starts at the tip");
-    let far = if distance(leader.0, fixture.tip) <= 1e-6 {
-        leader.1
-    } else {
-        leader.0
-    };
-    assert!(distance(far, fixture.landing_outer) <= 1e-6);
-    let landing = lines
-        .iter()
-        .find(|(a, b)| {
-            distance(*a, fixture.landing_outer) <= 1e-6
-                && distance(*b, fixture.landing_inner) <= 1e-6
-        })
-        .expect("the horizontal landing ends at the text edge");
-    assert!(
-        (landing.1[1] - landing.0[1]).abs() <= 1e-9,
-        "landing is horizontal"
-    );
-    assert!((distance(landing.0, landing.1) - style::NOTE_LANDING_MM).abs() <= 1e-9);
-
-    let arrows: Vec<&Vec<[f64; 2]>> = notes
-        .primitives
-        .iter()
-        .filter_map(|primitive| match primitive {
-            Primitive::LwPolyline { points, closed, .. } if *closed => Some(points),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(arrows.len(), 1, "one arrowhead");
-    assert_eq!(
-        arrows[0][0], fixture.tip,
-        "the arrow tip is the snapped tip"
-    );
-
-    for primitive in &notes.primitives {
-        let style = primitive.style();
-        assert_eq!(style.pick.as_deref(), Some("n:n1"));
-        match primitive {
-            Primitive::Text { .. } => assert_eq!(style.layer, "TEXT"),
-            _ => assert_eq!(style.layer, "DIM"),
-        }
-    }
-}
-
-#[test]
-fn text_left_of_the_tip_lands_on_its_right_edge() {
-    let fixture = edge_leader(Standard::Iso, -1.0);
-    let notes = &fixture.deriver.model().views[0].notes;
-    let landing = notes
-        .primitives
+/// The centre of a note's unpainted, draggable tip.
+fn tip_of(primitives: &[Primitive], id: &str) -> [f64; 2] {
+    let pick = format!("n:{id}:tip");
+    primitives
         .iter()
         .find_map(|primitive| match primitive {
-            Primitive::Line { a, b, .. } => {
-                if distance(*a, fixture.landing_outer) <= 1e-6
-                    && distance(*b, fixture.landing_inner) <= 1e-6
-                {
-                    Some((*a, *b))
-                } else {
-                    None
-                }
+            Primitive::Circle { centre, style, .. } if style.pick.as_deref() == Some(&pick) => {
+                Some(*centre)
             }
             _ => None,
         })
-        .expect("the landing attaches to the text right edge");
-    assert!(landing.1[0] < landing.0[0], "text is left of the tip");
+        .expect("the note has a tip")
+}
+
+type Segment = ([f64; 2], [f64; 2]);
+
+/// The leader and the underline, the only shapes a note adds to its text.
+fn leader_and_underline(deriver: &Deriver) -> (Segment, Segment) {
+    let lines: Vec<Segment> = deriver.model().views[0]
+        .notes
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Line { a, b, style } => {
+                assert_eq!(style.layer, "DIM");
+                assert_eq!(style.pick.as_deref(), Some("n:n1"));
+                Some((*a, *b))
+            }
+            Primitive::Text { .. } => None,
+            // The unpainted tip, asserted on its own.
+            Primitive::Circle { style, .. } if style.pick.as_deref() == Some("n:n1:tip") => None,
+            other => panic!("a note draws no {other:?}"),
+        })
+        .collect();
+    assert_eq!(lines.len(), 2, "one leader and one underline");
+    (lines[0], lines[1])
+}
+
+fn assert_near(a: [f64; 2], b: [f64; 2]) {
+    assert!(distance(a, b) <= 1e-6, "{a:?} vs {b:?}");
 }
 
 #[test]
-fn a_section_region_target_gets_a_dot_not_an_arrow() {
+fn an_edge_leader_ends_in_an_underline_under_the_whole_note() {
+    let fixture = edge_leader("NOTE", 1.0);
+    let notes = &fixture.deriver.model().views[0].notes;
+    assert_eq!(notes.reports[0].status, "ok");
+    assert!(notes.reports[0].message.is_none());
+    let (leader, underline) = leader_and_underline(&fixture.deriver);
+    let y = fixture.text_at[1] - style::NOTE_UNDERLINE_GAP_MM;
+    let width = text::width("NOTE", style::NOTE_TEXT_HEIGHT_MM);
+    assert_near(leader.0, fixture.tip);
+    assert_near(leader.1, underline.0);
+    assert_near(underline.0, [fixture.text_at[0], y]);
+    assert_near(underline.1, [fixture.text_at[0] + width, y]);
+}
+
+#[test]
+fn a_leader_from_the_right_meets_the_right_end_of_the_underline() {
+    let fixture = edge_leader("NOTE", -1.0);
+    let (leader, underline) = leader_and_underline(&fixture.deriver);
+    assert_near(leader.0, fixture.tip);
+    assert_near(leader.1, underline.1);
+    assert!(underline.0[0] < underline.1[0]);
+}
+
+#[test]
+fn a_multi_line_note_is_underlined_below_its_last_line_across_the_widest() {
+    let content = "DEBURR\nALL OUTER EDGES\nR0.5";
+    let fixture = edge_leader(content, 1.0);
+    let (_, underline) = leader_and_underline(&fixture.deriver);
+    let height = style::NOTE_TEXT_HEIGHT_MM;
+    let last_baseline = fixture.text_at[1] - 2.0 * height * text::LINE_ADVANCE;
+    assert!((underline.0[1] - (last_baseline - style::NOTE_UNDERLINE_GAP_MM)).abs() <= 1e-9);
+    assert!(
+        (underline.1[0] - underline.0[0] - text::width("ALL OUTER EDGES", height)).abs() <= 1e-9
+    );
+}
+
+#[test]
+fn a_face_leader_ends_bare_on_the_tip() {
     let projection = Projection {
         version: crate::projection::DVP_VERSION,
         unit_to_mm: 1.0,
@@ -396,15 +358,14 @@ fn a_section_region_target_gets_a_dot_not_an_arrow() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [5.0, -20.0],
             text: "WALL".to_string(),
-            height: None,
-            leader: Some(NoteLeader {
-                anchor: Anchor {
+            leader: NoteLeader {
+                anchor: Some(Anchor {
                     r#ref: "wall".to_string(),
                     role: AnchorRole::SectionEdge { extreme: None },
                     instance: None,
-                },
+                }),
                 at: [5.0, 0.0],
-            }),
+            },
         },
     );
     let mut resolutions = ResolutionStore::default();
@@ -412,39 +373,9 @@ fn a_section_region_target_gets_a_dot_not_an_arrow() {
     let deriver = rendered(&doc, projection, resolutions);
     let notes = &deriver.model().views[0].notes;
     assert_eq!(notes.reports[0].status, "ok");
-    let dots: Vec<(&[f64; 2], f64)> = notes
-        .primitives
-        .iter()
-        .filter_map(|primitive| match primitive {
-            Primitive::Circle { centre, radius, .. } => Some((centre, *radius)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(dots.len(), 1, "one dot");
-    assert!((dots[0].1 - style::NOTE_DOT_DIAMETER_MM * 0.5).abs() <= 1e-9);
-    assert!(notes
-        .primitives
-        .iter()
-        .all(|primitive| !matches!(primitive, Primitive::LwPolyline { .. })));
-
-    let dxf = deriver
-        .export_dxf("s1", None)
-        .expect("the sheet exports as DXF");
-    let dxf_text = String::from_utf8(dxf).expect("the DXF is UTF-8");
-    assert_eq!(
-        dxf_text.matches("0\nSOLID\n").count(),
-        16,
-        "the dot exports as a SOLID fan"
-    );
-    let pdf = deriver
-        .export_pdf("note dot")
-        .expect("the sheet exports as PDF");
-    let pdf_text = String::from_utf8_lossy(&pdf.bytes);
-    assert!(
-        pdf_text.contains("0 0 0 rg"),
-        "the dot sets the fill colour"
-    );
-    assert!(pdf_text.contains("\nf\n"), "the dot fills its circle path");
+    let (leader, _) = leader_and_underline(&deriver);
+    let placement = &deriver.model().views[0].placement;
+    assert!((leader.0[1] - placement.model_to_sheet([5.0, 0.0])[1]).abs() <= 1e-6);
 }
 
 #[test]
@@ -457,8 +388,10 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
                 attach: NoteAttach::View(Ref::new("v1")),
                 at: [0.0, 0.0],
                 text: "NOTE".to_string(),
-                height: None,
-                leader: None,
+                leader: NoteLeader {
+                    anchor: None,
+                    at: [0.0, 0.0],
+                },
             },
         ),
         &projection,
@@ -470,15 +403,14 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [5.0, -20.0],
             text: "NOTE".to_string(),
-            height: None,
-            leader: Some(NoteLeader {
-                anchor: Anchor {
+            leader: NoteLeader {
+                anchor: Some(Anchor {
                     r#ref: query,
                     role: AnchorRole::Whole,
                     instance: None,
-                },
+                }),
                 at: [0.0, 0.0],
-            }),
+            },
         },
     );
     let mut resolutions = ResolutionStore::default();
@@ -495,13 +427,16 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
     );
     // The note names the unresolved query directly.
     let mut doc = doc;
-    if let Some(leader) = &mut note_mut(&mut doc).leader {
-        leader.anchor.r#ref = "missing-query".to_string();
+    if let Some(anchor) = &mut note_mut(&mut doc).leader.anchor {
+        anchor.r#ref = "missing-query".to_string();
     }
+    let placement_tip = placement.to_sheet([0.0, 0.0]);
     let deriver = rendered(&doc, projection, resolutions);
     let notes = &deriver.model().views[0].notes;
-    assert_eq!(notes.primitives.len(), 1);
+    // The text and the grabbable tip, but no line that claims a target.
+    assert_eq!(notes.primitives.len(), 2);
     assert!(matches!(&notes.primitives[0], Primitive::Text { .. }));
+    assert_eq!(tip_of(&notes.primitives, "n1"), placement_tip);
     assert_eq!(notes.reports[0].status, "error");
     assert_eq!(
         notes.reports[0].message.as_deref(),
@@ -519,32 +454,6 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
         serde_json::from_str(&deriver.note_json()).expect("the note rows are JSON");
     assert_eq!(reports[0]["id"], "n1");
     assert_eq!(reports[0]["status"], "error");
-}
-
-#[test]
-fn the_ansi_arrowhead_differs_from_the_iso_one() {
-    let iso = edge_leader(Standard::Iso, 1.0);
-    let ansi = edge_leader(Standard::Ansi, 1.0);
-    let width_of = |deriver: &Deriver| -> f64 {
-        let notes = &deriver.model().views[0].notes;
-        notes
-            .primitives
-            .iter()
-            .find_map(|primitive| match primitive {
-                Primitive::LwPolyline { points, closed, .. } if *closed => {
-                    Some(distance(points[1], points[2]))
-                }
-                _ => None,
-            })
-            .expect("an arrowhead polygon")
-    };
-    let iso_width = width_of(&iso.deriver);
-    let ansi_width = width_of(&ansi.deriver);
-    assert!(iso_width > ansi_width + 0.5, "{iso_width} vs {ansi_width}");
-    let iso_head = style::arrow_head(Standard::Iso);
-    let ansi_head = style::arrow_head(Standard::Ansi);
-    assert!((iso_width - iso_head.half_width_mm * 2.0).abs() <= 1e-9);
-    assert!((ansi_width - ansi_head.half_width_mm * 2.0).abs() <= 1e-9);
 }
 
 #[test]
@@ -569,8 +478,10 @@ fn a_circle_leader_snaps_to_the_circle_nearest_the_hint() {
             attach: NoteAttach::View(Ref::new("v1")),
             at: [0.0, 0.0],
             text: "HOLE".to_string(),
-            height: None,
-            leader: None,
+            leader: NoteLeader {
+                anchor: None,
+                at: [0.0, 0.0],
+            },
         },
     );
     let placement = placement_of(&doc, &projection);
@@ -584,29 +495,103 @@ fn a_circle_leader_snaps_to_the_circle_nearest_the_hint() {
     let text_sheet = [hint_sheet[0], hint_sheet[1] + 20.0];
     let note = note_mut(&mut doc);
     note.at = local(&placement, text_sheet);
-    note.leader = Some(NoteLeader {
-        anchor: Anchor {
+    note.leader = NoteLeader {
+        anchor: Some(Anchor {
             r#ref: query.clone(),
             role: AnchorRole::Whole,
             instance: None,
-        },
+        }),
         at: local(&placement, hint_sheet),
-    });
+    };
     let mut resolutions = ResolutionStore::default();
     resolved(&mut resolutions, &query);
     let deriver = rendered(&doc, projection, resolutions);
-    let notes = &deriver.model().views[0].notes;
-    let arrow = notes
-        .primitives
-        .iter()
-        .find_map(|primitive| match primitive {
-            Primitive::LwPolyline { points, closed, .. } if *closed => Some(points[0]),
-            _ => None,
-        })
-        .expect("the arrow tip");
-    let expected = [centre[0] + radius, centre[1]];
-    assert!(
-        distance(arrow, expected) <= 1e-6,
-        "{arrow:?} vs {expected:?}"
+    let (leader, _) = leader_and_underline(&deriver);
+    assert_near(leader.0, [centre[0] + radius, centre[1]]);
+}
+
+fn free_leader(at: [f64; 2]) -> NoteLeader {
+    NoteLeader { anchor: None, at }
+}
+
+#[test]
+fn a_free_tip_is_drawn_where_it_is_stored_and_requests_nothing() {
+    let mut doc = base_doc(
+        Standard::Iso,
+        NoteDef {
+            attach: NoteAttach::View(Ref::new("v1")),
+            at: [30.0, 20.0],
+            text: "NOTE".to_string(),
+            leader: free_leader([4.0, -3.0]),
+        },
     );
+    let requests = crate::render::projection_requests(&doc);
+    assert!(requests.iter().all(|request| request.anchors.is_empty()));
+
+    let deriver = rendered(&doc, fixture("box-front"), ResolutionStore::default());
+    let view = &deriver.model().views[0];
+    let tip = view.placement.to_sheet([4.0, -3.0]);
+    let (leader, _) = leader_and_underline(&deriver);
+    assert_near(leader.0, tip);
+    assert_near(tip_of(&view.notes.primitives, "n1"), tip);
+    assert_eq!(view.notes.reports[0].status, "ok");
+
+    // A view-local tip follows its view.
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.feature_mut("v1") {
+        base_view.at = [base_view.at[0] + 12.0, base_view.at[1] - 7.0];
+    }
+    let moved = rendered(&doc, fixture("box-front"), ResolutionStore::default());
+    let (leader, _) = leader_and_underline(&moved);
+    assert_near(leader.0, [tip[0] + 12.0, tip[1] - 7.0]);
+}
+
+#[test]
+fn a_sheet_note_draws_its_leader_and_a_text_draws_none() {
+    let mut doc = base_doc(
+        Standard::Iso,
+        NoteDef {
+            attach: NoteAttach::Sheet(Ref::new("s1")),
+            at: [60.0, 50.0],
+            text: "SEE SHEET 2".to_string(),
+            leader: free_leader([40.0, 30.0]),
+        },
+    );
+    doc.features.push(DrawingFeature::Text {
+        id: "t1".to_string(),
+        label: None,
+        visible: None,
+        text: TextDef {
+            attach: NoteAttach::Sheet(Ref::new("s1")),
+            at: [100.0, 50.0],
+            text: "PLAIN".to_string(),
+        },
+    });
+    let deriver = rendered(&doc, fixture("box-front"), ResolutionStore::default());
+    let sheet = &deriver.model().sheets[0];
+    let lines_of = |pick: &str| {
+        sheet
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Line { a, b, style } if style.pick.as_deref() == Some(pick) => {
+                    Some((*a, *b))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let lines = lines_of("n:n1");
+    assert_eq!(lines.len(), 2);
+    assert_near(lines[0].0, [40.0, 30.0]);
+    assert_near(lines[0].1, lines[1].0);
+    assert_near(tip_of(&sheet.primitives, "n1"), [40.0, 30.0]);
+    assert!(lines_of("n:t1").is_empty());
+
+    let info = |pick: &str| deriver.model().pick_info(pick).expect("the pick is known");
+    assert_eq!(info("n:n1")["kind"], "note");
+    assert_eq!(info("n:n1:tip")["kind"], "note_tip");
+    assert_eq!(info("n:n1:tip")["feature"], "n1");
+    assert_eq!(info("n:t1")["kind"], "text");
+    let svg = deriver.export_sheet("s1").expect("exports");
+    assert!(!svg.contains(":tip"), "no export draws the tip handle");
 }

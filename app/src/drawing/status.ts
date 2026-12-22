@@ -13,9 +13,9 @@ import {
   dimensionView,
   dimensionsOf,
   featureLabel,
-  noteTarget,
-  noteTargetIsSheet,
   notesOf,
+  textItemOnSheet,
+  textItemTarget,
 } from './viewModel'
 
 export type DrawingStatusLevel = 'pending' | 'note' | 'warning' | 'error'
@@ -186,18 +186,18 @@ export function centreMarkStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
   }))
 }
 
-/** The view notes with a leader, which alone can report a lost target. */
+/** The view notes pointing at an element, which alone can lose their target. */
 export function noteStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
   return notesOf(doc)
-    .filter(note => note.note.leader !== undefined && !noteTargetIsSheet(note))
+    .filter(note => note.note.leader.anchor !== undefined && !textItemOnSheet(note))
     .map(note => ({
       id: note.id,
-      view: bareRef(noteTarget(note)),
+      view: bareRef(textItemTarget(note)),
       label: featureLabel(doc, note),
     }))
 }
 
-/** Every annotation that rolls up into its view row: dimensions, centre marks and leader notes. */
+/** Every annotation that rolls up into its view row: dimensions, centre marks and anchored notes. */
 export function annotationStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
   return [...dimensionStatusRefs(doc), ...centreMarkStatusRefs(doc), ...noteStatusRefs(doc)]
 }

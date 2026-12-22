@@ -8,7 +8,7 @@
 // selected, and which sides a parent already uses. Dialog-driven parameters
 // (a part pick, a note text) are page front ends over the same specs.
 
-import type { Anchor, DrawingDoc, ProjectedSide, ProjectionAngle, SourceRef, TitleBlockField } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc, NoteLeader, ProjectedSide, ProjectionAngle, SourceRef, TitleBlockField } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
@@ -58,6 +58,7 @@ export interface DrawingCommandContext extends CommandContext {
   // card they open.
   startProjectedView: () => void
   startNote: () => void
+  startText: () => void
   // The dimension tool: two anchor picks (or one on a circle), then the text
   // placement gesture.
   startDimension: () => void
@@ -142,12 +143,15 @@ function anchorOf(raw: unknown): Anchor | null {
   }
 }
 
-function noteLeaderOf(raw: unknown): { anchor: Anchor; at: [number, number] } | null {
+function noteLeaderOf(raw: unknown): NoteLeader | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
   const record = raw as Dict
-  const anchor = anchorOf(record.anchor)
   const at = finitePoint(record.at)
-  return anchor === null || at === null ? null : { anchor, at }
+  if (at === null) return null
+  // No anchor is a free tip; a malformed one is refused, never dropped.
+  if (record.anchor === undefined) return { at }
+  const anchor = anchorOf(record.anchor)
+  return anchor === null ? null : { anchor, at }
 }
 
 function sourceOf(raw: unknown): SourceRef | null {
@@ -238,62 +242,70 @@ const projectedParams: ParamsSpec<AddProjectedViewParams> = {
   },
 }
 
-export interface AddNoteParams {
+export interface AddTextParams {
   attach: { sheet: string } | { view: string }
   at: [number, number]
   text: string
-  height?: number
-  leader?: { anchor: Anchor; at: [number, number] }
 }
 
-const noteParams: ParamsSpec<AddNoteParams> = {
+export interface AddNoteParams extends AddTextParams {
+  leader: NoteLeader
+}
+
+function parseTextItem(raw: unknown): ParseOutcome<AddTextParams> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: 'expected an object payload' }
+  }
+  const record = raw as Dict
+  const attach = record.attach
+  if (typeof attach !== 'object' || attach === null || Array.isArray(attach)) {
+    return { ok: false, error: 'field "attach": expected a sheet or view reference' }
+  }
+  const target = attach as Dict
+  const ref = typeof target.sheet === 'string'
+    ? { sheet: target.sheet }
+    : typeof target.view === 'string'
+      ? { view: target.view }
+      : null
+  if (ref === null) return { ok: false, error: 'field "attach": expected {"sheet"} or {"view"}' }
+  const at = finitePoint(record.at)
+  if (at === null) return { ok: false, error: 'field "at": expected a finite point' }
+  if (typeof record.text !== 'string' || record.text.trim() === '') {
+    return { ok: false, error: 'field "text": expected a non-empty string' }
+  }
+  return { ok: true, value: { attach: ref, at, text: record.text } }
+}
+
+const textParams: ParamsSpec<AddTextParams> = {
   fields: [
     { name: 'attach', type: 'object' },
     { name: 'at', type: '[number, number]' },
     { name: 'text', type: 'string' },
-    { name: 'height', type: 'number?' },
-    { name: 'leader', type: '{anchor, at}?' },
   ],
+  parse: parseTextItem,
+}
+
+const noteParams: ParamsSpec<AddNoteParams> = {
+  fields: [...textParams.fields, { name: 'leader', type: '{anchor?, at}' }],
   parse(raw: unknown): ParseOutcome<AddNoteParams> {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      return { ok: false, error: 'expected an object payload' }
-    }
-    const record = raw as Dict
-    const attach = record.attach
-    if (typeof attach !== 'object' || attach === null || Array.isArray(attach)) {
-      return { ok: false, error: 'field "attach": expected a sheet or view reference' }
-    }
-    const target = attach as Dict
-    const ref = typeof target.sheet === 'string'
-      ? { sheet: target.sheet }
-      : typeof target.view === 'string'
-        ? { view: target.view }
-        : null
-    if (ref === null) return { ok: false, error: 'field "attach": expected {"sheet"} or {"view"}' }
-    const at = finitePoint(record.at)
-    if (at === null) return { ok: false, error: 'field "at": expected a finite point' }
-    if (typeof record.text !== 'string' || record.text.trim() === '') {
-      return { ok: false, error: 'field "text": expected a non-empty string' }
-    }
-    const height = record.height
-    if (height !== undefined && (typeof height !== 'number' || !Number.isFinite(height))) {
-      return { ok: false, error: 'field "height": expected a number' }
-    }
-    const leader = record.leader === undefined ? undefined : noteLeaderOf(record.leader)
-    if (record.leader !== undefined && leader === null) {
-      return { ok: false, error: 'field "leader": expected {anchor, at}' }
-    }
-    return {
-      ok: true,
-      value: {
-        attach: ref,
-        at,
-        text: record.text,
-        ...(height !== undefined ? { height } : {}),
-        ...(leader !== null && leader !== undefined ? { leader } : {}),
-      },
-    }
+    const item = parseTextItem(raw)
+    if (!item.ok) return item
+    const leader = noteLeaderOf((raw as Dict).leader)
+    if (leader === null) return { ok: false, error: 'field "leader": expected {anchor?, at}' }
+    return { ok: true, value: { ...item.value, leader } }
   },
+}
+
+function attachRef(attach: AddTextParams['attach']): AddTextParams['attach'] {
+  return 'sheet' in attach
+    ? { sheet: documentRef(attach.sheet) }
+    : { view: documentRef(attach.view) }
+}
+
+// Both text tools and both text mutations need a sheet to put the words on.
+function needsSheet(ctx: DrawingCommandContext): true | string {
+  if (!ctx.session) return 'no drawing is open'
+  return ctx.sheetId === null ? 'the drawing has no sheet' : true
 }
 
 interface SpecOptions<P> {
@@ -445,10 +457,10 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     id: 'delete_selected',
     label: 'Delete',
     params: noParams(),
-    enabled: ctx => ctx.selection.length === 0 ? 'select a sheet, view or note first' : true,
+    enabled: ctx => ctx.selection.length === 0 ? 'select a sheet, view, note or text first' : true,
     undoable: true,
     run: ctx => {
-      if (ctx.selection.length === 0) return errorResult('refused', 'select a sheet, view or note first')
+      if (ctx.selection.length === 0) return errorResult('refused', 'select a sheet, view, note or text first')
       ctx.deleteSelected()
       return okResult()
     },
@@ -556,14 +568,21 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     id: 'start_note',
     label: 'Note',
     params: noParams(),
-    enabled: ctx => {
-      if (!ctx.session) return 'no drawing is open'
-      if (ctx.sheetId === null) return 'the drawing has no sheet'
-      return true
-    },
+    enabled: needsSheet,
     undoable: false,
     run: ctx => {
       ctx.startNote()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_text',
+    label: 'Text',
+    params: noParams(),
+    enabled: needsSheet,
+    undoable: false,
+    run: ctx => {
+      ctx.startText()
       return okResult()
     },
   }),
@@ -617,16 +636,25 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     id: 'add_note',
     label: 'Add note',
     params: noteParams,
-    enabled: ctx => ctx.session === null ? 'no drawing is open' : ctx.sheetId === null ? 'the drawing has no sheet' : true,
+    enabled: needsSheet,
     run: (ctx, params) => runMutation(ctx, {
       type: 'add_note',
-      attach: 'sheet' in params.attach
-        ? { sheet: documentRef(params.attach.sheet) }
-        : { view: documentRef(params.attach.view) },
+      attach: attachRef(params.attach),
       at: params.at,
       text: params.text,
-      ...(params.height !== undefined ? { height: params.height } : {}),
-      ...(params.leader !== undefined ? { leader: params.leader } : {}),
+      leader: params.leader,
+    }),
+  }),
+  spec({
+    id: 'add_text',
+    label: 'Add text',
+    params: textParams,
+    enabled: needsSheet,
+    run: (ctx, params) => runMutation(ctx, {
+      type: 'add_text',
+      attach: attachRef(params.attach),
+      at: params.at,
+      text: params.text,
     }),
   }),
   spec({

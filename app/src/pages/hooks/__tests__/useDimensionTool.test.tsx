@@ -615,7 +615,7 @@ describe('useDimensionTool', () => {
         : null
     const { result } = mount(session)
 
-    act(() => result.current.startRepick('note', 'n1', 'v1'))
+    act(() => result.current.startRepick('dimension', 'd1', 'v1', 'a'))
     act(() => result.current.onAnchorHover('e:v1:a', [100, 100]))
     expect(result.current.anchorHover?.pick).toBe('e:v1:a')
     act(() => result.current.cancel())

@@ -1,4 +1,4 @@
-//! Duplicating a base view or a note.
+//! Duplicating a base view, a note or a text.
 //!
 //! The copy clones the stored def rather than replaying an `add_*` payload, so
 //! a field added to a def later is copied without touching this reducer. Only
@@ -11,7 +11,7 @@ use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
 use crate::context::DrawingContext;
-use crate::doc::features::DrawingFeature;
+use crate::doc::features::{DrawingFeature, NoteAttach};
 use crate::doc::DrawingDoc;
 use crate::mutations::{finite_point, pick_id};
 use crate::sheet;
@@ -35,22 +35,24 @@ pub(crate) fn duplicate_feature(
             base_view.at = clamp_to_frame(doc, ctx, base_view.sheet.target(), at);
         }
         DrawingFeature::Note { note, .. } => {
-            let at = shifted(note.at, offset);
-            // A view note's position is local to its view, whose own sheet
-            // placement may be derived from a parent, so only a sheet note has
-            // a frame to stay inside. A view note follows its view anyway.
-            if note.attach.is_sheet() {
-                note.at = clamp_to_frame(doc, ctx, note.attach.target().target(), at);
-            } else {
-                note.at = at;
+            let from = note.at;
+            note.at = shifted_item(doc, ctx, &note.attach, from, offset);
+            // An anchored tip stays on its element; a free one keeps its place
+            // against the text, by the shift the frame left over.
+            if note.leader.anchor.is_none() {
+                let moved = [note.at[0] - from[0], note.at[1] - from[1]];
+                note.leader.at = shifted(note.leader.at, moved);
             }
+        }
+        DrawingFeature::Text { text, .. } => {
+            text.at = shifted_item(doc, ctx, &text.attach, text.at, offset);
         }
         // A projected view's side of its parent is unique, a section or
         // detail letter is one per cut, a sheet would have to bring all it
         // holds, and a second annotation on the same anchors is noise.
         _ => {
             return Err(Refusal::refused(
-                "only a base view or a note can be duplicated",
+                "only a base view, a note or a text can be duplicated",
             ));
         }
     }
@@ -64,6 +66,12 @@ pub(crate) fn duplicate_feature(
         ..
     }
     | DrawingFeature::Note {
+        id: copy_id,
+        label,
+        visible,
+        ..
+    }
+    | DrawingFeature::Text {
         id: copy_id,
         label,
         visible,
@@ -87,6 +95,24 @@ pub(crate) fn duplicate_feature(
 
 fn shifted(at: [f64; 2], offset: [f64; 2]) -> [f64; 2] {
     [at[0] + offset[0], at[1] + offset[1]]
+}
+
+/// A note's or text's copied position. A view item's position is local to its
+/// view, whose own sheet placement may be derived from a parent, so only a
+/// sheet item has a frame to stay inside. A view item follows its view anyway.
+fn shifted_item(
+    doc: &DrawingDoc,
+    ctx: &DrawingContext,
+    attach: &NoteAttach,
+    at: [f64; 2],
+    offset: [f64; 2],
+) -> [f64; 2] {
+    let at = shifted(at, offset);
+    if attach.is_sheet() {
+        clamp_to_frame(doc, ctx, attach.target().target(), at)
+    } else {
+        at
+    }
 }
 
 /// Keep a sheet point inside the sheet's frame line. A sheet whose paper size
