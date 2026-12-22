@@ -70,10 +70,10 @@ describe('SectionPanel visibility', () => {
     expect(document.querySelector('.section-panel')).not.toBeNull()
   })
 
-  it('hides itself during a thumbnail capture', () => {
+  it('stays during a thumbnail capture, which reads the canvas only', () => {
     useSectionStore.setState({ enabled: true, capturing: true })
     render(<SectionPanel />)
-    expect(screen.queryByText('Section')).toBeNull()
+    expect(screen.getByText('Section')).toBeInTheDocument()
   })
 
   it('shows why a section turned itself off, with a way back on', () => {
@@ -213,6 +213,15 @@ describe('SectionPanel in the assembly', () => {
     expect(chipText()).toBe('Face of Bracket')
     fireEvent.click(screen.getByRole('button', { name: 'Remove Face of Bracket' }))
     expect(useSectionStore.getState().plane).toEqual({ kind: 'builtin', id: 'top' })
+    expect(useSectionStore.getState().picking).toBe(true)
+  })
+
+  it('keeps an armed chip through the thumbnail capture of a save', () => {
+    useSectionStore.setState({ enabled: true })
+    render(<AssemblySectionPanel />)
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    act(() => { useSectionStore.getState().setCapturing(true) })
+    act(() => { useSectionStore.getState().setCapturing(false) })
     expect(useSectionStore.getState().picking).toBe(true)
   })
 

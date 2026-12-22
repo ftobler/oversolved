@@ -82,7 +82,7 @@ export const DEFAULT_SECTION_STATE = {
   handleHeld: false,
   resolved: false,
   capturing: false,
-} satisfies Pick<SectionState, 'enabled' | 'plane' | 'lastBuiltin' | 'offset' | 'tilt' | 'flipped' | 'disabledReason' | 'picking' | 'handleHeld' |'resolved' | 'capturing'>
+} satisfies Pick<SectionState, 'enabled' | 'plane' | 'lastBuiltin' | 'offset' | 'tilt' | 'flipped' | 'disabledReason' | 'picking' | 'handleHeld' | 'resolved' | 'capturing'>
 
 export const SECTION_SOURCE_GONE_REASON = 'Section off: the picked plane or face no longer resolves after the solve.'
 // Phrased for the shared "Pick refused: ..." toast.
@@ -93,12 +93,14 @@ const OFFSET_QUANTUM = 1e3
 /**
  * Whether the section card has anything to show. The card itself and the
  * assembly's right-column predicate both read this, so the column cannot stay
- * mounted for a card that draws nothing (or drop one that does).
+ * mounted for a card that draws nothing (or drop one that does). A thumbnail
+ * capture reads the canvas only, so the card stays through a save: dropping it
+ * would disarm its chip.
  */
 export function sectionCardVisible(
-  state: Pick<SectionState, 'enabled' | 'disabledReason' | 'capturing'>,
+  state: Pick<SectionState, 'enabled' | 'disabledReason'>,
 ): boolean {
-  return !state.capturing && (state.enabled || state.disabledReason !== null)
+  return state.enabled || state.disabledReason !== null
 }
 
 export const useSectionStore = create<SectionState>((set, get) => ({

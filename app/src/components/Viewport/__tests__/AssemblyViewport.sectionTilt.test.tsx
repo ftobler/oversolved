@@ -194,6 +194,51 @@ describe('the section gizmo in the assembly', () => {
     expect(useSectionStore.getState().offset).toBe(0)
   })
 
+  it('is not grabbed through a control lying over it', () => {
+    // The cube and the options card stop their own releases, so a handle taken
+    // through them would never be let go.
+    const root = mount()
+    hits(ARROW)
+    act(() => { fireEvent.pointerDown(root.querySelector('.viewport-hud')!, at(400, 300)) })
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+  })
+
+  it('is not grabbed by a second finger, and the next press still works', () => {
+    const root = mount()
+    const part = root.querySelector('[data-testid="part"]')!
+    const second = { ...at(400, 300), pointerId: 2, isPrimary: false }
+    act(() => { fireEvent.pointerDown(root, at(10, 10)) })
+    hits(ARROW)
+    act(() => { fireEvent.pointerDown(root, second) })
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+    act(() => { fireEvent.pointerUp(root, at(10, 10)); fireEvent.pointerUp(root, second) })
+
+    hits(FACE)
+    act(() => { fireEvent.pointerDown(part, { ...at(400, 300), pointerId: 3 }) })
+    expect(useAssemblyStore.getState().manipulation).not.toBeNull()
+    act(() => { fireEvent.pointerCancel(root, { ...at(400, 300), pointerId: 3 }) })
+  })
+
+  it('a pointer released while another holds the handle leaves the viewport usable', () => {
+    // A mouse and a touch are both primary, so the handle can be taken while the
+    // gesture machine still counts another pointer as its opener.
+    const root = mount()
+    const part = root.querySelector('[data-testid="part"]')!
+    act(() => { fireEvent.pointerDown(root, at(10, 10)) })
+    hits(ARROW)
+    act(() => { fireEvent.pointerDown(root, { ...at(400, 300), pointerId: 2 }) })
+    expect(useSectionStore.getState().handleHeld).toBe(true)
+    act(() => { fireEvent.pointerUp(root, at(10, 10)) })
+    expect(useSectionStore.getState().handleHeld).toBe(true)
+    act(() => { fireEvent.pointerUp(root, { ...at(400, 300), pointerId: 2 }) })
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+
+    hits(FACE)
+    act(() => { fireEvent.pointerDown(part, { ...at(400, 300), pointerId: 3 }) })
+    expect(useAssemblyStore.getState().manipulation).not.toBeNull()
+    act(() => { fireEvent.pointerCancel(root, { ...at(400, 300), pointerId: 3 }) })
+  })
+
   it('lights nothing behind a hovered handle', () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1 })
     const root = mount()

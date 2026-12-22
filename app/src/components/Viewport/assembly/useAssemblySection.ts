@@ -79,15 +79,15 @@ export function useAssemblySection({
     useSectionStore.getState().setHandleHeld(pointerId !== null)
   }, [])
 
-  /** A new press: forget the last one. False while a handle is held, when the
-   *  press is a second finger that must open nothing. */
+  // A new press: forget the last one. False while a handle is held, when the
+  // press is a second finger that must open nothing.
   const beginPress = useCallback((): boolean => {
     if (heldPointerRef.current !== null) return false
     takenRef.current = false
     return true
   }, [])
 
-  /** Grab the section handle on top of `hits`, if there is one. */
+  // Grab the section handle on top of `hits`, if there is one.
   const grab = useCallback((
     hits: readonly AssemblyHit[],
     e: { pointerId: number; clientX: number; clientY: number },
@@ -105,7 +105,7 @@ export function useAssemblySection({
   const isHeld = useCallback(() => heldPointerRef.current !== null, [])
   const tookPress = useCallback(() => takenRef.current, [])
 
-  /** The held pointer came up or was torn away. */
+  // The held pointer came up or was torn away.
   const release = useCallback((pointerId: number): boolean => {
     if (heldPointerRef.current !== pointerId) return false
     setHeld(null)
@@ -113,9 +113,9 @@ export function useAssemblySection({
     return true
   }, [pointerClaims, setHeld])
 
-  /** One stationary click while the chip is armed, resolved over the face and
-   *  plane layers. A miss disarms; a face that is not flat says so and stays
-   *  armed. The click is spent either way, so the selection is left alone. */
+  // One stationary click while the chip is armed, resolved over the face and
+  // plane layers. A miss disarms; a face that is not flat says so and stays
+  // armed. The click is spent either way, so the selection is left alone.
   const pickClick = useCallback((hits: readonly AssemblyHit[]) => {
     takenRef.current = true
     const section = useSectionStore.getState()

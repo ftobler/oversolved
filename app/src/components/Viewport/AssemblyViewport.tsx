@@ -98,6 +98,9 @@ const ASSEMBLY_PICK_LAYERS: ReadonlySet<string> = new Set([
   GIZMO_HANDLE_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME,
 ])
 
+// The controls drawn over the canvas. A press on one is never a press on the pane.
+const HUD_SELECTOR = '.viewport-hud'
+
 // Stable identity: AssemblyPartMesh memoizes its edge buffer on `curves`, so a fresh
 // [] per render would rebuild every body's line geometry on every frame.
 const EMPTY_CURVES: EdgeCurve[] = []
@@ -758,6 +761,10 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // too, with the ID buffer's layer priority as the single arbiter of what the
   // pixel under the cursor belongs to.
   const handleGizmoPointerDownCapture = useCallback((e: React.PointerEvent) => {
+    // The HUD lies over the canvas and keeps its releases to itself, so a handle
+    // under the cube or an open card must not be grabbed through it: nothing
+    // would ever let it go.
+    if (e.target instanceof Element && e.target.closest(HUD_SELECTOR)) return
     // A second touch must not open a session over the live one. Mirror the body
     // grab's guard: the machine would refuse the foreign pointer, but the store
     // write happens first unless this returns here.
@@ -765,8 +772,9 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     if (e.button !== 0 || e.ctrlKey) return
     const store = useSectionStore.getState()
     // An armed section chip aims at faces and planes only, so its own arrow is
-    // not in the way of the next pick.
-    const sectionGrabs = store.enabled && !store.picking
+    // not in the way of the next pick. A second finger never grabs: the first
+    // one is a pinch or an orbit, the part dispatcher's rule.
+    const sectionGrabs = store.enabled && !store.picking && e.isPrimary !== false
     const triadGrabs = selectedPartHandle !== null && triad !== null
     if (!sectionGrabs && !triadGrabs) return
     // A drawn anchor orb outranks a handle for an armed mate chip, as it
@@ -838,7 +846,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // capture runs before it. The HUD is a control surface of its own, never the
   // pane, so a hold there opens nothing.
   const longPress = useLongPress({
-    pressIgnoreSelector: '.viewport-hud',
+    pressIgnoreSelector: HUD_SELECTOR,
     onHold: ([x, y]) => openPartMenuAt(x, y, true),
   })
 
@@ -933,11 +941,12 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
 
   const handlePointerUp = useCallback((e: React.PointerEvent) => {
     // The section's own release selects nothing, clears nothing and opens no
-    // menu; a second finger's release under a held handle is nothing at all.
+    // menu. Another pointer's release under a held handle does nothing visible
+    // either, but the gesture machine must hear it: a pointer it still counts as
+    // the opener would refuse every later press.
     if (sectionHeld()) {
-      if (releaseSection(e.pointerId) && e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId)
-      }
+      if (!releaseSection(e.pointerId)) adapter.onPointerUp(pointerOf(e), e.clientX, e.clientY)
+      else if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
       return
     }
     // A release that does not own the gesture (another button, another pointer)

@@ -62,12 +62,27 @@ describe('SectionPartPick', () => {
 
     act(() => {
       usePartEditorStore.setState({
+        features: [{ id: 'pln1', kind: 'plane' }],
         solveResults: { pln1: { plane_transform: { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], origin: [0, 0, 3] } } },
       } as never)
     })
     fireEvent.click(chip())
     act(() => { store().toggleNormalSelection('@pln1') })
     expect(plane()).toEqual({ kind: 'query', query: 'pln1' })
+  })
+
+  it('refuses a sketch row, though a solved sketch carries a plane too', () => {
+    h.faceFrame.mockReturnValue(null)
+    act(() => {
+      usePartEditorStore.setState({
+        features: [{ id: 'sk1', kind: 'sketch' }],
+        solveResults: { sk1: { plane_transform: { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], origin: [0, 0, 3] } } },
+      } as never)
+    })
+    fireEvent.click(chip())
+    act(() => { store().toggleNormalSelection('@sk1') })
+    expect(plane()).toEqual({ kind: 'builtin', id: 'front' })
+    expect(armed()).toBe(true)
   })
 
   it('refuses a curved face with a reason and stays armed', () => {

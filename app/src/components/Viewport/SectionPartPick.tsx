@@ -37,9 +37,13 @@ export function SectionPartPick() {
   const heldPickKey = plane.kind === 'query' ? plane.pickKey : undefined
   const held = useMemo(() => (heldId === null ? [] : [heldId]), [heldId])
 
+  // A solved sketch carries a plane transform too, and its tree row is a pick
+  // like any other, so the feature's kind decides and not the solve result.
   const sourceOf = useCallback((id: string, pickKey: string | undefined) => (
-    sectionSourceFromSelection(id, pickKey, featureId => !!sources.planeTransform(featureId))
-  ), [sources])
+    sectionSourceFromSelection(id, pickKey, featureId => (
+      features.some(f => f.id === featureId && f.kind === 'plane')
+    ))
+  ), [features])
   const validatePick = useCallback((id: string) => (
     resolveSectionFrame(sourceOf(id, clickedPickKey(id)), sources) === null
       ? SECTION_FACE_NOT_FLAT_REASON

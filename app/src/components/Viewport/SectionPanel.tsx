@@ -92,9 +92,8 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
   const resetTilt = useSectionStore(s => s.resetTilt)
   const setFlipped = useSectionStore(s => s.setFlipped)
 
-  // A thumbnail capture never carries the editor's furniture, and an off
-  // section with no reason has nothing to say. The assembly's column reads the
-  // same predicate.
+  // An off section with no reason has nothing to say. The assembly's column
+  // reads the same predicate.
   if (!visible) return null
 
   // The store holds a number; an expression is evaluated on the way in, and
