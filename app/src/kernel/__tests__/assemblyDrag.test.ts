@@ -12,7 +12,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
-import { captureGrabPoint, dragTargetMate, dragTargetPoseMate, solveDragPose, DRAG_MATE_ID, DRAG_WEIGHT } from '../assemblyDrag'
+import { captureGrabPoint, dragTargetMate, solveDragPose, DRAG_MATE_ID, DRAG_WEIGHT } from '../assemblyDrag'
 import { identity } from '@/__tests__/fixtures'
 import { bundleCachePut, resetBundleDbConnection } from '../bundleCache'
 import { loadPkgNodeExport, PKG_MATE } from '../../wasm-kernel/loadPkgNode'
@@ -98,68 +98,6 @@ describe('dragTargetMate', () => {
     expect(mate.ref_b.inlineAnchor?.point).toEqual([4, 5, 6])
     // The soft weight is what makes it yield to the real mates.
     expect(mate.weight).toBe(DRAG_WEIGHT)
-  })
-})
-
-describe('dragTargetPoseMate', () => {
-  it('is a weighted fixed mate whose target is the given pose', () => {
-    const target = makeTransform([3, -2, 1], quatFromAxisAngle([0, 0, 1], Math.PI / 3))
-    const mate = dragTargetPoseMate('p1', target)
-    expect(mate.kind).toBe('fixed')
-    expect(mate.ref_a.part).toBe('__assembly')
-    expect(mate.ref_b.part).toBe('p1')
-    expect(mate.weight).toBe(DRAG_WEIGHT)
-  })
-})
-
-describeReal('dragTargetPoseMate through the real mate solver', () => {
-  it('lands the part bit-close on the pose the geometry was derived for', async () => {
-    const target = makeTransform([3, -2, 1], quatFromAxisAngle([0, 0, 1], Math.PI / 3))
-    const mate = dragTargetPoseMate('p1', target)
-
-    // Author the same target at full weight: with no real mates, the objective's
-    // curvature dwarfs the solver's tiny seed anchor, so the part must land
-    // bit-close on the pose the geometry was derived for. This validates the
-    // encoding (point, axis and authored roll), independently of the soft drag
-    // weight.
-    const parts = [{ handle: 'p1', doc_id: 'doc-free', transform: identity() }]
-    const res = await solveAssembly(parts, revs, [{ ...mate, weight: 1 }], relay, solveMate!)
-    const t = res.transforms['p1']
-    for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
-      expect(Math.abs(t[k] - target[k])).toBeLessThan(1e-3)
-    }
-  })
-})
-
-// T7: the solver already holds a part mated to a fixed ground part, whatever
-// triad targets the pointer asks for. The flicker was in the session, not here.
-// The observed residual is ~1e-6, inside the session's 1e-4 unmoved tolerance
-// that keeps a held release from dirtying the doc.
-describeReal('a held part refuses a sequence of triad targets', () => {
-  it('keeps a fixed-mated part at its seed for 20 triad targets along X', async () => {
-    const seed = identity()
-    const ground = { handle: 'ground', doc_id: 'doc-free', transform: seed, fixed: true }
-    const held = { handle: 'p1', doc_id: 'doc-free', transform: seed }
-    const fixedMate: MateSpec = {
-      id: 'm1', kind: 'fixed',
-      ref_a: { part: 'ground', anchor: 'hub' },
-      ref_b: { part: 'p1', anchor: 'hub' },
-    }
-
-    for (let i = 1; i <= 20; i++) {
-      const target = makeTransform([i, 0, 0], [0, 0, 0, 1])
-      const res = await solveAssembly(
-        [ground, held],
-        revs,
-        [fixedMate, dragTargetPoseMate('p1', target)],
-        relay,
-        solveMate!,
-      )
-      const solved = res.transforms['p1']
-      for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
-        expect(Math.abs(solved[k] - seed[k])).toBeLessThanOrEqual(1e-4)
-      }
-    }
   })
 })
 

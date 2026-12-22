@@ -17,6 +17,7 @@ import type { PartResult, Transform3D, MateAnchorDescriptor } from '../../types/
 import type { Vec3 } from '../../utils/vec3'
 import type { MateSpec, AssemblySolveStatus, MeshPayload, AnchorPose } from '../solveAssembly'
 import type { AssemblyLeaf } from '../assemblyBundle'
+import type { PoseDrag } from '../poseDrag'
 import type { OccLoadProgress } from '../occ/loadProgress'
 import type { DerivedSourceRequest } from '../derivedSourceTypes'
 
@@ -493,6 +494,8 @@ export interface SolveAssemblyRequest {
   /** True for a live drag tick. The worker routes it to the live WASM entry
    *  point, which skips the dense rank/dof SVD the drag path discards. */
   live?: boolean
+  // The pose a triad drag asks of one part on this live tick.
+  poseDrag?: PoseDrag
 }
 
 /** Successful assembly solve response from the anchor solver worker. */

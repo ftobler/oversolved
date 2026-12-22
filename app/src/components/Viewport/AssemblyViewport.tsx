@@ -226,7 +226,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     beginPartManipulation: (h) => useAssemblyStore.getState().beginPartManipulation(h),
     beginPartDrag: (h, grab) => useAssemblyStore.getState().beginPartDrag(h, grab),
     setDragTarget: (t) => useAssemblyStore.getState().setDragTarget(t),
-    dragPartTranslate: (d) => useAssemblyStore.getState().dragPartTranslate(d),
+    dragPartTranslate: (d, pivot) => useAssemblyStore.getState().dragPartTranslate(d, pivot),
     rotatePartGizmo: (a, angle, pivot) => useAssemblyStore.getState().rotatePartGizmo(a, angle, pivot),
     endPartManipulation: () => useAssemblyStore.getState().endPartManipulation(),
     cancelPartManipulation: () => useAssemblyStore.getState().cancelPartManipulation(),

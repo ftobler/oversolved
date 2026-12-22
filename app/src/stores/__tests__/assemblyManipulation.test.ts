@@ -103,7 +103,7 @@ describe('assemblyStore part manipulation', () => {
     // The live solve lands on the requested target; only then does current move.
     const manipulation = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(manipulation),
     )
     useAssemblyStore.getState().endPartManipulation()
 
@@ -129,7 +129,7 @@ describe('assemblyStore part manipulation', () => {
     s.dragPartTranslate([3, 0, 0])
     const manipulation = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(manipulation),
     )
     useAssemblyStore.getState().endPartManipulation()
 
@@ -220,7 +220,7 @@ describe('assemblyStore part manipulation', () => {
     useAssemblyStore.getState().dragPartTranslate([3, 0, 0])
     const first = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(first, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(first),
     )
     useAssemblyStore.getState().endPartManipulation()
 
@@ -229,7 +229,7 @@ describe('assemblyStore part manipulation', () => {
     // The second live solve carries the new request over the settled pose.
     const second = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(second, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(second),
     )
     expect(drawnPose('p1', IDENTITY_TRANSFORM)).toMatchObject({ tx: 3, ty: 5 })
 
@@ -247,7 +247,7 @@ describe('assemblyStore part manipulation', () => {
     expect(requestSolve).toHaveBeenCalledTimes(1)  // live solve on the turn
     const manipulation = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(manipulation),
     )
     useAssemblyStore.getState().endPartManipulation()
 
@@ -327,7 +327,7 @@ describe('assemblyStore part manipulation', () => {
     s.dragPartTranslate([3, 4, 0])
     const manipulation = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(manipulation),
     )
     useAssemblyStore.getState().endPartManipulation()
 
@@ -346,7 +346,7 @@ describe('assemblyStore part manipulation', () => {
     s.dragPartTranslate([5, 0, 0])  // one live solve
     const manipulation = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(manipulation),
     )
     useAssemblyStore.getState().cancelPartManipulation()  // one restore solve
     useAssemblyStore.getState().endPartManipulation()  // session gone: no solve
@@ -404,7 +404,7 @@ describe('assemblyStore part manipulation', () => {
     s.dragPartTranslate([2, 0, 0])
     const manipulation = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(manipulation),
     )
 
     useAssemblyStore.getState().setSnapshot({
@@ -510,10 +510,7 @@ describe('assemblyStore part manipulation', () => {
     useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM, tx: 5 })
     s.dragPartTranslate([0, 0, 0])
     expect(requestSolve).toHaveBeenCalledTimes(2)
-    const back = triadTargetPose(
-      useAssemblyStore.getState().manipulation!,
-      useAssemblyStore.getState().settledPose('p1'),
-    )
+    const back = triadTargetPose(useAssemblyStore.getState().manipulation!)
     useAssemblyStore.getState().setDragSolvedPose(back)
     useAssemblyStore.getState().endPartManipulation()
 
@@ -530,17 +527,11 @@ describe('assemblyStore part manipulation', () => {
 
     s.beginPartManipulation('p1')
     s.rotatePartGizmo([0, 0, 1], HALF_PI)
-    const out = triadTargetPose(
-      useAssemblyStore.getState().manipulation!,
-      useAssemblyStore.getState().settledPose('p1'),
-    )
+    const out = triadTargetPose(useAssemblyStore.getState().manipulation!)
     useAssemblyStore.getState().setDragSolvedPose(out)
     s.rotatePartGizmo([0, 0, 1], 0)
     expect(requestSolve).toHaveBeenCalledTimes(2)
-    const back = triadTargetPose(
-      useAssemblyStore.getState().manipulation!,
-      useAssemblyStore.getState().settledPose('p1'),
-    )
+    const back = triadTargetPose(useAssemblyStore.getState().manipulation!)
     useAssemblyStore.getState().setDragSolvedPose(back)
     useAssemblyStore.getState().endPartManipulation()
 
@@ -622,7 +613,7 @@ describe('assemblyStore part manipulation', () => {
 
     const first = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(first, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(first),
     )
     expect(drawnPose('p1', IDENTITY_TRANSFORM).tx).toBeCloseTo(2, 9)
 
@@ -631,7 +622,7 @@ describe('assemblyStore part manipulation', () => {
 
     const second = useAssemblyStore.getState().manipulation!
     useAssemblyStore.getState().setDragSolvedPose(
-      triadTargetPose(second, useAssemblyStore.getState().settledPose('p1')),
+      triadTargetPose(second),
     )
     expect(drawnPose('p1', IDENTITY_TRANSFORM).tx).toBeCloseTo(4, 9)
 
@@ -656,7 +647,7 @@ describe('assemblyStore part manipulation', () => {
       s.dragPartTranslate([2, 0, 0])
       const manipulation = useAssemblyStore.getState().manipulation!
       useAssemblyStore.getState().setDragSolvedPose(
-        triadTargetPose(manipulation, useAssemblyStore.getState().settledPose('p1')),
+        triadTargetPose(manipulation),
       )
       useAssemblyStore.getState().endPartManipulation()
       expect(useAssemblyStore.getState().settlingOffsets.p1).toBeTruthy()

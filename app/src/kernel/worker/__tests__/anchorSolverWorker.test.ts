@@ -133,6 +133,7 @@ describe('handleSolveAssembly', () => {
       relay.service,
       mockSolver,
       req.workingSet,
+      undefined,
     )
   })
 
@@ -146,20 +147,28 @@ describe('handleSolveAssembly', () => {
 
     await handleSolveAssembly(makeReq({ live: true }), relay.service)
     expect(solveAssembly).toHaveBeenLastCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), relay.service, liveSolver, undefined,
+      expect.anything(), expect.anything(), expect.anything(), relay.service, liveSolver, undefined, undefined,
     )
 
     await handleSolveAssembly(makeReq({ live: false }), relay.service)
     expect(solveAssembly).toHaveBeenLastCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver, undefined,
+      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver, undefined, undefined,
     )
 
     // A build without the live entry point falls back to the full solver.
     vi.mocked(mod.getMateSolverLive).mockReturnValue(null)
     await handleSolveAssembly(makeReq({ live: true }), relay.service)
     expect(solveAssembly).toHaveBeenLastCalledWith(
-      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver, undefined,
+      expect.anything(), expect.anything(), expect.anything(), relay.service, fullSolver, undefined, undefined,
     )
+  })
+
+  it('hands a triad drag request through to the solve', async () => {
+    const relay = fakeRelay()
+    const pose = { tx: 1, ty: 0, tz: 0, qx: 0, qy: 0, qz: 0, qw: 1 }
+    const poseDrag = { handle: 'p1', kind: 'turn' as const, pivot: [1, 2, 3] as [number, number, number], target: pose, current: { p1: pose } }
+    await handleSolveAssembly(makeReq({ live: true, poseDrag }), relay.service)
+    expect(vi.mocked(solveAssembly).mock.lastCall?.[6]).toEqual(poseDrag)
   })
 
   it('wraps solveAssembly result into ok response', async () => {

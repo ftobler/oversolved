@@ -133,7 +133,7 @@ describe('AssemblyViewport non-primary pointer-up', () => {
     act(() => {
       const live = useAssemblyStore.getState().manipulation!
       useAssemblyStore.getState().setDragSolvedPose(
-        triadTargetPose(live, useAssemblyStore.getState().settledPose('p1')),
+        triadTargetPose(live),
       )
     })
     expect(useAssemblyStore.getState().manipulation!.current)

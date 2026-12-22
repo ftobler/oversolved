@@ -39,7 +39,6 @@ import {
 import { useSolverStore } from '@/stores/solverStore'
 import { assemblyPartId } from '@/utils/assemblyBodies'
 import { assemblyVerdict } from '@/utils/core/assemblyStatus'
-import { DRAG_MATE_ID, DRAG_WEIGHT } from '@/kernel/assemblyDrag'
 import { resetFakeIndexedDb } from '@/testing/fakeIndexedDb'
 import { resetDbConnection } from '@/persistence/idb'
 import { getFileRegistry } from '@/persistence/fileRegistry'
@@ -819,10 +818,10 @@ describe('useAssemblySolve', () => {
     expect(assemblyVerdict(status).failed).toBe(true)
   })
 
-  it('a live triad drag encodes a weighted soft objective, not a fixed body', async () => {
+  it('a live triad drag asks for a pose, and neither pins the part nor adds a mate', async () => {
     // The triad used to pin the grabbed part with `fixed: true`, which took its
     // own mates out of the solve and produced the pointer-up jump. It must now
-    // ride a weighted target-pose objective instead.
+    // ride a requested pose instead.
     setAssemblyCallbacks(null)
     useAssemblyStore.getState().setSnapshot({
       ...DEFAULT_ASSEMBLY_EDITOR_DATA,
@@ -839,10 +838,10 @@ describe('useAssemblySolve', () => {
     const mates = h.solveAssemblyViaWorker.mock.calls[0][3]
     const grabbed = parts.find((p: { handle: string }) => p.handle === 'p1')
     expect(grabbed?.fixed).not.toBe(true)
-    const dragMate = mates.find((m: { id: string }) => m.id === DRAG_MATE_ID)
-    expect(dragMate).toBeDefined()
-    expect(dragMate.kind).toBe('fixed')
-    expect(dragMate.weight).toBe(DRAG_WEIGHT)
+    expect(mates).toEqual([])
+    expect(h.solveAssemblyViaWorker.mock.calls[0][6]).toMatchObject({
+      handle: 'p1', kind: 'slide', target: { tx: 10 }, current: { p1: { tx: 0 }, p2: { tx: 0 } },
+    })
 
     useAssemblyStore.getState().cancelPartManipulation()
   })
@@ -878,13 +877,9 @@ describe('useAssemblySolve', () => {
     useAssemblyStore.getState().setDragSolvedPose({ ...IDENTITY_TRANSFORM })
     await act(async () => { result.current.requestSolve() })
 
-    const mates = h.solveAssemblyViaWorker.mock.calls[1][3]
-    const dragMate = mates.find((m: { id: string }) => m.id === DRAG_MATE_ID)
-    expect(dragMate).toBeDefined()
-    // dragTargetPoseMate encodes target T as the part-local point inv(T) * 0,
-    // so requested tx 6 lands at -6 and the held seed would land at 0.
-    expect(dragMate.ref_b.inlineAnchor.point[0]).toBeCloseTo(-6, 9)
-    expect(dragMate.ref_b.inlineAnchor.point[1]).toBeCloseTo(0, 9)
+    const drag = h.solveAssemblyViaWorker.mock.calls[1][6]
+    expect(drag.target.tx).toBeCloseTo(6, 9)
+    expect(drag.target.ty).toBeCloseTo(0, 9)
 
     useAssemblyStore.getState().cancelPartManipulation()
   })

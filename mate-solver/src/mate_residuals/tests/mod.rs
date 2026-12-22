@@ -4,7 +4,8 @@
 //! differences, `dynamics` covers dropped mates, damping and authored roll,
 //! `limits` covers the one-sided joint ranges, `manifold` covers the
 //! unit-quaternion and grounded-body guarantees at the output, and `roll_scale`
-//! covers wraparound, rank scale and the unsupported-pair backstop.
+//! covers wraparound, rank scale and the unsupported-pair backstop, and
+//! `start_pose` covers the live solve that begins away from its seeds.
 
 mod common;
 mod dynamics;
@@ -18,3 +19,4 @@ mod seed_moved;
 mod seeding;
 mod solve_constraints;
 mod solve_kinds;
+mod start_pose;

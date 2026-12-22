@@ -43,7 +43,7 @@ function mountHost(initial: AssemblyDoc) {
     const state = useAssemblyStore.getState()
     const manipulation = state.manipulation
     if (manipulation?.poseObjective && !manipulation.dragObjective) {
-      const target = triadTargetPose(manipulation, state.settledPose(manipulation.handle))
+      const target = triadTargetPose(manipulation)
       useAssemblyStore.getState().setDragSolvedPose(target)
     }
   })
@@ -696,6 +696,23 @@ describe('assembly pointer adapter (triad plane handles)', () => {
     const t = findInstance(host.doc, 'p1')!.transform
     expect(t.tx).toBeCloseTo(0, 6)
     expect(t.ty).toBeCloseTo(5, 6)
+  })
+
+  // The pulled point decides how a hinged part swings to follow, so both slides
+  // must name the gizmo's anchor and not fall back to the part's origin.
+  it('the plane handle and the arrow both slide about the gizmo anchor', () => {
+    const { adapter } = mountHost(docWith(instance('p1')))
+    const anchor: Vec3 = [3, 2, 0]
+    for (const mode of ['plane', 'translate'] as const) {
+      const axis: Vec3 = mode === 'plane' ? [0, 0, 1] : [1, 0, 0]
+      const reference: Vec3 = mode === 'plane' ? [1, 0, 0] : [0, 1, 0]
+      adapter.onGizmoPointerDown('p1', mode, mode === 'plane' ? 'z' : 'x', axis, reference, anchor, ray([4, 2, 10], [0, 0, -1]))
+      adapter.onPointerMove(ray([9, 2, 10], [0, 0, -1]))
+      expect(useAssemblyStore.getState().manipulation!.poseObjective).toMatchObject({
+        kind: 'slide', pivot: anchor, delta: { tx: 5 },
+      })
+      adapter.cancel()
+    }
   })
 
   it('a ray grazing the quad opens no session', () => {
