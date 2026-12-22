@@ -68,6 +68,9 @@ vi.mock('@/components/Viewport/SceneController', () => ({
 }))
 vi.mock('@/components/Viewport/GizmoRing', () => ({ default: () => null }))
 vi.mock('@/components/Viewport/SectionOutline', () => ({ default: () => null }))
+vi.mock('@/components/Geometry3D/SectionOverlapCap', () => ({
+  default: () => <div data-testid="section-overlap-cap" />,
+}))
 vi.mock('@/components/Viewport/EnvLight', () => ({ default: () => null, ENV_INTENSITY: 1 }))
 vi.mock('@/components/Viewport/IdDebugOverlay', () => ({ default: () => null }))
 vi.mock('@/components/misc/CubeGizmo', () => ({ CubeGizmoCanvas: () => null }))
@@ -148,6 +151,19 @@ function mount(): HTMLElement {
 }
 const at = (x: number, y: number, button = 0) => ({ clientX: x, clientY: y, button, pointerId: 1, isPrimary: true })
 const hits = (...list: unknown[]) => { h.pipeline.resolveAllSync.mockImplementation(() => list) }
+
+describe('the red overlap mark in the assembly', () => {
+  it('is mounted once and follows Shading, like the caps it paints over', () => {
+    const shading = useViewOptionsStore.getState().shading
+    const marks = (root: HTMLElement) => root.querySelectorAll('[data-testid="section-overlap-cap"]')
+    act(() => useViewOptionsStore.setState({ shading: true }))
+    const root = mount()
+    expect(marks(root)).toHaveLength(1)
+    act(() => useViewOptionsStore.setState({ shading: false }))
+    expect(marks(root)).toHaveLength(0)
+    act(() => useViewOptionsStore.setState({ shading }))
+  })
+})
 
 describe('the section gizmo in the assembly', () => {
   it('keeps the tilt and registers the arrow and both rings', () => {

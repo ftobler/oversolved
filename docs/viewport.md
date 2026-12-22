@@ -187,14 +187,27 @@ The visible cut face is a stencil cap (`Geometry3D/SectionCap.tsx`). Per body,
 back faces increment the stencil and front faces decrement it, both clipped; a
 quad on the section plane then fills where the count is non-zero, in the body
 colour. Each body owns a contiguous band of three render orders
-(`sectionCapRenderOrders`, 150, 153, 156, ...), not one shared 150..152: three
+(`sectionCapRenderOrders`, from 150 up in steps of 1/16), not one shared band: three
 sorts the whole scene by renderOrder, so a shared band would run every body's
 back pass before any fill and each body's stencil clear would wipe the previous
 count. This needs a stencil attachment on the MSAA target. `MsaaPresenter`
 creates the target with `stencilBuffer` only while a section is on and
 disposes/recreates it on a toggle (WebGL fixes the attachment set at
-allocation). The assembly viewport draws directly, so its canvas requests a
+allocation). The part canvas asks for a stencil too, because three's transmission
+pass (a glass body) takes its target's stencil from that option. The assembly viewport draws directly, so its canvas requests a
 stencil and it runs the same cap component.
+
+Where two or more solids claim the same cut face it shows solid red
+(`COLOR_ERROR`), always, with no setting. The two count materials of every cap
+draw once more at order 997, after `Geometry3D/SectionOverlapCap.tsx` cleared
+the stencil at 996 and with no clear in between, so the count is the number of
+solids at that pixel; the red quad at 998 fills where it is two or more. The
+count's sign depends on the side the camera is on, so `orientSectionCapCount`
+swaps increment and decrement per draw. The quad is coplanar with the caps and
+wins by polygon offset, which is why its shader leaves the log-depth chunks out.
+A `doomed` body, which the open edit consumes, keeps its cap but is not counted.
+The count uses the display mesh, so a pin in a hole of equal radius can show
+thin red slivers.
 
 Picking follows the cut in the GPU, not by filtering hits in JS:
 

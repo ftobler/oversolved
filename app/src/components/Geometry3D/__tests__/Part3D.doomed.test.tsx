@@ -7,7 +7,7 @@
 // colour travels as a vertex-colour attribute, not as a material prop). The
 // doomed body is marked on the WIREFRAME now -- the face is fully transparent,
 // so the edge palette is the observable mark, not the face palette.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
 
 import { paletteRGB } from '@/components/Geometry3D/useHighlightColors'
@@ -21,6 +21,7 @@ import {
 } from '@/components/Geometry3D/constants'
 import type { Mesh3D } from '@/types/cad'
 import { useEditorState } from '@/hooks/useEditorState'
+import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { markColor } from '@/components/Viewport/markColor'
 
 vi.mock('@react-three/fiber', () => ({
@@ -61,6 +62,11 @@ vi.mock('@/picking', async (importOriginal) => {
   }
 })
 
+const { caps } = vi.hoisted(() => ({ caps: [] as { countOverlap?: boolean }[] }))
+vi.mock('@/components/Geometry3D/SectionCap', () => ({
+  default: (props: { countOverlap?: boolean }) => { caps.push(props); return null },
+}))
+
 const mesh: Mesh3D = {
   vertices: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
   faces: new Uint32Array([0, 1, 2]),
@@ -92,6 +98,19 @@ const faceBase = () => (palettes[0] as HighlightPalette).base
 
 /** The edge palette is the second useHighlightColors call of a render. */
 const edgeBase = () => (palettes[1] as HighlightPalette).base
+
+describe('Part3D section cap of a doomed body', () => {
+  afterEach(() => { useSectionStore.setState({ ...DEFAULT_SECTION_STATE }) })
+
+  it.each([[true, false], [false, true]])('doomed %s counts toward the red overlap: %s', async (doomed, counted) => {
+    useSectionStore.setState({ ...DEFAULT_SECTION_STATE, enabled: true, resolved: true })
+    caps.length = 0
+    await renderPart({ doomed })
+    // The cap itself stays either way.
+    expect(caps.length).toBeGreaterThan(0)
+    expect(caps.at(-1)!.countOverlap).toBe(counted)
+  })
+})
 
 describe('Part3D draws a doomed body marked', () => {
   it('marks it with the removal wireframe, overriding the grey edge', async () => {

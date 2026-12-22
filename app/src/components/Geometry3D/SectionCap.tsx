@@ -4,7 +4,9 @@ import { SECTION_CAP_SIZE } from '@/viewport/sectionPlane'
 import {
   buildSectionCapFillMaterial,
   buildSectionCapStencilMaterial,
+  orientSectionCapCount,
   placeSectionCapQuad,
+  SECTION_OVERLAP_COUNT_ORDER,
   sectionCapRenderOrders,
 } from '@/components/Geometry3D/sectionCaps'
 
@@ -18,6 +20,21 @@ interface SectionCapProps {
   // three render orders so its count, decrement and fill cannot interleave
   // with another body's.
   band?: number
+  // Whether this body claims material for the red overlap mark. Off for a body
+  // the open edit is about to consume: a cut's tool overlaps its target by
+  // design.
+  countOverlap?: boolean
+}
+
+type BeforeRender = THREE.Object3D['onBeforeRender']
+
+const orientCount: BeforeRender = (_renderer, _scene, camera, _geometry, material) => {
+  orientSectionCapCount(material, camera)
+}
+
+const clearThenOrientCount: BeforeRender = (renderer, scene, camera, geometry, material, group) => {
+  renderer.clearStencil()
+  orientCount(renderer, scene, camera, geometry, material, group)
 }
 
 /**
@@ -25,8 +42,11 @@ interface SectionCapProps {
  * is on, and rendered after the body. `onBeforeRender` clears the stencil for
  * this body and `onAfterRender` clears it again, so bodies cannot accumulate a
  * count from each other.
+ *
+ * The same two count materials then draw once more, above every band and
+ * without a clear, into the scene-wide count SectionOverlapCap reads.
  */
-export default function SectionCap({ geometry, color, enabled, band = 0 }: SectionCapProps) {
+export default function SectionCap({ geometry, color, enabled, band = 0, countOverlap = true }: SectionCapProps) {
   const [backOrder, frontOrder, fillOrder] = sectionCapRenderOrders(band)
   const [backMaterial] = useState(() => buildSectionCapStencilMaterial(THREE.BackSide))
   const [frontMaterial] = useState(() => buildSectionCapStencilMaterial(THREE.FrontSide))
@@ -55,12 +75,13 @@ export default function SectionCap({ geometry, color, enabled, band = 0 }: Secti
         geometry={geometry}
         material={backMaterial}
         renderOrder={backOrder}
-        onBeforeRender={renderer => { renderer.clearStencil() }}
+        onBeforeRender={clearThenOrientCount}
       />
       <mesh
         geometry={geometry}
         material={frontMaterial}
         renderOrder={frontOrder}
+        onBeforeRender={orientCount}
       />
       <mesh
         ref={quadRef}
@@ -71,6 +92,16 @@ export default function SectionCap({ geometry, color, enabled, band = 0 }: Secti
         onAfterRender={renderer => { renderer.clearStencil() }}
         raycast={() => undefined}
       />
+      {countOverlap && [backMaterial, frontMaterial].map(material => (
+        <mesh
+          key={material.uuid}
+          geometry={geometry}
+          material={material}
+          renderOrder={SECTION_OVERLAP_COUNT_ORDER}
+          onBeforeRender={orientCount}
+          raycast={() => undefined}
+        />
+      ))}
     </group>
   )
 }

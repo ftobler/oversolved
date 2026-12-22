@@ -854,7 +854,7 @@ export default function Part3D({ featureId, partId, mesh, edges = NO_EDGES, edge
         />
       )}
       {showFaces && sectionActive && (
-        <SectionCap geometry={geometry} color={partColor} enabled={visible} band={capBand} />
+        <SectionCap geometry={geometry} color={partColor} enabled={visible} band={capBand} countOverlap={!doomed} />
       )}
       {interactive && showFaces && (
         <HighlightOverlays

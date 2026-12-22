@@ -7,13 +7,19 @@ import * as THREE from 'three'
 import {
   SECTION_CAP_BASE_ORDER,
   SECTION_CAP_MAX_BAND,
+  SECTION_CAP_ORDER_STEP,
+  SECTION_OVERLAP_CLEAR_ORDER,
+  SECTION_OVERLAP_COUNT_ORDER,
+  SECTION_OVERLAP_FILL_ORDER,
   buildSectionCapFillMaterial,
   buildSectionCapStencilMaterial,
+  buildSectionOverlapFillMaterial,
   placeSectionCapQuad,
   sectionCapRenderOrders,
 } from '@/components/Geometry3D/sectionCaps'
 import { getSectionClipPlane, getSectionClipPlaneList, resetSectionClippingForTest, setSectionClipPlane } from '@/viewport/sectionClipping'
 import { sectionPlaneFromFrame } from '@/viewport/sectionPlane'
+import { RENDER_ORDER_HIGHLIGHT } from '@/utils/core/partColors'
 
 describe('section cap materials', () => {
   beforeEach(() => resetSectionClippingForTest())
@@ -49,17 +55,38 @@ describe('section cap materials', () => {
   })
 })
 
+describe('section overlap fill material', () => {
+  it('wins over the coplanar caps through a polygon offset the depth write cannot cancel', () => {
+    const fill = buildSectionOverlapFillMaterial()
+    expect(fill.polygonOffset).toBe(true)
+    expect(fill.polygonOffsetFactor).toBeLessThan(0)
+    expect(fill.polygonOffsetUnits).toBeLessThan(0)
+    // A log-depth chunk writes gl_FragDepth, and the offset would be lost.
+    expect(fill.vertexShader + fill.fragmentShader).not.toMatch(/logdepthbuf|gl_FragDepth/)
+  })
+})
+
 describe('section cap render-order bands', () => {
+  it('counts overlaps above every body band and below the highlights', () => {
+    const [, , lastFill] = sectionCapRenderOrders(SECTION_CAP_MAX_BAND)
+    const orders = [
+      lastFill, SECTION_OVERLAP_CLEAR_ORDER, SECTION_OVERLAP_COUNT_ORDER, SECTION_OVERLAP_FILL_ORDER,
+      RENDER_ORDER_HIGHLIGHT,
+    ]
+    expect(orders).toEqual([...new Set(orders)].sort((a, b) => a - b))
+  })
+
   it('gives every body three contiguous orders, after the bodies and below highlights', () => {
     const orders = [0, 1, 2, 40].map(sectionCapRenderOrders)
-    expect(orders[0]).toEqual([SECTION_CAP_BASE_ORDER, SECTION_CAP_BASE_ORDER + 1, SECTION_CAP_BASE_ORDER + 2])
-    expect(orders[1]).toEqual([orders[0][2] + 1, orders[0][2] + 2, orders[0][2] + 3])
+    expect(orders[0]).toEqual([0, 1, 2].map(i => SECTION_CAP_BASE_ORDER + i * SECTION_CAP_ORDER_STEP))
+    expect(orders[1]).toEqual([1, 2, 3].map(i => orders[0][2] + i * SECTION_CAP_ORDER_STEP))
     // Strictly increasing across bodies: no interleaving of another body's
     // back pass between this body's count and fill.
     const flat = orders.flat()
     expect(flat).toEqual([...flat].sort((a, b) => a - b))
     expect(new Set(flat).size).toBe(flat.length)
-    expect(SECTION_CAP_MAX_BAND).toBeGreaterThan(40)
+    // Room for a large imported assembly, one band per body.
+    expect(SECTION_CAP_MAX_BAND).toBeGreaterThan(4000)
     expect(orders.at(-1)![2]).toBeLessThan(999)
   })
 })

@@ -161,9 +161,10 @@ describe('shader warm-up manifest', () => {
     expect(materialsOf(set, m => m instanceof THREE.MeshBasicMaterial
       && m.stencilWrite
       && m.stencilZPass === THREE.DecrementWrapStencilOp).length).toBeGreaterThanOrEqual(2)
-    // The cap fill and the ID cap fill are the two custom full-screen quads.
-    expect(materialsOf(set, m => m instanceof THREE.ShaderMaterial
-      && Object.keys(m.uniforms).includes('uColor'))).toHaveLength(1)
+    // The coloured quads: the hatched cap fill and the solid overlap fill.
+    const fills = materialsOf(set, m => m instanceof THREE.ShaderMaterial
+      && Object.keys(m.uniforms).includes('uColor'))
+    expect(fills.map(m => m.stencilFunc)).toEqual([THREE.NotEqualStencilFunc, THREE.LessStencilFunc])
   })
 
   it('keeps the assembly load free of part-only programs', () => {

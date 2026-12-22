@@ -28,7 +28,11 @@ import { buildEdgeMaterial } from '@/components/Geometry3D/edgeLineMaterial'
 import { buildAnchorBallMaterial } from '@/components/Viewport/assembly/anchorBallMaterial'
 import { selectPartPatch, type PartAnalysisParams } from '@/components/Geometry3D/partAnalysisMaterial'
 import { partMaterialProps, assemblyPartMaterialProps } from '@/components/Geometry3D/partMaterial'
-import { buildSectionCapFillMaterial, buildSectionCapStencilMaterial } from '@/components/Geometry3D/sectionCaps'
+import {
+  buildSectionCapFillMaterial,
+  buildSectionCapStencilMaterial,
+  buildSectionOverlapFillMaterial,
+} from '@/components/Geometry3D/sectionCaps'
 import { buildFaceIdDepthMaterial, buildFaceIdMaterial } from '@/picking/FaceIdLayer'
 import { buildEdgeIdMaterial } from '@/picking/EdgeIdLayer'
 import { buildVertexIdMaterial } from '@/picking/VertexIdLayer'
@@ -329,6 +333,8 @@ function addSectionCaps(b: WarmupBuilder): void {
   b.mesh(b.hold(buildSectionCapStencilMaterial(THREE.BackSide)))
   b.mesh(b.hold(buildSectionCapStencilMaterial(THREE.FrontSide)))
   b.mesh(b.hold(buildSectionCapFillMaterial(COLOR_SELECTED)))
+  // The overlap's clear mesh shares this program, so one material covers both.
+  b.mesh(b.hold(buildSectionOverlapFillMaterial()))
 }
 
 function addIdCap(b: WarmupBuilder): void {
