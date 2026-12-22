@@ -361,6 +361,7 @@ describeWasm('drawing engine boundary', () => {
       at: [12.3, 45.6],
       kind: null,
       guide: null,
+      centre_guide: null,
     })
     expect(handle.execute({
       type: 'add_dimension', id: 'd4', view: '@v1', kind: 'linear', along: 'view_x',
@@ -370,7 +371,49 @@ describeWasm('drawing engine boundary', () => {
       at: [33.3, 44.4],
       kind: null,
       guide: null,
+      centre_guide: null,
     })
+    handle.dispose()
+  })
+
+  it('snaps the offset in 10 mm steps and the text to the centre between its anchors', () => {
+    const { handle, anchors, origin } = openWithBoxFront()
+    expect(handle.execute({
+      type: 'add_dimension', id: 'd1', view: '@v1', kind: 'linear', along: 'view_x',
+      a: anchors[0], b: anchors[1], text_at: [20, -20],
+    }).ok).toBe(true)
+    // The box's vertical edges sit either side of view x 5, its bottom anchor
+    // 10 mm below the view origin; offsets are measured down from it.
+    const centreX = origin[0] + 5
+    const bottom = origin[1] - 10
+    const off = origin[0] + 25
+
+    expect(handle.snapDimensionText('d1', off, bottom - 9.6, 1)).toMatchObject({
+      at: [off, expect.closeTo(bottom - 10, 9)],
+      kind: 'grid',
+      centre_guide: null,
+    })
+    // Halfway between grid lines (the old 5 mm step) is free now.
+    expect(handle.snapDimensionText('d1', off, bottom - 14.6, 1)).toEqual({
+      at: [off, bottom - 14.6], kind: null, guide: null, centre_guide: null,
+    })
+    expect(handle.snapDimensionText('d1', off, bottom - 19.6, 1).at[1]).toBeCloseTo(bottom - 20, 9)
+
+    // Near the centre the along axis snaps too, on its own or with the grid.
+    expect(handle.snapDimensionText('d1', centreX + 0.6, bottom - 14.6, 1)).toMatchObject({
+      at: [expect.closeTo(centreX, 9), expect.closeTo(bottom - 14.6, 9)],
+      kind: null,
+      guide: null,
+      centre_guide: [
+        [expect.closeTo(centreX, 9), expect.any(Number)],
+        [expect.closeTo(centreX, 9), expect.any(Number)],
+      ],
+    })
+    const both = handle.snapDimensionText('d1', centreX - 0.6, bottom - 9.6, 1)
+    expect(both.at[0]).toBeCloseTo(centreX, 9)
+    expect(both.at[1]).toBeCloseTo(bottom - 10, 9)
+    expect(both.kind).toBe('grid')
+    expect(both.centre_guide).not.toBeNull()
     handle.dispose()
   })
 

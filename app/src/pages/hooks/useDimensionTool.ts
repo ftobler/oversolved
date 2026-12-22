@@ -21,7 +21,9 @@ import type {
   DrawingAnchorShape,
   DrawingSnapOptions,
   DrawingSnapResult,
+  DrawingSnapSegment,
 } from '@/drawing/engine'
+import { isAlignSnap } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import {
   dimensionPickOf,
@@ -55,21 +57,22 @@ function samePoint(a: readonly [number, number], b: readonly [number, number]): 
   return Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9
 }
 
+function sameSegment(a: DrawingSnapSegment | null, b: DrawingSnapSegment | null): boolean {
+  if (a === null || b === null) return a === b
+  return samePoint(a[0], b[0]) && samePoint(a[1], b[1])
+}
+
 function sameGuide(a: DrawingSnapResult | null, b: DrawingSnapResult | null): boolean {
   if (a === b) return true
   if (a === null || b === null) return false
   if (!samePoint(a.at, b.at)) return false
-  if (a.kind === null || b.kind === null) {
-    if (a.kind !== b.kind) return false
-  } else if ('grid' in a.kind && 'grid' in b.kind) {
-    if (a.kind.grid.steps !== b.kind.grid.steps) return false
-  } else if ('align' in a.kind && 'align' in b.kind) {
+  if (isAlignSnap(a.kind) || isAlignSnap(b.kind)) {
+    if (!isAlignSnap(a.kind) || !isAlignSnap(b.kind)) return false
     if (a.kind.align.other !== b.kind.align.other) return false
-  } else {
+  } else if (a.kind !== b.kind) {
     return false
   }
-  if (a.guide === null || b.guide === null) return a.guide === b.guide
-  return samePoint(a.guide[0], b.guide[0]) && samePoint(a.guide[1], b.guide[1])
+  return sameSegment(a.guide, b.guide) && sameSegment(a.centre_guide, b.centre_guide)
 }
 
 /** One element the dimension tool has collected: the inference's view of it
@@ -146,8 +149,6 @@ export interface DimensionTool {
   previewPick: string | null
   // The active snap guide while placing or dragging dimension text.
   snapGuide: DrawingSnapResult | null
-  // The grid step label shown in the hint line while a grid snap holds.
-  snapLabel: string | null
   start(): boolean
   // Ends the tool, dropping every pick and the preview.
   cancel(): boolean
@@ -198,7 +199,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   }, [])
 
   // The snap runs in Rust over the measured anchors; Alt or a zero scale
-  // bypasses it and a free answer leaves no guide.
+  // bypasses it and an answer with neither axis snapped leaves no guide.
   const snapSheetPoint = useCallback((
     id: string,
     sheet: [number, number],
@@ -208,7 +209,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     if (!Number.isFinite(options.mmPerPx) || options.mmPerPx <= 0) return null
     const tol = options.mmPerPx * DIMENSION_SNAP_PIXELS
     const result = session.handle.snapDimensionText(id, sheet[0], sheet[1], tol)
-    return result.kind === null ? null : result
+    return result.kind === null && result.centre_guide === null ? null : result
   }, [session])
 
   // Publish the pick set: which picks are lit, whether clicks still collect
@@ -595,10 +596,6 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     }
   }, [session, reject, updateGuide])
 
-  const snapLabel = snapGuide !== null && snapGuide.kind !== null && 'grid' in snapGuide.kind
-    ? String(snapGuide.kind.grid.steps)
-    : null
-
   const picked = armedPicks.length > 0
   return useMemo<DimensionTool>(() => ({
     mode,
@@ -619,7 +616,6 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     armedPicks,
     previewPick,
     snapGuide,
-    snapLabel,
     start,
     cancel,
     escape,
@@ -632,7 +628,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     onDragMove,
     onDragEnd,
   }), [
-    mode, placing, picked, repick, anchorHover, armedPicks, previewPick, snapGuide, snapLabel,
+    mode, placing, picked, repick, anchorHover, armedPicks, previewPick, snapGuide,
     start, cancel, escape, onAnchorHover, onAnchorPick, onTextMove, onPlace,
     startRepick, onDragStart, onDragMove, onDragEnd,
   ])

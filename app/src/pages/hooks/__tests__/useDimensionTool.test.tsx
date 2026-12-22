@@ -628,8 +628,9 @@ describe('useDimensionTool', () => {
     }
     const snap = vi.fn((): DrawingSnapResult => ({
       at: [150, 145],
-      kind: { grid: { steps: 5 } },
+      kind: 'grid',
       guide: [[150, 143], [150, 147]],
+      centre_guide: null,
     }))
     session.handle.snapDimensionText = snap
     const { result } = mount(session)
@@ -640,20 +641,48 @@ describe('useDimensionTool', () => {
     act(() => result.current.onTextMove([150, 140], { alt: false, mmPerPx: 0.25 }))
 
     expect(snap).toHaveBeenCalledWith(expect.any(String), 150, 140, expect.closeTo(2, 9))
-    expect(result.current.snapGuide?.kind).toEqual({ grid: { steps: 5 } })
-    expect(result.current.snapLabel).toBe('5')
+    expect(result.current.snapGuide?.kind).toBe('grid')
+    // The snap shows only as the canvas guide: the hook publishes no label
+    // for a status pill.
+    expect('snapLabel' in result.current).toBe(false)
     let dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([50, 45])
 
     act(() => result.current.onPlace([150, 140], { alt: false, mmPerPx: 0.25 }))
     expect(result.current.snapGuide).toBeNull()
-    expect(result.current.snapLabel).toBeNull()
     dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([50, 45])
     expect(session.history().undo).toHaveLength(undoBefore + 1)
     expect(session.history().undo.at(-1)).toBe('add dimension')
+  })
+
+  it('writes a centred text_at and keeps the guide when only the centre snapped', () => {
+    const session = newSession()
+    session.handle.anchorAt = pick => {
+      if (pick === 'e:v1:a') return lineResult('v1', 'edge-a', [100, 100])
+      if (pick === 'e:v1:b') return lineResult('v1', 'edge-b', [200, 100])
+      return null
+    }
+    // The offset stays free; the along axis lands on the anchors' midpoint.
+    session.handle.snapDimensionText = vi.fn((): DrawingSnapResult => ({
+      at: [150, 137],
+      kind: null,
+      guide: null,
+      centre_guide: [[150, 135], [150, 139]],
+    }))
+    const { result } = mount(session)
+
+    act(() => result.current.start())
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    act(() => result.current.onTextMove([148, 137], { alt: false, mmPerPx: 0.25 }))
+
+    expect(result.current.snapGuide?.centre_guide).toEqual([[150, 135], [150, 139]])
+    const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
+    expect(dimension?.kind).toBe('dimension')
+    if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([50, 37])
   })
 
   it('writes the raw point while Alt is held and clears the guide', () => {
@@ -665,8 +694,9 @@ describe('useDimensionTool', () => {
     }
     const snap = vi.fn((): DrawingSnapResult => ({
       at: [150, 145],
-      kind: { grid: { steps: 5 } },
+      kind: 'grid',
       guide: [[150, 143], [150, 147]],
+      centre_guide: null,
     }))
     session.handle.snapDimensionText = snap
     const { result } = mount(session)
@@ -676,13 +706,11 @@ describe('useDimensionTool', () => {
     act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
     act(() => result.current.onTextMove([150, 140], { alt: false, mmPerPx: 0.25 }))
     expect(result.current.snapGuide).not.toBeNull()
-    expect(result.current.snapLabel).toBe('5')
     expect(snap).toHaveBeenCalledTimes(1)
 
     act(() => result.current.onTextMove([150, 140], { alt: true, mmPerPx: 0.25 }))
     expect(snap).toHaveBeenCalledTimes(1)
     expect(result.current.snapGuide).toBeNull()
-    expect(result.current.snapLabel).toBeNull()
     act(() => result.current.onPlace([150, 140], { alt: true, mmPerPx: 0.25 }))
     const dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
@@ -700,6 +728,7 @@ describe('useDimensionTool', () => {
       at: [190, 90],
       kind: { align: { other: 'd2' } },
       guide: [[190, 100], [190, 90]],
+      centre_guide: null,
     }))
     const { result } = mount(session)
 
@@ -727,8 +756,9 @@ describe('useDimensionTool', () => {
     const undoBefore = session.history().undo.length
     const snap = vi.fn((): DrawingSnapResult => ({
       at: [220, 225],
-      kind: { grid: { steps: 10 } },
+      kind: 'grid',
       guide: [[218, 225], [222, 225]],
+      centre_guide: null,
     }))
     session.handle.snapDimensionText = snap
     const { result } = mount(session)
@@ -738,14 +768,12 @@ describe('useDimensionTool', () => {
     act(() => result.current.onDragMove([215, 218], { alt: false, mmPerPx: 0.5 }))
     expect(snap).toHaveBeenCalledWith('d1', 225, 228, 4)
     expect(result.current.snapGuide).not.toBeNull()
-    expect(result.current.snapLabel).toBe('10')
     let dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([60, 45])
 
     act(() => result.current.onDragEnd(true))
     expect(result.current.snapGuide).toBeNull()
-    expect(result.current.snapLabel).toBeNull()
     dimension = session.doc().features.find(feature => feature.kind === 'dimension')
     expect(dimension?.kind).toBe('dimension')
     if (dimension?.kind === 'dimension') expect(dimension.dimension.text_at).toEqual([60, 45])
@@ -762,8 +790,9 @@ describe('useDimensionTool', () => {
     }
     session.handle.snapDimensionText = vi.fn((): DrawingSnapResult => ({
       at: [150, 145],
-      kind: { grid: { steps: 5 } },
+      kind: 'grid',
       guide: [[150, 143], [150, 147]],
+      centre_guide: null,
     }))
     const { result } = mount(session)
 
@@ -772,10 +801,8 @@ describe('useDimensionTool', () => {
     act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
     act(() => result.current.onTextMove([150, 140], { alt: false, mmPerPx: 0.25 }))
     expect(result.current.snapGuide).not.toBeNull()
-    expect(result.current.snapLabel).toBe('5')
     act(() => { result.current.cancel() })
     expect(result.current.snapGuide).toBeNull()
-    expect(result.current.snapLabel).toBeNull()
   })
 
   it('keeps the first pick and clears the hover when the preview add is refused', () => {

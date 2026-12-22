@@ -1229,7 +1229,6 @@ export default function DrawingEditor({
     : undefined
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
     ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
-  const snapLabel = dimensionTool.snapLabel
 
   return (
     <CommandRegistryProvider value={commandRegistry}>
@@ -1308,12 +1307,9 @@ export default function DrawingEditor({
                 onPlace={onPlace}
                 fitInsets={fitInsets}
               />
-              {(toolPrompt !== null || snapLabel !== null) && (
+              {toolPrompt !== null && (
                 <div className="drawing-tool-hint" role="status">
-                  {toolPrompt !== null && <span>{toolPrompt}</span>}
-                  {snapLabel !== null && (
-                    <span className="drawing-tool-hint-snap">{snapLabel}</span>
-                  )}
+                  <span>{toolPrompt}</span>
                 </div>
               )}
               {/* Both overlay columns are positioning-only and click-through,
