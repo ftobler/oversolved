@@ -15,6 +15,7 @@ import {
   replace,
   targetOfPick,
   toggle,
+  viewDragFamily,
   viewMoveRoots,
   viewsMovedByRoots,
 } from '@/drawing/selection'
@@ -149,5 +150,15 @@ describe('moving view roots', () => {
     expect(viewMoveRoots(VIEW_DOC, ['v1', 'd1'])).toEqual(['v1', 'd1'])
     expect([...viewsMovedByRoots(VIEW_DOC, ['v1', 'd1'])]).toEqual(['v1', 'v2', 'v3', 'd1'])
     expect([...viewsMovedByRoots(VIEW_DOC, ['d1'])]).toEqual(['d1'])
+  })
+
+  it('names the whole family of a dragged view, whichever member is dragged', () => {
+    const family = ['v1', 'v2', 'v3', 'd1']
+    expect(viewDragFamily(VIEW_DOC, 'v1', ['v1'])).toEqual(family)
+    expect(viewDragFamily(VIEW_DOC, 'v3', ['v3'])).toEqual(family)
+    expect(viewDragFamily(VIEW_DOC, 'd1', ['d1'])).toEqual(family)
+    // Another moving base view joins; one that stays does not.
+    expect(viewDragFamily(DOC, 'v1', ['v1', 'v2'])).toEqual(['v1', 'v2'])
+    expect(viewDragFamily(DOC, 'v1', ['v1'])).toEqual(['v1'])
   })
 })

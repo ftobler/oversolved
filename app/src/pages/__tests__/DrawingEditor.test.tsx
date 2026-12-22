@@ -721,11 +721,10 @@ describe('drawing editor page', () => {
     const viewId = groupBefore!.getAttribute('data-group-id')!.slice('view:'.length)
     fireEvent.pointerMove(edge)
     const style = container.querySelector('svg style')
-    // Hover resolves the pick to its whole view, the same target a click
-    // selects, and brightens it instead of painting one primitive blue.
-    expect(style?.textContent).toContain(`[data-group="view:${viewId}"] [data-pick]`)
-    expect(style?.textContent).toContain('filter: brightness(1.5)')
-    expect(style?.textContent).not.toContain(`data-pick="${pick}"`)
+    // Hover lights the one edge under the pointer; its view is outlined
+    // instead of lit, and stays what a click selects.
+    expect(style?.textContent).toContain(`.drawing-visible [data-pick="${pick}"] { filter: brightness(1.5) !important; }`)
+    expect(style?.textContent?.match(/brightness/g)).toHaveLength(1)
     // Hover is one injected style; the Rust group's DOM node did not move.
     expect(container.querySelector(`.drawing-visible [data-group-id="view:${viewId}"]`)).toBe(groupBefore)
   })
@@ -1643,9 +1642,11 @@ describe('drawing editor page', () => {
     expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
     expect(svg.classList.contains('placing')).toBe(false)
 
-    // Hover lights the whole projected view the pick would take.
-    fireEvent.pointerMove(visibleEdges(container, 'v2')[0]!)
-    expect(container.querySelector('svg style')?.textContent).toContain('[data-group="view:v2"] [data-pick]')
+    // Hover lights the edge under the pointer.
+    const edge = visibleEdges(container, 'v2')[0]!
+    fireEvent.pointerMove(edge)
+    expect(container.querySelector('svg style')?.textContent)
+      .toContain(`[data-pick="${edge.getAttribute('data-pick')}"] { filter: brightness(1.5)`)
 
     clickEdge(visibleEdges(container, 'v2')[0]!)
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
@@ -1831,8 +1832,98 @@ describe('drawing editor page', () => {
     expect(hoverStyle()).not.toContain('brightness(1.5)')
     fireEvent.pointerMove(container.querySelector('.drawing-visible [data-pick^="n:"]')!)
     expect(hoverStyle()).not.toContain('brightness(1.5)')
-    fireEvent.pointerMove(visibleEdges(container, 'v1')[0]!)
-    expect(hoverStyle()).toContain('[data-group="view:v1"] [data-pick]')
+    const edge = visibleEdges(container, 'v1')[0]!
+    fireEvent.pointerMove(edge)
+    expect(hoverStyle()).toContain(`[data-pick="${edge.getAttribute('data-pick')}"] { filter: brightness(1.5)`)
+  })
+
+  describe('view outlines', () => {
+    const proto = SVGElement.prototype as unknown as { getBBox?: unknown }
+    const original = Object.getOwnPropertyDescriptor(proto, 'getBBox')
+    // Every view group measures 40 x 30 around its first line's start, so a
+    // moved view's box moves with its rendered geometry.
+    beforeEach(() => {
+      Object.defineProperty(proto, 'getBBox', {
+        configurable: true,
+        writable: true,
+        value(this: SVGElement) {
+          if (!this.getAttribute('data-group')?.startsWith('view:')) throw new Error('no box')
+          const line = this.querySelector('line')!
+          return { x: Number(line.getAttribute('x1')), y: 297 - Number(line.getAttribute('y1')), width: 40, height: 30 }
+        },
+      })
+    })
+    afterEach(() => {
+      if (original) Object.defineProperty(proto, 'getBBox', original)
+      else delete proto.getBBox
+    })
+    const rects = (container: HTMLElement) => [...container.querySelectorAll('.drawing-view-outline')]
+    const views = (container: HTMLElement) => rects(container).map(rect => rect.getAttribute('data-view'))
+    const mount = async () => {
+      backend.content = drawingYaml(true)
+      const { container } = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitFor(() => {
+        expect(visibleEdges(container, 'v1').length).toBeGreaterThan(0)
+        expect(visibleEdges(container, 'v2').length).toBeGreaterThan(0)
+      })
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      return { container, svg }
+    }
+
+    it('outlines a view from an empty spot inside it, not from empty paper or the title block', async () => {
+      const { container, svg } = await mount()
+      const move = (target: Element, at: [number, number]) => {
+        const [clientX, clientY] = clientForSheet(svg, ...at)
+        fireEvent(target, mouse('pointermove', { clientX, clientY }))
+      }
+      move(svg, [160, 180])
+      expect(views(container)).toEqual(['v1'])
+      move(svg, [30, 30])
+      expect(views(container)).toEqual([])
+      // Even over a view's box a title cell belongs to the sheet.
+      move(container.querySelector('.drawing-visible [data-pick^="t:"]')!, [160, 180])
+      expect(views(container)).toEqual([])
+      fireEvent.keyDown(window, { key: 'd' })
+      move(svg, [160, 180])
+      expect(views(container)).toEqual(['v1'])
+    })
+
+    it('outlines the view the projected-view pick step would take', async () => {
+      const { container } = await mount()
+      fireEvent.keyDown(window, { key: 'p' })
+      expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
+      fireEvent.pointerMove(visibleEdges(container, 'v2')[0]!)
+      expect(views(container)).toEqual(['v2'])
+    })
+
+    it('shows the dashed family while a projected view is dragged, and drops it on release and Escape', async () => {
+      const { container, svg } = await mount()
+      const [x, y] = clientForSheet(svg, 160, 100)
+      const press = () => fireEvent(
+        visibleEdges(container, 'v2')[0]!,
+        mouse('pointerdown', { button: 0, clientX: x, clientY: y, buttons: 1 }),
+      )
+      const drag = (dy: number) => fireEvent(svg, mouse('pointermove', { clientX: x, clientY: y + dy, buttons: 1 }))
+      press()
+      drag(20)
+      await waitFor(() => expect(views(container)).toEqual(['v1', 'v2']))
+      expect(rects(container).every(rect => rect.hasAttribute('stroke-dasharray'))).toBe(true)
+      const yOf = () => rects(container).map(rect => Number(rect.getAttribute('y')))
+      const [baseBefore, movedBefore] = yOf()
+      drag(60)
+      await waitFor(() => expect(yOf()[1]).not.toBe(movedBefore))
+      expect(yOf()[0]).toBe(baseBefore)
+      fireEvent(svg, mouse('pointerup', { clientX: x, clientY: y + 60 }))
+      expect(views(container)).toEqual([])
+
+      press()
+      drag(30)
+      await waitFor(() => expect(views(container)).toHaveLength(2))
+      fireEvent.keyDown(window, { key: 'Escape' })
+      expect(views(container)).toEqual([])
+    })
   })
 
   it('drags two selected views and a selected sheet note by one exact delta and one undo step', async () => {

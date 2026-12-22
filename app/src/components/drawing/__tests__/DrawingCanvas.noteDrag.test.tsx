@@ -69,7 +69,7 @@ const INFO: Record<string, DrawingPickInfo> = {
   'n:n1:tip': { kind: 'note_tip', feature: 'n1' },
 }
 
-function renderCanvas() {
+function renderCanvas(hovered: string | null = null) {
   const handlers = {
     onNoteDragStart: vi.fn(),
     onNoteDragMove: vi.fn(),
@@ -85,7 +85,7 @@ function renderCanvas() {
       ref={ref}
       groups={[{ key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">N</text><circle data-pick="n:n1:tip" pointer-events="all"/><line data-pick="e:v1:q"/></g>' }]}
       paper={[420, 297]}
-      hovered={null}
+      hovered={hovered}
       selection={[]}
       pickInfo={pick => INFO[pick] ?? null}
       viewAt={() => null}
@@ -146,6 +146,12 @@ describe('drawing canvas note drag', () => {
     fireEvent(h.svg, pointer('pointerup', { clientX: 160, clientY: 100 }))
     expect(h.onNoteDragEnd).toHaveBeenCalledWith(true)
     expect(h.onViewDragStart).not.toHaveBeenCalled()
+  })
+
+  it('lights the note while its unpainted tip is hovered', () => {
+    const { svg } = renderCanvas('n:n1:tip')
+    expect(svg.querySelector('style')?.textContent)
+      .toContain('.drawing-visible [data-pick="n:n1"] { filter: brightness(1.5) !important; }')
   })
 
   it('selects a note pressed and released within the drag threshold', () => {
