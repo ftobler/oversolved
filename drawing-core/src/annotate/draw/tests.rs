@@ -11,6 +11,7 @@ use crate::style::LineOptions;
 
 mod linear;
 mod radial;
+mod tight;
 
 /// A view whose model coordinates are sheet millimetres.
 fn sheet_placement() -> Placement {
