@@ -699,7 +699,7 @@ fn an_oblique_circle_leader_tip_lies_on_the_projected_ellipse() {
 }
 
 #[test]
-fn an_oblique_arc_radius_leader_clamps_to_the_drawn_arc() {
+fn an_oblique_arc_radius_leader_overreaches_the_drawn_arc() {
     let projection = wedge();
     let iso = named(&projection, NamedView::Iso);
     let frame = iso.frame;
@@ -764,10 +764,53 @@ fn an_oblique_arc_radius_leader_clamps_to_the_drawn_arc() {
             _ => None,
         })
         .expect("the arrowhead");
-    let expected = iso.model_to_sheet(point_on(std::f64::consts::FRAC_PI_2));
+    // The leader stays straight toward the text: the tip lies on the line
+    // from the projected centre to the text point, not at the arc's end.
+    let sheet_centre = iso.model_to_sheet(centre);
+    let sheet_text = iso.to_sheet(text);
+    let toward = [
+        sheet_text[0] - sheet_centre[0],
+        sheet_text[1] - sheet_centre[1],
+    ];
+    let along = [tip[0] - sheet_centre[0], tip[1] - sheet_centre[1]];
+    let length = toward[0].hypot(toward[1]);
     assert!(
-        (tip[0] - expected[0]).abs() <= 1e-6 && (tip[1] - expected[1]).abs() <= 1e-6,
-        "expected the arc end {expected:?}, got {tip:?}"
+        (toward[0] * along[1] - toward[1] * along[0]).abs() / length <= 1e-6,
+        "the arrow left the text direction: tip {tip:?}"
+    );
+    // One elliptical extension overreaches the drawn arc from its end, 1 mm
+    // of arc clear of it.
+    let arc_end = iso.model_to_sheet(point_on(std::f64::consts::FRAC_PI_2));
+    let extensions: Vec<_> = out
+        .primitives
+        .iter()
+        .filter_map(|primitive| match primitive {
+            export_2d::Primitive::EllipseArc {
+                centre,
+                a,
+                b,
+                rotation,
+                start_angle,
+                end_angle,
+                ..
+            } => Some((*centre, *a, *b, *rotation, *start_angle, *end_angle)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(extensions.len(), 1, "one extension: {:?}", out.primitives);
+    let (c, a, b, rotation, start, end) = extensions[0];
+    let point = |t: f64| {
+        let (x, y) = (a * t.cos(), b * t.sin());
+        [
+            c[0] + x * rotation.cos() - y * rotation.sin(),
+            c[1] + x * rotation.sin() + y * rotation.cos(),
+        ]
+    };
+    let gap = |p: [f64; 2]| (p[0] - arc_end[0]).hypot(p[1] - arc_end[1]);
+    let near = gap(point(start)).min(gap(point(end)));
+    assert!(
+        (near - crate::style::EXTENSION_GAP_MM).abs() <= 0.1,
+        "the extension starts {near} mm from the arc end"
     );
 }
 

@@ -111,7 +111,8 @@ pub enum Measurement {
         second_span: Option<[[f64; 2]; 2]>,
     },
     /// A circle or arc, drawn as a radius or a diameter leader. A radius on an
-    /// arc clamps its arrow to the arc's angular span.
+    /// arc carries its angular span, so a leader past the sweep overreaches
+    /// the arc with an extension arc.
     Circle {
         centre: [f64; 2],
         radius: f64,
@@ -121,7 +122,7 @@ pub enum Measurement {
     /// A circle seen obliquely, which projects to the ellipse
     /// `centre + cos t * u + sin t * v`; its leader ends on that ellipse.
     /// An arc carries its projected angular span `(start, end)` so a radius
-    /// leader clamps to the drawn sweep as a face-on arc does.
+    /// leader past the drawn sweep overreaches it as a face-on arc does.
     Ellipse {
         centre: [f64; 2],
         u: [f64; 2],
