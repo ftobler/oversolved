@@ -111,6 +111,31 @@ describe('useViewDrag', () => {
     expect(viewAt(session)).toEqual([170, 190])
   })
 
+  it('drags an isometric view anywhere and an axis view along its line only', () => {
+    const session = newSession()
+    session.execute({ type: 'add_projected_view', id: 'iso', parent: '@v1', from: 'above_right', shift: [70, 50] })
+    session.execute({ type: 'add_projected_view', id: 'side', parent: '@v1', from: 'left', offset: 60 })
+    const placed = (id: string) => {
+      const feature = session.doc().features.find(candidate => candidate.id === id)
+      return feature?.kind === 'projected_view' ? feature.projected_view : null
+    }
+
+    // From above right of the parent to below left of it: the corner stays.
+    const iso = mount(session)
+    act(() => iso.result.current.onDragStart('iso'))
+    act(() => iso.result.current.onDragMove([100, 120]))
+    act(() => iso.result.current.onDragEnd(true))
+    expect(placed('iso')).toEqual({ parent: '@v1', from: 'above_right', shift: [-60, -60] })
+    expect(session.history().undo.at(-1)).toBe('move view')
+
+    // First angle: the left view sits right of its parent at (220, 180).
+    const side = mount(session)
+    act(() => side.result.current.onDragStart('side'))
+    act(() => side.result.current.onDragMove([240, 100]))
+    act(() => side.result.current.onDragEnd(true))
+    expect(placed('side')).toEqual({ parent: '@v1', from: 'left', offset: 80 })
+  })
+
   it('moves a selected standalone note with its view and labels the entry move views', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length

@@ -1025,7 +1025,9 @@ export default function DrawingEditor({
       return
     }
     if (!doc) return
-    const parentAt = canvasRef.current?.viewCenter(current.parent) ?? viewPlacement(doc, current.parent)
+    // The stored centre, not the measured box: the new view is stored relative
+    // to it, so an isometric lands exactly where it was dropped.
+    const parentAt = viewPlacement(doc, current.parent)
     if (!parentAt) {
       toast.reject('the parent view could not be located on the sheet')
       return
@@ -1034,7 +1036,7 @@ export default function DrawingEditor({
     const result = executeCommand('add_projected_view', {
       parent: current.parent,
       from: projected.from,
-      offset: projected.offset,
+      ...projected.place,
     })
     if (!result.ok) {
       toast.reject(result.message)
@@ -1168,7 +1170,7 @@ export default function DrawingEditor({
   }, [uuid, workspaceId, cloneDoc, navigate, toast])
 
   const placementParentAt: [number, number] | null = placement?.kind === 'projected' && doc
-    ? canvasRef.current?.viewCenter(placement.parent) ?? viewPlacement(doc, placement.parent)
+    ? viewPlacement(doc, placement.parent)
     : null
   const ghost: DrawingGhost | null = placement === null || placement.kind === 'projected_pick'
     ? null

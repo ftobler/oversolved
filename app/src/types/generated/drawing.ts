@@ -90,14 +90,22 @@ export type ProjectedSide = "left" | "right" | "above" | "below" | "above_left" 
 
 /**
  * A projected view stores only what it owns: its parent, the side its viewer
- * stands on and its offset. Scale, source and orientation basis are the
- * parent's, and its sheet side is derived, so no coordinate can be overruled.
+ * stands on and its placement from the parent. Scale, source and orientation
+ * basis are the parent's. An axis side's sheet direction is derived, so its
+ * alignment cannot be overruled; a diagonal is placed freely, and `from` keeps
+ * naming the corner it looks from wherever it sits.
  */
 export type ProjectedViewDef = { parent: Ref, from: ProjectedSide, 
 /**
- * Centre distance from the parent along the derived sheet side, millimetres.
+ * Axis sides only: centre distance from the parent along the derived sheet
+ * side, millimetres.
  */
-offset: number, hidden_lines?: boolean, tangent_edges?: TangentEdges, };
+offset?: number, 
+/**
+ * Diagonal sides only: centre position from the parent's centre, sheet
+ * millimetres with +y up.
+ */
+shift?: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, };
 
 /**
  * Which way a section line runs across its parent view. A vertical line is a
@@ -361,7 +369,7 @@ export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset: number, } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, height?: number, leader?: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
 /**
  * A linear dimension's model direction; required for `linear`,
  * optional on a one-anchor `diameter` (a linear diameter across the

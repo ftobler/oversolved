@@ -374,19 +374,13 @@ fn pose(doc: &DrawingDoc, id: &str) -> Option<(ViewFrame, [f64; 2])> {
         DrawingFeature::ProjectedView { projected_view, .. } => {
             let (parent_frame, parent_at) = pose(doc, projected_view.parent.target())?;
             let frame = ViewFrame::projected(parent_frame, projected_view.from);
-            let [dx, dy] = doc.projected_sheet_direction(projected_view);
-            Some((
-                frame,
-                [
-                    parent_at[0] + dx * projected_view.offset,
-                    parent_at[1] + dy * projected_view.offset,
-                ],
-            ))
+            let [dx, dy] = doc.projected_shift(projected_view)?;
+            Some((frame, [parent_at[0] + dx, parent_at[1] + dy]))
         }
         DrawingFeature::SectionView { section_view, .. } => {
             let (parent_frame, parent_at) = pose(doc, section_view.parent.target())?;
             let frame = ViewFrame::projected(parent_frame, section_view.from.into());
-            let [dx, dy] = doc.section_sheet_direction(section_view);
+            let [dx, dy] = doc.side_sheet_direction(section_view.from);
             Some((
                 frame,
                 [
@@ -581,7 +575,25 @@ mod tests {
             projected_view: ProjectedViewDef {
                 parent: Ref::new(parent),
                 from,
-                offset,
+                offset: Some(offset),
+                shift: None,
+                hidden_lines: None,
+                tangent_edges: None,
+                _legacy_centre_marks: None,
+            },
+        }
+    }
+
+    fn isometric_view(id: &str, parent: &str, from: ProjectedSide, shift: [f64; 2]) -> Feature {
+        Feature::ProjectedView {
+            id: id.to_string(),
+            label: None,
+            visible: None,
+            projected_view: ProjectedViewDef {
+                parent: Ref::new(parent),
+                from,
+                offset: None,
+                shift: Some(shift),
                 hidden_lines: None,
                 tangent_edges: None,
                 _legacy_centre_marks: None,
@@ -622,11 +634,12 @@ mod tests {
     }
 
     #[test]
-    fn a_diagonal_projected_view_sits_on_its_quadrant_without_axis_alignment() {
+    fn an_isometric_view_sits_at_its_parent_plus_its_shift() {
+        // Below the parent's axis, so outside the quadrant it looks from.
         let doc = doc_with(
             vec![
                 base_view("v1", [100.0, 100.0], NamedView::Front),
-                projected_view("v2", "v1", ProjectedSide::AboveRight, 100.0),
+                isometric_view("v2", "v1", ProjectedSide::AboveRight, [80.0, -10.0]),
             ],
             Ratio::ONE_TO_ONE,
         );
@@ -639,9 +652,15 @@ mod tests {
         );
         let v1 = plan.iter().find(|p| p.id == "v1").expect("v1");
         let v2 = plan.iter().find(|p| p.id == "v2").expect("v2");
-        let step = 100.0 / 2.0_f64.sqrt();
-        assert!((v2.at[0] - (100.0 + step)).abs() <= 1e-12);
-        assert!((v2.at[1] - (100.0 + step)).abs() <= 1e-12);
+        assert_eq!(v2.at, [180.0, 90.0]);
+        assert_eq!(
+            view_frame(&doc, "v2"),
+            Some(ViewFrame::projected(
+                ViewFrame::named(NamedView::Front),
+                ProjectedSide::AboveRight
+            )),
+            "the shift never changes the corner it looks from"
+        );
         assert!(
             (v2.origin_on_sheet[0] - v1.origin_on_sheet[0]).abs() > 1.0,
             "a diagonal keeps its own x origin"

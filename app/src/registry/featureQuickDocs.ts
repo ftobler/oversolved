@@ -653,7 +653,8 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'With one view selected the click is skipped and placement starts from that view\'s base view.',
       'The parent is always a base view; a projected view is never projected from another view.',
       'The parent and From side are fixed at creation; re-create the view to change them.',
-      'The projected view follows its parent and sheet placement.',
+      'The projected view follows its parent when the parent moves.',
+      'A side view drags along its line from the parent; a diagonal (isometric) view drags anywhere and keeps the corner it looks from.',
     ],
   },
   section_view: {

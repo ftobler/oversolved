@@ -161,27 +161,33 @@ describe('drawing command table', () => {
     expect(sheetSideOfOffset(twentyFive[0], twentyFive[1])).toBe('above_right')
   })
 
-  it('projects the pointer onto the chosen unit vector and snaps the ghost to it', () => {
-    const placed = projectedPlacement([100, 100], 'first_angle', [160, 150])
-    expect(placed.from).toBe('above_right')
-    expect(placed.offset).toBeCloseTo(110 / Math.SQRT2, 12)
-    expect(placed.at[0]).toBeCloseTo(155, 12)
-    expect(placed.at[1]).toBeCloseTo(155, 12)
-
-    const near = projectedPlacement([100, 100], 'third_angle', [101, 101])
-    expect(near.offset).toBe(20)
-    expect(near.at[0]).toBeCloseTo(100 + 20 / Math.SQRT2, 12)
-    expect(near.at[1]).toBeCloseTo(100 + 20 / Math.SQRT2, 12)
-
-    const mirrored = projectedPlacement([100, 100], 'first_angle', [100, 90])
-    expect(mirrored.from).toBe('above')
-    expect(mirrored.at).toEqual([100, 80])
+  it('snaps an axis view onto its line from the parent, at least 20 mm away', () => {
+    expect(projectedPlacement([100, 100], 'third_angle', [160, 110]))
+      .toEqual({ from: 'right', place: { offset: 60 }, at: [160, 100] })
+    expect(projectedPlacement([100, 100], 'first_angle', [100, 90]))
+      .toEqual({ from: 'above', place: { offset: 20 }, at: [100, 80] })
   })
 
-  it('accepts a diagonal side in the add_projected_view params', () => {
-    const parsed = spec('add_projected_view').params.parse({ parent: 'v1', from: 'above_right', offset: 60 })
-    expect(parsed.ok).toBe(true)
-    if (parsed.ok) expect(parsed.value).toEqual({ parent: 'v1', from: 'above_right', offset: 60 })
+  it('drops an isometric exactly at the pointer, with no 45 degree or distance snap', () => {
+    for (const angle of ['first_angle', 'third_angle'] as const) {
+      expect(projectedPlacement([100, 100], angle, [160, 150]))
+        .toEqual({ from: 'above_right', place: { shift: [60, 50] }, at: [160, 150] })
+      expect(projectedPlacement([100, 100], angle, [99, 99]))
+        .toEqual({ from: 'below_left', place: { shift: [-1, -1] }, at: [99, 99] })
+    }
+  })
+
+  it('passes a diagonal side and its shift from the add_projected_view params to the mutation', () => {
+    const params = { parent: 'v1', from: 'above_right', shift: [80, -10] }
+    const parsed = spec('add_projected_view').params.parse(params)
+    expect(parsed).toEqual({ ok: true, value: params })
+    const ctx = context()
+    expect(spec('add_projected_view').run(ctx as never, params as never).ok).toBe(true)
+    expect(ctx.executed).toHaveBeenCalledWith({
+      type: 'add_projected_view', parent: '@v1', from: 'above_right', shift: [80, -10],
+    })
+    expect(spec('add_projected_view').params.parse({ ...params, shift: [80] }))
+      .toEqual({ ok: false, error: 'field "shift": expected a finite point' })
   })
 
   it('runs add_sheet in one edit transaction and hands the new sheet to the page', () => {

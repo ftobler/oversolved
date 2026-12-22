@@ -573,7 +573,7 @@
       ]
     },
     "ProjectedViewDef": {
-      "description": "A projected view stores only what it owns: its parent, the side its viewer\nstands on and its offset. Scale, source and orientation basis are the\nparent's, and its sheet side is derived, so no coordinate can be overruled.",
+      "description": "A projected view stores only what it owns: its parent, the side its viewer\nstands on and its placement from the parent. Scale, source and orientation\nbasis are the parent's. An axis side's sheet direction is derived, so its\nalignment cannot be overruled; a diagonal is placed freely, and `from` keeps\nnaming the corner it looks from wherever it sits.",
       "type": "object",
       "properties": {
         "parent": {
@@ -583,9 +583,19 @@
           "$ref": "#/$defs/ProjectedSide"
         },
         "offset": {
-          "description": "Centre distance from the parent along the derived sheet side, millimetres.",
+          "description": "Axis sides only: centre distance from the parent along the derived sheet\nside, millimetres.",
           "type": "number",
           "format": "double"
+        },
+        "shift": {
+          "description": "Diagonal sides only: centre position from the parent's centre, sheet\nmillimetres with +y up.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
         },
         "hidden_lines": {
           "type": "boolean"
@@ -597,8 +607,7 @@
       "additionalProperties": false,
       "required": [
         "parent",
-        "from",
-        "offset"
+        "from"
       ]
     },
     "ProjectedSide": {

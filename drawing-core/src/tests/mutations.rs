@@ -452,7 +452,7 @@ fn add_projected_view_accepts_the_four_diagonals_and_refuses_a_duplicate() {
     for (id, from) in diagonals {
         exec_ok(
             &mut session,
-            json!({"type": "add_projected_view", "id": id, "parent": "@v1", "from": from, "offset": 50}),
+            json!({"type": "add_projected_view", "id": id, "parent": "@v1", "from": from, "shift": [50, 40]}),
         );
     }
     let stored: Vec<String> = session
@@ -473,7 +473,7 @@ fn add_projected_view_accepts_the_four_diagonals_and_refuses_a_duplicate() {
     assert_eq!(
         refusal(
             &mut session,
-            json!({"type": "add_projected_view", "id": "v6", "parent": "@v1", "from": "below_left", "offset": 50}),
+            json!({"type": "add_projected_view", "id": "v6", "parent": "@v1", "from": "below_left", "shift": [-50, -50]}),
         ),
         "that side of the parent already has a view"
     );
@@ -558,6 +558,88 @@ fn move_projected_view_keeps_the_parent_aligned_coordinate() {
     let mut expected = placed;
     expected["features"][2]["projected_view"]["offset"] = json!(0.001);
     assert_doc(&session, expected);
+}
+
+#[test]
+fn add_projected_view_takes_the_placement_its_side_needs() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    for (placement, message) in [
+        (
+            json!({"from": "above_right", "offset": 50}),
+            "a diagonal side takes a shift [x, y], not an offset",
+        ),
+        (
+            json!({"from": "above_right"}),
+            "a diagonal side needs a shift [x, y]",
+        ),
+        (
+            json!({"from": "above", "shift": [0, 50]}),
+            "an axis side takes an offset, not a shift",
+        ),
+        (json!({"from": "above"}), "an axis side needs an offset"),
+    ] {
+        let mut mutation = placement;
+        mutation["type"] = json!("add_projected_view");
+        mutation["parent"] = json!("@v1");
+        assert_eq!(refusal(&mut session, mutation), message);
+    }
+}
+
+#[test]
+fn an_isometric_view_moves_freely_keeps_its_corner_and_rides_its_parent() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_base_view", "id": "v1", "sheet": "@s1",
+            "source": {"doc_id": "part-demo", "kind": "part"},
+            "orientation": {"named": "front"}, "at": [100, 100]
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above_right", "shift": [80, -10]}),
+    );
+    let placed = |shift: [f64; 2]| {
+        document(vec![
+            sheet_feature("s1"),
+            base_view_feature("v1", "@s1"),
+            json!({
+                "kind": "projected_view",
+                "id": "v2",
+                "projected_view": {"parent": "@v1", "from": "above_right", "shift": shift}
+            }),
+        ])
+    };
+    assert_doc(&session, placed([80.0, -10.0]));
+
+    // Into the opposite quadrant, then onto the parent itself: no clamp, and
+    // the corner it looks from stays.
+    for (to, shift) in [([40, 30], [-60.0, -70.0]), ([100, 100], [0.0, 0.0])] {
+        exec_ok(
+            &mut session,
+            json!({"type": "move_view", "target": "@v2", "to": to}),
+        );
+        assert_doc(&session, placed(shift));
+    }
+
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v2", "to": [150, 120]}),
+    );
+    exec_ok(
+        &mut session,
+        json!({"type": "move_view", "target": "@v1", "to": [110, 95]}),
+    );
+    assert_eq!(session.doc().view_position("v2"), Some([160.0, 115.0]));
 }
 
 #[test]

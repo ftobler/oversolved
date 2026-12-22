@@ -96,7 +96,8 @@ fn projected_view(id: &str, parent: &str, from: ProjectedSide, offset: f64) -> D
         projected_view: ProjectedViewDef {
             parent: Ref::new(parent),
             from,
-            offset,
+            offset: Some(offset),
+            shift: None,
             hidden_lines: None,
             tangent_edges: None,
             _legacy_centre_marks: None,

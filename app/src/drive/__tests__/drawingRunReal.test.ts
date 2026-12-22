@@ -155,7 +155,9 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
           orientation: { named: 'front' }, at: [90, 180],
         },
       },
-      { mutation: { type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above_right', offset: 120 } },
+      { mutation: { type: 'add_projected_view', id: 'v2', parent: '@v1', from: 'above_right', shift: [100, -60] } },
+      // Freely placed, then moved across the parent: still the same isometric.
+      { mutation: { type: 'move_view', target: '@v2', to: [60, 80] } },
       {
         mutation: {
           type: 'add_base_view', id: 'v3', sheet: '@s1',
@@ -172,6 +174,9 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
     expect(result.ok, result.summary).toBe(true)
     const byId = new Map(result.views.map(row => [row.view, row]))
     expect(byId.get('v2')!.segments).toEqual(byId.get('v3')!.segments)
+    const moved = result.doc.features.find(feature => feature.id === 'v2')
+    expect(moved?.kind === 'projected_view' && moved.projected_view)
+      .toEqual({ parent: '@v1', from: 'above_right', shift: [-30, -100] })
   }, 180_000)
 
   it('draws the cut spheres complete, with no lost-line note at run or measure', async () => {
