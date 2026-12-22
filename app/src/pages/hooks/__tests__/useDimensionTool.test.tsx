@@ -34,7 +34,7 @@ describe('useDimensionTool', () => {
     const beginPreview = vi.spyOn(session, 'beginPreview')
     const preview = vi.spyOn(session, 'preview')
     const commitPreview = vi.spyOn(session, 'commitPreview')
-    const { result, select, reject } = mount(session)
+    const { result, closeEdit, beginEdit, reject } = mount(session)
 
     act(() => { expect(result.current.start()).toBe(true) })
     expect(result.current.mode).toBe(true)
@@ -71,9 +71,21 @@ describe('useDimensionTool', () => {
     expect(session.history().undo).toHaveLength(undoBefore + 1)
     expect(session.history().undo.at(-1)).toBe('add dimension')
     expect(session.doc().features.filter(feature => feature.kind === 'dimension')).toHaveLength(1)
-    expect(select).toHaveBeenCalledWith(expect.any(String))
+    // The new dimension's card opens and the tool waits for the next one.
+    const placed = session.doc().features.find(feature => feature.kind === 'dimension')!
+    expect(beginEdit).toHaveBeenCalledExactlyOnceWith(placed.id)
     expect(reject).not.toHaveBeenCalled()
-    expect(result.current.active).toBe(false)
+    expect(result.current.mode).toBe(true)
+    expect(result.current.placing).toBe(false)
+    expect(result.current.armedPicks).toEqual([])
+    expect(result.current.prompt).toBe(DIMENSION_PICK_PROMPT)
+
+    // Only the first pick of the next dimension commits that card.
+    closeEdit.mockClear()
+    act(() => result.current.onAnchorPick('e:v1:a', [100, 100]))
+    expect(closeEdit).toHaveBeenCalledExactlyOnceWith(true)
+    act(() => result.current.onAnchorPick('e:v1:b', [200, 100]))
+    expect(closeEdit).toHaveBeenCalledTimes(1)
   })
 
   it('arms diameter at once from a circle pick', () => {

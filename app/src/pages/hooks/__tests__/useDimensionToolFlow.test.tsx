@@ -76,7 +76,8 @@ describe('useDimensionTool insertion flow', () => {
     expect(placed?.kind).toBe('angle')
     expect(placed?.text_at).toEqual([30, 30])
     expect(session.history().undo).toHaveLength(undoBefore + 1)
-    expect(result.current.active).toBe(false)
+    expect(result.current.placing).toBe(false)
+    expect(result.current.prompt).toBe(DIMENSION_PICK_PROMPT)
   })
 
   it('measures two parallel edges as their aligned distance', () => {

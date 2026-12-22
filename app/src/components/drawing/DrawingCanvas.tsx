@@ -76,9 +76,6 @@ export interface DrawingCanvasProps {
   // the hanging dimension preview.
   passThroughPick?: string | null
   selection: DrawingSelection
-  // The feature whose edit card is open, so its sheet highlight reads as the
-  // mutation rather than the orange selection.
-  editingId?: string | null
   // Views whose source the workspace lost: recolour their Rust geometry red
   // rather than drawing a second shape.
   missingViews?: ReadonlySet<string>
@@ -360,7 +357,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     armedPicks,
     passThroughPick,
     selection,
-    editingId,
     missingViews,
     pickInfo,
     viewAt,
@@ -952,7 +948,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       // A registered touch hold is the right click, not a tap: its release
       // opens the menu (the hook's window listener runs after this one) and
-      // must not also pick, which on a dimension would open its card.
+      // must not also pick: that press belongs to the menu.
       if (longPress.isHolding()) return
       const pick = pointerPick(event)
       if (pick) emitPick(pick, pickInfo(pick), event)
@@ -996,13 +992,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${visibleSelectors(hoverTarget).join(',\n')} { filter: brightness(1.5) !important; }`)
     }
     for (const featureId of selection) {
-      const colour = editingId === featureId ? 'var(--mutation-light)' : 'var(--pick)'
       const selectors = visibleSelectors(featureId)
       // Selection changes hue only: stroke width, dash pattern and text weight
       // stay as the plain render writes them. Strokes are recoloured only on
       // elements that have one, so text without a stroke is never outlined.
-      rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
-      rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
+      // An open edit card has no colour of its own here: its feature is the
+      // selection, and the card header and the tree row show the edit.
+      rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: var(--pick) !important; }`)
+      rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: var(--pick) !important; }`)
     }
     for (const armedPick of armedPicks ?? []) {
       const selector = `.drawing-visible [data-pick="${cssString(armedPick)}"]`
@@ -1039,7 +1036,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
     }
     return rules.join('\n')
-  }, [hovered, anchorHover, armedPicks, passThroughPick, selection, editingId, missingViews, dimensionMarks, pickInfo])
+  }, [hovered, anchorHover, armedPicks, passThroughPick, selection, missingViews, dimensionMarks, pickInfo])
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Selection, hover, editing and error marks recolour drawing ink only. Stroke
+// Selection, hover and error marks recolour drawing ink only. Stroke
 // width, dash pattern, text weight and text outline stay exactly as the plain
 // render writes them, so the injected style is checked as rule text.
 
@@ -140,14 +140,6 @@ describe('drawing canvas selection style', () => {
     expect(rules.some(rule => rule.body.includes('vector-effect'))).toBe(false)
     expect(rules.some(rule => rule.body.includes('font-weight'))).toBe(false)
     expect(css).toContain('filter: brightness(1.5) !important')
-  })
-
-  it('uses the editing highlight colour with the same colour-only rules', () => {
-    const css = renderStyle({ selection: ['v1'], editingId: 'v1' })
-    expectColourOnly(css)
-    expect(css).toContain('stroke: var(--mutation-light) !important')
-    expect(css).toContain('fill: var(--mutation-light) !important')
-    expect(css).not.toContain('var(--pick)')
   })
 
   it('keeps missing-view and dimension-mark overlays colour-only', () => {

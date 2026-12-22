@@ -577,6 +577,9 @@ export default function DrawingEditor({
   const centreMarkTool = useCentreMarkTool({
     session,
     seedAnchors: seedNoteAnchor,
+    editingIdRef,
+    closeEdit,
+    beginEdit,
     reject,
   })
   const selectOnly = useCallback((id: string) => setSelection(replace(id)), [])
@@ -588,6 +591,7 @@ export default function DrawingEditor({
     labelOf,
     closeEdit,
     select: selectOnly,
+    beginEdit,
     reject,
   })
   const dimensionCancel = dimensionTool.cancel
@@ -795,8 +799,9 @@ export default function DrawingEditor({
 
   const cancelEditOrPlacement = useCallback(() => {
     // The cancel_edit command is Escape's only owner. A gesture owns the press
-    // when one is in progress and stops there; otherwise the card and then the
-    // selection answer it. The dimension tool takes two presses, as in the
+    // when one is in progress and stops there, so ending a tool leaves the card
+    // of its last placement open with its edits; otherwise the card and then
+    // the selection answer it. The dimension tool takes two presses, as in the
     // sketcher: the first drops its picks, the next ends the tool.
     if (dimensionEscape()) return
     if (cancelGestures()) return
@@ -804,8 +809,17 @@ export default function DrawingEditor({
     setSelection(clearDrawingSelection())
   }, [dimensionEscape, cancelGestures, closeEdit])
 
+  // An execute commits an open preview, so a row or key action that runs while
+  // a dimension or note hangs at the cursor drops it first. The dimension tool
+  // stays armed: the action is on another feature, not a tool change.
+  const dropHangingPreview = useCallback(() => {
+    dimensionEscape()
+    if (noteTool.placing) noteTool.cancel()
+  }, [dimensionEscape, noteTool])
+
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
+    dropHangingPreview()
     const roots = doc ? deleteRoots(doc, ids) : [...ids]
     if (roots.length === 0) return
     const cascade = doc ? deleteCascade(doc, roots) : new Set(roots)
@@ -830,7 +844,7 @@ export default function DrawingEditor({
       ? `Delete ${label} with its dependents? ${result.message}`
       : `Delete ${roots.length} selected features with their dependents? ${result.message}`
     setDeleteTarget({ ids: roots, message })
-  }, [session, closeEdit, doc, labelOf])
+  }, [session, dropHangingPreview, closeEdit, doc, labelOf])
 
   const deleteFeature = useCallback((id: string) => {
     deleteFeatures([id])
@@ -1045,14 +1059,13 @@ export default function DrawingEditor({
     if (result.createdIds[0]) beginEdit(result.createdIds[0])
   }, [doc, beginEdit, closeEdit, dimensionPlacing, onDimensionPlace, noteTool, toast])
 
+  // A click only selects, whatever the feature: its card opens on a
+  // double-click, so selecting and editing never differ by kind.
   const onPick = useCallback((_pick: string, info: DrawingPickInfo | null, additive = false) => {
     const feature = targetOfPick(info)
     if (feature === null) return
     selectFeature(feature, additive)
-    // A dimension or centre mark has no tree row, so its sheet pick is the way
-    // into its card; an additive Ctrl/Cmd pick keeps the multi-selection.
-    if (!additive && (info?.kind === 'dimension' || info?.kind === 'centre_mark')) beginEdit(feature)
-  }, [selectFeature, beginEdit])
+  }, [selectFeature])
 
   // A sheet double-click opens the picked feature's card, the tree row's
   // double-click on the sheet. A note opens with its text ready to type and a
@@ -1069,16 +1082,20 @@ export default function DrawingEditor({
   // The row commands the tree and the sheet menu share, so one action runs the
   // same command from either surface.
   const editFeature = useCallback((id: string) => {
+    // Every tool ends first: opening an edit over a hanging dimension would
+    // commit its preview.
+    dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
     beginEdit(id)
-  }, [noteTool, centreMarkTool, beginEdit])
+  }, [dimensionCancel, noteTool, centreMarkTool, beginEdit])
   const toggleFeatureVisible = useCallback((id: string, visible: boolean) => {
     if (!session) return
+    dropHangingPreview()
     closeEdit(true)
     const result = session.execute({ type: 'set_feature_visible', target: `@${id}`, visible })
     if (!result.ok) toast.reject(result.message)
-  }, [session, closeEdit, toast])
+  }, [session, dropHangingPreview, closeEdit, toast])
   const openRename = useCallback((id: string, name: string) => setRenameTarget({ id, name }), [])
   const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid)
   // The copy lands down and right of the original, then opens its card
@@ -1086,6 +1103,7 @@ export default function DrawingEditor({
   // another feature commits first, so the copy never folds into that edit.
   const duplicateFeature = useCallback((id: string) => {
     if (!session) return
+    dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
     closeEdit(true)
@@ -1105,7 +1123,7 @@ export default function DrawingEditor({
     const targetSheet = doc ? sheetOfFeature(doc, id) : null
     if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
     beginEdit(created)
-  }, [session, noteTool, centreMarkTool, closeEdit, toast, doc, sheetId, beginEdit])
+  }, [session, dimensionCancel, noteTool, centreMarkTool, closeEdit, toast, doc, sheetId, beginEdit])
 
   // A stationary right release or a touch hold on the sheet: like a tree row's
   // right click, an unselected target is selected first (which commits an
@@ -1132,6 +1150,7 @@ export default function DrawingEditor({
     const target = deleteTarget
     setDeleteTarget(null)
     if (!target || !session) return
+    dropHangingPreview()
     const edited = editingIdRef.current
     if (edited !== null) {
       const cascade = doc ? deleteCascade(doc, target.ids) : new Set(target.ids)
@@ -1147,16 +1166,17 @@ export default function DrawingEditor({
       return
     }
     setSelection(previous => prune(session.doc(), previous))
-  }, [deleteTarget, session, doc, closeEdit, toast])
+  }, [deleteTarget, session, dropHangingPreview, doc, closeEdit, toast])
 
   const handleRenameConfirm = useCallback((name: string) => {
     const target = renameTarget
     setRenameTarget(null)
     if (!target || !session) return
+    dropHangingPreview()
     closeEdit(true)
     const result = session.execute({ type: 'rename_feature', target: `@${target.id}`, label: name })
     if (!result.ok) toast.reject(result.message)
-  }, [renameTarget, session, closeEdit, toast])
+  }, [renameTarget, session, dropHangingPreview, closeEdit, toast])
 
   const handleClone = useCallback(async () => {
     if (!uuid) return
@@ -1274,7 +1294,6 @@ export default function DrawingEditor({
                 armedPicks={dimensionTool.armedPicks}
                 passThroughPick={dimensionTool.previewPick}
                 selection={selection}
-                editingId={shownEditingId}
                 missingViews={missingViewIds}
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
@@ -1333,6 +1352,7 @@ export default function DrawingEditor({
                     onToggleVisible={toggleFeatureVisible}
                     onDelete={deleteFeature}
                     onReorderSheet={(id, fromIndex, slot) => {
+                      dropHangingPreview()
                       closeEdit(true)
                       const target = slot > fromIndex ? slot - 1 : slot
                       const result = session.execute({ type: 'move_feature', target: `@${id}`, index: target })
