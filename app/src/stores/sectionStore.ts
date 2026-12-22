@@ -6,15 +6,22 @@
 // options beside it, and a stale one after a reload would be a confusing
 // surprise rather than a restore.
 import { create } from 'zustand'
-import { NO_TILT, type SectionPlaneSource, type SectionTilt } from '@/viewport/sectionTypes'
+import {
+  NO_TILT, type BuiltinSectionPlaneId, type SectionPlaneSource, type SectionTilt,
+} from '@/viewport/sectionTypes'
 import { clampSectionTilt } from '@/viewport/sectionTilt'
+import { roundTo } from '@/utils/core/round'
 
 export interface SectionState {
   enabled: boolean
   plane: SectionPlaneSource
+  // Where the plane returns to when a picked face or plane is removed: a
+  // section always has a plane.
+  lastBuiltin: BuiltinSectionPlaneId
   // Distance along the SOURCE normal, world units. The tilt pivots about this
   // point, so the Offset box keeps meaning the same thing once the plane is
-  // turned.
+  // turned. Held at three decimals: the cut, the arrow and the box all read this
+  // one number, so rounding it here is what keeps them equal.
   offset: number
   // Rotation of the plane about its source frame's own axes, radians. Pitch
   // turns about `u`, then yaw about the pitched `v`; there is no roll.
@@ -25,11 +32,14 @@ export interface SectionState {
   // stops resolving after a solve; shown in the section card and the dropdown
   // note so the row going unchecked is not silent.
   disabledReason: string | null
-  // Why the last armed pick was refused (a curved face, for instance). Cleared
-  // when the pick is re-armed or succeeds.
-  pickError: string | null
-  // The next face or plane pick in the viewport names the section plane.
+  // The assembly's section chip is armed: the next face or plane click names the
+  // section plane. The part editor's chip is an ordinary pick field
+  // (`activePickField`) and never sets this.
   picking: boolean
+  // The assembly holds the section's arrow or a ring, from the press to the
+  // pointer's release. The page's Escape stands down for it: that Escape
+  // abandons the drag, not the mate edit behind it.
+  handleHeld: boolean
   // Derived: the enabled source resolves right now. Kept in the store so every
   // body can subscribe to one boolean instead of the moving plane data.
   resolved: boolean
@@ -40,6 +50,8 @@ export interface SectionState {
 
   setEnabled: (on: boolean) => void
   setPlane: (plane: SectionPlaneSource) => void
+  // Drop a picked face or plane and return to the last builtin plane.
+  clearPicked: () => void
   setOffset: (value: number) => void
   // The tilt is clamped to the cone where the plane still cuts along its own
   // normal (see clampSectionTilt), so no caller can park the section at 90.
@@ -48,9 +60,9 @@ export interface SectionState {
   setFlipped: (flipped: boolean) => void
   toggleFlipped: () => void
   setPicking: (picking: boolean) => void
-  setPickError: (error: string | null) => void
   // Abandon an armed pick without changing the current section plane.
   cancelPicking: () => void
+  setHandleHeld: (held: boolean) => void
   setResolved: (resolved: boolean) => void
   setCapturing: (capturing: boolean) => void
   // Turn off because the source no longer resolves, with a reason to show.
@@ -61,50 +73,57 @@ export interface SectionState {
 export const DEFAULT_SECTION_STATE = {
   enabled: false,
   plane: { kind: 'builtin', id: 'front' } as SectionPlaneSource,
+  lastBuiltin: 'front' as BuiltinSectionPlaneId,
   offset: 0,
   tilt: NO_TILT,
   flipped: false,
   disabledReason: null,
-  pickError: null,
   picking: false,
+  handleHeld: false,
   resolved: false,
   capturing: false,
-} satisfies Pick<SectionState, 'enabled' | 'plane' | 'offset' | 'tilt' | 'flipped' | 'disabledReason' | 'pickError' | 'picking' | 'resolved' | 'capturing'>
+} satisfies Pick<SectionState, 'enabled' | 'plane' | 'lastBuiltin' | 'offset' | 'tilt' | 'flipped' | 'disabledReason' | 'picking' | 'handleHeld' | 'resolved' | 'capturing'>
 
 export const SECTION_SOURCE_GONE_REASON = 'Section off: the picked plane or face no longer resolves after the solve.'
-export const SECTION_FACE_NOT_FLAT_REASON = 'Pick a flat face or a plane.'
-export const SECTION_PICK_MISS_REASON = 'Click a flat face or a reference plane.'
-export const SECTION_PICK_HINT = 'Click a flat face or a reference plane in the viewport.'
-// The assembly resolves no face or plane frames for a section, so its card
-// offers the builtin planes and says where the pick lives instead of arming
-// one nothing would consume.
-export const SECTION_PICK_UNAVAILABLE_NOTE = 'Use Front, Top or Right here; picking a face or plane is a part-editor action.'
+// Phrased for the shared "Pick refused: ..." toast.
+export const SECTION_FACE_NOT_FLAT_REASON = 'pick a flat face or a plane'
+
+const OFFSET_QUANTUM = 1e3
 
 /**
  * Whether the section card has anything to show. The card itself and the
  * assembly's right-column predicate both read this, so the column cannot stay
- * mounted for a card that draws nothing (or drop one that does).
+ * mounted for a card that draws nothing (or drop one that does). A thumbnail
+ * capture reads the canvas only, so the card stays through a save: dropping it
+ * would disarm its chip.
  */
 export function sectionCardVisible(
-  state: Pick<SectionState, 'enabled' | 'disabledReason' | 'capturing'>,
+  state: Pick<SectionState, 'enabled' | 'disabledReason'>,
 ): boolean {
-  return !state.capturing && (state.enabled || state.disabledReason !== null)
+  return state.enabled || state.disabledReason !== null
 }
 
 export const useSectionStore = create<SectionState>((set, get) => ({
   ...DEFAULT_SECTION_STATE,
 
-  setEnabled: (on) => set({ enabled: on, disabledReason: null, picking: false, pickError: null, resolved: false }),
+  setEnabled: (on) => set({ enabled: on, disabledReason: null, picking: false, resolved: false }),
 
   // A new source starts untilted: the old angles were counted from the old
   // frame's axes and would point the new plane somewhere arbitrary.
-  setPlane: (plane) => set({ plane, tilt: { ...NO_TILT }, disabledReason: null, pickError: null }),
+  setPlane: (plane) => set({
+    plane,
+    ...(plane.kind === 'builtin' && { lastBuiltin: plane.id }),
+    tilt: { ...NO_TILT },
+    disabledReason: null,
+  }),
+
+  clearPicked: () => get().setPlane({ kind: 'builtin', id: get().lastBuiltin }),
 
   setOffset: (value) => {
     // A non-finite offset would place the plane at NaN and silently clip the
     // whole scene away; hold the previous value instead.
     if (!Number.isFinite(value)) return
-    set({ offset: value })
+    set({ offset: roundTo(value, OFFSET_QUANTUM) })
   },
 
   setTilt: (tilt) => {
@@ -120,11 +139,15 @@ export const useSectionStore = create<SectionState>((set, get) => ({
 
   toggleFlipped: () => set(s => ({ flipped: !s.flipped })),
 
-  setPicking: (picking) => set({ picking, pickError: picking ? null : get().pickError }),
+  setPicking: (picking) => set({ picking }),
 
-  setPickError: (pickError) => set({ pickError }),
+  cancelPicking: () => {
+    if (get().picking) set({ picking: false })
+  },
 
-  cancelPicking: () => set({ picking: false, pickError: null }),
+  setHandleHeld: (handleHeld) => {
+    if (get().handleHeld !== handleHeld) set({ handleHeld })
+  },
 
   setResolved: (resolved) => {
     if (get().resolved === resolved) return

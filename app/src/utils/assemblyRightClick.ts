@@ -11,7 +11,7 @@ import type { AssemblyMenuSubject } from '@/utils/assemblyContextMenu'
 
 /** The gesture and mode gates a viewport right-click answers to. */
 export interface RightClickMenuState {
-  // A mate chip is armed: that click aims a reference and must not open a menu.
+  // A pick chip is armed: that click aims a reference and must not open a menu.
   aiming: boolean
   // A triad gesture is live: its release belongs to the manipulation.
   dragging: boolean
@@ -46,9 +46,9 @@ export function rightClickMenuSubject(
   if (!secondary || click.wasDrag) return null
   if (state.aiming || state.dragging) return null
   const decision = decideAssemblyHit(hits)
-  // A gizmo handle is chrome, not empty space: a press on it belongs to the
-  // manipulation, never to a menu.
-  if (decision.gizmoHandle !== null) return null
+  // A handle is chrome, not empty space: a press on it belongs to the triad or
+  // the section, never to a menu.
+  if (decision.gizmoHandle !== null || decision.sectionHandle !== null) return null
   if (decision.entityKey === null) return { kind: 'viewport' }
   const parsed = parseAssemblyEntityKey(decision.entityKey)
   if (parsed === null) return null

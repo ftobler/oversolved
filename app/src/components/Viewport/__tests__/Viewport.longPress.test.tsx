@@ -195,20 +195,6 @@ describe('Viewport touch long press', () => {
     expect(onRightClick).toHaveBeenCalledTimes(1)
   })
 
-  it('cancels an armed section pick instead of opening the menu', () => {
-    // The hold swallows the platform contextmenu, which used to be the event
-    // that cancelled the pick, so the shared entry must cancel it itself.
-    act(() => { useSectionStore.setState({ picking: true }) })
-    const { onRightClick, el } = mount()
-
-    press(el, { clientX: 12, clientY: 34 })
-    hold()
-    act(() => { fireEvent.pointerUp(window, { clientX: 12, clientY: 34, pointerId: 1 }) })
-
-    expect(useSectionStore.getState().picking).toBe(false)
-    expect(onRightClick).not.toHaveBeenCalled()
-  })
-
   it('opens nothing for a hold on the HUD controls', () => {
     const { onRightClick, el } = mount()
     const hud = el.querySelector('.viewport-hud')

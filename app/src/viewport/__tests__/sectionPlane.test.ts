@@ -21,6 +21,7 @@ import type { Vec3 } from '@/utils/vec3'
 const NO_SOURCES = {
   planeTransform: () => null,
   faceFrame: () => null,
+  mateRefFrame: () => null,
 }
 
 // Front: normal +Z, in-plane u +X, v +Y. The frame most of these tests turn.
@@ -100,7 +101,7 @@ describe('sectionPlaneFromFrame', () => {
     // The regression guard the tilt feature needs: a section nobody turned must
     // not move a pixel.
     const face = resolveSectionFrame({ kind: 'query', query: '?face' }, {
-      planeTransform: () => null,
+      ...NO_SOURCES,
       faceFrame: () => ({ normal: [0.6, 0.8, 0], point: [4, 5, 6] }),
     })!
     const frames = [
@@ -251,6 +252,7 @@ describe('resolveSectionFrame', () => {
         ? { rotation: [1, 0, 0, 0, 0, -1, 0, 1, 0], origin: [1, 2, 3] }
         : null,
       faceFrame: () => null,
+      mateRefFrame: () => null,
     })
     expect(frame).not.toBeNull()
     expect(frame!.normal).toEqual([0, 1, 0])
@@ -262,7 +264,7 @@ describe('resolveSectionFrame', () => {
 
   it('resolves a planar face from its frame when no plane transform matches', () => {
     const frame = resolveSectionFrame({ kind: 'query', query: '?face' }, {
-      planeTransform: () => null,
+      ...NO_SOURCES,
       faceFrame: q => q === '?face' ? { normal: [0, 0, 2], point: [4, 5, 6] } : null,
     })
     // The normal is normalized so offset means world distance.
@@ -279,7 +281,7 @@ describe('resolveSectionFrame', () => {
   it('forwards the stored pickKey so a shared face query resolves to the clicked owner', () => {
     const seen: Array<string | undefined> = []
     resolveSectionFrame({ kind: 'query', query: '?dup', pickKey: 'ex2/body_2#face#0' }, {
-      planeTransform: () => null,
+      ...NO_SOURCES,
       faceFrame: (_q, pickKey) => {
         seen.push(pickKey)
         return { normal: [0, 0, 1], point: [2, 0, 0] }
@@ -294,8 +296,8 @@ describe('resolveSectionFrame', () => {
 
   it('refuses a degenerate normal instead of clipping with NaN', () => {
     expect(resolveSectionFrame({ kind: 'query', query: 'bad' }, {
+      ...NO_SOURCES,
       planeTransform: () => ({ rotation: [0, 0, 0, 0, 0, 0, 0, 0, 0], origin: [0, 0, 0] }),
-      faceFrame: () => null,
     })).toBeNull()
   })
 })

@@ -91,12 +91,19 @@ vi.mock('@/utils/gizmoMath', async (importOriginal) => ({
   closestParamOnAxis: (...a: unknown[]) => seams.closestParam(...a),
 }))
 
-import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
+import SharedSectionHandle from '@/components/Viewport/SectionPlaneHandle'
+import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
+import { usePartSectionFrame } from '@/viewport/useSection'
 import {
   SECTION_HANDLE_FEATURE_ID, SECTION_HANDLE_KEY, SECTION_PITCH_RING_KEY, SECTION_YAW_RING_KEY,
 } from '@/viewport/sectionHandle'
 import { builtinSectionFrame, sectionOutlineRect, tiltedSectionFrame } from '@/viewport/sectionPlane'
 import { GIZMO_PIXELS, RING_RADIUS } from '@/utils/gizmoPickGeometry'
+
+/** The gizmo as the part viewport mounts it, frame and stores included. */
+function SectionPlaneHandle() {
+  return <PartSectionHandle frame={usePartSectionFrame()} />
+}
 
 const DEG = Math.PI / 180
 const RING_WORLD_RADIUS = RING_RADIUS * GIZMO_PIXELS
@@ -209,6 +216,31 @@ afterEach(() => {
 })
 
 describe('SectionPlaneHandle', () => {
+  it('runs on injected inputs alone, which is how the assembly mounts it', () => {
+    // Nothing here comes from a document store: the part editor holds no parts,
+    // so the outline can only have been fitted to the bounds passed in.
+    useSectionStore.setState({ enabled: true, offset: 2 })
+    const onPressChange = vi.fn()
+    render(
+      <SharedSectionHandle
+        frame={{ normal: [1, 0, 0], point: [10, 0, 0], u: [0, 1, 0], v: [0, 0, 1] }}
+        modelBounds={{ min: [0, 0, 0], max: [40, 40, 40] }}
+        hoveredKey={SECTION_PITCH_RING_KEY}
+        onPressChange={onPressChange}
+      />,
+    )
+
+    expect((registration(SECTION_HANDLE_KEY)!.start as number[])[0]).toBeCloseTo(12, 9)
+    expect(registeredKeys()).toEqual(expect.arrayContaining([SECTION_PITCH_RING_KEY, SECTION_YAW_RING_KEY]))
+    expect(seams.rings.slice(-2).map(ring => ring.color)).toEqual([TRIAD_COLOR_HOVER, TRIAD_COLOR])
+    expect(outlineSize().u).toBeLessThan(120)
+
+    act(() => { seams.callbacks.get(SECTION_HANDLE_KEY)!.onPointerDown(100, 100) })
+    act(() => { window.dispatchEvent(new MouseEvent('pointerup')) })
+    expect(onPressChange.mock.calls).toEqual([[true], [false]])
+    expect(useSketchEditorStore.getState().isPointerDown).toBe(false)
+  })
+
   it('registers the arrow on the feature-handle layer under its own key', () => {
     useSectionStore.setState({ enabled: true, offset: 2 })
     render(<SectionPlaneHandle />)
@@ -289,7 +321,8 @@ describe('SectionPlaneHandle', () => {
     pointerMove(130, 100)
     expect(useSectionStore.getState().offset).toBeCloseTo(0, 9)
     pointerMove(140, 100)
-    expect(useSectionStore.getState().offset).toBeCloseTo(2 / Math.cos(45 * DEG), 9)
+    // The store holds the offset at three decimals.
+    expect(useSectionStore.getState().offset).toBe(2.828)
     expect(useSectionStore.getState().tilt).toEqual({ pitch: 45 * DEG, yaw: 0 })
     act(() => { window.dispatchEvent(new MouseEvent('pointerup')) })
   })

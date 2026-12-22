@@ -229,6 +229,10 @@ export interface SketchEditorState {
   // pickKey encodes becomes stale and must not survive. The durable queries stay
   // and computeHighlight re-highlights by membership until the user picks again.
   clearSelectedPicks: () => void
+  // Narrow a selected query to the one primitive `pickKey` names. A chip mirrors
+  // its value by query alone; a holder that knows the exact primitive claims it,
+  // so a sibling sharing the query is neither lit nor mistaken for the held one.
+  claimPick: (id: string, pickKey: string) => void
   // Reset every transient interaction field to its create() default, leaving
   // user preferences (showConstraintTiles, ngonSides, entityKindMap) intact. Called from Part's unmount cleanup: the store is
   // module-level and survives a remount, so a new document would otherwise

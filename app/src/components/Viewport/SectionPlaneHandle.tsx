@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useSectionStore } from '@/stores/sectionStore'
 import { useFeatureHandleIdRegistration } from '@/picking'
 import { registerFeatureHandleCallbacks } from '@/components/Viewport/idDispatch/featureHandleCallbacks'
@@ -14,8 +12,8 @@ import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
 import { handleColor } from '@/components/Geometry3D/featureHandleMath'
 import { p2w } from '@/components/Geometry3D/sketchSceneHelpers'
 import {
-  applySectionTiltSwing, offsetFramePoint, sectionOffsetFromTiltedDrag, sectionOutlineBounds,
-  sectionOutlineRect, tiltedSectionFrame,
+  applySectionTiltSwing, offsetFramePoint, sectionOffsetFromTiltedDrag, sectionOutlineRect,
+  tiltedSectionFrame, type SectionFrame,
 } from '@/viewport/sectionPlane'
 import type { SectionTilt } from '@/viewport/sectionTypes'
 import { useSectionClip } from '@/viewport/useSection'
@@ -29,6 +27,7 @@ import { beginRingDrag, moveRingDrag, type RingDragState } from '@/utils/ringDra
 import { GIZMO_PIXELS, RING_RADIUS, type GizmoRingAxis } from '@/utils/gizmoPickGeometry'
 import { TRIAD_COLOR, TRIAD_COLOR_HOVER } from '@/utils/core/gizmoColors'
 import { RENDER_ORDER_GIZMO } from '@/utils/core/partColors'
+import type { VertexBounds } from '@/utils/geometry/vertexBounds'
 import { cross } from '@/utils/vec3'
 import type { Vec3 } from '@/utils/transform3d'
 
@@ -37,9 +36,11 @@ import type { Vec3 } from '@/utils/transform3d'
 //
 // Everything rides the existing featureHandle pick layer under its own key,
 // exactly like an edit handle: the dispatcher routes each grab to the matching
-// callback, and hover lights it through hoveredSelectionId, so there is one
-// pick path per editor. Rings are registered as closed chains of segments; a
-// ring is one grab target, not one per sampled segment.
+// callback and says which handle is hovered, so there is one pick path per
+// editor. Both editors mount this one component; it reads no document store, so
+// the frame, the model bounds and the hovered key arrive as props. Rings are
+// registered as closed chains of segments; a ring is one grab target, not one
+// per sampled segment.
 //
 // Tilt is viewer state: nothing here dispatches a Mutation or asks for a solve.
 
@@ -120,14 +121,24 @@ function buildOutlineGeometry(halfU: number, halfV: number): THREE.BufferGeometr
   return geometry
 }
 
+export interface SectionPlaneHandleProps {
+  // The section source's frame, resolved once by the viewport.
+  frame: SectionFrame | null
+  // The drawn model's extent, which the plane outline is fitted to.
+  modelBounds: VertexBounds | null
+  // The handle key under the cursor, if any.
+  hoveredKey: string | null
+  // A handle is held: true on the press, false on release, cancel or unmount.
+  onPressChange?: (down: boolean) => void
+}
+
 /** The arrow, the plane outline and the two tilt rings of the live section. */
-export default function SectionPlaneHandle() {
+export default function SectionPlaneHandle({
+  frame, modelBounds, hoveredKey, onPressChange,
+}: SectionPlaneHandleProps) {
   const { camera, gl } = useThree()
-  const { active, frame, offset, tilt } = useSectionClip()
-  const parts = usePartEditorStore(s => s.parts)
-  const visibleParts = usePartEditorStore(s => s.visibleParts)
+  const { active, offset, tilt } = useSectionClip(frame)
   const capturing = useSectionStore(s => s.capturing)
-  const hoveredKey = useSketchEditorStore(s => s.hoveredSelectionId)
   const { pxToWorld, rayFrom, cursorAxisParam, trackZoom } = useAxisDrag()
 
   const [dragging, setDragging] = useState(false)
@@ -139,14 +150,6 @@ export default function SectionPlaneHandle() {
   const headRef = useRef<THREE.Group>(null)
   const pitchRingRef = useRef<THREE.Group>(null)
   const yawRingRef = useRef<THREE.Group>(null)
-
-  // The model's extent is a fact about the bodies, not about the plane, so it
-  // is measured once per body change. An offset drag or a tilt only re-projects
-  // these eight corners and never walks a vertex list.
-  const modelBounds = useMemo(
-    () => sectionOutlineBounds({ parts, visibleParts }),
-    [parts, visibleParts],
-  )
 
   // The tilted pose: the plane normal and the two axes the rings turn about.
   const tilted = useMemo(() => (frame ? tiltedSectionFrame(frame, tilt) : null), [frame, tilt])
@@ -251,9 +254,9 @@ export default function SectionPlaneHandle() {
       const drag = beginRingDrag(ray, center, ringAxis, reference, screen)
       if (!drag) return
       // The camera yields through the press claim (viewport/pointerClaim), not
-      // through this store flag: the dispatcher claims the pointer on the
+      // through this flag: the dispatcher claims the pointer on the
       // featureHandle layer.
-      useSketchEditorStore.getState().setIsPointerDown(true)
+      onPressChange?.(true)
       pendingRef.current = null
       ringPendingRef.current = {
         key,
@@ -276,7 +279,7 @@ export default function SectionPlaneHandle() {
       unregisterPitch()
       unregisterYaw()
     }
-  }, [active, frame, tilted, planePoint, capturing, rayFrom, camera, gl])
+  }, [active, frame, tilted, planePoint, capturing, rayFrom, camera, gl, onPressChange])
 
   // Grab: the dispatcher has already resolved the arrow's pixels in the ID
   // buffer. This records a pending drag; the move listener activates past the
@@ -286,11 +289,10 @@ export default function SectionPlaneHandle() {
     return registerFeatureHandleCallbacks(SECTION_HANDLE_KEY, {
       onPointerDown: (clientX, clientY) => {
         // The camera yields through the press claim (viewport/pointerClaim),
-        // not through this store flag: the dispatcher claims the pointer on the
+        // not through this flag: the dispatcher claims the pointer on the
         // featureHandle layer. Do not "fix" the orbit gate by pushing a fake
         // dragPending here, that would break the click rule.
-        const st = useSketchEditorStore.getState()
-        st.setIsPointerDown(true)
+        onPressChange?.(true)
         const state = useSectionStore.getState()
         ringPendingRef.current = null
         pendingRef.current = {
@@ -304,7 +306,7 @@ export default function SectionPlaneHandle() {
       },
       onDoubleClick: () => {},
     })
-  }, [active, frame, tilted, capturing])
+  }, [active, frame, tilted, capturing, onPressChange])
 
   const moveImpl = (e: PointerEvent) => {
     const ring = ringPendingRef.current
@@ -371,7 +373,7 @@ export default function SectionPlaneHandle() {
       draggingRef.current = false
       setDragging(false)
     }
-    useSketchEditorStore.getState().setIsPointerDown(false)
+    onPressChange?.(false)
   }
 
   const upImpl = () => {
@@ -412,8 +414,10 @@ export default function SectionPlaneHandle() {
   }, [])
 
   // A component unmounted mid-drag must not leave the camera orbit locked.
+  const pressChangeRef = useRef(onPressChange)
+  useEffect(() => { pressChangeRef.current = onPressChange })
   useEffect(() => () => {
-    if (pendingRef.current || ringPendingRef.current) useSketchEditorStore.getState().setIsPointerDown(false)
+    if (pendingRef.current || ringPendingRef.current) pressChangeRef.current?.(false)
     pendingRef.current = null
     ringPendingRef.current = null
   }, [])
