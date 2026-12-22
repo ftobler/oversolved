@@ -2372,10 +2372,10 @@ describe('drawing dimension tool and card', () => {
     const first = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
     fireEvent(first, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
     // Walk the text across its offset in 4 px steps, finer than the 8 px snap
-    // reach either side, so the walk cannot step over the next 10 mm grid line
-    // whatever the fixture's anchor offset is.
+    // reach either side, so the walk cannot step over a 10 mm grid line; its
+    // 156 px span covers a grid step at any fit coarser than 15 px per mm.
     let releaseY = 100
-    for (let dy = 4; dy <= 60; dy += 4) {
+    for (let dy = 4; dy <= 160; dy += 4) {
       releaseY = 100 + dy
       fireEvent(svg, mouse('pointermove', { clientX: 140, clientY: releaseY, buttons: 1 }))
       if (container.querySelector('.drawing-snap-guide-line') !== null) break
@@ -2393,7 +2393,7 @@ describe('drawing dimension tool and card', () => {
 
     const second = container.querySelector<SVGElement>('.drawing-visible [data-pick^="d:"]')!
     fireEvent(second, mouse('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
-    for (let dy = 4; dy <= 60; dy += 4) {
+    for (let dy = 4; dy <= 160; dy += 4) {
       fireEvent(svg, mouse('pointermove', { clientX: 120, clientY: 100 + dy, buttons: 1 }))
       if (container.querySelector('.drawing-snap-guide-line') !== null) break
     }

@@ -91,9 +91,10 @@ pub struct SnapGeometry {
     /// The axonometric candidates `normal` is picked from for the current
     /// text point; empty when the normal is the perpendicular.
     pub extensions: Vec<[f64; 2]>,
-    /// Halfway between a two-anchor linear dimension's anchors: the station
-    /// along the line its text centres on. `None` for parallel lines, whose
-    /// dimension line slides with the text and has no fixed extent.
+    /// Halfway between a `TwoPoints` dimension's anchors: the station along
+    /// the line its text centres on. `None` for parallel lines, whose
+    /// dimension line slides with the text and has no fixed extent, and for a
+    /// point-to-line distance (see its builder).
     pub midpoint: Option<[f64; 2]>,
     pub centre: Option<[f64; 2]>,
     pub radius: Option<f64>,
@@ -175,9 +176,11 @@ pub(crate) fn geometry_from_measurement(
             let normal = [-dir[1], dir[0]];
             let along = (p[0] - base[0]) * dir[0] + (p[1] - base[1]) * dir[1];
             let foot = [base[0] + dir[0] * along, base[1] + dir[1] * along];
-            let mut geometry = linear_geometry(id, vec![p, foot], dir, normal, text);
-            geometry.midpoint = Some(halfway(p, foot));
-            Some(geometry)
+            // No centre station: the point and its foot share one station
+            // along the line, and the drawn dimension (`Pen::point_line`)
+            // spans a different extent, so a centre here would not be the
+            // middle of what is drawn.
+            Some(linear_geometry(id, vec![p, foot], dir, normal, text))
         }
         Measurement::Ellipse { centre, u, v, .. } => {
             // The reach toward the current text stands in for a radius; the
@@ -1033,7 +1036,7 @@ mod tests {
         close_point(point_line.anchors[1], [10.0, 20.0]);
         close_point(point_line.normal, [0.0, 1.0]);
         close(point_line.offset, 16.0);
-        close_point(point_line.midpoint.expect("a centre station"), [10.0, 27.0]);
+        assert_eq!(point_line.midpoint, None);
 
         let origin = placement([0.0, 0.0], 2.0, [0.0, 0.0]);
         let circle = geometry_from_measurement(
@@ -1294,6 +1297,31 @@ mod tests {
         close(snapped.at[1], 0.2);
     }
 
+    /// Snap an angle text at `degrees` (radius 15.3, tolerance 1 mm) between
+    /// lines through the origin at `first` and `second` degrees.
+    fn bisect(first: f64, second: f64, degrees: f64) -> SnapResult {
+        let ray = |d: f64| [d.to_radians().cos(), d.to_radians().sin()];
+        let at = polar([0.0, 0.0], 15.3, degrees);
+        let own = angle("d1", [0.0, 0.0], vec![ray(first), ray(second)], at);
+        snap_text(&own, &[], SnapRequest { at, tol_mm: 1.0 })
+    }
+
+    #[test]
+    fn unequal_and_wrapping_sectors_bisect_their_own_wedge() {
+        // Lines at 0 and 30 degrees: an acute 30 degree wedge and an obtuse
+        // 150 degree one, each with its own bisector.
+        close_point(bisect(0.0, 30.0, 16.0).at, polar([0.0, 0.0], 15.3, 15.0));
+        close_point(bisect(0.0, 30.0, 104.0).at, polar([0.0, 0.0], 15.3, 105.0));
+        close_point(bisect(0.0, 30.0, 196.0).at, polar([0.0, 0.0], 15.3, 195.0));
+        // A wedge from -20 to 20 degrees crosses zero: a text just below it
+        // still turns up onto 0 degrees.
+        close_point(bisect(-20.0, 20.0, -1.5).at, polar([0.0, 0.0], 15.3, 0.0));
+        // Near-parallel lines: the 176 degree wedge bisects at 92, and the
+        // sliver opposite it at 2.
+        close_point(bisect(0.0, 4.0, 91.0).at, polar([0.0, 0.0], 15.3, 92.0));
+        close_point(bisect(0.0, 4.0, 2.5).at, polar([0.0, 0.0], 15.3, 2.0));
+    }
+
     #[test]
     fn an_angle_text_snaps_to_the_bisector_of_its_sector() {
         let vertex = [5.0, 6.0];
@@ -1307,13 +1335,13 @@ mod tests {
         let tick = snapped.centre_guide.expect("a bisector tick");
         close_point(halfway(tick[0], tick[1]), snapped.at);
 
-        // The obtuse sector on the other side bisects at 135 degrees.
-        let obtuse = polar(vertex, 15.3, 133.0);
+        // The neighbouring sector on the other side bisects at 135 degrees.
+        let neighbour = polar(vertex, 15.3, 133.0);
         let other_side = snap_text(
-            &angle("d1", vertex, rays.clone(), obtuse),
+            &angle("d1", vertex, rays.clone(), neighbour),
             &[],
             SnapRequest {
-                at: obtuse,
+                at: neighbour,
                 tol_mm: 1.0,
             },
         );
