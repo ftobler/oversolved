@@ -8,7 +8,7 @@
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
-use crate::doc::features::Standard;
+use crate::doc::features::{LastCentreMark, Standard};
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::style;
@@ -16,20 +16,18 @@ use crate::style;
 use super::anchor::{project, Line2};
 use super::label::{LabelBox, Lift, Rim, LABEL_GAP_MM};
 use super::value::Measurement;
-use super::{DimensionContext, DimensionValue, Label};
+use super::{DimensionContext, Label};
 
 #[cfg(test)]
 mod tests;
 
 const HALF_PI: f64 = std::f64::consts::FRAC_PI_2;
 
-pub(crate) fn dimension(context: &DimensionContext<'_>, value: &DimensionValue) -> Vec<Primitive> {
-    let Some(measurement) = &value.measurement else {
-        return Vec::new();
-    };
-    let Some(label) = &value.label else {
-        return Vec::new();
-    };
+pub(crate) fn dimension(
+    context: &DimensionContext<'_>,
+    label: &Label,
+    measurement: &Measurement,
+) -> Vec<Primitive> {
     let mut pen = Pen::new(context);
     match measurement {
         Measurement::TwoPoints {
@@ -752,9 +750,8 @@ pub(crate) fn outermost_anchor(
     best
 }
 
-/// A red or grey dimension still draws its text point, so a broken dimension
-/// is visible and pickable instead of disappearing. The canvas colours it; the
-/// status card carries the sentence.
+/// A dimension that never measured has no last state to draw. Its text point
+/// still carries a mark, so it can be selected and deleted.
 pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
     let text = context
         .def
@@ -776,7 +773,7 @@ pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
 
 /// The solid cross of one centre mark: two arms `CENTRE_MARK_ARM_MM` past the
 /// circle in view model coordinates, drawn solid on the CENTER layer.
-pub(crate) fn centre_cross(
+fn centre_cross(
     placement: &Placement,
     centre: [f64; 2],
     radius: f64,
@@ -800,21 +797,19 @@ pub(crate) fn centre_cross(
     ]
 }
 
-/// The dashed centre line along one cylindrical or conical face's axis, reached
-/// from the face's projected segments plus `CENTRE_LINE_OVERSHOOT_MM`.
-pub(crate) fn centre_line(
+/// One cylindrical or conical face's axis in view model coordinates, and how
+/// far the face's projected segments reach along it. None when the axis points
+/// at the viewer or nothing of the face is drawn.
+pub(crate) fn face_axis(
     placement: &Placement,
     projection: &Projection,
     face_index: usize,
     origin: [f64; 3],
     axis: [f64; 3],
-    pick: &str,
-) -> Vec<Primitive> {
-    let Some(dir) = unit(projected_direction(placement, axis)) else {
-        return Vec::new();
-    };
-    let centre = placement.model_to_sheet(project(placement.frame, origin));
-    let mut extent = 0.0_f64;
+) -> Option<LastCentreMark> {
+    let dir = unit(projected_direction(placement, axis))?;
+    let centre = project(placement.frame, origin);
+    let mut reach = 0.0_f64;
     for segment in &projection.segments {
         if segment.source_kind != 1 || segment.source as usize != face_index {
             continue;
@@ -824,14 +819,37 @@ pub(crate) fn centre_line(
             continue;
         }
         for corner in [bbox.min, bbox.max] {
-            let local = placement.model_to_sheet(corner);
-            extent = extent.max(distance_on(local, centre, dir));
+            reach = reach.max(distance_on(corner, centre, dir));
         }
     }
-    if extent <= 0.0 {
-        return Vec::new();
+    (reach > 0.0).then_some(LastCentreMark::Line { centre, dir, reach })
+}
+
+/// One centre mark's strokes: the cross on a circle or the line along an axis.
+pub(crate) fn centre_mark(
+    placement: &Placement,
+    mark: LastCentreMark,
+    pick: &str,
+) -> Vec<Primitive> {
+    match mark {
+        LastCentreMark::Cross { centre, radius } => centre_cross(placement, centre, radius, pick),
+        LastCentreMark::Line { centre, dir, reach } => {
+            centre_line(placement, centre, dir, reach, pick)
+        }
     }
-    let reach = extent + style::CENTRE_LINE_OVERSHOOT_MM;
+}
+
+/// The dashed centre line along a projected axis, `CENTRE_LINE_OVERSHOOT_MM`
+/// past the face on both sides.
+fn centre_line(
+    placement: &Placement,
+    centre: [f64; 2],
+    dir: [f64; 2],
+    reach: f64,
+    pick: &str,
+) -> Vec<Primitive> {
+    let centre = placement.model_to_sheet(centre);
+    let reach = reach * placement.scale + style::CENTRE_LINE_OVERSHOOT_MM;
     let style =
         Style::new(style::CENTER, style::layer(style::CENTER)).with_pick(Some(pick.to_string()));
     vec![Primitive::Line {

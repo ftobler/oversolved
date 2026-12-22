@@ -2,8 +2,10 @@
 //! features over the generic `doc-core` engine.
 //!
 //! A drawing stores authored intent only. Projected geometry, resolved anchors
-//! and solved positions never enter this crate; every one of them is derived
-//! from the document plus the projection cache by `drawing-core`'s derive step.
+//! and solved positions never enter the session document; every one of them is
+//! derived from it plus the projection cache by `drawing-core`'s derive step.
+//! The one derived thing a saved file carries is each annotation's last good
+//! state (`last_good`), which a lost dimension is drawn from.
 //! Identity fields that cross this boundary are opaque query strings, compared
 //! only as strings.
 //!
@@ -15,6 +17,7 @@ pub mod annotate;
 pub mod context;
 pub mod doc;
 pub mod frames;
+pub mod last_good;
 pub mod layout;
 pub mod mutations;
 mod precedence;

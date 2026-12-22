@@ -37,8 +37,6 @@ import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
-  centreMarkView,
-  dimensionView,
   effectiveProjection,
   featureById,
   featureKindName,
@@ -319,7 +317,7 @@ export default function DrawingEditor({
         return null
       }
     }
-    const saved = await saveDoc(uuid, current, preview)
+    const saved = await saveDoc(uuid, session.handle.savedDoc(), preview)
     if (saved && session.handle.hash() === hash) {
       savedHashRef.current = hash
       useUnsavedChangesStore.getState().setDirty(false)
@@ -600,12 +598,12 @@ export default function DrawingEditor({
   // Every anchor tool shares one hover path: while one is armed the plain hover
   // is dropped and the tool resolves the pick through anchorAt.
   const anchorMode = noteTool.armed || centreMarkTool.armed
-    || dimensionTool.mode || dimensionTool.repick !== null
+    || dimensionTool.mode
   const activeAnchorTool = noteTool.armed
     ? noteTool
     : centreMarkTool.armed
       ? centreMarkTool
-      : dimensionTool.mode || dimensionTool.repick !== null
+      : dimensionTool.mode
         ? dimensionTool
         : null
   useEffect(() => {
@@ -726,8 +724,8 @@ export default function DrawingEditor({
   }, [session, dimensionCancel, noteTool, closeEdit, centreMarkTool])
 
   const startDimension = useCallback(() => {
-    // One entry point: any preview, anchor collection or re-pick in flight is
-    // dropped first.
+    // One entry point: any preview or anchor collection in flight is dropped
+    // first.
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
@@ -748,11 +746,11 @@ export default function DrawingEditor({
     const marks = new Map<string, 'error' | 'pending'>()
     const tips = new Map<string, string>()
     for (const row of engineStatuses) {
-      if (row.kind !== 'dimension') continue
+      if (row.kind !== 'dimension' && row.kind !== 'centre_mark') continue
       if (row.status === 'error') marks.set(row.id, 'error')
       else if (row.status === 'pending') marks.set(row.id, 'pending')
       else continue
-      tips.set(row.id, row.message ?? `${labelOf(row.id)} cannot be measured`)
+      tips.set(row.id, row.message ?? `${labelOf(row.id)} is no longer valid`)
     }
     return { marks, tips }
   }, [engineStatuses, labelOf])
@@ -837,8 +835,6 @@ export default function DrawingEditor({
       if (request.format === 'pdf') {
         const bytes = session.handle.exportPdf()
         downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), name)
-        const notes = session.handle.exportNotes()
-        if (notes.length > 0) toast.warn(notes.join(' '))
       } else if (request.format === 'dxf' || request.format === 'svg') {
         const sheet = request.sheet ?? sheetId
         if (!sheet) throw new Error('The drawing has no sheet to export.')
@@ -850,6 +846,8 @@ export default function DrawingEditor({
           downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), name)
         }
       }
+      const notes = session.handle.exportNotes()
+      if (notes.length > 0) toast.warn(notes.join(' '))
       setExportOpen(false)
     } catch (e) {
       toast.reject(errorMessage(e, 'Failed to export the drawing'))
@@ -1364,20 +1362,6 @@ export default function DrawingEditor({
                     onRename={(id, name) => setRenameTarget({ id, name })}
                     onCommit={() => closeEdit(true)}
                     onCancel={() => closeEdit(false)}
-                    onRepick={(id, which) => {
-                      const feature = doc ? featureById(doc, id) : undefined
-                      if (feature === undefined || feature.kind !== 'dimension') return
-                      noteTool.cancel()
-                      centreMarkTool.cancel()
-                      dimensionTool.startRepick('dimension', id, dimensionView(feature), which)
-                    }}
-                    onRepickCentreMark={(id) => {
-                      const feature = doc ? featureById(doc, id) : undefined
-                      if (feature === undefined || feature.kind !== 'centre_mark') return
-                      noteTool.cancel()
-                      centreMarkTool.cancel()
-                      dimensionTool.startRepick('centre_mark', id, centreMarkView(feature))
-                    }}
                     focus={openFocus !== null && openFocus.id === shownEditingId ? openFocus : null}
                   />
                 </div>

@@ -752,6 +752,7 @@ fn a_centre_mark_round_trips_through_json() {
                 role: AnchorRole::Center,
                 instance: None,
             },
+            last: None,
         },
     });
     let first = serde_json::to_string(&doc).expect("the document serialises");
@@ -852,6 +853,7 @@ fn validation_names_a_bad_centre_mark_role() {
                 role: AnchorRole::Whole,
                 instance: None,
             },
+            last: None,
         },
     });
     assert_eq!(check(&doc), ["bad-centre-mark-role"]);
@@ -871,6 +873,7 @@ fn validation_names_a_centre_mark_that_targets_a_sheet() {
                 role: AnchorRole::Center,
                 instance: None,
             },
+            last: None,
         },
     });
     assert_eq!(check(&doc), ["wrong-kind-ref"]);
@@ -917,6 +920,7 @@ fn validation_names_a_negative_symmetric_tolerance() {
             text: None,
             precision: None,
             tolerance: Some(Tolerance::Symmetric { value: -0.1 }),
+            last: None,
         },
     });
     assert_eq!(check(&doc), vec!["bad-tolerance".to_string()]);

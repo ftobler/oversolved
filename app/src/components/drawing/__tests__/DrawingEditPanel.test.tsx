@@ -10,6 +10,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingDimensionRow } from '@/drawing/engine'
+import type { DrawingViewStatus } from '@/drawing/status'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
 import { fieldLabelOffenders } from '@/testing/fieldBudgets'
 import { DrawingEditPanel } from '../DrawingEditPanel'
@@ -118,6 +119,7 @@ function docWith(feature: DrawingFeature): DrawingDoc {
 function renderPanel(
   feature: DrawingFeature,
   dimensionRows: DrawingDimensionRow[] = [],
+  statuses: readonly DrawingViewStatus[] = [],
   parts: Array<{ id: string; name: string }> = [{ id: 'part-1', name: 'Bracket' }],
 ) {
   const execute = vi.fn()
@@ -126,26 +128,22 @@ function renderPanel(
     handle: { dimensions: () => dimensionRows },
   } as unknown as DrawingSession
   const onPickPart = vi.fn()
-  const onRepick = vi.fn()
-  const onRepickCentreMark = vi.fn()
   const utils = render(
     <DrawingEditPanel
       doc={docWith(feature)}
       editingId={feature.id}
       session={session}
-      statuses={[]}
+      statuses={statuses}
       parts={parts}
       nameOf={id => (id === 'part-1' ? 'Bracket' : undefined)}
       onPickPart={onPickPart}
       onRename={vi.fn()}
       onCommit={vi.fn()}
       onCancel={vi.fn()}
-      onRepick={onRepick}
-      onRepickCentreMark={onRepickCentreMark}
     />,
   )
   const panel = utils.container.querySelector('.drawing-edit-panel') as HTMLElement
-  return { ...utils, panel, execute, onPickPart, onRepick, onRepickCentreMark }
+  return { ...utils, panel, execute, onPickPart }
 }
 
 afterEach(() => { vi.useRealTimers() })
@@ -333,12 +331,12 @@ describe('DrawingEditPanel property rows', () => {
     }
   })
 
-  it('draws the dimension fields and re-pick anchors as PickChip slots', () => {
+  it('draws the dimension fields and its measured value', () => {
     const row: DrawingDimensionRow = {
       id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d',
-      status: 'error', message: 'lost its reference',
+      status: 'ok', value: 40, text: '40',
     }
-    const { panel, execute, onRepick } = renderPanel(DIMENSION, [row])
+    const { panel, execute } = renderPanel(DIMENSION, [row])
     expectSharedRows(panel)
     // A dimension keeps its Rename mutation for MCP but has no rename button.
     expect(within(panel).queryByRole('button', { name: 'Rename' })).toBeNull()
@@ -346,7 +344,7 @@ describe('DrawingEditPanel property rows', () => {
       .toHaveTextContent('linear X')
     expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
     expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
-      .toHaveTextContent('lost its reference')
+      .toHaveTextContent('40')
 
     fireEvent.change(within(panel).getByLabelText('Text'), { target: { value: '40' } })
     expect(execute).toHaveBeenLastCalledWith({
@@ -356,14 +354,37 @@ describe('DrawingEditPanel property rows', () => {
     expect(execute).toHaveBeenLastCalledWith({
       type: 'set_dimension_field', target: '@d1', field: 'precision', value: 3,
     })
+  })
 
-    const chips = panel.querySelectorAll('.feature-pick-chip')
-    expect(chips).toHaveLength(2)
-    expect(panel.querySelector('.feature-pick-chip-item-remove')).toBeNull()
-    fireEvent.click(within(chips[0] as HTMLElement).getByText('Re-pick A'))
-    expect(onRepick).toHaveBeenLastCalledWith('d1', 'a')
-    fireEvent.click(within(chips[1] as HTMLElement).getByText('Re-pick B'))
-    expect(onRepick).toHaveBeenLastCalledWith('d1', 'b')
+  it.each([
+    [DIMENSION, 'Dimension 1 in Base view 1 lost its reference. Delete it and insert a new one.'],
+    [CENTRE_MARK, 'Centre mark 1 in Base view 1 lost its reference. Delete it and insert a new one.'],
+  ])('says once that a $kind lost its reference and offers no re-pick', (feature, message) => {
+    const rows: DrawingDimensionRow[] = feature.kind === 'dimension'
+      ? [{ id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d', status: 'error', lost: true, message }]
+      : []
+    const { container, panel } = renderPanel(feature, rows, [
+      { view: feature.id, level: 'error', message },
+    ])
+    expect(container.textContent?.split(message)).toHaveLength(2)
+    expect(container.querySelector('.feature-status-panel--error')).toHaveTextContent(message)
+    expect(panel.querySelector('.feature-pick-chip')).toBeNull()
+    expect(container.textContent).not.toMatch(/re-?pick/i)
+    // Nothing can be measured again, in either space.
+    expect(within(panel).queryByText('Source space')).toBeNull()
+    expect(within(panel).queryByText('Value')).toBeNull()
+  })
+
+  it('keeps Source space on a refused value, which another space may mend', () => {
+    const { panel, execute } = renderPanel(DIMENSION, [{
+      id: 'd1', view: 'v1', kind: 'radius', space: '2d', space_default: '3d',
+      status: 'error', message: 'Radius needs the circle seen face on in this view',
+    }])
+    const row = within(panel).getByText('Source space').closest('.feature-field-row') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: /3D/ }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_dimension_field', target: '@d1', field: 'space', value: null,
+    })
   })
 
   it('writes a source space override and clears it back to the view default', () => {
@@ -437,16 +458,15 @@ describe('DrawingEditPanel property rows', () => {
     expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
   })
 
-  it('shows a selected centre mark card with its kind, view and Re-pick action', () => {
-    const { panel, onRepickCentreMark } = renderPanel(CENTRE_MARK)
+  it('shows a selected centre mark card with its kind, view and target', () => {
+    const { panel } = renderPanel(CENTRE_MARK)
     expectSharedRows(panel)
     expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
       .toHaveTextContent('Centre mark')
     expect(within(panel).getByText('View').closest('.feature-field-row')?.querySelector('.feature-field-value'))
       .toHaveTextContent('Base view 1')
     expect(within(panel).queryByLabelText('Text')).toBeNull()
-    fireEvent.click(within(panel).getByText('Re-pick'))
-    expect(onRepickCentreMark).toHaveBeenCalledWith('m1')
+    expect(within(panel).getByText('Target')).toBeInTheDocument()
   })
 
   it('keeps every drawing card label within the label-column budget', () => {
@@ -473,7 +493,7 @@ describe('DrawingEditPanel property rows', () => {
   })
 
   it('renders the no-part workspace notice as an input-column inline hint', () => {
-    const { panel } = renderPanel(BASE_VIEW, [], [])
+    const { panel } = renderPanel(BASE_VIEW, [], [], [])
     const hint = panel.querySelector('.feature-field-hint--input') as HTMLElement
     expect(hint).not.toBeNull()
     expect(hint.textContent).toBe('No part or assembly is available in this workspace.')
@@ -497,25 +517,6 @@ describe('DrawingEditPanel property rows', () => {
     expect(panel.nextElementSibling).toBeNull()
   })
 
-  it('offers only the A anchor chip on a one-anchor dimension', () => {
-    const oneAnchor: DrawingFeature = {
-      kind: 'dimension',
-      id: 'd1',
-      dimension: {
-        view: '@v1', kind: 'diameter',
-        a: { ref: 'missing-query', role: 'whole' },
-        text_at: [40, 20],
-      },
-    }
-    const row: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'diameter', space: '3d', space_default: '3d',
-      status: 'error', message: 'lost its reference',
-    }
-    const { panel } = renderPanel(oneAnchor, [row])
-    expect(within(panel).getByText('Re-pick A')).toBeInTheDocument()
-    expect(within(panel).queryByText('Re-pick B')).toBeNull()
-  })
-
   it('snaps the reused segmented thumb without a transition when the edited feature changes', async () => {
     const sheet2: DrawingFeature = { ...SHEET, id: 's2' }
     const session = {
@@ -533,8 +534,6 @@ describe('DrawingEditPanel property rows', () => {
       onRename: vi.fn(),
       onCommit: vi.fn(),
       onCancel: vi.fn(),
-      onRepick: vi.fn(),
-      onRepickCentreMark: vi.fn(),
     })
     const { container, rerender } = render(<DrawingEditPanel {...props(SHEET)} />)
     const track = container.querySelector('.segment-track')!
@@ -563,8 +562,6 @@ describe('DrawingEditPanel focus on open', () => {
         onRename={vi.fn()}
         onCommit={vi.fn()}
         onCancel={vi.fn()}
-        onRepick={vi.fn()}
-        onRepickCentreMark={vi.fn()}
         focus={focus}
       />
     )

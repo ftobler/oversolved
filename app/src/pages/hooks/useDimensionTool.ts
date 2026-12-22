@@ -9,17 +9,12 @@
 // dimension's first pick commits that card, so a run of dimensions never needs
 // its OK button. A drag later moves only the text. The hook owns the preview
 // transaction; the page owns selection, the edit card and the canvas wiring.
-//
-// Re-picking a centre mark also lives here for now: it shares one RepickState
-// and one onAnchorPick branch with a dimension's anchor re-pick. Moving it to
-// the centre-mark hook is a later change, not this one.
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Anchor, DrawingDoc } from '@/types/generated/drawing'
 import type {
   DrawingAnchorHover,
   DrawingAnchorResult,
-  DrawingAnchorShape,
   DrawingSnapOptions,
   DrawingSnapResult,
   DrawingSnapSegment,
@@ -29,7 +24,6 @@ import type { DrawingSession } from '@/drawing/session'
 import {
   dimensionPickOf,
   inferDrawingDimension,
-  obliqueRadialReject,
   sameAnchor,
   samePlacementKind,
   type DrawingDimensionInference,
@@ -39,7 +33,6 @@ import {
 import { isRepeatPress, type PlacedPress } from '@/drawing/repeatPress'
 import { dimensionView, featureById } from '@/drawing/viewModel'
 import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
-import { CENTRE_MARK_REJECT } from './useCentreMarkTool'
 
 export const DIMENSION_PICK_PROMPT = 'Pick an edge, a point or a circle'
 // A alone is dimensionable and hangs at the cursor; B is still optional.
@@ -50,10 +43,6 @@ export const DIMENSION_PLACING_PROMPT = 'Place the dimension'
 
 /** Soft snapping reaches this many screen pixels around the proposed text. */
 export const DIMENSION_SNAP_PIXELS = 8
-
-function isCircleOrArc(shape: DrawingAnchorShape | undefined): boolean {
-  return shape === 'circle' || shape === 'arc'
-}
 
 function samePoint(a: readonly [number, number], b: readonly [number, number]): boolean {
   return Math.abs(a[0] - b[0]) <= 1e-9 && Math.abs(a[1] - b[1]) <= 1e-9
@@ -90,12 +79,6 @@ function sameOptionalAnchor(a: Anchor | undefined, b: Anchor | undefined): boole
   if (a === undefined || b === undefined) return a === b
   return sameAnchor(a, b)
 }
-
-/** What the canvas re-pick gesture repairs: one dimension slot or a
- *  centre mark target. */
-export type RepickState =
-  | { kind: 'dimension'; id: string; view: string; which: 'a' | 'b' }
-  | { kind: 'centre_mark'; id: string; view: string }
 
 interface DimensionTxn {
   txn: string
@@ -136,10 +119,9 @@ export interface DimensionTool {
   // A dimension hangs at the cursor: moves go to onTextMove.
   placing: boolean
   picked: boolean
-  repick: RepickState | null
   active: boolean
   prompt: string | null
-  // The anchor the pointer is over while collecting or re-picking, resolved
+  // The anchor the pointer is over while collecting, resolved
   // through anchorAt so the preview matches the click.
   anchorHover: DrawingAnchorHover | null
   // The picks of the dimension gesture (A, then B), kept lit until it commits
@@ -162,7 +144,6 @@ export interface DimensionTool {
   onAnchorPick(pick: string | null, at: [number, number], options?: DrawingSnapOptions): void
   onTextMove(at: [number, number], options?: DrawingSnapOptions): void
   onPlace(at: [number, number], options?: DrawingSnapOptions): void
-  startRepick(kind: RepickState['kind'], id: string, view: string, which?: 'a' | 'b'): void
   onDragStart(id: string, at: [number, number]): void
   onDragMove(at: [number, number], options?: DrawingSnapOptions): void
   onDragEnd(moved: boolean): void
@@ -172,13 +153,11 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   const { session, doc, sheetId, seedAnchors, labelOf, closeEdit, select, beginEdit, reject } = options
   const [mode, setMode] = useState(false)
   const [placing, setPlacing] = useState(false)
-  const [repick, setRepick] = useState<RepickState | null>(null)
   const [anchorHover, setAnchorHover] = useState<DrawingAnchorHover | null>(null)
   // The collected picks' canvas ids, which also say how many there are.
   const [armedPicks, setArmedPicks] = useState<readonly string[]>([])
   const [snapGuide, setSnapGuide] = useState<DrawingSnapResult | null>(null)
   const modeRef = useRef(false)
-  const repickRef = useRef<RepickState | null>(null)
   const picksRef = useRef<AnchorPick[]>([])
   // A dimension hangs at the cursor: the picks name one (A alone was
   // dimensionable, or B is in).
@@ -235,13 +214,11 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   }, [session, updateGuide, setTxn])
 
   const cancel = useCallback((): boolean => {
-    const wasActive = modeRef.current || placingRef.current || txnRef.current !== null || repickRef.current !== null
+    const wasActive = modeRef.current || placingRef.current || txnRef.current !== null
     dropPreview()
     setPicks([], false)
     modeRef.current = false
     setMode(false)
-    repickRef.current = null
-    setRepick(null)
     setAnchorHover(null)
     return wasActive
   }, [dropPreview, setPicks])
@@ -254,7 +231,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   }, [dropPreview, setPicks])
 
   const escape = useCallback((): boolean => {
-    if (repickRef.current !== null || (picksRef.current.length === 0 && txnRef.current === null)) return false
+    if (picksRef.current.length === 0 && txnRef.current === null) return false
     dropPicks()
     return true
   }, [dropPicks])
@@ -391,7 +368,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
   }, [session, ensureDimensionTxn, writeText, updateGuide, cancel, setPicks, setTxn, reject, beginEdit])
 
   const onAnchorHover = useCallback((pick: string | null, at?: [number, number]) => {
-    if (!session || pick === null || at === undefined || (!modeRef.current && repickRef.current === null)) {
+    if (!session || pick === null || at === undefined || !modeRef.current) {
       setAnchorHover(null)
       return
     }
@@ -400,78 +377,11 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
       setAnchorHover(null)
       return
     }
-    // A centre-mark re-pick refuses anything but a circle, an arc or a
-    // cylinder edge.
-    if (repickRef.current?.kind === 'centre_mark' && result.centre_mark === undefined && !isCircleOrArc(result.shape)) {
-      setAnchorHover(null)
-      return
-    }
     setAnchorHover({ pick, result })
   }, [session])
 
   const onAnchorPick = useCallback((pick: string | null, at: [number, number], options?: DrawingSnapOptions) => {
     if (!session) return
-    const activeRepick = repickRef.current
-    if (activeRepick !== null) {
-      if (pick === null) return
-      const result = session.handle.anchorAt(pick, at[0], at[1])
-      if (result === null) {
-        reject('That element cannot be anchored.')
-        return
-      }
-      if (result.view !== activeRepick.view) {
-        reject(activeRepick.kind === 'centre_mark'
-          ? "Re-pick an element in the centre mark's view."
-          : "Re-pick an element in the dimension's view.")
-        return
-      }
-      if (activeRepick.kind === 'centre_mark') {
-        const anchor = result.centre_mark
-          ?? (isCircleOrArc(result.shape) ? { ...result.anchor, role: 'center' as const } : null)
-        if (anchor === null) {
-          reject(CENTRE_MARK_REJECT)
-          return
-        }
-        seedAnchors(result.view, anchor)
-        const done = session.execute({
-          type: 'reattach_anchor',
-          target: `@${activeRepick.id}`,
-          anchor,
-        })
-        if (!done.ok) {
-          reject(done.message)
-          return
-        }
-        repickRef.current = null
-        setRepick(null)
-        setAnchorHover(null)
-        return
-      }
-      const refusal = obliqueRadialReject(result.shape)
-      const existing = featureById(session.doc(), activeRepick.id)
-      const radial = existing?.kind === 'dimension'
-        && (existing.dimension.kind === 'radius' || existing.dimension.kind === 'diameter')
-        && (existing.dimension.space ?? result.space_default ?? '2d') === '2d'
-      if (refusal !== null && radial) {
-        reject(refusal)
-        return
-      }
-      seedAnchors(result.view, result.anchor)
-      const done = session.execute({
-        type: 'reattach_anchor',
-        target: `@${activeRepick.id}`,
-        which: activeRepick.which,
-        anchor: result.anchor,
-      })
-      if (!done.ok) {
-        reject(done.message)
-        return
-      }
-      repickRef.current = null
-      setRepick(null)
-      setAnchorHover(null)
-      return
-    }
     const picks = picksRef.current
     if (picks.length === 0 && isRepeatPress(placedRef.current, at, performance.now(), options?.mmPerPx)) return
     const result: DrawingAnchorResult | null = pick === null ? null : session.handle.anchorAt(pick, at[0], at[1])
@@ -521,20 +431,6 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     // move; a second pick re-infers the open preview there.
     if (inferred.status === 'hang') onTextMove(at, options)
   }, [session, inferAt, onPlace, onTextMove, cancel, closeEdit, reject, seedAnchors, labelOf, setPicks])
-
-  const startRepick = useCallback((kind: RepickState['kind'], id: string, view: string, which?: 'a' | 'b') => {
-    const next: RepickState = kind === 'dimension'
-      ? { kind, id, view, which: which ?? 'a' }
-      : { kind, id, view }
-    // A re-pick replaces any dimension gesture in progress.
-    dropPreview()
-    setPicks([], false)
-    modeRef.current = false
-    setMode(false)
-    repickRef.current = next
-    setRepick(next)
-    setAnchorHover(null)
-  }, [dropPreview, setPicks])
 
   const onDragStart = useCallback((id: string, at: [number, number]) => {
     if (!session || !doc) return
@@ -597,17 +493,14 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     mode,
     placing,
     picked,
-    repick,
-    active: mode || placing || repick !== null,
-    prompt: repick !== null
-      ? null
-      : placing
-        ? mode ? DIMENSION_HANGING_PROMPT : DIMENSION_PLACING_PROMPT
-        : picked
-          ? DIMENSION_PICK_SECOND_PROMPT
-          : mode
-            ? DIMENSION_PICK_PROMPT
-            : null,
+    active: mode || placing,
+    prompt: placing
+      ? mode ? DIMENSION_HANGING_PROMPT : DIMENSION_PLACING_PROMPT
+      : picked
+        ? DIMENSION_PICK_SECOND_PROMPT
+        : mode
+          ? DIMENSION_PICK_PROMPT
+          : null,
     anchorHover,
     armedPicks,
     previewPick,
@@ -619,13 +512,12 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     onAnchorPick,
     onTextMove,
     onPlace,
-    startRepick,
     onDragStart,
     onDragMove,
     onDragEnd,
   }), [
-    mode, placing, picked, repick, anchorHover, armedPicks, previewPick, snapGuide,
+    mode, placing, picked, anchorHover, armedPicks, previewPick, snapGuide,
     start, cancel, escape, onAnchorHover, onAnchorPick, onTextMove, onPlace,
-    startRepick, onDragStart, onDragMove, onDragEnd,
+    onDragStart, onDragMove, onDragEnd,
   ])
 }

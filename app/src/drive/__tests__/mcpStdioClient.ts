@@ -77,7 +77,7 @@ export function spawnMcp(env: Record<string, string> = {}): McpClient {
 
 /** The JSON payload a tools/call result carries as its single text content. */
 export function toolPayload(response: McpResponse): Record<string, unknown> {
-  expect(response.error).toBeUndefined()
+  expect(response.error, JSON.stringify(response.error)).toBeUndefined()
   const result = response.result as { content: Array<{ type: string; text: string }>; isError?: boolean }
   expect(result.isError).toBeUndefined()
   return JSON.parse(result.content[0].text) as Record<string, unknown>

@@ -143,6 +143,7 @@ fn def_of(
         text: None,
         precision: None,
         tolerance: None,
+        last: None,
     }
 }
 
@@ -167,6 +168,7 @@ fn context<'a>(
         unit,
         dimension_label: "Dimension 1".to_string(),
         view_label: "Front".to_string(),
+        last: None,
     }
 }
 
@@ -692,7 +694,7 @@ fn an_outline_tie_is_ambiguous_never_a_pick() {
     assert_eq!(refused.status, DimensionStatus::Error);
     assert_eq!(
         refused.message.as_deref(),
-        Some("Dimension 1 in Front reference is ambiguous: re-pick it")
+        Some("Dimension 1 in Front matches more than one element. Delete it and insert a new one.")
     );
 }
 
@@ -752,7 +754,7 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
     assert_eq!(lost.status, DimensionStatus::Error);
     assert_eq!(
         lost.message.as_deref(),
-        Some("Dimension 1 in Front lost its reference")
+        Some("Dimension 1 in Front lost its reference. Delete it and insert a new one.")
     );
 
     let mut store = ResolutionStore::default();
@@ -782,7 +784,7 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
     assert_eq!(ambiguous.status, DimensionStatus::Error);
     assert_eq!(
         ambiguous.message.as_deref(),
-        Some("Dimension 1 in Front reference is ambiguous: re-pick it")
+        Some("Dimension 1 in Front matches more than one element. Delete it and insert a new one.")
     );
 }
 
@@ -1316,7 +1318,7 @@ fn a_pending_and_an_unresolved_anchor_is_red() {
     );
     assert_eq!(
         out.message.as_deref(),
-        Some("Dimension 1 in Front lost its reference")
+        Some("Dimension 1 in Front lost its reference. Delete it and insert a new one.")
     );
 }
 

@@ -25,6 +25,8 @@ export interface DrawingWasmEngine {
   cancel(id: string): string
   version(): number
   doc_json(): string
+  // The document as it is saved: authored plus each annotation's last good state.
+  saved_json(): string
   doc_hash(): string
   history_json(): string
   id_cursor(): number

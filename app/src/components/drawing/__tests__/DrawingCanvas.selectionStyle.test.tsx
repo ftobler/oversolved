@@ -170,4 +170,10 @@ describe('drawing canvas selection style', () => {
     expect(css).toContain('stroke: #9aa0a6 !important')
     expect(css).toContain('fill: #9aa0a6 !important')
   })
+
+  it('colours a lost centre mark like a lost dimension', () => {
+    const css = renderStyle({ dimensionMarks: new Map([['m1', 'error']]) })
+    const red = visibleRules(css).filter(rule => rule.body.includes('#ff6b61 !important'))
+    expect(red.some(rule => rule.selectors.some(selector => selector.includes('"m:m1"')))).toBe(true)
+  })
 })

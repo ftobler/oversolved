@@ -295,6 +295,7 @@ pub(super) fn def(kind: DimKind, a: Anchor, b: Option<Anchor>) -> DimensionDef {
         text: None,
         precision: None,
         tolerance: None,
+        last: None,
     }
 }
 
@@ -317,6 +318,7 @@ pub(super) fn measure(
         unit: LengthUnit::Mm,
         dimension_label: "Dimension 1".to_string(),
         view_label: "View".to_string(),
+        last: None,
     })
 }
 
@@ -1025,6 +1027,7 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
             text: None,
             precision: None,
             tolerance: None,
+            last: None,
         },
     });
 

@@ -40,6 +40,7 @@ pub(crate) fn add_centre_mark(
         centre_mark: CentreMarkDef {
             view: Ref::new(&view_id),
             anchor,
+            last: None,
         },
     });
     Ok(Applied {

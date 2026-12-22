@@ -12,7 +12,8 @@ import { stringify as stringifyYaml } from 'yaml'
 import { sha256Hex } from '@/kernel/sha256'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { installDrawingWasm } from '../engine'
-import { newDrawingSession } from '../session'
+import { newDrawingSession, openDrawingSession } from '../session'
+import { saveDrawingYaml } from '../persist'
 import { createProjectionHost, type ProjectionJob } from '../projectionHost'
 import { OCC_PIN_TAG } from '../occPin'
 import { resetProjectionCacheConnection } from '../projectionCache'
@@ -158,13 +159,39 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
     expect(values()).toEqual({ d1: 8, d2: 40 })
     expect(storedRefs()).toEqual(before)
 
+    const drawn = (handle: typeof session.handle, id: string): string => {
+      const group = handle.render('interactive').find(candidate => candidate.key === 'dimensions:v1')
+      return [...(group?.svg ?? '').matchAll(new RegExp(`<[^>]*data-pick="d:${id}"[^>]*>[^<]*`, 'g'))]
+        .map(match => match[0]).join('\n')
+    }
+    const measured = drawn(session.handle, 'd1')
+    expect(measured).toContain('8')
+    const hash = session.handle.hash()
+
     workspace.setText(partText(8, true))
     await host.refresh()
+    // The lost diameter stays drawn as it last measured, with the hole gone.
+    expect(drawn(session.handle, 'd1')).toBe(measured)
+    expect(session.handle.hash()).toBe(hash)
     const lost = rows().find(row => row.id === 'd1')
     expect(lost?.status).toBe('error')
-    expect(rows().find(row => row.id === 'd1')?.message).toContain('lost its reference')
+    expect(lost?.message)
+      .toBe('Dimension 1 in Base view 1 lost its reference. Delete it and insert a new one.')
     expect(rows().find(row => row.id === 'd2')?.status).toBe('ok')
     expect(values().d2).toBe(40)
+    expect(values().d1).toBeUndefined()
+
+    // A saved drawing reopens with the diameter still drawn, though its hole
+    // was never there in this session.
+    const reopened = openDrawingSession(saveDrawingYaml(session.handle), { seed: 8 })
+    if (!reopened.ok) throw new Error(reopened.message)
+    const reopenedHost = createProjectionHost({
+      engine: reopened.session.handle, workspace, projector, occPinTag: OCC_PIN_TAG,
+    })
+    await reopenedHost.refresh()
+    expect(reopened.session.handle.dimensions().find(row => row.id === 'd1')?.status).toBe('error')
+    expect(drawn(reopened.session.handle, 'd1')).toBe(measured)
+    reopened.session.dispose()
 
     workspace.setText(partText(8))
     await host.refresh()

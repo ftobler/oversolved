@@ -249,6 +249,33 @@ export type Anchor = { ref: string, role: AnchorRole, instance?: string, };
  */
 export type Tolerance = { "symmetric": { value: number, } } | { "deviation": { upper: number, lower: number, } } | { "limits": { upper: number, lower: number, } };
 
+/**
+ * A projected line: one point and its unit direction in view 2D.
+ */
+export type Line2 = { point: [number, number], dir: [number, number], };
+
+/**
+ * The geometry a value is drawn from, in the view's model 2D frame. It never
+ * carries the value itself: that comes from the 3D anchors.
+ */
+export type Measurement = { "two_points": { a: [number, number], b: [number, number], direction?: [number, number], extensions: Array<[number, number]>, } } | { "point_line": { point: [number, number], line: Line2, } } | { "parallel_lines": { first: Line2, second: Line2, first_span?: [[number, number], [number, number]], second_span?: [[number, number], [number, number]], } } | { "circle": { centre: [number, number], radius: number, diameter: boolean, span?: [number, number], } } | { "ellipse": { centre: [number, number], u: [number, number], v: [number, number], diameter: boolean, span?: [number, number], } } | { "angle": { vertex: [number, number], r1: [number, number], r2: [number, number], sweep: number, } };
+
+/**
+ * A dimension's last good measurement. The quantity is stored rather than the
+ * printed text, so the unit, decimals, text override and tolerance still
+ * apply to it.
+ */
+export type LastDimension = { 
+/**
+ * Millimetres, or degrees for an angle.
+ */
+quantity: number, 
+/**
+ * The view geometry it was drawn from, in the view's model frame in
+ * millimetres.
+ */
+measurement: Measurement, };
+
 export type DimensionDef = { view: Ref, kind: DimKind, 
 /**
  * A `linear` dimension's unit direction in the view source's model frame
@@ -274,7 +301,18 @@ text?: string,
 /**
  * Decimals; absent means the standard's default (style.rs).
  */
-precision?: number, tolerance?: Tolerance, };
+precision?: number, tolerance?: Tolerance, 
+/**
+ * What the dimension last measured, written on save and never authored:
+ * a dimension that lost its reference is drawn from it.
+ */
+last?: LastDimension, };
+
+/**
+ * A centre mark's last good geometry, in the view's model frame in
+ * millimetres.
+ */
+export type LastCentreMark = { "cross": { centre: [number, number], radius: number, } } | { "line": { centre: [number, number], dir: [number, number], reach: number, } };
 
 /**
  * An authored centre mark: a cross on a circle seen face-on, or a centre line
@@ -284,7 +322,12 @@ export type CentreMarkDef = { view: Ref,
 /**
  * A circle edge (role `center`) or an axial face (role `axis`).
  */
-anchor: Anchor, };
+anchor: Anchor, 
+/**
+ * Where the mark last stood, written on save and never authored: a mark
+ * that lost its target is drawn from it.
+ */
+last?: LastCentreMark, };
 
 /**
  * One entry of the ordered feature log, tagged by `kind` with the base fields

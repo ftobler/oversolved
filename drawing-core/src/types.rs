@@ -13,6 +13,7 @@ mod tests {
     use serde_json::{json, Value};
     use ts_rs::{Config, TS};
 
+    use crate::annotate::{Line2, Measurement};
     use crate::doc::features::*;
     use crate::doc::refs::Ref;
     use crate::doc::DrawingDoc;
@@ -107,7 +108,11 @@ mod tests {
             AnchorRole,
             Anchor,
             Tolerance,
+            Line2,
+            Measurement,
+            LastDimension,
             DimensionDef,
+            LastCentreMark,
             CentreMarkDef,
             DrawingFeature,
             DrawingDoc,
