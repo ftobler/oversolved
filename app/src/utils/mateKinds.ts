@@ -220,6 +220,16 @@ export function mateCapturesAngle(kind: MateKind): boolean {
   return kind !== 'rotating' && mateParams(kind).includes('angle')
 }
 
+/**
+ * Whether Flip turns the part about one fixed line (utils/flipAxis.ts). True
+ * where the roll is authored: `fixed` and `sliding` always (an absent angle is
+ * 0), a `rotating` hinge only while its angle locks it. Where the roll is free
+ * the half turn may be about any line square to the axis.
+ */
+export function mateHasFlipAxis(mate: { kind: MateKind; angle?: NumberOrExpr }): boolean {
+  return mateCapturesAngle(mate.kind) || (mate.kind === 'rotating' && typeof mate.angle === 'number')
+}
+
 export const MATE_PARAM_LABELS: Record<MateParam, string> = {
   offset: 'Offset',
   flip: 'Flip',

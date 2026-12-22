@@ -34,6 +34,7 @@ vi.mock('@/components/Viewport/labelFont', () => ({
 
 import TriadGizmo from '@/components/Viewport/assembly/TriadGizmo'
 import AnchorGizmos from '@/components/Viewport/assembly/AnchorGizmos'
+import FlipAxisGizmo from '@/components/Viewport/assembly/FlipAxisGizmo'
 import RollGuideGizmo from '@/components/Viewport/assembly/RollGuideGizmo'
 import ScreenArrow from '@/components/Viewport/ScreenArrow'
 import SectionOutline from '@/components/Viewport/SectionOutline'
@@ -123,7 +124,15 @@ describe('depth-test-free overlays state their band', () => {
   it('the roll guide', () => {
     reset()
     const { container } = render(
-      <RollGuideGizmo spec={{ point: [0, 0, 0], axis: [0, 0, 1], angleDeg: 30 }} />,
+      <RollGuideGizmo spec={{ point: [0, 0, 0], axis: [0, 0, 1], xAxis: [1, 0, 0], angleDeg: 30 }} />,
+    )
+    expect(expectOverlaysBanded(container)).toBeGreaterThan(0)
+  })
+
+  it('the flip axis', () => {
+    reset()
+    const { container } = render(
+      <FlipAxisGizmo axis={{ point: [0, 0, 0], direction: [1, 0, 0], normal: [0, 0, 1] }} lit={false} />,
     )
     expect(expectOverlaysBanded(container)).toBeGreaterThan(0)
   })

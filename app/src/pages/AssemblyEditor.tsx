@@ -172,6 +172,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   // state; this slice is the page-owned surface's.
   const contextMenu = useAssemblyStore(s => s.contextMenu)
   const activeMateField = useAssemblyStore(s => s.activeMateField)
+  const setFlipRowMate = useAssemblyStore(s => s.setFlipRowMate)
   const solveStatus = useAssemblyStore(s => s.solveStatus)
   const localAnchors = useAssemblyStore(s => s.localAnchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
@@ -1109,8 +1110,9 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         if ('angle' in patch) useAssemblyStore.getState().forgetInferredMateAngle(mate.id)
         runCommand('update_mate', { id: mate.id, patch })
       }}
+      onFlipRowActive={setFlipRowMate}
     />
-  ), [solveStatus, activeMateField, labelFor, kindOf, handleArmMateField, runOperation, runCommand])
+  ), [solveStatus, activeMateField, labelFor, kindOf, handleArmMateField, runOperation, runCommand, setFlipRowMate])
 
   // The solver verdict names the unsatisfiable mates by their authored label
   // when they have one, falling back to the feature id.
