@@ -2,7 +2,7 @@
 //
 // A leader note authored through the MCP operations: select answers an anchor,
 // add_note stores it as the leader target, measure reports its status and the
-// SVG export draws the filled arrowhead.
+// SVG export draws the text.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
@@ -32,7 +32,7 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
     uninstallProjectionKernel()
   })
 
-  it('adds a leader note from a select anchor and exports its arrow', async () => {
+  it('adds a leader note from a select anchor and exports it', async () => {
     const sources = new Map([['part-1', boxHolePart()]])
     const built = await runDrawing({
       doc: null,
@@ -82,6 +82,5 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
     const exported = await exportDrawing(noted.doc, { sources, cache, format: 'svg' })
     expect(exported.ok, exported.error).toBe(true)
     expect(exported.svg).toContain('>HOLE<')
-    expect(exported.svg).toMatch(/<polygon points="[^"]+" fill="#000000"/)
   }, 180_000)
 })

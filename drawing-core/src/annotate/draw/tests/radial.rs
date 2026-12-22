@@ -312,7 +312,7 @@ fn a_radius_leader_never_crosses_its_text_ansi() {
             (a[1] - middle).abs() <= 1e-9
                 && (b[1] - middle).abs() <= 1e-9
                 && ((b[0] - (left - 1.0)).abs() <= 0.1 || (b[0] - (right + 1.0)).abs() <= 0.1)
-                && ((a[0] - b[0]).abs() - style::NOTE_LANDING_MM).abs() <= 1e-9
+                && ((a[0] - b[0]).abs() - style::LEADER_LANDING_MM).abs() <= 1e-9
         });
         assert!(
             found,

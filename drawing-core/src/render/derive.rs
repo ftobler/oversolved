@@ -817,25 +817,6 @@ pub(super) fn view_marks(
     (primitives, Vec::new(), marks)
 }
 
-/// The view-local notes attached to a view, in document order.
-pub(super) fn view_notes(
-    placement: &Placement,
-    notes: &[(&str, &NoteDef)],
-    projection: Option<&Projection>,
-    generation: Option<&str>,
-    resolutions: &ResolutionStore,
-    standard: Standard,
-) -> super::DerivedNotes {
-    super::note::view_notes(
-        placement,
-        notes,
-        projection,
-        generation,
-        resolutions,
-        standard,
-    )
-}
-
 pub(super) struct SheetContext<'a> {
     pub id: &'a str,
     pub sheet: &'a SheetDef,

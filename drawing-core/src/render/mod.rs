@@ -1437,13 +1437,12 @@ impl Deriver {
             let notes = match self.notes.get(&placement.id) {
                 Some(cached) if cached.rev == notes_rev => cached.value.clone(),
                 _ => {
-                    let mut derived = derive::view_notes(
+                    let mut derived = note::view_notes(
                         placement,
                         &attached,
                         slot.map(|s| &s.projection),
                         generation,
                         resolutions,
-                        standard,
                     );
                     derived.primitives.extend(mark_primitives);
                     derived.picks.extend(mark_picks);

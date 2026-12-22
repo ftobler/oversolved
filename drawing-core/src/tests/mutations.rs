@@ -943,10 +943,7 @@ fn set_note_field_sets_the_text() {
     );
     let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
     expected["note"]["text"] = json!("Updated");
-    assert_doc(
-        &session,
-        document(vec![sheet_feature("s1"), expected]),
-    );
+    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
 }
 
 #[test]

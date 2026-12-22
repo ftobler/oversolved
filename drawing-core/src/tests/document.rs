@@ -395,11 +395,8 @@ fn validation_names_a_bare_stored_reference() {
         projected_view.parent = Ref::bare("v1");
     }
     doc.features.push(child);
-    doc.features.push(note(
-        "n1",
-        NoteAttach::View(Ref::bare("v1")),
-        "A note",
-    ));
+    doc.features
+        .push(note("n1", NoteAttach::View(Ref::bare("v1")), "A note"));
     let codes = check(&doc);
     assert_eq!(
         codes.iter().filter(|code| *code == "bare-ref").count(),
@@ -433,11 +430,8 @@ fn validation_names_a_non_finite_base_view_position() {
 #[test]
 fn validation_names_a_non_finite_note_position() {
     let mut doc = DrawingDoc::new_default(Standard::Iso);
-    doc.features.push(note(
-        "n1",
-        NoteAttach::Sheet(Ref::new("s1")),
-        "A note",
-    ));
+    doc.features
+        .push(note("n1", NoteAttach::Sheet(Ref::new("s1")), "A note"));
     if let DrawingFeature::Note { note, .. } = &mut doc.features[1] {
         note.at = [0.0, f64::INFINITY];
     }

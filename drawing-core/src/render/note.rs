@@ -1,11 +1,11 @@
-//! View note leaders: resolving the anchor to a tip, placing the landing line
-//! against the text, and choosing the arrowhead or surface dot.
+//! View note leaders: resolving the anchor to a tip and drawing the bare line
+//! that bends into an underline of the note.
 
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
-use crate::annotate::anchor::{self, AnchorClass, AnchorGeometry, AnchorState};
-use crate::doc::features::{NoteDef, Standard};
+use crate::annotate::anchor::{self, AnchorGeometry, AnchorState};
+use crate::doc::features::NoteDef;
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
@@ -13,38 +13,12 @@ use crate::style;
 
 use super::{DerivedNotes, NoteReport, PickTarget};
 
-/// ISO 128-22 / ASME Y14.2: how a leader ends at its target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Termination {
-    Arrow,
-    Dot,
-}
-
-/// The termination rule in one place. An edge, outline or vertex takes the
-/// standard's dimension arrowhead; a surface takes a filled dot. In v1 the
-/// only surface target is a section region face, whose `SectionEdge` anchor
-/// names the face cut; a later face anchor can reuse this function.
-fn termination_for(class: AnchorClass) -> Termination {
-    match class {
-        AnchorClass::SectionEdge => Termination::Dot,
-        AnchorClass::Point
-        | AnchorClass::Line
-        | AnchorClass::Circle
-        | AnchorClass::Arc
-        | AnchorClass::Ellipse
-        | AnchorClass::EllipseArc => Termination::Arrow,
-        AnchorClass::Outline => Termination::Arrow,
-        AnchorClass::Axis => Termination::Arrow,
-    }
-}
-
 pub(super) fn view_notes(
     placement: &Placement,
     notes: &[(&str, &NoteDef)],
     projection: Option<&Projection>,
     generation: Option<&str>,
     resolutions: &ResolutionStore,
-    standard: Standard,
 ) -> DerivedNotes {
     let mut primitives = Vec::new();
     let mut picks = Vec::new();
@@ -52,10 +26,9 @@ pub(super) fn view_notes(
     for (id, note) in notes {
         let pick = format!("n:{id}");
         let at = placement.to_sheet(note.at);
-        let height = style::NOTE_TEXT_HEIGHT_MM;
         primitives.push(Primitive::Text {
             at,
-            height,
+            height: style::NOTE_TEXT_HEIGHT_MM,
             text: note.text.clone(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
@@ -82,16 +55,7 @@ pub(super) fn view_notes(
                 match (answer.state, answer.geometry) {
                     (AnchorState::Resolved, Some(geometry)) => {
                         let tip = nearest_tip(&geometry, placement, leader.at);
-                        draw_leader(
-                            &mut primitives,
-                            note,
-                            height,
-                            at,
-                            tip,
-                            &geometry,
-                            &pick,
-                            standard,
-                        );
+                        draw_leader(&mut primitives, &note.text, at, tip, &pick);
                         ("ok", None)
                     }
                     (AnchorState::Pending, _) => {
@@ -157,84 +121,35 @@ fn closest_on_segment(a: [f64; 2], b: [f64; 2], point: [f64; 2]) -> [f64; 2] {
     [a[0] + dx * t, a[1] + dy * t]
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The leader and the underline as one bent line: the underline spans the
+/// whole note under its last line, and the leader runs from the tip to the end
+/// of it that faces the tip.
 fn draw_leader(
     primitives: &mut Vec<Primitive>,
-    note: &NoteDef,
-    height: f64,
+    content: &str,
     text_at: [f64; 2],
     tip: [f64; 2],
-    geometry: &AnchorGeometry,
     pick: &str,
-    standard: Standard,
 ) {
-    let dim_style = || {
-        Style::new(style::DIM, style::LAYERS[style::DIM as usize]).with_pick(Some(pick.to_string()))
-    };
-    let width = text::width(&note.text, height);
-    let mid_y = text_at[1] + height * 0.5;
-    let text_center = text_at[0] + width * 0.5;
-    let (landing_outer, landing_inner) = if text_center >= tip[0] {
-        (
-            [text_at[0] - style::NOTE_LANDING_MM, mid_y],
-            [text_at[0], mid_y],
-        )
+    let height = style::NOTE_TEXT_HEIGHT_MM;
+    let width = text::width(content, height);
+    let last_line = content.matches('\n').count() as f64;
+    let y = text_at[1] - last_line * height * text::LINE_ADVANCE - style::NOTE_UNDERLINE_GAP_MM;
+    let left = [text_at[0], y];
+    let right = [text_at[0] + width, y];
+    let near = if text_at[0] + width * 0.5 >= tip[0] {
+        left
     } else {
-        (
-            [text_at[0] + width + style::NOTE_LANDING_MM, mid_y],
-            [text_at[0] + width, mid_y],
-        )
+        right
     };
-    primitives.push(Primitive::Line {
-        a: tip,
-        b: landing_outer,
-        style: dim_style(),
-    });
-    primitives.push(Primitive::Line {
-        a: landing_outer,
-        b: landing_inner,
-        style: dim_style(),
-    });
-    match termination_for(geometry.class) {
-        Termination::Arrow => push_arrow(primitives, tip, landing_outer, standard, dim_style()),
-        Termination::Dot => primitives.push(Primitive::Circle {
-            centre: tip,
-            radius: style::NOTE_DOT_DIAMETER_MM * 0.5,
-            style: dim_style(),
-        }),
+    for (a, b) in [(tip, near), (left, right)] {
+        primitives.push(Primitive::Line {
+            a,
+            b,
+            style: Style::new(style::DIM, style::LAYERS[style::DIM as usize])
+                .with_pick(Some(pick.to_string())),
+        });
     }
-}
-
-fn push_arrow(
-    primitives: &mut Vec<Primitive>,
-    tip: [f64; 2],
-    from: [f64; 2],
-    standard: Standard,
-    style: Style,
-) {
-    let dx = tip[0] - from[0];
-    let dy = tip[1] - from[1];
-    let length = (dx * dx + dy * dy).sqrt();
-    if !length.is_finite() || length <= 1e-12 {
-        return;
-    }
-    let direction = [dx / length, dy / length];
-    let head = style::arrow_head(standard);
-    let base = [
-        tip[0] - direction[0] * head.length_mm,
-        tip[1] - direction[1] * head.length_mm,
-    ];
-    let across = [-direction[1], direction[0]];
-    let half = head.half_width_mm;
-    primitives.push(Primitive::LwPolyline {
-        points: vec![
-            tip,
-            [base[0] + across[0] * half, base[1] + across[1] * half],
-            [base[0] - across[0] * half, base[1] - across[1] * half],
-        ],
-        closed: true,
-        style,
-    });
 }
 
 #[cfg(test)]

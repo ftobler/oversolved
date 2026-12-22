@@ -631,10 +631,10 @@ describe('drawing editor page', () => {
       return found as HTMLElement
     })
     expect((within(panel).getByRole('textbox') as HTMLTextAreaElement).value).toBe('NOTE')
-    // The leader primitives are drawn on the DIM layer with the note pick.
+    // The leader and its underline carry the note's pick.
     await waitFor(() => {
       const group = container.querySelector('.drawing-visible [data-group-id="annotations:v1"]')
-      expect(group?.querySelector('polygon[data-pick^="n:"]')).not.toBeNull()
+      expect(group?.querySelectorAll('line[data-pick^="n:"]')).toHaveLength(2)
     })
     expect(screen.getByLabelText('Undo')).not.toBeDisabled()
   })
