@@ -549,6 +549,9 @@
           "$ref": "#/$defs/SourceRef"
         },
         {
+          "$ref": "#/$defs/NamedSource"
+        },
+        {
           "$ref": "#/$defs/TangentEdges"
         },
         {
@@ -569,6 +572,27 @@
         {
           "$ref": "#/$defs/Clear"
         }
+      ]
+    },
+    "NamedSource": {
+      "description": "A view's new source with the names of the old and the new document, which\nthe drawing does not store. A view still named after the old document takes\nthe new one's name; a name the user typed stays.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "old_name": {
+          "type": "string"
+        },
+        "new_name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "old_name",
+        "new_name"
       ]
     },
     "TangentEdges": {
@@ -1055,6 +1079,13 @@
           "source": {
             "$ref": "#/$defs/SourceRef"
           },
+          "label": {
+            "description": "What to name the view after, usually its source document: the\nlowest free number is added, so `Gearbox` becomes `Gearbox 1`.\nAbsent leaves the view its default name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "orientation": {
             "$ref": "#/$defs/ViewOrientation"
           },
@@ -1104,6 +1135,7 @@
           "doc_id": "part-demo",
           "kind": "part"
         },
+        "label": "Bracket",
         "orientation": {
           "named": "front"
         },
@@ -1394,6 +1426,40 @@
         "to": [
           150,
           160
+        ]
+      }
+    },
+    {
+      "type": "move_view_label",
+      "description": "Move a base view's label, its name and scale, so that the text is centred\non a sheet point. The label then keeps its place relative to the view.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "to"
+        ]
+      },
+      "example": {
+        "type": "move_view_label",
+        "target": "@v1",
+        "to": [
+          150,
+          210
         ]
       }
     },

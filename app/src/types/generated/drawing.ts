@@ -68,7 +68,13 @@ export type BaseViewDef = { sheet: Ref, source: SourceRef, orientation: ViewOrie
 /**
  * Sheet millimetres, the view centre.
  */
-at: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
+at: [number, number], 
+/**
+ * Where the view's name and scale stand once dragged: sheet millimetres
+ * from `at` to the text's centre. Absent keeps the label above the view,
+ * following its size.
+ */
+label_offset?: [number, number], hidden_lines?: boolean, tangent_edges?: TangentEdges, algo?: HlrAlgo, bodies?: Array<string>, 
 /**
  * Assembly instance handle paths (`top/child/...`) this view narrows to.
  * Absent draws every visible instance, matching the assembly viewport.
@@ -372,10 +378,17 @@ export type TitleBlockField = "title" | "number" | "revision" | "material" | "dr
 export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "instances";
 
 /**
+ * A view's new source with the names of the old and the new document, which
+ * the drawing does not store. A view still named after the old document takes
+ * the new one's name; a name the user typed stays.
+ */
+export type NamedSource = { source: SourceRef, old_name: string, new_name: string, };
+
+/**
  * A view field's value. A `null` payload clears an optional field; the
  * reducer refuses a value that does not fit the named field.
  */
-export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | TangentEdges | HlrAlgo | Array<string> | Array<string> | Clear;
+export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | NamedSource | TangentEdges | HlrAlgo | Array<string> | Array<string> | Clear;
 
 /**
  * The fields a section view owns. Its scale, source, tangent and algorithm
@@ -436,7 +449,13 @@ export type AlongInput = AlongName | [number, number, number];
 /**
  * One replayable drawing change, tagged by `type`.
  */
-export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, orientation: ViewOrientation, scale?: Ratio, at: [number, number], 
+export type DrawingMutation = { "type": "set_drawing_field", field: DrawingField, value: string, } | { "type": "add_sheet", id?: string, size: SheetSize, orientation: Orientation, scale: Ratio, } | { "type": "set_sheet_field", target: string, field: SheetField, value: SheetFieldValue, } | { "type": "set_title_block_field", target: string, field: TitleBlockField, value: string | null, } | { "type": "add_base_view", id?: string, sheet: string, source: SourceRef, 
+/**
+ * What to name the view after, usually its source document: the
+ * lowest free number is added, so `Gearbox` becomes `Gearbox 1`.
+ * Absent leaves the view its default name.
+ */
+label?: string, orientation: ViewOrientation, scale?: Ratio, at: [number, number], 
 /**
  * Assembly instance handle paths to narrow this view to.
  */
@@ -446,5 +465,5 @@ instances?: Array<string>, } | { "type": "add_projected_view", id?: string, pare
  * optional on a one-anchor `diameter` (a linear diameter across the
  * circle), refused for every other kind.
  */
-along?: AlongInput, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "duplicate_feature", target: string, id?: string, offset: [number, number], } | { "type": "delete_feature", target: string, cascade: boolean, };
+along?: AlongInput, a: Anchor, b?: Anchor, text_at: [number, number], } | { "type": "add_centre_mark", id?: string, view: string, anchor: Anchor, } | { "type": "move_dimension_text", target: string, to: [number, number], } | { "type": "move_view_label", target: string, to: [number, number], } | { "type": "set_dimension_field", target: string, field: DimensionField, value: DimensionFieldValue, } | { "type": "reattach_anchor", target: string, which?: AnchorSlot, anchor: Anchor, } | { "type": "duplicate_feature", target: string, id?: string, offset: [number, number], } | { "type": "delete_feature", target: string, cascade: boolean, };
 

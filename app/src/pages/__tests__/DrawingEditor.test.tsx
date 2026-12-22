@@ -729,7 +729,7 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
 
-    expect((await screen.findAllByText('Base view 1')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('Bracket 1')).length).toBeGreaterThan(0)
     const edge = await waitForEdges(container)
     const pick = edge.getAttribute('data-pick')!
     const groupBefore = container.querySelector('.drawing-visible [data-group-id^="view:"]')
@@ -1164,6 +1164,22 @@ describe('drawing editor page', () => {
     expect(container.querySelector('svg style')?.textContent ?? '').not.toContain('#ff6b61')
   })
 
+  it('names a new assembly view after the assembly, in the tree and on the sheet', async () => {
+    installSession('part-1', [{ id: 'asm-1', name: 'Machine', docKind: 'assembly', text: ASSEMBLY_TEXT }])
+    const { container } = renderEditor()
+    await screen.findByText('Sheet 1')
+    fireEvent.click(screen.getByLabelText('Base View'))
+    const tile = await screen.findByText('Machine')
+    fireEvent.doubleClick(tile.closest('button')!)
+    const svg = screen.getByRole('application')
+    canvasRect(svg)
+    await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
+    fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
+    await waitFor(() => expect(rowFor('Machine 1')).not.toBeNull())
+    expect([...container.querySelectorAll('.drawing-visible text')].map(node => node.textContent))
+      .toContain('Machine 1 (1:1)')
+  })
+
   it('marks a view when its source entry is deleted and names the last known source', async () => {
     backend.content = drawingYaml(true)
     const { container } = renderEditor()
@@ -1231,6 +1247,34 @@ describe('drawing editor page', () => {
       expect(container.querySelector('.feature-status-panel')).toBeNull()
     })
     await waitForEdges(container)
+  })
+
+  it('renames a view named after its old document when its source is replaced', async () => {
+    const opened = newDrawingSession('iso', { seed: 7 })
+    if (!opened.ok) throw new Error(opened.message)
+    opened.session.execute({
+      type: 'add_base_view', id: 'v1', sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' },
+      label: 'Bracket', orientation: { named: 'front' }, at: [160, 180],
+    })
+    backend.content = stringifyYaml(opened.session.doc())
+    opened.session.dispose()
+    installSession('part-1', [{ id: 'part-2', name: 'Shaft', docKind: 'part', text: PART_TEXT }])
+    const { container } = renderEditor()
+    const sheetTexts = () =>
+      [...container.querySelectorAll('.drawing-visible text')].map(node => node.textContent)
+    await waitFor(() => expect(sheetTexts()).toContain('Bracket 1 (1:1)'))
+
+    fireEvent.doubleClick(await screen.findByText('Bracket 1'))
+    const panel = await waitFor(() => {
+      const found = container.querySelector('.drawing-edit-panel')
+      expect(found).not.toBeNull()
+      return found as HTMLElement
+    })
+    fireEvent.click(await within(panel).findByText('Bracket'))
+    const tile = await screen.findByText('Shaft')
+    fireEvent.doubleClick(tile.closest('button')!)
+    await waitFor(() => expect(sheetTexts()).toContain('Shaft 1 (1:1)'))
+    expect(rowFor('Shaft 1')).not.toBeNull()
   })
 
   it('clones through the toolbar seam', async () => {
@@ -1984,6 +2028,82 @@ describe('drawing editor page', () => {
     await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
     expect(container.querySelector('[data-group-id="view:v1"]')!.innerHTML).toBe(before.v1)
     expect(container.querySelector('[data-group-id="view:v2"]')!.innerHTML).toBe(before.v2)
+  })
+
+  describe('view label drag', () => {
+    const labelAt = (container: HTMLElement) => {
+      const transform = container.querySelector('[data-pick="vl:v1"]')?.getAttribute('transform') ?? ''
+      return (/translate\(([-\d.]+)[ ,]+([-\d.]+)/.exec(transform) ?? []).slice(1).map(Number)
+    }
+    const viewX = (container: HTMLElement) => Number(
+      container.querySelector('[data-group-id="view:v1"] line')!.getAttribute('x1'),
+    )
+
+    async function setup() {
+      backend.content = drawingYamlWithViewAndNote()
+      const { container } = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitForEdges(container)
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      const vb = viewBoxOf(svg)
+      const drag = (type: string, mm: number) => {
+        const target = type === 'pointerdown' ? container.querySelector('[data-pick="vl:v1"]')! : svg
+        fireEvent(target, mouse(type, {
+          button: 0, clientX: 300 + mm * (800 / vb.w), clientY: 300, buttons: type === 'pointerup' ? 0 : 1,
+        }))
+      }
+      return { container, drag }
+    }
+
+    it('moves the label and not its view as one undo entry, then rides the view', async () => {
+      const { container, drag } = await setup()
+      const [x0, y0] = labelAt(container)
+      const viewX0 = viewX(container)
+      drag('pointerdown', 0)
+      drag('pointermove', 12)
+      drag('pointermove', 10)
+      drag('pointerup', 10)
+      await waitFor(() => expect(screen.getByLabelText('Undo')).not.toBeDisabled())
+      expect(labelAt(container)[0]! - x0!).toBeCloseTo(10, 5)
+      expect(labelAt(container)[1]).toBeCloseTo(y0!, 5)
+      expect(viewX(container)).toBeCloseTo(viewX0, 6)
+      expect(rowFor('Base view 1').classList.contains('selected')).toBe(true)
+
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+      expect(labelAt(container)[0]).toBeCloseTo(x0!, 5)
+    })
+
+    it('selects the view on a click and opens its card on a double-click', async () => {
+      const { container, drag } = await setup()
+      const label = container.querySelector('[data-pick="vl:v1"]')!
+      drag('pointerdown', 0)
+      fireEvent(label, mouse('pointerup', { clientX: 300, clientY: 300 }))
+      await waitFor(() => expect(rowFor('Base view 1').classList.contains('selected')).toBe(true))
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+      expect(container.querySelector('.drawing-edit-panel')).toBeNull()
+      fireEvent.doubleClick(container.querySelector('[data-pick="vl:v1"]')!)
+      await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).not.toBeNull())
+    })
+
+    it('records nothing when Escape or a cancelled pointer ends the drag', async () => {
+      const { container, drag } = await setup()
+      const [x0] = labelAt(container)
+      drag('pointerdown', 0)
+      drag('pointermove', 10)
+      expect(labelAt(container)[0]! - x0!).toBeCloseTo(10, 5)
+      expect(pressEscapeOnce()).toBe(1)
+      drag('pointerup', 10)
+      await waitFor(() => expect(labelAt(container)[0]).toBeCloseTo(x0!, 5))
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+
+      drag('pointerdown', 0)
+      drag('pointermove', 10)
+      drag('pointercancel', 10)
+      await waitFor(() => expect(labelAt(container)[0]).toBeCloseTo(x0!, 5))
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+    })
   })
 
   describe('note drag', () => {
@@ -2856,10 +2976,10 @@ describe('drawing dimension tool and card', () => {
     fireEvent.doubleClick(tile.closest('button')!)
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 400, clientY: 300 }))
 
-    await screen.findAllByText('Base view 2')
+    await screen.findAllByText('Bracket 1')
     expect(dimensionPick(container)).toBeNull()
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-    await waitFor(() => expect(screen.queryAllByText('Base view 2')).toHaveLength(0))
+    await waitFor(() => expect(screen.queryAllByText('Bracket 1')).toHaveLength(0))
     expect(screen.getByLabelText('Undo')).toBeDisabled()
   })
 

@@ -35,7 +35,7 @@ impl FuzzDocument for DrawingDoc {
     }
 
     fn random_mutation(doc: &Self, rng: &mut Prng) -> Self::FuzzMutation {
-        match rng.next_u32() % 22 {
+        match rng.next_u32() % 23 {
             0 => random_drawing_field(rng),
             1 => random_add_sheet(rng),
             2 => random_sheet_field(doc, rng),
@@ -63,6 +63,10 @@ impl FuzzDocument for DrawingDoc {
             18 => random_duplicate_feature(doc, rng),
             19 => random_add_text(doc, rng),
             20 => random_text_field(doc, rng),
+            21 => DrawingMutation::MoveViewLabel {
+                target: maybe_missing(rng.next_u32(), pick(doc, rng, |feature| feature.is_view())),
+                to: [(rng.next_u32() % 200) as f64, (rng.next_u32() % 100) as f64],
+            },
             _ => DrawingMutation::DeleteFeature {
                 target: pick(doc, rng, |_| true),
                 cascade: rng.next_u32() % 2 == 0,
@@ -221,6 +225,11 @@ fn random_add_base_view(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
             } else {
                 SourceKind::Assembly
             },
+        },
+        label: match rng.next_u32() % 4 {
+            0 => Some(random_label(rng)),
+            1 => Some(String::new()),
+            _ => None,
         },
         orientation,
         scale,

@@ -19,7 +19,7 @@ mod tests {
     use crate::doc::DrawingDoc;
     use crate::mutations::{
         AlongInput, AlongName, AnchorSlot, Clear, DetailField, DetailFieldValue, DimensionField,
-        DimensionFieldValue, DrawingField, DrawingMutation, NoteField, NoteFieldValue,
+        DimensionFieldValue, DrawingField, DrawingMutation, NamedSource, NoteField, NoteFieldValue,
         NotePlacement, SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField,
         TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
     };
@@ -122,6 +122,7 @@ mod tests {
             SheetFieldValue,
             TitleBlockField,
             ViewField,
+            NamedSource,
             ViewFieldValue,
             SectionField,
             SectionFieldValue,
@@ -234,6 +235,7 @@ mod tests {
                     "id": "v1",
                     "sheet": "@s1",
                     "source": {"doc_id": "part-demo", "kind": "part"},
+                    "label": "Bracket",
                     "orientation": {"named": "front"},
                     "at": [140, 160]
                 }),
@@ -277,6 +279,10 @@ mod tests {
             (
                 "move_view",
                 json!({"type": "move_view", "target": "@v1", "to": [150, 160]}),
+            ),
+            (
+                "move_view_label",
+                json!({"type": "move_view_label", "target": "@v1", "to": [150, 210]}),
             ),
             (
                 "set_view_field",
@@ -389,7 +395,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 26, "one row per mutation type");
+        assert_eq!(rows.len(), 27, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
             DrawingDoc::new_default(Standard::Iso),

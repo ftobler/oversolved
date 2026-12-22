@@ -7,9 +7,11 @@ use export_2d::{Primitive, Style};
 
 use crate::annotate::anchor::{self, AnchorGeometry, AnchorState};
 use crate::doc::features::{Anchor, TextItem};
+use crate::doc::DrawingDoc;
 use crate::layout::Placement;
 use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
+use crate::section::ViewLabel;
 use crate::style;
 
 use super::{DerivedNotes, NoteReport, PickTarget};
@@ -89,6 +91,28 @@ pub(super) fn sheet_items(
         if let Some(leader) = item.leader {
             push_leader(primitives, picks, item, item.at, leader.at);
         }
+    }
+}
+
+/// A view's own label. Only a base view's can be dragged, so only it is a pick
+/// target of its own.
+pub(super) fn push_view_label(
+    derived: &mut DerivedNotes,
+    doc: &DrawingDoc,
+    placement: &Placement,
+    label: &ViewLabel,
+) {
+    let draggable = doc
+        .feature(&placement.id)
+        .is_some_and(|feature| feature.is_base_view());
+    let pick = draggable.then(|| format!("vl:{}", placement.id));
+    derived.primitives.push(label.primitive(pick.clone()));
+    if let Some(pick) = pick {
+        let view = placement.id.clone();
+        let at = label.centre;
+        derived
+            .picks
+            .push((pick, PickTarget::ViewLabel { view, at }));
     }
 }
 

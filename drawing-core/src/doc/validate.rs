@@ -108,6 +108,15 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has a scale with a zero part"),
                     ));
                 }
+                if base_view
+                    .label_offset
+                    .is_some_and(|offset| !point_is_finite(offset))
+                {
+                    diagnostics.push(Diagnostic::new(
+                        "not-finite",
+                        format!("{label} has a label position that is not finite"),
+                    ));
+                }
                 if !point_is_finite(base_view.at) {
                     diagnostics.push(Diagnostic::new(
                         "not-finite",

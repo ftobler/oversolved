@@ -10,6 +10,7 @@ mod model_space;
 mod mutations;
 mod note;
 mod section;
+mod view_label;
 
 use serde_json::{json, Value};
 
