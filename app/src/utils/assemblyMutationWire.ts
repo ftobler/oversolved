@@ -7,7 +7,7 @@
 // solve's poses and moved set so the Rust reducer can bake and then apply in
 // one step, in that order; a mutation with no bake context omits both keys.
 
-import type { MateKind, MateOffset, MateRef, MateRefField, NumberOrExpr, Transform3D } from '@/types/cad'
+import type { MateFeature, MateKind, MateOffset, MateRef, MateRefField, NumberOrExpr, Transform3D } from '@/types/cad'
 import type { MateParamPatch } from '@/utils/assemblyMutations'
 import type { ViewOptionKey, ViewOptionValue } from '@/utils/viewOptions'
 
@@ -45,6 +45,8 @@ export interface MatePatchWire {
 export type AssemblyMutationWire =
   | ({ type: 'add_part' } & AddPartWire & BakeWire)
   | ({ type: 'add_parts'; parts: AddPartWire[] } & BakeWire)
+  // The clipboard paste: the instances, then the mates between them, one step.
+  | ({ type: 'paste_parts'; parts: AddPartWire[]; mates: MateFeature[] } & BakeWire)
   | ({ type: 'duplicate_part'; handle: string; newHandle?: string; featureId?: string } & BakeWire)
   | ({ type: 'delete_part'; handle: string } & BakeWire)
   | { type: 'set_part_visible'; handle: string; visible: boolean }

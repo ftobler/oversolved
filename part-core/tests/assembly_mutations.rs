@@ -90,6 +90,7 @@ fn every_variant_names_the_undo_row_the_ui_expects() {
             "Add part",
         ),
         (json!({ "type": "add_parts", "parts": [] }), "Add part"),
+        (json!({ "type": "paste_parts", "parts": [] }), "Paste parts"),
         (
             json!({ "type": "duplicate_part", "handle": "a" }),
             "Duplicate part",
@@ -526,4 +527,121 @@ fn the_assembly_view_reducer_normalises_and_refuses() {
     )
     .unwrap_err();
     assert_eq!(error, "brightness must be a finite number");
+}
+
+fn pasted_mate(id: &str, a: &str, b: &str) -> Value {
+    json!({
+        "id": id,
+        "mate": {
+            "kind": "rotating",
+            "ref_a": { "part": a, "anchor": "a1" },
+            "ref_b": { "part": b, "anchor": "b1" },
+            "angle": 15.0
+        }
+    })
+}
+
+fn paste_payload(mates: Value) -> Value {
+    json!({
+        "type": "paste_parts",
+        "parts": [
+            { "docId": "d-p1", "docRev": 1, "handle": "q1", "featureId": "fq1" },
+            { "docId": "d-p2", "docRev": 1, "handle": "q2", "featureId": "fq2" }
+        ],
+        "mates": mates
+    })
+}
+
+#[test]
+fn paste_parts_appends_the_instances_then_their_mates() {
+    let mut document = two_parts();
+    apply(
+        &mut document,
+        paste_payload(json!([
+            pasted_mate("m1", "q1", "q2"),
+            pasted_mate("m2", "q2", "__assembly")
+        ])),
+    )
+    .unwrap();
+    let features = json(&document)["features"].clone();
+    let ids: Vec<&str> = features
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|feature| feature["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["f1", "f2", "fq1", "fq2", "m1", "m2"]);
+    assert_eq!(features[2]["instance"]["handle"], json!("q1"));
+    assert_eq!(features[4]["mate"]["ref_a"]["part"], json!("q1"));
+    assert_eq!(features[4]["mate"]["angle"], json!(15.0));
+    // Unlabelled mates take the next free default name, each seeing the one
+    // pasted before it.
+    assert_eq!(features[4]["mate"]["label"], json!("Rotating 1"));
+    assert_eq!(features[5]["mate"]["label"], json!("Rotating 2"));
+}
+
+#[test]
+fn paste_parts_is_one_undo_step_and_undo_restores_the_doc() {
+    let before = two_parts();
+    let mut session =
+        doc_core::Session::<AssemblyDoc, AssemblyMutation>::new(before.clone(), (), 7);
+    let mutation: AssemblyMutation =
+        serde_json::from_value(paste_payload(json!([pasted_mate("m1", "q1", "q2")]))).unwrap();
+    session.execute(&mutation).unwrap();
+    assert_eq!(session.undo_labels(), ["Paste parts"]);
+    assert_eq!(json(session.doc())["features"].as_array().unwrap().len(), 5);
+    assert!(session.undo());
+    assert_eq!(json(session.doc()), json(&before));
+}
+
+#[test]
+fn paste_parts_refuses_a_mate_naming_a_handle_outside_the_batch_and_the_doc() {
+    let before = two_parts();
+    let mut document = before.clone();
+    let error = apply(
+        &mut document,
+        paste_payload(json!([pasted_mate("m1", "q1", "ghost")])),
+    )
+    .unwrap_err();
+    assert!(error.contains("ghost"), "{error}");
+    // All or none: the instances appended before the bad mate do not land.
+    assert_eq!(json(&document), json(&before));
+
+    // An existing instance is a legitimate target, the batch is not required.
+    apply(
+        &mut document,
+        paste_payload(json!([pasted_mate("m1", "q1", "p1")])),
+    )
+    .unwrap();
+}
+
+#[test]
+fn paste_parts_refuses_a_handle_or_id_the_document_already_holds() {
+    let mut document = two_parts();
+    let error = apply(
+        &mut document,
+        json!({ "type": "paste_parts", "parts": [{ "docId": "d", "docRev": 1, "handle": "p1" }] }),
+    )
+    .unwrap_err();
+    assert!(error.contains("p1"), "{error}");
+    let error = apply(
+        &mut document,
+        json!({ "type": "paste_parts", "parts": [{ "docId": "d", "docRev": 1, "featureId": "f2" }] }),
+    )
+    .unwrap_err();
+    assert!(error.contains("f2"), "{error}");
+    let error = apply(
+        &mut document,
+        paste_payload(json!([pasted_mate("f1", "q1", "q2")])),
+    )
+    .unwrap_err();
+    assert!(error.contains("f1"), "{error}");
+}
+
+#[test]
+fn paste_parts_whitelists_its_wire_keys() {
+    let error =
+        parse_mutation(&json!({ "type": "paste_parts", "parts": [], "matez": [] }).to_string())
+            .unwrap_err();
+    assert!(error.contains("matez"), "{error}");
 }

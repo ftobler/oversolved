@@ -1,7 +1,7 @@
 // The sketch clipboard's format and its two pure operations, build and parse.
-// The text is versioned, `kind`-tagged JSON so "other info" (features,
-// variables) can join it under a new kind later without changing this reader's
-// envelope. A clip is self-contained: the source may be another document, a
+// The text is versioned, `kind`-tagged JSON in the shared envelope
+// (clipboard/envelope), beside the assembly-parts kind; this reader validates
+// only `sketch-entities`. A clip is self-contained: the source may be another document, a
 // deleted sketch or another browser tab, so nothing in it is resolved against
 // the live document on the way in.
 //
@@ -23,15 +23,7 @@ import { MAX_FIT_POINTS } from '@/utils/geometry/fitSpline'
 import { CARRY_KINDS, carryConstraints, type CarryReport } from '@/utils/yamlMutations/sketchCarry'
 import { CONSTRAINT_REF_FIELDS } from '@/utils/yamlMutations/helpers'
 import { isVertexPointKey } from '@/types/vertexKeys'
-
-/** The envelope's magic key. A JSON object without it is not our text. */
-export const CLIPBOARD_MAGIC = 'oversolved'
-
-/** The one envelope version this build writes and reads. */
-export const CLIPBOARD_VERSION = 1
-
-/** The only kind v1 reads. Phase 2 adds feature and variable clips beside it. */
-export type ClipKind = 'sketch-entities'
+import { checkEnvelope, isRecord, parseJsonText } from '@/utils/clipboard/envelope'
 
 export type { SketchEntitiesClip }
 
@@ -47,15 +39,6 @@ export const NOT_OURS = 'The clipboard does not hold Oversolved sketch geometry.
 export const NO_GEOMETRY = 'The clipboard holds no sketch geometry.'
 export const PASTE_NEEDS_SKETCH = 'Open a sketch to paste sketch geometry.'
 
-function newerFormat(version: number): string {
-  return `The clipboard holds geometry from a newer Oversolved (format ${version}); this version reads format 1.`
-}
-
-function foreignKind(kind: unknown): string {
-  const name = typeof kind === 'string' ? kind : JSON.stringify(kind) ?? String(kind)
-  return `The clipboard holds ${name}, which cannot be pasted into a sketch.`
-}
-
 function entityInvalid(id: string, detail: string): string {
   return `Entity ${id} in the clipboard is not valid: ${detail}.`
 }
@@ -67,14 +50,6 @@ function constraintNamesMissing(id: string, ref: string): string {
 function constraintInvalid(id: string, detail: string): string {
   return `Constraint ${id} in the clipboard is not valid: ${detail}.`
 }
-
-/** One untyped clip row, before the field checks narrow it. */
-interface RawRow {
-  [key: string]: unknown
-}
-
-const isRecord = (value: unknown): value is RawRow =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 // The PartConstraint fields a clip may carry. Anything else in a hand-edited
 // row is dropped rather than copied into the document.
@@ -266,15 +241,10 @@ function refInClip(ref: string, entityIds: readonly string[]): boolean {
 /** The structural gate every clip passes on the way out and on the way in. A
  *  mutation can arrive from MCP or a replay, so the applier calls this too, not
  *  only the editor's own parse. */
-export function validateClip(value: unknown): SketchEntitiesClip | { reason: string } {
-  if (!isRecord(value)) return { reason: NOT_OURS }
-  const version = value[CLIPBOARD_MAGIC]
-  if (typeof version !== 'number') return { reason: NOT_OURS }
-  if (version !== CLIPBOARD_VERSION) return { reason: newerFormat(version) }
-  // A missing kind is not a recognizable envelope; a named other kind is our
-  // format but a payload this reader does not take.
-  if (typeof value.kind !== 'string') return { reason: NOT_OURS }
-  if (value.kind !== 'sketch-entities') return { reason: foreignKind(value.kind) }
+export function validateClip(raw: unknown): SketchEntitiesClip | { reason: string } {
+  const envelope = checkEnvelope(raw, 'sketch-entities', { notOurs: NOT_OURS, noun: 'geometry' })
+  if (!envelope.ok) return { reason: envelope.reason }
+  const value = envelope.row
 
   const unit = value.length_unit
   if (unit !== 'mm' && unit !== 'inch') return { reason: NOT_OURS }
@@ -415,13 +385,8 @@ export function validateClip(value: unknown): SketchEntitiesClip | { reason: str
 
 /** Parse clipboard text into a clip, or the sentence the toast shows. */
 export function parseClip(text: string): SketchEntitiesClip | { reason: string } {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return { reason: NOT_OURS }
-  }
-  return validateClip(value)
+  const parsed = parseJsonText(text)
+  return parsed === null ? { reason: NOT_OURS } : validateClip(parsed.value)
 }
 
 export interface ClipBox {

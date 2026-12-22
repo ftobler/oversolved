@@ -81,6 +81,24 @@ const cases: Array<{ name: string; mutation: AssemblyMutationWire }> = [
     },
   },
   {
+    name: 'paste_parts',
+    mutation: {
+      type: 'paste_parts',
+      parts: [
+        { docId: 'd-p1', docRev: 1, handle: 'q1', featureId: 'fq1', transform: { ...IDENTITY, tx: 7 } },
+        { docId: 'd-p2', docRev: 1, handle: 'q2', featureId: 'fq2', transform: { ...IDENTITY, tx: 8 } },
+      ],
+      mates: [
+        { id: 'mq1', mate: {
+          kind: 'fixed', ref_a: { part: 'q1', anchor: 'a1' }, ref_b: { part: 'q2', anchor: 'b1' }, angle: 10,
+        } },
+        { id: 'mq2', mate: { kind: 'sliding', ref_a: { part: 'q1', anchor: 'a2' }, ref_b: { part: 'p1', anchor: 'b2' } } },
+      ],
+      transforms: solved,
+      moved: ['p1'],
+    },
+  },
+  {
     name: 'duplicate_part',
     mutation: { type: 'duplicate_part', handle: 'p1', newHandle: 'p3', featureId: 'fp3' },
   },

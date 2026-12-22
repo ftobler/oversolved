@@ -24,6 +24,7 @@ const EXPECTED: Array<Pick<
 >> = [
   { id: 'add_part', label: 'Add part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'add_parts', label: 'Add part', bake: true, undo: 'one-shot', solve: 'solve' },
+  { id: 'paste_parts', label: 'Paste parts', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'duplicate_part', label: 'Duplicate part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'delete_part', label: 'Delete part', bake: true, undo: 'one-shot', solve: 'solve' },
   { id: 'set_part_visible', label: 'Toggle visibility', bake: false, undo: 'one-shot', solve: 'skip' },
@@ -82,6 +83,10 @@ function operationDoc(): AssemblyDoc {
 const INPUTS: { [K in AssemblyOperationId]: AssemblyOperationInputs[K] } = {
   add_part: { docId: 'd-new', docRev: 3 },
   add_parts: [{ docId: 'd-new-a', docRev: 3 }, { docId: 'd-new-b', docRev: 3 }],
+  paste_parts: {
+    parts: [{ docId: 'd-new', docRev: 3, handle: 'q1', featureId: 'fq1' }],
+    mates: [{ id: 'mq', mate: { kind: 'fixed', ref_a: { part: 'q1', anchor: 'a' }, ref_b: { part: 'p1', anchor: 'b' } } }],
+  },
   duplicate_part: 'p1',
   delete_part: 'p1',
   set_part_visible: { handle: 'p1', visible: false },
@@ -441,6 +446,39 @@ describe('runAssemblyOperation effect dispatch', () => {
       expect(host.applyOneShot).toHaveBeenCalledTimes(1)
       expect(host.applyOneShot.mock.results[0]?.value).toBe(false)
       expect(host.requestSolve).not.toHaveBeenCalled()
+    })
+  })
+
+  // The clipboard paste: instances then mates in one undo entry, the live-part
+  // and cycle guards refusing the whole set first.
+  describe('paste_parts', () => {
+    const INPUT: AssemblyOperationInputs['paste_parts'] = {
+      parts: [
+        { docId: 'd-a', docRev: 0, handle: 'q1', featureId: 'fq1' },
+        { docId: 'd-b', docRev: 0, handle: 'q2', featureId: 'fq2' },
+      ],
+      mates: [{ id: 'mq', mate: { kind: 'rotating', ref_a: { part: 'q1', anchor: 'a' }, ref_b: { part: 'q2', anchor: 'b' } } }],
+    }
+
+    it('appends the instances and the mate under one undo entry and one solve', () => {
+      const host = fakeHost({ kind: 'assembly', features: [] })
+      host.knownPartIds = new Set(['d-a', 'd-b'])
+
+      runAssemblyOperation('paste_parts', INPUT, host)
+
+      expect(host.applyOneShot).toHaveBeenCalledTimes(1)
+      expect(host.applyOneShot.mock.calls[0]?.[0]).toBe('Paste parts')
+      expect(host.requestSolve).toHaveBeenCalledTimes(1)
+      expect((host.live().features ?? []).map(f => f.id)).toEqual(['fq1', 'fq2', 'mq'])
+      expect(findMate(host.live(), 'mq')!.label).toBe('Rotating 1')
+    })
+
+    it('refuses the whole paste when any id is not a live part', () => {
+      const host = fakeHost({ kind: 'assembly', features: [] })
+      host.knownPartIds = new Set(['d-a'])
+
+      expect(() => runAssemblyOperation('paste_parts', INPUT, host)).toThrow(/d-b/)
+      expect(host.applyOneShot).not.toHaveBeenCalled()
     })
   })
 

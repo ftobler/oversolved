@@ -13,7 +13,7 @@
 // The TypeScript reducers survive in `testing/assemblyPlanOracle.ts`, where the
 // parity and operation tests use them as the oracle.
 
-import type { AssemblyDoc, MateKind, MateRef, MateRefField, Transform3D } from '@/types/cad'
+import type { AssemblyDoc, MateFeature, MateKind, MateRef, MateRefField, Transform3D } from '@/types/cad'
 import { ASSEMBLY_UNDO_LABELS, type AssemblyUndoLabel } from '@/utils/core/assemblyUndoLabels'
 import { cyclePath } from '@/workspace/refs'
 import type { ReferenceEdges } from '@/workspace/types'
@@ -45,6 +45,9 @@ export interface AssemblyOperationInputs {
   // The batch twin: the split STEP import places one instance per solid through
   // it, so the whole import is one undo entry and one solve.
   add_parts: readonly AddPartInput[]
+  // The clipboard paste: instances and the mates internal to the copy, every
+  // handle and id minted by the page so it can select the pasted rows.
+  paste_parts: { parts: readonly AddPartInput[]; mates: readonly MateFeature[] }
   // The UI names one handle; the drive also authors the copy's ids (D10).
   duplicate_part: string | { handle: string; newHandle?: string; featureId?: string }
   delete_part: string
@@ -125,6 +128,10 @@ export const ASSEMBLY_OPERATIONS: {
     // The batch is add_part repeated: the bake runs once for the whole set, the
     // set is one undo entry and one solve. The split STEP import is its caller.
     id: 'add_parts', label: ASSEMBLY_UNDO_LABELS.addPart, bake: true, undo: 'one-shot', solve: 'solve',
+  },
+  paste_parts: {
+    // add_parts plus the carried mates: one bake, one undo entry, one solve.
+    id: 'paste_parts', label: ASSEMBLY_UNDO_LABELS.pasteParts, bake: true, undo: 'one-shot', solve: 'solve',
   },
   duplicate_part: {
     id: 'duplicate_part', label: ASSEMBLY_UNDO_LABELS.duplicatePart, bake: true, undo: 'one-shot', solve: 'solve',
@@ -285,6 +292,15 @@ export function buildAssemblyMutation<K extends AssemblyOperationId>(
         parts: (input as readonly AddPartInput[]).map(addPartWire),
         ...bake(),
       }
+    case 'paste_parts': {
+      const value = input as AssemblyOperationInputs['paste_parts']
+      return {
+        type: 'paste_parts',
+        parts: value.parts.map(addPartWire),
+        mates: value.mates.map(mate => ({ id: mate.id, mate: mate.mate })),
+        ...bake(),
+      }
+    }
     case 'duplicate_part': {
       const part = (typeof input === 'string' ? { handle: input } : input) as {
         handle: string
@@ -434,10 +450,12 @@ export function preflightAssemblyOperation<K extends AssemblyOperationId>(
 ): AssemblyOperationPreflight | null {
   if (!ctx.doc) return null
   const def = ASSEMBLY_OPERATIONS[id] as AssemblyOperationDef<AssemblyOperationInputs[K]>
-  if (id === 'add_part' || id === 'add_parts') {
+  if (id === 'add_part' || id === 'add_parts' || id === 'paste_parts') {
     const requested = id === 'add_part'
       ? [(input as AssemblyOperationInputs['add_part']).docId]
-      : (input as AssemblyOperationInputs['add_parts']).map(part => part.docId)
+      : id === 'add_parts'
+        ? (input as AssemblyOperationInputs['add_parts']).map(part => part.docId)
+        : (input as AssemblyOperationInputs['paste_parts']).parts.map(part => part.docId)
     for (const docId of requested) {
       // The cycle refusal comes first so a circular assembly reports why rather
       // than as an unknown id (the two answers can both be true).
