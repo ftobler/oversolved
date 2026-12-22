@@ -288,3 +288,132 @@ describeReal('the request around the solve', () => {
     expect(solve).not.toHaveBeenCalled()
   })
 })
+
+// A part nothing grounds has company the mates bind it to. Moved alone, it was
+// pulled halfway back to that company and off its pivot; welded to a part on a
+// hinge it only crept, a little per tick.
+describeReal('a part with companions', () => {
+  const beside = makeTransform([1200, 500, 0], [0, 0, 0, 1])
+  const link = (id: string, kind: MateSpec['kind'], a: string, b: string, x = 0): MateSpec => ({
+    id, kind, ref_a: { part: a, anchor: 'hub' }, ref_b: { part: b, anchor: 'hub' },
+    ...(x !== 0 && { offset: { x, y: 0, z: 0 } }),
+  })
+  const pivot: Vec3 = [40, 10, 5]
+
+  it.each([[90], [10, 20, 30, 40, 50, 60, 70, 80, 90], [90, 90, 90]])(
+    'turns a free welded pair as one body about the pivot (%#)', async (...ticks) => {
+      const g = gesture({ mates: [link('w', 'fixed', 'p1', 'p2', 200)], poses: { p1: FAR, p2: beside }, pivot })
+      for (const deg of ticks) {
+        const { target } = await g.turn(OBLIQUE, deg)
+        expect(distance(worldPoint(g.pose(), pivot), g.world)).toBeLessThan(1e-2)
+        expect(apart(g.pose(), target)).toBeLessThan(0.05)
+      }
+      const { p1, p2 } = g.all()
+      expect(distance(worldPoint(p1, [200, 0, 0]), worldPoint(p2, [0, 0, 0]))).toBeLessThan(1e-2)
+    })
+
+  it('slides a free welded pair without tilting it', async () => {
+    const g = gesture({ mates: [link('w', 'fixed', 'p1', 'p2', 200)], poses: { p1: FAR, p2: beside }, pivot })
+    await g.slide([0, 300, 0])
+    expect(apart(g.pose(), FAR)).toBeLessThan(0.05)
+    expect(g.all().p2.ty).toBeCloseTo(800, 1)
+  })
+
+  it.each([[90], [10, 20, 30, 40, 50, 60, 70, 80, 90], [90, 90, 90]])(
+    'swings a part welded to a hinged one all the way (%#)', async (...ticks) => {
+      const g = gesture({
+        mates: [link('h', 'rotating', 'ground', 'p2'), link('w', 'fixed', 'p2', 'p1', 200)],
+        poses: { ground: FAR, p2: FAR, p1: beside }, pivot,
+      })
+      for (const deg of ticks) {
+        await g.turn(Z, deg)
+        expect(spinZ(g.pose(), deg)).toBeCloseTo(deg, 1)
+      }
+      expect(distance(worldPoint(g.pose(), [0, 0, 0]), [1000, 700, 0])).toBeLessThan(0.05)
+    })
+
+  it('turns a wheel, and the cap welded to it, without turning the free car', async () => {
+    const g = gesture({
+      mates: [link('h', 'rotating', 'car', 'p1'), link('w', 'fixed', 'p1', 'cap', 200)],
+      poses: { car: FAR, p1: FAR, cap: beside }, pivot,
+    })
+    for (const deg of SWEEP) {
+      await g.turn(Z, deg)
+      expect(spinZ(g.pose(), deg)).toBeCloseTo(deg, 1)
+      expect(g.all().car).toEqual(FAR)
+      expect(apart(g.all().cap, g.pose())).toBeLessThan(0.01)
+    }
+  })
+
+  // The release bakes only what a solve reports as moved. A companion that an
+  // earlier tick carried is held still by a later one and must stay reported.
+  it('keeps reporting a carried companion as moved on a tick that pins it', async () => {
+    const g = gesture({ mates: [link('h', 'rotating', 'p2', 'p1')], poses: { p2: FAR, p1: FAR }, pivot })
+    const carried = await g.turn(X, 30)
+    expect(carried.res.movedParts).toContain('p2')
+    const pinned = await g.turn(X, 30)
+    expect(pinned.res.movedParts).toContain('p2')
+  })
+
+  it('leaves a chain welded to a slider standing through a whole refused turn', async () => {
+    const slide: MateSpec = { id: 's', kind: 'sliding', ref_a: { part: 'ground', anchor: 'side' }, ref_b: { part: 'p2', anchor: 'side' } }
+    const g = gesture({
+      mates: [slide, link('w', 'fixed', 'p2', 'p1', 200)], poses: { ground: FAR, p2: FAR, p1: beside }, pivot,
+    })
+    for (const deg of SWEEP) {
+      await g.turn(OBLIQUE, deg)
+      expect(apart(g.pose(), beside)).toBeLessThan(0.01)
+      expect(distance(worldPoint(g.pose(), pivot), g.world)).toBeLessThan(1e-2)
+    }
+  })
+
+  // Two mates that disagree leave a residual from every start. The drag must
+  // neither freeze on it nor use it as leave to break them further.
+  it('still follows on an assembly whose mates conflict', async () => {
+    const g = gesture({
+      mates: [link('a', 'rotating', 'ground', 'p1'), link('b', 'rotating', 'ground', 'p1', 4)],
+      poses: { ground: FAR, p1: FAR }, pivot: [40, 0, 0],
+    })
+    for (const deg of [15, 30, 45, 60, 75, 90]) {
+      await g.turn(Z, deg)
+      expect(spinZ(g.pose(), deg)).toBeCloseTo(deg, 0)
+      expect(distance(worldPoint(g.pose(), [0, 0, 0]), [1000, 500, 0])).toBeLessThan(5)
+    }
+  })
+
+  // A closed loop has two ways to assemble. Carrying its links must not hop
+  // between them while the crank goes round.
+  it('drives a four-bar linkage without a jump', async () => {
+    const at = (x: number, y: number, deg = 0) => makeTransform([x, y, 0], [0, 0, Math.sin(deg * DEG / 2), Math.cos(deg * DEG / 2)])
+    const pin = (part: string, x: number) => ({ part, anchor: '', inlineAnchor: anchor([x, 0, 0], Z) })
+    // Crank 30, coupler 100 and rocker 80 over a base of 90 (Grashof), closed at crank 90 degrees.
+    const close = (r: number) => {
+      const d = Math.hypot(90, r)
+      const along = (100 * 100 - 80 * 80 + d * d) / (2 * d)
+      const up = Math.sqrt(100 * 100 - along * along)
+      const u = [90 / d, -r / d]
+      return [along * u[0] - up * u[1], r + along * u[1] + up * u[0]]
+    }
+    const [jx, jy] = close(30)
+    const deg = (x: number, y: number) => Math.atan2(y, x) / DEG
+    const poses = {
+      ground: identity(), p1: at(0, 0, 90), coupler: at(0, 30, deg(jx, jy - 30)), rocker: at(90, 0, deg(jx - 90, jy)),
+    }
+    const hinge = (id: string, a: MateSpec['ref_a'], b: MateSpec['ref_b']): MateSpec => ({ id, kind: 'rotating', ref_a: a, ref_b: b })
+    const g = gesture({
+      mates: [
+        hinge('a', pin('ground', 0), pin('p1', 0)), hinge('b', pin('p1', 30), pin('coupler', 0)),
+        hinge('c', pin('coupler', 100), pin('rocker', 80)), hinge('d', pin('ground', 90), pin('rocker', 0)),
+      ],
+      poses, pivot: [15, 0, 0],
+    })
+    let last = g.all().rocker
+    for (let turn = 10; turn <= 360; turn += 10) {
+      await g.turn(Z, turn)
+      expect(Math.abs(spinZ(g.pose(), 90 + turn) - 90 - turn)).toBeLessThan(1)
+      expect(apart(g.all().rocker, last)).toBeLessThan(15)
+      last = g.all().rocker
+    }
+    expect(apart(last, poses.rocker)).toBeLessThan(1)
+  })
+})

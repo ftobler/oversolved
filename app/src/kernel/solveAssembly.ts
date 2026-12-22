@@ -1066,11 +1066,11 @@ export async function solveAssembly(
   // the solve does not run, so nothing downstream reads the seeded copy.
   const seeded = seedAssembly(paramsInitial, fixedMask, mateRecords)
   const solveFrom = (
-    solve: MateSolveBytes, seeds: Float64Array, records: MateWireRecord[], start?: Float64Array,
+    solve: MateSolveBytes, seeds: Float64Array, mask: Uint8Array, records: MateWireRecord[], start?: Float64Array,
   ): DecodedMateOutput =>
-    decodeMateOutput(solve(encodeMateInput(partCount, seeds, fixedMask, records), start), paramCount)
+    decodeMateOutput(solve(encodeMateInput(partCount, seeds, mask, records), start), paramCount)
   const solveMates = (solve: MateSolveBytes): DecodedMateOutput => {
-    if (poseDrag === undefined || dragBody === undefined) return solveFrom(solve, seeded, mateRecords)
+    if (poseDrag === undefined || dragBody === undefined) return solveFrom(solve, seeded, fixedMask, mateRecords)
     const current = Float64Array.from(seeded)
     for (const [handle, pose] of Object.entries(poseDrag.current)) {
       const body = handleToIndex.get(handle)
@@ -1079,7 +1079,7 @@ export async function solveAssembly(
     return solvePoseDrag(
       seeded, fixedMask, mateRecords,
       { ...poseDrag, body: dragBody, frame: assemblyPartIndex, current },
-      (seeds, records, start) => solveFrom(solve, seeds, records, start),
+      (...problem) => solveFrom(solve, ...problem),
     )
   }
   let status: AssemblySolveStatus

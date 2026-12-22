@@ -10,27 +10,45 @@
 // of the gesture, where a turn is a pure rotation and a slide a pure
 // translation, and neither can be bought with the other.
 //
-// One start pose is not enough either. From the requested pose a free part is
-// already solved and a hinge lands on its nearest angle, but a request the mates
-// forbid is far from anything feasible and can land on a flipped branch. From
-// where the part stands nothing ever flips, but a mate with a long lever only
-// creeps. The solve tries the request first and keeps the closer of the two
-// answers that hold the mates.
+// One start pose is not enough either, and which parts it moves matters. A
+// request the grabbed part can meet alone must leave the rest standing: turning
+// a wheel is not turning the car. One it cannot meet alone takes its companions
+// along as one rigid body, or the mates split the difference and pull the part
+// off its pivot. And from a request the mates forbid the descent can land on a
+// flipped branch, where from the standing poses nothing ever flips. So the solve
+// climbs that ladder and stops at the first answer that meets the request.
 //
 // Pure: no store, no worker, no solver import. The caller hands in the solve.
 
 import { canonicalPerp } from '@/utils/mateOrientation'
 import type { Transform3D } from '@/types/cad'
-import { invertTransform, rotateVector, type Quat, type Vec3 } from '@/utils/transform3d'
+import {
+  composeTransforms, invertTransform, makeTransform, relativeTransform, rotateVector, type Quat, type Vec3,
+} from '@/utils/transform3d'
 import { seedAssembly } from './assemblySeed'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 
 const BPB = 7
 
 // Wire codes (mate.rs MateKind::to_u8, AnchorKind::to_u8) the request is built from.
+const KIND_FIXED = 0
 const KIND_SPHERICAL = 1
 const KIND_PARALLEL = 2
+const KIND_SLIDING = 3
+const KIND_ROTATING = 4
+const KIND_SLIDING_ROTATING = 5
+const KIND_COPY_ROTATION = 7
 const ANCHOR_POINT = 6
+
+/** Mates that weld two parts into one body. */
+const WELDS: ReadonlySet<number> = new Set([KIND_FIXED])
+
+/** Mates that hold one part ON another, so carrying one carries the other. A
+ *  parallel or tangential neighbour is only aligned with it: carried, it would
+ *  sweep across the scene for a turn it can answer in place. */
+const JOINTS: ReadonlySet<number> = new Set([
+  KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING,
+])
 
 /**
  * Row scale of the request. The same trade the body grab's DRAG_WEIGHT makes
@@ -71,6 +89,34 @@ export interface PoseDragBody extends Pick<PoseDrag, 'kind' | 'pivot' | 'target'
   current: Float64Array
 }
 
+const isPinned = (mask: Uint8Array, body: number): boolean => ((mask[body >> 3] >> (body & 7)) & 1) === 1
+
+const poseAt = (p: Float64Array, body: number): Transform3D => {
+  const o = body * BPB
+  return makeTransform([p[o], p[o + 1], p[o + 2]], quatAt(p, o))
+}
+
+function setPose(p: Float64Array, body: number, t: Transform3D): void {
+  p.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], body * BPB)
+}
+
+/** The movable bodies reached from `body` through mates of `kinds`, itself included. */
+function companions(
+  body: number, kinds: ReadonlySet<number>, records: readonly MateWireRecord[], mask: Uint8Array, count: number,
+): Set<number> {
+  const movable = (b: number) => b >= 0 && b < count && !isPinned(mask, b)
+  const group = new Set([body])
+  // A Set visits what is added to it while it is walked, so this is the closure.
+  for (const at of group) {
+    for (const m of records) {
+      if (!kinds.has(m.kindCode)) continue
+      const next = m.bodyA === at ? m.bodyB : m.bodyB === at ? m.bodyA : -1
+      if (movable(next)) group.add(next)
+    }
+  }
+  return group
+}
+
 const quatAt = (p: Float64Array, o: number): Quat => [p[o + 3], p[o + 4], p[o + 5], p[o + 6]]
 
 /** Move one body's frame origin by `by` (its own axes), leaving it where it is. */
@@ -101,8 +147,11 @@ const WORLD_AXES: readonly Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
  * roll: a roll is undefined where the two axes stand square, which left a free
  * part stuck in the wrong pose at a quarter turn.
  */
-function requestRecords(drag: PoseDragBody, pivotTarget: Vec3): MateWireRecord[] {
-  const inverse = invertTransform(drag.target)
+function requestRecords(drag: PoseDragBody): MateWireRecord[] {
+  const { target } = drag
+  const arm = rotateVector([target.qx, target.qy, target.qz, target.qw], drag.pivot)
+  const pivotTarget: Vec3 = [target.tx + arm[0], target.ty + arm[1], target.tz + arm[2]]
+  const inverse = invertTransform(target)
   const q: Quat = [inverse.qx, inverse.qy, inverse.qz, inverse.qw]
   const row = (kindCode: number, worldPoint: Vec3, axis: Vec3): MateWireRecord => {
     const axisB = rotateVector(q, axis)
@@ -142,10 +191,14 @@ function closer(asked: Attempt, standing: Attempt): Attempt {
   return asked.miss < standing.miss - MET ? asked : standing
 }
 
+/** The encoded mate solve, from the start pose it is given. */
+type SolveFrom = (
+  seeds: Float64Array, fixedMask: Uint8Array, records: MateWireRecord[], start: Float64Array,
+) => DecodedMateOutput
+
 /**
  * Solve one triad tick. `seeds` are the document's poses, the reference the
- * moved report and the gear mates measure from; `solve` encodes the mates and
- * runs the descent from the start it is given. The reply reads as if the plain
+ * moved report and the gear mates measure from. The reply reads as if the plain
  * mates had been solved: part-frame poses, one residual per mate.
  */
 export function solvePoseDrag(
@@ -153,22 +206,44 @@ export function solvePoseDrag(
   fixedMask: Uint8Array,
   records: readonly MateWireRecord[],
   drag: PoseDragBody,
-  solve: (seeds: Float64Array, records: MateWireRecord[], start: Float64Array) => DecodedMateOutput,
+  solve: SolveFrom,
 ): DecodedMateOutput {
-  const { body, pivot, target } = drag
-  const o = body * BPB
+  const { body, pivot, target, current } = drag
+  const count = seeds.length / BPB
   const mates = aboutPivot(records, body, pivot)
-  const pivotSeeds = shiftFrame(seeds, body, pivot)
+  const atPivot = (params: Float64Array) => shiftFrame(params, body, pivot)
 
-  const standing = shiftFrame(drag.current, body, pivot)
-  const asked = Float64Array.from(drag.current)
-  asked.set([target.tx, target.ty, target.tz, target.qx, target.qy, target.qz, target.qw], o)
-  asked.set(shiftFrame(asked, body, pivot).subarray(o, o + 3), o)
+  const pivotSeeds = atPivot(seeds)
 
-  const rows = [...mates, ...requestRecords(drag, [asked[o], asked[o + 1], asked[o + 2]])]
-  const attempt = (start: Float64Array): Attempt => {
-    const out = solve(pivotSeeds, rows, seedAssembly(start, fixedMask, mates))
-    // A dropped mate reports no finite residual and judges nothing.
+  // Every start moves its group by the one rigid motion the request asks for.
+  const motion = relativeTransform(target, poseAt(current, body))
+  const carrying = (group: Set<number>): Float64Array => {
+    const start = Float64Array.from(current)
+    for (const b of group) setPose(start, b, composeTransforms(motion, poseAt(current, b)))
+    setPose(start, body, target)
+    return atPivot(start)
+  }
+
+  const rows = [...mates, ...requestRecords(drag)]
+  const withPins = (pins: readonly number[]): Uint8Array => {
+    const mask = Uint8Array.from(fixedMask)
+    for (const b of pins) mask[b >> 3] |= 1 << (b & 7)
+    return mask
+  }
+  /** Solve from `start`, with the bodies in `pins` held where it puts them. */
+  const attempt = (start: Float64Array, pins: readonly number[] = []): Attempt => {
+    // The solver echoes a pinned body's seed, so the seed has to be the start.
+    const from = Float64Array.from(pivotSeeds)
+    for (const b of pins) setPose(from, b, poseAt(start, b))
+    const out = solve(from, withPins(pins), rows, start)
+    // With its seed replaced the solver cannot tell that a pinned body left the
+    // document's pose; the bake must still hear of it.
+    for (const b of pins) {
+      const at = b * BPB
+      out.moved[b] = pivotSeeds.subarray(at, at + BPB).some((v, k) => v !== from[at + k]) ? 1 : 0
+    }
+    // A mate the solver could not evaluate has no residual to compare; it is as
+    // dead in every attempt.
     const real = [...out.mateResiduals.subarray(0, mates.length)].filter(Number.isFinite)
     return {
       out,
@@ -176,10 +251,34 @@ export function solvePoseDrag(
       broken: Math.max(0, ...real),
     }
   }
+  const met = (a: Attempt): boolean => a.miss <= MET && a.broken <= HELD
 
-  const first = attempt(asked)
-  const met = first.miss <= MET && first.broken <= HELD
-  const { out } = met ? first : closer(first, attempt(standing))
+  const pick = (): Attempt => {
+    // The part and what is welded to it, everything else held still. A gear has
+    // to turn with its partner, so neither of a geared pair is held.
+    const welded = companions(body, WELDS, records, fixedMask, count)
+    const geared = new Set(records.filter(m => m.kindCode === KIND_COPY_ROTATION).flatMap(m => [m.bodyA, m.bodyB]))
+    const others = Array.from({ length: count }, (_, b) => b)
+      .filter(b => !isPinned(fixedMask, b) && !welded.has(b) && !geared.has(b))
+    if (others.length > 0) {
+      const alone = attempt(seedAssembly(carrying(welded), withPins(others), mates), others)
+      if (met(alone)) return alone
+    }
+
+    // The part with everything jointed to it. Held first at the pose its own
+    // mates allow nearest the request: the soft request is outvoted by the seed
+    // anchor of a long linkage, which then lags the pointer, though the links
+    // could close around the part exactly.
+    const jointed = companions(body, JOINTS, records, fixedMask, count)
+    const carried = seedAssembly(carrying(jointed), fixedMask, mates)
+    if (jointed.size > 1) {
+      const held = attempt(carried, [body])
+      if (met(held)) return held
+    }
+    const asked = attempt(carried)
+    return met(asked) ? asked : closer(asked, attempt(seedAssembly(atPivot(current), fixedMask, mates)))
+  }
+  const { out } = pick()
   return {
     ...out,
     paramsSolved: shiftFrame(out.paramsSolved, body, [-pivot[0], -pivot[1], -pivot[2]]),
