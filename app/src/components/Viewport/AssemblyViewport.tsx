@@ -35,6 +35,7 @@ import AssemblyPartMesh from '@/components/Viewport/assembly/AssemblyPartMesh'
 import AssemblyBuiltin from '@/components/Viewport/assembly/AssemblyBuiltin'
 import AssemblyPickLayers from '@/components/Viewport/assembly/AssemblyPickLayers'
 import AssemblySelectionHighlight from '@/components/Viewport/assembly/AssemblySelectionHighlight'
+import FlipAxisGizmo from '@/components/Viewport/assembly/FlipAxisGizmo'
 import GizmoPickLayer from '@/components/Viewport/assembly/GizmoPickLayer'
 import RollGuideGizmo, { type RollGuideSpec } from '@/components/Viewport/assembly/RollGuideGizmo'
 import TriadGizmo from '@/components/Viewport/assembly/TriadGizmo'
@@ -53,7 +54,8 @@ import { useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import { useSectionPipelineEffects } from '@/viewport/useSection'
-import { ANCHOR_GIZMO_PX, mergeAnchorGizmos, orbAtCursor, refFrame, resolveAnchorGizmos } from '@/utils/anchorGizmos'
+import { ANCHOR_GIZMO_PX, mergeAnchorGizmos, orbAtCursor, refFrame, refHasFrameAxis, resolveAnchorGizmos } from '@/utils/anchorGizmos'
+import { mateFlipAxis } from '@/utils/flipAxis'
 import { entityKeysForMate, mateRefOverlay } from '@/utils/mateHighlight'
 import {
   capBandsFor,
@@ -179,6 +181,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
   const hoverHits = useAssemblyStore(s => s.hoverHits)
   const hoveredOrbKey = useAssemblyStore(s => s.hoveredOrbKey)
+  const flipRowMateId = useAssemblyStore(s => s.flipRowMateId)
   const pickCandidates = useAssemblyStore(s => s.pickCandidates)
   const pickIndex = useAssemblyStore(s => s.pickIndex)
   const entitySelection = useAssemblyStore(s => s.entitySelection)
@@ -390,24 +393,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     [mateRefs, aiming, gizmos],
   )
 
-  // The roll-guide arrow (Stage 3): only a selected `fixed` mate has one, drawn
-  // about ref_a's anchor axis so it moves with whichever body the roll is
-  // measured against. A stale ref_a (anchor missing from the anchor table)
-  // simply draws nothing rather than a guide floating at the origin.
-  //
-  // `mates` is a fresh array of fresh wrapper objects on every doc mutation
-  // (useAssemblyDoc.ts derives it via `useMemo(() => mateFeatures(doc), [doc])`),
-  // so depending on it directly would rebuild the guide's geometry on every
-  // unrelated edit -- another part dragged, a different mate renamed. The find
-  // below is cheap and runs every render; the memo instead keys on the handful
-  // of primitive values that actually change what the guide draws, so its
-  // identity (and RollGuideGizmo's own geometry memo) survives an unrelated
-  // re-render or re-solve.
   const selectedMate = selectedMateId ? mates.find(m => m.id === selectedMateId)?.mate : undefined
-  const rollGuideAnchor = selectedMate && selectedMate.kind === 'fixed'
-    ? refFrame(anchors, selectedMate.ref_a, anchorDescriptors)
-    : undefined
-  const rollGuideAngleDeg = typeof selectedMate?.angle === 'number' ? selectedMate.angle : 0
   // Selecting a mate in the tree highlights the geometry its refs resolve to,
   // in the same colour a hover would use. When that selected mate is also the
   // one being edited, the viewport suppresses this set and draws the refs
@@ -424,15 +410,32 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     () => entityKeysForMate(selectedMate, entityMateRefs),
     [selectedMate, entityMateRefs],
   )
+  // The mate the roll guide and the flip axis explain: the one whose card is
+  // open, whose Angle and Flip rows they belong to, else the selected one.
+  //
+  // Both memos key on whole values that keep their identity across an unrelated
+  // re-render: `mates` is memoized on `doc`, and `anchors` on the drawn poses.
+  const guideMate = editingMate ?? selectedMate
+  // The roll-guide arrow: only a `fixed` mate has one, drawn about ref_a's
+  // anchor axis so it moves with whichever body the roll is measured against. A
+  // stale ref_a, or a bare point the solve refuses, draws nothing rather than a
+  // guide about an axis nothing holds.
   const rollGuideSpec = useMemo((): RollGuideSpec | null => {
-    if (!selectedMate || selectedMate.kind !== 'fixed' || !rollGuideAnchor) return null
+    if (guideMate?.kind !== 'fixed') return null
+    if (!refHasFrameAxis(anchors, guideMate.ref_a, anchorDescriptors)) return null
+    const frame = refFrame(anchors, guideMate.ref_a, anchorDescriptors)
+    if (!frame?.x_axis) return null
     return {
-      point: [...rollGuideAnchor.point] as Vec3,
-      axis: [...rollGuideAnchor.axis] as Vec3,
-      angleDeg: rollGuideAngleDeg,
-      basis: partBases[selectedMate.ref_a.part],
+      point: [...frame.point] as Vec3,
+      axis: [...frame.axis] as Vec3,
+      xAxis: [...frame.x_axis] as Vec3,
+      angleDeg: typeof guideMate.angle === 'number' ? guideMate.angle : 0,
     }
-  }, [selectedMate, rollGuideAnchor, rollGuideAngleDeg, partBases])
+  }, [guideMate, anchors, anchorDescriptors])
+  const flipAxis = useMemo(
+    () => mateFlipAxis(guideMate, anchors, anchorDescriptors),
+    [guideMate, anchors, anchorDescriptors],
+  )
 
   const onPipelineReady = useCallback((p: IdPipeline) => { pipelineRef.current = p }, [])
   // A `fixed` part is the assembly's static frame: it selects, but it gets no
@@ -1101,6 +1104,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
             draw nothing outside aiming mode. */}
         {!manipulating && (aiming || orbs.length > 0) && <AnchorGizmos gizmos={orbs} hoveredKey={hoveredOrbKey} />}
         <RollGuideGizmo spec={rollGuideSpec} />
+        {flipAxis && <FlipAxisGizmo axis={flipAxis} lit={flipRowMateId !== null && flipRowMateId === editingMateId} />}
 
         {triad && (
           <>

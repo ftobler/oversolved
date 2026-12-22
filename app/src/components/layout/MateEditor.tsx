@@ -16,7 +16,7 @@
 // Presentational: every mutation leaves through a callback, so the panel's logic
 // (mateKinds.ts, assemblyMutations.ts) stays viewport-free and unit-tested.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import removeIcon from '@/assets/icons/dialog-cancel.svg'
 import { Icon } from '@/components/shared/Icon'
 import { Switch } from '@/components/shared/Switch'
@@ -50,6 +50,9 @@ interface MateEditorProps {
   // field to release and re-arms it; the page only runs the clear operation.
   onClearRef: (field: MateRefField) => void
   onUpdate: (patch: MateParamPatch) => void
+  // The mate's id while the pointer or keyboard focus is on the Flip row, null
+  // when it leaves. Must be stable, or every render re-announces the row.
+  onFlipRowActive?: (mateId: string | null) => void
 }
 
 const REF_FIELDS: readonly MateRefField[] = ['ref_a', 'ref_b']
@@ -110,8 +113,44 @@ function offsetFromText(text: Triple): MateOffsetVec | undefined {
   return authored ? vec : undefined
 }
 
+interface FlipRowProps {
+  mateId: string
+  checked: boolean
+  onChange: (next: boolean) => void
+  onActive?: (mateId: string | null) => void
+}
+
+/** The Flip switch, which also tells the viewport when the user is on it. */
+function FlipRow({ mateId, checked, onChange, onActive }: FlipRowProps) {
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const active = hovered || focused
+  // An effect, not the handlers, reports it: Escape closes the card and a kind
+  // change drops the row without a leave or blur event, and the cleanup covers
+  // both.
+  useEffect(() => {
+    if (!active || !onActive) return
+    onActive(mateId)
+    return () => onActive(null)
+  }, [active, mateId, onActive])
+  return (
+    <label
+      className="feature-field-row"
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      // Keyboard focus only: a mouse click leaves the switch focused, which
+      // would keep the line bright after the pointer has gone.
+      onFocus={e => { if (e.target.matches(':focus-visible')) setFocused(true) }}
+      onBlur={() => setFocused(false)}
+    >
+      <span className="feature-field-label">{MATE_PARAM_LABELS.flip}</span>
+      <Switch label={MATE_PARAM_LABELS.flip} checked={checked} onChange={onChange} />
+    </label>
+  )
+}
+
 export function MateEditor({
-  featureId, mate, status, activeField, labelFor, kindOf, onArmField, onClearRef, onUpdate,
+  featureId, mate, status, activeField, labelFor, kindOf, onArmField, onClearRef, onUpdate, onFlipRowActive,
 }: MateEditorProps) {
   const result = currentMateResult(status, { id: featureId, ...mate })
   const staleRefs = new Set(result?.staleRefs ?? [])
@@ -246,14 +285,13 @@ export function MateEditor({
   const renderParam = (param: MateParam) => {
     if (param === 'flip') {
       return (
-        <label key={param} className="feature-field-row">
-          <span className="feature-field-label">{MATE_PARAM_LABELS.flip}</span>
-          <Switch
-            label={MATE_PARAM_LABELS.flip}
-            checked={!!mate.flip}
-            onChange={next => onUpdate({ flip: next || undefined })}
-          />
-        </label>
+        <FlipRow
+          key={param}
+          mateId={featureId}
+          checked={!!mate.flip}
+          onChange={next => onUpdate({ flip: next || undefined })}
+          onActive={onFlipRowActive}
+        />
       )
     }
     if (param === 'offset') {

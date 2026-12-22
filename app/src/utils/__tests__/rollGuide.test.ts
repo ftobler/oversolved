@@ -10,7 +10,7 @@ import type { Vec3 } from '@/utils/transform3d'
 
 describe('buildRollGuide', () => {
   it('starts the arc at the zero-roll reference direction', () => {
-    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], 90, 2)
+    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], [1, 0, 0], 90, 2)
     expect(guide).not.toBeNull()
     const start = guide!.arc[0]
     const dist = Math.hypot(start[0], start[1], start[2])
@@ -19,7 +19,7 @@ describe('buildRollGuide', () => {
 
   it('ends the arc at the requested angle, radius away from the point', () => {
     const point: Vec3 = [1, 2, 3]
-    const guide = buildRollGuide(point, [0, 0, 1], 90, 2)!
+    const guide = buildRollGuide(point, [0, 0, 1], [1, 0, 0], 90, 2)!
     const tip = guide.tip
     const offset = sub(tip, point)
     expect(Math.hypot(offset[0], offset[1], offset[2])).toBeCloseTo(2)
@@ -29,7 +29,7 @@ describe('buildRollGuide', () => {
   })
 
   it('a zero angle collapses the arc to a single direction', () => {
-    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], 0, 1)!
+    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], [1, 0, 0], 0, 1)!
     for (const p of guide.arc) {
       expect(p[0]).toBeCloseTo(guide.arc[0][0])
       expect(p[1]).toBeCloseTo(guide.arc[0][1])
@@ -38,30 +38,32 @@ describe('buildRollGuide', () => {
   })
 
   it('a negative angle winds the other way', () => {
-    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], -90, 1)!
-    const posGuide = buildRollGuide([0, 0, 0], [0, 0, 1], 90, 1)!
+    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], [1, 0, 0], -90, 1)!
+    const posGuide = buildRollGuide([0, 0, 0], [0, 0, 1], [1, 0, 0], 90, 1)!
     expect(guide.tip[0]).toBeCloseTo(-posGuide.tip[0])
     expect(guide.tip[1]).toBeCloseTo(-posGuide.tip[1])
     expect(guide.tip[2]).toBeCloseTo(-posGuide.tip[2])
   })
 
-  it('uses the part basis for zero roll so it matches the anchor triad', () => {
-    // A part rotated 45 deg about Z: its X basis is (s, s, 0), so the derived
-    // secondary arm is (-s, s, 0). The guide must start there, not at world +Y,
-    // or it disagrees with the triad drawn at the same anchor.
-    const s = Math.SQRT1_2
-    const basis: Vec3[] = [[s, s, 0], [-s, s, 0], [0, 0, 1]]
-    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], 0, 1, basis)!
-    expect(guide.arc[0][0]).toBeCloseTo(-s, 6)
-    expect(guide.arc[0][1]).toBeCloseTo(s, 6)
-    expect(guide.arc[0][2]).toBeCloseTo(0, 6)
+  it('starts at the given x axis and winds right-handed about the axis', () => {
+    const h = Math.SQRT1_2
+    const guide = buildRollGuide([0, 0, 0], [0, 0, 1], [-h, h, 0], 90, 1)!
+    const expected: [Vec3, Vec3] = [[-h, h, 0], [-h, -h, 0]]
+    for (let i = 0; i < 3; i++) {
+      expect(guide.arc[0][i]).toBeCloseTo(expected[0][i], 6)
+      expect(guide.tip[i]).toBeCloseTo(expected[1][i], 6)
+    }
+  })
+
+  it('an x axis running along the axis yields no guide', () => {
+    expect(buildRollGuide([0, 0, 0], [0, 0, 1], [0, 0, 1], 45, 1)).toBeNull()
   })
 
   it('a degenerate axis yields no guide rather than NaN points', () => {
-    expect(buildRollGuide([0, 0, 0], [0, 0, 0], 45, 1)).toBeNull()
+    expect(buildRollGuide([0, 0, 0], [0, 0, 0], [1, 0, 0], 45, 1)).toBeNull()
   })
 
   it('a non-finite angle yields no guide', () => {
-    expect(buildRollGuide([0, 0, 0], [0, 0, 1], NaN, 1)).toBeNull()
+    expect(buildRollGuide([0, 0, 0], [0, 0, 1], [1, 0, 0], NaN, 1)).toBeNull()
   })
 })
