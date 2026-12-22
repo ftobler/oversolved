@@ -26,7 +26,7 @@ import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
 const golden = readFileSync(
-  fileURLToPath(new URL('../../../../drawing-core/tests/golden/a3-iso.svg', import.meta.url)),
+  fileURLToPath(new URL('../../../../drawing-core/tests/golden/a3.svg', import.meta.url)),
   'utf8',
 )
 

@@ -443,7 +443,7 @@ fn full_sheet(projection: Option<ProjectionAngle>) -> (Deriver, String) {
 #[test]
 fn the_full_sheet_has_its_golden() {
     let (_, svg) = full_sheet(None);
-    compare("a3-iso.svg", &svg);
+    compare("a3.svg", &svg);
 }
 
 #[test]
@@ -1116,7 +1116,7 @@ fn dimensioned_drawing() -> (DrawingDoc, Deriver) {
 fn the_dimensioned_sheet_has_its_golden() {
     let (_doc, deriver) = dimensioned_drawing();
     let svg = deriver.export_sheet("s1").expect("the sheet exports");
-    compare("a3-dimensions-iso.svg", &svg);
+    compare("a3-dimensions.svg", &svg);
 }
 
 #[test]
