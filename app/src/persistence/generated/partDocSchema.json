@@ -428,7 +428,7 @@
           "$ref": "#/$defs/TrueLiteral"
         },
         "supplement": {
-          "description": "An angular dimension typed as an expression in the supplement quadrant:\nthe text is stored as typed and the solve reads `180 - value` as theta.",
+          "description": "An angular dimension whose label sits in a supplement wedge: `value` is\nthe number (or expression) the label shows and the solve reads\n`180 - value` as theta. Authored by placement and label drags only.",
           "$ref": "#/$defs/TrueLiteral"
         },
         "hold": {

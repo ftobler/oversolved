@@ -26,7 +26,7 @@ use crate::load::tables::{
 use crate::mutations::names::{name_problem, NameOwner};
 use crate::mutations::{features_of, round_stored, ConstraintValue, IdMint};
 
-use super::angle::angle_stored_value;
+use super::angle::placed_angle_wedge;
 use super::constraint_problems::{
     constraint_shape_problem, duplicate_constraint_problem, midpoint_operands,
     midpoint_shape_reason, point_distance_zero_message, Midpoint, SketchFacts,
@@ -576,8 +576,21 @@ pub(crate) fn add_constraint(
             );
             return Ok(Outcome::Refused);
         }
-        if let Some(problem) =
-            duplicate_constraint_problem(&facts, kind, &targets, add.value.as_ref(), add.sign)
+        // A valued angle compares as theta, which needs the wedge placement
+        // authors below; its duplicate check runs there instead.
+        let angle_with_value = kind == "angle" && add.value.is_some();
+        if let Some(problem) = (!angle_with_value)
+            .then(|| {
+                duplicate_constraint_problem(
+                    &facts,
+                    kind,
+                    &targets,
+                    add.value.as_ref(),
+                    add.sign,
+                    None,
+                )
+            })
+            .flatten()
         {
             warn(
                 env.warnings,
@@ -648,35 +661,48 @@ pub(crate) fn add_constraint(
             );
             return Ok(Outcome::Refused);
         }
-        // An angle carries the number its label shows; the document stores theta.
-        // An expression is stored as typed, with `supplement` naming a label
-        // that reads `180 - value` so the solve can do the conversion.
-        let mut stored_value = add.value.clone();
+        // An angle stores the number (or text) its label shows, with
+        // `supplement` naming a label in a supplement wedge so the solve reads
+        // `180 - value`. Placement is where that wedge is authored.
         let mut stored_pos = add.pos;
         let mut supplement = false;
-        if let Some(value) = add
+        let number = add
             .value
             .as_ref()
             .and_then(ConstraintValue::as_number)
-            .filter(|value| kind == "angle" && value.is_finite())
-        {
-            if let Some(aligned) =
-                angle_stored_value(c.get("a"), c.get("b"), value, feature, add.pos, true)
-            {
-                stored_value = Some(ConstraintValue::Number(aligned.theta));
-                if aligned.pos.is_some() {
-                    stored_pos = aligned.pos;
-                }
-            }
-        } else if add
+            .filter(|value| value.is_finite());
+        let is_expression = add
             .value
             .as_ref()
-            .is_some_and(ConstraintValue::is_expression)
-            && kind == "angle"
-        {
-            supplement = super::angle::stored_supplement(&c, feature).unwrap_or(false);
+            .is_some_and(ConstraintValue::is_expression);
+        if kind == "angle" && (number.is_some() || is_expression) {
+            if let Some(placed) =
+                placed_angle_wedge(c.get("a"), c.get("b"), number, feature, add.pos)
+            {
+                supplement = placed.supplement;
+                if placed.pos.is_some() {
+                    stored_pos = placed.pos;
+                }
+            }
         }
-        if let Some(value) = stored_value.as_ref().and_then(ConstraintValue::stored_json) {
+        if angle_with_value {
+            if let Some(problem) = duplicate_constraint_problem(
+                &facts,
+                kind,
+                &targets,
+                add.value.as_ref(),
+                add.sign,
+                Some(supplement),
+            ) {
+                warn(
+                    env.warnings,
+                    format!("applyAddConstraint: {problem}"),
+                    json!({ "featureId": feature_id, "kind": kind, "targets": targets }),
+                );
+                return Ok(Outcome::Duplicate);
+            }
+        }
+        if let Some(value) = add.value.as_ref().and_then(ConstraintValue::stored_json) {
             c.insert("value".to_string(), value);
         }
         if supplement {

@@ -123,3 +123,47 @@ describe('computeAngleDimension', () => {
     expect(Number.isFinite(g.labelY)).toBe(true)
   })
 })
+
+describe('computeAngleDimension with an authored wedge pair', () => {
+  // The repro square at the 2 degree state: line a is the top edge, line b
+  // runs from the top-left corner down to the right edge at -2 degrees. The
+  // label's pos points at -8.4 degrees, which the 2 degree swing left outside
+  // the narrow theta wedge [-2, 0].
+  const a = { p1: [-15, 15] as [number, number], p2: [15, 15] as [number, number] }
+  const b = {
+    p3: [-15, 15] as [number, number],
+    p4: [15, 15 - 30 * Math.tan(2 * Math.PI / 180)] as [number, number],
+  }
+  const pos: [number, number] = [33.977096, -5.005867]
+  const radius = Math.hypot(pos[0], pos[1])
+
+  it('reads the supplement from pos alone when no pair is given', () => {
+    expect(computeAngleDimension(a.p1, a.p2, b.p3, b.p4, pos).isSupplement).toBe(true)
+  })
+
+  it('keeps an unflagged label on theta, on the nearer theta bisector at its radius', () => {
+    const g = computeAngleDimension(a.p1, a.p2, b.p3, b.p4, pos, false)
+    expect(g.isSupplement).toBe(false)
+    expect(Math.abs(g.arcSpan)).toBeCloseTo(2, 6)
+    expect(g.labelAngleDeg).toBeCloseTo(-1, 6)
+    expect(g.arcR).toBeCloseTo(radius, 6)
+    expect(g.isInside).toBe(true)
+  })
+
+  it('keeps a flagged label where pos points when it already lies in the supplement pair', () => {
+    const g = computeAngleDimension(a.p1, a.p2, b.p3, b.p4, pos, true)
+    expect(g.isSupplement).toBe(true)
+    expect(Math.abs(g.arcSpan)).toBeCloseTo(178, 6)
+    expect(g.labelAngleDeg).toBeCloseTo(Math.atan2(pos[1], pos[0]) * 180 / Math.PI, 6)
+  })
+
+  it('moves a flagged default label into the nearer supplement wedge', () => {
+    // Without a pos the default aims between the segments, the theta wedge.
+    const free = computeAngleDimension(a.p1, a.p2, b.p3, b.p4)
+    expect(free.isSupplement).toBe(false)
+    const g = computeAngleDimension(a.p1, a.p2, b.p3, b.p4, undefined, true)
+    expect(g.isSupplement).toBe(true)
+    expect(Math.abs(g.arcSpan)).toBeCloseTo(178, 6)
+    expect(g.isInside).toBe(true)
+  })
+})

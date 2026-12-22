@@ -6,7 +6,8 @@
 // never moved the sketch. These pin the stored text and the re-solve, plus the
 // drag parity and the failing-dimension drop path, on the real Rust solver.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import type { PartDoc, SketchFeature } from '@/types/cad'
+import type { DimAngleRender, PartDoc, SketchFeature } from '@/types/cad'
+import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
 import { solveSketch, setSketchSolver, resetSketchSolver, prepareDragContext, probeRedundantConstraintDetail } from '../sketch'
 import { resolveSketchConstraintValues } from '../../featureExpressions'
 import { laterVariablesAt, variableScopeAt } from '../variable'
@@ -61,7 +62,7 @@ function lineAngle(a: number[], b: number[]): number {
   return Math.atan2(Math.abs(ax * by - ay * bx), ax * bx + ay * by) * 180 / Math.PI
 }
 
-function angleSketch(value: string, supplement?: true): SketchFeature {
+function angleSketch(value: string | number, supplement?: true): SketchFeature {
   return {
     id: 'sk1', kind: 'sketch', label: 'Angle', plane: '@builtin_plane_front',
     entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
@@ -148,16 +149,35 @@ describe.skipIf(!solveBytes)('sketch dimension expressions (real Rust solver)', 
     expect(detail!.conflict).toBe(false)
   })
 
-  it('applies the supplement conversion only to an angle', () => {
+  it('resolves an angle to the number its label shows and keeps the wedge flag', () => {
+    // The lowering, not the resolver, reads theta: the resolved copy also feeds
+    // the render, which needs the flag to draw the authored wedge.
     const resolved = resolveSketchConstraintValues({
       constraints: [
         { id: 'a', kind: 'angle', a: '$l1', b: '$l2', value: 'width', supplement: true },
-        { id: 'm', kind: 'length', target: '$l1', value: '20', supplement: true },
+        { id: 'm', kind: 'length', target: '$l1', value: '20' },
       ],
     }, { width: 40 })
-    const rows = (resolved.feature as unknown as { constraints: Array<{ id: string; value: number }> }).constraints
-    expect(rows.find(row => row.id === 'a')?.value).toBe(140)
+    const rows = (resolved.feature as unknown as {
+      constraints: Array<{ id: string; value: number; supplement?: true }>
+    }).constraints
+    expect(rows.find(row => row.id === 'a')?.value).toBe(40)
+    expect(rows.find(row => row.id === 'a')?.supplement).toBe(true)
     expect(rows.find(row => row.id === 'm')?.value).toBe(20)
+  })
+
+  it('solves a supplement-flagged numeric angle as 180 - value', () => {
+    const out = solveSketch(
+      angleSketch(40, true) as unknown as Record<string, unknown>,
+      initGlobalRepo(), {}, {}, undefined,
+      { variables: {}, laterVariables: {} },
+    )
+    expect(lineAngle(out.geometry!.l1, out.geometry!.l2)).toBeCloseTo(140, 4)
+    // The render carries theta and the flag, so the label shows the 40 stored.
+    const render = out.constraints?.c_a?.render as DimAngleRender | undefined
+    expect(render?.value).toBeCloseTo(140, 4)
+    expect(render?.supplement).toBe(true)
+    expect(displayedDimensionValue(render!)).toBeCloseTo(40, 4)
   })
 
   it('solves an angle expression end to end', () => {

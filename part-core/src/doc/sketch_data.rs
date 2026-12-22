@@ -140,8 +140,9 @@ pub struct PartConstraint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub driven: Option<TrueLiteral>,
-    /// An angular dimension typed as an expression in the supplement quadrant:
-    /// the text is stored as typed and the solve reads `180 - value` as theta.
+    /// An angular dimension whose label sits in a supplement wedge: `value` is
+    /// the number (or expression) the label shows and the solve reads
+    /// `180 - value` as theta. Authored by placement and label drags only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub supplement: Option<TrueLiteral>,

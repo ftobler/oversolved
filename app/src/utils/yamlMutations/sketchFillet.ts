@@ -282,8 +282,8 @@ function angleLabelPos(corner: FilletGeometry): [number, number] | null {
 
 /** The number the dimension label at `pos` shows for this corner: theta when
  *  `pos` lands in a theta wedge, 180 - theta in a supplement wedge. The angle
- *  applier reads an `add_constraint` value as that displayed number and stores
- *  theta again, so the plan must plan the displayed value. */
+ *  applier stores an `add_constraint` value as that displayed number and flags
+ *  the wedge from `pos`, so the plan must plan the displayed value. */
 function displayedCornerAngle(
   a: LineInfo,
   b: LineInfo,

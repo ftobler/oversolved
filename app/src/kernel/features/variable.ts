@@ -349,11 +349,9 @@ export function namedDimensionValuesOf(
 }
 
 /** The static fallback when no solve result is in hand: driving rows evaluate
- *  their stored value against the scope, driven rows are absent. An expression
- *  angle stores its label-space value, so evaluating it matches the label; a
- *  plain numeric angle in a supplement wedge stores theta with no wedge flag,
- *  so without solved geometry its supplement cannot be recovered and the
- *  stored theta stands. */
+ *  their stored value against the scope, driven rows are absent. An angle
+ *  stores the number its label shows (number or expression), so evaluating it
+ *  matches the label without solved geometry. */
 function staticNamedDimensionValues(
   feature: NamedDimensionFeature,
   scope: Record<string, number>,

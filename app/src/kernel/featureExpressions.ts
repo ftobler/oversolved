@@ -110,9 +110,10 @@ export interface ResolvedSketchConstraintValues<T extends object> {
  * dimension, not a failing sketch: it is removed from the copy and returned on
  * `dropped` with the message the editor's expression box would give.
  *
- * An angular dimension typed in the supplement quadrant carries `supplement`:
- * the stored text is the displayed value, so the solver's theta is `180 - value`.
- * The original feature always keeps its raw strings.
+ * An angle's value is the number its label shows, so it resolves as is and
+ * keeps its `supplement` flag: the lowering (`partDocToSketches`) and the
+ * render (`geometryMapping`) each read theta from the pair. The original
+ * feature always keeps its raw strings.
  */
 export function resolveSketchConstraintValues<T extends object>(
   feature: T,
@@ -145,10 +146,7 @@ export function resolveSketchConstraintValues<T extends object>(
       })
       continue
     }
-    resolved.push({
-      ...row,
-      value: row.kind === 'angle' && row.supplement === true ? 180 - value : value,
-    })
+    resolved.push({ ...row, value })
     changed = true
   }
   if (!changed) return { feature, dropped }

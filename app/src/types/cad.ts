@@ -695,10 +695,15 @@ export interface DimAngleRender extends DimOperands {
   p3: Point
   // Line B end.
   p4: Point
+  // Theta, the angle the two direction vectors pin (the stored value with the
+  // supplement conversion applied).
   value: number
   entity?: string
   // Label offset in sketch space relative to the shared vertex.
   pos?: Point
+  // The label's authored wedge pair: set when it sits in a supplement wedge and
+  // shows 180 - theta. Geometry never re-derives it.
+  supplement?: true
 }
 
 export interface UnknownRender {

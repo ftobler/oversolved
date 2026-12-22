@@ -819,11 +819,12 @@ describe('angle value is the number the label shows', () => {
   })
   const angleOf = (doc: PartDoc) => constraints0(doc).find(c => c.kind === 'angle')!
 
-  it('stores theta 135 for a displayed 45 on the trapezoid corner, with a supplement pos', () => {
+  it('stores a displayed 45 on the trapezoid corner as typed, flagged supplement, with its pos', () => {
     const doc = trapezoidDoc()
     applyAddConstraint(doc, 'Sketch1', 'angle', ['entity:Sketch1:l1', 'entity:Sketch1:l2'], 45)
     const added = angleOf(doc)
-    expect(added.value).toBe(135)
+    expect(added.value).toBe(45)
+    expect(added.supplement).toBe(true)
     expect(added.pos).toBeDefined()
     const geo = computeAngleDimension(
       [2.5, 0], [6.5, 0], [6.5, 0], [6, 0.5],
@@ -832,26 +833,38 @@ describe('angle value is the number the label shows', () => {
     expect(geo.isSupplement).toBe(true)
   })
 
-  it('stores the raw theta for a displayed 135 on the same corner, with no pos', () => {
+  it('stores a displayed 135 on the same corner as theta, unflagged, with no pos', () => {
     const doc = trapezoidDoc()
     applyAddConstraint(doc, 'Sketch1', 'angle', ['entity:Sketch1:l1', 'entity:Sketch1:l2'], 135)
     const added = angleOf(doc)
     expect(added.value).toBe(135)
+    expect(added.supplement).toBeUndefined()
     expect(added.pos).toBeUndefined()
   })
 
-  it('set_constraint_value reads the stored supplement pos: 30 stores 150', () => {
+  it('set_constraint_value stores the typed number and leaves the wedge to the flag', () => {
+    // The pos points into a supplement wedge, but the row is unflagged: the
+    // geometry never re-reads the wedge, so 30 stays 30.
     const doc = trapezoidDoc([{ id: 'c_angle', kind: 'angle', a: '$l1', b: '$l2', value: 135, pos: [-2, 1] }])
     applySetConstraintValue(doc, 'Sketch1', 'c_angle', 30)
-    expect(angleOf(doc).value).toBe(150)
+    expect(angleOf(doc).value).toBe(30)
+    expect(angleOf(doc).supplement).toBeUndefined()
+    const flagged = trapezoidDoc([{
+      id: 'c_angle', kind: 'angle', a: '$l1', b: '$l2', value: 45, supplement: true, pos: [-2, 1],
+    }])
+    applySetConstraintValue(flagged, 'Sketch1', 'c_angle', 30)
+    expect(angleOf(flagged).value).toBe(30)
+    expect(angleOf(flagged).supplement).toBe(true)
   })
 
-  it('set_constraint_value with no pos reads the default wedge: 45 stores 135, 135 stores 45', () => {
-    const doc = trapezoidDoc([{ id: 'c_angle', kind: 'angle', a: '$l1', b: '$l2', value: 135 }])
-    applySetConstraintValue(doc, 'Sketch1', 'c_angle', 45)
-    expect(angleOf(doc).value).toBe(135)
-    applySetConstraintValue(doc, 'Sketch1', 'c_angle', 135)
+  it('set_constraint_pos into the other wedge pair flips the flag and restates the number', () => {
+    const doc = trapezoidDoc([{ id: 'c_angle', kind: 'angle', a: '$l1', b: '$l2', value: 135, pos: [2, 1] }])
+    applySetConstraintPos(doc, 'Sketch1', 'c_angle', [-2, 1])
     expect(angleOf(doc).value).toBe(45)
+    expect(angleOf(doc).supplement).toBe(true)
+    applySetConstraintPos(doc, 'Sketch1', 'c_angle', [2, 1])
+    expect(angleOf(doc).value).toBe(135)
+    expect(angleOf(doc).supplement).toBeUndefined()
   })
 
   it('set_constraint_value on a theta-wedge label stores the typed value unchanged', () => {

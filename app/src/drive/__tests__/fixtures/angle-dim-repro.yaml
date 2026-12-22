@@ -1,0 +1,160 @@
+version: 12
+features:
+  - id: Origin
+    kind: origin
+  - id: Top
+    kind: plane
+    visible: false
+  - id: Front
+    kind: plane
+    visible: false
+  - id: Right
+    kind: plane
+    visible: false
+  - id: z1zqZDr6Y3eCpPXR2YSsuMtl
+    kind: sketch
+    label: sketch 1
+    plane: "@builtin_plane_top"
+    initial:
+      6MWqCQ4Sy0H7p2ck:
+        - -15
+        - 15
+        - 15
+        - 15
+      qLHOoHowt08PSXdZ:
+        - 15
+        - 15
+        - 15
+        - -15
+      x6AAXo2WVxW5fKJE:
+        - 15
+        - -15
+        - -15
+        - -15
+      lCHW_VRCFSgmK9j_:
+        - -15
+        - -15
+        - -15
+        - 15
+      Ugo1E2LFeXUVN1B-:
+        - 0
+        - 0
+      xh-RfYmDmY4pVasv:
+        - -15
+        - 15
+        - 15
+        - 6.961524
+    edit_frame:
+      rotation:
+        - 1
+        - 0
+        - 0
+        - 0
+        - 0
+        - -1
+        - 0
+        - 1
+        - 0
+      origin:
+        - 0
+        - 0
+        - 0
+    entities:
+      - id: 6MWqCQ4Sy0H7p2ck
+        kind: line
+      - id: qLHOoHowt08PSXdZ
+        kind: line
+      - id: x6AAXo2WVxW5fKJE
+        kind: line
+      - id: lCHW_VRCFSgmK9j_
+        kind: line
+      - id: Ugo1E2LFeXUVN1B-
+        kind: point
+      - id: xh-RfYmDmY4pVasv
+        kind: line
+    constraints:
+      - id: c_coincident_admzuHr4
+        kind: coincident
+        a: $6MWqCQ4Sy0H7p2ckend
+        b: $qLHOoHowt08PSXdZstart
+      - id: c_coincident_Mpk8bYOv
+        kind: coincident
+        a: $qLHOoHowt08PSXdZend
+        b: $x6AAXo2WVxW5fKJEstart
+      - id: c_coincident_VMylz4CN
+        kind: coincident
+        a: $x6AAXo2WVxW5fKJEend
+        b: $lCHW_VRCFSgmK9j_start
+      - id: c_coincident_4x0M-yNk
+        kind: coincident
+        a: $lCHW_VRCFSgmK9j_end
+        b: $6MWqCQ4Sy0H7p2ckstart
+      - id: c_equal_length_8h-cGsdC
+        kind: equal_length
+        a: $6MWqCQ4Sy0H7p2ck
+        b: $x6AAXo2WVxW5fKJE
+      - id: c_equal_length_-N7tZaeX
+        kind: equal_length
+        a: $qLHOoHowt08PSXdZ
+        b: $lCHW_VRCFSgmK9j_
+      - id: c_horizontal_ChOWq0qY
+        kind: horizontal
+        target: $6MWqCQ4Sy0H7p2ck
+      - id: c_vertical_bfE7x_Bu
+        kind: vertical
+        target: $qLHOoHowt08PSXdZ
+      - id: c_midpoint_fVM6nmUg
+        kind: midpoint
+        point_a: $6MWqCQ4Sy0H7p2ckstart
+        point_b: $x6AAXo2WVxW5fKJEstart
+        point: $Ugo1E2LFeXUVN1B-xy
+      - id: c_coincident_5WKG60tp
+        kind: coincident
+        a: $Ugo1E2LFeXUVN1B-xy
+        b: "@builtin_origin"
+      - id: c_length_FhHDiLUB
+        kind: length
+        target: $qLHOoHowt08PSXdZ
+        value: 30
+        pos:
+          - 8.78178
+          - -2.44989
+      - id: c_length_-UwLFPhx
+        kind: length
+        target: $x6AAXo2WVxW5fKJE
+        value: 30
+        pos:
+          - 4.724859
+          - -6.256113
+      - id: c_coincident_r3i7ekUA
+        kind: coincident
+        a: $xh-RfYmDmY4pVasvstart
+        b: $6MWqCQ4Sy0H7p2ckstart
+      - id: c_coincident_8rXs2Dzo
+        kind: coincident
+        a: $xh-RfYmDmY4pVasvend
+        b: $qLHOoHowt08PSXdZ
+      - id: c_angle_7shPRnJa
+        kind: angle
+        a: $6MWqCQ4Sy0H7p2ck
+        b: $xh-RfYmDmY4pVasv
+        value: 15
+        pos:
+          - 33.977096
+          - -5.005867
+        sign: -1
+  - id: pVyIrDkBBgioQPeqAELG5xMY
+    kind: extrude
+    label: extrude 1
+    extrude:
+      sketch:
+        - ?2a,2a,2a,2a,9,19;@z1zqZDr6Y3eCpPXR2YSsuMtl/lCHW_VRCFSgmK9j_@z1zqZDr6Y3eCpPXR2YSsuMtl/qLHOoHowt08PSXdZ@z1zqZDr6Y3eCpPXR2YSsuMtl/x6AAXo2WVxW5fKJE@z1zqZDr6Y3eCpPXR2YSsuMtl/xh-RfYmDmY4pVasvsurface:1@z1zqZDr6Y3eCpPXR2YSsuMtl:flatface
+      distance: 10
+      direction: normal
+      operation: new
+part_style:
+  body_pVyIrDkBBgioQPeqAELG5xMY:
+    name: part 1
+    color: "#D4C7FF"
+    created_by: pVyIrDkBBgioQPeqAELG5xMY
+    metalness: 1

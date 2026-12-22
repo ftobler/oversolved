@@ -1,6 +1,6 @@
 // The one dimension value editor. A freshly placed dimension and a dimension
 // label's double-click open the same dialog: the label, the expression input,
-// the kind's value rule, the displayed angle supplement and Flip side all come
+// the kind's value rule and Flip side all come
 // from here, so the two entry points cannot drift apart.
 import { laterVariablesAt, nameProblem, variableScopeAt, type SolveResultsByFeature } from '@/kernel/features/variable'
 import type { Quantity } from '@/utils/fieldUnit'
@@ -42,7 +42,7 @@ export interface DimensionEditorOptions {
   cid: string
   // The point the label sits at, in client pixels.
   clientPos: [number, number]
-  // The number the label shows (an angle's displayed supplement included), or
+  // The number the label shows (an angle's in its authored wedge), or
   // null when the placement had no solved geometry to measure.
   value: number | null
   // The value the row stores when it is an expression, so re-opening shows the
@@ -137,19 +137,11 @@ function scaledFactorOf(result: unknown): number | null {
 }
 
 /** The value that puts the row back exactly as the dialog found it: the stored
- *  text or number, else (a placement) the measurement the insert carried. An
- *  angle writes in the label's displayed space and the reducer converts it back
- *  against the wedge, so a stored theta whose label shows the supplement is
- *  handed over as that supplement. Null when there is nothing to restore. */
+ *  text or number (an angle's is the number its label shows, in its authored
+ *  wedge), else (a placement) the measurement the insert carried. Null when
+ *  there is nothing to restore. */
 function originalValue(opts: DimensionEditorOptions): number | string | null {
-  const stored = opts.storedValue
-  if (typeof stored === 'string') return stored
-  if (stored === undefined) return opts.value
-  if (opts.kind === 'angle' && opts.value !== null
-    && Math.abs(opts.value - (180 - stored)) < Math.abs(opts.value - stored)) {
-    return 180 - stored
-  }
-  return stored
+  return opts.storedValue ?? opts.value
 }
 
 export function openDimensionEditor(opts: DimensionEditorOptions): void {

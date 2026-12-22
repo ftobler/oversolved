@@ -2125,9 +2125,9 @@ export default function Part() {
             return
           }
         }
-        // The applier reads the number the label shows and converts an angle
-        // back to theta against its stored pos. Passing raw theta here would
-        // double-convert a supplement-wedge angle and move the label.
+        // The applier stores the number the label shows. Passing an angle's
+        // raw theta here would restate a supplement-wedge row as its other
+        // pair's number.
         const render = solveResults[featureId]?.constraints?.[constraintId]?.render
         const value = render === undefined ? undefined : displayedDimensionValue(render) ?? undefined
         handleMutation({

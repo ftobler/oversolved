@@ -43,6 +43,10 @@ export interface PendingConstraintAdd {
   pos?: [number, number]
   sign?: number
   prelude?: readonly ProjectionPrelude[]
+  // An existing angle row's authored wedge, re-added as a probe. Placement
+  // would re-read the wedge from `pos` against the current geometry, which may
+  // have swung past the label since, so the stored flag overrides it.
+  supplement?: boolean
 }
 
 /** One draft attempt's outcome. `duplicate` is separate from `dropped` so the
@@ -91,6 +95,10 @@ function draftPendingConstraintStatus(
   if (outcome !== 'added' || after <= before) return { status: 'dropped' }
   const draft = probeFeature.constraints?.at(-1)
   if (!draft) return { status: 'dropped' }
+  if (pending.supplement !== undefined && draft.kind === 'angle') {
+    if (pending.supplement) draft.supplement = true
+    else delete draft.supplement
+  }
   return { status: 'drafted', probeFeature, draft }
 }
 
@@ -246,6 +254,7 @@ export function redundantWithoutConstraint(
     ...(c.value !== undefined && { value: c.value }),
     ...(c.pos && { pos: c.pos }),
     ...(c.sign !== undefined && { sign: c.sign }),
+    ...(c.kind === 'angle' && { supplement: c.supplement === true }),
   }, resolvedKinds, derivedMembers, solveResults)
   return verdict === 'redundant' || verdict === 'redundant_satisfied'
 }

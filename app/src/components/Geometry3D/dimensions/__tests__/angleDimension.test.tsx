@@ -158,14 +158,67 @@ describe('AngleDimension render layer', () => {
 })
 
 describe('AngleDimension supplement label', () => {
-  // Target 135 degrees lands in a supplement wedge, so the label shows 60 for a
-  // stored value of 120.
-  const SUPPLEMENT: Dim = { ...RIGHT_ANGLE, value: 120, pos: [-7, 7] }
+  // A row flagged into a supplement wedge: the render carries theta 120, so the
+  // label shows the 60 the row stores.
+  const SUPPLEMENT: Dim = { ...RIGHT_ANGLE, value: 120, pos: [-7, 7], supplement: true }
 
-  it('displays 180 - value in a supplement quadrant', () => {
+  it('displays 180 - theta for a row flagged into a supplement wedge', () => {
     render(<AngleDimension cid="c1" dim={SUPPLEMENT} />)
 
     expect(lastLabel()).toMatchObject({ label: '60°' })
+  })
+
+  // Line B at 60 degrees: theta wedges bisect at 30 and 210, supplement wedges
+  // at 120 and 300. The pos points at 150 degrees, a supplement wedge.
+  const SIXTY: Dim = {
+    kind: 'dim_angle', p1: [0, 0], p2: [10, 0], p3: [0, 0],
+    p4: [5, 5 * Math.tan(Math.PI / 3)], value: 60,
+    pos: [5 * Math.cos(150 * Math.PI / 180), 5 * Math.sin(150 * Math.PI / 180)],
+  }
+
+  it('keeps an unflagged label on theta when the lines swing past its pos', () => {
+    render(<AngleDimension cid="c1" dim={SIXTY} />)
+
+    const label = lastLabel()
+    expect(label.label).toBe('60°')
+    // Drawn on the nearer theta wedge's bisector (210), at the stored radius.
+    expect(label.x).toBeCloseTo(5 * Math.cos(210 * Math.PI / 180), 6)
+    expect(label.y).toBeCloseTo(5 * Math.sin(210 * Math.PI / 180), 6)
+  })
+
+  it('lets the placement preview follow the cursor into a supplement wedge', () => {
+    // No row exists yet, so the wedge is the one the click will author.
+    render(<AngleDimension cid="__dim-preview__" dim={SIXTY} freeWedge />)
+
+    const label = lastLabel()
+    expect(label.label).toBe('120°')
+    expect(label.x).toBeCloseTo(5 * Math.cos(150 * Math.PI / 180), 6)
+  })
+
+  it('draws a flagged label where its pos points when that lies in the flagged pair', () => {
+    render(<AngleDimension cid="c1" dim={{ ...SIXTY, supplement: true }} />)
+
+    const label = lastLabel()
+    expect(label.label).toBe('120°')
+    expect(label.x).toBeCloseTo(5 * Math.cos(150 * Math.PI / 180), 6)
+    expect(label.y).toBeCloseTo(5 * Math.sin(150 * Math.PI / 180), 6)
+  })
+
+  it('follows a label drag into any wedge, previewing the number the drop stores', () => {
+    render(<AngleDimension cid="c1" dim={SIXTY} interaction={INTERACTION} />)
+
+    act(() => {
+      const drag: DragState = {
+        type: 'dim_label', constraintId: 'c1', featureId: 'S1',
+        anchorWorld: [0, 0], startWorld: [0, 0], currentWorld: [0, 8],
+      }
+      useSketchEditorStore.getState().setDrag(drag)
+    })
+
+    const label = lastLabel()
+    expect(label.label).toBe('120°')
+    expect(label.x).toBeCloseTo(0, 6)
+    expect(label.y).toBeCloseTo(8, 6)
   })
 
   it('sends the edited number the label shows, leaving the theta to the applier', () => {
@@ -184,8 +237,8 @@ describe('AngleDimension supplement label', () => {
     act(() => dialog!.onConfirm('60'))
     expect(onMutation).not.toHaveBeenCalled()
 
-    // An edited label shows 50, so the edit carries 50; the applier reads the
-    // constraint's stored pos and stores the supplement those directions need.
+    // An edited label shows 50, so the edit carries 50; the row's flag keeps
+    // the wedge and the solve reads theta 130.
     act(() => dialog!.onConfirm('50'))
     expect(onMutation).toHaveBeenCalledWith({
       type: 'set_constraint_value', featureId: 'S1', constraintId: 'c1', value: 50,

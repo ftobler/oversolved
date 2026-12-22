@@ -233,7 +233,12 @@ function lowerConstraint(
     })
     return null
   }
-  if (c.value != null) out.value = c.value
+  // An angle stores the number its label shows; a label in a supplement wedge
+  // shows 180 - theta, and the solver pins theta. This is the one place the
+  // solve converts it.
+  if (c.value != null) {
+    out.value = c.kind === 'angle' && c.supplement === true ? 180 - c.value : c.value
+  }
   if (c.x != null || c.y != null) {
     if (!isFiniteNumber(c.x) || !isFiniteNumber(c.y)) return null
     out.x = c.x

@@ -51,7 +51,7 @@ export function renderDimension(
       return <DiameterDimension key={cid} cid={cid} dim={dim} interaction={interactionFor(base, cid, dimensionPromptLabel('dim_diameter'))} planeTransform={planeTransform} />
     }
     case 'dim_angle': {
-      const dim = r as { kind: string; p1: [number, number]; p2: [number, number]; p3: [number, number]; p4: [number, number]; value: number; pos?: [number, number] }
+      const dim = r as { kind: string; p1: [number, number]; p2: [number, number]; p3: [number, number]; p4: [number, number]; value: number; pos?: [number, number]; supplement?: true }
       if (!dim.p3 || !dim.p4) return null
       return <AngleDimension key={cid} cid={cid} dim={dim} interaction={interactionFor(base, cid, dimensionPromptLabel('dim_angle'))} planeTransform={planeTransform} />
     }

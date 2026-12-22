@@ -757,8 +757,9 @@ describe('angle value is the displayed corner', () => {
     expect(add).toContain('`pos`')
     const set = mutationInfoOf('set_constraint_value').note!
     expect(set).toContain('corner the label shows')
-    expect(set).toContain('default wedge')
+    expect(set).toContain('`supplement`')
     expect(set).toContain('direction-vector angle theta')
+    expect(set).toContain('180 - value')
   })
 })
 

@@ -658,6 +658,11 @@ export function duplicateConstraintOf(
   sign?: number,
 ): PartConstraint | null {
   if (constraints === undefined || constraints.length === 0 || targets.length === 0) return null
+  // A valued angle is the same constraint when it pins the same theta, and
+  // that needs the wedge its placement authors from `pos` against the
+  // geometry. The applier (`duplicate_constraint_problem` in part-core) judges
+  // it there, so this pre-check never guesses.
+  if (kind === 'angle' && value !== undefined) return null
   const wanted = targets.map(target => storedTarget(target, featureId))
   const unordered = SYMMETRIC_CONSTRAINT_KINDS.has(kind) || kind === 'group'
   const wantedKey = unordered ? [...wanted].sort() : wanted
