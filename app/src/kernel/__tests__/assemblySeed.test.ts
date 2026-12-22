@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { seedAssembly } from '../assemblySeed'
 import type { MateWireRecord } from '../solveAssembly'
+import { cross, dot, sub } from '@/utils/gizmoMath'
 import { canonicalPerp } from '@/utils/mateOrientation'
 import { rotateVector, type Quat, type Vec3 } from '@/utils/transform3d'
 
@@ -108,6 +109,38 @@ describe('seedAssembly', () => {
     const p = params([[[0, 0, 0], ID], [[1, 2, 5.5], ID]])
     const m = record({ kindCode: 4, bodyA: 0, bodyB: 1, offset: [0, 0, 2.5], pointA: [1, 2, 3] })
     expect(Array.from(seedAssembly(p, Uint8Array.of(0b01), [m]))).toEqual(Array.from(p))
+  })
+
+  it('places a sliding mate square, rolled to its angle and on the shared line, from either side', () => {
+    const tilt: Quat = [0.1, 0.7, 0.1, 0.7]
+    const p = params([[[1, 2, 3], ID], [[9, 9, 9], tilt]])
+    for (const [mask, moving] of [[0b01, 1], [0b10, 0]] as const) {
+      const m = record({
+        kindCode: 3, bodyA: 0, bodyB: 1, flip: true, angle: Math.PI / 3,
+        axisA: [1, 0, 0], pointA: [4, 1, 2], pointB: [-1, 3, 5],
+      })
+      const seeded = seedAssembly(p, Uint8Array.of(mask), [m])
+      expect(Array.from(seeded)).not.toEqual(Array.from(p))
+      const axis = worldDir(seeded, 0, m.axisA)
+      const [xa, xb] = [worldDir(seeded, 0, m.perpA), worldDir(seeded, 1, m.perpB)]
+      expect(dot(axis, worldDir(seeded, 1, m.axisB))).toBeCloseTo(-1, 9)
+      expect(Math.atan2(dot(cross(xa, xb), axis), dot(xa, xb))).toBeCloseTo(Math.PI / 3, 9)
+      const gap = sub(worldPoint(seeded, 1, m.pointB), worldPoint(seeded, 0, m.pointA))
+      expect(Math.hypot(...cross(gap, axis))).toBeCloseTo(0, 9)
+      // The slide is free, so the part does not travel along the axis.
+      const travel = sub(pose(seeded, moving).t, pose(p, moving).t)
+      expect(dot(travel, axis)).toBeCloseTo(0, 9)
+      // Placed once, a second pass finds the mate held and touches nothing.
+      expect(Array.from(seedAssembly(seeded, Uint8Array.of(mask), [m]))).toEqual(Array.from(seeded))
+    }
+  })
+
+  it('moves a sliding part that is off its authored roll only', () => {
+    const p = params([[[0, 0, 0], ID], [[0, 0, 7], ID]])
+    const m = record({ kindCode: 3, bodyA: 0, bodyB: 1, angle: Math.PI / 2 })
+    const seeded = seedAssembly(p, Uint8Array.of(0b01), [m])
+    expect(pose(seeded, 1).t).toEqual([0, 0, 7])
+    expect(dot(cross(m.perpA, worldDir(seeded, 1, m.perpB)), [0, 0, 1])).toBeCloseTo(1, 9)
   })
 
   it('returns a seed that already satisfies its mate bit-exact', () => {

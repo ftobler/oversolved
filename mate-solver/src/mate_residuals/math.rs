@@ -226,6 +226,11 @@ pub(super) fn cross3(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Dot product of two 3-vectors.
+pub(super) fn dot3(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 /// Compute the signed twist (roll) angle of quaternion q around world axis w.
 /// Returns 2 * atan2(dot(q_vec, w), q_w), in radians.
 pub(super) fn twist_angle(qx: f64, qy: f64, qz: f64, qw: f64, w: &[f64; 3]) -> f64 {

@@ -614,16 +614,10 @@ impl MateProblem {
     /// nothing, and any rotational error a previous solve left behind is pulled
     /// back out instead of adopted as the new truth.
     ///
-    /// `atan2(dot(cross(xa, xb), w), dot(xa, xb))` reads the angle of `xb`
-    /// projected into the plane perpendicular to `w`; `xa` lies in that plane
-    /// exactly (rigid rotation keeps it perpendicular to A's axis), and `xb`
-    /// falls into it as the axis residuals align the axes, so near a solution
-    /// this is the plain dihedral roll. The wrap keeps the residual in
-    /// (-pi, pi]: a target of +179 deg and a pose at -179 deg are 2 deg apart,
-    /// not 358. Far from a solution `xb` can lean onto `w` instead, where the
-    /// projection has no length and the angle has no meaning; the code below
-    /// says so rather than letting `atan2` of a vanishing pair pretend the
-    /// roll is fine.
+    /// The angle is read after the smallest rotation that lines B's axis up with
+    /// what the mate asks (`roll_dihedral`), and the row is weighed by how well
+    /// they line up (`roll_weight`). The wrap keeps the residual in (-pi, pi]: a
+    /// target of +179 deg and a pose at -179 deg are 2 deg apart, not 358.
     fn abs_roll_residual(
         &self,
         x: &[f64],
@@ -632,70 +626,77 @@ impl MateProblem {
         off_b: usize,
         target: f64,
     ) -> f64 {
-        let (sin_r, cos_r) = self.roll_dihedral(x, mi, off_a, off_b);
-        let frame_len = (sin_r * sin_r + cos_r * cos_r).sqrt();
-        let error = wrap_to_pi(sin_r.atan2(cos_r) - target);
-        if frame_len >= Self::ROLL_FRAME_TRUST {
-            return error;
-        }
-        // Inside the cone where B's canonical reference lines up with A's
-        // axis -- which happens exactly when the two axes are near
-        // perpendicular, i.e. nowhere near a solution -- `atan2` is evaluating
-        // a pair whose length is heading to zero: the angle is undefined, and
-        // worse, `atan2(0, 0)` reads 0, so the undefined pose reads "roll
-        // satisfied". That false minimum is a trap: a descent chasing the axis
-        // residual walks into it, the row's finite-difference slope explodes to
-        // ~2*pi/eps over a 1e-6 step, J^T J picks up the square, and LM freezes
-        // into a false convergence on a pose whose axis residual is still
-        // sqrt(2). Fade the error to the worst case (+pi) across the cone
-        // instead: continuous at the rim, maximum rather than minimum at the
-        // apex, and bounded in slope, so the row keeps its guidance without the
-        // trap. The fade factor is a smoothstep, not a plain `min(1, x)`:
-        // smoothstep leaves the rim with zero derivative, so the two branches
-        // meet C1 and a finite difference straddling the rim measures the real
-        // slope instead of a kink (measured: the linear version skewed the roll
-        // row's 1e-6 stencil by ~24 against a true slope of ~11, which is
-        // exactly the kind of wrong Jacobian that sends a step uphill).
-        //
-        // Every solution has frame_len near 1, where f is exactly 1 and nothing
-        // here is in force.
-        let x = frame_len / Self::ROLL_FRAME_TRUST;
-        let f = if x >= 1.0 {
-            1.0
-        } else {
-            x * x * (3.0 - 2.0 * x)
-        };
-        f * error + (1.0 - f) * std::f64::consts::PI
+        let error = self.roll_error(x, mi, off_a, off_b, target);
+        self.roll_weight(x, mi, off_a, off_b) * error
     }
 
-    /// The roll angle's argument pair `(sin_r, cos_r)` at pose `x`, split out
-    /// of `abs_roll_residual` because its LENGTH is what says whether the
-    /// angle exists at all (see `ROLL_FRAME_TRUST`).
-    fn roll_dihedral(&self, x: &[f64], mi: usize, off_a: usize, off_b: usize) -> (f64, f64) {
+    /// `abs_roll_residual` before its weight, for the Jacobian: only this half
+    /// carries the wrap.
+    fn roll_error(&self, x: &[f64], mi: usize, off_a: usize, off_b: usize, target: f64) -> f64 {
+        match self.roll_dihedral(x, mi, off_a, off_b) {
+            Some(roll) => wrap_to_pi(roll - target),
+            // No angle to read. The worst case, never zero: a wire perp of zero
+            // length must not read as a satisfied roll.
+            None => std::f64::consts::PI,
+        }
+    }
+
+    /// How far a roll reading counts: the squared cosine of half the angle
+    /// between the axes, 1 when they are aligned and 0 when exactly opposite.
+    ///
+    /// Beside the opposite pose a small sideways step swings the roll through a
+    /// full turn. Unweighed, that slope drowns the axis rows and drives the body
+    /// onto the pole for good; the weight falls as fast as the slope grows and
+    /// keeps the product bounded. It cannot open a new local minimum, because
+    /// turning B about its own axis changes the roll and leaves the weight alone.
+    fn roll_weight(&self, x: &[f64], mi: usize, off_a: usize, off_b: usize) -> f64 {
+        let mate = &self.mates[mi];
+        let w = normalise_axis(&world_direction(x, off_a, &mate.a.geometry.axis));
+        let b_w = normalise_axis(&world_direction(x, off_b, &mate.b.geometry.axis));
+        0.5 * (1.0 + axis_sign(mate.flip) * dot3(&w, &b_w))
+    }
+
+    /// The roll of B's reference direction against A's about A's world axis `w`,
+    /// once B is swung by the smallest rotation that takes its flip-signed axis
+    /// `u` onto `w`. `None` where that rotation is undefined (the axes exactly
+    /// opposite to what the mate asks) or a reference direction has no length.
+    ///
+    /// Swinging first is what keeps the descent out of local minima. Turning B
+    /// about its own axis then changes the roll and nothing else, and swinging
+    /// it straight home changes the misalignment and nothing else, so one of the
+    /// two always goes downhill. Projecting B's reference straight into the
+    /// plane across `w` instead, as this once did, mixes them: the projection
+    /// vanishes where the axes are perpendicular, and about a third of random
+    /// seeds stalled around that pose (`tests/misaligned_seed.rs`). The two
+    /// readings agree to second order in the misalignment, so a solved pose, its
+    /// Jacobian and its rank are the same either way. The editor's snap measures
+    /// the roll the same way (`alignPair`, utils/mateSnap.ts).
+    ///
+    /// For `v` across `u` the swing is `v - (w.v) / (1 + u.w) * (u + w)`; the
+    /// pair below is scaled by `1 + u.w`, which spares the division.
+    fn roll_dihedral(&self, x: &[f64], mi: usize, off_a: usize, off_b: usize) -> Option<f64> {
         let mate = &self.mates[mi];
         let (xa_l, xb_l) = self.roll_frames[mi].unwrap_or(([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]));
         let w = normalise_axis(&world_direction(x, off_a, &mate.a.geometry.axis));
+        let s = axis_sign(mate.flip);
+        let u = normalise_axis(&world_direction(x, off_b, &mate.b.geometry.axis)).map(|c| s * c);
         let xa_w = world_direction(x, off_a, &xa_l);
         let xb_w = world_direction(x, off_b, &xb_l);
-        let cr = cross3(&xa_w, &xb_w);
-        let sin_r = cr[0] * w[0] + cr[1] * w[1] + cr[2] * w[2];
-        let cos_r = xa_w[0] * xb_w[0] + xa_w[1] * xb_w[1] + xa_w[2] * xb_w[2];
-        (sin_r, cos_r)
+        let near = 1.0 + dot3(&u, &w);
+        let lean = dot3(&w, &xb_w);
+        let sin_r = near * dot3(&cross3(&xa_w, &xb_w), &w) - lean * dot3(&cross3(&xa_w, &u), &w);
+        let cos_r = near * dot3(&xa_w, &xb_w) - lean * dot3(&xa_w, &u);
+        let defined = sin_r.hypot(cos_r) > Self::ROLL_PAIR_MIN;
+        defined.then(|| sin_r.atan2(cos_r))
     }
 
     /// The rotating joint's coordinate: the same wrapped roll `abs_roll_residual`
     /// measures, with a target of zero. A limit is therefore expressed in the
     /// authored `angle`'s own frame (the canonical perps' dihedral), not against
-    /// the seed pose. `None` inside `ROLL_FRAME_TRUST`, where B's reference has
-    /// leaned onto A's axis and the angle is undefined; the axis rows already
-    /// drive that pose, so a bound there has no honest value to report.
+    /// the seed pose. `None` where `roll_dihedral` has no angle to read; the axis
+    /// rows already drive that pose, so a bound there has no honest value.
     fn roll_coordinate(&self, x: &[f64], mi: usize, off_a: usize, off_b: usize) -> Option<f64> {
-        let (sin_r, cos_r) = self.roll_dihedral(x, mi, off_a, off_b);
-        let frame_len = (sin_r * sin_r + cos_r * cos_r).sqrt();
-        if frame_len < Self::ROLL_FRAME_TRUST {
-            return None;
-        }
-        Some(wrap_to_pi(sin_r.atan2(cos_r)))
+        self.roll_dihedral(x, mi, off_a, off_b).map(wrap_to_pi)
     }
 
     /// The sliding joint's coordinate: B's anchor measured along A's CURRENT
@@ -764,12 +765,25 @@ impl MateProblem {
         // the block and shifting every later mate's residuals.
         let (min, max) = self.limit_bounds(mi);
         let (min_excess, max_excess) = self.limit_excesses(x, mi);
+        let weight = self.limit_weight(x, mi);
         if min.is_some() {
-            rows.push(min_excess);
+            rows.push(weight * min_excess);
         }
         if max.is_some() {
-            rows.push(max_excess);
+            rows.push(weight * max_excess);
         }
+    }
+
+    /// What a limit row weighs its overshoot by: a roll as `abs_roll_residual`
+    /// weighs it, a slide in full.
+    fn limit_weight(&self, x: &[f64], mi: usize) -> f64 {
+        let mate = &self.mates[mi];
+        if mate.kind != MateKind::Rotating {
+            return 1.0;
+        }
+        let off_a = mate.a.body_index as usize * 7;
+        let off_b = mate.b.body_index as usize * 7;
+        self.roll_weight(x, mi, off_a, off_b)
     }
 
     /// One flag per residual row: true for an authored limit row. They close
@@ -839,18 +853,11 @@ impl MateProblem {
         flags
     }
 
-    /// Half-width of the cone (measured as the length of `(sin_r, cos_r)`,
-    /// the sine of the angle between B's reference and A's axis) inside which
-    /// the dihedral is treated as undefined. Measured, not guessed: at 0.1 the
-    /// false minima still rimmed the cone -- a solve settled one part outside
-    /// it, where `atan2` is already meaningless (its 1e-6 stencil then skews by
-    /// ~24 against a true slope of ~11) and the row's value trades against the
-    /// axis rows into a stationary point with an axis residual of sqrt(2) --
-    /// while 0.2, 0.3 and 0.5 all carry the suite green. Every solution sits
-    /// at frame_len near 1 (aligned axes put B's reference perpendicular to
-    /// A's axis), so any half-width below 1 leaves the solved pose on the pure
-    /// branch with f = 1; 0.3 is the middle of the green band.
-    const ROLL_FRAME_TRUST: f64 = 0.3;
+    /// Shortest `(sin_r, cos_r)` pair `roll_dihedral` still reads an angle from.
+    /// The pair's length is `1 + cos` of the misalignment, about half its squared
+    /// distance from exactly opposite, so this is 1e-6 radians away from it:
+    /// far inside the start's tilt (`ANTIPARALLEL_NUDGE`), far above the rounding of the sum.
+    const ROLL_PAIR_MIN: f64 = 5e-13;
 
     /// The seed Jacobian's largest J^T J diagonal entry, the divisor both
     /// reduced scales share. An all-zero Jacobian (no mates left, every body
