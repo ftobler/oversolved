@@ -262,6 +262,9 @@ const ANCHOR_KIND_TO_U8: Record<string, number> = {
   cone: 3,
   line: 4,
   circle: 5,
+  // The solver has no formula of its own for a circle; an ellipse is the same
+  // centre plus plane normal, so it travels under the circle's code.
+  ellipse: 5,
   point: 6,
   torus: 7,
 }

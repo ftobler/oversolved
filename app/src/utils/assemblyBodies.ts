@@ -246,8 +246,8 @@ export function buildEntityRevealRefs(
         if (refs.length > 0) out[assemblyEntityKey(handle, partIndex, 'face', faceIndex)] = refs
       })
 
-      // Edges: own anchors (a line midpoint, a circle centre, an arc centre
-      // then midpoint), then the two end vertices.
+      // Edges: own anchors (a line midpoint, a circle or full ellipse centre, an
+      // open arc's or ellipse's centre then midpoint), then the two end vertices.
       index.edges.forEach((anchorIds, edgeIndex) => {
         if (hiddenEdges.has(edgeIndex)) return
         const refs: MateRef[] = []

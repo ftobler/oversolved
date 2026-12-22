@@ -30,6 +30,8 @@ export function anchorPrimitive(anchor: AnchorPose): Primitive | null {
     case 'torus':
       return dir ? { type: 'torus', center: point, axis: dir } : null
     case 'circle':
+    case 'ellipse':
+      // An anchor carries no radii, so an ellipse is a centre and an axis too.
       return dir ? { type: 'circle', center: point, axis: dir } : null
     default:
       return null

@@ -48,8 +48,9 @@ type Located = { ok: true; id: string; anchor: Anchor } | DriveRefFailure
 function anchorOfQuery(query: string, index: PartAnchorIndex, label: string): Located {
   const ids = index.byQuery.get(query)
   if (ids === undefined) return { ok: false, code: 'unresolved-ref', message: `${label}: query "${query}" is not in the part build` }
-  if (ids.length !== 1 || !index.anchors[ids[0]]) {
-    return { ok: false, code: 'unresolved-ref', message: `${label}: "${query}" has no matable anchor (freeform faces and ellipse/spline edges have none)` }
+  // The first anchor is the entity's own; an open arc lists its midpoint after it.
+  if (ids.length === 0 || !index.anchors[ids[0]]) {
+    return { ok: false, code: 'unresolved-ref', message: `${label}: "${query}" has no matable anchor (freeform faces and spline edges have none)` }
   }
   return { ok: true, id: ids[0], anchor: index.anchors[ids[0]] }
 }

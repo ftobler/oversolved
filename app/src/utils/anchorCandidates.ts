@@ -38,7 +38,7 @@ export function assemblyBuiltinEntityKey(builtinId: string): string {
 
 /**
  * Entity pick id -> the mate references it offers, one-to-many by construction.
- * An entity with no matable anchor (a freeform face, an ellipse edge) is absent
+ * An entity with no matable anchor (a freeform face, a spline edge) is absent
  * or maps to an empty list; that is not an error, it simply cannot be mated.
  */
 export type EntityMateRefs = Record<string, MateRef[]>

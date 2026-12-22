@@ -158,6 +158,24 @@ describe('add_part_pattern', () => {
     expect(outcome.steps[1].createdIds).toEqual(['inst_nut0', 'nut0_mate'])
   })
 
+  it('seats the copy on the primary anchor of an entity that lists a second one', async () => {
+    setMateSolver(makeEchoSolver())
+    const [centre, mid] = [ringPoint(0), ringPoint(1)]
+    const wall = bundleOf('wall_part', [centre])
+    wall.bundle.anchors.mid = { ...wall.bundle.anchors.a0, kind: 'point', point: mid }
+    wall.bundle.bodies[0].entityAnchors!.faces[0].push('mid')
+    const s = createHeadlessAssembly({
+      doc: emptyDriveAssemblyDoc(),
+      parts: new Map([['wall_part', partDoc('wall_two_anchors')], ['nut_part', partDoc('nut_part')]]),
+      bundleSource: async docId => (docId === 'wall_part' ? wall : bundleOf(docId, [[0, 0, 0]])),
+    })
+    const outcome = await s.run([WALL, PATTERN])
+    expect(outcome.ok).toBe(true)
+    const nut = partInstances(s.getDoc()).find(i => i.handle === 'nut0')!
+    expect(nut.transform.tx).toBeCloseTo(centre[0], 9)
+    expect(nut.transform.tz).toBeCloseTo(centre[2], 9)
+  })
+
   it('refuses a selector that matches nothing and leaves the document alone', async () => {
     setMateSolver(makeEchoSolver())
     const s = session()

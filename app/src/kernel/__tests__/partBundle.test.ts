@@ -1,3 +1,4 @@
+import { sha256Hex } from '../sha256'
 import { describe, it, expect } from 'vitest'
 import { toEdgeCurve, toPartMesh, toPartBundle, scaleBundleToMillimetres, extractPartAnchors, anchorIdFor, anchorKindHasAxis, anchorByDescriptor, ANCHOR_TIE_EPSILON_SQ, BUNDLE_SCHEMA, BUNDLE_BUILD_ID, BUNDLE_BUILD_FINGERPRINT, buildBundleFingerprint, PART_FRAME_ANCHORS, partFrameAnchorId } from '../partBundle'
 import type { Anchor, AnchorKind, PartBundle } from '../partBundle'
@@ -68,11 +69,12 @@ describe('anchorKindHasAxis', () => {
     torus: true,
     line: true,
     circle: true,
+    ellipse: true,
     point: false,
   }
   const allKinds = Object.keys(EXPECTED) as AnchorKind[]
 
-  it('matches the explicit axis map for all eight kinds', () => {
+  it('matches the explicit axis map for every kind', () => {
     for (const kind of allKinds) {
       expect(anchorKindHasAxis(kind)).toBe(EXPECTED[kind])
     }
@@ -417,11 +419,11 @@ describe('toPartBundle', () => {
     expect(toPartBundle('doc', 'h', parts).bodies.map(b => b.color)).toEqual(['#808080', '#cc3333', undefined])
   })
 
-  it('moved to schema 10 with the surface finish, so a schema-9 bundle reads as a miss', () => {
+  it('moved to schema 11 with the ellipse edge anchors, so a schema-10 bundle reads as a miss', () => {
     // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
-    // cached schema-9 bundle has no `finish` and would keep every finished body
-    // smooth until its part's rev moved.
-    expect(BUNDLE_SCHEMA).toBe(10)
+    // cached schema-10 bundle has no ellipse anchors and would keep a slanted
+    // fillet's ends unmatable until its part's rev moved.
+    expect(BUNDLE_SCHEMA).toBe(11)
   })
 
   it('carries a body finish from part_style and omits it for a smooth body', () => {
@@ -755,7 +757,7 @@ describe('extractBodyAnchors', () => {
     expect(Object.keys(anchors)).toHaveLength(0)
   })
 
-  it('emits line and circle edge anchors, skips ellipse and spline', () => {
+  it('emits line, circle and ellipse edge anchors, skips spline', () => {
     const part: PartResult = {
       id: 'b1', created_by: EX_FEATURE, modified_by: [],
       edges: [
@@ -773,8 +775,10 @@ describe('extractBodyAnchors', () => {
     }
     const { anchors } = extractPartAnchors(part, mintFactory())
     const vals = Object.values(anchors)
-    expect(vals).toHaveLength(2)
-    expect(vals[0].kind).toBe('line')
+    // The full ellipse gives its centre alone: no ends, so no midpoint.
+    expect(vals.map(a => a.kind)).toEqual(['line', 'circle', 'ellipse'])
+    expect(vals[2].point).toEqual([0, 0, 0])
+    expect(vals[2].axis).toEqual([0, 0, 1])
     expect(vals[0].geom_hash.startsWith('@u|e:')).toBe(true)
     expect(vals[1].kind).toBe('circle')
     // line anchor point is the midpoint
@@ -905,6 +909,24 @@ describe('extractBodyAnchors', () => {
     expect(anchors[entityAnchors.edges[1][0]].kind).toBe('circle')
   })
 
+  it('emits an open ellipse centre anchor then the mid-sweep point on the curve', () => {
+    const part: PartResult = {
+      id: 'b1', created_by: EX_FEATURE, modified_by: [],
+      edges: [
+        { kind: 'ellipse', center: [1, 2, 3], a: 4, b: 2, axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: Math.PI / 2 },
+      ],
+      edge_queries: [makeQuery([`@u|e:ellipse`, `@${EX_FEATURE}`], 'edge')],
+    }
+    const { anchors, entityAnchors } = extractPartAnchors(part, mintFactory())
+    expect(entityAnchors.edges[0]).toHaveLength(2)
+    const [centre, mid] = entityAnchors.edges[0].map(id => anchors[id])
+    expect(centre).toMatchObject({ kind: 'ellipse', point: [1, 2, 3], axis: [0, 0, 1], geom_hash: '@u|e:ellipse' })
+    expect(mid).toMatchObject({ kind: 'point', axis: [0, 0, 1], geom_hash: '@u|e:ellipse' })
+    expect(mid.point[0]).toBeCloseTo(1 + 4 * Math.SQRT1_2, 9)
+    expect(mid.point[1]).toBeCloseTo(2 + 2 * Math.SQRT1_2, 9)
+    expect(mid.point[2]).toBeCloseTo(3, 9)
+  })
+
   it('emits no anchor for a primitive whose query carries no @u| uuid', () => {
     const part: PartResult = {
       id: 'b1', created_by: EX_FEATURE, modified_by: [],
@@ -927,7 +949,7 @@ describe('extractBodyAnchors entity index', () => {
     return () => { n++; return `a${n}` }
   }
 
-  // One flat face, one freeform face, one line edge, one ellipse edge, one vertex.
+  // One flat face, one freeform face, one line edge, one spline edge, one vertex.
   function mixedPart(): PartResult {
     return {
       id: 'b1', created_by: EX_FEATURE, modified_by: [],
@@ -944,11 +966,11 @@ describe('extractBodyAnchors entity index', () => {
       },
       edges: [
         { kind: 'line', start: [0, 0, 0], end: [10, 0, 0] },
-        { kind: 'ellipse', center: [0, 0, 0], a: 5, b: 3, axis: [0, 0, 1], x_axis: [1, 0, 0], angle_start: 0, angle_end: 1 },
+        { kind: 'spline', points: [[0, 0, 0], [1, 1, 0], [2, 0, 0]] },
       ],
       edge_queries: [
         makeQuery(['@u|e_line', `@${EX_FEATURE}`], 'edge'),
-        makeQuery(['@u|e_ellipse', `@${EX_FEATURE}`], 'edge'),
+        makeQuery(['@u|e_spline', `@${EX_FEATURE}`], 'edge'),
       ],
       vertices: [[0, 0, 0]],
       vertex_queries: [makeQuery(['@u|v_origin', `@${EX_FEATURE}`], 'vertex')],
@@ -975,7 +997,7 @@ describe('extractBodyAnchors entity index', () => {
     expect(entityAnchors.faces[0]).toHaveLength(1)   // flatface
     expect(entityAnchors.faces[1]).toEqual([])       // freeform
     expect(entityAnchors.edges[0]).toHaveLength(1)   // line
-    expect(entityAnchors.edges[1]).toEqual([])       // ellipse
+    expect(entityAnchors.edges[1]).toEqual([])       // spline
   })
 
   it('resolves each entity to the anchor whose geometry it carries', () => {
@@ -1011,6 +1033,22 @@ describe('anchorByDescriptor', () => {
   it('tier 1: returns the anchor matching geom_hash and kind', () => {
     const anchors = { idA: anchor('plane', '@gdf|a', 'feat1', [0, 0, 0]) }
     expect(anchorByDescriptor(anchors, descriptor({ geom_hash: '@gdf|a' }))).toBe(anchors.idA)
+  })
+
+  it('an edge that turns from circle to ellipse keeps its centre anchor, both ways', () => {
+    // The literal pins the id circles always had: hash of the token plus 'circle'.
+    const id = `a_${sha256Hex('@u|arccircle').slice(0, 16)}`
+    expect(anchorIdFor('@u|arc', 'circle')).toBe(id)
+    expect(anchorIdFor('@u|arc', 'ellipse')).toBe(id)
+    expect(anchorIdFor('@u|arc', 'point')).not.toBe(id)
+    for (const [now, stored] of [['circle', 'ellipse'], ['ellipse', 'circle']] as const) {
+      const anchors = {
+        centre: anchor(now, '@u|arc', 'feat1', [0, 0, 0]),
+        midpoint: anchor('point', '@u|arc', 'feat1', [3, 4, 0]),
+      }
+      const stale = descriptor({ geom_hash: '@u|arc', kind: stored, point: [0, 0, 1] })
+      expect(anchorByDescriptor(anchors, stale)).toBe(anchors.centre)
+    }
   })
 
   it('tier 1 is kind-aware: a shared geom_hash keeps an arc centre and midpoint apart', () => {

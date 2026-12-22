@@ -17,7 +17,8 @@ import { BUILTIN_PLANES, resolveBarePlaneId } from './solverConstants'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/utils/builtins'
 import { cross, sub } from '@/utils/vec3'
 
-export type AnchorKind = 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'line' | 'circle' | 'point'
+export type AnchorKind =
+  | 'plane' | 'cylinder' | 'cone' | 'sphere' | 'torus' | 'line' | 'circle' | 'ellipse' | 'point'
 
 export interface Anchor {
   kind: AnchorKind
@@ -71,7 +72,7 @@ export interface EdgeCurve {
  * One entity maps to a LIST, never a single id: a pick contract that returned a
  * singleton could not express the corner where three faces, three edges and a
  * vertex all sit under one pixel. An entity with no matable anchor (a freeform
- * face, an ellipse edge) carries an empty list: not an error, just not matable.
+ * face, a spline edge) carries an empty list: not an error, just not matable.
  */
 export interface EntityAnchorIndex {
   faces: string[][]
@@ -212,9 +213,11 @@ export interface PartBundle {
  * keep every sheet instance folded. Schema 9 adds the per-body `threads`, so a
  * cached schema-8 bundle would keep every tapped bore plain. Schema 10 adds the
  * per-body `finish`, so a cached schema-9 bundle would keep every finished body
- * smooth. See `bundleCache.bundleCacheGet`.
+ * smooth. Schema 11 adds the ellipse edge anchors, so a cached schema-10 bundle
+ * would keep offering no mate target on a slanted cut's end curves. See
+ * `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 10
+export const BUNDLE_SCHEMA = 11
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The
@@ -255,7 +258,16 @@ function shortHash(s: string): string {
 }
 
 /**
- * An anchor's deterministic identity, shortHash(geom_hash + kind). The geom_hash
+ * The kind as identity sees it. One edge is a circle or an ellipse depending on
+ * the angle its faces are cut at, and it keeps its construction token through
+ * that edit, so its centre must stay the same anchor.
+ */
+function identityKind(kind: string): string {
+  return kind === 'ellipse' ? 'circle' : kind
+}
+
+/**
+ * An anchor's deterministic identity, shortHash(geom_hash + identityKind). The geom_hash
  * is the stable `@u|` construction token, so a rebuilt bundle mints the same id
  * for the same element and a persisted MateRef.anchor survives a cache wipe or
  * schema bump with no migration chain at all. Two elements sharing a geom_hash AND a kind
@@ -263,19 +275,19 @@ function shortHash(s: string): string {
  * tier-1 collision rule: never two elements on one id).
  */
 export function anchorIdFor(geomHash: string, kind: AnchorKind): string {
-  return `a_${shortHash(geomHash + kind)}`
+  return `a_${shortHash(geomHash + identityKind(kind))}`
 }
 
 /**
  * Whether an anchor kind carries a meaningful axis. A sphere's and a vertex's
  * axis are placeholders (`[0, 0, 1]`), not geometry: every face kind's axis is
  * its surface frame axis (a plane's normal), a line's is its direction and a
- * circle's is its plane normal. The solve refuses an axis-reading mate on a
- * placeholder axis instead of welding it about an invented direction.
+ * circle's or ellipse's is its plane normal. The solve refuses an axis-reading
+ * mate on a placeholder axis instead of welding it about an invented direction.
  */
 export function anchorKindHasAxis(kind: AnchorKind): boolean {
   return kind === 'plane' || kind === 'cylinder' || kind === 'cone' ||
-    kind === 'torus' || kind === 'line' || kind === 'circle'
+    kind === 'torus' || kind === 'line' || kind === 'circle' || kind === 'ellipse'
 }
 
 type Vec3 = [number, number, number]
@@ -863,7 +875,29 @@ function faceTypeToAnchorKind(st: string | null | undefined): AnchorKind | null 
 function edgeAnchorKind(ed: EdgeData): AnchorKind | null {
   if (ed.kind === 'line') return 'line'
   if (ed.kind === 'circle' || ed.kind === 'arc') return 'circle'
-  return null  // skip ellipse, spline
+  if (ed.kind === 'ellipse') return 'ellipse'
+  return null  // skip spline
+}
+
+// Same angle slack the kernel's edge reader separates a full circle from an arc with.
+const FULL_TURN_TOL = 1e-4
+
+/**
+ * The mid-sweep point of an open arc or ellipse edge, or null for an edge that
+ * has none. A closed curve has no ends and so no middle; a line's own anchor
+ * already is its midpoint.
+ */
+function edgeMidSweepPoint(ed: EdgeData): Vec3 | null {
+  switch (ed.kind) {
+    case 'arc':
+      return circlePoint(ed.center, ed.radius, ed.axis, ed.x_axis, (ed.angle_start + ed.angle_end) / 2)
+    case 'ellipse':
+      // Unlike circle/arc, a full and a partial ellipse share one edge kind.
+      if (Math.abs(ed.angle_end - ed.angle_start) >= 2 * Math.PI - FULL_TURN_TOL) return null
+      return ellipsePoint(ed.center, ed.a, ed.b, ed.axis, ed.x_axis, (ed.angle_start + ed.angle_end) / 2)
+    default:
+      return null
+  }
 }
 
 function edgeAnchorPoint(ed: EdgeData): Vec3 {
@@ -1028,7 +1062,7 @@ export interface PartAnchorExtraction {
 
 /**
  * Extract all supported anchors from a single BodyResult.
- * Skips freeform (bspline) faces, ellipse/spline edges. All vertices are kept.
+ * Skips freeform (bspline) faces and spline edges. All vertices are kept.
  * A skipped entity keeps its slot in `entityAnchors` with an empty list, so the
  * positional join to `faceIdsPerTriangle` / `edges` / `vertices` stays intact.
  * Each loop below is therefore bounded by its ENTITY array -- `face_data`,
@@ -1097,17 +1131,14 @@ export function extractPartAnchors(
         geom_hash: desc,
         created_by,
       })
-      // An arc also offers its mid-sweep point as a mate target: its centre
-      // anchor is not on the arc, and the user may want the middle of the
-      // fillet. A full circle has no ends and so no midpoint, and freeform
-      // ellipse/spline edges already returned no anchor kind above.
-      if (ed.kind === 'arc') {
+      // An open arc or ellipse also offers its mid-sweep point as a mate
+      // target: its centre anchor is not on the curve, and the user may want
+      // the middle of the fillet.
+      const mid = edgeMidSweepPoint(ed)
+      if (mid) {
         emit(entityAnchors.edges, {
           kind: 'point',
-          point: circlePoint(
-            ed.center, ed.radius, ed.axis, ed.x_axis,
-            (ed.angle_start + ed.angle_end) / 2,
-          ),
+          point: mid,
           axis: [0, 0, 1],
           geom_hash: desc,
           created_by,
@@ -1231,9 +1262,10 @@ export function anchorIdByDescriptor(
   anchors: Record<string, AnchorMatchInput>,
   d: MateAnchorDescriptor,
 ): string | undefined {
-  const all = Object.entries(anchors)
+  const kind = identityKind(d.kind)
+  const all = Object.entries(anchors).filter(([, a]) => identityKind(a.kind) === kind)
 
-  const exact = all.filter(([, a]) => a.geom_hash === d.geom_hash && a.kind === d.kind)
+  const exact = all.filter(([, a]) => a.geom_hash === d.geom_hash)
   if (exact.length > 0) {
     const best = uniqueNearestId(exact, d.point)
     // A tier-1 tie is not a dead end: fall through so the `@u|` refusal and the
@@ -1245,7 +1277,7 @@ export function anchorIdByDescriptor(
   // gone. Do not guess positionally; fail-safe over fail-wrong.
   if (d.geom_hash.startsWith('@u|')) return undefined
 
-  const near = all.filter(([, a]) => a.created_by === d.created_by && a.kind === d.kind)
+  const near = all.filter(([, a]) => a.created_by === d.created_by)
   return uniqueNearestId(near, d.point)
 }
 

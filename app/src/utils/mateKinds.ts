@@ -402,6 +402,7 @@ export function mateRefLabel(
       return `Face of ${owner}`
     case 'line':
     case 'circle':
+    case 'ellipse':
       return `Edge of ${owner}`
     case 'point':
       return `Vertex of ${owner}`
