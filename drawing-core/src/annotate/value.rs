@@ -658,10 +658,10 @@ fn angle(
 /// One sector between two lines: unit rays `from` and `to` and the positive
 /// counter-clockwise sweep from one to the other.
 #[derive(Clone, Copy)]
-struct Sector {
-    from: [f64; 2],
-    to: [f64; 2],
-    sweep: f64,
+pub(crate) struct Sector {
+    pub(crate) from: [f64; 2],
+    pub(crate) to: [f64; 2],
+    pub(crate) sweep: f64,
     /// `from` lies on the second line (and `to` on the first).
     from_second: bool,
 }
@@ -671,7 +671,11 @@ struct Sector {
 /// sweep may start on either line, so the text reaches every one of them,
 /// as the part sketcher's angle does; a text on no sector (exactly on a ray)
 /// takes the narrowest.
-fn angle_sector(first: [f64; 2], second: [f64; 2], toward_text: [f64; 2]) -> Option<Sector> {
+pub(crate) fn angle_sector(
+    first: [f64; 2],
+    second: [f64; 2],
+    toward_text: [f64; 2],
+) -> Option<Sector> {
     let text_angle = toward_text[1]
         .atan2(toward_text[0])
         .rem_euclid(std::f64::consts::TAU);

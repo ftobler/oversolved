@@ -190,18 +190,29 @@ export interface DrawingSnapOptions {
   mmPerPx: number
 }
 
-/** What snapped a proposed dimension text point. Grid carries the snapped
- *  distance from the outermost anchor in whole sheet millimetres. */
+/** What snapped a proposed dimension text point's offset: the paper grid or
+ *  the named aligned dimension. */
 export type DrawingSnapKind =
-  | { grid: { steps: number } }
+  | 'grid'
   | { align: { other: string } }
 
+/** A sheet-millimetre overlay segment. */
+export type DrawingSnapSegment = [[number, number], [number, number]]
+
 /** The engine's answer for one proposed dimension text point: the point to
- *  write, what snapped it and the sheet-millimetre overlay guide segment. */
+ *  write and, per axis, its overlay guide. `kind` and `guide` belong to the
+ *  offset axis; `centre_guide` is present exactly when the text snapped to
+ *  the dimension's centre (a linear midpoint or an angle bisector). */
 export interface DrawingSnapResult {
   at: [number, number]
   kind: DrawingSnapKind | null
-  guide: [[number, number], [number, number]] | null
+  guide: DrawingSnapSegment | null
+  centre_guide: DrawingSnapSegment | null
+}
+
+/** Whether a snap kind is an alignment with another dimension. */
+export function isAlignSnap(kind: DrawingSnapKind | null): kind is { align: { other: string } } {
+  return kind !== null && typeof kind === 'object'
 }
 
 /** The engine's placement answer: a kind, with the model unit direction
