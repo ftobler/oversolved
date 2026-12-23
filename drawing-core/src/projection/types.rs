@@ -10,9 +10,11 @@ pub type Vec3 = [f64; 3];
 
 /// The wire's version this build writes. Version 2 adds the section region
 /// table and version 3 the cosmetic thread table; an older buffer still decodes
-/// with the missing tables empty. Any layout or meaning change bumps it again
-/// (architecture R12).
-pub const DVP_VERSION: u8 = 3;
+/// with the missing tables empty. Version 4 keeps the layout of 3 and changes
+/// what a section says: region loops are in walking order, and the body table
+/// has a row for a body the cut removed. Any layout or meaning change bumps it
+/// again (architecture R12).
+pub const DVP_VERSION: u8 = 4;
 
 /// Magic bytes at offset 0.
 pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
@@ -180,7 +182,9 @@ pub struct RegionCurve {
     pub face: u32,
 }
 
-/// One closed loop of a section region: the outer boundary or a hole.
+/// One closed loop of a section region: the outer boundary or a hole. Its curves
+/// are in walking order, each starting where the one before it ended; an arc or
+/// ellipse stays counter-clockwise, so one walked clockwise is met at its end.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegionLoop {
     pub outer: bool,

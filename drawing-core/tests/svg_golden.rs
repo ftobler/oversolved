@@ -1189,6 +1189,35 @@ fn the_section_and_detail_sheet_has_its_golden() {
     compare("a3-section-detail.svg", &section_detail_sheet());
 }
 
+/// An L, a U and a ring cut across: one body per hatch pattern, outlines whose
+/// arcs are walked both ways, and a hole.
+#[test]
+fn the_section_of_three_profiles_has_its_golden() {
+    let mut doc = DrawingDoc::new_default();
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [200.0, 110.0], NamedView::Top));
+    doc.features.push(section_view(
+        "v2",
+        "v1",
+        LineOrientation::Horizontal,
+        0.0,
+        Side::Below,
+        90.0,
+    ));
+    let (deriver, _store) = derived(
+        &doc,
+        &[
+            ("v1", "section-profiles-top"),
+            ("v2", "section-profiles-section"),
+        ],
+    );
+    compare(
+        "a3-section-profiles.svg",
+        &deriver.export_sheet("s1").expect("the sheet exports"),
+    );
+}
+
 #[test]
 fn the_section_view_hatches_both_sides_of_the_hole() {
     let mut doc = DrawingDoc::new_default();

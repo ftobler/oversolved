@@ -827,6 +827,9 @@ pub struct RenderDrops {
     pub pick: usize,
     /// Visible pieces the view's body or instance filter excluded.
     pub body: usize,
+    /// Cut faces with an open outline: drawn without a hatch, since a guess at
+    /// the inside would show material where there is none.
+    pub unhatched: usize,
 }
 
 impl RenderDrops {
@@ -837,7 +840,23 @@ impl RenderDrops {
     }
 
     pub fn is_empty(self) -> bool {
-        self.style == 0 && self.pick == 0 && self.body == 0
+        self == RenderDrops::default()
+    }
+
+    /// What the view's status says about its losses.
+    fn messages(self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.lost() > 0 {
+            out.push(dropped_message(self));
+        }
+        if self.unhatched > 0 {
+            let face = if self.unhatched == 1 { "face" } else { "faces" };
+            out.push(format!(
+                "{} cut {face} not hatched, the outline is open",
+                self.unhatched
+            ));
+        }
+        out
     }
 }
 
@@ -1749,19 +1768,17 @@ impl Deriver {
                         .find(|view| view.id == *id)
                         .map(|view| view.geometry.drops)
                         .unwrap_or_default();
-                    let message = match (view_status.message(), drops.lost() > 0) {
-                        (None, false) => None,
-                        (Some(message), false) => Some(message.to_string()),
-                        (None, true) => Some(dropped_message(drops)),
-                        (Some(message), true) => {
-                            Some(format!("{message}; {}", dropped_message(drops)))
-                        }
-                    };
+                    let messages: Vec<String> = view_status
+                        .message()
+                        .map(|message| message.to_string())
+                        .into_iter()
+                        .chain(drops.messages())
+                        .collect();
                     FeatureStatus {
                         id: id.clone(),
                         kind: feature.kind_name(),
                         status: view_status.status_str(),
-                        message,
+                        message: (!messages.is_empty()).then(|| messages.join("; ")),
                     }
                 }
                 DrawingFeature::Note { id, .. } => {
@@ -2261,6 +2278,7 @@ mod tests {
             style: 2,
             pick: 1,
             body: 3,
+            unhatched: 0,
         };
         assert_eq!(
             three.lost(),
@@ -2275,11 +2293,38 @@ mod tests {
             style: 1,
             pick: 0,
             body: 0,
+            unhatched: 0,
         };
         assert_eq!(
             dropped_message(one),
             "1 visible line not drawn (1 by line style, 0 with no pick)"
         );
         assert!(RenderDrops::default().is_empty());
+        assert!(RenderDrops::default().messages().is_empty());
+    }
+
+    #[test]
+    fn an_open_cut_face_is_named_beside_the_lost_lines() {
+        let open = RenderDrops {
+            unhatched: 1,
+            ..Default::default()
+        };
+        assert!(!open.is_empty());
+        assert_eq!(
+            open.messages(),
+            ["1 cut face not hatched, the outline is open"]
+        );
+        let both = RenderDrops {
+            pick: 1,
+            unhatched: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            both.messages(),
+            [
+                "1 visible line not drawn (0 by line style, 1 with no pick)",
+                "2 cut faces not hatched, the outline is open"
+            ]
+        );
     }
 }

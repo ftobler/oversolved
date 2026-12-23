@@ -61,6 +61,8 @@ export interface AnchorResolution {
 /** One placed body of an assembly source: its handle path and solved pose. */
 export interface AssemblyProjectionPart {
   path: string
+  // The name a reader knows the instance by, for a note about its body.
+  label?: string
   spec: import('../builder').BuildSpec
   transform: import('../../types/cad').Transform3D
 }
@@ -78,7 +80,7 @@ export interface AssemblyProjectionSource {
  */
 export interface ProjectionNote {
   frame: number
-  code: 'hidden-approximated' | 'seam-silhouette' | 'lines-dropped' | 'assembly-unsolved'
+  code: 'hidden-approximated' | 'seam-silhouette' | 'lines-dropped' | 'assembly-unsolved' | 'body-not-cut'
   message: string
 }
 
@@ -105,6 +107,8 @@ export const HLR_OUTLINE = 16
 
 /** The projection wire's magic, version and byte order bump (R12). Version 2
  *  adds the section region table, version 3 the cosmetic thread table; an older
- *  buffer still decodes with the missing tables empty. */
+ *  buffer still decodes with the missing tables empty. Version 4 keeps the
+ *  layout of 3 and changes what a section says: region loops are in walking
+ *  order, and the body table has a row for a body the cut removed. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 3
+export const DVP_VERSION = 4

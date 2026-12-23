@@ -4,11 +4,15 @@
  * region table the Rust hatcher fills.
  *
  * The cut is the split-by-plane route: a finite half-space box cut through
- * `booleanWithDiff(..., 'cut', { unifyFaces, precision })`, so one planar cut
- * is one face per body (the `unifyFaces` clean) and every surviving region is
- * a base tool face. Reading the regions follows `splitByPlane.ts`'s
- * `assertOnlyBaseToolFaces`: a wall or the far face reaching the result means
- * the box was too small, never a usable region.
+ * `booleanWithDiff(..., 'cut', { unifyFaces: false, precision })`, and every
+ * region is a face the box's base left. The faces are not merged: a step that
+ * lies in the plane is no cut material, and a merge would swallow the cut face
+ * into it. A wall or the far face reaching the result means the box was too
+ * small, never a usable region (`splitByPlane.ts`'s `assertOnlyBaseToolFaces`).
+ *
+ * Bodies keep their source numbering: the drawing hatches and threads a body by
+ * its row, so one the cut removes keeps an empty row instead of renumbering the
+ * rest.
  *
  * The plane crosses as a model point and normal computed by Rust; the Worker
  * never interprets an anchor query (R4/R5).
@@ -21,27 +25,42 @@ import { makeHalfSpaceBox } from '../occ/halfSpace'
 import { SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { canonicalEdges, canonicalFaces, canonicalIndex } from '../occ/partNames'
 import { readFaceFacts } from '../occ/faceFacts'
-import { edgeToGeom } from '../occ/primitives'
+import { edgeToGeom, shapeBndBox } from '../occ/primitives'
 import { renderEdgeRows, renderFaceRows } from '../occ/tessellation'
 import { swallowUnlessTrap } from '../errors'
 import type { EdgeData } from '../../types/cad'
 import type { KernelPrecision } from '../precision'
-import type { ViewFrame, Vec3 } from './types'
+import type { SectionFrame, ViewFrame, Vec3 } from './types'
 import { edgeFaceAdjacency, type BodySourceTable } from './sourceTables'
 import type { DvpRegion, DvpRegionCurve, DvpRegionLoop } from './dvpCodec'
 
+/** What the cut needs to know of a source body beside its shape. */
+export interface SectionPart {
+  // The name a reader knows the body by, for the note of a failed cut.
+  name?: string
+  precision?: KernelPrecision | null
+}
+
 /** One cut body set and its regions, ready for the HLR run. */
 export interface SectionCut {
-  // The cut shapes, one per surviving body, in body order.
+  // The material to draw, one shape per body the cut leaves something of.
   shapes: OccShape[]
-  // The source tables the cut shapes' segments map through.
+  // The source body of each of `shapes`: HLR numbers its segments by shape.
+  shapeParts: number[]
+  // One table per source body, in source order. A removed body's is empty.
   tables: BodySourceTable[]
-  // The region table, body indexes aligned with `tables`.
+  // The region table; `body` is the source body's row.
   regions: DvpRegion[]
-  // Per body, the face rows a region names, so the DVP face table carries
-  // them even when the view draws no outline of that face.
+  // Per source body, the face rows a region names, so the DVP face table
+  // carries them even when the view draws no outline of that face.
   requiredFaces: Set<number>[]
+  // The source bodies the kernel could not cut; they are drawn whole.
+  failed: number[]
 }
+
+// How far a body may reach past the plane and still only touch it, in model
+// units: above the gap OCC adds to a bounding box, below any real material.
+const TOUCH = 1e-6
 
 function explore(oc: OccModule, scope: DisposeScope, shape: OccShape, kind: unknown): OccShape[] {
   const exp = scope.track(new oc.TopExp_Explorer_2(shape, kind as never, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
@@ -81,7 +100,6 @@ function sourceTableForCutShape(
   cutShape: OccShape,
   originalShape: OccShape,
   original: BodySourceTable,
-  bodyIndex: number,
   faceOrigin: FaceOrigin[],
 ): BodySourceTable {
   const originalEdgeCanon = canonicalIndex(canonicalEdges(oc, scope, originalShape))
@@ -126,7 +144,7 @@ function sourceTableForCutShape(
 
   return {
     bodyId: original.bodyId,
-    bodyIndex,
+    bodyIndex: original.bodyIndex,
     instancePath: original.instancePath,
     edgeByCanon,
     faceByCanon,
@@ -142,6 +160,27 @@ function sourceTableForCutShape(
     // its boundary, so the seam relabel only runs on an uncut view.
     seamFaces: new Map(),
     edgeFaces: edgeFaceAdjacency(oc, scope, cutEdgeCanon, cutFaceCanon, edgeByCanon, edges.length),
+  }
+}
+
+/** The row of a body the cut removed: it still counts, and has nothing to draw. */
+function emptyTable(original: BodySourceTable): BodySourceTable {
+  return {
+    bodyId: original.bodyId,
+    bodyIndex: original.bodyIndex,
+    instancePath: original.instancePath,
+    edgeByCanon: new Int32Array(0),
+    faceByCanon: new Int32Array(0),
+    edges: [],
+    edgeQueries: [],
+    hiddenEdges: new Set(),
+    vertices: [],
+    vertexQueries: [],
+    hiddenVertices: new Set(),
+    faceQueries: [],
+    faceFacts: [],
+    seamFaces: new Map(),
+    edgeFaces: [],
   }
 }
 
@@ -181,11 +220,11 @@ function facesAway(axis: readonly number[], axes: { x: Vec3; y: Vec3 }): boolean
   return dot(axis, cross(axes.x, axes.y)) < 0
 }
 
-/** One edge's DVP 2D curve, or null when its kind has no closed form. */
+/** One edge's DVP 2D curve. */
 function projectEdge(
   ed: EdgeData,
   axes: { x: Vec3; y: Vec3 },
-): { curve: number; params: number[] } | null {
+): { curve: number; params: number[] } {
   switch (ed.kind) {
     case 'line':
       return { curve: 0, params: [...project(axes, ed.start), ...project(axes, ed.end)] }
@@ -233,49 +272,166 @@ function projectEdge(
   }
 }
 
-/** Sample a region loop to a polygon for the containment test. */
-function loopPoints(loop: DvpRegionLoop): [number, number][] {
+/** One region curve sampled in its stored direction, both ends included. */
+function curvePoints(curve: number, p: readonly number[]): [number, number][] {
+  if (curve === 0) return [[p[0], p[1]], [p[2], p[3]]]
   const out: [number, number][] = []
-  for (const curve of loop.curves) {
-    const p = curve.params
-    const push = (point: [number, number]) => {
-      const last = out[out.length - 1]
-      if (last === undefined || Math.hypot(last[0] - point[0], last[1] - point[1]) > 1e-9) {
-        out.push(point)
-      }
-    }
-    if (curve.curve === 0) {
-      push([p[0], p[1]])
-      push([p[2], p[3]])
-    } else if (curve.curve === 1) {
-      const [cx, cy, r, a0, a1] = p
-      const sweep = a1 - a0
-      const count = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 16)))
-      for (let step = 0; step <= count; step++) {
-        const angle = a0 + (sweep * step) / count
-        push([cx + r * Math.cos(angle), cy + r * Math.sin(angle)])
-      }
-    } else if (curve.curve === 2) {
-      const [cx, cy, a, b, rotation, t0, t1] = p
-      const sweep = t1 - t0
-      const count = Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 16)))
-      const cr = Math.cos(rotation)
-      const sr = Math.sin(rotation)
-      for (let step = 0; step <= count; step++) {
-        const t = t0 + (sweep * step) / count
-        const ax = a * Math.cos(t)
-        const by = b * Math.sin(t)
-        push([cx + ax * cr - by * sr, cy + ax * sr + by * cr])
-      }
-    } else {
-      const count = p[0]
-      for (let i = 0; i < count; i++) push([p[1 + i * 2], p[2 + i * 2]])
-    }
+  if (curve === 3) {
+    for (let i = 0; i < p[0]; i++) out.push([p[1 + i * 2], p[2 + i * 2]])
+    return out
+  }
+  const [cx, cy, a, b, rotation, t0, t1] = curve === 1 ? [p[0], p[1], p[2], p[2], 0, p[3], p[4]] : p
+  const count = Math.max(2, Math.ceil(Math.abs(t1 - t0) / (Math.PI / 16)))
+  const cr = Math.cos(rotation)
+  const sr = Math.sin(rotation)
+  for (let step = 0; step <= count; step++) {
+    const t = t0 + ((t1 - t0) * step) / count
+    const ax = a * Math.cos(t)
+    const by = b * Math.sin(t)
+    out.push([cx + ax * cr - by * sr, cy + ax * sr + by * cr])
   }
   return out
 }
 
-function pointInPolygon(point: [number, number], polygon: [number, number][]): boolean {
+/** The params of a line or polyline turned to run the other way. */
+function reversedParams(curve: number, p: readonly number[]): number[] {
+  if (curve === 0) return [p[2], p[3], p[0], p[1]]
+  const out = [p[0]]
+  for (let i = p[0] - 1; i >= 0; i--) out.push(p[1 + i * 2], p[2 + i * 2])
+  return out
+}
+
+type Point2 = [number, number]
+
+/** One boundary curve and the points of its walk, in walking direction. */
+interface WalkedCurve {
+  // Null for an edge between two pieces of the same cut face: a plane that
+  // touches a bore on its kept side splits the face along the line of contact.
+  curve: DvpRegionCurve | null
+  points: Point2[]
+}
+
+/**
+ * Walk one wire of a cap face. Each curve is written in walking direction, so
+ * it starts where the one before it ended. An arc or ellipse cannot be: the DVP
+ * stores it counter-clockwise (dvpCodec.ts), so one walked clockwise is met at
+ * its end, and the reader turns it.
+ */
+function walkWire(
+  oc: OccModule,
+  scope: DisposeScope,
+  wire: OccSubShape,
+  face: OccShape,
+  edgeFaces: SubShapeIndexMap,
+  axes: { x: Vec3; y: Vec3 },
+): WalkedCurve[] {
+  const walked: WalkedCurve[] = []
+  const explorer = scope.track(new oc.BRepTools_WireExplorer_3(wire, face))
+  for (; explorer.More(); explorer.Next()) {
+    const edge = scope.track(explorer.Current()) as OccSubShape
+    const faceCanon = edgeFaces.get(edge)
+    // The curve is read in its own direction; the edge's orientation in the
+    // wire says whether the walk runs along it or against it.
+    const against = edge.Orientation_1().value
+      === oc.TopAbs_Orientation.TopAbs_REVERSED.value
+    const { ed } = edgeToGeom(oc, scope, scope.track(oc.TopoDS.Edge_1(edge)))
+    const { curve, params } = projectEdge(ed, axes)
+    const conic = ed.kind !== 'line' && ed.kind !== 'spline'
+    const turned = conic ? against !== facesAway(ed.axis, axes) : against
+    const points = curvePoints(curve, params)
+    if (turned) points.reverse()
+    walked.push({
+      curve: faceCanon < 0
+        ? null
+        : { curve, params: turned && !conic ? reversedParams(curve, params) : params, face: faceCanon },
+      points,
+    })
+  }
+  return walked
+}
+
+/**
+ * The closed outlines of a cut face from the wires of its pieces. An edge two
+ * pieces share is inside the material, so it is left out and the runs it leaves
+ * open are joined where one ends and the next starts.
+ */
+function joinWires(wires: readonly WalkedCurve[][]): WalkedCurve[][] {
+  const loops: WalkedCurve[][] = []
+  const runs: WalkedCurve[][] = []
+  for (const wire of wires) {
+    const split = wire.findIndex((walked) => walked.curve === null)
+    if (split < 0) {
+      if (wire.length > 0) loops.push(joinStraights(wire))
+      continue
+    }
+    let run: WalkedCurve[] = []
+    for (const walked of [...wire.slice(split + 1), ...wire.slice(0, split + 1)]) {
+      if (walked.curve !== null) {
+        run.push(walked)
+        continue
+      }
+      if (run.length > 0) runs.push(run)
+      run = []
+    }
+  }
+  const gap = (from: WalkedCurve[], to: WalkedCurve[]) => {
+    const end = from[from.length - 1].points.at(-1)!
+    const start = to[0].points[0]
+    return Math.hypot(end[0] - start[0], end[1] - start[1])
+  }
+  for (let loop = runs.shift(); loop !== undefined; loop = runs.shift()) {
+    for (;;) {
+      // Nearest rather than within a tolerance: an imported body's vertices
+      // are only as good as its file, and the closing gap is the fair measure.
+      const gaps = runs.map((run) => gap(loop!, run))
+      const nearest = Math.min(...gaps)
+      if (!(nearest < gap(loop, loop))) break
+      loop.push(...runs.splice(gaps.indexOf(nearest), 1)[0])
+    }
+    loops.push(joinStraights(loop))
+  }
+  return loops
+}
+
+/** A closed loop with its straight pieces of one source face made one line
+ *  again. A bore that touches the plane splits the wall where the contact line
+ *  ends, and an anchor on two pieces would be ambiguous. */
+function joinStraights(loop: readonly WalkedCurve[]): WalkedCurve[] {
+  const joined: WalkedCurve[] = []
+  for (const walked of loop) {
+    const longer = joined.length > 0 ? straightThrough(joined[joined.length - 1], walked) : null
+    if (longer === null) joined.push(walked)
+    else joined[joined.length - 1] = longer
+  }
+  const across = joined.length > 1 ? straightThrough(joined[joined.length - 1], joined[0]) : null
+  return across === null ? joined : [across, ...joined.slice(1, -1)]
+}
+
+/** The one line two neighbours of a loop make, or null when they turn or do not
+ *  meet: a gap must stay a gap, so the reader sees the loop is open. */
+function straightThrough(a: WalkedCurve, b: WalkedCurve): WalkedCurve | null {
+  if (a.curve?.curve !== 0 || b.curve?.curve !== 0 || a.curve.face !== b.curve.face) return null
+  const [start, mid] = a.points
+  const [from, end] = b.points
+  if (Math.hypot(from[0] - mid[0], from[1] - mid[1]) > TOUCH) return null
+  const u = [mid[0] - start[0], mid[1] - start[1]]
+  const v = [end[0] - from[0], end[1] - from[1]]
+  const sine = Math.abs(u[0] * v[1] - u[1] * v[0]) / (Math.hypot(...u) * Math.hypot(...v))
+  if (!(sine < 1e-9) || u[0] * v[0] + u[1] * v[1] <= 0) return null
+  return { curve: { ...a.curve, params: [...start, ...end] }, points: [start, end] }
+}
+
+/** Whether a loop lies inside another. Loops never cross, but they may touch,
+ *  so most of its points decide, not one that could be on the other's line. */
+function isInside(inner: readonly WalkedCurve[], outer: readonly WalkedCurve[]): boolean {
+  const middles = inner.flatMap(({ points }) => (
+    points.slice(1).map((point, i): Point2 => [(point[0] + points[i][0]) / 2, (point[1] + points[i][1]) / 2])
+  ))
+  const polygon = outer.flatMap(({ points }) => points)
+  return middles.filter((middle) => pointInPolygon(middle, polygon)).length * 2 > middles.length
+}
+
+function pointInPolygon(point: Point2, polygon: Point2[]): boolean {
   let inside = false
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i]
@@ -288,65 +444,143 @@ function pointInPolygon(point: [number, number], polygon: [number, number][]): b
 }
 
 /**
- * The cap face's boundary loops grouped into regions. A single planar cap can
- * carry two disjoint outer wires (a cut through a hole opens the material in
- * two pieces), so a loop contained by another is a hole of it and every
- * uncontained loop starts its own region.
+ * A body's cut faces as regions. One planar cap can carry two disjoint outer
+ * wires (a cut through a hole opens the material in two pieces) and several caps
+ * can be one piece of material, so the nesting decides: a loop inside an even
+ * number of others bounds material and starts its own region, one inside an odd
+ * number is a hole of the loop directly around it.
  */
-function readCapFace(
+function readCapFaces(
   oc: OccModule,
   scope: DisposeScope,
-  face: OccShape,
+  faces: readonly OccSubShape[],
   edgeFaces: SubShapeIndexMap,
   axes: { x: Vec3; y: Vec3 },
 ): DvpRegionLoop[][] {
-  const wires: OccSubShape[] = []
-  for (const raw of explore(oc, scope, face, oc.TopAbs_ShapeEnum.TopAbs_WIRE)) {
-    const wire = scope.track(oc.TopoDS.Wire_1(raw)) as OccSubShape
-    if (!wires.some((seen) => same(seen, wire))) wires.push(wire)
+  const loops = joinWires(faces.flatMap((face) => (
+    explore(oc, scope, face, oc.TopAbs_ShapeEnum.TopAbs_WIRE).map((raw) => (
+      walkWire(oc, scope, scope.track(oc.TopoDS.Wire_1(raw)) as OccSubShape, face, edgeFaces, axes)
+    ))
+  )))
+  const curvesOf = (loop: readonly WalkedCurve[]) => (
+    loop.flatMap(({ curve }) => (curve === null ? [] : [curve]))
+  )
+  const around = loops.map((loop, index) => loops.flatMap((other, at) => (
+    at !== index && isInside(loop, other) ? [at] : []
+  )))
+  return loops.flatMap((loop, index) => {
+    const depth = around[index].length
+    if (depth % 2 === 1) return []
+    const holes = loops.filter((_hole, at) => around[at].length === depth + 1 && around[at].includes(index))
+    return [[
+      { outer: true, curves: curvesOf(loop) },
+      ...holes.map((hole) => ({ outer: false, curves: curvesOf(hole) })),
+    ]]
+  })
+}
+
+/** How far a body reaches past the plane toward the viewer: its nearest and its
+ *  farthest point, off its bounding box (negative is behind the plane). */
+function reachPastPlane(
+  oc: OccModule,
+  scope: DisposeScope,
+  solid: OccShape,
+  section: SectionFrame,
+): { near: number; far: number } {
+  const { min, max } = shapeBndBox(oc, scope, solid)
+  let near = 0
+  let far = 0
+  for (let axis = 0; axis < 3; axis++) {
+    const n = section.normal[axis]
+    const low = (min[axis] - section.origin[axis]) * n
+    const high = (max[axis] - section.origin[axis]) * n
+    near += Math.min(low, high)
+    far += Math.max(low, high)
   }
-  const loops: DvpRegionLoop[] = wires.map((wire) => {
-    const curves: DvpRegionCurve[] = []
-    const explorer = scope.track(new oc.BRepTools_WireExplorer_3(wire, face))
-    for (; explorer.More(); explorer.Next()) {
-      const edge = scope.track(explorer.Current()) as OccSubShape
-      const faceCanon = edgeFaces.get(edge)
-      if (faceCanon < 0) {
-        throw new Error('section: a region edge has no neighbouring source face')
-      }
-      const { ed } = edgeToGeom(oc, scope, scope.track(oc.TopoDS.Edge_1(edge)))
-      const projected = projectEdge(ed, axes)
-      if (projected === null) continue
-      curves.push({ curve: projected.curve, params: projected.params, face: faceCanon })
-    }
-    return { outer: false, curves }
-  }).filter((loop) => loop.curves.length > 0)
-  const polygons = loops.map(loopPoints)
-  const containedBy = loops.map((_, index) => {
-    if (polygons[index].length < 3) return -1
-    const point = polygons[index][0]
-    for (let other = 0; other < loops.length; other++) {
-      if (other === index || polygons[other].length < 3) continue
-      if (pointInPolygon(point, polygons[other])) return other
-    }
-    return -1
+  return { near, far }
+}
+
+/** What the plane does to one body. `whole` draws the source body as it is. */
+type PartCut =
+  | { kind: 'removed' | 'whole' | 'failed' }
+  | { kind: 'cut'; shape: OccShape; table: BodySourceTable; loops: DvpRegionLoop[][] }
+
+/** Cut one body. A cut that fails, or leaves a result that cannot be read, costs
+ *  this body its section and never the other bodies or views. */
+function cutPart(...args: Parameters<typeof cutPartOrThrow>): PartCut {
+  try {
+    return cutPartOrThrow(...args)
+  } catch (e) {
+    swallowUnlessTrap(e)
+    return { kind: 'failed' }
+  }
+}
+
+function cutPartOrThrow(
+  oc: OccModule,
+  scope: DisposeScope,
+  solid: OccShape,
+  original: BodySourceTable,
+  precision: KernelPrecision | null,
+  section: SectionFrame,
+  axes: { x: Vec3; y: Vec3 },
+): PartCut {
+  const { near, far } = reachPastPlane(oc, scope, solid, section)
+  if (far <= TOUCH) return { kind: 'whole' }
+  if (near >= -TOUCH) return { kind: 'removed' }
+  const box = makeHalfSpaceBox(oc, scope, section.origin, section.normal, solid)
+  const result = booleanWithDiff(oc, scope, solid, box.shape, 'cut', { unifyFaces: false, precision })
+  const cutShape = scope.track(result.shape)
+  const solids = exploreSolids(oc, scope, cutShape)
+  if (solids.length === 0) return { kind: 'removed' }
+  const base = box.base as OccSubShape
+  assertOnlyBaseToolFaces(result.faceOrigin, base, original.bodyId)
+  const cutFaceCanon = canonicalIndex(canonicalFaces(oc, scope, cutShape))
+  const resultFaces = explore(oc, scope, cutShape, oc.TopAbs_ShapeEnum.TopAbs_FACE).map(
+    (face) => scope.track(oc.TopoDS.Face_1(face)) as OccSubShape,
+  )
+  const capFaces = resultFaces.filter((face) => {
+    const origin = result.faceOrigin.find((candidate) => same(candidate.output, face))
+    return origin !== undefined && origin.fromTool && same(origin.source, base)
   })
-  const regions: DvpRegionLoop[][] = []
-  loops.forEach((loop, index) => {
-    if (containedBy[index] >= 0) return
-    const group = [{ ...loop, outer: true }]
-    loops.forEach((hole, holeIndex) => {
-      if (containedBy[holeIndex] === index) group.push({ ...hole, outer: false })
-    })
-    regions.push(group)
-  })
-  return regions
+  // A box wider than its body sends one that only touches the plane here. No
+  // solid was cut, so each one is still whole or is gone, and a full count
+  // means the body is untouched.
+  if (capFaces.length === 0 && solids.length === exploreSolids(oc, scope, solid).length) {
+    return { kind: 'whole' }
+  }
+
+  // An edge on the outline of the cut material is shared with exactly one
+  // non-cap result face; that face's canonical index is the cut curve's source.
+  const capEdges = new SubShapeIndexMap()
+  const edgeFaces = new SubShapeIndexMap()
+  const edgesOf = (face: OccShape): OccSubShape[] => (
+    explore(oc, scope, face, oc.TopAbs_ShapeEnum.TopAbs_EDGE)
+      .map((edge) => scope.track(oc.TopoDS.Edge_1(edge)) as OccSubShape)
+  )
+  for (const face of capFaces) {
+    for (const edge of edgesOf(face)) capEdges.set(edge, 1)
+  }
+  for (const face of resultFaces) {
+    if (capFaces.some((cap) => same(cap, face))) continue
+    const canon = cutFaceCanon.get(face)
+    if (canon < 0) continue
+    for (const edge of edgesOf(face)) {
+      if (capEdges.get(edge) >= 0 && edgeFaces.get(edge) < 0) edgeFaces.set(edge, canon)
+    }
+  }
+  return {
+    kind: 'cut',
+    shape: cutShape,
+    table: sourceTableForCutShape(oc, scope, cutShape, solid, original, result.faceOrigin),
+    loops: readCapFaces(oc, scope, capFaces, edgeFaces, axes),
+  }
 }
 
 /**
- * Cut every original body with the section plane and read its regions. A body
- * that loses all its material is omitted; the returned body indexes are the
- * DVP body table's.
+ * Cut every source body with the section plane and read its regions. A body on
+ * the viewer's side is removed, one behind the plane is drawn as it is, and one
+ * the kernel cannot cut is drawn whole and named in `failed`.
  */
 export function cutSection(
   oc: OccModule,
@@ -354,104 +588,37 @@ export function cutSection(
   originals: readonly BodySourceTable[],
   originalShapes: readonly OccShape[],
   frame: ViewFrame,
-  parts: readonly { imported?: boolean; precision?: KernelPrecision | null }[],
+  parts: readonly SectionPart[],
 ): SectionCut {
   const section = frame.section
   if (section === undefined) throw new Error('section: the frame carries no cut plane')
   const axes = frameAxes(frame)
-  const shapes: OccShape[] = []
-  const tables: BodySourceTable[] = []
-  const regions: DvpRegion[] = []
-  const requiredFaces: Set<number>[] = []
-  for (let index = 0; index < originalShapes.length; index++) {
-    const solid = originalShapes[index]
-    const original = originals[index]
-    const part = parts[index] ?? {}
-    let box
-    let result
-    try {
-      box = makeHalfSpaceBox(oc, scope, section.origin, section.normal, solid)
-      result = booleanWithDiff(oc, scope, solid, box.shape, 'cut', {
-        unifyFaces: part.imported !== true,
-        precision: part.precision ?? null,
-      })
-    } catch (e) {
-      swallowUnlessTrap(e)
-      // A body the plane removes entirely is no failure: the view simply has
-      // no material there. A later read error is a real defect and surfaces.
-      continue
+  const out: SectionCut = { shapes: [], shapeParts: [], tables: [], regions: [], requiredFaces: [], failed: [] }
+  originals.forEach((original, body) => {
+    const solid = originalShapes[body]
+    const cut = cutPart(oc, scope, solid, original, parts[body]?.precision ?? null, section, axes)
+    const required = new Set<number>()
+    out.requiredFaces.push(required)
+    if (cut.kind === 'removed') {
+      out.tables.push(emptyTable(original))
+      return
     }
-    {
-      const cutShape = scope.track(result.shape)
-      const solids = exploreSolids(oc, scope, cutShape)
-      if (solids.length === 0) continue
-      assertOnlyBaseToolFaces(result.faceOrigin, box.base as OccSubShape, original.bodyId)
-      const cutTable = sourceTableForCutShape(
-        oc,
-        scope,
-        cutShape,
-        solid,
-        original,
-        tables.length,
-        result.faceOrigin,
-      )
-      const cutFaceCanon = canonicalIndex(canonicalFaces(oc, scope, cutShape))
-      const resultFaces = explore(oc, scope, cutShape, oc.TopAbs_ShapeEnum.TopAbs_FACE).map(
-        (face) => scope.track(oc.TopoDS.Face_1(face)) as OccSubShape,
-      )
-      const capFaces: OccShape[] = []
-      for (const face of resultFaces) {
-        const origin = result.faceOrigin.find((candidate) => same(candidate.output, face))
-        if (origin === undefined || !origin.fromTool) continue
-        if (same(origin.source, box.base as OccSubShape)) capFaces.push(face)
-      }
-      if (capFaces.length === 0) continue
-
-      // Every cap boundary edge is shared with exactly one non-cap result
-      // face; that face's canonical index is the cut curve's source.
-      const allEdges: OccSubShape[] = []
-      const edgeKey = new SubShapeIndexMap()
-      const edgeFaces = new SubShapeIndexMap()
-      for (const face of capFaces) {
-        for (const edge of explore(oc, scope, face, oc.TopAbs_ShapeEnum.TopAbs_EDGE)) {
-          const cast = scope.track(oc.TopoDS.Edge_1(edge)) as OccSubShape
-          if (edgeKey.get(cast) < 0) {
-            edgeKey.set(cast, allEdges.length)
-            allEdges.push(cast)
-          }
-        }
-      }
-      for (const face of resultFaces) {
-        if (capFaces.some((cap) => same(cap, face))) continue
-        const canon = cutFaceCanon.get(face)
-        if (canon < 0) continue
-        for (const edge of explore(oc, scope, face, oc.TopAbs_ShapeEnum.TopAbs_EDGE)) {
-          const cast = scope.track(oc.TopoDS.Edge_1(edge)) as OccSubShape
-          const key = edgeKey.get(cast)
-          if (key >= 0 && edgeFaces.get(cast) < 0) edgeFaces.set(cast, canon)
-        }
-      }
-
-      const bodyIndex = tables.length
-      const partRegions: DvpRegion[] = []
-      const required = new Set<number>()
-      for (const face of capFaces) {
-        for (const loops of readCapFace(oc, scope, face, edgeFaces, axes)) {
-          for (const loop of loops) {
-            for (const curve of loop.curves) {
-              const render = cutTable.faceByCanon[curve.face]
-              if (render !== undefined && render >= 0) required.add(render)
-            }
-          }
-          partRegions.push({ body: bodyIndex, loops })
-        }
-      }
-      if (partRegions.length === 0) continue
-      shapes.push(cutShape)
-      tables.push({ ...cutTable, bodyIndex })
-      regions.push(...partRegions)
-      requiredFaces.push(required)
+    out.shapeParts.push(body)
+    if (cut.kind !== 'cut') {
+      out.tables.push(original)
+      out.shapes.push(solid)
+      if (cut.kind === 'failed') out.failed.push(body)
+      return
     }
-  }
-  return { shapes, tables, regions, requiredFaces }
+    out.tables.push(cut.table)
+    out.shapes.push(cut.shape)
+    for (const loops of cut.loops) {
+      out.regions.push({ body, loops })
+      for (const curve of loops.flatMap((loop) => loop.curves)) {
+        const render = cut.table.faceByCanon[curve.face]
+        if (render !== undefined && render >= 0) required.add(render)
+      }
+    }
+  })
+  return out
 }

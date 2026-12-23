@@ -390,7 +390,7 @@ doc-types:
 [working-directory: "app"]
 drawing-fixtures:
     mkdir -p ../tmp
-    DVP_UPDATE=1 npx vitest run src/kernel/drawing/__tests__/dvpFixturesReal.test.ts 2>&1 | tee ../tmp/drawing_fixtures.log
+    DVP_UPDATE=1 npx vitest run src/kernel/drawing/__tests__/dvpFixturesReal.test.ts src/kernel/drawing/__tests__/sectionViewReal.test.ts 2>&1 | tee ../tmp/drawing_fixtures.log
 
 # Regenerate the icon set from oversolved/icons.py.
 icons:

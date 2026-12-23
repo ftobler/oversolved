@@ -176,6 +176,8 @@ describe('assembly projection host', () => {
     await host.refresh()
     expect(jobs).toHaveLength(1)
     expect(jobs[0].source?.parts.map(part => part.path)).toEqual(['sub/leaf'])
+    // The kernel names a body by the instance's label in its notes.
+    expect(jobs[0].source?.parts[0].label).toBe('Bracket')
     const generation = engine.projections[0].generation
 
     workspace.setText('part-a', 'Bracket', 'part', partText('two'))

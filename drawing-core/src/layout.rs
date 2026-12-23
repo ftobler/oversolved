@@ -6,6 +6,8 @@
 //! measured from the projected model origin instead:
 //! `origin_on_sheet = at - scale * unit_to_mm * box_centre`, so a part that grows
 //! on one side recentres the view and still leaves a note against its geometry.
+//! A section is the exception on the axis it shares with its parent: there its
+//! model origin sits on the parent's and `at` follows ([`align_sections`]).
 
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
@@ -158,6 +160,8 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         });
     }
 
+    align_sections(doc, projections, &mut plan);
+
     // A detail view draws its parent's projection through its own scale and
     // circle. It is placed freely, so its `at` is authored; everywhere else
     // follows from the parent's placement.
@@ -253,13 +257,56 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
     plan
 }
 
-/// The bbox of a projection's 2D geometry, every visible and hidden piece. An
-/// empty projection has a zero box at the view origin, which a pending view
-/// never uses for a picture.
+/// Line every section up with its parent on the axis they share: a point of the
+/// model sits at the same height (or the same x) in both, however much of the
+/// part the cut takes away. The section's picture moves for that, so `at` stays
+/// its centre and everything measured from it (label, lasso, box) follows.
+fn align_sections(
+    doc: &DrawingDoc,
+    projections: &HashMap<String, &Projection>,
+    plan: &mut [Placement],
+) {
+    for index in 0..plan.len() {
+        let Some(DrawingFeature::SectionView { section_view, .. }) = doc.feature(&plan[index].id)
+        else {
+            continue;
+        };
+        let parent = section_view.parent.target();
+        let Some(origin) = plan
+            .iter()
+            .find(|view| view.id == parent && projections.contains_key(parent))
+            .map(|view| view.model_to_sheet([0.0, 0.0]))
+        else {
+            continue;
+        };
+        let shared = match section_view.from {
+            Side::Left | Side::Right => 1,
+            Side::Above | Side::Below => 0,
+        };
+        let section = &mut plan[index];
+        section.origin_on_sheet[shared] = origin[shared];
+        // With no picture there is nothing to line up: a pending section, and one
+        // whose cut leaves no material, stay where the document puts them.
+        let has_picture = projections.get(&section.id).is_some_and(|projection| {
+            !projection.segments.is_empty() || !projection.regions.is_empty()
+        });
+        if has_picture {
+            section.at[shared] = origin[shared] + section.scale * section.box_centre[shared];
+        }
+    }
+}
+
+/// The bbox of a projection's 2D geometry: every visible and hidden piece, and
+/// the cut faces of a section. An empty projection has a zero box at the view
+/// origin, which a pending view never uses for a picture.
 pub fn projection_bbox(projection: &Projection) -> Bbox {
     let mut bbox = Bbox::empty();
     for segment in &projection.segments {
         include_curve(&mut bbox, &segment.curve);
+    }
+    let loops = projection.regions.iter().flat_map(|region| &region.loops);
+    for curve in loops.flat_map(|loop_| &loop_.curves) {
+        include_curve(&mut bbox, &curve.curve);
     }
     if bbox.is_empty() {
         Bbox {

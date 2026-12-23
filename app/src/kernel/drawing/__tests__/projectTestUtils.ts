@@ -281,6 +281,57 @@ export function boxDoc(w = 10, h = 20, d = 30): Record<string, unknown> {
   return { features: [rectSketch('sk1', w, h), extrude('sk1', 'ex1', d)] }
 }
 
+/** Separate 10 x 10 x 10 blocks, one body each, starting at the given x. */
+export function blocksAlongX(...starts: number[]): Record<string, unknown> {
+  return {
+    features: starts.flatMap((x, index) => [
+      rectSketch(`sk${index}`, 10, 10, '@builtin_plane_front', { offsetX: x }),
+      extrude(`sk${index}`, `ex${index}`, 10),
+    ]),
+  }
+}
+
+/** A closed outline of pinned lines and counter-clockwise arcs (centre, radius,
+ *  degrees), so the profile is fully constrained as written. */
+function pinnedOutline(id: string, curves: readonly number[][]): Record<string, unknown> {
+  const name = (index: number) => `e${index}`
+  return {
+    id, kind: 'sketch', label: 'Outline', plane: '@builtin_plane_front',
+    entities: curves.map((curve, index) => ({ id: name(index), kind: curve.length === 4 ? 'line' : 'arc' })),
+    initial: Object.fromEntries(curves.map((curve, index) => [name(index), curve])),
+    constraints: curves.map((_curve, index) => ({ id: `f${index}`, kind: 'fixed', target: { entity: name(index) } })),
+  }
+}
+
+/**
+ * Three bars along z whose cross sections are the shapes a hatcher gets wrong:
+ * a 60 mm L with a rounded outer and a filleted inner corner (its outline walks
+ * one arc each way), a 60 mm U, and a ring of radii 30 and 15 round (210, 30).
+ */
+export function sectionProfiles(): Record<string, unknown> {
+  return {
+    features: [
+      pinnedOutline('skL', [
+        [12, 0, 60, 0], [60, 0, 60, 18], [60, 18, 27, 18], [27, 27, 9, 180, 270],
+        [18, 27, 18, 60], [18, 60, 0, 60], [0, 60, 0, 12], [12, 12, 12, 180, 270],
+      ]),
+      extrude('skL', 'exL', 10),
+      pinnedOutline('skU', [
+        [90, 0, 150, 0], [150, 0, 150, 60], [150, 60, 135, 60], [135, 60, 135, 15],
+        [135, 15, 105, 15], [105, 15, 105, 60], [105, 60, 90, 60], [90, 60, 90, 0],
+      ]),
+      extrude('skU', 'exU', 10),
+      circleSketch('skR', 210, 30, 60, '@builtin_plane_front'),
+      extrude('skR', 'exR', 10),
+      circleSketch('skB', 210, 30, 30, '@builtin_plane_front'),
+      {
+        id: 'exB', kind: 'extrude',
+        extrude: { sketch: '$skB', distance: 10, direction: 'normal', operation: 'cut', target: '@body_exR' },
+      },
+    ],
+  }
+}
+
 /** The bottom-left vertical edge of the 20-cube, as the query a click stores. */
 async function verticalEdgeQuery(): Promise<string> {
   const query = await runEphemeralBuild(boxDoc(20, 20, 20), undefined, (built) => {

@@ -70,24 +70,26 @@
 <text x="0" y="0" transform="translate(113.102368 201) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">Base view 1 (1:1)</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<line x1="45" y1="165.208153" x2="47.081528" y2="167.289681" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="51.862915" y1="165" x2="55" y2="168.137085" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="48.327381" y1="165" x2="55" y2="171.672619" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="45" y1="165.208153" x2="55" y2="175.208153" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="45" y1="168.743687" x2="52.256313" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="45" y1="172.279221" x2="48.720779" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="45" y1="175.814755" x2="45.185245" y2="176" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="54.135831" y1="184.950586" x2="55" y2="185.814755" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="52.452244" y1="186.802532" x2="55" y2="189.350288" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="50.768656" y1="188.654478" x2="55" y2="192.885822" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="45" y1="186.421356" x2="49.085068" y2="190.506425" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="45" y1="189.95689" x2="47.401481" y2="192.358371" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="45" y1="193.492424" x2="45.717893" y2="194.210317" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="55" y1="176" x2="55" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="53.185245" y1="184" x2="55" y2="185.814755" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="49.649712" y1="184" x2="55" y2="189.350288" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="46.114178" y1="184" x2="55" y2="192.885822" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="45" y1="186.421356" x2="53.578644" y2="195" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="45" y1="189.95689" x2="50.04311" y2="195" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="45" y1="193.492424" x2="46.507576" y2="195" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="55" y1="165" x2="55" y2="176" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="55" y1="176" x2="45" y2="176" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="45" y1="176" x2="45" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="55" y1="165" x2="45" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="45" y1="195" x2="55" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="45" y1="165" x2="55" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="55" y1="195" x2="45" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="45" y1="195" x2="45" y2="184" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="55" y1="184" x2="45" y2="184" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="55" y1="195" x2="55" y2="184" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="45" y1="184" x2="55" y2="184" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="55" y1="184" x2="55" y2="195" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <text x="0" y="0" transform="translate(44.195682 201) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A-A</text>

@@ -12,7 +12,7 @@ import { loadPartDoc } from '@/persistence/docSchema'
 import type { PartDoc } from '@/types/cad'
 import { projectViews } from '@/kernel/drawing/projectViews'
 import { decodeDvp } from '@/kernel/drawing/dvpCodec'
-import { cutSpheresSpec, FRAMES, installProjectionKernel, oc, solveBytes, uninstallProjectionKernel } from '@/kernel/drawing/__tests__/projectTestUtils'
+import { axisSketch, cutSpheresSpec, FRAMES, halfCircleProfile, installProjectionKernel, oc, revolve, solveBytes, uninstallProjectionKernel } from '@/kernel/drawing/__tests__/projectTestUtils'
 import { exportDrawing, measureDrawing, runDrawing } from '../headlessOps'
 import { memoryProjectionCache, type DrawingScriptStep } from '../headlessDrawing'
 import { DocHandleStore } from '@/drive/docHandleStore'
@@ -202,6 +202,30 @@ describeReal('headless drawing run (real OCC + doc-wasm)', () => {
     const measuredFront = measured.views.find(row => row.view === 'v_front')!
     expect(measuredFront.notes).toEqual([])
     expect(measuredFront.bbox_mm![0]).toBeCloseTo(-5, 6)
+  }, 180_000)
+
+  it('gives a section that shows only its cut face that face as its box', async () => {
+    const loaded = loadPartDoc({
+      features: [halfCircleProfile('skp'), axisSketch('skax'), revolve('skp', 'skax', 'rv1')],
+    }, { name: 'sphere' })
+    if (!loaded.ok) throw new Error(loaded.error.message)
+    const result = await runDrawing({
+      doc: null,
+      steps: [
+        cutSpheresSteps()[0],
+        {
+          mutation: {
+            type: 'add_section_view', id: 'cut', parent: '@v_front',
+            line: { type: 'at', orientation: 'vertical', position: 0 }, from: 'right', offset: 60,
+          },
+        },
+      ],
+      sources: new Map([['part-1', loaded.doc]]),
+    })
+    expect(result.ok, result.summary).toBe(true)
+    const row = result.views.find(view => view.view === 'cut')!
+    expect(row.segments).toEqual({ visible: 0, hidden: 0, thin: 0 })
+    expect(row.bbox_mm).toEqual([-5, -5, 5, 5].map(edge => expect.closeTo(edge, 6)))
   }, 180_000)
 })
 

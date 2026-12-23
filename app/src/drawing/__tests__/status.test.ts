@@ -48,6 +48,15 @@ describe('drawingStatuses', () => {
     expect(rows[0].message).toBe('V1: view 0: 2 visible seam lines dropped')
   })
 
+  it('warns of a body the section could not cut', () => {
+    const rows = drawingStatuses(input({
+      engine: [{ id: 'v1', kind: 'section_view', status: 'ok' }],
+      notes: new Map([['v1', { code: 'body-not-cut', message: 'Bracket could not be cut' }]]),
+    }))
+    expect(rows[0].level).toBe('warning')
+    expect(rows[0].message).toBe('V1: Bracket could not be cut')
+  })
+
   it('keeps the host note and the engine message in one row', () => {
     const rows = drawingStatuses(input({
       engine: [{ id: 'v1', kind: 'base_view', status: 'ok', message: 'engine message' }],
