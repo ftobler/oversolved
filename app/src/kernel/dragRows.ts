@@ -10,6 +10,45 @@ export const KIND_SPHERICAL = 1
 export const KIND_PARALLEL = 2
 const ANCHOR_POINT = 6
 
+// The wire codes (mate.rs MateKind::to_u8) of the mates a request carries along.
+const KIND_FIXED = 0
+const KIND_SLIDING = 3
+const KIND_ROTATING = 4
+const KIND_SLIDING_ROTATING = 5
+const KIND_TANGENTIAL = 6
+export const KIND_COPY_ROTATION = 7
+const KIND_PLANE_DISTANCE = 8
+
+/** Mates that weld two parts into one rigid body. */
+export const WELDS: ReadonlySet<number> = new Set([KIND_FIXED])
+
+/** Mates that hold one part ON another, so carrying one carries the other. A
+ *  parallel neighbour is only aligned with it: carried, it would sweep across
+ *  the scene for a turn it can answer in place. */
+export const JOINTS: ReadonlySet<number> = new Set([
+  KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING, KIND_TANGENTIAL,
+  KIND_PLANE_DISTANCE,
+])
+
+export const isPinned = (mask: Uint8Array, part: number): boolean => ((mask[part >> 3] >> (part & 7)) & 1) === 1
+
+/** The movable parts reached from `part` through mates of `kinds`, itself included. */
+export function companions(
+  part: number, kinds: ReadonlySet<number>, records: readonly MateWireRecord[], mask: Uint8Array, count: number,
+): Set<number> {
+  const movable = (b: number) => b >= 0 && b < count && !isPinned(mask, b)
+  const group = new Set([part])
+  // A Set visits what is added to it while it is walked, so this is the closure.
+  for (const at of group) {
+    for (const m of records) {
+      if (!kinds.has(m.kindCode)) continue
+      const next = m.bodyA === at ? m.bodyB : m.bodyB === at ? m.bodyA : -1
+      if (movable(next)) group.add(next)
+    }
+  }
+  return group
+}
+
 /**
  * Row scale of a drag request.
  *

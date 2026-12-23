@@ -69,9 +69,13 @@ const revs = { 'doc-free': '1', 'doc-slide': '1', 'doc-crank': '1' }
 
 type Parts = Parameters<typeof solveAssembly>[0]
 
-/** One live tick with `handle` grabbed at `localGrab` and pulled to `target`. */
-const grab = (parts: Parts, mates: MateSpec[], localGrab: Vec3, target: Vec3, handle = 'p1') =>
-  solveAssembly(parts, revs, mates, relay, solveLive!, undefined, { handle, kind: 'grab', localGrab, target })
+/** One live tick with `handle` grabbed at `localGrab` and pulled to `target`.
+ *  `current` is where the parts stand; left out, they stand at their seeds. */
+const grab = (
+  parts: Parts, mates: MateSpec[], localGrab: Vec3, target: Vec3, handle = 'p1',
+  current: Record<string, Transform3D> = {},
+) =>
+  solveAssembly(parts, revs, mates, relay, solveLive!, undefined, { handle, kind: 'grab', localGrab, target, current })
 
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
@@ -209,6 +213,182 @@ describeReal('a body grab through the real mate solver', () => {
     for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
       expect(Math.abs(committed[k] - dropped[k])).toBeLessThanOrEqual(1e-4)
     }
+  })
+
+  // Pulled from the drag's first pose, a crank half a turn round has no slope to
+  // follow: it stood still for a tick and then jumped 175 degrees.
+  it('turns a crank a full circle without a jump, and a gear reads the whole turn', async () => {
+    const parts = ['p0', 'p1', 'p2'].map(handle => ({ handle, doc_id: 'doc-crank', transform: identity(), fixed: handle === 'p0' }))
+    const hinge = (id: string, part: string): MateSpec => ({
+      id, kind: 'rotating', ref_a: { part: 'p0', anchor: 'hub' }, ref_b: { part, anchor: 'hub' },
+    })
+    const mates: MateSpec[] = [hinge('m1', 'p1'), hinge('m2', 'p2'), {
+      id: 'm3', kind: 'copy_rotation', ratio: 1,
+      ref_a: { part: 'p1', anchor: 'hub' }, ref_b: { part: 'p2', anchor: 'hub' },
+    }]
+    const STEPS = 36
+    const step = 2 * Math.PI / STEPS
+    const turnOf = (t: Transform3D) => 2 * Math.atan2(t.qz, t.qw)
+    const between = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+    let current: Record<string, Transform3D> = {}
+    let last = { p1: 0, p2: 0 }
+    for (let k = 1; k <= STEPS; k++) {
+      const target: Vec3 = [8 * Math.cos(k * step), 8 * Math.sin(k * step), 0]
+      const res = await grab(parts, mates, [8, 0, 0], target, 'p1', current)
+      current = res.transforms
+      const now = { p1: turnOf(current.p1), p2: turnOf(current.p2) }
+      expect(between(last.p1, now.p1), `crank at step ${k}`).toBeCloseTo(step, 2)
+      expect(Math.abs(between(last.p2, now.p2)), `gear at step ${k}`).toBeCloseTo(step, 2)
+      expect(res.status!.residualNorm).toBeLessThan(MATE_RESIDUAL_TOL)
+      last = now
+    }
+  })
+
+  describe('on a slider-crank', () => {
+    const known = { ...revs, 'doc-crankarm': '1', 'doc-rod': '1', 'doc-rail': '1' }
+    const link = (doc: string, length: number) => {
+      const bundle = anchoredBundle(doc, [0, 0, 1])
+      bundle.anchors.tip = { ...bundle.anchors.hub, point: [length, 0, 0] }
+      return bundle
+    }
+    const about = (angle: number) => quatFromAxisAngle([0, 0, 1], angle)
+    const joint = (id: string, kind: MateSpec['kind'], a: [string, string], b: [string, string]): MateSpec => ({
+      id, kind, ref_a: { part: a[0], anchor: a[1] }, ref_b: { part: b[0], anchor: b[1] },
+    })
+    const mates = [
+      joint('m1', 'rotating', ['g', 'hub'], ['a', 'hub']),
+      joint('m2', 'rotating', ['a', 'tip'], ['b', 'hub']),
+      joint('m3', 'rotating', ['b', 'tip'], ['s', 'hub']),
+      joint('m4', 'sliding', ['g', 'rail'], ['s', 'rail']),
+    ]
+
+    // The crank (50 long) at `angle` on a rod of `rod`, and a hand to pull with.
+    const build = async (rod: number, angle: number) => {
+      const rail = anchoredBundle('doc-rail', [0, 0, 1])
+      rail.anchors.rail = { ...rail.anchors.hub, axis: [1, 0, 0] }
+      for (const bundle of [link('doc-crankarm', 50), link('doc-rod', rod), rail]) await bundleCachePut(bundle)
+      const lean = Math.asin(50 * Math.sin(angle) / rod)
+      const parts = [
+        { handle: 'g', doc_id: 'doc-rail', transform: identity(), fixed: true },
+        { handle: 'a', doc_id: 'doc-crankarm', transform: makeTransform([0, 0, 0], about(angle)) },
+        { handle: 'b', doc_id: 'doc-rod', transform: makeTransform([50 * Math.cos(angle), 50 * Math.sin(angle), 0], about(-lean)) },
+        { handle: 's', doc_id: 'doc-rail', transform: makeTransform([50 * Math.cos(angle) + rod * Math.cos(lean), 0, 0], [0, 0, 0, 1]) },
+        // No mate ties it to the rest, so no drag of theirs may touch it.
+        { handle: 'z', doc_id: 'doc-rail', transform: makeTransform([0, 300, 0], [0, 0, 0, 1]) },
+      ]
+      let current: Record<string, Transform3D> = {}
+      return {
+        pull: async (handle: string, localGrab: Vec3, target: Vec3) => {
+          const res = await solveAssembly(parts, known, mates, relay, solveLive!, undefined, {
+            handle, kind: 'grab', localGrab, target, current,
+          })
+          current = res.transforms
+          expect(res.status!.residualNorm).toBeLessThan(MATE_RESIDUAL_TOL)
+          expect(res.movedParts).not.toContain('z')
+          expect(current.z).toEqual(makeTransform([0, 300, 0], [0, 0, 0, 1]))
+          return current
+        },
+        // As a pointer-up does: the poses become the document's.
+        release: () => {
+          for (const part of parts) part.transform = current[part.handle]
+          current = {}
+        },
+      }
+    }
+
+    it.each([[120, 50], [120, 70], [50.5, 50]])('turns the crank the whole way round, rod %s, pointer at %s', async (rod, radius) => {
+      const hand = await build(rod, Math.PI / 4)
+      const deg = Math.PI / 180
+      for (let at = 45; at >= -675; at -= 15) {
+        const { a } = await hand.pull('a', [50, 0, 0], [radius * Math.cos(at * deg), radius * Math.sin(at * deg), 0])
+        const off = 2 * Math.atan2(a.qz, a.qw) - at * deg
+        expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) / deg, `crank at ${at}`).toBeLessThan(3)
+      }
+    })
+
+    // At full stretch the slider has no slope to leave by.
+    it('brings the slider back after a pull past its stroke', async () => {
+      const hand = await build(50, Math.PI / 6)
+      const slide = async (x: number) => (await hand.pull('s', [0, 0, 0], [x, 0, 0])).s.tx
+      for (const x of [90, 95, 99, 101, 105]) await slide(x)
+      expect(await slide(90)).toBeCloseTo(90, 0)
+      expect(await slide(60)).toBeCloseTo(60, 0)
+    })
+
+    it.each([[45, 1], [-45, 1], [30, 1], [-30, 1], [-45, 5], [-30, 5]])('brings a crank folded at %s back on its side in steps of %s', async (fold, step) => {
+      const hand = await build(50, fold * Math.PI / 180)
+      const from = Math.round(100 * Math.cos(fold * Math.PI / 180))
+      const crank = async (x: number) => {
+        const { a } = await hand.pull('s', [0, 0, 0], [x, 0, 0])
+        return 2 * Math.atan2(a.qz, a.qw) * Math.sign(fold)
+      }
+      for (let x = from; x <= 110; x += step) await crank(x)
+      for (let x = 110; x > from; x -= step) {
+        const angle = await crank(x)
+        if (x < 95) expect(angle, `slider at ${x}`).toBeGreaterThan(0.2)
+      }
+    })
+
+    it('takes the slider off full stretch in a new drag', async () => {
+      const hand = await build(50, Math.PI / 6)
+      const slide = async (x: number) => (await hand.pull('s', [0, 0, 0], [x, 0, 0])).s.tx
+      for (const x of [90, 95, 99, 101, 105, 105, 105]) await slide(x)
+      hand.release()
+      for (const x of [99, 90, 80]) await slide(x)
+      expect(await slide(60)).toBeCloseTo(60, 0)
+    })
+  })
+
+  // Both folds of the arm reach the pointer; the document's pose may lead to either.
+  it('keeps the fold of a two-link arm while its tip goes round', async () => {
+    const link = anchoredBundle('doc-link', [0, 0, 1])
+    link.anchors.tip = { ...link.anchors.hub, point: [10, 0, 0] }
+    await bundleCachePut(link)
+    const about = (angle: number) => quatFromAxisAngle([0, 0, 1], angle)
+    const parts = [
+      { handle: 'g', doc_id: 'doc-crank', transform: identity(), fixed: true },
+      { handle: 'a', doc_id: 'doc-link', transform: makeTransform([0, 0, 0], about(-0.6)) },
+      { handle: 'b', doc_id: 'doc-link', transform: makeTransform([10 * Math.cos(0.6), -10 * Math.sin(0.6), 0], about(0.6)) },
+    ]
+    const hinge = (id: string, part: string, anchor: string, on: string): MateSpec => ({
+      id, kind: 'rotating', ref_a: { part, anchor }, ref_b: { part: on, anchor: 'hub' },
+    })
+    const mates = [hinge('m1', 'g', 'hub', 'a'), hinge('m2', 'a', 'tip', 'b')]
+    const reach = 20 * Math.cos(0.6)
+    let current: Record<string, Transform3D> = {}
+    for (let k = 1; k <= 72; k++) {
+      const a = k * Math.PI / 36
+      const res = await solveAssembly(parts, { ...revs, 'doc-link': '1' }, mates, relay, solveLive!, undefined, {
+        handle: 'b', kind: 'grab', localGrab: [10, 0, 0], target: [reach * Math.cos(a), reach * Math.sin(a), 0], current,
+      })
+      current = res.transforms
+      for (const [handle, lean] of [['a', -0.6], ['b', 0.6]] as const) {
+        const off = 2 * Math.atan2(current[handle].qz, current[handle].qw) - a - lean
+        expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))), `${handle} at step ${k}`).toBeLessThan(0.1)
+      }
+    }
+  })
+
+  it.each([1, 2, 3, 0.5])('keeps a gear pair of ratio %s with the pointer for two full turns', async (ratio) => {
+    const parts = ['p0', 'p1', 'p2'].map(handle => ({ handle, doc_id: 'doc-crank', transform: identity(), fixed: handle === 'p0' }))
+    const hinge = (id: string, part: string): MateSpec => ({
+      id, kind: 'rotating', ref_a: { part: 'p0', anchor: 'hub' }, ref_b: { part, anchor: 'hub' },
+    })
+    const mates: MateSpec[] = [hinge('m1', 'p1'), hinge('m2', 'p2'), {
+      id: 'm3', kind: 'copy_rotation', ratio,
+      ref_a: { part: 'p1', anchor: 'hub' }, ref_b: { part: 'p2', anchor: 'hub' },
+    }]
+    let current: Record<string, Transform3D> = {}
+    let lagging = 0
+    for (let k = 1; k <= 72; k++) {
+      const a = k * Math.PI / 18
+      const res = await grab(parts, mates, [8, 0, 0], [8 * Math.cos(a), 8 * Math.sin(a), 0], 'p2', current)
+      current = res.transforms
+      const off = 2 * Math.atan2(current.p2.qz, current.p2.qw) - a
+      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > 0.05) lagging++
+    }
+    // A tick exactly opposite the document's pose may stand still, once a turn.
+    expect(lagging).toBeLessThanOrEqual(2)
   })
 
   // Change B (moment): a revolute part (pinned pivot, free spin about Z) grabbed

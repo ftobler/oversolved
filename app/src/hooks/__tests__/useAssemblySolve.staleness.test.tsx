@@ -179,7 +179,7 @@ describe('useAssemblySolve staleness', () => {
     await act(async () => { result.current.requestSolve() })
     expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1)
 
-    // A second request invalidates the in-flight drag tick (the undo mid-drag case).
+    // A request that is not a drag move invalidates the tick (the undo mid-drag case).
     await act(async () => { result.current.requestSolve() })
     expect(h.solveAssemblyViaWorker).toHaveBeenCalledTimes(1)
 
@@ -251,6 +251,7 @@ describe('useAssemblySolve staleness', () => {
     expect(h.solveAssemblyViaWorker.mock.calls[0][3]).toEqual([])
     expect(h.solveAssemblyViaWorker.mock.calls[0][6]).toEqual({
       handle: 'p1', kind: 'grab', localGrab: [0, 0, 0], target: [5, 0, 0],
+      current: {},
     })
 
     act(() => { useAssemblyStore.getState().cancelPartManipulation() })

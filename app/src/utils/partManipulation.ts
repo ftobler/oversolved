@@ -147,6 +147,15 @@ export function beginPartManipulation(
   }
 }
 
+/**
+ * Whether two session values belong to one gesture. Every move replaces the
+ * session object but hands on the seed copied at pointer-down, so the seed's
+ * identity names the gesture.
+ */
+export function sameManipulation(a: ManipulationSession | null, b: ManipulationSession | null): boolean {
+  return a !== null && b !== null && a.seed === b.seed
+}
+
 /** Move where the grab point is being pulled to; the next solve reads this. */
 export function setDragTarget(session: ManipulationSession, target: Vec3): ManipulationSession {
   if (!session.dragObjective) return session
@@ -217,10 +226,18 @@ export function triadTargetPose(session: ManipulationSession): Transform3D {
 }
 
 /**
- * What a triad drag asks of the next live solve, or undefined for a body grab.
- * `settled` is every part's settled pose; the grabbed part stands at its live
- * solved pose instead, which the session holds.
+ * Where every part stands on screen during the drag. `settled` is every part's
+ * settled pose; the grabbed part stands at its live solved pose instead, which
+ * the session holds.
  */
+function standingPoses(
+  session: ManipulationSession,
+  settled: Record<string, Transform3D>,
+): Record<string, Transform3D> {
+  return { ...settled, [session.handle]: livePartPose(session, settled[session.handle]) }
+}
+
+/** What a triad drag asks of the next live solve, or undefined for a body grab. */
 export function triadPoseDrag(
   session: ManipulationSession,
   settled: Record<string, Transform3D>,
@@ -235,16 +252,22 @@ export function triadPoseDrag(
     kind,
     pivot: [local[0] + inverse.tx, local[1] + inverse.ty, local[2] + inverse.tz],
     target: triadTargetPose(session),
-    current: { ...settled, [handle]: livePartPose(session, settled[handle]) },
+    current: standingPoses(session, settled),
   }
 }
 
-/** What the drag in progress asks of the next live solve. */
+/**
+ * What the drag in progress asks of the next live solve. A body grab hands over
+ * standing poses only once its own first tick has landed: before that they can
+ * belong to a document an undo has just replaced, and the commit would bake them.
+ */
 export function liveDrag(
   session: ManipulationSession,
   settled: Record<string, Transform3D>,
 ): LiveDrag | undefined {
-  return session.dragObjective ?? triadPoseDrag(session, settled)
+  return session.dragObjective
+    ? { ...session.dragObjective, current: session.tickLanded ? standingPoses(session, settled) : {} }
+    : triadPoseDrag(session, settled)
 }
 
 /**

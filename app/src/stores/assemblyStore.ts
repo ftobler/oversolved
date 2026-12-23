@@ -93,8 +93,7 @@ function partCanMove(doc: AssemblyDoc, handle: string, status: AssemblySolveStat
 
 /**
  * Whether a triad move must ask for a solve. Returning to the seed after a
- * landed tick still needs one so the solved pose can follow the request back;
- * the host's requestSolve also bumps the solve version so an older tick drops.
+ * landed tick still needs one so the solved pose can follow the request back.
  */
 function triadDragRequestsSolve(previous: ManipulationSession, next: ManipulationSession): boolean {
   const previousDelta = previous.poseObjective?.delta ?? IDENTITY_TRANSFORM
@@ -405,6 +404,10 @@ const STORE_OWNED_FIELDS = [
   'undoStack', 'redoStack',
 ] as const
 
+// 'drag' marks one more move of a drag already on screen, which leaves the live
+// solve before it valid. Every other request voids whatever is in flight.
+export type SolveReason = 'drag'
+
 /**
  * Host callbacks the AssemblyEditor registers, mirroring `setSketchCallback`
  * (sketchEditorStore): the store owns the manipulation state machine but does
@@ -416,7 +419,7 @@ export interface AssemblyCallbacks {
   mutateDoc: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
   // A ref pick mid-authoring folds into the open edit session's coalesced step.
   mutateDocSession: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean
-  requestSolve: () => void
+  requestSolve: (reason?: SolveReason) => void
 }
 
 let callbacks: AssemblyCallbacks | null = null
@@ -437,9 +440,9 @@ export function setAssemblyCallbacks(cb: AssemblyCallbacks | null): void {
   }
   callbacks = {
     ...cb,
-    requestSolve: () => {
+    requestSolve: (reason) => {
       if (useAssemblyStore.getState().mateFieldDirty) useAssemblyStore.setState({ mateFieldDirty: false })
-      cb.requestSolve()
+      cb.requestSolve(reason)
     },
   }
 }
@@ -1199,7 +1202,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     set({ manipulation: setDragTargetOnSession(manipulation, target) })
     // Every move re-solves: the grabbed part and the rest of the assembly are
     // solved together against the drag objective, so the whole scene stays rigid.
-    callbacks?.requestSolve()
+    callbacks?.requestSolve('drag')
   },
 
   setDragSolvedPose: (solvedGrab) => {
@@ -1221,7 +1224,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     if (!manipulation) return
     const next = dragTranslate(manipulation, delta, pivot)
     set({ manipulation: next })
-    if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve()
+    if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve('drag')
   },
 
   rotatePartGizmo: (axis, angle, pivot) => {
@@ -1229,7 +1232,7 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
     if (!manipulation) return
     const next = gizmoRotate(manipulation, axis, angle, pivot)
     set({ manipulation: next })
-    if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve()
+    if (triadDragRequestsSolve(manipulation, next)) callbacks?.requestSolve('drag')
   },
 
   endPartManipulation: () => {

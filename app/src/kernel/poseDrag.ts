@@ -29,30 +29,13 @@ import {
   transformsEqual, type Quat, type Vec3,
 } from '@/utils/transform3d'
 import { seedAssembly } from './assemblySeed'
-import { DRAG_WEIGHT, KIND_PARALLEL, KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
+import {
+  companions, DRAG_WEIGHT, isPinned, JOINTS, KIND_COPY_ROTATION, KIND_PARALLEL, KIND_SPHERICAL, settleOnMates, softRecord, WELDS,
+  type SolveFrom,
+} from './dragRows'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 
 const BPB = 7
-
-// The wire codes (mate.rs MateKind::to_u8) of the mates a request carries along.
-const KIND_FIXED = 0
-const KIND_SLIDING = 3
-const KIND_ROTATING = 4
-const KIND_SLIDING_ROTATING = 5
-const KIND_TANGENTIAL = 6
-const KIND_COPY_ROTATION = 7
-const KIND_PLANE_DISTANCE = 8
-
-/** Mates that weld two parts into one rigid body. */
-const WELDS: ReadonlySet<number> = new Set([KIND_FIXED])
-
-/** Mates that hold one part ON another, so carrying one carries the other. A
- *  parallel neighbour is only aligned with it: carried, it would sweep across
- *  the scene for a turn it can answer in place. */
-const JOINTS: ReadonlySet<number> = new Set([
-  KIND_FIXED, KIND_SPHERICAL, KIND_SLIDING, KIND_ROTATING, KIND_SLIDING_ROTATING, KIND_TANGENTIAL,
-  KIND_PLANE_DISTANCE,
-])
 
 /** A request met this closely (model units / unit axis) needs no second try. */
 const MET = 1e-3
@@ -89,8 +72,6 @@ export interface PoseDragPart extends Pick<PoseDrag, 'kind' | 'pivot' | 'target'
   current: Float64Array
 }
 
-const isPinned = (mask: Uint8Array, part: number): boolean => ((mask[part >> 3] >> (part & 7)) & 1) === 1
-
 const poseAt = (p: Float64Array, part: number): Transform3D => {
   const o = part * BPB
   return makeTransform([p[o], p[o + 1], p[o + 2]], quatAt(p, o))
@@ -105,23 +86,6 @@ function withPins(mask: Uint8Array, pins: readonly number[]): Uint8Array {
   const out = Uint8Array.from(mask)
   for (const b of pins) out[b >> 3] |= 1 << (b & 7)
   return out
-}
-
-/** The movable parts reached from `part` through mates of `kinds`, itself included. */
-function companions(
-  part: number, kinds: ReadonlySet<number>, records: readonly MateWireRecord[], mask: Uint8Array, count: number,
-): Set<number> {
-  const movable = (b: number) => b >= 0 && b < count && !isPinned(mask, b)
-  const group = new Set([part])
-  // A Set visits what is added to it while it is walked, so this is the closure.
-  for (const at of group) {
-    for (const m of records) {
-      if (!kinds.has(m.kindCode)) continue
-      const next = m.bodyA === at ? m.bodyB : m.bodyB === at ? m.bodyA : -1
-      if (movable(next)) group.add(next)
-    }
-  }
-  return group
 }
 
 const quatAt = (p: Float64Array, o: number): Quat => [p[o + 3], p[o + 4], p[o + 5], p[o + 6]]
