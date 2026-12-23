@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type {
-  DimensionDef,
   DrawingDoc,
   DrawingFeature,
   HlrAlgo,
@@ -82,16 +81,6 @@ const SPACE_OPTIONS: SelectMenuOption[] = [
   { value: '3d', label: '3D' },
   { value: '2d', label: '2D' },
 ]
-// The model-axis direction names an engine-drawn linear dimension reads as.
-const MODEL_AXIS_NAMES: readonly string[] = ['X', 'Y', 'Z']
-
-/** "linear X" for a linear dimension along a model axis, "linear" for any
- *  other direction, and the kind's own words otherwise. */
-function dimensionKindLabel(dimension: DimensionDef): string {
-  if (dimension.kind !== 'linear' || dimension.along === undefined) return dimension.kind
-  const axis = dimension.along.findIndex(component => Math.abs(Math.abs(component) - 1) <= 1e-9)
-  return axis >= 0 ? `linear ${MODEL_AXIS_NAMES[axis]}` : 'linear'
-}
 const ALGO_OPTIONS: SelectMenuOption[] = [
   { value: 'exact', label: 'Exact' },
   { value: 'poly', label: 'Polygonal' },
@@ -206,11 +195,15 @@ function useFocusRequest<T extends HTMLInputElement | HTMLTextAreaElement>(focus
   return ref
 }
 
-function TextField({ label, value, onChange, focusKey = null }: {
+// `evaluated` is what the typed text comes out as, shown beside the box the way
+// a formula field shows its result.
+function TextField({ label, value, onChange, focusKey = null, placeholder, evaluated }: {
   label: string
   value: string
   onChange: (value: string) => void
   focusKey?: number | null
+  placeholder?: string
+  evaluated?: string
 }) {
   const ref = useFocusRequest<HTMLInputElement>(focusKey)
   return (
@@ -219,10 +212,15 @@ function TextField({ label, value, onChange, focusKey = null }: {
       <input
         ref={ref}
         type="text"
+        // The row is one label element, so without this the evaluated text
+        // would become part of the field's accessible name.
+        aria-label={label}
         className="feature-field-input"
         value={value}
+        placeholder={placeholder}
         onChange={event => onChange(event.target.value)}
       />
+      {evaluated && <span className="feature-field-eval" title={evaluated}>= {evaluated}</span>}
     </label>
   )
 }
@@ -618,29 +616,6 @@ export function DrawingEditPanel({
     const row = session.handle.dimensions().find(candidate => candidate.id === feature.id)
     return header(
       <div className="plane-editor">
-        {(dimension.kind === 'radius' || (dimension.kind === 'diameter' && dimension.b === undefined)) ? (
-          <SelectRow
-            label="Kind"
-            value={dimension.kind}
-            options={[
-              { value: 'radius', label: 'Radius' },
-              { value: 'diameter', label: 'Diameter' },
-            ]}
-            onChange={value => execute({
-              type: 'set_dimension_field',
-              target,
-              field: 'kind',
-              value,
-            })}
-          />
-        ) : (
-          <ReadOnlyRow label="Kind" value={dimensionKindLabel(dimension)} />
-        )}
-        {/* What is wrong with an unmeasured dimension is said once, by the
-            status panel under the card. */}
-        {row?.status === 'ok' && (
-          <ReadOnlyRow label="Value" value={row.text ?? String(row.value ?? '')} />
-        )}
         {/* A lost dimension cannot be measured again, in either space. */}
         {row !== undefined && row.lost !== true && (
           <SegmentedRow
@@ -661,6 +636,11 @@ export function DrawingEditPanel({
         <TextField
           label="Text"
           value={dimension.text ?? ''}
+          // An empty field prints the measured value, which `<>` stands for.
+          placeholder="<>"
+          // Absent while the dimension does not measure; what is wrong is said
+          // once, by the status panel under the card.
+          evaluated={row?.main_text}
           onChange={value => execute({
             type: 'set_dimension_field',
             target,

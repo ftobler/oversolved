@@ -1854,6 +1854,25 @@ mod dimension_tests {
         assert_eq!(rows[0]["status"], "ok");
         assert!(rows[0]["value"].as_f64().is_some(), "{rows}");
         assert!(rows[0]["text"].as_str().is_some(), "{rows}");
+        assert_eq!(rows[0]["main_text"], rows[0]["text"], "no tolerance yet");
+
+        // The tolerance joins the full label only: the main text stays what
+        // the Text field alone evaluates to.
+        let main = rows[0]["main_text"].as_str().expect("a main text");
+        let result: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "set_dimension_field", "target": "@d1", "field": "tolerance",
+                    "value": {"symmetric": {"value": 0.1}}
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(result["ok"], true, "{result}");
+        let toleranced: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
+        assert_eq!(toleranced[0]["main_text"], main);
+        assert_eq!(toleranced[0]["text"], format!("{main} \u{00b1}0.10"));
     }
 
     #[test]
