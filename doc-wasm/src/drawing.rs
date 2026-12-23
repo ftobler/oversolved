@@ -112,6 +112,28 @@ struct AnchorAtOut<'a> {
     origin: [f64; 2],
 }
 
+/// What a note's leader dropped on a pick stores, and where its tip draws.
+#[derive(Serialize)]
+struct LeaderAtOut<'a> {
+    anchor: &'a Anchor,
+    view: &'a str,
+    source: &'a str,
+    generation: &'a str,
+    /// The tip in sheet millimetres.
+    tip: [f64; 2],
+    origin: [f64; 2],
+}
+
+/// A picked view element with everything an anchor is read against.
+struct PickedElement {
+    target: PickTarget,
+    view: String,
+    placement: drawing_core::layout::Placement,
+    source_doc_id: String,
+    generation: String,
+    projection: drawing_core::projection::Projection,
+}
+
 impl DrawingEngine {
     /// Open a drawing from its JSON text. A parse, ladder or validation problem
     /// is an error carrying the `LoadReport` JSON the host shows.
@@ -524,47 +546,101 @@ impl DrawingEngine {
     /// view, source and generation a fresh pick resolves against, so the host
     /// can seed its table and skip a resolve-only Worker trip.
     pub fn anchor_at(&mut self, pick: &str, sheet_x: f64, sheet_y: f64) -> String {
-        self.update_deriver();
-        let Some(target) = self.deriver.model().picks.get(pick).cloned() else {
+        let Some(element) = self.picked_element(pick) else {
             return "null".to_string();
         };
-        let Some(view) = pick_view(&target) else {
-            return "null".to_string();
-        };
-        let Some(placement) = self
-            .deriver
-            .model()
-            .views
-            .iter()
-            .find(|view_model| view_model.id == view)
-            .map(|view_model| view_model.placement.clone())
-        else {
-            return "null".to_string();
-        };
-        let Some((source_doc_id, generation, projection)) = self.current_projection(&view) else {
-            return "null".to_string();
-        };
-        let Some(picked) =
-            annotate::anchor_at(&target, &placement, &projection, [sheet_x, sheet_y])
-        else {
+        let PickedElement {
+            target,
+            placement,
+            projection,
+            ..
+        } = &element;
+        let click = [sheet_x, sheet_y];
+        let Some(picked) = annotate::anchor_at(target, placement, projection, click) else {
             return "null".to_string();
         };
         let anchor = picked.anchor;
         let geometry = picked.geometry;
-        let span = picked.span;
-        let centre_mark =
-            annotate::centre_mark_anchor_at(&target, &placement, &projection, [sheet_x, sheet_y]);
+        let centre_mark = annotate::centre_mark_anchor_at(target, placement, projection, click);
         let shape = geometry.as_ref().map(|geometry| geometry.class.as_str());
         let radius = geometry
             .as_ref()
             .and_then(|geometry| geometry.circle)
             .map(|circle| circle.radius * placement.scale);
         let point = geometry.map(|geometry| placement.model_to_sheet(geometry.point));
-        // A fresh pick's minted query is current for this projection, so it
-        // resolves without asking the Worker.
+        self.seed_fresh_pick(&element, &anchor);
+        serde_json::to_string(&AnchorAtOut {
+            anchor: &anchor,
+            view: &element.view,
+            source: &element.source_doc_id,
+            generation: &element.generation,
+            shape,
+            point,
+            radius,
+            span: picked.span,
+            centre_mark,
+            space_default: annotate::view_space(placement.frame).as_str(),
+            origin: placement.origin_on_sheet,
+        })
+        .expect("the anchor answer serialises")
+    }
+
+    /// What a note's leader dropped on `pick` anchors to: the element itself,
+    /// never one of its points, and the `tip` the leader will be drawn at.
+    pub fn leader_at(&mut self, pick: &str, sheet_x: f64, sheet_y: f64) -> String {
+        let Some(element) = self.picked_element(pick) else {
+            return "null".to_string();
+        };
+        let Some(leader) = annotate::leader_anchor_at(
+            &element.target,
+            &element.placement,
+            &element.projection,
+            [sheet_x, sheet_y],
+        ) else {
+            return "null".to_string();
+        };
+        self.seed_fresh_pick(&element, &leader.anchor);
+        serde_json::to_string(&LeaderAtOut {
+            anchor: &leader.anchor,
+            view: &element.view,
+            source: &element.source_doc_id,
+            generation: &element.generation,
+            tip: leader.tip,
+            origin: element.placement.origin_on_sheet,
+        })
+        .expect("the leader answer serialises")
+    }
+
+    /// The view element under a pick, or `None` for a pick that is no element
+    /// or whose view has no current projection.
+    fn picked_element(&mut self, pick: &str) -> Option<PickedElement> {
+        self.update_deriver();
+        let model = self.deriver.model();
+        let target = model.picks.get(pick)?.clone();
+        let view = pick_view(&target)?;
+        let placement = model
+            .views
+            .iter()
+            .find(|view_model| view_model.id == view)?
+            .placement
+            .clone();
+        let (source_doc_id, generation, projection) = self.current_projection(&view)?;
+        Some(PickedElement {
+            target,
+            view,
+            placement,
+            source_doc_id,
+            generation,
+            projection,
+        })
+    }
+
+    /// A fresh pick's minted query is current for its projection, so it
+    /// resolves without asking the Worker.
+    fn seed_fresh_pick(&mut self, element: &PickedElement, anchor: &Anchor) {
         self.resolutions.merge(
-            &source_doc_id,
-            &generation,
+            &element.source_doc_id,
+            &element.generation,
             [ResolutionRow {
                 query: anchor.r#ref.clone(),
                 status: ResolutionStatus::Resolved,
@@ -573,20 +649,6 @@ impl DrawingEngine {
                 message: None,
             }],
         );
-        serde_json::to_string(&AnchorAtOut {
-            anchor: &anchor,
-            view: &view,
-            source: &source_doc_id,
-            generation: &generation,
-            shape,
-            point,
-            radius,
-            span,
-            centre_mark,
-            space_default: annotate::view_space(placement.frame).as_str(),
-            origin: placement.origin_on_sheet,
-        })
-        .expect("the anchor answer serialises")
     }
 
     /// Snap a proposed sheet point for dimension `id` before the editor writes
@@ -1745,6 +1807,52 @@ mod dimension_tests {
             assert!(point.get("span").is_none(), "{label}: {point}");
             assert_no_null(&point, label);
         }
+    }
+
+    #[test]
+    fn leader_at_keeps_an_edge_whole_and_draws_the_note_at_its_tip() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-front");
+        let pick = first_edge_pick(&mut engine);
+        let whole: Value =
+            serde_json::from_str(&engine.anchor_at(&pick, 0.0, 0.0)).expect("whole JSON");
+        let coordinate = |value: &Value| value.as_f64().expect("a coordinate");
+        let point = |value: &Value| [0, 1].map(|axis| coordinate(&value[axis]));
+        let (a, b) = (point(&whole["span"][0]), point(&whole["span"][1]));
+        // One millimetre along, where the dimension tool would name the start.
+        let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let click = [0, 1].map(|axis| a[axis] + (b[axis] - a[axis]) / length);
+        let answer: Value =
+            serde_json::from_str(&engine.leader_at(&pick, click[0], click[1])).expect("JSON");
+        assert_eq!(answer["anchor"]["role"], "whole", "{answer}");
+        let tip = point(&answer["tip"]);
+        assert!(
+            (tip[0] - click[0]).hypot(tip[1] - click[1]) <= 1e-9,
+            "{answer}"
+        );
+
+        // The pick seeded the table, so the note is healthy at once.
+        let origin = point(&answer["origin"]);
+        let added: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "add_note", "id": "n1", "attach": {"view": "@v1"},
+                    "at": [30, 30], "text": "NOTE",
+                    "leader": {
+                        "anchor": answer["anchor"].clone(),
+                        "at": [click[0] - origin[0], click[1] - origin[1]]
+                    }
+                })
+                .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(added["ok"], true, "{added}");
+        let notes: Value = serde_json::from_str(&engine.notes()).expect("rows JSON");
+        assert_eq!(notes[0]["status"], "ok", "{notes}");
+
+        assert_eq!(engine.leader_at("n:n1", click[0], click[1]), "null");
     }
 
     #[test]

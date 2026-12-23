@@ -848,9 +848,10 @@ impl NoteAttach {
 }
 
 /// Where a note's leader points. With an `anchor` the tip sits on that element
-/// of the note's view: the anchor resolves like a dimension's and the tip snaps
-/// to the element's nearest point to `at`. Without one the tip is free and
-/// stays exactly at `at`. Only a view note can hold an anchor.
+/// of the note's view, at the place on its drawn line nearest to `at`; an anchor
+/// whose role names a point (start, end, mid, center or vertex) puts the tip on
+/// that point instead. Without an anchor the tip is free and stays exactly at
+/// `at`. Only a view note can hold an anchor.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

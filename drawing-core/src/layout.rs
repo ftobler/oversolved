@@ -97,6 +97,15 @@ impl Placement {
             self.at[1] + self.scale * (point[1] - self.box_centre[1]),
         ]
     }
+
+    /// The model-space view point `(u, v)` drawn at a sheet position, the
+    /// inverse of [`Self::model_to_sheet`].
+    pub fn sheet_to_model(&self, point: [f64; 2]) -> [f64; 2] {
+        [
+            self.box_centre[0] + (point[0] - self.at[0]) / self.scale,
+            self.box_centre[1] + (point[1] - self.at[1]) / self.scale,
+        ]
+    }
 }
 
 /// One view's derivation, keyed by its id for the render step.

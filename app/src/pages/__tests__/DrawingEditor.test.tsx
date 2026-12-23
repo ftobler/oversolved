@@ -2253,7 +2253,7 @@ describe('drawing editor page', () => {
         const [clientX, clientY] = clientForSheet(svg, at[0], at[1])
         fireEvent(svg, mouse(type, { clientX, clientY, buttons: 1, ...init }))
       }
-      return { container, svg, edge, middle, press, point }
+      return { container, svg, edge, ends, middle, press, point }
     }
 
     it('drops a lost tip on an edge of its view in one undo entry', async () => {
@@ -2275,6 +2275,25 @@ describe('drawing editor page', () => {
       fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
       await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
       expect(noteOf()).toEqual(before)
+    })
+
+    it('drops a tip near the end of an edge where it was let go, not on the end', async () => {
+      const { container, edge, ends, press, point } = await setup(drawingYamlWithLeaderNote('missing-query'))
+      const [x1, y1, x2, y2] = ends as [number, number, number, number]
+      const length = Math.hypot(x2 - x1, y2 - y1)
+      const drop: [number, number] = [x1 + (x2 - x1) / length, y1 + (y2 - y1) / length]
+      overElement(edge)
+      press()
+      point('pointermove', drop)
+      const dot = container.querySelector('.drawing-anchor-dot')
+      expect(Number(dot?.getAttribute('cx'))).toBeCloseTo(drop[0], 6)
+      expect(Number(dot?.getAttribute('cy'))).toBeCloseTo(drop[1], 6)
+      point('pointerup', drop)
+
+      expect(noteOf().leader.anchor?.role).toBe('whole')
+      const tip = () => container.querySelector('.drawing-visible circle[data-pick="n:n1:tip"]')
+      await waitFor(() => expect(Number(tip()?.getAttribute('cx'))).toBeCloseTo(drop[0], 3))
+      expect(Number(tip()?.getAttribute('cy'))).toBeCloseTo(drop[1], 3)
     })
 
     it('leaves the tip free on empty paper, and over an edge while Alt is held', async () => {

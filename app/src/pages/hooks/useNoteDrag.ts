@@ -77,7 +77,7 @@ export function useNoteDrag(options: NoteDragOptions): NoteDrag {
 
   const moveTip = useCallback((drag: DragState, { at, pick, alt }: NoteDragMove) => {
     if (!session) return
-    const result = alt || pick === null ? null : session.handle.anchorAt(pick, at[0], at[1])
+    const result = alt || pick === null ? null : session.handle.leaderAt(pick, at[0], at[1])
     // A view note points into its own view only; a sheet note takes any view,
     // because landing moves it there.
     const lands = result !== null

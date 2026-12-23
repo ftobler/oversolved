@@ -179,7 +179,7 @@ pub(crate) fn resolve(
     AnchorAnswer::failed(state)
 }
 
-fn lookup(
+pub(super) fn lookup(
     projection: &Projection,
     frame: ViewFrame,
     minted: &str,

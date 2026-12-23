@@ -188,6 +188,15 @@ export interface DrawingAnchorResult {
   space_default?: MeasureSpace
   // The view's annotation origin on the sheet, for view-local text points.
   origin?: [number, number]
+  // Where a leader dropped on the pick draws its tip, in sheet millimetres;
+  // only `leaderAt` answers it.
+  tip?: [number, number]
+}
+
+/** What a note's leader dropped on an element stores: the element itself,
+ *  never one of its points, and the tip it will draw. */
+export interface DrawingLeaderResult extends DrawingAnchorResult {
+  tip: [number, number]
 }
 
 /** The anchor a hovered pick would commit, so an anchor tool and the canvas
@@ -348,6 +357,9 @@ export interface DrawingHandle {
   // What a canvas click on a view element anchors to, or null when the pick
   // names no anchor.
   anchorAt(pick: string, sheetX: number, sheetY: number): DrawingAnchorResult | null
+  // What a note's leader dropped on a view element anchors to, or null when the
+  // pick is no element and the tip stays free.
+  leaderAt(pick: string, sheetX: number, sheetY: number): DrawingLeaderResult | null
   // Snap a proposed dimension text point in sheet millimetres within a soft
   // tolerance; pending, errored or hidden dimensions return it free.
   snapDimensionText(
@@ -611,6 +623,8 @@ function wrap(
     notes: () => JSON.parse(engine.notes()) as DrawingNoteRow[],
     anchorAt: (pick, sheetX, sheetY) =>
       JSON.parse(engine.anchor_at(pick, sheetX, sheetY)) as DrawingAnchorResult | null,
+    leaderAt: (pick, sheetX, sheetY) =>
+      JSON.parse(engine.leader_at(pick, sheetX, sheetY)) as DrawingLeaderResult | null,
     snapDimensionText: (id, sheetX, sheetY, tolMm) =>
       JSON.parse(engine.snap_dimension_text(id, sheetX, sheetY, tolMm)) as DrawingSnapResult,
     dimensionKindAt: (view, a, b, sheetX, sheetY) =>

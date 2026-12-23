@@ -597,7 +597,7 @@ export default function DrawingEditor({
   const dimensionPlacing = dimensionTool.placing
   const onDimensionPlace = dimensionTool.onPlace
   // Every anchor tool shares one hover path: while one is armed the plain hover
-  // is dropped and the tool resolves the pick through anchorAt.
+  // is dropped and the tool resolves the pick itself.
   const anchorMode = noteTool.armed || centreMarkTool.armed
     || dimensionTool.mode
   const activeAnchorTool = noteTool.armed

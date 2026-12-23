@@ -151,14 +151,17 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       setAnchorHover(null)
       return
     }
-    const result = session.handle.anchorAt(pick, at[0], at[1])
+    const result = session.handle.leaderAt(pick, at[0], at[1])
     setAnchorHover(result === null ? null : { pick, result })
   }, [session])
 
   const pickTip = useCallback((pick: string | null, at: [number, number]) => {
     if (!session) return
     tipSheetRef.current = sheetId
-    if (pick === null) {
+    // On an element the tip holds on to it; anywhere else, on paper as on a
+    // dimension or a title block, it is free at the click.
+    const result = pick === null ? null : session.handle.leaderAt(pick, at[0], at[1])
+    if (result === null) {
       const frame = frameAt(at)
       if (frame === null) {
         cancel()
@@ -167,13 +170,6 @@ export function useNoteTool(options: NoteToolOptions): NoteTool {
       }
       setStep('note')
       tipRef.current = { ...frame, leader: { at: within(frame.origin, at) } }
-      return
-    }
-    const result = session.handle.anchorAt(pick, at[0], at[1])
-    if (result === null) {
-      // Only truly empty paper takes a free tip; a title block, a note, a
-      // dimension or any other pick that is no anchor is refused.
-      reject('That element cannot be a note leader target.')
       return
     }
     seedAnchors(result.view, result.anchor)

@@ -5,8 +5,8 @@
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
-use crate::annotate::anchor::{self, AnchorGeometry, AnchorState};
-use crate::doc::features::{Anchor, TextItem};
+use crate::annotate::{self, AnchorState};
+use crate::doc::features::TextItem;
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
 use crate::projection::Projection;
@@ -30,22 +30,6 @@ pub(super) fn view_items(
         picks,
         reports,
     } = &mut derived;
-    let tip_on = |anchor: &Anchor, hint: [f64; 2]| {
-        let answer = anchor::resolve(
-            anchor,
-            projection,
-            placement.frame,
-            generation,
-            placement.source.doc_id.as_str(),
-            resolutions,
-            placement.scale,
-        );
-        match (answer.state, answer.geometry) {
-            (AnchorState::Resolved, Some(geometry)) => Ok(nearest_tip(&geometry, placement, hint)),
-            (AnchorState::Pending, _) => Err(("pending", "Leader target pending")),
-            _ => Err(("error", "Leader target lost")),
-        }
-    };
     for item in items {
         let at = placement.to_sheet(item.at);
         push_text(primitives, picks, item, at);
@@ -55,7 +39,18 @@ pub(super) fn view_items(
         let stored = placement.to_sheet(leader.at);
         let tip = match &leader.anchor {
             None => Ok(stored),
-            Some(anchor) => tip_on(anchor, leader.at),
+            Some(anchor) => annotate::leader_tip(
+                anchor,
+                placement,
+                projection,
+                generation,
+                resolutions,
+                stored,
+            )
+            .map_err(|state| match state {
+                AnchorState::Pending => ("pending", "Leader target pending"),
+                _ => ("error", "Leader target lost"),
+            }),
         };
         let (status, message) = match tip {
             Ok(tip) => {
@@ -147,48 +142,6 @@ fn push_text(
     ));
 }
 
-/// The element point nearest the user's hint. A line or section curve clamps
-/// to its projected span, a circle keeps the hint's direction, and a vertex or
-/// silhouette extreme is its own point.
-fn nearest_tip(geometry: &AnchorGeometry, placement: &Placement, hint: [f64; 2]) -> [f64; 2] {
-    let to_sheet = |point: [f64; 2]| placement.model_to_sheet(point);
-    let hint_sheet = placement.to_sheet(hint);
-    if let Some(span) = geometry.span {
-        return closest_on_segment(to_sheet(span[0]), to_sheet(span[1]), hint_sheet);
-    }
-    if let Some(circle) = geometry.circle {
-        let centre = to_sheet(circle.centre);
-        let radius = circle.radius * placement.scale;
-        let dx = hint_sheet[0] - centre[0];
-        let dy = hint_sheet[1] - centre[1];
-        let length = (dx * dx + dy * dy).sqrt();
-        if length.is_finite() && length > 1e-12 && radius > 0.0 {
-            return [
-                centre[0] + dx / length * radius,
-                centre[1] + dy / length * radius,
-            ];
-        }
-    }
-    if let Some(line) = geometry.line {
-        let base = to_sheet(line.point);
-        let along =
-            (hint_sheet[0] - base[0]) * line.dir[0] + (hint_sheet[1] - base[1]) * line.dir[1];
-        return [base[0] + line.dir[0] * along, base[1] + line.dir[1] * along];
-    }
-    to_sheet(geometry.point)
-}
-
-fn closest_on_segment(a: [f64; 2], b: [f64; 2], point: [f64; 2]) -> [f64; 2] {
-    let dx = b[0] - a[0];
-    let dy = b[1] - a[1];
-    let length_squared = dx * dx + dy * dy;
-    if !length_squared.is_finite() || length_squared <= 1e-24 {
-        return a;
-    }
-    let t = (((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length_squared).clamp(0.0, 1.0);
-    [a[0] + dx * t, a[1] + dy * t]
-}
-
 /// The leader and the underline as one bent line: the underline spans the
 /// whole note under its last line, and the leader runs from the tip to the end
 /// of it that faces the tip.
@@ -242,18 +195,4 @@ fn push_tip(
             feature: item.id.to_string(),
         },
     ));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_closest_point_clamps_to_the_segment() {
-        let a = [0.0, 0.0];
-        let b = [10.0, 0.0];
-        assert_eq!(closest_on_segment(a, b, [4.0, 3.0]), [4.0, 0.0]);
-        assert_eq!(closest_on_segment(a, b, [-3.0, 3.0]), a);
-        assert_eq!(closest_on_segment(a, b, [13.0, -2.0]), b);
-    }
 }

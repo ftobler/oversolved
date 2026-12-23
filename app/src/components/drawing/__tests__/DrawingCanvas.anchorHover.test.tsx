@@ -148,6 +148,14 @@ describe('drawing canvas anchor hover', () => {
     expect(container.querySelector('.drawing-anchor-dot')).toBeNull()
   })
 
+  it('draws the dot at a leader tip, not at the middle of the whole element', () => {
+    const leader = result({ point: [45, 20], tip: [12, 20] })
+    const { container } = renderCanvas({ anchorHover: { pick: 'e:v1:q', result: leader } })
+    const dot = container.querySelector('.drawing-anchor-dot')
+    expect(Number(dot?.getAttribute('cx'))).toBe(12)
+    expect(Number(dot?.getAttribute('cy'))).toBe(20)
+  })
+
   it('lights only the hovered element outside anchor mode too', () => {
     const { container } = renderCanvas({ hovered: 'e:v1:q' })
     const style = container.querySelector('style')?.textContent ?? ''

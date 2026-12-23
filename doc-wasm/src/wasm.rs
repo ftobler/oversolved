@@ -206,6 +206,11 @@ impl DrawingEngine {
         self.inner.anchor_at(pick, sheet_x, sheet_y)
     }
 
+    #[wasm_bindgen(js_name = leader_at)]
+    pub fn leader_at(&mut self, pick: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.inner.leader_at(pick, sheet_x, sheet_y)
+    }
+
     #[wasm_bindgen(js_name = snap_dimension_text)]
     pub fn snap_dimension_text(
         &mut self,
