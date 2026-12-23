@@ -1,6 +1,7 @@
 // The way back to the section's controls, and the sign that the model is cut.
 import { describe, it, expect, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { GizmoFrame } from '@/components/misc/GizmoCorner'
 import { SectionCornerButton } from '@/components/Viewport/SectionCornerButton'
 import { DEFAULT_SECTION_STATE, SECTION_SOURCE_GONE_REASON, useSectionStore } from '@/stores/sectionStore'
 
@@ -19,6 +20,13 @@ describe('SectionCornerButton', () => {
     expect(button()).toHaveAttribute('data-tip', 'Edit section')
     act(() => useSectionStore.getState().disable(SECTION_SOURCE_GONE_REASON))
     expect(button()).toBeNull()
+  })
+
+  it('stands left of Home, so leaving never slides another button under the cursor', () => {
+    useSectionStore.setState({ enabled: true, controlsOpen: false })
+    render(<GizmoFrame onHome={() => {}} viewOptions={<SectionCornerButton />}>{null}</GizmoFrame>)
+    expect(button()!.style.order).toBe('-1')
+    expect(screen.getByRole('button', { name: 'Home' }).style.order).toBe('')
   })
 
   it('reopens the controls on one click, at the same place', () => {

@@ -1,5 +1,5 @@
-/* The shared corner button (Home, Edit section and View options). The hit square, the
-   transparent background and the borderless edge are inline (in
+/* The shared corner button (Home, Edit section and View options). The hit
+   square, the transparent background and the borderless edge are inline (in
    GizmoCorner.tsx) so the buttons are identical by construction; this sheet
    owns what a colour needs: the grey at rest, the cube's hover grey while the
    pointer is over it or its card is open, and a keyboard focus ring the canvas
