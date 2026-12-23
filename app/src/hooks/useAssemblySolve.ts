@@ -414,7 +414,12 @@ export function useAssemblySolve(
       if (live) {
         // A drag that ended without a commit asks for no solve, so nothing bumped
         // the version: its last tick must not move parts, nor land in the next drag.
-        if (!sameManipulation(manip, useAssemblyStore.getState().manipulation)) return
+        // The drag may have voided a full solve, which is then still owed.
+        const standing = useAssemblyStore.getState().manipulation
+        if (!sameManipulation(manip, standing)) {
+          if (standing === null) queued.current = true
+          return
+        }
         // Drop the grabbed part: it is drawn from its pre-drag mesh under the
         // live offset, so re-posing it here would double the drag delta. It must
         // be dropped from the raw handle-keyed payload before toBodyResults/

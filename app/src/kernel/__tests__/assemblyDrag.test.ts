@@ -244,7 +244,45 @@ describeReal('a body grab through the real mate solver', () => {
     }
   })
 
-  it.each([2, 3, 0.5])('keeps a gear pair of ratio %s with the pointer for two full turns', async (ratio) => {
+  // Started from where it stands, a stretched slider-crank never came back.
+  it('brings a slider-crank back after a pull past its stroke', async () => {
+    const link = anchoredBundle('doc-link', [0, 0, 1])
+    link.anchors.tip = { ...link.anchors.hub, point: [50, 0, 0] }
+    const rail = anchoredBundle('doc-rail', [0, 0, 1])
+    rail.anchors.rail = { ...rail.anchors.hub, axis: [1, 0, 0] }
+    await bundleCachePut(link)
+    await bundleCachePut(rail)
+    const up = Math.PI / 6
+    const parts = [
+      { handle: 'g', doc_id: 'doc-rail', transform: identity(), fixed: true },
+      { handle: 'a', doc_id: 'doc-link', transform: makeTransform([0, 0, 0], quatFromAxisAngle([0, 0, 1], up)) },
+      { handle: 'b', doc_id: 'doc-link', transform: makeTransform([50 * Math.cos(up), 25, 0], quatFromAxisAngle([0, 0, 1], -up)) },
+      { handle: 's', doc_id: 'doc-rail', transform: makeTransform([100 * Math.cos(up), 0, 0], [0, 0, 0, 1]) },
+    ]
+    const joint = (id: string, kind: MateSpec['kind'], a: [string, string], b: [string, string]): MateSpec => ({
+      id, kind, ref_a: { part: a[0], anchor: a[1] }, ref_b: { part: b[0], anchor: b[1] },
+    })
+    const mates = [
+      joint('m1', 'rotating', ['g', 'hub'], ['a', 'hub']),
+      joint('m2', 'rotating', ['a', 'tip'], ['b', 'hub']),
+      joint('m3', 'rotating', ['b', 'tip'], ['s', 'hub']),
+      joint('m4', 'sliding', ['g', 'rail'], ['s', 'rail']),
+    ]
+    const known = { ...revs, 'doc-link': '1', 'doc-rail': '1' }
+    let current: Record<string, Transform3D> = {}
+    const pull = async (x: number): Promise<number> => {
+      const res = await solveAssembly(parts, known, mates, relay, solveLive!, undefined, {
+        handle: 's', kind: 'grab', localGrab: [0, 0, 0], target: [x, 0, 0], current,
+      })
+      current = res.transforms
+      return current.s.tx
+    }
+    for (const x of [90, 95, 99, 101, 105, 99]) await pull(x)
+    expect(await pull(90)).toBeCloseTo(90, 0)
+    expect(await pull(60)).toBeCloseTo(60, 0)
+  })
+
+  it.each([1, 2, 3, 0.5])('keeps a gear pair of ratio %s with the pointer for two full turns', async (ratio) => {
     const parts = ['p0', 'p1', 'p2'].map(handle => ({ handle, doc_id: 'doc-crank', transform: identity(), fixed: handle === 'p0' }))
     const hinge = (id: string, part: string): MateSpec => ({
       id, kind: 'rotating', ref_a: { part: 'p0', anchor: 'hub' }, ref_b: { part, anchor: 'hub' },
@@ -262,7 +300,7 @@ describeReal('a body grab through the real mate solver', () => {
       const off = 2 * Math.atan2(current.p2.qz, current.p2.qw) - a
       if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > 0.05) lagging++
     }
-    // Only the tick exactly opposite the document's pose stands still, once a turn.
+    // A tick exactly opposite the document's pose may stand still, once a turn.
     expect(lagging).toBeLessThanOrEqual(2)
   })
 

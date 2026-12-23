@@ -404,16 +404,16 @@ const STORE_OWNED_FIELDS = [
   'undoStack', 'redoStack',
 ] as const
 
+// 'drag' marks one more move of a drag already on screen, which leaves the live
+// solve before it valid. Every other request voids whatever is in flight.
+export type SolveReason = 'drag'
+
 /**
  * Host callbacks the AssemblyEditor registers, mirroring `setSketchCallback`
  * (sketchEditorStore): the store owns the manipulation state machine but does
  * not own the document, so committing a drag hands the new doc back to the page
  * and asks for exactly one re-solve.
  */
-// 'drag' marks one more move of a drag already on screen, which leaves the live
-// solve before it valid. Every other request voids whatever is in flight.
-export type SolveReason = 'drag'
-
 export interface AssemblyCallbacks {
   // One-shot mutations push an undo step immediately.
   mutateDoc: (label: AssemblyUndoLabel, mutation: AssemblyMutationWire) => boolean

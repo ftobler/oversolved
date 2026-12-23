@@ -130,6 +130,34 @@ describe('useAssemblySolve drag ticks', () => {
     expect(followerX()).toBe(0)
   })
 
+  it('still runs the full solve that a drag let go at once had voided', async () => {
+    const result = mount()
+    await act(async () => { result.current.requestSolve() })
+    await grab()
+    await move(5)
+    await answer(0, 9)
+    await act(async () => { store().endPartManipulation() })
+    await answer(1, 5)
+    expect(pending).toHaveLength(3)
+    expect(h.solveAssemblyViaWorker.mock.calls[2][4]).toBe(false)
+    await answer(2, 9)
+    expect(followerX()).toBe(9)
+  })
+
+  it('hands over standing poses only once a tick of its own has landed', async () => {
+    // As after an undo: the scene still shows p2 where the document no longer has it.
+    useAssemblyStore.setState({ transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM, tx: 77 } } })
+    mount()
+    await grab()
+    await move(5)
+    await move(6)
+    await answer(0, 5)
+    const drags = h.solveAssemblyViaWorker.mock.calls.map(call => call[6])
+    expect(drags[0].current).toEqual({})
+    expect(drags[1].current.p1.tx).toBe(5)
+    expect(drags[1].current.p2.tx).toBe(5)
+  })
+
   it('drops a tick of an earlier drag when the next one is already running', async () => {
     mount()
     await grab()

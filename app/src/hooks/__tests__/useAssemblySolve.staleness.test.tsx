@@ -251,7 +251,7 @@ describe('useAssemblySolve staleness', () => {
     expect(h.solveAssemblyViaWorker.mock.calls[0][3]).toEqual([])
     expect(h.solveAssemblyViaWorker.mock.calls[0][6]).toEqual({
       handle: 'p1', kind: 'grab', localGrab: [0, 0, 0], target: [5, 0, 0],
-      current: { p1: IDENTITY_TRANSFORM, p2: IDENTITY_TRANSFORM },
+      current: {},
     })
 
     act(() => { useAssemblyStore.getState().cancelPartManipulation() })

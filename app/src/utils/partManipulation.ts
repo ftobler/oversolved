@@ -256,13 +256,17 @@ export function triadPoseDrag(
   }
 }
 
-/** What the drag in progress asks of the next live solve. */
+/**
+ * What the drag in progress asks of the next live solve. A body grab hands over
+ * standing poses only once its own first tick has landed: before that they can
+ * belong to a document an undo has just replaced, and the commit would bake them.
+ */
 export function liveDrag(
   session: ManipulationSession,
   settled: Record<string, Transform3D>,
 ): LiveDrag | undefined {
   return session.dragObjective
-    ? { ...session.dragObjective, current: standingPoses(session, settled) }
+    ? { ...session.dragObjective, current: session.tickLanded ? standingPoses(session, settled) : {} }
     : triadPoseDrag(session, settled)
 }
 

@@ -8,7 +8,6 @@ import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 // Wire codes (mate.rs MateKind::to_u8, AnchorKind::to_u8) a request is built from.
 export const KIND_SPHERICAL = 1
 export const KIND_PARALLEL = 2
-export const KIND_COPY_ROTATION = 7
 const ANCHOR_POINT = 6
 
 /**
