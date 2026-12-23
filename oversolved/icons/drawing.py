@@ -33,14 +33,15 @@ def drawing_projected_view(ctx):
 
 @icon("app/src/assets/icons/drawing-note.svg")
 def drawing_note(ctx):
-    """A note: a small page with two text lines and a leader."""
-    _draw_rect_outline(ctx, 0.24, 0.74, 0.28, 0.7)
-    ctx.move_to(0.32, 0.58)
-    ctx.line_to(0.66, 0.58)
-    ctx.move_to(0.32, 0.46)
-    ctx.line_to(0.55, 0.46)
-    ctx.move_to(0.24, 0.7)
-    ctx.line_to(0.12, 0.84)
+    """A note as it looks on the sheet: an N on its underline, with the leader."""
+    ctx.move_to(px(10), px(13))
+    ctx.line_to(px(10), px(3))
+    ctx.line_to(px(19), px(13))
+    ctx.line_to(px(19), px(3))
+    # The leader runs into the underline as one path, so their corner is joined.
+    ctx.move_to(px(3), px(22))
+    ctx.line_to(px(9), px(16))
+    ctx.line_to(px(21), px(16))
     stroke(ctx, 1.5)
 
 
