@@ -593,7 +593,9 @@ fn chain_arm(reach: f64) -> Vec<[f64; 2]> {
     let mut at = half;
     if reach >= style::CENTRE_DASH_MM + GAP + DOT + END {
         // The long dashes share the length equally, so every arm ends in one.
-        let repeats = ((reach - half) / style::CENTRE_REPEAT_MM).round().max(1.0);
+        let repeats = ((reach - half) / style::CENTRE_REPEAT_MM)
+            .round()
+            .clamp(1.0, style::CENTRE_REPEATS_MAX);
         let repeat = (reach - half) / repeats;
         for index in 1..=repeats as usize {
             pieces.push([at + GAP, at + GAP + DOT]);
@@ -614,11 +616,10 @@ fn chain_arm(reach: f64) -> Vec<[f64; 2]> {
 /// all on the sheet. Its pieces are separate strokes, so SVG, PDF and DXF gap it
 /// at the same points.
 fn chain_line(centre: [f64; 2], dir: [f64; 2], reach: f64, pick: &str) -> Vec<Primitive> {
-    let layer = style::layer(style::CENTER_MARK);
     let line = |id: u32, from: f64, to: f64| Primitive::Line {
         a: [centre[0] + dir[0] * from, centre[1] + dir[1] * from],
         b: [centre[0] + dir[0] * to, centre[1] + dir[1] * to],
-        style: Style::new(id, layer).with_pick(Some(pick.to_string())),
+        style: Style::new(id, style::layer(id)).with_pick(Some(pick.to_string())),
     };
     let pieces = chain_arm(reach);
     let half = pieces[0][1];
@@ -629,9 +630,8 @@ fn chain_line(centre: [f64; 2], dir: [f64; 2], reach: f64, pick: &str) -> Vec<Pr
     }
     if pieces.len() > 1 {
         // Zoomed in, a gap is wider than the canvas's pick reach. This
-        // unpainted stroke keeps it clickable. It stays on the mark's own layer
-        // because an export note asks which layers a mark prints on.
-        strokes.push(line(style::HIT, -reach, reach));
+        // unpainted stroke keeps it clickable.
+        strokes.push(line(style::CENTER_HIT, -reach, reach));
     }
     strokes
 }

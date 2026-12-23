@@ -92,6 +92,13 @@ fn an_arm_of_any_length_inks_the_centre_and_its_circle() {
 }
 
 #[test]
+fn an_arm_far_longer_than_a_sheet_stretches_its_dashes() {
+    let pieces = chain_arm(1e6);
+    assert_eq!(pieces.len(), 1 + 2 * style::CENTRE_REPEATS_MAX as usize);
+    assert_eq!(pieces[pieces.len() - 1][1], 1e6);
+}
+
+#[test]
 fn a_cross_is_the_same_chain_in_all_four_arms() {
     let marks = strokes(&cross(1.0, 20.0), style::CENTER_MARK);
     let expected = [
@@ -117,7 +124,7 @@ fn a_cross_depends_on_the_sheet_radius_not_on_the_scale() {
 
 #[test]
 fn a_broken_arm_stays_clickable_in_its_gaps() {
-    let hits = strokes(&cross(1.0, 20.0), style::HIT);
+    let hits = strokes(&cross(1.0, 20.0), style::CENTER_HIT);
     assert_close(&stations(&hits, [1.0, 0.0]), &[[-22.5, 22.5]]);
     assert_close(&stations(&hits, [0.0, 1.0]), &[[-22.5, 22.5]]);
     let small = cross(1.0, 2.0);
@@ -208,23 +215,26 @@ fn every_writer_breaks_a_mark_at_the_same_points() {
 
     let mut drawing = Drawing::new(Unit::Millimetre, primitives);
     drawing.styles = Some(table);
-    let dxf = dxf::write_dxf(&drawing);
-    let (_, entities) = dxf.split_once("\nENTITIES\n").expect("the entities");
-    let (entities, _) = entities.split_once("\nENDSEC\n").expect("their end");
-    let lines: Vec<&str> = entities.split("AcDbLine\n").skip(1).collect();
-    check(
-        "dxf",
-        lines
-            .iter()
-            .map(|line| {
-                let line = format!("\n{line}");
-                numbers_after(&line, ["\n10\n", "\n20\n", "\n11\n", "\n21\n"])
-            })
-            .collect(),
-    );
-    assert_eq!(
-        entities.matches("\n6\nContinuous\n").count(),
-        expected.len(),
-        "a piece is solid on the dashed CENTER layer"
-    );
+    let centre_only = ["CENTER".to_string()];
+    for layers in [None, Some(&centre_only[..])] {
+        let dxf = dxf::write_dxf_filtered(&drawing, layers);
+        let (_, entities) = dxf.split_once("\nENTITIES\n").expect("the entities");
+        let (entities, _) = entities.split_once("\nENDSEC\n").expect("their end");
+        let lines: Vec<&str> = entities.split("AcDbLine\n").skip(1).collect();
+        check(
+            "dxf",
+            lines
+                .iter()
+                .map(|line| {
+                    let line = format!("\n{line}");
+                    numbers_after(&line, ["\n10\n", "\n20\n", "\n11\n", "\n21\n"])
+                })
+                .collect(),
+        );
+        assert_eq!(
+            entities.matches("\n6\nContinuous\n").count(),
+            expected.len(),
+            "a piece is solid on the dashed CENTER layer"
+        );
+    }
 }
