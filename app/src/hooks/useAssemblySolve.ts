@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AssemblyDoc } from '@/types/cad'
 import { docLoadErrorMessage, loadPartDocText } from '@/persistence/docSchema'
-import { useAssemblyStore } from '@/stores/assemblyStore'
+import { useAssemblyStore, type SolveReason } from '@/stores/assemblyStore'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { refsInSpec } from '@/workspace/docRefs'
 import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources'
@@ -31,7 +31,7 @@ import { findInstance, partInstances } from '@/utils/assemblyMutations'
 import { assemblyHashes, workspaceAssemblySource } from '@/kernel/assemblyGraph'
 import { createCompositeMemo, resolveSubassemblyBundles } from '@/kernel/assemblyComposite'
 import type { EntryMeta } from '@/workspace/types'
-import { liveDrag } from '@/utils/partManipulation'
+import { liveDrag, sameManipulation } from '@/utils/partManipulation'
 import { useSolverStore } from '@/stores/solverStore'
 
 // A failure the user walked into is not an error to toast: a cancel kills the
@@ -141,6 +141,9 @@ export function useAssemblySolve(
   // request bumped it meanwhile. The assembly worker protocol carries no token,
   // so the guard lives here on the main thread against a local counter.
   const solveVersion = useRef(0)
+  // True while the solve in flight is a live drag tick, which a further move of
+  // the same drag must not void (see requestSolve).
+  const liveInFlight = useRef(false)
   // Cached under the identity the hashes were computed for (see hashCacheKey),
   // so a coalesced burst reuses the map. A doc swap or a mid-burst edit that
   // bumped the workspace revision changes the key, so the next run re-fetches
@@ -278,6 +281,7 @@ export function useAssemblySolve(
     // Read fresh each run so the final run after pointer-up (manipulation
     // cleared) is an ordinary full solve.
     const live = manip !== null
+    liveInFlight.current = live
     if (!live) {
       // Mirror into the solver store so LoadingOverlay (mounted in the assembly
       // editor) renders the spinner and cancel button for the full solve; the
@@ -408,6 +412,9 @@ export function useAssemblySolve(
       if (version !== solveVersion.current) return
 
       if (live) {
+        // A drag that ended without a commit asks for no solve, so nothing bumped
+        // the version: its last tick must not move parts, nor land in the next drag.
+        if (!sameManipulation(manip, useAssemblyStore.getState().manipulation)) return
         // Drop the grabbed part: it is drawn from its pre-drag mesh under the
         // live offset, so re-posing it here would double the drag delta. It must
         // be dropped from the raw handle-keyed payload before toBodyResults/
@@ -506,10 +513,13 @@ export function useAssemblySolve(
     }
   }, [uuid])
 
-  const requestSolve = useCallback(() => {
+  const requestSolve = useCallback((reason?: SolveReason) => {
     // Bump the staleness token first: any in-flight solve that captured an
     // older version discards its result rather than painting a stale scene.
-    solveVersion.current += 1
+    // A drag move spares the live tick before it: that pose is right for a
+    // cursor a moment ago, and on an assembly slower to solve than the pointer
+    // reports, voiding it would leave the scene still until the pointer rests.
+    if (reason !== 'drag' || !liveInFlight.current) solveVersion.current += 1
     setSolveToken(t => t + 1)
   }, [])
 

@@ -26,10 +26,10 @@
 import type { Transform3D } from '../types/cad'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 import { invertTransform, rotateVector, type Vec3 } from '../utils/transform3d'
-import { KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
+import { KIND_COPY_ROTATION, KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
 
-/** What a body grab asks of the live solve: a point of the part, and where the
- *  pointer is dragging it. */
+/** The gesture half of a body grab: a point of the part, and where the pointer
+ *  is dragging it. */
 export interface DragObjective {
   handle: string
   // Tells a grab from the triad's `turn` and `slide` in a LiveDrag.
@@ -41,11 +41,18 @@ export interface DragObjective {
   target: Vec3
 }
 
-/** `DragObjective` over part indices, the form the wire works in. */
+/** What a body grab asks of the live solve. */
+export interface GrabDrag extends DragObjective {
+  // Where every part stands now, keyed by handle: the last solved poses.
+  current: Record<string, Transform3D>
+}
+
+/** `GrabDrag` over part indices, the form the wire works in. */
 export interface GrabDragPart extends Pick<DragObjective, 'localGrab' | 'target'> {
   part: number
   // The assembly frame's part: pinned at identity, so it carries world points.
   frame: number
+  current: Float64Array
 }
 
 /** Apply a rigid transform to a point: rotate, then translate. */
@@ -78,7 +85,7 @@ const UNREAD_AXIS: Vec3 = [0, 0, 1]
  * translation is spent (revolute/pinned) can only turn to close the gap, which
  * reads as the drag applying a moment.
  */
-export function grabRecord(drag: GrabDragPart): MateWireRecord {
+export function grabRecord(drag: Omit<GrabDragPart, 'current'>): MateWireRecord {
   return softRecord(
     KIND_SPHERICAL,
     { part: drag.frame, point: drag.target, axis: UNREAD_AXIS },
@@ -92,6 +99,15 @@ export function grabRecord(drag: GrabDragPart): MateWireRecord {
  * cursor. The pull bends the mates a little on the way, in proportion to how far
  * out of reach the cursor is, so the reply is the solve of the real mates alone
  * from there: exact on its mates, one residual per mate.
+ *
+ * It starts from where the parts stand, not from the document. From the drag's
+ * first pose a crank pulled half a turn round has no slope to follow and stays
+ * put for a tick, and a linkage can fold the other way between two ticks. The
+ * seeds stay the document's, the reference for `moved` and for a gear's turn.
+ *
+ * Except beside a gear pair of a ratio other than 1: standing past a full turn
+ * of its driven part it cannot step back over the cut (see settleOnMates) and
+ * would stay stuck for half a turn, where the document's poses lose two ticks.
  */
 export function solveGrabDrag(
   seeds: Float64Array,
@@ -100,6 +116,8 @@ export function solveGrabDrag(
   drag: GrabDragPart,
   solve: SolveFrom,
 ): DecodedMateOutput {
-  const pulled = solve(seeds, fixedMask, [...records, grabRecord(drag)], seeds)
+  const uneven = records.some(m => m.kindCode === KIND_COPY_ROTATION && Math.abs(m.ratio) !== 1)
+  const start = uneven ? seeds : drag.current
+  const pulled = solve(seeds, fixedMask, [...records, grabRecord(drag)], start)
   return settleOnMates(pulled, seeds, fixedMask, records, solve)
 }

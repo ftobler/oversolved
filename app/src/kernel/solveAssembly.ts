@@ -20,7 +20,7 @@ import type { AssemblyBundle, AssemblyLeaf } from './assemblyBundle'
 import { isDevOrTestBuild } from './isDevBuild'
 import { STATUS_NAME } from '@/wasm-kernel/codec'
 import { seedAssembly } from './assemblySeed'
-import { solveGrabDrag, type DragObjective } from './assemblyDrag'
+import { solveGrabDrag, type GrabDrag } from './assemblyDrag'
 import type { SolveFrom } from './dragRows'
 import { solvePoseDrag, type PoseDrag } from './poseDrag'
 import type { MateSolveBytes } from '@/wasm-kernel/wasmTypes'
@@ -58,7 +58,7 @@ export interface MateRefSpec {
 
 /** What a live tick asks of one part: the body grab pulls a point of it, the
  *  triad turns or slides it. A request, never one of the authored mates. */
-export type LiveDrag = DragObjective | PoseDrag
+export type LiveDrag = GrabDrag | PoseDrag
 
 export interface MateSpec {
   id: string
@@ -1070,16 +1070,15 @@ export async function solveAssembly(
   const solveMates = (solve: MateSolveBytes): DecodedMateOutput => {
     if (drag === undefined || dragPart === undefined) return solveFrom(solve, seeded, fixedMask, mateRecords)
     const solveStarted: SolveFrom = (...problem) => solveFrom(solve, ...problem)
-    const request = { part: dragPart, frame: assemblyPartIndex }
-    if (drag.kind === 'grab') {
-      return solveGrabDrag(seeded, fixedMask, mateRecords, { ...drag, ...request }, solveStarted)
-    }
     const current = Float64Array.from(seeded)
     for (const [handle, pose] of Object.entries(drag.current)) {
       const part = handleToIndex.get(handle)
       if (part !== undefined) writePose(current, part, pose)
     }
-    return solvePoseDrag(seeded, fixedMask, mateRecords, { ...drag, ...request, current }, solveStarted)
+    const request = { part: dragPart, frame: assemblyPartIndex, current }
+    return drag.kind === 'grab'
+      ? solveGrabDrag(seeded, fixedMask, mateRecords, { ...drag, ...request }, solveStarted)
+      : solvePoseDrag(seeded, fixedMask, mateRecords, { ...drag, ...request }, solveStarted)
   }
   let status: AssemblySolveStatus
 

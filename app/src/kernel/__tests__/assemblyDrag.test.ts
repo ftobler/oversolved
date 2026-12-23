@@ -69,9 +69,13 @@ const revs = { 'doc-free': '1', 'doc-slide': '1', 'doc-crank': '1' }
 
 type Parts = Parameters<typeof solveAssembly>[0]
 
-/** One live tick with `handle` grabbed at `localGrab` and pulled to `target`. */
-const grab = (parts: Parts, mates: MateSpec[], localGrab: Vec3, target: Vec3, handle = 'p1') =>
-  solveAssembly(parts, revs, mates, relay, solveLive!, undefined, { handle, kind: 'grab', localGrab, target })
+/** One live tick with `handle` grabbed at `localGrab` and pulled to `target`.
+ *  `current` is where the parts stand; left out, they stand at their seeds. */
+const grab = (
+  parts: Parts, mates: MateSpec[], localGrab: Vec3, target: Vec3, handle = 'p1',
+  current: Record<string, Transform3D> = {},
+) =>
+  solveAssembly(parts, revs, mates, relay, solveLive!, undefined, { handle, kind: 'grab', localGrab, target, current })
 
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory()
@@ -209,6 +213,57 @@ describeReal('a body grab through the real mate solver', () => {
     for (const k of ['tx', 'ty', 'tz', 'qx', 'qy', 'qz', 'qw'] as const) {
       expect(Math.abs(committed[k] - dropped[k])).toBeLessThanOrEqual(1e-4)
     }
+  })
+
+  // Pulled from the drag's first pose, a crank half a turn round has no slope to
+  // follow: it stood still for a tick and then jumped 175 degrees.
+  it('turns a crank a full circle without a jump, and a gear reads the whole turn', async () => {
+    const parts = ['p0', 'p1', 'p2'].map(handle => ({ handle, doc_id: 'doc-crank', transform: identity(), fixed: handle === 'p0' }))
+    const hinge = (id: string, part: string): MateSpec => ({
+      id, kind: 'rotating', ref_a: { part: 'p0', anchor: 'hub' }, ref_b: { part, anchor: 'hub' },
+    })
+    const mates: MateSpec[] = [hinge('m1', 'p1'), hinge('m2', 'p2'), {
+      id: 'm3', kind: 'copy_rotation', ratio: 1,
+      ref_a: { part: 'p1', anchor: 'hub' }, ref_b: { part: 'p2', anchor: 'hub' },
+    }]
+    const STEPS = 36
+    const step = 2 * Math.PI / STEPS
+    const turnOf = (t: Transform3D) => 2 * Math.atan2(t.qz, t.qw)
+    const between = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
+    let current: Record<string, Transform3D> = {}
+    let last = { p1: 0, p2: 0 }
+    for (let k = 1; k <= STEPS; k++) {
+      const target: Vec3 = [8 * Math.cos(k * step), 8 * Math.sin(k * step), 0]
+      const res = await grab(parts, mates, [8, 0, 0], target, 'p1', current)
+      current = res.transforms
+      const now = { p1: turnOf(current.p1), p2: turnOf(current.p2) }
+      expect(between(last.p1, now.p1), `crank at step ${k}`).toBeCloseTo(step, 2)
+      expect(Math.abs(between(last.p2, now.p2)), `gear at step ${k}`).toBeCloseTo(step, 2)
+      expect(res.status!.residualNorm).toBeLessThan(MATE_RESIDUAL_TOL)
+      last = now
+    }
+  })
+
+  it.each([2, 3, 0.5])('keeps a gear pair of ratio %s with the pointer for two full turns', async (ratio) => {
+    const parts = ['p0', 'p1', 'p2'].map(handle => ({ handle, doc_id: 'doc-crank', transform: identity(), fixed: handle === 'p0' }))
+    const hinge = (id: string, part: string): MateSpec => ({
+      id, kind: 'rotating', ref_a: { part: 'p0', anchor: 'hub' }, ref_b: { part, anchor: 'hub' },
+    })
+    const mates: MateSpec[] = [hinge('m1', 'p1'), hinge('m2', 'p2'), {
+      id: 'm3', kind: 'copy_rotation', ratio,
+      ref_a: { part: 'p1', anchor: 'hub' }, ref_b: { part: 'p2', anchor: 'hub' },
+    }]
+    let current: Record<string, Transform3D> = {}
+    let lagging = 0
+    for (let k = 1; k <= 72; k++) {
+      const a = k * Math.PI / 18
+      const res = await grab(parts, mates, [8, 0, 0], [8 * Math.cos(a), 8 * Math.sin(a), 0], 'p2', current)
+      current = res.transforms
+      const off = 2 * Math.atan2(current.p2.qz, current.p2.qw) - a
+      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > 0.05) lagging++
+    }
+    // Only the tick exactly opposite the document's pose stands still, once a turn.
+    expect(lagging).toBeLessThanOrEqual(2)
   })
 
   // Change B (moment): a revolute part (pinned pivot, free spin about Z) grabbed

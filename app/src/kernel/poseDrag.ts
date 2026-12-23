@@ -29,7 +29,7 @@ import {
   transformsEqual, type Quat, type Vec3,
 } from '@/utils/transform3d'
 import { seedAssembly } from './assemblySeed'
-import { DRAG_WEIGHT, KIND_PARALLEL, KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
+import { DRAG_WEIGHT, KIND_COPY_ROTATION, KIND_PARALLEL, KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 
 const BPB = 7
@@ -40,7 +40,6 @@ const KIND_SLIDING = 3
 const KIND_ROTATING = 4
 const KIND_SLIDING_ROTATING = 5
 const KIND_TANGENTIAL = 6
-const KIND_COPY_ROTATION = 7
 const KIND_PLANE_DISTANCE = 8
 
 /** Mates that weld two parts into one rigid body. */
