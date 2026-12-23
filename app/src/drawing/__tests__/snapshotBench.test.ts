@@ -48,7 +48,6 @@ function largeDrawingYaml(): string {
   return stringifyYaml({
     oversolved: 1,
     kind: 'drawing',
-    standard: 'iso',
     features,
   })
 }

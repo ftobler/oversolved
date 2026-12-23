@@ -12,7 +12,6 @@ use doc_core::document::{Diagnostic, Document, Rung};
 use crate::context::DrawingContext;
 use features::{
     DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SheetSize, Side,
-    Standard,
 };
 use refs::Ref;
 
@@ -52,8 +51,7 @@ pub struct DrawingDoc {
     /// The document format number this build writes.
     pub oversolved: u32,
     pub kind: DrawingKind,
-    pub standard: Standard,
-    /// Absent means the standard's default.
+    /// Absent means first angle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "ProjectionAngle"))]
@@ -89,11 +87,10 @@ impl Document for DrawingDoc {
 impl DrawingDoc {
     /// One A3 landscape sheet at 1:1 with an empty title block, the workspace's
     /// New Drawing document.
-    pub fn new_default(standard: Standard) -> Self {
+    pub fn new_default() -> Self {
         Self {
             oversolved: Self::FORMAT,
             kind: DrawingKind::Drawing,
-            standard,
             projection: None,
             length_unit: None,
             features: vec![DrawingFeature::Sheet {
@@ -130,10 +127,9 @@ impl DrawingDoc {
     }
 
     /// The angle the drawing is actually projected under: the authored value,
-    /// or the standard's default when the field is absent.
+    /// or first angle when the field is absent.
     pub fn effective_projection(&self) -> ProjectionAngle {
-        self.projection
-            .unwrap_or_else(|| self.standard.default_projection())
+        self.projection.unwrap_or(ProjectionAngle::FirstAngle)
     }
 
     /// A feature's human name: its label, or its kind and 1-based ordinal among

@@ -7,7 +7,7 @@ use doc_core::refusal::Refusal;
 
 use crate::doc::features::{
     DrawingFeature, HlrAlgo, LengthUnit, NoteAttach, NoteLeader, Orientation, ProjectionAngle,
-    Ratio, SheetSize, SourceRef, Standard, TangentEdges, ViewOrientation,
+    Ratio, SheetSize, SourceRef, TangentEdges, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 
@@ -15,7 +15,6 @@ use crate::doc::DrawingDoc;
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum DrawingField {
-    Standard,
     Projection,
     LengthUnit,
 }
@@ -232,13 +231,6 @@ pub fn set_drawing_field(
     value: &str,
 ) -> Result<Applied, Refusal> {
     match field {
-        DrawingField::Standard => {
-            doc.standard = match value {
-                "iso" => Standard::Iso,
-                "ansi" => Standard::Ansi,
-                other => return Err(unknown_value("standard", other)),
-            };
-        }
         DrawingField::Projection => {
             doc.projection = Some(match value {
                 "first_angle" => ProjectionAngle::FirstAngle,
@@ -254,8 +246,8 @@ pub fn set_drawing_field(
             });
         }
     }
-    // The angle and the standard move every view's derived sheet side and every
-    // rendered group, so the whole document is the dirty set.
+    // The angle moves every view's derived sheet side and the unit rewrites
+    // every dimension, so the whole document is the dirty set.
     Ok(Applied {
         created: Vec::new(),
         scaled: None,

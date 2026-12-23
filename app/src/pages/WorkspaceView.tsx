@@ -311,7 +311,7 @@ export default function WorkspaceView() {
     // A drawing is born from the Rust default, never from an empty payload: the
     // engine is the document's only author, and its first sheet is the one the
     // editor opens. Parts and assemblies still start from the loader's defaults.
-    const text = addKind === 'drawing' ? await newDrawingText(preferences.drawing_standard) : ''
+    const text = addKind === 'drawing' ? await newDrawingText() : ''
     await store.addEntry(workspaceId, { id, kind: 'document', name: newName.trim(), docKind: addKind, text })
     setAddKind(null)
     setNewName('')

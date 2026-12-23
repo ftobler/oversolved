@@ -124,7 +124,7 @@ describeReal('section anchors (real OCC + doc-wasm)', () => {
   it('reads the wall thickness across the cut and follows a shell edit', async () => {
     const faces = await wallFaces(2)
     const workspace = new MemoryWorkspace(partText(2))
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

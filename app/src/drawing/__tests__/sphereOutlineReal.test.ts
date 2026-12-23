@@ -329,7 +329,7 @@ function visiblePrimitives(svg: string): SvgPrimitive[] {
   for (const match of svg.matchAll(tagRe)) {
     const kind = match[1] as 'line' | 'circle' | 'path'
     const attrs = attributes(match[2])
-    // ISO visible ink is 0.5 mm; hidden and thin are 0.25 mm, hidden dashed.
+    // Visible ink is 0.5 mm; hidden and thin are 0.25 mm, hidden dashed.
     if (attrs['stroke-width'] !== '0.5' || attrs['stroke-dasharray'] !== undefined) continue
     if (kind === 'line') {
       out.push({
@@ -350,7 +350,7 @@ function visiblePrimitives(svg: string): SvgPrimitive[] {
 async function renderViews(spec: Record<string, unknown>, name: string): Promise<Map<ViewName, { svg: string; message: string | undefined }>> {
   const text = stringifyYaml({ kind: 'part', features: spec.features })
   const workspace = new MemoryWorkspace(text, name)
-  const opened = newDrawingSession('iso', { seed: 7 })
+  const opened = newDrawingSession({ seed: 7 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   try {

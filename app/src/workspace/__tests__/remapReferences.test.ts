@@ -33,7 +33,6 @@ function drawingText(partId: string): string {
   return [
     'oversolved: 1',
     'kind: drawing',
-    'standard: iso',
     'features:',
     '  - id: s1',
     '    kind: sheet',

@@ -26,7 +26,7 @@ describeWasm('drawing session preview tracking', () => {
   })
 
   function open() {
-    const opened = newDrawingSession('iso', { seed: 1 })
+    const opened = newDrawingSession({ seed: 1 })
     if (!opened.ok) throw new Error(opened.message)
     return opened.session
   }

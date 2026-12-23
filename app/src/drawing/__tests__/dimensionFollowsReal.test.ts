@@ -101,7 +101,7 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
 
   it('keeps its anchors and reads the new hole, and only that one goes red on suppress', async () => {
     const workspace = new MemoryWorkspace(partText(6))
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {
@@ -202,7 +202,7 @@ describeReal('a dimension follows its part (real OCC + doc-wasm)', () => {
 
   it('draws a linear_v between offset edge anchors with axis-aligned arrows', async () => {
     const workspace = new MemoryWorkspace(partText(6))
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

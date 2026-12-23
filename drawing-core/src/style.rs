@@ -1,4 +1,4 @@
-//! Line classes, the ISO and ANSI stroke tables, and the DXF layer names.
+//! Line classes, the stroke table, and the DXF layer names.
 //!
 //! A projection segment carries HLR class bits; this module turns them into the
 //! style id the writers resolve. The table is the planning source: the same ids
@@ -7,7 +7,7 @@
 
 use export_2d::style::{Fill, StyleDef, StyleTable};
 
-use crate::doc::features::{LengthUnit, Standard, TangentEdges};
+use crate::doc::features::{LengthUnit, TangentEdges};
 
 pub const VISIBLE: u32 = 0;
 pub const HIDDEN: u32 = 1;
@@ -65,8 +65,7 @@ impl Default for LineOptions {
 
 // ISO 129-1:2018 clause 5 draws an extension line 1 mm clear of the object and
 // 2 mm past its dimension line; clause 5.3 sets the text height to 3.5 mm and
-// the arrowhead to 3 mm. ASME Y14.2-2014 sets the same extension gap and
-// overshoot, and an arrowhead 3 mm long with a 1:3 width-to-length ratio.
+// the arrowhead to 3 mm.
 pub const EXTENSION_GAP_MM: f64 = 1.0;
 pub const EXTENSION_OVERSHOOT_MM: f64 = 2.0;
 /// An arrowhead turned outside its extension line keeps this much dimension
@@ -85,55 +84,39 @@ pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
 pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
 /// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
 pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
-/// ASME Y14.2: a radial dimension's leader meets its text through a short
-/// horizontal landing.
-pub const LEADER_LANDING_MM: f64 = 3.0;
 /// A note's leader runs into a line under the whole note, this far below the
 /// last baseline so it clears the descenders.
 pub const NOTE_UNDERLINE_GAP_MM: f64 = NOTE_TEXT_HEIGHT_MM * 0.3;
 /// The unpainted disc around a note's leader tip that a drag can grab.
 pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
 
-/// A dimension arrowhead's half width, from the standards' length and angle.
+/// An arrowhead's length along its line and half its width across it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ArrowHead {
     pub length_mm: f64,
     pub half_width_mm: f64,
 }
 
-/// ISO 129-1 draws a 3 mm arrowhead at a 15 degree half angle; ASME Y14.2
-/// keeps the 3 mm length and sets a 1:3 width ratio (a 9.46 degree half angle).
-pub fn arrow_head(standard: Standard) -> ArrowHead {
-    match standard {
-        Standard::Iso => ArrowHead {
-            length_mm: 3.0,
-            half_width_mm: 3.0 * 15.0_f64.to_radians().tan(),
-        },
-        Standard::Ansi => ArrowHead {
-            length_mm: 3.0,
-            half_width_mm: 3.0 / 6.0,
-        },
+/// ISO 129-1 draws a 3 mm arrowhead at a 15 degree half angle.
+pub fn arrow_head() -> ArrowHead {
+    ArrowHead {
+        length_mm: 3.0,
+        half_width_mm: 3.0 * 15.0_f64.to_radians().tan(),
     }
 }
 
-/// The decimals a dimension value carries when the author stated none.
-///
-/// ISO 129-1 writes a value that is whole in the drawing's unit with no
-/// decimals and any other value with two. ASME Y14.5-2018 states two decimals
-/// for millimetres and three for inches, so an ANSI drawing does not lose the
-/// thousandth an inch dimension needs. `value` is in the drawing's own unit,
-/// the same number the text prints.
-pub fn default_decimals(standard: Standard, unit: LengthUnit, value: f64) -> u8 {
-    match (standard, unit) {
-        (Standard::Iso, _) => {
-            if (value - value.round()).abs() <= 1e-9 {
-                0
-            } else {
-                2
-            }
-        }
-        (Standard::Ansi, LengthUnit::Inch) => 3,
-        (Standard::Ansi, LengthUnit::Mm) => 2,
+/// The decimals a dimension value carries when the author stated none: none
+/// for a value that is whole in the drawing's unit (ISO 129-1), else two in
+/// millimetres and three in inches, so an inch dimension keeps its
+/// thousandth. `value` is in the drawing's own unit, the same number the text
+/// prints.
+pub fn default_decimals(unit: LengthUnit, value: f64) -> u8 {
+    if (value - value.round()).abs() <= 1e-9 {
+        return 0;
+    }
+    match unit {
+        LengthUnit::Mm => 2,
+        LengthUnit::Inch => 3,
     }
 }
 
@@ -189,18 +172,10 @@ pub fn is_tangent_edge(class: u8) -> bool {
     class & 0x04 != 0 && class & (0x08 | 0x10) == 0
 }
 
-/// The line table for a standard.
-pub fn table(standard: Standard) -> StyleTable {
-    match standard {
-        Standard::Iso => iso_table(),
-        Standard::Ansi => ansi_table(),
-    }
-}
-
-/// ISO 128-2 group 0.5: visible 0.5, hidden 0.25 dashed 3/0.75, tangent,
-/// centre, dimension and hatch 0.25. The frame is the ISO 5457 0.7 border; the
-/// title block rules are 0.35.
-fn iso_table() -> StyleTable {
+/// The line table every drawing uses. ISO 128-2 group 0.5: visible 0.5, hidden
+/// 0.25 dashed 3/0.75, tangent, centre, dimension and hatch 0.25. The frame is
+/// the ISO 5457 0.7 border; the title block rules are 0.35.
+pub fn table() -> StyleTable {
     StyleTable::new([
         StyleDef::new(VISIBLE, 0.5, "VISIBLE"),
         StyleDef::new(HIDDEN, 0.25, "HIDDEN").with_dash([3.0, 0.75]),
@@ -221,29 +196,6 @@ fn iso_table() -> StyleTable {
         // 14 mm and 28 mm lines. The named linetype keeps DXF from falling
         // back to the full-size CENTER linetype on the shared layer.
         StyleDef::new(CENTER_SYMBOL, 0.25, "CENTER")
-            .with_dash([6.0, 1.0, 1.0, 1.0])
-            .with_linetype("CENTER_SYMBOL"),
-    ])
-}
-
-/// The ANSI pair is 0.6 / 0.3. A dashed 3/1 hidden line and a 19/3/3/3 centre
-/// line are the common ASME Y14.2 patterns.
-fn ansi_table() -> StyleTable {
-    StyleTable::new([
-        StyleDef::new(VISIBLE, 0.6, "VISIBLE"),
-        StyleDef::new(HIDDEN, 0.3, "HIDDEN").with_dash([3.0, 1.0]),
-        StyleDef::new(THIN, 0.3, "THIN"),
-        StyleDef::new(CENTER, 0.3, "CENTER").with_dash([19.0, 3.0, 3.0, 3.0]),
-        StyleDef::new(DIM, 0.3, "DIM").with_fill(Fill::Ink),
-        StyleDef::new(TEXT, 0.3, "TEXT"),
-        StyleDef::new(HATCH, 0.3, "HATCH"),
-        StyleDef::new(FRAME, 0.6, "FRAME"),
-        StyleDef::new(TITLE, 0.3, "TITLE"),
-        StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
-        StyleDef::new(CENTER_MARK, 0.3, "CENTER"),
-        // Same short symbol pattern as ISO: the ANSI 19 mm long-dash is longer
-        // than the whole 14 mm vertical symbol line.
-        StyleDef::new(CENTER_SYMBOL, 0.3, "CENTER")
             .with_dash([6.0, 1.0, 1.0, 1.0])
             .with_linetype("CENTER_SYMBOL"),
     ])
@@ -297,63 +249,63 @@ mod tests {
     }
 
     #[test]
-    fn iso_and_ansi_use_their_own_weight_pairs() {
-        let iso = table(Standard::Iso);
-        assert_eq!(iso.get(VISIBLE).expect("visible").width_mm, 0.5);
-        assert_eq!(iso.get(HIDDEN).expect("hidden").width_mm, 0.25);
-        assert_eq!(iso.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 0.75]));
-        let ansi = table(Standard::Ansi);
-        assert_eq!(ansi.get(VISIBLE).expect("visible").width_mm, 0.6);
-        assert_eq!(ansi.get(HIDDEN).expect("hidden").width_mm, 0.3);
-        assert_eq!(ansi.get(HIDDEN).expect("hidden").dash, Some(vec![3.0, 1.0]));
+    fn the_table_pins_the_visible_and_hidden_lines() {
+        let table = table();
+        assert_eq!(table.get(VISIBLE).expect("visible").width_mm, 0.5);
+        let hidden = table.get(HIDDEN).expect("hidden");
+        assert_eq!(hidden.width_mm, 0.25);
+        assert_eq!(hidden.dash, Some(vec![3.0, 0.75]));
+    }
+
+    #[test]
+    fn default_decimals_drop_on_a_whole_value_and_follow_the_unit() {
+        for (unit, value, decimals) in [
+            (LengthUnit::Mm, 25.0, 0),
+            (LengthUnit::Mm, 25.4, 2),
+            (LengthUnit::Inch, 0.125, 3),
+            (LengthUnit::Inch, 1.0, 0),
+        ] {
+            assert_eq!(default_decimals(unit, value), decimals, "{value} {unit:?}");
+        }
     }
 
     #[test]
     fn dim_arrowheads_are_ink_and_hit_cells_are_unfilled() {
-        for standard in [Standard::Iso, Standard::Ansi] {
-            let table = table(standard);
-            assert_eq!(table.get(DIM).expect("the DIM style").fill, Fill::Ink);
-            assert_eq!(table.get(HIT).expect("the HIT style").fill, Fill::None);
-        }
+        let table = table();
+        assert_eq!(table.get(DIM).expect("the DIM style").fill, Fill::Ink);
+        assert_eq!(table.get(HIT).expect("the HIT style").fill, Fill::None);
     }
 
     #[test]
     fn a_centre_mark_is_solid_on_the_centre_layer() {
-        for standard in [Standard::Iso, Standard::Ansi] {
-            let table = table(standard);
-            let mark = table.get(CENTER_MARK).expect("a centre mark style");
-            assert_eq!(mark.layer, "CENTER");
-            assert!(mark.dash.is_none(), "a cross is never gapped");
-            assert!(table.get(CENTER).expect("the centre line").dash.is_some());
-            assert_eq!(layer(CENTER_MARK), "CENTER");
-        }
+        let table = table();
+        let mark = table.get(CENTER_MARK).expect("a centre mark style");
+        assert_eq!(mark.layer, "CENTER");
+        assert!(mark.dash.is_none(), "a cross is never gapped");
+        assert!(table.get(CENTER).expect("the centre line").dash.is_some());
+        assert_eq!(layer(CENTER_MARK), "CENTER");
     }
 
     #[test]
     fn the_symbol_centre_style_is_scaled_on_the_centre_layer() {
-        for standard in [Standard::Iso, Standard::Ansi] {
-            let table = table(standard);
-            let symbol = table.get(CENTER_SYMBOL).expect("the symbol centre style");
-            assert_eq!(symbol.layer, "CENTER");
-            assert_eq!(layer(CENTER_SYMBOL), "CENTER");
-            assert_eq!(symbol.dash, Some(vec![6.0, 1.0, 1.0, 1.0]));
-            assert_eq!(symbol.linetype.as_deref(), Some("CENTER_SYMBOL"));
-            assert_ne!(
-                symbol.dash,
-                table.get(CENTER).expect("the full-size centre line").dash
-            );
-        }
+        let table = table();
+        let symbol = table.get(CENTER_SYMBOL).expect("the symbol centre style");
+        assert_eq!(symbol.layer, "CENTER");
+        assert_eq!(layer(CENTER_SYMBOL), "CENTER");
+        assert_eq!(symbol.dash, Some(vec![6.0, 1.0, 1.0, 1.0]));
+        assert_eq!(symbol.linetype.as_deref(), Some("CENTER_SYMBOL"));
+        assert_ne!(
+            symbol.dash,
+            table.get(CENTER).expect("the full-size centre line").dash
+        );
     }
 
     #[test]
     fn the_table_is_the_dxf_layer_list() {
-        for standard in [Standard::Iso, Standard::Ansi] {
-            let table = table(standard);
-            let names = table.layers();
-            assert_eq!(names, LAYERS, "{standard:?}");
-            for (index, name) in LAYERS.iter().enumerate() {
-                assert_eq!(table.get(index as u32).expect(name).layer, *name);
-            }
+        let table = table();
+        assert_eq!(table.layers(), LAYERS);
+        for (index, name) in LAYERS.iter().enumerate() {
+            assert_eq!(table.get(index as u32).expect(name).layer, *name);
         }
     }
 

@@ -17,7 +17,7 @@ const docWasm = loadDocWasmNode()
 const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 
 const golden = readFileSync(
-  fileURLToPath(new URL('../../../../drawing-core/tests/golden/a3-iso.svg', import.meta.url)),
+  fileURLToPath(new URL('../../../../drawing-core/tests/golden/a3.svg', import.meta.url)),
   'utf8',
 )
 

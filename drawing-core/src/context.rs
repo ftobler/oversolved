@@ -1,15 +1,15 @@
 //! The read-only facts a drawing reducer or validator may consult.
 //!
 //! A drawing context is the paper size table in millimetres, by named size and
-//! orientation. It holds nothing per session: sheet geometry is a property of
-//! the standard, not of an open document, so a reducer stays a pure function of
-//! the document, its payload and this table.
+//! orientation. It holds nothing per session: sheet geometry is no property of
+//! an open document, so a reducer stays a pure function of the document, its
+//! payload and this table.
 
 use crate::doc::features::{Orientation, SheetSize};
 
 /// Paper size in millimetres, portrait (short edge first), by named size.
 ///
-/// ISO 216 A-series and ASME Y14.1 ANSI sizes. Custom sizes carry their own
+/// The ISO 216 A series and the US ANSI A to E sizes. Custom sizes carry their own
 /// millimetre pair and do not consult the table.
 pub const SHEET_SIZES_MM: &[(SheetSize, [f64; 2])] = &[
     (SheetSize::A0, [841.0, 1189.0]),
@@ -26,12 +26,12 @@ pub const SHEET_SIZES_MM: &[(SheetSize, [f64; 2])] = &[
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawingContext {
-    /// Portrait dimensions for each named size the standard knows.
+    /// Portrait dimensions for each named size.
     sizes: Vec<(SheetSize, [f64; 2])>,
 }
 
 impl DrawingContext {
-    /// The ISO and ANSI table the drawing standards use.
+    /// The paper sizes every drawing can name.
     pub fn standard() -> Self {
         Self {
             sizes: SHEET_SIZES_MM.to_vec(),

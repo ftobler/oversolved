@@ -11,7 +11,7 @@ use doc_core::document::Document;
 use crate::annotate::{self, DimensionContext, DimensionStatus, SnapGeometryKind};
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    DimKind, DimensionDef, DrawingFeature, LengthUnit, NamedView, Standard, ViewOrientation,
+    DimKind, DimensionDef, DrawingFeature, LengthUnit, NamedView, ViewOrientation,
 };
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
@@ -46,7 +46,6 @@ fn snap_geometry(
         resolutions: &store,
         placement,
         cut_depth: None,
-        standard: Standard::Iso,
         unit: LengthUnit::Mm,
         dimension_label: "Dimension 1".to_string(),
         view_label: "View".to_string(),
@@ -231,7 +230,7 @@ fn only_a_one_anchor_diameter_takes_along_besides_linear() {
 #[test]
 fn validation_reports_a_direction_on_a_kind_that_takes_none() {
     let codes = |def: DimensionDef| {
-        let mut doc = DrawingDoc::new_default(Standard::Iso);
+        let mut doc = DrawingDoc::new_default();
         doc.features.push(base_view(
             "v1",
             ViewOrientation::Named {

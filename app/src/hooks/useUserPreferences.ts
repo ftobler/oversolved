@@ -6,9 +6,9 @@ import type { DocumentSort, UserPreferences, WorkspaceSort } from '@/adapters/pr
 // keep importing them from the hook.
 export type { DocumentSort, UserPreferences, WorkspaceSort }
 
-// Only these two scalars go through this hook. `view` is owned by
+// Only these scalars go through this hook. `view` is owned by
 // viewOptionsStore, which applies its own cross-field normalization.
-export type ScalarPreferenceKey = 'document_sort' | 'workspace_sort' | 'entry_sort' | 'drawing_standard'
+export type ScalarPreferenceKey = 'document_sort' | 'workspace_sort' | 'entry_sort'
 
 // Reads through the preferences port and writes back optimistically.
 //

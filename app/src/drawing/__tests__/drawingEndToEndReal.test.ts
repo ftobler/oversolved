@@ -26,7 +26,7 @@ import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
 const golden = readFileSync(
-  fileURLToPath(new URL('../../../../drawing-core/tests/golden/a3-iso.svg', import.meta.url)),
+  fileURLToPath(new URL('../../../../drawing-core/tests/golden/a3.svg', import.meta.url)),
   'utf8',
 )
 
@@ -102,7 +102,7 @@ describeReal('drawing editor end to end (real OCC + doc-wasm)', () => {
 
   it('exports the A3 golden and reprojects on one hole-diameter edit', async () => {
     const workspace = new MemoryWorkspace(partText(8))
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

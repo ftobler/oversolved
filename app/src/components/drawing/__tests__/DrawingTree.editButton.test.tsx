@@ -48,7 +48,6 @@ const NOTE: DrawingFeature = {
 const DOC: DrawingDoc = {
   oversolved: 1,
   kind: 'drawing',
-  standard: 'iso',
   features: [SHEET, BASE_VIEW, PROJECTED_VIEW, NOTE],
 }
 

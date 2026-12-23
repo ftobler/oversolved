@@ -52,7 +52,7 @@ describeWasm('drawing mutation catalog', () => {
   })
 
   it('executes every example on a default drawing', () => {
-    const result = newDrawing('iso')
+    const result = newDrawing()
     if (!result.ok) throw new Error(result.message)
     const handle = result.handle
     for (const row of catalog.mutations) {

@@ -40,7 +40,7 @@ function projectionFor(job: ProjectionJob, frameIndex: number): Uint8Array {
 }
 
 function drawingDoc() {
-  const opened = newDrawing('iso')
+  const opened = newDrawing()
   if (!opened.ok) throw new Error(opened.message)
   try {
     const doc = opened.handle.doc()

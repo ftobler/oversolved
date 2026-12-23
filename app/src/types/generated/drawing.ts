@@ -10,14 +10,8 @@ export type Ref = string;
 export type DrawingKind = "drawing";
 
 /**
- * ISO or ANSI selects the default projection angle, the line widths, the
- * sheet margins and the title block layout.
- */
-export type Standard = "iso" | "ansi";
-
-/**
  * The angle the drawing is projected under. The stored value is the authored
- * choice; a missing value means the standard's default.
+ * choice; a missing value means first angle.
  */
 export type ProjectionAngle = "first_angle" | "third_angle";
 
@@ -211,9 +205,8 @@ export type TextDef = { attach: NoteAttach,
 at: [number, number], text: string, };
 
 /**
- * The dimension kinds. A kind names what is measured, never how it is drawn:
- * the standard picks the presentation (ISO aligned, ANSI horizontal). A
- * `linear` dimension measures along its stored model-space `along`
+ * The dimension kinds. A kind names what is measured, never how it is drawn.
+ * A `linear` dimension measures along its stored model-space `along`
  * direction, never along a sheet axis, so it keeps its meaning in an
  * axonometric view and when a view's orientation is edited.
  */
@@ -248,10 +241,10 @@ export type Anchor = { ref: string, role: AnchorRole, instance?: string, };
 
 /**
  * A dimension's tolerance. A tolerance is authored data, so every value is
- * stored; the standard only decides how it is written. `symmetric` is one
- * non-negative bound (`+/- value`); `deviation` and `limits` carry two signed
- * deviations from the measured value, and `limits` only changes the spelling
- * (value + upper / value + lower instead of +upper / -lower).
+ * stored. `symmetric` is one non-negative bound (`+/- value`); `deviation` and
+ * `limits` carry two signed deviations from the measured value, and `limits`
+ * only changes the spelling (value + upper / value + lower instead of
+ * +upper / -lower).
  */
 export type Tolerance = { "symmetric": { value: number, } } | { "deviation": { upper: number, lower: number, } } | { "limits": { upper: number, lower: number, } };
 
@@ -305,7 +298,7 @@ text_at: [number, number],
  */
 text?: string, 
 /**
- * Decimals; absent means the standard's default (style.rs).
+ * Decimals; absent means the unit's default (style.rs).
  */
 precision?: number, tolerance?: Tolerance, 
 /**
@@ -345,9 +338,9 @@ export type DrawingDoc = {
 /**
  * The document format number this build writes.
  */
-oversolved: number, kind: DrawingKind, standard: Standard, 
+oversolved: number, kind: DrawingKind, 
 /**
- * Absent means the standard's default.
+ * Absent means first angle.
  */
 projection?: ProjectionAngle, 
 /**
@@ -363,7 +356,7 @@ length_unit?: LengthUnit, features: Array<DrawingFeature>, };
  */
 export type Clear = null;
 
-export type DrawingField = "standard" | "projection" | "length_unit";
+export type DrawingField = "projection" | "length_unit";
 
 /**
  * The fields a sheet owns. Size, orientation and scale each take a different

@@ -45,7 +45,6 @@ describeReal('drawing DXF round trip (real OCC + doc-wasm)', () => {
     const sources = new Map([['part-1', boxHolePart()]])
     const session = createHeadlessDrawing({
       doc: null,
-      standard: 'iso',
       sources,
       cache: memoryProjectionCache(),
     })

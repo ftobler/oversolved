@@ -37,7 +37,7 @@ fn answer(engine: &mut DrawingEngine, query: &str, status: &str) {
 /// A front view with the width (d1) and the height (d2) of a box, and the
 /// query of the edge d1 measures.
 fn drawing() -> (DrawingEngine, String) {
-    let mut engine = DrawingEngine::new_default("iso", 7).expect("the default drawing opens");
+    let mut engine = DrawingEngine::new_default(7);
     execute(
         &mut engine,
         json!({

@@ -63,7 +63,7 @@ import {
 import { createHeadlessDrawing, memoryProjectionCache, type DrawingExportResult, type DrawingMeasureResult, type DrawingRunResult, type DrawingScriptStep } from '@/drive/headlessDrawing'
 import type { DrawingAnchorPredicate } from '@/drawing/engine'
 import type { Anchor } from '@/types/generated/drawing'
-import type { DrawingDoc, Standard } from '@/types/generated/drawing'
+import type { DrawingDoc } from '@/types/generated/drawing'
 import type { ProjectionCache, ProjectionProjector } from '@/drawing/projectionHost'
 
 // The app seeds a fresh document with the builtin features (useDocumentState);
@@ -1197,7 +1197,6 @@ const drawingProjectionCache = memoryProjectionCache()
 
 export interface HeadlessDrawingRunOptions {
   doc: DrawingDoc | null
-  standard?: Standard
   steps: readonly DrawingScriptStep[]
   sources: ReadonlyMap<string, import('./headlessDrawing').DrawingSourceDoc>
   seed?: number
@@ -1211,7 +1210,6 @@ export interface HeadlessDrawingRunOptions {
 export async function runDrawing(opts: HeadlessDrawingRunOptions): Promise<DrawingRunResult> {
   const session = createHeadlessDrawing({
     doc: opts.doc,
-    ...(opts.standard !== undefined && { standard: opts.standard }),
     sources: opts.sources,
     ...(opts.seed !== undefined && { seed: opts.seed }),
     ...(opts.occPinTag !== undefined && { occPinTag: opts.occPinTag }),

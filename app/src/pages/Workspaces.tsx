@@ -179,7 +179,7 @@ export default function Workspaces() {
     }
     try {
       await withBusy('create', async () => {
-        const text = newKind === 'drawing' ? await newDrawingText(preferences.drawing_standard) : undefined
+        const text = newKind === 'drawing' ? await newDrawingText() : undefined
         const { workspace } = await store.create(newName.trim(), { docKind: newKind, text })
         setNewName('')
         setAddError(null)

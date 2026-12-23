@@ -65,8 +65,7 @@ export function axisSideDirection(side: ProjectedSide): [number, number] | null 
 }
 
 export function effectiveProjection(doc: DrawingDoc): ProjectionAngle {
-  if (doc.projection) return doc.projection
-  return doc.standard === 'ansi' ? 'third_angle' : 'first_angle'
+  return doc.projection ?? 'first_angle'
 }
 
 /** The sheet side a view seen from an axis side appears on: the opposite one

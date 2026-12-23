@@ -167,7 +167,7 @@ describeReal('assembly dimension through the editor pick path (real OCC + doc-wa
       { id: 'part-b', name: 'Block', docKind: 'part', doc: OTHER },
       { id: 'machine', name: 'Machine', docKind: 'assembly', doc: assembly() },
     ])
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {
@@ -261,7 +261,7 @@ describeReal('assembly dimension through the editor pick path (real OCC + doc-wa
     const workspace = new Workspace([
       { id: 'part-a', name: 'Bracket', docKind: 'part', doc: PART },
     ])
-    const opened = newDrawingSession('iso', { seed: 7 })
+    const opened = newDrawingSession({ seed: 7 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     const execute = (mutation: unknown): void => {

@@ -1,11 +1,9 @@
 //! SVG goldens and render-model checks over the real `DVP1` fixtures.
 //!
-//! Every fixture view is one A3 page without the sheet frame; the two sheet
-//! twins are full A3 drawings with the frame and title block. Regenerate
-//! deliberately with `UPDATE_GOLDEN=1 cargo test -p drawing-core --test
-//! svg_golden`, then read the diff. The visual check compares against the
-//! even-margin goldens (the user chose an even frame over the ISO 5457 / ASME
-//! filing margin on 2026-12-18); the structural numbers are asserted below.
+//! Every fixture view is one A3 page without the sheet frame; the full sheets
+//! are A3 drawings with the frame and title block. Regenerate deliberately
+//! with `UPDATE_GOLDEN=1 cargo test -p drawing-core --test svg_golden`, then
+//! read the diff. The structural numbers are asserted below.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,7 +12,7 @@ use drawing_core::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DetailViewDef, DimKind, DimensionDef, DrawingFeature, Extreme,
     LineOrientation, NamedView, NoteAttach, Orientation, ProjectedSide, ProjectedViewDef,
     ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind,
-    SourceRef, Standard, TextDef, TitleBlock, ViewOrientation,
+    SourceRef, TextDef, TitleBlock, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -22,7 +20,7 @@ use drawing_core::render::{
     projection_requests, projection_requests_with_store, Deriver, ProjectionStore,
 };
 use drawing_core::resolutions::ResolutionStore;
-use drawing_core::sheet::{self, Margins, Rect};
+use drawing_core::sheet::{self, Rect};
 use drawing_core::style;
 use export_2d::svg::{self, Group, Mode};
 use export_2d::Primitive;
@@ -384,7 +382,7 @@ fn compare(name: &str, text: &str) {
 fn fixture_svg(doc: &DrawingDoc, fixture: &str) -> String {
     let (deriver, _store) = derived(doc, &[("v1", fixture)]);
     let view = deriver.model().views.first().expect("one view");
-    let styles = style::table(Standard::Iso);
+    let styles = style::table();
     svg::write_svg(
         [420.0, 297.0],
         &[Group {
@@ -400,7 +398,7 @@ fn fixture_svg(doc: &DrawingDoc, fixture: &str) -> String {
 fn every_fixture_view_has_a_golden_svg() {
     for part in PARTS {
         for (view, named) in VIEWS {
-            let mut doc = DrawingDoc::new_default(Standard::Iso);
+            let mut doc = DrawingDoc::new_default();
             doc.features.push(base_view("v1", [210.0, 148.0], *named));
             let stem = format!("{part}-{view}");
             let text = fixture_svg(&doc, &stem);
@@ -409,8 +407,11 @@ fn every_fixture_view_has_a_golden_svg() {
     }
 }
 
-fn sheet_twin(standard: Standard) -> (DrawingDoc, String) {
-    let mut doc = DrawingDoc::new_default(standard);
+/// A full A3 sheet of the box with a hole, in an authored projection angle or
+/// the default one.
+fn full_sheet(projection: Option<ProjectionAngle>) -> (Deriver, String) {
+    let mut doc = DrawingDoc::new_default();
+    doc.projection = projection;
     set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
     doc.features
         .push(base_view("v1", [160.0, 180.0], NamedView::Front));
@@ -436,51 +437,22 @@ fn sheet_twin(standard: Standard) -> (DrawingDoc, String) {
         ],
     );
     let svg = deriver.export_sheet("s1").expect("the sheet exports");
-    (doc, svg)
+    (deriver, svg)
 }
 
 #[test]
-fn the_iso_and_ansi_sheet_twins_have_their_goldens() {
-    let (_, iso) = sheet_twin(Standard::Iso);
-    compare("a3-iso.svg", &iso);
-    let (_, ansi) = sheet_twin(Standard::Ansi);
-    compare("a3-ansi.svg", &ansi);
+fn the_full_sheet_has_its_golden() {
+    let (_, svg) = full_sheet(None);
+    compare("a3.svg", &svg);
 }
 
 #[test]
-fn the_sheet_twins_carry_the_standard_geometry() {
-    let (iso_doc, iso_svg) = sheet_twin(Standard::Iso);
-    let (ansi_doc, ansi_svg) = sheet_twin(Standard::Ansi);
-    let (iso, _) = derived(
-        &iso_doc,
-        &[
-            ("v1", "box-hole-front"),
-            ("v2", "box-hole-top"),
-            ("v3", "box-hole-right"),
-            ("v4", "box-hole-iso"),
-        ],
-    );
-    let (ansi, _) = derived(
-        &ansi_doc,
-        &[
-            ("v1", "box-hole-front"),
-            ("v2", "box-hole-top"),
-            ("v3", "box-hole-right"),
-            ("v4", "box-hole-iso"),
-        ],
-    );
-    let iso_layout = &iso.model().sheets[0].layout;
+fn the_full_sheet_carries_its_geometry_in_both_angles() {
+    let (first, svg) = full_sheet(None);
+    let (third, _) = full_sheet(Some(ProjectionAngle::ThirdAngle));
+    let layout = &first.model().sheets[0].layout;
     assert_eq!(
-        iso_layout.margins,
-        Margins {
-            left: 10.0,
-            right: 10.0,
-            top: 10.0,
-            bottom: 10.0
-        }
-    );
-    assert_eq!(
-        iso_layout.frame,
+        layout.frame,
         Rect {
             x0: 10.0,
             y0: 10.0,
@@ -489,7 +461,7 @@ fn the_sheet_twins_carry_the_standard_geometry() {
         }
     );
     assert_eq!(
-        iso_layout.title_block,
+        layout.title_block,
         Rect {
             x0: 230.0,
             y0: 10.0,
@@ -497,30 +469,13 @@ fn the_sheet_twins_carry_the_standard_geometry() {
             y1: 60.0
         }
     );
-    assert_eq!(iso_layout.cells.len(), 10);
-    assert!(sheet::symbol_circle_side(&iso_layout.symbol) > 0.0);
+    assert_eq!(layout.cells.len(), 10);
+    assert!(sheet::symbol_circle_side(&layout.symbol) > 0.0);
 
-    let ansi_layout = &ansi.model().sheets[0].layout;
-    assert_eq!(
-        ansi_layout.margins,
-        Margins {
-            left: 6.35,
-            right: 6.35,
-            top: 6.35,
-            bottom: 6.35
-        }
-    );
-    assert_eq!(
-        ansi_layout.frame,
-        Rect {
-            x0: 6.35,
-            y0: 6.35,
-            x1: 413.65,
-            y1: 290.65
-        }
-    );
-    assert_eq!(ansi_layout.cells.len(), 10);
-    assert!(sheet::symbol_circle_side(&ansi_layout.symbol) < 0.0);
+    let third_layout = &third.model().sheets[0].layout;
+    assert_eq!(third_layout.frame, layout.frame);
+    assert_eq!(third_layout.cells, layout.cells);
+    assert!(sheet::symbol_circle_side(&third_layout.symbol) < 0.0);
 
     // First angle puts the top view below and the right view left of the
     // front; third angle puts them above and right. The images do not move.
@@ -533,20 +488,19 @@ fn the_sheet_twins_carry_the_standard_geometry() {
             .placement
             .at
     };
-    assert!(at(iso.model(), "v2")[1] < at(iso.model(), "v1")[1]);
-    assert!(at(iso.model(), "v3")[0] < at(iso.model(), "v1")[0]);
-    assert!(at(ansi.model(), "v2")[1] > at(ansi.model(), "v1")[1]);
-    assert!(at(ansi.model(), "v3")[0] > at(ansi.model(), "v1")[0]);
+    assert!(at(first.model(), "v2")[1] < at(first.model(), "v1")[1]);
+    assert!(at(first.model(), "v3")[0] < at(first.model(), "v1")[0]);
+    assert!(at(third.model(), "v2")[1] > at(third.model(), "v1")[1]);
+    assert!(at(third.model(), "v3")[0] > at(third.model(), "v1")[0]);
 
-    assert!(iso_svg.contains("1:1"), "the scale field is derived");
-    assert!(iso_svg.contains("A&amp;B"), "the title is XML-escaped");
-    assert!(ansi_svg.contains("A&amp;B"));
-    assert!(iso_svg.contains("1 OF 1"), "the sheet number is derived");
+    assert!(svg.contains("1:1"), "the scale field is derived");
+    assert!(svg.contains("A&amp;B"), "the title is XML-escaped");
+    assert!(svg.contains("1 OF 1"), "the sheet number is derived");
 }
 
 #[test]
 fn the_box_front_view_has_no_hidden_primitives_after_precedence() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
@@ -565,7 +519,7 @@ fn the_box_hole_top_view_keeps_the_non_seam_silhouette() {
     // the whole seam hidden, and relabelling it would draw one dashed circle
     // over the bore's visible half. Only a VISIBLE seam silhouette is
     // relabelled (see the cut-spheres front golden).
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Top));
     let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
@@ -605,7 +559,7 @@ fn the_cylinder_front_view_draws_the_seam_coincident_silhouette() {
     // as a sewn piece. Being the visible silhouette, it is relabelled to the
     // owning face's outline instead of dropped, which leaves both generators
     // and both cap lines in the view.
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let (deriver, _) = derived(&doc, &[("v1", "cylinder-front")]);
@@ -624,7 +578,7 @@ fn the_cut_spheres_front_view_draws_both_full_sphere_circles() {
     // The report's part: each sphere's left silhouette half is the revolve
     // seam. Relabelled, the front view has four arcs (two halves per sphere),
     // all on the analytic radius, centred on the two sphere centres.
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let (deriver, _) = derived(&doc, &[("v1", "cut-spheres-front")]);
@@ -665,7 +619,7 @@ fn count_style(deriver: &Deriver, id: u32) -> usize {
 
 #[test]
 fn a_pending_view_renders_its_placeholder_and_status() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let mut store = ProjectionStore::default();
@@ -683,7 +637,7 @@ fn a_pending_view_renders_its_placeholder_and_status() {
 
 #[test]
 fn a_refused_projection_leaves_the_previous_one_in_place() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let requests = projection_requests(&doc);
@@ -707,7 +661,7 @@ fn a_refused_projection_leaves_the_previous_one_in_place() {
 
 #[test]
 fn a_new_request_key_keeps_the_last_projection_and_reads_pending() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let requests = projection_requests(&doc);
@@ -741,7 +695,7 @@ fn a_new_request_key_keeps_the_last_projection_and_reads_pending() {
 
 #[test]
 fn a_note_is_xml_escaped_and_moves_with_its_view() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     doc.features.push(text(
@@ -758,7 +712,7 @@ fn a_note_is_xml_escaped_and_moves_with_its_view() {
 
 #[test]
 fn render_groups_carry_decimal_revisions_and_picks() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let (mut deriver, _) = derived(&doc, &[("v1", "box-front")]);
@@ -782,7 +736,7 @@ fn render_groups_carry_decimal_revisions_and_picks() {
 
 #[test]
 fn the_deriver_reuses_a_view_when_its_inputs_do_not_move() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     doc.features.push(text(
@@ -842,7 +796,7 @@ fn the_deriver_reuses_a_view_when_its_inputs_do_not_move() {
 
 #[test]
 fn an_outline_pick_reports_its_face_and_an_extreme() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Top));
     let (deriver, _) = derived(&doc, &[("v1", "box-hole-top")]);
@@ -870,7 +824,7 @@ fn an_outline_pick_reports_its_face_and_an_extreme() {
 
 #[test]
 fn pick_info_answers_each_scheme() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     doc.features.push(text(
@@ -902,7 +856,7 @@ fn pick_info_answers_each_scheme() {
 
 #[test]
 fn a_fixture_view_is_placed_on_the_projection_box_centre() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [210.0, 148.0], NamedView::Front));
     let (deriver, _) = derived(&doc, &[("v1", "box-front")]);
@@ -1103,18 +1057,17 @@ fn the_fixture_set_is_complete() {
             );
         }
     }
-    // `ProjectionAngle` is named so the import documents that the twins use the
-    // standard's default angle rather than an authored one.
+    // The goldens use the default angle rather than an authored one.
     assert_eq!(
-        DrawingDoc::new_default(Standard::Iso).effective_projection(),
+        DrawingDoc::new_default().effective_projection(),
         ProjectionAngle::FirstAngle
     );
 }
 
 /// A dimensioned A3 sheet: a width, a height, a diameter, a radius and the
 /// derived centre marks on one front view.
-fn dimensioned_drawing(standard: Standard) -> (DrawingDoc, Deriver) {
-    let mut doc = DrawingDoc::new_default(standard);
+fn dimensioned_drawing() -> (DrawingDoc, Deriver) {
+    let mut doc = DrawingDoc::new_default();
     set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
@@ -1159,20 +1112,16 @@ fn dimensioned_drawing(standard: Standard) -> (DrawingDoc, Deriver) {
     (doc, deriver)
 }
 
-fn dimensioned_sheet(standard: Standard) -> String {
-    let (_doc, deriver) = dimensioned_drawing(standard);
-    deriver.export_sheet("s1").expect("the sheet exports")
-}
-
 #[test]
-fn the_iso_and_ansi_dimensioned_sheets_have_their_goldens() {
-    compare("a3-dimensions-iso.svg", &dimensioned_sheet(Standard::Iso));
-    compare("a3-dimensions-ansi.svg", &dimensioned_sheet(Standard::Ansi));
+fn the_dimensioned_sheet_has_its_golden() {
+    let (_doc, deriver) = dimensioned_drawing();
+    let svg = deriver.export_sheet("s1").expect("the sheet exports");
+    compare("a3-dimensions.svg", &svg);
 }
 
 #[test]
 fn interactive_groups_use_current_color_while_export_stays_black_on_white() {
-    let (_doc, mut deriver) = dimensioned_drawing(Standard::Iso);
+    let (_doc, mut deriver) = dimensioned_drawing();
     let groups = deriver.render(Mode::Interactive);
     for group in &groups {
         assert!(
@@ -1205,7 +1154,7 @@ fn interactive_groups_use_current_color_while_export_stays_black_on_white() {
 }
 
 fn section_detail_sheet() -> String {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
     doc.features
         .push(base_view("v1", [140.0, 180.0], NamedView::Front));
@@ -1239,7 +1188,7 @@ fn the_section_and_detail_sheet_has_its_golden() {
 
 #[test]
 fn the_section_view_hatches_both_sides_of_the_hole() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
     doc.features
         .push(base_view("v1", [140.0, 180.0], NamedView::Front));
@@ -1273,7 +1222,7 @@ fn the_section_view_hatches_both_sides_of_the_hole() {
 
 #[test]
 fn a_detail_dimension_equals_the_same_dimension_in_the_parent() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [140.0, 180.0], NamedView::Front));
     doc.features.push(detail_view(
@@ -1349,7 +1298,7 @@ fn a_detail_dimension_equals_the_same_dimension_in_the_parent() {
 
 #[test]
 fn the_dimensioned_sheet_writes_pdf_and_dxf() {
-    let (doc, deriver) = dimensioned_drawing(Standard::Iso);
+    let (doc, deriver) = dimensioned_drawing();
     let title = match doc.features.first() {
         Some(DrawingFeature::Sheet { sheet, .. }) => sheet.title_block.title.clone(),
         _ => panic!("the default drawing has a sheet"),
@@ -1380,7 +1329,7 @@ fn the_dimensioned_sheet_writes_pdf_and_dxf() {
 
 #[test]
 fn the_drafted_sheet_exports_only_its_visible_layer_for_a_profiled_round_trip() {
-    let (_doc, deriver) = dimensioned_drawing(Standard::Iso);
+    let (_doc, deriver) = dimensioned_drawing();
     let dxf = deriver
         .export_dxf("s1", Some(&["VISIBLE".to_string()]))
         .expect("the DXF exports");
@@ -1393,7 +1342,7 @@ fn the_drafted_sheet_exports_only_its_visible_layer_for_a_profiled_round_trip() 
 
 #[test]
 fn a_dimensioned_view_reports_its_values_and_marks() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let left = edge_query("box-hole-front", 5);
@@ -1440,7 +1389,7 @@ fn a_dimensioned_view_reports_its_values_and_marks() {
 
 #[test]
 fn a_dimension_without_an_answer_is_grey_and_names_its_view() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     doc.features.push(dimension(
@@ -1485,7 +1434,7 @@ fn a_dimension_without_an_answer_is_grey_and_names_its_view() {
 
 #[test]
 fn the_outline_extreme_of_a_cylinder_is_its_radius_across() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let projection = drawing_core::projection::decode(&fixture_bytes("cylinder-front"))
@@ -1522,7 +1471,7 @@ fn the_outline_extreme_of_a_cylinder_is_its_radius_across() {
 
 #[test]
 fn a_view_with_no_centre_mark_features_draws_no_centre_strokes() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let (deriver, _store) = derived(&doc, &[("v1", "box-hole-front")]);
@@ -1542,7 +1491,7 @@ fn a_view_with_no_centre_mark_features_draws_no_centre_strokes() {
 
 #[test]
 fn a_scale_change_moves_the_dimensions_group_but_not_its_value() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let left = edge_query("box-hole-front", 5);
@@ -1598,7 +1547,7 @@ fn a_scale_change_moves_the_dimensions_group_but_not_its_value() {
 
 #[test]
 fn renaming_a_dimension_moves_its_group_and_its_message() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     doc.features.push(dimension(
@@ -1638,7 +1587,7 @@ fn renaming_a_dimension_moves_its_group_and_its_message() {
 
 #[test]
 fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let hole = edge_query("box-hole-front", 12);
@@ -1678,7 +1627,7 @@ fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
 
 #[test]
 fn a_centre_mark_on_a_face_on_circle_draws_the_old_cross() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let hole = edge_query("box-hole-front", 12);
@@ -1718,7 +1667,7 @@ fn a_centre_mark_on_a_face_on_circle_draws_the_old_cross() {
 
 #[test]
 fn a_centre_line_on_a_side_on_cylinder_reaches_past_the_outline() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let face = face_query("cylinder-front", 2);
@@ -1754,7 +1703,7 @@ fn an_unresolved_centre_mark_that_never_stood_draws_nothing_and_reports_its_stat
         "Centre mark 1 in Base view 1 lost its reference. Delete it and insert a new one.";
     use drawing_core::resolutions::{ResolutionRow, ResolutionStatus};
 
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     doc.features.push(centre_mark(
@@ -1805,7 +1754,7 @@ fn an_unresolved_centre_mark_that_never_stood_draws_nothing_and_reports_its_stat
 
 #[test]
 fn the_centre_mark_pick_maps_to_its_target() {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
     let hole = edge_query("box-hole-front", 12);

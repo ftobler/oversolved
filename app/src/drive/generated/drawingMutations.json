@@ -4,7 +4,6 @@
     "DrawingField": {
       "type": "string",
       "enum": [
-        "standard",
         "projection",
         "length_unit"
       ]
@@ -754,7 +753,7 @@
       ]
     },
     "DimKind": {
-      "description": "The dimension kinds. A kind names what is measured, never how it is drawn:\nthe standard picks the presentation (ISO aligned, ANSI horizontal). A\n`linear` dimension measures along its stored model-space `along`\ndirection, never along a sheet axis, so it keeps its meaning in an\naxonometric view and when a view's orientation is edited.",
+      "description": "The dimension kinds. A kind names what is measured, never how it is drawn.\nA `linear` dimension measures along its stored model-space `along`\ndirection, never along a sheet axis, so it keeps its meaning in an\naxonometric view and when a view's orientation is edited.",
       "type": "string",
       "enum": [
         "linear",
@@ -847,7 +846,7 @@
       ]
     },
     "Tolerance": {
-      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored; the standard only decides how it is written. `symmetric` is one\nnon-negative bound (`+/- value`); `deviation` and `limits` carry two signed\ndeviations from the measured value, and `limits` only changes the spelling\n(value + upper / value + lower instead of +upper / -lower).",
+      "description": "A dimension's tolerance. A tolerance is authored data, so every value is\nstored. `symmetric` is one non-negative bound (`+/- value`); `deviation` and\n`limits` carry two signed deviations from the measured value, and `limits`\nonly changes the spelling (value + upper / value + lower instead of\n+upper / -lower).",
       "oneOf": [
         {
           "type": "object",
@@ -936,7 +935,7 @@
   "mutations": [
     {
       "type": "set_drawing_field",
-      "description": "Set the drawing standard, projection angle or length unit.",
+      "description": "Set the projection angle or length unit.",
       "schema": {
         "type": "object",
         "properties": {
@@ -955,8 +954,8 @@
       },
       "example": {
         "type": "set_drawing_field",
-        "field": "standard",
-        "value": "ansi"
+        "field": "projection",
+        "value": "third_angle"
       }
     },
     {

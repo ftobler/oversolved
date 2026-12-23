@@ -37,7 +37,7 @@ use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DrawingMutation {
-    /// Set the drawing standard, projection angle or length unit.
+    /// Set the projection angle or length unit.
     SetDrawingField { field: DrawingField, value: String },
     /// Add a sheet with its size, orientation and scale.
     AddSheet {
@@ -262,7 +262,6 @@ impl Mutation<DrawingDoc> for DrawingMutation {
     fn label(&self) -> String {
         match self {
             Self::SetDrawingField { field, .. } => match field {
-                DrawingField::Standard => "set drawing standard".to_string(),
                 DrawingField::Projection => "set projection angle".to_string(),
                 DrawingField::LengthUnit => "set length unit".to_string(),
             },

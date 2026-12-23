@@ -144,7 +144,7 @@ fn a_base_view_copies_every_def_field_and_nothing_else() {
 
 #[test]
 fn a_copy_near_the_frame_edge_is_clamped_inside_it() {
-    // A3 landscape ISO: 420 x 297 paper with an even 10 mm frame.
+    // A3 landscape: 420 x 297 paper with an even 10 mm frame.
     let mut view = base_view_feature("v1", "@s1");
     view["base_view"]["at"] = json!([400.0, 15.0]);
     let mut session = session_with(vec![sheet_feature("s1"), view]);
@@ -156,21 +156,18 @@ fn a_copy_near_the_frame_edge_is_clamped_inside_it() {
 }
 
 #[test]
-fn the_clamp_follows_the_standard_and_the_orientation() {
-    // A4 portrait ANSI: 210 x 297 paper with the A format's 6.35 mm margin.
+fn the_clamp_follows_the_sheet_size_and_the_orientation() {
+    // A4 portrait: 210 x 297 paper with a 10 mm margin.
     let mut sheet = sheet_feature("s1");
     sheet["sheet"]["size"] = json!("A4");
     sheet["sheet"]["orientation"] = json!("portrait");
     let mut view = base_view_feature("v1", "@s1");
-    view["base_view"]["at"] = json!([200.0, 10.0]);
-    let mut doc = document(vec![sheet, view]);
-    doc["standard"] = json!("ansi");
-    let doc: DrawingDoc = serde_json::from_value(doc).expect("the fixture document parses");
-    let mut session = Session::new(doc, DrawingContext::standard(), 7);
+    view["base_view"]["at"] = json!([190.0, 20.0]);
+    let mut session = session_with(vec![sheet, view]);
     exec_ok(&mut session, duplicate("@v1", "v9", [20.0, -20.0]));
     assert_eq!(
         feature_of(&session, "v9")["base_view"]["at"],
-        json!([210.0 - 6.35, 6.35])
+        json!([200.0, 10.0])
     );
 }
 

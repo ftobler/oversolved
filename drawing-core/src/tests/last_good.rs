@@ -7,7 +7,6 @@ use export_2d::style::Colour;
 use export_2d::Primitive;
 use serde_json::{json, Value};
 
-use crate::doc::features::Standard;
 use crate::doc::DrawingDoc;
 use crate::last_good::LastGood;
 use crate::projection::{decode, EdgeGeom, Projection};
@@ -152,7 +151,7 @@ fn close(a: &[Primitive], b: &[Primitive]) {
             "g",
             297.0,
             primitives,
-            &crate::style::table(Standard::Iso),
+            &crate::style::table(),
             export_2d::svg::Mode::Export,
         )
     };

@@ -9,7 +9,7 @@ use crate::annotate::{
 };
 use crate::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DimKind, DimensionDef, DrawingFeature, Extreme, LengthUnit,
-    NamedView, SourceKind, SourceRef, Standard, Tolerance, ViewOrientation,
+    NamedView, SourceKind, SourceRef, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -32,7 +32,7 @@ fn fixture(name: &str) -> Projection {
 }
 
 fn doc_and_placement(projection: &Projection, named: NamedView) -> (DrawingDoc, Placement) {
-    let mut doc = DrawingDoc::new_default(Standard::Iso);
+    let mut doc = DrawingDoc::new_default();
     doc.features.push(DrawingFeature::BaseView {
         id: "v1".to_string(),
         label: Some("Front".to_string()),
@@ -153,7 +153,6 @@ fn context<'a>(
     projection: &'a Projection,
     placement: &'a Placement,
     store: &'a ResolutionStore,
-    standard: Standard,
     unit: LengthUnit,
 ) -> DimensionContext<'a> {
     DimensionContext {
@@ -165,7 +164,6 @@ fn context<'a>(
         resolutions: store,
         placement,
         cut_depth: None,
-        standard,
         unit,
         dimension_label: "Dimension 1".to_string(),
         view_label: "Front".to_string(),
@@ -182,11 +180,10 @@ fn measure(
     a: Anchor,
     b: Option<Anchor>,
     text_at: [f64; 2],
-    standard: Standard,
     unit: LengthUnit,
 ) -> annotate::DimensionOut {
     let def = def_of(kind.into(), placement.frame, a, b, text_at);
-    annotate::dimension(&context(&def, projection, placement, store, standard, unit))
+    annotate::dimension(&context(&def, projection, placement, store, unit))
 }
 
 fn close(actual: Option<f64>, expected: f64) {
@@ -216,7 +213,6 @@ fn box_front_linear_values_are_the_modelled_ten_and_twenty() {
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(horizontal.status, DimensionStatus::Ok);
@@ -231,7 +227,6 @@ fn box_front_linear_values_are_the_modelled_ten_and_twenty() {
         anchor(&left, AnchorRole::Start),
         Some(anchor(&left, AnchorRole::End)),
         [-15.0, 10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(vertical.status, DimensionStatus::Ok);
@@ -246,7 +241,6 @@ fn box_front_linear_values_are_the_modelled_ten_and_twenty() {
         anchor(&bottom, AnchorRole::Whole),
         None,
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(line.status, DimensionStatus::Ok);
@@ -268,7 +262,6 @@ fn a_face_on_circle_measures_its_diameter_and_a_side_on_one_refuses() {
         anchor(&hole, AnchorRole::Whole),
         None,
         [0.0, 0.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(diameter.status, DimensionStatus::Ok);
@@ -288,7 +281,6 @@ fn a_face_on_circle_measures_its_diameter_and_a_side_on_one_refuses() {
         anchor(&circle, AnchorRole::Whole),
         None,
         [0.0, 0.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(refused.status, DimensionStatus::Error);
@@ -394,7 +386,6 @@ fn swapping_a_diameter_to_a_radius_halves_the_derived_value() {
         &projection,
         &placement,
         &store,
-        Standard::Iso,
         LengthUnit::Mm,
     ));
     assert_eq!(value.status, DimensionStatus::Ok);
@@ -425,7 +416,6 @@ fn a_diameter_on_a_circle_a_hair_off_face_on_measures() {
         anchor(&hole, AnchorRole::Whole),
         None,
         [0.0, 0.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(
@@ -570,7 +560,6 @@ fn a_cylinder_diameter_across_its_two_outlines_reads_ten() {
             },
         )),
         [0.0, -10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(diameter.status, DimensionStatus::Ok);
@@ -594,7 +583,6 @@ fn an_angle_between_two_box_edges_reads_ninety_degrees() {
         anchor(&horizontal, AnchorRole::Whole),
         Some(anchor(&vertical, AnchorRole::Whole)),
         [6.0, 6.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(angle.status, DimensionStatus::Ok);
@@ -617,7 +605,6 @@ fn an_inch_plate_in_a_millimetre_drawing_is_25_4_per_inch() {
         anchor(&width, AnchorRole::Whole),
         None,
         [0.0, -10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(value.status, DimensionStatus::Ok);
@@ -633,7 +620,6 @@ fn an_inch_plate_in_a_millimetre_drawing_is_25_4_per_inch() {
         anchor(&width, AnchorRole::Whole),
         None,
         [0.0, -10.0],
-        Standard::Iso,
         LengthUnit::Inch,
     );
     close(inches.value, 4.0);
@@ -656,7 +642,6 @@ fn an_aligned_dimension_between_two_non_parallel_lines_names_the_angle() {
         anchor(&horizontal, AnchorRole::Whole),
         Some(anchor(&vertical, AnchorRole::Whole)),
         [10.0, 10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(refused.status, DimensionStatus::Error);
@@ -689,7 +674,6 @@ fn an_outline_tie_is_ambiguous_never_a_pick() {
             },
         )),
         [0.0, -10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(refused.status, DimensionStatus::Error);
@@ -715,7 +699,6 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(pending.status, DimensionStatus::Pending);
@@ -749,7 +732,6 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(lost.status, DimensionStatus::Error);
@@ -779,7 +761,6 @@ fn a_missing_answer_is_pending_and_an_unresolved_one_is_red() {
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(ambiguous.status, DimensionStatus::Error);
@@ -814,7 +795,6 @@ fn an_undrawn_element_still_measures() {
         anchor(&a, AnchorRole::Whole),
         Some(anchor(&b, AnchorRole::Whole)),
         [-15.0, 10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(value.status, DimensionStatus::Ok);
@@ -829,7 +809,6 @@ fn text_of(
     text: Option<&str>,
     tolerance: Option<Tolerance>,
     precision: Option<u8>,
-    standard: Standard,
     unit: LengthUnit,
 ) -> annotate::Label {
     let def = DimensionDef {
@@ -844,7 +823,7 @@ fn text_of(
             [5.0, -15.0],
         )
     };
-    annotate::dimension(&context(&def, projection, placement, store, standard, unit))
+    annotate::dimension(&context(&def, projection, placement, store, unit))
         .label
         .expect("the text is measured")
 }
@@ -864,14 +843,13 @@ fn a_text_override_substitutes_the_measured_value() {
         Some("<> H7"),
         None,
         None,
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(label.main, "10 H7");
 }
 
 #[test]
-fn tolerances_format_per_kind_and_the_standard_sets_the_default_precision() {
+fn tolerances_format_per_kind_and_the_unit_sets_the_default_precision() {
     let projection = fixture("box-front");
     let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
     let mut store = ResolutionStore::default();
@@ -885,7 +863,6 @@ fn tolerances_format_per_kind_and_the_standard_sets_the_default_precision() {
         None,
         Some(Tolerance::Symmetric { value: 0.1 }),
         None,
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(symmetric.main, "10");
@@ -901,7 +878,6 @@ fn tolerances_format_per_kind_and_the_standard_sets_the_default_precision() {
             lower: -0.05,
         }),
         None,
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(deviation.above.as_deref(), Some("+0.10"));
@@ -917,48 +893,33 @@ fn tolerances_format_per_kind_and_the_standard_sets_the_default_precision() {
             lower: -0.1,
         }),
         None,
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(limits.above.as_deref(), Some("10.10"));
     assert_eq!(limits.below.as_deref(), Some("9.90"));
 
-    let ansi_mm = text_of(
-        &projection,
-        &placement,
-        &store,
-        None,
-        None,
-        None,
-        Standard::Ansi,
-        LengthUnit::Mm,
-    );
-    assert_eq!(ansi_mm.main, "10.00");
-
-    let iso_tenth = text_of(
+    let tenth = text_of(
         &projection,
         &placement,
         &store,
         None,
         None,
         Some(1),
-        Standard::Iso,
         LengthUnit::Mm,
     );
-    assert_eq!(iso_tenth.main, "10.0");
+    assert_eq!(tenth.main, "10.0");
 
-    let ansi_inch = text_of(
+    let inch = text_of(
         &projection,
         &placement,
         &store,
         None,
         None,
         None,
-        Standard::Ansi,
         LengthUnit::Inch,
     );
     // 10 mm in an inch drawing is 0.394 inches at three decimals.
-    assert_eq!(ansi_inch.main, "0.394");
+    assert_eq!(inch.main, "0.394");
 }
 
 #[test]
@@ -1118,7 +1079,6 @@ fn a_slanted_line_whole_anchor_measures_its_x_extent_along_view_x() {
         anchor(&query, AnchorRole::Whole),
         None,
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(horizontal.status, DimensionStatus::Ok);
@@ -1171,14 +1131,7 @@ fn a_pending_generation_is_never_resolved_against_stale_geometry() {
     );
     let out = annotate::dimension(&DimensionContext {
         generation: None,
-        ..context(
-            &def,
-            &projection,
-            &placement,
-            &store,
-            Standard::Iso,
-            LengthUnit::Mm,
-        )
+        ..context(&def, &projection, &placement, &store, LengthUnit::Mm)
     });
     assert_eq!(out.status, DimensionStatus::Pending);
     assert_eq!(
@@ -1309,7 +1262,6 @@ fn a_pending_and_an_unresolved_anchor_is_red() {
         anchor(&left, AnchorRole::Mid),
         Some(anchor(&right, AnchorRole::Mid)),
         [5.0, -15.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(
@@ -1412,7 +1364,6 @@ fn a_diameter_across_two_faces_is_refused() {
             },
         )),
         [0.0, -10.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(out.status, DimensionStatus::Error);
@@ -1437,7 +1388,6 @@ fn a_diameter_seen_edge_on_names_itself() {
         anchor(&circle, AnchorRole::Whole),
         None,
         [0.0, 0.0],
-        Standard::Iso,
         LengthUnit::Mm,
     );
     assert_eq!(refused.status, DimensionStatus::Error);

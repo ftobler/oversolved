@@ -3,8 +3,8 @@
 //! A primitive carries only a numeric style id plus its layer and pick id, so
 //! the same primitive list can be written by SVG, PDF and DXF with the same
 //! stroke weights and dash patterns. The table is supplied by the caller:
-//! drawings build the ISO or ANSI table in `drawing-core::style`, while the
-//! sheet metal flat states its own.
+//! drawings build theirs in `drawing-core::style`, while the sheet metal flat
+//! states its own.
 
 /// The ink colour every export writer paints on paper.
 pub const EXPORT_INK: &str = "#000000";

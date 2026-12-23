@@ -10,7 +10,7 @@ import { useDimensionTool, type DimensionToolOptions } from '../useDimensionTool
 
 /** A session with a front view v1 and a top view v2 of one part. */
 export function newSession(): DrawingSession {
-  const opened = newDrawingSession('iso', { seed: 1 })
+  const opened = newDrawingSession({ seed: 1 })
   if (!opened.ok) throw new Error(opened.message)
   const session = opened.session
   session.execute({

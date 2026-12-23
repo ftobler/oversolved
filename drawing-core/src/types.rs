@@ -76,7 +76,6 @@ mod tests {
         push_types!(
             Ref,
             DrawingKind,
-            Standard,
             ProjectionAngle,
             LengthUnit,
             Orientation,
@@ -214,7 +213,7 @@ mod tests {
         vec![
             (
                 "set_drawing_field",
-                json!({"type": "set_drawing_field", "field": "standard", "value": "ansi"}),
+                json!({"type": "set_drawing_field", "field": "projection", "value": "third_angle"}),
             ),
             (
                 "add_sheet",
@@ -397,11 +396,8 @@ mod tests {
         let rows = catalog["mutations"].as_array().expect("rows are a list");
         assert_eq!(rows.len(), 27, "one row per mutation type");
 
-        let mut session: Session<DrawingDoc, DrawingMutation> = Session::new(
-            DrawingDoc::new_default(Standard::Iso),
-            Default::default(),
-            7,
-        );
+        let mut session: Session<DrawingDoc, DrawingMutation> =
+            Session::new(DrawingDoc::new_default(), Default::default(), 7);
         for row in rows {
             let example = &row["example"];
             let mutation: DrawingMutation = serde_json::from_value(example.clone())

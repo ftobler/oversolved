@@ -14,7 +14,6 @@ import type {
   DrawingDoc,
   Extreme,
   MeasureSpace,
-  Standard,
 } from '@/types/generated/drawing'
 import type { SessionErrorCode } from '@/session/result'
 import type { DocWasm, DrawingWasmEngine } from '@/wasm-kernel/docWasm'
@@ -403,13 +402,10 @@ export function openDrawing(
 }
 
 /** A new drawing with one A3 landscape sheet at 1:1. */
-export function newDrawing(
-  standard: Standard,
-  options: DrawingOpenOptions = {},
-): DrawingOpenResult | DrawingOpenFailure {
+export function newDrawing(options: DrawingOpenOptions = {}): DrawingOpenResult | DrawingOpenFailure {
   if (!installed) return noDocument()
   try {
-    const engine = installed.DrawingEngine.new_default(standard, seedBytes(options.seed ?? 0))
+    const engine = installed.DrawingEngine.new_default(seedBytes(options.seed ?? 0))
     return { ok: true, handle: wrap(engine, options.journal, options.onReset) }
   } catch (error) {
     return failureFromThrown(error)

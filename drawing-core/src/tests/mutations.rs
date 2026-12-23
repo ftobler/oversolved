@@ -8,9 +8,8 @@ use serde_json::{json, Value};
 
 use super::{
     assert_doc, base_view_feature, default_document, document, exec_ok, ids, note_feature,
-    projected_feature, refusal, session, session_for, sheet_feature,
+    projected_feature, refusal, session, sheet_feature,
 };
-use crate::doc::features::Standard;
 use crate::mutations::DrawingMutation;
 
 #[test]
@@ -18,18 +17,9 @@ fn set_drawing_field_sets_one_field() {
     let mut session = session();
     exec_ok(
         &mut session,
-        json!({"type": "set_drawing_field", "field": "standard", "value": "ansi"}),
-    );
-    let mut expected = default_document();
-    expected["standard"] = json!("ansi");
-    assert_doc(&session, expected);
-
-    exec_ok(
-        &mut session,
         json!({"type": "set_drawing_field", "field": "projection", "value": "third_angle"}),
     );
     let mut expected = default_document();
-    expected["standard"] = json!("ansi");
     expected["projection"] = json!("third_angle");
     assert_doc(&session, expected);
 
@@ -38,22 +28,23 @@ fn set_drawing_field_sets_one_field() {
         json!({"type": "set_drawing_field", "field": "length_unit", "value": "inch"}),
     );
     let mut expected = default_document();
-    expected["standard"] = json!("ansi");
     expected["projection"] = json!("third_angle");
     expected["length_unit"] = json!("inch");
     assert_doc(&session, expected);
 }
 
 #[test]
+fn set_drawing_field_has_no_standard() {
+    let error = serde_json::from_value::<DrawingMutation>(
+        json!({"type": "set_drawing_field", "field": "standard", "value": "iso"}),
+    )
+    .expect_err("the field refuses");
+    assert!(error.to_string().contains("standard"), "{error}");
+}
+
+#[test]
 fn set_drawing_field_refuses_an_unknown_value() {
     let mut session = session();
-    assert_eq!(
-        refusal(
-            &mut session,
-            json!({"type": "set_drawing_field", "field": "standard", "value": "din"}),
-        ),
-        "unknown standard \"din\""
-    );
     assert_eq!(
         refusal(
             &mut session,
@@ -514,8 +505,8 @@ fn move_view_moves_a_base_view() {
 
 #[test]
 fn move_projected_view_keeps_the_parent_aligned_coordinate() {
-    // ISO first angle: a viewer above the parent puts the view below it, so the
-    // derived side is -y and a downward drag increases the offset.
+    // First angle, the default: a viewer above the parent puts the view below
+    // it, so the derived side is -y and a downward drag increases the offset.
     let mut session = session();
     exec_ok(
         &mut session,
@@ -645,9 +636,13 @@ fn an_isometric_view_moves_freely_keeps_its_corner_and_rides_its_parent() {
 
 #[test]
 fn move_projected_view_follows_the_projection_angle() {
-    // ANSI third angle: the same viewer side puts the view above the parent, so
-    // the same upward drag increases the offset.
-    let mut session = session_for(Standard::Ansi);
+    // Third angle: the same viewer side puts the view above the parent, so the
+    // same upward drag increases the offset.
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({"type": "set_drawing_field", "field": "projection", "value": "third_angle"}),
+    );
     exec_ok(
         &mut session,
         json!({
@@ -671,7 +666,7 @@ fn move_projected_view_follows_the_projection_angle() {
         base_view_feature("v1", "@s1"),
         expected,
     ]);
-    doc["standard"] = json!("ansi");
+    doc["projection"] = json!("third_angle");
     assert_doc(&session, doc);
 }
 

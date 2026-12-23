@@ -21,7 +21,6 @@ import {
 const DOC: DrawingDoc = {
   oversolved: 1,
   kind: 'drawing',
-  standard: 'iso',
   features: [
     { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
     { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
@@ -398,7 +397,7 @@ describeWasm('drawing add_sheet command with the real engine', () => {
   })
 
   it('copies size, orientation, scale and every title block field in one undo entry', () => {
-    const opened = newDrawingSession('iso', { seed: 1 })
+    const opened = newDrawingSession({ seed: 1 })
     if (!opened.ok) throw new Error(opened.message)
     const session = opened.session
     session.execute({ type: 'set_sheet_field', target: '@s1', field: 'size', value: 'A4' })

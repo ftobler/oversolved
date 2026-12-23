@@ -57,7 +57,7 @@ export interface DrawingWasmEngine {
 /** The wasm class; the two constructors are static methods on it. */
 export interface DrawingEngineClass {
   open(docJson: string, idSeed: Uint8Array): DrawingWasmEngine
-  new_default(standard: string, idSeed: Uint8Array): DrawingWasmEngine
+  new_default(idSeed: Uint8Array): DrawingWasmEngine
 }
 
 /** One live assembly document, owned by Rust. */

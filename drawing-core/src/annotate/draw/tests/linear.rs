@@ -10,20 +10,7 @@ const H: f64 = style::DIM_TEXT_HEIGHT_MM;
 /// One arrowhead plus its tail: how far the line runs past an outside arrow.
 const TAIL: f64 = 3.0 + style::OUTSIDE_ARROW_TAIL_MM;
 
-fn pen_for<'a>(
-    standard: Standard,
-    def: &'a DimensionDef,
-    placement: &'a Placement,
-    store: &'a ResolutionStore,
-) -> DimensionContext<'a> {
-    DimensionContext {
-        standard,
-        ..test_context(def, placement, store)
-    }
-}
-
 fn linear(
-    standard: Standard,
     text_at: [f64; 2],
     body: &str,
     a: [f64; 2],
@@ -33,22 +20,17 @@ fn linear(
     let placement = sheet_placement();
     let store = ResolutionStore::default();
     let def = test_def(text_at);
-    let context = pen_for(standard, &def, &placement, &store);
+    let context = test_context(&def, &placement, &store);
     let mut pen = Pen::new(&context);
     pen.two_points(&label(body), a, b, line, &[]);
     pen.primitives
 }
 
-fn point_to_line(
-    standard: Standard,
-    text_at: [f64; 2],
-    point: [f64; 2],
-    line: Line2,
-) -> Vec<Primitive> {
+fn point_to_line(text_at: [f64; 2], point: [f64; 2], line: Line2) -> Vec<Primitive> {
     let placement = sheet_placement();
     let store = ResolutionStore::default();
     let def = test_def(text_at);
-    let context = pen_for(standard, &def, &placement, &store);
+    let context = test_context(&def, &placement, &store);
     let mut pen = Pen::new(&context);
     pen.point_line(&label("20"), point, line);
     pen.primitives
@@ -95,7 +77,6 @@ fn assert_run(primitives: &[Primitive], from: [f64; 2], to: [f64; 2], tol: f64) 
 #[test]
 fn a_linear_text_inside_keeps_inside_arrows() {
     let primitives = linear(
-        Standard::Iso,
         [14.1, 10.0],
         "28.20",
         [0.0, 0.0],
@@ -118,14 +99,13 @@ fn a_linear_text_inside_keeps_inside_arrows() {
         3,
         "two extensions and the line"
     );
-    assert_clear(&primitives, "ISO text inside");
+    assert_clear(&primitives, "text inside");
 }
 
 #[test]
-fn a_linear_text_outside_flips_its_arrows_and_runs_the_line_under_it_iso() {
+fn a_linear_text_outside_flips_its_arrows_and_runs_the_line_under_it() {
     let t = 40.0;
     let primitives = linear(
-        Standard::Iso,
         [t, 10.0],
         "28.20",
         [0.0, 0.0],
@@ -141,14 +121,13 @@ fn a_linear_text_outside_flips_its_arrows_and_runs_the_line_under_it_iso() {
     let end = t + width("28.20") * 0.5 + LABEL_GAP_MM;
     assert_run(&primitives, [-TAIL, 10.0], [end, 10.0], 1e-9);
     assert_eq!(line_segments(&primitives).len(), 3, "one continuous line");
-    assert_clear(&primitives, "ISO text outside high");
+    assert_clear(&primitives, "text outside high");
 }
 
 #[test]
 fn a_linear_text_outside_on_the_low_side_flips_the_same_way() {
     let t = -15.0;
     let primitives = linear(
-        Standard::Iso,
         [t, 10.0],
         "28.20",
         [0.0, 0.0],
@@ -163,15 +142,14 @@ fn a_linear_text_outside_on_the_low_side_flips_the_same_way() {
     );
     let start = t - width("28.20") * 0.5 - LABEL_GAP_MM;
     assert_run(&primitives, [start, 10.0], [28.2 + TAIL, 10.0], 1e-9);
-    assert_clear(&primitives, "ISO text outside low");
+    assert_clear(&primitives, "text outside low");
 }
 
 #[test]
-fn a_linear_text_outside_flips_its_arrows_and_stops_short_of_it_ansi() {
-    let t = 40.0;
+fn text_straddling_an_extension_line_counts_as_outside() {
+    let w = width("28.20");
     let primitives = linear(
-        Standard::Ansi,
-        [t, 10.0],
+        [28.2 - w * 0.5 + 0.5, 10.0],
         "28.20",
         [0.0, 0.0],
         [28.2, 0.0],
@@ -183,32 +161,8 @@ fn a_linear_text_outside_flips_its_arrows_and_stops_short_of_it_ansi() {
         [-1.0, 0.0],
         "right arrow",
     );
-    let near_edge = t - width("28.20") * 0.5;
-    assert_run(&primitives, [-TAIL, 10.0], [near_edge - 1.0, 10.0], 0.1);
-    assert_clear(&primitives, "ANSI text outside");
-}
-
-#[test]
-fn text_straddling_an_extension_line_counts_as_outside() {
-    let w = width("28.20");
-    for standard in [Standard::Iso, Standard::Ansi] {
-        let primitives = linear(
-            standard,
-            [28.2 - w * 0.5 + 0.5, 10.0],
-            "28.20",
-            [0.0, 0.0],
-            [28.2, 0.0],
-            Some([1.0, 0.0]),
-        );
-        assert_points(arrow_at(&primitives, [0.0, 10.0]), [1.0, 0.0], "left arrow");
-        assert_points(
-            arrow_at(&primitives, [28.2, 10.0]),
-            [-1.0, 0.0],
-            "right arrow",
-        );
-        // No overlap check: text straddling an extension line lies on that
-        // line by definition, and ANSI's outside arrow sits under it too.
-    }
+    // No overlap check: text straddling an extension line lies on that line
+    // by definition.
 }
 
 #[test]
@@ -221,7 +175,7 @@ fn an_aligned_diagonal_dimension_flips_along_its_own_line() {
         30.0 + u[0] * 15.0 + n[0] * 10.0,
         40.0 + u[1] * 15.0 + n[1] * 10.0,
     ];
-    let primitives = linear(Standard::Iso, text_at, "50", [0.0, 0.0], [30.0, 40.0], None);
+    let primitives = linear(text_at, "50", [0.0, 0.0], [30.0, 40.0], None);
     let da = [n[0] * 10.0, n[1] * 10.0];
     let db = [30.0 + da[0], 40.0 + da[1]];
     assert_points(arrow_at(&primitives, da), u, "first arrow");
@@ -239,7 +193,7 @@ fn an_aligned_diagonal_dimension_flips_along_its_own_line() {
 #[test]
 fn a_point_to_line_dimension_runs_across_the_gap_to_the_perpendicular_foot() {
     // The line's stored point is not under the point: the foot is (10, 0).
-    let primitives = point_to_line(Standard::Iso, [-10.0, 10.0], [10.0, 20.0], horizontal(0.0));
+    let primitives = point_to_line([-10.0, 10.0], [10.0, 20.0], horizontal(0.0));
     let lines = line_segments(&primitives);
     assert_line(&lines, [-10.0, 0.0], [-10.0, 20.0]);
     assert_line(&lines, [9.0, 0.0], [-12.0, 0.0]);
@@ -263,7 +217,7 @@ fn a_point_straight_above_the_line_point_is_not_degenerate() {
         point: [10.0, 0.0],
         dir: [1.0, 0.0],
     };
-    let primitives = point_to_line(Standard::Iso, [10.0, 10.0], [10.0, 20.0], line);
+    let primitives = point_to_line([10.0, 10.0], [10.0, 20.0], line);
     assert_line(&line_segments(&primitives), [10.0, 0.0], [10.0, 20.0]);
 }
 
@@ -271,7 +225,7 @@ fn a_point_straight_above_the_line_point_is_not_degenerate() {
 fn point_line_and_parallel_lines_flip_the_same_way() {
     let t = 30.0;
     let reach = t + width("20") * 0.5 + LABEL_GAP_MM;
-    let primitives = point_to_line(Standard::Iso, [-10.0, t], [10.0, 20.0], horizontal(0.0));
+    let primitives = point_to_line([-10.0, t], [10.0, 20.0], horizontal(0.0));
     assert_points(
         arrow_at(&primitives, [-10.0, 0.0]),
         [0.0, 1.0],
@@ -304,14 +258,7 @@ fn point_line_and_parallel_lines_flip_the_same_way() {
 
 #[test]
 fn a_narrow_dimension_puts_its_arrows_outside() {
-    let primitives = linear(
-        Standard::Iso,
-        [2.0, 10.0],
-        "4",
-        [0.0, 0.0],
-        [4.0, 0.0],
-        Some([1.0, 0.0]),
-    );
+    let primitives = linear([2.0, 10.0], "4", [0.0, 0.0], [4.0, 0.0], Some([1.0, 0.0]));
     assert_points(arrow_at(&primitives, [0.0, 10.0]), [1.0, 0.0], "left arrow");
     assert_points(
         arrow_at(&primitives, [4.0, 10.0]),
@@ -327,7 +274,6 @@ fn the_reported_28_20_dragged_right_past_its_extension_line_flips() {
     // line used to float with no line under it.
     let t = 28.2 + width("28.20") * 0.5 + 2.0;
     let primitives = linear(
-        Standard::Iso,
         [t, -12.0],
         "28.20",
         [0.0, 0.0],

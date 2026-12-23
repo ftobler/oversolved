@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DrawingDoc, TitleBlock } from '@/types/generated/drawing'
 import {
+  effectiveProjection,
   featureLabel,
   BASE_VIEW_ON_OTHER_SHEET,
   groupsForSheet,
@@ -30,7 +31,6 @@ function docWithTwoSheets(): DrawingDoc {
   return {
     oversolved: 1,
     kind: 'drawing',
-    standard: 'iso',
     features: [
       { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: EMPTY_BLOCK } },
       { id: 's2', kind: 'sheet', sheet: { size: 'A4', orientation: 'portrait', scale: [1, 1], title_block: EMPTY_BLOCK } },
@@ -194,13 +194,20 @@ describe('groupsForSheet', () => {
   })
 })
 
+describe('effectiveProjection', () => {
+  it('is first angle unless the document says otherwise', () => {
+    const doc = docWithTwoSheets()
+    expect(effectiveProjection(doc)).toBe('first_angle')
+    expect(effectiveProjection({ ...doc, projection: 'third_angle' })).toBe('third_angle')
+  })
+})
+
 describe('featureLabel', () => {
   it('counts texts and notes separately', () => {
     const place = { attach: { sheet: '@s1' }, at: [0, 0] as [number, number], text: 'X' }
     const doc: DrawingDoc = {
       oversolved: 1,
       kind: 'drawing',
-      standard: 'iso',
       features: [
         { id: 'n1', kind: 'note', note: { ...place, leader: { at: [5, 5] } } },
         { id: 't1', kind: 'text', text: place },

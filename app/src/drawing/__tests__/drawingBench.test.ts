@@ -54,7 +54,7 @@ describe('drawing bench', () => {
   beforeAll(() => {
     if (!process.env.DRAWING_BENCH) return
     installDrawingWasm(docWasm)
-    const opened = newDrawingSession('iso', { seed: 1 })
+    const opened = newDrawingSession({ seed: 1 })
     if (!opened.ok) throw new Error(opened.message)
     session = opened.session
     session.execute({
