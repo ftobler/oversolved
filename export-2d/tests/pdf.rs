@@ -233,6 +233,27 @@ fn a_filled_circle_is_filled_not_stroked() {
 }
 
 #[test]
+fn an_ink_filled_style_fills_a_closed_polyline_and_strokes_an_open_one() {
+    for (closed, filled, stroked) in [(true, 1, 0), (false, 0, 1)] {
+        let page = Page {
+            label: "s1".to_string(),
+            size_mm: [420.0, 297.0],
+            primitives: vec![Primitive::LwPolyline {
+                points: vec![[0.0, 0.0], [3.0, 0.0], [1.5, 1.0]],
+                closed,
+                style: Style::new(6, "DIM"),
+            }],
+        };
+        let export = write_pdf(&[page], &styles(), "");
+        let reader = Reader::open(&export.bytes);
+        let content = reader.content(reader.pages()[0]);
+        let ops = tokenise(&content);
+        assert_eq!(ops.iter().filter(|op| **op == "f").count(), filled);
+        assert_eq!(ops.iter().filter(|op| **op == "S").count(), stroked);
+    }
+}
+
+#[test]
 fn the_title_and_producer_reach_the_info_dictionary() {
     let export = write_pdf(&[a3_page("s1", "hello")], &styles(), "A(B) C");
     let reader = Reader::open(&export.bytes);

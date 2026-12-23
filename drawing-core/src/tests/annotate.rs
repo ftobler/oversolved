@@ -588,6 +588,29 @@ fn an_angle_between_two_box_edges_reads_ninety_degrees() {
     assert_eq!(angle.status, DimensionStatus::Ok);
     close(angle.value, 90.0);
     assert_eq!(angle.text.as_deref(), Some("90\u{00b0}"));
+
+    // The arc shares the arrowheads' ink-filled style, and only the heads may
+    // show it: a filled arc is a solid segment down to its chord.
+    let svg = export_2d::svg::write_group(
+        "d1",
+        297.0,
+        &angle.primitives,
+        &crate::style::table(),
+        export_2d::svg::Mode::Export,
+    );
+    let tagged = |tag: &str| {
+        svg.lines()
+            .filter(|line| line.starts_with(tag))
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let (arcs, heads) = (tagged("<path"), tagged("<polygon"));
+    assert_eq!((arcs.len(), heads.len()), (1, 2), "{svg}");
+    assert!(arcs[0].contains("fill=\"none\""), "{svg}");
+    assert!(
+        heads.iter().all(|head| head.contains("fill=\"#000000\"")),
+        "{svg}"
+    );
 }
 
 #[test]

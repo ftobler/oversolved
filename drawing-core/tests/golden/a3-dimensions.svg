@@ -52,23 +52,23 @@
 <text x="0" y="0" transform="translate(173.102368 171) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">Base view 1 (1:1)</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
-<line x1="180" y1="149" x2="180" y2="113" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="220" y1="149" x2="220" y2="113" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="180" y1="115" x2="220" y2="115" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="180" y1="149" x2="180" y2="113" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="220" y1="149" x2="220" y2="113" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="180" y1="115" x2="220" y2="115" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="180,115 183,114.196152 183,115.803848" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="220,115 217,115.803848 217,114.196152" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(197.289694 116.75) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">40</text>
-<line x1="199" y1="135" x2="158" y2="135" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="199" y1="165" x2="158" y2="165" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="160" y1="135" x2="160" y2="165" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="199" y1="135" x2="158" y2="135" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="199" y1="165" x2="158" y2="165" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="160" y1="135" x2="160" y2="165" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="160,135 160.803848,138 159.196152,138" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="160,165 159.196152,162 160.803848,162" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(158.25 147.289694) rotate(90) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">30</text>
-<line x1="196.054424" y1="149.342404" x2="234.193548" y2="155.698925" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="196.054424" y1="149.342404" x2="234.193548" y2="155.698925" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="196.054424,149.342404 199.145758,149.042691 198.881454,150.628511" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="203.945576,150.657596 200.854242,150.957309 201.118546,149.371489" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(226.505148 156.191664) rotate(9.462322) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Ø8</text>
-<line x1="200" y1="150" x2="161.043423" y2="161.130451" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="200" y1="150" x2="161.043423" y2="161.130451" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="196.153904,151.098885 198.817642,149.501802 199.25931,151.04764" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(162.485709 162.538396) rotate(-15.945396) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">R4</text>
 </g>

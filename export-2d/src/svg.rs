@@ -98,7 +98,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
             out.push_str("<line");
             point_attrs(out, "x1", "y1", *a);
             point_attrs(out, "x2", "y2", *b);
-            stroke_attrs(out, &def, style, mode);
+            stroke_attrs(out, &def, primitive, mode);
             out.push_str("/>\n");
         }
         Primitive::Arc {
@@ -127,7 +127,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 out.push_str("<circle");
                 point_attrs(out, "cx", "cy", *centre);
                 out.push_str(&format!(" r=\"{}\"", number(*radius)));
-                stroke_attrs(out, &def, style, mode);
+                stroke_attrs(out, &def, primitive, mode);
                 out.push_str("/>\n");
                 return;
             }
@@ -145,14 +145,14 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 number(end[1])
             ));
             out.push('"');
-            stroke_attrs(out, &def, style, mode);
+            stroke_attrs(out, &def, primitive, mode);
             out.push_str("/>\n");
         }
         Primitive::Circle { centre, radius, .. } => {
             out.push_str("<circle");
             point_attrs(out, "cx", "cy", *centre);
             out.push_str(&format!(" r=\"{}\"", number(*radius)));
-            stroke_attrs(out, &def, style, mode);
+            stroke_attrs(out, &def, primitive, mode);
             out.push_str("/>\n");
         }
         Primitive::EllipseArc {
@@ -205,7 +205,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 ));
             }
             out.push('"');
-            stroke_attrs(out, &def, style, mode);
+            stroke_attrs(out, &def, primitive, mode);
             out.push_str("/>\n");
         }
         Primitive::LwPolyline { points, closed, .. } => {
@@ -224,7 +224,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 out.push_str(&format!("{},{}", number(point[0]), number(point[1])));
             }
             out.push('"');
-            stroke_attrs(out, &def, style, mode);
+            stroke_attrs(out, &def, primitive, mode);
             out.push_str("/>\n");
         }
         Primitive::Spline { poles, .. } => {
@@ -242,7 +242,7 @@ fn write_primitive(out: &mut String, primitive: &Primitive, styles: &StyleTable,
                 out.push_str(&format!("{},{}", number(point[0]), number(point[1])));
             }
             out.push('"');
-            stroke_attrs(out, &def, style, mode);
+            stroke_attrs(out, &def, primitive, mode);
             out.push_str("/>\n");
         }
         Primitive::Text {
@@ -301,12 +301,20 @@ fn fill_attr(fill: &Fill, style: &Style, mode: Mode) -> String {
     }
 }
 
-fn stroke_attrs(out: &mut String, def: &StyleDef, style: &Style, mode: Mode) {
+fn stroke_attrs(out: &mut String, def: &StyleDef, primitive: &Primitive, mode: Mode) {
+    let style = primitive.style();
+    // SVG closes an open path with a chord when it fills one, so an open shape
+    // must say `none` whatever its style fills with.
+    let fill = if primitive.takes_fill() {
+        &def.fill
+    } else {
+        &Fill::None
+    };
     // The cap and join follow the shared ISO 128 rule (`StyleDef::round_cap`),
     // the same one the PDF writer uses.
     out.push_str(&format!(
         " fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"{}\" stroke-linejoin=\"round\"",
-        fill_attr(&def.fill, style, mode),
+        fill_attr(fill, style, mode),
         ink(style, mode),
         number(def.width_mm),
         if def.round_cap() { "round" } else { "butt" }
@@ -525,11 +533,80 @@ mod tests {
     }
 
     #[test]
+    fn only_closed_shapes_take_an_ink_fill() {
+        let table = StyleTable::new([StyleDef::new(4, 0.25, "DIM").with_fill(Fill::Ink)]);
+        let style = || Style::new(4, "DIM");
+        let arc = |end_angle: f64| Primitive::Arc {
+            centre: [0.0, 0.0],
+            radius: 5.0,
+            start_angle: 0.0,
+            end_angle,
+            ccw: true,
+            style: style(),
+        };
+        let polyline = |closed: bool| Primitive::LwPolyline {
+            points: vec![[0.0, 0.0], [3.0, 0.0], [1.5, 1.0]],
+            closed,
+            style: style(),
+        };
+        let open = [
+            Primitive::Line {
+                a: [0.0, 0.0],
+                b: [1.0, 0.0],
+                style: style(),
+            },
+            arc(2.0),
+            // Written as a circle, but still an arc: the PDF strokes it too.
+            arc(TAU),
+            Primitive::EllipseArc {
+                centre: [0.0, 0.0],
+                a: 5.0,
+                b: 2.0,
+                rotation: 0.0,
+                start_angle: 0.0,
+                end_angle: 2.0,
+                style: style(),
+            },
+            polyline(false),
+            Primitive::Spline {
+                knots: vec![0.0, 1.0],
+                poles: vec![[0.0, 0.0], [1.0, 1.0]],
+                style: style(),
+            },
+        ];
+        let closed = [
+            polyline(true),
+            Primitive::Circle {
+                centre: [0.0, 0.0],
+                radius: 1.0,
+                style: style(),
+            },
+        ];
+        for (mode, ink) in [
+            (Mode::Export, "fill=\"#000000\""),
+            (Mode::Interactive, "fill=\"currentColor\""),
+        ] {
+            for (primitives, fill) in [(&open[..], "fill=\"none\""), (&closed[..], ink)] {
+                for primitive in primitives {
+                    let group =
+                        write_group("g", 10.0, std::slice::from_ref(primitive), &table, mode);
+                    assert!(group.contains(fill), "{group}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_style_fill_is_xml_escaped() {
         let table = StyleTable::new([
             StyleDef::new(1, 0.2, "VISIBLE").with_fill(Fill::Colour("a\"b".into()))
         ]);
-        let group = write_group("view:v1", 10.0, &[line(None)], &table, Mode::Export);
+        let dot = Primitive::Circle {
+            centre: [0.0, 0.0],
+            radius: 1.0,
+            style: Style::new(1, "VISIBLE"),
+        };
+        let group = write_group("view:v1", 10.0, &[dot], &table, Mode::Export);
         assert!(group.contains("fill=\"a&quot;b\""), "{group}");
     }
 

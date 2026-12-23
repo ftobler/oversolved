@@ -159,6 +159,7 @@ fn write_primitive(
     if def.width_mm == 0.0 && fill.is_none() {
         return;
     }
+    let fill = fill.filter(|_| primitive.takes_fill());
     match primitive {
         Primitive::Line { a, b, .. } => {
             stroke_style(out, &def);
