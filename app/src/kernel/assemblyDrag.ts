@@ -166,8 +166,12 @@ export function solveGrabDrag(
   if (bestMiss <= reached || !stood) return best
 
   const linkage = companions(drag.part, JOINTS, records, fixedMask, seeds.length / BPB)
-  const freed = pullFrom(nudged(drag.current, linkage))
-  return missOf(freed.paramsSolved) < CLOSER * bestMiss ? freed : best
+  // Which way it is nudged decides the fold it comes back in: the document's.
+  const freed = [NUDGE, -NUDGE]
+    .map(by => pullFrom(nudged(drag.current, linkage, by)))
+    .filter(out => missOf(out.paramsSolved) < CLOSER * bestMiss)
+    .sort((a, b) => largestTurn(answer.paramsSolved, a.paramsSolved) - largestTurn(answer.paramsSolved, b.paramsSolved))
+  return freed[0] ?? best
 }
 
 /** The largest turn, in radians, any part makes between two poses. */
@@ -183,10 +187,10 @@ function largestTurn(from: Float64Array, to: Float64Array): number {
 /** The parts of `linkage` turned a little, one after the other opposite ways: it
  *  unfolds only if its links turn apart. The axis is none a sketch would use, so
  *  a hinge along any of them feels it. */
-function nudged(params: Float64Array, linkage: ReadonlySet<number>): Float64Array {
+function nudged(params: Float64Array, linkage: ReadonlySet<number>, first: number): Float64Array {
   const out = Float64Array.from(params)
   const k = 1 / Math.sqrt(3)
-  let by = NUDGE
+  let by = first
   for (const part of linkage) {
     const t = rotateTransformAboutPoint(poseAt(params, part), [k, k, k], by, positionAt(params, part))
     out.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], part * BPB)

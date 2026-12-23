@@ -534,7 +534,11 @@ export function useAssemblySolve(
     // cursor a moment ago, and on an assembly slower to solve than the pointer
     // reports, voiding it would leave the scene still until the pointer rests.
     if (reason !== 'drag' || !liveInFlight.current) solveVersion.current += 1
-    if (reason !== 'drag') fullPending.current = true
+    if (reason !== 'drag') {
+      fullPending.current = true
+      // This request pays the debt; a live tick that takes its place sets it again.
+      fullOwed.current = false
+    }
     setSolveToken(t => t + 1)
   }, [])
 

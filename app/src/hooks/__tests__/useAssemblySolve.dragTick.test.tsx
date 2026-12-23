@@ -154,8 +154,12 @@ describe('useAssemblySolve drag ticks', () => {
     await act(async () => { store().endPartManipulation() })
     expect(pending).toHaveLength(3)
     expect(h.solveAssemblyViaWorker.mock.calls[2][4]).toBe(false)
+    // A click while it runs must not start it over.
+    await grab()
+    await act(async () => { store().endPartManipulation() })
     await answer(2, 9)
     expect(followerX()).toBe(9)
+    expect(pending).toHaveLength(3)
   })
 
   it('asks for nothing after a click on a part that is at rest', async () => {

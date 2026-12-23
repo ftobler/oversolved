@@ -315,6 +315,20 @@ describeReal('a body grab through the real mate solver', () => {
       expect(await slide(60)).toBeCloseTo(60, 0)
     })
 
+    it.each([[45, 1], [-45, 1], [30, 1], [-30, 1], [-45, 5], [-30, 5]])('brings a crank folded at %s back on its side in steps of %s', async (fold, step) => {
+      const hand = await build(50, fold * Math.PI / 180)
+      const from = Math.round(100 * Math.cos(fold * Math.PI / 180))
+      const crank = async (x: number) => {
+        const { a } = await hand.pull('s', [0, 0, 0], [x, 0, 0])
+        return 2 * Math.atan2(a.qz, a.qw) * Math.sign(fold)
+      }
+      for (let x = from; x <= 110; x += step) await crank(x)
+      for (let x = 110; x > from; x -= step) {
+        const angle = await crank(x)
+        if (x < 95) expect(angle, `slider at ${x}`).toBeGreaterThan(0.2)
+      }
+    })
+
     it('takes the slider off full stretch in a new drag', async () => {
       const hand = await build(50, Math.PI / 6)
       const slide = async (x: number) => (await hand.pull('s', [0, 0, 0], [x, 0, 0])).s.tx
