@@ -6,6 +6,7 @@
 //! order.
 
 use export_2d::style::{Fill, StyleDef, StyleTable};
+use serde::Serialize;
 
 use crate::doc::features::{LengthUnit, TangentEdges};
 
@@ -46,17 +47,18 @@ pub fn layer(id: u32) -> &'static str {
 
 /// The two view options that change a segment's line class: hidden lines on or
 /// off, and what to do with tangent (smooth, Rg1) edges.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct LineOptions {
     pub hidden_lines: bool,
     pub tangent_edges: TangentEdges,
 }
 
+/// What a view draws with when neither it nor its base view stores a choice.
 impl Default for LineOptions {
     fn default() -> Self {
         Self {
             hidden_lines: true,
-            tangent_edges: TangentEdges::Hidden,
+            tangent_edges: TangentEdges::Thin,
         }
     }
 }
@@ -272,24 +274,14 @@ mod tests {
     #[test]
     fn every_line_draws_in_one_of_two_weights() {
         let table = table();
-        let width = |id: u32| table.get(id).expect("a tabled style").width_mm;
-        for id in [VISIBLE, FRAME] {
-            assert_eq!(width(id), 0.5, "style {id} is thick");
+        for def in table.defs() {
+            let expected = match def.id {
+                VISIBLE | FRAME => 0.5,
+                HIT => 0.0,
+                _ => 0.25,
+            };
+            assert_eq!(def.width_mm, expected, "style {}", def.id);
         }
-        for id in [
-            HIDDEN,
-            THIN,
-            CENTER,
-            DIM,
-            TEXT,
-            HATCH,
-            TITLE,
-            CENTER_MARK,
-            CENTER_SYMBOL,
-        ] {
-            assert_eq!(width(id), 0.25, "style {id} is thin");
-        }
-        assert_eq!(width(HIT), 0.0, "a hit area paints nothing");
     }
 
     #[test]
@@ -413,10 +405,10 @@ mod tests {
         // meets the viewer edge-on (a rounded lip's wall seen from above). The
         // relabelled class 1|4|16 draws VISIBLE and is no longer a tangent edge,
         // while the same piece without the bit stays a deliberate drop.
-        let default = options(true, TangentEdges::Hidden);
-        assert_eq!(segment_style(0x05, default), None);
+        let hidden = options(true, TangentEdges::Hidden);
+        assert_eq!(segment_style(0x05, hidden), None);
         assert!(is_tangent_edge(0x05));
-        assert_eq!(segment_style(0x15, default), Some(VISIBLE));
+        assert_eq!(segment_style(0x15, hidden), Some(VISIBLE));
         assert!(!is_tangent_edge(0x15));
     }
 }

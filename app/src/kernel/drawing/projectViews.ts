@@ -279,8 +279,8 @@ function seamVerdict(
  * Whether a visible pure tangent piece is really the outline in this view.
  * HLR marks the tangent join between a wall and a rounded lip smooth, and when
  * the wall (or the blend) meets the viewer edge-on along that join, the join is
- * the body's outline there: the default "tangent edges hidden" option would
- * delete real outline. The proof is the same geometric one as the seam's: one
+ * the body's outline there: the "tangent edges hidden" option would delete real
+ * outline. The proof is the same geometric one as the seam's: one
  * of the edge's own faces is edge-on all along it. The piece keeps its edge row
  * (it is a real edge, unlike a seam); only its class gains the outline bit.
  */
@@ -477,8 +477,8 @@ function encodeFrame(
         row = edgeRowByBodyEdge[table.bodyIndex][edge]
         if (row < 0) throw new Error(`projection: body ${table.bodyId} edge ${edge} has no DVP row`)
         // A visible tangent join that an edge-on face proves to be outline
-        // gains the outline bit, so the default tangent option keeps it. A
-        // hidden tangent stays dropped, as every hidden tangent is.
+        // gains the outline bit, so it stays with tangent edges hidden and
+        // draws thick otherwise. A hidden tangent stays dropped, as every one is.
         if ((cls & HLR_VISIBLE) !== 0 && isPureTangent(cls) && tangentOnOutline(table, edge, frame)) {
           cls |= HLR_OUTLINE
           isSilhouetteClass = true

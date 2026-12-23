@@ -181,6 +181,11 @@ impl DrawingEngine {
         self.inner.dimensions()
     }
 
+    #[wasm_bindgen(js_name = view_line_options)]
+    pub fn view_line_options(&self) -> String {
+        self.inner.view_line_options()
+    }
+
     #[wasm_bindgen(js_name = centre_marks)]
     pub fn centre_marks(&mut self) -> String {
         self.inner.centre_marks()

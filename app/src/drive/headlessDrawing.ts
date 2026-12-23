@@ -510,16 +510,6 @@ function scaleOfView(doc: DrawingDoc, view: string): Ratio {
   return sheet === null ? [1, 1] : [sheet.sheet.scale[0], sheet.sheet.scale[1]]
 }
 
-function tangentOfView(doc: DrawingDoc, view: string): TangentEdges {
-  const base = rootBaseView(doc, view)
-  let tangent: TangentEdges = base?.base_view.tangent_edges ?? 'hidden'
-  const feature = featureById(doc, view)
-  if (feature !== undefined && isProjectedView(feature)) {
-    tangent = feature.projected_view.tangent_edges ?? tangent
-  }
-  return tangent
-}
-
 // The HLR class bits, mirrored from drawing-core's style table. The counts a
 // reply reports are the styles the writer actually draws, so a smooth edge the
 // view hides is not counted at all.
@@ -729,10 +719,11 @@ function viewRows(
   host: ProjectionHost,
 ): DrawingViewRow[] {
   const projections = host.viewProjections()
+  const lineOptions = new Map(handle.viewLineOptions().map(row => [row.view, row]))
   return handle.projectionRequests().map((request) => {
     const bytes = projections.get(request.view)
     const projection = bytes === undefined ? null : decodeDvp(bytes)
-    const options = { hidden: request.options.hidden, tangent: tangentOfView(doc, request.view) }
+    const options = { hidden: request.options.hidden, tangent: lineOptions.get(request.view)!.tangent_edges }
     const notes = viewNotes(request.view, host, projection !== null)
     // An exact run that threw is re-run polygonally and carries the
     // hidden-approximated note; the row names the algorithm that produced the

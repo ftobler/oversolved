@@ -458,6 +458,13 @@ impl DrawingEngine {
         }
     }
 
+    /// The hidden and tangent line options each view draws with, after
+    /// inheritance and the defaults, so a card shows what is drawn.
+    pub fn view_line_options(&self) -> String {
+        serde_json::to_string(&drawing_core::layout::view_line_options(self.session.doc()))
+            .expect("line options always serialise")
+    }
+
     /// Every dimension row: its value, text and status.
     pub fn dimensions(&mut self) -> String {
         self.update_deriver();

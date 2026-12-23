@@ -9,7 +9,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
-import type { DrawingDimensionRow } from '@/drawing/engine'
+import type { DrawingDimensionRow, DrawingViewLineOptions } from '@/drawing/engine'
 import type { DrawingViewStatus } from '@/drawing/status'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
 import { fieldLabelOffenders } from '@/testing/fieldBudgets'
@@ -121,11 +121,15 @@ function renderPanel(
   dimensionRows: DrawingDimensionRow[] = [],
   statuses: readonly DrawingViewStatus[] = [],
   parts: Array<{ id: string; name: string }> = [{ id: 'part-1', name: 'Bracket' }],
+  lines: Omit<DrawingViewLineOptions, 'view'> = { hidden_lines: true, tangent_edges: 'thin' },
 ) {
   const execute = vi.fn()
   const session = {
     execute,
-    handle: { dimensions: () => dimensionRows },
+    handle: {
+      dimensions: () => dimensionRows,
+      viewLineOptions: () => [{ view: feature.id, ...lines }],
+    },
   } as unknown as DrawingSession
   const onPickPart = vi.fn()
   const utils = render(
@@ -268,6 +272,23 @@ describe('DrawingEditPanel property rows', () => {
 
     expect(within(panel).queryByRole('combobox', { name: 'Centre marks' })).toBeNull()
     expect(within(panel).queryByText('Centre marks')).toBeNull()
+  })
+
+  it('shows the line options the engine reports, not the stored field', () => {
+    // Neither view stores a choice; the engine inherited both from a base view.
+    const lines = { hidden_lines: false, tangent_edges: 'hidden' } as const
+    const projected = renderPanel(PROJECTED_VIEW, [], [], undefined, lines)
+    expect(within(projected.panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(projected.panel).getByRole('combobox', { name: 'Tangent edges' })).toHaveTextContent('Hidden')
+    fireEvent.click(within(projected.panel).getByRole('switch', { name: 'Hidden lines' }))
+    expect(projected.execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v2', field: 'hidden_lines', value: true,
+    })
+    projected.unmount()
+
+    const base = renderPanel(BASE_VIEW, [], [], undefined, lines)
+    expect(within(base.panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(base.panel).getByRole('button', { name: 'Hidden' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('labels a diagonal projected side readably', () => {

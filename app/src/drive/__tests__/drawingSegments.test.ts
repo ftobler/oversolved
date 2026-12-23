@@ -44,7 +44,7 @@ function drawingDoc() {
   if (!opened.ok) throw new Error(opened.message)
   try {
     const doc = opened.handle.doc()
-    for (const id of ['v1', 'v2']) {
+    for (const id of ['v1', 'v2', 'v3']) {
       doc.features.push({
         kind: 'base_view',
         id,
@@ -67,7 +67,7 @@ describeWasm('drawing segment counts', () => {
     installDrawingWasm(docWasm)
   })
 
-  it('counts tangent edges as thin only when the view asks for them', async () => {
+  it('counts tangent edges as thin unless the view hides them', async () => {
     const loaded = loadPartDoc(plateWithHole(10), { name: 'box-hole' })
     if (!loaded.ok) throw new Error(loaded.error.message)
     const projector = async (job: ProjectionJob) => ({
@@ -87,6 +87,8 @@ describeWasm('drawing segment counts', () => {
     const byId = new Map(run.views.map(row => [row.view, row]))
     expect(byId.get('v1')!.segments).toEqual({ visible: 1, hidden: 0, thin: 1 })
     expect(byId.get('v2')!.segments).toEqual({ visible: 1, hidden: 0, thin: 0 })
+    // A view that never chose draws them thin.
+    expect(byId.get('v3')!.segments).toEqual({ visible: 1, hidden: 0, thin: 1 })
     // The dropped tangent edge is the view's own tangent option at work, not a
     // lost line; it must not raise the render-drop warning.
     expect(run.features).toEqual([])

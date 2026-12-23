@@ -330,6 +330,9 @@ export function DrawingEditPanel({
   const execute = (mutation: unknown) => { session.execute(mutation) }
   const target = `@${feature.id}`
   const quickDoc = quickDocFor(feature.kind)
+  // What the view draws with, inherited and defaulted by the engine; the stored
+  // field alone would show a guess for a view that never chose.
+  const lineOptions = () => session.handle.viewLineOptions().find(row => row.view === feature.id)
 
   const header = (children: ReactNode) => (
     <>
@@ -426,6 +429,7 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'base_view') {
     const view = feature.base_view
+    const lines = lineOptions()
     const named = 'named' in view.orientation ? view.orientation.named : null
     const custom = 'dir' in view.orientation
       ? view.orientation
@@ -489,13 +493,13 @@ export function DrawingEditPanel({
         />
         <SwitchRow
           label="Hidden lines"
-          checked={view.hidden_lines !== false}
+          checked={lines?.hidden_lines ?? false}
           onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
         />
         <SegmentedRow
           featureId={feature.id}
           label="Tangent edges"
-          value={view.tangent_edges ?? 'thin'}
+          value={lines?.tangent_edges ?? ''}
           options={TANGENT_EDGES_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
         />
@@ -517,17 +521,18 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'projected_view') {
     const view = feature.projected_view
+    const lines = lineOptions()
     return header(
       <div className="plane-editor">
         <ReadOnlyRow label="From" value={sheetSideLabel(view.from)} />
         <SwitchRow
           label="Hidden lines"
-          checked={view.hidden_lines !== false}
+          checked={lines?.hidden_lines ?? false}
           onChange={next => execute({ type: 'set_view_field', target, field: 'hidden_lines', value: next })}
         />
         <SelectRow
           label="Tangent edges"
-          value={view.tangent_edges ?? 'thin'}
+          value={lines?.tangent_edges ?? ''}
           options={TANGENT_EDGES_OPTIONS}
           onChange={value => execute({ type: 'set_view_field', target, field: 'tangent_edges', value: value as TangentEdges })}
         />
@@ -537,6 +542,7 @@ export function DrawingEditPanel({
 
   if (feature.kind === 'section_view') {
     const view = feature.section_view
+    const lines = lineOptions()
     const orientation = view.line.orientation
     return header(
       <div className="plane-editor">
@@ -563,7 +569,7 @@ export function DrawingEditPanel({
         />
         <SwitchRow
           label="Hidden lines"
-          checked={view.hidden_lines === true}
+          checked={lines?.hidden_lines ?? false}
           onChange={next => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: next })}
         />
       </div>,

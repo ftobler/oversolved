@@ -14,6 +14,7 @@ import type {
   DrawingDoc,
   Extreme,
   MeasureSpace,
+  TangentEdges,
 } from '@/types/generated/drawing'
 import type { SessionErrorCode } from '@/session/result'
 import type { DocWasm, DrawingWasmEngine } from '@/wasm-kernel/docWasm'
@@ -107,6 +108,14 @@ export interface DrawingEngineStatus {
   kind: string
   status: string
   message?: string
+}
+
+/** The line options one view draws with, after inheritance and the defaults:
+ *  what a card shows, never the stored field alone. */
+export interface DrawingViewLineOptions {
+  view: string
+  hidden_lines: boolean
+  tangent_edges: TangentEdges
 }
 
 /** One dimension's derived row: the value and text a measure or a status reads. */
@@ -328,6 +337,8 @@ export interface DrawingHandle {
   // without a current measurement, and PDF WinAnsi substitutions.
   exportNotes(): string[]
   pickInfo(pick: string): DrawingPickInfo | null
+  // Every base, projected and section view's line options in effect.
+  viewLineOptions(): DrawingViewLineOptions[]
   // Every dimension's value, text and status, in document order.
   dimensions(): DrawingDimensionRow[]
   // Every centre mark's status, in document order.
@@ -594,6 +605,7 @@ function wrap(
       }
     },
     pickInfo: pick => JSON.parse(engine.pick_info(pick)) as DrawingPickInfo | null,
+    viewLineOptions: () => JSON.parse(engine.view_line_options()) as DrawingViewLineOptions[],
     dimensions: () => JSON.parse(engine.dimensions()) as DrawingDimensionRow[],
     centreMarks: () => JSON.parse(engine.centre_marks()) as DrawingCentreMarkRow[],
     notes: () => JSON.parse(engine.notes()) as DrawingNoteRow[],

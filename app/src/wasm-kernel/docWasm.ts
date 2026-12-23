@@ -42,6 +42,7 @@ export interface DrawingWasmEngine {
   export_dxf(sheet: string, layersJson?: string): Uint8Array
   export_notes(): string
   pick_info(pick: string): string
+  view_line_options(): string
   dimensions(): string
   centre_marks(): string
   notes(): string

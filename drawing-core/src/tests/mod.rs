@@ -5,6 +5,7 @@ mod annotate;
 mod document;
 mod duplicate;
 mod last_good;
+mod line_options;
 mod linear_diameter;
 mod model_space;
 mod mutations;
