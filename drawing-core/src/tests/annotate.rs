@@ -1170,10 +1170,10 @@ fn a_pending_generation_is_never_resolved_against_stale_geometry() {
 }
 
 #[test]
-fn an_outline_click_names_the_side_it_landed_on() {
-    let projection = fixture("cylinder-front");
+fn a_curved_outline_click_names_the_side_it_landed_on() {
+    let projection = fixture("revolve-torus-front");
     let (_doc, placement) = doc_and_placement(&projection, NamedView::Front);
-    let face = face_minted(&projection, 2);
+    let face = face_minted(&projection, 0);
     // A sheet-space bbox around the view: the render model's outline bbox is
     // already sheet millimetres.
     let pick = PickTarget::Outline {
@@ -1184,6 +1184,7 @@ fn an_outline_click_names_the_side_it_landed_on() {
             min: [195.0, 140.0],
             max: [205.0, 160.0],
         },
+        extreme: None,
         instance: None,
     };
     let cases = [
@@ -1232,6 +1233,7 @@ fn centre_mark_anchor_at_classifies_circles_cylinders_and_refuses_lines() {
             min: [195.0, 140.0],
             max: [205.0, 160.0],
         },
+        extreme: None,
         instance: None,
     };
     let anchor =

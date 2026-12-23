@@ -676,12 +676,125 @@ fn a_click_on_a_boss_side_puts_the_tip_at_the_click() {
                 min: case.sheet([x, 0.0]),
                 max: case.sheet([x, 20.0]),
             },
+            extreme: None,
             instance: None,
         };
         let click = case.sheet([x, 8.0]);
         let (role, tip) = case.clicked(&pick, click);
         assert_eq!(role, AnchorRole::Outline { extreme: side });
         assert_near(tip, click);
+    }
+}
+
+#[test]
+fn a_leader_ignores_where_a_dimension_would_take_an_outline() {
+    // A dimension reads the middle of a side, a cone's reference circle and a
+    // sphere's centre. Every pick is the rendered one, with its stored extreme.
+    let (sin, cos) = 30.0_f64.to_radians().sin_cos();
+    let side = |sign: f64, from: f64, to: f64| {
+        let at = |along: f64| {
+            [
+                cos * along - sin * 5.0 * sign,
+                sin * along + cos * 5.0 * sign,
+            ]
+        };
+        Curve2d::Line {
+            p0: at(from),
+            p1: at(to),
+        }
+    };
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let pin = SurfaceFacts::Cylinder {
+        origin: [0.0; 3],
+        axis: [cos, sin, 0.0],
+        radius: 5.0,
+    };
+    let cone = |axis: [f64; 3]| SurfaceFacts::Cone {
+        origin: [80.0, 0.0, 0.0],
+        axis,
+        radius: 6.0,
+        semi_angle: 0.5_f64.atan(),
+    };
+    let taper = [([86.0, 0.0], [82.0, 8.0]), ([74.0, 0.0], [78.0, 8.0])]
+        .map(|(p0, p1)| Curve2d::Line { p0, p1 });
+    let ball = SurfaceFacts::Sphere {
+        origin: [120.0, 0.0, 0.0],
+        axis: [0.0, 1.0, 0.0],
+        radius: 9.0,
+    };
+    let half_circle = |start: f64| Curve2d::Arc {
+        center: [120.0, 0.0],
+        radius: 9.0,
+        angle_start: start,
+        angle_end: start + std::f64::consts::PI,
+    };
+    let round = [half_circle(0.0), half_circle(std::f64::consts::PI)];
+    // One side of the pin is drawn in two pieces.
+    let pin_sides = vec![
+        side(1.0, 0.0, 15.0),
+        side(1.0, 15.0, 40.0),
+        side(-1.0, 0.0, 40.0),
+    ];
+    for (facts, curves) in [
+        (pin, pin_sides),
+        (cone([0.0, 1.0, 0.0]), taper.to_vec()),
+        (cone([0.0, half, half]), taper.to_vec()),
+        (ball, round.to_vec()),
+    ] {
+        let mut projection = fixture("box-front");
+        projection.edges.clear();
+        projection.vertices.clear();
+        projection.faces.truncate(1);
+        projection.faces[0].facts = facts.clone();
+        projection.segments = curves
+            .iter()
+            .map(|curve| DrawnSegment {
+                class: 0x11,
+                source_kind: 1,
+                source: 0,
+                curve: curve.clone(),
+            })
+            .collect();
+        let case = LeaderCase::new(projection, NamedView::Front, Ratio(1, 1));
+        let deriver = rendered(
+            &case.doc,
+            case.projection.clone(),
+            ResolutionStore::default(),
+        );
+        for (piece, curve) in curves.iter().enumerate() {
+            let pick = deriver
+                .model()
+                .picks
+                .values()
+                .find(|pick| {
+                    matches!(pick, PickTarget::Outline { index, .. } if *index as usize == piece)
+                })
+                .expect("the piece is drawn");
+            for t in [0.02, 0.4, 0.97] {
+                let on = match curve {
+                    Curve2d::Line { p0, p1 } => {
+                        [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]
+                    }
+                    Curve2d::Arc {
+                        center,
+                        radius,
+                        angle_start,
+                        angle_end,
+                    } => {
+                        let angle = angle_start + (angle_end - angle_start) * t;
+                        [
+                            center[0] + radius * angle.cos(),
+                            center[1] + radius * angle.sin(),
+                        ]
+                    }
+                    other => panic!("no such outline here: {other:?}"),
+                };
+                let click = case.sheet(on);
+                let (role, tip) = case.clicked(pick, click);
+                assert!(matches!(role, AnchorRole::Outline { .. }), "{facts:?}");
+                assert_near(tip, click);
+            }
+        }
     }
 }
 

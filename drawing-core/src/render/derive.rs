@@ -6,8 +6,8 @@ use export_2d::{Primitive, Style};
 
 use crate::annotate::{self, AnchorState, DimensionContext};
 use crate::doc::features::{
-    AnchorRole, CentreMarkDef, DrawingFeature, LastCentreMark, LengthUnit, ProjectionAngle,
-    SheetDef, TextItem,
+    AnchorRole, CentreMarkDef, DrawingFeature, Extreme, LastCentreMark, LengthUnit,
+    ProjectionAngle, SheetDef, TextItem,
 };
 use crate::doc::DrawingDoc;
 use crate::last_good::{LastGood, ViewStates};
@@ -89,7 +89,12 @@ pub(super) fn geometry(
             primitives.push(primitive);
         }
         if let Some(pick) = &item.pick {
-            let target = pick_target(pick, bbox_of(&item.shape));
+            let extreme = annotate::piece_extreme(
+                projection,
+                placement.frame,
+                &projection.segments[item.order],
+            );
+            let target = pick_target(pick, bbox_of(&item.shape), extreme);
             if let Some(target) = target {
                 merge(&mut picks, pick.clone(), target);
             }
@@ -413,7 +418,7 @@ fn bbox_of(shape: &Shape) -> Bbox {
 /// Build a pick target from a source-derived id. Only edge and outline pieces
 /// pass through here: a view, note or title pick is minted with its target
 /// directly, so those arms do not exist to drift.
-fn pick_target(pick: &str, bbox: Bbox) -> Option<super::PickTarget> {
+fn pick_target(pick: &str, bbox: Bbox, extreme: Option<Extreme>) -> Option<super::PickTarget> {
     if let Some(rest) = pick.strip_prefix("e:") {
         let (view, rest) = rest.split_once(':')?;
         // A minted query starts with '?'; an assembly pick puts the instance
@@ -446,6 +451,7 @@ fn pick_target(pick: &str, bbox: Bbox) -> Option<super::PickTarget> {
             face: face.to_string(),
             index: index.parse().ok()?,
             bbox,
+            extreme,
             instance,
         });
     }

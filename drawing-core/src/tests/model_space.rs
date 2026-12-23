@@ -895,6 +895,9 @@ fn a_cylinder_outline_keeps_its_side_view_value_and_lifts_onto_its_ruling() {
         (off_axis[0].powi(2) + off_axis[1].powi(2)).sqrt(),
         BORE_RADIUS,
     );
+    // The outline is the bore's ruling, a line along Z: a corner measures to
+    // the line, not to one point on it.
+    let corner = point("bbl");
     let to_corner = def(
         DimKind::Aligned,
         anchor(
@@ -907,7 +910,7 @@ fn a_cylinder_outline_keeps_its_side_view_value_and_lifts_onto_its_ruling() {
     );
     close(
         value_of(&projection, &iso, &to_corner),
-        distance(model.point, point("bbl")),
+        (model.point[0] - corner[0]).hypot(model.point[1] - corner[1]),
     );
 }
 

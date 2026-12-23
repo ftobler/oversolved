@@ -20,6 +20,7 @@ mod infer;
 mod label;
 mod leader;
 pub(crate) mod model;
+mod outline;
 mod snap;
 pub(crate) mod thread;
 mod tool;
@@ -38,6 +39,7 @@ pub(crate) use draw::{body_shown, centre_mark, face_axis};
 pub use infer::{infer_kind, InferredKind};
 pub(crate) use leader::leader_tip;
 pub use leader::{leader_anchor_at, LeaderAt};
+pub(crate) use outline::piece_extreme;
 pub use snap::{
     snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,
 };
@@ -48,6 +50,7 @@ pub use tool::{
 pub use value::{effective_space, view_space, DimensionValue, Label, Measurement};
 
 pub(crate) use snap::dimension_geometry;
+pub(crate) use tool::outline_extreme;
 pub(crate) use value::lost_message;
 
 /// One dimension's three-valued render state. It is the same vocabulary the
