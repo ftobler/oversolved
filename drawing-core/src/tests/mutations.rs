@@ -7,8 +7,8 @@
 use serde_json::{json, Value};
 
 use super::{
-    assert_doc, base_view_feature, default_document, document, exec_ok, ids, note_feature,
-    projected_feature, refusal, session, sheet_feature,
+    assert_doc, base_view_feature, default_document, document, exec_ok, first_sheet_feature, ids,
+    note_feature, projected_feature, refusal, session, sheet_feature,
 };
 use crate::mutations::DrawingMutation;
 
@@ -75,7 +75,7 @@ fn add_sheet_appends_a_page() {
         }),
     );
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         json!({
             "kind": "sheet",
             "id": "s2",
@@ -207,7 +207,13 @@ fn set_sheet_field_refuses_a_bad_ratio() {
 #[test]
 fn set_title_block_field_sets_and_clears_every_field() {
     let mut session = session();
-    let empty = default_document();
+    for field in ["tolerances", "surface_finish"] {
+        exec_ok(
+            &mut session,
+            json!({"type": "set_title_block_field", "target": "@s1", "field": field, "value": null}),
+        );
+    }
+    let empty = document(vec![sheet_feature("s1")]);
     for field in [
         "title",
         "subtitle",
@@ -273,7 +279,7 @@ fn add_base_view_appends_a_view() {
     );
     assert_doc(
         &session,
-        document(vec![sheet_feature("s1"), base_view_feature("v1", "@s1")]),
+        document(vec![first_sheet_feature(), base_view_feature("v1", "@s1")]),
     );
 }
 
@@ -338,7 +344,7 @@ fn add_projected_view_appends_a_child() {
     assert_doc(
         &session,
         document(vec![
-            sheet_feature("s1"),
+            first_sheet_feature(),
             base_view_feature("v1", "@s1"),
             projected_feature("v2", "@v1", "above", 50.0),
         ]),
@@ -516,7 +522,7 @@ fn move_view_moves_a_base_view() {
     );
     let mut expected = base_view_feature("v1", "@s1");
     expected["base_view"]["at"] = json!([50.0, 60.0]);
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 }
 
 #[test]
@@ -537,7 +543,7 @@ fn move_projected_view_keeps_the_parent_aligned_coordinate() {
         json!({"type": "add_projected_view", "id": "v2", "parent": "@v1", "from": "above", "offset": 50}),
     );
     let placed = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         projected_feature("v2", "@v1", "above", 50.0),
     ]);
@@ -618,7 +624,7 @@ fn an_isometric_view_moves_freely_keeps_its_corner_and_rides_its_parent() {
     );
     let placed = |shift: [f64; 2]| {
         document(vec![
-            sheet_feature("s1"),
+            first_sheet_feature(),
             base_view_feature("v1", "@s1"),
             json!({
                 "kind": "projected_view",
@@ -678,7 +684,7 @@ fn move_projected_view_follows_the_projection_angle() {
     let mut expected = projected_feature("v2", "@v1", "above", 80.0);
     expected["projected_view"]["from"] = json!("above");
     let mut doc = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         expected,
     ]);
@@ -703,7 +709,7 @@ fn set_view_field_sets_a_base_view_field() {
     );
     let mut expected = base_view_feature("v1", "@s1");
     expected["base_view"]["scale"] = json!([1, 2]);
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 
     exec_ok(
         &mut session,
@@ -711,7 +717,7 @@ fn set_view_field_sets_a_base_view_field() {
     );
     assert_doc(
         &session,
-        document(vec![sheet_feature("s1"), base_view_feature("v1", "@s1")]),
+        document(vec![first_sheet_feature(), base_view_feature("v1", "@s1")]),
     );
 }
 
@@ -769,7 +775,7 @@ fn set_view_field_source_rebinds_a_base_view() {
     );
     let mut expected = base_view_feature("v1", "@s1");
     expected["base_view"]["source"] = json!({"doc_id": "part-other", "kind": "part"});
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 }
 
 #[test]
@@ -875,7 +881,7 @@ fn add_note_attaches_to_a_sheet() {
         }),
     );
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         json!({
             "kind": "note",
             "id": "n1",
@@ -903,7 +909,7 @@ fn add_note_stores_a_bare_attach_as_an_at_reference() {
     );
     let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
     expected["note"]["at"] = json!([10.0, 10.0]);
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 }
 
 #[test]
@@ -961,7 +967,7 @@ fn set_note_field_sets_the_text() {
     );
     let mut expected = note_feature("n1", json!({"sheet": "@s1"}));
     expected["note"]["text"] = json!("Updated");
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 }
 
 #[test]
@@ -1006,7 +1012,7 @@ fn add_note_round_trips_a_leader() {
         "at": [2.5, 4.0]
     }));
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         json!({
             "kind": "note",
@@ -1164,7 +1170,7 @@ fn a_text_is_added_edited_and_deleted() {
     let mut expected = super::text_feature("t1", json!({"sheet": "@s1"}));
     assert_doc(
         &session,
-        document(vec![sheet_feature("s1"), expected.clone()]),
+        document(vec![first_sheet_feature(), expected.clone()]),
     );
     exec_ok(
         &mut session,
@@ -1176,7 +1182,7 @@ fn a_text_is_added_edited_and_deleted() {
     );
     expected["text"]["at"] = json!([30.0, 40.0]);
     expected["text"]["text"] = json!("New");
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
     for (mutation, reason) in [
         (
             json!({"type": "set_text_field", "target": "@t1", "field": "text", "value": ""}),
@@ -1231,7 +1237,7 @@ fn reattach_anchor_on_a_note_replaces_the_anchor_and_keeps_at() {
     assert_doc(
         &session,
         document(vec![
-            sheet_feature("s1"),
+            first_sheet_feature(),
             base_view_feature("v1", "@s1"),
             expected,
         ]),
@@ -1289,7 +1295,7 @@ fn rename_feature_sets_a_label() {
     );
     let mut expected = base_view_feature("v1", "@s1");
     expected["label"] = json!("Front");
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 }
 
 #[test]
@@ -1330,7 +1336,7 @@ fn set_feature_visible_hides_and_shows() {
     expected["visible"] = json!(false);
     assert_doc(
         &session,
-        document(vec![sheet_feature("s1"), expected.clone()]),
+        document(vec![first_sheet_feature(), expected.clone()]),
     );
 
     exec_ok(
@@ -1341,7 +1347,7 @@ fn set_feature_visible_hides_and_shows() {
         .as_object_mut()
         .expect("the feature is an object")
         .remove("visible");
-    assert_doc(&session, document(vec![sheet_feature("s1"), expected]));
+    assert_doc(&session, document(vec![first_sheet_feature(), expected]));
 }
 
 #[test]
@@ -1596,7 +1602,7 @@ fn view_with_dimension() -> super::DrawingSession {
 fn add_dimension_appends_one_to_its_view() {
     let session = view_with_dimension();
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         dimension_feature("d1", "@v1"),
     ]);
@@ -1751,7 +1757,7 @@ fn set_dimension_field_sets_and_clears_the_three_fields() {
         exec_ok(&mut session, mutation);
     }
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         json!({
             "kind": "dimension",
@@ -1784,7 +1790,7 @@ fn set_dimension_field_sets_and_clears_the_three_fields() {
     assert_doc(
         &session,
         document(vec![
-            sheet_feature("s1"),
+            first_sheet_feature(),
             base_view_feature("v1", "@s1"),
             dimension_feature("d1", "@v1"),
         ]),
@@ -1849,7 +1855,7 @@ fn set_dimension_field_swaps_only_a_radial_kind() {
     assert_doc(
         &session,
         document(vec![
-            sheet_feature("s1"),
+            first_sheet_feature(),
             base_view_feature("v1", "@s1"),
             json!({
                 "kind": "dimension",
@@ -1870,7 +1876,7 @@ fn set_dimension_field_swaps_only_a_radial_kind() {
     assert_doc(
         &session,
         document(vec![
-            sheet_feature("s1"),
+            first_sheet_feature(),
             base_view_feature("v1", "@s1"),
             json!({
                 "kind": "dimension",
@@ -1947,7 +1953,7 @@ fn reattach_anchor_replaces_one_end() {
         }),
     );
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         json!({
             "kind": "dimension",
@@ -1994,7 +2000,7 @@ fn add_centre_mark_appends_one_to_its_view() {
         }),
     );
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         json!({
             "kind": "centre_mark",
@@ -2091,7 +2097,7 @@ fn reattach_anchor_on_a_centre_mark_replaces_its_anchor() {
         }),
     );
     let expected = document(vec![
-        sheet_feature("s1"),
+        first_sheet_feature(),
         base_view_feature("v1", "@s1"),
         json!({
             "kind": "centre_mark",

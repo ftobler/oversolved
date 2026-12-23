@@ -11,7 +11,8 @@ use doc_core::document::{Diagnostic, Document, Rung};
 
 use crate::context::DrawingContext;
 use features::{
-    DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SheetSize, Side,
+    DrawingFeature, DrawingKind, LengthUnit, ProjectedViewDef, ProjectionAngle, SheetDef,
+    SheetSize, Side, TitleBlock,
 };
 use refs::Ref;
 
@@ -85,8 +86,10 @@ impl Document for DrawingDoc {
 }
 
 impl DrawingDoc {
-    /// One A3 landscape sheet at 1:1 with an empty title block, the workspace's
-    /// New Drawing document.
+    /// One A3 landscape sheet at 1:1, the workspace's New Drawing document. Its
+    /// title block states a general tolerance and a surface finish. They are set
+    /// here and not in `TitleBlock`'s `Default`, which serde fills a missing
+    /// field from: a drawing that never stated them must not start to.
     pub fn new_default() -> Self {
         Self {
             oversolved: Self::FORMAT,
@@ -96,7 +99,14 @@ impl DrawingDoc {
             features: vec![DrawingFeature::Sheet {
                 id: DEFAULT_SHEET_ID.to_string(),
                 label: None,
-                sheet: Default::default(),
+                sheet: SheetDef {
+                    title_block: TitleBlock {
+                        tolerances: "ISO 2768-mK".to_string(),
+                        surface_finish: "Ra 3.2".to_string(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
             }],
         }
     }
