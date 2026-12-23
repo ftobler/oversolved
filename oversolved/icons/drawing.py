@@ -5,19 +5,9 @@ from .helpers import _draw_arrow, _draw_rect_outline, _page, _part_cube
 
 @icon("app/src/assets/icons/drawing.svg")
 def drawing(ctx):
-    """A drawing document: the part box on a sheet with a folded corner."""
+    """A drawing document and its sheets: the part box on a sheet with a folded corner."""
     _page(ctx, 0.12, 0.08, 0.88, 0.92, 0.2)
     _part_cube(ctx, 0.5, 0.57, 0.22, outline=1.5, inner=1.25)
-
-
-@icon("app/src/assets/icons/drawing-sheet.svg")
-def drawing_sheet(ctx):
-    """The sheet row: page outline with the title block."""
-    _draw_rect_outline(ctx, 0.16, 0.84, 0.1, 0.9)
-    _draw_rect_outline(ctx, 0.54, 0.84, 0.72, 0.9)
-    ctx.move_to(0.54, 0.81)
-    ctx.line_to(0.84, 0.81)
-    stroke(ctx, 1.2)
 
 
 @icon("app/src/assets/icons/drawing-base-view.svg")

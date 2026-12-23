@@ -34,7 +34,7 @@ import { PickChip } from '@/components/sketch/PickChip'
 import { TabsField } from '@/components/editors/widgets/TabsField'
 import { InlineFieldHint } from '@/components/editors/widgets/InlineFieldHint'
 import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
-import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
+import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
@@ -92,7 +92,7 @@ const noRemove = () => undefined
 
 function iconFor(feature: DrawingFeature): string {
   switch (feature.kind) {
-    case 'sheet': return drawingSheetIcon
+    case 'sheet': return drawingIcon
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
     case 'section_view': return drawingProjectedViewIcon
