@@ -8,6 +8,11 @@ import errorIcon from '@/assets/icons/status-error.svg'
 import warningIcon from '@/assets/icons/status-warning.svg'
 import infoIcon from '@/assets/icons/status-info.svg'
 import successIcon from '@/assets/icons/status-success.svg'
+import { installPointerEventStub } from '@/testing/pointerEventStub'
+
+// jsdom has no PointerEvent, and a plain Event drops the pointer type and the
+// coordinates the hover pause decides on.
+installPointerEventStub('mouse')
 
 // The one transient-message surface: named functions, a three-toast stack,
 // hover pause, dedupe/restart, sticky toasts and the two live-region roles.
@@ -178,19 +183,61 @@ describe('ToastContext life', () => {
     expect(screen.queryByText('refused')).not.toBeInTheDocument()
   })
 
-  it('pauses on hover and resumes with the remaining life', async () => {
+  // A browser reports an entry as both event families, so a test that sent only
+  // one of them could pass against a handler listening to the other.
+  function enter(card: HTMLElement, pointerType: string, clientX: number, clientY: number) {
+    fireEvent.pointerEnter(card, { pointerType, clientX, clientY })
+    fireEvent.mouseEnter(card, { clientX, clientY })
+  }
+
+  function move(card: HTMLElement, pointerType: string, clientX: number, clientY: number) {
+    fireEvent.pointerMove(card, { pointerType, clientX, clientY })
+    fireEvent.mouseMove(card, { clientX, clientY })
+  }
+
+  function leave(card: HTMLElement, pointerType: string) {
+    fireEvent.pointerLeave(card, { pointerType })
+    fireEvent.mouseLeave(card)
+  }
+
+  it('closes on time when it opens under a resting pointer', async () => {
+    mount()
+    await fire(toast => toast.reject('refused'))
+
+    // The browser reports the entry, and possibly a move at the same place, for
+    // a card that appeared under a pointer nobody touched.
+    enter(screen.getByRole('alert'), 'mouse', 400, 700)
+    move(screen.getByRole('alert'), 'mouse', 400, 700)
+    await advance(6999)
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    await advance(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('pauses while the mouse moves over it and resumes with the remaining life', async () => {
     mount()
     await fire(toast => toast.reject('refused'))
 
     await advance(3000)
-    fireEvent.mouseEnter(screen.getByRole('alert'))
+    enter(screen.getByRole('alert'), 'mouse', 400, 700)
+    move(screen.getByRole('alert'), 'mouse', 402, 700)
     await advance(60_000)
     expect(screen.getByRole('alert')).toBeInTheDocument()
 
-    fireEvent.mouseLeave(screen.getByRole('alert'))
+    leave(screen.getByRole('alert'), 'mouse')
     await advance(3999)
     expect(screen.getByRole('alert')).toBeInTheDocument()
     await advance(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('never pauses for a touch, which may send no leave', async () => {
+    mount()
+    await fire(toast => toast.reject('refused'))
+
+    enter(screen.getByRole('alert'), 'touch', 400, 700)
+    move(screen.getByRole('alert'), 'touch', 410, 700)
+    await advance(7000)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 

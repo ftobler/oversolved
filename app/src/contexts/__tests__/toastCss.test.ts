@@ -40,6 +40,15 @@ describe('toast stylesheet', () => {
     expect(rule('.toast-detail')).toMatch(/color:\s*var\(--text-2\)/)
   })
 
+  it('centres the icon and the first text line on the close button', () => {
+    // flex-start keeps icon and cross on the first line of a wrapped message;
+    // the offset makes that line as tall as the button.
+    const offset = String.raw`calc\(\(var\(--h-sm\) - var\(--icon-size\)\) \/ 2\)`
+    expect(rule('.toast')).toMatch(/align-items:\s*flex-start/)
+    expect(rule('.toast-icon')).toMatch(new RegExp(`margin-block:\\s*${offset}`))
+    expect(rule('.toast-content')).toMatch(new RegExp(`padding-block:\\s*${offset}`))
+  })
+
   it('draws the close as the neutral icon button', () => {
     const close = rule('.toast-close')
     expect(close).toMatch(/width:\s*var\(--h-sm\)/)
