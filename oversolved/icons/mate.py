@@ -2,7 +2,7 @@ import math
 
 from icon_cairo import icon, px, stroke
 
-from .helpers import _draw_arrow, _rotation_arc
+from .helpers import _draw_arrow, _gear, _rotation_arc
 
 
 # ─── Mate icons ───
@@ -115,8 +115,12 @@ def mate_tangential(ctx):
 
 @icon("app/src/assets/icons/mate-copy-rotation.svg")
 def mate_copy_rotation(ctx):
-    """Copy rotation: two axes swirling in lockstep, gear-train style."""
-    for cx in (0.27, 0.73):
-        ctx.arc(cx, 0.5, px(2), 0, 2 * math.pi)
-        ctx.fill()
-        _rotation_arc(ctx, cx, 0.5, 0.17, start_deg=-60, end_deg=170, arr=px(5))
+    """Copy rotation: two equal gears in mesh, one turning the other."""
+    # On the diagonal the gears get the most room in the square. The radii leave
+    # a thin gap in the mesh, so the two outlines never merge into one blob.
+    centre, tip, root = 0.295, 0.26, 0.19
+    teeth = 8
+    # The first gear points a tooth at the second, which is turned half a pitch
+    # so a gap faces that tooth.
+    _gear(ctx, centre, centre, tip, root, teeth, turn_deg=45)
+    _gear(ctx, 1 - centre, 1 - centre, tip, root, teeth, turn_deg=225 + 180 / teeth)
