@@ -126,6 +126,8 @@ export interface DrawingDimensionRow {
   lost?: boolean
   value?: number
   text?: string
+  // What the Text field evaluates to: the label without tolerance or limits.
+  main_text?: string
 }
 
 /** One centre mark's derived row: its view and status. */

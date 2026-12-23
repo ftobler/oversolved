@@ -488,6 +488,10 @@ pub struct DimensionReport {
     pub value: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// What the Text field evaluates to: the label without its tolerance or
+    /// limits, which are fields of their own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main_text: Option<String>,
 }
 
 /// One authored centre mark's derived status row: what a status card and the
@@ -633,6 +637,7 @@ pub(super) fn view_dimensions(
                     lost: out.lost,
                     value: out.value,
                     text: out.text,
+                    main_text: out.label.map(|label| label.main),
                 });
             }
             DrawingFeature::CentreMark {

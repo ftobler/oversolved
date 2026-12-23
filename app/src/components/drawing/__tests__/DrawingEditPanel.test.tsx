@@ -331,20 +331,21 @@ describe('DrawingEditPanel property rows', () => {
     }
   })
 
-  it('draws the dimension fields and its measured value', () => {
+  it('draws the dimension fields and what its text evaluates to', () => {
     const row: DrawingDimensionRow = {
       id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d',
-      status: 'ok', value: 40, text: '40',
+      status: 'ok', value: 31, text: '31 ±0.10', main_text: '31',
     }
     const { panel, execute } = renderPanel(DIMENSION, [row])
     expectSharedRows(panel)
     // A dimension keeps its Rename mutation for MCP but has no rename button.
     expect(within(panel).queryByRole('button', { name: 'Rename' })).toBeNull()
-    expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
-      .toHaveTextContent('linear X')
-    expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
-    expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
-      .toHaveTextContent('40')
+    expect([...panel.querySelectorAll('.feature-field-label')].map(label => label.textContent))
+      .toEqual(['Source space', 'Text', 'Decimals'])
+    // The tolerance is not part of what the Text field says.
+    const text = within(panel).getByRole('textbox', { name: 'Text' })
+    expect(text).toHaveAttribute('placeholder', '<>')
+    expect(text.closest('.feature-field-row')?.querySelector('.feature-field-eval')?.textContent).toBe('= 31')
 
     fireEvent.change(within(panel).getByLabelText('Text'), { target: { value: '40' } })
     expect(execute).toHaveBeenLastCalledWith({
@@ -372,7 +373,15 @@ describe('DrawingEditPanel property rows', () => {
     expect(container.textContent).not.toMatch(/re-?pick/i)
     // Nothing can be measured again, in either space.
     expect(within(panel).queryByText('Source space')).toBeNull()
-    expect(within(panel).queryByText('Value')).toBeNull()
+    expect(panel.querySelector('.feature-field-eval')).toBeNull()
+  })
+
+  it('shows no evaluated text while a dimension is pending', () => {
+    const { panel } = renderPanel(DIMENSION, [{
+      id: 'd1', view: 'v1', kind: 'linear', space: '2d', space_default: '2d', status: 'pending',
+    }])
+    expect(within(panel).getByLabelText('Text')).toBeInTheDocument()
+    expect(panel.querySelector('.feature-field-eval')).toBeNull()
   })
 
   it('keeps Source space on a refused value, which another space may mend', () => {
@@ -409,7 +418,7 @@ describe('DrawingEditPanel property rows', () => {
     })
   })
 
-  it('swaps a radius dimension kind through the Kind select', () => {
+  it('offers no kind swap on a radius and evaluates its text with the prefix', () => {
     const radius: DrawingFeature = {
       kind: 'dimension',
       id: 'd1',
@@ -422,40 +431,13 @@ describe('DrawingEditPanel property rows', () => {
     }
     const row: DrawingDimensionRow = {
       id: 'd1', view: 'v1', kind: 'radius', space: '2d', space_default: '2d',
-      status: 'ok', value: 6, text: 'R6',
+      status: 'ok', value: 3.6, text: 'R3.60', main_text: 'R3.60',
     }
-    const { panel, execute } = renderPanel(radius, [row])
+    const { panel } = renderPanel(radius, [row])
     expectSharedRows(panel)
-    expect(within(panel).getByText('Value').closest('.feature-field-row')?.querySelector('.feature-field-value'))
-      .toHaveTextContent('R6')
-    fireEvent.click(within(panel).getByRole('combobox', { name: 'Kind' }))
-    fireEvent.click(screen.getByRole('option', { name: 'Diameter' }))
-    expect(execute).toHaveBeenLastCalledWith({
-      type: 'set_dimension_field', target: '@d1', field: 'kind', value: 'diameter',
-    })
-  })
-
-  it('keeps a two-anchor outline diameter Kind read-only', () => {
-    const outlineDiameter: DrawingFeature = {
-      kind: 'dimension',
-      id: 'd1',
-      dimension: {
-        view: '@v1',
-        kind: 'diameter',
-        a: { ref: 'f1', role: { outline: { extreme: 'x_min' } } },
-        b: { ref: 'f1', role: { outline: { extreme: 'x_max' } } },
-        text_at: [20, -20],
-      },
-    }
-    const row: DrawingDimensionRow = {
-      id: 'd1', view: 'v1', kind: 'diameter', space: '2d', space_default: '2d',
-      status: 'ok', value: 10, text: 'Ø10',
-    }
-    const { panel } = renderPanel(outlineDiameter, [row])
-    expectSharedRows(panel)
-    expect(within(panel).getByText('Kind').closest('.feature-field-row')?.querySelector('.feature-field-value'))
-      .toHaveTextContent('diameter')
-    expect(within(panel).queryByRole('combobox', { name: 'Kind' })).toBeNull()
+    expect(within(panel).queryByText('Kind')).toBeNull()
+    expect(within(panel).queryByRole('combobox')).toBeNull()
+    expect(panel.querySelector('.feature-field-eval')?.textContent).toBe('= R3.60')
   })
 
   it('shows a selected centre mark card with its kind, view and target', () => {

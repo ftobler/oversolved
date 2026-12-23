@@ -16,7 +16,7 @@ import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { installDrawingWasm, type DrawingAnchorResult } from '@/drawing/engine'
 import { newDrawingSession } from '@/drawing/session'
 import { drawingYamlToJson, saveDrawingYaml } from '@/drawing/persist'
-import type { DrawingDoc } from '@/types/generated/drawing'
+import type { DimensionDef, DrawingDoc } from '@/types/generated/drawing'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { resetProjectionCacheConnection } from '@/drawing/projectionCache'
 import { bumpWorkspaceStoreRevision } from '@/workspace/storeEvents'
@@ -2936,12 +2936,7 @@ describe('drawing dimension tool and card', () => {
     expect(row.classList.contains('related')).toBe(false)
 
     doubleClickPick(() => dimensionPick(container))
-    const panel = await waitFor(() => {
-      const found = container.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
-    expect(within(panel).getByText('linear X')).toBeTruthy()
+    await waitFor(() => expect(container.querySelector('.drawing-edit-panel')).toHaveTextContent('Dimension 1'))
     expect(row.classList.contains('selected')).toBe(false)
     expect(row.classList.contains('related')).toBe(true)
 
@@ -2953,6 +2948,22 @@ describe('drawing dimension tool and card', () => {
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
+  })
+
+  it('evaluates the dimension text beside the field on every keystroke', async () => {
+    backend.content = drawingYamlWithDimension()
+    const { container } = renderEditor()
+    await screen.findByText('Base view 1')
+    await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
+    doubleClickPick(() => dimensionPick(container))
+    const field = await screen.findByRole('textbox', { name: 'Text' })
+    const evaluated = () => container.querySelector('.drawing-edit-panel .feature-field-eval')?.textContent
+    await waitFor(() => expect(evaluated()).toBe('= 40'))
+
+    for (const [typed, shown] of [['<> H7', '= 40 H7'], ['TYP', '= TYP'], ['', '= 40']]) {
+      fireEvent.change(field, { target: { value: typed } })
+      await waitFor(() => expect(evaluated()).toBe(shown))
+    }
   })
 
   it('drops an open dimension preview when a base view picker opens', async () => {
@@ -3008,8 +3019,7 @@ describe('drawing dimension tool and card', () => {
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: 300, clientY: 450 }))
 
     await waitFor(() => expect(dimensionPick(container)).not.toBeNull())
-    const panel = await editPanelKind()
-    expect(within(panel).getByText('aligned')).toBeTruthy()
+    expect((await placedDimension()).kind).toBe('aligned')
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(dimensionPick(container)).toBeNull())
     expect(screen.getByLabelText('Undo')).toBeDisabled()
@@ -3061,12 +3071,12 @@ describe('drawing dimension tool and card', () => {
     fireEvent(svg, mouse('pointerdown', { button: 0, clientX: x, clientY: y }))
   }
 
-  async function editPanelKind(): Promise<HTMLElement> {
-    return waitFor(() => {
-      const found = document.querySelector('.drawing-edit-panel')
-      expect(found).not.toBeNull()
-      return found as HTMLElement
-    })
+  // The stored dimension once its card is open: the card names no kind.
+  async function placedDimension(): Promise<DimensionDef> {
+    await waitFor(() => expect(document.querySelector('.drawing-edit-panel')).not.toBeNull())
+    const feature = anchorStub.opened!.doc().features.find(candidate => candidate.kind === 'dimension')
+    if (feature?.kind !== 'dimension') throw new Error('no dimension was placed')
+    return feature.dimension
   }
 
   it('arms two outline picks and previews linear along the view x from the text drag', async () => {
@@ -3075,9 +3085,8 @@ describe('drawing dimension tool and card', () => {
       point: index === 0 ? [150, 150] : [190, 150],
     }))
     await previewAtTextThenPlace(container, svg)
-    const panel = await editPanelKind()
     // A front view's sheet x is model X.
-    expect(within(panel).getByText('linear X')).toBeTruthy()
+    expect(await placedDimension()).toMatchObject({ kind: 'linear', along: [1, 0, 0] })
   })
 
   it('previews aligned without throwing when an outline answer has no point', async () => {
@@ -3085,8 +3094,7 @@ describe('drawing dimension tool and card', () => {
       shape: 'outline',
     }))
     await previewAtTextThenPlace(container, svg)
-    const panel = await editPanelKind()
-    expect(within(panel).getByText('aligned')).toBeTruthy()
+    expect((await placedDimension()).kind).toBe('aligned')
   })
 
   it('resolves dimension hover through anchorAt and lights only that edge and point', async () => {

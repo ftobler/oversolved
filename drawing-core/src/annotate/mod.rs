@@ -98,8 +98,8 @@ pub struct DimensionOut {
     pub lost: bool,
     pub value: Option<f64>,
     pub text: Option<String>,
-    /// The text pieces, kept so a test and a future tolerance card can read
-    /// them without re-measuring.
+    /// The text pieces, so the report can name the main text without its
+    /// tolerance and nothing has to measure again.
     pub label: Option<Label>,
     /// The state to draw from once this dimension can no longer be measured;
     /// present only when it was measured now.
