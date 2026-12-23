@@ -419,6 +419,27 @@ def _rotation_arc(ctx, cx, cy, r, start_deg=-60, end_deg=170, arr=None):
     _arrowhead(ctx, ex, ey, math.degrees(a1) + 90, arr)
 
 
+def _gear(ctx, cx, cy, tip, root, teeth=8, turn_deg=0.0, width=1.25):
+    """A gear outline with a filled hub dot.
+
+    `tip` and `root` are the radii at the tooth tops and between the teeth. One
+    tooth points along `turn_deg` (degrees, screen space).
+    """
+    pitch = 2 * math.pi / teeth
+    # Half widths of a tooth in pitches: narrower at the tip than at the root,
+    # so the flanks lean in and a mating tooth has room.
+    corners = ((root, -0.29), (tip, -0.17), (tip, 0.17), (root, 0.29))
+    for tooth in range(teeth):
+        for r, offset in corners:
+            angle = math.radians(turn_deg) + (tooth + offset) * pitch
+            ctx.line_to(cx + r * math.cos(angle), cy + r * math.sin(angle))
+    ctx.close_path()
+    stroke(ctx, width)
+
+    ctx.arc(cx, cy, 0.055, 0, 2 * math.pi)
+    ctx.fill()
+
+
 def _question_mark(ctx, cx, cy, r):
     """The hook and dot of a question mark inside a circle of radius r."""
     ctx.arc(cx, cy + r * 0.4, px(2), 0, 2 * math.pi)
