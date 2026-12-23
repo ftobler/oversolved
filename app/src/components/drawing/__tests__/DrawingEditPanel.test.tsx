@@ -386,6 +386,58 @@ describe('DrawingEditPanel property rows', () => {
     })
   })
 
+  // DIMENSION with its decimals set by the user.
+  const withPrecision = (precision: number): DrawingFeature => {
+    if (DIMENSION.kind !== 'dimension') throw new Error('the fixture is not a dimension')
+    return { ...DIMENSION, dimension: { ...DIMENSION.dimension, precision } }
+  }
+  const setDecimals = (value: number | null) => ({
+    type: 'set_dimension_field', target: '@d1', field: 'precision', value,
+  })
+
+  it('shows unset decimals as an empty box reading auto', () => {
+    const { panel, execute } = renderPanel(DIMENSION)
+    const box = within(panel).getByLabelText('Decimals')
+    expect(box).toHaveDisplayValue('')
+    expect(box).toHaveAttribute('placeholder', 'auto')
+    fireEvent.input(box, { target: { value: '2' } })
+    expect(execute.mock.calls).toEqual([[setDecimals(2)]])
+  })
+
+  it('shows stored decimals as a value, 0 included', () => {
+    const { panel } = renderPanel(withPrecision(0))
+    expect(within(panel).getByLabelText('Decimals')).toHaveDisplayValue('0')
+  })
+
+  it('clears stored decimals when the box is emptied', () => {
+    const { panel, execute } = renderPanel(withPrecision(3))
+    const box = within(panel).getByLabelText('Decimals')
+    fireEvent.input(box, { target: { value: '' } })
+    expect(execute.mock.calls).toEqual([[setDecimals(null)]])
+    expect(box).toHaveDisplayValue('')
+  })
+
+  it('keeps stored decimals while the text is half typed and clears them once it is deleted', () => {
+    const { panel, execute } = renderPanel(withPrecision(3))
+    const box = within(panel).getByLabelText('Decimals')
+    // A browser reports a lone "-" as an empty value with badInput set; jsdom
+    // never does, so the flag is set by hand.
+    const validity = vi.spyOn(box as HTMLInputElement, 'validity', 'get')
+    validity.mockReturnValue({ badInput: true } as ValidityState)
+    fireEvent.input(box, { target: { value: '' } })
+    expect(execute).not.toHaveBeenCalled()
+    // Deleting the "-" leaves the reported value at '', so only the flag moves.
+    validity.mockReturnValue({ badInput: false } as ValidityState)
+    fireEvent.input(box)
+    expect(execute.mock.calls).toEqual([[setDecimals(null)]])
+  })
+
+  it('sends nothing for an emptied field that has no unset state', () => {
+    const { panel, execute } = renderPanel(DETAIL_VIEW)
+    fireEvent.input(within(panel).getByLabelText('Radius'), { target: { value: '' } })
+    expect(execute).not.toHaveBeenCalled()
+  })
+
   it.each([
     [DIMENSION, 'Dimension 1 in Base view 1 lost its reference. Delete it and insert a new one.'],
     [CENTRE_MARK, 'Centre mark 1 in Base view 1 lost its reference. Delete it and insert a new one.'],
