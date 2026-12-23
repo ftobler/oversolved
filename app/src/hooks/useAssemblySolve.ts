@@ -144,6 +144,10 @@ export function useAssemblySolve(
   // True while the solve in flight is a live drag tick, which a further move of
   // the same drag must not void (see requestSolve).
   const liveInFlight = useRef(false)
+  // A full solve was asked for and none has finished since. A drag voids one in
+  // flight and runs live ticks in its place, which refresh neither the anchors
+  // nor the pick geometry, so the solve is made up for when the drag ends.
+  const fullOwed = useRef(false)
   // Cached under the identity the hashes were computed for (see hashCacheKey),
   // so a coalesced burst reuses the map. A doc swap or a mid-burst edit that
   // bumped the workspace revision changes the key, so the next run re-fetches
@@ -414,12 +418,7 @@ export function useAssemblySolve(
       if (live) {
         // A drag that ended without a commit asks for no solve, so nothing bumped
         // the version: its last tick must not move parts, nor land in the next drag.
-        // The drag may have voided a full solve, which is then still owed.
-        const standing = useAssemblyStore.getState().manipulation
-        if (!sameManipulation(manip, standing)) {
-          if (standing === null) queued.current = true
-          return
-        }
+        if (!sameManipulation(manip, useAssemblyStore.getState().manipulation)) return
         // Drop the grabbed part: it is drawn from its pre-drag mesh under the
         // live offset, so re-posing it here would double the drag delta. It must
         // be dropped from the raw handle-keyed payload before toBodyResults/
@@ -451,6 +450,7 @@ export function useAssemblySolve(
         return
       }
 
+      fullOwed.current = false
       const localAnchors = buildAnchorTable(res.payload.localAnchors)
       useAssemblyStore.getState().setSolveResult({
         transforms: res.payload.transforms,
@@ -493,6 +493,8 @@ export function useAssemblySolve(
       // error worth a toast - the user asked for it. A worker throw and a Rust
       // overconstrained both arrive through the same `solveStatus` field.
       const reason = extractErrorMessage(e)
+      // Failed or cancelled, it ran: the end of a drag must not start it again.
+      if (!live) fullOwed.current = false
       if (!live && !BENIGN_ASSEMBLY_FAILURES.has(reason)) {
         useAssemblyStore.setState({
           solveStatus: {
@@ -525,8 +527,13 @@ export function useAssemblySolve(
     // cursor a moment ago, and on an assembly slower to solve than the pointer
     // reports, voiding it would leave the scene still until the pointer rests.
     if (reason !== 'drag' || !liveInFlight.current) solveVersion.current += 1
+    if (reason !== 'drag') fullOwed.current = true
     setSolveToken(t => t + 1)
   }, [])
+
+  useEffect(() => useAssemblyStore.subscribe((state, previous) => {
+    if (previous.manipulation !== null && state.manipulation === null && fullOwed.current) requestSolve()
+  }), [requestSolve])
 
   // Cold-rebuild every part bundle and re-solve. The flag rides the request
   // rather than running a solve inline: the coalescing drain decides which run
@@ -550,6 +557,7 @@ export function useAssemblySolve(
       solveVersion.current += 1
       queued.current = false
       inFlight.current = false
+      fullOwed.current = solveToken !== 0
       burstHashes.current = null
       // A rebuild asked for before the switch belonged to the old assembly's
       // bundles; the new one must not inherit the cold path.

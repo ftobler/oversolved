@@ -25,7 +25,7 @@
 
 import type { Transform3D } from '../types/cad'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
-import { invertTransform, makeTransform, rotateVector, type Vec3 } from '../utils/transform3d'
+import { invertTransform, makeTransform, rotateTransformAboutPoint, rotateVector, type Vec3 } from '../utils/transform3d'
 import { KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
 
 /** The gesture half of a body grab: a point of the part, and where the pointer
@@ -62,6 +62,16 @@ function applyToPoint(t: Transform3D, p: Vec3): Vec3 {
   return [r[0] + t.tx, r[1] + t.ty, r[2] + t.tz]
 }
 
+// Position then quaternion per part, the wire's layout.
+const BPB = 7
+
+const positionAt = (p: Float64Array, part: number): Vec3 => [p[part * BPB], p[part * BPB + 1], p[part * BPB + 2]]
+
+const poseAt = (p: Float64Array, part: number): Transform3D => {
+  const o = part * BPB
+  return makeTransform(positionAt(p, part), [p[o + 3], p[o + 4], p[o + 5], p[o + 6]])
+}
+
 const distance = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 /**
@@ -74,9 +84,16 @@ export function captureGrabPoint(worldGrab: Vec3, partWorld: Transform3D): Vec3 
   return applyToPoint(invertTransform(partWorld), worldGrab)
 }
 
-/** A pull that leaves the grab point this close to its seed, as a share of how
- *  far the drag had already brought it, went nowhere. */
-const STALLED = 1e-3
+/** A pull ending this close to the pointer, as a share of the way it had to
+ *  come, has reached it: the seed anchor always leaves a little of the way. */
+const REACHED = 1e-2
+
+/** How much closer to the pointer another start must end to be preferred. Near 1:
+ *  a pointer out of reach leaves a miss that hides most of what a start gains. */
+const CLOSER = 0.99
+
+/** The turn, in radians, that takes a stretched linkage off its dead centre. */
+const NUDGE = 0.02
 
 // A point coincidence never reads an axis; the wire carries a unit one.
 const UNREAD_AXIS: Vec3 = [0, 0, 1]
@@ -107,12 +124,12 @@ export function grabRecord(drag: Omit<GrabDragPart, 'current'>): MateWireRecord 
  * out of reach the cursor is, so the reply is the solve of the real mates alone
  * from there: exact on its mates, one residual per mate.
  *
- * It starts from the document's poses, so a drag taken back ends where it began
- * and a linkage pulled past its stroke comes back with the pointer; started from
- * where it stands, at full stretch, it would have no slope to leave by. The one
- * pose that start cannot answer is a part pulled exactly half a turn round: no
- * slope there either, and the part would fall back to the document's pose for a
- * tick. Only then is the pull tried from where this drag has brought the parts.
+ * It starts from the document's poses, so a drag taken back ends where it began.
+ * Where that misses the pointer, the descent may have run into a pose with no
+ * slope on the way (a crank half a turn round, a linkage at dead centre), so the
+ * pull is tried again from where this drag has brought the parts. That pose can
+ * be a dead centre itself, which nothing leaves without a nudge. The closest
+ * answer wins, by a margin, so that two starts that end alike do not take turns.
  */
 export function solveGrabDrag(
   seeds: Float64Array,
@@ -122,21 +139,36 @@ export function solveGrabDrag(
   solve: SolveFrom,
 ): DecodedMateOutput {
   const rows = [...records, grabRecord(drag)]
-  const grabbedAt = (params: Float64Array): Vec3 => {
-    const o = drag.part * 7
-    return applyToPoint(
-      makeTransform([params[o], params[o + 1], params[o + 2]], [params[o + 3], params[o + 4], params[o + 5], params[o + 6]]),
-      drag.localGrab,
-    )
-  }
+  const grabbedAt = (params: Float64Array): Vec3 => applyToPoint(poseAt(params, drag.part), drag.localGrab)
+  const missOf = (params: Float64Array): number => distance(grabbedAt(params), drag.target)
   const pullFrom = (start: Float64Array): DecodedMateOutput =>
     settleOnMates(solve(seeds, fixedMask, rows, start), seeds, fixedMask, records, solve)
 
-  const answer = pullFrom(seeds)
-  const left = distance(grabbedAt(seeds), grabbedAt(answer.paramsSolved))
-  const came = distance(grabbedAt(seeds), grabbedAt(drag.current))
-  if (left > STALLED * came) return answer
+  const reached = REACHED * missOf(seeds)
+  let best = pullFrom(seeds)
+  let miss = missOf(best.paramsSolved)
+  const offer = (out: DecodedMateOutput): void => {
+    const other = missOf(out.paramsSolved)
+    if (other < CLOSER * miss) [best, miss] = [out, other]
+  }
+  // Nothing but the mates can hold a part back from the pointer.
+  if (records.length === 0 || miss <= reached) return best
   const onward = pullFrom(drag.current)
-  const miss = (out: DecodedMateOutput) => distance(grabbedAt(out.paramsSolved), drag.target)
-  return miss(onward) < miss(answer) ? onward : answer
+  offer(onward)
+  const stood = distance(grabbedAt(drag.current), grabbedAt(onward.paramsSolved)) <= REACHED * missOf(drag.current)
+  if (miss > reached && stood) offer(pullFrom(nudged(drag.current)))
+  return best
+}
+
+/** Every part turned a little, neighbours in the list opposite ways: a linkage
+ *  unfolds only if its links turn apart. The axis is none a sketch would use, so
+ *  a hinge along any of them feels it. A pinned part ignores its start. */
+function nudged(params: Float64Array): Float64Array {
+  const out = Float64Array.from(params)
+  const k = 1 / Math.sqrt(3)
+  for (let part = 0; part * BPB < params.length; part++) {
+    const t = rotateTransformAboutPoint(poseAt(params, part), [k, k, k], part % 2 === 0 ? NUDGE : -NUDGE, positionAt(params, part))
+    out.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], part * BPB)
+  }
+  return out
 }

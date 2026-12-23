@@ -244,21 +244,14 @@ describeReal('a body grab through the real mate solver', () => {
     }
   })
 
-  // Started from where it stands, a stretched slider-crank never came back.
-  it('brings a slider-crank back after a pull past its stroke', async () => {
-    const link = anchoredBundle('doc-link', [0, 0, 1])
-    link.anchors.tip = { ...link.anchors.hub, point: [50, 0, 0] }
-    const rail = anchoredBundle('doc-rail', [0, 0, 1])
-    rail.anchors.rail = { ...rail.anchors.hub, axis: [1, 0, 0] }
-    await bundleCachePut(link)
-    await bundleCachePut(rail)
-    const up = Math.PI / 6
-    const parts = [
-      { handle: 'g', doc_id: 'doc-rail', transform: identity(), fixed: true },
-      { handle: 'a', doc_id: 'doc-link', transform: makeTransform([0, 0, 0], quatFromAxisAngle([0, 0, 1], up)) },
-      { handle: 'b', doc_id: 'doc-link', transform: makeTransform([50 * Math.cos(up), 25, 0], quatFromAxisAngle([0, 0, 1], -up)) },
-      { handle: 's', doc_id: 'doc-rail', transform: makeTransform([100 * Math.cos(up), 0, 0], [0, 0, 0, 1]) },
-    ]
+  describe('on a slider-crank', () => {
+    const known = { ...revs, 'doc-crankarm': '1', 'doc-rod': '1', 'doc-rail': '1' }
+    const link = (doc: string, length: number) => {
+      const bundle = anchoredBundle(doc, [0, 0, 1])
+      bundle.anchors.tip = { ...bundle.anchors.hub, point: [length, 0, 0] }
+      return bundle
+    }
+    const about = (angle: number) => quatFromAxisAngle([0, 0, 1], angle)
     const joint = (id: string, kind: MateSpec['kind'], a: [string, string], b: [string, string]): MateSpec => ({
       id, kind, ref_a: { part: a[0], anchor: a[1] }, ref_b: { part: b[0], anchor: b[1] },
     })
@@ -268,18 +261,64 @@ describeReal('a body grab through the real mate solver', () => {
       joint('m3', 'rotating', ['b', 'tip'], ['s', 'hub']),
       joint('m4', 'sliding', ['g', 'rail'], ['s', 'rail']),
     ]
-    const known = { ...revs, 'doc-link': '1', 'doc-rail': '1' }
-    let current: Record<string, Transform3D> = {}
-    const pull = async (x: number): Promise<number> => {
-      const res = await solveAssembly(parts, known, mates, relay, solveLive!, undefined, {
-        handle: 's', kind: 'grab', localGrab: [0, 0, 0], target: [x, 0, 0], current,
-      })
-      current = res.transforms
-      return current.s.tx
+
+    /** The crank (50 long) at `angle` on a rod of `rod`, and a hand to pull with. */
+    const build = async (rod: number, angle: number) => {
+      const rail = anchoredBundle('doc-rail', [0, 0, 1])
+      rail.anchors.rail = { ...rail.anchors.hub, axis: [1, 0, 0] }
+      for (const bundle of [link('doc-crankarm', 50), link('doc-rod', rod), rail]) await bundleCachePut(bundle)
+      const lean = Math.asin(50 * Math.sin(angle) / rod)
+      const parts = [
+        { handle: 'g', doc_id: 'doc-rail', transform: identity(), fixed: true },
+        { handle: 'a', doc_id: 'doc-crankarm', transform: makeTransform([0, 0, 0], about(angle)) },
+        { handle: 'b', doc_id: 'doc-rod', transform: makeTransform([50 * Math.cos(angle), 50 * Math.sin(angle), 0], about(-lean)) },
+        { handle: 's', doc_id: 'doc-rail', transform: makeTransform([50 * Math.cos(angle) + rod * Math.cos(lean), 0, 0], [0, 0, 0, 1]) },
+      ]
+      let current: Record<string, Transform3D> = {}
+      return {
+        pull: async (handle: string, localGrab: Vec3, target: Vec3) => {
+          const res = await solveAssembly(parts, known, mates, relay, solveLive!, undefined, {
+            handle, kind: 'grab', localGrab, target, current,
+          })
+          current = res.transforms
+          expect(res.status!.residualNorm).toBeLessThan(MATE_RESIDUAL_TOL)
+          return current
+        },
+        // As a pointer-up does: the poses become the document's.
+        release: () => {
+          for (const part of parts) part.transform = current[part.handle]
+          current = {}
+        },
+      }
     }
-    for (const x of [90, 95, 99, 101, 105, 99]) await pull(x)
-    expect(await pull(90)).toBeCloseTo(90, 0)
-    expect(await pull(60)).toBeCloseTo(60, 0)
+
+    it.each([[120, 50], [120, 70], [50.5, 50]])('turns the crank the whole way round, rod %s, pointer at %s', async (rod, radius) => {
+      const hand = await build(rod, Math.PI / 4)
+      const deg = Math.PI / 180
+      for (let at = 45; at >= -675; at -= 15) {
+        const { a } = await hand.pull('a', [50, 0, 0], [radius * Math.cos(at * deg), radius * Math.sin(at * deg), 0])
+        const off = 2 * Math.atan2(a.qz, a.qw) - at * deg
+        expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) / deg, `crank at ${at}`).toBeLessThan(3)
+      }
+    })
+
+    // At full stretch the slider has no slope to leave by.
+    it('brings the slider back after a pull past its stroke', async () => {
+      const hand = await build(50, Math.PI / 6)
+      const slide = async (x: number) => (await hand.pull('s', [0, 0, 0], [x, 0, 0])).s.tx
+      for (const x of [90, 95, 99, 101, 105]) await slide(x)
+      expect(await slide(90)).toBeCloseTo(90, 0)
+      expect(await slide(60)).toBeCloseTo(60, 0)
+    })
+
+    it('takes the slider off full stretch in a new drag', async () => {
+      const hand = await build(50, Math.PI / 6)
+      const slide = async (x: number) => (await hand.pull('s', [0, 0, 0], [x, 0, 0])).s.tx
+      for (const x of [90, 95, 99, 101, 105, 105, 105]) await slide(x)
+      hand.release()
+      for (const x of [99, 90, 80]) await slide(x)
+      expect(await slide(60)).toBeCloseTo(60, 0)
+    })
   })
 
   it.each([1, 2, 3, 0.5])('keeps a gear pair of ratio %s with the pointer for two full turns', async (ratio) => {

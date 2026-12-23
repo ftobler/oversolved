@@ -144,6 +144,29 @@ describe('useAssemblySolve drag ticks', () => {
     expect(followerX()).toBe(9)
   })
 
+  it('runs a voided full solve after a drag that left the part where it was', async () => {
+    const result = mount()
+    await act(async () => { result.current.requestSolve() })
+    await grab()
+    await move(5)
+    await answer(0, 9)
+    await answer(1, 0)
+    await act(async () => { store().endPartManipulation() })
+    expect(pending).toHaveLength(3)
+    expect(h.solveAssemblyViaWorker.mock.calls[2][4]).toBe(false)
+    await answer(2, 9)
+    expect(followerX()).toBe(9)
+  })
+
+  it('asks for nothing after a click on a part that is at rest', async () => {
+    const result = mount()
+    await act(async () => { result.current.requestSolve() })
+    await answer(0, 0)
+    await grab()
+    await act(async () => { store().endPartManipulation() })
+    expect(pending).toHaveLength(1)
+  })
+
   it('hands over standing poses only once a tick of its own has landed', async () => {
     // As after an undo: the scene still shows p2 where the document no longer has it.
     useAssemblyStore.setState({ transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM, tx: 77 } } })
