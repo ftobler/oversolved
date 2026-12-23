@@ -127,7 +127,7 @@ function pointerDrag(moving: HTMLElement, dropY: number) {
     clientX: 0,
     clientY: 40,
   })
-  fireEvent.pointerMove(window, { clientY: dropY, clientX: 0, pointerId: 0 })
+  fireEvent.pointerMove(window, { clientY: dropY, clientX: 0, pointerId: 0, buttons: 1 })
   fireEvent.pointerUp(window, { clientY: dropY, clientX: 0, pointerId: 0 })
 }
 

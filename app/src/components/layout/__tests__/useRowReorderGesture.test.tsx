@@ -49,7 +49,7 @@ function RowList({
   const listRef = useRef<HTMLUListElement>(null)
   const gesture = useRowReorderGesture({ listRef, rowSelector, minSlot, canDrag, onDrop, onHold })
   return (
-    <ul ref={listRef} className="row-list" data-dragged={gesture.draggedId ?? ''}>
+    <ul ref={listRef} className="row-list" data-dragged={gesture.draggedId ?? ''} data-pressing={gesture.pressing}>
       {rows.map((row, index) => (
         <li
           key={row.id}
@@ -94,6 +94,10 @@ function row(id: string): HTMLElement {
   return document.querySelector(`li[data-id="${id}"]`) as HTMLElement
 }
 
+function list(): HTMLElement {
+  return document.querySelector('.row-list') as HTMLElement
+}
+
 function press(el: Element, clientY: number, clientX = 0, pointerType = '') {
   fireEvent.pointerDown(el, {
     bubbles: true,
@@ -108,7 +112,12 @@ function press(el: Element, clientY: number, clientX = 0, pointerType = '') {
 }
 
 function move(clientY: number, clientX = 0) {
-  fireEvent.pointerMove(window, { clientY, clientX, pointerId: 0 })
+  fireEvent.pointerMove(window, { clientY, clientX, pointerId: 0, buttons: 1 })
+}
+
+// What a mouse or a hovering pen sends once its button is up.
+function buttonlessMove(clientY: number, pointerType = 'mouse') {
+  fireEvent.pointerMove(window, { clientY, clientX: 0, pointerId: 0, pointerType, buttons: 0 })
 }
 
 function release(clientY: number, clientX = 0) {
@@ -118,16 +127,22 @@ function release(clientY: number, clientX = 0) {
 function renderList(overrides: Partial<Parameters<typeof RowList>[0]> = {}) {
   const onDrop = vi.fn()
   const onRowClick = vi.fn()
-  render(
+  const element = (extra: Partial<Parameters<typeof RowList>[0]> = {}) => (
     <RowList
       rowSelector=".slot-row"
       onDrop={onDrop}
       onRowClick={onRowClick}
       {...overrides}
-    />,
+      {...extra}
+    />
   )
+  const view = render(element())
   layout()
-  return { onDrop, onRowClick }
+  return {
+    onDrop,
+    onRowClick,
+    rerenderList: (extra: Partial<Parameters<typeof RowList>[0]>) => view.rerender(element(extra)),
+  }
 }
 
 afterEach(() => {
@@ -383,7 +398,7 @@ function previewPress(el: Element, clientY: number) {
 }
 
 function previewMove(clientY: number, clientX = 0) {
-  fireEvent.pointerMove(window, { clientY, clientX, pointerId: 0 })
+  fireEvent.pointerMove(window, { clientY, clientX, pointerId: 0, buttons: 1 })
 }
 
 function previewRelease(clientY: number, clientX = 0) {
@@ -483,5 +498,75 @@ describe('useRowReorderGesture stranded release', () => {
     // The harness applies no mutation, so the release clears the preview and the
     // list returns to the order it was given.
     expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+  })
+
+  // A move with no button down is the third proof: the release went somewhere
+  // the page could not see (outside the window, before pointer capture exists).
+  it.each(['mouse', 'pen'])('drops a %s press whose release was lost before it became a drag', (pointerType) => {
+    const { onDrop, onRowClick } = renderList()
+
+    press(row('a'), 110, 0, pointerType)
+    expect(list().dataset.pressing).toBe('true')
+    buttonlessMove(200, pointerType)
+    expect(list().dataset.dragged).toBe('')
+    expect(list().dataset.pressing).toBe('false')
+
+    release(200)
+    expect(onDrop).not.toHaveBeenCalled()
+    fireEvent.click(row('b'))
+    expect(onRowClick).toHaveBeenCalledWith('b', false)
+  })
+
+  it('ends an active drag on a move with no button down, dropping nothing', () => {
+    const { container, onDrop } = renderPreview()
+
+    previewPress(container.querySelector('.preview-row') as Element, 10)
+    previewMove(100)
+    expect(previewRowIds(container)).toEqual(['b', 'a', 'c'])
+
+    buttonlessMove(100)
+    expect(previewRowIds(container)).toEqual(['a', 'b', 'c'])
+    previewRelease(100)
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('does not swallow the next click after a drag whose release was lost', async () => {
+    const { onRowClick } = renderList()
+
+    press(row('a'), 110)
+    move(200)
+    expect(list().dataset.dragged).toBe('a')
+    buttonlessMove(200)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    // The built-in row takes no press handler, so nothing else clears the flag.
+    fireEvent.click(row('builtin'))
+    expect(onRowClick).toHaveBeenCalledWith('builtin', false)
+  })
+
+  it('takes the release even when a row stops its propagation', () => {
+    const { onDrop } = renderList()
+    const target = row('c')
+    target.addEventListener('pointerup', e => e.stopPropagation())
+
+    press(row('a'), 110)
+    move(210)
+    fireEvent.pointerUp(target, { bubbles: true, clientY: 210, clientX: 0, pointerId: 0 })
+    expect(onDrop).toHaveBeenCalledTimes(1)
+    expect(onDrop).toHaveBeenCalledWith({ id: 'a', fromIndex: 0, slot: 3 })
+    expect(list().dataset.dragged).toBe('')
+  })
+
+  it('leaves no lifted row when the list changes under an active drag', () => {
+    const { onDrop, rerenderList } = renderList()
+
+    press(row('a'), 110)
+    move(210)
+    expect(list().dataset.dragged).toBe('a')
+
+    rerenderList({ rowSelector: 'li.slot-row' })
+    expect(list().dataset.dragged).toBe('')
+    expect(list().dataset.pressing).toBe('false')
+    release(210)
+    expect(onDrop).not.toHaveBeenCalled()
   })
 })
