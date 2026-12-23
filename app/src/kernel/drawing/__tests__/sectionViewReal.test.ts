@@ -407,6 +407,8 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     expect(walkLoops(decoded).loops).toBe(1)
     const [low, high] = regionBounds(decoded.regions![0])
     expect([low, high]).toEqual([expect.closeTo(0, 6), expect.closeTo(30, 6)])
+    // One line per wall: an anchor on a wall in two pieces would be ambiguous.
+    expect(decoded.regions![0].loops[0].curves).toHaveLength(4)
     // At 24 the kept bore reaches the plane, so the contact line is an edge.
     const kept = (await cut(constrainedPlate(), cutAtX(24))).decoded
     expect(walkLoops(kept).loops).toBe(2)
@@ -432,6 +434,17 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     expect(hatchedBodies(removes)).toEqual([2])
     expect(hatchedBodies(keeps)).toEqual([0, 1, 2])
     expect(removes.bodies).toEqual(keeps.bodies)
+
+    const block = { ...boxDoc(10, 10, 10), id: 'part-box' }
+    const parts = [40, 0, 20].map(x => ({
+      path: `at${x}`, spec: block, transform: makeTransform([x, 0, 0], [0, 0, 0, 1]),
+    }))
+    const assembly = await projectViews({}, undefined, [cutAtX(25), cutAtZ(5)], [], 1, { kind: 'assembly', parts })
+    const [a, b] = assembly!.projections.map(bytes => decodeDvp(bytes))
+    expect(hatchedBodies(a)).toEqual([2])
+    expect(hatchedBodies(b)).toEqual([0, 1, 2])
+    expect(a.bodies).toEqual(b.bodies)
+    expect(a.bodies[2].instancePath).toBe('at20')
   }, 300_000)
 
   it('puts a tapped hole on its own body when the cut removes the body before it', async () => {

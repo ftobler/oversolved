@@ -276,9 +276,12 @@ fn align_sections(
         };
         let section = &mut plan[index];
         section.origin_on_sheet[shared] = origin[shared];
-        // With no picture yet there is nothing to line up, and the placeholder
-        // stays where the document puts the view.
-        if projections.contains_key(&section.id) {
+        // With no picture there is nothing to line up: a pending section, and one
+        // whose cut leaves no material, stay where the document puts them.
+        let has_picture = projections.get(&section.id).is_some_and(|projection| {
+            !projection.segments.is_empty() || !projection.regions.is_empty()
+        });
+        if has_picture {
             section.at[shared] = origin[shared] + section.scale * section.box_centre[shared];
         }
     }

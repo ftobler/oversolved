@@ -134,6 +134,72 @@ fn a_section_keeps_the_model_origin_level_with_its_parent() {
 }
 
 #[test]
+fn a_section_without_a_picture_stays_where_the_document_puts_it() {
+    use crate::projection::Curve2d;
+    let mut session = session();
+    add_base(&mut session);
+    add_section(&mut session, "v2", "right");
+    // The model lies far from its origin, so following it would show.
+    let parent = synthetic_projection(
+        1.0,
+        vec![Curve2d::Line {
+            p0: [0.0, 500.0],
+            p1: [40.0, 530.0],
+        }],
+    );
+    let empty = synthetic_projection(1.0, Vec::new());
+    let both = [("v1".to_string(), &parent), ("v2".to_string(), &empty)];
+    let pending_section = [("v1".to_string(), &parent)];
+    let pending_parent = [("v2".to_string(), &parent)];
+    for projections in [&both[..], &pending_section[..], &pending_parent[..]] {
+        let map = projections.iter().cloned().collect();
+        let plan = plan_views(session.doc(), &map);
+        let section = plan.iter().find(|view| view.id == "v2").expect("a view");
+        assert_eq!(section.at, [40.0, 100.0]);
+    }
+}
+
+#[test]
+fn a_section_of_a_projected_view_lines_up_with_that_view() {
+    use crate::projection::Curve2d;
+    let mut session = session();
+    add_base(&mut session);
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_projected_view", "id": "p1", "parent": "@v1",
+            "from": "right", "offset": 60
+        }),
+    );
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_section_view", "id": "v2", "parent": "@p1",
+            "line": {"type": "at", "orientation": "vertical", "position": 0},
+            "from": "right", "offset": 60
+        }),
+    );
+    let diagonal =
+        |p1: [f64; 2]| synthetic_projection(1.0, vec![Curve2d::Line { p0: [0.0, 0.0], p1 }]);
+    let (base, parent, cut) = (
+        diagonal([50.0, 80.0]),
+        diagonal([30.0, 80.0]),
+        diagonal([50.0, 20.0]),
+    );
+    let map = std::collections::HashMap::from([
+        ("v1".to_string(), &base),
+        ("p1".to_string(), &parent),
+        ("v2".to_string(), &cut),
+    ]);
+    let plan = plan_views(session.doc(), &map);
+    let height = |id: &str| {
+        let view = plan.iter().find(|view| view.id == id).expect("a view");
+        view.model_to_sheet([0.0, 0.0])[1]
+    };
+    assert!((height("v2") - height("p1")).abs() < 1e-9);
+}
+
+#[test]
 fn the_cut_faces_count_into_a_sections_box() {
     use crate::layout::projection_bbox;
     use crate::projection::{Curve2d, Region, RegionCurve, RegionLoop};

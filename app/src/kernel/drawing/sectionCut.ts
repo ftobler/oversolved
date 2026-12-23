@@ -388,9 +388,35 @@ function joinWires(wires: readonly WalkedCurve[][]): WalkedCurve[][] {
       if (!(nearest < gap(loop, loop))) break
       loop.push(...runs.splice(gaps.indexOf(nearest), 1)[0])
     }
-    loops.push(loop)
+    loops.push(joinStraights(loop))
   }
   return loops
+}
+
+/** A closed loop with its straight pieces of one source face made one line
+ *  again: a flat wall gives one cut line, and an anchor on two pieces would be
+ *  ambiguous. */
+function joinStraights(loop: readonly WalkedCurve[]): WalkedCurve[] {
+  const joined: WalkedCurve[] = []
+  for (const walked of loop) {
+    const longer = joined.length > 0 ? straightThrough(joined[joined.length - 1], walked) : null
+    if (longer === null) joined.push(walked)
+    else joined[joined.length - 1] = longer
+  }
+  const across = joined.length > 1 ? straightThrough(joined[joined.length - 1], joined[0]) : null
+  return across === null ? joined : [across, ...joined.slice(1, -1)]
+}
+
+/** The one line two neighbours of a loop make, or null when they turn. */
+function straightThrough(a: WalkedCurve, b: WalkedCurve): WalkedCurve | null {
+  if (a.curve?.curve !== 0 || b.curve?.curve !== 0 || a.curve.face !== b.curve.face) return null
+  const [start, mid] = a.points
+  const [from, end] = b.points
+  const u = [mid[0] - start[0], mid[1] - start[1]]
+  const v = [end[0] - from[0], end[1] - from[1]]
+  const sine = Math.abs(u[0] * v[1] - u[1] * v[0]) / (Math.hypot(...u) * Math.hypot(...v))
+  if (!(sine < 1e-9)) return null
+  return { curve: { ...a.curve, params: [...start, ...end] }, points: [start, end] }
 }
 
 /** Whether a loop lies inside another. Loops never cross, but they may touch,
