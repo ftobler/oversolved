@@ -243,9 +243,19 @@ function TextItemTextarea({ value, onChange, focusKey }: {
   )
 }
 
-function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => { setText(String(value)) }, [value])
+// An undefined value is an unset field: the box is empty and `placeholder` says
+// what applies instead. `onClear` unsets it when the box is emptied; without it
+// an emptied box is only a pause in the typing.
+function NumberField({ label, value, onChange, placeholder, onClear }: {
+  label: string
+  value: number | undefined
+  onChange: (value: number) => void
+  placeholder?: string
+  onClear?: () => void
+}) {
+  const external = value === undefined ? '' : String(value)
+  const [text, setText] = useState(external)
+  useEffect(() => { setText(external) }, [external])
   return (
     <label className="feature-field-row">
       <span className="feature-field-label">{label}</span>
@@ -254,6 +264,14 @@ function NumberField({ label, value, onChange }: { label: string; value: number;
         step="any"
         className="feature-field-input"
         value={text}
+        placeholder={placeholder}
+        // Half-typed text such as "-" also reads as '', told apart only by
+        // badInput. Deleting it moves that flag and not the value, which
+        // onChange never reports, so the clear listens to every input.
+        onInput={event => {
+          const { value: raw, validity } = event.currentTarget
+          if (raw === '' && !validity.badInput && value !== undefined) onClear?.()
+        }}
         onChange={event => {
           setText(event.target.value)
           const parsed = Number(event.target.value)
@@ -658,13 +676,16 @@ export function DrawingEditPanel({
         />
         <NumberField
           label="Decimals"
-          value={dimension.precision ?? 2}
+          value={dimension.precision}
+          // Unset, the engine picks the decimals from the value and the unit.
+          placeholder="auto"
           onChange={value => execute({
             type: 'set_dimension_field',
             target,
             field: 'precision',
             value: Math.max(0, Math.round(value)),
           })}
+          onClear={() => execute({ type: 'set_dimension_field', target, field: 'precision', value: null })}
         />
       </div>,
     )
