@@ -459,4 +459,21 @@ describeWasm('drawing add_sheet command with the real engine', () => {
     expect(sheetFeatures(session.doc())[0]?.id).toBe('s1')
     session.dispose()
   })
+
+  it('carries a new drawing\'s title block defaults over, and not one that was cleared', () => {
+    const opened = newDrawingSession({ seed: 1 })
+    if (!opened.ok) throw new Error(opened.message)
+    const session = opened.session
+    const addedBlock = () => {
+      const ctx = context({ session, doc: session.doc(), sheetId: 's1' })
+      const result = spec('add_sheet').run(ctx as never, null as never)
+      if (!result.ok) throw new Error(result.message)
+      return sheetFeatures(session.doc()).find(sheet => sheet.id === result.createdIds[0])?.sheet.title_block
+    }
+    expect(addedBlock()).toMatchObject({ tolerances: 'ISO 2768-mK', surface_finish: 'Ra 3.2' })
+
+    session.execute({ type: 'set_title_block_field', target: '@s1', field: 'tolerances', value: null })
+    expect(addedBlock()).toMatchObject({ tolerances: '', surface_finish: 'Ra 3.2' })
+    session.dispose()
+  })
 })

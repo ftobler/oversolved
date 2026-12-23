@@ -6,6 +6,7 @@ import type { TitleBlockField } from '@/types/generated/drawing'
 export interface TitleBlockFieldSpec {
   field: TitleBlockField
   label: string
+  // Says what to enter, never an example that could pass for a stored value.
   placeholder?: string
 }
 
@@ -13,8 +14,8 @@ export const TITLE_BLOCK_FIELDS: readonly TitleBlockFieldSpec[] = [
   { field: 'title', label: 'Title' },
   { field: 'subtitle', label: 'Subtitle' },
   { field: 'material', label: 'Material' },
-  { field: 'tolerances', label: 'Tolerances', placeholder: 'ISO 2768-mK' },
-  { field: 'surface_finish', label: 'Surface finish', placeholder: 'Ra 3.2' },
+  { field: 'tolerances', label: 'Tolerances' },
+  { field: 'surface_finish', label: 'Surface finish' },
   { field: 'number', label: 'Drawing number' },
   { field: 'drawn_by', label: 'Drawn', placeholder: 'Name, date' },
   { field: 'checked_by', label: 'Checked', placeholder: 'Name, date' },
