@@ -567,10 +567,10 @@ pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| "?".to_string());
     let at = context.placement.to_sheet(context.def.text_at);
-    let width = text::width(&text, style::DIM_TEXT_HEIGHT_MM);
+    let width = text::width(&text, style::TEXT_NORMAL_MM);
     vec![Primitive::Text {
         at: [at[0] - width * 0.5, at[1]],
-        height: style::DIM_TEXT_HEIGHT_MM,
+        height: style::TEXT_NORMAL_MM,
         text,
         angle: 0.0,
         style: Style::new(style::TEXT, style::layer(style::TEXT))

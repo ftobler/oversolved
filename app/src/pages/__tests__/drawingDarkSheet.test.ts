@@ -32,5 +32,8 @@ describe('drawing dark sheet theme', () => {
     for (const name of [ink![1], fill![1]]) {
       expect(TOKENS_CSS).toContain(`${name}:`)
     }
+    // The user's sheet colour, a token of its own: dialogs keep --surface.
+    expect(fill![1]).toBe('--paper')
+    expect(TOKENS_CSS).toMatch(/--paper:\s*#16171d;/)
   })
 })

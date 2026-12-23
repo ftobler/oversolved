@@ -17,6 +17,7 @@ use crate::projection::{Curve2d, Projection, Segment, SurfaceFacts};
 use crate::resolutions::ResolutionStore;
 use crate::sheet;
 use crate::style;
+use crate::title_block;
 
 pub(super) fn geometry(
     placement: &Placement,
@@ -150,8 +151,8 @@ fn placeholder(placement: &Placement) -> super::DerivedGeometry {
             style: style_of(style::THIN),
         },
         Primitive::Text {
-            at: [at[0] - 14.0, at[1] - 1.75],
-            height: 3.5,
+            at: [at[0] - 14.0, at[1] - style::TEXT_NORMAL_MM * 0.5],
+            height: style::TEXT_NORMAL_MM,
             text: "PENDING".to_string(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
@@ -926,12 +927,12 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
     let layout = sheet::layout(paper, angle);
     let mut primitives = sheet::primitives(&layout, id, sheet_def, number, count);
     let mut picks = Vec::new();
-    for cell in &layout.cells {
+    for field in title_block::pick_fields(&layout.title_block) {
         picks.push((
-            format!("t:{}:{}", id, cell.field),
+            format!("t:{id}:{field}"),
             super::PickTarget::Title {
                 sheet: id.to_string(),
-                field: cell.field.to_string(),
+                field: field.to_string(),
             },
         ));
     }

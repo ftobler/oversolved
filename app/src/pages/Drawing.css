@@ -18,7 +18,7 @@
 /* A surface a step lighter than the #0b0b0b stage keeps the sheet edge
    visible, and the interactive SVG paints its ink with currentColor. */
 .drawing-paper {
-  fill: var(--surface);
+  fill: var(--paper);
 }
 
 .drawing-visible {

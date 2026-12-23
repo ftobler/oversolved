@@ -28,8 +28,8 @@ function largeDrawingYaml(): string {
       orientation: 'landscape',
       scale: [1, 1],
       title_block: {
-        title: '', number: '', revision: '', material: '',
-        drawn_by: '', checked_by: '', date: '',
+        title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '',
+        surface_finish: '', drawn_by: '', checked_by: '', approved_by: '',
       },
     },
   }]

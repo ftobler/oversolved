@@ -5,6 +5,7 @@ mod annotate;
 mod document;
 mod duplicate;
 mod last_good;
+mod line_options;
 mod linear_diameter;
 mod model_space;
 mod mutations;
@@ -76,12 +77,15 @@ fn sheet_feature(id: &str) -> Value {
             "scale": [1, 1],
             "title_block": {
                 "title": "",
+                "subtitle": "",
                 "number": "",
                 "revision": "",
                 "material": "",
+                "tolerances": "",
+                "surface_finish": "",
                 "drawn_by": "",
                 "checked_by": "",
-                "date": ""
+                "approved_by": ""
             }
         }
     })

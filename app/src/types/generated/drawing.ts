@@ -34,7 +34,7 @@ export type SheetSize = "A0" | "A1" | "A2" | "A3" | "A4" | "AnsiA" | "AnsiB" | "
  */
 export type Ratio = [number, number];
 
-export type TitleBlock = { title: string, number: string, revision: string, material: string, drawn_by: string, checked_by: string, date: string, company?: string, };
+export type TitleBlock = { title: string, subtitle: string, number: string, revision: string, material: string, tolerances: string, surface_finish: string, drawn_by: string, checked_by: string, approved_by: string, };
 
 export type SheetDef = { size: SheetSize, orientation: Orientation, scale: Ratio, title_block: TitleBlock, };
 
@@ -366,7 +366,7 @@ export type SheetField = "size" | "orientation" | "scale";
 
 export type SheetFieldValue = SheetSize | Orientation | Ratio;
 
-export type TitleBlockField = "title" | "number" | "revision" | "material" | "drawn_by" | "checked_by" | "date" | "company";
+export type TitleBlockField = "title" | "subtitle" | "number" | "revision" | "material" | "tolerances" | "surface_finish" | "drawn_by" | "checked_by" | "approved_by";
 
 export type ViewField = "scale" | "orientation" | "source" | "hidden_lines" | "tangent_edges" | "algo" | "bodies" | "instances";
 

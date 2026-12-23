@@ -26,6 +26,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
   type PointerEvent, type ReactNode,
 } from 'react'
+import { isPureClick } from '@/utils/pointerAbstraction'
 import { Icon } from '@/components/shared/Icon'
 import '@/components/layout/Glass.css'
 import '@/contexts/ToastContext.css'
@@ -161,16 +162,17 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
   const remaining = useRef(toast.duration)
   // Where the mouse was when it and the card first met. Browsers report an
   // entry, and may report a move, for a card that appeared under a pointer
-  // nobody touched; only a move away from this point is a deliberate hover.
-  const metAt = useRef<{ x: number; y: number } | null>(null)
+  // nobody touched; only a real move away from this point, not the jitter of
+  // a resting hand, is a deliberate hover.
+  const metAt = useRef<readonly [number, number] | null>(null)
 
   const onPointerMeet = (event: PointerEvent) => {
     // A touch may never send the leave that would resume the timer.
     if (event.pointerType !== 'mouse') return
-    const met = metAt.current
-    if (met === null) {
-      metAt.current = { x: event.clientX, y: event.clientY }
-    } else if (event.clientX !== met.x || event.clientY !== met.y) {
+    const at = [event.clientX, event.clientY] as const
+    if (metAt.current === null) {
+      metAt.current = at
+    } else if (!isPureClick(metAt.current, at)) {
       setPaused(true)
     }
   }

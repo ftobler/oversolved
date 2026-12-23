@@ -137,7 +137,7 @@ describe('rollUpViewStatus', () => {
       oversolved: 1,
       kind: 'drawing',
       features: [
-        { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+        { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '', surface_finish: '', drawn_by: '', checked_by: '', approved_by: '' } } },
         { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
         { kind: 'note', id: 'n1', note: { attach: { view: '@v1' }, at: [0, 0], text: 'LEADER', leader: { anchor: { ref: 'q1', role: 'whole' }, at: [0, 0] } } },
         { kind: 'note', id: 'n2', note: { attach: { view: '@v1' }, at: [0, 0], text: 'FREE', leader: { at: [0, 0] } } },
@@ -162,7 +162,7 @@ describe('rollUpViewStatus', () => {
       oversolved: 1,
       kind: 'drawing',
       features: [
-        { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+        { kind: 'sheet', id: 's1', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '', surface_finish: '', drawn_by: '', checked_by: '', approved_by: '' } } },
         { kind: 'base_view', id: 'v1', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
         { kind: 'centre_mark', id: 'm1', centre_mark: { view: '@v1', anchor: { ref: 'q1', role: 'center' } } },
       ],

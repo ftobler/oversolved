@@ -208,6 +208,8 @@ describe('ToastContext life', () => {
     // a card that appeared under a pointer nobody touched.
     enter(screen.getByRole('alert'), 'mouse', 400, 700)
     move(screen.getByRole('alert'), 'mouse', 400, 700)
+    // The hand still on the mouse nudges it a pixel.
+    move(screen.getByRole('alert'), 'mouse', 401, 700)
     await advance(6999)
     expect(screen.getByRole('alert')).toBeInTheDocument()
     await advance(1)
@@ -220,7 +222,7 @@ describe('ToastContext life', () => {
 
     await advance(3000)
     enter(screen.getByRole('alert'), 'mouse', 400, 700)
-    move(screen.getByRole('alert'), 'mouse', 402, 700)
+    move(screen.getByRole('alert'), 'mouse', 410, 700)
     await advance(60_000)
     expect(screen.getByRole('alert')).toBeInTheDocument()
 

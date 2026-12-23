@@ -22,7 +22,7 @@ const DOC: DrawingDoc = {
   oversolved: 1,
   kind: 'drawing',
   features: [
-    { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '' } } },
+    { id: 's1', kind: 'sheet', sheet: { size: 'A3', orientation: 'landscape', scale: [1, 1], title_block: { title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '', surface_finish: '', drawn_by: '', checked_by: '', approved_by: '' } } },
     { id: 'v1', kind: 'base_view', base_view: { sheet: '@s1', source: { doc_id: 'part-1', kind: 'part' }, orientation: { named: 'front' }, at: [100, 100] } },
     { id: 'v2', kind: 'projected_view', projected_view: { parent: '@v1', from: 'left', offset: 60 } },
   ],
@@ -220,13 +220,15 @@ describe('drawing command table', () => {
               ...feature.sheet,
               title_block: {
                 title: 'Bracket',
-                number: '',
+                subtitle: 'Left hand',
+                number: 'DWG-2',
                 revision: 'A',
-                material: '',
-                drawn_by: 'AB',
-                checked_by: '',
-                date: '2026-12-14',
-                company: 'Oversolved',
+                material: 'Steel',
+                tolerances: 'ISO 2768-mK',
+                surface_finish: '',
+                drawn_by: 'AB, 2026-12-14',
+                checked_by: 'CD',
+                approved_by: 'EF',
               },
             },
           }
@@ -239,10 +241,14 @@ describe('drawing command table', () => {
     expect(execute.mock.calls).toEqual([
       [{ type: 'add_sheet', size: 'A3', orientation: 'landscape', scale: [1, 1] }],
       [{ type: 'set_title_block_field', target: '@s2', field: 'title', value: 'Bracket' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'subtitle', value: 'Left hand' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'material', value: 'Steel' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'tolerances', value: 'ISO 2768-mK' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'number', value: 'DWG-2' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'drawn_by', value: 'AB, 2026-12-14' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'checked_by', value: 'CD' }],
+      [{ type: 'set_title_block_field', target: '@s2', field: 'approved_by', value: 'EF' }],
       [{ type: 'set_title_block_field', target: '@s2', field: 'revision', value: 'A' }],
-      [{ type: 'set_title_block_field', target: '@s2', field: 'drawn_by', value: 'AB' }],
-      [{ type: 'set_title_block_field', target: '@s2', field: 'date', value: '2026-12-14' }],
-      [{ type: 'set_title_block_field', target: '@s2', field: 'company', value: 'Oversolved' }],
     ])
   })
 
@@ -405,13 +411,15 @@ describeWasm('drawing add_sheet command with the real engine', () => {
     session.execute({ type: 'set_sheet_field', target: '@s1', field: 'scale', value: [1, 2] })
     const block = {
       title: 'Bracket',
+      subtitle: 'Left hand',
       number: 'DWG-2',
       revision: 'B',
       material: 'Steel',
+      tolerances: 'ISO 2768-mK',
+      surface_finish: 'Ra 3.2',
       drawn_by: 'AB',
       checked_by: 'CD',
-      date: '2026-12-14',
-      company: 'Oversolved',
+      approved_by: 'EF',
     }
     for (const [field, value] of Object.entries(block)) {
       session.execute({ type: 'set_title_block_field', target: '@s1', field, value })

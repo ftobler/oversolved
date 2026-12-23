@@ -128,6 +128,15 @@ pub enum Primitive {
 }
 
 impl Primitive {
+    /// Whether a style's fill applies: only a closed shape encloses an area.
+    /// An arc never does, a full sweep included.
+    pub fn takes_fill(&self) -> bool {
+        matches!(
+            self,
+            Primitive::Circle { .. } | Primitive::LwPolyline { closed: true, .. }
+        )
+    }
+
     pub fn style(&self) -> &Style {
         match self {
             Primitive::Line { style, .. }

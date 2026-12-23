@@ -10,9 +10,9 @@
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
-use crate::doc::features::{
-    DrawingFeature, HlrAlgo, Ratio, Side, SourceRef, TangentEdges, ViewOrientation,
-};
+use serde::Serialize;
+
+use crate::doc::features::{DrawingFeature, HlrAlgo, Ratio, Side, SourceRef, ViewOrientation};
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::projection::{Curve2d, Projection};
@@ -446,8 +446,54 @@ pub(crate) fn view_is_visible(doc: &DrawingDoc, id: &str) -> bool {
     }
 }
 
-/// The base view's options, with the projected view's own hidden and tangent
-/// choices layered on top. Scale, source and algorithm are the base view's.
+/// The line options a view draws with, after inheritance: the base view's,
+/// with a projected or section view's own choices layered on top.
+fn line_options(doc: &DrawingDoc, id: &str) -> LineOptions {
+    let mut options = LineOptions::default();
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.root_base_view(id) {
+        options.hidden_lines = base_view.hidden_lines.unwrap_or(options.hidden_lines);
+        options.tangent_edges = base_view.tangent_edges.unwrap_or(options.tangent_edges);
+    }
+    match doc.feature(id) {
+        Some(DrawingFeature::ProjectedView { projected_view, .. }) => {
+            options.hidden_lines = projected_view.hidden_lines.unwrap_or(options.hidden_lines);
+            options.tangent_edges = projected_view
+                .tangent_edges
+                .unwrap_or(options.tangent_edges);
+        }
+        // A section keeps the base view's tangent treatment but defaults its
+        // own hidden lines off, the ISO practice for a cut view.
+        Some(DrawingFeature::SectionView { section_view, .. }) => {
+            options.hidden_lines = section_view.hidden_lines.unwrap_or(false);
+        }
+        _ => {}
+    }
+    options
+}
+
+/// One view's line options in effect, for a card or a reply that shows them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ViewLineOptions {
+    pub view: String,
+    #[serde(flatten)]
+    pub options: LineOptions,
+}
+
+/// The line options in effect for every base, projected and section view, in
+/// document order. A detail view copies its parent's lines and has none.
+pub fn view_line_options(doc: &DrawingDoc) -> Vec<ViewLineOptions> {
+    doc.features
+        .iter()
+        .filter(|feature| feature.is_view() && !feature.is_detail_view())
+        .map(|feature| ViewLineOptions {
+            view: feature.id().to_string(),
+            options: line_options(doc, feature.id()),
+        })
+        .collect()
+}
+
+/// A view's line options beside what it takes from its base view alone: the
+/// hidden-line algorithm and the body and instance filters.
 fn view_options(
     doc: &DrawingDoc,
     id: &str,
@@ -457,36 +503,13 @@ fn view_options(
     Option<Vec<String>>,
     Option<Vec<String>>,
 ) {
-    let (mut hidden, mut tangent, mut algo, mut bodies, mut instances) =
-        (true, TangentEdges::Hidden, HlrAlgo::Exact, None, None);
-    let Some(root) = doc.root_base_view(id) else {
-        return (LineOptions::default(), algo, bodies, instances);
-    };
-    if let DrawingFeature::BaseView { base_view, .. } = root {
-        hidden = base_view.hidden_lines.unwrap_or(true);
-        tangent = base_view.tangent_edges.unwrap_or(TangentEdges::Hidden);
+    let (mut algo, mut bodies, mut instances) = (HlrAlgo::Exact, None, None);
+    if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.root_base_view(id) {
         algo = base_view.algo.unwrap_or(HlrAlgo::Exact);
         bodies = base_view.bodies.clone();
         instances = base_view.instances.clone();
     }
-    if let Some(DrawingFeature::ProjectedView { projected_view, .. }) = doc.feature(id) {
-        hidden = projected_view.hidden_lines.unwrap_or(hidden);
-        tangent = projected_view.tangent_edges.unwrap_or(tangent);
-    }
-    if let Some(DrawingFeature::SectionView { section_view, .. }) = doc.feature(id) {
-        // A section inherits the parent's tangent treatment but defaults its
-        // own hidden lines off, the ISO practice for a cut view.
-        hidden = section_view.hidden_lines.unwrap_or(false);
-    }
-    (
-        LineOptions {
-            hidden_lines: hidden,
-            tangent_edges: tangent,
-        },
-        algo,
-        bodies,
-        instances,
-    )
+    (line_options(doc, id), algo, bodies, instances)
 }
 
 /// A hand-built projection for tests and the pending placeholder: one polyline

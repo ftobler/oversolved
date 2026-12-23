@@ -44,7 +44,9 @@ describe('Workspaces custom order', () => {
   const press = (el: HTMLElement, x: number, y: number, pointerType = 'mouse') => fireEvent.pointerDown(el, {
     bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 1, pointerType, clientX: x, clientY: y,
   })
-  const move = (x: number, y: number) => fireEvent.pointerMove(window, { pointerId: 1, clientX: x, clientY: y })
+  const move = (x: number, y: number) => fireEvent.pointerMove(window, { pointerId: 1, buttons: 1, clientX: x, clientY: y })
+  // The mouse moving with no button held: its release never reached the page.
+  const buttonlessMove = (x: number, y: number) => fireEvent.pointerMove(window, { pointerId: 1, buttons: 0, clientX: x, clientY: y })
   const release = (x: number, y: number) => fireEvent.pointerUp(window, { pointerId: 1, clientX: x, clientY: y })
   const choose = (label: 'Date' | 'Custom') => fireEvent.click(screen.getByRole('button', { name: label }))
   // The browser owns a touchmove until the long press activates: if a blocker
@@ -304,5 +306,61 @@ describe('Workspaces custom order', () => {
     expect(visibleNames()).toEqual(['A', 'B', 'C'])
     release(10, 40)
     expect(moveSpy).not.toHaveBeenCalled()
+  })
+
+  it('lifts nothing when the release of a plain press was lost', async () => {
+    const [a, b, c] = await seed(['A', 'B', 'C'])
+    stubGrid([a, b, c])
+    const moveSpy = vi.spyOn(seedStore(), 'moveWorkspace')
+    renderWorkspaces()
+    await waitFor(() => expect(tile('C')).toBeTruthy())
+    choose('Custom')
+    await waitFor(() => expect(visibleNames()).toEqual(['A', 'B', 'C']))
+
+    press(tile('C'), 290, 40)
+    buttonlessMove(10, 40)
+    // The gesture is over, so a later press-less button drag moves nothing.
+    move(10, 40)
+    expect(document.querySelector('.doc-tile.dragging')).toBeNull()
+    expect(visibleNames()).toEqual(['A', 'B', 'C'])
+    release(10, 40)
+    expect(moveSpy).not.toHaveBeenCalled()
+  })
+
+  it('drops a lifted tile back when its release was lost', async () => {
+    const [a, b, c] = await seed(['A', 'B', 'C'])
+    stubGrid([a, b, c])
+    const moveSpy = vi.spyOn(seedStore(), 'moveWorkspace')
+    renderWorkspaces()
+    await waitFor(() => expect(tile('C')).toBeTruthy())
+    choose('Custom')
+    await waitFor(() => expect(visibleNames()).toEqual(['A', 'B', 'C']))
+
+    press(tile('C'), 290, 40)
+    move(300, 44)
+    move(10, 40)
+    expect(visibleNames()).toEqual(['C', 'A', 'B'])
+    buttonlessMove(10, 40)
+    expect(document.querySelector('.doc-tile.dragging')).toBeNull()
+    expect(visibleNames()).toEqual(['A', 'B', 'C'])
+    release(10, 40)
+    expect(moveSpy).not.toHaveBeenCalled()
+  })
+
+  it('sees a release that a handler below the window stops', async () => {
+    const [a, b, c] = await seed(['A', 'B', 'C'])
+    stubGrid([a, b, c])
+    renderWorkspaces()
+    await waitFor(() => expect(tile('C')).toBeTruthy())
+    choose('Custom')
+    await waitFor(() => expect(visibleNames()).toEqual(['A', 'B', 'C']))
+
+    press(tile('C'), 290, 40)
+    const stop = (e: Event) => e.stopPropagation()
+    document.body.addEventListener('pointerup', stop)
+    fireEvent.pointerUp(document.body, { pointerId: 1, clientX: 290, clientY: 40 })
+    document.body.removeEventListener('pointerup', stop)
+    move(10, 40)
+    expect(document.querySelector('.doc-tile.dragging')).toBeNull()
   })
 })

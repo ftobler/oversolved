@@ -84,8 +84,9 @@ fn add_sheet_appends_a_page() {
                 "orientation": "portrait",
                 "scale": [1, 2],
                 "title_block": {
-                    "title": "", "number": "", "revision": "", "material": "",
-                    "drawn_by": "", "checked_by": "", "date": ""
+                    "title": "", "subtitle": "", "number": "", "revision": "",
+                    "material": "", "tolerances": "", "surface_finish": "",
+                    "drawn_by": "", "checked_by": "", "approved_by": ""
                 }
             }
         }),
@@ -204,32 +205,47 @@ fn set_sheet_field_refuses_a_bad_ratio() {
 }
 
 #[test]
-fn set_title_block_field_sets_and_clears_the_company_line() {
+fn set_title_block_field_sets_and_clears_every_field() {
     let mut session = session();
-    exec_ok(
-        &mut session,
-        json!({"type": "set_title_block_field", "target": "@s1", "field": "title", "value": "Bracket"}),
-    );
-    let mut expected = default_document();
-    expected["features"][0]["sheet"]["title_block"]["title"] = json!("Bracket");
-    assert_doc(&session, expected.clone());
+    let empty = default_document();
+    for field in [
+        "title",
+        "subtitle",
+        "number",
+        "revision",
+        "material",
+        "tolerances",
+        "surface_finish",
+        "drawn_by",
+        "checked_by",
+        "approved_by",
+    ] {
+        exec_ok(
+            &mut session,
+            json!({"type": "set_title_block_field", "target": "@s1", "field": field, "value": "Acme"}),
+        );
+        let mut expected = empty.clone();
+        expected["features"][0]["sheet"]["title_block"][field] = json!("Acme");
+        assert_doc(&session, expected);
 
-    exec_ok(
-        &mut session,
-        json!({"type": "set_title_block_field", "target": "@s1", "field": "company", "value": "Acme"}),
-    );
-    expected["features"][0]["sheet"]["title_block"]["company"] = json!("Acme");
-    assert_doc(&session, expected.clone());
+        exec_ok(
+            &mut session,
+            json!({"type": "set_title_block_field", "target": "@s1", "field": field, "value": null}),
+        );
+        assert_doc(&session, empty.clone());
+    }
+}
 
-    exec_ok(
-        &mut session,
-        json!({"type": "set_title_block_field", "target": "@s1", "field": "company", "value": null}),
-    );
-    expected["features"][0]["sheet"]["title_block"]
-        .as_object_mut()
-        .expect("the title block is an object")
-        .remove("company");
-    assert_doc(&session, expected);
+#[test]
+fn the_retired_title_block_fields_are_unknown() {
+    for field in ["date", "company"] {
+        let mutation =
+            json!({"type": "set_title_block_field", "target": "@s1", "field": field, "value": "x"});
+        assert!(
+            serde_json::from_value::<crate::mutations::DrawingMutation>(mutation).is_err(),
+            "{field}"
+        );
+    }
 }
 
 #[test]

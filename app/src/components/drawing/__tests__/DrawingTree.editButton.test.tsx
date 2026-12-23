@@ -17,7 +17,7 @@ const SHEET: DrawingFeature = {
     size: 'A4',
     orientation: 'landscape',
     scale: [1, 1],
-    title_block: { title: '', number: '', revision: '', material: '', drawn_by: '', checked_by: '', date: '', company: '' },
+    title_block: { title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '', surface_finish: '', drawn_by: '', checked_by: '', approved_by: '' },
   },
 }
 

@@ -117,8 +117,10 @@ fn full_document() -> DrawingDoc {
                 material: "Aluminium".to_string(),
                 drawn_by: "A. Person".to_string(),
                 checked_by: "B. Person".to_string(),
-                date: "2026-12-02".to_string(),
-                company: Some("Acme".to_string()),
+                subtitle: "Left hand".to_string(),
+                tolerances: "ISO 2768-mK".to_string(),
+                surface_finish: "Ra 3.2".to_string(),
+                approved_by: "C. Person".to_string(),
             },
         },
     };
@@ -280,7 +282,7 @@ fn an_old_side_and_a_diagonal_projected_view_round_trip() {
                     "size": "A3",
                     "orientation": "landscape",
                     "scale": [1, 1],
-                    "title_block": {"title": "", "number": "", "revision": "", "material": "", "drawn_by": "", "checked_by": "", "date": ""}
+                    "title_block": {"title": "", "subtitle": "", "number": "", "revision": "", "material": "", "tolerances": "", "surface_finish": "", "drawn_by": "", "checked_by": "", "approved_by": ""}
                 }
             },
             {
@@ -544,12 +546,15 @@ fn a_rewritten_base_view_source_loads_clean() {
                     "scale": [1, 1],
                     "title_block": {
                         "title": "",
+                        "subtitle": "",
                         "number": "",
                         "revision": "",
                         "material": "",
+                        "tolerances": "",
+                        "surface_finish": "",
                         "drawn_by": "",
                         "checked_by": "",
-                        "date": ""
+                        "approved_by": ""
                     }
                 }
             },

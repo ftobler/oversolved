@@ -952,6 +952,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const rules = [
       '.drawing-hit { pointer-events: none; }',
       '.drawing-hit [data-pick] { fill: transparent !important; stroke: transparent !important; stroke-width: 14px !important; vector-effect: non-scaling-stroke; pointer-events: stroke !important; }',
+      // Title block cells tile the block, so the reach a thin line needs would
+      // only put each field over its neighbours.
+      '.drawing-hit [data-pick^="t:"] { stroke-width: 0 !important; }',
       // The title block's zero-width unfilled cells are invisible hit areas:
       // their own `pointer-events="all"` must survive the stroke-only rule.
       '.drawing-hit [data-pick][pointer-events="all"] { pointer-events: all !important; }',

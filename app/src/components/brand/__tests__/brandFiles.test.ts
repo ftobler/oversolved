@@ -26,6 +26,52 @@ const LOGOS: LogoFile[] = [
 const README = readFileSync(join(ROOT, 'README.md'), 'utf8')
 const BRAND_README = readFileSync(join(BRAND, 'README.md'), 'utf8')
 
+type Point = readonly [number, number]
+
+/** The title block's copy of the mark (drawing-core fills plain polygons, so its
+ *  outlines are flattened and the slash is already cut out). */
+const SHEET_MARK = JSON.parse(
+  readFileSync(join(ROOT, 'drawing-core', 'src', 'os_mark.json'), 'utf8'),
+) as Point[][]
+
+/** The outline of `OS_GLYPH_PATH` (absolute M, L, Q and Z), curves in fine steps. */
+function flattenedGlyphs(): Point[][] {
+  const outlines: Point[][] = []
+  for (const [, command, args] of OS_GLYPH_PATH.matchAll(/([MLQ])([^MLQZ]*)/g)) {
+    const n = args.trim().split(/[ ,]+/).map(Number)
+    if (command === 'M') outlines.push([])
+    const outline = outlines[outlines.length - 1]
+    if (command !== 'Q') {
+      outline.push([n[0], n[1]])
+      continue
+    }
+    const [x, y] = outline[outline.length - 1]
+    for (let step = 1; step <= 32; step++) {
+      const t = step / 32
+      const [a, b, c] = [(1 - t) ** 2, 2 * t * (1 - t), t * t]
+      outline.push([a * x + b * n[0] + c * n[2], a * y + b * n[1] + c * n[3]])
+    }
+  }
+  return outlines
+}
+
+/** Even-odd containment, and how close the nearest edge is. */
+function probe(outlines: Point[][], [x, y]: Point): { inside: boolean, edge: number } {
+  let inside = false
+  let edge = Infinity
+  for (const outline of outlines) {
+    outline.forEach(([x1, y1], index) => {
+      const [x2, y2] = outline[(index + 1) % outline.length]
+      if ((y1 > y) !== (y2 > y) && x < x1 + ((y - y1) * (x2 - x1)) / (y2 - y1)) inside = !inside
+      const [dx, dy] = [x2 - x1, y2 - y1]
+      const length = dx * dx + dy * dy
+      const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((x - x1) * dx + (y - y1) * dy) / length))
+      edge = Math.min(edge, Math.hypot(x - x1 - t * dx, y - y1 - t * dy))
+    })
+  }
+  return { inside, edge }
+}
+
 /** Reads one attribute out of a start tag, so the assertions do not pin the order
  *  the attributes are written in. */
 function attr(tag: string, name: string): string | undefined {
@@ -39,6 +85,29 @@ function maskBlock(text: string): string {
 }
 
 describe('brand files', () => {
+  it("draws the same mark in a drawing's title block", () => {
+    const glyphs = flattenedGlyphs()
+    const turn = (-37.8 * Math.PI) / 180
+    const wrong: Point[] = []
+    let inked = 0
+    for (let x = Number(VIEW_X); x <= Number(VIEW_X) + Number(VIEW_W); x += 1.3) {
+      for (let y = Number(VIEW_Y); y <= Number(VIEW_Y) + Number(VIEW_H); y += 1.3) {
+        const letters = probe(glyphs, [x, y])
+        const across = Math.abs(-Math.sin(turn) * (x - 100) + Math.cos(turn) * (y - 100))
+        // The curves are flattened to 0.1 units, so an edge may sit that far off.
+        if (letters.edge < 0.15 || Math.abs(across - 4) < 0.15) continue
+        const ink = letters.inside && across > 4
+        if (ink) inked++
+        if (probe(SHEET_MARK, [x, y]).inside !== ink) wrong.push([x, y])
+      }
+    }
+    expect(inked).toBeGreaterThan(1000)
+    expect(wrong).toEqual([])
+    const placed = readFileSync(join(ROOT, 'drawing-core', 'src', 'title_block.rs'), 'utf8')
+    const box = placed.match(/const MARK_BOX: \[f64; 4\] = \[([^\]]*)\]/)?.[1]
+    expect(box?.split(',').map(Number)).toEqual(OS_VIEWBOX.split(' ').map(Number))
+  })
+
   for (const { name, page, ink, text } of LOGOS) {
     const svgTag = text.match(/<svg[^>]*>/)?.[0] ?? ''
     const rectTag = text.match(/<rect[^>]*mask="url\(#os-cut\)"[^>]*>/)?.[0] ?? ''

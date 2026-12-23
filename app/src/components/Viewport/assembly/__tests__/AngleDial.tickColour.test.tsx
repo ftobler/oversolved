@@ -4,7 +4,6 @@
 // ring itself is drawn in.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render } from '@testing-library/react'
-import type { ReactNode } from 'react'
 import { TRIAD_COLOR, TRIAD_COLOR_DIM, TRIAD_COLOR_HOVER } from '@/utils/core/gizmoColors'
 import { GIZMO_AXES, gizmoHandleKey } from '@/utils/gizmoPickGeometry'
 import { dialTicks } from '@/utils/angleDialGeometry'
@@ -13,18 +12,11 @@ const lineProps: Record<string, unknown>[] = []
 
 vi.mock('@react-three/drei', () => ({
   Line: (props: Record<string, unknown>) => { lineProps.push(props); return null },
-  Billboard: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  Text: () => null,
 }))
 
 vi.mock('@react-three/fiber', () => ({
   useFrame: vi.fn(),
   useThree: () => ({ camera: {} }),
-}))
-
-vi.mock('@/components/Viewport/labelFont', () => ({
-  LABEL_FONT: '/fonts/stub.woff',
-  LABEL_CHARACTERS: undefined,
 }))
 
 import AngleDial from '@/components/Viewport/assembly/AngleDial'

@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
+import { readEntryOrderIds } from '@/workspace/entryOrder'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 // jsdom has no PointerEvent; without the stub fireEvent drops button, id and type.
@@ -63,6 +64,10 @@ const press = (el: HTMLElement, pointerType = 'mouse') => fireEvent.pointerDown(
   bubbles: true, cancelable: true, button: 0, isPrimary: true, pointerId: 1, pointerType, clientX: 20, clientY: 20,
 })
 const release = () => fireEvent.pointerUp(window, { pointerId: 1, clientX: 20, clientY: 20 })
+const move = (y: number, buttons = 1) =>
+  fireEvent.pointerMove(window, { pointerId: 1, buttons, clientX: 20, clientY: y })
+const names = () =>
+  Array.from(document.querySelectorAll('.workspace-entry-name')).map(el => el.textContent)
 const custom = () => fireEvent.click(screen.getByRole('button', { name: 'Custom' }))
 const date = () => fireEvent.click(screen.getByRole('button', { name: 'Date' }))
 
@@ -113,5 +118,43 @@ describe('WorkspaceView row drag', () => {
     expect(fireEvent.contextMenu(face('Bracket'))).toBe(false)
     release()
     expect(fireEvent.contextMenu(face('Bracket'))).toBe(true)
+  })
+
+  it('lifts a held row, and nothing when the release of the press was lost', async () => {
+    installSession()
+    renderView()
+    await screen.findByText('Bracket')
+    custom()
+    await waitFor(() => expect(row('Bracket')).toHaveClass('draggable'))
+
+    press(row('Bracket'))
+    move(60, 0)
+    // The gesture is over, so a later button drag from elsewhere lifts nothing.
+    move(80)
+    expect(document.querySelector('.workspace-entry-row.dragging')).toBeNull()
+
+    press(row('Bracket'))
+    move(60)
+    expect(document.querySelector('.workspace-entry-row.dragging')).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+  })
+
+  it('puts a lifted row back when its release was lost', async () => {
+    installSession()
+    renderView()
+    await screen.findByText('Bracket')
+    custom()
+    await waitFor(() => expect(row('Bracket')).toHaveClass('draggable'))
+    const before = names()
+
+    press(row('Bracket'))
+    move(60)
+    expect(document.querySelector('.workspace-entry-row.dragging')).not.toBeNull()
+    move(60, 0)
+    expect(document.querySelector('.workspace-entry-row.dragging')).toBeNull()
+    release()
+    expect(names()).toEqual(before)
+    // A drop writes the order even when it lands where it started.
+    expect(await readEntryOrderIds('ws')).toEqual([])
   })
 })

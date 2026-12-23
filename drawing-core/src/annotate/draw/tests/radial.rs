@@ -8,7 +8,7 @@
 use super::*;
 use crate::annotate::label::{Rim, DESCENDER};
 
-const H: f64 = style::DIM_TEXT_HEIGHT_MM;
+const H: f64 = style::TEXT_NORMAL_MM;
 const SHRINK: f64 = 0.05;
 
 #[derive(Debug)]

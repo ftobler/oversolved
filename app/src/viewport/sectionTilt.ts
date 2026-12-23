@@ -24,7 +24,7 @@ export { NO_TILT } from './sectionTypes'
  * At 90 degrees the plane would contain the source normal, so moving the pivot
  * along that normal would stop moving the cut (the offset conversion divides by
  * `n . n'`). A cut that steep is better made by picking another plane, so the
- * tilt refuses to go there and the dial readout holds at the limit.
+ * tilt refuses to go there and the dial holds at the limit.
  */
 export const MAX_SECTION_TILT_DEG = 85
 
@@ -86,7 +86,7 @@ export function clampSectionTilt(tilt: SectionTilt): SectionTilt {
  * The tilt after one ring drag: the swing is added to the angle the drag
  * started from, giving back as much of it as the cone needs, so the plane holds
  * at the limit. `swing` in the result is the part of the drag the plane
- * actually received, which is what the dial reads, so the readout holds while
+ * actually received, which is what the dial draws, so its live line holds while
  * the cursor keeps going past the limit and the other axis is untouched.
  */
 export function applySectionTiltSwing(

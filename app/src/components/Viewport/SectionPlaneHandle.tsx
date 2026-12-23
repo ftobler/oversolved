@@ -330,9 +330,9 @@ export default function SectionPlaneHandle({
       setRingDrag({
         key: ring.key,
         datum: moved.datum,
-        // The clamped part of the drag is what the plane received, so the dial
-        // readout holds at the 85 degree limit instead of running past it; a
-        // clamped reading is not on a snap step.
+        // The clamped part of the drag is what the plane received, so the
+        // dial's live line holds at the 85 degree limit instead of running past
+        // it; a clamped swing is not on a snap step.
         swing: applied.swing,
         snapped: moved.snapped && Math.abs(applied.swing - moved.swing) < 1e-9,
       })

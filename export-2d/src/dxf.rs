@@ -11,8 +11,9 @@
 //! only addition to the plan's list is an entity-level code 6 when a style's
 //! dash differs from its layer's linetype: a solid centre mark shares the
 //! CENTER layer, which is dashed, so without the override it would print
-//! dashed. Filled triangles and a filled circle's fan are written as SOLID, as
-//! the plan asks.
+//! dashed. A filled triangle, a filled quad and a filled circle's fan are
+//! written as SOLID; a filled outline with more corners is a solid HATCH, since
+//! SOLID holds four.
 //!
 //! One drawing is one file. A drawing sheet is model geometry at 1:1 paper
 //! millimetres; the sheet metal flat passes its own document unit.
@@ -493,7 +494,9 @@ impl<'a> Writer<'a> {
                 pair(out, 42, &number(end));
             }
             Primitive::LwPolyline { points, closed, .. } => {
-                if points.len() >= 3 && *closed && filled {
+                if points.len() > 4 && *closed && filled {
+                    self.write_hatch(out, &style, &def, points);
+                } else if points.len() >= 3 && *closed && filled {
                     self.write_solid(out, &style, &def, points);
                 } else {
                     self.entity_start(out, "LWPOLYLINE", &style, &def, "AcDbPolyline");
@@ -574,6 +577,32 @@ impl<'a> Writer<'a> {
             self.write_solid(out, style, def, &[centre, previous, next]);
             previous = next;
         }
+    }
+
+    /// A solid fill bounded by one closed polyline, which may be concave.
+    fn write_hatch(&mut self, out: &mut String, style: &Style, def: &StyleDef, points: &[P2]) {
+        self.entity_start(out, "HATCH", style, def, "AcDbHatch");
+        // Elevation, then the plane's normal.
+        point(out, 10, [0.0, 0.0]);
+        pair(out, 210, "0");
+        pair(out, 220, "0");
+        pair(out, 230, "1");
+        pair(out, 2, "SOLID");
+        pair(out, 70, "1"); // solid fill
+        pair(out, 71, "0"); // not associative
+        pair(out, 91, "1"); // one boundary path
+        pair(out, 92, "3"); // external polyline
+        pair(out, 72, "0"); // no bulges
+        pair(out, 73, "1"); // closed
+        pair(out, 93, &points.len().to_string());
+        for point in points {
+            point_2d(out, 10, *point);
+        }
+        pair(out, 97, "0"); // no source objects
+        pair(out, 75, "0"); // odd parity
+        pair(out, 76, "1"); // predefined pattern
+        pair(out, 98, "1"); // one seed point
+        point_2d(out, 10, points[0]);
     }
 
     fn write_solid(&mut self, out: &mut String, style: &Style, def: &StyleDef, points: &[P2]) {

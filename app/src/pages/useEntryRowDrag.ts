@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
+import { isLostRelease } from '@/utils/pointerAbstraction'
 
 // A press becomes a drag only after the click threshold (or a long press on
 // touch), so a plain click still opens the entry under it. The workspace
@@ -121,6 +122,10 @@ export function useEntryRowDrag(onDrop: (id: string, groupIds: readonly string[]
 
     const onMove = (e: PointerEvent) => {
       if (!ownsPointer(e)) return
+      if (isLostRelease(pointerType, e.buttons)) {
+        finish()
+        return
+      }
       gesture.lastX = e.clientX
       gesture.lastY = e.clientY
       if (!active) {
@@ -157,17 +162,18 @@ export function useEntryRowDrag(onDrop: (id: string, groupIds: readonly string[]
     }
 
     if (pointerType === 'touch') timer = window.setTimeout(activate, TOUCH_LONG_PRESS_MS)
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onCancel)
+    // Capture phase, so a handler that stops the event cannot hide the release.
+    window.addEventListener('pointermove', onMove, { capture: true })
+    window.addEventListener('pointerup', onUp, { capture: true })
+    window.addEventListener('pointercancel', onCancel, { capture: true })
     window.addEventListener('contextmenu', onContextMenu)
     window.addEventListener('keydown', onKeyDown)
     return () => {
       if (timer !== null) window.clearTimeout(timer)
       if (blocker !== null) window.removeEventListener('touchmove', blocker)
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('pointermove', onMove, { capture: true })
+      window.removeEventListener('pointerup', onUp, { capture: true })
+      window.removeEventListener('pointercancel', onCancel, { capture: true })
       window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('keydown', onKeyDown)
     }

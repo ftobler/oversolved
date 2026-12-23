@@ -404,6 +404,10 @@
           "type": "string",
           "default": ""
         },
+        "subtitle": {
+          "type": "string",
+          "default": ""
+        },
         "number": {
           "type": "string",
           "default": ""
@@ -416,6 +420,14 @@
           "type": "string",
           "default": ""
         },
+        "tolerances": {
+          "type": "string",
+          "default": ""
+        },
+        "surface_finish": {
+          "type": "string",
+          "default": ""
+        },
         "drawn_by": {
           "type": "string",
           "default": ""
@@ -424,12 +436,9 @@
           "type": "string",
           "default": ""
         },
-        "date": {
+        "approved_by": {
           "type": "string",
           "default": ""
-        },
-        "company": {
-          "type": "string"
         }
       },
       "additionalProperties": false

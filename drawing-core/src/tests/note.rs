@@ -276,7 +276,7 @@ fn an_edge_leader_ends_in_an_underline_under_the_whole_note() {
     assert!(notes.reports[0].message.is_none());
     let (leader, underline) = leader_and_underline(&fixture.deriver);
     let y = fixture.text_at[1] - style::NOTE_UNDERLINE_GAP_MM;
-    let width = text::width("NOTE", style::NOTE_TEXT_HEIGHT_MM);
+    let width = text::width("NOTE", style::TEXT_NORMAL_MM);
     assert_near(leader.0, fixture.tip);
     assert_near(leader.1, underline.0);
     assert_near(underline.0, [fixture.text_at[0], y]);
@@ -297,7 +297,7 @@ fn a_multi_line_note_is_underlined_below_its_last_line_across_the_widest() {
     let content = "DEBURR\nALL OUTER EDGES\nR0.5";
     let fixture = edge_leader(content, 1.0);
     let (_, underline) = leader_and_underline(&fixture.deriver);
-    let height = style::NOTE_TEXT_HEIGHT_MM;
+    let height = style::TEXT_NORMAL_MM;
     let last_baseline = fixture.text_at[1] - 2.0 * height * text::LINE_ADVANCE;
     assert!((underline.0[1] - (last_baseline - style::NOTE_UNDERLINE_GAP_MM)).abs() <= 1e-9);
     assert!(

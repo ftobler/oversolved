@@ -45,25 +45,29 @@ pub enum SheetFieldValue {
 #[serde(rename_all = "snake_case")]
 pub enum TitleBlockField {
     Title,
+    Subtitle,
     Number,
     Revision,
     Material,
+    Tolerances,
+    SurfaceFinish,
     DrawnBy,
     CheckedBy,
-    Date,
-    Company,
+    ApprovedBy,
 }
 
 pub fn title_block_field_name(field: TitleBlockField) -> &'static str {
     match field {
         TitleBlockField::Title => "title",
+        TitleBlockField::Subtitle => "subtitle",
         TitleBlockField::Number => "number",
         TitleBlockField::Revision => "revision",
         TitleBlockField::Material => "material",
+        TitleBlockField::Tolerances => "tolerances",
+        TitleBlockField::SurfaceFinish => "surface finish",
         TitleBlockField::DrawnBy => "drawn by",
         TitleBlockField::CheckedBy => "checked by",
-        TitleBlockField::Date => "date",
-        TitleBlockField::Company => "company",
+        TitleBlockField::ApprovedBy => "approved by",
     }
 }
 

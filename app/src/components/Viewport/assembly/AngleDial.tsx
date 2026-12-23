@@ -1,45 +1,38 @@
 // The protractor the triad grows while a rotation ring is being dragged: ticks
 // every snap step, a datum line where the drag started, a live line where it is
-// now, the wedge between them and a numeric readout.
+// now and the wedge between them. It shows no number (user, 2026-12-22).
 //
-// A thin renderer. Every position, the dial's own counter-rotation, the wrapping
-// decision for sweeps past a full turn and the readout's wording live in
+// A thin renderer. Every position, the dial's own counter-rotation and the
+// wrapping decision for sweeps past a full turn live in
 // utils/angleDialGeometry.ts, so the dial stays testable without a viewport.
 //
 // Drawn with `depthTest: false` and a renderOrder above the triad's, matching
 // the gizmo it annotates: the dial sits at the part's box centre, inside the
 // solid, and would otherwise be swallowed by the body it is measuring.
 
-import { Suspense, useMemo } from 'react'
-import { Billboard, Line, Text } from '@react-three/drei'
+import { useMemo } from 'react'
+import { Line } from '@react-three/drei'
 import * as THREE from 'three'
-import { LABEL_CHARACTERS, LABEL_FONT } from '@/components/Viewport/labelFont'
 import {
-  DIAL_READOUT_RADIUS, dialCounterRotation, dialReadoutPosition, dialSpoke, dialSweepVertices,
-  dialTicks, formatSwingDegrees,
+  dialCounterRotation, dialSpoke, dialSweepVertices, dialTicks,
 } from '@/utils/angleDialGeometry'
 import {
   DIAL_SWEEP_OPACITY, TRIAD_COLOR, TRIAD_COLOR_DIM, TRIAD_COLOR_HOVER,
 } from '@/utils/core/gizmoColors'
-import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
+import { RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
 import type { GizmoRingAxis } from '@/utils/gizmoPickGeometry'
 
 // Every tick shares the held ring's own colour, so the dial reads as one piece
 // with the circle it annotates. The datum spoke stays dim as the reference mark
-// the swing is measured against; the live line and readout carry the emphasis
+// the swing is measured against; the live line and wedge carry the emphasis
 // shade once a snap engages. See utils/core/gizmoColors.
 const DATUM_COLOR = TRIAD_COLOR_DIM
 const LIVE_COLOR = TRIAD_COLOR
 const SNAP_COLOR = TRIAD_COLOR_HOVER
 
-// The dial's line art is the triad's emphasis band, one above the triad itself;
-// its readout sits at the triad's own band, because a Billboard is a group and
-// the text used to inherit the dial group's order. Both come from the table in
-// utils/core/partColors, never from a literal here.
+// The triad's emphasis band, one above the triad itself, from the table in
+// utils/core/partColors and never from a literal here.
 const RENDER_ORDER = RENDER_ORDER_GIZMO_EMPHASIS
-const READOUT_RENDER_ORDER = RENDER_ORDER_GIZMO
-
-const READOUT_SIZE = DIAL_READOUT_RADIUS * 0.2
 
 interface AngleDialProps {
   def: GizmoRingAxis
@@ -66,7 +59,6 @@ export default function AngleDial({
   const sweep = useMemo(() => dialSweepVertices(def, datum, swing), [def, datum, swing])
   const datumLine = useMemo(() => dialSpoke(def, datum), [def, datum])
   const liveLine = useMemo(() => dialSpoke(def, datum + swing), [def, datum, swing])
-  const readoutAt = dialReadoutPosition(def, datum, swing)
   // The group TriadGizmo nests this in carries the live drag, so without taking
   // that swing back out the dial would ride round with the part it is measuring:
   // see dialCounterRotation. This is what makes the dial a protractor.
@@ -127,35 +119,6 @@ export default function AngleDial({
         transparent
         renderOrder={RENDER_ORDER}
       />
-
-      {/* Billboarded because the dial lies in the ring's plane, which the user
-          is often looking at edge-on; the readout has to stay legible there. */}
-      <Billboard position={readoutAt}>
-        {/* The readout suspends on its font, and R3F gives the whole Canvas a
-            single Suspense boundary, so without a local one a cold font would
-            blank the entire viewport in the middle of a rotation drag. The
-            font args must be the shared ones: they are the suspend key drei
-            looks the warm-up up under, and a mismatch here puts this <Text>
-            back on a cold entry. See labelFont.ts. */}
-        <Suspense fallback={null}>
-          <Text
-            font={LABEL_FONT}
-            characters={LABEL_CHARACTERS}
-            fontSize={READOUT_SIZE}
-            anchorX="center"
-            anchorY="middle"
-            renderOrder={READOUT_RENDER_ORDER}
-          >
-            {formatSwingDegrees(swing)}
-            <meshBasicMaterial
-              color={snapped ? SNAP_COLOR : LIVE_COLOR}
-              depthTest={false}
-              transparent
-              toneMapped={false}
-            />
-          </Text>
-        </Suspense>
-      </Billboard>
     </group>
   )
 }

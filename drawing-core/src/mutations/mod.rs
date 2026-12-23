@@ -54,7 +54,7 @@ pub enum DrawingMutation {
         field: SheetField,
         value: SheetFieldValue,
     },
-    /// Set one title block field, or clear the optional company line.
+    /// Set one title block field, or clear it with null.
     SetTitleBlockField {
         target: String,
         field: TitleBlockField,

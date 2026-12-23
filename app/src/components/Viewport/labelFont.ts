@@ -40,9 +40,8 @@ const LABEL_FONT_KEY = ['troika-text', LABEL_FONT, LABEL_CHARACTERS]
 // here would warm the font on the literal 9-character string "undefined" -- it
 // happens to work, because the font file is what is being fetched, but it warms
 // the wrong glyphs. These are the ones the viewport actually draws first: the
-// builtin plane names, and the digits/sign/decimal/degree of the AngleDial
-// readout.
-const WARMUP_TEXT = 'TopFrontRight0123456789.-°'
+// builtin plane names.
+const WARMUP_TEXT = 'TopFrontRight'
 
 // Sets troika's own default font, not just each <Text> prop: a future <Text>
 // added without a font prop would otherwise fall back to troika's unicode
@@ -56,9 +55,8 @@ configureTextBuilder({ defaultFontURL: LABEL_FONT })
 
 /**
  * Fills drei's font cache ahead of the first label mount, so the font is
- * fetched at app startup instead of on the user's gesture (unhiding a plane,
- * starting a rotation drag). Idempotent: suspend-react returns the existing
- * entry rather than refetching.
+ * fetched at app startup instead of on the user's gesture (unhiding a plane).
+ * Idempotent: suspend-react returns the existing entry rather than refetching.
  *
  * It must go through suspend-react's `preload`, NOT `preloadFont` on its own.
  * Calling preloadFont directly warms troika's own internal font cache, which

@@ -12,7 +12,7 @@ use drawing_core::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DetailViewDef, DimKind, DimensionDef, DrawingFeature, Extreme,
     LineOrientation, NamedView, NoteAttach, Orientation, ProjectedSide, ProjectedViewDef,
     ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind,
-    SourceRef, TextDef, TitleBlock, ViewOrientation,
+    SourceRef, TextDef, TitleBlock, Tolerance, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -20,8 +20,9 @@ use drawing_core::render::{
     projection_requests, projection_requests_with_store, Deriver, ProjectionStore,
 };
 use drawing_core::resolutions::ResolutionStore;
-use drawing_core::sheet::{self, Rect};
+use drawing_core::sheet::Rect;
 use drawing_core::style;
+use drawing_core::title_block;
 use export_2d::svg::{self, Group, Mode};
 use export_2d::Primitive;
 
@@ -175,8 +176,10 @@ fn title(text: &str) -> TitleBlock {
         material: "Steel".to_string(),
         drawn_by: "AB".to_string(),
         checked_by: "CD".to_string(),
-        date: "2026-12-02".to_string(),
-        company: Some("Oversolved".to_string()),
+        subtitle: "Left hand".to_string(),
+        tolerances: "ISO 2768-mK".to_string(),
+        surface_finish: "Ra 3.2".to_string(),
+        approved_by: "EF".to_string(),
     }
 }
 
@@ -461,21 +464,21 @@ fn the_full_sheet_carries_its_geometry_in_both_angles() {
         }
     );
     assert_eq!(
-        layout.title_block,
+        layout.title_block.rect,
         Rect {
-            x0: 230.0,
+            x0: 133.0,
             y0: 10.0,
             x1: 410.0,
-            y1: 60.0
+            y1: 31.0
         }
     );
-    assert_eq!(layout.cells.len(), 10);
-    assert!(sheet::symbol_circle_side(&layout.symbol) > 0.0);
+    assert_eq!(layout.title_block.cells.len(), 11);
+    assert!(title_block::symbol_circle_side(&layout.title_block.symbol) > 0.0);
 
     let third_layout = &third.model().sheets[0].layout;
     assert_eq!(third_layout.frame, layout.frame);
-    assert_eq!(third_layout.cells, layout.cells);
-    assert!(sheet::symbol_circle_side(&third_layout.symbol) < 0.0);
+    assert_eq!(third_layout.title_block.cells, layout.title_block.cells);
+    assert!(title_block::symbol_circle_side(&third_layout.title_block.symbol) < 0.0);
 
     // First angle puts the top view below and the right view left of the
     // front; third angle puts them above and right. The images do not move.
@@ -495,7 +498,7 @@ fn the_full_sheet_carries_its_geometry_in_both_angles() {
 
     assert!(svg.contains("1:1"), "the scale field is derived");
     assert!(svg.contains("A&amp;B"), "the title is XML-escaped");
-    assert!(svg.contains("1 OF 1"), "the sheet number is derived");
+    assert!(svg.contains(">1 / 1<"), "the sheet number is derived");
 }
 
 #[test]
@@ -1323,6 +1326,11 @@ fn the_dimensioned_sheet_writes_pdf_and_dxf() {
     assert!(dxf.contains("6\nCENTER_SYMBOL\n"));
     assert!(dxf.contains("2\nDIM\n"));
     assert!(dxf.contains("0\nSOLID\n"), "the arrowheads are filled");
+    assert_eq!(
+        dxf.matches("0\nHATCH\n").count(),
+        4,
+        "the mark's four outlines are filled"
+    );
     assert!(dxf.contains("0\nTEXT\n"), "the dimension text prints");
     assert!(dxf.contains("2\nDASHED\n"), "the hidden layer is dashed");
 }
@@ -1330,16 +1338,27 @@ fn the_dimensioned_sheet_writes_pdf_and_dxf() {
 #[test]
 fn every_export_of_a_drafted_sheet_carries_two_line_weights() {
     // Hundredths of a millimetre, the unit a DXF layer states its weight in.
+    // The title block's mark is a fill with no outline, so its zero is no line.
     let two_weights = BTreeSet::from([25, 50]);
     let hundredths = |mm: f64| (mm * 100.0).round() as i64;
     let (_doc, deriver) = dimensioned_drawing();
 
     let svg = deriver.export_sheet("s1").expect("the SVG exports");
+    for line in svg
+        .lines()
+        .filter(|line| line.contains("stroke-width=\"0\""))
+    {
+        assert!(
+            !line.contains("fill=\"none\""),
+            "a line of no width: {line}"
+        );
+    }
     let svg_weights: BTreeSet<i64> = svg
         .split("stroke-width=\"")
         .skip(1)
         .map(|rest| rest.split('"').next().expect("a closing quote"))
         .map(|width| hundredths(width.parse().expect("a width")))
+        .filter(|weight| *weight != 0)
         .collect();
     assert_eq!(svg_weights, two_weights, "SVG");
 
@@ -1349,6 +1368,7 @@ fn every_export_of_a_drafted_sheet_carries_two_line_weights() {
         .lines()
         .filter_map(|line| line.strip_suffix(" w")?.parse::<f64>().ok())
         .map(|points| hundredths(points * 25.4 / 72.0))
+        .filter(|weight| *weight != 0)
         .collect();
     assert_eq!(pdf_weights, two_weights, "PDF");
 
@@ -1369,6 +1389,110 @@ fn every_export_of_a_drafted_sheet_carries_two_line_weights() {
     ] {
         assert_eq!(weight_of(layer), weight, "DXF layer {layer}");
     }
+}
+
+/// Every text of an exported SVG with its cap height in hundredths of a
+/// millimetre, the unit the size table is compared in.
+fn text_sizes(svg: &str) -> Vec<(String, i64)> {
+    // Helvetica's cap height over its em, which the writer divides out.
+    const CAP: f64 = 0.718;
+    svg.lines()
+        .filter(|line| line.starts_with("<text"))
+        .map(|line| {
+            let (_, rest) = line.split_once("font-size=\"").expect("a font size");
+            let (size, rest) = rest.split_once('"').expect("a closing quote");
+            let body = rest.split_once('>').expect("a text body").1;
+            let body = body.split("</text>").next().expect("a body");
+            let size: f64 = size.parse().expect("a font size");
+            (body.to_string(), (size * CAP * 100.0).round() as i64)
+        })
+        .collect()
+}
+
+#[test]
+fn every_text_of_a_sheet_draws_at_a_size_from_the_table() {
+    let mut doc = DrawingDoc::new_default();
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [140.0, 180.0], NamedView::Front));
+    doc.features.push(section_view(
+        "v2",
+        "v1",
+        LineOrientation::Vertical,
+        0.0,
+        Side::Right,
+        90.0,
+    ));
+    doc.features.push(detail_view(
+        "v3",
+        "v1",
+        [0.0, 0.0],
+        12.0,
+        Ratio(5, 1),
+        [330.0, 120.0],
+    ));
+    doc.features
+        .push(base_view("v4", [60.0, 60.0], NamedView::Top));
+    doc.features.push(text(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        [-40.0, -30.0],
+        "DEBURR",
+    ));
+    let mut toleranced = dimension(
+        "d1",
+        "v1",
+        DimKind::Diameter,
+        anchor(&edge_query("box-hole-front", 12), AnchorRole::Whole),
+        None,
+        [50.0, 20.0],
+    );
+    if let DrawingFeature::Dimension { dimension, .. } = &mut toleranced {
+        dimension.tolerance = Some(Tolerance::Deviation {
+            upper: 0.25,
+            lower: -0.125,
+        });
+        dimension.precision = Some(3);
+    }
+    doc.features.push(toleranced);
+    // The top view has no projection, so it stays the pending placeholder.
+    let (deriver, _store) = derived_with(
+        &doc,
+        &[("v1", "box-hole-front"), ("v2", "box-hole-section")],
+        &all_resolved("box-hole-front"),
+    );
+    let svg = deriver.export_sheet("s1").expect("the sheet exports");
+    let sizes = text_sizes(&svg);
+    let of = |wanted: &str| -> BTreeSet<i64> {
+        let found: BTreeSet<i64> = sizes
+            .iter()
+            .filter(|(body, _)| body == wanted)
+            .map(|(_, size)| *size)
+            .collect();
+        assert!(!found.is_empty(), "no text {wanted:?} in {sizes:?}");
+        found
+    };
+    for (body, size) in [
+        ("Material", 180),
+        ("+0.250", 250),
+        ("DEBURR", 350),
+        ("PENDING", 350),
+        ("Steel", 250),
+        ("Left hand", 250),
+        ("A&amp;B Bracket", 500),
+        ("A-A", 500),
+        ("B (5:1)", 500),
+        ("B", 500),
+    ] {
+        assert_eq!(of(body), BTreeSet::from([size]), "{body}");
+    }
+    let diameter = sizes
+        .iter()
+        .find(|(body, _)| body.starts_with('\u{00d8}') || body.starts_with('\u{2300}'))
+        .unwrap_or_else(|| panic!("no diameter value in {sizes:?}"));
+    assert_eq!(diameter.1, 350, "a dimension value");
+    let all: BTreeSet<i64> = sizes.iter().map(|(_, size)| *size).collect();
+    assert_eq!(all, BTreeSet::from([180, 250, 350, 500]));
 }
 
 #[test]
@@ -1817,4 +1941,23 @@ fn the_centre_mark_pick_maps_to_its_target() {
     assert_eq!(info["kind"], "centre_mark");
     assert_eq!(info["feature"], "m1");
     assert_eq!(info["view"], "v1");
+}
+
+#[test]
+fn the_mark_is_theme_ink_on_the_canvas_and_black_on_paper() {
+    let (_doc, mut deriver) = dimensioned_drawing();
+    let marks = |svg: &str, ink: &str| {
+        svg.lines()
+            .filter(|line| line.contains("stroke-width=\"0\"") && line.contains(ink))
+            .count()
+    };
+    let paper = deriver.export_sheet("s1").expect("the SVG exports");
+    assert_eq!(marks(&paper, "fill=\"#000000\""), 4);
+    let canvas: String = deriver
+        .render(Mode::Interactive)
+        .into_iter()
+        .map(|group| group.svg)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(marks(&canvas, "fill=\"currentColor\""), 4);
 }

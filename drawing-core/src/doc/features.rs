@@ -108,21 +108,23 @@ pub struct TitleBlock {
     #[serde(default)]
     pub title: String,
     #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
     pub number: String,
     #[serde(default)]
     pub revision: String,
     #[serde(default)]
     pub material: String,
     #[serde(default)]
+    pub tolerances: String,
+    #[serde(default)]
+    pub surface_finish: String,
+    #[serde(default)]
     pub drawn_by: String,
     #[serde(default)]
     pub checked_by: String,
     #[serde(default)]
-    pub date: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    #[cfg_attr(test, schemars(with = "String"))]
-    pub company: Option<String>,
+    pub approved_by: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

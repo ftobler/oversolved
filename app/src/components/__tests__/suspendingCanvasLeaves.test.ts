@@ -2,10 +2,10 @@
 // throws a promise therefore does not blank itself, it blanks the entire scene:
 // the boundary re-enters its fallback and R3F calls hideInstance() on every
 // object below it. That has bitten twice from two different directions (drei's
-// <Text> waiting on its font, once for the plane labels and once for the
-// AngleDial readout mid-rotation-drag), and each fix was specific to the leaf
-// that broke. This is the general rule instead: a suspending leaf carries its
-// own <Suspense fallback={null}> so the rest of the scene keeps rendering.
+// <Text> waiting on its font, once for the plane labels and once for the number
+// the rotation dial used to show mid-drag), and each fix was specific to the
+// leaf that broke. This is the general rule instead: a suspending leaf carries
+// its own <Suspense fallback={null}> so the rest of the scene keeps rendering.
 //
 // Honest about what it is: a lint-shaped heuristic over source text, not a
 // proof. It cannot see a suspending call that reaches a component through a

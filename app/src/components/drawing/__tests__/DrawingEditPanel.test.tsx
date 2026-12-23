@@ -9,15 +9,16 @@ import { describe, expect, it, vi, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
-import type { DrawingDimensionRow } from '@/drawing/engine'
+import type { DrawingDimensionRow, DrawingViewLineOptions } from '@/drawing/engine'
 import type { DrawingViewStatus } from '@/drawing/status'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
 import { fieldLabelOffenders } from '@/testing/fieldBudgets'
+import { TITLE_BLOCK_FIELDS } from '@/drawing/titleBlockFields'
 import { DrawingEditPanel } from '../DrawingEditPanel'
 
 const EMPTY_TITLE_BLOCK = {
-  title: '', number: '', revision: '', material: '',
-  drawn_by: '', checked_by: '', date: '', company: '',
+  title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '',
+  surface_finish: '', drawn_by: '', checked_by: '', approved_by: '',
 }
 
 const SHEET: DrawingFeature = {
@@ -121,11 +122,15 @@ function renderPanel(
   dimensionRows: DrawingDimensionRow[] = [],
   statuses: readonly DrawingViewStatus[] = [],
   parts: Array<{ id: string; name: string }> = [{ id: 'part-1', name: 'Bracket' }],
+  lines: Omit<DrawingViewLineOptions, 'view'> = { hidden_lines: true, tangent_edges: 'thin' },
 ) {
   const execute = vi.fn()
   const session = {
     execute,
-    handle: { dimensions: () => dimensionRows },
+    handle: {
+      dimensions: () => dimensionRows,
+      viewLineOptions: () => [{ view: feature.id, ...lines }],
+    },
   } as unknown as DrawingSession
   const onPickPart = vi.fn()
   const utils = render(
@@ -186,6 +191,13 @@ describe('DrawingEditPanel property rows', () => {
       type: 'set_sheet_field', target: '@s1', field: 'scale', value: [1, 2],
     })
 
+    for (const { field, label } of TITLE_BLOCK_FIELDS) {
+      fireEvent.change(within(panel).getByLabelText(label), { target: { value: `new ${field}` } })
+      expect(execute).toHaveBeenCalledWith({
+        type: 'set_title_block_field', target: '@s1', field, value: `new ${field}`,
+      })
+    }
+    expect(TITLE_BLOCK_FIELDS.map(({ field }) => field).sort()).toEqual(Object.keys(EMPTY_TITLE_BLOCK).sort())
     fireEvent.change(within(panel).getByLabelText('Title'), { target: { value: 'Bracket' } })
     expect(execute).toHaveBeenLastCalledWith({
       type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket',
@@ -268,6 +280,23 @@ describe('DrawingEditPanel property rows', () => {
 
     expect(within(panel).queryByRole('combobox', { name: 'Centre marks' })).toBeNull()
     expect(within(panel).queryByText('Centre marks')).toBeNull()
+  })
+
+  it('shows the line options the engine reports, not the stored field', () => {
+    // Neither view stores a choice; the engine inherited both from a base view.
+    const lines = { hidden_lines: false, tangent_edges: 'hidden' } as const
+    const projected = renderPanel(PROJECTED_VIEW, [], [], undefined, lines)
+    expect(within(projected.panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(projected.panel).getByRole('combobox', { name: 'Tangent edges' })).toHaveTextContent('Hidden')
+    fireEvent.click(within(projected.panel).getByRole('switch', { name: 'Hidden lines' }))
+    expect(projected.execute).toHaveBeenLastCalledWith({
+      type: 'set_view_field', target: '@v2', field: 'hidden_lines', value: true,
+    })
+    projected.unmount()
+
+    const base = renderPanel(BASE_VIEW, [], [], undefined, lines)
+    expect(within(base.panel).getByRole('switch', { name: 'Hidden lines' })).not.toBeChecked()
+    expect(within(base.panel).getByRole('button', { name: 'Hidden' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('labels a diagonal projected side readably', () => {
@@ -551,7 +580,7 @@ describe('DrawingEditPanel focus on open', () => {
 
   it('focuses the title-block field a double-clicked cell names', () => {
     render(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
-    expect(document.activeElement).toBe(screen.getByLabelText('Drawn By'))
+    expect(document.activeElement).toBe(screen.getByLabelText('Drawn'))
   })
 
   it('focuses no field for a cell without a text field', () => {
@@ -566,7 +595,7 @@ describe('DrawingEditPanel focus on open', () => {
 
   it('refocuses the same field on a repeated request only', () => {
     const { rerender } = render(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
-    const drawnBy = screen.getByLabelText('Drawn By')
+    const drawnBy = screen.getByLabelText('Drawn')
     const title = screen.getByLabelText('Title') as HTMLInputElement
     title.focus()
     rerender(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))

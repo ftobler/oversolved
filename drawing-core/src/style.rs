@@ -6,6 +6,7 @@
 //! order.
 
 use export_2d::style::{Fill, StyleDef, StyleTable};
+use serde::Serialize;
 
 use crate::doc::features::{LengthUnit, TangentEdges};
 
@@ -25,9 +26,10 @@ pub const HIT: u32 = 9;
 /// gapped exactly where the mark must meet the circle.
 pub const CENTER_MARK: u32 = 10;
 /// The projection symbol's centre lines, on the `CENTER` layer with a
-/// dash-dot pattern scaled to fit the 14 mm and 28 mm lines inside the title
-/// cell.
+/// dash-dot pattern scaled with the symbol.
 pub const CENTER_SYMBOL: u32 = 11;
+/// The title block's mark: ink without an outline, on the `TITLE` layer.
+pub const LOGO: u32 = 12;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
@@ -35,28 +37,30 @@ pub const LAYERS: [&str; 9] = [
     "VISIBLE", "HIDDEN", "THIN", "CENTER", "DIM", "TEXT", "HATCH", "FRAME", "TITLE",
 ];
 
-/// The layer a style id writes on. `CENTER_MARK` and `CENTER_SYMBOL` share
-/// `CENTER`; every other id is its own layer index.
+/// The layer a style id writes on. The ids past the layer list share a layer;
+/// every other id is its own layer index.
 pub fn layer(id: u32) -> &'static str {
     match id {
         CENTER_MARK | CENTER_SYMBOL => "CENTER",
+        HIT | LOGO => "TITLE",
         other => LAYERS[other as usize],
     }
 }
 
 /// The two view options that change a segment's line class: hidden lines on or
 /// off, and what to do with tangent (smooth, Rg1) edges.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct LineOptions {
     pub hidden_lines: bool,
     pub tangent_edges: TangentEdges,
 }
 
+/// What a view draws with when neither it nor its base view stores a choice.
 impl Default for LineOptions {
     fn default() -> Self {
         Self {
             hidden_lines: true,
-            tangent_edges: TangentEdges::Hidden,
+            tangent_edges: TangentEdges::Thin,
         }
     }
 }
@@ -68,9 +72,18 @@ impl Default for LineOptions {
 pub const THICK_MM: f64 = 0.5;
 pub const THIN_MM: f64 = 0.25;
 
+// The only text sizes a drawing has, from the ISO 3098 series.
+/// Title block captions, and nothing else.
+pub const TEXT_CAPTION_MM: f64 = 1.8;
+/// Tolerances and limits beside a dimension value, title block values.
+pub const TEXT_SMALL_MM: f64 = 2.5;
+/// Dimension values and notes.
+pub const TEXT_NORMAL_MM: f64 = 3.5;
+/// The drawing's title, section and detail letters, and view captions.
+pub const TEXT_LARGE_MM: f64 = 5.0;
+
 // ISO 129-1:2018 clause 5 draws an extension line 1 mm clear of the object and
-// 2 mm past its dimension line; clause 5.3 sets the text height to 3.5 mm and
-// the arrowhead to 3 mm.
+// 2 mm past its dimension line, with a 3 mm arrowhead.
 pub const EXTENSION_GAP_MM: f64 = 1.0;
 pub const EXTENSION_OVERSHOOT_MM: f64 = 2.0;
 /// An arrowhead turned outside its extension line keeps this much dimension
@@ -79,19 +92,13 @@ pub const OUTSIDE_ARROW_TAIL_MM: f64 = 1.0;
 /// Between extension lines closer than two arrowheads plus this, the arrows
 /// go outside: inside they would touch or overlap.
 pub const INSIDE_ARROWS_CLEARANCE_MM: f64 = 1.0;
-pub const DIM_TEXT_HEIGHT_MM: f64 = 3.5;
-/// Every note draws at this one height; a note stores none of its own.
-pub const NOTE_TEXT_HEIGHT_MM: f64 = 3.5;
-/// ISO 129-1 clause 5.3 writes a tolerance and its stacked deviations at 0.7 of
-/// the dimension text height.
-pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
 /// ISO 129-1 clause 8: a centre mark's arms run 2.5 mm past the circle.
 pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
 /// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
 pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
 /// A note's leader runs into a line under the whole note, this far below the
 /// last baseline so it clears the descenders.
-pub const NOTE_UNDERLINE_GAP_MM: f64 = NOTE_TEXT_HEIGHT_MM * 0.3;
+pub const NOTE_UNDERLINE_GAP_MM: f64 = TEXT_NORMAL_MM * 0.3;
 /// The unpainted disc around a note's leader tip that a drag can grab.
 pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
 
@@ -195,14 +202,15 @@ pub fn table() -> StyleTable {
         StyleDef::new(TITLE, THIN_MM, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
         StyleDef::new(CENTER_MARK, THIN_MM, "CENTER"),
-        // The 12 mm ISO long-dash is longer than half the 14 mm vertical
-        // symbol line, so the symbol gets its own shorter dash-dot pattern
-        // (6, 1, 1, 1), which leaves gaps and inks both overshoot ends on the
-        // 14 mm and 28 mm lines. The named linetype keeps DXF from falling
-        // back to the full-size CENTER linetype on the shared layer.
+        // The 12 mm ISO long-dash is longer than either of the symbol's lines
+        // (5.9 mm and 11.8 mm), so the symbol gets its own dash-dot pattern at
+        // its own scale, which leaves gaps and inks both overshoot ends. The
+        // named linetype keeps DXF from falling back to the full-size CENTER
+        // linetype on the shared layer.
         StyleDef::new(CENTER_SYMBOL, THIN_MM, "CENTER")
-            .with_dash([6.0, 1.0, 1.0, 1.0])
+            .with_dash([2.5, 0.42, 0.42, 0.42])
             .with_linetype("CENTER_SYMBOL"),
+        StyleDef::new(LOGO, 0.0, "TITLE").with_fill(Fill::Ink),
     ])
 }
 
@@ -254,26 +262,29 @@ mod tests {
     }
 
     #[test]
+    fn text_sizes_are_the_iso_series() {
+        assert_eq!(
+            [
+                TEXT_CAPTION_MM,
+                TEXT_SMALL_MM,
+                TEXT_NORMAL_MM,
+                TEXT_LARGE_MM
+            ],
+            [1.8, 2.5, 3.5, 5.0]
+        );
+    }
+
+    #[test]
     fn every_line_draws_in_one_of_two_weights() {
         let table = table();
-        let width = |id: u32| table.get(id).expect("a tabled style").width_mm;
-        for id in [VISIBLE, FRAME] {
-            assert_eq!(width(id), 0.5, "style {id} is thick");
+        for def in table.defs() {
+            let expected = match def.id {
+                VISIBLE | FRAME => 0.5,
+                HIT | LOGO => 0.0,
+                _ => 0.25,
+            };
+            assert_eq!(def.width_mm, expected, "style {}", def.id);
         }
-        for id in [
-            HIDDEN,
-            THIN,
-            CENTER,
-            DIM,
-            TEXT,
-            HATCH,
-            TITLE,
-            CENTER_MARK,
-            CENTER_SYMBOL,
-        ] {
-            assert_eq!(width(id), 0.25, "style {id} is thin");
-        }
-        assert_eq!(width(HIT), 0.0, "a hit area paints nothing");
     }
 
     #[test]
@@ -320,7 +331,7 @@ mod tests {
         let symbol = table.get(CENTER_SYMBOL).expect("the symbol centre style");
         assert_eq!(symbol.layer, "CENTER");
         assert_eq!(layer(CENTER_SYMBOL), "CENTER");
-        assert_eq!(symbol.dash, Some(vec![6.0, 1.0, 1.0, 1.0]));
+        assert_eq!(symbol.dash, Some(vec![2.5, 0.42, 0.42, 0.42]));
         assert_eq!(symbol.linetype.as_deref(), Some("CENTER_SYMBOL"));
         assert_ne!(
             symbol.dash,
@@ -397,10 +408,10 @@ mod tests {
         // meets the viewer edge-on (a rounded lip's wall seen from above). The
         // relabelled class 1|4|16 draws VISIBLE and is no longer a tangent edge,
         // while the same piece without the bit stays a deliberate drop.
-        let default = options(true, TangentEdges::Hidden);
-        assert_eq!(segment_style(0x05, default), None);
+        let hidden = options(true, TangentEdges::Hidden);
+        assert_eq!(segment_style(0x05, hidden), None);
         assert!(is_tangent_edge(0x05));
-        assert_eq!(segment_style(0x15, default), Some(VISIBLE));
+        assert_eq!(segment_style(0x15, hidden), Some(VISIBLE));
         assert!(!is_tangent_edge(0x15));
     }
 }

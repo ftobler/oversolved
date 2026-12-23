@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { slotAt } from '@/components/layout/featureDropSlot'
 import { shouldActivateDrag } from '@/utils/geometry/dragLogic'
+import { isLostRelease } from '@/utils/pointerAbstraction'
 import { LONG_PRESS_HOLD_MS, isLongPressPointer } from '@/hooks/useLongPress'
 
 // How close to the list's top or bottom edge a drag starts scrolling it, and how
@@ -342,9 +343,7 @@ export function useRowReorderGesture({
 
     const onMove = (e: PointerEvent) => {
       if (!ownsPointer(e)) return
-      // A finger only sends moves while it touches; a mouse and a hovering pen
-      // keep moving after the release.
-      if (run.pointerType !== 'touch' && (e.buttons & 1) === 0) {
+      if (isLostRelease(run.pointerType, e.buttons)) {
         // Unlike the other abandons the button is known to be up, so this is a
         // release: the click suppression ends with it.
         finish()
