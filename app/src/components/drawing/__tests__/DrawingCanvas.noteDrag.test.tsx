@@ -152,7 +152,7 @@ describe('drawing canvas note drag', () => {
   it('lights the note while its unpainted tip is hovered', () => {
     const { svg } = renderCanvas('n:n1:tip')
     expect(svg.querySelector('style')?.textContent)
-      .toContain('.drawing-visible [data-pick="n:n1"] { filter: brightness(1.5) !important; }')
+      .toContain('.drawing-visible [data-pick="n:n1"][fill="currentColor"] { fill: var(--hover-ink) !important; }')
   })
 
   it.each([

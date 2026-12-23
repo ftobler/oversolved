@@ -66,17 +66,17 @@
   stroke: var(--text-3);
 }
 
-/* Snap guides use the same brightened ink as hover, never a new hue. */
+/* Snap guides stay in brightened sheet ink, never a hue: blue is the hover. */
 .drawing-snap-guide-line {
   stroke: var(--text);
   filter: brightness(1.5);
   pointer-events: none;
 }
 
-/* The point-anchor hover dot uses the same brightened ink as a hovered edge. */
+/* The point-anchor hover dot is part of the hover, so it takes the hovered
+   edge's colour. */
 .drawing-anchor-dot {
-  fill: var(--text);
-  filter: brightness(1.5);
+  fill: var(--hover-ink);
 }
 
 /* The active dimension gesture's prompt, floating over the sheet without

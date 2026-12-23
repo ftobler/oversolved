@@ -284,6 +284,19 @@ function visibleSelectors(featureId: string): string[] {
 }
 
 /**
+ * The rules that recolour the ink of some elements and change nothing else.
+ * Hover, selection and the marks all paint through here: stroke width, dash
+ * pattern and text weight stay as the plain render writes them, and a stroke
+ * is recoloured only where there is one, so text is never outlined.
+ */
+function inkRules(selectors: string[], colour: string): string[] {
+  return [
+    `${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`,
+    `${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`,
+  ]
+}
+
+/**
  * The drawing's one `<svg>`: a sheet viewBox that pans and zooms, the Rust
  * render groups inserted by key, and one pick path. Every visible group is
  * followed by an invisible hit copy whose strokes are non-scaling screen
@@ -962,24 +975,19 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // Hover lights exactly the element under the pointer, whichever way it was
     // found; a click may still act on the whole view it belongs to, which the
     // view outline shows. A leader tip paints nothing, so its note lights.
+    // It comes first and no rule below is less specific, so a hovered element
+    // keeps its selection, armed or mark colour.
     const litPick = anchorHover?.pick ?? hovered?.replace(TIP_PICK, '$1') ?? null
     if (litPick !== null) {
-      rules.push(`.drawing-visible [data-pick="${cssString(litPick)}"] { filter: brightness(1.5) !important; }`)
+      rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
     }
+    // An open edit card has no colour of its own here: its feature is the
+    // selection, and the card header and the tree row show the edit.
     for (const featureId of selection) {
-      const selectors = visibleSelectors(featureId)
-      // Selection changes hue only: stroke width, dash pattern and text weight
-      // stay as the plain render writes them. Strokes are recoloured only on
-      // elements that have one, so text without a stroke is never outlined.
-      // An open edit card has no colour of its own here: its feature is the
-      // selection, and the card header and the tree row show the edit.
-      rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: var(--pick) !important; }`)
-      rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: var(--pick) !important; }`)
+      rules.push(...inkRules(visibleSelectors(featureId), 'var(--pick)'))
     }
     for (const armedPick of armedPicks ?? []) {
-      const selector = `.drawing-visible [data-pick="${cssString(armedPick)}"]`
-      rules.push(`${selector}[stroke]:not([stroke="none"]) { stroke: var(--pick) !important; }`)
-      rules.push(`${selector}[fill="currentColor"] { fill: var(--pick) !important; }`)
+      rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(armedPick)}"]`], 'var(--pick)'))
     }
     // A preview that follows the cursor sits under every click: the hit test
     // must see the geometry beneath it. The extra attribute keeps the rule above
@@ -991,13 +999,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
-    // It comes after selection so an error wins over the highlight. Like
-    // selection, the overlays recolour existing strokes and ink fills only.
+    // It comes after selection so an error wins over the highlight.
     for (const view of missingViews ?? []) {
-      const base = `.drawing-visible [data-group="view:${cssString(view)}"] [data-pick]`
-      rules.push(`${base}[stroke]:not([stroke="none"]) { stroke: #ff6b61 !important; }`)
-      rules.push(`${base}[fill="currentColor"] { fill: #ff6b61 !important; }`)
-      rules.push(`${base} { filter: none !important; }`)
+      rules.push(...inkRules([`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick]`], '#ff6b61'))
     }
     for (const [id, level] of dimensionMarks ?? []) {
       const colour = level === 'error' ? '#ff6b61' : '#9aa0a6'
@@ -1009,8 +1013,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         `.drawing-visible [data-pick="${kind}:${pick}"]`,
         `.drawing-visible [data-group] [data-pick="${kind}:${pick}"]`,
       ])
-      rules.push(`${selectors.map(selector => `${selector}[stroke]:not([stroke="none"])`).join(',\n')} { stroke: ${colour} !important; }`)
-      rules.push(`${selectors.map(selector => `${selector}[fill="currentColor"]`).join(',\n')} { fill: ${colour} !important; }`)
+      rules.push(...inkRules(selectors, colour))
     }
     return rules.join('\n')
   }, [hovered, anchorHover, armedPicks, passThroughPicks, tipsStepAside, selection, missingViews, dimensionMarks])
