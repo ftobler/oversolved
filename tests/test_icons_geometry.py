@@ -312,6 +312,37 @@ def test_assembly_icon_is_centred_with_room_for_its_stroke(monkeypatch):
         assert (low + high) / 2 == pytest.approx(0.5)
 
 
+def test_drawing_text_icon_is_an_upright_t(monkeypatch):
+    icons = _load(monkeypatch)
+    ctx = RecordingCtx()
+
+    icons.drawing.drawing_text(ctx)
+
+    segments = []
+    pen: tuple[float, ...] = ()
+    for name, coords in ctx.ops:
+        if name == "line_to":
+            segments.append((pen, coords))
+        if name in ("move_to", "line_to"):
+            pen = coords
+    level = sorted(
+        (s for s in segments if s[0][1] == s[1][1]),
+        key=lambda s: abs(s[1][0] - s[0][0]),
+    )
+    # The foot is the short horizontal stroke, the bar the wide one.
+    foot, bar = level
+    bar_y = bar[0][1]
+    # The canvas y grows downward, so the bar on top has the smaller y.
+    assert bar_y < foot[0][1]
+
+    # The serifs hang from both ends of the bar and stop well above the foot.
+    for end_x, _ in bar:
+        (serif,) = (s for s in segments if s[0][0] == s[1][0] == end_x)
+        tip_y = max(serif[0][1], serif[1][1])
+        assert min(serif[0][1], serif[1][1]) == bar_y
+        assert bar_y < tip_y < foot[0][1]
+
+
 def test_part_cube_shows_its_three_visible_edges(monkeypatch):
     icons = _load(monkeypatch)
     ctx = RecordingCtx()
