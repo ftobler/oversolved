@@ -262,7 +262,7 @@ describeReal('a body grab through the real mate solver', () => {
       joint('m4', 'sliding', ['g', 'rail'], ['s', 'rail']),
     ]
 
-    /** The crank (50 long) at `angle` on a rod of `rod`, and a hand to pull with. */
+    // The crank (50 long) at `angle` on a rod of `rod`, and a hand to pull with.
     const build = async (rod: number, angle: number) => {
       const rail = anchoredBundle('doc-rail', [0, 0, 1])
       rail.anchors.rail = { ...rail.anchors.hub, axis: [1, 0, 0] }
