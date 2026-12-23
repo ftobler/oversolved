@@ -959,7 +959,7 @@
       ]
     },
     "NoteLeader": {
-      "description": "Where a note's leader points. With an `anchor` the tip sits on that element\nof the note's view: the anchor resolves like a dimension's and the tip snaps\nto the element's nearest point to `at`. Without one the tip is free and\nstays exactly at `at`. Only a view note can hold an anchor.",
+      "description": "Where a note's leader points. With an `anchor` the tip sits on that element\nof the note's view, at the place on its drawn line nearest to `at`; an anchor\nwhose role names a point (start, end, mid, center or vertex) puts the tip on\nthat point instead. Without an anchor the tip is free and stays exactly at\n`at`. Only a view note can hold an anchor.",
       "type": "object",
       "properties": {
         "anchor": {

@@ -18,6 +18,7 @@ pub(crate) mod anchor;
 mod draw;
 mod infer;
 mod label;
+mod leader;
 pub(crate) mod model;
 mod outline;
 mod snap;
@@ -36,6 +37,8 @@ use crate::resolutions::ResolutionStore;
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
 pub(crate) use draw::{body_shown, centre_mark, face_axis};
 pub use infer::{infer_kind, InferredKind};
+pub(crate) use leader::leader_tip;
+pub use leader::{leader_anchor_at, LeaderAt};
 pub(crate) use outline::piece_extreme;
 pub use snap::{
     snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,

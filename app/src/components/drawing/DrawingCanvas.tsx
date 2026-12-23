@@ -102,8 +102,8 @@ export interface DrawingCanvasProps {
   // The doc-derived placement fallback, so a drag still starts when a headless
   // DOM has no getBBox.
   viewAt: (viewId: string) => [number, number] | null
-  // Anchor mode reports the pointer point with the pick so the page can resolve
-  // through anchorAt; outside anchor mode only the pick is reported.
+  // Anchor mode reports the pointer point with the pick so the armed tool can
+  // resolve it; outside anchor mode only the pick is reported.
   onHover: (pick: string | null, at?: [number, number]) => void
   // The view the pointer is over, asked on every free move in every mode; its
   // outline marks which view a click or a pick lands in.
@@ -1034,12 +1034,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   }, [ghost, cursor])
 
   // A point anchor (start, end, mid or centre) shows a small screen-pixel dot
-  // at its resolved sheet point so it reads apart from a whole-edge hover.
+  // at its resolved sheet point so it reads apart from a whole-edge hover. A
+  // leader shows it where the tip will land, whatever it lands on.
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
-    if (!result || result.point === undefined || result.anchor.role === 'whole') return null
+    const at = result?.tip ?? (result?.anchor.role === 'whole' ? undefined : result?.point)
+    if (at === undefined) return null
     const radius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
-    return { at: result.point, radius }
+    return { at, radius }
   }, [anchorHover, viewBox, size])
 
   return (

@@ -47,6 +47,7 @@ export interface DrawingWasmEngine {
   centre_marks(): string
   notes(): string
   anchor_at(pick: string, sheetX: number, sheetY: number): string
+  leader_at(pick: string, sheetX: number, sheetY: number): string
   snap_dimension_text(id: string, sheetX: number, sheetY: number, tolMm: number): string
   dimension_kind_at(view: string, aJson: string, bJson: string, sheetX: number, sheetY: number): string
   view_at(sheet: string, sheetX: number, sheetY: number): string

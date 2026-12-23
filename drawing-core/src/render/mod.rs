@@ -1153,6 +1153,8 @@ struct NotesInput<'a> {
     used_fallback: bool,
     at: [f64; 2],
     scale: f64,
+    /// A leader's tip keeps to the pieces these options draw.
+    line_options: style::LineOptions,
     items: Vec<TextItem<'a>>,
     /// The section lines and detail circles this view's children draw on it.
     marks: Vec<derive::MarkInput>,
@@ -1446,6 +1448,7 @@ impl Deriver {
                 used_fallback,
                 at: placement.at,
                 scale: placement.scale,
+                line_options: placement.options,
                 items: attached.clone(),
                 marks: marks.clone(),
                 label: label.as_ref(),
