@@ -10,7 +10,6 @@ def drawing(ctx):
     _part_cube(ctx, 0.5, 0.57, 0.22, outline=1.5, inner=1.25)
 
 
-
 @icon("app/src/assets/icons/drawing-base-view.svg")
 def drawing_base_view(ctx):
     """A base view on the sheet: a part outline with a hole."""
