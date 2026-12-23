@@ -72,6 +72,88 @@ fn a_vertical_section_line_from_the_right_uses_the_projected_frame() {
 }
 
 #[test]
+fn a_section_keeps_the_model_origin_level_with_its_parent() {
+    use crate::projection::Curve2d;
+    let diagonal =
+        |p0: [f64; 2], p1: [f64; 2]| synthetic_projection(1.0, vec![Curve2d::Line { p0, p1 }]);
+    // The cut removes the tallest and widest part of a lopsided model.
+    let parent = diagonal([-10.0, 0.0], [50.0, 80.0]);
+    let cut = diagonal([-10.0, 0.0], [20.0, 30.0]);
+    for angle in [ProjectionAngle::FirstAngle, ProjectionAngle::ThirdAngle] {
+        for (from, orientation, shared) in [
+            ("left", "vertical", 1),
+            ("right", "vertical", 1),
+            ("above", "horizontal", 0),
+            ("below", "horizontal", 0),
+        ] {
+            let mut session = session();
+            add_base(&mut session);
+            exec_ok(
+                &mut session,
+                json!({
+                    "type": "add_section_view", "id": "v2", "parent": "@v1",
+                    "line": {"type": "at", "orientation": orientation, "position": 0},
+                    "from": from, "offset": 60
+                }),
+            );
+            let mut doc = session.doc().clone();
+            doc.projection = Some(angle);
+            let map = std::collections::HashMap::from([
+                ("v1".to_string(), &parent),
+                ("v2".to_string(), &cut),
+            ]);
+            let plan = plan_views(&doc, &map);
+            let view = |id: &str| plan.iter().find(|view| view.id == id).expect("the view");
+            let (base, section) = (view("v1"), view("v2"));
+            let case = format!("{from}, {angle:?}");
+            for point in [[0.0, 0.0], [7.0, 7.0]] {
+                assert!(
+                    (section.model_to_sheet(point)[shared] - base.model_to_sheet(point)[shared])
+                        .abs()
+                        < 1e-9,
+                    "{case}: the same model point is level in both"
+                );
+            }
+            assert!(
+                (section.to_sheet([0.0, 0.0])[shared] - base.to_sheet([0.0, 0.0])[shared]).abs()
+                    < 1e-9,
+                "{case}: annotations measure from that origin too"
+            );
+            // `at` is still the picture's centre, which the label and the
+            // selection box are placed by.
+            let low = section.model_to_sheet([-10.0, 0.0]);
+            let high = section.model_to_sheet([20.0, 30.0]);
+            for axis in 0..2 {
+                assert!(((low[axis] + high[axis]) * 0.5 - section.at[axis]).abs() < 1e-9);
+            }
+            let label = crate::section::view_label(&doc, section).expect("a label");
+            assert!((label.centre[0] - section.at[0]).abs() < 1e-9, "{case}");
+            assert!(label.centre[1] > high[1], "{case}: above the picture");
+        }
+    }
+}
+
+#[test]
+fn the_cut_faces_count_into_a_sections_box() {
+    use crate::layout::projection_bbox;
+    use crate::projection::{Curve2d, Region, RegionCurve, RegionLoop};
+    let line = |p0: [f64; 2], p1: [f64; 2]| Curve2d::Line { p0, p1 };
+    let mut projection = synthetic_projection(1.0, vec![line([0.0, 0.0], [10.0, 10.0])]);
+    projection.regions = vec![Region {
+        body: 0,
+        loops: vec![RegionLoop {
+            outer: true,
+            curves: vec![RegionCurve {
+                curve: line([-5.0, 2.0], [4.0, 25.0]),
+                face: 0,
+            }],
+        }],
+    }];
+    let bbox = projection_bbox(&projection);
+    assert_eq!((bbox.min, bbox.max), ([-5.0, 0.0], [10.0, 25.0]));
+}
+
+#[test]
 fn the_cut_plane_of_a_vertical_line_is_the_viewers_side() {
     let mut session = session();
     add_base(&mut session);

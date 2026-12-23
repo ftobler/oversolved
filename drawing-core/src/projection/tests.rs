@@ -81,7 +81,29 @@ struct Twin {
     vertices: Vec<TwinVertex>,
     faces: Vec<TwinFace>,
     segments: Vec<TwinSegment>,
+    // Only a section's twin carries its regions.
+    #[serde(default)]
+    regions: Vec<TwinRegion>,
     hlr_ms: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinRegion {
+    body: u32,
+    loops: Vec<TwinLoop>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinLoop {
+    outer: bool,
+    curves: Vec<TwinRegionCurve>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinRegionCurve {
+    curve: u8,
+    params: Vec<f64>,
+    face: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -409,6 +431,36 @@ fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
             want.params,
             "{stem}: segment {row} params"
         );
+    }
+
+    assert_eq!(decoded.regions.len(), twin.regions.len(), "{stem}: regions");
+    for (row, (got, want)) in decoded.regions.iter().zip(&twin.regions).enumerate() {
+        assert_eq!(got.body, want.body, "{stem}: region {row} body");
+        assert_eq!(
+            got.loops.len(),
+            want.loops.len(),
+            "{stem}: region {row} loops"
+        );
+        for (got, want) in got.loops.iter().zip(&want.loops) {
+            assert_eq!(got.outer, want.outer, "{stem}: region {row} outer");
+            let got: Vec<(u8, Vec<f64>, u32)> = got
+                .curves
+                .iter()
+                .map(|piece| {
+                    (
+                        curve_kind(&piece.curve),
+                        curve_params(&piece.curve),
+                        piece.face,
+                    )
+                })
+                .collect();
+            let want: Vec<(u8, Vec<f64>, u32)> = want
+                .curves
+                .iter()
+                .map(|piece| (piece.curve, piece.params.clone(), piece.face))
+                .collect();
+            assert_eq!(got, want, "{stem}: region {row} curves");
+        }
     }
 }
 

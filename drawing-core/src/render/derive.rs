@@ -28,10 +28,13 @@ pub(super) fn geometry(
         return placeholder(placement);
     };
     let mut shapes: Vec<StyledShape> = Vec::new();
-    let mut drops = super::RenderDrops::default();
     // A section's regions fill before the projected lines draw over them, so
     // the outline is never buried under its own hatch.
-    let mut section_primitives = crate::section::hatch(&projection.regions, placement);
+    let (mut section_primitives, unhatched) = crate::section::hatch(&projection.regions, placement);
+    let mut drops = super::RenderDrops {
+        unhatched,
+        ..Default::default()
+    };
     let (outline_primitives, outline_picks) =
         crate::section::region_outlines(&projection.regions, placement, projection);
     section_primitives.extend(outline_primitives);

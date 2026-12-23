@@ -42,7 +42,7 @@ import {
   type ProjectionProjector,
   type ProjectionWorkspace,
 } from '@/drawing/projectionHost'
-import { drawingStatuses, missingSourceMessage } from '@/drawing/status'
+import { drawingStatuses, levelOfNote, missingSourceMessage } from '@/drawing/status'
 import { sheetOfView as canonicalSheetOfView } from '@/drawing/viewModel'
 import {
   MAX_GENERATIONS_PER_SOURCE,
@@ -588,17 +588,20 @@ function includePoint(box: Box, point: [number, number]): void {
   box.empty = false
 }
 
-/** The projection box over every segment, the same curve extents
+/** The projection box over every segment and cut region, the same curve extents
  *  `drawing-core` uses to centre a view. */
 function projectionBox(projection: DvpProjection): Box {
   const box = emptyBox()
-  for (const segment of projection.segments) includeSegment(box, segment)
+  for (const segment of projection.segments) includeCurve(box, segment)
+  for (const loop of (projection.regions ?? []).flatMap(region => region.loops)) {
+    for (const curve of loop.curves) includeCurve(box, curve)
+  }
   return box
 }
 
-function includeSegment(box: Box, segment: DvpSegment): void {
-  const p = segment.params
-  switch (segment.curve) {
+function includeCurve(box: Box, curve: Pick<DvpSegment, 'curve' | 'params'>): void {
+  const p = curve.params
+  switch (curve.curve) {
     case 0:
       includePoint(box, [p[0], p[1]])
       includePoint(box, [p[2], p[3]])
@@ -694,9 +697,7 @@ function viewNotes(
   const note = state.notes.get(view)
   if (note !== undefined) {
     notes.push({
-      level: note.code === 'hidden-approximated' || note.code === 'seam-silhouette' || note.code === 'lines-dropped' || note.code === 'assembly-unsolved'
-        ? 'warning'
-        : 'note',
+      level: levelOfNote(note.code),
       code: note.code,
       message: note.message,
     })

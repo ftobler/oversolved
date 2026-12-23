@@ -150,6 +150,7 @@ export async function assemblyPoses(
     }
     return {
       path: leaf.path,
+      label: leaf.label,
       spec: { ...part, id: leaf.docId },
       transform: leaf.transform,
     }

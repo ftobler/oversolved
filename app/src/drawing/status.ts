@@ -5,6 +5,7 @@
 // error is red. Names are labels, never ids.
 
 import type { DrawingDoc } from '@/types/generated/drawing'
+import type { ProjectionNote } from '@/kernel/drawing/types'
 import type { DrawingEngineStatus } from './engine'
 import {
   bareRef,
@@ -54,10 +55,13 @@ function missingMessage(view: string, name: string, labelOf: (view: string) => s
   return `${labelOf(view)}: ${missingSourceMessage(name)}`
 }
 
-function levelOfNote(code: string): DrawingStatusLevel {
-  return code === 'hidden-approximated' || code === 'seam-silhouette' || code === 'lines-dropped' || code === 'assembly-unsolved'
-    ? 'warning'
-    : 'note'
+const WARNING_NOTES: ReadonlySet<string> = new Set<ProjectionNote['code']>([
+  'hidden-approximated', 'seam-silhouette', 'lines-dropped', 'assembly-unsolved', 'body-not-cut',
+])
+
+/** How serious a projection note is, for the editor and the headless reply. */
+export function levelOfNote(code: string): 'warning' | 'note' {
+  return WARNING_NOTES.has(code) ? 'warning' : 'note'
 }
 
 /** One row per view that is not simply `ok`, in engine document order. A host

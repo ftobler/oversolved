@@ -76,6 +76,12 @@ export interface DvpRegionCurve {
   face: number
 }
 
+/**
+ * One closed loop. Its curves are in walking order, each starting where the one
+ * before it ended. A line or polyline is written in walking direction; an arc or
+ * ellipse keeps the counter-clockwise rule of `DvpSegment`, so one walked
+ * clockwise is met at its end.
+ */
 export interface DvpRegionLoop {
   outer: boolean
   curves: DvpRegionCurve[]
@@ -402,7 +408,7 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   if (magic !== DVP_MAGIC) throw new Error(`DVP1: bad magic ${JSON.stringify(magic)}`)
   const version = reader.u8()
   // Version 1 is the section-less layout; version 2 adds the region table and
-  // version 3 the thread table.
+  // version 3 the thread table. Version 4 has the layout of 3.
   if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()

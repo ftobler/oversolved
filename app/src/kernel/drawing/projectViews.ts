@@ -30,7 +30,6 @@ import { repoFromSnapshot } from '../builderSnapshot'
 import { placeAssemblyParts, runEphemeralBuild, type EphemeralBuild } from '../solveLocally'
 import { projectShapes, type HlrRaw } from '../occ/hlr'
 import type { OccShape } from '../occ/occTypes'
-import type { KernelPrecision } from '../precision'
 import type { DerivedSourceLookup } from '../derivedSourceTypes'
 import { resolveAnchors, resolveAssemblyAnchors, type InstanceQuerySource } from './resolveAnchors'
 import {
@@ -38,7 +37,7 @@ import {
   type BodySourcePayload,
   type BodySourceTable,
 } from './sourceTables'
-import { cutSection, type SectionCut } from './sectionCut'
+import { cutSection, type SectionPart } from './sectionCut'
 import { canonicalArcParams } from './canonicalArc'
 import {
   encodeDvp,
@@ -53,6 +52,7 @@ import {
 } from './dvpCodec'
 import { collectThreadSites, type ThreadSiteIndex } from '../threadSites'
 import { lengthUnitOf, partToAssemblyScale } from '../../utils/lengthUnit'
+import { partDisplayName } from '../../utils/core/partDisplayName'
 import type { SketchData } from '../../types/cad'
 import { poseSites, threadRowsForTable } from './threadRows'
 import {
@@ -169,6 +169,12 @@ export function linesDroppedNote(frame: number, tally: DropTally): ProjectionNot
     code: 'lines-dropped',
     message: `view ${frame}: ${dropped} visible seam ${line} dropped, so the view may be incomplete (class${classes.includes(',') ? 'es' : ''} ${classes})`,
   }
+}
+
+/** The bodies a section could not cut, by the names a reader knows them by. */
+export function notCutNote(frame: number, names: readonly (string | undefined)[]): ProjectionNote {
+  const known = [...new Set(names.map(name => name ?? 'a body'))]
+  return { frame, code: 'body-not-cut', message: `${known.join(', ')} could not be cut` }
 }
 
 /** Keep one note per frame: an earlier note's message leads, so a fallback or a
@@ -300,7 +306,8 @@ function isPureTangent(cls: number): boolean {
  * Project every frame from one built source. A normal frame shares the source
  * bodies and their tables; a section frame first cuts each body to its plane
  * (the OCC half-space cut) and encodes against the cut tables and region
- * table, so the section view's HLR sees only the material it keeps.
+ * table, so the section view's HLR sees only the material it keeps. Both have
+ * one row per source body, so a site set belongs to the same body in either.
  */
 function projectFrame(
   built: EphemeralBuild,
@@ -309,25 +316,35 @@ function projectFrame(
   frames: readonly ViewFrame[],
   unitScale: number,
   notes: ProjectionNote[],
-  parts: readonly { imported?: boolean; precision?: KernelPrecision | null }[],
+  parts: readonly SectionPart[],
   siteSets: readonly (ThreadSiteIndex | null)[],
 ): { projections: Uint8Array[]; ms: number } {
   let ms = 0
   const projections = frames.map((frame, index) => {
     let frameTables = tables
     let frameShapes = solids
+    let shapeBodies: readonly number[] | null = null
     let extraFaces: Set<number>[] = []
     let regions: DvpRegion[] = []
+    let failed: readonly number[] = []
     if (frame.section !== undefined) {
-      const cut: SectionCut = cutSection(built.oc, built.scope, tables, solids, frame, parts)
+      const cut = cutSection(built.oc, built.scope, tables, solids, frame, parts)
       frameTables = cut.tables
       frameShapes = cut.shapes
+      shapeBodies = cut.shapeBodies
       extraFaces = cut.requiredFaces
       regions = cut.regions
+      failed = cut.failed
     }
     const raw = runFrame(built, frameShapes, frame, notes, index)
     ms += raw.ms
-    return encodeFrame(raw, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets)
+    if (failed.length > 0) addNote(notes, notCutNote(index, failed.map(body => parts[body]?.name)))
+    // HLR numbers the shapes it was given; a cut that removed a body leaves
+    // fewer of them than there are body rows.
+    const byBody = shapeBodies === null
+      ? raw
+      : { ...raw, segShape: raw.segShape.map(shape => shapeBodies[shape] ?? -1) }
+    return encodeFrame(byBody, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets)
   })
   return { projections, ms }
 }
@@ -618,6 +635,14 @@ function threadSitesOf(result: Record<string, SketchData>, spec: { length_unit?:
   )
 }
 
+/** The body names the part document stores. */
+function bodyNames(spec: { part_style?: unknown }): Record<string, string> {
+  const style = (spec.part_style ?? {}) as Record<string, { name?: unknown } | undefined>
+  return Object.fromEntries(Object.entries(style).flatMap(([id, entry]) => (
+    typeof entry?.name === 'string' ? [[id, entry.name]] : []
+  )))
+}
+
 /** A part's render payload for one placed body, or a named refusal. */
 function placedPayload(
   placed: ReturnType<typeof placeAssemblyParts>[number],
@@ -669,7 +694,7 @@ export async function projectViews(
       )
       const tables: BodySourceTable[] = []
       const solids: OccShape[] = []
-      const parts: { imported?: boolean; precision?: KernelPrecision | null }[] = []
+      const parts: SectionPart[] = []
       const sources = new Map<string, InstanceQuerySource>()
       const siteSets: (ThreadSiteIndex | null)[] = []
       const poses = new Map(assembly.parts.map(part => [part.path, part]))
@@ -693,7 +718,7 @@ export async function projectViews(
           { instancePath: part.handle, sourceSolid: part.source },
         ))
         solids.push(part.shape)
-        parts.push({})
+        parts.push({ name: instance?.label })
         const bodies = part.response.bodies as Record<string, BodySourcePayload>
         sources.set(part.handle, {
           repo: repoFromSnapshot(finalRepoSnapshot(part.response._build_state)),
@@ -710,7 +735,9 @@ export async function projectViews(
     const bodyResult = built.response.bodies as Record<string, BodySourcePayload | undefined>
     const tables: BodySourceTable[] = []
     const solids: OccShape[] = []
-    const parts: { imported?: boolean; precision?: KernelPrecision | null }[] = []
+    const parts: SectionPart[] = []
+    const names = bodyNames(spec)
+    const bodyIds = Object.keys(built.store)
     for (const [bodyId, body] of Object.entries(built.store)) {
       if (body.shape === null) continue
       const part = bodyResult[bodyId]
@@ -721,7 +748,10 @@ export async function projectViews(
       const index = tables.length
       tables.push(sourceTableForBody(built.oc, built.scope, solid, { ...part, id: bodyId }, index))
       solids.push(solid)
-      parts.push(part as { imported?: boolean; precision?: KernelPrecision | null })
+      parts.push({
+        name: partDisplayName(bodyId, names, bodyIds),
+        precision: (part as SectionPart).precision ?? null,
+      })
     }
 
     const notes: ProjectionNote[] = []

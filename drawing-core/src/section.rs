@@ -12,39 +12,79 @@ use serde::Serialize;
 use crate::doc::features::{DrawingFeature, LineOrientation, SectionLine, Side};
 use crate::doc::DrawingDoc;
 use crate::layout::{view_ratio, Placement};
-use crate::projection::{Curve2d, Projection, Region};
+use crate::projection::{Curve2d, Projection, Region, RegionCurve};
 use crate::render::derive::sentence;
 use crate::sheet::scale_text;
 use crate::style;
 
-/// ISO 128-50 thin hatch lines: 2.5 mm apart in sheet millimetres, so the
-/// spacing does not follow the view's scale.
-pub const HATCH_SPACING_MM: f64 = 2.5;
-/// The two ISO hatch directions. Adjacent bodies alternate between them so two
-/// parts that touch in the cut stay distinguishable.
-pub const HATCH_ANGLE_MM: [f64; 2] = [45.0, 135.0];
+/// The ISO 128-50 thin hatch patterns, as line angle in degrees and spacing in
+/// sheet millimetres, so the spacing does not follow the view's scale. Bodies
+/// take them in turn: neighbours differ in direction first, then in spacing, and
+/// the cycle starts over before the lines get too far apart to read as a hatch.
+pub const HATCH_PATTERNS: [(f64, f64); 6] = [
+    (45.0, 2.5),
+    (135.0, 2.5),
+    (45.0, 4.0),
+    (135.0, 4.0),
+    (45.0, 1.5),
+    (135.0, 1.5),
+];
+
+/// How far apart two curves of a loop may end and start, in sheet millimetres,
+/// and still meet. Below what a print shows, above the sampling of a spline.
+const LOOP_GAP_MM: f64 = 0.05;
 
 /// The interval a hatch line is drawn over: its two sheet endpoints.
 type Span = [[f64; 2]; 2];
 
-/// A flattened section loop in sheet millimetres, its points in order.
-fn loop_polygon(curves: &[crate::projection::RegionCurve], placement: &Placement) -> Vec<[f64; 2]> {
-    let mut points = Vec::new();
-    for curve in curves {
-        for point in curve_points(&curve.curve, placement) {
-            if points.last().is_none_or(|last: &[f64; 2]| {
-                (last[0] - point[0]).abs() > 1e-9 || (last[1] - point[1]).abs() > 1e-9
-            }) {
-                points.push(point);
-            }
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// A section loop flattened in sheet millimetres, or `None` when its curves do
+/// not close: an open outline has no inside to fill.
+///
+/// The curves come in walking order. A line or polyline is written the way it is
+/// walked; an arc or ellipse is always counter-clockwise, so one walked clockwise
+/// is met at its end and turned here.
+fn loop_polygon(curves: &[RegionCurve], placement: &Placement) -> Option<Vec<[f64; 2]>> {
+    let pieces: Vec<(Vec<[f64; 2]>, bool)> = curves
+        .iter()
+        .map(|curve| {
+            let turnable = matches!(curve.curve, Curve2d::Arc { .. } | Curve2d::Ellipse { .. });
+            (curve_points(&curve.curve, placement), turnable)
+        })
+        .collect();
+    let ((first, turnable), rest) = pieces.split_first()?;
+    // Only the curves after it tell which way a leading arc is walked.
+    chain(first.clone(), rest).or_else(|| {
+        turnable
+            .then(|| chain(first.iter().rev().copied().collect(), rest))
+            .flatten()
+    })
+}
+
+fn chain(mut points: Vec<[f64; 2]>, rest: &[(Vec<[f64; 2]>, bool)]) -> Option<Vec<[f64; 2]>> {
+    for (piece, turnable) in rest {
+        let last = *points.last()?;
+        let (start, end) = (*piece.first()?, *piece.last()?);
+        let turned = *turnable && distance(last, end) < distance(last, start);
+        if distance(last, if turned { end } else { start }) > LOOP_GAP_MM {
+            return None;
+        }
+        if turned {
+            points.extend(piece.iter().rev().skip(1));
+        } else {
+            points.extend(piece.iter().skip(1));
         }
     }
-    if points.len() >= 2 && points.first() != points.last() {
-        if let Some(first) = points.first().copied() {
-            points.push(first);
-        }
+    let first = *points.first()?;
+    let last = points.last_mut()?;
+    if distance(first, *last) > LOOP_GAP_MM {
+        return None;
     }
-    points
+    *last = first;
+    Some(points)
 }
 
 fn curve_points(curve: &Curve2d, placement: &Placement) -> Vec<[f64; 2]> {
@@ -130,59 +170,68 @@ fn region_spans(loops: &[Vec<[f64; 2]>], angle_deg: f64, spacing: f64) -> Vec<Sp
     if !min_y.is_finite() || !max_y.is_finite() || max_y <= min_y {
         return Vec::new();
     }
-    let mut spans = Vec::new();
     // Start at the first line inside the box; the loop's edges decide the
     // pairing, so a hatch line exactly on a horizontal edge is harmless.
     let first = (min_y / spacing).ceil() * spacing;
-    let mut y = first;
-    while y <= max_y + 1e-9 {
-        let mut crossings: Vec<f64> = Vec::new();
-        for loop_ in loops {
-            for edge in loop_.windows(2) {
-                let a = edge[0];
-                let b = edge[1];
-                let ya = -a[0] * sin_a + a[1] * cos_a;
-                let yb = -b[0] * sin_a + b[1] * cos_a;
-                // A half-open edge test counts a vertex that sits exactly on
-                // the line once, so a hatch line grazing a corner still pairs.
-                if (ya <= y && yb > y) || (yb <= y && ya > y) {
-                    let t = (y - ya) / (yb - ya);
-                    let px = a[0] + t * (b[0] - a[0]);
-                    let py = a[1] + t * (b[1] - a[1]);
-                    // The crossing's coordinate along the hatch line, not its
-                    // sheet x: the line is horizontal in the rotated frame.
-                    crossings.push(px * cos_a + py * sin_a);
-                }
-            }
-        }
-        crossings.sort_by(|a, b| a.total_cmp(b));
-        for pair in crossings.chunks_exact(2) {
-            if pair[1] - pair[0] <= 1e-9 {
-                continue;
-            }
-            let point = |x: f64| [x * cos_a - y * sin_a, x * sin_a + y * cos_a];
-            spans.push([point(pair[0]), point(pair[1])]);
-        }
-        y += spacing;
+    let count = ((max_y + 1e-9 - first) / spacing).floor() as i64 + 1;
+    let mut spans: Vec<Span> = (0..count)
+        .flat_map(|step| line_spans(loops, sin_a, cos_a, first + step as f64 * spacing))
+        .collect();
+    // A piece narrower than the spacing can fall between two lines. It is cut
+    // material too, so it gets one line through its middle.
+    if spans.is_empty() {
+        spans = line_spans(loops, sin_a, cos_a, (min_y + max_y) * 0.5);
     }
     spans
 }
 
-/// The hatch primitives of every region, styled `HATCH`. Bodies alternate 45 /
-/// 135 degrees and then widen their spacing, keyed by body row order so the
-/// picture is deterministic.
-pub fn hatch(regions: &[Region], placement: &Placement) -> Vec<Primitive> {
+/// The spans of one hatch line, at `y` in the frame the hatch runs along.
+fn line_spans(loops: &[Vec<[f64; 2]>], sin_a: f64, cos_a: f64, y: f64) -> Vec<Span> {
+    let mut crossings: Vec<f64> = Vec::new();
+    for loop_ in loops {
+        for edge in loop_.windows(2) {
+            let a = edge[0];
+            let b = edge[1];
+            let ya = -a[0] * sin_a + a[1] * cos_a;
+            let yb = -b[0] * sin_a + b[1] * cos_a;
+            // A half-open edge test counts a vertex that sits exactly on
+            // the line once, so a hatch line grazing a corner still pairs.
+            if (ya <= y && yb > y) || (yb <= y && ya > y) {
+                let t = (y - ya) / (yb - ya);
+                let px = a[0] + t * (b[0] - a[0]);
+                let py = a[1] + t * (b[1] - a[1]);
+                // The crossing's coordinate along the hatch line, not its
+                // sheet x: the line is horizontal in the rotated frame.
+                crossings.push(px * cos_a + py * sin_a);
+            }
+        }
+    }
+    crossings.sort_by(|a, b| a.total_cmp(b));
+    let point = |x: f64| [x * cos_a - y * sin_a, x * sin_a + y * cos_a];
+    crossings
+        .chunks_exact(2)
+        .filter(|pair| pair[1] - pair[0] > 1e-9)
+        .map(|pair| [point(pair[0]), point(pair[1])])
+        .collect()
+}
+
+/// The hatch primitives of every region, styled `HATCH`, and how many regions
+/// have an open outline and so stay without one. The pattern is keyed by the
+/// source body's row, so a body keeps it in every section of its model.
+pub fn hatch(regions: &[Region], placement: &Placement) -> (Vec<Primitive>, usize) {
     let mut out = Vec::new();
+    let mut open = 0;
     for region in regions {
-        let loops: Vec<Vec<[f64; 2]>> = region
+        let loops: Option<Vec<Vec<[f64; 2]>>> = region
             .loops
             .iter()
             .map(|loop_| loop_polygon(&loop_.curves, placement))
-            .filter(|points| points.len() >= 3)
             .collect();
-        let slot = region.body as usize;
-        let angle = HATCH_ANGLE_MM[slot % HATCH_ANGLE_MM.len()];
-        let spacing = HATCH_SPACING_MM * (1.0 + (slot / HATCH_ANGLE_MM.len()) as f64);
+        let Some(loops) = loops else {
+            open += 1;
+            continue;
+        };
+        let (angle, spacing) = HATCH_PATTERNS[region.body as usize % HATCH_PATTERNS.len()];
         let style = Style::new(style::HATCH, style::LAYERS[style::HATCH as usize]);
         for [a, b] in region_spans(&loops, angle, spacing) {
             out.push(Primitive::Line {
@@ -192,7 +241,7 @@ pub fn hatch(regions: &[Region], placement: &Placement) -> Vec<Primitive> {
             });
         }
     }
-    out
+    (out, open)
 }
 
 /// The region boundary pieces, drawn thin on the `THIN` layer and carry the
@@ -575,12 +624,165 @@ mod tests {
         point[0] > 2.0 && point[0] < 4.0 && point[1] > 5.0 && point[1] < 7.0
     }
 
+    fn length(primitives: &[Primitive]) -> f64 {
+        primitives
+            .iter()
+            .map(|primitive| {
+                let (a, b) = line_of(primitive);
+                distance(a, b)
+            })
+            .sum()
+    }
+
+    /// The hatch of regions whose outlines are all closed.
+    fn hatched(regions: &[Region]) -> Vec<Primitive> {
+        let (out, open) = hatch(regions, &placement());
+        assert_eq!(open, 0, "every outline closes");
+        out
+    }
+
+    /// The real cut of an L, a U and a ring, at one millimetre per unit.
+    fn profiles() -> Projection {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/section-profiles-section.dvp"
+        );
+        crate::projection::decode(&std::fs::read(path).expect("the fixture")).expect("decodes")
+    }
+
+    /// Whether a model point is inside the material of profile `body`, grown by
+    /// a hair so a hatch line's own ends count.
+    fn in_material(body: u32, [x, y]: [f64; 2]) -> bool {
+        // The sampled arcs are chords, so a span may end a little off the curve.
+        const HAIR: f64 = 0.2;
+        let within = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            x > x0 - HAIR && x < x1 + HAIR && y > y0 - HAIR && y < y1 + HAIR
+        };
+        match body {
+            0 => {
+                let rounded = x < 12.0 && y < 12.0;
+                let fillet =
+                    within(18.0, 18.0, 27.0, 27.0) && distance([x, y], [27.0, 27.0]) > 9.0 - HAIR;
+                let bars = within(0.0, 0.0, 60.0, 18.0) || within(0.0, 0.0, 18.0, 60.0);
+                (bars && (!rounded || distance([x, y], [12.0, 12.0]) < 12.0 + HAIR)) || fillet
+            }
+            1 => {
+                within(90.0, 0.0, 150.0, 15.0)
+                    || within(90.0, 0.0, 105.0, 60.0)
+                    || within(135.0, 0.0, 150.0, 60.0)
+            }
+            _ => {
+                let r = distance([x, y], [210.0, 30.0]);
+                r > 15.0 - HAIR && r < 30.0 + HAIR
+            }
+        }
+    }
+
     #[test]
-    fn a_ten_by_twenty_region_has_the_expected_line_count_at_2_5_mm() {
-        let out = hatch(
-            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
+    fn a_real_l_u_and_ring_are_filled_to_their_area_and_no_further() {
+        use std::f64::consts::PI;
+        let corner = 1.0 - PI / 4.0;
+        let areas = [
+            60.0 * 18.0 + 18.0 * 42.0 - corner * 144.0 + corner * 81.0,
+            60.0 * 15.0 + 2.0 * 45.0 * 15.0,
+            PI * (900.0 - 225.0),
+        ];
+        let projection = profiles();
+        assert_eq!(projection.regions.len(), 3);
+        for region in &projection.regions {
+            let lines = hatched(std::slice::from_ref(region));
+            let (_, spacing) = HATCH_PATTERNS[region.body as usize];
+            let want = areas[region.body as usize] / spacing;
+            let got = length(&lines);
+            assert!(
+                (got - want).abs() <= 0.02 * want,
+                "body {}: {got} mm of hatch, {want} expected",
+                region.body
+            );
+            for line in &lines {
+                let (a, b) = line_of(line);
+                for step in 0..=100 {
+                    let t = step as f64 / 100.0;
+                    // This placement puts the model origin on the sheet's.
+                    let point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    assert!(
+                        in_material(region.body, point),
+                        "body {}: the hatch leaves the material at {point:?}",
+                        region.body
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_half_disc_is_filled_whichever_way_its_arc_is_walked() {
+        let half = |p0: [f64; 2], p1: [f64; 2]| {
+            let arc = RegionCurve {
+                curve: Curve2d::Arc {
+                    center: [0.0, 0.0],
+                    radius: 60.0,
+                    angle_start: 0.0,
+                    angle_end: std::f64::consts::PI,
+                },
+                face: 0,
+            };
+            let line = RegionCurve {
+                curve: Curve2d::Line { p0, p1 },
+                face: 0,
+            };
+            [vec![arc.clone(), line.clone()], vec![line, arc]]
+        };
+        let want = std::f64::consts::PI * 1800.0 / 2.5;
+        // The upper half disc, its arc met at its start and then at its end.
+        let along = half([-60.0, 0.0], [60.0, 0.0]);
+        let against = half([60.0, 0.0], [-60.0, 0.0]);
+        for curves in along.into_iter().chain(against) {
+            let lines = hatched(&[region(
+                0,
+                vec![RegionLoop {
+                    outer: true,
+                    curves,
+                }],
+            )]);
+            let got = length(&lines);
+            assert!((got - want).abs() <= 0.02 * want, "{got} against {want}");
+        }
+    }
+
+    #[test]
+    fn an_open_outline_gets_no_hatch_and_is_counted() {
+        let mut open = rectangle(0.0, 0.0, 10.0, 20.0);
+        open.curves.remove(2);
+        let closed = region(1, vec![rectangle(20.0, 0.0, 30.0, 20.0)]);
+        let (lines, count) = hatch(&[region(0, vec![open]), closed.clone()], &placement());
+        assert_eq!(count, 1);
+        assert_eq!(lines.len(), hatched(&[closed]).len(), "the other one fills");
+        // An open hole leaves the whole region open: its outer loop alone would
+        // fill the hole.
+        let mut open_hole = hole(2.0, 5.0, 4.0, 7.0);
+        open_hole.curves.pop();
+        let (lines, count) = hatch(
+            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0), open_hole])],
             &placement(),
         );
+        assert!(lines.is_empty());
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn a_region_between_two_lines_gets_one_through_its_middle() {
+        // At 45 degrees the lines cross the x axis at multiples of 2.5 * sqrt(2).
+        let lines = hatched(&[region(0, vec![rectangle(1.0, 0.0, 2.0, 0.5)])]);
+        assert_eq!(lines.len(), 1);
+        let (a, b) = line_of(&lines[0]);
+        assert!(((a[0] + b[0]) * 0.5 - 1.5).abs() < 1e-9);
+        assert!(((a[1] + b[1]) * 0.5 - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_ten_by_twenty_region_has_the_expected_line_count_at_2_5_mm() {
+        let out = hatched(&[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])]);
         assert_eq!(out.len(), 8, "10 x 20 at 45 degrees, 2.5 mm apart");
         for primitive in &out {
             let (a, b) = line_of(primitive);
@@ -595,26 +797,11 @@ mod tests {
 
     #[test]
     fn a_hole_leaves_its_interior_empty() {
-        let with_hole = hatch(
-            &[region(
-                0,
-                vec![rectangle(0.0, 0.0, 10.0, 20.0), hole(2.0, 5.0, 4.0, 7.0)],
-            )],
-            &placement(),
-        );
-        let solid = hatch(
-            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
-            &placement(),
-        );
-        let length = |primitives: &[Primitive]| {
-            primitives
-                .iter()
-                .map(|primitive| {
-                    let (a, b) = line_of(primitive);
-                    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
-                })
-                .sum::<f64>()
-        };
+        let with_hole = hatched(&[region(
+            0,
+            vec![rectangle(0.0, 0.0, 10.0, 20.0), hole(2.0, 5.0, 4.0, 7.0)],
+        )]);
+        let solid = hatched(&[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])]);
         assert!(
             length(&with_hole) < length(&solid) - 1.0,
             "the hole removes hatch length"
@@ -633,41 +820,36 @@ mod tests {
     }
 
     #[test]
-    fn adjacent_bodies_alternate_direction_and_then_spacing() {
-        let first = hatch(
-            &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
-            &placement(),
-        );
-        let second = hatch(
-            &[region(1, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
-            &placement(),
-        );
-        let third = hatch(
-            &[region(2, vec![rectangle(0.0, 0.0, 10.0, 20.0)])],
-            &placement(),
-        );
-        let slope = |primitive: &Primitive| {
-            let (a, b) = line_of(primitive);
-            (b[1] - a[1]) / (b[0] - a[0])
+    fn bodies_alternate_direction_then_spacing_and_start_over_after_six() {
+        let of = |body: u32| hatched(&[region(body, vec![rectangle(0.0, 0.0, 40.0, 40.0)])]);
+        // The direction of a body's lines and the distance between them.
+        let pattern = |body: u32| {
+            let lines = of(body);
+            let (a, b) = line_of(&lines[0]);
+            let rising = (b[1] - a[1]) * (b[0] - a[0]) > 0.0;
+            let offset = |line: &Primitive| {
+                let (a, _) = line_of(line);
+                (if rising { a[1] - a[0] } else { a[1] + a[0] }) / std::f64::consts::SQRT_2
+            };
+            let spacing = (offset(&lines[1]) - offset(&lines[0])).abs();
+            (rising, (spacing * 1e6).round() / 1e6)
         };
-        assert!(
-            first.iter().all(|primitive| slope(primitive) > 0.0),
-            "body 0 is 45"
+        let patterns: Vec<(bool, f64)> = (0..6).map(pattern).collect();
+        assert_eq!(
+            patterns,
+            [
+                (true, 2.5),
+                (false, 2.5),
+                (true, 4.0),
+                (false, 4.0),
+                (true, 1.5),
+                (false, 1.5)
+            ]
         );
-        assert!(
-            second.iter().all(|primitive| slope(primitive) < 0.0),
-            "body 1 is 135"
-        );
-        assert!(
-            third.iter().all(|primitive| slope(primitive) > 0.0),
-            "body 2 is 45"
-        );
-        assert!(
-            third.len() < first.len(),
-            "the third body widens its spacing: {} vs {}",
-            third.len(),
-            first.len()
-        );
+        for body in 0..6 {
+            assert_eq!(of(body), of(body + 6), "body {body} and {}", body + 6);
+        }
+        assert_eq!(pattern(20), patterns[2], "body 20 is hatched like body 2");
     }
 
     #[test]
