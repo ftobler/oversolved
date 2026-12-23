@@ -73,8 +73,9 @@
   letter-spacing: 0.04em;
 }
 
-.doc-browser-group-title .material-icons {
-  font-size: 16px;
+.doc-browser-group-title .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .doc-browser-tiles {

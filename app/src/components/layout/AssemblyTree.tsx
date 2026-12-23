@@ -40,7 +40,7 @@ import {
 } from '@/utils/assemblyContextMenu'
 import { RebuildButton } from '@/components/rebuild/RebuildButton'
 import { assemblyTimingRows } from '@/components/rebuild/timingRows'
-import featurePartIcon from '@/assets/icons/feature-part.svg'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
@@ -374,6 +374,7 @@ export function AssemblyTree({
     ? assemblyMenuItems(menu.subject, {
         instances, mates, status, flatAvailable, flatInstances,
         selectedHandles: [...selectedParts],
+        docKindOf,
       }, menuCallbacks)
     : null
 
@@ -468,9 +469,10 @@ export function AssemblyTree({
               <div className="feature-item-title" style={{ paddingLeft: `${8 + Math.max(0, child.depth - 1) * 14}px` }}>
                 {/* A child document that could not be read is the row's error. */}
                 <RowIcon level={child.failed ? 'error' : null}>
-                  {child.kind === 'assembly'
-                    ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                    : <Icon className="feature-icon" src={featurePartIcon} />}
+                  <Icon
+                    className="feature-icon"
+                    src={DOCUMENT_KIND_ICONS[child.kind === 'assembly' ? 'assembly' : 'part']}
+                  />
                 </RowIcon>
                 <span className="feature-name">{child.label}</span>
                 {/* The disclosure follows the name so the icon column stays
@@ -638,9 +640,7 @@ export function AssemblyTree({
               >
                 <div className="feature-item-title">
                   <RowIcon level={rowMark.level}>
-                    {isAssembly
-                      ? <span className="material-icons feature-icon subassembly-node-icon" aria-hidden="true">account_tree</span>
-                      : <Icon className="feature-icon" src={featurePartIcon} />}
+                    <Icon className="feature-icon" src={DOCUMENT_KIND_ICONS[isAssembly ? 'assembly' : 'part']} />
                   </RowIcon>
                   <span
                     className="feature-name"

@@ -17,6 +17,7 @@ import {
   viewportMenuItems,
   type AssemblyMenuCallbacks,
 } from '@/utils/assemblyContextMenu'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 
 function instance(handle: string, extra: Partial<PartInstance> = {}): PartInstance {
   return { handle, doc_id: `doc-${handle}`, doc_rev: 1, transform: { ...IDENTITY_TRANSFORM }, visible: true, ...extra }
@@ -201,6 +202,17 @@ describe('assemblyMenuItems', () => {
     expect(items && labels(items)).toEqual([
       'Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete',
     ])
+  })
+
+  it('opens a placed document with its kind\'s icon, on a top row and a child row', () => {
+    const placed = instance('h1')
+    for (const kind of ['part', 'assembly'] as const) {
+      const withKind = { ...data, instances: [placed], docKindOf: () => kind }
+      const top = assemblyMenuItems({ kind: 'part', handle: 'h1' }, withKind, noopCallbacks())
+      const child = assemblyMenuItems({ kind: 'child', topHandle: 'h1', docId: 'd' }, withKind, noopCallbacks())
+      expect(item(top!, 'Open in new tab').icon).toBe(DOCUMENT_KIND_ICONS[kind])
+      expect(item(child!, 'Open in new tab').icon).toBe(DOCUMENT_KIND_ICONS[kind])
+    }
   })
 
   it('re-reads the fixed flag, so an open menu cannot show a stale label', () => {

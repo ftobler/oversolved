@@ -174,37 +174,12 @@ def _copy_icon_back_rect(ctx, bx0, by0, bx1, by1, fx0, fy0, fx1, fy1):
     stroke(ctx, 1.5)
 
 
-def _draw_iso_cube(ctx, cx, cy, radius):
-    """One isometric cube outline, the glyph the part and import icons share.
-
-    `radius` is the hexagon's half-width, so the cube spans 2*radius across and
-    the same down; the three visible edges meet at its centre.
-    """
-    top = (cx, cy - radius)
-    top_right = (cx + radius, cy - radius / 2)
-    bottom_right = (cx + radius, cy + radius / 2)
-    bottom = (cx, cy + radius)
-    bottom_left = (cx - radius, cy + radius / 2)
-    top_left = (cx - radius, cy - radius / 2)
-
-    ctx.move_to(*top)
-    for point in (top_right, bottom_right, bottom, bottom_left, top_left):
-        ctx.line_to(*point)
-    ctx.close_path()
-    stroke(ctx, 1.5)
-
-    for point in (top_right, bottom_right, top_left):
-        ctx.move_to(cx, cy)
-        ctx.line_to(*point)
-    stroke(ctx, 1.2)
-
-
 def _part_cube(ctx, cx=0.5, cy=0.45, radius=0.3, outline=2.0, inner=1.5):
     """The part icon's isometric box, as the Parts tree draws a part.
 
     `radius` is the hexagon's half-width; the outline is the box silhouette and
-    the three inner edges meet at the centre. Delete Part and Split draw this
-    same box so the three always read as one object.
+    the three inner edges meet at the centre. Every icon that shows a part draws
+    this same box, so they always read as one object.
     """
     top = (cx, cy - radius)
     top_right = (cx + radius, cy - radius / 2)
@@ -223,6 +198,23 @@ def _part_cube(ctx, cx=0.5, cy=0.45, radius=0.3, outline=2.0, inner=1.5):
         ctx.move_to(cx, cy)
         ctx.line_to(*point)
     stroke(ctx, inner)
+
+
+def _page(ctx, x0, y0, x1, y1, ear):
+    # A sheet with its top right corner folded over: the shape that says "a
+    # file" before anything is drawn on it.
+    ctx.move_to(x0, y0)
+    ctx.line_to(x1 - ear, y0)
+    ctx.line_to(x1, y0 + ear)
+    ctx.line_to(x1, y1)
+    ctx.line_to(x0, y1)
+    ctx.close_path()
+    stroke(ctx, 1.5)
+
+    ctx.move_to(x1 - ear, y0)
+    ctx.line_to(x1 - ear, y0 + ear)
+    ctx.line_to(x1, y0 + ear)
+    stroke(ctx, 1.5)
 
 
 def _face_quad_path(ctx, dx=0.0, dy=0.0):

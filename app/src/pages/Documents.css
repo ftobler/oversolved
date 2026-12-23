@@ -312,6 +312,11 @@
   height: 20px;
 }
 
+.btn-tile-action .icon {
+  width: 20px;
+  height: 20px;
+}
+
 .doc-tile-meta {
   padding: 0 10px 4px;
   font-size: 12px;

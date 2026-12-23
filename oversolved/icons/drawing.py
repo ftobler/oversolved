@@ -1,19 +1,13 @@
 from icon_cairo import icon, px, stroke
 
-from .helpers import _draw_arrow, _draw_rect_outline
+from .helpers import _draw_arrow, _draw_rect_outline, _page, _part_cube
 
 
 @icon("app/src/assets/icons/drawing.svg")
 def drawing(ctx):
-    """A drawing sheet with its title block and one projected view."""
-    _draw_rect_outline(ctx, 0.14, 0.86, 0.1, 0.9)
-    _draw_rect_outline(ctx, 0.56, 0.86, 0.74, 0.9)
-    _draw_rect_outline(ctx, 0.22, 0.44, 0.24, 0.58)
-    ctx.move_to(0.33, 0.24)
-    ctx.line_to(0.33, 0.58)
-    ctx.move_to(0.22, 0.41)
-    ctx.line_to(0.44, 0.41)
-    stroke(ctx, 1.5)
+    """A drawing document: the part box on a sheet with a folded corner."""
+    _page(ctx, 0.12, 0.08, 0.88, 0.92, 0.2)
+    _part_cube(ctx, 0.5, 0.57, 0.22, outline=1.5, inner=1.25)
 
 
 @icon("app/src/assets/icons/drawing-sheet.svg")

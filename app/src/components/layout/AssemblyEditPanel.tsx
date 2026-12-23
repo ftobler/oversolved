@@ -3,6 +3,7 @@ import type { MateFeature, PartInstance } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFailure, partFailure, type AssemblyMark } from '@/utils/core/assemblyStatus'
 import type { EditingSubject } from '@/utils/assemblyEditingSubject'
+import { DOCUMENT_KIND_ICONS, type DocumentKind } from '@/utils/documentKindIcons'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { CardHeader } from '@/components/shared/CardHeader'
 import { Icon } from '@/components/shared/Icon'
@@ -14,7 +15,6 @@ import '@/components/layout/Glass.css'
 import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 import renameIcon from '@/assets/icons/rename.svg'
-import featurePartIcon from '@/assets/icons/feature-part.svg'
 
 /**
  * The open assembly editor as a floating card on the right side of the stage,
@@ -40,6 +40,8 @@ export interface AssemblyEditPanelProps {
   status?: AssemblySolveStatus | null
   // A part handle's display name (the part document's name).
   labelFor?: (handle: string) => string | undefined
+  // What the placed document is, for the card's icon; absent reads as a part.
+  docKindOf?: (docId: string) => DocumentKind | undefined
   onCommitInstance: () => void
   onCancelInstance: () => void
   onCommitMate: () => void
@@ -116,6 +118,7 @@ export function AssemblyEditPanel({
   mates,
   status,
   labelFor,
+  docKindOf,
   onCommitInstance,
   onCancelInstance,
   onCommitMate,
@@ -130,10 +133,11 @@ export function AssemblyEditPanel({
   if (editing.kind === 'instance') {
     const instance = instances.find(i => i.handle === editing.handle)
     if (!instance) return null
+    const docKind = docKindOf?.(instance.doc_id) ?? 'part'
     return (
       <EditCard
-        icon={featurePartIcon}
-        alt="part"
+        icon={DOCUMENT_KIND_ICONS[docKind]}
+        alt={docKind}
         title={labelFor?.(instance.handle) || instance.doc_id}
         quickDocKind="part_instance"
         mark={partFailure(instance.handle, status ?? null)}

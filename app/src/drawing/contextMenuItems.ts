@@ -1,9 +1,8 @@
 import type { DrawingDoc } from '@/types/generated/drawing'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import { featureById, featureLabel, isTextItem, isView, rootBaseView } from '@/drawing/viewModel'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
-import featurePartIcon from '@/assets/icons/feature-part.svg'
-import assemblySourceIcon from '@/assets/icons/import-assembly-parts.svg'
 import contextDuplicateIcon from '@/assets/icons/context-duplicate.svg'
 import iconRenameIcon from '@/assets/icons/rename.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
@@ -62,7 +61,7 @@ export function drawingContextMenuItems(
   if (source !== undefined) {
     items.push({
       label: 'Open in new tab',
-      icon: source.kind === 'assembly' ? assemblySourceIcon : featurePartIcon,
+      icon: DOCUMENT_KIND_ICONS[source.kind],
       onClick: () => handlers.onOpenSourceNewTab(source.doc_id),
     })
   }
