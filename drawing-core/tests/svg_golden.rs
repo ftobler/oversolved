@@ -5,7 +5,7 @@
 //! with `UPDATE_GOLDEN=1 cargo test -p drawing-core --test svg_golden`, then
 //! read the diff. The structural numbers are asserted below.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use drawing_core::doc::features::{
@@ -1325,6 +1325,50 @@ fn the_dimensioned_sheet_writes_pdf_and_dxf() {
     assert!(dxf.contains("0\nSOLID\n"), "the arrowheads are filled");
     assert!(dxf.contains("0\nTEXT\n"), "the dimension text prints");
     assert!(dxf.contains("2\nDASHED\n"), "the hidden layer is dashed");
+}
+
+#[test]
+fn every_export_of_a_drafted_sheet_carries_two_line_weights() {
+    // Hundredths of a millimetre, the unit a DXF layer states its weight in.
+    let two_weights = BTreeSet::from([25, 50]);
+    let hundredths = |mm: f64| (mm * 100.0).round() as i64;
+    let (_doc, deriver) = dimensioned_drawing();
+
+    let svg = deriver.export_sheet("s1").expect("the SVG exports");
+    let svg_weights: BTreeSet<i64> = svg
+        .split("stroke-width=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().expect("a closing quote"))
+        .map(|width| hundredths(width.parse().expect("a width")))
+        .collect();
+    assert_eq!(svg_weights, two_weights, "SVG");
+
+    let pdf = deriver.export_pdf("Weights").expect("the PDF exports");
+    let pdf = String::from_utf8(pdf.bytes).expect("the PDF is ASCII");
+    let pdf_weights: BTreeSet<i64> = pdf
+        .lines()
+        .filter_map(|line| line.strip_suffix(" w")?.parse::<f64>().ok())
+        .map(|points| hundredths(points * 25.4 / 72.0))
+        .collect();
+    assert_eq!(pdf_weights, two_weights, "PDF");
+
+    let dxf = deriver.export_dxf("s1", None).expect("the DXF exports");
+    let dxf = String::from_utf8(dxf).expect("the DXF is UTF-8");
+    let weight_of = |layer: &str| -> &str {
+        let (_, record) = dxf
+            .split_once(&format!("AcDbLayerTableRecord\n2\n{layer}\n"))
+            .unwrap_or_else(|| panic!("the {layer} layer is written"));
+        let (_, weight) = record.split_once("\n370\n").expect("a lineweight");
+        weight.lines().next().expect("a lineweight value")
+    };
+    for (layer, weight) in [
+        ("VISIBLE", "50"),
+        ("FRAME", "50"),
+        ("DIM", "25"),
+        ("TITLE", "25"),
+    ] {
+        assert_eq!(weight_of(layer), weight, "DXF layer {layer}");
+    }
 }
 
 #[test]

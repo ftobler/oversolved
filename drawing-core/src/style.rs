@@ -63,6 +63,11 @@ impl Default for LineOptions {
 
 // ─── Drafting constants ───
 
+/// The only two line widths a drawing has: ISO 128-2 line group 0.5, whose thin
+/// line is half its thick one.
+pub const THICK_MM: f64 = 0.5;
+pub const THIN_MM: f64 = 0.25;
+
 // ISO 129-1:2018 clause 5 draws an extension line 1 mm clear of the object and
 // 2 mm past its dimension line; clause 5.3 sets the text height to 3.5 mm and
 // the arrowhead to 3 mm.
@@ -172,30 +177,30 @@ pub fn is_tangent_edge(class: u8) -> bool {
     class & 0x04 != 0 && class & (0x08 | 0x10) == 0
 }
 
-/// The line table every drawing uses. ISO 128-2 group 0.5: visible 0.5, hidden
-/// 0.25 dashed 3/0.75, tangent, centre, dimension and hatch 0.25. The frame is
-/// the ISO 5457 0.7 border; the title block rules are 0.35.
+/// The line table every drawing uses. Visible edges and the sheet frame draw
+/// thick, every other line thin; the frame is deliberately not the wider ISO
+/// 5457 border, so a sheet carries two widths only. Hidden lines dash 3/0.75.
 pub fn table() -> StyleTable {
     StyleTable::new([
-        StyleDef::new(VISIBLE, 0.5, "VISIBLE"),
-        StyleDef::new(HIDDEN, 0.25, "HIDDEN").with_dash([3.0, 0.75]),
-        StyleDef::new(THIN, 0.25, "THIN"),
-        StyleDef::new(CENTER, 0.25, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
+        StyleDef::new(VISIBLE, THICK_MM, "VISIBLE"),
+        StyleDef::new(HIDDEN, THIN_MM, "HIDDEN").with_dash([3.0, 0.75]),
+        StyleDef::new(THIN, THIN_MM, "THIN"),
+        StyleDef::new(CENTER, THIN_MM, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
         // The DIM layer's only closed shapes are its arrowheads, so its fill is
         // the ink the heads are filled with; open lines and text ignore it.
-        StyleDef::new(DIM, 0.25, "DIM").with_fill(Fill::Ink),
-        StyleDef::new(TEXT, 0.25, "TEXT"),
-        StyleDef::new(HATCH, 0.25, "HATCH"),
-        StyleDef::new(FRAME, 0.7, "FRAME"),
-        StyleDef::new(TITLE, 0.35, "TITLE"),
+        StyleDef::new(DIM, THIN_MM, "DIM").with_fill(Fill::Ink),
+        StyleDef::new(TEXT, THIN_MM, "TEXT"),
+        StyleDef::new(HATCH, THIN_MM, "HATCH"),
+        StyleDef::new(FRAME, THICK_MM, "FRAME"),
+        StyleDef::new(TITLE, THIN_MM, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
-        StyleDef::new(CENTER_MARK, 0.25, "CENTER"),
+        StyleDef::new(CENTER_MARK, THIN_MM, "CENTER"),
         // The 12 mm ISO long-dash is longer than half the 14 mm vertical
         // symbol line, so the symbol gets its own shorter dash-dot pattern
         // (6, 1, 1, 1), which leaves gaps and inks both overshoot ends on the
         // 14 mm and 28 mm lines. The named linetype keeps DXF from falling
         // back to the full-size CENTER linetype on the shared layer.
-        StyleDef::new(CENTER_SYMBOL, 0.25, "CENTER")
+        StyleDef::new(CENTER_SYMBOL, THIN_MM, "CENTER")
             .with_dash([6.0, 1.0, 1.0, 1.0])
             .with_linetype("CENTER_SYMBOL"),
     ])
@@ -249,12 +254,35 @@ mod tests {
     }
 
     #[test]
-    fn the_table_pins_the_visible_and_hidden_lines() {
+    fn every_line_draws_in_one_of_two_weights() {
         let table = table();
-        assert_eq!(table.get(VISIBLE).expect("visible").width_mm, 0.5);
-        let hidden = table.get(HIDDEN).expect("hidden");
-        assert_eq!(hidden.width_mm, 0.25);
-        assert_eq!(hidden.dash, Some(vec![3.0, 0.75]));
+        let width = |id: u32| table.get(id).expect("a tabled style").width_mm;
+        for id in [VISIBLE, FRAME] {
+            assert_eq!(width(id), 0.5, "style {id} is thick");
+        }
+        for id in [
+            HIDDEN,
+            THIN,
+            CENTER,
+            DIM,
+            TEXT,
+            HATCH,
+            TITLE,
+            CENTER_MARK,
+            CENTER_SYMBOL,
+        ] {
+            assert_eq!(width(id), 0.25, "style {id} is thin");
+        }
+        assert_eq!(width(HIT), 0.0, "a hit area paints nothing");
+    }
+
+    #[test]
+    fn the_hidden_line_dash_is_pinned() {
+        let table = table();
+        assert_eq!(
+            table.get(HIDDEN).expect("hidden").dash,
+            Some(vec![3.0, 0.75])
+        );
     }
 
     #[test]
