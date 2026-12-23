@@ -2,7 +2,7 @@
 // source document in dependency order on the solve request, and the worker
 // hands the leaf a resolved source with its cached solids and display name.
 
-import type { LengthUnit } from '@/types/cad'
+import type { LengthUnit, ThreadSiteData } from '@/types/cad'
 import type { PartSolid } from './types3d'
 import type { HandleTable } from './occ/handleTable'
 import type { BuildSpec } from './builder'
@@ -31,6 +31,8 @@ export interface ResolvedDerivedSource {
   lengthUnit: LengthUnit
   solids: Record<string, PartSolid> | null
   table: HandleTable | null
+  // The source's tapped bores as its last feature left them, in its own unit.
+  threads?: readonly ThreadSiteData[]
   failure?: string
   missing?: boolean
   error?: string

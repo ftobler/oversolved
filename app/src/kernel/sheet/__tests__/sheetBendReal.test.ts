@@ -16,7 +16,7 @@ import { shapeBndBox } from '@/kernel/occ/primitives'
 import { mintFaceUuid, sheetFacePath } from '@/kernel/constructionName'
 import { constructionUuidToken, makeAncestryQuery } from '@/kernel/query'
 import type { OccShape } from '@/kernel/occ/occTypes'
-import type { PartResult } from '@/types/cad'
+import type { PartResult, SketchData } from '@/types/cad'
 import type { SheetResult } from '@/kernel/sheet/sheetState'
 import type { SheetModelByUuid } from '@/kernel/sheet/sheetTypes'
 import { sampleFlatLoop } from '@/kernel/sheet/sheetBend'
@@ -591,6 +591,43 @@ describe.skipIf(!ready)('the sheet bend (real OCC)', () => {
       expect(sheet.flat.area).toBeCloseTo(firstSheet.flat.area, 3)
       expect(flatSpan(sheet.flat).max).toBeCloseTo(flatSpan(firstSheet.flat).max, 5)
       expect(sheet.flat.area).toBeGreaterThan(1200)
+    } finally {
+      h.table.disposeAll()
+    }
+  }, 240_000)
+
+  it('swings a tapped bore on the moving side and leaves the fixed side\'s alone', () => {
+    const tapped = (id: string, x: number): Dict[] => [
+      {
+        id: `sk${id}`, kind: 'sketch', plane: '@builtin_plane_front',
+        entities: [{ id: 'p1', kind: 'point' }], initial: { p1: [x, 10] },
+        constraints: [{ id: 'c1', kind: 'fixed', target: { entity: 'p1' } }],
+      },
+      {
+        id, kind: 'hole', hole: {
+          sketch: `@sk${id}`, diameter: 2.5, depth_mode: 'through_all', target: '@body_ex1',
+          thread: { designation: 'M3x0.5', nominal: 3, pitch: 0.5 },
+        },
+      },
+    ]
+    const h = new SharedHarness(oc!)
+    try {
+      const response = h.run(trackedDoc([
+        ...tapped('hFixed', 10), ...tapped('hMoving', 50), lineSketch('skline', 30), bend('sb1', '@skline/line1'),
+      ]))
+      expect(row(h, response, 'sb1'), JSON.stringify(row(h, response, 'sb1'))).toMatchObject({ status: 'ok' })
+      const before = (row(h, response, 'hMoving') as unknown as SketchData).thread!.sites[0]
+      const moved = (row(h, response, 'sb1') as unknown as SketchData).thread!.sites
+      expect(moved).toHaveLength(1)
+      expect(moved[0].bore_uuids).toEqual(before.bore_uuids)
+      // A square bend turns the axis from the plate's normal into its plane.
+      expect(Math.abs(before.axis[2])).toBeCloseTo(1, 9)
+      expect(Math.abs(moved[0].axis[0])).toBeCloseTo(1, 9)
+      const mesh = (response.bodies as unknown as Record<string, PartResult>).body_ex1.mesh!
+      const bore = mesh.face_queries!.findIndex(query => query.includes(constructionUuidToken(before.bore_uuids[0])))
+      const wall = mesh.face_data![bore].centroid
+      expect(moved[0].center[1]).toBeCloseTo(10, 6)
+      expect(moved[0].center[2]).toBeCloseTo(wall[2], 3)
     } finally {
       h.table.disposeAll()
     }

@@ -3,8 +3,10 @@
 //
 // The table is pure data, shared by the editor (the select's options), the doc
 // schema (the cross-check on a loaded thread spec) and the kernel (the metadata
-// a solve reports). A cosmetic thread changes no geometry: the hole keeps the
-// bore the user authored, and the table only says what thread the bore is for.
+// a solve reports). A cosmetic thread changes no geometry: the solve drills the
+// diameter the document stores. The editor writes the tap drill there when a
+// thread is picked, and the hole warns when the bore is no smaller than its
+// thread.
 //
 // Tap drills are the published values for the coarse series (nominal minus
 // pitch for the metric sizes; the standard inch drills, e.g. #7 for 1/4-20 and
@@ -53,6 +55,28 @@ const BY_DESIGNATION = new Map(THREAD_TABLE.map((entry) => [entry.designation, e
 /** The table entry a designation names, or null for an unknown one. */
 export function threadEntry(designation: string): ThreadEntry | null {
   return BY_DESIGNATION.get(designation) ?? null
+}
+
+/**
+ * The thread a bore of this diameter (millimetres) most likely is for: the entry
+ * whose tap drill or nominal is nearest. A tap drill wins a tie, since a 5 mm
+ * bore is what M6 is tapped into as well as M5's nominal. The first entry when
+ * the diameter is no number (an expression that does not evaluate).
+ */
+export function nearestThread(diameter: number): ThreadEntry {
+  let best = THREAD_TABLE[0]
+  let distance = Infinity
+  for (const size of ['tapDrill', 'nominal'] as const) {
+    for (const entry of THREAD_TABLE) {
+      const off = Math.abs(entry[size] - diameter)
+      // The slack keeps an inch diameter's rounding from breaking a tie.
+      if (off < distance - 1e-6) {
+        best = entry
+        distance = off
+      }
+    }
+  }
+  return best
 }
 
 /** The designations the editor offers, in table order. */

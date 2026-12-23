@@ -35,8 +35,8 @@ export interface FeatureEditorSchema {
 interface FeatureEditorProps {
   feature: PartFeature
   onMutation: (m: Mutation) => void
-  // The page's group seam, so a pick field's whole arriving lasso is one undo
-  // step instead of one entry per picked part.
+  // The page's group seam, so one gesture that writes several mutations (a
+  // whole arriving lasso, a thread and its tap drill) is one undo step.
   onMutationBatch?: (mutations: Mutation[]) => void
   features?: PartFeature[]
   partLabels?: Record<string, string>
@@ -63,6 +63,7 @@ export function FeatureEditor({
   const raw = schemaBagOf(feature)[schema.subKey] ?? schema.defaults
   const data: SchemaData = schema.normalize ? schema.normalize(raw) : raw
   const mutationType = `${schema.mutationPrefix}_field`
+  const writeContext = { lengthUnit, variables }
 
   const arrayFieldData: Record<string, (string | number)[]> = {}
   for (const f of schema.fields) {
@@ -125,7 +126,9 @@ export function FeatureEditor({
                 data={data}
                 fid={fid}
                 onMutation={onMutation}
+                onMutationBatch={onMutationBatch}
                 mutationType={mutationType}
+                writeContext={writeContext}
               />
             }
             return <SelectFieldWidget
@@ -135,7 +138,9 @@ export function FeatureEditor({
               data={data}
               fid={fid}
               onMutation={onMutation}
+              onMutationBatch={onMutationBatch}
               mutationType={mutationType}
+              writeContext={writeContext}
             />
           }
           case 'checkbox':
@@ -145,7 +150,9 @@ export function FeatureEditor({
               data={data}
               fid={fid}
               onMutation={onMutation}
+              onMutationBatch={onMutationBatch}
               mutationType={mutationType}
+              writeContext={writeContext}
             />
           case 'pick':
             return <PickFieldWidget

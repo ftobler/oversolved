@@ -233,7 +233,9 @@ export const BUNDLE_SCHEMA = 11
 // 3: an `@<arrayId>` boolean tool now folds every copy a disjoint add array
 // split into. A document using that ref solved to different geometry before,
 // so its cached bundle must read back as a miss.
-export const BUNDLE_BUILD_ID = 3
+// 4: a copied, moved or split bore keeps its cosmetic thread, so a bundle built
+// before misses `threads` on those faces.
+export const BUNDLE_BUILD_ID = 4
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):

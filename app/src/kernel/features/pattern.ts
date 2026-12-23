@@ -36,6 +36,7 @@ import { applyPartPattern, resolvePatternSourcePart, type PartPatternResult } fr
 import { solveFeaturePattern, type PatternResult } from './patternFeature'
 import { resolvePatternTargetPart } from './patternTarget'
 import { subjectReferenceCentre } from './patternReference'
+import { threadSitesOfPart } from './threadCarry'
 import type { FeatureHandle } from './featureHandles'
 import { patternSubject } from '@/utils/core/patternSubject'
 import { canonicalSkip, skipValue, type SkipEntry } from '@/utils/core/patternSkip'
@@ -203,6 +204,7 @@ export function solvePatternInstances(
     }
     const result = applyPartPattern(
       oc, scope, table, part, built.copies, operation, featureId, partStore, distinctTarget,
+      threadSitesOfPart(globalRepo, part),
     )
     return withHandles(withWarnings(result, built.warnings, built.extra), handles)
   }

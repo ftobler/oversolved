@@ -1,12 +1,16 @@
 import type { FeatureEditorSchema } from './FeatureEditor'
-import type { EditorFieldDef, HintContext, ReadonlyFieldDef, TextFieldDef } from './widgets/fieldTypes'
+import type { EditorFieldDef, FieldWrite, HintContext, ReadonlyFieldDef, TextFieldDef, WriteContext } from './widgets/fieldTypes'
 import { schemaBagOf } from './schemaBag'
 import {
   normalizeRefList,
   DEFAULT_EXTRUDE_DISTANCE,
   DEFAULT_WRAP_HEIGHT,
 } from '@/utils/yamlMutations'
-import { THREAD_TABLE, threadEntry, threadLabel, threadDesignations, DRILL_POINT_ANGLE } from '@/kernel/threadTable'
+import {
+  THREAD_TABLE, nearestThread, threadEntry, threadLabel, threadDesignations, DRILL_POINT_ANGLE, type ThreadEntry,
+} from '@/kernel/threadTable'
+import { evalExpr } from '@/kernel/evalExpr'
+import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
 import { parseSketchLocationRef, parseSketchVertexRef, pickedSketchEntity, entityKindPhrase, noAreaReason } from '@/kernel/features/shared/partRef'
 import { isNonPlanarProfileFace, profileRefFamily } from '@/kernel/features/profileRefFamily'
 import { ENTITY_BY_KIND } from '@/registry/entityRegistry'
@@ -571,22 +575,21 @@ export const HOLE_SCHEMA: FeatureEditorSchema = {
       options: [{ value: 'flat', label: 'Flat' }, { value: 'drill_point', label: 'Drill point' }] },
     { type: 'number', key: 'tip_angle', label: 'Point angle', default: DRILL_POINT_ANGLE,
       showWhen: (d) => d.depth_mode === 'blind' && d.tip === 'drill_point', validate: between(0, 180), quantity: 'angle' },
-    // The cosmetic thread: metadata plus a display helix on the bore, no
-    // geometry change. The checkbox writes (or clears) the whole spec and the
-    // select looks the designation up in the table, so neither writes a field
-    // of its own; the diameter stays whatever the user authored (normally the
-    // entry's tap drill, which the option label shows).
+    // The cosmetic thread: metadata shown on the bore. The checkbox writes (or
+    // clears) the whole spec and the select looks the designation up in the
+    // table, so neither writes a field of its own. Both also set the diameter to
+    // the entry's tap drill: a thread on a bore of its own nominal has nowhere to
+    // show. The user can still change the diameter afterwards.
     { type: 'checkbox', key: '_threaded', label: 'Threaded', default: false,
       isChecked: (d) => d.thread != null,
-      getMutation: (checked, d) => ({
-        field: 'thread',
-        value: checked ? threadSpecFor(String(d._thread_designation ?? threadDesignations()[0])) : null,
-      }) },
+      getMutation: (checked, d, context) => checked
+        ? threadWrites(nearestThread(boreInMillimetres(d, context)), context)
+        : { field: 'thread', value: null } },
     { type: 'select', key: '_thread_designation', label: 'Thread',
       default: threadDesignations()[0],
       showWhen: (d) => d._threaded === true || d.thread != null,
       valueFrom: (d) => String(d.thread?.designation ?? d._thread_designation ?? threadDesignations()[0]),
-      getMutation: (option) => ({ field: 'thread', value: threadSpecFor(option) }),
+      getMutation: (option, _d, context) => threadWrites(threadEntry(option) ?? THREAD_TABLE[0], context),
       options: THREAD_TABLE.map((entry) => ({ value: entry.designation, label: threadLabel(entry) })) },
     // The tapped depth (drill 20, tap 15). The number widget has no empty
     // state, so "the whole bore" (no thread_depth stored) is its own checkbox:
@@ -613,12 +616,20 @@ function threadDepthSeed(d: SchemaData): number | string {
   return THREAD_DEPTH_FALLBACK
 }
 
-/** The doc's thread spec for a table designation, or the first entry when the
- *  designation is unknown (a hand-edited doc cannot reach here: the loader
- *  would have refused it). */
-function threadSpecFor(designation: string): ThreadSpec {
-  const entry = threadEntry(designation) ?? THREAD_TABLE[0]
-  return { designation: entry.designation, nominal: entry.nominal, pitch: entry.pitch }
+/** The hole's current diameter in the thread table's millimetres. */
+function boreInMillimetres(d: SchemaData, { lengthUnit, variables }: WriteContext): number {
+  const diameter = evalExpr(String(d.diameter ?? HOLE_SCHEMA.defaults.diameter), variables)
+  return diameter * MM_PER_LENGTH_UNIT[lengthUnit]
+}
+
+/** What picking a thread writes: the doc's spec of the table entry, and its tap
+ *  drill as the bore, in the document's unit. */
+function threadWrites(entry: ThreadEntry, { lengthUnit }: WriteContext): FieldWrite[] {
+  const spec: ThreadSpec = { designation: entry.designation, nominal: entry.nominal, pitch: entry.pitch }
+  return [
+    { field: 'thread', value: spec },
+    { field: 'diameter', value: entry.tapDrill / MM_PER_LENGTH_UNIT[lengthUnit] },
+  ]
 }
 
 export const TRANSFORM_SCHEMA: FeatureEditorSchema = {

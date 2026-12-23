@@ -21,7 +21,7 @@ import { solveHole } from '../hole'
 import type { PartSolid } from '../../types3d'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { PlaneLike } from '../shared/planes'
-import type { ThreadDisplayData } from '@/types/cad'
+import type { LengthUnit, ThreadDisplayData } from '@/types/cad'
 import { leakedIds } from '@/testing/warningText'
 
 const oc = await loadOcc()
@@ -39,7 +39,9 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
 
   /** A named 10-cube with a drill site registered at the sketch origin, cut
    *  from the top face downward through the plate. */
-  function drill(scope: DisposeScope, table: HandleTable, hole: Record<string, unknown>): HoleCase {
+  function drill(
+    scope: DisposeScope, table: HandleTable, hole: Record<string, unknown>, hostLengthUnit: LengthUnit = 'mm',
+  ): HoleCase {
     const box = makeBox(occ, scope, 10, 10, 10)
     const part: PartSolid = {
       id: 'body_b', created_by: 'ex1', modified_by: [], shape: table.register(box, 'ex1'),
@@ -54,7 +56,7 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
     const result = solveHole(occ, scope, table, {
       id: 'h1',
       hole: { sketch: '@sketchXyZ0123456789', direction: 'reverse', target: 'body_b', ...hole },
-    }, repo, parts, { sketchXyZ0123456789: { entities: [{ id: 'pointXyZ0123456789', kind: 'point' }] } })
+    }, repo, parts, { sketchXyZ0123456789: { entities: [{ id: 'pointXyZ0123456789', kind: 'point' }] } }, { hostLengthUnit })
     return { bodies: parts, result }
   }
 
@@ -96,11 +98,9 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
       })
       const thread = result.thread as ThreadDisplayData
       expect(thread).toBeDefined()
-      expect(thread.designation).toBe('M6x1')
-      expect(thread.nominal).toBe(6)
-      expect(thread.pitch).toBe(1)
       expect(thread.sites).toHaveLength(1)
       const [site] = thread.sites
+      expect(site).toMatchObject({ designation: 'M6x1', nominal: 6, pitch: 1 })
       // The bore wall: the drilled radius, not the thread's nominal.
       expect(site.radius).toBe(2.5)
       // No thread_depth: the whole bore is tapped.
@@ -113,6 +113,27 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
       // reported uuid must be one the drilled body actually carries.
       expect(site.bore_uuids).toHaveLength(1)
       expect(bodies.body_b.face_uuids).toContain(site.bore_uuids[0])
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it.each([
+    { diameter: 6, unit: 'mm', warning: 'hole: the bore is as wide as M6x1; its tap drill is 5' },
+    { diameter: 7, unit: 'mm', warning: 'hole: the bore is wider than M6x1; its tap drill is 5' },
+    { diameter: 5, unit: 'mm', warning: undefined },
+    // The table is millimetres, whatever the document's unit.
+    { diameter: 6 / 25.4, unit: 'inch', warning: 'hole: the bore is as wide as M6x1; its tap drill is 0.1969' },
+    { diameter: 5 / 25.4, unit: 'inch', warning: undefined },
+  ] as const)('judges a $diameter $unit bore against M6', ({ diameter, unit, warning }) => {
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const { result } = drill(scope, table, {
+        diameter, depth_mode: 'blind', depth: 6, thread: { designation: 'M6x1', nominal: 6, pitch: 1 },
+      }, unit)
+      expect(result.status).toBe('ok')
+      expect(result.solver_warning).toBe(warning)
     } finally {
       scope.dispose()
     }

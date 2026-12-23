@@ -4,7 +4,7 @@
 // naming walk, including a piece that a later site split again.
 import { describe, it, expect } from 'vitest'
 import { mintFaceUuid, splitFacePath } from '../../constructionName'
-import { boreFamily } from '../hole'
+import { boreFamily } from '../threadCarry'
 
 const child = (parent: string, i: number) => mintFaceUuid(splitFacePath(parent, i))
 const BORE = 'u_bore'

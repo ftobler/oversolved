@@ -1,11 +1,11 @@
-import type { Mutation } from '@/types/cad'
 import { Switch } from '@/components/shared/Switch'
+import { commitFieldWrites } from './commitFieldWrites'
 import type { CheckboxFieldWidgetProps } from './fieldTypes'
 
 // A schema `checkbox` field is a binary property that takes effect straight
 // away in the preview, so it draws as the shared switch.
 export function CheckboxFieldWidget({
-  field, data, fid, onMutation, mutationType,
+  field, data, fid, onMutation, onMutationBatch, mutationType, writeContext = { lengthUnit: 'mm' },
 }: CheckboxFieldWidgetProps) {
   const checked = field.isChecked ? field.isChecked(data) : (data[field.key] ?? field.default ?? false)
 
@@ -16,12 +16,10 @@ export function CheckboxFieldWidget({
         label={field.label}
         checked={checked as boolean}
         onChange={(next) => {
-          if (field.getMutation) {
-            const m = field.getMutation(next, data)
-            onMutation({ type: mutationType, featureId: fid, ...m } as Mutation)
-          } else {
-            onMutation({ type: mutationType, featureId: fid, field: field.key, value: next } as Mutation)
-          }
+          const write = field.getMutation
+            ? field.getMutation(next, data, writeContext)
+            : { field: field.key, value: next }
+          commitFieldWrites(write, mutationType, { fid, onMutation, onMutationBatch })
         }}
       />
     </div>

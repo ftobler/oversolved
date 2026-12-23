@@ -186,8 +186,10 @@ describe('applySolveResult -- fields the feature tree reads', () => {
     // kernel and viewport unit test passed.
     const result = setupHook()
     const thread = {
-      designation: 'M6x1', nominal: 6, pitch: 1,
-      sites: [{ center: [0, 0, 0], axis: [0, 1, 0], radius: 2.5, length: 15, bore_uuids: ['u_bore'] }],
+      sites: [{
+        designation: 'M6x1', nominal: 6, pitch: 1,
+        center: [0, 0, 0], axis: [0, 1, 0], radius: 2.5, length: 15, bore_uuids: ['u_bore'],
+      }],
     }
     await solveWith(result, { ex1: { status: 'ok', body_id: 'body_ex1', thread } })
     expect(result.current.solveResults.ex1.thread).toEqual(thread)

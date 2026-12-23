@@ -11,10 +11,10 @@ import {
 import { buildPartGeometry } from '../partGeometry'
 
 const solved = { solved: true } as unknown as SketchData
-const holeResult = (sites: unknown[], pitch = 1): SketchData =>
-  ({ ...solved, thread: { designation: 'M6x1', nominal: 6, pitch, sites } }) as unknown as SketchData
+const holeResult = (sites: object[], pitch = 1): SketchData =>
+  ({ ...solved, thread: { sites: sites.map(site => ({ pitch, ...site })) } }) as unknown as SketchData
 const boreSite = (uuid: string | string[], over: Record<string, unknown> = {}) => ({
-  center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5, length: 6,
+  designation: 'M6x1', nominal: 6, center: [0, 0, 10], axis: [0, 0, -1], radius: 2.5, length: 6,
   bore_uuids: Array.isArray(uuid) ? uuid : [uuid], ...over,
 })
 
@@ -61,6 +61,35 @@ describe('collectThreadSites', () => {
     expect([...threadSitesFromKey(a)!.keys()]).toEqual(['u_p0', 'u_p1', 'u_b'])
     expect(threadSitesKey(null)).toBe('')
     expect(threadSitesFromKey('')).toBeNull()
+  })
+
+  it('lets a later feature restate the same bore, so a part moved in place shades where it is now', () => {
+    const features = [{ id: 'h1', kind: 'hole' }, { id: 't1', kind: 'transform' }]
+    const results = {
+      h1: holeResult([boreSite(['u_a', 'u_b'])]),
+      t1: holeResult([boreSite('u_a', { center: [50, 0, 10] })]),
+    }
+    const sites = collectThreadSites(features, results, 'mm')
+    expect(sites!.get('u_a')!.center).toEqual([50, 0, 10])
+    // The piece the later feature did not touch stays with the hole.
+    expect(sites!.get('u_b')!.center).toEqual([0, 0, 10])
+    // The feature order decides, not the order of the results object.
+    const swapped = collectThreadSites([...features].reverse(), results, 'mm')
+    expect(swapped!.get('u_a')!.center).toEqual([0, 0, 10])
+  })
+
+  it('forgets a bore a later feature dropped', () => {
+    const scaled = { ...solved, thread: { sites: [], dropped: ['u_a'] } } as unknown as SketchData
+    const features = [{ id: 'h1' }, { id: 't1' }]
+    expect([...collectThreadSites(features, { h1: holeResult([boreSite('u_a'), boreSite('u_b')]), t1: scaled }, 'mm')!.keys()])
+      .toEqual(['u_b'])
+  })
+
+  it('gives each bore of one feature its own thread size', () => {
+    const block = holeResult([boreSite('u_a'), boreSite('u_b', { designation: 'M4x0.7', nominal: 4, pitch: 0.7 })])
+    const sites = collectThreadSites([{ id: 'm1', kind: 'mirror' }], { m1: block }, 'mm')!
+    expect(sites.get('u_a')).toMatchObject({ major: 3, pitch: 1 })
+    expect(sites.get('u_b')).toMatchObject({ major: 2, pitch: 0.7 })
   })
 
   it('scales the millimetre pitch to an inch document', () => {

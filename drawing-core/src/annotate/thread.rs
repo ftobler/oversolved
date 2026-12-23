@@ -8,9 +8,10 @@
 //! view's own pick (`v:<id>`), so a click on a thread line selects the view and
 //! never a non-existent edge.
 //!
-//! Internal threads only: the thread table has no external entries. Drawn
-//! through a view whose normal is along the bore (an end view) or across it (a
-//! side view); an oblique view draws nothing.
+//! Internal threads only: the thread table has no external entries. A view along
+//! the bore (an end view) draws the major diameter as a three-quarter arc, a view
+//! across it (a side view) as two lines with the thread end, and an oblique view
+//! draws the same arc on the bore's visible mouth, as the ellipse it appears as.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -21,6 +22,7 @@ use crate::projection::{EdgeGeom, Projection, ThreadRow};
 use crate::style::{self, LineOptions};
 
 use super::anchor::project;
+use super::model::{add3, cross, dot, length3, normalised, scale3, sub3};
 
 /// How the bore axis meets the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,13 +31,15 @@ pub(crate) enum ThreadView {
     End,
     /// The axis lies in the view plane: the bore is a pair of parallel lines.
     Side,
+    /// Anything between: the bore's mouth is an ellipse.
+    Oblique,
 }
 
 /// The styles one thread's parts draw in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ThreadStyle {
-    /// The major diameter: two lines in a side view, an arc or circle in an end
-    /// view.
+    /// The major diameter: two lines in a side view, an arc in an end or an
+    /// oblique view.
     pub major: u32,
     /// The thread end across the bore, a side-view part only.
     pub end: u32,
@@ -46,8 +50,9 @@ pub(crate) struct ThreadStyle {
 ///
 /// ISO 6410-1 draws the major diameter thin and the thread end thick; the end
 /// view shows a three-quarter thin arc when the bore is visible and nothing
-/// when it is hidden. Where the bore is hidden in a side view the whole
-/// representation is hidden lines, and absent when hidden lines are off.
+/// when it is hidden, and an oblique view follows the end view. Where the bore
+/// is hidden in a side view the whole representation is hidden lines, and absent
+/// when hidden lines are off.
 pub(crate) fn thread_style(
     view: ThreadView,
     bore_visible: bool,
@@ -62,11 +67,11 @@ pub(crate) fn thread_style(
             major: style::HIDDEN,
             end: style::HIDDEN,
         }),
-        (ThreadView::End, true) => Some(ThreadStyle {
+        (ThreadView::End | ThreadView::Oblique, true) => Some(ThreadStyle {
             major: style::THIN,
             end: style::THIN,
         }),
-        (ThreadView::End, false) => None,
+        (ThreadView::End | ThreadView::Oblique, false) => None,
     }
 }
 
@@ -78,15 +83,20 @@ pub(crate) fn thread_marks(placement: &Placement, projection: &Projection) -> Ve
         if !row_allowed(placement, projection, row) {
             continue;
         }
-        let Some(axis) = unit3(row.axis) else {
+        let Some(axis) = normalised(row.axis) else {
             continue;
         };
         let Some(view) = classify(axis, projection.frame.dir) else {
             continue;
         };
+        let mouth = match view {
+            ThreadView::Oblique => visible_mouth(projection, row, axis, placement.frame.n),
+            ThreadView::Side | ThreadView::End => None,
+        };
         let visible = match view {
             ThreadView::Side => side_visible(projection, row),
-            ThreadView::End => end_visible(projection, row, axis),
+            ThreadView::End => rims(projection, row, axis).any(|rim| rim.visible),
+            ThreadView::Oblique => mouth.is_some(),
         };
         let Some(look) = thread_style(view, visible, placement.options) else {
             continue;
@@ -97,6 +107,9 @@ pub(crate) fn thread_marks(placement: &Placement, projection: &Projection) -> Ve
         match view {
             ThreadView::Side => side_marks(&pen, placement, row, axis, look, &mut primitives),
             ThreadView::End => end_marks(&pen, placement, row, look, &mut primitives),
+            ThreadView::Oblique => primitives.extend(
+                mouth.and_then(|centre| mouth_mark(&pen, placement, row, axis, centre, look)),
+            ),
         }
     }
     primitives
@@ -139,18 +152,18 @@ fn row_allowed(placement: &Placement, projection: &Projection, row: &ThreadRow) 
     true
 }
 
-/// End when the axis is along the view normal, side when it is across it, and
-/// `None` for an oblique view, which draws nothing.
+/// End when the axis is along the view normal, side when it is across it, else
+/// oblique. `None` only for a degenerate view direction.
 fn classify(axis: [f64; 3], dir: [f64; 3]) -> Option<ThreadView> {
-    let dir = unit3(dir)?;
-    let along = (axis[0] * dir[0] + axis[1] * dir[1] + axis[2] * dir[2]).abs();
-    if along >= 1.0 - 1e-6 {
-        Some(ThreadView::End)
+    let dir = normalised(dir)?;
+    let along = dot(axis, dir).abs();
+    Some(if along >= 1.0 - 1e-6 {
+        ThreadView::End
     } else if along <= 1e-6 {
-        Some(ThreadView::Side)
+        ThreadView::Side
     } else {
-        None
-    }
+        ThreadView::Oblique
+    })
 }
 
 /// Whether the bore is in front in a side view: one of its silhouette pieces is
@@ -169,19 +182,36 @@ fn side_visible(projection: &Projection, row: &ThreadRow) -> bool {
         })
 }
 
-/// Whether the bore opening is in front in an end view: a visible edge piece
-/// lies on one of the bore's circles (the minor radius, centred on the axis).
-/// Either end counts, so a through bore seen from the far side still reads as
-/// open; a blind bore seen from its closed end has no visible circle.
-fn end_visible(projection: &Projection, row: &ThreadRow, axis: [f64; 3]) -> bool {
+/// A drawn piece of a circle where a bore begins or ends.
+#[derive(Clone, Copy)]
+struct Rim {
+    /// The distance from the thread start along the axis.
+    along: f64,
+    visible: bool,
+}
+
+/// The circles of the bore: the minor radius, centred on the axis, on the bore's
+/// own body, because a pattern can line up equal parts. One visible rim is enough
+/// to open an end view: either end counts, so a through bore seen from the far
+/// side still reads as open, while a blind bore seen from its closed end has none.
+fn rims<'a>(
+    projection: &'a Projection,
+    row: &'a ThreadRow,
+    axis: [f64; 3],
+) -> impl Iterator<Item = Rim> + 'a {
     let tolerance = 1e-6 * row.minor.max(1.0);
-    projection.segments.iter().any(|segment| {
-        if segment.source_kind != 0 || segment.class & 1 == 0 {
-            return false;
+    let body = projection
+        .faces
+        .get(row.face as usize)
+        .map(|face| face.body);
+    projection.segments.iter().filter_map(move |segment| {
+        if segment.source_kind != 0 {
+            return None;
         }
-        let Some(edge) = projection.edges.get(segment.source as usize) else {
-            return false;
-        };
+        let edge = projection.edges.get(segment.source as usize)?;
+        if Some(edge.body) != body {
+            return None;
+        }
         let EdgeGeom::Circle {
             center,
             radius,
@@ -189,33 +219,63 @@ fn end_visible(projection: &Projection, row: &ThreadRow, axis: [f64; 3]) -> bool
             ..
         } = &edge.geom
         else {
-            return false;
+            return None;
         };
-        if (radius - row.minor).abs() > tolerance {
-            return false;
-        }
-        let Some(circle_axis) = unit3(*circle_axis) else {
-            return false;
-        };
-        let aligned =
-            circle_axis[0] * axis[0] + circle_axis[1] * axis[1] + circle_axis[2] * axis[2];
-        if aligned.abs() < 1.0 - 1e-6 {
-            return false;
+        if (radius - row.minor).abs() > tolerance
+            || dot(normalised(*circle_axis)?, axis).abs() < 1.0 - 1e-6
+        {
+            return None;
         }
         // The circle's centre must sit on the thread's axis line.
-        let offset = [
-            center[0] - row.center[0],
-            center[1] - row.center[1],
-            center[2] - row.center[2],
-        ];
-        let along = offset[0] * axis[0] + offset[1] * axis[1] + offset[2] * axis[2];
-        let off_axis = [
-            offset[0] - axis[0] * along,
-            offset[1] - axis[1] * along,
-            offset[2] - axis[2] * along,
-        ];
-        (off_axis[0].powi(2) + off_axis[1].powi(2) + off_axis[2].powi(2)).sqrt() <= tolerance
+        let offset = sub3(*center, row.center);
+        let along = dot(offset, axis);
+        (length3(sub3(offset, scale3(axis, along))) <= tolerance).then_some(Rim {
+            along,
+            visible: segment.class & 1 != 0,
+        })
     })
+}
+
+/// The centre of the rim where the thread opens toward the viewer, when it is
+/// visible: the nearest one the run reaches. A through run is as long as the
+/// part's extent, so on a stepped part the rim lies inside it. The rim at the
+/// run's far end is no opening: it is a blind bore's floor or the other mouth,
+/// seen through the bore.
+fn visible_mouth(
+    projection: &Projection,
+    row: &ThreadRow,
+    axis: [f64; 3],
+    toward_viewer: [f64; 3],
+) -> Option<[f64; 3]> {
+    let slack = 1e-3 * row.minor;
+    // The distance from the run's end on the viewer's side, going away from them.
+    let from_front = |rim: &Rim| {
+        if dot(axis, toward_viewer) < 0.0 {
+            rim.along
+        } else {
+            row.length - rim.along
+        }
+    };
+    let mut rims: Vec<Rim> = rims(projection, row, axis).collect();
+    rims.sort_by(|a, b| from_front(a).total_cmp(&from_front(b)));
+    // Every bore has two rims, so behind an odd number of them the viewer looks
+    // out of a bore and not into one. A tapped hole in the near wall of a bracket
+    // passes for a whole bore and leaves the far wall's own mouth.
+    let opens = |rim: &Rim| {
+        let mut ahead: Vec<Rim> = rims
+            .iter()
+            .copied()
+            .take_while(|other| from_front(other) < from_front(rim) - slack)
+            .collect();
+        let seen = ahead.iter().any(|other| other.visible);
+        // A rim may be drawn in several pieces.
+        ahead.dedup_by(|a, b| (a.along - b.along).abs() <= slack);
+        !seen || ahead.len() % 2 == 0
+    };
+    rims.iter()
+        .filter(|rim| rim.visible && (-slack..row.length - slack).contains(&from_front(rim)))
+        .find(|rim| opens(rim))
+        .map(|rim| add3(row.center, scale3(axis, rim.along)))
 }
 
 /// Two lines at the major diameter along the tapped run, and the thread end
@@ -279,13 +339,40 @@ fn end_marks(
     });
 }
 
-fn unit3(vector: [f64; 3]) -> Option<[f64; 3]> {
-    let length = (vector[0] * vector[0] + vector[1] * vector[1] + vector[2] * vector[2]).sqrt();
-    if !length.is_finite() || length <= 1e-12 {
-        None
-    } else {
-        Some([vector[0] / length, vector[1] / length, vector[2] / length])
-    }
+/// The major diameter on a mouth seen obliquely: the end view's three-quarter
+/// arc drawn in the thread's own plane, so it appears as an ellipse arc. The open
+/// quarter lies between the plane's directions nearest sheet right and sheet up,
+/// which turns into the end view's as the view swings onto the axis.
+fn mouth_mark(
+    pen: &Pen,
+    placement: &Placement,
+    row: &ThreadRow,
+    axis: [f64; 3],
+    centre: [f64; 3],
+    look: ThreadStyle,
+) -> Option<Primitive> {
+    let frame = placement.frame;
+    // The axis turned toward the viewer, so counter-clockwise about it is
+    // counter-clockwise on the sheet.
+    let lean = dot(axis, frame.n);
+    let facing = scale3(axis, lean.signum());
+    // The one diameter parallel to the sheet keeps its length: the ellipse's long
+    // axis. The one across it is foreshortened by the lean.
+    let long = normalised(cross(frame.n, facing))?;
+    let short = cross(facing, long);
+    let right = normalised(sub3(frame.x, scale3(axis, dot(frame.x, axis))))?;
+    let open = dot(right, short).atan2(dot(right, long));
+    let on_sheet = project(frame, long);
+    let radius = row.major * placement.scale;
+    Some(Primitive::EllipseArc {
+        centre: placement.model_to_sheet(project(frame, centre)),
+        a: radius,
+        b: radius * lean.abs(),
+        rotation: on_sheet[1].atan2(on_sheet[0]),
+        start_angle: open + FRAC_PI_2,
+        end_angle: open + TAU,
+        style: pen.style(look.major),
+    })
 }
 
 fn unit2(vector: [f64; 2]) -> Option<[f64; 2]> {
@@ -576,11 +663,197 @@ mod tests {
         assert!(thread_marks(&placement(true), &aside).is_empty());
     }
 
+    /// The bore leaning in the y-z plane of the front view, with a rim at the
+    /// given distance along the run.
+    fn leaning(class: u8, along: f64, axis: [f64; 3]) -> Projection {
+        let mut rim = bore_circle();
+        if let EdgeGeom::Circle {
+            center,
+            axis: rim_axis,
+            ..
+        } = &mut rim.geom
+        {
+            *center = add3(*center, scale3(axis, along));
+            *rim_axis = axis;
+        }
+        projection(vec![segment(class, 0, 0)], vec![rim], Vec::new(), axis)
+    }
+
+    const AWAY: [f64; 3] = [0.0, 0.6, -0.8];
+    const TOWARD: [f64; 3] = [0.0, 0.6, 0.8];
+
+    /// Points of an ellipse arc, at its ends and between.
+    fn arc_points(primitive: &Primitive, steps: usize) -> Vec<[f64; 2]> {
+        let Primitive::EllipseArc {
+            centre,
+            a,
+            b,
+            rotation,
+            start_angle,
+            end_angle,
+            ..
+        } = primitive
+        else {
+            panic!("an ellipse arc expected, got {primitive:?}");
+        };
+        (0..=steps)
+            .map(|step| {
+                let t = start_angle + (end_angle - start_angle) * step as f64 / steps as f64;
+                crate::layout::ellipse_point(*centre, *a, *b, *rotation, t)
+            })
+            .collect()
+    }
+
     #[test]
-    fn an_oblique_view_draws_nothing() {
-        let tilted = [0.0, 0.6, 0.8];
-        let projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), tilted);
-        assert!(thread_marks(&placement(true), &projection).is_empty());
+    fn an_oblique_view_draws_one_ellipse_arc_on_the_visible_mouth() {
+        let out = thread_marks(&placement(true), &leaning(0x01, 0.0, AWAY));
+        assert_eq!(style_ids(&out), vec![style::THIN]);
+        assert_eq!(out[0].style().pick.as_deref(), Some("v:v1"));
+        // The mouth leans about the sheet's x axis: 3 across, 3 * 0.8 up. The arc
+        // runs from straight up, round the left and the bottom, to the right.
+        let points = arc_points(&out[0], 3);
+        for (got, want) in points.iter().zip([
+            [110.0, 102.4],
+            [107.0, 100.0],
+            [110.0, 97.6],
+            [113.0, 100.0],
+        ]) {
+            assert!(
+                (got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9,
+                "{points:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_oblique_arc_lies_on_the_projected_major_circle_with_the_open_quarter_upper_right() {
+        // An isometric view of a bore along each model axis, either way round.
+        let mut iso = placement(true);
+        iso.frame = ViewFrame::named(NamedView::Iso);
+        iso.scale = 2.0;
+        for axis in [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [-1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 0.0, -1.0],
+        ] {
+            let mouth = if axis.iter().sum::<f64>() < 0.0 {
+                0.0
+            } else {
+                8.0
+            };
+            let mut projection = leaning(0x01, mouth, axis);
+            projection.frame = iso.frame.request_frame();
+            let out = thread_marks(&iso, &projection);
+            assert_eq!(out.len(), 1, "{axis:?}");
+            let centre3 = add3([10.0, 0.0, 0.0], scale3(axis, mouth));
+            let centre = iso.model_to_sheet(project(iso.frame, centre3));
+            let unit = |v: [f64; 3]| normalised(sub3(v, scale3(axis, dot(v, axis)))).unwrap();
+            let right = unit(iso.frame.x);
+            let toward = scale3(axis, dot(axis, iso.frame.n).signum());
+            let up = cross(toward, right);
+            assert!(dot(up, iso.frame.y) > 0.0, "{axis:?}");
+            for (step, got) in arc_points(&out[0], 12).iter().enumerate() {
+                let t = FRAC_PI_2 + 1.5 * std::f64::consts::PI * step as f64 / 12.0;
+                let on_circle = add3(scale3(right, 3.0 * t.cos()), scale3(up, 3.0 * t.sin()));
+                let offset = project(iso.frame, on_circle);
+                for i in 0..2 {
+                    assert!(
+                        (got[i] - centre[i] - 2.0 * offset[i]).abs() < 1e-9,
+                        "{axis:?} at {step}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_oblique_view_draws_nothing_on_a_mouth_that_is_hidden_or_faces_away() {
+        // The rim is behind the part.
+        assert!(thread_marks(&placement(true), &leaning(0x00, 0.0, AWAY)).is_empty());
+        // The floor of a blind bore, seen down through its mouth.
+        assert!(thread_marks(&placement(true), &leaning(0x01, 8.0, AWAY)).is_empty());
+        // The entry of a bore that comes toward the viewer.
+        assert!(thread_marks(&placement(true), &leaning(0x01, 0.0, TOWARD)).is_empty());
+        // The run stops short of the far face, so that rim is a plain bore.
+        assert!(thread_marks(&placement(true), &leaning(0x01, 12.0, TOWARD)).is_empty());
+    }
+
+    #[test]
+    fn an_oblique_view_finds_a_mouth_that_lies_inside_the_run() {
+        // The run spans the part's extent; a step ends the bore 3 along it. The
+        // other mouth is visible through the bore and stays bare.
+        for (axis, far) in [(AWAY, 8.0), (TOWARD, 0.0)] {
+            let mut stepped = leaning(0x01, far, axis);
+            let near = leaning(0x01, 3.0, axis);
+            stepped.edges.extend(near.edges);
+            stepped.segments.push(segment(0x01, 0, 1));
+            let out = thread_marks(&placement(true), &stepped);
+            let [Primitive::EllipseArc { centre, .. }] = out.as_slice() else {
+                panic!("one ellipse arc expected, got {out:?}");
+            };
+            assert!(
+                (centre[0] - 110.0).abs() < 1e-9 && (centre[1] - 101.8).abs() < 1e-9,
+                "{centre:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_oblique_view_ignores_the_rim_of_another_part_on_the_same_axis() {
+        let mut lined_up = leaning(0x01, 0.0, AWAY);
+        let mut front = leaning(0x01, -30.0, AWAY);
+        front.edges[0].body = 1;
+        lined_up.edges.extend(front.edges);
+        lined_up.segments.push(segment(0x01, 0, 1));
+        let out = thread_marks(&placement(true), &lined_up);
+        assert_eq!(out.len(), 1, "the rear part keeps its arc: {out:?}");
+    }
+
+    /// The leaning bore with rims at several distances along the run.
+    fn rimmed(rims: &[(u8, f64)], axis: [f64; 3]) -> Projection {
+        let mut projection = leaning(rims[0].0, rims[0].1, axis);
+        for (index, (class, along)) in rims.iter().enumerate().skip(1) {
+            projection.edges.extend(leaning(*class, *along, axis).edges);
+            projection.segments.push(segment(*class, 0, index as u32));
+        }
+        projection
+    }
+
+    #[test]
+    fn an_oblique_view_draws_the_far_wall_of_a_bracket_tapped_in_both_walls() {
+        // Two holes on one axis in one body: the near wall's rims, one of them
+        // hidden and drawn in two pieces, lie ahead of the far wall's run.
+        let near = [(0x01, -40.0), (0x00, -32.0), (0x00, -32.0)];
+        let mut bracket = rimmed(&[&near[..], &[(0x01, 0.0), (0x00, 8.0)]].concat(), AWAY);
+        let out = thread_marks(&placement(true), &bracket);
+        let [Primitive::EllipseArc { centre, .. }] = out.as_slice() else {
+            panic!("one ellipse arc expected, got {out:?}");
+        };
+        assert!((centre[1] - 100.0).abs() < 1e-9, "{centre:?}");
+        // Out of sight behind the near wall it has none.
+        bracket.segments[3].class = 0x00;
+        assert!(thread_marks(&placement(true), &bracket).is_empty());
+    }
+
+    #[test]
+    fn an_oblique_view_from_the_untapped_end_leaves_the_far_mouth_bare() {
+        // The run starts above a step at 3 and stops at 8 of a bore that leaves
+        // at 20: the step's rim shows only through the plain end.
+        let plain_end = rimmed(&[(0x01, 20.0), (0x01, 3.0)], TOWARD);
+        assert!(thread_marks(&placement(true), &plain_end).is_empty());
+    }
+
+    #[test]
+    fn an_oblique_view_from_the_far_side_draws_the_thread_where_a_through_run_leaves() {
+        let out = thread_marks(&placement(true), &leaning(0x01, 8.0, TOWARD));
+        assert_eq!(out.len(), 1);
+        let Primitive::EllipseArc { centre, .. } = &out[0] else {
+            panic!("an ellipse arc expected, got {:?}", out[0]);
+        };
+        assert!((centre[0] - 110.0).abs() < 1e-9 && (centre[1] - 104.8).abs() < 1e-9);
     }
 
     #[test]
@@ -631,5 +904,10 @@ mod tests {
             rows(style::THIN, style::THIN)
         );
         assert_eq!(thread_style(ThreadView::End, false, on), None);
+        assert_eq!(
+            thread_style(ThreadView::Oblique, true, on),
+            rows(style::THIN, style::THIN)
+        );
+        assert_eq!(thread_style(ThreadView::Oblique, false, on), None);
     }
 }

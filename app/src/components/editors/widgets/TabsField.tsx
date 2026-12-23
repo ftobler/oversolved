@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { Mutation } from '@/types/cad'
+import { commitFieldWrites } from './commitFieldWrites'
 import type { SelectFieldWidgetProps } from './fieldTypes'
 import { InlineFieldHint } from './InlineFieldHint'
 import { SegmentThumb, useSegmentThumb } from '@/components/shared/SegmentThumb'
@@ -7,7 +7,7 @@ import { SegmentThumb, useSegmentThumb } from '@/components/shared/SegmentThumb'
 export type TabsFieldProps = SelectFieldWidgetProps
 
 export function TabsField({
-  field, value, data, fid, onMutation, mutationType,
+  field, value, data, fid, onMutation, onMutationBatch, mutationType, writeContext = { lengthUnit: 'mm' },
 }: TabsFieldProps) {
   const shown = field.valueFrom ? field.valueFrom(data) : (value ?? field.default ?? field.options[0].value)
   const options = field.options
@@ -37,9 +37,9 @@ export function TabsField({
 
   const selectValue = (val: string) => {
     const write = field.getMutation
-      ? field.getMutation(val, data)
+      ? field.getMutation(val, data, writeContext)
       : { field: field.key, value: val }
-    onMutation({ type: mutationType, featureId: fid, field: write.field, value: write.value } as Mutation)
+    commitFieldWrites(write, mutationType, { fid, onMutation, onMutationBatch })
   }
 
   const move = (next: number, current: number) => {

@@ -45,6 +45,20 @@ export interface NumberFieldDef extends BaseFieldDef {
   max?: number
 }
 
+/** One stored field a control writes. */
+export interface FieldWrite {
+  field: string
+  value: unknown
+}
+
+/** What a control's write rule may read beside the form's own values. */
+export interface WriteContext {
+  // The document's unit, for a table value that is millimetres.
+  lengthUnit: LengthUnit
+  // The variables defined before this feature, for a field holding an expression.
+  variables?: Record<string, number>
+}
+
 export interface SelectFieldDef extends BaseFieldDef {
   type: 'select'
   default?: string
@@ -71,15 +85,16 @@ export interface SelectFieldDef extends BaseFieldDef {
   valueFrom?: (data: SchemaData) => string
   // The mutation a selection writes, when it is not the plain
   // `{ field: key, value: option }` write. A select over a table (the hole's
-  // thread designations) writes the looked-up record under its own field.
-  getMutation?: (option: string, data: SchemaData) => { field: string; value: unknown }
+  // thread designations) writes the looked-up record under its own field, and
+  // may write a second field with it (the tap drill) as one undo step.
+  getMutation?: (option: string, data: SchemaData, context: WriteContext) => FieldWrite | FieldWrite[]
 }
 
 export interface CheckboxFieldDef extends BaseFieldDef {
   type: 'checkbox'
   default?: boolean
   isChecked?: (data: SchemaData) => boolean
-  getMutation?: (checked: boolean, data: SchemaData) => { field: string; value: unknown }
+  getMutation?: (checked: boolean, data: SchemaData, context: WriteContext) => FieldWrite | FieldWrite[]
 }
 
 export interface PickFieldDef extends BaseFieldDef {
@@ -200,6 +215,11 @@ export interface ReadonlyFieldDef extends BaseFieldDef {
 export interface WidgetBaseProps {
   fid: string
   onMutation: (m: Mutation) => void
+  // The editor's one-undo-step seam: several mutations of one gesture (a
+  // lasso's removes and adds, a thread and its tap drill) land as a single
+  // group. Absent in a bare editor render, where the widget applies them one by
+  // one.
+  onMutationBatch?: (mutations: Mutation[]) => void
 }
 
 export interface NumberFieldWidgetProps extends WidgetBaseProps {
@@ -227,12 +247,16 @@ export interface SelectFieldWidgetProps extends WidgetBaseProps {
   value: string | undefined
   data: SchemaData
   mutationType: string
+  // Only a form whose fields convert units passes it; absent means millimetres,
+  // as an absent document unit does.
+  writeContext?: WriteContext
 }
 
 export interface CheckboxFieldWidgetProps extends WidgetBaseProps {
   field: CheckboxFieldDef
   data: SchemaData
   mutationType: string
+  writeContext?: WriteContext
 }
 
 export interface TextFieldWidgetProps extends WidgetBaseProps {
@@ -258,8 +282,4 @@ export interface PickFieldWidgetProps extends WidgetBaseProps {
   features?: import('@/types/cad').PartFeature[]
   partLabels?: Record<string, string>
   parts?: Record<string, import('@/types/cad').PartResult>
-  // The editor's one-undo-step seam: a lasso's removes and adds land as a single
-  // mutation group. Absent in a bare editor render, where the widget applies
-  // them one by one.
-  onMutationBatch?: (mutations: import('@/types/cad').Mutation[]) => void
 }

@@ -43,6 +43,7 @@ import type {
   TransformFeatureDef,
   VariableFeatureDef,
   WrapFeatureDef,
+  ThreadSpec,
 } from './generated/part'
 
 export type Point = [number, number]
@@ -240,8 +241,9 @@ export type LegacyPatternDef = PatternSourceDef & {
   invert_axis?: boolean
 }
 
-/** One drilled bore's tapped run, in document length units. */
-export interface ThreadSiteData {
+/** One bore's tapped run, in document length units, with the thread it carries:
+ *  a part can hold several sizes, and a copy keeps each bore's own. */
+export interface ThreadSiteData extends ThreadSpec {
   // Where the tapped run starts (below any widened mouth), on the bore axis,
   // and the drill direction it runs along.
   center: [number, number, number]
@@ -250,20 +252,21 @@ export interface ThreadSiteData {
   radius: number
   // The tapped length after the `thread_depth` clamp.
   length: number
-  // The UUIDs this site's bore face carries on the drilled body: the one the
-  // hole minted, or its split pieces where the bore crossed a gap. The
+  // The UUIDs this site's bore face carries on its body: the one the hole (or
+  // a copy of it) minted, or its split pieces where the bore crossed a gap. The
   // viewport shades the faces whose query carries one: identity, never a
   // geometry match. Empty when no piece of the bore survived.
   bore_uuids: string[]
 }
 
-/** What a hole solve reports for its cosmetic thread: the metadata plus one
- *  tapped run per drilled bore. `pitch` stays the table's millimetres. */
+/** What a solve reports about cosmetic threads: the bores this feature tapped,
+ *  copied, moved or split. A site replaces whatever an earlier feature said
+ *  about the same bore face (`foldThreadSites`). */
 export interface ThreadDisplayData {
-  designation: string
-  nominal: number
-  pitch: number
   sites: ThreadSiteData[]
+  // Bore faces that keep their UUID but are no longer threaded: a part scaled
+  // in place, whose bore fits no standard thread any more.
+  dropped?: string[]
 }
 
 
@@ -536,7 +539,7 @@ export interface SketchData {
   // and the angle) plus the sampled curve the viewport draws.
   helix?: Record<string, number>
   curve?: EdgeDataSpline
-  // A hole's cosmetic thread: metadata plus the tapped bores.
+  // The cosmetic threads this feature tapped, copied or moved.
   thread?: ThreadDisplayData
   // An edge flange's picked-edge start vertices under the panel outline rule,
   // drawn by the editor preview and dropped when the editor closes.
@@ -976,7 +979,7 @@ export interface SketchData {
   // and the angle) plus the sampled curve the viewport draws.
   helix?: Record<string, number>
   curve?: EdgeDataSpline
-  // A hole's cosmetic thread: metadata plus the tapped bores.
+  // The cosmetic threads this feature tapped, copied or moved.
   thread?: ThreadDisplayData
   // An edge flange's picked-edge start vertices under the panel outline rule,
   // drawn by the editor preview and dropped when the editor closes.

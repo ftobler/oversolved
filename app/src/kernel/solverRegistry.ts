@@ -47,6 +47,7 @@ import { solveHelix } from './features/helix'
 import { solveVariable } from './features/variable'
 import { solveSheetMetalStart } from './features/sheetMetalStart'
 import { solveDerivePart } from './features/derivePart'
+import { settleThreadSites } from './features/threadCarry'
 import { solveSheetEdgeFlange } from './features/sheetEdgeFlange'
 import { solveSheetBend } from './features/sheetBend'
 import { solveSheetMetalEnd } from './features/sheetMetalEnd'
@@ -276,7 +277,7 @@ export function createFeatureSolver(
     // The sheet transaction (spine, K3) wraps the whole leaf while a body is
     // tracked or the kind is a sheet kind. Every other part runs the leaf
     // plainly, at zero cost.
-    return runSheetTransaction(
+    const result = runSheetTransaction(
       {
         oc, scope, table, store: partStore,
         featureId: String(feature.id ?? ''),
@@ -286,6 +287,9 @@ export function createFeatureSolver(
       },
       dispatch,
     )
+    // After the transaction, so a rolled-back leaf leaves no thread behind.
+    settleThreadSites(globalRepo, partStore, result)
+    return result
   }
 }
 

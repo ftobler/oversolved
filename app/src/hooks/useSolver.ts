@@ -404,7 +404,8 @@ export function useSolver(
           // A helix's solved curve (the viewport draws it) and derived values.
           ...(feature.curve !== undefined && { curve: feature.curve }),
           ...(feature.helix !== undefined && { helix: feature.helix }),
-          // A hole's cosmetic thread (the tapped bores the viewport shades).
+          // The cosmetic threads this feature tapped, copied or moved (the bores
+          // the viewport shades).
           ...(feature.thread !== undefined && { thread: feature.thread }),
           // An edge flange's picked-edge start markers for the open editor.
           ...(feature.edge_starts !== undefined && { edge_starts: feature.edge_starts }),

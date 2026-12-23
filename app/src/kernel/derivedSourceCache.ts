@@ -7,7 +7,7 @@
 import { BUNDLE_BUILD_FINGERPRINT } from './partBundle'
 import { HandleTable } from './occ/handleTable'
 import { estimatePayloadBytes } from '@/utils/core/payloadSize'
-import type { LengthUnit } from '@/types/cad'
+import type { LengthUnit, ThreadSiteData } from '@/types/cad'
 import type { PartSolid } from './types3d'
 import type { ResolvedDerivedSource } from './derivedSourceTypes'
 
@@ -25,6 +25,7 @@ interface CachedSource {
   docId: string
   lengthUnit: LengthUnit
   solids: Record<string, PartSolid>
+  threads: readonly ThreadSiteData[]
   size: number
   lastUsed: number
 }
@@ -57,6 +58,7 @@ function resolvedOf(entry: CachedSource, docId: string, name: string): ResolvedD
     lengthUnit: entry.lengthUnit,
     solids: entry.solids,
     table: derivedSourceTable(),
+    threads: entry.threads,
   }
 }
 
@@ -99,6 +101,7 @@ export function derivedCachePut(
   docId: string,
   lengthUnit: LengthUnit,
   solids: Record<string, PartSolid>,
+  threads: readonly ThreadSiteData[],
   pinned: Iterable<string>,
 ): ResolvedDerivedSource {
   const cacheKey = derivedCacheKey(sourceKey)
@@ -113,6 +116,7 @@ export function derivedCachePut(
     docId,
     lengthUnit,
     solids,
+    threads,
     size: estimatePayloadBytes(solids),
     lastUsed: nextClock(),
   }

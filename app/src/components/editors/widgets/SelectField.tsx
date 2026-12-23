@@ -1,9 +1,9 @@
-import type { Mutation } from '@/types/cad'
 import type { SelectFieldWidgetProps } from './fieldTypes'
+import { commitFieldWrites } from './commitFieldWrites'
 import { SelectMenu, type SelectMenuOption } from '@/components/shared/SelectMenu'
 
 export function SelectFieldWidget({
-  field, value, data, fid, onMutation, mutationType,
+  field, value, data, fid, onMutation, onMutationBatch, mutationType, writeContext = { lengthUnit: 'mm' },
 }: SelectFieldWidgetProps) {
   const shown = field.valueFrom ? field.valueFrom(data) : (value ?? field.default ?? field.options[0].value)
   const options: SelectMenuOption[] = field.options
@@ -22,9 +22,9 @@ export function SelectFieldWidget({
             return
           }
           const write = field.getMutation
-            ? field.getMutation(next, data)
+            ? field.getMutation(next, data, writeContext)
             : { field: field.key, value: next }
-          onMutation({ type: mutationType, featureId: fid, field: write.field, value: write.value } as Mutation)
+          commitFieldWrites(write, mutationType, { fid, onMutation, onMutationBatch })
         }}
       />
     </div>

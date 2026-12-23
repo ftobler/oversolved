@@ -10,6 +10,9 @@ import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid, BrepDiff } from '../types3d'
 import type { PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
+import { carryThreadSites, threadResult } from './threadCarry'
+import { arrayInstancePath, mintFaceUuid } from '../constructionName'
+import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
 import { booleanWithDiffMany } from '../occ/booleans'
 import { transformCopyWithMapping, rebuildNamesForTransformedCopy, readSourceFaceRows, type NameMaps } from '../occ/transformLineage'
@@ -39,6 +42,8 @@ export interface PartPatternResult {
   // Viewport drag arrows (pitch for a linear pattern, angle for a circular
   // one; a linear grid adds pitch_2).
   handles?: FeatureHandle[]
+  // The copies' tapped bores; the source keeps its own on its own feature.
+  thread?: ThreadDisplayData
 }
 
 /** The body a body-subject pattern copies. An explicit pick is required: a
@@ -66,7 +71,8 @@ export function resolvePatternSourcePart(
  *  is the distinct part an `add` fuses the whole array into: the source becomes
  *  instance 0 of the tool set and is consumed, and the target keeps its own id
  *  and faces. Null is the fuse-into-the-source behaviour every earlier document
- *  has. */
+ *  has. `threadSites` are the tapped bores the source carries, which every copy
+ *  repeats under its own face UUIDs. */
 export function applyPartPattern(
   oc: OccModule,
   scope: DisposeScope,
@@ -77,6 +83,7 @@ export function applyPartPattern(
   featureId: string,
   partStore: Record<string, PartSolid>,
   mergeTarget: PartSolid | null = null,
+  threadSites: readonly ThreadSiteData[] = [],
 ): PartPatternResult {
   if (part.shape === null) throw new Error('pattern: source part has no shape')
   if (mergeTarget !== null && mergeTarget.shape === null) {
@@ -88,6 +95,10 @@ export function applyPartPattern(
   const sourceNames = (): NameMaps => (sourceNamesRead ??= readPartNames(oc, scope, sourceShape, part))
 
   const resultPartId = 'body_' + featureId
+  const thread = threadResult(copies.flatMap((copy) => carryThreadSites(
+    oc, scope, threadSites, copy.trsf,
+    (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, copy.key)),
+  )))
 
   if (operation === 'new') {
     // Every spawned body is an independent copy; remap construction UUIDs so
@@ -121,7 +132,7 @@ export function applyPartPattern(
         precision: part.precision, ...inst.names,
       }))
     }
-    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'new' }
+    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'new', ...thread }
   }
 
   // operation === "add": fuse incrementally and rebuild construction names
@@ -294,5 +305,5 @@ export function applyPartPattern(
       solver_warning: `pattern: the add removed all of part '${receiver.id}'; the part was deleted`,
     }
   }
-  return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'add' }
+  return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'add', ...thread }
 }
