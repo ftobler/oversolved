@@ -167,6 +167,16 @@ describe('useAssemblySolve drag ticks', () => {
     expect(pending).toHaveLength(1)
   })
 
+  it('lets a full solve finish under a click that drags nothing', async () => {
+    const result = mount()
+    await act(async () => { result.current.requestSolve() })
+    await grab()
+    await act(async () => { store().endPartManipulation() })
+    await answer(0, 9)
+    expect(followerX()).toBe(9)
+    expect(pending).toHaveLength(1)
+  })
+
   it('hands over standing poses only once a tick of its own has landed', async () => {
     // As after an undo: the scene still shows p2 where the document no longer has it.
     useAssemblyStore.setState({ transforms: { p1: { ...IDENTITY_TRANSFORM }, p2: { ...IDENTITY_TRANSFORM, tx: 77 } } })

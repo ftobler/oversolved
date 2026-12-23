@@ -144,9 +144,11 @@ export function useAssemblySolve(
   // True while the solve in flight is a live drag tick, which a further move of
   // the same drag must not void (see requestSolve).
   const liveInFlight = useRef(false)
-  // A full solve was asked for and none has finished since. A drag voids one in
-  // flight and runs live ticks in its place, which refresh neither the anchors
-  // nor the pick geometry, so the solve is made up for when the drag ends.
+  // A full solve was asked for and none has finished since.
+  const fullPending = useRef(false)
+  // A live tick ran in the place of a pending full solve. It refreshes neither
+  // the anchors nor the pick geometry, so the solve is made up for when the drag
+  // ends. A click that only opens and closes a drag leaves the pending one alone.
   const fullOwed = useRef(false)
   // Cached under the identity the hashes were computed for (see hashCacheKey),
   // so a coalesced burst reuses the map. A doc swap or a mid-burst edit that
@@ -286,6 +288,7 @@ export function useAssemblySolve(
     // cleared) is an ordinary full solve.
     const live = manip !== null
     liveInFlight.current = live
+    if (live && fullPending.current) fullOwed.current = true
     if (!live) {
       // Mirror into the solver store so LoadingOverlay (mounted in the assembly
       // editor) renders the spinner and cancel button for the full solve; the
@@ -450,6 +453,7 @@ export function useAssemblySolve(
         return
       }
 
+      fullPending.current = false
       fullOwed.current = false
       const localAnchors = buildAnchorTable(res.payload.localAnchors)
       useAssemblyStore.getState().setSolveResult({
@@ -494,7 +498,10 @@ export function useAssemblySolve(
       // overconstrained both arrive through the same `solveStatus` field.
       const reason = extractErrorMessage(e)
       // Failed or cancelled, it ran: the end of a drag must not start it again.
-      if (!live) fullOwed.current = false
+      if (!live) {
+        fullPending.current = false
+        fullOwed.current = false
+      }
       if (!live && !BENIGN_ASSEMBLY_FAILURES.has(reason)) {
         useAssemblyStore.setState({
           solveStatus: {
@@ -527,7 +534,7 @@ export function useAssemblySolve(
     // cursor a moment ago, and on an assembly slower to solve than the pointer
     // reports, voiding it would leave the scene still until the pointer rests.
     if (reason !== 'drag' || !liveInFlight.current) solveVersion.current += 1
-    if (reason !== 'drag') fullOwed.current = true
+    if (reason !== 'drag') fullPending.current = true
     setSolveToken(t => t + 1)
   }, [])
 
@@ -557,7 +564,8 @@ export function useAssemblySolve(
       solveVersion.current += 1
       queued.current = false
       inFlight.current = false
-      fullOwed.current = solveToken !== 0
+      fullPending.current = solveToken !== 0
+      fullOwed.current = false
       burstHashes.current = null
       // A rebuild asked for before the switch belonged to the old assembly's
       // bundles; the new one must not inherit the cold path.

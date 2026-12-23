@@ -273,6 +273,8 @@ describeReal('a body grab through the real mate solver', () => {
         { handle: 'a', doc_id: 'doc-crankarm', transform: makeTransform([0, 0, 0], about(angle)) },
         { handle: 'b', doc_id: 'doc-rod', transform: makeTransform([50 * Math.cos(angle), 50 * Math.sin(angle), 0], about(-lean)) },
         { handle: 's', doc_id: 'doc-rail', transform: makeTransform([50 * Math.cos(angle) + rod * Math.cos(lean), 0, 0], [0, 0, 0, 1]) },
+        // No mate ties it to the rest, so no drag of theirs may touch it.
+        { handle: 'z', doc_id: 'doc-rail', transform: makeTransform([0, 300, 0], [0, 0, 0, 1]) },
       ]
       let current: Record<string, Transform3D> = {}
       return {
@@ -282,6 +284,8 @@ describeReal('a body grab through the real mate solver', () => {
           })
           current = res.transforms
           expect(res.status!.residualNorm).toBeLessThan(MATE_RESIDUAL_TOL)
+          expect(res.movedParts).not.toContain('z')
+          expect(current.z).toEqual(makeTransform([0, 300, 0], [0, 0, 0, 1]))
           return current
         },
         // As a pointer-up does: the poses become the document's.
@@ -319,6 +323,36 @@ describeReal('a body grab through the real mate solver', () => {
       for (const x of [99, 90, 80]) await slide(x)
       expect(await slide(60)).toBeCloseTo(60, 0)
     })
+  })
+
+  // Both folds of the arm reach the pointer; the document's pose may lead to either.
+  it('keeps the fold of a two-link arm while its tip goes round', async () => {
+    const link = anchoredBundle('doc-link', [0, 0, 1])
+    link.anchors.tip = { ...link.anchors.hub, point: [10, 0, 0] }
+    await bundleCachePut(link)
+    const about = (angle: number) => quatFromAxisAngle([0, 0, 1], angle)
+    const parts = [
+      { handle: 'g', doc_id: 'doc-crank', transform: identity(), fixed: true },
+      { handle: 'a', doc_id: 'doc-link', transform: makeTransform([0, 0, 0], about(-0.6)) },
+      { handle: 'b', doc_id: 'doc-link', transform: makeTransform([10 * Math.cos(0.6), -10 * Math.sin(0.6), 0], about(0.6)) },
+    ]
+    const hinge = (id: string, part: string, anchor: string, on: string): MateSpec => ({
+      id, kind: 'rotating', ref_a: { part, anchor }, ref_b: { part: on, anchor: 'hub' },
+    })
+    const mates = [hinge('m1', 'g', 'hub', 'a'), hinge('m2', 'a', 'tip', 'b')]
+    const reach = 20 * Math.cos(0.6)
+    let current: Record<string, Transform3D> = {}
+    for (let k = 1; k <= 72; k++) {
+      const a = k * Math.PI / 36
+      const res = await solveAssembly(parts, { ...revs, 'doc-link': '1' }, mates, relay, solveLive!, undefined, {
+        handle: 'b', kind: 'grab', localGrab: [10, 0, 0], target: [reach * Math.cos(a), reach * Math.sin(a), 0], current,
+      })
+      current = res.transforms
+      for (const [handle, lean] of [['a', -0.6], ['b', 0.6]] as const) {
+        const off = 2 * Math.atan2(current[handle].qz, current[handle].qw) - a - lean
+        expect(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))), `${handle} at step ${k}`).toBeLessThan(0.1)
+      }
+    }
   })
 
   it.each([1, 2, 3, 0.5])('keeps a gear pair of ratio %s with the pointer for two full turns', async (ratio) => {

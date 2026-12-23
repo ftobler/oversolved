@@ -26,7 +26,7 @@
 import type { Transform3D } from '../types/cad'
 import type { DecodedMateOutput, MateWireRecord } from './solveAssembly'
 import { invertTransform, makeTransform, rotateTransformAboutPoint, rotateVector, type Vec3 } from '../utils/transform3d'
-import { KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
+import { companions, JOINTS, KIND_SPHERICAL, settleOnMates, softRecord, type SolveFrom } from './dragRows'
 
 /** The gesture half of a body grab: a point of the part, and where the pointer
  *  is dragging it. */
@@ -92,8 +92,15 @@ const REACHED = 1e-2
  *  a pointer out of reach leaves a miss that hides most of what a start gains. */
 const CLOSER = 0.99
 
-/** The turn, in radians, that takes a stretched linkage off its dead centre. */
-const NUDGE = 0.02
+/** The turn, in radians, that takes a stretched linkage off its dead centre: too
+ *  small to see on a part that is free to keep it. */
+const NUDGE = 2e-3
+
+/** A part turned this far in one tick, in radians, reads as a jump. */
+const JUMP = 0.35
+
+/** How much further from the pointer an answer may end to spare a jump. */
+const SPARED = 1.25
 
 // A point coincidence never reads an axis; the wire carries a unit one.
 const UNREAD_AXIS: Vec3 = [0, 0, 1]
@@ -126,10 +133,10 @@ export function grabRecord(drag: Omit<GrabDragPart, 'current'>): MateWireRecord 
  *
  * It starts from the document's poses, so a drag taken back ends where it began.
  * Where that misses the pointer, the descent may have run into a pose with no
- * slope on the way (a crank half a turn round, a linkage at dead centre), so the
- * pull is tried again from where this drag has brought the parts. That pose can
- * be a dead centre itself, which nothing leaves without a nudge. The closest
- * answer wins, by a margin, so that two starts that end alike do not take turns.
+ * slope on the way (a crank half a turn round, a linkage at dead centre), and
+ * where it meets it, a linkage may have folded the other way since the last tick.
+ * Both are tried again from where this drag has brought the parts. That pose can
+ * be a dead centre itself, which nothing leaves without a nudge.
  */
 export function solveGrabDrag(
   seeds: Float64Array,
@@ -145,30 +152,45 @@ export function solveGrabDrag(
     settleOnMates(solve(seeds, fixedMask, rows, start), seeds, fixedMask, records, solve)
 
   const reached = REACHED * missOf(seeds)
-  let best = pullFrom(seeds)
-  let miss = missOf(best.paramsSolved)
-  const offer = (out: DecodedMateOutput): void => {
-    const other = missOf(out.paramsSolved)
-    if (other < CLOSER * miss) [best, miss] = [out, other]
-  }
+  const answer = pullFrom(seeds)
+  const miss = missOf(answer.paramsSolved)
+  const jumps = largestTurn(drag.current, answer.paramsSolved) > JUMP
   // Nothing but the mates can hold a part back from the pointer.
-  if (records.length === 0 || miss <= reached) return best
+  if (records.length === 0 || (miss <= reached && !jumps)) return answer
+
   const onward = pullFrom(drag.current)
-  offer(onward)
+  const onwardMiss = missOf(onward.paramsSolved)
+  const goOn = onwardMiss < CLOSER * miss || (jumps && onwardMiss <= Math.max(reached, SPARED * miss))
+  const [best, bestMiss] = goOn ? [onward, onwardMiss] : [answer, miss]
   const stood = distance(grabbedAt(drag.current), grabbedAt(onward.paramsSolved)) <= REACHED * missOf(drag.current)
-  if (miss > reached && stood) offer(pullFrom(nudged(drag.current)))
-  return best
+  if (bestMiss <= reached || !stood) return best
+
+  const linkage = companions(drag.part, JOINTS, records, fixedMask, seeds.length / BPB)
+  const freed = pullFrom(nudged(drag.current, linkage))
+  return missOf(freed.paramsSolved) < CLOSER * bestMiss ? freed : best
 }
 
-/** Every part turned a little, neighbours in the list opposite ways: a linkage
+/** The largest turn, in radians, any part makes between two poses. */
+function largestTurn(from: Float64Array, to: Float64Array): number {
+  let most = 0
+  for (let o = 3; o < from.length; o += BPB) {
+    const dot = Math.abs(from[o] * to[o] + from[o + 1] * to[o + 1] + from[o + 2] * to[o + 2] + from[o + 3] * to[o + 3])
+    most = Math.max(most, 2 * Math.acos(Math.min(1, dot)))
+  }
+  return most
+}
+
+/** The parts of `linkage` turned a little, one after the other opposite ways: it
  *  unfolds only if its links turn apart. The axis is none a sketch would use, so
- *  a hinge along any of them feels it. A pinned part ignores its start. */
-function nudged(params: Float64Array): Float64Array {
+ *  a hinge along any of them feels it. */
+function nudged(params: Float64Array, linkage: ReadonlySet<number>): Float64Array {
   const out = Float64Array.from(params)
   const k = 1 / Math.sqrt(3)
-  for (let part = 0; part * BPB < params.length; part++) {
-    const t = rotateTransformAboutPoint(poseAt(params, part), [k, k, k], part % 2 === 0 ? NUDGE : -NUDGE, positionAt(params, part))
+  let by = NUDGE
+  for (const part of linkage) {
+    const t = rotateTransformAboutPoint(poseAt(params, part), [k, k, k], by, positionAt(params, part))
     out.set([t.tx, t.ty, t.tz, t.qx, t.qy, t.qz, t.qw], part * BPB)
+    by = -by
   }
   return out
 }
