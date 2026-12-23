@@ -81,7 +81,7 @@ Tints on frosted surfaces (selected rows, status messages, the edit row) are mix
 | Row fill and label color | How you are interacting with it | rest · hover (`raised`) · selected (`select-bg`) · related (`related-bg`, label unchanged) · editing (`mutation-bg` + `mutation-text`) |
 | Badge on the icon | Health | none · warn dot · error dot |
 | Opacity | Whether it is in the current view | hidden (eye-off) · rolled back (below the squiggle) |
-| Hover, everywhere | — | brighter, never a new hue |
+| Hover, everywhere | — | brighter, never a new hue. One exception: the drawing sheet, whose ink is already near white, hovers in blue (`hover-ink`) |
 
 Status never colors the label: "shell 1" in red on a pink edit row was unreadable and mixed two signals. The badge keeps full opacity on dimmed rows — a hidden sketch with a warning still needs attention.
 
@@ -90,7 +90,7 @@ Status never colors the label: "shell 1" in red on a pink edit row was unreadabl
 | Hue | Job | Tokens |
 |---|---|---|
 | Pink | **A mutation is open.** The feature being edited, its pick chips, what you pick while editing, preview geometry. If pink is on screen, something is uncommitted. | `mutation`, `mutation-bg`, `mutation-text`, `mutation-light` |
-| Blue | **Action and selection in the panels.** Primary button, the pick slot ring, sliders, selected and related rows; in the viewport, related geometry. | `accent`, `select-bg`, `related-bg`, `pick-related` |
+| Blue | **Action and selection in the panels.** Primary button, the pick slot ring, sliders, selected and related rows; in the viewport, related geometry; on the drawing sheet, hover. | `accent`, `select-bg`, `related-bg`, `pick-related`, `hover-ink` |
 | Orange | **Viewport selection outside edits** (user, 2026-12-05: kept from the app rather than the study's blue). Only in the viewport; the panels show no orange. | `pick`, `pick-edge`, `pick-fill` |
 | Amber | **Warning.** Nothing else. | `warn`, `warn-bg` |
 | Red | **Error and destructive.** | `error`, `error-bg`, `error-text` |

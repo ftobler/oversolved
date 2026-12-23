@@ -70,6 +70,7 @@
   --pick-edge: #ffffff; /* Viewport: edge drawn on selected geometry, over the pick tint. The app's COLOR_PART_EDGE_SEL. A whole wireframe, so it stays tone mapped: drawn exact, white needs a linear value near 15 and every antialiased edge would bloom. */
   --pick-fill: rgba(255,152,0,0.35); /* Viewport: fill tint on selected faces and bodies (pick at 35%). */
   --pick-related: #4fc3f7; /* Viewport: related geometry, edge only (the app's COLOR_HINT, the same cyan as the tree's related rows). */
+  --hover-ink: #50c2f7; /* Drawing sheet: the line or text under the pointer. A hue, because the sheet ink is already near white and cannot brighten. Its own token although it starts at the accent's blue. */
   --body-default: #3d7a68; /* Default part body color (current). The study's open question about its contrast with a blue pick lapsed with the orange pick. */
   --shadow-edge: inset 0 0 0 1px rgba(255,255,255,0.08); /* Hairline alone, for surfaces that do not cast a shadow (docked panels). */
   --shadow-float: inset 0 0 0 1px rgba(255,255,255,0.08), 0 12px 32px rgba(0,0,0,0.45); /* Every floating surface. The inset hairline is the edge token; it is part of the surface, not a border. */

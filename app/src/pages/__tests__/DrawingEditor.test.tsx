@@ -543,6 +543,11 @@ function visibleEdges(container: HTMLElement, viewId?: string): SVGElement[] {
   return [...container.querySelectorAll<SVGElement>(`.drawing-visible ${group}[data-pick^="e:"]`)]
 }
 
+/** The injected rule that lights one hovered line. */
+function hoverStroke(pick: string): string {
+  return `.drawing-visible [data-pick="${pick}"][stroke]:not([stroke="none"]) { stroke: var(--hover-ink) !important; }`
+}
+
 function rowFor(label: string): HTMLElement {
   const span = [...document.querySelectorAll('.drawing-tree-panel .feature-name')]
     .find(node => node.textContent === label)
@@ -738,8 +743,8 @@ describe('drawing editor page', () => {
     const style = container.querySelector('svg style')
     // Hover lights the one edge under the pointer; its view is outlined
     // instead of lit, and stays what a click selects.
-    expect(style?.textContent).toContain(`.drawing-visible [data-pick="${pick}"] { filter: brightness(1.5) !important; }`)
-    expect(style?.textContent?.match(/brightness/g)).toHaveLength(1)
+    expect(style?.textContent).toContain(hoverStroke(pick))
+    expect(style?.textContent?.match(/stroke: var\(--hover-ink\)/g)).toHaveLength(1)
     // Hover is one injected style; the Rust group's DOM node did not move.
     expect(container.querySelector(`.drawing-visible [data-group-id="view:${viewId}"]`)).toBe(groupBefore)
   })
@@ -1705,7 +1710,7 @@ describe('drawing editor page', () => {
     const edge = visibleEdges(container, 'v2')[0]!
     fireEvent.pointerMove(edge)
     expect(container.querySelector('svg style')?.textContent)
-      .toContain(`[data-pick="${edge.getAttribute('data-pick')}"] { filter: brightness(1.5)`)
+      .toContain(hoverStroke(edge.getAttribute('data-pick')!))
 
     clickEdge(visibleEdges(container, 'v2')[0]!)
     await waitFor(() => expect(svg.classList.contains('placing')).toBe(true))
@@ -1885,15 +1890,15 @@ describe('drawing editor page', () => {
     canvasRect(svg)
     const hoverStyle = () => container.querySelector('svg style')?.textContent ?? ''
     fireEvent.pointerMove(container.querySelector('.drawing-visible [data-pick^="n:"]')!)
-    expect(hoverStyle()).toContain('brightness(1.5)')
+    expect(hoverStyle()).toContain('var(--hover-ink)')
     fireEvent.keyDown(window, { key: 'p' })
     expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
-    expect(hoverStyle()).not.toContain('brightness(1.5)')
+    expect(hoverStyle()).not.toContain('var(--hover-ink)')
     fireEvent.pointerMove(container.querySelector('.drawing-visible [data-pick^="n:"]')!)
-    expect(hoverStyle()).not.toContain('brightness(1.5)')
+    expect(hoverStyle()).not.toContain('var(--hover-ink)')
     const edge = visibleEdges(container, 'v1')[0]!
     fireEvent.pointerMove(edge)
-    expect(hoverStyle()).toContain(`[data-pick="${edge.getAttribute('data-pick')}"] { filter: brightness(1.5)`)
+    expect(hoverStyle()).toContain(hoverStroke(edge.getAttribute('data-pick')!))
   })
 
   describe('view outlines', () => {
@@ -2264,7 +2269,7 @@ describe('drawing editor page', () => {
       press()
       point('pointermove', middle)
       const style = container.querySelector('svg style')?.textContent ?? ''
-      expect(style).toContain(`[data-pick="${edge.getAttribute('data-pick')!}"] { filter: brightness(1.5)`)
+      expect(style).toContain(hoverStroke(edge.getAttribute('data-pick')!))
       expect(style).toContain('.drawing-hit [data-pick="n:n1:tip"][data-pick]')
       point('pointerup', middle)
 
@@ -2569,7 +2574,7 @@ describe('drawing dimension tool and card', () => {
     const hoverPick = otherViewEdge.getAttribute('data-pick')!
     fireEvent.pointerMove(otherViewEdge)
     const hoverStyle = container.querySelector('svg style')?.textContent ?? ''
-    expect(hoverStyle).toContain(`.drawing-visible [data-pick="${hoverPick}"] { filter: brightness(1.5) !important; }`)
+    expect(hoverStyle).toContain(hoverStroke(hoverPick))
     expect(hoverStyle).not.toContain('[data-group="view:v2"] [data-pick]')
     // The hover resolution is not a click in the pick sequence below.
     anchorStub.calls = 0
@@ -3131,7 +3136,7 @@ describe('drawing dimension tool and card', () => {
     expect(calls[0]![2]).toBeCloseTo(60, 1)
 
     const style = () => container.querySelector('svg style')?.textContent ?? ''
-    expect(style()).toContain(`.drawing-visible [data-pick="${pick}"] { filter: brightness(1.5) !important; }`)
+    expect(style()).toContain(hoverStroke(pick))
     expect(style()).not.toContain('[data-group="view:v1"] [data-pick]')
     const dot = container.querySelector('.drawing-anchor-dot')
     expect(dot).not.toBeNull()

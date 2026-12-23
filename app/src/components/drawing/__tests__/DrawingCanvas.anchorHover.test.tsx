@@ -110,7 +110,7 @@ describe('drawing canvas anchor hover', () => {
     const { container } = renderCanvas({ anchorHover: hover })
     const style = container.querySelector('style')?.textContent ?? ''
 
-    expect(style).toContain('.drawing-visible [data-pick="e:v1:q"] { filter: brightness(1.5) !important; }')
+    expect(style).toContain('.drawing-visible [data-pick="e:v1:q"][stroke]:not([stroke="none"]) { stroke: var(--hover-ink) !important; }')
     expect(style).not.toContain('[data-group="view:v1"]')
   })
 
@@ -152,8 +152,8 @@ describe('drawing canvas anchor hover', () => {
     const { container } = renderCanvas({ hovered: 'e:v1:q' })
     const style = container.querySelector('style')?.textContent ?? ''
 
-    expect(style).toContain('.drawing-visible [data-pick="e:v1:q"] { filter: brightness(1.5) !important; }')
+    expect(style).toContain('.drawing-visible [data-pick="e:v1:q"][stroke]:not([stroke="none"]) { stroke: var(--hover-ink) !important; }')
     expect(style).not.toContain('[data-group="view:v1"]')
-    expect(style.match(/brightness/g)).toHaveLength(1)
+    expect(style.match(/stroke: var\(--hover-ink\)/g)).toHaveLength(1)
   })
 })

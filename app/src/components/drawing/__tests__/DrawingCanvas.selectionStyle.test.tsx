@@ -4,10 +4,15 @@
 // width, dash pattern, text weight and text outline stay exactly as the plain
 // render writes them, so the injected style is checked as rule text.
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import type { DrawingPickInfo } from '@/drawing/engine'
 import { DrawingCanvas } from '@/components/drawing/DrawingCanvas'
+
+const TOKENS = readFileSync(join(__dirname, '../../shared/tokens.css'), 'utf8')
+const DRAWING_CSS = readFileSync(join(__dirname, '../../../pages/Drawing.css'), 'utf8')
 
 const RECT = {
   left: 0,
@@ -99,8 +104,37 @@ function expectColourOnly(css: string): void {
   }
 }
 
-function renderStyle(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = {}): string {
-  const { container } = render(
+const HOVER = 'var(--hover-ink)'
+const PICK = 'var(--pick)'
+const ERROR = '#ff6b61'
+
+// Classes and attribute tests weigh the same, and the rules use nothing else.
+function specificity(selector: string): number {
+  return selector.match(/\.[a-z]|\[/g)?.length ?? 0
+}
+
+/** The colour the injected rules leave on an element, null where they leave
+    the ink alone. Every colour rule is `!important`, so the higher specificity
+    wins and the later rule breaks a tie. */
+function paint(container: HTMLElement, target: string): { stroke: string | null; fill: string | null } {
+  const element = container.querySelector(`.drawing-visible ${target}`)
+  expect(element, target).not.toBeNull()
+  const won = { stroke: { weight: -1, colour: null as string | null }, fill: { weight: -1, colour: null as string | null } }
+  for (const rule of visibleRules(container.querySelector('style')?.textContent ?? '')) {
+    const declaration = /^(stroke|fill):\s*(.+?) !important;$/.exec(rule.body)
+    if (!declaration) continue
+    const property = declaration[1] as 'stroke' | 'fill'
+    for (const selector of rule.selectors) {
+      const weight = specificity(selector)
+      if (weight < won[property].weight || !element!.matches(selector)) continue
+      won[property] = { weight, colour: declaration[2]! }
+    }
+  }
+  return { stroke: won.stroke.colour, fill: won.fill.colour }
+}
+
+function renderCanvas(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = {}) {
+  return render(
     <DrawingCanvas
       groups={GROUPS}
       paper={PAPER}
@@ -113,7 +147,10 @@ function renderStyle(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = {
       {...overrides}
     />,
   )
-  return container.querySelector('style')?.textContent ?? ''
+}
+
+function renderStyle(overrides: Partial<Parameters<typeof DrawingCanvas>[0]> = {}): string {
+  return renderCanvas(overrides).container.querySelector('style')?.textContent ?? ''
 }
 
 beforeEach(() => {
@@ -139,13 +176,97 @@ describe('drawing canvas selection style', () => {
     expect(rules.some(rule => rule.body.includes('stroke-width'))).toBe(false)
     expect(rules.some(rule => rule.body.includes('vector-effect'))).toBe(false)
     expect(rules.some(rule => rule.body.includes('font-weight'))).toBe(false)
-    expect(css).toContain('filter: brightness(1.5) !important')
+    expect(css).toContain('var(--hover-ink)')
+    expect(css).not.toContain('filter')
   })
 
   it('lights a hovered dimension by its own pick, not its view', () => {
     const css = renderStyle({ hovered: 'd:d1' })
-    const lit = visibleRules(css).filter(rule => rule.body.includes('brightness'))
-    expect(lit.map(rule => rule.selectors)).toEqual([['.drawing-visible [data-pick="d:d1"]']])
+    expectColourOnly(css)
+    const lit = visibleRules(css).filter(rule => rule.body.includes('--hover-ink'))
+    expect(lit).toEqual([
+      {
+        selectors: ['.drawing-visible [data-pick="d:d1"][stroke]:not([stroke="none"])'],
+        body: 'stroke: var(--hover-ink) !important;',
+      },
+      {
+        selectors: ['.drawing-visible [data-pick="d:d1"][fill="currentColor"]'],
+        body: 'fill: var(--hover-ink) !important;',
+      },
+    ])
+  })
+
+  it('paints the hover colour on strokes and ink fills of the hovered pick only', () => {
+    const { container } = renderCanvas({ hovered: 'd:d1' })
+    expect(paint(container, 'line[data-pick="d:d1"]')).toEqual({ stroke: HOVER, fill: null })
+    // Text without a stroke is never outlined.
+    expect(paint(container, 'text[data-pick="d:d1"]')).toEqual({ stroke: null, fill: HOVER })
+    expect(paint(container, 'line[data-pick="v:v1"]')).toEqual({ stroke: null, fill: null })
+    expect(paint(container, 'text[data-pick="v:v1"]')).toEqual({ stroke: null, fill: null })
+  })
+
+  it.each([
+    ['selected itself', { selection: ['d1'] }],
+    ['in a selected view', { selection: ['v1'] }],
+    ['armed by a tool', { armedPicks: ['d:d1'] }],
+  ])('keeps a hovered element orange while it is %s', (_name, overrides) => {
+    const { container } = renderCanvas({ hovered: 'd:d1', ...overrides })
+    expect(paint(container, 'line[data-pick="d:d1"]').stroke).toBe(PICK)
+    expect(paint(container, 'text[data-pick="d:d1"]').fill).toBe(PICK)
+  })
+
+  it('keeps error marks and missing views red while hovered', () => {
+    const marked = renderCanvas({ hovered: 'd:d1', dimensionMarks: new Map([['d1', 'error']]) })
+    expect(paint(marked.container, 'line[data-pick="d:d1"]').stroke).toBe(ERROR)
+    expect(paint(marked.container, 'text[data-pick="d:d1"]').fill).toBe(ERROR)
+    marked.unmount()
+
+    const missing = renderCanvas({ hovered: 'v:v1', missingViews: new Set(['v1']) })
+    expect(paint(missing.container, 'line[data-pick="v:v1"]').stroke).toBe(ERROR)
+    expect(paint(missing.container, 'text[data-pick="v:v1"]').fill).toBe(ERROR)
+  })
+
+  it('keeps an error mark red while it is selected and hovered', () => {
+    const { container } = renderCanvas({ hovered: 'd:d1', selection: ['v1', 'd1'], dimensionMarks: new Map([['d1', 'error']]) })
+    expect(paint(container, 'line[data-pick="d:d1"]').stroke).toBe(ERROR)
+    expect(paint(container, 'text[data-pick="d:d1"]').fill).toBe(ERROR)
+  })
+
+  it('keeps a pending dimension grey while hovered', () => {
+    const { container } = renderCanvas({ hovered: 'd:d1', dimensionMarks: new Map([['d1', 'pending']]) })
+    expect(paint(container, 'line[data-pick="d:d1"]').stroke).toBe('#9aa0a6')
+  })
+
+  // Nothing but the rule order keeps these orange: a direct pick selector
+  // weighs exactly what the hover's does.
+  it.each([
+    ['title cell', 't:s1:title', 's1'],
+    ['note', 'n:n1', 'n1'],
+    ['centre mark', 'm:m1', 'm1'],
+  ])('lights a hovered %s and keeps it orange once selected', (_name, pick, feature) => {
+    const groups = [{
+      key: 'loose',
+      rev: '1',
+      svg: `<g data-group="loose"><line data-pick="${pick}" fill="none" stroke="currentColor" /><text data-pick="${pick}" fill="currentColor">A</text></g>`,
+    }]
+    const hovered = renderCanvas({ groups, hovered: pick })
+    expect(paint(hovered.container, `line[data-pick="${pick}"]`).stroke).toBe(HOVER)
+    expect(paint(hovered.container, `text[data-pick="${pick}"]`).fill).toBe(HOVER)
+    hovered.unmount()
+
+    const selected = renderCanvas({ groups, hovered: pick, selection: [feature] })
+    expect(paint(selected.container, `line[data-pick="${pick}"]`).stroke).toBe(PICK)
+    expect(paint(selected.container, `text[data-pick="${pick}"]`).fill).toBe(PICK)
+  })
+
+  it('declares the hover ink token, apart from the selection orange', () => {
+    const value = (name: string) => new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`).exec(TOKENS)?.[1]
+    expect(value('hover-ink')).toBeDefined()
+    expect(value('hover-ink')).not.toBe(value('pick'))
+  })
+
+  it('draws the point-anchor dot in the hover ink', () => {
+    expect(DRAWING_CSS).toMatch(/\.drawing-anchor-dot \{\s*fill: var\(--hover-ink\);\s*\}/)
   })
 
   it('keeps missing-view and dimension-mark overlays colour-only', () => {
@@ -160,8 +281,6 @@ describe('drawing canvas selection style', () => {
     const errorRules = rules.filter(rule => rule.body.includes('#ff6b61 !important'))
     expect(errorRules.some(rule => /stroke\s*:\s*#ff6b61/.test(rule.body))).toBe(true)
     expect(errorRules.some(rule => /fill\s*:\s*#ff6b61/.test(rule.body))).toBe(true)
-    const missingFilter = rules.find(rule => rule.body.includes('filter: none !important'))
-    expect(missingFilter).toBeDefined()
   })
 
   it('keeps pending dimension marks colour-only', () => {
