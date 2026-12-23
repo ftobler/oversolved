@@ -89,9 +89,8 @@ describe('no external-origin runtime assets', () => {
     // by ===, so two <Text> sites naming different fonts land in different
     // cache entries: the startup warm-up fills one and the other suspends cold
     // on its first mount. Since R3F wraps all Canvas children in a single
-    // Suspense boundary, that cold suspend blanks the whole viewport -- for
-    // AngleDial, in the middle of a rotation drag. A literal font path here,
-    // even a correct same-origin one, is therefore still a bug.
+    // Suspense boundary, that cold suspend blanks the whole viewport. A literal
+    // font path here, even a correct same-origin one, is therefore still a bug.
     const drei = /import\s*\{[^}]*\bText\b[^}]*\}\s*from\s*'@react-three\/drei'/
 
     const textSites = collectSourceFiles(SRC, ['.tsx'])
@@ -100,7 +99,7 @@ describe('no external-origin runtime assets', () => {
 
     // Guards the guard: if the import shape changes and this matches nothing,
     // the assertions below would pass vacuously.
-    expect(textSites.length).toBeGreaterThanOrEqual(2)
+    expect(textSites.length).toBeGreaterThanOrEqual(1)
 
     for (const file of textSites) {
       const source = readFileSync(file, 'utf8')

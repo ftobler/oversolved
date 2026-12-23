@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  DIAL_MAJOR_TICK_LENGTH, DIAL_RADIUS, DIAL_READOUT_RADIUS, DIAL_TICK_LENGTH,
-  dialPoint, dialReadoutPosition, dialSpoke, dialSweepVertices, dialTicks,
-  drawnSweep, formatSwingDegrees,
+  DIAL_MAJOR_TICK_LENGTH, DIAL_RADIUS, DIAL_TICK_LENGTH,
+  dialPoint, dialSpoke, dialSweepVertices, dialTicks, drawnSweep,
 } from '@/utils/angleDialGeometry'
 import { GIZMO_AXES, RING_RADIUS } from '@/utils/gizmoPickGeometry'
 import type { Vec3 } from '@/utils/transform3d'
@@ -156,49 +155,5 @@ describe('dialSweepVertices', () => {
     const small = dialSweepVertices(Z, 0, 10 * DEG).length
     const big = dialSweepVertices(Z, 0, 200 * DEG).length
     expect(big).toBeGreaterThan(small * 10)
-  })
-})
-
-describe('dialReadoutPosition', () => {
-  it('hangs outside the rim so the fill never runs under it', () => {
-    expect(length(dialReadoutPosition(Z, 0, Math.PI / 2))).toBeCloseTo(DIAL_READOUT_RADIUS, 10)
-    expect(DIAL_READOUT_RADIUS).toBeGreaterThan(RING_RADIUS)
-  })
-
-  it('bisects the drawn sweep', () => {
-    const p = dialReadoutPosition(Z, 0, Math.PI / 2)
-    const expected = dialPoint(Z, Math.PI / 4, DIAL_READOUT_RADIUS)
-    for (let i = 0; i < 3; i++) expect(p[i]).toBeCloseTo(expected[i], 10)
-  })
-
-  it('bisects the clamped sweep, not the unbounded one, when past a turn', () => {
-    const p = dialReadoutPosition(Z, 0, 900 * DEG)
-    const expected = dialPoint(Z, Math.PI, DIAL_READOUT_RADIUS)
-    for (let i = 0; i < 3; i++) expect(p[i]).toBeCloseTo(expected[i], 10)
-  })
-})
-
-describe('formatSwingDegrees', () => {
-  it('reads a snapped step as a round number', () => {
-    expect(formatSwingDegrees(15 * DEG)).toBe('15.0°')
-    expect(formatSwingDegrees(90 * DEG)).toBe('90.0°')
-  })
-
-  it('signs negative swings', () => {
-    expect(formatSwingDegrees(-45 * DEG)).toBe('-45.0°')
-  })
-
-  it('reports the true total past a full turn rather than the drawn clamp', () => {
-    expect(formatSwingDegrees(725 * DEG)).toBe('725.0°')
-    expect(formatSwingDegrees(-400 * DEG)).toBe('-400.0°')
-  })
-
-  it('never shows a signed zero', () => {
-    expect(formatSwingDegrees(-0.0001)).toBe('0.0°')
-    expect(formatSwingDegrees(0)).toBe('0.0°')
-  })
-
-  it('keeps one decimal for free motion', () => {
-    expect(formatSwingDegrees(12.34 * DEG)).toBe('12.3°')
   })
 })

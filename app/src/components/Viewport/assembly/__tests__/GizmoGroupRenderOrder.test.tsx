@@ -15,6 +15,8 @@ import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { RENDER_ORDER_GIZMO, RENDER_ORDER_GIZMO_EMPHASIS } from '@/utils/core/partColors'
 import { TRIAD_COLOR } from '@/utils/core/gizmoColors'
+import { dialTicks } from '@/utils/angleDialGeometry'
+import { GIZMO_AXES } from '@/utils/gizmoPickGeometry'
 
 // drei's <Line> is a Line2 primitive and <Text> pulls in troika; neither
 // survives jsdom, and neither is what is under test. Recording the props they
@@ -24,8 +26,7 @@ const textProps: Record<string, unknown>[] = []
 
 vi.mock('@react-three/drei', () => ({
   Line: (props: Record<string, unknown>) => { lineProps.push(props); return null },
-  // Billboard is a plain group that only aims itself at the camera; passing
-  // children straight through keeps the readout observable without an R3F store.
+  // Recorded so a number coming back on the dial is seen, wrapped or not.
   Billboard: ({ children }: { children?: ReactNode }) => <>{children}</>,
   Text: (props: Record<string, unknown>) => { textProps.push(props); return null },
 }))
@@ -33,12 +34,6 @@ vi.mock('@react-three/drei', () => ({
 vi.mock('@react-three/fiber', () => ({
   useFrame: vi.fn(),
   useThree: () => ({ camera: {} }),
-}))
-
-// Imported at module scope by AngleDial and reaches for troika there.
-vi.mock('@/components/Viewport/labelFont', () => ({
-  LABEL_FONT: '/fonts/stub.woff',
-  LABEL_CHARACTERS: undefined,
 }))
 
 function expectNoGroupRenderOrder(container: HTMLElement) {
@@ -84,7 +79,6 @@ describe('TriadGizmo group render order', () => {
   it('lifts a held plane handle into the emphasis band, above its siblings', async () => {
     lineProps.length = 0
     const { default: TriadGizmo } = await import('@/components/Viewport/assembly/TriadGizmo')
-    const { GIZMO_AXES } = await import('@/utils/gizmoPickGeometry')
     render(
       <TriadGizmo
         origin={[0, 0, 0]}
@@ -103,7 +97,6 @@ describe('AngleDial group render order', () => {
     lineProps.length = 0
     textProps.length = 0
     const { default: AngleDial } = await import('@/components/Viewport/assembly/AngleDial')
-    const { GIZMO_AXES } = await import('@/utils/gizmoPickGeometry')
     return render(
       <AngleDial def={GIZMO_AXES[0]} ringColor={TRIAD_COLOR} datum={0} swing={Math.PI / 4} snapped={false} />
     )
@@ -126,10 +119,14 @@ describe('AngleDial group render order', () => {
     for (const props of lineProps) {
       expect(props.renderOrder).toBe(RENDER_ORDER_GIZMO_EMPHASIS)
     }
+  })
 
-    // The readout draws at the triad's own band, one under the dial's line art,
-    // which is exactly where the Billboard's groupOrder reset used to put it.
-    expect(textProps.length).toBe(1)
-    expect(textProps[0].renderOrder).toBe(RENDER_ORDER_GIZMO)
+  it('shows the swing by its lines and wedge alone, with no number', async () => {
+    const { container } = await renderDial()
+    expect(textProps).toHaveLength(0)
+    expect(container.textContent).toBe('')
+    expect(container.querySelectorAll('mesh')).toHaveLength(1)
+    // The ticks, the datum line and the live line.
+    expect(lineProps).toHaveLength(dialTicks(GIZMO_AXES[0]).length + 2)
   })
 })

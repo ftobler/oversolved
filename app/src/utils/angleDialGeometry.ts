@@ -18,7 +18,6 @@ import {
 import { quatFromAxisAngle, type Quat, type Vec3 } from '@/utils/transform3d'
 
 const TURN = Math.PI * 2
-const RAD_TO_DEG = 180 / Math.PI
 
 /** Where the dial's rim sits: just inside the ring tube, so the two do not z-fight. */
 export const DIAL_RADIUS = RING_RADIUS - RING_TUBE
@@ -26,9 +25,6 @@ export const DIAL_RADIUS = RING_RADIUS - RING_TUBE
 /** Ticks are short radial marks hanging inward off the rim, not full spokes. */
 export const DIAL_TICK_LENGTH = RING_RADIUS * 0.1
 export const DIAL_MAJOR_TICK_LENGTH = RING_RADIUS * 0.2
-
-/** The readout sits outside the ring so the fill never runs underneath it. */
-export const DIAL_READOUT_RADIUS = RING_RADIUS * 1.22
 
 /** One quarter turn's worth of ticks; every sixth tick is a major one. */
 const TICKS_PER_QUARTER = 90 / SNAP_STEP_DEG
@@ -103,8 +99,7 @@ export function dialSpoke(def: GizmoRingBasis, angle: number): [Vec3, Vec3] {
  * 400 or 900 degrees. Reducing modulo a turn for the fill would make a 370
  * degree swing draw as a thin 10 degree wedge, reading as "barely moved" at the
  * exact moment the user has done the most work; clamping instead saturates the
- * wedge into a full disc, which reads as "at least all the way round". The
- * numeric readout keeps showing the true unclamped total, so nothing is lost.
+ * wedge into a full disc, which reads as "at least all the way round".
  */
 export function drawnSweep(swing: number): number {
   if (swing > TURN) return TURN
@@ -127,15 +122,4 @@ export function dialSweepVertices(def: GizmoRingBasis, datum: number, swing: num
     out.set([0, 0, 0, a[0], a[1], a[2], b[0], b[1], b[2]], i * 9)
   }
   return out
-}
-
-/** Where the readout hangs: outside the rim, halfway along the drawn sweep. */
-export function dialReadoutPosition(def: GizmoRingBasis, datum: number, swing: number): Vec3 {
-  return dialPoint(def, datum + drawnSweep(swing) / 2, DIAL_READOUT_RADIUS)
-}
-
-/** The true total swing in degrees, one decimal, never a signed zero. */
-export function formatSwingDegrees(swing: number): string {
-  const rounded = Math.round(swing * RAD_TO_DEG * 10) / 10
-  return `${(rounded === 0 ? 0 : rounded).toFixed(1)}°`
 }
