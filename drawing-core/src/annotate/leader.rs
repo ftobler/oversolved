@@ -270,7 +270,7 @@ fn nearest_on_arc(centre: [f64; 2], radius: f64, start: f64, end: f64, hint: [f6
 
 /// An ellipse has no simple closed-form nearest point and up to two local
 /// ones, so the distance's slope is searched for its turning points. The knots
-/// include the four vertices: the nearest point is always in the hint's own
+/// include the four vertices: a whole ellipse is nearest in the hint's own
 /// quadrant and the slope turns only once there, so even on an ellipse seen
 /// almost edge on the search cannot slip to the other side.
 fn nearest_on_ellipse(

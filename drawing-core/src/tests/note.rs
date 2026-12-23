@@ -847,9 +847,8 @@ fn an_edge_without_a_drawn_curve_keeps_its_analytic_point() {
     assert_near(case.drawn(anchor, at), case.sheet([11.0, 0.0]));
 }
 
-#[test]
-fn a_tip_keeps_to_the_drawn_part_of_an_edge() {
-    // The bottom edge, seen up to x 15 and hidden behind something after it.
+/// The bottom edge, seen up to x 15 and hidden behind something after it.
+fn half_hidden_edge() -> Projection {
     let mut projection = fixture("box-hole-front");
     projection.segments.retain(|segment| segment.source != 2);
     for (class, from, to) in [(0x03, 0.0, 15.0), (0x02, 15.0, 40.0)] {
@@ -863,6 +862,12 @@ fn a_tip_keeps_to_the_drawn_part_of_an_edge() {
             },
         });
     }
+    projection
+}
+
+#[test]
+fn a_tip_keeps_to_the_drawn_part_of_an_edge() {
+    let projection = half_hidden_edge();
     let mut case = LeaderCase::new(projection, NamedView::Front, Ratio(1, 1));
     let click = case.sheet([16.0, 0.0]);
     assert_near(case.clicked(&case.edge_pick(2), click).1, click);
@@ -876,6 +881,36 @@ fn a_tip_keeps_to_the_drawn_part_of_an_edge() {
         case.clicked(&case.edge_pick(2), click).1,
         case.sheet([15.0, 0.0]),
     );
+}
+
+#[test]
+fn hiding_lines_on_an_open_drawing_moves_a_tip_off_the_hidden_stretch() {
+    let projection = half_hidden_edge();
+    let case = LeaderCase::new(projection, NamedView::Front, Ratio(1, 1));
+    let mut doc = case.doc.clone();
+    note_mut(&mut doc).leader = NoteLeader {
+        anchor: Some(Anchor {
+            r#ref: case.edge_ref(2),
+            role: AnchorRole::Whole,
+            instance: None,
+        }),
+        at: local(&case.placement, case.sheet([16.0, 0.0])),
+    };
+    let mut resolutions = ResolutionStore::default();
+    resolved(&mut resolutions, &case.edge_ref(2));
+    let mut store = ProjectionStore::default();
+    // One deriver throughout, so a kept notes group would show the old tip.
+    let mut deriver = Deriver::new();
+    for (hidden, x) in [(true, 16.0), (false, 15.0)] {
+        if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.feature_mut("v1") {
+            base_view.hidden_lines = Some(hidden);
+        }
+        let request = crate::render::projection_requests(&doc).remove(0);
+        store.insert_decoded("v1", &request.key, GENERATION, case.projection.clone());
+        deriver.update(&doc, &mut store, &resolutions);
+        let notes = &deriver.model().views[0].notes;
+        assert_near(tip_of(&notes.primitives, "n1"), case.sheet([x, 0.0]));
+    }
 }
 
 #[test]
