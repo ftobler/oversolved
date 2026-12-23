@@ -265,6 +265,44 @@ def test_copy_rotation_gears_mesh_with_a_visible_gap_inside_the_box(monkeypatch)
     assert facing_reach[1][0] == pytest.approx(facing_reach[1][1])
 
 
+def test_drawing_note_icon_is_an_n_on_its_underline_with_the_leader(monkeypatch):
+    icons = _load(monkeypatch)
+    ctx = RecordingCtx()
+
+    icons.drawing.drawing_note(ctx)
+
+    paths: list[list[tuple[float, ...]]] = []
+    for name, coords in ctx.ops:
+        if name == "move_to":
+            paths.append([coords])
+        elif name == "line_to":
+            paths[-1].append(coords)
+    letter, callout = paths
+
+    # An upright N: up the left stem, down the diagonal, up the right stem. The
+    # canvas y grows downward, and a flipped diagonal would mirror the letter.
+    foot_left, top_left, foot_right, top_right = letter
+    assert foot_left[0] == top_left[0] < foot_right[0] == top_right[0]
+    assert top_left[1] == top_right[1] < foot_left[1] == foot_right[1]
+
+    # The leader meets the underline at its left end, from below and the left.
+    tip, corner, underline_end = callout
+    assert corner[1] == underline_end[1]
+    assert tip[0] < corner[0]
+    assert tip[1] > corner[1]
+
+    # The underline carries the whole letter, with a gap between the strokes.
+    width = 1.5 / 24
+    assert [c for name, c in ctx.ops if name == "set_line_width"] == [(width,)]
+    assert corner[0] <= foot_left[0] and foot_right[0] <= underline_end[0]
+    assert corner[1] - foot_left[1] > width
+
+    # The strokes stay in the 24 px box.
+    for point in letter + callout:
+        for value in point:
+            assert width / 2 <= value <= 1 - width / 2
+
+
 def test_draw_plane_grid_traces_the_perimeter_and_keeps_internal_lines_inside(monkeypatch):
     icons = _load(monkeypatch)
     ctx = RecordingCtx()
