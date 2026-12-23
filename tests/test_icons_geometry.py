@@ -213,6 +213,58 @@ def test_draw_arc_arrow_does_not_eat_a_short_arc(monkeypatch):
     assert a1 == pytest.approx(math.radians(10))
 
 
+def _segment_distance(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)
+    t = max(0.0, min(1.0, t))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def test_copy_rotation_gears_mesh_with_a_visible_gap_inside_the_box(monkeypatch):
+    icons = _load(monkeypatch)
+    ctx = RecordingCtx()
+
+    icons.mate.mate_copy_rotation(ctx)
+
+    corners = ctx.points("line_to")
+    # Two gears of eight teeth, four corners each.
+    assert len(corners) == 2 * 8 * 4
+    first, second = corners[:32], corners[32:]
+    widths = {coords[0] for name, coords in ctx.ops if name == "set_line_width"}
+    assert len(widths) == 1
+    width = widths.pop()
+
+    # The strokes stay in the 24 px box.
+    for point in corners:
+        for value in point:
+            assert width / 2 <= value <= 1 - width / 2
+
+    # The outlines' closest approach is always at a corner of one of them. What
+    # the strokes leave open is a gap, but a thin one: the gears still mesh.
+    nearest = min(
+        _segment_distance(p, outline[i - 1], outline[i])
+        for points, outline in ((first, second), (second, first))
+        for p in points
+        for i in range(len(outline))
+    )
+    gap_px = (nearest - width) * 24
+    assert 0.4 <= gap_px <= 1
+
+    # A tooth of the first gear faces a gap of the second on the centre line.
+    hubs = [coords[:2] for name, coords in ctx.ops if name == "arc"]
+    assert len(hubs) == 2
+    facing_reach = []
+    for outline, hub, other in ((first, hubs[0], hubs[1]), (second, hubs[1], hubs[0])):
+        # The corners nearest the other hub's direction are a tooth's tip or a gap's floor.
+        facing = max(outline, key=lambda p: (
+            (p[0] - hub[0]) * (other[0] - hub[0]) + (p[1] - hub[1]) * (other[1] - hub[1])
+        ) / math.dist(p, hub))
+        reaches = [math.dist(p, hub) for p in outline]
+        facing_reach.append((math.dist(facing, hub), min(reaches), max(reaches)))
+    assert facing_reach[0][0] == pytest.approx(facing_reach[0][2])
+    assert facing_reach[1][0] == pytest.approx(facing_reach[1][1])
+
+
 def test_draw_plane_grid_traces_the_perimeter_and_keeps_internal_lines_inside(monkeypatch):
     icons = _load(monkeypatch)
     ctx = RecordingCtx()
