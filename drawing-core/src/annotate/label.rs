@@ -17,7 +17,7 @@ use super::Label;
 pub(crate) const DESCENDER: f64 = 0.25;
 
 /// The clear gap between a line and the label standing above or below it.
-const LIFT_CLEARANCE_MM: f64 = style::DIM_TEXT_HEIGHT_MM * 0.25;
+const LIFT_CLEARANCE_MM: f64 = style::TEXT_NORMAL_MM * 0.25;
 
 /// How far a line running under a label carries on past its far edge.
 pub(crate) const LABEL_GAP_MM: f64 = 1.0;
@@ -64,8 +64,8 @@ pub(crate) struct LabelBox {
 
 impl LabelBox {
     pub(crate) fn new(centre: [f64; 2], label: &Label, angle: f64, lift: Lift) -> Self {
-        let height = style::DIM_TEXT_HEIGHT_MM;
-        let small = height * style::TOLERANCE_TEXT_SCALE;
+        let height = style::TEXT_NORMAL_MM;
+        let small = style::TEXT_SMALL_MM;
         let main_width = text::width(&label.main, height);
         let dir = [angle.cos(), angle.sin()];
         let up = [-angle.sin(), angle.cos()];

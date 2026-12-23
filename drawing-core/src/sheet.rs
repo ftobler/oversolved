@@ -113,7 +113,15 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
         y1,
     };
     let cells = vec![
-        cell("title", "TITLE", x0, x1 - w(30.0), rows[0], y1, 5.0),
+        cell(
+            "title",
+            "TITLE",
+            x0,
+            x1 - w(30.0),
+            rows[0],
+            y1,
+            style::TEXT_LARGE_MM,
+        ),
         cell(
             "number",
             "DRAWING No.",
@@ -121,7 +129,7 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x0 + w(70.0),
             rows[1],
             rows[0],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
         cell(
             "revision",
@@ -130,7 +138,7 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x0 + w(95.0),
             rows[1],
             rows[0],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
         cell(
             "material",
@@ -139,9 +147,17 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x1,
             rows[1],
             rows[0],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
-        cell("scale", "SCALE", x0, x0 + w(30.0), rows[2], rows[1], 3.5),
+        cell(
+            "scale",
+            "SCALE",
+            x0,
+            x0 + w(30.0),
+            rows[2],
+            rows[1],
+            style::TEXT_NORMAL_MM,
+        ),
         cell(
             "sheet",
             "SHEET",
@@ -149,7 +165,7 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x0 + w(60.0),
             rows[2],
             rows[1],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
         cell(
             "date",
@@ -158,7 +174,7 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x0 + w(105.0),
             rows[2],
             rows[1],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
         cell(
             "drawn_by",
@@ -167,7 +183,7 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x0 + w(145.0),
             rows[2],
             rows[1],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
         cell(
             "checked_by",
@@ -176,9 +192,17 @@ fn title_cells(block: Rect) -> (Vec<TitleCell>, Rect) {
             x1,
             rows[2],
             rows[1],
-            3.5,
+            style::TEXT_NORMAL_MM,
         ),
-        cell("company", "COMPANY", x0, x1, rows[3], rows[2], 3.5),
+        cell(
+            "company",
+            "COMPANY",
+            x0,
+            x1,
+            rows[3],
+            rows[2],
+            style::TEXT_NORMAL_MM,
+        ),
     ];
     (cells, symbol)
 }
@@ -262,7 +286,7 @@ pub fn primitives(
         out.push(cell_hit_area(sheet_id, cell));
         out.push(text(
             [cell.rect.x0 + 1.5, cell.rect.y0 + 2.0],
-            2.5,
+            style::TEXT_CAPTION_MM,
             cell.caption,
             style::TITLE,
             None,

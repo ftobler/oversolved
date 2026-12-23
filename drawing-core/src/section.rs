@@ -398,7 +398,7 @@ pub fn section_line_primitives(
         ];
         out.push(Primitive::Text {
             at: text_at,
-            height: 5.0,
+            height: style::TEXT_LARGE_MM,
             text: letter.to_string(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
@@ -424,7 +424,7 @@ pub fn detail_mark_primitives(
         },
         Primitive::Text {
             at: [centre[0] + radius + 2.0, centre[1] + radius * 0.5],
-            height: 5.0,
+            height: style::TEXT_LARGE_MM,
             text: letter.to_string(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize]),
@@ -463,7 +463,7 @@ pub struct ViewLabel {
     pub centre: [f64; 2],
 }
 
-const VIEW_LABEL_HEIGHT_MM: f64 = 5.0;
+const VIEW_LABEL_HEIGHT_MM: f64 = style::TEXT_LARGE_MM;
 const VIEW_LABEL_GAP_MM: f64 = 6.0;
 
 /// The label of a base, section or detail view: above the view's picture, or

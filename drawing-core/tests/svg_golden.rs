@@ -12,7 +12,7 @@ use drawing_core::doc::features::{
     Anchor, AnchorRole, BaseViewDef, DetailViewDef, DimKind, DimensionDef, DrawingFeature, Extreme,
     LineOrientation, NamedView, NoteAttach, Orientation, ProjectedSide, ProjectedViewDef,
     ProjectionAngle, Ratio, SectionLine, SectionViewDef, SheetDef, SheetSize, Side, SourceKind,
-    SourceRef, TextDef, TitleBlock, ViewOrientation,
+    SourceRef, TextDef, TitleBlock, Tolerance, ViewOrientation,
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
@@ -1369,6 +1369,109 @@ fn every_export_of_a_drafted_sheet_carries_two_line_weights() {
     ] {
         assert_eq!(weight_of(layer), weight, "DXF layer {layer}");
     }
+}
+
+/// Every text of an exported SVG with its cap height in hundredths of a
+/// millimetre, the unit the size table is compared in.
+fn text_sizes(svg: &str) -> Vec<(String, i64)> {
+    // Helvetica's cap height over its em, which the writer divides out.
+    const CAP: f64 = 0.718;
+    svg.lines()
+        .filter(|line| line.starts_with("<text"))
+        .map(|line| {
+            let (_, rest) = line.split_once("font-size=\"").expect("a font size");
+            let (size, rest) = rest.split_once('"').expect("a closing quote");
+            let body = rest.split_once('>').expect("a text body").1;
+            let body = body.split("</text>").next().expect("a body");
+            let size: f64 = size.parse().expect("a font size");
+            (body.to_string(), (size * CAP * 100.0).round() as i64)
+        })
+        .collect()
+}
+
+#[test]
+fn every_text_of_a_sheet_draws_at_a_size_from_the_table() {
+    let mut doc = DrawingDoc::new_default();
+    set_sheet(&mut doc, SheetSize::A3, Ratio::ONE_TO_ONE);
+    doc.features
+        .push(base_view("v1", [140.0, 180.0], NamedView::Front));
+    doc.features.push(section_view(
+        "v2",
+        "v1",
+        LineOrientation::Vertical,
+        0.0,
+        Side::Right,
+        90.0,
+    ));
+    doc.features.push(detail_view(
+        "v3",
+        "v1",
+        [0.0, 0.0],
+        12.0,
+        Ratio(5, 1),
+        [330.0, 120.0],
+    ));
+    doc.features
+        .push(base_view("v4", [60.0, 60.0], NamedView::Top));
+    doc.features.push(text(
+        "n1",
+        NoteAttach::View(Ref::new("v1")),
+        [-40.0, -30.0],
+        "DEBURR",
+    ));
+    let mut toleranced = dimension(
+        "d1",
+        "v1",
+        DimKind::Diameter,
+        anchor(&edge_query("box-hole-front", 12), AnchorRole::Whole),
+        None,
+        [50.0, 20.0],
+    );
+    if let DrawingFeature::Dimension { dimension, .. } = &mut toleranced {
+        dimension.tolerance = Some(Tolerance::Deviation {
+            upper: 0.25,
+            lower: -0.125,
+        });
+        dimension.precision = Some(3);
+    }
+    doc.features.push(toleranced);
+    // The top view has no projection, so it stays the pending placeholder.
+    let (deriver, _store) = derived_with(
+        &doc,
+        &[("v1", "box-hole-front"), ("v2", "box-hole-section")],
+        &all_resolved("box-hole-front"),
+    );
+    let svg = deriver.export_sheet("s1").expect("the sheet exports");
+    let sizes = text_sizes(&svg);
+    let of = |wanted: &str| -> BTreeSet<i64> {
+        let found: BTreeSet<i64> = sizes
+            .iter()
+            .filter(|(body, _)| body == wanted)
+            .map(|(_, size)| *size)
+            .collect();
+        assert!(!found.is_empty(), "no text {wanted:?} in {sizes:?}");
+        found
+    };
+    for (body, size) in [
+        ("MATERIAL", 180),
+        ("+0.250", 250),
+        ("DEBURR", 350),
+        ("PENDING", 350),
+        ("Steel", 350),
+        ("A&amp;B Bracket", 500),
+        ("A-A", 500),
+        ("B (5:1)", 500),
+        ("B", 500),
+    ] {
+        assert_eq!(of(body), BTreeSet::from([size]), "{body}");
+    }
+    let diameter = sizes
+        .iter()
+        .find(|(body, _)| body.starts_with('\u{00d8}') || body.starts_with('\u{2300}'))
+        .unwrap_or_else(|| panic!("no diameter value in {sizes:?}"));
+    assert_eq!(diameter.1, 350, "a dimension value");
+    let all: BTreeSet<i64> = sizes.iter().map(|(_, size)| *size).collect();
+    assert_eq!(all, BTreeSet::from([180, 250, 350, 500]));
 }
 
 #[test]

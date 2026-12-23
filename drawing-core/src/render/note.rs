@@ -130,7 +130,7 @@ fn push_text(
     let pick = item_pick(item);
     primitives.push(Primitive::Text {
         at,
-        height: style::NOTE_TEXT_HEIGHT_MM,
+        height: style::TEXT_NORMAL_MM,
         text: item.text.to_string(),
         angle: 0.0,
         style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])
@@ -199,7 +199,7 @@ fn push_leader(
     text_at: [f64; 2],
     tip: [f64; 2],
 ) {
-    let height = style::NOTE_TEXT_HEIGHT_MM;
+    let height = style::TEXT_NORMAL_MM;
     let width = text::width(item.text, height);
     let last_line = item.text.matches('\n').count() as f64;
     let y = text_at[1] - last_line * height * text::LINE_ADVANCE - style::NOTE_UNDERLINE_GAP_MM;

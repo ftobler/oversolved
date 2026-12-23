@@ -151,7 +151,7 @@ fn placeholder(placement: &Placement) -> super::DerivedGeometry {
         },
         Primitive::Text {
             at: [at[0] - 14.0, at[1] - 1.75],
-            height: 3.5,
+            height: style::TEXT_NORMAL_MM,
             text: "PENDING".to_string(),
             angle: 0.0,
             style: Style::new(style::TEXT, style::LAYERS[style::TEXT as usize])

@@ -6,7 +6,7 @@
 use super::radial::assert_clear;
 use super::*;
 
-const H: f64 = style::DIM_TEXT_HEIGHT_MM;
+const H: f64 = style::TEXT_NORMAL_MM;
 /// One arrowhead plus its tail: how far the line runs past an outside arrow.
 const TAIL: f64 = 3.0 + style::OUTSIDE_ARROW_TAIL_MM;
 

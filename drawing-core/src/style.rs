@@ -68,9 +68,18 @@ impl Default for LineOptions {
 pub const THICK_MM: f64 = 0.5;
 pub const THIN_MM: f64 = 0.25;
 
+// The only text sizes a drawing has, from the ISO 3098 series.
+/// Title block captions, and nothing else.
+pub const TEXT_CAPTION_MM: f64 = 1.8;
+/// Tolerances and limits beside a dimension value.
+pub const TEXT_SMALL_MM: f64 = 2.5;
+/// Dimension values, notes and title block values.
+pub const TEXT_NORMAL_MM: f64 = 3.5;
+/// The drawing's title, section and detail letters, and view captions.
+pub const TEXT_LARGE_MM: f64 = 5.0;
+
 // ISO 129-1:2018 clause 5 draws an extension line 1 mm clear of the object and
-// 2 mm past its dimension line; clause 5.3 sets the text height to 3.5 mm and
-// the arrowhead to 3 mm.
+// 2 mm past its dimension line, with a 3 mm arrowhead.
 pub const EXTENSION_GAP_MM: f64 = 1.0;
 pub const EXTENSION_OVERSHOOT_MM: f64 = 2.0;
 /// An arrowhead turned outside its extension line keeps this much dimension
@@ -79,19 +88,13 @@ pub const OUTSIDE_ARROW_TAIL_MM: f64 = 1.0;
 /// Between extension lines closer than two arrowheads plus this, the arrows
 /// go outside: inside they would touch or overlap.
 pub const INSIDE_ARROWS_CLEARANCE_MM: f64 = 1.0;
-pub const DIM_TEXT_HEIGHT_MM: f64 = 3.5;
-/// Every note draws at this one height; a note stores none of its own.
-pub const NOTE_TEXT_HEIGHT_MM: f64 = 3.5;
-/// ISO 129-1 clause 5.3 writes a tolerance and its stacked deviations at 0.7 of
-/// the dimension text height.
-pub const TOLERANCE_TEXT_SCALE: f64 = 0.7;
 /// ISO 129-1 clause 8: a centre mark's arms run 2.5 mm past the circle.
 pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
 /// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
 pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
 /// A note's leader runs into a line under the whole note, this far below the
 /// last baseline so it clears the descenders.
-pub const NOTE_UNDERLINE_GAP_MM: f64 = NOTE_TEXT_HEIGHT_MM * 0.3;
+pub const NOTE_UNDERLINE_GAP_MM: f64 = TEXT_NORMAL_MM * 0.3;
 /// The unpainted disc around a note's leader tip that a drag can grab.
 pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
 
@@ -251,6 +254,19 @@ mod tests {
                 "class {class:#x} under {option:?}"
             );
         }
+    }
+
+    #[test]
+    fn text_sizes_are_the_iso_series() {
+        assert_eq!(
+            [
+                TEXT_CAPTION_MM,
+                TEXT_SMALL_MM,
+                TEXT_NORMAL_MM,
+                TEXT_LARGE_MM
+            ],
+            [1.8, 2.5, 3.5, 5.0]
+        );
     }
 
     #[test]
