@@ -20,6 +20,14 @@ export function isPureClick(startClient: readonly [number, number], endClient: r
   return screenPixelDistance(startClient, endClient) < CLICK_THRESHOLD_PX
 }
 
+/** True when a pointer move shows that the press behind a gesture already ended
+ *  and its release never reached the page (released over another window, eaten
+ *  by a handler). A finger only sends moves while it touches; a mouse and a
+ *  hovering pen keep moving after the release. */
+export function isLostRelease(pointerType: string, buttons: number): boolean {
+  return pointerType !== 'touch' && (buttons & 1) === 0
+}
+
 /** Both components finite. The gate every sketch-space coordinate passes
  *  before it can reach a mutation. */
 export function isFiniteSketchPoint(p: readonly [number, number]): boolean {
