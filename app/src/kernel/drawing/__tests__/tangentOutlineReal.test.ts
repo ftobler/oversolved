@@ -3,7 +3,7 @@
 // An outline that falls on a tangent edge (real OCC). The reported shape is a
 // profile with rounded lip tops, extruded: in the view where the wall meets the
 // viewer edge-on, the wall-to-round tangent join IS the body's outline, but HLR
-// classes it smooth without the outline bit, so the default "tangent edges
+// classes it smooth without the outline bit, so the "tangent edges
 // hidden" option dropped it and only the hidden corner behind it was drawn.
 //
 // Diagnosis on the lip below (2026-12-19), top view: both joins (x = +-5,
@@ -80,7 +80,7 @@ describe.skipIf(!oc || !solveBytes)('tangent edges on the outline (real OCC)', (
       expect(piece.cls & HLR_VISIBLE, 'the join is visible from above').toBe(HLR_VISIBLE)
       expect(piece.cls & HLR_SMOOTH, 'it keeps its smooth bit').toBe(HLR_SMOOTH)
       // Outline beats smooth in `segment_style`, so it draws visible under the
-      // default TangentEdges::Hidden (pinned in drawing-core's style tests).
+      // TangentEdges::Hidden too (pinned in drawing-core's style tests).
       expect(piece.cls & HLR_OUTLINE, 'the edge-on wall proves an outline').toBe(HLR_OUTLINE)
       expect(piece.cls & HLR_SEWN).toBe(0)
     }

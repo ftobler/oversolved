@@ -64,6 +64,16 @@ afterEach(() => {
 })
 
 describe('drawing canvas double-click', () => {
+  it('gives title block fields no reach over their neighbours', () => {
+    const { container } = renderCanvas()
+    const css = [...container.querySelectorAll('style')].map(node => node.textContent).join('\n')
+    const reach = css.indexOf('stroke-width: 14px')
+    const none = css.indexOf('.drawing-hit [data-pick^="t:"] { stroke-width: 0 !important; }')
+    expect(reach).toBeGreaterThanOrEqual(0)
+    // Equal specificity, so the later rule is the one that holds.
+    expect(none).toBeGreaterThan(reach)
+  })
+
   it('reports the element pick', () => {
     const { edge, onEditPick } = renderCanvas()
     fireEvent.doubleClick(edge)

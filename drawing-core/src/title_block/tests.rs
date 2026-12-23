@@ -190,8 +190,8 @@ fn a_value_breaks_at_a_space_and_is_cut_when_it_still_does_not_fit() {
     assert_eq!(fit("  ", 30.0), Vec::<String>::new());
     assert_eq!(fit("Steel", 30.0), ["Steel"]);
     assert_eq!(
-        fit("Florin Tobler, 2026-12-22", 30.2),
-        ["Florin Tobler,", "2026-12-22"]
+        fit("Ada Lovelace, 2026-12-22", 30.2),
+        ["Ada Lovelace,", "2026-12-22"]
     );
     let long = fit("one two three four five six seven eight", 20.0);
     assert_eq!(long.len(), 2);
@@ -202,17 +202,17 @@ fn a_value_breaks_at_a_space_and_is_cut_when_it_still_does_not_fit() {
     for line in long.iter().chain(&word) {
         assert!(text::width(line, 2.5) <= 20.0, "{line}");
     }
-    assert_eq!(
-        fit_lines("a b", 2.5, 2.5, 1).len(),
-        1,
-        "one line is one line"
-    );
+    let cut = fit_lines("one two three", 2.5, 12.0, 1);
+    assert_eq!(cut.len(), 1, "one line is one line");
+    assert!(cut[0].ends_with("..."), "{cut:?}");
+    // Not even "..." fits, so nothing is drawn past the cell.
+    assert_eq!(fit("Steel", 2.5), Vec::<String>::new());
+    assert_eq!(fit("Steel", -1.0), Vec::<String>::new());
 }
 
-#[test]
-fn long_values_stay_inside_their_cells() {
-    let person = "Florin Tobler, 2026-12-22".to_string();
-    let filled = TitleBlock {
+fn filled() -> TitleBlock {
+    let person = "Ada Lovelace, 2026-12-22".to_string();
+    TitleBlock {
         title: "Gearbox housing upper half with bearing seats".to_string(),
         subtitle: "Left hand gjpqy".to_string(),
         number: "DWG-0000-1234-5678".to_string(),
@@ -223,13 +223,24 @@ fn long_values_stay_inside_their_cells() {
         drawn_by: person.clone(),
         checked_by: person.clone(),
         approved_by: person,
-    };
+    }
+}
+
+#[test]
+fn an_a5_sheet_still_numbers_itself() {
+    let laid_out = sheet::layout([148.0, 210.0], ProjectionAngle::FirstAngle);
+    let drawn = texts(&laid_out.title_block, TitleBlock::default());
+    assert!(drawn.iter().any(|(body, ..)| body == "1/1"), "{drawn:?}");
+}
+
+#[test]
+fn long_values_stay_inside_their_cells() {
     for (size, orientation) in [
         (SheetSize::A3, Orientation::Landscape),
         (SheetSize::A4, Orientation::Portrait),
     ] {
         let (_, layout) = block(size, orientation);
-        let drawn = texts(&layout, filled.clone());
+        let drawn = texts(&layout, filled());
         assert!(drawn.iter().any(|(body, ..)| body.contains('\n')));
         for (body, at, height) in drawn {
             let covered = covered(&body, at, height);
@@ -241,7 +252,7 @@ fn long_values_stay_inside_their_cells() {
     }
     // The title takes two lines and the subtitle still clears them.
     let (_, layout) = block(SheetSize::A3, Orientation::Landscape);
-    let drawn = texts(&layout, filled);
+    let drawn = texts(&layout, filled());
     let of = |start: &str| {
         let (body, at, height) = drawn
             .iter()
@@ -329,13 +340,44 @@ fn the_logo_keeps_half_its_height_clear_above_and_below() {
 
 #[test]
 fn a_small_custom_sheet_keeps_the_block_in_its_frame() {
-    for paper in [[100.0, 80.0], [60.0, 200.0], [300.0, 35.0]] {
+    for paper in [
+        [148.0, 210.0],
+        [120.0, 100.0],
+        [100.0, 80.0],
+        [60.0, 200.0],
+        [300.0, 35.0],
+        [300.0, 25.0],
+    ] {
         let laid_out = sheet::layout(paper, ProjectionAngle::FirstAngle);
         let block = &laid_out.title_block;
         assert!(holds(laid_out.frame, block.rect), "{paper:?}");
         assert!(holds(block.rect, block.logo), "{paper:?}");
         for cell in &block.cells {
             assert!(holds(block.rect, cell.rect), "{paper:?} {cell:?}");
+        }
+        for (body, at, height) in texts(block, filled()) {
+            let covered = covered(&body, at, height);
+            assert!(
+                block.cells.iter().any(|cell| holds(cell.rect, covered)),
+                "{body:?} leaves its cell on {paper:?}"
+            );
+        }
+        let sheet = sheet_def(SheetSize::A3, Orientation::Landscape);
+        for primitive in primitives(block, "s1", &sheet, 1, 1) {
+            let points = match primitive {
+                Primitive::LwPolyline { points, .. } => points,
+                Primitive::Line { a, b, .. } => vec![a, b],
+                _ => continue,
+            };
+            for [x, y] in points {
+                let point = Rect {
+                    x0: x,
+                    y0: y,
+                    x1: x,
+                    y1: y,
+                };
+                assert!(holds(block.rect, point), "{paper:?} {point:?}");
+            }
         }
     }
 }

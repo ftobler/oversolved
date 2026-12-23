@@ -738,19 +738,32 @@ export function dxfLayerOptions(text: string, documentUnit: LengthUnit): DxfLaye
   return options
 }
 
+/** Whether the file imports with no layer filter. A file can offer layers and
+ *  still not: one of the others holds an entity the import refuses. */
+export function dxfWholeFileImports(text: string, documentUnit: LengthUnit): boolean {
+  try {
+    parseDxfProfile(text, documentUnit)
+    return true
+  } catch (e) {
+    if (!(e instanceof DxfImportError)) throw e
+    return false
+  }
+}
+
 /**
  * The mutation's `layers` field for a chooser whose offered layers the user has
- * checked: absent (null) when every offered layer stays checked, so a full
- * import keeps the unfiltered mutation shape. An empty check list returns an
+ * checked: absent (null) when every offered layer stays checked and the whole
+ * file imports, so a full import keeps the unfiltered mutation shape. An empty check list returns an
  * empty list; the chooser has to keep Import disabled there, because the drive
  * boundary refuses an empty filter by name.
  */
 export function dxfSelectedLayers(
   offered: readonly string[],
   checked: readonly string[],
+  wholeFileImports: boolean,
 ): string[] | null {
   const chosen = offered.filter(layer => checked.includes(layer))
-  return chosen.length === offered.length ? null : chosen
+  return wholeFileImports && chosen.length === offered.length ? null : chosen
 }
 
 /** The layer rows a drive step reports after a successful import of `profile`:

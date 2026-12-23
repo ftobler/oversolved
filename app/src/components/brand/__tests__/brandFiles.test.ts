@@ -103,6 +103,9 @@ describe('brand files', () => {
     }
     expect(inked).toBeGreaterThan(1000)
     expect(wrong).toEqual([])
+    const placed = readFileSync(join(ROOT, 'drawing-core', 'src', 'title_block.rs'), 'utf8')
+    const box = placed.match(/const MARK_BOX: \[f64; 4\] = \[([^\]]*)\]/)?.[1]
+    expect(box?.split(',').map(Number)).toEqual(OS_VIEWBOX.split(' ').map(Number))
   })
 
   for (const { name, page, ink, text } of LOGOS) {

@@ -55,7 +55,7 @@ import PartExportImport, { type PartExportImportHandle } from '@/pages/PartExpor
 import { usePartCommands } from '@/pages/PartKeyboardShortcuts'
 import { useToastSafe } from '@/contexts/ToastContext'
 import {
-  dxfImportLimitError, dxfLayerOptions, dxfSelectedLayers, parseDxfProfile,
+  dxfImportLimitError, dxfLayerOptions, dxfSelectedLayers, dxfWholeFileImports, parseDxfProfile,
   type DxfLayerOption, type DxfProfile,
 } from '@/utils/dxfImport'
 import { getSketchState, PART_COMMAND_SPECS, type PartCommandContext, type ShowMessagePayload } from '@/pages/commandEntries'
@@ -150,6 +150,7 @@ type DxfChooser = {
   content: string
   fileName: string
   options: DxfLayerOption[]
+  wholeFileImports: boolean
 }
 
 // A new feature belongs in the rollback bar's slot when the user parked it
@@ -1282,28 +1283,37 @@ export default function Part() {
       // parse: the unfiltered parse is exactly what refuses a drawing whose
       // decoration layer is unsupported, and choosing layers is how it
       // imports. Only the layers that import on their own are offered.
+      const unit = lengthUnitOf(docRef.current?.length_unit)
       let options: DxfLayerOption[]
       try {
-        options = dxfLayerOptions(content, lengthUnitOf(docRef.current?.length_unit))
+        options = dxfLayerOptions(content, unit)
       } catch (e) {
         toast.reject(errorMessage(e, 'Failed to import DXF'))
         return
       }
-      if (options.length > 1) {        setDxfChooser({ featureId, content, fileName: file.name, options })
+      const wholeFileImports = dxfWholeFileImports(content, unit)
+      if (options.length > 1) {
+        setDxfChooser({ featureId, content, fileName: file.name, options, wholeFileImports })
         return
       }
-      commitDxfImport(featureId, content, file.name)
+      // One importable layer needs no question. With none, the unfiltered
+      // import reports why the file is refused.
+      const only = options.map(option => option.layer)
+      const layers = only.length === 1 ? dxfSelectedLayers(only, only, wholeFileImports) : null
+      commitDxfImport(featureId, content, file.name, layers ?? undefined)
     }
     input.click()
   }, [commitDxfImport, toast, docRef])
 
   // The chooser's confirm: an all-checked choice is the unfiltered mutation it
-  // always was, so only an unchecking user dispatches a `layers` field.
+  // always was, unless a layer that was not offered would refuse the file.
   const handleDxfLayers = useCallback((checked: string[]) => {
     const pending = dxfChooser
     if (!pending) return
     setDxfChooser(null)
-    const layers = dxfSelectedLayers(pending.options.map(option => option.layer), checked)
+    const layers = dxfSelectedLayers(
+      pending.options.map(option => option.layer), checked, pending.wholeFileImports,
+    )
     commitDxfImport(pending.featureId, pending.content, pending.fileName, layers ?? undefined)
   }, [dxfChooser, commitDxfImport])
 

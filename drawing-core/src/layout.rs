@@ -461,7 +461,7 @@ fn line_options(doc: &DrawingDoc, id: &str) -> LineOptions {
                 .tangent_edges
                 .unwrap_or(options.tangent_edges);
         }
-        // A section inherits the parent's tangent treatment but defaults its
+        // A section keeps the base view's tangent treatment but defaults its
         // own hidden lines off, the ISO practice for a cut view.
         Some(DrawingFeature::SectionView { section_view, .. }) => {
             options.hidden_lines = section_view.hidden_lines.unwrap_or(false);

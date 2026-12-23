@@ -10,6 +10,7 @@ import {
   dxfImportLimitError,
   dxfLayerOptions,
   dxfSelectedLayers,
+  dxfWholeFileImports,
   parseDxfProfile,
 } from '@/utils/dxfImport'
 
@@ -127,9 +128,24 @@ describe('parseDxfProfile layer filter', () => {
       { layer: 'holes', count: 1 },
     ])
     const offered = ['profile', 'holes']
-    expect(dxfSelectedLayers(offered, offered)).toBeNull()
-    expect(dxfSelectedLayers(offered, ['profile'])).toEqual(['profile'])
-    expect(dxfSelectedLayers(offered, [])).toEqual([])
+    // The hatch layer refuses, so a full check still has to name the layers.
+    expect(dxfWholeFileImports(text, 'mm')).toBe(false)
+    const layers = dxfSelectedLayers(offered, offered, false)
+    expect(layers).toEqual(offered)
+    expect(parseDxfProfile(text, 'mm', { layers: layers! }).entities).toHaveLength(2)
+  })
+
+  it('leaves the filter out when the whole file imports', () => {
+    const text = dxf([
+      line(0, 0, 10, 0, 'profile'),
+      circle(5, 5, 1, 'holes'),
+      entity('TEXT', [8, 'dim'], [10, 0], [20, 0], [1, 'note']),
+    ])
+    const offered = ['profile', 'holes']
+    expect(dxfWholeFileImports(text, 'mm')).toBe(true)
+    expect(dxfSelectedLayers(offered, offered, true)).toBeNull()
+    expect(dxfSelectedLayers(offered, ['profile'], true)).toEqual(['profile'])
+    expect(dxfSelectedLayers(offered, [], true)).toEqual([])
   })
 })
 

@@ -27,8 +27,8 @@ const VALUE_BASELINE_MM: f64 = 6.2;
 const TITLE_BASELINE_MM: f64 = 9.5;
 /// The subtitle's baseline below the title's last one.
 const SUBTITLE_STEP_MM: f64 = 4.2;
-/// The most lines a value or the title breaks into; a row holds no more.
-const VALUE_LINES: usize = 2;
+/// Descenders reach this share of the text height below the baseline.
+const DESCENT: f64 = 0.25;
 
 /// The projection symbol is drawn at this share of its ISO 5456-2 size, so it
 /// stands in half a band beside the sheet number.
@@ -66,6 +66,16 @@ pub struct TitleBlockLayout {
     pub logo: Rect,
     pub cells: Vec<TitleCell>,
     pub symbol: ProjectionSymbol,
+}
+
+impl TitleBlockLayout {
+    /// Whether the sheet cell holds the symbol; a tiny custom sheet's does not.
+    fn symbol_fits(&self) -> bool {
+        let cell = self.cells[self.cells.len() - 1].rect;
+        let [left, right] = [self.symbol.axis[0][0], self.symbol.axis[1][0]];
+        let [bottom, top] = [self.symbol.centre_v[0][1], self.symbol.centre_v[1][1]];
+        left.min(right) > cell.x0 && bottom > cell.y0 && top < cell.y1
+    }
 }
 
 /// Every pickable field, cells first. The subtitle is a line inside the title's
@@ -219,32 +229,40 @@ pub fn primitives(
     sheet_count: usize,
 ) -> Vec<Primitive> {
     let mut out = Vec::new();
-    let caption = |cell: &TitleCell| {
-        text_line(
-            [cell.rect.x0 + INSET_MM, cell.rect.y1 - CAPTION_BASELINE_MM],
-            style::TEXT_CAPTION_MM,
-            cell.caption,
-            style::TITLE,
-            None,
-        )
-    };
     for cell in &layout.cells {
         let pick = format!("t:{sheet_id}:{}", cell.field);
         out.push(outline(cell.rect, style::TITLE, Some(pick.clone())));
         out.push(outline(cell.rect, style::HIT, Some(pick.clone())));
-        out.push(caption(cell));
-        if cell.field == "title" {
-            title_text(&mut out, cell.rect, sheet_id, sheet);
-            continue;
-        }
         let right = if cell.field == "sheet" {
             layout.symbol.axis[0][0].min(layout.symbol.axis[1][0])
         } else {
             cell.rect.x1 - INSET_MM
         };
         let left = cell.rect.x0 + INSET_MM;
+        let width = right - left;
+        // Only a custom sheet is small enough to leave a text out.
+        if text::width(cell.caption, style::TEXT_CAPTION_MM) <= width
+            && lines_below(cell.rect, CAPTION_BASELINE_MM, style::TEXT_CAPTION_MM) > 0
+        {
+            out.push(text_line(
+                [left, cell.rect.y1 - CAPTION_BASELINE_MM],
+                style::TEXT_CAPTION_MM,
+                cell.caption,
+                style::TITLE,
+                None,
+            ));
+        }
+        if cell.field == "title" {
+            title_text(&mut out, cell.rect, sheet_id, sheet);
+            continue;
+        }
         let value = value_of(cell.field, sheet, sheet_number, sheet_count);
-        let lines = fit_lines(&value, style::TEXT_SMALL_MM, right - left, VALUE_LINES);
+        let max_lines = lines_below(cell.rect, VALUE_BASELINE_MM, style::TEXT_SMALL_MM);
+        let lines = if matches!(cell.field, "scale" | "sheet") {
+            whole_or_nothing(&value, style::TEXT_SMALL_MM, width, max_lines)
+        } else {
+            fit_lines(&value, style::TEXT_SMALL_MM, width, max_lines)
+        };
         if !lines.is_empty() {
             out.push(text_line(
                 [left, cell.rect.y1 - VALUE_BASELINE_MM],
@@ -256,7 +274,9 @@ pub fn primitives(
         }
     }
     out.extend(logo_primitives(layout.logo));
-    out.extend(symbol_primitives(layout.symbol));
+    if layout.symbol_fits() {
+        out.extend(symbol_primitives(layout.symbol));
+    }
     // Last, so the thick border covers the thin rules that end on it.
     out.push(outline(layout.rect, style::FRAME, None));
     out
@@ -268,7 +288,8 @@ fn title_text(out: &mut Vec<Primitive>, cell: Rect, sheet_id: &str, sheet: &Shee
     let left = cell.x0 + INSET_MM;
     let width = cell.width() - 2.0 * INSET_MM;
     let block = &sheet.title_block;
-    let title = fit_lines(&block.title, style::TEXT_LARGE_MM, width, VALUE_LINES);
+    let title_lines = lines_below(cell, TITLE_BASELINE_MM, style::TEXT_LARGE_MM);
+    let title = fit_lines(&block.title, style::TEXT_LARGE_MM, width, title_lines);
     let first = cell.y1 - TITLE_BASELINE_MM;
     if !title.is_empty() {
         out.push(text_line(
@@ -286,10 +307,13 @@ fn title_text(out: &mut Vec<Primitive>, cell: Rect, sheet_id: &str, sheet: &Shee
     // The band between the title's descenders and the subtitle's own.
     let area = Rect {
         x0: cell.x0,
-        y0: (baseline - 0.25 * style::TEXT_SMALL_MM).max(cell.y0),
+        y0: baseline - DESCENT * style::TEXT_SMALL_MM,
         x1: cell.x1,
         y1: baseline + style::TEXT_SMALL_MM,
     };
+    if area.y0 < cell.y0 {
+        return;
+    }
     out.push(outline(area, style::HIT, Some(pick.clone())));
     let subtitle = fit_lines(&block.subtitle, style::TEXT_SMALL_MM, width, 1);
     if !subtitle.is_empty() {
@@ -303,14 +327,36 @@ fn title_text(out: &mut Vec<Primitive>, cell: Rect, sheet_id: &str, sheet: &Shee
     }
 }
 
+/// How many lines of text fit in `cell` when the first baseline is `first`
+/// below its top.
+fn lines_below(cell: Rect, first: f64, height: f64) -> usize {
+    let room = cell.height() - first - DESCENT * height;
+    if room < 0.0 {
+        0
+    } else {
+        (room / (height * text::LINE_ADVANCE)) as usize + 1
+    }
+}
+
+/// A derived value, which a cut would turn into a wrong one: "1 / 12" without
+/// its spaces if it must, else not at all.
+fn whole_or_nothing(body: &str, height: f64, width: f64, max_lines: usize) -> Vec<String> {
+    [body.to_string(), body.replace(' ', "")]
+        .into_iter()
+        .filter(|line| max_lines > 0 && text::width(line, height) <= width)
+        .take(1)
+        .collect()
+}
+
 /// `body` broken into at most `max_lines` lines no wider than `width`: at the
-/// last space that fits, and what still does not fit is cut with "...".
+/// last space that fits, and what still does not fit is cut with "...". Where
+/// not even that fits, the text is left out.
 fn fit_lines(body: &str, height: f64, width: f64, max_lines: usize) -> Vec<String> {
     let fits = |line: &str| text::width(line, height) <= width;
     let one_line = body.replace('\n', " ");
     let mut rest = one_line.trim();
     let mut lines = Vec::new();
-    while !rest.is_empty() {
+    while !rest.is_empty() && lines.len() < max_lines {
         if fits(rest) {
             lines.push(rest.to_string());
             break;
@@ -327,12 +373,11 @@ fn fit_lines(body: &str, height: f64, width: f64, max_lines: usize) -> Vec<Strin
             }
             _ => {
                 let cut = |end: usize| format!("{}...", rest[..end].trim_end());
-                lines.push(
+                lines.extend(
                     rest.char_indices()
                         .map(|(end, _)| cut(end))
                         .take_while(|line| fits(line))
-                        .last()
-                        .unwrap_or_else(|| cut(0)),
+                        .last(),
                 );
                 break;
             }

@@ -205,8 +205,8 @@ pub fn table() -> StyleTable {
         // The 12 mm ISO long-dash is longer than either of the symbol's lines
         // (5.9 mm and 11.8 mm), so the symbol gets its own dash-dot pattern at
         // its own scale, which leaves gaps and inks both overshoot ends. The
-        // named linetype keeps DXF from falling
-        // back to the full-size CENTER linetype on the shared layer.
+        // named linetype keeps DXF from falling back to the full-size CENTER
+        // linetype on the shared layer.
         StyleDef::new(CENTER_SYMBOL, THIN_MM, "CENTER")
             .with_dash([2.5, 0.42, 0.42, 0.42])
             .with_linetype("CENTER_SYMBOL"),

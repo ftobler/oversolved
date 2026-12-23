@@ -1344,6 +1344,15 @@ fn every_export_of_a_drafted_sheet_carries_two_line_weights() {
     let (_doc, deriver) = dimensioned_drawing();
 
     let svg = deriver.export_sheet("s1").expect("the SVG exports");
+    for line in svg
+        .lines()
+        .filter(|line| line.contains("stroke-width=\"0\""))
+    {
+        assert!(
+            !line.contains("fill=\"none\""),
+            "a line of no width: {line}"
+        );
+    }
     let svg_weights: BTreeSet<i64> = svg
         .split("stroke-width=\"")
         .skip(1)
