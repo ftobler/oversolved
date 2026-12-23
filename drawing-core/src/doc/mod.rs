@@ -88,8 +88,8 @@ impl Document for DrawingDoc {
 impl DrawingDoc {
     /// One A3 landscape sheet at 1:1, the workspace's New Drawing document. Its
     /// title block states a general tolerance and a surface finish. They are set
-    /// here and not in `TitleBlock`'s `Default`, which serde fills a missing
-    /// field from: a drawing that never stated them must not start to.
+    /// here and not in `TitleBlock`'s `Default`, which `add_sheet` starts from:
+    /// a value cleared on the first sheet must not come back on an added one.
     pub fn new_default() -> Self {
         Self {
             oversolved: Self::FORMAT,

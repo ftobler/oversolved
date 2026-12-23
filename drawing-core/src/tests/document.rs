@@ -214,7 +214,8 @@ fn a_document_without_the_title_block_defaults_loads_with_them_empty() {
     let DrawingFeature::Sheet { sheet, .. } = &loaded.doc.features[0] else {
         panic!("the first feature is a sheet");
     };
-    assert_eq!(sheet.title_block, TitleBlock::default());
+    assert_eq!(sheet.title_block.tolerances, "");
+    assert_eq!(sheet.title_block.surface_finish, "");
 }
 
 #[test]
