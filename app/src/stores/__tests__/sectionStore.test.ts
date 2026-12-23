@@ -4,7 +4,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { backendBundle } from '@/adapters/backend'
 import { DEFAULT_PART_EDITOR_DATA, usePartEditorStore } from '@/stores/partEditorStore'
-import { DEFAULT_SECTION_STATE, SECTION_SOURCE_GONE_REASON, useSectionStore } from '@/stores/sectionStore'
+import {
+  DEFAULT_SECTION_STATE, SECTION_SOURCE_GONE_REASON, sectionCardVisible, sectionControlsShown, useSectionStore,
+} from '@/stores/sectionStore'
 
 describe('section store', () => {
   beforeEach(() => {
@@ -129,5 +131,67 @@ describe('section store', () => {
 
     useSectionStore.getState().setEnabled(true)
     expect(useSectionStore.getState().disabledReason).toBeNull()
+  })
+})
+
+describe('hiding the section controls', () => {
+  const cut = () => {
+    const { enabled, plane, offset, tilt, flipped, resolved } = useSectionStore.getState()
+    return { enabled, plane, offset, tilt, flipped, resolved }
+  }
+
+  beforeEach(() => {
+    useSectionStore.setState({ ...DEFAULT_SECTION_STATE })
+    const store = useSectionStore.getState()
+    store.setEnabled(true)
+    store.setPlane({ kind: 'query', query: '?04;abcd' })
+    store.setOffset(12.5)
+    store.setTilt({ pitch: 0.3, yaw: 0.1 })
+    store.setFlipped(true)
+    store.setResolved(true)
+  })
+
+  it('keeps the cut as it is and reopens on the same one', () => {
+    const before = cut()
+    useSectionStore.getState().closeControls()
+    expect(cut()).toEqual(before)
+    expect(sectionControlsShown(useSectionStore.getState())).toBe(false)
+    expect(sectionCardVisible(useSectionStore.getState())).toBe(false)
+
+    useSectionStore.getState().openControls()
+    expect(cut()).toEqual(before)
+    expect(sectionControlsShown(useSectionStore.getState())).toBe(true)
+    expect(sectionCardVisible(useSectionStore.getState())).toBe(true)
+  })
+
+  it('drops an armed pick and a held handle', () => {
+    useSectionStore.getState().setPicking(true)
+    useSectionStore.getState().setHandleHeld(true)
+    useSectionStore.getState().closeControls()
+    expect(useSectionStore.getState().picking).toBe(false)
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+  })
+
+  it('opens the card again when the section is turned off and on', () => {
+    useSectionStore.getState().closeControls()
+    useSectionStore.getState().setEnabled(false)
+    expect(sectionCardVisible(useSectionStore.getState())).toBe(false)
+    useSectionStore.getState().setEnabled(true)
+    expect(sectionCardVisible(useSectionStore.getState())).toBe(true)
+  })
+
+  it('brings the card back with the reason when the source is gone', () => {
+    useSectionStore.getState().closeControls()
+    useSectionStore.getState().disable(SECTION_SOURCE_GONE_REASON)
+    expect(sectionCardVisible(useSectionStore.getState())).toBe(true)
+    expect(sectionControlsShown(useSectionStore.getState())).toBe(false)
+    useSectionStore.getState().setEnabled(true)
+    expect(sectionControlsShown(useSectionStore.getState())).toBe(true)
+  })
+
+  it('is forgotten on reset', () => {
+    useSectionStore.getState().closeControls()
+    useSectionStore.getState().reset()
+    expect(useSectionStore.getState().controlsOpen).toBe(true)
   })
 })

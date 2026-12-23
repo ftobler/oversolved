@@ -32,6 +32,7 @@ import { PartDocumentPanel } from '@/components/layout/PartDocumentPanel'
 import { FeatureEditPanel } from '@/components/layout/FeatureEditPanel'
 import { SheetBendTablePanel } from '@/components/layout/SheetBendTablePanel'
 import { SectionPanel } from '@/components/Viewport/SectionPanel'
+import { SectionCornerButton } from '@/components/Viewport/SectionCornerButton'
 import { SectionPartPick } from '@/components/Viewport/SectionPartPick'
 import BugReportPanel from '@/components/bugReport/BugReportPanel'
 import { planeSelectionFeatureId as derivePlaneSelectionFeatureId } from '@/pages/planePickSelection'
@@ -2276,12 +2277,15 @@ export default function Part() {
             <MeasurementDisplay sketch={measurementSketch} measurementIcon={measurementIcon} solveResults={solveResults} parts={bodies} lengthUnit={lengthUnitOf(doc?.length_unit)} generation={measureGeneration} measureSet={measureSet} />
           }
           viewportViewOptions={
-            <ViewOptionsButton
-              show={viewShowStates}
-              onToggleShow={handleToggleShowGroup}
-              lengthUnit={doc ? lengthUnitOf(doc.length_unit) : undefined}
-              onSetLengthUnit={handleSetLengthUnit}
-            />
+            <>
+              <SectionCornerButton />
+              <ViewOptionsButton
+                show={viewShowStates}
+                onToggleShow={handleToggleShowGroup}
+                lengthUnit={doc ? lengthUnitOf(doc.length_unit) : undefined}
+                onSetLengthUnit={handleSetLengthUnit}
+              />
+            </>
           }
           rightPanel={
             <PartDebugPanel debugOpen={debugOpen} />

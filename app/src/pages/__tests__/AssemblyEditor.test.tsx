@@ -107,6 +107,8 @@ import { findMate } from '@/utils/assemblyMutations'
 import { tick, renderEditor, installSessionFromList, insertPart, pickerItem, rowAction, cardAction } from './AssemblyEditor.harness'
 import { ToastProvider } from '@/contexts/ToastContext'
 
+const SECTION_TICK = 'Keep the section and hide its controls'
+
 // A document a partial import leaves behind: the instance names a part the
 // workspace does not hold, which is the state the picker exists to repair.
 const DANGLING_ASSEMBLY = [
@@ -1145,6 +1147,40 @@ describe('AssemblyEditor (Stage 6b)', () => {
     expect(cards).toHaveLength(2)
     expect(stack.querySelector('.section-panel')).not.toBeNull()
     expect(screen.queryByRole('button', { name: 'Pick' })).toBeNull()
+    expect(useAssemblyStore.getState().editingSubject.kind).toBe('mate')
+  })
+
+  it('closes the right column on the section tick, and changes no document', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    expect(document.querySelector('.floating-right')).toBeNull()
+    const undoBefore = useAssemblyStore.getState().undoStack
+    const docBefore = useAssemblyStore.getState().doc
+    const unsavedBefore = useUnsavedChangesStore.getState().dirty
+    act(() => { useSectionStore.getState().setEnabled(true) })
+    expect(document.querySelector('.floating-right')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: SECTION_TICK }))
+    expect(document.querySelector('.floating-right')).toBeNull()
+    expect(useSectionStore.getState().enabled).toBe(true)
+
+    act(() => { useSectionStore.getState().openControls() })
+    expect(document.querySelector('.floating-right .section-panel')).not.toBeNull()
+    expect(useAssemblyStore.getState().undoStack).toBe(undoBefore)
+    expect(useAssemblyStore.getState().doc).toBe(docBefore)
+    expect(useUnsavedChangesStore.getState().dirty).toBe(unsavedBefore)
+  })
+
+  it('keeps the right column for an open mate card after the section tick', async () => {
+    await renderLoaded()
+    await insertPart('Bracket')
+    act(() => { executeCommand('insert_mate_fixed') })
+    await tick()
+    act(() => { useSectionStore.getState().setEnabled(true) })
+
+    fireEvent.click(screen.getByRole('button', { name: SECTION_TICK }))
+    expect(document.querySelector('.section-panel')).toBeNull()
+    expect(document.querySelectorAll('.right-overlay-stack .feature-edit-panel')).toHaveLength(1)
     expect(useAssemblyStore.getState().editingSubject.kind).toBe('mate')
   })
 

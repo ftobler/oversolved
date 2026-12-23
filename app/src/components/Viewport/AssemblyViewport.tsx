@@ -50,7 +50,7 @@ import {
 } from '@/picking'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
-import { useSectionStore } from '@/stores/sectionStore'
+import { sectionControlsShown, useSectionStore } from '@/stores/sectionStore'
 import { autoRangeFromMeshes } from '@/components/Geometry3D/curvature'
 import { useLayerPipelineEffects } from '@/components/Viewport/viewOptionsEffects'
 import SectionPlaneHandle from '@/components/Viewport/SectionPlaneHandle'
@@ -796,7 +796,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     // An armed section chip aims at faces and planes only, so its own arrow is
     // not in the way of the next pick. A second finger never grabs: the first
     // one is a pinch or an orbit, the part dispatcher's rule.
-    const sectionGrabs = store.enabled && !store.picking && e.isPrimary !== false
+    const sectionGrabs = sectionControlsShown(store) && !store.picking && e.isPrimary !== false
     const triadGrabs = selectedPartHandle !== null && triad !== null
     if (!sectionGrabs && !triadGrabs) return
     // A drawn anchor orb outranks a handle for an armed mate chip, as it
@@ -1202,7 +1202,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
           </>
         )}
 
-        {section.enabled && (
+        {section.controlsShown && (
           <SectionPlaneHandle
             frame={section.frame}
             modelBounds={section.modelBounds}

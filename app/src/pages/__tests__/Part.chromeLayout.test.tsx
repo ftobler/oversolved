@@ -12,6 +12,7 @@ import Part from '@/pages/Part'
 import { backendBundle } from '@/adapters/backend'
 import { usePartEditorStore } from '@/stores/partEditorStore'
 import { useBugReportStore } from '@/stores/bugReportStore'
+import { useUnsavedChangesStore } from '@/stores/unsavedChangesStore'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { Wrapper, partDocStoreMock } from '@/__tests__/test-utils'
 
@@ -266,6 +267,31 @@ describe('Part editor chrome', () => {
     // are untouched, and nothing asked the store to save.
     expect(usePartEditorStore.getState().doc).toBe(docBefore)
     expect(usePartEditorStore.getState().undoStack).toHaveLength(historyBefore)
+    expect(store.save).not.toHaveBeenCalled()
+  })
+
+  it('the tick swaps the section card for a corner button and touches no document', async () => {
+    const store = partDocStoreMock({ content: EXTRUDE_DOC })
+    renderPage()
+    await waitFor(() => expect(screen.getByText("extrude 'Extrude 1'")).toBeInTheDocument())
+    await enableSection()
+    const docBefore = usePartEditorStore.getState().doc
+    const undoBefore = usePartEditorStore.getState().undoStack
+    const unsavedBefore = useUnsavedChangesStore.getState().dirty
+    const slot = screen.getByTestId('viewport-hud-view-options')
+    expect(within(slot).queryByRole('button', { name: 'Edit section' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the section and hide its controls' }))
+    expect(document.querySelector('.section-panel')).toBeNull()
+    expect(useSectionStore.getState().enabled).toBe(true)
+
+    fireEvent.click(within(slot).getByRole('button', { name: 'Edit section' }))
+    expect(document.querySelector('.section-panel')).not.toBeNull()
+    expect(within(slot).queryByRole('button', { name: 'Edit section' })).toBeNull()
+
+    expect(usePartEditorStore.getState().doc).toBe(docBefore)
+    expect(usePartEditorStore.getState().undoStack).toBe(undoBefore)
+    expect(useUnsavedChangesStore.getState().dirty).toBe(unsavedBefore)
     expect(store.save).not.toHaveBeenCalled()
   })
 

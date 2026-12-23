@@ -9,7 +9,7 @@ import type * as THREE from 'three'
 import type { PartResult, PlaneTransform } from '@/types/cad'
 import { getLivePipeline } from '@/picking/IdPipelineContext'
 import { usePartEditorStore } from '@/stores/partEditorStore'
-import { SECTION_SOURCE_GONE_REASON, useSectionStore } from '@/stores/sectionStore'
+import { SECTION_SOURCE_GONE_REASON, sectionControlsShown, useSectionStore } from '@/stores/sectionStore'
 import { faceFrameFromSolve } from '@/viewport/faceFrameFromSolve'
 import {
   resolveSectionFrame,
@@ -139,7 +139,9 @@ export function notifySectionChange(target: SectionChangeTarget): void {
 }
 
 /**
- * Track every change that moves or toggles the cut. The first render is
+ * Track every change that moves or toggles the cut, or shows or hides the gizmo
+ * drawn over it: the arrow's old pixels would stay clickable, and the hover they
+ * lit would stand, until the camera moved. The first render is
  * skipped: mounting does not change the cut, and the registration hooks already
  * dirty the buffer for their own initial state.
  */
@@ -149,6 +151,7 @@ export function useSectionPipelineEffects(frame: SectionFrame | null, clearHover
   const offset = useSectionStore(s => s.offset)
   const flipped = useSectionStore(s => s.flipped)
   const tilt = useSectionStore(s => s.tilt)
+  const controlsShown = useSectionStore(sectionControlsShown)
   const { active } = useSectionClip(frame)
   const mounted = useRef(false)
 
@@ -174,7 +177,7 @@ export function useSectionPipelineEffects(frame: SectionFrame | null, clearHover
     })
     // The key is in the deps because a solve can move a picked user plane
     // without any store field changing.
-  }, [enabled, source, offset, flipped, tilt, frameKey, clearHover])
+  }, [enabled, controlsShown, source, offset, flipped, tilt, frameKey, clearHover])
 
   useEffect(() => {
     if (enabled && frame === null) useSectionStore.getState().disable(SECTION_SOURCE_GONE_REASON)

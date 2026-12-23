@@ -2,9 +2,10 @@
 //
 // This is viewer state, not a feature: everything it reads and writes lives in
 // `stores/sectionStore.ts`, which is outside the document by design. There is
-// no Mutation, no undo entry and no edit session, and Exit only turns the
-// section off. That is also why the card has no OK/Cancel pair: there is
-// nothing to commit or discard.
+// no Mutation, no undo entry and no edit session. So the green tick commits
+// nothing: it puts the card, the arrow and the rings away and leaves the cut to
+// work inside, until the corner button (`SectionCornerButton`) brings them back.
+// The X turns the section off; it is no Cancel and restores no older position.
 import { useRef, type ReactNode } from 'react'
 import type { LengthUnit } from '@/types/cad'
 import { BUILTIN_SECTION_PLANES } from '@/viewport/sectionPlane'
@@ -20,6 +21,7 @@ import { SegmentThumb, useSegmentThumb } from '@/components/shared/SegmentThumb'
 import '@/components/layout/Glass.css'
 import '@/components/Viewport/SectionPanel.css'
 import sectionIcon from '@/assets/icons/feature-section.svg'
+import okIcon from '@/assets/icons/dialog-ok.svg'
 import cancelIcon from '@/assets/icons/dialog-cancel.svg'
 
 export interface SectionPanelProps {
@@ -32,6 +34,8 @@ export interface SectionPanelProps {
 }
 
 const PLANE_LABELS = { front: 'Front', top: 'Top', right: 'Right' } as const
+
+const TICK_TIP = 'Keep the section and hide its controls'
 
 const DEG = Math.PI / 180
 
@@ -86,6 +90,7 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
   const disabledReason = useSectionStore(s => s.disabledReason)
   const visible = useSectionStore(sectionCardVisible)
   const setEnabled = useSectionStore(s => s.setEnabled)
+  const closeControls = useSectionStore(s => s.closeControls)
   const setPlane = useSectionStore(s => s.setPlane)
   const setOffset = useSectionStore(s => s.setOffset)
   const setTilt = useSectionStore(s => s.setTilt)
@@ -119,15 +124,29 @@ export function SectionPanel({ pick, lengthUnit = 'mm' }: SectionPanelProps) {
         title="Section"
         titleClassName="section-panel-title"
         actions={(
-          <button
-            type="button"
-            className="feature-neutral-btn"
-            title="Exit section view"
-            aria-label="Exit section view"
-            onClick={() => setEnabled(false)}
-          >
-            <Icon src={cancelIcon} />
-          </button>
+          <>
+            {/* A section that turned itself off has no cut left to keep. */}
+            {enabled && (
+              <button
+                type="button"
+                className="feature-ok-btn"
+                title={TICK_TIP}
+                aria-label={TICK_TIP}
+                onClick={closeControls}
+              >
+                <Icon src={okIcon} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="feature-neutral-btn"
+              title="Exit section view"
+              aria-label="Exit section view"
+              onClick={() => setEnabled(false)}
+            >
+              <Icon src={cancelIcon} />
+            </button>
+          </>
         )}
       />
 

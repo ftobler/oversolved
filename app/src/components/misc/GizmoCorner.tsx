@@ -5,10 +5,10 @@ import { GIZMO_COLOR_FACE, GIZMO_COLOR_HOVER } from '@/components/misc/gizmoColo
 import { CORE_KEYBINDINGS } from '@/utils/core/keymaps'
 import './GizmoCorner.css'
 
-// The two glyph buttons in the view cube's corner row are one control: a 24px
+// The glyph buttons in the view cube's corner row are one control: a 24px
 // hit square holding a 16px glyph, with no chrome of its own. The shape is
 // inline rather than in the sheet so a card that renders one alone keeps it,
-// and so the two buttons cannot drift apart. The colours travel as custom
+// and so the buttons cannot drift apart. The colours travel as custom
 // properties set from the shared constants: the cube canvas paints the same
 // greys, and CSS is free to switch them on hover.
 type GizmoCornerButtonStyle = CSSProperties & { '--gizmo-face': string; '--gizmo-hover': string }
@@ -33,7 +33,7 @@ const GIZMO_CORNER_BUTTON_STYLE: GizmoCornerButtonStyle = {
 }
 
 export interface GizmoCornerButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label'> {
-  // The tip and the accessible name carry the same word on purpose: the two
+  // The tip and the accessible name carry the same word on purpose: the
   // buttons look exactly alike, and what they do is the only difference.
   label: string
   icon: string
@@ -80,8 +80,8 @@ interface GizmoFrameProps {
   // Frames the content in the current view direction. The canvas no longer has
   // a Home region: this is the only Home control.
   onHome: () => void
-  // The page's View options node (ViewOptionsButton in both editors). The HUD
-  // passes it through instead of stacking it above the cube.
+  // The page's own buttons (SectionCornerButton and ViewOptionsButton in both
+  // editors). The HUD passes them through instead of stacking them above the cube.
   viewOptions?: ReactNode
   children: ReactNode
 }

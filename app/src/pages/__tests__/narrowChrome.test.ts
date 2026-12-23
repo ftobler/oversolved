@@ -19,7 +19,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { GIZMO_SIZE } from '@/components/misc/CubeGizmo.utils'
+import {
+  GIZMO_CANVAS_WIDTH, GIZMO_PAD, GIZMO_SIZE, GIZMO_STYLE, orbitTrianglePolygons,
+} from '@/components/misc/CubeGizmo.utils'
 
 const SRC = join(__dirname, '../..')
 
@@ -531,6 +533,21 @@ describe('phone-width chrome', () => {
     expect(clearance).toBeGreaterThanOrEqual(stack)
     expect(pinned('components/Viewport/ViewportHud.css', 'position', chain('gizmo-frame'), TOP_LEVEL)).toBe('relative')
     expect(pinned('components/Viewport/ViewportHud.css', 'position', chain('gizmo-corner'), TOP_LEVEL)).toBe('absolute')
+  })
+
+  it('fits three corner buttons beside the cube, clear of its top orbit arrow', () => {
+    // Home, View options and, while a section's controls are hidden, Edit
+    // section. The row grows left from the frame's right edge, towards the arrow.
+    const css = 'components/Viewport/ViewportHud.css'
+    const px = (prop: string) => Number(pinned(css, prop, chain('gizmo-corner'), TOP_LEVEL)!.replace('px', ''))
+    const button = 24  // the shared inline square, pinned in GizmoCorner.test.tsx
+    const frameWidth = GIZMO_CANVAS_WIDTH + Number(GIZMO_STYLE.marginRight)
+    const rowLeft = frameWidth - px('right') - 3 * button - 2 * px('gap')
+    const arrowRight = GIZMO_PAD + Math.max(...orbitTrianglePolygons()[0].map(point => point.sx))
+    expect(rowLeft).toBeGreaterThan(arrowRight)
+    // The row may hang into the HUD's inset, never past the pane's edge.
+    const inset = Number(pinned(css, 'right', chain('viewport-hud'), TOP_LEVEL)!.replace('px', ''))
+    expect(inset + px('right')).toBeGreaterThanOrEqual(0)
   })
 
   it('leaves the measurement readout in the bottom-left, left-aligned', () => {

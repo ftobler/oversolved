@@ -18,6 +18,7 @@ import EditorErrorBoundary from '@/components/misc/EditorErrorBoundary'
 import AssemblyViewport, { type AssemblyViewportHandle } from '@/components/Viewport/AssemblyViewport'
 import ViewOptionsButton from '@/components/Viewport/ViewOptionsButton'
 import { SectionPanel } from '@/components/Viewport/SectionPanel'
+import { SectionCornerButton } from '@/components/Viewport/SectionCornerButton'
 import { SectionAssemblyPick } from '@/components/Viewport/SectionAssemblyPick'
 import { sectionCardVisible, useSectionStore } from '@/stores/sectionStore'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
@@ -1256,7 +1257,12 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 )}
                 // No Show group: an assembly has no feature tree, so the part
                 // editor alone supplies the document-visibility rows.
-                viewOptions={<ViewOptionsButton allowAmbientOcclusion={false} />}
+                viewOptions={(
+                  <>
+                    <SectionCornerButton />
+                    <ViewOptionsButton allowAmbientOcclusion={false} />
+                  </>
+                )}
               />
             </EditorErrorBoundary>
             {/* The assembly solve mirrors useSolverStore.isSolving and claims its

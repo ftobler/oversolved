@@ -70,6 +70,23 @@ describe('useSectionPipelineEffects', () => {
     expect((pipeline.setSectionActive as ReturnType<typeof vi.fn>).mock.calls.at(-1)).toEqual([true])
   })
 
+  it('redraws the buffer and drops the hover when the controls close and reopen', () => {
+    // The arrow's pixels stay in the pick buffer until it is drawn again.
+    act(() => useSectionStore.getState().setEnabled(true))
+    const pipeline = fakePipeline()
+    publish(pipeline)
+    const clearHover = vi.fn()
+    renderHook(() => useSectionPipelineEffects(clearHover))
+
+    act(() => useSectionStore.getState().closeControls())
+    expect(pipeline.markDirty).toHaveBeenCalledWith('section')
+    expect(clearHover).toHaveBeenCalledTimes(1)
+    act(() => useSectionStore.getState().openControls())
+    expect(clearHover).toHaveBeenCalledTimes(2)
+    // The clip state itself never moved.
+    expect((pipeline.setSectionActive as ReturnType<typeof vi.fn>).mock.calls).toEqual([[true]])
+  })
+
   it('does not dirty the buffer on the initial mount', () => {
     const pipeline = fakePipeline()
     publish(pipeline)

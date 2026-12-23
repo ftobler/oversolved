@@ -11,7 +11,7 @@ import '@/components/Viewport/ViewportHud.css'
 import { type GizmoRequest, type Hit, type Pv } from '@/components/misc/CubeGizmo.utils'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
 import { useViewOptionsStore } from '@/stores/viewOptionsStore'
-import { useSectionStore } from '@/stores/sectionStore'
+import { sectionControlsShown, useSectionStore } from '@/stores/sectionStore'
 import { useEditorState } from '@/hooks/useEditorState'
 import { executeCommand } from '@/hooks/commandRegistry'
 import { usePartEditorStore } from '@/stores/partEditorStore'
@@ -190,7 +190,7 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
   const activeFeatureId = useEditorState(s => s.activeSketchFeatureId) ?? undefined
   const editingFeatureId = useEditorState(s => s.editingFeatureId)
   const collisionDebug = useViewOptionsStore(s => s.collisionDebug)
-  const sectionEnabled = useSectionStore(s => s.enabled)
+  const sectionControls = useSectionStore(sectionControlsShown)
   const shading = useViewOptionsStore(s => s.shading)
   const edges = useViewOptionsStore(s => s.edges)
   const curvature = useViewOptionsStore(s => s.curvature)
@@ -1016,9 +1016,10 @@ export default forwardRef<ViewportHandle, ViewportProps>(function Viewport({
         {/* The open edge flange editor marks each picked edge's start end. */}
         <FlangeStartMarkers />
         {/* The section plane's faint outline and its offset drag arrow. Only
-            mounted while a section is on: it owns the same screen-scaled arrow
-            machinery as a feature handle, which needs a live camera. */}
-        {sectionEnabled && <PartSectionHandle frame={sectionFrame} />}
+            mounted while a section shows its controls: it owns the same
+            screen-scaled arrow machinery as a feature handle, which needs a
+            live camera. The cut does not depend on it. */}
+        {sectionControls && <PartSectionHandle frame={sectionFrame} />}
       </Canvas>
 
       {/* Reads the pick pass in words while the collision debug view is on:
