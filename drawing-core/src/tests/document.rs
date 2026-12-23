@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use doc_core::document::Document;
 use doc_core::hash::doc_hash_of;
+use export_2d::Primitive;
 
 use super::{assert_doc, default_document, exec_ok, session};
 use crate::context::DrawingContext;
@@ -151,6 +152,70 @@ fn full_document() -> DrawingDoc {
 fn a_new_drawing_is_one_a3_sheet() {
     let session = session();
     assert_doc(&session, default_document());
+}
+
+fn printed_texts(doc: &DrawingDoc) -> Vec<String> {
+    let DrawingFeature::Sheet { sheet, .. } = &doc.features[0] else {
+        panic!("the first feature is a sheet");
+    };
+    let ctx = DrawingContext::standard();
+    let paper = crate::sheet::paper_of(sheet, &ctx).expect("the sheet has a paper size");
+    let laid_out = crate::sheet::layout(paper, doc.effective_projection());
+    crate::title_block::primitives(&laid_out.title_block, "s1", sheet, 1, 1)
+        .into_iter()
+        .filter_map(|primitive| match primitive {
+            Primitive::Text { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_new_drawing_prints_its_general_tolerance_and_surface_finish() {
+    let printed = printed_texts(&DrawingDoc::new_default());
+    for value in ["ISO 2768-mK", "Ra 3.2"] {
+        assert!(printed.iter().any(|text| text == value), "{printed:?}");
+    }
+}
+
+#[test]
+fn a_cleared_title_block_default_stays_empty_after_a_reload() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({"type": "set_title_block_field", "target": "@s1", "field": "tolerances", "value": null}),
+    );
+    let mut expected = default_document();
+    expected["features"][0]["sheet"]["title_block"]["tolerances"] = json!("");
+    assert_doc(&session, expected.clone());
+
+    let saved = serde_json::to_value(session.doc()).expect("the document serialises");
+    let loaded = doc_core::load::<DrawingDoc>(saved, &DrawingContext::standard())
+        .expect("the document loads");
+    let reloaded = serde_json::to_value(&loaded.doc).expect("the document serialises");
+    assert_eq!(reloaded, expected);
+    let printed = printed_texts(&loaded.doc);
+    assert!(
+        !printed.iter().any(|text| text == "ISO 2768-mK"),
+        "{printed:?}"
+    );
+}
+
+#[test]
+fn a_document_without_the_title_block_defaults_loads_with_them_empty() {
+    let mut value = default_document();
+    let block = value["features"][0]["sheet"]["title_block"]
+        .as_object_mut()
+        .expect("the title block is an object");
+    block.remove("tolerances");
+    block.remove("surface_finish");
+    let loaded = doc_core::load::<DrawingDoc>(value, &DrawingContext::standard())
+        .expect("the document loads");
+    let DrawingFeature::Sheet { sheet, .. } = &loaded.doc.features[0] else {
+        panic!("the first feature is a sheet");
+    };
+    assert_eq!(sheet.title_block.tolerances, "");
+    assert_eq!(sheet.title_block.surface_finish, "");
 }
 
 #[test]

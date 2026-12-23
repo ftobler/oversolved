@@ -92,6 +92,15 @@ fn sheet_feature(id: &str) -> Value {
     })
 }
 
+/// The sheet a new drawing starts with: its title block already states the
+/// general tolerance and the surface finish.
+fn first_sheet_feature() -> Value {
+    let mut feature = sheet_feature("s1");
+    feature["sheet"]["title_block"]["tolerances"] = json!("ISO 2768-mK");
+    feature["sheet"]["title_block"]["surface_finish"] = json!("Ra 3.2");
+    feature
+}
+
 fn base_view_feature(id: &str, sheet: &str) -> Value {
     json!({
         "kind": "base_view",
@@ -138,7 +147,7 @@ fn document(features: Vec<Value>) -> Value {
 }
 
 fn default_document() -> Value {
-    document(vec![sheet_feature("s1")])
+    document(vec![first_sheet_feature()])
 }
 
 fn ids(session: &DrawingSession) -> Vec<String> {
