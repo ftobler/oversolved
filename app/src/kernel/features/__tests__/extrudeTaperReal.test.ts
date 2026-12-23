@@ -580,6 +580,11 @@ describe.skipIf(!oc || !solveBytes)('extrude taper (real OCC + Rust solver)', ()
     expect(types.slice().sort()).toEqual(['coneface', 'flatface'])
     expect(g.bbox[2]).toBeCloseTo(0, 9)
     expect(g.bbox[5]).toBeCloseTo(5, 9)
+    // The lofted cone's tip is the one vertex the viewport shows.
+    const part = h.part(result, 'body_ex1') as { vertices: number[][]; hidden_vertices: number[] }
+    const visible = part.vertices.filter((_v, i) => !part.hidden_vertices.includes(i))
+    expect(visible).toHaveLength(1)
+    expect(visible[0][2]).toBeCloseTo(5, 9)
   })
 
   it('a hand-typed apex angle snaps to the point', () => {

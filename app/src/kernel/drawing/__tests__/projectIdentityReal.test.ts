@@ -128,4 +128,30 @@ describe.skipIf(!oc || !solveBytes)('projection identity across an edit (real OC
       expect(uuidOf(answer!.minted!), `non-rim query keeps its element: ${query}`).toBe(uuidOf(query))
     }
   }, 600_000)
+
+  it('publishes a drill point tip in the side view under one query across angle and depth', async () => {
+    const tipOf = async (angle: number, depth: number, queries: string[] = []) => {
+      const doc = plateWithHole(20)
+      const hole = (doc.features as Record<string, unknown>[]).find((feature) => feature.kind === 'hole')
+      hole!.hole = {
+        ...(hole!.hole as Record<string, unknown>),
+        depth_mode: 'blind', depth, tip: 'drill_point', tip_angle: angle,
+      }
+      const result = await projectViews(doc, undefined, [FRAMES.right], queries, 1)
+      expect(result).not.toBeNull()
+      const onAxis = decodeDvp(result!.projections[0]).vertices.filter((vertex) =>
+        Math.abs(vertex.point[0] - 20) < 1e-6 && Math.abs(vertex.point[1] - 15) < 1e-6)
+      expect(onAxis, 'the tip is the only vertex on the hole axis').toHaveLength(1)
+      const height = 4 / Math.tan((angle * Math.PI) / 360)
+      expect(onAxis[0].point[2]).toBeCloseTo(depth + height, 6)
+      return { query: onAxis[0].query, resolutions: result!.resolutions }
+    }
+
+    const { query } = await tipOf(118, 10)
+    expect(query).not.toBe('')
+    const edited = await tipOf(90, 12, [query])
+    expect(edited.query).toBe(query)
+    // The stored pick lands on the vertex checked at the new depth just above.
+    expect(edited.resolutions).toMatchObject([{ query, status: 'resolved', minted: edited.query }])
+  }, 600_000)
 })

@@ -947,6 +947,9 @@ interface FaceEdgeWalk {
   first: number[]
   // Edges the walk meets again: this face's own seams.
   second: number[]
+  // The degenerated edges of a cone face: each one is the cone's tip. A
+  // sphere's poles are degenerated edges too, and are not tips.
+  tips: OccSubShape[]
 }
 
 /**
@@ -954,7 +957,7 @@ interface FaceEdgeWalk {
  * `solidToMesh`/`readShapeFaceMetadata` use, with its boundary edges resolved
  * to positions in `sortedEdges`. The one walk behind both
  * `solidToFaceEdgeQueries` (which maps the indices to queries) and
- * `seamEdgeIndices` (which keeps the second visits), so the seam list a body
+ * `hiddenFromWalks` (which keeps the second visits), so the seam list a body
  * draws from and the `face_seam_queries` the selector reads can never disagree.
  */
 function faceEdgeWalks(
@@ -968,7 +971,7 @@ function faceEdgeWalks(
   const E = oc.TopAbs_ShapeEnum
   const facts = known ?? readFaceFacts(oc, solid)
   const fexp = scope.track(new oc.TopExp_Explorer_2(solid, E.TopAbs_FACE, E.TopAbs_SHAPE))
-  const faces: { shape: OccShape; sortKey: number[] }[] = []
+  const faces: { shape: OccShape; surfaceType: SurfaceType; sortKey: number[] }[] = []
   for (let i = 0; fexp.More(); fexp.Next(), i++) {
     const face = scope.track(oc.TopoDS.Face_1(fexp.Current()))
     const fact = factAt(facts, i)
@@ -977,20 +980,25 @@ function faceEdgeWalks(
       normal: factNormal(fact),
       surfaceType: fact.surfaceType,
     }
-    faces.push({ shape: face, sortKey: faceSortKey(item) })
+    faces.push({ shape: face, surfaceType: fact.surfaceType, sortKey: faceSortKey(item) })
   }
   assertFactCount(facts, faces.length)
   faces.sort((a, b) => compareFaceSortKeys(a.sortKey, b.sortKey))
 
-  return faces.map(({ shape }) => {
+  return faces.map(({ shape, surfaceType }) => {
     const seen = new SubShapeDedup()
     const first: number[] = []
     const second: number[] = []
+    const tips: OccSubShape[] = []
     const eexp = scope.track(new oc.TopExp_Explorer_2(shape, E.TopAbs_EDGE, E.TopAbs_SHAPE))
     for (; eexp.More(); eexp.Next()) {
       const edge = scope.track(oc.TopoDS.Edge_1(eexp.Current())) as OccSubShape
       const idx = edgeIndex.get(edge)
-      if (idx < 0) continue
+      if (idx < 0) {
+        // `sortedUniqueEdges` dropped it, so the index cannot carry it.
+        if (surfaceType === 'coneface' && oc.BRep_Tool.Degenerated?.(edge)) tips.push(edge)
+        continue
+      }
       // The face meets this edge again: it is this face's seam. A second visit
       // can only be the same face on both sides of a closed surface.
       if (!seen.add(edge)) {
@@ -999,7 +1007,7 @@ function faceEdgeWalks(
       }
       first.push(idx)
     }
-    return { shape, first, second }
+    return { shape, first, second, tips }
   })
 }
 
@@ -1084,11 +1092,9 @@ export function solidFaceEdgeData(
   try {
     const sortedEdges = sortedUniqueEdges(oc, scope, solid)
     const walks = faceEdgeWalks(oc, scope, solid, indexOfEdges(sortedEdges), faceFacts)
-    const hiddenEdges = seamsFromWalks(walks)
     return {
       ...queriesFromWalks(walks, edgeQueries),
-      hidden_edges: hiddenEdges,
-      hidden_vertices: seamVertexIndices(oc, scope, solid, sortedEdges, hiddenEdges),
+      ...hiddenFromWalks(oc, scope, solid, sortedEdges, walks),
     }
   } finally {
     scope.dispose()
@@ -1111,16 +1117,6 @@ export interface HiddenSubShapeIndices {
  * so the viewport neither draws nor picks it. Naming, `select`, measure and
  * export keep seeing it: this list is display-only.
  */
-export function seamEdgeIndices(
-  oc: OccModule,
-  scope: DisposeScope,
-  solid: OccShape,
-  sortedEdges: readonly OccSubShape[],
-): number[] {
-  return seamsFromWalks(faceEdgeWalks(oc, scope, solid, indexOfEdges(sortedEdges)))
-}
-
-/** Every edge position some walk met twice, ascending. */
 function seamsFromWalks(walks: readonly FaceEdgeWalk[]): number[] {
   const hidden = new Set<number>()
   for (const walk of walks) {
@@ -1131,48 +1127,75 @@ function seamsFromWalks(walks: readonly FaceEdgeWalk[]): number[] {
 
 /**
  * The indices (into the canonical vertex order `readSolidVertices` walks) of
- * vertices that end no visible open edge. A vertex is vouched for only by an
- * edge the viewport draws that has two distinct end vertices:
+ * vertices that end no visible open edge and are no cone's tip. Apart from the
+ * tip, a vertex is vouched for only by an edge the viewport draws that has two
+ * distinct end vertices:
  *
  * - a full circle's single vertex ends a closed edge, so it is hidden,
  * - a seam's two ends sit on closed rim circles, so they are hidden,
  * - a sphere's/torus's poles and seam vertices are hidden,
  * - every prism corner and every arc or line end is kept.
  *
+ * A cone's tip (a drill point's end) is a real point of the part although only
+ * the hidden seam runs into it, so the face walk names it: the cone face has a
+ * degenerated edge there.
+ *
  * Deliberately broader than "on a seam": the dot on a flat hole rim is the same
  * artifact, a closed edge's vertex with no seam edge anywhere in the body.
  */
-export function seamVertexIndices(
+function seamVertexIndices(
   oc: OccModule,
   scope: DisposeScope,
   solid: OccShape,
   sortedEdges: readonly OccSubShape[],
   hiddenEdges: readonly number[],
+  walks: readonly FaceEdgeWalk[],
 ): number[] {
   const vertices = canonicalVertices(oc, scope, solid)
   const vertexIndex = canonicalIndex(vertices)
   const hidden = new Set(hiddenEdges)
   const kept = new Set<number>()
+  const keep = (ends: readonly OccSubShape[]) => {
+    for (const end of ends) {
+      const at = vertexIndex.get(end)
+      if (at >= 0) kept.add(at)
+    }
+  }
   sortedEdges.forEach((edge, i) => {
     if (hidden.has(i)) return
     // `canonicalVertices` dedups by IsSame, so a closed edge yields its one
     // vertex once and cannot vouch for an end it does not have.
     const ends = canonicalVertices(oc, scope, edge)
-    if (ends.length !== 2) return
-    for (const end of ends) {
-      const at = vertexIndex.get(end)
-      if (at >= 0) kept.add(at)
-    }
+    if (ends.length === 2) keep(ends)
   })
+  for (const { tips } of walks) {
+    for (const tip of tips) keep(canonicalVertices(oc, scope, tip))
+  }
   const out: number[] = []
   for (let i = 0; i < vertices.length; i++) if (!kept.has(i)) out.push(i)
   return out
 }
 
+/** Both sparse lists off one set of face walks. */
+function hiddenFromWalks(
+  oc: OccModule,
+  scope: DisposeScope,
+  solid: OccShape,
+  sortedEdges: readonly OccSubShape[],
+  walks: readonly FaceEdgeWalk[],
+): HiddenSubShapeIndices {
+  const hiddenEdges = seamsFromWalks(walks)
+  return {
+    hidden_edges: hiddenEdges,
+    hidden_vertices: seamVertexIndices(oc, scope, solid, sortedEdges, hiddenEdges, walks),
+  }
+}
+
 /**
  * Classify one solid for the viewport: the seam edges and the vertices that end
- * no visible open edge. Absent lists mean "hide nothing", so an older cached
- * result or a producer that does not classify still renders in full.
+ * no visible open edge, a cone's tip excepted. Absent lists mean "hide nothing",
+ * so an older cached result or a producer that does not classify still renders
+ * in full.
  */
 export function hiddenSubShapeIndices(
   oc: OccModule,
@@ -1183,11 +1206,7 @@ export function hiddenSubShapeIndices(
   const scope = new DisposeScope()
   try {
     const sortedEdges = sortedUniqueEdges(oc, scope, solid)
-    const hiddenEdges = seamEdgeIndices(oc, scope, solid, sortedEdges)
-    return {
-      hidden_edges: hiddenEdges,
-      hidden_vertices: seamVertexIndices(oc, scope, solid, sortedEdges, hiddenEdges),
-    }
+    return hiddenFromWalks(oc, scope, solid, sortedEdges, faceEdgeWalks(oc, scope, solid, indexOfEdges(sortedEdges)))
   } finally {
     scope.dispose()
   }

@@ -22,8 +22,9 @@ import { DVP_VERSION } from './types'
  * `DVP_VERSION` and therefore this hash too.
  *
  * 1: the first projection wire and mapping.
+ * 2: a cone's tip is published as a vertex row.
  */
-export const PROJECTION_BUILD_ID = 1
+export const PROJECTION_BUILD_ID = 2
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

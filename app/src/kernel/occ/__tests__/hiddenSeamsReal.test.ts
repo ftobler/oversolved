@@ -15,9 +15,9 @@ import { loadOcc } from '../loadOcc'
 import { DisposeScope } from '../disposeScope'
 import { HandleTable } from '../handleTable'
 import { buildBox, buildCylinder, buildProfileExtrude } from '../shapes'
-import { makeBox, makeCylinder } from '../primitives'
+import { makeBox, makeCone, makeCylinder } from '../primitives'
 import { booleanWithDiff } from '../booleans'
-import { stepBytesToShapeWithIdentity } from '../stepIo'
+import { stepBytesToShapeWithIdentity, stepShapeToBytes } from '../stepIo'
 import {
   hiddenSubShapeIndices,
   solidFaceEdgeData,
@@ -28,7 +28,10 @@ import {
 } from '../tessellation'
 import { tessellateParts } from '../../solveLocally'
 import { toPartBundle } from '../../partBundle'
+import { solveHole } from '../../features/hole'
+import { Repository } from '../../query'
 import type { OccModule } from '../occTypes'
+import type { Vec3 } from '../primitives'
 import type { OccHandle } from '../handleTable'
 import type { PartSolid } from '../../types3d'
 import type { PartResult } from '../../../types/cad'
@@ -99,6 +102,130 @@ describe.skipIf(!oc)('hidden seam indices (real OCC)', () => {
       distance: 8,
     })
   }
+
+  // A 4 mm blind hole, 5 deep, drilled up from z = 0 into the middle of a
+  // 10 mm cube, through the real hole feature.
+  function drilledBlock(table: HandleTable, hole: Record<string, unknown>): PartSolid {
+    const scope = new DisposeScope()
+    try {
+      const repo = new Repository()
+      repo.register('_pt_sk', { origin: [0, 0, 0], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] })
+      repo.register('sk/p1/xy', { external_xy: [5, 5] })
+      const block = table.register(makeBox(occ, scope, 10, 10, 10), 'ex1')
+      const store: Record<string, PartSolid> = { body_ex1: makePart('body_ex1', 'ex1', block) }
+      const result = solveHole(occ, scope, table, {
+        id: 'h1',
+        hole: { sketch: '@sk', target: 'body_ex1', diameter: 4, depth: 5, ...hole },
+      }, repo, store, { sk: { entities: [{ id: 'p1', kind: 'point' }] } })
+      expect(result.status).toBe('ok')
+      return store.body_ex1
+    } finally {
+      scope.dispose()
+    }
+  }
+
+  function visibleVertices(table: HandleTable, handle: OccHandle): Vec3[] {
+    const { hidden_vertices } = hiddenSubShapeIndices(occ, table, handle)
+    return solidToVertices(occ, table, handle).vertices.filter((_v, i) => !hidden_vertices.includes(i))
+  }
+
+  // The visible vertices that are no corner of the 10 mm cube.
+  function beyondCorners(vertices: Vec3[]): Vec3[] {
+    const onCorner = (p: Vec3) => p.every(c => Math.min(Math.abs(c), Math.abs(c - 10)) < 1e-6)
+    expect(vertices.filter(onCorner)).toHaveLength(8)
+    return vertices.filter(p => !onCorner(p))
+  }
+
+  function expectPoint(actual: Vec3, expected: Vec3): void {
+    expected.forEach((c, axis) => expect(actual[axis]).toBeCloseTo(c, 6))
+  }
+
+  // The drill point's height above the bore's end, for the 2 mm radius.
+  const tipHeight = (angle: number) => 2 / Math.tan((angle * Math.PI) / 360)
+
+  it.each([60, 118, 179])('shows the tip of a %i degree drill point and nothing else of the hole', (angle) => {
+    const table = new HandleTable()
+    try {
+      const part = drilledBlock(table, { tip: 'drill_point', tip_angle: angle })
+      const extra = beyondCorners(visibleVertices(table, part.shape!))
+      expect(extra).toHaveLength(1)
+      expectPoint(extra[0], [5, 5, 5 + tipHeight(angle)])
+    } finally {
+      table.disposeAll()
+    }
+  })
+
+  it('shows only the block corners when the hole has a flat floor', () => {
+    const table = new HandleTable()
+    try {
+      const part = drilledBlock(table, { tip: 'flat' })
+      expect(beyondCorners(visibleVertices(table, part.shape!))).toEqual([])
+    } finally {
+      table.disposeAll()
+    }
+  })
+
+  it('shows the tip but no rim of a countersunk pointed hole', () => {
+    const table = new HandleTable()
+    try {
+      const part = drilledBlock(table, {
+        tip: 'drill_point', tip_angle: 118, style: 'countersink', cb_diameter: 8, cs_angle: 90,
+      })
+      const extra = beyondCorners(visibleVertices(table, part.shape!))
+      expect(extra).toHaveLength(1)
+      expectPoint(extra[0], [5, 5, 5 + tipHeight(118)])
+    } finally {
+      table.disposeAll()
+    }
+  })
+
+  it('shows the tip of a solid cone and no vertex of a truncated one', () => {
+    const table = new HandleTable()
+    const scope = new DisposeScope()
+    try {
+      const cone = table.register(makeCone(occ, scope, [0, 0, 0], [0, 0, 1], 5, 0, 10))
+      const visible = visibleVertices(table, cone)
+      expect(visible).toHaveLength(1)
+      expectPoint(visible[0], [0, 0, 10])
+
+      const frustum = table.register(makeCone(occ, scope, [0, 0, 0], [0, 0, 1], 5, 2, 10))
+      expect(visibleVertices(table, frustum)).toEqual([])
+    } finally {
+      scope.dispose()
+      table.disposeAll()
+    }
+  })
+
+  it('shows the tip of an imported cone', () => {
+    const table = new HandleTable()
+    const scope = new DisposeScope()
+    try {
+      const bytes = stepShapeToBytes(occ, scope, makeCone(occ, scope, [0, 0, 0], [0, 0, 1], 5, 0, 10))
+      const visible = visibleVertices(table, table.register(stepBytesToShapeWithIdentity(occ, scope, bytes).shape))
+      expect(visible).toHaveLength(1)
+      expectPoint(visible[0], [0, 0, 10])
+    } finally {
+      scope.dispose()
+      table.disposeAll()
+    }
+  })
+
+  it('leaves the tip out of the part bundle hidden list', () => {
+    const table = new HandleTable()
+    try {
+      const part = drilledBlock(table, { tip: 'drill_point', tip_angle: 118 })
+      const payload = tessellateParts(occ, table, { body_ex1: part }) as unknown as Record<string, PartResult>
+      const { vertices } = solidToVertices(occ, table, part.shape!)
+      const tip = vertices.findIndex(p => Math.abs(p[2] - (5 + tipHeight(118))) < 1e-6)
+      expect(tip).toBeGreaterThanOrEqual(0)
+      const [body] = toPartBundle('doc', 'hash', payload).bodies
+      // The two bore rims stay on the list, so it is present and not just empty.
+      expect(body.hiddenVertices).toHaveLength(2)
+      expect(body.hiddenVertices).not.toContain(tip)
+    } finally {
+      table.disposeAll()
+    }
+  })
 
   it('hides exactly the lateral seam of an extruded circle', () => {
     const table = new HandleTable()
@@ -302,6 +429,7 @@ describe.skipIf(!oc)('hidden seam indices (real OCC)', () => {
         cylinder(table),
         table.register(stepBytesToShapeWithIdentity(occ, scope, bytes).shape),
         table.register(makeBox(occ, scope, 3, 4, 5)),
+        drilledBlock(table, { tip: 'drill_point', tip_angle: 118 }).shape!,
       ]
       for (const handle of handles) {
         const { edge_queries } = solidToEdges(occ, table, handle, { createdBy: 'f1' })
