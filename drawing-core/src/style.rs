@@ -26,9 +26,10 @@ pub const HIT: u32 = 9;
 /// gapped exactly where the mark must meet the circle.
 pub const CENTER_MARK: u32 = 10;
 /// The projection symbol's centre lines, on the `CENTER` layer with a
-/// dash-dot pattern scaled to fit the 14 mm and 28 mm lines inside the title
-/// cell.
+/// dash-dot pattern scaled with the symbol.
 pub const CENTER_SYMBOL: u32 = 11;
+/// The title block's mark: ink without an outline, on the `TITLE` layer.
+pub const LOGO: u32 = 12;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
@@ -36,11 +37,12 @@ pub const LAYERS: [&str; 9] = [
     "VISIBLE", "HIDDEN", "THIN", "CENTER", "DIM", "TEXT", "HATCH", "FRAME", "TITLE",
 ];
 
-/// The layer a style id writes on. `CENTER_MARK` and `CENTER_SYMBOL` share
-/// `CENTER`; every other id is its own layer index.
+/// The layer a style id writes on. The ids past the layer list share a layer;
+/// every other id is its own layer index.
 pub fn layer(id: u32) -> &'static str {
     match id {
         CENTER_MARK | CENTER_SYMBOL => "CENTER",
+        HIT | LOGO => "TITLE",
         other => LAYERS[other as usize],
     }
 }
@@ -73,9 +75,9 @@ pub const THIN_MM: f64 = 0.25;
 // The only text sizes a drawing has, from the ISO 3098 series.
 /// Title block captions, and nothing else.
 pub const TEXT_CAPTION_MM: f64 = 1.8;
-/// Tolerances and limits beside a dimension value.
+/// Tolerances and limits beside a dimension value, title block values.
 pub const TEXT_SMALL_MM: f64 = 2.5;
-/// Dimension values, notes and title block values.
+/// Dimension values and notes.
 pub const TEXT_NORMAL_MM: f64 = 3.5;
 /// The drawing's title, section and detail letters, and view captions.
 pub const TEXT_LARGE_MM: f64 = 5.0;
@@ -200,14 +202,15 @@ pub fn table() -> StyleTable {
         StyleDef::new(TITLE, THIN_MM, "TITLE"),
         StyleDef::new(HIT, 0.0, "TITLE").with_fill(Fill::None),
         StyleDef::new(CENTER_MARK, THIN_MM, "CENTER"),
-        // The 12 mm ISO long-dash is longer than half the 14 mm vertical
-        // symbol line, so the symbol gets its own shorter dash-dot pattern
-        // (6, 1, 1, 1), which leaves gaps and inks both overshoot ends on the
-        // 14 mm and 28 mm lines. The named linetype keeps DXF from falling
+        // The 12 mm ISO long-dash is longer than either of the symbol's lines
+        // (5.9 mm and 11.8 mm), so the symbol gets its own dash-dot pattern at
+        // its own scale, which leaves gaps and inks both overshoot ends. The
+        // named linetype keeps DXF from falling
         // back to the full-size CENTER linetype on the shared layer.
         StyleDef::new(CENTER_SYMBOL, THIN_MM, "CENTER")
-            .with_dash([6.0, 1.0, 1.0, 1.0])
+            .with_dash([2.5, 0.42, 0.42, 0.42])
             .with_linetype("CENTER_SYMBOL"),
+        StyleDef::new(LOGO, 0.0, "TITLE").with_fill(Fill::Ink),
     ])
 }
 
@@ -277,7 +280,7 @@ mod tests {
         for def in table.defs() {
             let expected = match def.id {
                 VISIBLE | FRAME => 0.5,
-                HIT => 0.0,
+                HIT | LOGO => 0.0,
                 _ => 0.25,
             };
             assert_eq!(def.width_mm, expected, "style {}", def.id);
@@ -328,7 +331,7 @@ mod tests {
         let symbol = table.get(CENTER_SYMBOL).expect("the symbol centre style");
         assert_eq!(symbol.layer, "CENTER");
         assert_eq!(layer(CENTER_SYMBOL), "CENTER");
-        assert_eq!(symbol.dash, Some(vec![6.0, 1.0, 1.0, 1.0]));
+        assert_eq!(symbol.dash, Some(vec![2.5, 0.42, 0.42, 0.42]));
         assert_eq!(symbol.linetype.as_deref(), Some("CENTER_SYMBOL"));
         assert_ne!(
             symbol.dash,

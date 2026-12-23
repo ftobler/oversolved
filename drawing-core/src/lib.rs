@@ -27,6 +27,7 @@ pub mod resolutions;
 pub mod section;
 pub mod sheet;
 pub mod style;
+pub mod title_block;
 
 #[cfg(test)]
 mod testing;

@@ -2,44 +2,53 @@
 <rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
 <g transform="matrix(1 0 0 -1 0 297)">
 <polygon points="10,10 410,10 410,287 10,287" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
-<polygon points="230,42 380,42 380,60 230,60" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(231.5 44) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">TITLE</text>
-<text x="0" y="0" transform="translate(231.5 54) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A&amp;B Bracket</text>
-<polygon points="230,32 300,32 300,42 230,42" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(231.5 34) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">DRAWING No.</text>
-<text x="0" y="0" transform="translate(231.5 37.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">DWG-001</text>
-<polygon points="300,32 325,32 325,42 300,42" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(301.5 34) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">REV</text>
-<text x="0" y="0" transform="translate(301.5 37.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">A</text>
-<polygon points="325,32 410,32 410,42 325,42" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(326.5 34) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">MATERIAL</text>
-<text x="0" y="0" transform="translate(326.5 37.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Steel</text>
-<polygon points="230,21 260,21 260,32 230,32" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(231.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">SCALE</text>
-<text x="0" y="0" transform="translate(231.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">1:1</text>
-<polygon points="260,21 290,21 290,32 260,32" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(261.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">SHEET</text>
-<text x="0" y="0" transform="translate(261.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">1 OF 1</text>
-<polygon points="290,21 335,21 335,32 290,32" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(291.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">DATE</text>
-<text x="0" y="0" transform="translate(291.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">2026-12-02</text>
-<polygon points="335,21 375,21 375,32 335,32" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(336.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">DRAWN</text>
-<text x="0" y="0" transform="translate(336.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">AB</text>
-<polygon points="375,21 410,21 410,32 375,32" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(376.5 23) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">CHECKED</text>
-<text x="0" y="0" transform="translate(376.5 27.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">CD</text>
-<polygon points="230,10 410,10 410,21 230,21" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="0" transform="translate(231.5 12) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">COMPANY</text>
-<text x="0" y="0" transform="translate(231.5 16.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Oversolved</text>
-<line x1="383" y1="48.5" x2="393" y2="46" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="393" y1="46" x2="393" y2="56" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="393" y1="56" x2="383" y2="53.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="383" y1="53.5" x2="383" y2="48.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="402" cy="51" r="2.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="402" cy="51" r="5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<line x1="381" y1="51" x2="409" y2="51" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="6 1 1 1"/>
-<line x1="402" y1="44" x2="402" y2="58" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="6 1 1 1"/>
+<polygon points="180,10 248.5,10 248.5,31 180,31" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(181.5 28.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Title</text>
+<text x="0" y="0" transform="translate(181.5 21.5) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A&amp;B Bracket</text>
+<text x="0" y="0" transform="translate(181.5 17.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">Left hand</text>
+<polygon points="248.5,20.5 281.7,20.5 281.7,31 248.5,31" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(250 28.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Material</text>
+<text x="0" y="0" transform="translate(250 24.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">Steel</text>
+<polygon points="281.7,20.5 314.9,20.5 314.9,31 281.7,31" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(283.2 28.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">General tolerances</text>
+<text x="0" y="0" transform="translate(283.2 24.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">ISO 2768-mK</text>
+<polygon points="314.9,20.5 348,20.5 348,31 314.9,31" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(316.4 28.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Surface finish</text>
+<text x="0" y="0" transform="translate(316.4 24.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">Ra 3.2</text>
+<polygon points="348,20.5 410,20.5 410,31 348,31" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(349.5 28.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Drawing number</text>
+<text x="0" y="0" transform="translate(349.5 24.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">DWG-001</text>
+<polygon points="248.5,10 281.7,10 281.7,20.5 248.5,20.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(250 17.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Drawn / date</text>
+<text x="0" y="0" transform="translate(250 14.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">AB</text>
+<polygon points="281.7,10 314.9,10 314.9,20.5 281.7,20.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(283.2 17.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Checked / date</text>
+<text x="0" y="0" transform="translate(283.2 14.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">CD</text>
+<polygon points="314.9,10 348,10 348,20.5 314.9,20.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(316.4 17.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Approved / date</text>
+<text x="0" y="0" transform="translate(316.4 14.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">EF</text>
+<polygon points="348,10 366,10 366,20.5 348,20.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(349.5 17.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Scale</text>
+<text x="0" y="0" transform="translate(349.5 14.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">1:1</text>
+<polygon points="366,10 384.2,10 384.2,20.5 366,20.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(367.5 17.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Rev</text>
+<text x="0" y="0" transform="translate(367.5 14.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">A</text>
+<polygon points="384.2,10 410,10 410,20.5 384.2,20.5" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="0" transform="translate(385.7 17.8) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="2.506964" fill="#000000">Sheet</text>
+<text x="0" y="0" transform="translate(385.7 14.3) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="3.481894" fill="#000000">1 / 1</text>
+<polygon points="157.545059,20.986706 157.575941,20.5 157.531471,19.803294 157.398059,19.144882 157.174471,18.523529 156.873059,17.946647 156.504941,17.424118 156.067647,16.953471 155.568588,16.543353 155.013941,16.198706 154.402471,15.920765 153.742824,15.716941 153.038706,15.594647 152.290118,15.553882 151.548941,15.594647 150.847294,15.716941 150.778118,15.737941" fill="#000000" stroke="#000000" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="163.207647,25.379412 163.439882,25.352235 164.045176,25.236118 164.625765,25.073059 165.163118,24.866765 165.656,24.617235 164.827118,22.619765 164.151412,22.940941 163.480647,23.169471 162.824706,23.307824 162.189765,23.353529 161.842647,23.341176 161.544941,23.301647 161.294176,23.237412 161.089118,23.152176 160.926059,23.050882 160.805,22.932294 160.692588,22.728471 160.655529,22.497471 160.687647,22.303529 160.785235,22.138 160.947059,22.002118 161.163235,21.887235 161.421412,21.787176 161.721588,21.701941 162.228059,21.584588 162.781471,21.464765 163.359588,21.326412 163.936471,21.158412 164.488647,20.944706 164.988941,20.670471 165.285412,20.445647 165.542353,20.177588 165.757294,19.868765 165.920353,19.509294 166.017941,19.095471 166.050059,18.624824 166.020412,18.218412 165.932706,17.828059 165.785706,17.453765 165.580647,17.095529 165.317529,16.763235 164.996353,16.465529 164.618353,16.203647 164.181059,15.975118 163.685706,15.791059 163.129824,15.658882 162.514647,15.579824 161.837706,15.553882 161.068118,15.586 160.318294,15.683588 159.588235,15.845412 158.912529,16.059118 158.327,16.311118 157.829176,16.600176 158.712412,18.584059 159.159588,18.328353 159.651235,18.104765 160.186118,17.912059 160.743235,17.765059 161.297882,17.676118 161.850059,17.646471 162.198412,17.657588 162.497353,17.690941 162.748118,17.747765 163.042118,17.867588 163.243471,18.019529 163.360824,18.204824 163.400353,18.421 163.367,18.623588 163.266941,18.795294 163.101412,18.937353 162.758,19.110294 162.326882,19.249882 161.825353,19.372176 161.273176,19.494471 160.696294,19.634059 160.118176,19.807 159.566,20.025647 159.065706,20.303588 158.768,20.528412 158.509824,20.795235 158.291176,21.104059 158.134294,21.443765" fill="#000000" stroke="#000000" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="149.689824,16.144353 149.568765,16.198706 149.009176,16.545824 148.505176,16.959647 148.065412,17.432765 147.696059,17.956529 147.398353,18.529706 147.179706,19.147353 147.047529,19.804529 147.004294,20.5 147.047529,21.195471 147.179706,21.852647 147.398353,22.470294 147.696059,23.043471 148.065412,23.567235 148.505176,24.040353 149.009176,24.454176 149.568765,24.801294 150.183941,25.079235 150.847294,25.283059 151.548941,25.405353 152.290118,25.446118 153.038706,25.405353 153.742824,25.283059 154.402471,25.079235 155.013941,24.801294 155.568588,24.454176 156.067647,24.040353 156.504941,23.567235 156.873059,23.043471 157.174471,22.470294 157.321471,22.063882 154.838529,20.138059 154.858294,20.5 154.836059,20.902706 154.770588,21.275765 154.660647,21.621647 154.512412,21.936647 154.332059,22.222 154.117118,22.476471 153.872529,22.697588 153.600765,22.881647 153.301824,23.027412 152.980647,23.133647 152.643412,23.196647 152.290118,23.217647 151.935588,23.196647 151.598353,23.133647 151.277176,23.027412 150.978235,22.881647 150.706471,22.697588 150.461882,22.476471 150.248176,22.222 150.066588,21.936647 149.918353,21.621647 149.808412,21.275765 149.742941,20.902706 149.720706,20.5 149.742941,20.104706 149.808412,19.732882 149.918353,19.385765 150.066588,19.067059 150.248176,18.779235 150.461882,18.523529 150.706471,18.302412 150.978235,18.118353 151.277176,17.972588 151.598353,17.866353 151.850353,17.819412" fill="#000000" stroke="#000000" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="158.008294,22.597529 158.021882,22.779118 158.109588,23.176882 158.255353,23.553647 158.460412,23.910647 158.724765,24.240471 159.047176,24.535706 159.427647,24.797588 159.866176,25.024882 160.364,25.208941 160.919882,25.341118 161.532588,25.420176 161.653647,25.425118" fill="#000000" stroke="#000000" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="398.08" y1="14.2" x2="402.28" y2="13.15" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="402.28" y1="13.15" x2="402.28" y2="17.35" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="402.28" y1="17.35" x2="398.08" y2="16.3" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="398.08" y1="16.3" x2="398.08" y2="14.2" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="406.06" cy="15.25" r="1.05" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="406.06" cy="15.25" r="2.1" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="397.24" y1="15.25" x2="409" y2="15.25" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="2.5 0.42 0.42 0.42"/>
+<line x1="406.06" y1="12.31" x2="406.06" y2="18.19" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="butt" stroke-linejoin="round" stroke-dasharray="2.5 0.42 0.42 0.42"/>
+<polygon points="133,10 410,10 410,31 133,31" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
 <line x1="120" y1="165" x2="160" y2="165" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>

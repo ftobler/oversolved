@@ -77,12 +77,15 @@ fn sheet_feature(id: &str) -> Value {
             "scale": [1, 1],
             "title_block": {
                 "title": "",
+                "subtitle": "",
                 "number": "",
                 "revision": "",
                 "material": "",
+                "tolerances": "",
+                "surface_finish": "",
                 "drawn_by": "",
                 "checked_by": "",
-                "date": ""
+                "approved_by": ""
             }
         }
     })

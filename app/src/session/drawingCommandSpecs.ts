@@ -8,7 +8,8 @@
 // selected, and which sides a parent already uses. Dialog-driven parameters
 // (a part pick, a note text) are page front ends over the same specs.
 
-import type { Anchor, DrawingDoc, NoteLeader, ProjectedSide, ProjectionAngle, SourceRef, TitleBlockField } from '@/types/generated/drawing'
+import { TITLE_BLOCK_FIELDS } from '@/drawing/titleBlockFields'
+import type { Anchor, DrawingDoc, NoteLeader, ProjectedSide, ProjectionAngle, SourceRef } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
@@ -98,17 +99,6 @@ const SIDES: ReadonlySet<string> = new Set([
   'below_left',
   'below_right',
 ])
-
-const TITLE_BLOCK_FIELDS: readonly TitleBlockField[] = [
-  'title',
-  'number',
-  'revision',
-  'material',
-  'drawn_by',
-  'checked_by',
-  'date',
-  'company',
-]
 
 function sideOf(raw: unknown): ProjectedSide | null {
   return typeof raw === 'string' && SIDES.has(raw) ? raw as ProjectedSide : null
@@ -505,9 +495,9 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
         session.cancelEdit(started.id)
         return errorResult('refused', 'the new sheet was not created')
       }
-      for (const field of TITLE_BLOCK_FIELDS) {
+      for (const { field } of TITLE_BLOCK_FIELDS) {
         const value = active.sheet.title_block[field]
-        if (value === undefined || value === '') continue
+        if (value === '') continue
         const setField = session.execute({
           type: 'set_title_block_field',
           target: `@${sheetId}`,

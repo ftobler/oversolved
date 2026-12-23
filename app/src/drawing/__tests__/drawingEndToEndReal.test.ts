@@ -15,13 +15,13 @@ import { stringify as stringifyYaml } from 'yaml'
 import { sha256Hex } from '@/kernel/sha256'
 import { loadDocWasmNode } from '@/wasm-kernel/loadDocWasmNode'
 import { installDrawingWasm } from '../engine'
-import { newDrawingSession } from '../session'
+import { newDrawingSession, openDrawingSession, type DrawingSession } from '../session'
 import { saveDrawingYaml } from '../persist'
 import { createProjectionHost, type ProjectionJob } from '../projectionHost'
 import { OCC_PIN_TAG } from '../occPin'
 import { resetProjectionCacheConnection } from '../projectionCache'
 import { projectViews } from '@/kernel/drawing/projectViews'
-import { installProjectionKernel, oc, plateWithHole, solveBytes } from '@/kernel/drawing/__tests__/projectTestUtils'
+import { fixtureSpecs, installProjectionKernel, oc, plateWithHole, solveBytes } from '@/kernel/drawing/__tests__/projectTestUtils'
 import type { EntryMeta, WorkspaceEntry } from '@/workspace/types'
 
 const docWasm = loadDocWasmNode()
@@ -117,8 +117,10 @@ describeReal('drawing editor end to end (real OCC + doc-wasm)', () => {
       ['material', 'Steel'],
       ['drawn_by', 'AB'],
       ['checked_by', 'CD'],
-      ['date', '2026-12-02'],
-      ['company', 'Oversolved'],
+      ['subtitle', 'Left hand'],
+      ['surface_finish', 'Ra 3.2'],
+      ['approved_by', 'EF'],
+      ['tolerances', 'ISO 2768-mK'],
     ] as const) {
       execute({ type: 'set_title_block_field', target: '@s1', field, value })
     }
@@ -154,6 +156,53 @@ describeReal('drawing editor end to end (real OCC + doc-wasm)', () => {
     const edited = session.handle.exportSvg('s1')
     expect(edited).not.toBe(golden)
     expect(edited).toContain('<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm"')
+    session.dispose()
+  })
+
+  it('draws a filleted part\'s tangent lines with no choice stored, and again after a reopen', async () => {
+    const spec = (await fixtureSpecs())['fillet-block']!.spec
+    const workspace = new MemoryWorkspace(stringifyYaml({ kind: 'part', ...spec }))
+    const projector = async (job: ProjectionJob) => {
+      const reply = await projectViews(job.spec, undefined, job.frames, job.anchors, job.unitScale)
+      return reply === null ? null : {
+        projections: reply.projections,
+        resolutions: reply.resolutions,
+        notes: reply.notes,
+      }
+    }
+    const sheetOf = async (session: DrawingSession): Promise<string> => {
+      const host = createProjectionHost({ engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG })
+      await host.refresh()
+      expect(host.state().errors.size).toBe(0)
+      return session.handle.exportSvg('s1')
+    }
+    const opened = newDrawingSession({ seed: 7 })
+    if (!opened.ok) throw new Error(opened.message)
+    const session = opened.session
+    // All six sides: the rounded edge faces at least one of them.
+    for (const [index, named] of ['front', 'right', 'back', 'left', 'top', 'bottom'].entries()) {
+      const result = session.execute(baseView(`v${index + 1}`, [40 + 50 * index, 180], named))
+      if (!result.ok) throw new Error(result.message)
+    }
+    const unset = await sheetOf(session)
+    const yaml = saveDrawingYaml(session.handle)
+    expect(yaml).not.toContain('tangent_edges')
+
+    const reopened = openDrawingSession(yaml)
+    if (!reopened.ok) throw new Error(reopened.message)
+    expect(await sheetOf(reopened.session)).toBe(unset)
+    reopened.session.dispose()
+
+    const chosen = async (value: string): Promise<string> => {
+      for (let index = 1; index <= 6; index++) {
+        const result = session.execute({ type: 'set_view_field', target: `@v${index}`, field: 'tangent_edges', value })
+        if (!result.ok) throw new Error(result.message)
+      }
+      return sheetOf(session)
+    }
+    expect(await chosen('thin')).toBe(unset)
+    const hidden = await chosen('hidden')
+    expect(hidden.length).toBeLessThan(unset.length)
     session.dispose()
   })
 })

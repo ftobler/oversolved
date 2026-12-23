@@ -160,14 +160,16 @@ fn random_sheet_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
 fn random_title_block_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
     let field = [
         TitleBlockField::Title,
+        TitleBlockField::Subtitle,
         TitleBlockField::Number,
         TitleBlockField::Revision,
         TitleBlockField::Material,
+        TitleBlockField::Tolerances,
+        TitleBlockField::SurfaceFinish,
         TitleBlockField::DrawnBy,
         TitleBlockField::CheckedBy,
-        TitleBlockField::Date,
-        TitleBlockField::Company,
-    ][(rng.next_u32() % 8) as usize];
+        TitleBlockField::ApprovedBy,
+    ][(rng.next_u32() % 10) as usize];
     let value = if rng.next_u32() % 4 == 0 {
         None
     } else {

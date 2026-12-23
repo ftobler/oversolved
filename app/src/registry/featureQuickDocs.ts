@@ -616,7 +616,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     steps: [
       'Choose the sheet Size or Custom and enter its Width and Height.',
       'Choose Orientation Landscape or Portrait and set Scale.',
-      'Fill the title block fields: title, number, revision, material, drawn by, checked by, date and company.',
+      'Fill the title block fields: title, subtitle, material, general tolerances, surface finish, drawing number, revision, and who drew, checked and approved it.',
     ],
     notes: [
       'Custom sheet sizes are in millimetres.',

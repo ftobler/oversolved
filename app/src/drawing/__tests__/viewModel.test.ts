@@ -19,12 +19,15 @@ import {
 
 const EMPTY_BLOCK: TitleBlock = {
   title: '',
+  subtitle: '',
   number: '',
   revision: '',
   material: '',
+  tolerances: '',
+  surface_finish: '',
   drawn_by: '',
   checked_by: '',
-  date: '',
+  approved_by: '',
 }
 
 function docWithTwoSheets(): DrawingDoc {

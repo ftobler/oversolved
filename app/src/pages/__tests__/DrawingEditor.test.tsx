@@ -3832,7 +3832,7 @@ describe('drawing sheet edit affordances', () => {
     fireEvent.doubleClick(hitPick(container, 't:s1:drawn_by'))
     await waitFor(() => expect(rowFor('Sheet 1').classList.contains('editing')).toBe(true))
     const panel = container.querySelector('.drawing-edit-panel') as HTMLElement
-    await waitFor(() => expect(document.activeElement).toBe(within(panel).getByLabelText('Drawn By')))
+    await waitFor(() => expect(document.activeElement).toBe(within(panel).getByLabelText('Drawn')))
   })
 
   it.each([

@@ -13,11 +13,12 @@ import type { DrawingDimensionRow, DrawingViewLineOptions } from '@/drawing/engi
 import type { DrawingViewStatus } from '@/drawing/status'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
 import { fieldLabelOffenders } from '@/testing/fieldBudgets'
+import { TITLE_BLOCK_FIELDS } from '@/drawing/titleBlockFields'
 import { DrawingEditPanel } from '../DrawingEditPanel'
 
 const EMPTY_TITLE_BLOCK = {
-  title: '', number: '', revision: '', material: '',
-  drawn_by: '', checked_by: '', date: '', company: '',
+  title: '', subtitle: '', number: '', revision: '', material: '', tolerances: '',
+  surface_finish: '', drawn_by: '', checked_by: '', approved_by: '',
 }
 
 const SHEET: DrawingFeature = {
@@ -190,6 +191,13 @@ describe('DrawingEditPanel property rows', () => {
       type: 'set_sheet_field', target: '@s1', field: 'scale', value: [1, 2],
     })
 
+    for (const { field, label } of TITLE_BLOCK_FIELDS) {
+      fireEvent.change(within(panel).getByLabelText(label), { target: { value: `new ${field}` } })
+      expect(execute).toHaveBeenCalledWith({
+        type: 'set_title_block_field', target: '@s1', field, value: `new ${field}`,
+      })
+    }
+    expect(TITLE_BLOCK_FIELDS.map(({ field }) => field).sort()).toEqual(Object.keys(EMPTY_TITLE_BLOCK).sort())
     fireEvent.change(within(panel).getByLabelText('Title'), { target: { value: 'Bracket' } })
     expect(execute).toHaveBeenLastCalledWith({
       type: 'set_title_block_field', target: '@s1', field: 'title', value: 'Bracket',
@@ -572,7 +580,7 @@ describe('DrawingEditPanel focus on open', () => {
 
   it('focuses the title-block field a double-clicked cell names', () => {
     render(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
-    expect(document.activeElement).toBe(screen.getByLabelText('Drawn By'))
+    expect(document.activeElement).toBe(screen.getByLabelText('Drawn'))
   })
 
   it('focuses no field for a cell without a text field', () => {
@@ -587,7 +595,7 @@ describe('DrawingEditPanel focus on open', () => {
 
   it('refocuses the same field on a repeated request only', () => {
     const { rerender } = render(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))
-    const drawnBy = screen.getByLabelText('Drawn By')
+    const drawnBy = screen.getByLabelText('Drawn')
     const title = screen.getByLabelText('Title') as HTMLInputElement
     title.focus()
     rerender(panelFor(SHEET, { field: 'drawn_by', seq: 1 }))

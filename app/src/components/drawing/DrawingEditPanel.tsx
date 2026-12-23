@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { TITLE_BLOCK_FIELDS } from '@/drawing/titleBlockFields'
 import type {
   DrawingDoc,
   DrawingFeature,
@@ -414,11 +415,12 @@ export function DrawingEditPanel({
           allowSheet={false}
           onChange={value => execute({ type: 'set_sheet_field', target, field: 'scale', value })}
         />
-        {(['title', 'number', 'revision', 'material', 'drawn_by', 'checked_by', 'date', 'company'] as const).map(field => (
+        {TITLE_BLOCK_FIELDS.map(({ field, label, placeholder }) => (
           <TextField
             key={field}
-            label={field.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
-            value={sheet.title_block[field] ?? ''}
+            label={label}
+            value={sheet.title_block[field]}
+            placeholder={placeholder}
             focusKey={focus?.field === field ? focus.seq : null}
             onChange={value => execute({ type: 'set_title_block_field', target, field, value })}
           />

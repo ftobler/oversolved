@@ -319,6 +319,41 @@ fn a_filled_triangle_is_a_solid_and_a_plain_polyline_is_not() {
 }
 
 #[test]
+fn a_filled_outline_of_more_than_four_corners_is_a_solid_hatch() {
+    // An L, so a reader that fanned it from one corner would fill the notch.
+    let corners = [
+        [0.0, 0.0],
+        [6.0, 0.0],
+        [6.0, 2.0],
+        [2.0, 2.0],
+        [2.0, 5.0],
+        [0.0, 5.0],
+    ];
+    let mut drawing = filled();
+    drawing.primitives = vec![Primitive::LwPolyline {
+        points: corners.to_vec(),
+        closed: true,
+        style: Style::new(6, "DIM"),
+    }];
+    let text = write_dxf(&drawing);
+    let all = pairs(&text);
+    let entities = records(section(&all, "ENTITIES"));
+    assert_eq!(entities.len(), 1);
+    let (kind, groups) = &entities[0];
+    assert_eq!(kind, "HATCH");
+    assert_eq!(value(groups, 2), Some("SOLID"));
+    assert_eq!(value(groups, 70), Some("1"));
+    assert_eq!(value(groups, 93), Some("6"));
+    // The elevation point, the corners in order, then the seed.
+    let xs: Vec<f64> = groups
+        .iter()
+        .filter(|(code, _)| *code == 10)
+        .map(|(_, x)| x.parse().expect("a number"))
+        .collect();
+    assert_eq!(xs, [0.0, 0.0, 6.0, 6.0, 2.0, 2.0, 0.0, 0.0]);
+}
+
+#[test]
 fn a_filled_circle_is_a_solid_fan_not_a_stroked_circle() {
     let drawing = Drawing::with_layers(
         Unit::Millimetre,

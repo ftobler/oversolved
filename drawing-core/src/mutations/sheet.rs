@@ -87,25 +87,19 @@ pub(crate) fn set_title_block_field(
     let id = sheet_id(doc, target)?;
     let (sheet, id) = sheet_mut(doc, &id)?;
     let block = &mut sheet.title_block;
-    let text = value.unwrap_or_default();
-    match field {
-        TitleBlockField::Title => block.title = text.to_string(),
-        TitleBlockField::Number => block.number = text.to_string(),
-        TitleBlockField::Revision => block.revision = text.to_string(),
-        TitleBlockField::Material => block.material = text.to_string(),
-        TitleBlockField::DrawnBy => block.drawn_by = text.to_string(),
-        TitleBlockField::CheckedBy => block.checked_by = text.to_string(),
-        TitleBlockField::Date => block.date = text.to_string(),
-        // The company line is the one optional block field: an empty value
-        // clears it rather than storing an empty string.
-        TitleBlockField::Company => {
-            block.company = if text.is_empty() {
-                None
-            } else {
-                Some(text.to_string())
-            };
-        }
-    }
+    let slot = match field {
+        TitleBlockField::Title => &mut block.title,
+        TitleBlockField::Subtitle => &mut block.subtitle,
+        TitleBlockField::Number => &mut block.number,
+        TitleBlockField::Revision => &mut block.revision,
+        TitleBlockField::Material => &mut block.material,
+        TitleBlockField::Tolerances => &mut block.tolerances,
+        TitleBlockField::SurfaceFinish => &mut block.surface_finish,
+        TitleBlockField::DrawnBy => &mut block.drawn_by,
+        TitleBlockField::CheckedBy => &mut block.checked_by,
+        TitleBlockField::ApprovedBy => &mut block.approved_by,
+    };
+    *slot = value.unwrap_or_default().to_string();
     Ok(Applied {
         created: Vec::new(),
         scaled: None,
