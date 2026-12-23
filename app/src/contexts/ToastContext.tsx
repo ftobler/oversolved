@@ -10,8 +10,9 @@
 //
 // Design decisions, once:
 // - bottom centre, one anchor for every severity (the top banner is gone);
-// - an error lives 7 s, a warning 7 s, success and info 4 s, and hovering
-//   pauses the timer so a message being read cannot vanish;
+// - an error lives 7 s, a warning 7 s, success and info 4 s, and moving the
+//   mouse over a toast pauses its timer so a message being read cannot vanish;
+//   a toast that opens under a resting pointer, or is touched, still times out;
 // - at most three are visible, newest at the bottom, so two rapid refusals are
 //   both readable instead of the second replacing the first;
 // - an identical message already showing restarts its timer instead of
@@ -23,7 +24,7 @@
 
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
-  type ReactNode,
+  type PointerEvent, type ReactNode,
 } from 'react'
 import { Icon } from '@/components/shared/Icon'
 import '@/components/layout/Glass.css'
@@ -158,6 +159,26 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
   // What is left of the life after earlier hover windows. Kept in a ref so a
   // pause/resume pair does not restart the full duration.
   const remaining = useRef(toast.duration)
+  // Where the mouse was when it and the card first met. Browsers report an
+  // entry, and may report a move, for a card that appeared under a pointer
+  // nobody touched; only a move away from this point is a deliberate hover.
+  const metAt = useRef<{ x: number; y: number } | null>(null)
+
+  const onPointerMeet = (event: PointerEvent) => {
+    // A touch may never send the leave that would resume the timer.
+    if (event.pointerType !== 'mouse') return
+    const met = metAt.current
+    if (met === null) {
+      metAt.current = { x: event.clientX, y: event.clientY }
+    } else if (event.clientX !== met.x || event.clientY !== met.y) {
+      setPaused(true)
+    }
+  }
+
+  const onPointerLeave = () => {
+    metAt.current = null
+    setPaused(false)
+  }
 
   useEffect(() => {
     if (toast.duration === Infinity || paused) return
@@ -174,8 +195,9 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: num
     <div
       className={`glass-panel toast toast--${toast.severity}`}
       role={isError ? 'alert' : 'status'}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onPointerEnter={onPointerMeet}
+      onPointerMove={onPointerMeet}
+      onPointerLeave={onPointerLeave}
     >
       <Icon className={`toast-icon toast-icon--${toast.severity}`} src={LEVEL_ICONS[toast.severity]} />
       <div className="toast-content">
