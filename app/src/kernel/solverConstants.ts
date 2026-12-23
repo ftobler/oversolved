@@ -131,7 +131,7 @@ export const GPROP_EPS = 1e-9
 // roughly 1e4 model units (feature/backlog.md).
 export const TOL_PREVIEW_CELL = 1e-3
 
-// The sheet metal K9 policy (feature/sheet-metal.md, "K9 Tolerance policy").
+// The sheet metal K9 policy (feature/knowledgebase.agent.md, "K9. Tolerance policy").
 // Mirrored by value into sheet-core/src/tolerance.rs and held equal by the
 // solverConstants mirror test. The native linear rung is the topology merge or
 // this fraction of thickness, whichever is larger; the imported cap keeps a
