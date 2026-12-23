@@ -23,7 +23,7 @@ import { useListRangeSelect } from '@/components/layout/useRangeSelect'
 import TileMenu from '@/components/dialogs/TileMenu'
 import { drawingContextMenuItems } from '@/drawing/contextMenuItems'
 import contextEditIcon from '@/assets/icons/context-edit.svg'
-import drawingSheetIcon from '@/assets/icons/drawing-sheet.svg'
+import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
@@ -60,7 +60,7 @@ type TreeFeature = Exclude<DrawingFeature, { kind: 'dimension' | 'centre_mark' }
 
 function iconFor(feature: TreeFeature): string {
   switch (feature.kind) {
-    case 'sheet': return drawingSheetIcon
+    case 'sheet': return drawingIcon
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
     case 'section_view': return drawingProjectedViewIcon
