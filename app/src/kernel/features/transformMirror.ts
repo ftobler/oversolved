@@ -28,6 +28,9 @@ import { mirrorSubject } from '@/utils/core/mirrorSubject'
 import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 import { NeedsPickError } from '../errors'
+import { arrayInstancePath, mintFaceUuid } from '../constructionName'
+import { carryThreadSites, threadResult, threadSitesOfPart } from './threadCarry'
+import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 
 type Dict = Record<string, unknown>
 
@@ -39,6 +42,8 @@ export interface TransformResult {
   body_ids?: string[]
   solver_warning?: string
   exception?: string
+  // The tapped bores this feature copied or moved, where they are now.
+  thread?: ThreadDisplayData
 }
 
 /** The words the rotation_axis field accepts, shared by the refusal. A cone,
@@ -236,6 +241,15 @@ export function solveTransform(
 
   const operation = (cfg.operation as string) ?? 'new'
   const partIds: string[] = []
+  // A scaled bore is no standard thread, so a scale drops the threads. In place
+  // the bore faces keep their UUIDs, so the drop has to name them.
+  const carried: ThreadSiteData[] = []
+  const scaledAway: ThreadSiteData[] = []
+  const carryThreads = (part: PartSolid, boreUuid: (uuid: string) => string): void => {
+    const sites = threadSitesOfPart(globalRepo, part)
+    if (scale !== 1.0) scaledAway.push(...sites)
+    else carried.push(...carryThreadSites(oc, scope, sites, combined, boreUuid))
+  }
   let consumedReplace: string | null = null  // a source the replace resplit deleted (defensive)
   sources.forEach(({ body: sourceBody, shape: sourceHandle }, index) => {
     const sourceShape = table.get<OccShape>(sourceHandle)
@@ -244,6 +258,9 @@ export function solveTransform(
     // hoist: the source rows are read once here, per body (M37 Change 2a).
     const rows = readSourceFaceRows(oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry)
     const { shape: newShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, combined)
+    carryThreads(sourceBody, operation === 'replace'
+      ? (uuid) => uuid
+      : (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, index)))
 
     if (operation === 'replace') {
       const names = rekeyNamesForTransformedPart(oc, scope, newShape, sourceShape, sourceNames, builder)
@@ -284,12 +301,21 @@ export function solveTransform(
       solver_warning: `transform: the replace removed all of part '${consumedReplace}'; the part was deleted`,
     }
   }
-  return {
+  const result: TransformResult = {
     status: 'ok',
     body_id: partIds[0],
     body_ids: partIds,
     operation: operation === 'replace' ? 'replace' : 'new',
+    ...threadResult(carried),
   }
+  if (scaledAway.length > 0) {
+    if (operation === 'replace') {
+      result.thread = { sites: [], dropped: scaledAway.flatMap((site) => site.bore_uuids) }
+    }
+    const sizes = [...new Set(scaledAway.map((site) => site.designation))].join(', ')
+    result.solver_warning = `transform: the scaled part has no thread any more; a scaled ${sizes} is not a standard size`
+  }
+  return result
 }
 
 /**
@@ -370,6 +396,7 @@ export function solveMirror(
       operation: result.operation ?? 'cut',
       ...(result.solver_warning !== undefined ? { solver_warning: result.solver_warning } : {}),
       ...(result.exception !== undefined ? { exception: result.exception } : {}),
+      ...(result.thread !== undefined ? { thread: result.thread } : {}),
     }
   }
 
@@ -403,6 +430,12 @@ export function solveMirror(
     ? rekeyNamesForTransformedPart(oc, scope, mirrored, sourceShape, sourceNames, builder)
     : rebuildNamesForTransformedCopy(oc, scope, mirrored, rows, featureId, 0, builder)
 
+  // Read before the part changes below: the reflected bores, named like the faces.
+  const thread = threadResult(carryThreadSites(
+    oc, scope, threadSitesOfPart(globalRepo, sourcePart), trsf,
+    keepOriginal ? (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, 0)) : (uuid) => uuid,
+  ))
+
   if (!keepOriginal) {
     const partIds = resplitPart(oc, scope, table, partStore, sourcePart, scope.track(mirrored), featureId, mirroredNames)
     if (partIds.length === 0) {
@@ -417,7 +450,7 @@ export function solveMirror(
       }
     }
     sourcePart.modified_by.push(featureId)
-    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'replace' }
+    return { status: 'ok', body_id: partIds[0], body_ids: partIds, operation: 'replace', ...thread }
   }
 
   if (merge) {
@@ -469,6 +502,7 @@ export function solveMirror(
       body_ids: partIds,
       operation: 'merge',
       ...(ceiling !== null ? { solver_warning: ceiling } : {}),
+      ...thread,
     }
   }
 
@@ -477,5 +511,5 @@ export function solveMirror(
     id: newPartId, createdBy: featureId, sketchId: sourcePart.sketch_id,
     profileQueries: sourcePart.profile_queries, precision: sourcePart.precision, ...mirroredNames,
   })
-  return { status: 'ok', body_id: newIds[0], body_ids: newIds, operation: 'new' }
+  return { status: 'ok', body_id: newIds[0], body_ids: newIds, operation: 'new', ...thread }
 }

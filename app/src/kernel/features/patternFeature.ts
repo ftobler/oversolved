@@ -21,7 +21,7 @@
 // warning on the result; a pattern left with no source is refused by name.
 
 import type { DisposeScope } from '../occ/disposeScope'
-import type { OccModule, OccPntValue, OccShape, OccTrsf } from '../occ/occTypes'
+import type { OccModule, OccShape, OccTrsf } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
@@ -47,7 +47,8 @@ import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../error
 import { stripRefSigil } from '@/utils/refSigil'
 import { solidCentroid, type Vec3 } from '../occ/primitives'
 import { arrayInstancePath, mintFaceUuid } from '../constructionName'
-import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
+import { carryThreadSites, threadResult, transformedPoint } from './threadCarry'
+import type { ThreadDisplayData } from '@/types/cad'
 import type { Dict, PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
 import { subjectReferenceCentre } from './patternReference'
@@ -656,13 +657,6 @@ interface TargetPlan {
   sources: ResolvedSource[]
 }
 
-/** A copy's rigid transform applied to one point. */
-function transformedPoint(oc: OccModule, scope: DisposeScope, trsf: OccTrsf, point: readonly number[]): Vec3 {
-  const p = scope.track(new oc.gp_Pnt_3(point[0], point[1], point[2])) as OccPntValue
-  p.Transform(trsf)
-  return [p.X(), p.Y(), p.Z()]
-}
-
 /** A copy's transform applied to a direction: two points, so the translation
  *  cancels. Rigid transforms preserve length (a mirror reflects the sense). */
 function transformedDirection(oc: OccModule, scope: DisposeScope, trsf: OccTrsf, direction: Vec3): Vec3 {
@@ -673,56 +667,6 @@ function transformedDirection(oc: OccModule, scope: DisposeScope, trsf: OccTrsf,
   const dz = to[2] - from[2]
   const length = Math.hypot(dx, dy, dz)
   return length > 1e-12 ? [dx / length, dy / length, dz / length] : [0, 0, 0]
-}
-
-/**
- * The tapped runs the pattern's own result reports: the source hole's runs
- * carried through each copy that really applied. The centre goes through the
- * instance transform, the axis is the transformed direction (a mirror reflects
- * it), and the bore UUID is the copy's remapped bore, so the viewport shades
- * the wall the pattern left. A skipped instance or a missed copy contributes
- * nothing, exactly as it contributed no geometry.
- */
-function threadRunsOfCopies(
-  oc: OccModule,
-  scope: DisposeScope,
-  featureId: string,
-  applied: readonly CopyInstance[],
-): ThreadDisplayData | null {
-  const runs: ThreadSiteData[] = []
-  let meta: Pick<ThreadDisplayData, 'designation' | 'nominal' | 'pitch'> | null = null
-  for (const copy of applied) {
-    if (copy.thread === undefined) continue
-    meta ??= {
-      designation: copy.thread.designation,
-      nominal: copy.thread.nominal,
-      pitch: copy.thread.pitch,
-    }
-    for (const site of copy.thread.sites) {
-      const center = transformedPoint(oc, scope, copy.trsf, site.center)
-      const ahead = transformedPoint(oc, scope, copy.trsf, [
-        site.center[0] + site.axis[0],
-        site.center[1] + site.axis[1],
-        site.center[2] + site.axis[2],
-      ])
-      const dx = ahead[0] - center[0]
-      const dy = ahead[1] - center[1]
-      const dz = ahead[2] - center[2]
-      const length = Math.hypot(dx, dy, dz)
-      if (!(length > 1e-12)) continue
-      runs.push({
-        center: [center[0], center[1], center[2]],
-        axis: [dx / length, dy / length, dz / length],
-        radius: site.radius,
-        length: site.length,
-        // The instance path the copy's face UUIDs were minted under, so the run
-        // names the wall this copy left rather than the source's.
-        bore_uuids: site.bore_uuids.map((uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, copy.nameKey))),
-      })
-    }
-  }
-  if (meta === null || runs.length === 0) return null
-  return { ...meta, sites: runs }
 }
 
 /**
@@ -953,10 +897,13 @@ export function solveFeaturePattern(
       operation: operations.size === 1 ? [...operations][0] : 'mixed',
       ...extra,
     }
-    // A threaded hole's copies shade their own walls. Only the copies appear
-    // here: the source's own run stays on the source hole's result.
-    const thread = threadRunsOfCopies(oc, scope, featureId, appliedInstances)
-    if (thread !== null) result.thread = thread
+    // A threaded hole's copies shade their own walls. Only the copies that really
+    // applied appear here: the source's own run stays on the source hole's
+    // result, and a skipped or missed copy left no bore.
+    Object.assign(result, threadResult(appliedInstances.flatMap((copy) => carryThreadSites(
+      oc, scope, copy.thread?.sites ?? [], copy.trsf,
+      (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, copy.nameKey)),
+    ))))
     if (failures.length > 0) {
       result.exception =
         `${noun}: ${appliedCopies}/${totalCopies} copies applied; ${summarizeCopyFailures(failures)}`

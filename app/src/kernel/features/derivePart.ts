@@ -21,7 +21,9 @@ import { booleanWithDiffMany } from '../occ/booleans'
 import { SubShapeDedup } from '../occ/primitives'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
-import { derivedFacePath } from '../constructionName'
+import { derivedFacePath, mintFaceUuid } from '../constructionName'
+import { carryThreadSites, sitesOnPart, threadResult } from './threadCarry'
+import type { ThreadSiteData } from '@/types/cad'
 import { resolvePatternTargetPart } from './patternTarget'
 import { markFeatureStart } from '../featureProgress'
 import { NeedsPickError, extractErrorMessage } from '../errors'
@@ -227,6 +229,8 @@ interface SourcePartCopyData {
   part: PartSolid
   shape: OccShape
   rows: SourceFaceRow[]
+  // The tapped bores on this part, in the source's own unit and place.
+  threads: ThreadSiteData[]
 }
 
 interface CopySpec {
@@ -272,6 +276,7 @@ export function resolveDeriveSource(
     lengthUnit: entry.lengthUnit,
     solids: entry.solids,
     table: entry.table,
+    threads: entry.threads ?? [],
   }
 }
 
@@ -281,6 +286,7 @@ interface ResolvedSourceForLeaf {
   lengthUnit: DerivedSourceUnits
   solids: Record<string, PartSolid>
   table: HandleTable
+  threads: readonly ThreadSiteData[]
 }
 
 type DerivedSourceUnits = 'mm' | 'inch'
@@ -300,7 +306,7 @@ function sourceParts(
     const rows = readSourceFaceRows(
       oc, scope, shape, names.faceNames, names.faceAncestry, names.capAncestry,
     )
-    parts.push({ partId, part, shape, rows })
+    parts.push({ partId, part, shape, rows, threads: sitesOnPart(source.threads, part) })
   }
   if (parts.length === 0) {
     throw new Error(`${source.name} has no solid parts to derive`)
@@ -380,6 +386,13 @@ export function solveDerivePart(
     target_count: resolved.targets.length,
     orientation,
     operation,
+    // The unit factor in the transform is a change of unit, not of size, so the
+    // threads come along whatever it is. A subtracted bore leaves a post, which
+    // is no tapped hole.
+    ...threadResult(operation === 'subtract' ? [] : specs.flatMap(spec => carryThreadSites(
+      oc, scope, spec.source.threads, spec.trsf,
+      uuid => mintFaceUuid(derivedFacePath(featureId, spec.key, uuid)),
+    ))),
     ...(warnings.length > 0 && { solver_warning: warnings.join('; ') }),
   }
 

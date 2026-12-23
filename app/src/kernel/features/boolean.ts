@@ -39,6 +39,9 @@ import { offsetSolid, OffsetError } from '../occ/offsetShape'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { materialSolids, resplitPart, solidHoldingFaces } from './partSplit'
 import { transferBooleanNames } from './booleanLineage'
+import { threadSitesOfPart } from './threadCarry'
+import { mintFaceUuid, toolCopyFacePath } from '../constructionName'
+import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { featureDisplayName, featureRows } from '@/utils/core/displayNames'
 import { readPartNames } from '../occ/partNames'
 import { stripRefSigil } from '@/utils/refSigil'
@@ -57,6 +60,9 @@ interface BooleanResult {
   body_ids: string[]
   operation: string
   solver_warning?: string
+  // The kept tools' tapped bores under the names the result gave them, and the
+  // bores a subtraction turned into posts.
+  thread?: ThreadDisplayData
 }
 
 const OP_MAP: Record<string, 'fuse' | 'cut' | 'common'> = {
@@ -378,6 +384,8 @@ export function solveBoolean(
 
   let resultShape: OccShape = table.get<OccShape>(targetPart.shape)
   const consumedKeys: string[] = []
+  const keptThreads: ThreadSiteData[] = []
+  const cutThreads: string[] = []
   let lastDiff: BrepDiff | null = null
   let foldedAny = false
   // The target's own faces the last cut carried over, for the resplit's
@@ -567,9 +575,25 @@ export function solveBoolean(
     ;({ faceNames, faceAncestry, edgeNames, edgeAncestry, capAncestry, faceOwner, edgeOwner } = names)
     lastDiff = res.diff
     foldedAny = true
-    if (!keepTools) consumedKeys.push(toolBody.id)
+    // A subtracted tool's bore leaves a post, which is no tapped hole. In a union
+    // or an intersection the bore stays one: a consumed tool's under its own
+    // name, a kept tool's as a copy, because the tool still owns that name.
+    const toolThreads = threadSitesOfPart(globalRepo, toolBody)
+    if (!keepTools) {
+      consumedKeys.push(toolBody.id)
+      if (op === 'cut') cutThreads.push(...toolThreads.flatMap((site) => site.bore_uuids))
+    } else if (op !== 'cut') {
+      for (const site of toolThreads) {
+        keptThreads.push({
+          ...site, bore_uuids: site.bore_uuids.map((uuid) => mintFaceUuid(toolCopyFacePath(uuid, featureId))),
+        })
+      }
+    }
   }
 
+  if (keptThreads.length > 0 || cutThreads.length > 0) {
+    result.thread = { sites: keptThreads, ...(cutThreads.length > 0 && { dropped: cutThreads }) }
+  }
   targetPart.modified_by.push(featureId)
   targetPart.brep_diff = lastDiff
 

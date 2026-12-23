@@ -325,7 +325,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'All locations must lie on one sketch; that sketch sets the drill axis and plane.',
       'A circle curve pick is refused; pick its centre point or the sketch row instead.',
-      'Threaded is cosmetic metadata and a display helix, not a geometry change.',
+      'Threaded is cosmetic: it draws the thread but cuts no thread shape. Picking one sets Diameter to its tap drill.',
       'Mouth dia. and Cone angle apply to a counterbore or countersink; Step depth is the counterbore step.',
     ],
   },

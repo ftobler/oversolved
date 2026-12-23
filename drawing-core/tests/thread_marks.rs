@@ -155,12 +155,19 @@ fn a_side_view_through_solid_material_draws_the_thread_as_hidden_lines() {
 }
 
 #[test]
-fn an_oblique_view_draws_no_thread() {
+fn an_isometric_view_draws_the_thread_as_one_ellipse_arc_on_the_mouth() {
     let doc = drawing(NamedView::Iso, None);
     let deriver = derived(&doc, "threaded-plate-iso");
-    assert!(primitives(&deriver)
-        .iter()
-        .all(|primitive| primitive.style().id != style::THIN));
+    let thin: Vec<Primitive> = primitives(&deriver)
+        .into_iter()
+        .filter(|primitive| primitive.style().id == style::THIN)
+        .collect();
+    let [Primitive::EllipseArc { a, b, .. }] = thin.as_slice() else {
+        panic!("one ellipse arc expected, got {thin:?}");
+    };
+    // The bore leans equally toward all three iso directions.
+    let major = 3.0 * scale(&deriver);
+    assert!((a - major).abs() < 1e-9 && (b - major / 3.0_f64.sqrt()).abs() < 1e-9);
 }
 
 #[test]

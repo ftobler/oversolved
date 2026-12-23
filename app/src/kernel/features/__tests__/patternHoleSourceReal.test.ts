@@ -503,13 +503,12 @@ describe.skipIf(!oc || !solveBytes)('a hole as a pattern source (real OCC + Rust
     expect(sourceThread.sites).toHaveLength(1)
     const thread = h.res(r, 'pt1').thread as ThreadDisplayData
     expect(thread).toBeDefined()
-    expect(thread.designation).toBe('M5x0.8')
-    expect(thread.pitch).toBe(0.8)
     expect(thread.sites).toHaveLength(4)
     // Each run's centre is the source centre rotated by the instance angle;
     // its axis stays the drill direction.
     const uuids = partFaceUuids(r, 'pt1', 'body_ex_plate')
     thread.sites.forEach((site, index) => {
+      expect(site).toMatchObject({ designation: 'M5x0.8', nominal: 5, pitch: 0.8 })
       const angle = ((index + 1) * 72 * Math.PI) / 180
       const x = 10 * Math.cos(angle) - 10 * Math.sin(angle)
       const y = 10 * Math.sin(angle) + 10 * Math.cos(angle)

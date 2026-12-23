@@ -52,7 +52,7 @@ import {
 } from '../occ/primitives'
 import { makeAxis } from '../occ/prismLineage'
 import { SubShapeMap } from '../occ/subshapeIdentity'
-import { holeFacePath, mintFaceUuid, splitFacePath, type HoleFaceRole } from '../constructionName'
+import { holeFacePath, mintFaceUuid, type HoleFaceRole } from '../constructionName'
 import { absolute, emitWire } from '../query'
 import { partSpanAlong, projectedRadius } from './shared/partExtent'
 import { sameEnum } from '../occ/enumValue'
@@ -64,8 +64,10 @@ import { transferBooleanNames } from './booleanLineage'
 import {
   canonicalFaces, carryFaceNames, emptyShapeNames, namesToArray, readPartNames, type ShapeNames,
 } from '../occ/partNames'
-import { DRILL_POINT_ANGLE } from '../threadTable'
-import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
+import { boreFamily, threadResult } from './threadCarry'
+import { DRILL_POINT_ANGLE, threadEntry } from '../threadTable'
+import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
+import type { LengthUnit, ThreadDisplayData, ThreadSiteData, ThreadSpec } from '@/types/cad'
 import type { PlaneLike } from './shared/planes'
 import { NeedsPickError, swallowUnlessTrap } from '../errors'
 import { noProgress } from '../occ/defaultArgs'
@@ -84,6 +86,8 @@ export interface HoleSolveContext {
   // weak type with only `toolOnly` shares no property with it).
   variables?: Record<string, number>
   laterVariables?: Record<string, number>
+  // The document's unit: the thread table is millimetres, the bore is not.
+  hostLengthUnit?: LengthUnit
   toolOnly?: { parts: Record<string, PartSolid> }
 }
 
@@ -128,9 +132,9 @@ interface HoleResult {
   // The resolved drill axis, set only by the pattern's tool build so the leaf
   // can refuse a copy that would turn it.
   drill_axis?: Vec3
-  // The cosmetic thread the drilled bores are for, if the feature names one: its
-  // metadata plus one tapped run per drilled site. A cosmetic thread changes
-  // no geometry, so this rides the result rather than the body.
+  // The cosmetic thread the drilled bores are for, if the feature names one: one
+  // tapped run per drilled site, each naming its thread. A cosmetic thread
+  // changes no geometry, so this rides the result rather than the body.
   thread?: ThreadDisplayData
 }
 
@@ -140,54 +144,12 @@ function roundForMessage(value: number): number {
 }
 
 /**
- * The uuids the bore named `bore` carries on a shape whose face uuids are
- * `present`: itself if it survived whole, else its split children, and theirs
- * if a later site of this hole split a piece again. Pure identity (the split
- * names are derived from the parent uuid and the child index), never a
- * geometry match.
- *
- * A present uuid is a leaf: a split replaces the parent's name with its
- * children's, so the common whole bore costs one lookup. An absent one was
- * split; its children are numbered from 0, and each is present, split again
- * (absent with children of its own), or consumed outright by a later site's
- * cut, which leaves a gap in the numbering. So the scan tolerates a few
- * consecutive misses before it concludes the children ended. Both bounds keep
- * a bore that vanished entirely to a few dozen hashes.
- */
-const BORE_SPLIT_DEPTH = 3
-const BORE_SPLIT_GAP = 3
-
-export function boreFamily(bore: string, present: ReadonlySet<string>): string[] {
-  const out: string[] = []
-  const visit = (uuid: string, depth: number): boolean => {
-    if (present.has(uuid)) {
-      out.push(uuid)
-      return true
-    }
-    if (depth >= BORE_SPLIT_DEPTH) return false
-    let found = false
-    let misses = 0
-    for (let i = 0; i < present.size && misses < BORE_SPLIT_GAP; i++) {
-      if (visit(mintFaceUuid(splitFacePath(uuid, i)), depth + 1)) {
-        found = true
-        misses = 0
-      } else {
-        misses++
-      }
-    }
-    return found
-  }
-  visit(bore, 0)
-  return out
-}
-
-/**
  * The cosmetic thread a hole's `thread` field names, or null. The doc schema
  * already checked the pair against the thread table at the boundary, so this
  * only refuses a spec a hand-built solve would otherwise carry into the result:
  * a missing designation, or a non-positive nominal or pitch.
  */
-function readThreadSpec(raw: unknown): { designation: string; nominal: number; pitch: number } | null {
+function readThreadSpec(raw: unknown): ThreadSpec | null {
   if (raw === null || raw === undefined) return null
   const spec = raw as Dict
   const designation = typeof spec.designation === 'string' ? spec.designation : ''
@@ -197,6 +159,23 @@ function readThreadSpec(raw: unknown): { designation: string; nominal: number; p
   if (!Number.isFinite(nominal) || nominal <= 0) throw new Error('hole: the thread nominal must be positive')
   if (!Number.isFinite(pitch) || pitch <= 0) throw new Error('hole: the thread pitch must be positive')
   return { designation, nominal, pitch }
+}
+
+/**
+ * Why a threaded bore shows no thread, or null when it is narrower than the
+ * thread as a tapped hole has to be. At the nominal the drawn thread lies on the
+ * bore itself; wider, it lies inside the hole. A warning only: the hole is the
+ * size the document asks for.
+ */
+function wideBoreNote(thread: ThreadSpec, diameter: number, unit: LengthUnit): string | null {
+  const nominal = thread.nominal / MM_PER_LENGTH_UNIT[unit]
+  if (diameter < nominal - TOL_LENGTH_SLACK) return null
+  const size = diameter > nominal + TOL_LENGTH_SLACK ? 'wider than' : 'as wide as'
+  const entry = threadEntry(thread.designation)
+  const drill = entry === null
+    ? ''
+    : `; its tap drill is ${roundForMessage(entry.tapDrill / MM_PER_LENGTH_UNIT[unit])}`
+  return `hole: the bore is ${size} ${thread.designation}${drill}`
 }
 
 /** A stored location list, or a legacy single string as a one-item list. */
@@ -1293,6 +1272,7 @@ export function solveHole(
       clamped,
       untapped,
       run: {
+        ...thread,
         center: [
           center3d[0] + drillAxis[0] * threadStart,
           center3d[1] + drillAxis[1] * threadStart,
@@ -1379,9 +1359,7 @@ export function solveHole(
         })
       }
     }
-    const toolThread = thread === null
-      ? null
-      : kept.map((entry) => entry.run).filter((run): run is ThreadSiteData => run !== null)
+    const toolThread = kept.map((entry) => entry.run).filter((run): run is ThreadSiteData => run !== null)
     if (kept.length === 0) {
       return { status: 'ok', body_id: '', body_ids: [], hole_count: 0, direction: side, drill_axis: drillAxis }
     }
@@ -1453,15 +1431,7 @@ export function solveHole(
       direction: side,
       drill_axis: drillAxis,
     }
-    if (thread !== null && toolThread !== null && toolThread.length > 0) {
-      result.thread = {
-        designation: thread.designation,
-        nominal: thread.nominal,
-        pitch: thread.pitch,
-        sites: toolThread,
-      }
-    }
-    return result
+    return { ...result, ...threadResult(toolThread) }
   }
 
   // The tapped bores the viewport shades: one entry per site that actually cut,
@@ -1588,10 +1558,12 @@ export function solveHole(
     if (tapped.clamped) threadClamped.push(`${siteName(eid)} (${roundForMessage(tapped.boreLength)})`)
     if (tapped.run !== null) threadSites.push(tapped.run)
     else if (tapped.untapped) threadUntapped.push(siteName(eid))
-    // The pattern's tool build reads this instead of the drilled body; the run
-    // is the unwidened one, so a copy can name its own bore.
+    // The pattern's tool build reads this instead of the drilled body. The run
+    // is a copy: the result's own is widened to the split pieces below, while the
+    // tool's bore is whole and a repeat names its copies after that.
     drillRecordSites.push({
-      eid, radius: site.radius, center3d, countersinkDepth, tipHeight, airGap, overhang, thread: tapped.run,
+      eid, radius: site.radius, center3d, countersinkDepth, tipHeight, airGap, overhang,
+      thread: tapped.run === null ? null : { ...tapped.run },
     })
   }
 
@@ -1656,14 +1628,7 @@ export function solveHole(
     body_ids: partIds,
     hole_count: placed - missedSites.length - swallowedSites.length,
     direction: side,
-  }
-  if (thread !== null && threadSites.length > 0) {
-    result.thread = {
-      designation: thread.designation,
-      nominal: thread.nominal,
-      pitch: thread.pitch,
-      sites: threadSites,
-    }
+    ...threadResult(threadSites),
   }
   // Both messages are facts about this solve: the skipped sites were never
   // placed and the missed ones were placed but removed nothing. Reporting one
@@ -1752,6 +1717,8 @@ export function solveHole(
   // A cosmetic overrun is a warning, not a failure: the cut itself is right,
   // and a thread note must not red the feature.
   const threadNotes: string[] = []
+  const wideBore = thread === null ? null : wideBoreNote(thread, diameter, solveContext?.hostLengthUnit ?? 'mm')
+  if (wideBore !== null) threadNotes.push(wideBore)
   if (threadClamped.length > 0) {
     threadNotes.push(
       `hole: thread_depth ${threadDepth} exceeds the bore at sites ${threadClamped.join(', ')} (bore length in parentheses); ` +

@@ -291,6 +291,24 @@ describe('HoleEditor (via FeatureEditor)', () => {
     })
   })
 
+  it('checks Threaded as one undo step that also sets the tap drill', () => {
+    const onMutation = vi.fn()
+    const onMutationBatch = vi.fn()
+    render(
+      <FeatureEditor
+        feature={makeFeature({ diameter: 6 / 25.4 })} onMutation={onMutation} onMutationBatch={onMutationBatch}
+        schema={HOLE_SCHEMA} lengthUnit="inch"
+      />,
+    )
+    fireEvent.click(screen.getByRole('switch', { name: 'Threaded' }))
+    expect(onMutation).not.toHaveBeenCalled()
+    expect(onMutationBatch).toHaveBeenCalledTimes(1)
+    expect(onMutationBatch).toHaveBeenCalledWith([
+      { type: 'set_hole_field', featureId: 'h1', field: 'thread', value: { designation: 'M6x1', nominal: 6, pitch: 1 } },
+      { type: 'set_hole_field', featureId: 'h1', field: 'diameter', value: 5 / 25.4 },
+    ])
+  })
+
   describe('thread depth', () => {
     const M6 = { designation: 'M6x1', nominal: 6, pitch: 1 }
     const tapFull = () => screen.queryByRole('switch', { name: 'Full depth' })
