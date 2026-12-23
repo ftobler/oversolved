@@ -19,7 +19,7 @@
  */
 
 import type { DisposeScope } from '../occ/disposeScope'
-import type { OccModule, OccOrientedShape, OccShape, OccSubShape } from '../occ/occTypes'
+import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import { booleanWithDiff, exploreSolids, type FaceOrigin } from '../occ/booleans'
 import { makeHalfSpaceBox } from '../occ/halfSpace'
 import { SubShapeIndexMap } from '../occ/subshapeIdentity'
@@ -328,7 +328,7 @@ function walkWire(
   const walked: WalkedCurve[] = []
   const explorer = scope.track(new oc.BRepTools_WireExplorer_3(wire, face))
   for (; explorer.More(); explorer.Next()) {
-    const edge = scope.track(explorer.Current()) as OccSubShape & OccOrientedShape
+    const edge = scope.track(explorer.Current()) as OccSubShape
     const faceCanon = edgeFaces.get(edge)
     // The curve is read in its own direction; the edge's orientation in the
     // wire says whether the walk runs along it or against it.
