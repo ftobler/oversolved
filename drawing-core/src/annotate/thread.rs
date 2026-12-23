@@ -95,7 +95,7 @@ pub(crate) fn thread_marks(placement: &Placement, projection: &Projection) -> Ve
         };
         let visible = match view {
             ThreadView::Side => side_visible(projection, row),
-            ThreadView::End => visible_rims(projection, row, axis).next().is_some(),
+            ThreadView::End => rims(projection, row, axis).any(|rim| rim.visible),
             ThreadView::Oblique => mouth.is_some(),
         };
         let Some(look) = thread_style(view, visible, placement.options) else {
@@ -182,23 +182,30 @@ fn side_visible(projection: &Projection, row: &ThreadRow) -> bool {
         })
 }
 
-/// The visible circles of the bore (the minor radius, centred on the axis, on the
-/// bore's own body: a pattern can line up equal parts), as their distance from
-/// the thread start along the axis. One is enough to open an
-/// end view: either end counts, so a through bore seen from the far side still
-/// reads as open, while a blind bore seen from its closed end has none.
-fn visible_rims<'a>(
+/// A drawn piece of a circle where a bore begins or ends.
+#[derive(Clone, Copy)]
+struct Rim {
+    /// The distance from the thread start along the axis.
+    along: f64,
+    visible: bool,
+}
+
+/// The circles of the bore: the minor radius, centred on the axis, on the bore's
+/// own body, because a pattern can line up equal parts. One visible rim is enough
+/// to open an end view: either end counts, so a through bore seen from the far
+/// side still reads as open, while a blind bore seen from its closed end has none.
+fn rims<'a>(
     projection: &'a Projection,
     row: &'a ThreadRow,
     axis: [f64; 3],
-) -> impl Iterator<Item = f64> + 'a {
+) -> impl Iterator<Item = Rim> + 'a {
     let tolerance = 1e-6 * row.minor.max(1.0);
     let body = projection
         .faces
         .get(row.face as usize)
         .map(|face| face.body);
     projection.segments.iter().filter_map(move |segment| {
-        if segment.source_kind != 0 || segment.class & 1 == 0 {
+        if segment.source_kind != 0 {
             return None;
         }
         let edge = projection.edges.get(segment.source as usize)?;
@@ -222,15 +229,18 @@ fn visible_rims<'a>(
         // The circle's centre must sit on the thread's axis line.
         let offset = sub3(*center, row.center);
         let along = dot(offset, axis);
-        (length3(sub3(offset, scale3(axis, along))) <= tolerance).then_some(along)
+        (length3(sub3(offset, scale3(axis, along))) <= tolerance).then_some(Rim {
+            along,
+            visible: segment.class & 1 != 0,
+        })
     })
 }
 
 /// The centre of the rim where the thread opens toward the viewer, when it is
-/// visible: the nearest visible rim, as long as the run reaches it. A through
-/// run is as long as the part's extent, so on a stepped part the rim lies inside
-/// it. The rim at the run's far end is no opening: it is a blind bore's floor or
-/// the other mouth, seen through the bore.
+/// visible: the nearest one the run reaches. A through run is as long as the
+/// part's extent, so on a stepped part the rim lies inside it. The rim at the
+/// run's far end is no opening: it is a blind bore's floor or the other mouth,
+/// seen through the bore.
 fn visible_mouth(
     projection: &Projection,
     row: &ThreadRow,
@@ -239,17 +249,33 @@ fn visible_mouth(
 ) -> Option<[f64; 3]> {
     let slack = 1e-3 * row.minor;
     // The distance from the run's end on the viewer's side, going away from them.
-    let from_front = |along: f64| {
+    let from_front = |rim: &Rim| {
         if dot(axis, toward_viewer) < 0.0 {
-            along
+            rim.along
         } else {
-            row.length - along
+            row.length - rim.along
         }
     };
-    visible_rims(projection, row, axis)
-        .min_by(|a, b| from_front(*a).total_cmp(&from_front(*b)))
-        .filter(|along| (-slack..row.length - slack).contains(&from_front(*along)))
-        .map(|along| add3(row.center, scale3(axis, along)))
+    let mut rims: Vec<Rim> = rims(projection, row, axis).collect();
+    rims.sort_by(|a, b| from_front(a).total_cmp(&from_front(b)));
+    // Every bore has two rims, so behind an odd number of them the viewer looks
+    // out of a bore and not into one. A tapped hole in the near wall of a bracket
+    // passes for a whole bore and leaves the far wall's own mouth.
+    let opens = |rim: &Rim| {
+        let mut ahead: Vec<Rim> = rims
+            .iter()
+            .copied()
+            .take_while(|other| from_front(other) < from_front(rim) - slack)
+            .collect();
+        let seen = ahead.iter().any(|other| other.visible);
+        // A rim may be drawn in several pieces.
+        ahead.dedup_by(|a, b| (a.along - b.along).abs() <= slack);
+        !seen || ahead.len() % 2 == 0
+    };
+    rims.iter()
+        .filter(|rim| rim.visible && (-slack..row.length - slack).contains(&from_front(rim)))
+        .find(|rim| opens(rim))
+        .map(|rim| add3(row.center, scale3(axis, rim.along)))
 }
 
 /// Two lines at the major diameter along the tapped run, and the thread end
@@ -784,6 +810,40 @@ mod tests {
         lined_up.segments.push(segment(0x01, 0, 1));
         let out = thread_marks(&placement(true), &lined_up);
         assert_eq!(out.len(), 1, "the rear part keeps its arc: {out:?}");
+    }
+
+    /// The leaning bore with rims at several distances along the run.
+    fn rimmed(rims: &[(u8, f64)], axis: [f64; 3]) -> Projection {
+        let mut projection = leaning(rims[0].0, rims[0].1, axis);
+        for (index, (class, along)) in rims.iter().enumerate().skip(1) {
+            projection.edges.extend(leaning(*class, *along, axis).edges);
+            projection.segments.push(segment(*class, 0, index as u32));
+        }
+        projection
+    }
+
+    #[test]
+    fn an_oblique_view_draws_the_far_wall_of_a_bracket_tapped_in_both_walls() {
+        // Two holes on one axis in one body: the near wall's rims, one of them
+        // hidden and drawn in two pieces, lie ahead of the far wall's run.
+        let near = [(0x01, -40.0), (0x00, -32.0), (0x00, -32.0)];
+        let mut bracket = rimmed(&[&near[..], &[(0x01, 0.0), (0x00, 8.0)]].concat(), AWAY);
+        let out = thread_marks(&placement(true), &bracket);
+        let [Primitive::EllipseArc { centre, .. }] = out.as_slice() else {
+            panic!("one ellipse arc expected, got {out:?}");
+        };
+        assert!((centre[1] - 100.0).abs() < 1e-9, "{centre:?}");
+        // Out of sight behind the near wall it has none.
+        bracket.segments[3].class = 0x00;
+        assert!(thread_marks(&placement(true), &bracket).is_empty());
+    }
+
+    #[test]
+    fn an_oblique_view_from_the_untapped_end_leaves_the_far_mouth_bare() {
+        // The run starts above a step at 3 and stops at 8 of a bore that leaves
+        // at 20: the step's rim shows only through the plain end.
+        let plain_end = rimmed(&[(0x01, 20.0), (0x01, 3.0)], TOWARD);
+        assert!(thread_marks(&placement(true), &plain_end).is_empty());
     }
 
     #[test]
