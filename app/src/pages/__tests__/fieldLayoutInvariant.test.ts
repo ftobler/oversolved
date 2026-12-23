@@ -16,6 +16,16 @@ describe('field layout invariant', () => {
     expect(PART_CSS).not.toMatch(/(?:^|\n)\.feature-field-input\s*\{/)
   })
 
+  it('caps an evaluated text below the evaluated number, so its row fits the card', () => {
+    // In the 278px row a 45% phrase, the 96px label, the gaps and the input's
+    // floor are wider than the row. Declared later, the text cap wins.
+    const css = stripComments(PART_CSS)
+    const number = /\n\.feature-field-eval\s*\{[^}]*max-width:\s*(\d+)%/.exec(css)!
+    const text = /\n\.feature-field-eval--text\s*\{[^}]*max-width:\s*(\d+)%/.exec(css)!
+    expect(text.index).toBeGreaterThan(number.index)
+    expect(Number(text[1])).toBeLessThanOrEqual(25)
+  })
+
   it('draws the dense panel controls as neutral h-sm wells', () => {
     // EditPanel density (user, 2026-12-05): every one-line control is h-sm at
     // radius-control-sm, and fields stay neutral; the title and chips carry the

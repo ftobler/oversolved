@@ -1212,6 +1212,13 @@
   text-overflow: ellipsis;
 }
 
+/* An evaluated text can be a whole phrase, unlike a formula's number. At the
+   number's cap it would squeeze the box being typed in to its floor and push
+   itself out of the card; the full phrase is in the tip and on the sheet. */
+.feature-field-eval--text {
+  max-width: 25%;
+}
+
 .feature-field-row--stacked {
   flex-direction: column;
   align-items: stretch;
