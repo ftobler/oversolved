@@ -220,7 +220,7 @@ function TextField({ label, value, onChange, focusKey = null, placeholder, evalu
         placeholder={placeholder}
         onChange={event => onChange(event.target.value)}
       />
-      {evaluated && <span className="feature-field-eval" title={evaluated}>= {evaluated}</span>}
+      {evaluated && <span className="feature-field-eval feature-field-eval--text" title={evaluated}>= {evaluated}</span>}
     </label>
   )
 }
