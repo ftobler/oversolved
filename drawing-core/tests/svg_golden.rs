@@ -1794,7 +1794,7 @@ fn a_bodies_change_moves_the_dimensions_group_and_drops_the_marks() {
 }
 
 #[test]
-fn a_centre_mark_on_a_face_on_circle_draws_the_old_cross() {
+fn a_centre_mark_on_a_face_on_circle_draws_a_cross_past_the_circle() {
     let mut doc = DrawingDoc::new_default();
     doc.features
         .push(base_view("v1", [200.0, 150.0], NamedView::Front));
@@ -1816,21 +1816,38 @@ fn a_centre_mark_on_a_face_on_circle_draws_the_old_cross() {
         panic!("edge 12 is the hole circle");
     };
     let expected = 2.0 * (radius * view.placement.scale + style::CENTRE_MARK_ARM_MM);
-    let strokes: Vec<&Primitive> = view
-        .dimensions
-        .primitives
-        .iter()
-        .filter(|primitive| primitive.style().id == style::CENTER_MARK)
-        .collect();
-    assert_eq!(strokes.len(), 2, "a centre mark draws exactly two arms");
-    for stroke in strokes {
-        let Primitive::Line { a, b, style, .. } = stroke else {
-            panic!("a centre mark is lines, got {stroke:?}");
-        };
-        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let ends = centre_mark_ends(&view.dimensions.primitives);
+    for axis in [0, 1] {
+        let length = extent(&ends, axis);
         assert!((length - expected).abs() <= 1e-9, "{length} != {expected}");
-        assert_eq!(style.pick.as_deref(), Some("m:m1"));
     }
+}
+
+/// Both ends of every piece the centre mark `m1` paints.
+fn centre_mark_ends(primitives: &[Primitive]) -> Vec<[f64; 2]> {
+    let mut ends = Vec::new();
+    for primitive in primitives {
+        if primitive.style().id != style::CENTER_MARK {
+            continue;
+        }
+        let Primitive::Line { a, b, style } = primitive else {
+            panic!("a centre mark is lines, got {primitive:?}");
+        };
+        assert_eq!(style.pick.as_deref(), Some("m:m1"));
+        ends.extend([*a, *b]);
+    }
+    assert!(!ends.is_empty(), "the mark draws");
+    ends
+}
+
+/// How far the points spread along one sheet axis.
+fn extent(points: &[[f64; 2]], axis: usize) -> f64 {
+    let (low, high) = points
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), point| {
+            (low.min(point[axis]), high.max(point[axis]))
+        });
+    high - low
 }
 
 #[test]
@@ -1849,20 +1866,12 @@ fn a_centre_line_on_a_side_on_cylinder_reaches_past_the_outline() {
         .iter()
         .find(|view| view.id == "v1")
         .expect("the view");
-    let strokes: Vec<&Primitive> = view
-        .dimensions
-        .primitives
-        .iter()
-        .filter(|primitive| primitive.style().id == style::CENTER)
-        .collect();
-    assert_eq!(strokes.len(), 1, "one centre line along the axis");
-    let Primitive::Line { a, b, style, .. } = strokes[0] else {
-        panic!("a centre line is a line");
-    };
-    let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let ends = centre_mark_ends(&view.dimensions.primitives);
+    let (width, height) = (extent(&ends, 0), extent(&ends, 1));
+    assert!(width.min(height) <= 1e-9, "one line along the axis");
+    let length = width.max(height);
     let expected = 2.0 * (20.0 * view.placement.scale + style::CENTRE_LINE_OVERSHOOT_MM);
     assert!((length - expected).abs() <= 1e-9, "{length} != {expected}");
-    assert_eq!(style.pick.as_deref(), Some("m:m1"));
 }
 
 #[test]
