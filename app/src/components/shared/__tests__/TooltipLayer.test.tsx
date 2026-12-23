@@ -52,6 +52,31 @@ describe('TooltipLayer', () => {
     expect(btn.getAttribute('title')).toBe('Dimension (D)')
   })
 
+  // A click may unmount the very button it lands on (Edit section in the cube's
+  // corner), and a removed element reports no pointerout.
+  it('drops the tip of a control its own click removed, on the next move', () => {
+    vi.useFakeTimers()
+    const page = (button: boolean) => <><TooltipLayer /><p>model</p>{button && <button data-tip="Edit section">x</button>}</>
+    const { rerender } = render(page(true))
+    fireEvent.pointerOver(screen.getByRole('button'))
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+
+    rerender(page(false))
+    fireEvent.pointerOver(screen.getByText('model'))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('opens no tip for a control removed before the delay ran out', () => {
+    vi.useFakeTimers()
+    const page = (button: boolean) => <><TooltipLayer />{button && <button data-tip="Edit section">x</button>}</>
+    const { rerender } = render(page(true))
+    fireEvent.pointerOver(screen.getByRole('button'))
+    rerender(page(false))
+    act(() => { vi.advanceTimersByTime(300) })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
   // The class list is gone: every element that names itself takes the styled
   // tip, so a new button cannot fall back to the native box by accident.
   it('serves a button with an arbitrary class', () => {
