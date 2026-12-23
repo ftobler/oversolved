@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
+import { DOCUMENT_KIND_ICONS } from '@/utils/documentKindIcons'
+import { iconMaskSrc } from '@/components/shared/iconMask'
 import type { AssemblyDoc, PartInstance } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { instanceLabel } from '@/utils/instanceLabel'
@@ -96,6 +98,25 @@ describe('AssemblyTree sub-assemblies', () => {
     fireEvent.click(menu)
     expect(document.body.textContent).not.toContain('Delete')
     expect(document.body.textContent).toContain('Open in new tab')
+  })
+
+  it('draws a sub-assembly and a part with their kind\'s icon at both levels', () => {
+    const nested: AssemblyDoc = {
+      ...childDoc,
+      features: [...childDoc.features!, { id: 'cf3', kind: 'part_instance', instance: instance('inner', 'asm-inner') }],
+    }
+    const { container } = renderTree({
+      subassemblies: { 'asm-sub': nested, 'asm-inner': childDoc },
+      docKindOf: docId => (docId.startsWith('asm-') ? 'assembly' : 'part'),
+      docNames: { ...docNames, 'asm-inner': 'Jaw' },
+    })
+    fireEvent.click(chevronFor(container, 'Gripper', false))
+    const rowIcon = (name: string) =>
+      iconMaskSrc(rowByName(container, name).querySelector('.feature-icon'))
+    expect(rowIcon('Gripper')).toBe(DOCUMENT_KIND_ICONS.assembly)
+    expect(rowIcon('Bracket')).toBe(DOCUMENT_KIND_ICONS.part)
+    expect(rowIcon('Jaw')).toBe(DOCUMENT_KIND_ICONS.assembly)
+    expect(rowIcon('Bolt')).toBe(DOCUMENT_KIND_ICONS.part)
   })
 
   it('selecting a child selects the top-level instance plus its leaf path', () => {

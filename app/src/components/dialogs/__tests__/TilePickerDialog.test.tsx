@@ -22,7 +22,7 @@ function renderTiles(overrides: Partial<ComponentProps<typeof TilePickerDialog>>
     emptyText: 'Nothing here.',
     itemNoun: 'things',
     items: [item('a', 'Apple', 'fruit'), item('c', 'Carrot', 'veg'), item('b', 'Banana', 'fruit')],
-    groups: [{ key: 'veg', label: 'Vegetables' }, { key: 'fruit', label: 'Fruit', icon: 'eco' }],
+    groups: [{ key: 'veg', label: 'Vegetables' }, { key: 'fruit', label: 'Fruit', icon: '/fruit.svg' }],
     loading: false,
     onClose: vi.fn(),
     onPick: vi.fn(),
@@ -38,7 +38,7 @@ describe('TilePickerDialog', () => {
   it('renders the items under their group headings, in the groups order', () => {
     renderTiles()
     const headings = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)
-    expect(headings).toEqual(['Vegetables', 'ecoFruit'])
+    expect(headings).toEqual(['Vegetables', 'Fruit'])
     expect(screen.getByLabelText('Fruit')).toHaveTextContent('Apple')
     expect(screen.getByLabelText('Fruit')).toHaveTextContent('Banana')
     expect(screen.getByLabelText('Vegetables')).toHaveTextContent('Carrot')

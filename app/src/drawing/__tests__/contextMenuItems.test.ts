@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DrawingDoc } from '@/types/generated/drawing'
 import { drawingContextMenuItems, type DrawingMenuHandlers } from '@/drawing/contextMenuItems'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
-import assemblySourceIcon from '@/assets/icons/import-assembly-parts.svg'
+import assemblyIcon from '@/assets/icons/assembly.svg'
 
 // The builder reads `kind`, `id`, `label`, `visible`, a base view's source and
 // a derived view's parent; the fixture carries just those, cast at the
@@ -86,7 +86,7 @@ describe('drawingContextMenuItems', () => {
     const h = handlers()
     const open = (id: string) => drawingContextMenuItems(DOC, id, h).find(item => item.label === 'Open in new tab')!
     expect(open('v1').icon).toBe(featurePartIcon)
-    expect(open('v4').icon).toBe(assemblySourceIcon)
+    expect(open('v4').icon).toBe(assemblyIcon)
     open('v4').onClick()
     expect(h.onOpenSourceNewTab).toHaveBeenCalledWith('asm-1')
     open('v5').onClick()

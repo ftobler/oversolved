@@ -13,6 +13,7 @@ import type { MateFeature, PartInstance } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import { partFailure } from '@/utils/core/assemblyStatus'
+import { DOCUMENT_KIND_ICONS, type DocumentKind } from '@/utils/documentKindIcons'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import contextDeleteIcon from '@/assets/icons/context-delete.svg'
@@ -39,6 +40,9 @@ export interface PartMenuContext {
   visibility?: AssemblyVisibilityTargets
   // Handles whose instance is hidden, for the Show all item's greying.
   hiddenHandles?: readonly string[]
+  // The placed document's kind, for the icon of the item that opens it. Absent
+  // while the workspace list has not landed, which reads as a part.
+  docKind?: DocumentKind
 }
 
 /** What the visibility command names: the handles to write and the state the
@@ -133,7 +137,7 @@ export function partMenuRows(
   const view: ContextMenuItem[] = [
     {
       label: 'Open in new tab',
-      icon: featurePartIcon,
+      icon: DOCUMENT_KIND_ICONS[ctx.docKind ?? 'part'],
       onClick: () => callbacks.onOpenPartNewTab(inst.handle, inst.doc_id),
     },
     {
@@ -208,12 +212,12 @@ export function mateMenuItems(mate: MateMenuSubject, callbacks: MateMenuCallback
  */
 export function childMenuItems(
   topHandle: string,
-  child: { docId: string },
+  child: { docId: string; docKind?: DocumentKind },
   callbacks: ChildMenuCallbacks,
 ): ContextMenuItem[] {
   return [{
     label: 'Open in new tab',
-    icon: featurePartIcon,
+    icon: DOCUMENT_KIND_ICONS[child.docKind ?? 'part'],
     onClick: () => callbacks.onOpenPartNewTab(topHandle, child.docId),
   }]
 }
@@ -246,6 +250,8 @@ export interface AssemblyMenuData {
   // The instances the tree or viewport holds selected. The clicked instance's
   // visibility command acts on all of them when it is one of them.
   selectedHandles?: readonly string[]
+  // What a placed document is, from the workspace list.
+  docKindOf?: (docId: string) => DocumentKind | undefined
 }
 
 export interface AssemblyMenuCallbacks extends PartMenuCallbacks, MateMenuCallbacks, ChildMenuCallbacks {}
@@ -282,7 +288,10 @@ export function assemblyMenuItems(
   callbacks: AssemblyMenuCallbacks,
 ): ContextMenuItem[][] | null {
   if (subject.kind === 'viewport') return [viewportMenuItems(data.instances, callbacks)]
-  if (subject.kind === 'child') return [childMenuItems(subject.topHandle, subject, callbacks)]
+  if (subject.kind === 'child') {
+    const child = { docId: subject.docId, docKind: data.docKindOf?.(subject.docId) }
+    return [childMenuItems(subject.topHandle, child, callbacks)]
+  }
   if (subject.kind === 'mate') {
     const found = data.mates.find(({ id }) => id === subject.id)
     if (!found) return null
@@ -300,5 +309,6 @@ export function assemblyMenuItems(
     flat: data.flatInstances?.has(inst.handle) === true,
     visibility: resolveAssemblyVisibilityTargets(data.instances, data.selectedHandles ?? [], subject.handle),
     hiddenHandles: hiddenInstanceHandles(data.instances),
+    docKind: data.docKindOf?.(inst.doc_id),
   }, callbacks)
 }

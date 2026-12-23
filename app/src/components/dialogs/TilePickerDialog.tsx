@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import Dialog from '@/components/dialogs/Dialog'
+import { Icon } from '@/components/shared/Icon'
 import { LoadingState } from '@/components/shared/LoadingState'
 import DocTilePreview from '@/components/shared/DocTilePreview'
 import { formatRelativeDate } from '@/utils/core/relativeDate'
@@ -24,7 +25,7 @@ export interface TilePickerItem {
 export interface TilePickerGroup {
   key: string
   label: string
-  icon?: string  // material icon ligature beside the heading
+  icon?: string  // generated icon URL beside the heading
 }
 
 interface TilePickerDialogProps {
@@ -211,7 +212,7 @@ export default function TilePickerDialog({
                 return (
                   <section className="doc-browser-group" aria-label={group.label} key={group.key}>
                     <h3 className="doc-browser-group-title">
-                      {group.icon && <span className="material-icons" aria-hidden="true">{group.icon}</span>}
+                      {group.icon && <Icon src={group.icon} />}
                       {group.label}
                     </h3>
                     <div className="doc-tiles doc-browser-tiles">{members.map(tile)}</div>
