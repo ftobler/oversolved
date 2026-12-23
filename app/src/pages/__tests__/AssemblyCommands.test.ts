@@ -100,8 +100,8 @@ describe('assembly operation coverage', () => {
     // onClearRef callback rather than from a command.
     invoked.add('clear_mate_ref')
     // add_parts is the split STEP import's batch: the Import STEP gesture calls
-    // runOperation directly (one undo entry for one part per solid), so no
-    // command reaches it.
+    // the page's insert path directly (one undo entry for one part per solid),
+    // so no command reaches it.
     invoked.add('add_parts')
     // paste_parts is the native paste handler's (useAssemblyClipboard), which
     // the keyboard registry never dispatches.
