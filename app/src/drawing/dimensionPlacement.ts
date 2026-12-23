@@ -36,29 +36,32 @@ export interface DrawingDimensionPick {
   oblique: boolean
   // The anchor point; a circle's or arc's centre.
   point?: [number, number]
-  // A whole line's two ends.
+  // A whole line's or a straight outline's two ends.
   span?: [[number, number], [number, number]]
-  // A face-on circle's radius.
+  // A face-on circle's or a sphere outline's radius.
   radius?: number
+  // A side outline of a cylinder or cone: two of one face are a diameter apart.
+  revolved?: boolean
 }
 
 /** Anchor roles that name one point of an element rather than the element. */
 const POINT_ROLES: ReadonlySet<string> = new Set(['start', 'end', 'mid', 'center', 'vertex'])
 
 /** The sketcher entity kind an anchor pick stands for, or null when the
- *  element is nothing the tool measures. An outline extreme is a point (it
- *  names one extreme of a face); a cylinder's axis and a section cut edge
- *  are lines. */
+ *  element is nothing the tool measures. A straight outline is a line, a
+ *  sphere's is its circle, and any other outline is a point (it names one
+ *  extreme of a face); a cylinder's axis and a section cut edge are lines. */
 export function dimensionPickShape(
-  result: Pick<DrawingAnchorResult, 'anchor' | 'shape'>,
+  result: Pick<DrawingAnchorResult, 'anchor' | 'shape' | 'span' | 'radius'>,
 ): DimensionPickShape | null {
   const role = result.anchor.role
   if (typeof role === 'string' && POINT_ROLES.has(role)) return 'point'
-  if (typeof role === 'object' && 'outline' in role) return 'point'
   switch (result.shape) {
     case 'point':
-    case 'outline':
       return 'point'
+    case 'outline':
+      if (result.span !== undefined) return 'line'
+      return result.radius !== undefined ? 'circle' : 'point'
     case 'line':
     case 'axis':
     case 'section_edge':
@@ -85,6 +88,8 @@ export function dimensionPickOf(result: DrawingAnchorResult): DrawingDimensionPi
     ...(result.point !== undefined && { point: result.point }),
     ...(result.span !== undefined && { span: result.span }),
     ...(result.radius !== undefined && { radius: result.radius }),
+    // The engine offers an axis centre mark on exactly these outlines.
+    ...(result.shape === 'outline' && result.centre_mark?.role === 'axis' && { revolved: true }),
   }
 }
 
@@ -127,6 +132,10 @@ function samePoint(a: readonly [number, number], b: readonly [number, number]): 
   return Math.abs(a[0] - b[0]) <= 1e-6 && Math.abs(a[1] - b[1]) <= 1e-6
 }
 
+// How far two lines may lean and still be parallel: the solved poses' noise in
+// an assembly, the same margin the engine measures with (`PARALLEL_TOL_RAD`).
+const PARALLEL_TOL_RAD = 1e-6
+
 function linesParallel(a: DrawingDimensionPick, b: DrawingDimensionPick): boolean {
   if (a.span === undefined || b.span === undefined) return false
   const da = [a.span[1][0] - a.span[0][0], a.span[1][1] - a.span[0][1]]
@@ -134,7 +143,13 @@ function linesParallel(a: DrawingDimensionPick, b: DrawingDimensionPick): boolea
   const la = Math.hypot(da[0], da[1])
   const lb = Math.hypot(db[0], db[1])
   if (la <= 1e-12 || lb <= 1e-12) return false
-  return Math.abs(da[0] * db[1] - da[1] * db[0]) / (la * lb) <= 1e-9
+  return Math.abs(da[0] * db[1] - da[1] * db[0]) / (la * lb) <= PARALLEL_TOL_RAD
+}
+
+/** Whether two parallel outlines are the two sides of one cylinder. */
+function acrossOneCylinder(a: DrawingDimensionPick, b: DrawingDimensionPick): boolean {
+  return a.revolved === true && b.revolved === true
+    && a.anchor.ref === b.anchor.ref && a.anchor.instance === b.anchor.instance
 }
 
 /**
@@ -147,6 +162,7 @@ function linesParallel(a: DrawingDimensionPick, b: DrawingDimensionPick): boolea
  * | circle | diameter: radial over it or in a corner, linear along sheet x above or below, along sheet y beside |
  * | point | none yet: wait for a second element |
  * | two points, point + circle, two circles | box rule between the points (circles by their centres) |
+ * | both side outlines of one cylinder | diameter |
  * | two lines | angle, or aligned (their distance) when parallel |
  * | point + line, circle + line | aligned (perpendicular distance, a circle by its centre) |
  * | the same element twice | as that element alone |
@@ -219,9 +235,8 @@ export function inferDrawingDimension(
       if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
       return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
     case 'two_lines':
-      return linesParallel(first, second)
-        ? hang({ kind: 'aligned' }, second.anchor)
-        : hang({ kind: 'angle' }, second.anchor)
+      if (!linesParallel(first, second)) return hang({ kind: 'angle' }, second.anchor)
+      return hang({ kind: acrossOneCylinder(first, second) ? 'diameter' : 'aligned' }, second.anchor)
     case 'two_curves':
       // Two circles dimension their centres (user decision 2026-12-21); a
       // shared centre has nothing to measure.

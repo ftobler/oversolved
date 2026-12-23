@@ -20,7 +20,8 @@ use crate::style;
 
 use super::anchor::{self, project, AnchorGeometry, AnchorState, Line2};
 use super::model::{
-    add3, cross, dot, length3, normalised, projected_direction, scale3, sub3, Circle3, Model3,
+    add3, cross, dot, length3, midpoint3, normalised, projected_direction, scale3, sub3, Circle3,
+    Model3,
 };
 use super::{DimensionContext, DimensionStatus};
 
@@ -28,6 +29,11 @@ use super::{DimensionContext, DimensionStatus};
 /// at the viewer, so its dimension line would have no length on the sheet.
 const ALONG_VIEW_DIRECTION: &str =
     "measures along the viewing direction; it cannot be drawn in this view";
+
+/// How far two lines may lean and still count as parallel. Lines on two parts
+/// of an assembly carry the solved poses' noise, which `face_on` allows for by
+/// the same margin; the dimension tool's `linesParallel` matches it.
+const PARALLEL_TOL_RAD: f64 = anchor::FACE_ON_TOL_RAD;
 
 /// One dimension's measured value, its label and the geometry the draw step
 /// turns into lines.
@@ -531,8 +537,15 @@ fn aligned(
     match (first, second) {
         (Some((first, first3)), Some((second, second3))) => {
             let across = length3(cross(first3.dir, second3.dir));
-            if across <= 1e-9 {
-                let value = length3(cross(sub3(second3.point, first3.point), first3.dir));
+            if across <= PARALLEL_TOL_RAD {
+                // From middle to middle, not between ends: at a solved pose's
+                // lean a far end would add its reach to the distance.
+                let on_line = |side: &Side<'_>| {
+                    side.model
+                        .span
+                        .map_or(side.model.point, |[start, end]| midpoint3(start, end))
+                };
+                let value = length3(cross(sub3(on_line(b), on_line(a)), first3.dir));
                 return Ok((
                     Measurement::ParallelLines {
                         first,
@@ -611,37 +624,44 @@ fn radial(
             ) {
                 // The two extremes must name one cylindrical or conical face;
                 // two faces would measure a gap, not a diameter.
-                let same_face = def
-                    .b
-                    .as_ref()
-                    .is_some_and(|anchor| anchor.r#ref == def.a.r#ref);
-                let facts = revolution_facts(context.projection, &def.a.r#ref);
-                if !same_face || facts.is_none() {
+                // The resolved rows tell apart the instances of one part, which
+                // share the face's query.
+                let shared = a.view.face.filter(|face| b.view.face == Some(*face));
+                let facts = context
+                    .projection
+                    .zip(shared)
+                    .map(|(projection, face)| &projection.faces[face].facts);
+                let Some(SurfaceFacts::Cylinder { axis, .. } | SurfaceFacts::Cone { axis, .. }) =
+                    facts
+                else {
                     return Err(
                         "diameter across outlines needs two extremes of one cylindrical face"
                             .to_string(),
                     );
-                }
-                let sheet_axis = if extreme.axis() == 0 {
-                    frame.x
-                } else {
-                    frame.y
                 };
+                let axis = *axis;
                 let separation = sub3(b.model.point, a.model.point);
-                // In 3D the two rulings of a cylinder stand one diameter apart
-                // across its axis at any lean; in the view plane, and for a
-                // cone, the extremes' sheet-axis distance is the reading.
-                let value = match facts {
-                    Some(SurfaceFacts::Cylinder { axis, .. }) if space == MeasureSpace::Model => {
-                        normalised(*axis).map_or_else(
-                            || dot(separation, sheet_axis).abs(),
-                            |axis| length3(sub3(separation, scale3(axis, dot(separation, axis)))),
-                        )
-                    }
-                    _ => dot(separation, sheet_axis).abs(),
-                };
                 let mut direction = [0.0, 0.0];
                 direction[extreme.axis()] = 1.0;
+                let value = if anchor::face_on(axis, frame.n) {
+                    // Seen along its axis the face has no rulings, only the
+                    // extremes of its round outline.
+                    dot(separation, [frame.x, frame.y][extreme.axis()]).abs()
+                } else {
+                    // The two rulings stand one diameter apart across the axis
+                    // in the measuring space, at any lean.
+                    if let Some(along) = anchor::normalised2(projected_direction(frame, axis)) {
+                        let across = [-along[1], along[0]];
+                        let sign = 1.0_f64.copysign(across[extreme.axis()]);
+                        direction = across.map(|component| component * sign);
+                    }
+                    let axis = match space {
+                        MeasureSpace::ViewPlane => sub3(axis, scale3(frame.n, dot(axis, frame.n))),
+                        MeasureSpace::Model => axis,
+                    };
+                    let axis = normalised(axis).unwrap_or_default();
+                    length3(sub3(separation, scale3(axis, dot(separation, axis))))
+                };
                 return Ok((
                     Measurement::TwoPoints {
                         a: a.view.point,
@@ -758,7 +778,7 @@ fn angle(
     else {
         return Err("needs two line anchors".to_string());
     };
-    if cross2(first.dir, second.dir).abs() <= 1e-9 {
+    if cross2(first.dir, second.dir).abs() <= PARALLEL_TOL_RAD {
         return Err("needs two lines that are not parallel".to_string());
     }
     let Some(vertex) = intersection(first, second) else {
@@ -782,7 +802,7 @@ fn angle(
     let d1 = scale3(from3.dir, sign(r1, from_line.dir));
     let d2 = scale3(to3.dir, sign(r2, to_line.dir));
     let across = length3(cross(d1, d2));
-    if across <= 1e-9 {
+    if across <= PARALLEL_TOL_RAD {
         return Err("needs two lines that are not parallel".to_string());
     }
     Ok((
@@ -921,26 +941,6 @@ fn intersection(first: Line2, second: Line2) -> Option<[f64; 2]> {
         first.point[0] + first.dir[0] * t,
         first.point[1] + first.dir[1] * t,
     ])
-}
-
-/// The facts of the cylindrical or conical face the ref names, if it names
-/// one in the projection.
-fn revolution_facts<'a>(
-    projection: Option<&'a crate::projection::Projection>,
-    reference: &str,
-) -> Option<&'a SurfaceFacts> {
-    let projection = projection?;
-    projection
-        .faces
-        .iter()
-        .find(|face| projection.face_query(face) == Some(reference))
-        .map(|face| &face.facts)
-        .filter(|facts| {
-            matches!(
-                facts,
-                SurfaceFacts::Cylinder { .. } | SurfaceFacts::Cone { .. }
-            )
-        })
 }
 
 fn cross2(a: [f64; 2], b: [f64; 2]) -> f64 {

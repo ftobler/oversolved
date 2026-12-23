@@ -10,6 +10,7 @@ mod linear_diameter;
 mod model_space;
 mod mutations;
 mod note;
+mod outline;
 mod section;
 mod view_label;
 

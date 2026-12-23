@@ -23,7 +23,9 @@ use export_2d::{dxf, pdf, svg, Drawing, Primitive, Unit};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::doc::features::{DrawingFeature, ProjectionAngle, SourceRef, TangentEdges, TextItem};
+use crate::doc::features::{
+    DrawingFeature, Extreme, ProjectionAngle, SourceRef, TangentEdges, TextItem,
+};
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::last_good::LastGood;
@@ -702,6 +704,9 @@ pub enum PickTarget {
         face: String,
         index: u32,
         bbox: crate::layout::Bbox,
+        /// The extreme this piece names wherever it is clicked, or `None` when
+        /// the click decides.
+        extreme: Option<Extreme>,
         instance: Option<String>,
     },
     /// A section cut curve; `face` is the source face whose intersection with
@@ -921,15 +926,23 @@ impl DrawingModel {
                 view,
                 face,
                 bbox,
+                extreme,
                 instance,
                 ..
             } => {
-                let extreme = self.outline_extreme(view, face, *bbox);
+                let extreme = extreme.unwrap_or_else(|| {
+                    crate::annotate::outline_extreme(
+                        *bbox,
+                        self.outline_bbox(view, face, instance.as_deref())
+                            .unwrap_or(*bbox),
+                        bbox.centre(),
+                    )
+                });
                 PickInfo::new("outline")
                     .view(view.clone())
                     .minted(face.clone())
                     .face(face.clone())
-                    .extreme(extreme)
+                    .extreme(extreme.as_str())
                     .instance(instance.clone())
             }
             PickTarget::SectionEdge {
@@ -961,49 +974,35 @@ impl DrawingModel {
         serde_json::to_value(info).ok()
     }
 
-    /// Which side of the face's outline pieces this piece is extreme on, if
-    /// any. A lone piece is extreme on all four; the first axis wins.
-    fn outline_extreme(&self, view: &str, face: &str, bbox: crate::layout::Bbox) -> Option<String> {
-        let siblings: Vec<crate::layout::Bbox> = self
-            .picks
+    /// The sheet box of every drawn outline piece of one face in one view.
+    fn outline_bbox(
+        &self,
+        view: &str,
+        face: &str,
+        instance: Option<&str>,
+    ) -> Option<crate::layout::Bbox> {
+        self.picks
             .values()
             .filter_map(|target| match target {
                 PickTarget::Outline {
                     view: other_view,
                     face: other_face,
                     bbox,
+                    instance: other_instance,
                     ..
-                } if other_view == view && other_face == face => Some(*bbox),
+                } if other_view == view
+                    && other_face == face
+                    && other_instance.as_deref() == instance =>
+                {
+                    Some(*bbox)
+                }
                 _ => None,
             })
-            .collect();
-        let min_x = siblings
-            .iter()
-            .map(|b| b.min[0])
-            .fold(f64::INFINITY, f64::min);
-        let max_x = siblings
-            .iter()
-            .map(|b| b.max[0])
-            .fold(f64::NEG_INFINITY, f64::max);
-        let min_y = siblings
-            .iter()
-            .map(|b| b.min[1])
-            .fold(f64::INFINITY, f64::min);
-        let max_y = siblings
-            .iter()
-            .map(|b| b.max[1])
-            .fold(f64::NEG_INFINITY, f64::max);
-        if (bbox.min[0] - min_x).abs() <= 1e-9 {
-            Some("x_min".to_string())
-        } else if (bbox.max[0] - max_x).abs() <= 1e-9 {
-            Some("x_max".to_string())
-        } else if (bbox.min[1] - min_y).abs() <= 1e-9 {
-            Some("y_min".to_string())
-        } else if (bbox.max[1] - max_y).abs() <= 1e-9 {
-            Some("y_max".to_string())
-        } else {
-            None
-        }
+            .reduce(|mut seen, bbox| {
+                seen.include(bbox.min);
+                seen.include(bbox.max);
+                seen
+            })
     }
 }
 
@@ -1063,8 +1062,8 @@ impl PickInfo {
         self
     }
 
-    fn extreme(mut self, value: Option<String>) -> Self {
-        self.extreme = value;
+    fn extreme(mut self, value: impl Into<String>) -> Self {
+        self.extreme = Some(value.into());
         self
     }
 

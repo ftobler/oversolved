@@ -19,6 +19,7 @@ mod draw;
 mod infer;
 mod label;
 pub(crate) mod model;
+mod outline;
 mod snap;
 pub(crate) mod thread;
 mod tool;
@@ -35,6 +36,7 @@ use crate::resolutions::ResolutionStore;
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
 pub(crate) use draw::{body_shown, centre_mark, face_axis};
 pub use infer::{infer_kind, InferredKind};
+pub(crate) use outline::piece_extreme;
 pub use snap::{
     snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,
 };
@@ -45,6 +47,7 @@ pub use tool::{
 pub use value::{effective_space, view_space, DimensionValue, Label, Measurement};
 
 pub(crate) use snap::dimension_geometry;
+pub(crate) use tool::outline_extreme;
 pub(crate) use value::lost_message;
 
 /// One dimension's three-valued render state. It is the same vocabulary the

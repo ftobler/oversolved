@@ -797,7 +797,9 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
       + 'add `created_by` or `on_face`, or use a predicate that separates them. '
       + 'Returns the docHash it ran against. A drawing select takes kind: "drawing" and sources, and its selector names '
       + 'a view plus an anchor predicate ({view, source:"edge"|"circle"|"vertex"|"outline", visible, orientation, '
-      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension or a note leader. For add_centre_mark, '
+      + 'extreme, longest, radius}); the reply\'s anchors are ready for add_dimension or a note leader. An outline of a '
+      + 'cylinder or cone is a line: alone it measures its length, and the two of one cylinder take kind "diameter". '
+      + 'For add_centre_mark, '
       + 'change a circle anchor\'s role from whole to center, or an outline anchor\'s role to axis, because the mutation '
       + 'requires role center or axis. ' + worldFrameSentence(),
     inputSchema: {
