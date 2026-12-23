@@ -46,7 +46,7 @@ export interface SectionCut {
   // The material to draw, one shape per body the cut leaves something of.
   shapes: OccShape[]
   // The source body of each of `shapes`: HLR numbers its segments by shape.
-  shapeBodies: number[]
+  shapeParts: number[]
   // One table per source body, in source order. A removed body's is empty.
   tables: BodySourceTable[]
   // The region table; `body` is the source body's row.
@@ -501,22 +501,22 @@ function reachPastPlane(
 }
 
 /** What the plane does to one body. `whole` draws the source body as it is. */
-type BodyCut =
+type PartCut =
   | { kind: 'removed' | 'whole' | 'failed' }
   | { kind: 'cut'; shape: OccShape; table: BodySourceTable; loops: DvpRegionLoop[][] }
 
 /** Cut one body. A cut that fails, or leaves a result that cannot be read, costs
  *  this body its section and never the other bodies or views. */
-function cutBody(...args: Parameters<typeof cutBodyOrThrow>): BodyCut {
+function cutPart(...args: Parameters<typeof cutPartOrThrow>): PartCut {
   try {
-    return cutBodyOrThrow(...args)
+    return cutPartOrThrow(...args)
   } catch (e) {
     swallowUnlessTrap(e)
     return { kind: 'failed' }
   }
 }
 
-function cutBodyOrThrow(
+function cutPartOrThrow(
   oc: OccModule,
   scope: DisposeScope,
   solid: OccShape,
@@ -524,7 +524,7 @@ function cutBodyOrThrow(
   precision: KernelPrecision | null,
   section: SectionFrame,
   axes: { x: Vec3; y: Vec3 },
-): BodyCut {
+): PartCut {
   const { near, far } = reachPastPlane(oc, scope, solid, section)
   if (far <= TOUCH) return { kind: 'whole' }
   if (near >= -TOUCH) return { kind: 'removed' }
@@ -593,17 +593,17 @@ export function cutSection(
   const section = frame.section
   if (section === undefined) throw new Error('section: the frame carries no cut plane')
   const axes = frameAxes(frame)
-  const out: SectionCut = { shapes: [], shapeBodies: [], tables: [], regions: [], requiredFaces: [], failed: [] }
+  const out: SectionCut = { shapes: [], shapeParts: [], tables: [], regions: [], requiredFaces: [], failed: [] }
   originals.forEach((original, body) => {
     const solid = originalShapes[body]
-    const cut = cutBody(oc, scope, solid, original, parts[body]?.precision ?? null, section, axes)
+    const cut = cutPart(oc, scope, solid, original, parts[body]?.precision ?? null, section, axes)
     const required = new Set<number>()
     out.requiredFaces.push(required)
     if (cut.kind === 'removed') {
       out.tables.push(emptyTable(original))
       return
     }
-    out.shapeBodies.push(body)
+    out.shapeParts.push(body)
     if (cut.kind !== 'cut') {
       out.tables.push(original)
       out.shapes.push(solid)

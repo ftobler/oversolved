@@ -173,7 +173,7 @@ export function linesDroppedNote(frame: number, tally: DropTally): ProjectionNot
 
 /** The bodies a section could not cut, by the names a reader knows them by. */
 export function notCutNote(frame: number, names: readonly (string | undefined)[]): ProjectionNote {
-  const known = [...new Set(names.map(name => name ?? 'a body'))]
+  const known = [...new Set(names.map(name => name ?? 'a part'))]
   return { frame, code: 'body-not-cut', message: `${known.join(', ')} could not be cut` }
 }
 
@@ -323,7 +323,7 @@ function projectFrame(
   const projections = frames.map((frame, index) => {
     let frameTables = tables
     let frameShapes = solids
-    let shapeBodies: readonly number[] | null = null
+    let shapeParts: readonly number[] | null = null
     let extraFaces: Set<number>[] = []
     let regions: DvpRegion[] = []
     let failed: readonly number[] = []
@@ -331,7 +331,7 @@ function projectFrame(
       const cut = cutSection(built.oc, built.scope, tables, solids, frame, parts)
       frameTables = cut.tables
       frameShapes = cut.shapes
-      shapeBodies = cut.shapeBodies
+      shapeParts = cut.shapeParts
       extraFaces = cut.requiredFaces
       regions = cut.regions
       failed = cut.failed
@@ -341,10 +341,10 @@ function projectFrame(
     if (failed.length > 0) addNote(notes, notCutNote(index, failed.map(body => parts[body]?.name)))
     // HLR numbers the shapes it was given; a cut that removed a body leaves
     // fewer of them than there are body rows.
-    const byBody = shapeBodies === null
+    const byPart = shapeParts === null
       ? raw
-      : { ...raw, segShape: raw.segShape.map(shape => shapeBodies[shape] ?? -1) }
-    return encodeFrame(byBody, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets)
+      : { ...raw, segShape: raw.segShape.map(shape => shapeParts[shape] ?? -1) }
+    return encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets)
   })
   return { projections, ms }
 }
@@ -636,7 +636,7 @@ function threadSitesOf(result: Record<string, SketchData>, spec: { length_unit?:
 }
 
 /** The body names the part document stores. */
-function bodyNames(spec: { part_style?: unknown }): Record<string, string> {
+function storedPartNames(spec: { part_style?: unknown }): Record<string, string> {
   const style = (spec.part_style ?? {}) as Record<string, { name?: unknown } | undefined>
   return Object.fromEntries(Object.entries(style).flatMap(([id, entry]) => (
     typeof entry?.name === 'string' ? [[id, entry.name]] : []
@@ -736,8 +736,8 @@ export async function projectViews(
     const tables: BodySourceTable[] = []
     const solids: OccShape[] = []
     const parts: SectionPart[] = []
-    const names = bodyNames(spec)
-    const bodyIds = Object.keys(built.store)
+    const names = storedPartNames(spec)
+    const partIds = Object.keys(built.store)
     for (const [bodyId, body] of Object.entries(built.store)) {
       if (body.shape === null) continue
       const part = bodyResult[bodyId]
@@ -749,7 +749,7 @@ export async function projectViews(
       tables.push(sourceTableForBody(built.oc, built.scope, solid, { ...part, id: bodyId }, index))
       solids.push(solid)
       parts.push({
-        name: partDisplayName(bodyId, names, bodyIds),
+        name: partDisplayName(bodyId, names, partIds),
         precision: (part as SectionPart).precision ?? null,
       })
     }

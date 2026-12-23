@@ -75,14 +75,14 @@ async function cut(spec: Record<string, unknown>, frame: ViewFrame): Promise<{
 }
 
 /** The body rows a view draws lines of. */
-function drawnBodies(decoded: DvpProjection): number[] {
+function drawnParts(decoded: DvpProjection): number[] {
   const rows = decoded.segments.map(segment => (
     segment.sourceKind === 0 ? decoded.edges[segment.source].body : decoded.faces[segment.source].body
   ))
   return [...new Set(rows)].sort((a, b) => a - b)
 }
 
-function hatchedBodies(decoded: DvpProjection): number[] {
+function hatchedParts(decoded: DvpProjection): number[] {
   return [...new Set((decoded.regions ?? []).map(region => region.body))].sort((a, b) => a - b)
 }
 
@@ -324,8 +324,8 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     const { decoded, notes } = await cut(blocksAlongX(0, 20, 40), cutAtX(25))
     expect(notes).toEqual([])
     expect(decoded.bodies.map(body => body.id)).toEqual(['body_ex0', 'body_ex1', 'body_ex2'])
-    expect(drawnBodies(decoded)).toEqual([0, 1])
-    expect(hatchedBodies(decoded)).toEqual([1])
+    expect(drawnParts(decoded)).toEqual([0, 1])
+    expect(hatchedParts(decoded)).toEqual([1])
     // The block behind is not cut: all of its edges and vertices are there.
     expect(decoded.edges.filter(edge => edge.body === 0)).toHaveLength(12)
     expect(decoded.vertices.filter(vertex => vertex.body === 0)).toHaveLength(8)
@@ -334,10 +334,10 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
 
   it('draws a body that touches the plane from behind and drops one that touches it from the front', async () => {
     const { decoded } = await cut(blocksAlongX(0, 10), cutAtX(10))
-    expect(drawnBodies(decoded)).toEqual([0])
+    expect(drawnParts(decoded)).toEqual([0])
     expect(decoded.regions ?? []).toEqual([])
     const turned = await cut(blocksAlongX(0, 10), cutAtX(10, 'left'))
-    expect(drawnBodies(turned.decoded)).toEqual([1])
+    expect(drawnParts(turned.decoded)).toEqual([1])
     expect(turned.decoded.regions ?? []).toEqual([])
   }, 300_000)
 
@@ -427,13 +427,13 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     // At 24 the kept bore reaches the plane, so the contact line is an edge.
     const kept = (await cut(constrainedPlate(), cutAtX(24))).decoded
     expect(walkLoops(kept).loops).toBe(2)
-    expect(hatchedBodies(kept)).toEqual([0])
+    expect(hatchedParts(kept)).toEqual([0])
   }, 300_000)
 
   it('chains an outline whose arcs turn both ways, the fixture the hatcher is tested on', async () => {
     const top = await projectViews(sectionProfiles(), undefined, [FRAMES.top, cutAtZ(5)], [], 1)
     const decoded = decodeDvp(top!.projections[1])
-    expect(hatchedBodies(decoded)).toEqual([0, 1, 2])
+    expect(hatchedParts(decoded)).toEqual([0, 1, 2])
     const walked = walkLoops(decoded)
     expect(walked.loops).toBe(4)
     expect(walked.forward).toBe(1)
@@ -446,8 +446,8 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     const spec = blocksAlongX(40, 0, 20)
     const removes = (await cut(spec, cutAtX(25))).decoded
     const keeps = (await cut(spec, cutAtZ(5))).decoded
-    expect(hatchedBodies(removes)).toEqual([2])
-    expect(hatchedBodies(keeps)).toEqual([0, 1, 2])
+    expect(hatchedParts(removes)).toEqual([2])
+    expect(hatchedParts(keeps)).toEqual([0, 1, 2])
     expect(removes.bodies).toEqual(keeps.bodies)
 
     const block = { ...boxDoc(10, 10, 10), id: 'part-box' }
@@ -456,8 +456,8 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     }))
     const assembly = await projectViews({}, undefined, [cutAtX(25), cutAtZ(5)], [], 1, { kind: 'assembly', parts })
     const [a, b] = assembly!.projections.map(bytes => decodeDvp(bytes))
-    expect(hatchedBodies(a)).toEqual([2])
-    expect(hatchedBodies(b)).toEqual([0, 1, 2])
+    expect(hatchedParts(a)).toEqual([2])
+    expect(hatchedParts(b)).toEqual([0, 1, 2])
     expect(a.bodies).toEqual(b.bodies)
     expect(a.bodies[2].instancePath).toBe('at20')
   }, 300_000)
@@ -470,7 +470,7 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     const result = await projectViews({}, undefined, [cutAtX(20)], [], 1, { kind: 'assembly', parts })
     const decoded = decodeDvp(result!.projections[0])
     expect(decoded.bodies.map(body => body.instancePath)).toEqual(['front', 'tapped'])
-    expect(drawnBodies(decoded)).toEqual([1])
+    expect(drawnParts(decoded)).toEqual([1])
     expect(decoded.threads).toHaveLength(1)
     expect(decoded.faces[decoded.threads![0].face].body).toBe(1)
   }, 300_000)
