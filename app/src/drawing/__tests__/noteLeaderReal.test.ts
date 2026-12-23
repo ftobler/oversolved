@@ -27,7 +27,7 @@ const FLANGE = {
     circleSketch('plate', 0, 0, 80),
     extrude('plate', 'flange', 10),
     circleSketch('round', 0, 0, 40),
-    extrude('round', 'boss', 50, 'join'),
+    extrude('round', 'boss', 50, 'add'),
   ],
 }
 
@@ -108,7 +108,7 @@ describeReal('note leader on a boss side (real OCC + doc-wasm)', () => {
     }
     const host = createProjectionHost({ engine: session.handle, workspace, projector, occPinTag: OCC_PIN_TAG })
     await host.refresh()
-    expect(host.state().errors.size).toBe(0)
+    expect([...host.state().errors]).toEqual([])
 
     const svg = session.handle.render('interactive').map(group => group.svg).join('')
     // The boss sides stand 40 mm apart and at least 40 mm tall; the flange rim
