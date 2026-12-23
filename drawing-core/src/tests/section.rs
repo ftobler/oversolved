@@ -182,7 +182,7 @@ fn a_section_of_a_projected_view_lines_up_with_that_view() {
     let diagonal =
         |p1: [f64; 2]| synthetic_projection(1.0, vec![Curve2d::Line { p0: [0.0, 0.0], p1 }]);
     let (base, parent, cut) = (
-        diagonal([50.0, 80.0]),
+        diagonal([50.0, 120.0]),
         diagonal([30.0, 80.0]),
         diagonal([50.0, 20.0]),
     );

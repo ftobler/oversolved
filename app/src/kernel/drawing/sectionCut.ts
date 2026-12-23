@@ -361,7 +361,7 @@ function joinWires(wires: readonly WalkedCurve[][]): WalkedCurve[][] {
   for (const wire of wires) {
     const split = wire.findIndex((walked) => walked.curve === null)
     if (split < 0) {
-      if (wire.length > 0) loops.push(wire)
+      if (wire.length > 0) loops.push(joinStraights(wire))
       continue
     }
     let run: WalkedCurve[] = []
@@ -394,8 +394,8 @@ function joinWires(wires: readonly WalkedCurve[][]): WalkedCurve[][] {
 }
 
 /** A closed loop with its straight pieces of one source face made one line
- *  again: a flat wall gives one cut line, and an anchor on two pieces would be
- *  ambiguous. */
+ *  again. A bore that touches the plane splits the wall where the contact line
+ *  ends, and an anchor on two pieces would be ambiguous. */
 function joinStraights(loop: readonly WalkedCurve[]): WalkedCurve[] {
   const joined: WalkedCurve[] = []
   for (const walked of loop) {
@@ -407,15 +407,17 @@ function joinStraights(loop: readonly WalkedCurve[]): WalkedCurve[] {
   return across === null ? joined : [across, ...joined.slice(1, -1)]
 }
 
-/** The one line two neighbours of a loop make, or null when they turn. */
+/** The one line two neighbours of a loop make, or null when they turn or do not
+ *  meet: a gap must stay a gap, so the reader sees the loop is open. */
 function straightThrough(a: WalkedCurve, b: WalkedCurve): WalkedCurve | null {
   if (a.curve?.curve !== 0 || b.curve?.curve !== 0 || a.curve.face !== b.curve.face) return null
   const [start, mid] = a.points
   const [from, end] = b.points
+  if (Math.hypot(from[0] - mid[0], from[1] - mid[1]) > TOUCH) return null
   const u = [mid[0] - start[0], mid[1] - start[1]]
   const v = [end[0] - from[0], end[1] - from[1]]
   const sine = Math.abs(u[0] * v[1] - u[1] * v[0]) / (Math.hypot(...u) * Math.hypot(...v))
-  if (!(sine < 1e-9)) return null
+  if (!(sine < 1e-9) || u[0] * v[0] + u[1] * v[1] <= 0) return null
   return { curve: { ...a.curve, params: [...start, ...end] }, points: [start, end] }
 }
 

@@ -409,6 +409,21 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     expect([low, high]).toEqual([expect.closeTo(0, 6), expect.closeTo(30, 6)])
     // One line per wall: an anchor on a wall in two pieces would be ambiguous.
     expect(decoded.regions![0].loops[0].curves).toHaveLength(4)
+    // The contact line of a blind bore ends inside the cut face, which stays in
+    // one piece with one wall split.
+    const plate = constrainedPlate()
+    const blind = {
+      ...plate,
+      features: (plate.features as Array<Record<string, unknown>>).map(feature => (
+        feature.kind === 'hole'
+          ? { ...feature, hole: { ...(feature.hole as object), depth_mode: 'blind', depth: 5 } }
+          : feature
+      )),
+    }
+    const touched = (await cut(blind, cutAtX(16))).decoded
+    expect(touched.regions).toHaveLength(1)
+    expect(walkLoops(touched).loops).toBe(1)
+    expect(touched.regions![0].loops[0].curves).toHaveLength(4)
     // At 24 the kept bore reaches the plane, so the contact line is an edge.
     const kept = (await cut(constrainedPlate(), cutAtX(24))).decoded
     expect(walkLoops(kept).loops).toBe(2)
