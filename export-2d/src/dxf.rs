@@ -9,9 +9,9 @@
 //! BLOCK_RECORD), BLOCKS, ENTITIES and OBJECTS, with unique hex handles and a
 //! `$HANDSEED` past the last one. Checked against the AC1015 reference, the
 //! only addition to the plan's list is an entity-level code 6 when a style's
-//! dash differs from its layer's linetype: a solid centre mark shares the
-//! CENTER layer, which is dashed, so without the override it would print
-//! dashed. A filled triangle, a filled quad and a filled circle's fan are
+//! dash differs from its layer's linetype: a centre mark's solid pieces share
+//! the CENTER layer, which is dashed, so without the override each piece would
+//! print dashed. A filled triangle, a filled quad and a filled circle's fan are
 //! written as SOLID; a filled outline with more corners is a solid HATCH, since
 //! SOLID holds four.
 //!

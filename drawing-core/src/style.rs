@@ -22,14 +22,19 @@ pub const TITLE: u32 = 8;
 /// An invisible, pickable area (a title cell, a note's leader tip). It shares the `TITLE` layer and paints
 /// nothing; the SVG writer gives it `pointer-events="all"` in interactive mode.
 pub const HIT: u32 = 9;
-/// A centre mark's cross, on the `CENTER` layer but solid: a dashed cross is
-/// gapped exactly where the mark must meet the circle.
+/// One piece of a centre mark or centre line, on the `CENTER` layer but solid:
+/// the chain is drawn piece by piece, because a dash pattern counts from the
+/// line's end and could gap exactly where the mark must meet the circle.
 pub const CENTER_MARK: u32 = 10;
 /// The projection symbol's centre lines, on the `CENTER` layer with a
 /// dash-dot pattern scaled with the symbol.
 pub const CENTER_SYMBOL: u32 = 11;
 /// The title block's mark: ink without an outline, on the `TITLE` layer.
 pub const LOGO: u32 = 12;
+
+/// The unpainted stroke over a gapped centre mark, pickable like `HIT`. It has
+/// the mark's `CENTER` layer, so a DXF layer filter keeps or drops both together.
+pub const CENTER_HIT: u32 = 13;
 
 /// The drawing-layer names, in table order. The sheet metal flat export names
 /// its own layers (`OUTLINE`, `HOLES`, ...) and shares only the writer.
@@ -41,7 +46,7 @@ pub const LAYERS: [&str; 9] = [
 /// every other id is its own layer index.
 pub fn layer(id: u32) -> &'static str {
     match id {
-        CENTER_MARK | CENTER_SYMBOL => "CENTER",
+        CENTER_MARK | CENTER_SYMBOL | CENTER_HIT => "CENTER",
         HIT | LOGO => "TITLE",
         other => LAYERS[other as usize],
     }
@@ -96,6 +101,20 @@ pub const INSIDE_ARROWS_CLEARANCE_MM: f64 = 1.0;
 pub const CENTRE_MARK_ARM_MM: f64 = 2.5;
 /// ISO 129-1 clause 8: a centre line runs 2 mm past the outline.
 pub const CENTRE_LINE_OVERSHOOT_MM: f64 = 2.0;
+/// The dash through the centre runs this far to each side; a short mark may
+/// cut it down to `CENTRE_DASH_MIN_MM`.
+pub const CENTRE_DASH_MM: f64 = 3.0;
+pub const CENTRE_DASH_MIN_MM: f64 = 1.0;
+pub const CENTRE_GAP_MM: f64 = 1.0;
+pub const CENTRE_DOT_MM: f64 = 1.0;
+/// The shortest long dash. It is longer than either overshoot, so the last one
+/// always crosses the circle or the outline.
+pub const CENTRE_LONG_DASH_MIN_MM: f64 = 3.5;
+/// About how often gap, dot, gap and long dash repeat along an arm.
+pub const CENTRE_REPEAT_MM: f64 = 9.0;
+/// Enough for an arm across the longest sheet. A shallow arc's centre can lie
+/// far outside it; past this the long dashes stretch instead of multiplying.
+pub const CENTRE_REPEATS_MAX: f64 = 150.0;
 /// A note's leader runs into a line under the whole note, this far below the
 /// last baseline so it clears the descenders.
 pub const NOTE_UNDERLINE_GAP_MM: f64 = TEXT_NORMAL_MM * 0.3;
@@ -211,6 +230,7 @@ pub fn table() -> StyleTable {
             .with_dash([2.5, 0.42, 0.42, 0.42])
             .with_linetype("CENTER_SYMBOL"),
         StyleDef::new(LOGO, 0.0, "TITLE").with_fill(Fill::Ink),
+        StyleDef::new(CENTER_HIT, 0.0, "CENTER").with_fill(Fill::None),
     ])
 }
 
@@ -280,7 +300,7 @@ mod tests {
         for def in table.defs() {
             let expected = match def.id {
                 VISIBLE | FRAME => 0.5,
-                HIT | LOGO => 0.0,
+                HIT | LOGO | CENTER_HIT => 0.0,
                 _ => 0.25,
             };
             assert_eq!(def.width_mm, expected, "style {}", def.id);
@@ -316,12 +336,12 @@ mod tests {
     }
 
     #[test]
-    fn a_centre_mark_is_solid_on_the_centre_layer() {
+    fn a_centre_mark_piece_is_solid_on_the_centre_layer() {
         let table = table();
         let mark = table.get(CENTER_MARK).expect("a centre mark style");
         assert_eq!(mark.layer, "CENTER");
-        assert!(mark.dash.is_none(), "a cross is never gapped");
-        assert!(table.get(CENTER).expect("the centre line").dash.is_some());
+        assert!(mark.dash.is_none(), "the pieces make the gaps");
+        assert!(table.get(CENTER).expect("the section line").dash.is_some());
         assert_eq!(layer(CENTER_MARK), "CENTER");
     }
 

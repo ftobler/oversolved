@@ -81,8 +81,13 @@ describeReal('drawing centre marks through the MCP operations (real OCC)', () =>
     const exported = await exportDrawing(marked.doc, { sources, cache, format: 'svg' })
     expect(exported.ok, exported.error).toBe(true)
     // The hole is centred at the view's (160, 180) with radius 4; the cross
-    // arms reach 2.5 mm past it.
-    expect(exported.svg).toContain('<line x1="153.5" y1="180" x2="166.5" y2="180"')
-    expect(exported.svg).toContain('<line x1="160" y1="173.5" x2="160" y2="186.5"')
+    // arms reach 2.5 mm past it, a dash through the centre and one through the
+    // circle.
+    expect(exported.svg).toContain('<line x1="158" y1="180" x2="162" y2="180"')
+    expect(exported.svg).toContain('<line x1="153.5" y1="180" x2="157" y2="180"')
+    expect(exported.svg).toContain('<line x1="163" y1="180" x2="166.5" y2="180"')
+    expect(exported.svg).toContain('<line x1="160" y1="178" x2="160" y2="182"')
+    expect(exported.svg).toContain('<line x1="160" y1="173.5" x2="160" y2="177"')
+    expect(exported.svg).toContain('<line x1="160" y1="183" x2="160" y2="186.5"')
   }, 180_000)
 })

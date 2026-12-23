@@ -2909,7 +2909,9 @@ describe('drawing dimension tool and card', () => {
     backend.content = stringifyYaml(doc)
     const { container } = renderEditor()
     const strokes = () => container.querySelectorAll('.drawing-visible [data-pick="m:m1"]')
-    await waitFor(() => expect(strokes()).toHaveLength(2))
+    // Two lines, each three dashes and the unpainted stroke that takes clicks.
+    const whole = 8
+    await waitFor(() => expect(strokes()).toHaveLength(whole))
     await waitFor(() => expect(strokes()[0]?.getAttribute('title')).toContain('lost its reference'))
     expect([...container.querySelectorAll('style')].some(style =>
       /"m:m1"\][^}]*#ff6b61/.test(style.textContent ?? ''))).toBe(true)
@@ -2919,7 +2921,7 @@ describe('drawing dimension tool and card', () => {
     fireEvent.keyDown(window, { key: 'Delete' })
     await waitFor(() => expect(strokes()).toHaveLength(0))
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
-    await waitFor(() => expect(strokes()).toHaveLength(2))
+    await waitFor(() => expect(strokes()).toHaveLength(whole))
   })
 
   it('saves what a dimension last measured without marking the drawing changed', async () => {

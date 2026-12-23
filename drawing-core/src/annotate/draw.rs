@@ -578,30 +578,77 @@ pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
     }]
 }
 
-/// The solid cross of one centre mark: two arms `CENTRE_MARK_ARM_MM` past the
-/// circle in view model coordinates, drawn solid on the CENTER layer.
+/// The dashes of one chain line arm as `[from, to]` in sheet millimetres from
+/// the centre outwards: the centre dash's half, then dots and long dashes, the
+/// last ending at `reach`. A shorter arm loses its dot, then its gap.
+fn chain_arm(reach: f64) -> Vec<[f64; 2]> {
+    const GAP: f64 = style::CENTRE_GAP_MM;
+    const DOT: f64 = style::CENTRE_DOT_MM;
+    const END: f64 = GAP + style::CENTRE_LONG_DASH_MIN_MM;
+    if reach < style::CENTRE_DASH_MIN_MM + END {
+        return vec![[0.0, reach]];
+    }
+    let half = style::CENTRE_DASH_MM.min(reach - END);
+    let mut pieces = vec![[0.0, half]];
+    let mut at = half;
+    if reach >= style::CENTRE_DASH_MM + GAP + DOT + END {
+        // The long dashes share the length equally, so every arm ends in one.
+        let repeats = ((reach - half) / style::CENTRE_REPEAT_MM)
+            .round()
+            .clamp(1.0, style::CENTRE_REPEATS_MAX);
+        let repeat = (reach - half) / repeats;
+        for index in 1..=repeats as usize {
+            pieces.push([at + GAP, at + GAP + DOT]);
+            let end = half + repeat * index as f64;
+            pieces.push([at + 2.0 * GAP + DOT, end]);
+            at = end;
+        }
+    } else {
+        pieces.push([at + GAP, reach]);
+    }
+    if let Some(last) = pieces.last_mut() {
+        last[1] = reach;
+    }
+    pieces
+}
+
+/// A chain line through `centre` along the unit `dir`, `reach` to both sides,
+/// all on the sheet. Its pieces are separate strokes, so SVG, PDF and DXF gap it
+/// at the same points.
+fn chain_line(centre: [f64; 2], dir: [f64; 2], reach: f64, pick: &str) -> Vec<Primitive> {
+    let line = |id: u32, from: f64, to: f64| Primitive::Line {
+        a: [centre[0] + dir[0] * from, centre[1] + dir[1] * from],
+        b: [centre[0] + dir[0] * to, centre[1] + dir[1] * to],
+        style: Style::new(id, style::layer(id)).with_pick(Some(pick.to_string())),
+    };
+    let pieces = chain_arm(reach);
+    let half = pieces[0][1];
+    let mut strokes = vec![line(style::CENTER_MARK, -half, half)];
+    for [from, to] in &pieces[1..] {
+        strokes.push(line(style::CENTER_MARK, -to, -from));
+        strokes.push(line(style::CENTER_MARK, *from, *to));
+    }
+    if pieces.len() > 1 {
+        // Zoomed in, a gap is wider than the canvas's pick reach. This
+        // unpainted stroke keeps it clickable.
+        strokes.push(line(style::CENTER_HIT, -reach, reach));
+    }
+    strokes
+}
+
+/// The cross of one centre mark: arms `CENTRE_MARK_ARM_MM` past the circle in
+/// view model coordinates.
 fn centre_cross(
     placement: &Placement,
     centre: [f64; 2],
     radius: f64,
     pick: &str,
 ) -> Vec<Primitive> {
-    let style = Style::new(style::CENTER_MARK, style::layer(style::CENTER_MARK))
-        .with_pick(Some(pick.to_string()));
-    let c = placement.model_to_sheet(centre);
-    let r = radius * placement.scale + style::CENTRE_MARK_ARM_MM;
-    vec![
-        Primitive::Line {
-            a: [c[0] - r, c[1]],
-            b: [c[0] + r, c[1]],
-            style: style.clone(),
-        },
-        Primitive::Line {
-            a: [c[0], c[1] - r],
-            b: [c[0], c[1] + r],
-            style,
-        },
-    ]
+    let centre = placement.model_to_sheet(centre);
+    let reach = radius * placement.scale + style::CENTRE_MARK_ARM_MM;
+    let mut strokes = chain_line(centre, [1.0, 0.0], reach, pick);
+    strokes.extend(chain_line(centre, [0.0, 1.0], reach, pick));
+    strokes
 }
 
 /// One cylindrical or conical face's axis in view model coordinates, and how
@@ -646,8 +693,8 @@ pub(crate) fn centre_mark(
     }
 }
 
-/// The dashed centre line along a projected axis, `CENTRE_LINE_OVERSHOOT_MM`
-/// past the face on both sides.
+/// The centre line along a projected axis, `CENTRE_LINE_OVERSHOOT_MM` past the
+/// face on both sides.
 fn centre_line(
     placement: &Placement,
     centre: [f64; 2],
@@ -657,13 +704,7 @@ fn centre_line(
 ) -> Vec<Primitive> {
     let centre = placement.model_to_sheet(centre);
     let reach = reach * placement.scale + style::CENTRE_LINE_OVERSHOOT_MM;
-    let style =
-        Style::new(style::CENTER, style::layer(style::CENTER)).with_pick(Some(pick.to_string()));
-    vec![Primitive::Line {
-        a: [centre[0] - dir[0] * reach, centre[1] - dir[1] * reach],
-        b: [centre[0] + dir[0] * reach, centre[1] + dir[1] * reach],
-        style,
-    }]
+    chain_line(centre, dir, reach, pick)
 }
 
 /// A view's `bodies` option keeps an element only when its body is named. A

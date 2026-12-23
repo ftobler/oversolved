@@ -9,6 +9,7 @@ use crate::layout::Placement;
 use crate::resolutions::ResolutionStore;
 use crate::style::LineOptions;
 
+mod centre;
 mod linear;
 mod radial;
 mod tight;
