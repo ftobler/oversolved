@@ -588,6 +588,16 @@ impl Extreme {
         }
     }
 
+    /// The stored name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::XMin => "x_min",
+            Self::XMax => "x_max",
+            Self::YMin => "y_min",
+            Self::YMax => "y_max",
+        }
+    }
+
     /// 0 for the x axis, 1 for the y axis.
     pub fn axis(self) -> usize {
         match self {

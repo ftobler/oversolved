@@ -435,6 +435,7 @@ pub(super) fn detail_geometry(
                 face,
                 index,
                 bbox,
+                extreme,
                 instance,
                 ..
             } => (
@@ -459,6 +460,7 @@ pub(super) fn detail_geometry(
                             placement.at[1] + (bbox.max[1] - circle_centre[1]) * scale,
                         ],
                     },
+                    extreme: *extreme,
                     instance: instance.clone(),
                 },
             ),

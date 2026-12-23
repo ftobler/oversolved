@@ -15,9 +15,10 @@ use crate::render::PickTarget;
 use super::anchor::{
     edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
 };
+use super::outline::offered;
 
 /// What a click anchors to, plus its projected geometry and, when it names a
-/// whole line, that line's two ends in sheet millimetres for a one-anchor
+/// whole line or a straight outline, that line's two ends in sheet millimetres for a one-anchor
 /// extent.
 #[derive(Clone, Debug)]
 pub struct AnchorAt {
@@ -37,15 +38,16 @@ pub fn anchor_at(
     click: [f64; 2],
 ) -> Option<AnchorAt> {
     let (anchor, geometry) = anchor_at_with_geometry(pick, placement, projection, click)?;
-    let span = if anchor.role == AnchorRole::Whole {
-        geometry
-            .as_ref()
-            .filter(|geometry| geometry.class == AnchorClass::Line)
-            .and_then(|geometry| geometry.span)
-            .map(|[a, b]| [placement.model_to_sheet(a), placement.model_to_sheet(b)])
-    } else {
-        None
-    };
+    let span = geometry
+        .as_ref()
+        .filter(|geometry| match geometry.class {
+            AnchorClass::Line => anchor.role == AnchorRole::Whole,
+            // A straight outline is a line of the drawing like an edge.
+            AnchorClass::Outline => true,
+            _ => false,
+        })
+        .and_then(|geometry| geometry.span)
+        .map(|[a, b]| [placement.model_to_sheet(a), placement.model_to_sheet(b)]);
     Some(AnchorAt {
         anchor,
         geometry,
@@ -151,6 +153,7 @@ pub fn anchor_at_with_geometry(
         PickTarget::Outline {
             face,
             bbox,
+            extreme,
             instance,
             ..
         } => {
@@ -163,7 +166,7 @@ pub fn anchor_at_with_geometry(
             let face_bbox = face_index
                 .and_then(|index| face_outline_bbox(projection, placement, index))
                 .unwrap_or(*bbox);
-            let extreme = outline_extreme(*bbox, face_bbox, click);
+            let extreme = extreme.unwrap_or_else(|| outline_extreme(*bbox, face_bbox, click));
             let answer = outline(
                 projection,
                 placement.frame,
@@ -389,36 +392,23 @@ pub fn select_anchors(
                     continue;
                 }
             }
-            let length = geometry
-                .span
-                .map(|span| {
-                    ((span[1][0] - span[0][0]).powi(2) + (span[1][1] - span[0][1]).powi(2)).sqrt()
-                })
-                .unwrap_or(0.0);
             matched.push((
                 Anchor {
                     r#ref: query.to_string(),
                     role: AnchorRole::Whole,
                     instance: instance_of(edge.body),
                 },
-                length,
+                span_length(&geometry),
                 geometry.point,
             ));
         }
     }
     if predicate.source == Some(AnchorSource::Outline) {
-        let extreme = predicate.extreme.unwrap_or(Extreme::XMin);
         for (index, face) in projection.faces.iter().enumerate() {
             if !instance_ok(face.body) {
                 continue;
             }
-            let pieces: Vec<&crate::projection::Curve2d> = projection
-                .segments
-                .iter()
-                .filter(|segment| segment.source_kind == 1 && segment.source as usize == index)
-                .map(|segment| &segment.curve)
-                .collect();
-            if pieces.is_empty() {
+            if !visible_source(1, index as u32) && !hidden_source(1, index as u32) {
                 continue;
             }
             if let Some(want) = wanted_visible {
@@ -431,37 +421,27 @@ pub fn select_anchors(
             let Some(query) = projection.face_query(face) else {
                 continue;
             };
-            let axis = extreme.axis();
-            let want_min = extreme.sign() < 0.0;
-            let mut best: Option<f64> = None;
-            for curve in &pieces {
-                let bbox = crate::layout::curve_bbox(curve);
-                if !bbox.min[0].is_finite() {
-                    continue;
-                }
-                let value = if want_min {
-                    bbox.min[axis]
-                } else {
-                    bbox.max[axis]
-                };
-                best = Some(match best {
-                    None => value,
-                    Some(seen) if want_min => seen.min(value),
-                    Some(seen) => seen.max(value),
-                });
+            let instance = instance_of(face.body);
+            // The scale only weighs a tie between two pieces, so model units do.
+            for (extreme, geometry) in offered(
+                projection,
+                frame,
+                index,
+                query,
+                instance.as_deref(),
+                1.0,
+                predicate.extreme,
+            ) {
+                matched.push((
+                    Anchor {
+                        r#ref: query.to_string(),
+                        role: AnchorRole::Outline { extreme },
+                        instance: instance.clone(),
+                    },
+                    span_length(&geometry),
+                    geometry.point,
+                ));
             }
-            let Some(value) = best else {
-                continue;
-            };
-            matched.push((
-                Anchor {
-                    r#ref: query.to_string(),
-                    role: AnchorRole::Outline { extreme },
-                    instance: instance_of(face.body),
-                },
-                value.abs(),
-                [0.0, 0.0],
-            ));
         }
     }
     if predicate.longest == Some(true) {
@@ -525,10 +505,12 @@ fn face_outline_bbox(
     face
 }
 
-/// Which extreme an outline pick names. A straight silhouette has no width or
-/// height, so it names the side of the face it lies on instead of the clicked
-/// end; a curved piece follows the click away from the face centre.
-fn outline_extreme(piece_bbox: Bbox, face_bbox: Bbox, click: [f64; 2]) -> Extreme {
+/// Which extreme an outline pick names on a face whose outline has no closed
+/// form ([`super::outline::piece_extreme`] answers the others). A straight
+/// silhouette has no width or height, so it names the side of the face it lies
+/// on instead of the clicked end; a curved piece follows the click away from
+/// the face centre.
+pub(crate) fn outline_extreme(piece_bbox: Bbox, face_bbox: Bbox, click: [f64; 2]) -> Extreme {
     const STRAIGHT: f64 = 0.01;
     let size = piece_bbox.size();
     if size[0] < STRAIGHT && size[1] >= STRAIGHT {
@@ -563,6 +545,11 @@ fn outline_extreme(piece_bbox: Bbox, face_bbox: Bbox, click: [f64; 2]) -> Extrem
     } else {
         Extreme::YMax
     }
+}
+
+/// How long an element draws as a line; zero for anything else.
+fn span_length(geometry: &AnchorGeometry) -> f64 {
+    geometry.span.map_or(0.0, |[a, b]| distance(a, b))
 }
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {

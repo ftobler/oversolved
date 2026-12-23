@@ -503,6 +503,9 @@ pub(super) fn outline(
         return AnchorAnswer::unresolved("its face is not in this view");
     };
     let face_body = projection.faces[face_index].body;
+    if let Some(geometry) = super::outline::closed_form(projection, frame, face_index, extreme) {
+        return AnchorAnswer::resolved(geometry);
+    }
     let axis = extreme.axis();
     let pieces: Vec<&Curve2d> = projection
         .segments
@@ -510,35 +513,6 @@ pub(super) fn outline(
         .filter(|segment| segment.source_kind == 1 && segment.source as usize == face_index)
         .map(|segment| &segment.curve)
         .collect();
-    // A curved face's silhouette may have only its visible side drawn: HLR
-    // drops a seam. When the projected axis is parallel to the other view axis,
-    // the face table's radius is the authority for the named extreme.
-    if let SurfaceFacts::Cylinder {
-        origin,
-        axis: face_axis,
-        radius,
-    }
-    | SurfaceFacts::Cone {
-        origin,
-        axis: face_axis,
-        radius,
-        ..
-    } = &projection.faces[face_index].facts
-    {
-        let projected_axis = projected_direction(frame, *face_axis);
-        let other = 1 - axis;
-        if projected_axis[axis].abs() <= 1e-9 && projected_axis[other].abs() > 1e-9 {
-            // A cylinder's ruling is exact at any lean; a cone's offset circle
-            // point lies on its silhouette only with the axis in the view plane.
-            let exact = matches!(
-                projection.faces[face_index].facts,
-                SurfaceFacts::Cylinder { .. }
-            ) || edge_on(*face_axis, frame.n);
-            return silhouette(
-                frame, face_body, face_index, *origin, *face_axis, *radius, extreme, exact,
-            );
-        }
-    }
     let facts = &projection.faces[face_index].facts;
     let want_min = extreme.sign() < 0.0;
     let mut best: Option<(f64, &Curve2d)> = None;
@@ -667,61 +641,6 @@ fn outline_point3(frame: ViewFrame, facts: &SurfaceFacts, point: [f64; 2]) -> Op
         }
         SurfaceFacts::Freeform { .. } => None,
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn silhouette(
-    frame: ViewFrame,
-    body: u32,
-    face_index: usize,
-    origin: Vec3,
-    axis: Vec3,
-    radius: f64,
-    extreme: Extreme,
-    exact: bool,
-) -> AnchorAnswer {
-    let axis2 = projected_direction(frame, axis);
-    let Some(perpendicular) = normalised2([-axis2[1], axis2[0]]) else {
-        return AnchorAnswer::unresolved("its face is seen face on, with no outline extreme");
-    };
-    let centre = project(frame, origin);
-    let along = perpendicular[extreme.axis()];
-    let sign = if (along >= 0.0) == (extreme.sign() > 0.0) {
-        1.0
-    } else {
-        -1.0
-    };
-    let point = [
-        centre[0] + sign * radius * perpendicular[0],
-        centre[1] + sign * radius * perpendicular[1],
-    ];
-    // `n x axis` projects onto the 2D perpendicular with the same sign, so
-    // the same signed offset lands on the ruling that draws as this extreme.
-    let ruling = normalised(cross(frame.n, axis))
-        .filter(|_| exact)
-        .map(|across| add3(origin, scale3(across, sign * radius)));
-    AnchorAnswer::resolved(AnchorGeometry {
-        point,
-        line: None,
-        circle: None,
-        arc_span: None,
-        span: None,
-        axis: None,
-        body,
-        face: Some(face_index),
-        class: AnchorClass::Outline,
-        model: Model3 {
-            point: ruling.unwrap_or_else(|| lift_at(frame, point, 0.0)),
-            line: None,
-            span: None,
-            circle: None,
-            depth: if ruling.is_some() {
-                Depth3::Known
-            } else {
-                Depth3::Unknown
-            },
-        },
-    })
 }
 
 /// A section cut curve: the region loop edges of one source face. A face cut
@@ -985,12 +904,12 @@ pub(crate) fn project(frame: ViewFrame, point: Vec3) -> [f64; 2] {
     [dot(point, frame.x), dot(point, frame.y)]
 }
 
-fn line_between(p0: [f64; 2], p1: [f64; 2]) -> Option<Line2> {
+pub(super) fn line_between(p0: [f64; 2], p1: [f64; 2]) -> Option<Line2> {
     let direction = [p1[0] - p0[0], p1[1] - p0[1]];
     normalised2(direction).map(|dir| Line2 { point: p0, dir })
 }
 
-fn midpoint(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+pub(super) fn midpoint(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
 }
 
@@ -1003,7 +922,7 @@ pub(crate) fn normalised2(vector: [f64; 2]) -> Option<[f64; 2]> {
     }
 }
 
-fn sweep_of(start: f64, end: f64) -> f64 {
+pub(super) fn sweep_of(start: f64, end: f64) -> f64 {
     let sweep = (end - start).rem_euclid(std::f64::consts::TAU);
     if sweep <= 1e-12 {
         std::f64::consts::TAU

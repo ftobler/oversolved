@@ -1567,6 +1567,7 @@ mod dimension_tests {
                 serde_json::from_str(&engine.anchor_at(pick, 200.0, 159.0)).expect("JSON");
             assert_no_null(&answer, "anchor_at");
             assert_eq!(answer["shape"], "outline", "{answer}");
+            assert_eq!(answer["span"].as_array().map(Vec::len), Some(2), "{answer}");
             let point = answer["point"].as_array().expect("a numeric point");
             assert_eq!(point.len(), 2);
             assert!(
@@ -1601,6 +1602,25 @@ mod dimension_tests {
         let rows: Value = serde_json::from_str(&engine.dimensions()).expect("rows JSON");
         assert_eq!(rows[0]["status"], "ok", "{rows}");
         assert_eq!(rows[0]["value"], 10.0, "{rows}");
+    }
+
+    #[test]
+    fn a_sphere_outline_answers_its_circle_in_sheet_millimetres() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "revolve-sphere-front");
+        let picks = rendered_picks(&mut engine, "o:v1:");
+        assert!(!picks.is_empty());
+        for pick in picks {
+            let answer: Value =
+                serde_json::from_str(&engine.anchor_at(&pick, 200.0, 150.0)).expect("JSON");
+            assert_eq!(answer["shape"], "outline", "{answer}");
+            assert!(answer.get("span").is_none(), "{answer}");
+            assert!(answer.get("centre_mark").is_none(), "{answer}");
+            // Radius 5 at 1:1.
+            let radius = answer["radius"].as_f64().expect("a radius");
+            assert!((radius - 5.0).abs() <= 1e-6, "{answer}");
+        }
     }
 
     #[test]

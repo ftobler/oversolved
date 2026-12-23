@@ -3,10 +3,12 @@
 // helpers, mapped onto drawing kinds row by row.
 
 import { describe, expect, it, vi } from 'vitest'
+import type { DrawingAnchorResult } from '@/drawing/engine'
 import type { Anchor } from '@/types/generated/drawing'
 import {
   COINCIDENT_REJECT,
   CONCENTRIC_REJECT,
+  dimensionPickOf,
   dimensionPickShape,
   inferDrawingDimension,
   obliqueRadialReject,
@@ -113,6 +115,30 @@ describe('inferDrawingDimension', () => {
     expect(kindOf([bottom, apart], [3, 3])).toEqual({ kind: 'angle' })
     const top = line('t', [0, 6], [10, 6])
     expect(kindOf([bottom, top], [14, 3])).toEqual({ kind: 'aligned' })
+    // Two mated parts carry the solver's pose noise.
+    expect(kindOf([bottom, line('n', [0, 6], [10, 6 + 1e-7])], [14, 3])).toEqual({ kind: 'aligned' })
+  })
+
+  it('reads the two side outlines of one cylinder as its diameter', () => {
+    const side = (ref: string, extreme: 'x_min' | 'x_max', x: number, instance?: string): DrawingDimensionPick => ({
+      ...line(ref, [x, 0], [x, 10]),
+      anchor: { ref, role: { outline: { extreme } }, ...(instance !== undefined && { instance }) },
+      revolved: true,
+    })
+    const left = side('pin', 'x_min', 0)
+    const right = side('pin', 'x_max', 6)
+    expect(inferDrawingDimension([left, right], [3, 14], PRINCIPAL)).toEqual({
+      status: 'hang', kind: { kind: 'diameter' }, a: left.anchor, b: right.anchor,
+    })
+    expect(kindOf([left], [-4, 5])).toEqual({ kind: 'linear', along: 'view_y' })
+    // Another face, another instance of the same part, or a face with no axis:
+    // the gap between two lines.
+    expect(kindOf([left, side('other', 'x_max', 6)], [3, 14])).toEqual({ kind: 'aligned' })
+    expect(kindOf([side('pin', 'x_min', 0, 'a'), side('pin', 'x_max', 6, 'b')], [3, 14])).toEqual({ kind: 'aligned' })
+    expect(kindOf([{ ...left, revolved: false }, { ...right, revolved: false }], [3, 14])).toEqual({ kind: 'aligned' })
+    // A cone's two sides meet.
+    const slanted: DrawingDimensionPick = { ...right, span: [[6, 0], [4, 10]] }
+    expect(kindOf([left, slanted], [3, 14])).toEqual({ kind: 'angle' })
   })
 
   it('measures a point or a circle to a line as aligned', () => {
@@ -183,7 +209,6 @@ describe('dimensionPickShape', () => {
     for (const role of ['start', 'end', 'mid', 'center', 'vertex'] as const) {
       expect(dimensionPickShape({ anchor: anchor('e', role), shape: 'line' })).toBe('point')
     }
-    expect(dimensionPickShape({ anchor: anchor('f', { outline: { extreme: 'x_min' } }), shape: 'outline' })).toBe('point')
     expect(dimensionPickShape({ anchor: anchor('e'), shape: 'line' })).toBe('line')
     expect(dimensionPickShape({ anchor: anchor('f', 'axis'), shape: 'axis' })).toBe('line')
     expect(dimensionPickShape({ anchor: anchor('e'), shape: 'circle' })).toBe('circle')
@@ -191,6 +216,23 @@ describe('dimensionPickShape', () => {
     expect(dimensionPickShape({ anchor: anchor('e'), shape: 'arc' })).toBe('arc')
     expect(dimensionPickShape({ anchor: anchor('e'), shape: 'ellipse_arc' })).toBe('arc')
     expect(dimensionPickShape({ anchor: anchor('e') })).toBeNull()
+  })
+})
+
+describe('an outline pick', () => {
+  const result: DrawingAnchorResult = {
+    anchor: anchor('f', { outline: { extreme: 'x_min' } }),
+    view: 'v1', source: 's', generation: 'g', shape: 'outline', point: [1, 2],
+  }
+  const axis: Anchor = anchor('f', 'axis')
+
+  it('is a line with a span, a circle with a radius and a point otherwise', () => {
+    expect(dimensionPickOf(result)).toMatchObject({ shape: 'point', oblique: false })
+    expect(dimensionPickOf({ ...result, radius: 4 })).toMatchObject({ shape: 'circle', oblique: false, radius: 4 })
+    const straight: DrawingAnchorResult = { ...result, span: [[1, 0], [1, 4]] }
+    expect(dimensionPickOf(straight)).toMatchObject({ shape: 'line', span: [[1, 0], [1, 4]] })
+    expect(dimensionPickOf(straight)?.revolved).toBeUndefined()
+    expect(dimensionPickOf({ ...straight, centre_mark: axis })?.revolved).toBe(true)
   })
 })
 
