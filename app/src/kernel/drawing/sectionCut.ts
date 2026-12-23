@@ -328,11 +328,11 @@ function walkWire(
   const walked: WalkedCurve[] = []
   const explorer = scope.track(new oc.BRepTools_WireExplorer_3(wire, face))
   for (; explorer.More(); explorer.Next()) {
-    const edge = scope.track(explorer.Current()) as OccSubShape
+    const edge = scope.track(explorer.Current()) as OccSubShape & OccOrientedShape
     const faceCanon = edgeFaces.get(edge)
     // The curve is read in its own direction; the edge's orientation in the
     // wire says whether the walk runs along it or against it.
-    const against = (edge as unknown as OccOrientedShape).Orientation_1().value
+    const against = edge.Orientation_1().value
       === oc.TopAbs_Orientation.TopAbs_REVERSED.value
     const { ed } = edgeToGeom(oc, scope, scope.track(oc.TopoDS.Edge_1(edge)))
     const { curve, params } = projectEdge(ed, axes)
