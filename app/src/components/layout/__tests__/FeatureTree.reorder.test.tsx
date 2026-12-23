@@ -81,7 +81,19 @@ describe('row names match the warning vocabulary', () => {
   })
 })
 
-describe('feature drag on pointer events', () => {  it('renders the preview order when the pointer is released over the rollback bar', () => {
+describe('feature drag on pointer events', () => {
+  it('does not lift a row when the pointer moves after a release the page never saw', () => {
+    setupStore(features, features.length)
+    renderSidebar()
+    layoutFeatureRows()
+
+    pressRow(row('ex2'), { clientY: 260 })
+    fireEvent.pointerMove(window, { clientY: 100, pointerId: 0, buttons: 0 })
+    expect(document.querySelector('.dragging')).toBeNull()
+    expect(userOrder()).toEqual(['sk1', 'ex1', 'ex2'])
+  })
+
+  it('renders the preview order when the pointer is released over the rollback bar', () => {
     // The reported bug: the bar's band accepted no native drop. Now the row
     // moves to the preview slot there instead of the gap growing a line.
     const onMutation = vi.fn()
