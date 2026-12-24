@@ -62,6 +62,7 @@ import { mateFlipAxis } from '@/utils/flipAxis'
 import { entityKeysForMate, mateRefOverlay } from '@/utils/mateHighlight'
 import {
   capBandsFor,
+  drawnPartsCentre,
   drawnPoseTable,
   getAssemblyBuiltinsToRender,
   getAssemblyPartGroups,
@@ -81,11 +82,12 @@ import { drawnPartIds } from '@/utils/assemblyVisibility'
 import { readRowSelection, readSelection } from '@/utils/assemblySelection'
 import { decideAssemblyHit, entityHitsOf } from '@/utils/assemblyHitDecision'
 import { rightClickMenuSubject } from '@/utils/assemblyRightClick'
+import { useCursorPosition } from '@/hooks/useCursorPosition'
 import { useLongPress } from '@/hooks/useLongPress'
 import { executeCommand } from '@/hooks/commandRegistry'
 import { HoverScheduler } from '@/picking/HoverScheduler'
 import { createPointerClaims } from '@/viewport/pointerClaim'
-import type { Ray } from '@/utils/gizmoMath'
+import { screenShiftToRay, type Ray } from '@/utils/gizmoMath'
 import { rotateVector, type Vec3 } from '@/utils/transform3d'
 
 // Everything an assembly can resolve from one pixel: a part's B-rep entities,
@@ -146,6 +148,11 @@ export interface AssemblyViewportHandle {
   cancelGesture: () => void
   // The view cube's Home: the editor's view_home command reaches the fit here.
   homeView: () => void
+  // The middle of the named parts as drawn, which a copy stores in its clip.
+  partsCentre: (handles: readonly string[]) => Vec3 | null
+  // How far a paste moves so that `centre` lands under the cursor, parallel to
+  // the screen. Null when no cursor is over the 3D view.
+  shiftToCursor: (centre: Vec3) => Vec3 | null
 }
 
 export interface AssemblyViewportProps {
@@ -503,25 +510,6 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
     framed?.()
   }, [parts])
 
-  // Below homeFit, which the handle hands to the editor's view_home command.
-  useImperativeHandle(ref, () => ({
-    captureScreenshotForSaving: () => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),
-    whenFramed: (onFramed: () => void) => {
-      if (framedRef.current) onFramed()
-      else if (!fittedRef.current) frameWaiterRef.current = onFramed
-    },
-    // The same teardown the Escape and unmount effects run: adapter.cancel()
-    // clears the pointer machine and the store's manipulation and gizmoDrag, so
-    // a drag abandoned from outside the viewport cannot linger as a live gesture.
-    // The camera claim goes with it, or an Undo-cancelled touch drag would hold
-    // the pointer forever and leave `anyClaimed()` true.
-    cancelGesture: () => {
-      adapter.cancel()
-      pointerClaims.clear()
-    },
-    homeView: homeFit,
-  }), [adapter, pointerClaims, homeFit])
-
   // A drag continues while the pointer is outside the pane, so the move/up
   // listeners live on the wrapper (which captures the pointer), not on the
   // meshes. Only the client coords are read, so a three.js pointer event serves
@@ -544,6 +532,52 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
       direction: [direction.x, direction.y, direction.z],
     }
   }, [raycaster])
+
+  const cursorPosition = useCursorPosition()
+  const shiftToCursor = useCallback((centre: Vec3): Vec3 | null => {
+    const cursor = cursorPosition.current
+    const camera = cameraRef.current
+    const gl = glRef.current
+    if (!cursor || !camera || !gl) return null
+    // The canvas itself, not its rectangle: a panel, a card or the view cube
+    // drawn over it takes the cursor, and a paste there keeps the copied pose.
+    if (document.elementFromPoint(cursor.clientX, cursor.clientY) !== gl.domElement) return null
+    const ray = rayFromEvent(cursor)
+    if (!ray) return null
+    const view = camera.getWorldDirection(new THREE.Vector3())
+    return screenShiftToRay(centre, ray, [view.x, view.y, view.z])
+  }, [cursorPosition, rayFromEvent])
+
+  // The poses are the settled ones the clip copies, not `drawnPoses`: a copy
+  // taken mid-drag holds the pose from before the drag, and a centre measured
+  // anywhere else would land it beside the cursor.
+  const partsCentre = useCallback(
+    (handles: readonly string[]): Vec3 | null => (
+      drawnPartsCentre(handles, groups, useAssemblyStore.getState().settledPoses(), transforms, instances)
+    ),
+    [groups, transforms, instances],
+  )
+
+  // Below the callbacks the handle hands to the editor.
+  useImperativeHandle(ref, () => ({
+    captureScreenshotForSaving: () => captureThumbnail(glRef.current, sceneRef.current, cameraRef.current),
+    whenFramed: (onFramed: () => void) => {
+      if (framedRef.current) onFramed()
+      else if (!fittedRef.current) frameWaiterRef.current = onFramed
+    },
+    // The same teardown the Escape and unmount effects run: adapter.cancel()
+    // clears the pointer machine and the store's manipulation and gizmoDrag, so
+    // a drag abandoned from outside the viewport cannot linger as a live gesture.
+    // The camera claim goes with it, or an Undo-cancelled touch drag would hold
+    // the pointer forever and leave `anyClaimed()` true.
+    cancelGesture: () => {
+      adapter.cancel()
+      pointerClaims.clear()
+    },
+    homeView: homeFit,
+    partsCentre,
+    shiftToCursor,
+  }), [adapter, pointerClaims, homeFit, partsCentre, shiftToCursor])
 
   // The ID buffer is read in drawing-buffer pixels; the pointer speaks CSS.
   //

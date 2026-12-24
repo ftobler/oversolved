@@ -592,6 +592,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     knownAssemblyIds: () => knownAssemblyIds.current,
     nameOf: (docId: string) => docNames[docId],
     cycleReasonFor,
+    partsCentre: handles => viewportRef.current?.partsCentre(handles) ?? null,
+    shiftToCursor: centre => viewportRef.current?.shiftToCursor(centre) ?? null,
     // The pasted rows become the subject, so an open editor on another subject
     // commits and closes first, as opening any other editor does.
     paste: input => {

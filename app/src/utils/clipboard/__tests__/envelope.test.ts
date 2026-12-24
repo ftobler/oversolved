@@ -31,7 +31,7 @@ describe('clipboard envelope', () => {
   })
 
   it('refuses an assembly clip in a sketch, naming the kind in words', () => {
-    const built = buildAssemblyClip(ASSEMBLY, ['p1'], {}, 'ws')!
+    const built = buildAssemblyClip(ASSEMBLY, ['p1'], {}, 'ws', null)!
     expect(parseClip(serializeAssemblyClip(built.clip))).toEqual({
       reason: 'The clipboard holds assembly parts, which cannot be pasted into a sketch.',
     })

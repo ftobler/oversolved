@@ -55,6 +55,7 @@ function engine(start: AssemblyDoc) {
   })
   return {
     doc: () => current,
+    host,
     undoDepth: () => undo.length,
     undo: () => { current = undo.pop() ?? current },
     paste: vi.fn((input: Parameters<AssemblyClipboardOptions['paste']>[0]) => {
@@ -76,6 +77,8 @@ function mount(eng: ReturnType<typeof engine>, overrides: Partial<AssemblyClipbo
     knownAssemblyIds: () => new Set(),
     nameOf: () => undefined,
     cycleReasonFor: () => undefined,
+    partsCentre: () => null,
+    shiftToCursor: () => null,
     paste: eng.paste,
     reject: vi.fn(),
     info: vi.fn(),
@@ -203,6 +206,45 @@ describe('useAssemblyClipboard paste', () => {
 
     eng.undo()
     expect(eng.doc()).toEqual(before)
+  })
+
+  it('lands under the cursor as one undo entry, also after the source part is gone', () => {
+    const eng = engine(sourceDoc())
+    const partsCentre = vi.fn((): [number, number, number] => [10, 20, 30])
+    const shiftToCursor = vi.fn((): [number, number, number] => [100, 0, -5])
+    mount(eng, { partsCentre, shiftToCursor })
+    selectRows(['a', 'b'])
+    const { text } = copyEvent()
+    expect(partsCentre).toHaveBeenCalledWith(['a', 'b'])
+
+    runAssemblyOperation('delete_part', 'a', eng.host())
+    const before = eng.doc()
+    expect(before.features!.some(f => f.instance?.handle === 'a')).toBe(false)
+    const depth = eng.undoDepth()
+
+    pasteEvent(text())
+    // The centre travels in the clip, so nothing is asked of the deleted source.
+    expect(shiftToCursor).toHaveBeenCalledWith([10, 20, 30])
+    expect(partsCentre).toHaveBeenCalledTimes(1)
+    const pasted = eng.doc().features!.slice(-3).flatMap(f => (f.instance ? [f.instance] : []))
+    expect(pasted.map(i => i.transform)).toEqual([
+      { ...pose(101), tz: -5 },
+      { ...pose(102), tz: -5 },
+    ])
+    expect(useAssemblyStore.getState().rowSelection)
+      .toEqual({ kind: 'part', ids: new Set(pasted.map(i => i.handle)) })
+    expect(eng.undoDepth()).toBe(depth + 1)
+    eng.undo()
+    expect(eng.doc()).toEqual(before)
+  })
+
+  it('lands at the copied pose when the viewport has no cursor', () => {
+    const eng = engine(sourceDoc())
+    mount(eng, { partsCentre: () => [10, 20, 30] })
+    selectRows(['a'])
+    const { text } = copyEvent()
+    pasteEvent(text())
+    expect(eng.doc().features!.at(-1)!.instance!.transform).toEqual(pose(1))
   })
 
   it('leaves text that is not a clip to the browser, and a focused input keeps its paste', () => {

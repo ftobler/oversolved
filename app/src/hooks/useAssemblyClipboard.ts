@@ -6,10 +6,11 @@
 //
 // Copy writes an `assembly-parts` clip of the selected rows (or the selected
 // part) and the mates between them. Paste plans new instances of the same
-// documents at the copied poses and lands them, with the carried mates, as one
-// `paste_parts` undo step, then selects the pasted rows. A paste whose text is
-// not an Oversolved clip at all is left to the browser; a clip of another kind
-// says what it holds.
+// documents, under the cursor when it is over the 3D view and at the copied
+// poses otherwise, and lands them, with the carried mates, as one `paste_parts`
+// undo step, then selects the pasted rows. A paste whose text is not an
+// Oversolved clip at all is left to the browser; a clip of another kind says
+// what it holds.
 
 import { useEffect, useRef } from 'react'
 import type { AssemblyDoc } from '@/types/cad'
@@ -18,9 +19,10 @@ import { modalOwnsEscape } from '@/utils/core/modalEscape'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import type { AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import {
-  LEAF_NOT_COPYABLE, NOT_OURS, assemblyCopyMessage, buildAssemblyClip, parseAssemblyClip,
+  LEAF_NOT_COPYABLE, NOT_OURS, assemblyClipCentre, assemblyCopyMessage, buildAssemblyClip, parseAssemblyClip,
   planAssemblyPaste, serializeAssemblyClip, type AssemblyPasteContext,
 } from '@/utils/clipboard/assemblyClipboard'
+import type { Vec3 } from '@/utils/transform3d'
 
 export interface AssemblyClipboardOptions {
   // The engine's live document: the paste plans against it, not a React
@@ -31,6 +33,11 @@ export interface AssemblyClipboardOptions {
   knownAssemblyIds: () => ReadonlySet<string> | null
   nameOf: (docId: string) => string | undefined
   cycleReasonFor: (docId: string) => string | undefined
+  // The viewport's two answers, null while it is not mounted: the middle of the
+  // named parts as drawn, and the shift from that point to the cursor (null
+  // unless the cursor is over the 3D view).
+  partsCentre: (handles: readonly string[]) => Vec3 | null
+  shiftToCursor: (centre: Vec3) => Vec3 | null
   // The page's paste: close any open editor, then run the operation. It throws
   // on a refusal (the preflight or the engine), which this hook reports.
   paste: (input: AssemblyOperationInputs['paste_parts']) => void
@@ -67,7 +74,7 @@ export function useAssemblyClipboard(options: AssemblyClipboardOptions): void {
   useEffect(() => {
     const onCopy = (event: Event): void => {
       if (notMine(event)) return
-      const { liveDoc, workspace, reject, info } = live.current
+      const { liveDoc, workspace, partsCentre, reject, info } = live.current
       const doc = liveDoc()
       if (doc === null) return
       const handles = assemblyCopyHandles()
@@ -77,7 +84,8 @@ export function useAssemblyClipboard(options: AssemblyClipboardOptions): void {
         return
       }
       // Nothing of the assembly is selected: the browser's own copy runs.
-      const built = buildAssemblyClip(doc, handles, useAssemblyStore.getState().settledPoses(), workspace)
+      const poses = useAssemblyStore.getState().settledPoses()
+      const built = buildAssemblyClip(doc, handles, poses, workspace, partsCentre(handles))
       if (built === null) return
       const data = (event as ClipboardEvent).clipboardData
       if (data === null || data === undefined) {
@@ -117,7 +125,7 @@ export function useAssemblyClipboard(options: AssemblyClipboardOptions): void {
         nameOf: opts.nameOf,
         cycleReasonFor: opts.cycleReasonFor,
       }
-      const plan = planAssemblyPaste(parsed, context)
+      const plan = planAssemblyPaste(parsed, context, opts.shiftToCursor(assemblyClipCentre(parsed)))
       if ('reason' in plan) {
         reject(plan.reason)
         return

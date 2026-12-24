@@ -64,7 +64,7 @@ export const NATIVE_KEYBINDINGS: readonly NativeKeybinding[] = [
   { key: 'ctrl+v', command: 'paste_sketch_clipboard', label: 'Paste', description: 'Paste sketch entities from the clipboard' },
   // The assembly editor's twin, the same native events (useAssemblyClipboard).
   { key: 'ctrl+c', command: 'copy_assembly_parts', label: 'Copy parts', description: 'Copy the selected assembly parts and the mates between them' },
-  { key: 'ctrl+v', command: 'paste_assembly_parts', label: 'Paste parts', description: 'Paste assembly parts from the clipboard at their copied pose' },
+  { key: 'ctrl+v', command: 'paste_assembly_parts', label: 'Paste parts', description: 'Paste assembly parts from the clipboard under the cursor, or at their copied pose when it is not over the 3D view' },
 ]
 
 // Derive the flat key->command record from CORE_KEYBINDINGS.

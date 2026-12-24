@@ -40,6 +40,17 @@ export function intersectRayPlane(ray: Ray, planePoint: Vec3, planeNormal: Vec3)
 }
 
 /**
+ * The shift that brings `point` under the cursor `ray` by sliding it parallel
+ * to the screen only, so it keeps its distance from the viewer: the rule a body
+ * drag follows. `view` is the camera's viewing direction. Null when the ray
+ * never crosses the plane facing the camera.
+ */
+export function screenShiftToRay(point: Vec3, ray: Ray, view: Vec3): Vec3 | null {
+  const under = intersectRayPlane(ray, point, view)
+  return under && sub(under, point)
+}
+
+/**
  * Distance along `axisDir` from `axisPoint` to the axis point closest to the
  * ray. Null when the two lines are parallel. A translate handle drag is the
  * difference of two of these.

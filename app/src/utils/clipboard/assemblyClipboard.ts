@@ -3,7 +3,9 @@
 // assembly. A clip holds document references, not geometry: each row names the
 // part (or sub-assembly) document by `doc_id` and the pose it was drawn at, so
 // a paste into another assembly of the same workspace places new instances of
-// the same documents exactly where the copies stood.
+// the same documents where the copies stood, or under the cursor: the clip also
+// carries the middle of the copied parts, which the document ids cannot give a
+// paste once the source is deleted or belongs to another assembly.
 //
 // The mate carry rule is the sketch carry rule for assemblies: a mate rides
 // along only when both of its refs name copied instances. A mate to an
@@ -19,6 +21,8 @@ import type { AddPartInput } from '@/utils/assemblyOperations'
 import {
   CLIPBOARD_VERSION, checkEnvelope, isRecord, parseJsonText, type RawRow,
 } from '@/utils/clipboard/envelope'
+import { boundsCentre, computeVertexBounds } from '@/utils/geometry/vertexBounds'
+import { transformTranslation, translateTransform, type Vec3 } from '@/utils/transform3d'
 
 export interface AssemblyClipPart {
   // The source handle: the clip-local id the carried mates name.
@@ -36,6 +40,9 @@ export interface AssemblyPartsClip {
   // The source workspace, read only to word a refusal: parts of another
   // workspace are not live here, and the toast says why.
   workspace: string
+  // The middle of the box around the parts as drawn, in assembly millimetres.
+  // Absent in an older or hand-written clip; read it through assemblyClipCentre.
+  center?: Vec3
   parts: AssemblyClipPart[]
   // Carried mates, refs naming parts by `key`; no id and no label, the paste
   // mints both.
@@ -69,14 +76,17 @@ function instancesInOrder(doc: AssemblyDoc): { handle: string; doc_id: string; d
 /**
  * Build the clip for `handles` of `doc`, in document order. `poses` is the drawn
  * pose by handle (the settled solve), so a copy taken mid-settle matches what
- * the user sees; a handle without one keeps its stored seed. Returns null when
- * none of the handles names an instance, which is "nothing to copy".
+ * the user sees; a handle without one keeps its stored seed. `center` is the
+ * middle of the parts at those poses, null when nothing could measure it.
+ * Returns null when none of the handles names an instance, which is "nothing to
+ * copy".
  */
 export function buildAssemblyClip(
   doc: AssemblyDoc,
   handles: Iterable<string>,
   poses: Readonly<Record<string, Transform3D>>,
   workspace: string,
+  center: Vec3 | null,
 ): BuiltAssemblyClip | null {
   const wanted = new Set(handles)
   const parts: AssemblyClipPart[] = instancesInOrder(doc)
@@ -106,9 +116,18 @@ export function buildAssemblyClip(
     }
   }
   return {
-    clip: { oversolved: CLIPBOARD_VERSION, kind: 'assembly-parts', workspace, parts, mates },
+    clip: {
+      oversolved: CLIPBOARD_VERSION, kind: 'assembly-parts', workspace, ...(center && { center }), parts, mates,
+    },
     droppedMates,
   }
+}
+
+/** The point of a clip that lands under the cursor: its own centre, or the
+ *  middle of the part origins when it carries none. */
+export function assemblyClipCentre(clip: AssemblyPartsClip): Vec3 {
+  // A clip always holds a part with a finite pose, so the origins have a box.
+  return clip.center ?? boundsCentre(computeVertexBounds(clip.parts.map(part => transformTranslation(part.transform)))!)
 }
 
 /** The readable text the Copy command puts on the clipboard, indented so a
@@ -130,6 +149,11 @@ function readTransform(raw: unknown): Transform3D | null {
     return null
   }
   return { tx, ty, tz, qx, qy, qz, qw }
+}
+
+function readCenter(raw: unknown): Vec3 | null {
+  if (!Array.isArray(raw) || raw.length !== 3) return null
+  return raw.every(value => typeof value === 'number' && Number.isFinite(value)) ? raw as Vec3 : null
 }
 
 const isNumberOrExpr = (value: unknown): boolean => (
@@ -218,6 +242,10 @@ export function validateAssemblyClip(raw: unknown): AssemblyPartsClip | { reason
     return { reason: NOT_OURS }
   }
   if (value.parts.length === 0) return { reason: 'The clipboard holds no assembly parts.' }
+  const center = value.center === undefined ? undefined : readCenter(value.center)
+  if (center === null) {
+    return { reason: 'The parts in the clipboard are not valid: center must hold three finite numbers.' }
+  }
   const keys = new Set<string>()
   const parts: AssemblyClipPart[] = []
   for (const row of value.parts) {
@@ -231,7 +259,9 @@ export function validateAssemblyClip(raw: unknown): AssemblyPartsClip | { reason
     if ('reason' in mate) return mate
     mates.push(mate)
   }
-  return { oversolved: CLIPBOARD_VERSION, kind: 'assembly-parts', workspace: value.workspace, parts, mates }
+  return {
+    oversolved: CLIPBOARD_VERSION, kind: 'assembly-parts', workspace: value.workspace, ...(center && { center }), parts, mates,
+  }
 }
 
 /** Parse clipboard text into an assembly clip, or the sentence the toast shows. */
@@ -274,12 +304,14 @@ function rekeyRef(ref: MateRef, handles: ReadonlyMap<string, string>): MateRef {
 /**
  * Plan the paste of `clip` into the open assembly: check every document it
  * names (all or none), mint new handles and feature ids, and rewrite the
- * carried mates onto the new handles. The pose is the clip's own, so the copy
- * lands exactly on its source and a multi-part copy keeps its layout.
+ * carried mates onto the new handles. Every part moves by the one `shift`, so a
+ * multi-part copy keeps its layout; without one the pose is the clip's own and
+ * the copy lands exactly on its source.
  */
 export function planAssemblyPaste(
   clip: AssemblyPartsClip,
   ctx: AssemblyPasteContext,
+  shift: Vec3 | null = null,
 ): AssemblyPastePlan | { reason: string } {
   for (const part of clip.parts) {
     const cycle = ctx.cycleReasonFor(part.doc_id)
@@ -320,7 +352,7 @@ export function planAssemblyPaste(
       docRev: part.doc_rev,
       handle,
       featureId: nextId(),
-      transform: { ...part.transform },
+      transform: shift ? translateTransform(part.transform, shift) : { ...part.transform },
     }
   })
   const mates: MateFeature[] = clip.mates.map(mate => ({
