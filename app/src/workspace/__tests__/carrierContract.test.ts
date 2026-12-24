@@ -102,6 +102,17 @@ describe.each(adapters)('WorkspaceCarrier contract: $name', (adapter) => {
     expect((await carrier.read('a')).text).toBe('kind: part\n')
   })
 
+  it('marks trashed rows, and restore brings the trashed references along', async () => {
+    await carrier.remove('a')
+    await carrier.remove('b')
+    const items = await carrier.list({ includeTrashed: true })
+    expect(items.map(item => [item.id, item.trashed])).toEqual([['a', true], ['b', true]])
+
+    expect(await carrier.restore('a')).toEqual(['a', 'b'])
+    for (const item of await carrier.list({ includeTrashed: true })) expect(item).not.toHaveProperty('trashed')
+    expect(await carrier.restore('a')).toEqual([])
+  })
+
   it('add refuses a duplicate id and accepts a new entry', async () => {
     await expect(carrier.add(documentEntry('a', 'Other'))).rejects.toThrow(/already exists/)
     await carrier.add(documentEntry('c', 'C'))

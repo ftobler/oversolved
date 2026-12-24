@@ -185,4 +185,21 @@ describe('WorkspaceView row drag', () => {
     await waitFor(async () =>
       expect(await readEntryOrderIds('ws')).toEqual(['p2', 'd2', 'u1', 'a1', 'd1', 'p1']))
   })
+
+  it('keeps the slot of a trashed row, so a restore puts it back where it was', async () => {
+    const part = (id: string, name: string, extra: Partial<EntryMeta> = {}): EntryMeta =>
+      ({ id, path: `documents/${name}.yaml`, kind: 'document', name, docKind: 'part', rev: 1, updatedAt: 0, ...extra })
+    installSession([part('p1', 'Bracket'), part('p2', 'Plate', { trashed: true }), part('p3', 'Shaft')])
+    await writeEntryOrderIds('ws', ['p1', 'p2', 'p3'])
+    renderView()
+    await screen.findByText('Shaft')
+    custom()
+    await waitFor(() => expect(names()).toEqual(['Bracket', 'Shaft']))
+
+    press(row('Bracket'))
+    move(60)
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 20, clientY: 60 })
+
+    await waitFor(async () => expect(await readEntryOrderIds('ws')).toEqual(['p3', 'p2', 'p1']))
+  })
 })

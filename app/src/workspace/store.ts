@@ -18,6 +18,7 @@ import {
   IdbCarrier,
   allWorkspaceEntryMetas,
   listWorkspaceMetas,
+  metaWithoutEntries,
   moveEntryRows,
   purgeWorkspaceRows,
   readWorkspaceMeta,
@@ -37,7 +38,7 @@ import { remapTree } from './import'
 import { parseDocumentSpec, refsInSpec, type DocumentSpec } from './docRefs'
 import { EntryMoveRefusedError, EntryReferencedError, type EntryReferrer } from './errors'
 import { planEntryMove, sameMovePlan, type EntryMovePlan, type EntryMovePlanResult, type EntryMoveReport, type EntryMoveReportRow } from './entryMove'
-import { canonicalizeReferences } from './refs'
+import { canonicalizeReferences, referrersAmong } from './refs'
 import { hashRecord } from './contentHash'
 import { randomUuid } from '@/utils/randomUuid'
 import { docLoadErrorMessage, loadDocText } from '@/persistence/docSchema'
@@ -53,7 +54,7 @@ import {
   removeWorkspaceOrder,
   resolveCustomOrder,
 } from './order'
-import { removeEntryOrder } from './entryOrder'
+import { dropFromEntryOrder, removeEntryOrder } from './entryOrder'
 
 export interface WorkspaceSummary {
   workspace: string
@@ -132,10 +133,20 @@ export interface WorkspaceStore {
   writeEntry(workspace: string, entry: WorkspaceEntry): Promise<void>
   addEntry(workspace: string, entry: WorkspaceEntry): Promise<string>
   // A soft delete. Refuses (throws EntryReferencedError) when a live entry still
-  // references this one, unless `force` is set. `force` is reserved for purge
-  // and tests; prune composes the guarded path and surfaces the refusal.
+  // references this one, unless `force` is set. `force` is reserved for tests;
+  // prune composes the guarded path and surfaces the refusal.
   removeEntry(workspace: string, entry: string, opts?: { force?: boolean }): Promise<void>
-  restoreEntry(workspace: string, entry: string): Promise<void>
+  // Out of the trash again, together with every trashed entry it references, all
+  // levels down. Returns the restored ids, the entry first; empty when the entry
+  // is live already. Throws EntryNotInTrashError when it was purged.
+  restoreEntry(workspace: string, entry: string): Promise<string[]>
+  // The other trashed entries that use one of these, which restored after a
+  // purge would miss it. The purge confirmation names them.
+  trashedUsersOf(workspace: string, entries: readonly string[]): Promise<EntryReferrer[]>
+  // Delete trashed entries for good, all or none. Throws EntryNotInTrashError for
+  // an entry that is not in the trash, and EntryReferencedError when a live entry uses one now or
+  // did at the last save.
+  purgeEntries(workspace: string, entries: readonly string[]): Promise<void>
   // Entry-level rename: a workspace holds many documents now, so the editor's
   // rename gesture names one entry, not the workspace. Path stays manifest-owned
   // (I3); only the display name changes until C4's tree re-parents it.
@@ -462,24 +473,41 @@ export class IdbWorkspaceStore implements WorkspaceStore {
       // its edge, but it is not live, so the part can still leave; restoring the
       // referrer later surfaces the missing part as a stale solve (fail loud).
       const liveNames = new Map((await carrier.list()).map(meta => [meta.id, meta.name]))
-      const referrers: EntryReferrer[] = []
-      for (const [from, targets] of Object.entries(references)) {
-        if (!targets.includes(entry)) continue
-        const name = liveNames.get(from)
-        if (name === undefined) continue
-        referrers.push({ id: from, name })
-      }
-      if (referrers.length > 0) {
-        referrers.sort((a, b) => a.name.localeCompare(b.name))
-        throw new EntryReferencedError(entry, referrers)
-      }
+      const referrers = referrersAmong(liveNames, entry, references)
+      if (referrers.length > 0) throw new EntryReferencedError(entry, referrers)
     }
     await this.carrier(workspace).remove(entry)
     bumpWorkspaceStoreRevision()
   }
 
-  async restoreEntry(workspace: string, entry: string): Promise<void> {
-    await this.carrier(workspace).restore(entry)
+  async restoreEntry(workspace: string, entry: string): Promise<string[]> {
+    const restored = await this.carrier(workspace).restore(entry)
+    bumpWorkspaceStoreRevision()
+    return restored
+  }
+
+  async trashedUsersOf(workspace: string, entries: readonly string[]): Promise<EntryReferrer[]> {
+    const meta = await this.requireMeta(workspace)
+    const others = new Map((await workspaceEntryMetas(workspace))
+      .filter(row => meta.trash.includes(row.id) && !entries.includes(row.id))
+      .map(row => [row.id, row.name]))
+    // The saved edges count too: Discard can bring such an entry back as it was
+    // at the last save.
+    const users = new Map(entries
+      .flatMap(id => referrersAmong(others, id, meta.references, meta.savedReferences))
+      .map(user => [user.id, user]))
+    return [...users.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  async purgeEntries(workspace: string, entries: readonly string[]): Promise<void> {
+    await this.carrier(workspace).purge(entries)
+    // The entries are gone from here on. What is left of them is derived or view
+    // state no reader can reach without the row, so failing to clear it must not
+    // report the purge as failed.
+    await Promise.allSettled([
+      dropFromEntryOrder(workspace, entries),
+      ...entries.map(id => getPreviewStore().remove(workspace, id)),
+    ])
     bumpWorkspaceStoreRevision()
   }
 
@@ -646,21 +674,7 @@ export class IdbWorkspaceStore implements WorkspaceStore {
         }
         return next
       },
-      editSource: meta => {
-        const next: WorkspaceMetaRecord = { ...meta, updatedAt: now }
-        const keep = (id: string): boolean => !moved.has(id)
-        next.references = Object.fromEntries(Object.entries(meta.references).filter(([id]) => keep(id)))
-        if (meta.savedReferences !== undefined) {
-          next.savedReferences = Object.fromEntries(Object.entries(meta.savedReferences).filter(([id]) => keep(id)))
-        }
-        if (meta.savedRevs !== undefined) {
-          next.savedRevs = Object.fromEntries(Object.entries(meta.savedRevs).filter(([id]) => keep(id)))
-        }
-        if (meta.savedTrash !== undefined) next.savedTrash = meta.savedTrash.filter(keep)
-        next.trash = meta.trash.filter(keep)
-        if (meta.cover !== undefined && !keep(meta.cover)) delete next.cover
-        return next
-      },
+      editSource: meta => metaWithoutEntries(meta, moved, now),
     })
   }
 

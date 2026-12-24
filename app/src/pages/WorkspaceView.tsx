@@ -44,6 +44,7 @@ import { dropWorkerFileId } from '@/kernel/worker/workerFiles'
 import type { EntryMeta } from '@/workspace/types'
 import EntryRow from '@/pages/WorkspaceEntryRow'
 import WorkspaceEntryMove from '@/pages/WorkspaceEntryMove'
+import WorkspaceTrash from '@/pages/WorkspaceTrash'
 import { entryMoveReportText } from '@/workspace/entryMove'
 import { downloadDocumentEntry, downloadFileEntry, entryExportFormats } from '@/pages/workspaceEntryExport'
 import '@/pages/Documents.css'
@@ -93,8 +94,9 @@ export default function WorkspaceView() {
   // painted "This workspace is empty." over a nameless 0-byte card on every open,
   // until two IDB round-trips resolved.
   // `orderIds` is the workspace's stored custom entry order (entryOrder.ts),
-  // read with the rows so the first paint already has it.
-  const [loaded, setLoaded] = useState<{ workspace: string; entries: EntryMeta[]; savedRevs: Map<string, number>; summary: WorkspaceSummary | null; orderIds: string[] } | null>(null)
+  // read with the rows so the first paint already has it. `rows` holds the
+  // trashed entries too: one read feeds the sections and the Trash alike.
+  const [loaded, setLoaded] = useState<{ workspace: string; rows: EntryMeta[]; savedRevs: Map<string, number>; summary: WorkspaceSummary | null; orderIds: string[] } | null>(null)
   // Errors from a verb that owns a dialog belong inside that dialog: the toast
   // renders globally, behind the open modal's own copy is the only readable one.
   //
@@ -176,8 +178,8 @@ export default function WorkspaceView() {
     const load = async () => {
       setLoadFailed(false)
       try {
-        const [entries, savedRevs, all, orderIds] = await Promise.all([
-          session.listEntries(),
+        const [rows, savedRevs, all, orderIds] = await Promise.all([
+          session.listEntries({ includeTrashed: true }),
           session.savedRevs(),
           store.list(),
           readEntryOrderIds(workspaceId),
@@ -188,7 +190,7 @@ export default function WorkspaceView() {
           toast.dismiss(shownLoadError.current)
           shownLoadError.current = null
         }
-        setLoaded({ workspace: workspaceId, entries, savedRevs, summary: all.find(row => row.workspace === workspaceId) ?? null, orderIds })
+        setLoaded({ workspace: workspaceId, rows, savedRevs, summary: all.find(row => row.workspace === workspaceId) ?? null, orderIds })
       } catch (e) {
         if (!cancelled) {
           // A failed read is not a rejected action: it is sticky, and the
@@ -209,7 +211,8 @@ export default function WorkspaceView() {
   }, [session, workspaceId, revision, store, attempt, toast])
 
   const ready = loaded !== null && loaded.workspace === workspaceId
-  const entries = ready ? loaded.entries : EMPTY_ENTRIES
+  const rows = ready ? loaded.rows : EMPTY_ENTRIES
+  const entries = useMemo(() => rows.filter(entry => !entry.trashed), [rows])
   const savedRevs = ready ? loaded.savedRevs : EMPTY_REVS
   const summary = ready ? loaded.summary : null
 
@@ -219,10 +222,12 @@ export default function WorkspaceView() {
   const grouped = useMemo(() => groupEntries(sorted), [sorted])
 
   // A drop reorders the group's slots in the full custom list and writes it.
-  // The view updates first: the row must not snap back while IDB writes.
+  // The view updates first: the row must not snap back while IDB writes. The
+  // list is written with the trashed entries in it, so each keeps its slot and a
+  // restore puts it back where it was.
   const rowDrag = useEntryRowDrag((id, groupIds, slot) => {
     if (!workspaceId || loaded === null || loaded.workspace !== workspaceId) return
-    const full = sortEntries(loaded.entries, 'custom', loaded.orderIds).map(entry => entry.id)
+    const full = sortEntries(loaded.rows, 'custom', loaded.orderIds).map(entry => entry.id)
     const next = moveEntryInGroup(full, groupIds, id, slot)
     setLoaded({ ...loaded, orderIds: next })
     writeEntryOrderIds(workspaceId, next).catch(err => {
@@ -731,6 +736,19 @@ export default function WorkspaceView() {
           </section>
           )
         })}
+
+        {/* Keyed by workspace, so a duplicate's navigation starts folded with
+            no dialog left over from the workspace before. */}
+        {workspaceId && (
+          <WorkspaceTrash
+            key={workspaceId}
+            store={store}
+            workspace={workspaceId}
+            rows={rows}
+            inverse={inverse}
+            onStale={() => setAttempt(prev => prev + 1)}
+          />
+        )}
       </div>
 
       <Dialog
@@ -858,10 +876,8 @@ export default function WorkspaceView() {
         busy={busy.has('prune')}
       >
         <p>
-          Pruning moves these file entries and their bytes to the workspace trash, where they stay
-          recoverable until the workspace is purged. It does not preserve the in-memory history of
-          the documents that referenced them: their editor undo and redo steps can no longer restore
-          the payload.
+          Pruning moves these files to the workspace trash, where you can restore them. Undo in a
+          document that used one does not bring it back.
         </p>
         <ul className="prune-list">
           {orphans.map(orphan => (

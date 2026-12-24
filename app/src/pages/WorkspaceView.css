@@ -266,6 +266,67 @@ button.workspace-entry-open {
   flex: none;
 }
 
+/* The trash: a folded section head and compact rows. No thumb and no row fill of
+   the entries above, because a trashed row is not something you pick to open. */
+.workspace-trash-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspace-trash-head .workspace-entry-group-label {
+  margin: 0;
+}
+
+.workspace-trash-toggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.workspace-trash-toggle .material-icons {
+  font-size: 18px;
+}
+
+.workspace-trash-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.workspace-trash-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px 2px 2px;
+}
+
+.workspace-trash-row .workspace-entry-name {
+  flex: 1;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.workspace-trash-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  color: var(--text-2);
+}
+
+.workspace-trash-size {
+  flex: none;
+  font-size: 12px;
+  color: #666;
+}
+
 /* The replace control is a label wrapping its own file input. The input has to
    stay focusable to be reachable by keyboard, so it is clipped rather than
    hidden. The header's upload control is the same shape. */
