@@ -1388,6 +1388,14 @@ entity) and `{"external_xy": [x, y]}`. The app writes the string form.
 `pos` is the dimension label position, a 2D offset in sketch space relative to
 the constraint's anchor point. Both are authored, never solver output.
 
+A dimension's `value` is a number or an expression over the names above the
+sketch. A dimension may carry a `name`, which every feature after the sketch can
+use. The other dimensions of the same sketch can use the name of a driving one
+too, whatever the row order (`value: a*2` beside `name: a`); a `driven: true`
+one has no value until the sketch is solved, so its name is refused there. A
+dimension that depends on itself is left out of the solve and reported in
+`dropped_constraints`.
+
 A point key names a point only on a kind that has it: `$c0center` on a
 `circle`, `$a0start` on an `arc`, `$e0major1` on an `ellipse`. A constraint whose
 operand names a key the target's current kind does not have (a `center` on a

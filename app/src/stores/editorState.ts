@@ -37,7 +37,7 @@ import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { dimensionPromptLabel } from '@/registry/constraintRegistry'
 import type { SketchEditorState } from './sketchEditorTypes'
 import { filletSelectionPlan, mirrorSelectionPlan, patternSelectionPlan } from '@/utils/geometry/selectionPlans'
-import { sketchCallbacks, requireMutation, dispatchWithheldDelete, pickProjectionEntityId, CANNOT_APPLY_TITLE, type PendingConstraint } from './sketchEditorCallbacks'
+import { sketchCallbacks, isRefusedResult, requireMutation, dispatchWithheldDelete, pickProjectionEntityId, CANNOT_APPLY_TITLE, type PendingConstraint } from './sketchEditorCallbacks'
 import { samePoint, validateWithRepair, prunePickClaims } from './sketchEditorHelpers'
 import { activateTool, deactivateTool } from './sketchEditorToolLifecycle'
 import { clampRollbackPosition } from '@/session/DocSession'
@@ -1488,10 +1488,10 @@ export const editorState = createStore<EditorState>((set, get) => ({
         // toggle is a field edit on the row the insert just created, inside the
         // same transaction. Its value is the measurement the box was showing,
         // so making the dimension driving again cannot move the sketch.
-        onMutation({
+        return !isRefusedResult(onMutation({
           type: 'set_constraint_driven', featureId, constraintId: effectiveCid, driven,
           ...(displayedNatural !== null && { value: displayedNatural }),
-        })
+        }))
       },
       placement: {
         onCommit: () => get().commitPlacementGesture(),

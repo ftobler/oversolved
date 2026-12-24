@@ -100,7 +100,7 @@ function publishFeatureValues(
 ): void {
   const vv = variableValueOf(feature, result)
   if (vv) context[vv.name] = vv.value
-  Object.assign(context, namedDimensionValuesOf(feature, result))
+  Object.assign(context, namedDimensionValuesOf(feature, result, context))
 }
 
 /**

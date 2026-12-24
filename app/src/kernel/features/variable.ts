@@ -17,6 +17,7 @@ import { displayedDimensionValue } from '@/utils/geometry/dimensionMeasure'
 import { featureDisplayName } from '@/utils/core/displayNames'
 import { evalExpr, EXPR_FIELDS_BY_KIND, isExprFieldKind, laterVariableRef } from '../evalExpr'
 import { EXPR_SUBKEY_BY_KIND } from '../featureExpressions'
+import { DIMENSION_KIND_NAMES, resolveSketchDimensions } from '../sketchDimensions'
 
 // mathjs constants that would shadow a builtin if used as a variable name.
 const RESERVED = new Set(['pi', 'e', 'i', 'Infinity', 'NaN', 'true', 'false', 'null'])
@@ -297,25 +298,16 @@ export interface NamedDimensionFeature {
   constraints?: unknown
 }
 
-const DIMENSION_KIND_NAMES: ReadonlySet<string> = new Set([
-  'length',
-  'radius',
-  'diameter',
-  'point_distance',
-  'point_distance_x',
-  'point_distance_y',
-  'line_distance',
-  'angle',
-  'radius_difference',
-])
-
 /** The named, satisfied dimension values one solved sketch publishes to the
- *  variable scope: driving rows publish their evaluated value, driven rows the
- *  measurement from solved geometry, and angles the degrees their label shows.
- *  A dropped, culprit or unsatisfied row publishes nothing. */
+ *  variable scope: a driving row publishes the value it states against `scope`
+ *  (the names above the sketch), the same number its own sketch reads, and a
+ *  driven row the measurement from solved geometry. A dropped, culprit or
+ *  unsatisfied row publishes nothing, and neither does one whose name `scope`
+ *  already holds: the outer name wins with a solve result as without one. */
 export function namedDimensionValuesOf(
   feature: NamedDimensionFeature,
   result: SketchSolveResultLike | undefined,
+  scope: Record<string, number> = {},
 ): Record<string, number> {
   if (feature.kind !== 'sketch' || result === undefined) return {}
   const solved = looseFeature(result.constraints)
@@ -327,10 +319,12 @@ export function namedDimensionValuesOf(
       if (typeof row?.id === 'string') dropped.add(row.id)
     }
   }
+  const rows = constraintRowsOf(feature)
+  const { own } = resolveSketchDimensions(rows, scope)
   const out: Record<string, number> = {}
-  for (const row of constraintRowsOf(feature)) {
+  for (const row of rows) {
     const name = typeof row.name === 'string' ? row.name.trim() : ''
-    if (name === '') continue
+    if (name === '' || Object.hasOwn(scope, name)) continue
     const kind = typeof row.kind === 'string' ? row.kind : ''
     if (!DIMENSION_KIND_NAMES.has(kind)) continue
     const id = typeof row.id === 'string' ? row.id : ''
@@ -341,35 +335,12 @@ export function namedDimensionValuesOf(
     if (typeof residual === 'number' && (!Number.isFinite(residual) || residual !== 0)) continue
     const render = entry.render
     if (looseFeature(render) === null || typeof looseFeature(render)?.kind !== 'string') continue
-    const value = displayedDimensionValue(render as ConstraintRender)
+    // The drawn number stands in only where no stated one exists: two parallel
+    // lines draw an angle as a distance, which is not the angle the row states.
+    const value = row.driven !== true && Object.hasOwn(own, name)
+      ? own[name]
+      : displayedDimensionValue(render as ConstraintRender)
     if (value === null || !Number.isFinite(value)) continue
-    out[name] = value
-  }
-  return out
-}
-
-/** The static fallback when no solve result is in hand: driving rows evaluate
- *  their stored value against the scope, driven rows are absent. An angle
- *  stores the number its label shows (number or expression), so evaluating it
- *  matches the label without solved geometry. */
-function staticNamedDimensionValues(
-  feature: NamedDimensionFeature,
-  scope: Record<string, number>,
-): Record<string, number> {
-  const out: Record<string, number> = {}
-  for (const row of constraintRowsOf(feature)) {
-    if (row.driven === true) continue
-    const name = typeof row.name === 'string' ? row.name.trim() : ''
-    if (name === '') continue
-    const kind = typeof row.kind === 'string' ? row.kind : ''
-    if (!DIMENSION_KIND_NAMES.has(kind)) continue
-    const raw = row.value
-    const value = typeof raw === 'number'
-      ? raw
-      : typeof raw === 'string'
-        ? evalExpr(raw.trim(), scope)
-        : NaN
-    if (!Number.isFinite(value)) continue
     out[name] = value
   }
   return out
@@ -386,8 +357,8 @@ export interface VariableScopeFeature {
 
 /** The variable values visible to the feature at `index` in the log (or to a
  *  feature being inserted there): every unsuppressed variable before it,
- *  evaluated in order, plus each named dimension of a preceding sketch (from
- *  its solve result when supplied, or a driving row's stored value statically).
+ *  evaluated in order, plus each named dimension of a preceding sketch (its
+ *  driving rows alone while no solve result is supplied).
  *  Pure, no OCC. The editor reads the same scope the builder loop gives the
  *  solve, and both use `solveVariable`, so the two cannot disagree on a failed
  *  or duplicate name. */
@@ -415,29 +386,28 @@ export function variableScopeAt(
       Object.assign(
         scope,
         result !== undefined
-          ? namedDimensionValuesOf(feature, result)
-          : staticNamedDimensionValues(feature, scope),
+          ? namedDimensionValuesOf(feature, result, scope)
+          : resolveSketchDimensions(constraintRowsOf(feature), scope).own,
       )
     }
   }
   return scope
 }
 
-/** Variables and named dimensions defined after `index` (and a sketch's own
- *  named dimensions when the expression being judged lives inside that same
- *  sketch), by name and log position. A name already in `context` is an earlier
- *  definition, never the forward reference an expression could complain about.
- *  Shared with the builder loop. */
+/** Variables and named dimensions defined after `index`, by name and log
+ *  position. The names of a sketch AT `index` are no forward reference: its own
+ *  dimensions may read them, and `resolveSketchDimensions` judges that. A name
+ *  already in `context` is an earlier definition, never the forward reference an
+ *  expression could complain about. Shared with the builder loop. */
 export function laterVariablesAt(
   features: readonly VariableScopeFeature[],
   index: number,
   context: Record<string, number> = {},
 ): Record<string, number> {
   const later: Record<string, number> = {}
-  for (let i = Math.max(0, index); i < features.length; i++) {
+  for (let i = Math.max(0, index + 1); i < features.length; i++) {
     const feature = features[i]
     if (feature.kind === 'variable') {
-      if (i <= index) continue
       const name = String(feature.label ?? feature.id ?? '')
       if (name !== '' && !(name in context)) later[name] = i
       continue

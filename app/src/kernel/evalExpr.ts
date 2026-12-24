@@ -125,35 +125,43 @@ export function isExprFieldKind(kind: string): kind is ExprFieldKind {
   return Object.hasOwn(EXPR_FIELDS_BY_KIND, kind)
 }
 
+/** The names a parsed expression reads, each once, in reading order. mathjs
+ *  parses the string, so only real identifiers count: a name inside a string
+ *  literal is none, and `sqrt(x)` parses as a FunctionNode whose callee names a
+ *  function, not a variable. */
+function symbolsOf(node: MathNode): string[] {
+  const names = new Set<string>()
+  node.traverse((child, _path, parent) => {
+    if (child.type !== 'SymbolNode') return
+    // A bare `width` is the root SymbolNode and has no parent.
+    if (parent !== null && parent.type === 'FunctionNode' && (parent as FunctionNode).fn === child) return
+    names.add((child as SymbolNode).name)
+  })
+  return [...names]
+}
+
+/** The names an expression text reads, or none when it does not parse (which
+ *  the evaluator reports as its own failure). */
+export function expressionSymbols(expr: string): string[] {
+  try {
+    return symbolsOf(math.parse(expr))
+  } catch {
+    return []
+  }
+}
+
 /**
  * The first symbol an expression reads that names a variable defined later in
- * the feature log, with that definition's index. mathjs parses the string, so
- * only real identifiers count: a name inside a string literal or a function
- * call's own name is never mistaken for a variable. Null when the expression
- * has no forward reference (or does not parse at all, which the evaluator
- * reports as its own failure).
+ * the feature log, with that definition's index. Null when the expression has
+ * no forward reference.
  */
 export function laterVariableRef(
   expr: string,
   laterVariables: Record<string, number> = {},
 ): { name: string; index: number } | null {
   if (Object.keys(laterVariables).length === 0) return null
-  try {
-    const node: MathNode = math.parse(expr)
-    let found: { name: string; index: number } | null = null
-    node.traverse((child, _path, parent) => {
-      if (found !== null || child.type !== 'SymbolNode') return
-      // `sqrt(x)` parses as a FunctionNode whose callee is a SymbolNode. That
-      // symbol names a function, not a variable, so it must not win the match.
-      // A bare `width` is the root SymbolNode and has no parent.
-      if (parent !== null && parent.type === 'FunctionNode' && (parent as FunctionNode).fn === child) return
-      const name = (child as SymbolNode).name
-      if (Object.hasOwn(laterVariables, name)) found = { name, index: laterVariables[name] }
-    })
-    return found
-  } catch {
-    return null
-  }
+  const name = expressionSymbols(expr).find(symbol => Object.hasOwn(laterVariables, symbol))
+  return name === undefined ? null : { name, index: laterVariables[name] }
 }
 
 /** Why an expression did not evaluate to a finite number, in the terms the
@@ -169,11 +177,9 @@ export type ExprRefusal =
  * and `laterVariables` (the ones defined below, by name and index). Null when
  * the expression does evaluate, which is the caller's cue not to refuse.
  *
- * The symbol pass reuses laterVariableRef's rule: mathjs parses the text, and a
- * FunctionNode's own callee names a function, not a variable, so `sqrt(width)`
- * reports `width` only. Object and array literals evaluate to a non-number
- * before any symbol is considered, so `{var}` gets the syntax sentence rather
- * than a misleading "unknown variable var".
+ * Object and array literals evaluate to a non-number before any symbol is
+ * considered, so `{var}` gets the syntax sentence rather than a misleading
+ * "unknown variable var".
  */
 export function exprRefusal(
   expr: string,
@@ -198,23 +204,19 @@ export function exprRefusal(
   const unknown: string[] = []
   let laterName: string | null = null
   let laterIndex = -1
-  node.traverse((child, _path, parent) => {
-    if (child.type !== 'SymbolNode') return
-    // A bare `width` is the root SymbolNode and has no parent.
-    if (parent !== null && parent.type === 'FunctionNode' && (parent as FunctionNode).fn === child) return
-    const name = (child as SymbolNode).name
-    if (Object.hasOwn(context, name)) return
+  for (const name of symbolsOf(node)) {
+    if (Object.hasOwn(context, name)) continue
     if (Object.hasOwn(laterVariables, name)) {
       if (laterName === null) {
         laterName = name
         laterIndex = laterVariables[name]
       }
-      return
+      continue
     }
     // `pi`, `e`, `i` and the other builtins are mathjs's, not the document's.
-    if (Object.hasOwn(math, name)) return
-    if (!unknown.includes(name)) unknown.push(name)
-  })
+    if (Object.hasOwn(math, name)) continue
+    unknown.push(name)
+  }
   // An unknown name wins over a later one: a typo left in the expression would
   // still fail after the user moved the later variable up, so naming the typo
   // first is the one fix that always helps.

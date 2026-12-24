@@ -10,7 +10,9 @@ use serde_json::{Map, Value};
 use doc_core::refusal::Refusal;
 
 use crate::load::tables::{is_dimension_constraint_kind, is_drivable_constraint_kind};
-use crate::mutations::names::{name_problem, rewrite_expression_name, NameOwner};
+use crate::mutations::names::{
+    driving_sibling_references_name, name_problem, rewrite_expression_name, NameOwner,
+};
 use crate::mutations::{round_stored, ConstraintValue};
 
 pub(crate) mod add_constraint;
@@ -657,6 +659,19 @@ pub(crate) fn set_constraint_driven(
         )));
     }
     if driven {
+        // A driven value exists only after the solve, so a dimension of this
+        // sketch that reads the name would lose its own value. Later features
+        // read the measurement and do not hold the row.
+        let name = constraint
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if !name.is_empty() && driving_sibling_references_name(feature, constraint_id, name) {
+            return Err(Refusal::refused(format!(
+                "\"{name}\" is used by another dimension in this sketch; remove that reference before making it driven"
+            )));
+        }
         let Some(feature) = find_sketch_mut(doc, feature_id) else {
             return Ok(());
         };
@@ -2209,5 +2224,64 @@ mod tests {
             taken_by_dimension.message,
             "A dimension named \"other\" already exists."
         );
+    }
+
+    #[test]
+    fn a_dimension_name_is_a_reference_inside_its_own_sketch() {
+        let mut doc = json!({
+            "features": [
+                {
+                    "id": "Sketch1",
+                    "kind": "sketch",
+                    "constraints": [
+                        { "id": "d1", "kind": "length", "value": 10, "name": "a" },
+                        { "id": "d2", "kind": "length", "value": "a * 2" },
+                    ],
+                },
+            ],
+        });
+        let before = doc.clone();
+        // Clearing the name or measuring with the row would leave the second
+        // dimension without a value, so both are refused with nothing written.
+        let cleared = set_constraint_name(&mut doc, "Sketch1", "d1", None).unwrap_err();
+        assert!(cleared.message.contains("remove that reference"));
+        let driven = set_constraint_driven(&mut doc, "Sketch1", "d1", true, Some(4.0)).unwrap_err();
+        assert_eq!(
+            driven.message,
+            "\"a\" is used by another dimension in this sketch; remove that reference before making it driven"
+        );
+        assert_eq!(doc, before);
+
+        set_constraint_name(&mut doc, "Sketch1", "d1", Some("w")).unwrap();
+        assert_eq!(doc["features"][0]["constraints"][1]["value"], "w * 2");
+    }
+
+    #[test]
+    fn only_a_driving_row_of_the_same_sketch_keeps_a_dimension_driving() {
+        let mut doc = json!({
+            "features": [
+                {
+                    "id": "Sketch1",
+                    "kind": "sketch",
+                    "constraints": [
+                        { "id": "d1", "kind": "length", "value": 10, "name": "a" },
+                        { "id": "d2", "kind": "length", "value": "a * 2", "driven": true },
+                    ],
+                },
+                { "id": "ex1", "kind": "extrude", "extrude": { "distance": "a / 2" } },
+                {
+                    "id": "Sketch2",
+                    "kind": "sketch",
+                    "constraints": [{ "id": "d3", "kind": "length", "value": "a" }],
+                },
+            ],
+        });
+        // Later features read the measurement of a driven dimension, and a
+        // driven row measures whatever its stored text says.
+        set_constraint_driven(&mut doc, "Sketch1", "d1", true, Some(4.0)).unwrap();
+        assert_eq!(doc["features"][0]["constraints"][0]["driven"], true);
+        // Back to driving is never blocked by a reference.
+        set_constraint_driven(&mut doc, "Sketch1", "d1", false, Some(4.0)).unwrap();
+        assert!(doc["features"][0]["constraints"][0].get("driven").is_none());
     }
 }

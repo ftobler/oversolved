@@ -679,6 +679,27 @@ fn feature_references_name(feature: &Value, name: &str, skip: Option<(&str, &str
     feature.as_object().is_some_and(map_references)
 }
 
+/// Whether a driving dimension of `sketch` other than `constraint_id` reads
+/// `name`. A driven row measures, so its stored text claims nothing.
+pub(crate) fn driving_sibling_references_name(
+    sketch: &serde_json::Map<String, Value>,
+    constraint_id: &str,
+    name: &str,
+) -> bool {
+    sketch
+        .get("constraints")
+        .and_then(Value::as_array)
+        .is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row.get("id").and_then(Value::as_str) != Some(constraint_id)
+                    && row.get("driven").and_then(Value::as_bool) != Some(true)
+                    && row
+                        .get("value")
+                        .is_some_and(|value| value_references(value, name))
+            })
+        })
+}
+
 fn first_reference_feature(doc: &Value, name: &str, skip: Option<(&str, &str)>) -> Option<usize> {
     features_of(doc)?
         .iter()

@@ -9,7 +9,7 @@ import { useDimensionLabelIdRegistration } from '@/picking/useDimensionLabelIdRe
 import { getToolPickConfig } from '@/registry/toolPickConfig'
 import { useDimDispatchRegistration } from './useDimDispatchRegistration'
 import type { PlaneTransform } from '@/types/cad'
-import { getSketchCallback } from '@/stores/sketchEditorCallbacks'
+import { getSketchCallback, isRefusedResult } from '@/stores/sketchEditorCallbacks'
 import { CANNOT_APPLY_TITLE } from '@/utils/core/applyTitles'
 import { overconstrainReason, DRIVEN_LOCK_HINT } from '@/utils/core/constraintRefusals'
 
@@ -132,14 +132,13 @@ export function useDimInteraction(
     const lockHint = drivenProbe?.(interaction.featureId, cid) === true ? DRIVEN_LOCK_HINT : undefined
     const driven = interaction.driven === true || lockHint !== undefined
     const onMutation = getSketchCallback('onMutation')
-    const setDriven = (next: boolean) => {
-      onMutation?.({
+    const setDriven = (next: boolean): boolean =>
+      !isRefusedResult(onMutation?.({
         type: 'set_constraint_driven', featureId: interaction.featureId, constraintId: cid,
         driven: next,
         // The measured number the label shows is the seed for a driving row.
         ...(Number.isFinite(value) && { value }),
-      })
-    }
+      }))
     const doc = getSketchCallback('getDoc')?.()
     const authored = doc?.features?.find(f => f.id === interaction.featureId)
     const authoredRow = authored?.kind === 'sketch'
@@ -175,7 +174,7 @@ export function useDimInteraction(
       },
       driven,
       ...(lockHint !== undefined && { drivenLockHint: lockHint }),
-      ...(lockHint !== undefined && interaction.driven !== true && { afterConfirm: () => setDriven(true) }),
+      ...(lockHint !== undefined && interaction.driven !== true && { afterConfirm: () => { setDriven(true) } }),
       onDrivenChange: (next) => {
         if (!next && drivenProbe?.(interaction.featureId, cid) === true) {
           getSketchCallback('showMessage')?.({
@@ -185,7 +184,7 @@ export function useDimInteraction(
           })
           return false
         }
-        setDriven(next)
+        return setDriven(next)
       },
     })
   }, [interaction, cid, value, validatePositive, constraintKind, quantity, consumeClick, onFlip])

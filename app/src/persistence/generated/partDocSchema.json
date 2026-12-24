@@ -333,7 +333,7 @@
           "$ref": "#/$defs/NumberOrExpr"
         },
         "name": {
-          "description": "An optional expression name for a dimension; its value publishes to the\nexpression scope of every feature after the owning sketch.",
+          "description": "An optional expression name for a dimension; its value publishes to the\nexpression scope of every feature after the owning sketch and, while the\ndimension drives, to the other dimensions of that sketch.",
           "type": "string"
         },
         "target": {

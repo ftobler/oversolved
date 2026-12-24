@@ -1506,7 +1506,7 @@ export const MUTATION_CATALOG = {
       id: optStr('A caller-supplied constraint id (the editor names the row it opens for the value it just placed); omitted mints a unique one.'),
       driven: optBool('True authors a reference dimension; only drivable dimension kinds accept it.'),
       hold: optBool('True keeps a satisfied, locally redundant geometric row as a hold row and driver; never inferred.'),
-      name: optStr('An expression name for a dimension; only dimension kinds accept it. The name shares one namespace with expression features, and its value publishes to features after the sketch.'),
+      name: optStr('An expression name for a dimension; only dimension kinds accept it. The name shares one namespace with expression features, and its value publishes to features after the sketch and, while the dimension drives, to the other dimensions of the sketch.'),
     },
   },
   set_constraint_value: {
@@ -1529,7 +1529,7 @@ export const MUTATION_CATALOG = {
   },
   set_constraint_driven: {
     summary: 'Toggle a dimension between driving and a driven reference measurement.',
-    note: DRIVEN_CONSTRAINT_NOTE + ' `value` is the measurement to write when the dimension becomes '
+    note: DRIVEN_CONSTRAINT_NOTE + ' Making a dimension driven is refused while another dimension of its sketch uses its name. `value` is the measurement to write when the dimension becomes '
       + 'driving again; the command layer supplies it so the geometry does not jump. A redundant '
       + 'un-drive is refused before the mutation with the overconstrain reason.',
     fields: {
@@ -1541,7 +1541,7 @@ export const MUTATION_CATALOG = {
   },
   set_constraint_name: {
     summary: 'Set or clear one dimension\'s expression name.',
-    note: 'The name shares one namespace with expression features: an identifier, not a reserved mathjs constant, unique across both. Renaming rewrites expressions that use the old name in the same mutation; clearing a name that is still referenced is refused. Only dimension kinds can be named.',
+    note: 'The name shares one namespace with expression features: an identifier, not a reserved mathjs constant, unique across both. Renaming rewrites expressions that use the old name in the same mutation; clearing a name that is still referenced is refused. The other dimensions of the same sketch may use the name of a driving dimension, in any order. Only dimension kinds can be named.',
     fields: {
       featureId: str(),
       constraintId: str(),

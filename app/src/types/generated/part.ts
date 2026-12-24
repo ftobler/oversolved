@@ -290,7 +290,8 @@ handles?: Handles, };
 export type PartConstraint = { id: string, kind: string, value?: NumberOrExpr,
 /**
  * An optional expression name for a dimension; its value publishes to the
- * expression scope of every feature after the owning sketch.
+ * expression scope of every feature after the owning sketch and, while the
+ * dimension drives, to the other dimensions of that sketch.
  */
 name?: string, target?: string, a?: string, b?: string,
 /**

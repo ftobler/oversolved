@@ -221,5 +221,11 @@ describe('serializeClip and parseClip', () => {
   it('validates the clip envelope a mutation carries', () => {
     expect(validateClip(validClip())).toEqual(validClip())
     expect(validateClip(null)).toEqual({ reason: NOT_OURS })
+    // A name belongs to one dimension, so a paste never brings a second one;
+    // the text that reads a name is kept as typed.
+    const clip = validClip()
+    const dimension = { id: 'dim', kind: 'length', target: `$${clip.entities[0].id}`, value: 'a*2' }
+    expect(validateClip({ ...clip, constraints: [{ ...dimension, name: 'b' }] }))
+      .toEqual({ ...clip, constraints: [dimension] })
   })
 })

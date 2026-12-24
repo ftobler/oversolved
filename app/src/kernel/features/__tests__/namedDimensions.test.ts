@@ -172,7 +172,8 @@ describe.skipIf(!solveBytes)('named sketch dimensions in the expression scope', 
 
     const above = variableScopeAt(features, 0, { sk1: solved })
     expect(above).toEqual({})
-    expect(laterVariablesAt(features, 0, above)).toEqual({ base_len: 0, slot_len: 0 })
+    // The sketch's own names are the resolver's to judge, not forward references.
+    expect(laterVariablesAt(features, 0, above)).toEqual({})
 
     // Without solve results the driving name still resolves from its stored
     // value; the driven measurement is absent.
@@ -187,29 +188,61 @@ describe.skipIf(!solveBytes)('named sketch dimensions in the expression scope', 
     expect(variableScopeAt([angleFeature], 1)).toEqual({ wedge: 120 })
   })
 
-  it('refuses a dimension in the same sketch as a forward reference', () => {
+  it('reads a driving name in its own sketch and refuses the driven one', () => {
     const sketch = {
       ...measuredSketch(7),
       constraints: [
         ...measuredSketch(7).constraints,
-        { id: 'c_self', kind: 'length', target: { entity: 'l1' }, value: 'slot_len + 1' },
+        { id: 'c_driving', kind: 'length', target: { entity: 'l1' }, value: 'base_len * 2' },
+        { id: 'c_driven', kind: 'length', target: { entity: 'l1' }, value: 'slot_len + 1' },
       ],
     }
-    const scopeSketch: PartFeature = {
-      id: 'sk1', kind: 'sketch',
+    const resolved = resolveSketchConstraintValues(sketch)
+    expect(resolved.feature.constraints.find(row => row.id === 'c_driving')?.value).toBe(14)
+    expect(resolved.dropped).toEqual([{
+      id: 'c_driven', kind: 'length',
+      reason: '"slot_len" is a driven dimension; its value is only known after this sketch is solved',
+    }])
+  })
+
+  it('lets a variable above the sketch keep its name with and without a solve result', () => {
+    // Only a hand-edited file holds the same name twice.
+    const base = measuredSketch(7)
+    const solved = solveSketch(base, new Repository(), {}, {})
+    const features = [
+      { id: 'v1', kind: 'variable', label: 'base_len', variable: { expression: 3 } },
+      { id: 'v2', kind: 'variable', label: 'slot_len', variable: { expression: 4 } },
+      base,
+    ] as unknown as PartFeature[]
+    const outer = { base_len: 3, slot_len: 4 }
+    expect(variableScopeAt(features, 3)).toEqual(outer)
+    expect(variableScopeAt(features, 3, { sk1: solved })).toEqual(outer)
+  })
+
+  it('keeps a driven row whose stored text no longer evaluates', () => {
+    const base = measuredSketch(7)
+    const sketch = {
+      ...base,
+      constraints: base.constraints.map(row => row.id === 'c_ref' ? { ...row, value: 'gone*2' } : row),
+    }
+    const solved = solveSketch(sketch, new Repository(), {}, {})
+    expect(solved.dropped_constraints ?? []).toEqual([])
+    expect(solved.constraints?.c_ref?.render).toMatchObject({ value: 7 })
+  })
+
+  it('publishes a dependent dimension the same with and without a solve result', () => {
+    const sketch = {
+      id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
+      initial: { l1: [0, 0, 7, 0], l2: [0, 0, 0, 9] },
       constraints: [
-        { id: 'c_len', kind: 'length', value: 7, name: 'base_len' },
-        { id: 'c_ref', kind: 'length', value: 1, driven: true, name: 'slot_len' },
-        { id: 'c_self', kind: 'length', value: 'slot_len + 1' },
+        { id: 'c_b', kind: 'length', target: '$l2', value: 'a * 2', name: 'b' },
+        { id: 'c_a', kind: 'length', target: '$l1', value: 7, name: 'a' },
       ],
-    }
-    const features: PartFeature[] = [scopeSketch]
-    const variables = variableScopeAt(features, 0)
-    const laterVariables = laterVariablesAt(features, 0, variables)
-    expect(laterVariables).toMatchObject({ base_len: 0, slot_len: 0 })
-    const resolved = resolveSketchConstraintValues(sketch, variables, laterVariables)
-    expect(resolved.dropped.find(row => row.id === 'c_self')?.reason)
-      .toContain('defined below this feature')
+    } as unknown as PartFeature
+    const solved = solveSketch(sketch as unknown as Record<string, unknown>, new Repository(), {}, {})
+    expect(variableScopeAt([sketch], 1)).toEqual({ a: 7, b: 14 })
+    expect(variableScopeAt([sketch], 1, { sk1: solved })).toEqual({ a: 7, b: 14 })
   })
 
   it('shares one namespace between expressions and named dimensions', () => {

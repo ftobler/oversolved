@@ -234,6 +234,8 @@ fn clone_constraint(
         return None;
     }
 
+    // A name belongs to one dimension; the copy starts unnamed.
+    cloned.shift_remove("name");
     let axis_angle = mirror_axis_angle_deg(&plan.axis);
     let mut new_kind = kind;
     if kind == "horizontal" || kind == "vertical" {

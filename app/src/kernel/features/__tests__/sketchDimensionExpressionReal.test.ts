@@ -35,6 +35,24 @@ function lineSketch(value: number | string, id = 'sk1'): SketchFeature {
   } as unknown as SketchFeature
 }
 
+/** Two lines from the origin along x and y; the height is twice the width and
+ *  comes before the row that names it. */
+function cornerSketch(width: number): SketchFeature {
+  return {
+    id: 'sk1', kind: 'sketch', label: 'Corner', plane: '@builtin_plane_front',
+    entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
+    initial: { l1: [0, 0, 8, 0], l2: [0, 0, 0, 9] },
+    constraints: [
+      { id: 'c_o1', kind: 'coincident', a: '$l1start', b: '@builtin_origin' },
+      { id: 'c_o2', kind: 'coincident', a: '$l2start', b: '@builtin_origin' },
+      { id: 'c_h', kind: 'horizontal', target: '$l1' },
+      { id: 'c_v', kind: 'vertical', target: '$l2' },
+      { id: 'c_height', kind: 'length', target: '$l2', value: 'a*2' },
+      { id: 'c_width', kind: 'length', target: '$l1', value: width, name: 'a' },
+    ],
+  } as unknown as SketchFeature
+}
+
 function solveAt(doc: PartDoc, index = 1) {
   const features = doc.features ?? []
   const variables = variableScopeAt(features, index)
@@ -103,6 +121,27 @@ describe.skipIf(!solveBytes)('sketch dimension expressions (real Rust solver)', 
     const dropped = out.dropped_constraints?.find(row => row.id === 'c_len')
     expect(dropped?.reason).toContain('defined below this feature')
     expect(out.geometry?.l1).toBeDefined()
+  })
+
+  it('drives one dimension from another of the same sketch, cold and in a drag', () => {
+    const doc = (a: number) => ({
+      version: 1, kind: 'part', features: [cornerSketch(a)],
+    }) as unknown as PartDoc
+    for (const [a, height] of [[10, 20], [15, 30]] as const) {
+      const { out } = solveAt(doc(a), 0)
+      expect(out.status).toBe('fully_constrained')
+      expect(out.dropped_constraints ?? []).toEqual([])
+      expect(lineLength(out.geometry!.l1)).toBeCloseTo(a, 6)
+      expect(lineLength(out.geometry!.l2)).toBeCloseTo(height, 6)
+    }
+    const ctx = prepareDragContext(cornerSketch(15), 'l2', 'end')
+    const lowered = ctx!.input.constraints.map(c => c.value).filter(v => v !== undefined && v !== 0)
+    expect(lowered).toEqual([30, 15])
+  })
+
+  it('the redundancy probe accepts a row that reads another dimension', () => {
+    const detail = probeRedundantConstraintDetail(cornerSketch(10), 'c_height')
+    expect(detail).toEqual({ redundant: false, satisfied: true, conflict: false })
   })
 
   it('puts a deleted variable on dropped_constraints with the evaluation message', () => {
