@@ -67,6 +67,7 @@ import {
 import { boreFamily, threadResult } from './threadCarry'
 import { DRILL_POINT_ANGLE, threadEntry } from '../threadTable'
 import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
+import { DOC_GRID, round } from '@/utils/yamlMutations/helpers'
 import type { LengthUnit, ThreadDisplayData, ThreadSiteData, ThreadSpec } from '@/types/cad'
 import type { PlaneLike } from './shared/planes'
 import { NeedsPickError, swallowUnlessTrap } from '../errors'
@@ -162,20 +163,25 @@ function readThreadSpec(raw: unknown): ThreadSpec | null {
 }
 
 /**
- * Why a threaded bore shows no thread, or null when it is narrower than the
- * thread as a tapped hole has to be. At the nominal the drawn thread lies on the
- * bore itself; wider, it lies inside the hole. A warning only: the hole is the
- * size the document asks for.
+ * Why a bore does not fit its thread, or null from the tap drill to the nominal,
+ * both included. A designation the table does not know has no tap drill, so only
+ * its nominal limits it. The document stores the bore on `DOC_GRID` while an
+ * inch limit falls between two steps, so a difference within one step is no
+ * difference, and the message names the tap drill on that grid so it can be typed
+ * back in. A warning only: the hole is the size the document asks for.
  */
-function wideBoreNote(thread: ThreadSpec, diameter: number, unit: LengthUnit): string | null {
-  const nominal = thread.nominal / MM_PER_LENGTH_UNIT[unit]
-  if (diameter < nominal - TOL_LENGTH_SLACK) return null
-  const size = diameter > nominal + TOL_LENGTH_SLACK ? 'wider than' : 'as wide as'
+export function boreRangeNote(thread: ThreadSpec, diameter: number, unit: LengthUnit): string | null {
   const entry = threadEntry(thread.designation)
-  const drill = entry === null
-    ? ''
-    : `; its tap drill is ${roundForMessage(entry.tapDrill / MM_PER_LENGTH_UNIT[unit])}`
-  return `hole: the bore is ${size} ${thread.designation}${drill}`
+  const nominal = thread.nominal / MM_PER_LENGTH_UNIT[unit]
+  const tapDrill = entry === null ? null : entry.tapDrill / MM_PER_LENGTH_UNIT[unit]
+  if (tapDrill !== null && diameter < tapDrill - DOC_GRID) {
+    return `hole: the bore is narrower than the tap drill of ${thread.designation}, which is ${round(tapDrill)}`
+  }
+  if (diameter > nominal + DOC_GRID) {
+    const drill = tapDrill === null ? '' : `; its tap drill is ${round(tapDrill)}`
+    return `hole: the bore is wider than ${thread.designation}${drill}`
+  }
+  return null
 }
 
 /** A stored location list, or a legacy single string as a one-item list. */
@@ -1717,8 +1723,8 @@ export function solveHole(
   // A cosmetic overrun is a warning, not a failure: the cut itself is right,
   // and a thread note must not red the feature.
   const threadNotes: string[] = []
-  const wideBore = thread === null ? null : wideBoreNote(thread, diameter, solveContext?.hostLengthUnit ?? 'mm')
-  if (wideBore !== null) threadNotes.push(wideBore)
+  const boreRange = thread === null ? null : boreRangeNote(thread, diameter, solveContext?.hostLengthUnit ?? 'mm')
+  if (boreRange !== null) threadNotes.push(boreRange)
   if (threadClamped.length > 0) {
     threadNotes.push(
       `hole: thread_depth ${threadDepth} exceeds the bore at sites ${threadClamped.join(', ')} (bore length in parentheses); ` +
