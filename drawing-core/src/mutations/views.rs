@@ -255,6 +255,8 @@ pub(crate) fn add_section_view(
             offset,
             letter: Some(letter),
             hidden_lines: None,
+            uncut: None,
+            last: None,
         },
     });
     Ok(Applied {
@@ -290,6 +292,12 @@ pub(crate) fn set_section_field(
             next.hidden_lines = Some(*hidden)
         }
         (SectionField::HiddenLines, SectionFieldValue::Clear(_)) => next.hidden_lines = None,
+        // None is how an empty list is stored, so removing the last body leaves
+        // the section as if none had ever been named.
+        (SectionField::Uncut, SectionFieldValue::Uncut { uncut }) => {
+            next.uncut = (!uncut.is_empty()).then(|| uncut.clone())
+        }
+        (SectionField::Uncut, SectionFieldValue::Clear(_)) => next.uncut = None,
         _ => return Err(value_does_not_fit()),
     }
     section_line_usable(&next.line, next.from)?;

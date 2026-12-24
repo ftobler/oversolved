@@ -15,6 +15,7 @@ use crate::layout::{sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
 use crate::projection::{Curve2d, Projection, Segment};
 use crate::resolutions::ResolutionStore;
+use crate::section_cut::{self, CutLine, CutParent};
 use crate::sheet;
 use crate::style;
 use crate::title_block;
@@ -808,6 +809,8 @@ pub(super) struct MarkInput {
     pub letter: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coordinate: Option<f64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<crate::doc::features::Side>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -816,23 +819,30 @@ pub(super) struct MarkInput {
     pub radius: Option<f64>,
 }
 
+/// What the marks on one parent draw and answer.
+pub(super) struct ViewMarks {
+    pub primitives: Vec<Primitive>,
+    pub picks: Vec<(String, super::PickTarget)>,
+    pub marks: Vec<MarkInput>,
+    /// Each visible section of this parent and where it cuts.
+    pub cuts: Vec<(String, CutLine)>,
+}
+
 /// The section lines and detail circles a parent draws, plus the label the
 /// view itself carries. The primitive list and the rev input come from the
 /// same walk, so a moving anchor moves the group's revision too.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn view_marks(
     doc: &DrawingDoc,
     placement: &Placement,
     projection: Option<&Projection>,
     generation: Option<&str>,
     resolutions: &ResolutionStore,
-) -> (
-    Vec<Primitive>,
-    Vec<(String, super::PickTarget)>,
-    Vec<MarkInput>,
-) {
+    last_good: &LastGood,
+) -> ViewMarks {
     let mut primitives = Vec::new();
+    let mut picks = Vec::new();
     let mut marks = Vec::new();
+    let mut cuts = Vec::new();
     for feature in &doc.features {
         if feature.visible() == Some(false) {
             continue;
@@ -842,45 +852,46 @@ pub(super) fn view_marks(
                 id, section_view, ..
             } if section_view.parent.target() == placement.id.as_str() => {
                 let letter = doc.view_letter(id).unwrap_or_else(|| "?".to_string());
-                let anchor_model = match &section_view.line {
-                    crate::doc::features::SectionLine::Through { anchor, .. } => projection
-                        .and_then(|projection| {
-                            crate::annotate::anchor::resolve(
-                                anchor,
-                                Some(projection),
-                                placement.frame,
-                                generation,
-                                placement.source.doc_id.as_str(),
-                                resolutions,
-                                placement.scale,
-                            )
-                            .geometry
-                            .map(|geometry| geometry.point)
-                        }),
-                    crate::doc::features::SectionLine::At { .. } => None,
+                let parent = CutParent {
+                    placement,
+                    projection,
+                    generation,
                 };
-                let coordinate = if projection.is_none() {
-                    // A pending parent has no box centre to measure an `At`
-                    // line from; drawing a guessed one would be worse than
-                    // waiting.
-                    None
-                } else {
-                    crate::section::line_coordinate(&section_view.line, placement, anchor_model)
-                };
-                if let Some(coordinate) = coordinate {
-                    primitives.extend(crate::section::section_line_primitives(
+                let cut =
+                    section_cut::cut_line(doc, id, section_view, &parent, resolutions, last_good);
+                if let Some(coordinate) = cut.place() {
+                    let orientation = section_view.line.orientation();
+                    let mut line = crate::section::section_line_primitives(
                         &letter,
-                        section_view.line.orientation(),
+                        orientation,
                         coordinate,
                         section_view.from,
                         placement,
+                    );
+                    if cut.lost_message().is_some() {
+                        crate::annotate::mark_lost(&mut line);
+                    }
+                    let pick = format!("cl:{id}");
+                    for primitive in &mut line {
+                        primitive.style_mut().pick = Some(pick.clone());
+                    }
+                    let [a, b] = crate::section::line_segment(placement, orientation, coordinate);
+                    picks.push((
+                        pick,
+                        super::PickTarget::SectionLine {
+                            view: id.clone(),
+                            at: [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5],
+                        },
                     ));
+                    primitives.extend(line);
                 }
+                cuts.push((id.clone(), cut));
                 marks.push(MarkInput {
                     id: id.clone(),
                     kind: "section",
                     letter,
-                    coordinate,
+                    coordinate: cut.place(),
+                    lost: cut.lost_message().is_some(),
                     from: Some(section_view.from),
                     center: None,
                     radius: None,
@@ -901,6 +912,7 @@ pub(super) fn view_marks(
                     kind: "detail",
                     letter,
                     coordinate: None,
+                    lost: false,
                     from: None,
                     center: Some(detail_view.center),
                     radius: Some(detail_view.radius),
@@ -909,7 +921,12 @@ pub(super) fn view_marks(
             _ => {}
         }
     }
-    (primitives, Vec::new(), marks)
+    ViewMarks {
+        primitives,
+        picks,
+        marks,
+        cuts,
+    }
 }
 
 pub(super) struct SheetContext<'a> {

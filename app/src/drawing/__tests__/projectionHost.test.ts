@@ -321,6 +321,17 @@ describe('projection host', () => {
     expect(host.state().errors.size).toBe(0)
   })
 
+  it('resolves the anchors of a waiting section and does not project it', async () => {
+    const engine = new FakeEngine([{ ...request('v2', ['hole']), waiting: true }])
+    const project = projector()
+    const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
+    await host.refresh()
+    expect(project).toHaveBeenCalledTimes(1)
+    expect(project.mock.calls[0][0].frames).toEqual([])
+    expect(project.mock.calls[0][0].anchors).toEqual([{ query: 'hole' }])
+    expect(engine.projections).toEqual([])
+  })
+
   it('keeps a 40-source working set warm across refreshes and rebuilds only an edited source', async () => {
     const entries: EntryMeta[] = Array.from({ length: 40 }, (_, index) => ({
       id: `source-${index}`,

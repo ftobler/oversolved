@@ -57,6 +57,13 @@ describe('drawingStatuses', () => {
     expect(rows[0].message).toBe('V1: Bracket could not be cut')
   })
 
+  it('reports a section whose line lost its target as an error', () => {
+    const rows = drawingStatuses(input({
+      engine: [{ id: 'v1', kind: 'section_view', status: 'error', message: 'Section line lost its target. Delete the section and cut again.' }],
+    }))
+    expect(rows).toEqual([{ view: 'v1', level: 'error', message: 'V1: Section line lost its target. Delete the section and cut again.' }])
+  })
+
   it('keeps the host note and the engine message in one row', () => {
     const rows = drawingStatuses(input({
       engine: [{ id: 'v1', kind: 'base_view', status: 'ok', message: 'engine message' }],

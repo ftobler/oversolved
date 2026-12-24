@@ -115,6 +115,15 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
       rows.push({ view, level: 'error', message: missingMessage(view, missing, input.labelOf) })
       continue
     }
+    // A section whose cut line lost its target; the picture it shows is its last.
+    if (row.status === 'error') {
+      rows.push({
+        view,
+        level: 'error',
+        message: `${input.labelOf(view)}: ${row.message ?? 'cannot be drawn'}`,
+      })
+      continue
+    }
     if (row.status === 'pending') {
       rows.push({
         view,

@@ -683,6 +683,18 @@
         "hidden_lines": {
           "description": "Absent means false: ISO practice draws a section without hidden lines.",
           "type": "boolean"
+        },
+        "uncut": {
+          "description": "The bodies drawn whole where the plane passes through them, as bolts and\nshafts are: body ids of a part source, instance paths of an assembly's.\nA path the source no longer has is ignored.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "last": {
+          "description": "Where a `through` line last ran, written when the drawing is saved: the\nparent's view coordinate in model units, so a line that lost its target\nstays there. Derived, never authored.",
+          "type": "number",
+          "format": "double"
         }
       },
       "additionalProperties": false,

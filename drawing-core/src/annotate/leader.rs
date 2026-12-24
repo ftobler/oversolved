@@ -16,7 +16,7 @@ use crate::style;
 
 use super::anchor::{self, AnchorGeometry, AnchorState};
 use super::thread_anchor::thread_curve;
-use super::tool::anchor_at;
+use super::tool::anchor_at_with_geometry;
 
 /// What a leader dropped on an element stores, and the sheet point its tip is
 /// drawn at.
@@ -26,16 +26,16 @@ pub struct LeaderAt {
     pub tip: [f64; 2],
 }
 
-/// The leader a click on `pick` makes. It finds the element as [`anchor_at`]
-/// does, but an edge is always meant whole: a dimension wants the end near the
-/// click, a leader wants the click.
+/// The leader a click on `pick` makes. It finds the element as a dimension
+/// does, but an edge is always meant whole and a cut edge names no side: a
+/// dimension wants the end or the wall near the click, a leader wants the click.
 pub fn leader_anchor_at(
     pick: &PickTarget,
     placement: &Placement,
     projection: &Projection,
     click: [f64; 2],
 ) -> Option<LeaderAt> {
-    let mut anchor = anchor_at(pick, placement, projection, click)?.anchor;
+    let (mut anchor, _) = anchor_at_with_geometry(pick, placement, projection, click)?;
     if matches!(pick, PickTarget::Edge { .. }) {
         anchor.role = AnchorRole::Whole;
     }
@@ -207,7 +207,7 @@ fn nearest_on_curves<'a>(
 }
 
 /// The point of one drawn curve nearest `hint`, never beyond the curve's ends.
-fn nearest_on_curve(curve: &Curve2d, hint: [f64; 2]) -> Option<[f64; 2]> {
+pub(super) fn nearest_on_curve(curve: &Curve2d, hint: [f64; 2]) -> Option<[f64; 2]> {
     match curve {
         Curve2d::Line { p0, p1 } => Some(nearest_on_segment(*p0, *p1, hint)),
         Curve2d::Arc {

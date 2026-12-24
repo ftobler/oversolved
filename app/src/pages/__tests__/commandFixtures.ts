@@ -133,6 +133,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     onExportSvg: () => {},
     onFit: () => {},
     startProjectedView: () => {},
+    startSectionView: () => {},
     startNote: () => {},
     startText: () => {},
     startDimension: () => {},

@@ -18,6 +18,7 @@ import type {
   DrawingSnapSegment,
 } from '@/drawing/engine'
 import { isAlignSnap } from '@/drawing/engine'
+import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
 import type { ProjectionAngle } from '@/types/generated/drawing'
 import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import { isLongPressPointer, useLongPress } from '@/hooks/useLongPress'
@@ -41,6 +42,7 @@ import {
 } from './viewBox'
 import { cssString, sheetBoundsOf, unionBounds, viewGroupBounds, type SheetBounds } from './sheetBounds'
 import { nearestPick, type PickedLine } from './nearestLine'
+import { SectionOverlay } from './SectionOverlay'
 import { ViewOutlines } from './ViewOutlines'
 
 export interface DrawingCanvasHandle {
@@ -96,16 +98,16 @@ export interface DrawingCanvasProps {
   // the hanging dimension preview.
   passThroughPicks?: readonly string[]
   selection: DrawingSelection
-  // Views whose source the workspace lost: recolour their Rust geometry red
-  // rather than drawing a second shape.
-  missingViews?: ReadonlySet<string>
+  // Views whose source the workspace lost, or whose cut line lost its target:
+  // recolour their Rust geometry red rather than drawing a second shape.
+  failedViews?: ReadonlySet<string>
   pickInfo: (pick: string) => DrawingPickInfo | null
   // The doc-derived placement fallback, so a drag still starts when a headless
   // DOM has no getBBox.
   viewAt: (viewId: string) => [number, number] | null
-  // Anchor mode reports the pointer point with the pick so the armed tool can
-  // resolve it; outside anchor mode only the pick is reported.
-  onHover: (pick: string | null, at?: [number, number]) => void
+  // Anchor mode reports the pointer point and the snap options with the pick so
+  // the armed tool can resolve it; outside anchor mode only the pick is reported.
+  onHover: (pick: string | null, at?: [number, number], options?: DrawingSnapOptions) => void
   // The view the pointer is over, asked on every free move in every mode; its
   // outline marks which view a click or a pick lands in.
   viewUnder?: (pick: string | null, at: [number, number]) => string | null
@@ -134,6 +136,13 @@ export interface DrawingCanvasProps {
   onViewLabelDragStart?: (viewId: string) => void
   onViewLabelDragMove?: (to: [number, number]) => void
   onViewLabelDragEnd?: (moved: boolean) => void
+  // A drag of a section's cut line across its parent. The move reports the
+  // pointer itself; the page moves only the overlay's line until the end.
+  onSectionLineDragStart?: (sectionId: string, at: [number, number]) => void
+  onSectionLineDragMove?: (at: [number, number], options: DrawingSnapOptions) => void
+  onSectionLineDragEnd?: (moved: boolean) => void
+  // What a section being placed or a cut line being dragged shows.
+  sectionOverlay?: DrawingSectionOverlay | null
   // While a view drag runs, the views whose association it shows.
   dragFamily?: readonly string[] | null
   // A placement gesture: the ghost follows the pointer and a click commits.
@@ -176,9 +185,10 @@ export interface DrawingCanvasProps {
 
 interface DragState {
   // `label` is a base view's name and scale, `note` a note's or text's words,
-  // `tip` a note's leader tip.
-  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip'
-  // The dragged feature's id: a view, a dimension, a note or a text by kind.
+  // `tip` a note's leader tip, `section_line` a section's cut line.
+  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip' | 'section_line'
+  // The dragged feature's id: a view, a dimension, a note, a text or the section
+  // a cut line belongs to, by kind.
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
@@ -275,7 +285,10 @@ function visibleSelectors(featureId: string): string[] {
   const id = cssString(featureId)
   return [
     `.drawing-visible [data-group="view:${id}"] [data-pick]`,
-    `.drawing-visible [data-group="annotations:${id}"] [data-pick]`,
+    // A cut line is drawn in the view it cuts but belongs to its section. The
+    // exception weighs nothing, so a later mark still outranks this rule.
+    `.drawing-visible [data-group="annotations:${id}"] [data-pick]:where(:not([data-pick^="cl:"]))`,
+    `.drawing-visible [data-pick="cl:${id}"]`,
     `.drawing-visible [data-group="dimensions:${id}"] [data-pick]`,
     `.drawing-visible [data-group="sheet:${id}"] [data-pick]`,
     `.drawing-visible [data-pick="v:${id}"]`,
@@ -316,7 +329,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     armedPicks,
     passThroughPicks,
     selection,
-    missingViews,
+    failedViews,
     pickInfo,
     viewAt,
     onHover,
@@ -333,6 +346,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onViewLabelDragStart,
     onViewLabelDragMove,
     onViewLabelDragEnd,
+    onSectionLineDragStart,
+    onSectionLineDragMove,
+    onSectionLineDragEnd,
+    sectionOverlay,
     dragFamily,
     ghost,
     onPlace,
@@ -400,8 +417,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
     else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragEnd?.(moved)
     else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
+    else if (drag.kind === 'section_line') onSectionLineDragEnd?.(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onViewDragEnd])
+  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -554,7 +572,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           if (!pick || pick.startsWith('t:') || TIP_PICK.test(pick)) continue
           const info = pickInfo(pick)
           // A label can be dragged anywhere; a view is where its picture is.
-          if (info?.kind === 'view_label') continue
+          // A cut line lies in the view it cuts, not where its section is.
+          if (info?.kind === 'view_label' || info?.kind === 'section_line') continue
           const id = targetOfPick(info)
           if (id === null) continue
           const bounds = sheetBoundsOf(element, paperHeight, svg)
@@ -758,6 +777,24 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         emitPick(pick, info, event)
         return
       }
+      if (info?.kind === 'section_line') {
+        // The line names its section, but a press on it moves the cut, never
+        // the section view.
+        if (info.view && onSectionLineDragStart) {
+          dragRef.current = {
+            kind: 'section_line',
+            viewId: info.view,
+            startClient: [event.clientX, event.clientY],
+            startSheet: clientToSheet(event.clientX, event.clientY),
+            viewAt: [0, 0],
+            active: false,
+            pointerId: event.pointerId,
+          }
+        } else {
+          emitPick(pick, info, event)
+        }
+        return
+      }
       const view = info?.view
       if (!view || (!onViewDragStart && !onViewDragMove)) {
         emitPick(pick, info, event)
@@ -871,6 +908,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
         else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragStart?.(drag.viewId, drag.kind === 'tip' ? 'tip' : 'text')
         else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
+        else if (drag.kind === 'section_line') onSectionLineDragStart?.(drag.viewId, drag.startSheet)
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
@@ -879,6 +917,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       const sheet = clientToSheet(event.clientX, event.clientY)
       if (drag.kind === 'dimension') {
         onDimensionDragMove?.(sheet, snapOptions(event))
+        return
+      }
+      if (drag.kind === 'section_line') {
+        onSectionLineDragMove?.(sheet, snapOptions(event))
         return
       }
       if (drag.kind === 'note' || drag.kind === 'tip') {
@@ -896,7 +938,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const pick = pointerPick(event)
     setHoverView(viewUnder?.(pick, at) ?? null)
     if (anchorPickRef.current) {
-      onHover(pick, at)
+      onHover(pick, at, snapOptions(event))
       // A dimension can hang at the cursor while the tool still takes a
       // second pick: the move carries its text too.
       if (placingTextRef.current) {
@@ -947,6 +989,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (drag.active) {
         // Alt may have changed since the last move, and it decides the landing.
         if (drag.kind === 'tip') reportNoteMove(drag, event)
+        else if (drag.kind === 'section_line') {
+          onSectionLineDragMove?.(clientToSheet(event.clientX, event.clientY), snapOptions(event))
+        }
         endDrag(drag, true)
         return
       }
@@ -980,6 +1025,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // looked for: a tool's click, or the landing of another note's dragged tip.
   const tipsStepAside = onAnchorPick !== undefined
     || (passThroughPicks ?? []).some(pick => TIP_PICK.test(pick))
+  // A section view and its cut line are one thing in two places, so hovering
+  // either lights both. The engine names the section for a pick on the line.
+  const hoveredInfo = hovered === null ? null : pickInfo(hovered)
+  const hoveredView = hoveredInfo?.view !== undefined && targetOfPick(hoveredInfo) === hoveredInfo.view
+    && pickInfo(`cl:${hoveredInfo.view}`) !== null
+    ? hoveredInfo.view
+    : null
+  const lineHovered = hoveredInfo?.kind === 'section_line'
+  // A tool that collects elements looks for what lies under a cut line, which
+  // is where a cut runs: through a centre.
+  const linesStepAside = onAnchorPick !== undefined
+  const draggedLine = sectionOverlay?.replaces ?? null
   const style = useMemo(() => {
     const rules = [
       '.drawing-hit { pointer-events: none; }',
@@ -987,6 +1044,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // Title block cells tile the block, so the reach a thin line needs would
       // only put each field over its neighbours.
       '.drawing-hit [data-pick^="t:"] { stroke-width: 0 !important; }',
+      // A cut line is grabbed anywhere along it, the gaps of its dashes too.
+      '.drawing-hit [data-pick^="cl:"] { stroke-dasharray: none !important; }',
       // The title block's zero-width unfilled cells are invisible hit areas:
       // their own `pointer-events="all"` must survive the stroke-only rule.
       '.drawing-hit [data-pick][pointer-events="all"] { pointer-events: all !important; }',
@@ -999,6 +1058,14 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const litPick = anchorHover?.pick ?? hovered?.replace(TIP_PICK, '$1') ?? null
     if (litPick !== null) {
       rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
+    }
+    if (hoveredView !== null) {
+      rules.push(...inkRules(
+        lineHovered
+          ? visibleSelectors(hoveredView)
+          : [`.drawing-visible [data-pick="cl:${cssString(hoveredView)}"]`],
+        'var(--hover-ink)',
+      ))
     }
     // An open edit card has no colour of its own here: its feature is the
     // selection, and the card header and the tree row show the edit.
@@ -1013,14 +1080,22 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
     if (tipsStepAside) passThrough.push('[data-pick^="n:"][data-pick$=":tip"]')
+    if (linesStepAside) passThrough.push('[data-pick^="cl:"]')
+    if (draggedLine !== null) {
+      rules.push(`.drawing-visible [data-pick="cl:${cssString(draggedLine)}"] { visibility: hidden; }`)
+    }
     for (const pick of passThrough) {
       rules.push(`.drawing-hit ${pick}[data-pick], .drawing-visible ${pick} { pointer-events: none !important; }`)
     }
     // The overlay colours read against the dark paper; the brighter error red
     // matches the status panel instead of the old dim red that lost contrast.
     // It comes after selection so an error wins over the highlight.
-    for (const view of missingViews ?? []) {
-      rules.push(...inkRules([`.drawing-visible [data-group="view:${cssString(view)}"] [data-pick]`], '#ff6b61'))
+    for (const view of failedViews ?? []) {
+      const id = cssString(view)
+      rules.push(
+        ...inkRules([`.drawing-visible [data-group="view:${id}"] [data-pick]`], '#ff6b61'),
+        ...inkRules([`.drawing-visible [data-group] [data-pick="cl:${id}"]`], '#ff6b61'),
+      )
     }
     for (const [id, level] of dimensionMarks ?? []) {
       const colour = level === 'error' ? '#ff6b61' : '#9aa0a6'
@@ -1035,7 +1110,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(...inkRules(selectors, colour))
     }
     return rules.join('\n')
-  }, [hovered, anchorHover, armedPicks, passThroughPicks, tipsStepAside, selection, missingViews, dimensionMarks])
+  }, [hovered, hoveredView, lineHovered, anchorHover, armedPicks, passThroughPicks, tipsStepAside, linesStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
   // A view drag's family replaces the hover outline.
   const outlinedViews = useMemo(
@@ -1055,6 +1130,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // A point anchor (start, end, mid or centre) shows a small screen-pixel dot
   // at its resolved sheet point so it reads apart from a whole-edge hover. A
   // leader shows it where the tip will land, whatever it lands on.
+  const dotRadius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
     const role = result?.anchor.role
@@ -1062,9 +1138,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const whole = role === 'whole' || (typeof role === 'object' && 'thread' in role)
     const at = result?.tip ?? (whole ? undefined : result?.point)
     if (at === undefined) return null
-    const radius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
-    return { at, radius }
-  }, [anchorHover, viewBox, size])
+    return { at, radius: dotRadius }
+  }, [anchorHover, dotRadius])
 
   return (
     <svg
@@ -1145,6 +1220,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
             pointerEvents="none"
           />
         </g>
+      )}
+      {sectionOverlay && (
+        <SectionOverlay overlay={sectionOverlay} paperHeight={paper[1]} markRadius={dotRadius} />
       )}
       {ghostBox && (
         <g className="drawing-ghost" transform={`translate(0 ${paper[1]}) scale(1 -1)`}>

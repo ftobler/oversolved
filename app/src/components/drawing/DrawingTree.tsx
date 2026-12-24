@@ -26,6 +26,7 @@ import contextEditIcon from '@/assets/icons/context-edit.svg'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import iconEyeIcon from '@/assets/icons/icon-eye.svg'
@@ -63,7 +64,7 @@ function iconFor(feature: TreeFeature): string {
     case 'sheet': return drawingIcon
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
-    case 'section_view': return drawingProjectedViewIcon
+    case 'section_view': return drawingSectionViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
     case 'text': return drawingTextIcon

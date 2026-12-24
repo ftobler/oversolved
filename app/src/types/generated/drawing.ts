@@ -145,7 +145,19 @@ letter?: string,
 /**
  * Absent means false: ISO practice draws a section without hidden lines.
  */
-hidden_lines?: boolean, };
+hidden_lines?: boolean, 
+/**
+ * The bodies drawn whole where the plane passes through them, as bolts and
+ * shafts are: body ids of a part source, instance paths of an assembly's.
+ * A path the source no longer has is ignored.
+ */
+uncut?: Array<string>, 
+/**
+ * Where a `through` line last ran, written when the drawing is saved: the
+ * parent's view coordinate in model units, so a line that lost its target
+ * stays there. Derived, never authored.
+ */
+last?: number, };
 
 /**
  * A detail view: a circle on its parent, drawn again enlarged and placed
@@ -407,9 +419,9 @@ export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | Nam
  * The fields a section view owns. Its scale, source, tangent and algorithm
  * are inherited from the parent, so they are not fields here.
  */
-export type SectionField = "line" | "from" | "letter" | "hidden_lines";
+export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut";
 
-export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | boolean | Clear;
+export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | boolean | Clear;
 
 /**
  * The fields a detail view owns. Its source is its parent's.

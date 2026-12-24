@@ -221,7 +221,7 @@ describe('drawing canvas selection style', () => {
     expect(paint(marked.container, 'text[data-pick="d:d1"]').fill).toBe(ERROR)
     marked.unmount()
 
-    const missing = renderCanvas({ hovered: 'v:v1', missingViews: new Set(['v1']) })
+    const missing = renderCanvas({ hovered: 'v:v1', failedViews: new Set(['v1']) })
     expect(paint(missing.container, 'line[data-pick="v:v1"]').stroke).toBe(ERROR)
     expect(paint(missing.container, 'text[data-pick="v:v1"]').fill).toBe(ERROR)
   })
@@ -272,7 +272,7 @@ describe('drawing canvas selection style', () => {
   it('keeps missing-view and dimension-mark overlays colour-only', () => {
     const css = renderStyle({
       selection: ['v1', 'd1'],
-      missingViews: new Set(['v1']),
+      failedViews: new Set(['v1']),
       dimensionMarks: new Map([['d1', 'error']]),
     })
     expectColourOnly(css)

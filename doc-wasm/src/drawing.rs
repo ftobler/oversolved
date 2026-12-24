@@ -23,6 +23,8 @@ use drawing_core::mutations::DrawingMutation;
 use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SnapCache, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
+mod section_tool;
+
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
 
 pub struct DrawingEngine {
@@ -337,10 +339,11 @@ impl DrawingEngine {
     /// Every visible view's projection request, in document order. The engine
     /// learns each key's view here, so `set_projection` can name it.
     pub fn projection_requests(&mut self) -> String {
-        let requests = drawing_core::render::projection_requests_with_store(
+        let requests = drawing_core::render::projection_requests_recalling(
             self.session.doc(),
             &self.projections,
             &self.resolutions,
+            self.deriver.last_good(),
         );
         self.projections.note_requests(&requests);
         serde_json::to_string(&requests).expect("the requests serialise")
@@ -682,13 +685,7 @@ impl DrawingEngine {
         self.resolutions.merge(
             &element.source_doc_id,
             &element.generation,
-            [ResolutionRow {
-                query: anchor.r#ref.clone(),
-                status: ResolutionStatus::Resolved,
-                minted: Some(anchor.r#ref.clone()),
-                instance: anchor.instance.clone(),
-                message: None,
-            }],
+            [resolved_row(anchor)],
         );
     }
 
@@ -707,6 +704,7 @@ impl DrawingEngine {
             id,
             &self.projections,
             &self.resolutions,
+            self.deriver.last_good(),
             annotate::SnapRequest {
                 at: [sheet_x, sheet_y],
                 tol_mm,
@@ -818,10 +816,11 @@ impl DrawingEngine {
             }
             _ => view.to_string(),
         };
-        let request = drawing_core::render::projection_requests_with_store(
+        let request = drawing_core::render::projection_requests_recalling(
             self.session.doc(),
             &self.projections,
             &self.resolutions,
+            self.deriver.last_good(),
         )
         .into_iter()
         .find(|request| request.view == source_view)?;
@@ -846,7 +845,18 @@ impl DrawingEngine {
     }
 }
 
-/// The view a pick belongs to, when the pick is a line of the view. A view,
+/// The answer a query minted from the current projection has by construction.
+fn resolved_row(anchor: &Anchor) -> ResolutionRow {
+    ResolutionRow {
+        query: anchor.r#ref.clone(),
+        status: ResolutionStatus::Resolved,
+        minted: Some(anchor.r#ref.clone()),
+        instance: anchor.instance.clone(),
+        message: None,
+    }
+}
+
+/// The view a pick belongs to, when the pick is an edge or an outline. A view,
 /// note, title or dimension pick names no anchor of its own.
 fn pick_view(target: &PickTarget) -> Option<String> {
     match target {

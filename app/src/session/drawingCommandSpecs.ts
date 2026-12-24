@@ -54,10 +54,11 @@ export interface DrawingCommandContext extends CommandContext {
   fromTaken: (parent: string, from: ProjectedSide) => boolean
   onExportSvg: (sheet: string) => void
   onFit: () => void
-  // The two key-driven placement gestures. They are commands with no params
+  // The key-driven placement gestures. They are commands with no params
   // because the keys have no payload; the page owns the ghost and the note
   // card they open.
   startProjectedView: () => void
+  startSectionView: () => void
   startNote: () => void
   startText: () => void
   // The dimension tool: two anchor picks (or one on a circle), then the text
@@ -569,6 +570,21 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     undoable: false,
     run: ctx => {
       ctx.startProjectedView()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_section_view',
+    label: 'Section view',
+    params: noParams(),
+    enabled: ctx => {
+      if (!ctx.session) return 'no drawing is open'
+      if (!activeSheetHasView(ctx)) return 'add a base view first'
+      return true
+    },
+    undoable: false,
+    run: ctx => {
+      ctx.startSectionView()
       return okResult()
     },
   }),

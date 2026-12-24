@@ -287,6 +287,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 SectionField::From => "set section side".to_string(),
                 SectionField::Letter => "set section letter".to_string(),
                 SectionField::HiddenLines => "set hidden lines".to_string(),
+                SectionField::Uncut => "set uncut parts".to_string(),
             },
             Self::AddDetailView { .. } => "add detail view".to_string(),
             Self::SetDetailField { field, .. } => match field {

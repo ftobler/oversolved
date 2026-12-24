@@ -25,6 +25,8 @@ pub mod projection;
 pub mod render;
 pub mod resolutions;
 pub mod section;
+pub(crate) mod section_cut;
+pub mod section_tool;
 pub mod sheet;
 pub mod style;
 pub mod title_block;

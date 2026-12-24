@@ -14,6 +14,9 @@ mod mutations;
 mod note;
 mod outline;
 mod section;
+mod section_edge;
+mod section_line;
+mod section_tool;
 mod thread;
 mod view_label;
 

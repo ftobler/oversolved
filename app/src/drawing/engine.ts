@@ -14,7 +14,10 @@ import type {
   DrawingDoc,
   Extreme,
   LeaderStyle,
+  LineOrientation,
   MeasureSpace,
+  SectionLine,
+  Side,
   TangentEdges,
 } from '@/types/generated/drawing'
 import type { SessionErrorCode } from '@/session/result'
@@ -97,7 +100,10 @@ export interface DrawingProjectionRequest {
     x_dir: [number, number, number]
   }
   // A section view's cut plane, resolved by Rust; absent for a normal view.
-  section?: { origin: [number, number, number]; normal: [number, number, number] }
+  section?: import('@/kernel/drawing/types').SectionFrame
+  // A section with no line to cut along yet: its anchors want an answer, but
+  // projecting it would draw the whole part.
+  waiting?: boolean
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
   anchors: import('@/kernel/drawing/types').RequestAnchor[]
 }
@@ -237,6 +243,25 @@ export interface DrawingSnapResult {
   centre_guide: DrawingSnapSegment | null
 }
 
+/** One cut line through a sheet point, as the document would store it. */
+export interface DrawingSectionLineOption {
+  line: SectionLine
+  // Sheet millimetres from the parent's annotation origin, what the preview
+  // draws at.
+  coordinate: number
+  segment: DrawingSnapSegment
+  // The sheet point the line holds on to; absent on a free line.
+  snapped?: [number, number]
+}
+
+/** The cut lines a sheet point offers in one view, and that view's picture
+ *  box: its lower left and upper right corner on the sheet. */
+export interface DrawingSectionLineAt {
+  vertical: DrawingSectionLineOption
+  horizontal: DrawingSectionLineOption
+  picture: [[number, number], [number, number]]
+}
+
 /** Whether a snap kind is an alignment with another dimension. */
 export function isAlignSnap(kind: DrawingSnapKind | null): kind is { align: { other: string } } {
   return kind !== null && typeof kind === 'object'
@@ -303,7 +328,8 @@ export interface DrawingPickInfo {
   feature?: string
   field?: string
   instance?: string
-  // The sheet point a view label's text is centred on, where its drag starts.
+  // Where a drag starts: the sheet point a view label's text is centred on, or
+  // a point on a section's cut line.
   at?: [number, number]
 }
 
@@ -383,6 +409,28 @@ export interface DrawingHandle {
     sheetX: number,
     sheetY: number,
   ): DrawingInferredKind | null
+  // The vertical and horizontal cut line through a sheet point of a view, or
+  // null for a view that cannot be cut or is not drawn yet. Alt snaps nothing.
+  sectionLineAt(
+    view: string,
+    sheetX: number,
+    sheetY: number,
+    options: DrawingSnapOptions,
+  ): DrawingSectionLineAt | null
+  // A cut line's picture as SVG in the paper's coordinates, without touching
+  // the document. A null section is the one about to be added.
+  sectionLinePreview(
+    parent: string,
+    section: string | null,
+    orientation: LineOrientation,
+    coordinate: number,
+    from: Side,
+  ): string
+  // The paths of the parts a section can leave whole, in source order, or null
+  // while its parent is not drawn.
+  sectionParts(section: string): string[] | null
+  // The path of the part behind a pick in the section or in its parent, or null.
+  sectionPartAt(section: string, pick: string): string | null
   // The topmost placed view on the sheet whose box contains the point, or null.
   viewAt(sheet: string, sheetX: number, sheetY: number): DrawingViewAt | null
   // The anchors a predicate matches in one view, ready for add_dimension.
@@ -636,6 +684,14 @@ function wrap(
       JSON.parse(
         engine.dimension_kind_at(view, JSON.stringify(a), JSON.stringify(b ?? null), sheetX, sheetY),
       ) as DrawingInferredKind | null,
+    sectionLineAt: (view, sheetX, sheetY, options) =>
+      JSON.parse(
+        engine.section_line_at(view, sheetX, sheetY, options.mmPerPx, options.alt),
+      ) as DrawingSectionLineAt | null,
+    sectionLinePreview: (parent, section, orientation, coordinate, from) =>
+      engine.section_line_preview(parent, section ?? '', orientation, coordinate, from),
+    sectionParts: section => JSON.parse(engine.section_bodies(section)) as string[] | null,
+    sectionPartAt: (section, pick) => engine.section_body_at(section, pick) || null,
     viewAt: (sheet, sheetX, sheetY) =>
       JSON.parse(engine.view_at(sheet, sheetX, sheetY)) as DrawingViewAt | null,
     selectAnchors: (view, predicate) =>

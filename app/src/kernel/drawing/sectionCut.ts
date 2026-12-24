@@ -524,10 +524,12 @@ function cutPartOrThrow(
   precision: KernelPrecision | null,
   section: SectionFrame,
   axes: { x: Vec3; y: Vec3 },
+  uncut: boolean,
 ): PartCut {
   const { near, far } = reachPastPlane(oc, scope, solid, section)
   if (far <= TOUCH) return { kind: 'whole' }
   if (near >= -TOUCH) return { kind: 'removed' }
+  if (uncut) return { kind: 'whole' }
   const box = makeHalfSpaceBox(oc, scope, section.origin, section.normal, solid)
   const result = booleanWithDiff(oc, scope, solid, box.shape, 'cut', { unifyFaces: false, precision })
   const cutShape = scope.track(result.shape)
@@ -578,9 +580,12 @@ function cutPartOrThrow(
 }
 
 /**
- * Cut every source body with the section plane and read its regions. A body on
- * the viewer's side is removed, one behind the plane is drawn as it is, and one
- * the kernel cannot cut is drawn whole and named in `failed`.
+ * Cut every source body with the section plane and read its regions. A body
+ * wholly on the viewer's side is removed, listed as uncut or not: the list only
+ * says what the plane may not cut, and a bolt kept in front of the plane would
+ * float before the section. A listed body the plane passes through is drawn as
+ * it is, like one behind the plane, and one the kernel cannot cut is drawn whole
+ * and named in `failed`.
  */
 export function cutSection(
   oc: OccModule,
@@ -596,7 +601,9 @@ export function cutSection(
   const out: SectionCut = { shapes: [], shapeParts: [], tables: [], regions: [], requiredFaces: [], failed: [] }
   originals.forEach((original, body) => {
     const solid = originalShapes[body]
-    const cut = cutPart(oc, scope, solid, original, parts[body]?.precision ?? null, section, axes)
+    const path = original.instancePath ?? original.bodyId
+    const uncut = section.uncut?.includes(path) ?? false
+    const cut = cutPart(oc, scope, solid, original, parts[body]?.precision ?? null, section, axes, uncut)
     const required = new Set<number>()
     out.requiredFaces.push(required)
     if (cut.kind === 'removed') {

@@ -409,7 +409,8 @@
         "line",
         "from",
         "letter",
-        "hidden_lines"
+        "hidden_lines",
+        "uncut"
       ]
     },
     "SectionFieldValue": {
@@ -437,6 +438,20 @@
           },
           "required": [
             "letter"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "uncut": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "uncut"
           ]
         },
         {

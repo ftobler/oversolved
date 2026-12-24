@@ -9,6 +9,7 @@ import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
@@ -103,6 +104,7 @@ export interface DrawingToolRowProps {
   onAddSheet: () => void
   onBaseView: () => void
   onProjectedView: () => void
+  onSectionView: () => void
   onNote: () => void
   onText: () => void
   onDimension: () => void
@@ -110,6 +112,7 @@ export interface DrawingToolRowProps {
   onExportSvg: () => void
   onFit: () => void
   canProject: boolean
+  canSection: boolean
   canNote: boolean
   canDimension: boolean
   canCentreMark: boolean
@@ -126,6 +129,7 @@ export function DrawingToolRow({
   onAddSheet,
   onBaseView,
   onProjectedView,
+  onSectionView,
   onNote,
   onText,
   onDimension,
@@ -133,6 +137,7 @@ export function DrawingToolRow({
   onExportSvg,
   onFit,
   canProject,
+  canSection,
   canNote,
   canDimension,
   canCentreMark,
@@ -154,6 +159,15 @@ export function DrawingToolRow({
         disabled={!canProject}
       >
         <Icon src={drawingProjectedViewIcon} />
+      </button>
+      <button
+        className="editor-btn"
+        aria-label="Section View"
+        title="Section View (S)"
+        onClick={onSectionView}
+        disabled={!canSection}
+      >
+        <Icon src={drawingSectionViewIcon} />
       </button>
       <button
         className="editor-btn"
