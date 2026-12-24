@@ -5,6 +5,7 @@ mod annotate;
 mod axis;
 mod document;
 mod duplicate;
+mod extension_lines;
 mod last_good;
 mod line_options;
 mod linear_diameter;

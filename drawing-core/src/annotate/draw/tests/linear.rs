@@ -22,7 +22,7 @@ fn linear(
     let def = test_def(text_at);
     let context = test_context(&def, &placement, &store);
     let mut pen = Pen::new(&context);
-    pen.two_points(&label(body), a, b, line, &[]);
+    pen.two_points(&label(body), a, b, line, &[], [Element::Point; 2]);
     pen.primitives
 }
 
@@ -32,7 +32,7 @@ fn point_to_line(text_at: [f64; 2], point: [f64; 2], line: Line2) -> Vec<Primiti
     let def = test_def(text_at);
     let context = test_context(&def, &placement, &store);
     let mut pen = Pen::new(&context);
-    pen.point_line(&label("20"), point, line);
+    pen.point_line(&label("20"), point, line, [Element::Point; 2]);
     pen.primitives
 }
 
@@ -196,8 +196,8 @@ fn a_point_to_line_dimension_runs_across_the_gap_to_the_perpendicular_foot() {
     let primitives = point_to_line([-10.0, 10.0], [10.0, 20.0], horizontal(0.0));
     let lines = line_segments(&primitives);
     assert_line(&lines, [-10.0, 0.0], [-10.0, 20.0]);
-    assert_line(&lines, [9.0, 0.0], [-12.0, 0.0]);
-    assert_line(&lines, [9.0, 20.0], [-12.0, 20.0]);
+    assert_line(&lines, [8.0, 0.0], [-12.0, 0.0]);
+    assert_line(&lines, [8.0, 20.0], [-12.0, 20.0]);
     assert_points(
         arrow_at(&primitives, [-10.0, 0.0]),
         [0.0, -1.0],

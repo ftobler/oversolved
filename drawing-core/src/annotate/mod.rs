@@ -16,6 +16,7 @@
 
 pub(crate) mod anchor;
 mod draw;
+mod extension;
 mod infer;
 mod label;
 mod leader;
@@ -126,10 +127,15 @@ pub(crate) fn mark_lost(primitives: &mut [Primitive]) {
 pub fn dimension(context: &DimensionContext<'_>) -> DimensionOut {
     let value = value::measure(context);
     let mut primitives = match (&value.label, &value.measurement, context.last) {
-        (Some(label), Some(measurement), _) => draw::dimension(context, label, measurement),
+        (Some(label), Some(measurement), _) => {
+            draw::dimension(context, label, measurement, value.elements)
+        }
         (_, _, Some(last)) => {
             let (label, measurement) = value::recall(context, last);
-            draw::dimension(context, &label, &measurement)
+            // Lost, or pending until its projection and references are back:
+            // the last state stores points, not the elements they lie on, so
+            // the extension lines keep their gap to the points only.
+            draw::dimension(context, &label, &measurement, Default::default())
         }
         _ => draw::placeholder(context),
     };

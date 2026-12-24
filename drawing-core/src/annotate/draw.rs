@@ -15,6 +15,7 @@ use crate::projection::{Curve2d, Projection, SurfaceFacts};
 use crate::style;
 
 use super::anchor::{project, Line2};
+use super::extension::{extension_line, Element};
 use super::label::{wrap_half_turn, LabelBox, Lift, LABEL_GAP_MM};
 use super::model::projected_direction;
 use super::value::Measurement;
@@ -30,6 +31,7 @@ pub(crate) fn dimension(
     context: &DimensionContext<'_>,
     label: &Label,
     measurement: &Measurement,
+    elements: [Element; 2],
 ) -> Vec<Primitive> {
     let mut pen = Pen::new(context);
     match measurement {
@@ -38,7 +40,7 @@ pub(crate) fn dimension(
             b,
             direction,
             extensions,
-        } => pen.two_points(label, *a, *b, *direction, extensions),
+        } => pen.two_points(label, *a, *b, *direction, extensions, elements),
         Measurement::Ellipse {
             centre,
             u,
@@ -46,7 +48,7 @@ pub(crate) fn dimension(
             diameter,
             span,
         } => pen.ellipse(label, *centre, *u, *v, *diameter, *span),
-        Measurement::PointLine { point, line } => pen.point_line(label, *point, *line),
+        Measurement::PointLine { point, line } => pen.point_line(label, *point, *line, elements),
         Measurement::ParallelLines {
             first,
             second,
@@ -129,21 +131,20 @@ impl<'a> Pen<'a> {
         self.arrows.length_mm + style::OUTSIDE_ARROW_TAIL_MM
     }
 
-    /// An extension line from `object` toward `dimension`, 1 mm clear at the
-    /// object and 2 mm past the dimension line.
-    fn extension(&mut self, object: [f64; 2], dimension: [f64; 2]) {
-        let Some(direction) = unit([dimension[0] - object[0], dimension[1] - object[1]]) else {
-            return;
-        };
-        let start = [
-            object[0] + direction[0] * style::EXTENSION_GAP_MM,
-            object[1] + direction[1] * style::EXTENSION_GAP_MM,
-        ];
-        let end = [
-            dimension[0] + direction[0] * style::EXTENSION_OVERSHOOT_MM,
-            dimension[1] + direction[1] * style::EXTENSION_OVERSHOOT_MM,
-        ];
-        self.line(start, end);
+    /// The extension line along `dir` from the sheet point `object` of
+    /// `element`, given in view model coordinates, past the dimension line at
+    /// `dimension`.
+    fn extension(
+        &mut self,
+        object: [f64; 2],
+        element: Element,
+        dimension: [f64; 2],
+        dir: [f64; 2],
+    ) {
+        let element = element.on_sheet(self.placement);
+        if let Some([start, end]) = extension_line(object, element, dimension, dir) {
+            self.line(start, end);
+        }
     }
 
     /// Every line of a laid-out label: the main value, then any tolerance or
@@ -189,6 +190,7 @@ impl<'a> Pen<'a> {
         b: [f64; 2],
         line: Option<[f64; 2]>,
         extensions: &[[f64; 2]],
+        elements: [Element; 2],
     ) {
         let pa = self.sheet(a);
         let pb = self.sheet(b);
@@ -204,8 +206,8 @@ impl<'a> Pen<'a> {
         };
         let da = offset(pa);
         let db = offset(pb);
-        self.extension(pa, da);
-        self.extension(pb, db);
+        self.extension(pa, elements[0], da, normal);
+        self.extension(pb, elements[1], db, normal);
         // Arrows point along the dimension line itself, not along the diagonal
         // between the anchors: a linear dimension's picks may be offset across
         // its axis. A zero-length dimension falls back to the perpendicular of
@@ -270,7 +272,7 @@ impl<'a> Pen<'a> {
     /// from the point's perpendicular foot on the line to the point, slid
     /// along the line to the text's station, and both extension lines run
     /// parallel to the line out to it.
-    fn point_line(&mut self, label: &Label, point: [f64; 2], line: Line2) {
+    fn point_line(&mut self, label: &Label, point: [f64; 2], line: Line2, elements: [Element; 2]) {
         let p = self.sheet(point);
         let base = self.sheet(line.point);
         let dir = unit([line.dir[0], line.dir[1]]).unwrap_or([1.0, 0.0]);
@@ -285,8 +287,8 @@ impl<'a> Pen<'a> {
         let shift = station(foot, centre);
         let da = [foot[0] + dir[0] * shift, foot[1] + dir[1] * shift];
         let db = [p[0] + dir[0] * shift, p[1] + dir[1] * shift];
-        self.extension(foot, da);
-        self.extension(p, db);
+        self.extension(foot, elements[1], da, dir);
+        self.extension(p, elements[0], db, dir);
         // A point on the line measures zero; its dimension line still reads
         // across the line.
         let line_dir = unit([db[0] - da[0], db[1] - da[1]]).unwrap_or(normal);
@@ -323,31 +325,14 @@ impl<'a> Pen<'a> {
         .unwrap_or(normal);
         let label_box = self.linear_label(centre, label, line_dir);
         self.linear_run(first_foot, second_foot, line_dir, &label_box);
-        self.parallel_extensions(first_foot, first_span, dir);
-        self.parallel_extensions(second_foot, second_span, dir);
-        self.label(&label_box);
-    }
-
-    /// An extension line from an edge's nearest span end to its dimension-line
-    /// foot when the foot lies outside the edge, none when it lies on the edge.
-    fn parallel_extensions(&mut self, foot: [f64; 2], span: Option<[[f64; 2]; 2]>, dir: [f64; 2]) {
-        let Some(span) = span else {
-            return;
-        };
-        let ends = [self.sheet(span[0]), self.sheet(span[1])];
-        let station =
-            |point: [f64; 2]| (point[0] - foot[0]) * dir[0] + (point[1] - foot[1]) * dir[1];
-        let (first, second) = (station(ends[0]), station(ends[1]));
-        let ((low, low_end), (high, high_end)) = if first <= second {
-            ((first, ends[0]), (second, ends[1]))
-        } else {
-            ((second, ends[1]), (first, ends[0]))
-        };
-        if low > 1e-9 {
-            self.extension(low_end, foot);
-        } else if high < -1e-9 {
-            self.extension(high_end, foot);
+        // The feet are already on the dimension line, so only an edge's own
+        // ends leave something to bridge.
+        for (foot, span) in [(first_foot, first_span), (second_foot, second_span)] {
+            if let Some(span) = span {
+                self.extension(foot, Element::Line(span), foot, dir);
+            }
         }
+        self.label(&label_box);
     }
 
     /// An angle's arc through the text point between its two legs. The text

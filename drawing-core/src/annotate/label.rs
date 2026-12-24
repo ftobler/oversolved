@@ -10,6 +10,7 @@ use export_2d::{Primitive, Style};
 
 use crate::style;
 
+use super::extension::visible_gap;
 use super::Label;
 
 /// The share of a text height kept below the baseline for descenders; the
@@ -373,18 +374,12 @@ impl Rim {
         let tau = std::f64::consts::TAU;
         if nearest == end {
             let from = self.parameter([end.cos(), end.sin()]);
-            let to = from + (tip - from).rem_euclid(tau);
-            Some((
-                from + gap / self.speed(from),
-                to + overshoot / self.speed(tip),
-            ))
+            let to = from + (tip - from).rem_euclid(tau) + overshoot / self.speed(tip);
+            Some((from + visible_gap(gap / self.speed(from), to - from), to))
         } else {
             let to = self.parameter([start.cos(), start.sin()]);
-            let from = to - (to - tip).rem_euclid(tau);
-            Some((
-                from - overshoot / self.speed(tip),
-                to - gap / self.speed(to),
-            ))
+            let from = to - (to - tip).rem_euclid(tau) - overshoot / self.speed(tip);
+            Some((from, to - visible_gap(gap / self.speed(to), to - from)))
         }
     }
 }

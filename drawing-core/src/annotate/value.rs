@@ -15,10 +15,11 @@ use crate::doc::features::{
     AnchorRole, DimKind, DimensionDef, LastDimension, LengthUnit, MeasureSpace, Tolerance,
 };
 use crate::frames::ViewFrame;
-use crate::projection::{SurfaceFacts, Vec3};
+use crate::projection::{Projection, SurfaceFacts, Vec3};
 use crate::style;
 
 use super::anchor::{self, project, AnchorGeometry, AnchorState, Line2};
+use super::extension::Element;
 use super::model::{
     add3, cross, dot, length3, midpoint3, normalised, projected_direction, scale3, sub3, Circle3,
     Model3,
@@ -50,6 +51,10 @@ pub struct DimensionValue {
     /// again. A refused value (a wrong space, say) is an error but not lost.
     pub lost: bool,
     pub measurement: Option<Measurement>,
+    /// What the measurement's two extension lines leave from, in the order
+    /// `TwoPoints` and `PointLine` name their ends. Every other measurement
+    /// ignores them.
+    pub(super) elements: [Element; 2],
     /// The value before the drawing's unit: millimetres, or degrees for an
     /// angle.
     pub quantity: Option<f64>,
@@ -67,6 +72,7 @@ impl DimensionValue {
             message: Some(message),
             lost: false,
             measurement: None,
+            elements: Default::default(),
             quantity: None,
             designation: None,
         }
@@ -388,9 +394,27 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         status: DimensionStatus::Ok,
         message: None,
         lost: false,
+        elements: elements_of(&measurement, geometry_a, geometry_b, context.projection),
         measurement: Some(measurement),
         quantity: Some(quantity),
         designation,
+    }
+}
+
+/// The element behind each end of a measurement. A single anchor is measured
+/// from end to end, so both ends lie on it.
+fn elements_of(
+    measurement: &Measurement,
+    a: &AnchorGeometry,
+    b: Option<&AnchorGeometry>,
+    projection: Option<&Projection>,
+) -> [Element; 2] {
+    let b = b.unwrap_or(a);
+    let ends = [(a, b), (b, a)].map(|(view, other)| Element::beside(view, other, projection));
+    match measurement {
+        // `aligned` takes the line from whichever anchor is one.
+        Measurement::PointLine { .. } if a.line.zip(a.model.line).is_some() => [ends[1], ends[0]],
+        _ => ends,
     }
 }
 
