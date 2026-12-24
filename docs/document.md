@@ -309,7 +309,10 @@ another becomes a hole (a disc plus a circle is a washer), while loops that cros
 each other are filled as their union. A circle meant as a hole that pokes past
 the rim of another loop therefore adds a bump where it crosses instead of cutting
 a notch, and nothing warns about it; keep a cut loop inside its boundary, or cut
-with a separate sketch. The same rule reads a `revolve` or `sweep` profile.
+with a separate sketch. A region enclosed between touching loops is filled too
+(the middle of four touching rectangles, the gap between three tangent circles),
+so draw a frame as an outer and an inner loop. The same rule reads a `revolve` or
+`sweep` profile.
 
 `operation: new` starts a part from the profile. `operation: add` extends an
 existing part: with no `merge_target` every part is a candidate and it fuses

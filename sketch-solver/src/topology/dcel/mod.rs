@@ -2,12 +2,12 @@
 //! former `app/src/kernel/topology.ts` (`detectTopology`, deleted once
 //! this port reached parity). Pairwise intersections
 //! -> entity splitting -> planar half-edge DCEL -> face-cycle traversal -> CCW
-//! bounded surfaces, plus standalone closed loops and hole nesting. Every traced
-//! face is an area: a line across a washer yields four areas, two ring pieces
-//! and two bore pieces, because the arrangement decided them (`holes`). The only
-//! face the pass withholds is a void, a region no closed carrier or drawn loop
-//! holds (the centre of a frame of four rectangles, the gap between three
-//! tangent circles); an exterior-facing face is always material.
+//! bounded surfaces, plus standalone closed loops and hole nesting. Every
+//! enclosed region is an area, without exception: a line across a washer yields
+//! four areas, the middle of a frame of four rectangles is one, and so is the
+//! gap between three tangent circles. Which loop the user "drew" cannot be
+//! recovered from the arrangement, so no pass may guess at it and withhold a
+//! traced face from `surfaces`.
 //!
 //! This port stops at GEOMETRY. It emits a structural `TopologyOut` tagging each
 //! edge/surface with its source entity id(s) and a deterministic index; it does
@@ -32,9 +32,7 @@ use super::{TOL_TOPOLOGY_MERGE as MERGE, TOL_TOPOLOGY_SPLIT as SPLIT_EPS};
 use crate::fit_spline::FitSpline;
 
 mod build;
-mod chains;
 mod contacts;
-mod holes;
 mod intersect;
 mod trace;
 
@@ -46,13 +44,11 @@ use build::{
     build_half_edge_graph, find_all_intersections, init_arc_splits, seed_construction_crossings,
     tag_entities,
 };
-use chains::{authored_chains, split_chains, FaceMeta};
 use contacts::End;
-use holes::split_void_faces;
 use intersect::classify;
 use trace::{
     build_edge_queries, build_standalone_ellipses, build_standalone_fit_splines,
-    build_standalone_splines, build_standalone_surfaces, nest_surfaces, trace_face_cycles_detailed,
+    build_standalone_splines, build_standalone_surfaces, nest_surfaces, trace_face_cycles,
 };
 
 // The two near-tangency rules the area builder applies -- the gap budget for a
@@ -342,16 +338,6 @@ pub struct TopologyOut {
     pub vertices: Vec<(String, Vec2)>,
     pub edges: Vec<EdgeOut>,
     pub surfaces: Vec<SurfaceOut>,
-    /// The traced faces the material rule reads as void: regions fenced off by
-    /// material on every side and inside no drawn loop (the centre of a frame
-    /// of four rectangles, the gap between three tangent circles). They are
-    /// part of the planar subdivision but are not fillable, so they are not
-    /// surfaces. Deliberately not serialized: the TS side sees only
-    /// `surfaces`, so a void is simply absent from the profile.
-    // The only reader is the test oracle, which the production build does not
-    // compile, so the dead-code lint has to be relaxed there.
-    #[cfg_attr(not(any(test, feature = "fuzz")), allow(dead_code))]
-    pub void_regions: Vec<SurfaceOut>,
     /// Declared contacts the realised geometry did not meet (the gap exceeded
     /// the sketch's verdict width). They are NOT welded, so the loop they were
     /// meant to close stays open; the downstream error names them instead of
@@ -410,16 +396,6 @@ impl Verts {
     /// area, and the worker must survive that rather than trap.
     fn get(&self, k: &str) -> Option<Vec2> {
         self.index.get(k).map(|&i| self.pts[i].1)
-    }
-    /// The id of the vertex at `pt` under the merge identity, without minting
-    /// one. The drawn-loop builder reads authored endpoints after the graph is
-    /// built and must not extend the pool (that would change the published
-    /// vertex order).
-    fn find(&self, pt: Vec2) -> Option<&str> {
-        self.pts
-            .iter()
-            .find(|(_, v)| (v[0] - pt[0]).powi(2) + (v[1] - pt[1]).powi(2) < MERGE * MERGE)
-            .map(|(k, _)| k.as_str())
     }
     fn keys(&self) -> HashSet<String> {
         self.index.keys().cloned().collect()
@@ -674,9 +650,8 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
 
     // The traced faces first, then one face per uncut closed curve: a shell the
     // arrangement never cut bounds its own standalone area (the unsliced
-    // washer's bore), and the nesting pass wires the enclosure holes after the
-    // material probe has spoken.
-    let (mut faces, mut metas) = trace_face_cycles_detailed(&hes, &he_eid, &verts);
+    // washer's bore), and the nesting pass wires the enclosure holes last.
+    let mut faces = trace_face_cycles(&hes, &he_eid, &verts);
     faces.extend(build_standalone_surfaces(&cls.circles, &splits));
     faces.extend(build_standalone_ellipses(&cls.ellipses, &splits));
     faces.extend(build_standalone_splines(&cls.splines, &splits, &mut verts));
@@ -685,35 +660,7 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
         &splits,
         &mut verts,
     ));
-    // Standalone loops are drawn areas in their own right; their shells decide
-    // the fill, so they need no material probe.
-    metas.resize(faces.len(), FaceMeta::default());
-
-    // The loops the lines and arcs draw. Only they can say whether a face the
-    // carriers do not cover is a drawn region or a void the arrangement fenced
-    // off between loops.
-    let line_arc_ids: HashSet<&str> = cls
-        .lines
-        .iter()
-        .chain(arcs.iter())
-        .map(|(id, _)| id.as_str())
-        .collect();
-    // Two views of the drawn loops: whole entities joined at their authored
-    // endpoints (a crossing does not cut them) and split pieces joined at
-    // merged vertices (a loop that closes at a mid-entity contact).
-    let mut drawn = authored_chains(&cls.lines, &arcs, &verts);
-    drawn.extend(split_chains(&hes, &he_eid, &line_arc_ids));
-
-    let (mut surfaces, void_regions) = split_void_faces(
-        faces,
-        &metas,
-        &cls.circles,
-        &cls.ellipses,
-        &cls.splines,
-        &splits,
-        &drawn,
-    );
-    surfaces = nest_surfaces(surfaces);
+    let surfaces = nest_surfaces(faces);
 
     let edges = build_edge_queries(&hes, &he_eid);
 
@@ -731,7 +678,6 @@ pub fn detect_topology(geometry: &[(String, InputEntity)], contacts: &[Contact])
         vertices,
         edges,
         surfaces,
-        void_regions,
         unmet_contacts: contact_plan.unmet,
     }
 }

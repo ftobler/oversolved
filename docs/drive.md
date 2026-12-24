@@ -1448,7 +1448,8 @@ banner on stdout, so a client config must use the direct node invocation.
   pokes past the rim of another loop therefore adds a bump where it crosses
   instead of cutting a notch, with no warning: `Ex007` measures 1.5036 against
   the 1.4726 of the same sketch with that hole inside the rim. Keep a cut loop
-  inside its boundary, or cut with a separate sketch.
+  inside its boundary, or cut with a separate sketch. A region enclosed between
+  touching loops is filled too, so draw a frame as an outer and an inner loop.
 - A sketch line split by a construction line, and collinear lines that meet end
   to end, extrude, revolve and sweep as one lateral face: the profile fuses
   collinear and co-circular neighbours before the wire is built. The sketch

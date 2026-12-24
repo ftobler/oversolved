@@ -10,6 +10,7 @@ use self::helpers::*;
 mod construction;
 mod db9;
 mod declared_contacts;
+mod enclosed;
 mod fit_spline;
 mod helpers;
 mod primitives;
@@ -60,10 +61,9 @@ fn a_negative_radius_arc_does_not_wedge_the_chain_walk() {
     // The enclosure practice run's fillet_corners left stale side lengths on a
     // trimmed rectangle; the solver answered by collapsing an arc through zero
     // and out the other side, so the area builder received a negative radius.
-    // The drawn-loop walk weights a piece by its curve length, and a negative
-    // weight made its shortest-path parent chain cycle: the worker never
-    // returned. The radius magnitude is what a length means, and the walk
-    // settles each node, so the builder must return a verdict.
+    // A shortest-path walk the builder then had weighted a piece by its curve
+    // length, a negative one made it cycle, and the worker never returned. The
+    // walk is gone; the builder must still return a verdict.
     let arc_at = |center: Vec2, r: f64, a0: f64, a1: f64, start: Vec2, end: Vec2| InputEntity {
         center: Some(center),
         radius: Some(r),
@@ -179,40 +179,32 @@ fn a_line_closed_slot_and_an_offset_circle_keep_the_same_union() {
 }
 
 #[test]
-fn frame_of_four_rects_publishes_the_void() {
-    // Bug A: four rectangles sharing partial edges fence off a 2 x 2 void.
-    // The void's boundary is pieces of four different input loops, so no single
-    // loop contains it; the material probe asks the drawn loops and drops it.
+fn frame_of_four_rects_fills_its_middle() {
+    // Four rectangles sharing partial edges enclose a 2 x 2 middle whose sides
+    // belong to four different rectangles. It is an area like any other; a
+    // frame that must stay open is drawn as an outer and an inner loop.
     let mut geom = rect_lines("A", 0.0, 0.0, 6.0, 2.0);
     geom.extend(rect_lines("B", 0.0, 4.0, 6.0, 6.0));
     geom.extend(rect_lines("C", 0.0, 2.0, 2.0, 4.0));
     geom.extend(rect_lines("D", 4.0, 2.0, 6.0, 4.0));
     let t = detect_topology(&geom, &[]);
-    assert_eq!(t.surfaces.len(), 4, "the four rectangle areas, no void");
-    let area: f64 = t
-        .surfaces
-        .iter()
-        .map(|s| crate::topology::oracle::loop_area_centroid(&s.boundary).0)
-        .sum();
-    assert!((area - 32.0).abs() < 1e-9, "the frame area is 32: {area}");
-    assert_eq!(
-        t.void_regions.len(),
-        1,
-        "the fenced-off centre is the one void"
-    );
-    // Pin the four loops by the rectangle each face covers, not by entity id
+    assert_eq!(t.surfaces.len(), 5, "the four rectangles and the middle");
+    let area = total_area(&t);
+    assert!((area - 36.0).abs() < 1e-9, "frame plus middle: {area}");
+    // Pin the five loops by the rectangle each face covers, not by entity id
     // order: shared collinear sides are emitted once, so an id may appear on
     // either neighbour's side.
     let mut centres: Vec<[f64; 2]> = t
         .surfaces
         .iter()
         .map(|s| {
+            // Rounded, so a last-bit difference cannot reorder the sort below.
             let (_, c) = crate::topology::oracle::loop_area_centroid(&s.boundary);
-            c
+            c.map(|v| (v * 1e6).round() / 1e6)
         })
         .collect();
     centres.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    let want = [[1.0, 3.0], [3.0, 1.0], [3.0, 5.0], [5.0, 3.0]];
+    let want = [[1.0, 3.0], [3.0, 1.0], [3.0, 3.0], [3.0, 5.0], [5.0, 3.0]];
     for (got, w) in centres.iter().zip(want.iter()) {
         assert!(
             (got[0] - w[0]).abs() < 1e-6 && (got[1] - w[1]).abs() < 1e-6,
@@ -264,9 +256,8 @@ fn nested_rect_keeps_its_hole() {
 
 #[test]
 fn an_l_shaped_union_of_touching_rects_stays_material() {
-    // Two touching rectangles make an L. Every point of the L is inside at
-    // least one rectangle, so the material probe keeps both areas; a boundary
-    // sample would not tell this from the frame's void.
+    // Two touching rectangles make an L: both are areas, and the notch, open to
+    // the outside, is not.
     let mut geom = rect_lines("a", 0.0, 0.0, 2.0, 2.0);
     geom.extend(rect_lines("b", 0.0, 2.0, 1.0, 4.0));
     let t = detect_topology(&geom, &[]);
@@ -715,13 +706,12 @@ fn two_crossing_lines_enclose_nothing() {
 }
 
 #[test]
-fn three_mutually_tangent_circles_make_three_areas() {
+fn three_mutually_tangent_circles_make_four_areas() {
     // Bug report tangential_sketch_area_building: three equal circles, each
     // pair externally tangent. The tangent vertices are cusps where two arcs
     // share a departure direction, so the face tracer must break the angular
-    // tie by curvature or it merges/loses faces. The central curvilinear
-    // triangle lies inside no drawn loop, so the material rule reads it as a
-    // void: the areas are the three disks.
+    // tie by curvature or it merges/loses faces. The curvilinear triangle the
+    // disks enclose is the fourth area.
     let r = 2.61391544342041;
     let geom = vec![
         ("A".into(), circle([0.0, 0.0], r)),
@@ -735,21 +725,14 @@ fn three_mutually_tangent_circles_make_three_areas() {
         ),
     ];
     let t = detect_topology(&geom, &[]);
-    assert_eq!(t.surfaces.len(), 3, "the three disks; the gap is a void");
-    assert_eq!(
-        t.void_regions.len(),
-        1,
-        "the curvilinear triangle is the one void"
-    );
-    let area: f64 = t
-        .surfaces
-        .iter()
-        .map(|s| crate::topology::oracle::loop_area_centroid(&s.boundary).0)
-        .sum();
+    assert_eq!(t.surfaces.len(), 4, "the three disks and their gap");
+    let area = total_area(&t);
     let discs = 3.0 * std::f64::consts::PI * r * r;
+    let gap = r * r * (3.0f64.sqrt() - std::f64::consts::FRAC_PI_2);
     assert!(
-        (area - discs).abs() < 1e-6,
-        "the three disks cover the areas: {area} vs {discs}"
+        (area - discs - gap).abs() < 1e-6,
+        "disks plus gap: {area} vs {}",
+        discs + gap
     );
 }
 
@@ -777,12 +760,12 @@ fn near_tangent_circle_pair_miss_side_stays_two_standalone_faces() {
 }
 
 #[test]
-fn three_circles_a_hair_apart_make_three_areas() {
+fn three_circles_a_hair_apart_make_four_areas() {
     // The three_mutually_tangent_circles geometry pushed a hair apart: the
     // reported "4 -> 3 surfaces" cliff was the collapse never firing on the
     // miss side. An equilateral centre spacing of 2r + gap keeps every pair
-    // a miss within tolerance. The gap between the three disks is a void under
-    // the material rule, exactly as at exact tangency.
+    // a miss within tolerance. The disks still enclose the gap between them,
+    // exactly as at exact tangency.
     let r: f64 = 2.61391544342041;
     let tol = tangent_gap_tol(r, MERGE);
     for gap in [1e-7, 0.5 * tol] {
@@ -793,7 +776,7 @@ fn three_circles_a_hair_apart_make_three_areas() {
             ("C".into(), circle([s / 2.0, 3.0f64.sqrt() * s / 2.0], r)),
         ];
         let t = detect_topology(&geom, &[]);
-        assert_eq!(t.surfaces.len(), 3, "gap {gap:e}: the three disks");
+        assert_eq!(t.surfaces.len(), 4, "gap {gap:e}: the disks and their gap");
     }
 }
 
@@ -1741,8 +1724,7 @@ fn a_washer_sliced_by_a_diameter_line_keeps_its_four_areas() {
     // Two concentric circles cut by a diameter line: all four pieces are areas.
     // The pieces' boundary points are REBUILT (an arc endpoint from its angle, a
     // crossing from the line/circle solve), so they can land a few ulp of the
-    // largest coordinate off a carrier; the material probe must still read
-    // every piece as material rather than void.
+    // largest coordinate off a carrier; every piece must still trace and close.
     let geom = vec![
         ("line".into(), line([-0.105, 0.01], [0.105, 0.01])),
         ("outer".into(), circle([-0.005, 0.01], 0.025)),

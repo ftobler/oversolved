@@ -1,11 +1,12 @@
 // @vitest-environment node
 //
-// The two sketch area builder bugs end to end through the real kernel:
+// The sketch area fill end to end through the real kernel:
 //
-// A. Four rectangles that share edges leave a 2 x 2 void at the centre. The
-//    void lies inside no drawn loop, so the area builder publishes four
-//    surfaces and the extrude is 32, not 36. An L of two touching rectangles
-//    stays material because every point of it is inside at least one loop.
+// A. Every enclosed region is an area. Four rectangles that share edges enclose
+//    a 2 x 2 middle, so a whole-sketch extrude fills it: 36, not 32. The frame
+//    drawn as an outer and an inner loop is the way to keep it open. The star
+//    of the bug report fills its inner pentagon, and the pentagon is a pick of
+//    its own.
 //
 // B. A circle crossed by a closed slot keeps the circle: the circle's left
 //    major arc was sampled at one midpoint, so its complement read as a
@@ -88,12 +89,36 @@ function slotSketch(
   return { entities, initial }
 }
 
+/** The bug report's star: an inner pentagon and ten lines out to five tips. */
+function starSketch(): Lines {
+  const tips = [[0, 17.5], [-16.643489, 5.407797], [-10.286242, -14.157797], [10.286242, -14.157797], [16.643489, 5.407797]]
+  const inner = [[-4.702282, 6.472136], [-7.608452, -2.472136], [0, -8], [7.608452, -2.472136], [4.702282, 6.472136]]
+  const initial: Record<string, number[]> = {}
+  for (let i = 0; i < 5; i++) {
+    const next = (i + 1) % 5
+    initial[`pent${i}`] = [...inner[i], ...inner[next]]
+    // Inner corner i sits between tip i and tip i + 1.
+    initial[`in${i}`] = [...tips[i], ...inner[i]]
+    initial[`out${i}`] = [...inner[i], ...tips[next]]
+  }
+  return { entities: Object.keys(initial).map((id) => ({ id, kind: 'line' as const })), initial }
+}
+
 describe.skipIf(!oc || !solveBytes)('sketch area fill (real OCC + Rust solver)', () => {
   const h = extrudeTestHarness()
 
   function partIds(result: BuildResponse): string[] {
     const store = result._build_state!.checkpoints['ex1'].body_store_snapshot
     return Object.keys(store).filter((id) => id === 'body_ex1' || id.startsWith('body_ex1_'))
+  }
+
+  // The area picks of a sketch, in published order.
+  function areaQueries(sketch: ReturnType<typeof sketchOf>): string[] {
+    const result = h.run({ features: [sketch] })
+    const state = result._build_state as unknown as {
+      checkpoints: Record<string, { repo_snapshot: { elements: Record<string, { surfaces: { query: string }[] }> } }>
+    }
+    return state.checkpoints['sk1'].repo_snapshot.elements['_topo_sk1'].surfaces.map((s) => s.query)
   }
 
   function volume(result: BuildResponse): number {
@@ -110,7 +135,7 @@ describe.skipIf(!oc || !solveBytes)('sketch area fill (real OCC + Rust solver)',
     }
   }
 
-  it('extrudes the four-rectangle frame with its centre void empty', () => {
+  it('fills the middle of a frame of four touching rectangles', () => {
     const frame = merge(
       rectLines('A', 0, 0, 6, 2),
       rectLines('B', 0, 4, 6, 6),
@@ -122,8 +147,51 @@ describe.skipIf(!oc || !solveBytes)('sketch area fill (real OCC + Rust solver)',
     expect(ex.status).toBe('ok')
     expect(ex.exception).toBeUndefined()
     expect(ex.solver_warning).toBeUndefined()
+    expect(volume(result)).toBeCloseTo(36, 3)
+    expect(partIds(result)).toHaveLength(1)
+  })
+
+  it('keeps a frame drawn as an outer and an inner loop open', () => {
+    const frame = merge(
+      rectLines('out', 0, 0, 6, 6),
+      rectLines('in', 2, 2, 4, 4),
+    )
+    const result = h.run(specOf(frame.entities, frame.initial))
+    expect(h.res(result, 'ex1').status).toBe('ok')
     expect(volume(result)).toBeCloseTo(32, 3)
     expect(partIds(result)).toHaveLength(1)
+  })
+
+  it('extrudes the whole star as one body', () => {
+    const { entities, initial } = starSketch()
+    const result = h.run(specOf(entities, initial, 5))
+    const ex = h.res(result, 'ex1')
+    expect(ex.status).toBe('ok')
+    expect(ex.exception).toBeUndefined()
+    expect(ex.solver_warning).toBeUndefined()
+    expect(volume(result) / 5).toBeCloseTo(411.45, 2)
+    expect(partIds(result)).toHaveLength(1)
+  })
+
+  it('extrudes the inner pentagon of the star on its own', () => {
+    const { entities, initial } = starSketch()
+    const sketch = sketchOf(entities, initial)
+    const volumes = areaQueries(sketch).map((query) => {
+      const result = h.run({
+        features: [
+          sketch,
+          {
+            id: 'ex1', kind: 'extrude' as const,
+            extrude: { sketch: [query], distance: 5, direction: 'normal', operation: 'new' },
+          },
+        ],
+      })
+      expect(h.res(result, 'ex1').status).toBe('ok')
+      return volume(result) / 5
+    }).sort((a, b) => a - b)
+    expect(volumes).toHaveLength(6)
+    for (const spike of volumes.slice(0, 5)) expect(spike).toBeCloseTo(51.86, 2)
+    expect(volumes[5]).toBeCloseTo(152.17, 2)
   })
 
   it('keeps the L of two touching rectangles material', () => {

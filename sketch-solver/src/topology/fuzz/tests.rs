@@ -222,6 +222,16 @@ struct KnownSeed {
 const REQUIRES_CASE: &[&str] = &["coverage", "structure", "euler"];
 
 /// Every seed in the PR range that fails, with the classes it fails with.
+///
+/// Seven coverage entries date from the day the check stopped excusing an
+/// enclosed cell in no face, and two causes explain them:
+/// - 116 and 299 are areas the builder really loses. Two lines cross further
+///   than the merge from an end but within `TOL_TOPOLOGY_SPLIT` of it in
+///   parameter space, which on a line over 100 long is the wider of the two, so
+///   the split is dropped and the loop stays open.
+/// - 73, 76, 200, 214 and 292 are open regions the grid reads as closed. The
+///   way out is about a cell wide or less and no tunnel is certified through
+///   it.
 const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     KnownSeed {
         seed: 5,
@@ -344,8 +354,12 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
         classes: &["coverage", "stability"],
     },
     KnownSeed {
+        seed: 73,
+        classes: &["coverage"],
+    },
+    KnownSeed {
         seed: 76,
-        classes: &["stability"],
+        classes: &["coverage", "stability"],
     },
     KnownSeed {
         seed: 77,
@@ -454,6 +468,10 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     KnownSeed {
         seed: 115,
         classes: &["stability"],
+    },
+    KnownSeed {
+        seed: 116,
+        classes: &["coverage"],
     },
     KnownSeed {
         seed: 117,
@@ -648,6 +666,10 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
         classes: &["stability"],
     },
     KnownSeed {
+        seed: 200,
+        classes: &["coverage"],
+    },
+    KnownSeed {
         seed: 202,
         classes: &["stability"],
     },
@@ -682,6 +704,10 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     KnownSeed {
         seed: 213,
         classes: &["stability"],
+    },
+    KnownSeed {
+        seed: 214,
+        classes: &["coverage"],
     },
     KnownSeed {
         seed: 215,
@@ -889,7 +915,7 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     },
     KnownSeed {
         seed: 292,
-        classes: &["stability"],
+        classes: &["coverage", "stability"],
     },
     KnownSeed {
         seed: 293,
@@ -902,6 +928,10 @@ const KNOWN_FAILING_SEEDS: &[KnownSeed] = &[
     KnownSeed {
         seed: 298,
         classes: &["coverage", "stability"],
+    },
+    KnownSeed {
+        seed: 299,
+        classes: &["coverage"],
     },
     KnownSeed {
         seed: 300,

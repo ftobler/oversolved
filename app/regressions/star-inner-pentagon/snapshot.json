@@ -1,0 +1,54 @@
+{
+  "bodies": {
+    "body_ex_star": {
+      "created_by": "ex_star",
+      "modified_by": [],
+      "face_hashes": [
+        "gface_1ea7f897fcf0cb7f",
+        "gface_2ddb9d37f89e1b7f",
+        "gface_334e23455a687eda",
+        "gface_3bec25f8e0d4fd55",
+        "gface_40303452c407514b",
+        "gface_52fa6014dd0f0dd3",
+        "gface_68972ecd48693ce1",
+        "gface_7720e5efffb5cae6",
+        "gface_782d5ab3af74a6ff",
+        "gface_9f4de8a0e0480527",
+        "gface_b5758eab12036765",
+        "gface_e2bfdf0bfbf38bb8"
+      ],
+      "edge_hashes": [
+        "gedge_064002366134c809",
+        "gedge_06e8f443595b29ed",
+        "gedge_08e50f6d27bf5ec9",
+        "gedge_0b1c02e0855b4f14",
+        "gedge_0ce7431cd1047827",
+        "gedge_0edcc78969413b8b",
+        "gedge_0f3e3d86ecefca56",
+        "gedge_10833db63d9b0d26",
+        "gedge_157351b3e6819f01",
+        "gedge_32aa7e0c1dd42a55",
+        "gedge_35b22b6cafe788e3",
+        "gedge_37e2294553b66050",
+        "gedge_3c111c5bd254ea5e",
+        "gedge_43268807f09628f8",
+        "gedge_601beb7daa9af622",
+        "gedge_6a02012f23fb9d44",
+        "gedge_6c7f1a703be307c1",
+        "gedge_72129c890dc163ae",
+        "gedge_7dfe799cc9934ed4",
+        "gedge_82d2ded2b79904d8",
+        "gedge_9409b450115a14aa",
+        "gedge_9ec11502acf0e0a4",
+        "gedge_a62f01ddd235d842",
+        "gedge_b3765b003e2d2dfb",
+        "gedge_c7e50eda7e5dd0c2",
+        "gedge_d2508fa746411b6e",
+        "gedge_d2d862e4d142a9f6",
+        "gedge_d4827f31b58cba17",
+        "gedge_d7bef57ee6ca8f25",
+        "gedge_dfc8845c62cce9fe"
+      ]
+    }
+  }
+}
