@@ -106,6 +106,46 @@ describe('SectionPanel Exit', () => {
   })
 })
 
+describe('SectionPanel tick', () => {
+  const tick = () => screen.getByRole('button', { name: 'Keep the section and hide its controls' })
+
+  it('sits left of the X, closes the card and leaves the section on', () => {
+    useSectionStore.setState({ enabled: true, offset: 5 })
+    render(<SectionPanel />)
+    expect(tick()).toHaveClass('feature-ok-btn')
+    expect(tick().nextElementSibling).toBe(screen.getByRole('button', { name: 'Exit section view' }))
+
+    fireEvent.click(tick())
+    expect(screen.queryByText('Section')).toBeNull()
+    expect(useSectionStore.getState().enabled).toBe(true)
+    expect(useSectionStore.getState().offset).toBe(5)
+  })
+
+  it('drops the armed chip in both editors', () => {
+    useSectionStore.setState({ enabled: true })
+    const part = render(<SectionPanel />)
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    expect(useSketchEditorStore.getState().activePickField?.featureId).toBe(SECTION_HANDLE_FEATURE_ID)
+    fireEvent.click(tick())
+    expect(useSketchEditorStore.getState().activePickField).toBeNull()
+    part.unmount()
+
+    act(() => { useSectionStore.getState().openControls() })
+    render(<AssemblySectionPanel />)
+    fireEvent.click(screen.getByText('(pick face or plane)'))
+    expect(useSectionStore.getState().picking).toBe(true)
+    fireEvent.click(tick())
+    expect(useSectionStore.getState().picking).toBe(false)
+  })
+
+  it('is not offered on a section that turned itself off: there is none to keep', () => {
+    useSectionStore.setState({ enabled: false, disabledReason: 'the picked face is gone' })
+    render(<SectionPanel />)
+    expect(screen.queryByRole('button', { name: 'Keep the section and hide its controls' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Exit section view' })).toBeInTheDocument()
+  })
+})
+
 describe('SectionPanel plane', () => {
   it('selects a builtin plane and marks the active one', () => {
     useSectionStore.setState({ enabled: true })

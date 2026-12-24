@@ -1,4 +1,4 @@
-/* The viewport's bottom-right overlay stack: the orientation cube and the two
+/* The viewport's bottom-right overlay stack: the orientation cube and the
    glyph buttons in its corner. The column is click-through so it never steals
    a drag from the scene; the cube opts back in (GIZMO_STYLE) and so do the
    corner buttons (GIZMO_CORNER_BUTTON_STYLE).
@@ -27,19 +27,21 @@
   display: flex;
 }
 
-/* Home (left) and the page's View options node (right), level with the cube's
-   top arrow and clear of its right edge. The frame starts GIZMO_PAD below the
-   canvas top because the canvas overhang pulls itself up, so -16px puts the
-   24px row's centre on the north arrow's. The row is click-through; each
+/* Home and the page's View options node (right), level with the cube's top
+   arrow and clear of its right edge, with Edit section at the far left while a
+   section's controls are hidden. The row grows left from the eye, and three
+   24px squares only clear the arrow without a gap and 6px into the HUD's inset.
+   The frame starts GIZMO_PAD below the canvas top because the canvas overhang
+   pulls itself up, so -16px puts the 24px row's centre on the north arrow's. The row is click-through; each
    button opts back in, and the row stops its own presses so the pane beneath
    never starts a band from one. */
 .gizmo-corner {
   position: absolute;
   top: -16px;
-  right: 0;
+  right: -6px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0px;
   pointer-events: none;
 }
 

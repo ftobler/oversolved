@@ -18,7 +18,7 @@ The frontend 3D viewport is an R3F (React Three Fiber) scene inside a single `Ca
   <SketchPlaneDisplay />                    (active sketch plane highlight)
   <Geometry3D /> xN                         (sketch geometry per visible feature)
   <Body3D /> xN                             (solved bodies: mesh + edges + vertices)
-  <SectionPlaneHandle />                    (only while the section is on: outline + offset arrow)
+  <SectionPlaneHandle />                    (only while a section shows its controls: outline, offset arrow, tilt rings)
   <FeatureHandles />
 
 <!-- Overlaid 2D -->
@@ -157,9 +157,11 @@ every direction (`pickRadiusPx`). Hit geometry constants:
 
 A section is render-only clipping: the kernel and the document are untouched.
 Its state lives in `stores/sectionStore.ts` (enabled, plane source, offset,
-flipped, and the reason an auto-disabled section gives); it is viewer state, so
-no Mutation, no undo entry, no reload persistence and no survival across a
-document load. The source is a builtin Front/Top/Right plane or a
+flipped, whether its controls are open, and the reason an auto-disabled section
+gives); it is viewer state, so no Mutation, no undo entry, no reload persistence
+and no survival across a document load. The card's green tick commits nothing: it
+hides the card, the arrow, the rings and the outline and keeps the cut, and the
+"Edit section" button in the cube's corner row brings them back. The source is a builtin Front/Top/Right plane or a
 `{kind: 'query'}` picked plane/face, resolved through `viewport/sectionPlane.ts`
 against the solve results (`plane_transform`) and the planar-face frame. If the
 picked source stops resolving after a solve, the section turns off and the eye
@@ -235,12 +237,10 @@ Picking follows the cut in the GPU, not by filtering hits in JS:
   kept side stays grabbable). Hover and selection still go through the ID buffer
   only.
 
-The assembly gets clipping and caps, but only the builtin plane choice and the
-offset/flip rows: it has no planar-face registry to resolve a picked face
-against, so the dropdown hides the Pick row and explains that picking is a
-part-editor action, and it mounts no section arrow (no gesture is left
-half-wired). A pick armed in the part editor is cleared when the assembly
-viewport mounts.
+The assembly has the same card, gizmo, clipping and caps. A face picked there is
+stored as a mate reference and resolved through the drawn anchor table, so the
+cut follows a moved instance (`viewport/useAssemblySectionFrame.ts`), and
+`components/Viewport/assembly/useAssemblySection.ts` owns the gizmo's presses.
 
 `captureThumbnail` turns `localClippingEnabled` off for the capture draw and
 sets `sectionStore.capturing` so the plane outline and drag arrow (plain scene

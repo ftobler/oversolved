@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { getFeatureHandleCallbacks } from '@/components/Viewport/idDispatch/featureHandleCallbacks'
 import { useToastSafe } from '@/contexts/ToastContext'
 import { useAssemblyStore } from '@/stores/assemblyStore'
-import { SECTION_FACE_NOT_FLAT_REASON, useSectionStore } from '@/stores/sectionStore'
+import { SECTION_FACE_NOT_FLAT_REASON, sectionControlsShown, useSectionStore } from '@/stores/sectionStore'
 import type { MateRef } from '@/types/cad'
 import { lookupAnchor, type AnchorDescriptorTable, type AnchorTable } from '@/utils/anchorGizmos'
 import { decideAssemblyHit, type AssemblyHit } from '@/utils/assemblyHitDecision'
@@ -40,7 +40,7 @@ export interface AssemblySectionArgs {
 export function useAssemblySection({
   anchors, descriptors, groups, pointerClaims, clearHover,
 }: AssemblySectionArgs) {
-  const enabled = useSectionStore(s => s.enabled)
+  const controlsShown = useSectionStore(sectionControlsShown)
   const picking = useSectionStore(s => s.picking)
   const plane = useSectionStore(s => s.plane)
   const entityMateRefs = useAssemblyStore(s => s.entityMateRefs)
@@ -59,7 +59,7 @@ export function useAssemblySection({
     clearHover()
   }, [picking, clearHover])
 
-  const modelBounds = useMemo(() => (enabled ? assemblySectionBounds(groups) : null), [enabled, groups])
+  const modelBounds = useMemo(() => (controlsShown ? assemblySectionBounds(groups) : null), [controlsShown, groups])
 
   // The picked face stays lit while the chip is armed, as a held pick does in
   // the part editor.
@@ -142,7 +142,7 @@ export function useAssemblySection({
   useEffect(() => () => { setHeld(null) }, [setHeld])
 
   return {
-    enabled, picking, frame, modelBounds, heldKeys,
+    controlsShown, picking, frame, modelBounds, heldKeys,
     beginPress, grab, isHeld, tookPress, release, pickClick,
   }
 }

@@ -2,9 +2,9 @@
 // arrow or a ring moves the cut and nothing else: no part is grabbed, the
 // selection survives the release and its click, and no menu opens. The armed
 // section chip reads a click off the face and plane layers.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useEffect } from 'react'
-import { render, act, fireEvent } from '@testing-library/react'
+import { render, act, cleanup, fireEvent } from '@testing-library/react'
 import * as THREE from 'three'
 import { DEFAULT_SECTION_STATE, useSectionStore } from '@/stores/sectionStore'
 import { DEFAULT_ASSEMBLY_EDITOR_DATA, useAssemblyStore } from '@/stores/assemblyStore'
@@ -24,6 +24,8 @@ const h = vi.hoisted(() => {
     gl: { domElement },
     scene: null as THREE.Scene | null,
     registrations: [] as Array<Record<string, unknown>>,
+    // What the pick layer holds right now: the arrow by its field, a ring by its key.
+    registered: new Set<string>(),
     missed: null as (() => void) | null,
     highlight: null as Record<string, unknown> | null,
     pipeline: {
@@ -93,12 +95,24 @@ vi.mock('@/components/Viewport/assembly/TriadGizmo', () => ({ default: () => nul
 
 vi.mock('@/picking', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/picking')>()),
-  useFeatureHandleIdRegistration: (args: Record<string, unknown>) => { h.registrations.push(args) },
+  useFeatureHandleIdRegistration: (args: Record<string, unknown>) => {
+    h.registrations.push(args)
+    const key = String(args.key ?? args.field)
+    const enabled = args.enabled === true
+    useEffect(() => {
+      if (!enabled) return
+      h.registered.add(key)
+      return () => { h.registered.delete(key) }
+    }, [key, enabled])
+  },
 }))
 
 import AssemblyViewport from '@/components/Viewport/AssemblyViewport'
 import { FACE_LAYER_NAME, FEATURE_HANDLE_LAYER_NAME, PLANE_LAYER_NAME } from '@/picking'
+import type { IdPipeline } from '@/picking/IdPipeline'
+import { setLivePipeline } from '@/picking/IdPipelineContext'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
+import { getSectionClipPlane, isSectionClippingActive } from '@/viewport/sectionClipping'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { SECTION_HANDLE_KEY, SECTION_PITCH_RING_KEY, SECTION_YAW_RING_KEY } from '@/viewport/sectionHandle'
 
@@ -262,6 +276,48 @@ describe('the section gizmo in the assembly', () => {
     act(() => { fireEvent.pointerMove(root, { ...at(400, 300), buttons: 0 }) })
     expect(useAssemblyStore.getState().hoveredEntity).toBeNull()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('hiding the section controls in the assembly', () => {
+  afterEach(() => { cleanup(); setLivePipeline(null) })
+
+  it('unregisters the gizmo, redraws the pick buffer and keeps the cut', () => {
+    useSectionStore.setState({ offset: 6 })
+    setLivePipeline(h.pipeline as unknown as IdPipeline)
+    mount()
+    expect(h.registered.size).toBe(3)
+    const plane = getSectionClipPlane().clone()
+    useAssemblyStore.getState().setHoveredEntity(FACE.entityKey)
+    h.pipeline.markDirty.mockClear()
+
+    act(() => useSectionStore.getState().closeControls())
+    expect(h.registered.size).toBe(0)
+    expect(isSectionClippingActive()).toBe(true)
+    expect(getSectionClipPlane().equals(plane)).toBe(true)
+    expect(h.pipeline.markDirty).toHaveBeenCalledWith('section')
+    expect(useAssemblyStore.getState().hoveredEntity).toBeNull()
+
+    act(() => useSectionStore.getState().openControls())
+    expect(h.registered.size).toBe(3)
+    expect(getSectionClipPlane().equals(plane)).toBe(true)
+  })
+
+  it('a press where the arrow stood grabs the part behind it', () => {
+    const root = mount()
+    const part = root.querySelector('[data-testid="part"]')!
+    // The arrow lies over the face for as long as it is registered.
+    h.pipeline.resolveAllSync.mockImplementation(() => (h.registered.has('offset') ? [ARROW, FACE] : [FACE]))
+    act(() => { fireEvent.pointerDown(part, at(400, 300)) })
+    expect(useSectionStore.getState().handleHeld).toBe(true)
+    expect(useAssemblyStore.getState().manipulation).toBeNull()
+    act(() => { fireEvent.pointerUp(root, at(400, 300)) })
+
+    act(() => useSectionStore.getState().closeControls())
+    act(() => { fireEvent.pointerDown(part, at(400, 300)) })
+    expect(useSectionStore.getState().handleHeld).toBe(false)
+    expect(useAssemblyStore.getState().manipulation).not.toBeNull()
+    act(() => { fireEvent.pointerCancel(root, at(400, 300)) })
   })
 })
 

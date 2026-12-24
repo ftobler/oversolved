@@ -14,6 +14,9 @@ import { roundTo } from '@/utils/core/round'
 
 export interface SectionState {
   enabled: boolean
+  // The card, the arrow and the rings are out. The tick closes them and keeps
+  // the cut; only ever false while a section is on.
+  controlsOpen: boolean
   plane: SectionPlaneSource
   // Where the plane returns to when a picked face or plane is removed: a
   // section always has a plane.
@@ -49,6 +52,10 @@ export interface SectionState {
   capturing: boolean
 
   setEnabled: (on: boolean) => void
+  // Put the card and the gizmo away and keep the cut. Not a commit: nothing is
+  // recorded, and openControls brings them back on the same plane.
+  closeControls: () => void
+  openControls: () => void
   setPlane: (plane: SectionPlaneSource) => void
   // Drop a picked face or plane and return to the last builtin plane.
   clearPicked: () => void
@@ -72,6 +79,7 @@ export interface SectionState {
 
 export const DEFAULT_SECTION_STATE = {
   enabled: false,
+  controlsOpen: true,
   plane: { kind: 'builtin', id: 'front' } as SectionPlaneSource,
   lastBuiltin: 'front' as BuiltinSectionPlaneId,
   offset: 0,
@@ -82,13 +90,23 @@ export const DEFAULT_SECTION_STATE = {
   handleHeld: false,
   resolved: false,
   capturing: false,
-} satisfies Pick<SectionState, 'enabled' | 'plane' | 'lastBuiltin' | 'offset' | 'tilt' | 'flipped' | 'disabledReason' | 'picking' | 'handleHeld' | 'resolved' | 'capturing'>
+} satisfies Pick<SectionState, 'enabled' | 'controlsOpen' | 'plane' | 'lastBuiltin' | 'offset' | 'tilt' | 'flipped' | 'disabledReason' | 'picking' | 'handleHeld' | 'resolved' | 'capturing'>
 
 export const SECTION_SOURCE_GONE_REASON = 'Section off: the picked plane or face no longer resolves after the solve.'
 // Phrased for the shared "Pick refused: ..." toast.
 export const SECTION_FACE_NOT_FLAT_REASON = 'pick a flat face or a plane'
 
 const OFFSET_QUANTUM = 1e3
+
+/**
+ * Whether a live section shows its controls. The viewports mount the arrow and
+ * rings by this and the card opens by it, so the two leave and return together.
+ */
+export function sectionControlsShown(
+  state: Pick<SectionState, 'enabled' | 'controlsOpen'>,
+): boolean {
+  return state.enabled && state.controlsOpen
+}
 
 /**
  * Whether the section card has anything to show. The card itself and the
@@ -98,15 +116,24 @@ const OFFSET_QUANTUM = 1e3
  * would disarm its chip.
  */
 export function sectionCardVisible(
-  state: Pick<SectionState, 'enabled' | 'disabledReason'>,
+  state: Pick<SectionState, 'enabled' | 'controlsOpen' | 'disabledReason'>,
 ): boolean {
-  return state.enabled || state.disabledReason !== null
+  return sectionControlsShown(state) || state.disabledReason !== null
 }
 
 export const useSectionStore = create<SectionState>((set, get) => ({
   ...DEFAULT_SECTION_STATE,
 
-  setEnabled: (on) => set({ enabled: on, disabledReason: null, picking: false, resolved: false }),
+  setEnabled: (on) => set({
+    enabled: on, controlsOpen: true, disabledReason: null, picking: false, resolved: false,
+  }),
+
+  closeControls: () => {
+    if (!get().enabled) return
+    set({ controlsOpen: false, picking: false, handleHeld: false })
+  },
+
+  openControls: () => set({ controlsOpen: true }),
 
   // A new source starts untilted: the old angles were counted from the old
   // frame's axes and would point the new plane somewhere arbitrary.
@@ -161,7 +188,7 @@ export const useSectionStore = create<SectionState>((set, get) => ({
 
   disable: (reason) => {
     if (!get().enabled && get().disabledReason === reason) return
-    set({ enabled: false, disabledReason: reason, picking: false, resolved: false })
+    set({ enabled: false, controlsOpen: true, disabledReason: reason, picking: false, resolved: false })
   },
 
   reset: () => set({ ...DEFAULT_SECTION_STATE, tilt: { ...NO_TILT } }),

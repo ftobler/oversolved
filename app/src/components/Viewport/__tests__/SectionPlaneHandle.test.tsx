@@ -93,7 +93,8 @@ vi.mock('@/utils/gizmoMath', async (importOriginal) => ({
 
 import SharedSectionHandle from '@/components/Viewport/SectionPlaneHandle'
 import PartSectionHandle from '@/components/Viewport/PartSectionHandle'
-import { usePartSectionFrame } from '@/viewport/useSection'
+import { usePartSectionFrame, useSectionPipelineEffects } from '@/viewport/useSection'
+import { getSectionClipPlane, isSectionClippingActive } from '@/viewport/sectionClipping'
 import {
   SECTION_HANDLE_FEATURE_ID, SECTION_HANDLE_KEY, SECTION_PITCH_RING_KEY, SECTION_YAW_RING_KEY,
 } from '@/viewport/sectionHandle'
@@ -239,6 +240,31 @@ describe('SectionPlaneHandle', () => {
     act(() => { window.dispatchEvent(new MouseEvent('pointerup')) })
     expect(onPressChange.mock.calls).toEqual([[true], [false]])
     expect(useSketchEditorStore.getState().isPointerDown).toBe(false)
+  })
+
+  it('leaves the shared clip plane alone when it unmounts, and the cut still follows the store', () => {
+    // The gizmo publishes the plane a second time, beside the viewport's own
+    // effects. Hiding the controls unmounts it, and the cut must not notice.
+    const noHover = () => {}
+    function PartViewport({ handle }: { handle: boolean }) {
+      const frame = usePartSectionFrame()
+      useSectionPipelineEffects(frame, noHover)
+      return handle ? <PartSectionHandle frame={frame} /> : null
+    }
+    useSectionStore.setState({ enabled: true, offset: 7, flipped: true, tilt: { pitch: 0.3, yaw: -0.2 } })
+    const { rerender } = render(<PartViewport handle />)
+    expect(seams.callbacks.size).toBe(3)
+    const before = getSectionClipPlane().clone()
+    expect(before.constant).not.toBe(0)
+
+    rerender(<PartViewport handle={false} />)
+    expect(seams.callbacks.size).toBe(0)
+    expect(isSectionClippingActive()).toBe(true)
+    expect(getSectionClipPlane().equals(before)).toBe(true)
+    expect(useSectionStore.getState().resolved).toBe(true)
+
+    act(() => useSectionStore.getState().setOffset(9))
+    expect(getSectionClipPlane().equals(before)).toBe(false)
   })
 
   it('registers the arrow on the feature-handle layer under its own key', () => {

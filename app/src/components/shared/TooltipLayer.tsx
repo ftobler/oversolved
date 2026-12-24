@@ -83,8 +83,10 @@ export function TooltipLayer() {
       setShown(current => (current ? { ...current, ...parseTip(text) } : current))
     }
 
+    // A click can remove the control it lands on, and a removed element reports
+    // no pointerout: it may neither open a tip nor hold one.
     const open = () => {
-      if (!anchor) return
+      if (!anchor?.isConnected) return
       const text = labelOf(anchor) ?? stashed
       if (text === null) return
       const rect = anchor.getBoundingClientRect()
@@ -111,6 +113,7 @@ export function TooltipLayer() {
     }
 
     const enter = (e: Event) => {
+      if (anchor && !anchor.isConnected) release()
       const el = targetFor(e)
       if (!el || el === anchor) return
       release()

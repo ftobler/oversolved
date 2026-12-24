@@ -23,9 +23,10 @@ export const GIZMO_SINK = 10
 // inset.
 export const GIZMO_INSET = 6
 // Placement is the viewport HUD column's job (ViewportHud.css): the cube sits
-// in the bottom-right stack, wrapped by GizmoFrame, which also places Home and
-// View options in the frame's corner row. The widget itself only declares its
-// size and that it still takes clicks -- the column around it is click-through.
+// in the bottom-right stack, wrapped by GizmoFrame, which also places Home,
+// View options and Edit section in the frame's corner row. The widget itself
+// only declares its size and that it still takes clicks -- the column around it
+// is click-through.
 //
 // The roll strip hangs below the layout box (negative bottom margin): the
 // column is bottom-anchored, so counting the strip in the layout would lift
