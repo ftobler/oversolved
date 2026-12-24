@@ -165,16 +165,6 @@ describe('useAssemblyClipboard copy', () => {
     expect(eng.paste).not.toHaveBeenCalled()
     expect(props.info).toHaveBeenCalledTimes(1)
   })
-
-  it('refuses a leaf picked inside a sub-assembly', () => {
-    const eng = engine(sourceDoc())
-    const { props } = mount(eng)
-    useAssemblyStore.setState({ subject: { kind: 'part', handle: 'a', from: 'viewport', leafPath: 'inner' } })
-    const { event, text } = copyEvent()
-    expect(event.defaultPrevented).toBe(true)
-    expect(text()).toBe('')
-    expect(props.reject).toHaveBeenCalledWith(expect.stringContaining('sub-assembly'))
-  })
 })
 
 describe('useAssemblyClipboard paste', () => {

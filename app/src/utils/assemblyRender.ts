@@ -118,18 +118,13 @@ export interface AssemblyPartGroup {
   position: Vec3
   quaternion: Quat
   selected: boolean
-  // The selected child leaf inside a rigid sub-assembly, when the subject names
-  // one. Absent means the whole instance is highlighted.
-  selectedLeaf?: string
   // True while this part is the one under the pointer.
   manipulating: boolean
   items: PartRenderItem[]
 }
 
-/** The tree's view-only child state: hidden leaf keys and the selected one. */
+/** The view state the groups draw: flat displays and where the subject was picked. */
 export interface AssemblyGroupView {
-  hiddenLeafPaths?: ReadonlySet<string>
-  selectedLeafPath?: string | null
   // Display-only flat swap: these handles draw their flat blank, and `sheets`
   // holds each handle's per-body patterns in bundle body order (absent for a
   // body with no flat). The pick layers and the mate solve keep reading the
@@ -140,8 +135,8 @@ export interface AssemblyGroupView {
   // in the same spot. A handle with none falls back to no pose.
   solvedTransforms?: Readonly<Record<string, Transform3D>>
   // Where the subject was picked. A viewport-origin subject arms the triad and
-  // its row, but only a tree-origin one tints the whole body (`selected`) or
-  // child leaf; omitted means tree.
+  // its row, but only a tree-origin one tints the whole body (`selected`);
+  // omitted means tree.
   subjectFrom?: 'tree' | 'viewport'
 }
 
@@ -176,12 +171,10 @@ export function getAssemblyPartGroups(
   }
 
   const groups: AssemblyPartGroup[] = []
-  const hiddenLeaves = view.hiddenLeafPaths
   const tintsWholePart = view.subjectFrom !== 'viewport'
   for (const inst of instances) {
-    const all = byHandle.get(inst.handle)
-    const items = all?.filter(item => isPartShown(inst, item.leafPath, hiddenLeaves))
-    if (!items || items.length === 0) continue
+    const items = byHandle.get(inst.handle)
+    if (!items || !isPartShown(inst)) continue
 
     const manipulating = manipulation?.handle === inst.handle
     // A live drag rides on top of any offset still owed to the last one: both
@@ -189,12 +182,10 @@ export function getAssemblyPartGroups(
     // and the ID pick buffer describing the same drawn pose.
     const offset: Transform3D = poseOffsetFor(inst.handle, manipulation, settlingOffsets)
     const sheetPatterns = view.sheets?.[inst.handle]
-    // `items` may be filtered by a child leaf eye, so index by the unfiltered
-    // body list (`all` is in bundle body order, like `sheetPatterns`).
-    const foldedItems = all ?? []
+    // `items` is in bundle body order, like `sheetPatterns`.
     const drawn = view.flatInstances?.has(inst.handle) === true && sheetPatterns !== undefined
-      ? items.map((item) => {
-          const sheet = sheetPatterns[foldedItems.indexOf(item)]
+      ? items.map((item, index) => {
+          const sheet = sheetPatterns[index]
           if (sheet === undefined) return item
           const display = flatDisplayMesh(sheet)
           const pose = view.solvedTransforms?.[inst.handle]
@@ -208,7 +199,6 @@ export function getAssemblyPartGroups(
       position: transformTranslation(offset),
       quaternion: transformQuat(offset),
       selected: tintsWholePart && selectedParts.has(inst.handle),
-      ...(tintsWholePart && view.selectedLeafPath != null && { selectedLeaf: view.selectedLeafPath }),
       manipulating,
       items: drawn,
     })

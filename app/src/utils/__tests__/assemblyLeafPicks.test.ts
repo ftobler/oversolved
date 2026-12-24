@@ -96,19 +96,17 @@ describe('resolveLeafPick', () => {
   })
 
   it('turns a composite whole-instance pick into one group over its visible leaves', () => {
-    const ctx = context({
-      hiddenLeafPaths: new Set(['sub/right']),
-    })
-    const resolved = resolveLeafPick({ handle: 'sub', kind: 'body' }, ctx)
+    const resolved = resolveLeafPick({ handle: 'sub', kind: 'body' }, context())
     expect(resolved).toEqual({
       kind: 'group',
-      handles: ['sub/left'],
+      handles: ['sub/left', 'sub/right'],
       leaves: [
         { handle: 'sub/left', doc_id: 'doc-left', transform: at(100, 0, 10) },
+        { handle: 'sub/right', doc_id: 'doc-right', transform: at(200, 0, 20) },
       ],
     })
     if (resolved === null || resolved.kind !== 'group') throw new Error('expected group')
-    expect(workerPickOf(resolved)).toEqual({ kind: 'group', handles: ['sub/left'] })
+    expect(workerPickOf(resolved)).toEqual({ kind: 'group', handles: ['sub/left', 'sub/right'] })
   })
 
   it('keeps a direct part body pick as a direct leaf', () => {
@@ -124,7 +122,6 @@ describe('resolveLeafPick', () => {
     const ctx = context({
       transforms: { direct: at(45), sub: at(560), top: at(700) },
       baseTransforms: { direct: at(40), sub: at(500), top: at(700) },
-      hiddenLeafPaths: new Set(['sub/right']),
     })
     const direct = resolveLeafPick({ handle: 'direct', partIndex: 0, kind: 'face', index: 0 }, ctx)
     expect(direct).toMatchObject({ transform: at(45) })
@@ -133,8 +130,11 @@ describe('resolveLeafPick', () => {
     const group = resolveLeafPick({ handle: 'sub', kind: 'body' }, ctx)
     expect(group).toMatchObject({
       kind: 'group',
-      handles: ['sub/left'],
-      leaves: [{ handle: 'sub/left', transform: at(160, 0, 10) }],
+      handles: ['sub/left', 'sub/right'],
+      leaves: [
+        { handle: 'sub/left', transform: at(160, 0, 10) },
+        { handle: 'sub/right', transform: at(260, 0, 20) },
+      ],
     })
   })
 
@@ -147,7 +147,7 @@ describe('resolveLeafPick', () => {
 
   it('returns null when every leaf of a composite is hidden', () => {
     const ctx = context({
-      hiddenLeafPaths: new Set(['sub/left', 'sub/right', 'sub/hidden']),
+      leaves: { sub: [leaf('doc-left', at(100), 'left', false), leaf('doc-right', at(200), 'right', false)] },
     })
     expect(resolveLeafPick({ handle: 'sub', kind: 'body' }, ctx)).toBeNull()
   })

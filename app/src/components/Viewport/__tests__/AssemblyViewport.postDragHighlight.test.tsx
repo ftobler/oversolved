@@ -82,7 +82,7 @@ beforeEach(() => {
   useAssemblyStore.getState().setSnapshot(DEFAULT_ASSEMBLY_EDITOR_DATA)
   useAssemblyStore.setState({
     pickGeometry: [], pickGeometryPose: {}, transforms: {}, settlingOffsets: {},
-    instances: [instance('p1')], parts: { 'p1:body_0': solvedPart('p1') }, hiddenLeafPaths: new Set(),
+    instances: [instance('p1')], parts: { 'p1:body_0': solvedPart('p1') },
     entitySelection: new Set(),
   } as never)
 })
@@ -156,20 +156,21 @@ describe('AssemblyViewport hidden parts', () => {
     expect(picked()[1]).toBe(b)
   })
 
-  it('takes a hidden sub-assembly child out and keeps its siblings', () => {
-    const [left, right] = [pickPart('sub', 0), pickPart('sub', 1)]
+  it('takes every body of a hidden sub-assembly out and keeps the other parts', () => {
+    const [left, right, other] = [pickPart('sub', 0), pickPart('sub', 1), pickPart('p1')]
     useAssemblyStore.setState({
-      pickGeometry: [left, right],
-      instances: [instance('sub')],
-      parts: { 'sub:body_0': solvedPart('sub', 0, 'left'), 'sub:body_1': solvedPart('sub', 1, 'right') },
+      pickGeometry: [left, right, other],
+      instances: [instance('sub'), instance('p1')],
+      parts: { 'p1:body_0': solvedPart('p1'), 'sub:body_0': solvedPart('sub', 0, 'left'), 'sub:body_1': solvedPart('sub', 1, 'right') },
     })
     render(<AssemblyViewport />)
 
-    act(() => { useAssemblyStore.getState().setLeafVisible('sub/left', false) })
+    setInstances([instance('sub', false), instance('p1')])
     expect(picked()).toHaveLength(1)
-    expect(picked()[0]).toBe(right)
+    expect(picked()[0]).toBe(other)
 
-    act(() => { useAssemblyStore.getState().setLeafVisible('sub/left', true) })
+    setInstances([instance('sub', true), instance('p1')])
     expect(picked()[0]).toBe(left)
+    expect(picked()[1]).toBe(right)
   })
 })

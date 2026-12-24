@@ -87,7 +87,7 @@ export interface PartMenuCallbacks {
   // one falls back to the instance editor, which offers the same rebind field.
   onRebindInstance?: (handle: string) => void
   onEditInstance: (handle: string) => void
-  onOpenPartNewTab: (handle: string, docId?: string) => void
+  onOpenPartNewTab: (handle: string) => void
   onDuplicateInstance: (handle: string) => void
   // The row's eye: one instance, a per-row toggle by design.
   onToggleVisible: (handle: string, visible: boolean) => void
@@ -111,12 +111,6 @@ export interface MateMenuCallbacks {
   onDeleteMate: (id: string) => void
 }
 
-export interface ChildMenuCallbacks {
-  // `docId` is the child document, so the tab opens the leaf rather than the
-  // top-level instance's own document.
-  onOpenPartNewTab: (handle: string, docId?: string) => void
-}
-
 /**
  * A part instance's menu as two rows: the view row (Open, Hide/Show, Show all
  * parts, and Show flat/folded for a sheet part) over the change row (Duplicate,
@@ -138,7 +132,7 @@ export function partMenuRows(
     {
       label: 'Open in new tab',
       icon: DOCUMENT_KIND_ICONS[ctx.docKind ?? 'part'],
-      onClick: () => callbacks.onOpenPartNewTab(inst.handle, inst.doc_id),
+      onClick: () => callbacks.onOpenPartNewTab(inst.handle),
     },
     {
       label: `${visibility.clickedVisible ? 'Hide' : 'Show'}${count > 1 ? ` ${count} items` : ''}`,
@@ -207,22 +201,6 @@ export function mateMenuItems(mate: MateMenuSubject, callbacks: MateMenuCallback
 }
 
 /**
- * A sub-assembly child row's menu. The child belongs to the child document: it
- * can be opened in a new tab, but it is not edited, deleted or fixed from here.
- */
-export function childMenuItems(
-  topHandle: string,
-  child: { docId: string; docKind?: DocumentKind },
-  callbacks: ChildMenuCallbacks,
-): ContextMenuItem[] {
-  return [{
-    label: 'Open in new tab',
-    icon: DOCUMENT_KIND_ICONS[child.docKind ?? 'part'],
-    onClick: () => callbacks.onOpenPartNewTab(topHandle, child.docId),
-  }]
-}
-
-/**
  * What an open menu names. Position lives with the owner; this is only the
  * subject, which re-resolves into items against the live document.
  */
@@ -234,7 +212,6 @@ export interface PartMenuSubject {
 export type AssemblyMenuSubject =
   | PartMenuSubject
   | { kind: 'mate'; id: string }
-  | { kind: 'child'; topHandle: string; docId: string }
   // A right-click on empty viewport space: it names no instance, so the board
   // holds only the document-wide visibility command.
   | { kind: 'viewport' }
@@ -254,7 +231,7 @@ export interface AssemblyMenuData {
   docKindOf?: (docId: string) => DocumentKind | undefined
 }
 
-export interface AssemblyMenuCallbacks extends PartMenuCallbacks, MateMenuCallbacks, ChildMenuCallbacks {}
+export interface AssemblyMenuCallbacks extends PartMenuCallbacks, MateMenuCallbacks {}
 
 /**
  * The empty-viewport board: no instance is under the pointer, so the only
@@ -288,10 +265,6 @@ export function assemblyMenuItems(
   callbacks: AssemblyMenuCallbacks,
 ): ContextMenuItem[][] | null {
   if (subject.kind === 'viewport') return [viewportMenuItems(data.instances, callbacks)]
-  if (subject.kind === 'child') {
-    const child = { docId: subject.docId, docKind: data.docKindOf?.(subject.docId) }
-    return [childMenuItems(subject.topHandle, child, callbacks)]
-  }
   if (subject.kind === 'mate') {
     const found = data.mates.find(({ id }) => id === subject.id)
     if (!found) return null

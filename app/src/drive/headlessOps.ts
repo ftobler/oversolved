@@ -786,7 +786,7 @@ function assemblyLeafSpecs(
   response: AssemblyBuildResponse,
 ): { handle: string; spec: Record<string, unknown>; transform: Transform3D }[] {
   const instances = partInstances(doc)
-  const flat = flattenExportLeaves(instances, response.leaves ?? {}, undefined, response.transforms)
+  const flat = flattenExportLeaves(instances, response.leaves ?? {}, response.transforms)
   const leafHandles: string[] = []
   for (const instance of instances) {
     if (instance.visible === false) continue

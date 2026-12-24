@@ -51,7 +51,7 @@ export interface AssemblyPointerStore {
   rotatePartGizmo: (axis: Vec3, angle: number, pivot?: Vec3) => void
   endPartManipulation: () => void
   cancelPartManipulation: () => void
-  selectPart: (handle: string | null, options?: { leafPath?: string; from?: 'tree' | 'viewport' }) => void
+  selectPart: (handle: string | null, options?: { from?: 'tree' | 'viewport' }) => void
   // Ending a session clears this store-side; the adapter only ever sets it.
   setGizmoDrag: (drag: GizmoDragState | null) => void
 }

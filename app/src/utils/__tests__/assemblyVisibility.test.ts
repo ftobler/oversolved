@@ -28,7 +28,7 @@ const PARTS: Record<string, PartResult> = {
 }
 const ALL: AssemblyDrawnInput = { parts: PARTS, instances: [instance('p1'), instance('sub')] }
 const P1_HIDDEN: AssemblyDrawnInput = { parts: PARTS, instances: [instance('p1', false), instance('sub')] }
-const LEFT_HIDDEN: AssemblyDrawnInput = { ...ALL, hiddenLeafPaths: new Set(['sub/left']) }
+const SUB_HIDDEN: AssemblyDrawnInput = { parts: PARTS, instances: [instance('p1'), instance('sub', false)] }
 
 const picks = (over: Partial<AssemblyEntityPicks> = {}): AssemblyEntityPicks => ({
   entitySelection: new Set(), hoveredEntity: null, hoverHits: [], hoverLatched: false, hoveredOrbKey: null,
@@ -39,15 +39,12 @@ describe('drawnPartIds', () => {
   it.each([
     ['everything', ALL, ['p1:body_0', 'sub:body_0', 'sub:body_1']],
     ['no hidden instance', P1_HIDDEN, ['sub:body_0', 'sub:body_1']],
-    ['no hidden child', LEFT_HIDDEN, ['p1:body_0', 'sub:body_1']],
-    ['no nested hidden child', { ...ALL, hiddenLeafPaths: new Set(['sub/nested/right']) }, ['p1:body_0', 'sub:body_0']],
+    ['no body of a hidden sub-assembly', SUB_HIDDEN, ['p1:body_0']],
     ['no part of a removed instance', { ...ALL, instances: [instance('sub')] }, ['sub:body_0', 'sub:body_1']],
   ])('lists %s', (_name, input, expected) => {
     expect([...drawnPartIds(input)]).toEqual(expected)
     // The pick scene and the drawn scene are the same scene.
-    const groups = getAssemblyPartGroups(input.parts, [...input.instances], null, new Set(), {}, {
-      hiddenLeafPaths: input.hiddenLeafPaths,
-    })
+    const groups = getAssemblyPartGroups(input.parts, [...input.instances], null, new Set())
     expect(groups.flatMap(g => g.items.map(item => item.partId))).toEqual(expected)
   })
 })
@@ -62,13 +59,13 @@ describe('drawnPickParts', () => {
     expect(drawnPickParts(all, drawnPartIds(ALL))).toBe(all)
   })
 
-  it('drops hidden parts and children, keeping the other objects', () => {
+  it('drops hidden parts and sub-assemblies, keeping the other objects', () => {
     const noP1 = drawnPickParts(all, drawnPartIds(P1_HIDDEN))
     expect(noP1).toHaveLength(2)
     expect(noP1[0]).toBe(all[1])
-    const noLeft = drawnPickParts(all, drawnPartIds(LEFT_HIDDEN))
-    expect(noLeft).toHaveLength(2)
-    expect(noLeft[1]).toBe(all[2])
+    const noSub = drawnPickParts(all, drawnPartIds(SUB_HIDDEN))
+    expect(noSub).toHaveLength(1)
+    expect(noSub[0]).toBe(all[0])
   })
 })
 
@@ -81,11 +78,11 @@ describe('dropHiddenPicks', () => {
     expect(out).toEqual({ entitySelection: new Set(['sub|0|edge|1', '__builtin|top']), hoveredEntity: null })
   })
 
-  it('drops one hidden child, not its sibling', () => {
+  it('drops the picks on every part inside a hidden sub-assembly', () => {
     const out = dropHiddenPicks(picks({
-      entitySelection: new Set(['sub|0|face|0', 'sub|1|face|0']),
-    }), ALL, LEFT_HIDDEN)
-    expect(out).toEqual({ entitySelection: new Set(['sub|1|face|0']) })
+      entitySelection: new Set(['p1|0|face|0', 'sub|0|face|0', 'sub|1|face|0']),
+    }), ALL, SUB_HIDDEN)
+    expect(out).toEqual({ entitySelection: new Set(['p1|0|face|0']) })
   })
 
   it('releases the latch only when no hovered hit is left', () => {

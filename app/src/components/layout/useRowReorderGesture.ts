@@ -15,8 +15,8 @@ import { LONG_PRESS_HOLD_MS, isLongPressPointer } from '@/hooks/useLongPress'
 // far one animation frame moves it.
 const AUTO_SCROLL_EDGE_PX = 24
 const AUTO_SCROLL_STEP_PX = 8
-// A press that starts inside this cluster is a button click, not a grab. The
-// default selector; a consumer with more button chrome appends its own entries.
+// A press that starts inside this cluster is a button click, not a grab.
+// Exported so a row's menu hold (`useLongPress`) can leave the same buttons alone.
 export const DEFAULT_PRESS_IGNORE_SELECTOR = '.feature-item-actions'
 
 interface RowDragStart {
@@ -44,8 +44,7 @@ export interface RowReorderGestureOptions {
   listRef: RefObject<HTMLElement | null>
   // Names exactly the rows that are drop slots, in document order: nested rows
   // matched by the same selector would otherwise join the slot maths. Rows the
-  // user can see but cannot reorder (a built-in, a child of a sub-assembly)
-  // must not be named here.
+  // user can see but cannot reorder (a built-in) must not be named here.
   rowSelector: string
   // Smallest slot the gesture may report. The feature list measures its
   // built-in rows with the same selector and floors them here, so a pointer
@@ -54,8 +53,6 @@ export interface RowReorderGestureOptions {
   // Whether this row may start a gesture at all. A row whose editor is open is
   // the usual veto.
   canDrag?: (id: string, index: number) => boolean
-  // A press inside this element is a button click, not a row grab.
-  pressIgnoreSelector?: string
   // Called once on release, only for an active gesture that lands on a slot
   // other than the row's own. `slot` is an insertion index in the committed
   // order; the consumer renders it with `previewOrder` while the gesture runs
@@ -130,7 +127,6 @@ export function useRowReorderGesture({
   rowSelector,
   minSlot = 0,
   canDrag,
-  pressIgnoreSelector = DEFAULT_PRESS_IGNORE_SELECTOR,
   onDrop,
   onHold,
 }: RowReorderGestureOptions): RowReorderGesture {
@@ -173,7 +169,7 @@ export function useRowReorderGesture({
       if (gesture.pointerId !== event.pointerId) return
       finishRef.current?.(false)
     }
-    if (event.target instanceof Element && event.target.closest(pressIgnoreSelector)) return
+    if (event.target instanceof Element && event.target.closest(DEFAULT_PRESS_IGNORE_SELECTOR)) return
     dragRowRef.current = event.currentTarget as HTMLElement
     setGesture({
       id: row.id,
@@ -183,7 +179,7 @@ export function useRowReorderGesture({
       startY: event.clientY,
       pointerType: event.pointerType || 'mouse',
     })
-  }, [canDrag, gesture, pressIgnoreSelector])
+  }, [canDrag, gesture])
 
   useEffect(() => {
     if (gesture === null) return

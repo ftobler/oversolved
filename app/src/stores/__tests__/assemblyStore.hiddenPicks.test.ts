@@ -47,9 +47,9 @@ describe('hiding drops picks', () => {
     expect(state().hoveredEntity).toBeNull()
   })
 
-  it('on a child eye, keeping the sibling and the other parts', () => {
-    state().setLeafVisible('sub/left', false)
-    expect(state().entitySelection).toEqual(new Set(['p1|0|face|0', 'sub|1|face|0']))
+  it('on hiding a sub-assembly, from every part inside it, keeping the other parts', () => {
+    publish([instance('p1', true), instance('sub', false)])
+    expect(state().entitySelection).toEqual(new Set(['p1|0|face|0']))
     expect(state().hoveredEntity).toBe('p1|0|face|0')
     expect(state().hoverLatched).toBe(true)
   })
@@ -57,7 +57,6 @@ describe('hiding drops picks', () => {
   it('leaves the selection object alone when nothing was hidden', () => {
     const before = state().entitySelection
     publish([instance('p1', true), instance('sub', true)])
-    state().setLeafVisible('sub/left', true)
     expect(state().entitySelection).toBe(before)
   })
 })

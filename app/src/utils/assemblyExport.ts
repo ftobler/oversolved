@@ -60,8 +60,8 @@ export interface AssemblyExportLeaf {
  * Flatten a solved assembly's instances to their leaf parts at world poses. A
  * direct instance is one leaf at its solved transform; a rigid sub-assembly
  * contributes every leaf its own solve flattened, with the composed pose the
- * worker returned. Hidden child leaves (the child document's own `visible`) and
- * rows the tree's view-only eye hides are omitted, matching the drawn scene.
+ * worker returned. Hidden child leaves (the child document's own `visible`) are
+ * omitted, matching the drawn scene.
  *
  * Falls back to the instance's seed (or its last solved pose) when the last
  * solve left no leaves (a never-solved assembly): exporting at the seed beats
@@ -70,7 +70,6 @@ export interface AssemblyExportLeaf {
 export function flattenExportLeaves(
   instances: readonly PartInstance[],
   leaves: Readonly<Record<string, readonly AssemblyLeaf[]>>,
-  hiddenLeafPaths?: ReadonlySet<string>,
   solvedPoses: Record<string, Transform3D> = {},
 ): AssemblyExportLeaf[] {
   const out: AssemblyExportLeaf[] = []
@@ -83,7 +82,6 @@ export function flattenExportLeaves(
     }
     for (const leaf of solved) {
       if (leaf.visible === false) continue
-      if (leaf.path !== undefined && hiddenLeafPaths?.has(`${inst.handle}/${leaf.path}`)) continue
       out.push({ doc_id: leaf.doc_id, transform: leaf.transform })
     }
   }

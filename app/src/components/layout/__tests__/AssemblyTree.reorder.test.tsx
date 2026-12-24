@@ -76,8 +76,7 @@ function rowByName(container: HTMLElement, name: string): HTMLElement {
   return span.closest('.feature-item') as HTMLElement
 }
 
-// The rendered order of one list. A part row's own title comes before its
-// nested child rows, so the first `.feature-name` under the row is the row.
+// The rendered order of one list.
 function partOrder(container: HTMLElement): string[] {
   return [...container.querySelectorAll('.assembly-part-row')]
     .map(row => row.querySelector('.feature-item-title .feature-name')?.textContent ?? '')
@@ -443,108 +442,21 @@ describe('AssemblyTree reorder on pointer events', () => {
 })
 
 describe('AssemblyTree reorder and sub-assemblies', () => {
-  const childDoc: AssemblyDoc = {
-    kind: 'assembly',
-    features: [
-      { id: 'cf1', kind: 'part_instance', instance: instance('bolt', 'part-bolt') },
-      { id: 'cf2', kind: 'part_instance', instance: instance('nut', 'part-nut') },
-    ],
-  }
-
-  function renderSubTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = {}) {
-    return renderTree({
-      instances: [instance('sub', 'asm-sub'), instance('p2', 'part-b'), instance('p3', 'part-c')],
-      subassemblies: { 'asm-sub': childDoc },
-      docKindOf: docId => (docId === 'asm-sub' ? 'assembly' : 'part'),
-      docNames: { 'part-bolt': 'Bolt', 'part-nut': 'Nut' },
-      ...props,
-    })
-  }
-
-  // Top-level rows are tall because the expanded child rows sit under the
-  // sub-assembly row; the child rows themselves are laid out inside that band.
-  function layoutSubTree(container: HTMLElement) {
-    const partRows = [...container.querySelectorAll<HTMLElement>('.assembly-part-row')]
-    partRows.forEach((el, i) => {
-      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect([0, 160, 200][i], 40))
-    })
-    const childRows = [...container.querySelectorAll<HTMLElement>('.subassembly-row')]
-    childRows.forEach((el, i) => {
-      vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect([40, 80, 120][i], 40))
-    })
-    container.querySelectorAll<HTMLElement>('.features-list').forEach(list => {
-      vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(rect(0, 400))
-    })
-    return partRows
-  }
-
-  it('a sub-assembly top-level row reorders like any other instance', () => {
+  it('a sub-assembly row reorders like any other instance', () => {
     const onReorderInstance = vi.fn()
-    const { container } = renderSubTree({ onReorderInstance })
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
-    layoutSubTree(container)
+    const { container } = renderTree({
+      instances: [instance('sub', 'asm-sub'), instance('p2', 'part-b'), instance('p3', 'part-c')],
+      docKindOf: docId => (docId === 'asm-sub' ? 'assembly' : 'part'),
+      onReorderInstance,
+    })
+    layoutRows(container)
 
     pressRow(rowByName(container, 'Gripper'), { clientY: 10 })
     movePointer(300)
+    expect(partOrder(container)).toEqual(['Beta', 'Gamma', 'Gripper'])
     releasePointer(300)
 
     expect(onReorderInstance).toHaveBeenCalledWith('sub', null)
-  })
-
-  it('keeps a sub-assembly\'s children under it when another part moves above', () => {
-    // The preview moves whole top-level rows; the children are rendered inside
-    // the sub-assembly's row, so they must travel with it, not stay behind.
-    const onReorderInstance = vi.fn()
-    const { container } = renderSubTree({ onReorderInstance })
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
-    layoutSubTree(container)
-
-    pressRow(rowByName(container, 'Beta'), { clientY: 160 })
-    movePointer(10)  // the first slot, above the sub-assembly
-    expect(partOrder(container)).toEqual(['Beta', 'Gripper', 'Gamma'])
-
-    const gripper = rowByName(container, 'Gripper')
-    expect(partOrder(container)[1]).toBe('Gripper')
-    expect(rowByName(container, 'Bolt').closest('.assembly-part-row')).toBe(gripper)
-    expect(rowByName(container, 'Nut').closest('.assembly-part-row')).toBe(gripper)
-    expect([...gripper.querySelectorAll('.subassembly-row .feature-name')]
-      .map(node => node.textContent)).toEqual(['Bolt', 'Nut'])
-
-    releasePointer(10)
-    expect(onReorderInstance).toHaveBeenCalledWith('p2', 'sub')
-  })
-
-  it('a child row cannot be grabbed', () => {
-    const onReorderInstance = vi.fn()
-    const { container } = renderSubTree({ onReorderInstance })
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
-    layoutSubTree(container)
-
-    const bolt = rowByName(container, 'Bolt')
-    pressRow(bolt, { clientY: 40 })
-    movePointer(300)
-    releasePointer(300)
-
-    expect(bolt).not.toHaveClass('dragging')
-    expect(onReorderInstance).not.toHaveBeenCalled()
-  })
-
-  it('child rows contribute no drop slot of their own', () => {
-    // The slot comes from the top-level rows' rects only. With the child rows
-    // counted, a release over the second child would name a slot past every
-    // top-level row; the child band must instead resolve to the gap between the
-    // sub-assembly and the next instance.
-    const onReorderInstance = vi.fn()
-    const { container } = renderSubTree({ onReorderInstance })
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
-    layoutSubTree(container)
-
-    pressRow(rowByName(container, 'Gamma'), { clientY: 200 })
-    movePointer(100)  // over the second child row
-    expect(partOrder(container)).toEqual(['Gripper', 'Gamma', 'Beta'])
-
-    releasePointer(100)
-    expect(onReorderInstance).toHaveBeenCalledWith('p3', 'p2')
   })
 })
 

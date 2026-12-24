@@ -18,7 +18,7 @@ import { modalOwnsEscape } from '@/utils/core/modalEscape'
 import { useAssemblyStore } from '@/stores/assemblyStore'
 import type { AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import {
-  LEAF_NOT_COPYABLE, NOT_OURS, assemblyCopyMessage, buildAssemblyClip, parseAssemblyClip,
+  NOT_OURS, assemblyCopyMessage, buildAssemblyClip, parseAssemblyClip,
   planAssemblyPaste, serializeAssemblyClip, type AssemblyPasteContext,
 } from '@/utils/clipboard/assemblyClipboard'
 
@@ -38,11 +38,9 @@ export interface AssemblyClipboardOptions {
   info: (message: string) => void
 }
 
-/** The part handles a copy takes: the tree's part rows, else the selected part.
- *  A leaf picked inside a sub-assembly is a refusal, not an empty copy. */
-export function assemblyCopyHandles(): string[] | { reason: string } {
+/** The part handles a copy takes: the tree's part rows, else the selected part. */
+export function assemblyCopyHandles(): string[] {
   const { rowSelection, subject } = useAssemblyStore.getState()
-  if (subject?.kind === 'part' && subject.leafPath !== undefined) return { reason: LEAF_NOT_COPYABLE }
   if (rowSelection?.kind === 'part' && rowSelection.ids.size > 0) return [...rowSelection.ids]
   return subject?.kind === 'part' ? [subject.handle] : []
 }
@@ -70,14 +68,8 @@ export function useAssemblyClipboard(options: AssemblyClipboardOptions): void {
       const { liveDoc, workspace, reject, info } = live.current
       const doc = liveDoc()
       if (doc === null) return
-      const handles = assemblyCopyHandles()
-      if (!Array.isArray(handles)) {
-        event.preventDefault()
-        reject(handles.reason)
-        return
-      }
       // Nothing of the assembly is selected: the browser's own copy runs.
-      const built = buildAssemblyClip(doc, handles, useAssemblyStore.getState().settledPoses(), workspace)
+      const built = buildAssemblyClip(doc, assemblyCopyHandles(), useAssemblyStore.getState().settledPoses(), workspace)
       if (built === null) return
       const data = (event as ClipboardEvent).clipboardData
       if (data === null || data === undefined) {

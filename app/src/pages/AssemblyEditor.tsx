@@ -32,9 +32,7 @@ import {
   findInstance,
   findMate,
   mintFeatureId,
-  partInstances,
 } from '@/utils/assemblyMutations'
-import { loadAssemblyDocText } from '@/persistence/docSchema'
 import { runAssemblyOperation, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { interpretEntry } from '@/workspace/kinds'
@@ -69,7 +67,7 @@ import { instanceLabel } from '@/utils/instanceLabel'
 import AssemblyToolbar from '@/pages/AssemblyToolbar'
 import AssemblyMeasurementDisplay from '@/components/layout/AssemblyMeasurementDisplay'
 import AssemblyDofReadout from '@/components/layout/AssemblyDofReadout'
-import type { AssemblyDoc, MateKind, MateFeatureDef, MateRef, PartInstance, Transform3D } from '@/types/cad'
+import type { MateKind, MateFeatureDef, MateRef, PartInstance, Transform3D } from '@/types/cad'
 import featurePartIcon from '@/assets/icons/feature-part.svg'
 import measurementIcon from '@/assets/icons/measurement.svg'
 import '@/pages/Part.css'
@@ -177,7 +175,6 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   const solveStatus = useAssemblyStore(s => s.solveStatus)
   const localAnchors = useAssemblyStore(s => s.localAnchors)
   const anchorDescriptors = useAssemblyStore(s => s.anchorDescriptors)
-  const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
   const flatInstances = useAssemblyStore(s => s.flatInstances)
   const sheetParts = useAssemblyStore(s => s.sheets)
   // The assembly solve mirrors its running flag into the solver store for the
@@ -345,8 +342,6 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     return { ids, assemblies, landed: partList !== null }
   }, [partList, uuid])
 
-  const assemblyIdSet = rebindTargets.assemblies
-
   // The editor opens a picker for a dangling doc from the list the open
   // refresh LANDS, not the snapshot it started with. A part deleted since the
   // last read would otherwise keep a healthy-looking chip and no repair.
@@ -378,44 +373,6 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     if (rebindTargets.assemblies.has(docId)) return 'assembly'
     return rebindTargets.ids.has(docId) ? 'part' : undefined
   }, [rebindTargets])
-
-  // The tree needs each referenced sub-assembly's own instance list, at any
-  // depth, to draw its child rows. A failed read lands as `null`, which the
-  // model renders as a failed row rather than hiding the placement.
-  const [subassemblyDocs, setSubassemblyDocs] = useState<Record<string, AssemblyDoc | null>>({})
-  useEffect(() => {
-    let cancelled = false
-    if (!session) {
-      // Deferred a microtask: no session is a mount-time state, and clearing it
-      // synchronously in the effect would cascade a render.
-      queueMicrotask(() => { if (!cancelled) setSubassemblyDocs({}) })
-      return () => { cancelled = true }
-    }
-    void (async () => {
-      const docs: Record<string, AssemblyDoc | null> = {}
-      const seen = new Set<string>()
-      const visit = async (list: readonly PartInstance[]) => {
-        for (const inst of list) {
-          if (seen.has(inst.doc_id) || !assemblyIdSet.has(inst.doc_id)) continue
-          seen.add(inst.doc_id)
-          try {
-            const entry = await session.readEntry(inst.doc_id)
-            const loaded = entry.kind === 'document'
-              ? loadAssemblyDocText(entry.text ?? '', { name: entry.name })
-              : null
-            const doc = loaded?.ok ? loaded.doc : null
-            docs[inst.doc_id] = doc
-            if (doc) await visit(partInstances(doc))
-          } catch {
-            docs[inst.doc_id] = null
-          }
-        }
-      }
-      await visit(instances)
-      if (!cancelled) setSubassemblyDocs(docs)
-    })()
-    return () => { cancelled = true }
-  }, [session, instances, assemblyIdSet])
 
   // The hook's memo is what goes into the store, not a second extraction of the
   // same features. This is a de-duplication and nothing more: the memo is keyed
@@ -776,16 +733,13 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
   }, [uuid, workspaceId, session, stepImport, toast, registerImportedParts, runOperation, runCommand])
 
   const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid)
-  const handleOpenPartNewTab = useCallback((handle: string, docId?: string) => {
+  const handleOpenPartNewTab = useCallback((handle: string) => {
     const inst = instances.find(i => i.handle === handle)
-    const target = docId ?? inst?.doc_id
-    if (target) openEntryInNewTab(target)
+    if (inst) openEntryInNewTab(inst.doc_id)
   }, [instances, openEntryInNewTab])
 
-  const handleSelect = useCallback((handle: string, leafPath?: string) => {
-    // A child row selects the top-level instance that moves, plus the leaf the
-    // viewport highlights. The store's union keeps it one subject.
-    useAssemblyStore.getState().selectPart(handle, leafPath)
+  const handleSelect = useCallback((handle: string) => {
+    useAssemblyStore.getState().selectPart(handle)
   }, [])
 
   // Instance edit: open the right edit card and attach the gizmo to the part
@@ -1274,11 +1228,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
                 mates={mates}
                 status={solveStatus}
                 labelFor={labelFor}
-                subassemblies={subassemblyDocs}
                 docKindOf={knownKind}
-                docNames={docNames}
-                hiddenLeafPaths={hiddenLeafPaths}
-                onSetLeafVisible={(key, visible) => useAssemblyStore.getState().setLeafVisible(key, visible)}
                 onRebuild={rebuild}
                 isRebuilding={isSolving}
                 subject={subject}

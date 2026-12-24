@@ -365,6 +365,8 @@ export function useAssemblySolve(
           },
           readAssembly: graph.readAssembly,
           contentHashOf: docId => graph.entry(docId)?.contentHash,
+          // A failure reason is row text, so it names documents, never their ids.
+          nameOf: docId => index.entries.find(entry => entry.id === docId)?.name,
           hashes,
           memo: compositeMemoRef.current,
           solve: async (docId, childParts, childMates) => {

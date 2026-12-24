@@ -29,8 +29,6 @@ export interface PartRenderItem {
   // that draw over the swapped flat mesh. Absent on a folded body, which also
   // means the swap did not happen (the mesh is the folded one).
   flat?: import('@/kernel/sheet/flatMesh').FlatMeshPayload
-  // Assembly only: the child handle path of a rigid sub-assembly leaf.
-  leafPath?: string
   // Assembly only: the body's colour from its part document; absent draws the
   // assembly default.
   color?: string
@@ -109,7 +107,6 @@ export function getPartsToRender(
       vertexQueries: body.vertex_queries,
       hiddenEdges: body.hidden_edges,
       hiddenVertices: body.hidden_vertices,
-      leafPath: body.leaf_path,
       ...(body.display_color !== undefined && { color: body.display_color }),
       ...(body.display_finish !== undefined && { finish: body.display_finish }),
       // `part_style` is the body axis: no feature flag hides a body.

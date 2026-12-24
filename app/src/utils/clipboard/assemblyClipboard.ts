@@ -49,7 +49,6 @@ export interface BuiltAssemblyClip {
 }
 
 export const NOT_OURS = 'The clipboard does not hold Oversolved assembly parts.'
-export const LEAF_NOT_COPYABLE = 'Copy the sub-assembly instance; parts inside it belong to its own document.'
 export const OTHER_WORKSPACE = 'These parts belong to another workspace.'
 
 function partInvalid(key: string, detail: string): string {
