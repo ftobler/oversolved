@@ -5,9 +5,10 @@
 // selection consumers beyond highlighting).
 //
 // The schema fields come from `EDITOR_SCHEMAS` through the same normalized
-// reader the feature form and `firstEmptyPickField` use. The bespoke sketch and
-// plane editors keep their picks outside a schema field bag, so their stored
-// values are read here too.
+// reader the feature form and `firstEmptyPickField` use. The bespoke plane
+// editor keeps its picks outside a schema field bag, so its stored values are
+// read here too. A sketch holds no edit reference: its plane is the ground the
+// user draws on, and a face painted for the whole edit reads as a selection.
 
 import { EDITOR_SCHEMAS, featureSchemaData } from './featureEditorSchemas'
 import type { SchemaData, PickFieldDef } from './widgets/fieldTypes'
@@ -42,9 +43,6 @@ function pickStrings(values: readonly unknown[]): string[] {
 }
 
 function topLevelPickValues(feature: PartFeature): string[] {
-  if (feature.kind === 'sketch') {
-    return pickStrings([feature.plane])
-  }
   if (feature.kind === 'plane') {
     const d = feature.definition ?? {}
     switch (d.mode ?? 'offset') {
