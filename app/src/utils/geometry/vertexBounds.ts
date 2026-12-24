@@ -33,6 +33,10 @@ export function computeVertexBounds(
   return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] }
 }
 
+export function boundsCentre({ min, max }: VertexBounds): [number, number, number] {
+  return [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]
+}
+
 /** The extent that contains both boxes; null is the empty box, so either side
  *  may be missing and the union still measures what is there. */
 export function unionVertexBounds(a: VertexBounds | null, b: VertexBounds | null): VertexBounds | null {

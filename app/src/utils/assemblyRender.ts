@@ -13,6 +13,7 @@ import { getPartsToRender } from '@/utils/partRender'
 import { isPartShown } from '@/utils/assemblyVisibility'
 import type { BundleSheet } from '@/kernel/partBundle'
 import { flatDisplayMesh, poseFlatDisplay } from '@/utils/flatDisplayMesh'
+import { boundsCentre, computeVertexBounds, type VertexBounds } from '@/utils/geometry/vertexBounds'
 import { poseOffsetFor, drawnPose, type ManipulationSession } from '@/utils/partManipulation'
 import {
   invertTransform,
@@ -260,21 +261,22 @@ export function partBasesFor(
 }
 
 /**
- * The centre of a part's bounding box in the part's own frame. The meshes are
- * world space, baked at `solved` (solveAssembly applies the solved transform
- * worker-side, and a flat display is posed the same way), so every vertex is
- * carried back through the inverse of that pose before the box is taken. The
- * box of the raw vertices would be a world box, which is a different box once
- * the part is rotated; and posing its centre again would apply the pose twice.
- * Hidden bodies are left out, so the centre is the middle of what is drawn.
- * Null when there is no vertex to measure (a part still building).
+ * A part's bounding box in the part's own frame. The meshes are world space,
+ * baked at `solved` (solveAssembly applies the solved transform worker-side,
+ * and a flat display is posed the same way), so every vertex is carried back
+ * through the inverse of that pose before the box is taken. The box of the raw
+ * vertices would be a world box, which is a different box once the part is
+ * rotated; and posing its centre again would apply the pose twice. Hidden
+ * bodies are left out, so the box holds what is drawn. Null when there is no
+ * vertex to measure (a part still building).
  *
- * A display and drag anchor only: never stored, never a mate input.
+ * Its centre is a display, drag and paste anchor only: never stored in the
+ * document, never a mate input.
  */
-export function partLocalBoxCentre(
+export function partLocalBox(
   items: ReadonlyArray<Pick<PartRenderItem, 'mesh' | 'visible'>>,
   solved: Transform3D,
-): Vec3 | null {
+): VertexBounds | null {
   const inv = invertTransform(solved)
   const min: Vec3 = [Infinity, Infinity, Infinity]
   const max: Vec3 = [-Infinity, -Infinity, -Infinity]
@@ -296,49 +298,102 @@ export function partLocalBoxCentre(
       for (const [x, y, z] of v) visit(x, y, z)
     }
   }
-  if (!Number.isFinite(min[0])) return null
-  return [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]
+  return Number.isFinite(min[0]) ? { min, max } : null
 }
 
-// One entry per group, keyed on its first mesh object. The centre only changes
+// One entry per group, keyed on its first mesh object. The box only changes
 // when a solve re-bakes the meshes, so the entry is reused while the same mesh
 // objects and the same bake pose come back. A drag frame changes only the
 // group's offset, and the grabbed part is dropped from every live tick's
 // payload, so its meshes keep their identity and no frame re-scans vertices. A
 // flat display is rebuilt with each group list, so it misses here; its blank is
 // a handful of vertices.
-interface BoxCentreEntry {
+interface LocalBoxEntry {
   meshes: ReadonlyArray<object>
   visible: ReadonlyArray<boolean>
   solved: Transform3D
-  centre: Vec3 | null
+  box: VertexBounds | null
 }
-const boxCentreCache = new WeakMap<object, BoxCentreEntry>()
+const localBoxCache = new WeakMap<object, LocalBoxEntry>()
 
-/** `partLocalBoxCentre`, reused across calls while the bake is unchanged. */
-export function cachedPartLocalBoxCentre(
+/** `partLocalBox`, reused across calls while the bake is unchanged. */
+export function cachedPartLocalBox(
   items: ReadonlyArray<Pick<PartRenderItem, 'mesh' | 'visible'>>,
   solved: Transform3D,
-): Vec3 | null {
+): VertexBounds | null {
   if (items.length === 0) return null
   const key = items[0].mesh
-  const hit = boxCentreCache.get(key)
+  const hit = localBoxCache.get(key)
   if (
     hit !== undefined &&
     hit.meshes.length === items.length &&
     items.every((item, i) => item.mesh === hit.meshes[i] && item.visible === hit.visible[i]) &&
     transformsEqual(hit.solved, solved)
   ) {
-    return hit.centre
+    return hit.box
   }
-  const centre = partLocalBoxCentre(items, solved)
-  boxCentreCache.set(key, {
+  const box = partLocalBox(items, solved)
+  localBoxCache.set(key, {
     meshes: items.map(item => item.mesh),
     visible: items.map(item => item.visible),
     solved,
-    centre,
+    box,
   })
-  return centre
+  return box
+}
+
+/** One part as drawn: its pose, and its box in its own frame. The box is null
+ *  for a hidden part (no render group) and for one with no mesh yet. Before the
+ *  first solve the placed transform is the drawn pose. Null for an unknown
+ *  handle. */
+function drawnPart(
+  handle: string,
+  groups: ReadonlyArray<AssemblyPartGroup>,
+  drawnPoses: Readonly<Record<string, Transform3D>>,
+  transforms: Readonly<Record<string, Transform3D>>,
+  instances: ReadonlyArray<PartInstance>,
+): { pose: Transform3D; box: VertexBounds | null } | null {
+  const placed = instances.find(i => i.handle === handle)?.transform
+  const pose = drawnPoses[handle] ?? placed
+  if (!pose) return null
+  // The meshes are baked at the solved pose, never at the drawn one: the bake
+  // knows nothing of a drag or a settling offset.
+  const baked = transforms[handle] ?? placed
+  const group = groups.find(g => g.handle === handle)
+  return { pose, box: group && baked ? cachedPartLocalBox(group.items, baked) : null }
+}
+
+/**
+ * The middle of the common box around `handles` as drawn at `drawnPoses`, the
+ * point a paste puts under the cursor. Each part gives the corners of its own
+ * box, which are symmetric about that box's centre, so one part alone answers
+ * its triad anchor whatever its rotation. A part with no box counts by its
+ * origin. Null when no handle has a pose.
+ */
+export function drawnPartsCentre(
+  handles: Iterable<string>,
+  groups: ReadonlyArray<AssemblyPartGroup>,
+  drawnPoses: Readonly<Record<string, Transform3D>>,
+  transforms: Readonly<Record<string, Transform3D>>,
+  instances: ReadonlyArray<PartInstance>,
+): Vec3 | null {
+  const points: Vec3[] = []
+  for (const handle of handles) {
+    const part = drawnPart(handle, groups, drawnPoses, transforms, instances)
+    if (!part) continue
+    const { pose, box } = part
+    if (!box) {
+      points.push(transformTranslation(pose))
+      continue
+    }
+    for (const x of [box.min[0], box.max[0]]) {
+      for (const y of [box.min[1], box.max[1]]) {
+        for (const z of [box.min[2], box.max[2]]) points.push(transformPoint(pose, [x, y, z]))
+      }
+    }
+  }
+  const common = computeVertexBounds(points)
+  return common && boundsCentre(common)
 }
 
 /** Where the triad gizmo sits and how it is turned. */
@@ -356,9 +411,8 @@ export interface GizmoFrame {
  * offsets included), the same table the anchors and the ID buffer read, so the
  * triad cannot sit on a different pose from the body it moves. The box centre
  * is rigid with the part: it rides a translate drag and stays put under a ring
- * spin about it. `group` is the handle's render group; no group is a hidden
- * part, which gets no triad. Before the first solve the placed transform is the
- * drawn pose.
+ * spin about it. A handle with no render group is a hidden part, which gets no
+ * triad.
  */
 export function gizmoFrame(
   handle: string | null,
@@ -367,18 +421,12 @@ export function gizmoFrame(
   transforms: Readonly<Record<string, Transform3D>>,
   instances: ReadonlyArray<PartInstance>,
 ): GizmoFrame | null {
-  if (!handle) return null
-  const group = groups.find(g => g.handle === handle)
-  if (!group) return null
-  const placed = instances.find(i => i.handle === handle)?.transform
-  const drawn = drawnPoses[handle] ?? placed
-  if (!drawn) return null
-  // The meshes are baked at the solved pose, never at the drawn one: the bake
-  // knows nothing of a drag or a settling offset.
-  const baked = transforms[handle] ?? placed
-  const local = baked ? cachedPartLocalBoxCentre(group.items, baked) : null
+  if (!handle || !groups.some(g => g.handle === handle)) return null
+  const part = drawnPart(handle, groups, drawnPoses, transforms, instances)
+  if (!part) return null
+  const { pose, box } = part
   return {
-    anchor: local ? transformPoint(drawn, local) : transformTranslation(drawn),
-    orientation: transformQuat(drawn),
+    anchor: box ? transformPoint(pose, boundsCentre(box)) : transformTranslation(pose),
+    orientation: transformQuat(pose),
   }
 }

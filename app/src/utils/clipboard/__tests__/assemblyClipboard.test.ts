@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  NOT_OURS, OTHER_WORKSPACE, assemblyCopyMessage, buildAssemblyClip,
+  NOT_OURS, OTHER_WORKSPACE, assemblyClipCentre, assemblyCopyMessage, buildAssemblyClip,
   parseAssemblyClip, planAssemblyPaste, serializeAssemblyClip, type AssemblyPartsClip,
   type AssemblyPasteContext,
 } from '@/utils/clipboard/assemblyClipboard'
@@ -39,12 +39,13 @@ function sourceDoc(): AssemblyDoc {
 }
 
 function clip(): AssemblyPartsClip {
-  return buildAssemblyClip(sourceDoc(), ['b', 'a'], { a: pose(10) }, 'ws-1')!.clip
+  return buildAssemblyClip(sourceDoc(), ['b', 'a'], { a: pose(10) }, 'ws-1', [40, 5, -2])!.clip
 }
 
 describe('buildAssemblyClip', () => {
   it('copies the parts in document order with their drawn pose, and only the internal mate', () => {
-    const built = buildAssemblyClip(sourceDoc(), ['b', 'a'], { a: pose(10) }, 'ws-1')!
+    const built = buildAssemblyClip(sourceDoc(), ['b', 'a'], { a: pose(10) }, 'ws-1', null)!
+    expect(built.clip).not.toHaveProperty('center')
     expect(built.clip.parts).toEqual([
       // The settled pose wins over the stored seed; no fixed flag, no style.
       { key: 'a', doc_id: 'd-a', doc_rev: 2, transform: pose(10) },
@@ -60,7 +61,7 @@ describe('buildAssemblyClip', () => {
   })
 
   it('returns null when no handle names an instance', () => {
-    expect(buildAssemblyClip(sourceDoc(), ['m1', 'ghost'], {}, 'ws')).toBeNull()
+    expect(buildAssemblyClip(sourceDoc(), ['m1', 'ghost'], {}, 'ws', null)).toBeNull()
   })
 
   it('round-trips through its text', () => {
@@ -111,6 +112,27 @@ describe('parseAssemblyClip', () => {
       reason: 'The clipboard holds no assembly parts.',
     })
   })
+
+  it('reads the centre, and falls back to the middle of the origins without one', () => {
+    const parsed = parseAssemblyClip(text(() => {}))
+    if ('reason' in parsed) throw new Error(parsed.reason)
+    expect(assemblyClipCentre(parsed)).toEqual([40, 5, -2])
+
+    const older = parseAssemblyClip(text(raw => { delete raw.center }))
+    if ('reason' in older) throw new Error(older.reason)
+    expect(older).not.toHaveProperty('center')
+    // The origins sit at x 10 and x 2.
+    expect(assemblyClipCentre(older)).toEqual([6, 0, 0])
+  })
+
+  it.each([[null], ['here'], [[1, 2]], [[1, 2, 3, 4]], [[1, 2, 'x']], [[1, 2, null]]])(
+    'refuses the centre %j',
+    center => {
+      expect(parseAssemblyClip(text(raw => { raw.center = center }))).toEqual({
+        reason: 'The parts in the clipboard are not valid: center must hold three finite numbers.',
+      })
+    },
+  )
 
   it('drops fields the format does not carry', () => {
     const parsed = parseAssemblyClip(text(raw => {
@@ -169,6 +191,20 @@ describe('planAssemblyPaste', () => {
         ref_b: { part: 'h2', anchor: 'bore', axis_anchor: 'b/face' }, limit_min: -30, flip: true,
       },
     }])
+  })
+
+  it('moves every part by one shift, keeping rotations, layout and mates', () => {
+    const turned = clip()
+    turned.parts[1].transform = { tx: 2, ty: 3, tz: 4, qx: 0, qy: 0.6, qz: 0, qw: 0.8 }
+    const still = planAssemblyPaste(turned, context())
+    const moved = planAssemblyPaste(turned, context(), [100, -20, 0.5])
+    if ('reason' in still || 'reason' in moved) throw new Error('refused')
+    expect(moved.parts.map(p => p.transform)).toEqual([
+      { ...pose(110), ty: -20, tz: 0.5 },
+      { tx: 102, ty: -17, tz: 4.5, qx: 0, qy: 0.6, qz: 0, qw: 0.8 },
+    ])
+    expect(moved.mates).toEqual(still.mates)
+    expect(still.parts.map(p => p.transform)).toEqual(turned.parts.map(p => p.transform))
   })
 
   it('never reuses a handle or id the target already holds', () => {

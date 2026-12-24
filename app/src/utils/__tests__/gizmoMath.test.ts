@@ -4,13 +4,39 @@ import { describe, it, expect } from 'vitest'
 import {
   closestParamOnAxis,
   intersectRayPlane,
+  cross,
+  dot,
   normalize,
+  screenShiftToRay,
   signedAngleAbout,
+  sub,
   unwrapAngle,
   type Ray,
 } from '@/utils/gizmoMath'
 
 const ray = (origin: [number, number, number], direction: [number, number, number]): Ray => ({ origin, direction })
+
+describe('screenShiftToRay', () => {
+  const centre: [number, number, number] = [12, -7, 30]
+
+  it.each<[string, [number, number, number], [number, number, number]]>([
+    ['front', [0, 0, -1], [40, 25, 500]],
+    ['top', [0, -1, 0], [-15, 500, 60]],
+    ['tilted', [-0.48, -0.6, -0.64], [300, 400, 380]],
+  ])('puts the centre on the cursor ray without changing its depth, %s view', (_name, view, cursor) => {
+    const shift = screenShiftToRay(centre, ray(cursor, view), view)!
+    const landed: [number, number, number] = [centre[0] + shift[0], centre[1] + shift[1], centre[2] + shift[2]]
+    // On the ray: the offset from the ray's origin runs along its direction.
+    const off = cross(sub(landed, cursor), view)
+    expect(Math.hypot(...off)).toBeCloseTo(0, 9)
+    expect(dot(shift, view)).toBeCloseTo(0, 9)
+    expect(Math.hypot(...shift)).toBeGreaterThan(1)
+  })
+
+  it('is null when the ray never crosses the plane facing the camera', () => {
+    expect(screenShiftToRay(centre, ray([0, 0, 0], [1, 0, 0]), [0, 0, -1])).toBeNull()
+  })
+})
 
 describe('intersectRayPlane', () => {
   it('hits the plane the drag runs in', () => {

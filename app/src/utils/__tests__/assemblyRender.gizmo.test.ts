@@ -5,14 +5,15 @@
 import { describe, it, expect } from 'vitest'
 import type { PartInstance, PartResult, Transform3D } from '@/types/cad'
 import {
-  cachedPartLocalBoxCentre,
+  cachedPartLocalBox,
+  drawnPartsCentre,
   drawnPoseTable,
   getAssemblyPartGroups,
   gizmoFrame,
-  partLocalBoxCentre,
+  partLocalBox,
 } from '@/utils/assemblyRender'
 import type { ManipulationSession } from '@/utils/partManipulation'
-import { computeVertexBounds } from '@/utils/geometry/vertexBounds'
+import { boundsCentre, computeVertexBounds } from '@/utils/geometry/vertexBounds'
 import {
   IDENTITY_TRANSFORM,
   makeTransform,
@@ -67,7 +68,12 @@ function expectVec(actual: Vec3 | null | undefined, expected: Vec3): void {
   for (let i = 0; i < 3; i++) expect(actual![i]).toBeCloseTo(expected[i], 4)
 }
 
-describe('partLocalBoxCentre', () => {
+function partLocalBoxCentre(...args: Parameters<typeof partLocalBox>): Vec3 | null {
+  const box = partLocalBox(...args)
+  return box && boundsCentre(box)
+}
+
+describe('partLocalBox', () => {
   it('finds the part-frame centre of world-baked vertices', () => {
     const parts = { 'p1:body_0': part('p1', 0, BAR, SOLVED) }
     const groups = getAssemblyPartGroups(parts, [instance('p1')], null, new Set())
@@ -139,7 +145,7 @@ describe('gizmoFrame', () => {
     expect(frame.orientation[2]).toBeCloseTo(Math.sin(60 * DEG), 6)
     expect(frame.orientation[3]).toBeCloseTo(Math.cos(60 * DEG), 6)
     // The offset leaves the part-frame centre alone.
-    expectVec(cachedPartLocalBoxCentre(groups[0].items, SOLVED), [50, 10, 5])
+    expectVec(boundsCentre(cachedPartLocalBox(groups[0].items, SOLVED)!), [50, 10, 5])
 
     const settling = { p1: { ...IDENTITY_TRANSFORM, tz: 3 } }
     const settled = getAssemblyPartGroups(parts, [instance('p1')], null, new Set(['p1']), settling, { solvedTransforms: solved })
@@ -168,8 +174,65 @@ describe('gizmoFrame', () => {
   })
 })
 
-describe('cachedPartLocalBoxCentre', () => {
-  it('reuses the centre across drag frames and recomputes on a re-bake', () => {
+describe('drawnPartsCentre', () => {
+  // A second part away from the first, turned the other way.
+  const OTHER = makeTransform([-60, 90, 200], quatFromAxisAngle([1, 0, 0], 50 * DEG))
+  const instances = [instance('p1'), instance('p2', { transform: OTHER })]
+  const solved = { p1: SOLVED, p2: OTHER }
+  const parts = {
+    'p1:body_0': part('p1', 0, ELL, SOLVED),
+    'p2:body_0': part('p2', 0, BAR, OTHER),
+  }
+  const groupsOf = (list: PartInstance[]) =>
+    getAssemblyPartGroups(parts, list, null, new Set(), {}, { solvedTransforms: solved })
+
+  it('is the triad anchor for one part, at rest and while it settles', () => {
+    const groups = groupsOf(instances)
+    const triad = gizmoFrame('p1', groups, solved, solved, instances)!
+    expectVec(drawnPartsCentre(['p1'], groups, solved, solved, instances), triad.anchor)
+
+    const drawn = drawnPoseTable(solved, null, { p1: { ...IDENTITY_TRANSFORM, tz: 30 } })
+    const settling = gizmoFrame('p1', groups, drawn, solved, instances)!
+    expect(settling.anchor[2]).toBeCloseTo(triad.anchor[2] + 30, 4)
+    expectVec(drawnPartsCentre(['p1'], groups, drawn, solved, instances), settling.anchor)
+  })
+
+  it('is the middle of the common box for two parts', () => {
+    // Boxes 0..100 and 300..400 along x: the middle of both is 200, wherever
+    // each part has its origin.
+    const far = makeTransform([300, 0, 0], [0, 0, 0, 1])
+    const poses = { p1: IDENTITY_TRANSFORM, p2: far }
+    const pair = [instance('p1'), instance('p2', { transform: far })]
+    const groups = getAssemblyPartGroups({
+      'p1:body_0': part('p1', 0, BAR, IDENTITY_TRANSFORM),
+      'p2:body_0': part('p2', 0, BAR, far),
+    }, pair, null, new Set())
+    expectVec(drawnPartsCentre(['p1', 'p2'], groups, poses, poses, pair), [200, 10, 5])
+  })
+
+  it('counts a hidden or unloaded part by its origin', () => {
+    const at = makeTransform([300, 50, 5], [0, 0, 0, 1])
+    const poses = { p1: IDENTITY_TRANSFORM, p2: at }
+    const bar = { 'p1:body_0': part('p1', 0, BAR, IDENTITY_TRANSFORM) }
+    const hidden = [instance('p1'), instance('p2', { transform: at, visible: false })]
+    const groups = getAssemblyPartGroups({ ...bar, 'p2:body_0': part('p2', 0, BAR, at) }, hidden, null, new Set())
+    expect(groups).toHaveLength(1)
+    expectVec(drawnPartsCentre(['p1', 'p2'], groups, poses, poses, hidden), [150, 25, 5])
+
+    // Not solved yet either: the placed transform is the only pose there is.
+    const loading = [instance('p1'), instance('p2', { transform: at })]
+    const drawn = { p1: IDENTITY_TRANSFORM }
+    const oneLoaded = getAssemblyPartGroups(bar, loading, null, new Set())
+    expectVec(drawnPartsCentre(['p1', 'p2'], oneLoaded, drawn, drawn, loading), [150, 25, 5])
+  })
+
+  it('is null when no handle names a part', () => {
+    expect(drawnPartsCentre(['ghost'], groupsOf(instances), solved, solved, instances)).toBeNull()
+  })
+})
+
+describe('cachedPartLocalBox', () => {
+  it('reuses the box across drag frames and recomputes on a re-bake', () => {
     const parts = { 'p1:body_0': part('p1', 0, BAR, SOLVED) }
     const solved = { p1: SOLVED }
     const frame = (current: Transform3D) =>
@@ -178,20 +241,21 @@ describe('cachedPartLocalBoxCentre', () => {
     const b = frame({ ...SOLVED, tx: 230 })
     // Each frame builds fresh groups and item arrays over the same meshes.
     expect(b[0].items).not.toBe(a[0].items)
-    const first = cachedPartLocalBoxCentre(a[0].items, SOLVED)
-    expect(cachedPartLocalBoxCentre(b[0].items, SOLVED)).toBe(first)
+    const first = cachedPartLocalBox(a[0].items, SOLVED)
+    expect(cachedPartLocalBox(b[0].items, SOLVED)).toBe(first)
 
-    // A new solve re-bakes the meshes at a new pose: new vertices, new centre object.
+    // A new solve re-bakes the meshes at a new pose: new vertices, new box object.
     const moved = makeTransform([0, 0, 0], quatFromAxisAngle([1, 0, 0], 90 * DEG))
     const rebaked = getAssemblyPartGroups({ 'p1:body_0': part('p1', 0, BAR, moved) }, [instance('p1')], null, new Set(['p1']))
-    const again = cachedPartLocalBoxCentre(rebaked[0].items, moved)
+    const again = cachedPartLocalBox(rebaked[0].items, moved)
     expect(again).not.toBe(first)
-    expectVec(again, [50, 10, 5])
+    expectVec(boundsCentre(again!), [50, 10, 5])
     // The same meshes asked about under another bake pose miss as well.
-    const misread = cachedPartLocalBoxCentre(b[0].items, moved)
+    const misread = cachedPartLocalBox(b[0].items, moved)
     expect(misread).not.toBe(first)
     // Those meshes were baked at SOLVED, so reading them through `moved` lands
     // elsewhere: proof the entry was recomputed, not reused.
-    expect(Math.hypot(misread![0] - 50, misread![1] - 10, misread![2] - 5)).toBeGreaterThan(1)
+    const [x, y, z] = boundsCentre(misread!)
+    expect(Math.hypot(x - 50, y - 10, z - 5)).toBeGreaterThan(1)
   })
 })
