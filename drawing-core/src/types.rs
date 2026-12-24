@@ -104,6 +104,7 @@ mod tests {
             DimKind,
             MeasureSpace,
             Extreme,
+            ThreadPart,
             AnchorRole,
             Anchor,
             Tolerance,

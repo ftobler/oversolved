@@ -107,6 +107,9 @@ export interface DvpThread {
   length: number
   minor: number
   major: number
+  // The thread as the part names it (`M6x1`). Empty on a buffer older than
+  // version 5, which carried none.
+  designation: string
 }
 
 export interface DvpProjection {
@@ -219,7 +222,8 @@ class ByteWriter {
 /** One frame's projection as `DVP1` bytes. */
 export function encodeDvp(projection: DvpProjection): Uint8Array {
   // The string table is first-occurrence order over every string a row names:
-  // bodies, instance paths, then edge, vertex and face queries.
+  // bodies, instance paths, edge, vertex and face queries, then thread
+  // designations.
   const strings: string[] = []
   const stringIndex = new Map<string, number>()
   const intern = (s: string): number => {
@@ -237,6 +241,8 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
   for (const edge of projection.edges) intern(edge.query)
   for (const vertex of projection.vertices) intern(vertex.query)
   for (const face of projection.faces) intern(face.query)
+  const threads = projection.threads ?? []
+  for (const thread of threads) intern(thread.designation)
 
   const w = new ByteWriter()
   for (const ch of DVP_MAGIC) w.u8(ch.charCodeAt(0))
@@ -312,11 +318,11 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
     }
   }
 
-  const threads = projection.threads ?? []
   w.u32(threads.length)
   for (const thread of threads) {
     w.u32(thread.face)
     for (const v of [...thread.center, ...thread.axis, thread.length, thread.minor, thread.major]) w.f64(v)
+    w.u32(intern(thread.designation))
   }
 
   w.f64(projection.hlrMs)
@@ -408,7 +414,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   if (magic !== DVP_MAGIC) throw new Error(`DVP1: bad magic ${JSON.stringify(magic)}`)
   const version = reader.u8()
   // Version 1 is the section-less layout; version 2 adds the region table and
-  // version 3 the thread table. Version 4 has the layout of 3.
+  // version 3 the thread table. Version 4 has the layout of 3 and version 5
+  // names each thread.
   if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
@@ -495,7 +502,10 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
       const face = reader.u32()
       const center = three(reader)
       const axis = three(reader)
-      threads.push({ face, center, axis, length: reader.f64(), minor: reader.f64(), major: reader.f64() })
+      threads.push({
+        face, center, axis, length: reader.f64(), minor: reader.f64(), major: reader.f64(),
+        designation: version >= 5 ? str(reader.u32()) : '',
+      })
     }
   }
 

@@ -312,6 +312,7 @@ export function anchorElementLabel(anchor: Anchor): string {
   }
   if ('outline' in role) return 'Outline'
   if ('section_edge' in role) return 'Section edge'
+  if ('thread' in role) return 'Thread'
   return 'Element'
 }
 

@@ -12,9 +12,9 @@ pub type Vec3 = [f64; 3];
 /// table and version 3 the cosmetic thread table; an older buffer still decodes
 /// with the missing tables empty. Version 4 keeps the layout of 3 and changes
 /// what a section says: region loops are in walking order, and the body table
-/// has a row for a body the cut removed. Any layout or meaning change bumps it
-/// again (architecture R12).
-pub const DVP_VERSION: u8 = 4;
+/// has a row for a body the cut removed. Version 5 ends a thread row with its
+/// designation. Any layout or meaning change bumps it again (architecture R12).
+pub const DVP_VERSION: u8 = 5;
 
 /// Magic bytes at offset 0.
 pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
@@ -217,6 +217,9 @@ pub struct ThreadRow {
     pub minor: f64,
     /// The thread's nominal radius.
     pub major: f64,
+    /// The string-table index of the thread's name as the part states it
+    /// (`M6x1`). Absent in a buffer older than version 5.
+    pub designation: Option<u32>,
 }
 
 /// One decoded `DVP1` buffer.
@@ -275,5 +278,13 @@ impl Projection {
     /// Resolve a face row's minted query.
     pub fn face_query(&self, face: &FaceRow) -> Option<&str> {
         self.strings.get(face.query as usize).map(String::as_str)
+    }
+
+    /// Resolve a thread row's designation, when its buffer carried one.
+    pub fn thread_designation(&self, thread: &ThreadRow) -> Option<&str> {
+        thread
+            .designation
+            .and_then(|index| self.strings.get(index as usize))
+            .map(String::as_str)
     }
 }

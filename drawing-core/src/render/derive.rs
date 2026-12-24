@@ -106,7 +106,12 @@ pub(super) fn geometry(
     // A cosmetic thread is no geometry, so HLR never draws its major diameter
     // or its end. It is derived last: over the hatch and the outlines, and
     // clipped with them when a detail view takes this geometry.
-    primitives.extend(annotate::thread::thread_marks(placement, projection));
+    for (primitive, target) in annotate::thread::thread_marks(placement, projection) {
+        if let Some(pick) = &primitive.style().pick {
+            picks.insert(pick.clone(), target);
+        }
+        primitives.push(primitive);
+    }
     picks.insert(
         format!("v:{}", placement.id),
         super::PickTarget::View {

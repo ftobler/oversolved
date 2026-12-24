@@ -16,6 +16,7 @@ use super::anchor::{
     edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
 };
 use super::outline::offered;
+use super::thread_anchor::{centre_mark_anchor, thread};
 
 /// What a click anchors to, plus its projected geometry and, when it names a
 /// whole line or a straight outline, that line's two ends in sheet millimetres for a one-anchor
@@ -41,7 +42,9 @@ pub fn anchor_at(
     let span = geometry
         .as_ref()
         .filter(|geometry| match geometry.class {
-            AnchorClass::Line => anchor.role == AnchorRole::Whole,
+            AnchorClass::Line => {
+                matches!(anchor.role, AnchorRole::Whole | AnchorRole::Thread { .. })
+            }
             // A straight outline is a line of the drawing like an edge.
             AnchorClass::Outline => true,
             _ => false,
@@ -184,19 +187,45 @@ pub fn anchor_at_with_geometry(
                 answer.geometry,
             ))
         }
+        PickTarget::Thread {
+            face,
+            part,
+            instance,
+            ..
+        } => {
+            let answer = thread(
+                projection,
+                placement.frame,
+                face,
+                *part,
+                instance.as_deref(),
+            )?;
+            Some((
+                Anchor {
+                    r#ref: face.clone(),
+                    role: AnchorRole::Thread { part: *part },
+                    instance: instance.clone(),
+                },
+                answer.geometry,
+            ))
+        }
         _ => None,
     }
 }
 
 /// What a centre-mark click on `pick` anchors to: a face-on circle edge becomes
 /// a `center` anchor and a side-on cylinder or cone face becomes an `axis`
-/// anchor. Anything else returns `None`, so the tool never guesses geometry.
+/// anchor. A thread line stands for the bore under it. Anything else returns
+/// `None`, so the tool never guesses geometry.
 pub fn centre_mark_anchor_at(
     pick: &PickTarget,
     placement: &Placement,
     projection: &Projection,
     click: [f64; 2],
 ) -> Option<Anchor> {
+    if let PickTarget::Thread { face, instance, .. } = pick {
+        return centre_mark_anchor(projection, placement.frame, face, instance.as_deref());
+    }
     let (anchor, geometry) = anchor_at_with_geometry(pick, placement, projection, click)?;
     let geometry = geometry?;
     match geometry.class {

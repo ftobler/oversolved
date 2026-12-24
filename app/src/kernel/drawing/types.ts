@@ -109,6 +109,7 @@ export const HLR_OUTLINE = 16
  *  adds the section region table, version 3 the cosmetic thread table; an older
  *  buffer still decodes with the missing tables empty. Version 4 keeps the
  *  layout of 3 and changes what a section says: region loops are in walking
- *  order, and the body table has a row for a body the cut removed. */
+ *  order, and the body table has a row for a body the cut removed. Version 5
+ *  ends a thread row with its designation. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 4
+export const DVP_VERSION = 5

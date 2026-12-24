@@ -40,6 +40,7 @@ import {
   type ViewSize,
 } from './viewBox'
 import { cssString, sheetBoundsOf, unionBounds, viewGroupBounds, type SheetBounds } from './sheetBounds'
+import { nearestPick, type PickedLine } from './nearestLine'
 import { ViewOutlines } from './ViewOutlines'
 
 export interface DrawingCanvasHandle {
@@ -217,6 +218,8 @@ interface PinchState {
 }
 
 const PICK_SELECTOR = '[data-pick]'
+/** The lines of a view: its edges, outlines, section cuts and threads. */
+const VIEW_LINE_PICK = /^[eosh]:/
 // A note's leader tip, `n:<note>:tip`, is an unpainted handle of the note's own
 // pick `n:<note>`.
 const TIP_PICK = /^(n:.+):tip$/
@@ -612,10 +615,25 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (!ghost && cursor !== null) setCursor(null)
   }
 
-  const pointerPick = (event: { target: EventTarget | null }): string | null => {
+  const pointerPick = (
+    event: { target: EventTarget | null; clientX: number; clientY: number },
+  ): string | null => {
     const target = event.target
     if (!(target instanceof Element)) return null
-    return target.closest(PICK_SELECTOR)?.getAttribute('data-pick') ?? null
+    const pickOf = (element: Element) => element.closest(PICK_SELECTOR)?.getAttribute('data-pick') ?? null
+    const top = pickOf(target)
+    if (top === null || !VIEW_LINE_PICK.test(top)) return top
+    if (typeof document.elementsFromPoint !== 'function') return top
+    // The reach of a line covers its neighbours, a thread's major line the bore
+    // line beside it. The nearest one is meant, not the one drawn last.
+    const stack: PickedLine[] = []
+    for (const element of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const pick = pickOf(element)
+      if (pick === null || !VIEW_LINE_PICK.test(pick)) continue
+      if (element.closest('.drawing-hit') === null || !svgRef.current?.contains(element)) continue
+      stack.push({ pick, element })
+    }
+    return nearestPick(stack, clientToSheet(event.clientX, event.clientY)) ?? top
   }
 
   // The capture a drag takes retargets its moves to the svg, so the element
@@ -623,7 +641,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const pickUnder = (event: ReactPointerEvent<SVGSVGElement>): string | null => {
     if (typeof document.elementFromPoint !== 'function') return pointerPick(event)
     const target = document.elementFromPoint(event.clientX, event.clientY)
-    return target !== null && svgRef.current?.contains(target) ? pointerPick({ target }) : null
+    if (target === null || !svgRef.current?.contains(target)) return null
+    return pointerPick({ target, clientX: event.clientX, clientY: event.clientY })
   }
 
   const reportNoteMove = (drag: DragState, event: ReactPointerEvent<SVGSVGElement>) => {
@@ -1038,7 +1057,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // leader shows it where the tip will land, whatever it lands on.
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
-    const at = result?.tip ?? (result?.anchor.role === 'whole' ? undefined : result?.point)
+    const role = result?.anchor.role
+    // A thread's line is a whole element like an edge.
+    const whole = role === 'whole' || (typeof role === 'object' && 'thread' in role)
+    const at = result?.tip ?? (whole ? undefined : result?.point)
     if (at === undefined) return null
     const radius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
     return { at, radius }

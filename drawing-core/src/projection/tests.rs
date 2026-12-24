@@ -84,7 +84,21 @@ struct Twin {
     // Only a section's twin carries its regions.
     #[serde(default)]
     regions: Vec<TwinRegion>,
+    // Only a tapped part's twin carries threads.
+    #[serde(default)]
+    threads: Vec<TwinThread>,
     hlr_ms: f64,
+}
+
+#[derive(Debug, Deserialize)]
+struct TwinThread {
+    face: u32,
+    center: [f64; 3],
+    axis: [f64; 3],
+    length: f64,
+    minor: f64,
+    major: f64,
+    designation: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -462,6 +476,21 @@ fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
             assert_eq!(got, want, "{stem}: region {row} curves");
         }
     }
+
+    assert_eq!(decoded.threads.len(), twin.threads.len(), "{stem}: threads");
+    for (row, (got, want)) in decoded.threads.iter().zip(&twin.threads).enumerate() {
+        assert_eq!(got.face, want.face, "{stem}: thread {row} face");
+        assert_eq!(got.center, want.center, "{stem}: thread {row} center");
+        assert_eq!(got.axis, want.axis, "{stem}: thread {row} axis");
+        assert_eq!(got.length, want.length, "{stem}: thread {row} length");
+        assert_eq!(got.minor, want.minor, "{stem}: thread {row} minor");
+        assert_eq!(got.major, want.major, "{stem}: thread {row} major");
+        assert_eq!(
+            decoded.thread_designation(got),
+            Some(want.designation.as_str()),
+            "{stem}: thread {row} designation"
+        );
+    }
 }
 
 // ─── A hand-built wire ───
@@ -799,8 +828,11 @@ fn a_version_two_buffer_still_decodes_without_threads() {
 
 /// The current-version bytes of a thread-free test projection with one thread
 /// row spliced in before `hlr_ms`.
-fn bytes_with_thread(face: u32) -> Vec<u8> {
-    let mut wire = TestProjection::default();
+fn bytes_with_thread(face: u32, designation: u32) -> Vec<u8> {
+    let mut wire = TestProjection {
+        strings: vec![b"q".to_vec(), b"M4x0.7".to_vec()],
+        ..Default::default()
+    };
     wire.faces.push(TestFace {
         body: 0,
         query: 0,
@@ -816,13 +848,14 @@ fn bytes_with_thread(face: u32) -> Vec<u8> {
     for value in [1.0f64, 2.0, 3.0, 0.0, 0.0, 1.0, 8.0, 1.5, 2.0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
+    bytes.extend_from_slice(&designation.to_le_bytes());
     bytes.extend_from_slice(&tail);
     bytes
 }
 
 #[test]
-fn a_version_three_thread_table_decodes() {
-    let decoded = decode(&bytes_with_thread(0)).expect("a thread table decodes");
+fn a_thread_table_decodes_with_its_designation() {
+    let decoded = decode(&bytes_with_thread(0, 1)).expect("a thread table decodes");
     assert_eq!(decoded.threads.len(), 1);
     assert_eq!(
         decoded.threads[0],
@@ -833,15 +866,39 @@ fn a_version_three_thread_table_decodes() {
             length: 8.0,
             minor: 1.5,
             major: 2.0,
+            designation: Some(1),
         }
+    );
+    assert_eq!(
+        decoded.thread_designation(&decoded.threads[0]),
+        Some("M4x0.7")
     );
 }
 
 #[test]
-fn a_thread_row_naming_a_missing_face_refuses_by_name() {
-    match decode(&bytes_with_thread(7)) {
+fn a_thread_table_older_than_the_designation_still_decodes() {
+    // The designation is the row's last four bytes, right before `hlr_ms`.
+    let bytes = bytes_with_thread(0, 1);
+    let mut older = bytes[..bytes.len() - 12].to_vec();
+    older.extend_from_slice(&bytes[bytes.len() - 8..]);
+    for version in [3, 4] {
+        older[4] = version;
+        let decoded = decode(&older).expect("an older thread table decodes");
+        assert_eq!(decoded.threads.len(), 1);
+        assert_eq!(decoded.threads[0].major, 2.0);
+        assert_eq!(decoded.thread_designation(&decoded.threads[0]), None);
+    }
+}
+
+#[test]
+fn a_thread_row_naming_a_missing_face_or_string_refuses_by_name() {
+    match decode(&bytes_with_thread(7, 1)) {
         Err(DecodeError::BadRowRef { index: 7, .. }) => {}
         other => panic!("expected BadRowRef(7), got {other:?}"),
+    }
+    match decode(&bytes_with_thread(0, 9)) {
+        Err(DecodeError::BadStringRef { index: 9, .. }) => {}
+        other => panic!("expected BadStringRef(9), got {other:?}"),
     }
 }
 

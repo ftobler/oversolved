@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "unit_to_mm": 1,
   "frame": {
     "origin": [
@@ -49,7 +49,8 @@
     "?15,4,9,b,9,a,8,7;@u|u_ea749c6b12b20492@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top@cls_zp:flatface",
     "?15,4,9,8,7;@u|u_932d212db340bde9@ex1@body_ex1@sk1/top@cls_yp:flatface",
     "?15,4,9,a,7;@u|u_7212a00867d6d7db@ex1@body_ex1@sk1/right@cls_xp:flatface",
-    "?15,3,9,c;@u|u_042c1ac176eccbe4@h1@body_ex1@skHole/hole:cylinderface"
+    "?15,3,9,c;@u|u_042c1ac176eccbe4@h1@body_ex1@skHole/hole:cylinderface",
+    "M6x1"
   ],
   "bodies": [
     {
@@ -698,7 +699,8 @@
       ],
       "length": 8,
       "minor": 2.5,
-      "major": 3
+      "major": 3,
+      "designation": "M6x1"
     }
   ],
   "hlr_ms": 0

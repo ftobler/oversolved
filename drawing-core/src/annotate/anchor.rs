@@ -13,6 +13,7 @@ use super::model::{
     add3, cross, dot, lift_at, line3_between, midpoint3, normalised, projected_direction, scale3,
     Circle3, Depth3, Line3, Model3,
 };
+use super::thread_anchor::{thread, ThreadMajor};
 
 /// The three-valued resolution plus "no answer yet". It mirrors
 /// [`crate::resolutions::AnchorState`] without its resolved query, because the
@@ -98,6 +99,9 @@ pub struct AnchorGeometry {
     /// The source face row for an axis, outline or section-edge anchor.
     pub face: Option<usize>,
     pub class: AnchorClass,
+    /// The thread whose major diameter this is, which a diameter dimension
+    /// names.
+    pub thread: Option<ThreadMajor>,
     /// The same anchor in model space, the only input a value reads.
     pub model: Model3,
 }
@@ -121,7 +125,7 @@ impl AnchorAnswer {
         }
     }
 
-    fn resolved(geometry: AnchorGeometry) -> Self {
+    pub(super) fn resolved(geometry: AnchorGeometry) -> Self {
         Self {
             state: AnchorState::Resolved,
             geometry: Some(geometry),
@@ -129,7 +133,7 @@ impl AnchorAnswer {
         }
     }
 
-    fn unresolved(detail: impl Into<String>) -> Self {
+    pub(super) fn unresolved(detail: impl Into<String>) -> Self {
         Self {
             state: AnchorState::Unresolved,
             geometry: None,
@@ -203,6 +207,7 @@ pub(super) fn lookup(
                 body: vertex.body,
                 face: None,
                 class: AnchorClass::Point,
+                thread: None,
                 model: Model3::point(vertex.point),
             }))
         }
@@ -223,6 +228,9 @@ pub(super) fn lookup(
             scale,
             anchor.instance.as_deref(),
         )),
+        AnchorRole::Thread { part } => {
+            thread(projection, frame, minted, *part, anchor.instance.as_deref())
+        }
         role => {
             let edge = projection
                 .edges
@@ -259,6 +267,7 @@ pub(super) fn edge_geometry(
                 body,
                 face: None,
                 class: AnchorClass::Line,
+                thread: None,
                 model: Model3 {
                     point: point3,
                     line: line.and_then(|_| line3_between(*start, *end)),
@@ -296,7 +305,7 @@ pub(super) fn edge_geometry(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn circle_geometry(
+pub(super) fn circle_geometry(
     frame: ViewFrame,
     body: u32,
     center: Vec3,
@@ -329,6 +338,7 @@ fn circle_geometry(
                 body,
                 face: None,
                 class: AnchorClass::Line,
+                thread: None,
                 model: Model3 {
                     point: point3,
                     line: line.and_then(|_| line3_between(span3[0], span3[1])),
@@ -413,6 +423,7 @@ fn circle_geometry(
         body,
         face: None,
         class,
+        thread: None,
         model: Model3 {
             point: point3,
             line: None,
@@ -582,6 +593,7 @@ pub(super) fn outline(
             body: face_body,
             face: Some(face_index),
             class: AnchorClass::Outline,
+            thread: None,
             model: Model3 {
                 point: flat(point, point3),
                 line: line.and(span3).and_then(|[p0, p1]| line3_between(p0, p1)),
@@ -770,6 +782,7 @@ pub(crate) fn section_edge(
         body: face_body,
         face: Some(face_index),
         class: AnchorClass::SectionEdge,
+        thread: None,
         model,
     })
 }
@@ -807,6 +820,7 @@ fn axis(
         body: face.body,
         face: Some(face_index),
         class: AnchorClass::Axis,
+        thread: None,
         model: Model3 {
             point: origin,
             line: line

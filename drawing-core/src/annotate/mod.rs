@@ -23,6 +23,7 @@ pub(crate) mod model;
 mod outline;
 mod snap;
 pub(crate) mod thread;
+mod thread_anchor;
 mod tool;
 mod value;
 

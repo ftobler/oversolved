@@ -633,6 +633,35 @@ pub enum AnchorRole {
         #[cfg_attr(test, schemars(with = "Extreme"))]
         extreme: Option<Extreme>,
     },
+    /// A drawn part of a cosmetic thread. The anchor's `ref` names the bore
+    /// face the thread belongs to, which carries it through a change of size.
+    Thread {
+        part: ThreadPart,
+    },
+}
+
+/// Which line of a thread's representation an anchor names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadPart {
+    /// The major diameter: the three-quarter arc, or one of its two lines where
+    /// the bore is seen from the side.
+    Major,
+    /// The other of those two lines.
+    MajorB,
+    /// The line across the bore where the thread ends.
+    End,
+}
+
+impl ThreadPart {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Major => "major",
+            Self::MajorB => "major_b",
+            Self::End => "end",
+        }
+    }
 }
 
 /// One end of a dimension. `instance` names an assembly instance and stays
@@ -774,6 +803,11 @@ pub struct LastDimension {
     /// The view geometry it was drawn from, in the view's model frame in
     /// millimetres.
     pub measurement: Measurement,
+    /// The thread a diameter named, which it prints in place of its number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "String"))]
+    pub designation: Option<String>,
 }
 
 /// An authored centre mark: a cross on a circle seen face-on, or a centre line

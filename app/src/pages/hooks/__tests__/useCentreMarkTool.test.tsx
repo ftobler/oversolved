@@ -103,6 +103,32 @@ describe('useCentreMarkTool', () => {
     })
   })
 
+  it('marks the bore a thread sits on, and nothing where the engine names none', () => {
+    const thread: DrawingAnchorResult = {
+      anchor: { ref: 'q-bore', role: { thread: { part: 'major' } } },
+      view: 'v1',
+      source: 'part-1',
+      generation: 'g1',
+      shape: 'circle',
+      origin: [100, 100],
+    }
+    const bore: Anchor = { ref: 'q-circle', role: 'center' }
+    const click = (result: DrawingAnchorResult) => {
+      const fake = fakeSession(result)
+      const options = toolOptions(fake.session)
+      const { result: tool } = renderHook(() => useCentreMarkTool(options))
+      act(() => tool.current.start())
+      act(() => tool.current.onAnchorPick('h:v1:q-bore:major', [110, 120]))
+      return { fake, options }
+    }
+    expect(click({ ...thread, centre_mark: bore }).fake.execute)
+      .toHaveBeenCalledWith({ type: 'add_centre_mark', view: '@v1', anchor: bore })
+    // The bore's face is no circle, so the thread's own ref cannot be marked.
+    const none = click(thread)
+    expect(none.fake.execute).not.toHaveBeenCalled()
+    expect(none.options.reject).toHaveBeenCalledWith(CENTRE_MARK_REJECT)
+  })
+
   it('adds a centre line from the engine-classified axial anchor', () => {
     const anchor: Anchor = { ref: 'q-face', role: 'axis' }
     const result: DrawingAnchorResult = {
