@@ -748,7 +748,7 @@ fn an_oblique_arc_radius_leader_overreaches_the_drawn_arc() {
     // The text sits past the arc's end, well outside the projected ellipse;
     // the leader should butt against the end of the arc, not the full
     // ellipse where the text ray meets it.
-    let text_angle = start + sweep + 0.1 * (std::f64::consts::TAU - sweep);
+    let text_angle = start + sweep + 0.3 * (std::f64::consts::TAU - sweep);
     let text = [
         centre[0] + 20.0 * text_angle.cos(),
         centre[1] + 20.0 * text_angle.sin(),
@@ -781,7 +781,7 @@ fn an_oblique_arc_radius_leader_overreaches_the_drawn_arc() {
         (toward[0] * along[1] - toward[1] * along[0]).abs() / length <= 1e-6,
         "the arrow left the text direction: tip {tip:?}"
     );
-    // One elliptical extension overreaches the drawn arc from its end, 1 mm
+    // One elliptical extension overreaches the drawn arc from its end, 2 mm
     // of arc clear of it.
     let arc_end = iso.model_to_sheet(point_on(std::f64::consts::FRAC_PI_2));
     let extensions: Vec<_> = out

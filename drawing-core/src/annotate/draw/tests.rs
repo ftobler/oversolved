@@ -118,7 +118,7 @@ fn two_points_primitives(
     let def = test_def(text_at);
     let context = test_context(&def, &placement, &store);
     let mut pen = Pen::new(&context);
-    pen.two_points(&label("35"), a, b, line, &[]);
+    pen.two_points(&label("35"), a, b, line, &[], [Element::Point; 2]);
     pen.primitives
 }
 
@@ -263,8 +263,8 @@ fn parallel_lines_draw_extension_lines_beyond_their_edges() {
         "the dimension line and two extensions: {lines:?}"
     );
     assert_line(&lines, [-10.0, 0.0], [-10.0, 35.0]);
-    assert_line(&lines, [-1.0, 0.0], [-12.0, 0.0]);
-    assert_line(&lines, [29.0, 35.0], [-12.0, 35.0]);
+    assert_line(&lines, [-2.0, 0.0], [-12.0, 0.0]);
+    assert_line(&lines, [28.0, 35.0], [-12.0, 35.0]);
 
     let over_one = parallel_primitives([5.0, 17.5], first, second, first_span, second_span);
     let lines = line_segments(&over_one);
@@ -274,7 +274,7 @@ fn parallel_lines_draw_extension_lines_beyond_their_edges() {
         "one extension, for the second edge: {lines:?}"
     );
     assert_line(&lines, [5.0, 0.0], [5.0, 35.0]);
-    assert_line(&lines, [29.0, 35.0], [3.0, 35.0]);
+    assert_line(&lines, [28.0, 35.0], [3.0, 35.0]);
 }
 
 #[test]

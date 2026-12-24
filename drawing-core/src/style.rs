@@ -87,9 +87,11 @@ pub const TEXT_NORMAL_MM: f64 = 3.5;
 /// The drawing's title, section and detail letters, and view captions.
 pub const TEXT_LARGE_MM: f64 = 5.0;
 
-// ISO 129-1:2018 clause 5 draws an extension line 1 mm clear of the object and
-// 2 mm past its dimension line, with a 3 mm arrowhead.
-pub const EXTENSION_GAP_MM: f64 = 1.0;
+// ISO 129-1:2018 clause 5: an extension line runs 2 mm past its dimension line,
+// with a 3 mm arrowhead.
+/// The gap between a measured element and its extension line. The outline's own
+/// width takes 0.25 mm of it, and 1 mm reads as attached.
+pub const EXTENSION_GAP_MM: f64 = 2.0;
 pub const EXTENSION_OVERSHOOT_MM: f64 = 2.0;
 /// An arrowhead turned outside its extension line keeps this much dimension
 /// line behind its base, so it has a tail to read as an arrow.

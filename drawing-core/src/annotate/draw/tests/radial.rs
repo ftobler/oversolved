@@ -320,8 +320,8 @@ fn a_radius_off_an_arcs_sweep_overreaches_the_arc() {
     close_point(centre, [0.0, 0.0]);
     assert!((arc_radius - radius).abs() <= 1e-9);
     assert!(
-        (end - (0.0 - 1.0 / radius)).abs() <= 1e-9,
-        "ends 1 mm short of the 0 degree end"
+        (end - (0.0 - 2.0 / radius)).abs() <= 1e-9,
+        "ends 2 mm short of the 0 degree end"
     );
     assert!(
         (start - (tip_angle - 2.0 / radius)).abs() <= 1e-9,
@@ -341,13 +341,30 @@ fn a_radius_off_an_arcs_sweep_overreaches_the_arc() {
     assert_eq!(extensions.len(), 1);
     let (_, _, start, end) = extensions[0];
     assert!(
-        (start - (HALF_PI + 1.0 / radius)).abs() <= 1e-9,
-        "starts 1 mm past the 90 degree end"
+        (start - (HALF_PI + 2.0 / radius)).abs() <= 1e-9,
+        "starts 2 mm past the 90 degree end"
     );
     assert!(
         (end - (120.0_f64.to_radians() + 2.0 / radius)).abs() <= 1e-9,
         "ends 2 mm past the tip"
     );
+
+    // Just past the end the gap would take nearly the whole extension.
+    for (degrees, end) in [(91.0, HALF_PI), (-1.0, 0.0)] {
+        let close = radial(
+            polar(degrees, 20.0),
+            &plain("R10"),
+            radius,
+            false,
+            Some((0.0, HALF_PI)),
+        );
+        let (_, _, from, to) = arcs(&close)[0];
+        let reach = (from - end).abs().max((to - end).abs());
+        assert!(
+            (to - from - reach * 0.5).abs() <= 1e-9,
+            "half of the extension stays at {degrees} degrees"
+        );
+    }
 
     let inside = radial(
         polar(45.0, 20.0),
@@ -433,7 +450,15 @@ fn stacked_tolerance_follows_the_main_text() {
     let context = test_context(&def, &placement, &store);
     for (body, name) in [(&symmetric, "symmetric"), (&limits, "limits")] {
         let mut pen = Pen::new(&context);
-        pen.two_points(body, [0.0, 0.0], [40.0, 0.0], Some([1.0, 0.0]), &[]);
+        let elements = [Element::Point; 2];
+        pen.two_points(
+            body,
+            [0.0, 0.0],
+            [40.0, 0.0],
+            Some([1.0, 0.0]),
+            &[],
+            elements,
+        );
         assert_clear(&pen.primitives, &format!("linear {name}"));
     }
 }
