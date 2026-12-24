@@ -1286,7 +1286,7 @@
           "additionalProperties": false
         },
         {
-          "description": "Two parallel lines' separation, with each edge's projected span when it\nhas a visible extent (absent for an infinite line such as an axis).",
+          "description": "Two parallel lines' separation, with the drawn ends of each line that\nhas them.",
           "type": "object",
           "properties": {
             "parallel_lines": {

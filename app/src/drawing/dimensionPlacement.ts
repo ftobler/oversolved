@@ -103,6 +103,7 @@ export function obliqueRadialReject(shape: DrawingAnchorShape | undefined): stri
 
 export const CONCENTRIC_REJECT = 'These circles share a centre'
 export const COINCIDENT_REJECT = 'These points coincide'
+export const SAME_AXIS_REJECT = 'That is the same centre line'
 
 /** How the inference reads the view the picks are in. */
 export interface InferenceView {
@@ -169,6 +170,9 @@ function acrossOneCylinder(a: DrawingDimensionPick, b: DrawingDimensionPick): bo
  *
  * In an axonometric view the engine's model-axis scoring replaces the sheet
  * box rule, and a circle keeps its radial diameter.
+ *
+ * A centre mark counts as the point or the line it is drawn on. A centre line
+ * has no length: alone it waits like a point, and twice it is refused.
  */
 export function inferDrawingDimension(
   picks: readonly DrawingDimensionPick[],
@@ -205,6 +209,10 @@ export function inferDrawingDimension(
   const hang = (kind: PlacementKind, b?: Anchor): DrawingDimensionInference =>
     ({ status: 'hang', kind, a: first.anchor, ...(b !== undefined && { b }) })
 
+  // A centre line is a line without a length, so alone it measures nothing.
+  if (trigger.type === 'single_entity' && first.anchor.role === 'axis') {
+    return second === undefined ? { status: 'wait' } : { status: 'refuse', message: SAME_AXIS_REJECT }
+  }
   if (trigger.type === 'single_entity') {
     if (trigger.entityKind === 'line') {
       return hang(pair(first.span?.[0], first.span?.[1], first.anchor, undefined))

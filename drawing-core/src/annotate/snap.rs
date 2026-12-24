@@ -212,8 +212,8 @@ pub(crate) fn geometry_from_measurement(
                 anchors.push(placement.model_to_sheet(span[1]));
             }
             if anchors.is_empty() {
-                // Infinite lines such as axis anchors have no visible-extent
-                // end to measure a grid snap from.
+                // A line with no drawn ends has none to measure a grid snap
+                // from.
                 return None;
             }
             Some(linear_geometry(id, anchors, across, dir, text))

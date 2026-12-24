@@ -16,7 +16,7 @@ use doc_core::session::{BeginOptions, Session, TransactionKind};
 
 use drawing_core::annotate::{self, AnchorPredicate};
 use drawing_core::context::DrawingContext;
-use drawing_core::doc::features::{Anchor, DrawingFeature};
+use drawing_core::doc::features::{Anchor, AnchorRole, DrawingFeature};
 use drawing_core::doc::DrawingDoc;
 use drawing_core::last_good::LastGood;
 use drawing_core::mutations::DrawingMutation;
@@ -99,7 +99,8 @@ struct AnchorAtOut<'a> {
     /// judge the cursor against the circle's box; `point` is then its centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     radius: Option<f64>,
-    /// A whole line's two ends in sheet millimetres, for a one-anchor extent.
+    /// A whole line's, a straight outline's or a drawn centre line's two ends
+    /// in sheet millimetres. All but the centre line are a one-anchor extent.
     #[serde(skip_serializing_if = "Option::is_none")]
     span: Option<[[f64; 2]; 2]>,
     /// The anchor a centre-mark tool would store for this click, when the pick
@@ -556,19 +557,34 @@ impl DrawingEngine {
             ..
         } = &element;
         let click = [sheet_x, sheet_y];
-        let Some(picked) = annotate::anchor_at(target, placement, projection, click) else {
+        let (picked, centre_mark) = if let PickTarget::CentreMark { feature, .. } = target {
+            // Not seeded as a fresh pick: a mark's stored reference can be
+            // older than this projection and already has its answer.
+            (self.marked_anchor(&element, feature), None)
+        } else {
+            let picked = annotate::anchor_at(target, placement, projection, click);
+            if let Some(picked) = &picked {
+                self.seed_fresh_pick(&element, &picked.anchor);
+            }
+            (
+                picked,
+                annotate::centre_mark_anchor_at(target, placement, projection, click),
+            )
+        };
+        let Some(picked) = picked else {
             return "null".to_string();
         };
         let anchor = picked.anchor;
         let geometry = picked.geometry;
-        let centre_mark = annotate::centre_mark_anchor_at(target, placement, projection, click);
         let shape = geometry.as_ref().map(|geometry| geometry.class.as_str());
         let radius = geometry
             .as_ref()
             .and_then(|geometry| geometry.circle)
             .map(|circle| circle.radius * placement.scale);
-        let point = geometry.map(|geometry| placement.model_to_sheet(geometry.point));
-        self.seed_fresh_pick(&element, &anchor);
+        // An axis is a line and names no point of its own.
+        let point = geometry
+            .filter(|_| anchor.role != AnchorRole::Axis)
+            .map(|geometry| placement.model_to_sheet(geometry.point));
         serde_json::to_string(&AnchorAtOut {
             anchor: &anchor,
             view: &element.view,
@@ -583,6 +599,31 @@ impl DrawingEngine {
             origin: placement.origin_on_sheet,
         })
         .expect("the anchor answer serialises")
+    }
+
+    /// What the picked centre mark `feature` anchors to, or `None` for one that
+    /// is lost or pending and drawn from what it last measured.
+    fn marked_anchor(&self, element: &PickedElement, feature: &str) -> Option<annotate::AnchorAt> {
+        let current = self
+            .deriver
+            .model()
+            .centre_mark_reports
+            .iter()
+            .any(|report| report.id == feature && report.status == "ok");
+        if !current {
+            return None;
+        }
+        let DrawingFeature::CentreMark { centre_mark, .. } = self.session.doc().feature(feature)?
+        else {
+            return None;
+        };
+        annotate::marked_anchor(
+            &centre_mark.anchor,
+            &element.placement,
+            &element.projection,
+            &element.generation,
+            &self.resolutions,
+        )
     }
 
     /// What a note's leader dropped on `pick` anchors to: the element itself,
@@ -809,7 +850,9 @@ impl DrawingEngine {
 /// note, title or dimension pick names no anchor of its own.
 fn pick_view(target: &PickTarget) -> Option<String> {
     match target {
-        PickTarget::Edge { view, .. }
+        // A mark names the anchor it stands on.
+        PickTarget::CentreMark { view, .. }
+        | PickTarget::Edge { view, .. }
         | PickTarget::Outline { view, .. }
         | PickTarget::SectionEdge { view, .. } => Some(view.clone()),
         _ => None,
@@ -2037,6 +2080,145 @@ mod dimension_tests {
         assert_eq!(rows[0]["id"], "m1", "{rows}");
         assert_eq!(rows[0]["status"], "ok", "{rows}");
         assert_eq!(rows[0]["view"], "v1", "{rows}");
+    }
+
+    /// Mark the first element whose pick starts with `prefix` and offers a
+    /// centre mark, storing `query` as its reference and resolving that to the
+    /// element. Returns the element's current query.
+    fn add_mark(engine: &mut DrawingEngine, prefix: &str, query: &str) -> String {
+        let offered = rendered_picks(engine, prefix)
+            .iter()
+            .map(|pick| {
+                serde_json::from_str::<Value>(&engine.anchor_at(pick, 0.0, 0.0)).expect("JSON")
+            })
+            .find(|answer| answer["centre_mark"].is_object())
+            .expect("an element that takes a mark");
+        let mut anchor = offered["centre_mark"].clone();
+        let minted = anchor["ref"].as_str().expect("a query").to_string();
+        anchor["ref"] = json!(query);
+        let added: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({"type": "add_centre_mark", "id": "m1", "view": "@v1", "anchor": anchor})
+                    .to_string(),
+            ),
+        )
+        .expect("result JSON");
+        assert_eq!(added["ok"], true, "{added}");
+        answer_query(
+            engine,
+            json!({"query": query, "status": "resolved", "minted": minted}),
+        );
+        minted
+    }
+
+    fn answer_query(engine: &mut DrawingEngine, row: Value) {
+        let merged: Value = serde_json::from_str(&engine.set_resolutions(
+            "part-demo",
+            "g1",
+            &json!([row]).to_string(),
+        ))
+        .expect("JSON");
+        assert_eq!(merged["ok"], true, "{merged}");
+    }
+
+    fn mark_answer(engine: &mut DrawingEngine) -> Value {
+        let picks = rendered_picks(engine, "m:");
+        assert_eq!(picks, ["m:m1"]);
+        serde_json::from_str(&engine.anchor_at(&picks[0], 200.0, 150.0)).expect("JSON")
+    }
+
+    #[test]
+    fn a_cross_pick_answers_its_own_anchor_at_the_circle_centre() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let minted = add_mark(&mut engine, "e:v1:", "?older");
+        let answer = mark_answer(&mut engine);
+        assert_no_null(&answer, "anchor_at");
+        assert_eq!(answer["anchor"], json!({"ref": "?older", "role": "center"}));
+        assert_eq!(answer["shape"], "point", "{answer}");
+        let circle = edge_picks(&mut engine)
+            .iter()
+            .map(|pick| {
+                serde_json::from_str::<Value>(&engine.anchor_at(pick, 0.0, 0.0)).expect("JSON")
+            })
+            .find(|answer| answer["anchor"]["ref"] == minted.as_str())
+            .expect("the marked circle");
+        assert_eq!(answer["point"], circle["point"]);
+        // The centre mark tool offers no second mark on it.
+        assert!(answer.get("centre_mark").is_none(), "{answer}");
+
+        // The stored reference still resolves to the element: the pick did not
+        // record it as this projection's own query.
+        let rows: Value = serde_json::from_str(&engine.centre_marks()).expect("JSON");
+        assert_eq!(rows[0]["status"], "ok", "{rows}");
+        // A note's leader finds elements, not marks.
+        assert_eq!(engine.leader_at("m:m1", 200.0, 150.0), "null");
+    }
+
+    #[test]
+    fn a_centre_line_pick_answers_its_axis_with_the_drawn_span() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "cylinder-front");
+        add_mark(&mut engine, "o:v1:", "?older");
+        let answer = mark_answer(&mut engine);
+        assert_no_null(&answer, "anchor_at");
+        assert_eq!(answer["anchor"], json!({"ref": "?older", "role": "axis"}));
+        assert_eq!(answer["shape"], "axis", "{answer}");
+        // An axis names no point of its own.
+        assert!(answer.get("point").is_none(), "{answer}");
+        let end = |index: usize| -> [f64; 2] {
+            serde_json::from_value(answer["span"][index].clone()).expect("a sheet point")
+        };
+        let (a, b) = (end(0), end(1));
+        assert!((a[0] - b[0]).abs() < 1e-9, "upright: {answer}");
+        assert!((a[1] - b[1]).abs() > 10.0, "{answer}");
+    }
+
+    #[test]
+    fn a_lost_or_pending_mark_answers_null() {
+        let mut engine = engine();
+        add_view(&mut engine);
+        set_fixture(&mut engine, "box-hole-front");
+        let minted = add_mark(&mut engine, "e:v1:", "?older");
+        assert!(mark_answer(&mut engine).is_object());
+        answer_query(
+            &mut engine,
+            json!({"query": "?older", "status": "unresolved"}),
+        );
+        assert_eq!(mark_answer(&mut engine), Value::Null);
+        // Found, but no longer something a cross can stand on.
+        let line = edge_picks(&mut engine)
+            .into_iter()
+            .map(|pick| {
+                serde_json::from_str::<Value>(&engine.anchor_at(&pick, 0.0, 0.0)).expect("JSON")
+            })
+            .find(|answer| answer["shape"] == "line")
+            .expect("a straight edge");
+        answer_query(
+            &mut engine,
+            json!({"query": "?older", "status": "resolved", "minted": line["anchor"]["ref"]}),
+        );
+        assert_eq!(mark_answer(&mut engine), Value::Null);
+        answer_query(
+            &mut engine,
+            json!({"query": "?older", "status": "resolved", "minted": minted}),
+        );
+        assert!(mark_answer(&mut engine).is_object());
+        // No current projection: the mark is drawn from what it last measured.
+        let moved: Value = serde_json::from_str(
+            &engine.execute(
+                &json!({
+                    "type": "set_view_field", "target": "@v1", "field": "orientation",
+                    "value": {"named": "back"}
+                })
+                .to_string(),
+            ),
+        )
+        .expect("JSON");
+        assert_eq!(moved["ok"], true, "{moved}");
+        assert_eq!(engine.anchor_at("m:m1", 200.0, 150.0), "null");
     }
 
     #[test]

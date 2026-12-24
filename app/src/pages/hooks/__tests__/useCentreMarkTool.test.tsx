@@ -148,6 +148,26 @@ describe('useCentreMarkTool', () => {
     expect(tool.current.armed).toBe(true)
   })
 
+  it('refuses a mark that is already there', () => {
+    // The dimension tool measures to a mark, so the engine answers its pick.
+    const place = { view: 'v1', source: 'part-1', generation: 'g1', origin: [100, 100] as [number, number] }
+    const answers: DrawingAnchorResult[] = [
+      { ...place, anchor: { ref: 'q1', role: 'center' }, shape: 'point', point: [100, 100] },
+      { ...place, anchor: { ref: 'f1', role: 'axis' }, shape: 'axis', span: [[100, 90], [100, 110]] },
+    ]
+    for (const answer of answers) {
+      const fake = fakeSession(answer)
+      const options = toolOptions(fake.session)
+      const { result: tool } = renderHook(() => useCentreMarkTool(options))
+      act(() => tool.current.start())
+      act(() => tool.current.onAnchorHover('m:m1', [100, 100]))
+      expect(tool.current.anchorHover).toBeNull()
+      act(() => tool.current.onAnchorPick('m:m1', [100, 100]))
+      expect(options.reject).toHaveBeenCalledWith(CENTRE_MARK_REJECT)
+      expect(fake.execute).not.toHaveBeenCalled()
+    }
+  })
+
   it('does nothing on an empty click and cancel disarms', () => {
     const fake = fakeSession(null)
     const options = toolOptions(fake.session)

@@ -15,6 +15,7 @@ import type { Anchor, DrawingDoc } from '@/types/generated/drawing'
 import type {
   DrawingAnchorHover,
   DrawingAnchorResult,
+  DrawingCentreMarkRow,
   DrawingSnapOptions,
   DrawingSnapResult,
   DrawingSnapSegment,
@@ -22,6 +23,7 @@ import type {
 import { isAlignSnap } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import {
+  COINCIDENT_REJECT,
   dimensionPickOf,
   inferDrawingDimension,
   sameAnchor,
@@ -37,9 +39,12 @@ import { hasViewOnSheet } from '@/session/drawingCommandSpecs'
 export const DIMENSION_PICK_PROMPT = 'Pick an edge, a point or a circle'
 // A alone is dimensionable and hangs at the cursor; B is still optional.
 export const DIMENSION_HANGING_PROMPT = 'Place the dimension, or pick a second element'
-// A alone (a point) measures nothing yet.
+// A alone (a point or a centre line) measures nothing yet.
 export const DIMENSION_PICK_SECOND_PROMPT = 'Pick a second element'
 export const DIMENSION_PLACING_PROMPT = 'Place the dimension'
+
+const PICK_REJECT = 'That element cannot be dimensioned.'
+export const LOST_MARK_REJECT = 'That centre mark lost its reference.'
 
 /** Soft snapping reaches this many screen pixels around the proposed text. */
 export const DIMENSION_SNAP_PIXELS = 8
@@ -73,6 +78,13 @@ interface AnchorPick extends DrawingDimensionPick {
   view: string
   origin: [number, number]
   axonometric: boolean
+}
+
+/** The status row of the centre mark under a pick, null for any other pick. */
+function centreMarkOfPick(session: DrawingSession, pick: string): DrawingCentreMarkRow | null {
+  const info = session.handle.pickInfo(pick)
+  if (info?.kind !== 'centre_mark') return null
+  return session.handle.centreMarks().find(row => row.id === info.feature) ?? null
 }
 
 function sameOptionalAnchor(a: Anchor | undefined, b: Anchor | undefined): boolean {
@@ -386,6 +398,12 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     if (picks.length === 0 && isRepeatPress(placedRef.current, at, performance.now(), options?.mmPerPx)) return
     const result: DrawingAnchorResult | null = pick === null ? null : session.handle.anchorAt(pick, at[0], at[1])
     const candidate = result !== null && result.origin !== undefined ? dimensionPickOf(result) : null
+    const mark = pick === null ? null : centreMarkOfPick(session, pick)
+    if (mark !== null && candidate === null) {
+      // A click on a mark that cannot answer says so and places nothing.
+      reject(mark.status === 'error' ? LOST_MARK_REJECT : PICK_REJECT)
+      return
+    }
     if (pick === null || candidate === null || result === null || result.origin === undefined) {
       // Empty paper, or something no dimension anchors to (the title block, a
       // note, another dimension): it places the hanging dimension. With
@@ -396,7 +414,7 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
         return
       }
       if (pick !== null && picks.length === 0) {
-        reject('That element cannot be dimensioned.')
+        reject(PICK_REJECT)
         return
       }
       if (picks.length === 0) cancel()
@@ -418,13 +436,21 @@ export function useDimensionTool(options: DimensionToolOptions): DimensionTool {
     // stay: an oblique circle in a principal view, two concentric circles.
     const inferred = inferAt(next, at)
     if (inferred.status === 'refuse') {
+      // The mark of the picked circle names nothing new, and its cross covers
+      // much of a small hole: a click there means the hanging text's place.
+      if (mark !== null && placingRef.current && inferred.message === COINCIDENT_REJECT) {
+        onPlace(at, options)
+        return
+      }
       reject(inferred.message)
       return
     }
     // The first accepted pick starts the next dimension: the card still open
     // on the last one commits as its OK would, before any preview begins.
     if (first === undefined) closeEdit(true)
-    seedAnchors(result.view, result.anchor)
+    // A mark's stored reference can be older than this projection. It already
+    // has its answer, which seeding it as a fresh pick would overwrite.
+    if (mark === null) seedAnchors(result.view, result.anchor)
     setAnchorHover(null)
     setPicks(next, inferred.status === 'hang')
     // The dimension hangs at once, at the pick point, so it shows without a

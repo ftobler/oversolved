@@ -1,8 +1,9 @@
 // @vitest-environment node
 //
-// Dimensions on drawn outlines over the real kernel, clicked the way the tool
-// clicks them. A slot plate seen from the top shows each rounded end as one
-// line that is no edge of the part: a half cylinder has a single silhouette.
+// Dimensions on drawn outlines and centre marks over the real kernel, clicked
+// the way the tool clicks them. A slot plate seen from the top shows each
+// rounded end as one line that is no edge of the part: a half cylinder has a
+// single silhouette.
 
 import { beforeAll, describe, expect, it } from 'vitest'
 import 'fake-indexeddb/auto'
@@ -22,6 +23,7 @@ import {
   extrude,
   installProjectionKernel,
   oc,
+  rectSketch,
   solveBytes,
 } from '@/kernel/drawing/__tests__/projectTestUtils'
 import { dimensionPickOf, inferDrawingDimension, type DrawingDimensionPick } from '@/drawing/dimensionPlacement'
@@ -33,6 +35,7 @@ const describeReal = oc && solveBytes && docWasm ? describe : describe.skip
 const HALF = 20
 const RADIUS = 10
 const THICK = 20
+const THIN = 10
 
 /** A plate with round ends of R10 at x = -20 and x = 20, 20 thick along z. */
 function slotPlate(): Record<string, unknown>[] {
@@ -66,6 +69,28 @@ function slotPlate(): Record<string, unknown>[] {
       ],
     },
     extrude('slot', 'plate', THICK),
+  ]
+}
+
+/** A 60 x 30 plate, 10 thick along z, with 8 mm through holes at x = 20 and
+ *  x = 40, both 15 above its bottom edge. */
+function twoHolePlate(): Record<string, unknown>[] {
+  return [
+    rectSketch('sk1', 60, 30),
+    extrude('sk1', 'plate', THIN),
+    {
+      id: 'skHoles', kind: 'sketch', plane: '@builtin_plane_front',
+      entities: [{ id: 'p1', kind: 'point' }, { id: 'p2', kind: 'point' }],
+      initial: { p1: [20, 15], p2: [40, 15] },
+      constraints: [
+        { id: 'c1', kind: 'fixed', target: { entity: 'p1' } },
+        { id: 'c2', kind: 'fixed', target: { entity: 'p2' } },
+      ],
+    },
+    {
+      id: 'holes', kind: 'hole',
+      hole: { sketch: '@skHoles', diameter: 8, depth_mode: 'through_all', direction: 'normal', target: '@body_plate' },
+    },
   ]
 }
 
@@ -126,19 +151,57 @@ async function drawingOf(features: Record<string, unknown>[], named: 'front' | '
   return { session, host }
 }
 
-/** Every outline element of the view, each drawn piece clicked, sorted from the
- *  left. */
-function outlines(session: DrawingSession): DrawingAnchorResult[] {
+/** Every element of the view whose drawn pick starts with `prefix`, each piece
+ *  clicked, sorted from the left. */
+function clicked(session: DrawingSession, prefix: string): DrawingAnchorResult[] {
   const found = new Map<string, DrawingAnchorResult>()
   for (const group of session.handle.render('interactive')) {
     for (const part of group.svg.split('data-pick="').slice(1)) {
       const pick = part.split('"')[0] ?? ''
-      if (!pick.startsWith('o:v1:')) continue
+      if (!pick.startsWith(prefix)) continue
       const answer = session.handle.anchorAt(pick, 160, 180)
       if (answer !== null) found.set(JSON.stringify(answer.anchor), answer)
     }
   }
-  return [...found.values()].sort((a, b) => (a.point?.[0] ?? 0) - (b.point?.[0] ?? 0))
+  const x = (answer: DrawingAnchorResult) => answer.point?.[0] ?? answer.span?.[0][0] ?? 0
+  return [...found.values()].sort((a, b) => x(a) - x(b))
+}
+
+const outlines = (session: DrawingSession) => clicked(session, 'o:v1:')
+
+/** Put a centre mark on every element the centre mark tool would accept, one
+ *  per place on the sheet, and click the drawn marks. */
+function markAll(
+  session: DrawingSession,
+  host: { seedAnchors: (view: string, queries: string[]) => void },
+  prefix: string,
+): DrawingAnchorResult[] {
+  const places = new Set<string>()
+  for (const answer of clicked(session, prefix)) {
+    if (answer.centre_mark === undefined) continue
+    const place = answer.centre_mark.role === 'axis' ? answer.centre_mark.ref : JSON.stringify(answer.point)
+    if (places.has(place)) continue
+    places.add(place)
+    host.seedAnchors('v1', [answer.centre_mark.ref])
+    const added = session.execute({ type: 'add_centre_mark', view: '@v1', anchor: answer.centre_mark })
+    expect(added.ok, JSON.stringify(added)).toBe(true)
+  }
+  return clicked(session, 'm:')
+}
+
+/** The upright straight edge furthest left. */
+function leftEdge(session: DrawingSession): DrawingAnchorResult {
+  const upright = clicked(session, 'e:v1:').find(answer =>
+    answer.span !== undefined && Math.abs(answer.span[0][0] - answer.span[1][0]) < 1e-6)
+  if (upright === undefined) throw new Error('no upright edge')
+  return upright
+}
+
+function deleteMarks(session: DrawingSession): void {
+  for (const mark of session.handle.centreMarks()) {
+    expect(session.execute({ type: 'delete_feature', target: `@${mark.id}`, cascade: false }).ok).toBe(true)
+  }
+  expect(session.handle.centreMarks()).toEqual([])
 }
 
 /** The dimension the tool hangs for these picks with the text at `cursor`. */
@@ -195,6 +258,41 @@ describeReal('dimensions on drawn outlines (real OCC + doc-wasm)', () => {
     const row = dimension(session, host, sides, [160, 260])
     expect(row.value).toBeCloseTo(30, 6)
     expect(row.text).toBe('\u00d830')
+    host.dispose()
+    session.dispose()
+  }, 180_000)
+
+  it('reads the hole spacing and the edge distance from centre marks, also after they are deleted', async () => {
+    const { session, host } = await drawingOf(twoHolePlate(), 'front')
+    const marks = markAll(session, host, 'e:v1:')
+    expect(marks.map(mark => [mark.anchor.role, mark.shape])).toEqual([['center', 'point'], ['center', 'point']])
+    const above: [number, number] = [160, 260]
+    expect(dimension(session, host, marks, above).value).toBeCloseTo(20, 6)
+    expect(dimension(session, host, [marks[0]!, leftEdge(session)], above).value).toBeCloseTo(20, 6)
+    expect(dimension(session, host, [leftEdge(session), marks[1]!], above).value).toBeCloseTo(40, 6)
+
+    deleteMarks(session)
+    expect(session.handle.dimensions().map(row => [row.status, row.value])).toEqual([
+      ['ok', expect.closeTo(20, 6)], ['ok', expect.closeTo(20, 6)], ['ok', expect.closeTo(40, 6)],
+    ])
+    host.dispose()
+    session.dispose()
+  }, 180_000)
+
+  it('reads the hole spacing and the edge distance from centre lines', async () => {
+    const { session, host } = await drawingOf(twoHolePlate(), 'top')
+    expect(session.execute({ type: 'set_view_field', target: '@v1', field: 'hidden_lines', value: true }).ok).toBe(true)
+    await host.refresh()
+    const lines = markAll(session, host, 'o:v1:')
+    expect(lines.map(line => [line.anchor.role, line.shape])).toEqual([['axis', 'axis'], ['axis', 'axis']])
+    const above: [number, number] = [160, 260]
+    expect(dimension(session, host, lines, above).value).toBeCloseTo(20, 6)
+    expect(dimension(session, host, [lines[0]!, leftEdge(session)], above).value).toBeCloseTo(20, 6)
+    // One hole's own side stands a radius off its centre line.
+    expect(dimension(session, host, [lines[0]!, outlines(session)[0]!], above).value).toBeCloseTo(4, 6)
+
+    deleteMarks(session)
+    expect(session.handle.dimensions().every(row => row.status === 'ok')).toBe(true)
     host.dispose()
     session.dispose()
   }, 180_000)

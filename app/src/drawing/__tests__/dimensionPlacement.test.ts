@@ -12,6 +12,7 @@ import {
   dimensionPickShape,
   inferDrawingDimension,
   obliqueRadialReject,
+  SAME_AXIS_REJECT,
   samePlacementKind,
   type DrawingDimensionPick,
   type InferenceView,
@@ -201,6 +202,69 @@ describe('inferDrawingDimension', () => {
     engineKind.mockClear()
     kindOf([a, b], [5, 10], { axonometric: false, engineKind })
     expect(engineKind).not.toHaveBeenCalled()
+  })
+})
+
+describe('inferDrawingDimension on centre marks', () => {
+  // The engine's answers for a cross and a centre line, through the tool's own
+  // conversion.
+  const answer = (overrides: Partial<DrawingAnchorResult>): DrawingDimensionPick => {
+    const pick = dimensionPickOf({ anchor: anchor('?'), view: 'v1', source: 's', generation: 'g', ...overrides })
+    if (pick === null) throw new Error('no pick')
+    return pick
+  }
+  const cross = (ref: string, at: [number, number]) =>
+    answer({ anchor: anchor(ref, 'center'), shape: 'point', point: at })
+  const centreLine = (ref: string, start: [number, number], end: [number, number]) =>
+    answer({ anchor: anchor(ref, 'axis'), shape: 'axis', span: [start, end] })
+  const straightOutline = (ref: string, start: [number, number], end: [number, number]) =>
+    answer({ anchor: anchor(ref, { outline: { extreme: 'x_max' } }), shape: 'outline', point: start, span: [start, end] })
+
+  const upright = centreLine('u', [0, 0], [0, 20])
+
+  it('waits for a second element after one mark or one centre line', () => {
+    expect(kindOf([cross('m', [0, 0])], [5, 5])).toBe('wait')
+    expect(kindOf([upright], [5, 5])).toBe('wait')
+    expect(kindOf([upright], [5, 5], { axonometric: true, engineKind: () => ({ kind: 'aligned' }) })).toBe('wait')
+  })
+
+  it('refuses the same centre line twice', () => {
+    expect(kindOf([upright, upright], [5, 5])).toBe(SAME_AXIS_REJECT)
+  })
+
+  it('measures a mark to a mark, a point or a circle by the box rule', () => {
+    const mark = cross('m', [0, 0])
+    for (const other of [cross('n', [10, 4]), point('p', [10, 4]), circle('c', [10, 4], 3)]) {
+      for (const picks of [[mark, other], [other, mark]]) {
+        expect(kindOf(picks, [5, 10])).toEqual({ kind: 'linear', along: 'view_x' })
+        expect(kindOf(picks, [14, 2])).toEqual({ kind: 'linear', along: 'view_y' })
+        expect(kindOf(picks, [14, 10])).toEqual({ kind: 'aligned' })
+      }
+    }
+    // The circle the mark stands on is no second element.
+    expect(kindOf([mark, circle('c', [0, 0], 3)], [5, 10])).toBe(COINCIDENT_REJECT)
+  })
+
+  it('measures a mark or a circle square to a line, a straight outline or a centre line', () => {
+    const lines = [line('e', [10, 0], [10, 20]), straightOutline('o', [10, 0], [10, 20]), upright]
+    for (const target of lines) {
+      expect(kindOf([cross('m', [3, 4]), target], [5, 10])).toEqual({ kind: 'aligned' })
+      expect(kindOf([target, cross('m', [3, 4])], [5, 10])).toEqual({ kind: 'aligned' })
+    }
+    expect(kindOf([upright, point('p', [3, 4])], [5, 10])).toEqual({ kind: 'aligned' })
+    expect(kindOf([upright, circle('c', [3, 4], 2)], [5, 10])).toEqual({ kind: 'aligned' })
+  })
+
+  it('measures a centre line to a parallel line as their distance and to any other as an angle', () => {
+    for (const parallel of [
+      centreLine('w', [10, 5], [10, 15]),
+      line('e', [10, 20], [10, 0]),
+      straightOutline('o', [10, 0], [10, 20]),
+    ]) {
+      expect(kindOf([upright, parallel], [5, 30])).toEqual({ kind: 'aligned' })
+    }
+    expect(kindOf([upright, centreLine('w', [0, 0], [10, 10])], [5, 30])).toEqual({ kind: 'angle' })
+    expect(kindOf([line('e', [0, 0], [10, 0]), upright], [5, 30])).toEqual({ kind: 'angle' })
   })
 })
 

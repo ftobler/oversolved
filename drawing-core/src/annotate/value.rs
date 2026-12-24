@@ -130,8 +130,8 @@ pub enum Measurement {
     },
     /// A point's perpendicular distance to a line.
     PointLine { point: [f64; 2], line: Line2 },
-    /// Two parallel lines' separation, with each edge's projected span when it
-    /// has a visible extent (absent for an infinite line such as an axis).
+    /// Two parallel lines' separation, with the drawn ends of each line that
+    /// has them.
     ParallelLines {
         first: Line2,
         second: Line2,
