@@ -706,6 +706,15 @@
         "at"
       ]
     },
+    "LeaderStyle": {
+      "description": "The symbol a note's leader ends in at its tip.",
+      "type": "string",
+      "enum": [
+        "none",
+        "arrow",
+        "dot"
+      ]
+    },
     "NoteField": {
       "oneOf": [
         {
@@ -717,6 +726,11 @@
           ]
         },
         {
+          "description": "`none`, `arrow` or `dot`; `null` follows the tip again.",
+          "type": "string",
+          "const": "leader_style"
+        },
+        {
           "description": "The note's sheet or view, with the text and tip points in its frame.",
           "type": "string",
           "const": "attach"
@@ -724,6 +738,7 @@
       ]
     },
     "NoteFieldValue": {
+      "description": "A note field's value. The strings are a note's text and a leader style's\nname; only `leader_style` takes `null`.",
       "anyOf": [
         {
           "type": "string"
@@ -742,6 +757,9 @@
         },
         {
           "$ref": "#/$defs/NotePlacement"
+        },
+        {
+          "$ref": "#/$defs/Clear"
         }
       ]
     },
@@ -1537,7 +1555,7 @@
     },
     {
       "type": "add_note",
-      "description": "Add a note attached to a sheet or a view. Its leader points at an\nelement of the view (`anchor`) or, without one, at the free point `at`;\na sheet note's leader is always free. For a text without a leader use\n`add_text`.",
+      "description": "Add a note attached to a sheet or a view. Its leader points at an\nelement of the view (`anchor`) or, without one, at the free point `at`;\na sheet note's leader is always free. Without a `leader_style` the tip\nis an arrow on an element and a dot at a free point. For a text without\na leader use `add_text`.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1564,6 +1582,16 @@
           },
           "leader": {
             "$ref": "#/$defs/NoteLeader"
+          },
+          "leader_style": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LeaderStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1599,7 +1627,7 @@
     },
     {
       "type": "set_note_field",
-      "description": "Set one note field: its text, position or leader, or `attach` to move it\nto another sheet or view with its position and leader in that frame.",
+      "description": "Set one note field: its text, position, leader or leader style (`null`\nreturns to the default), or `attach` to move it to another sheet or view\nwith its position and leader in that frame.",
       "schema": {
         "type": "object",
         "properties": {

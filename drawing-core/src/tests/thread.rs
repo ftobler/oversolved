@@ -10,8 +10,10 @@ use serde_json::{json, Value};
 
 use crate::annotate::{self, DimensionContext, DimensionOut, DimensionStatus, Measurement};
 use crate::doc::features::{
-    Anchor, AnchorRole, DimensionDef, DrawingFeature, LengthUnit, ThreadPart,
+    Anchor, AnchorRole, DimensionDef, DrawingFeature, LeaderStyle, LengthUnit, NoteAttach, NoteDef,
+    NoteLeader, ThreadPart,
 };
+use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 use crate::layout::{plan_views, Placement};
 use crate::projection::{decode, EdgeGeom, Projection};
@@ -434,6 +436,25 @@ fn a_leader_on_a_thread_touches_the_line_it_was_dropped_on() {
     let [a, b] = hit.span.expect("its ends");
     let on_line = [a[0] * 0.7 + b[0] * 0.3, a[1] * 0.7 + b[1] * 0.3];
     near(tip(&case, ThreadPart::MajorB, on_line), on_line);
+
+    let hit = annotate::leader_anchor_at(
+        &case.pick(ThreadPart::MajorB),
+        &case.placement,
+        &case.projection,
+        on_line,
+    )
+    .expect("a leader");
+    let note = NoteDef {
+        attach: NoteAttach::Sheet(Ref::new("s1")),
+        at: [0.0, 0.0],
+        text: "thread".to_string(),
+        leader: NoteLeader {
+            anchor: Some(hit.anchor),
+            at: on_line,
+        },
+        leader_style: None,
+    };
+    assert_eq!(note.leader_styles().leader_style, LeaderStyle::Arrow);
 }
 
 #[test]

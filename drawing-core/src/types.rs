@@ -99,6 +99,7 @@ mod tests {
             DetailViewDef,
             NoteAttach,
             NoteLeader,
+            LeaderStyle,
             NoteDef,
             TextDef,
             DimKind,

@@ -24,7 +24,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::doc::features::{
-    DrawingFeature, Extreme, ProjectionAngle, SourceRef, TangentEdges, TextItem, ThreadPart,
+    DrawingFeature, Extreme, LeaderStyles, ProjectionAngle, SourceRef, TangentEdges, TextItem,
+    ThreadPart,
 };
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
@@ -868,7 +869,8 @@ impl RenderDrops {
 }
 
 /// One note's derived status: a free tip is ok, an anchored one reports a
-/// pending or lost target the way a dimension row does.
+/// pending or lost target the way a dimension row does. The leader's style is
+/// what the note asks for, also while a lost target draws no leader.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct NoteReport {
     pub id: String,
@@ -877,6 +879,8 @@ pub struct NoteReport {
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(flatten)]
+    pub styles: LeaderStyles,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1464,8 +1468,7 @@ impl Deriver {
             if let Some(generation) = generation {
                 if let Some(table) = resolutions.table(&placement.source.doc_id, generation) {
                     for item in &attached {
-                        if let Some(anchor) = item.leader.and_then(|leader| leader.anchor.as_ref())
-                        {
+                        if let Some(anchor) = item.leader.and_then(|leader| leader.anchor) {
                             note_answers.push((
                                 anchor.r#ref.clone(),
                                 table.row(&anchor.r#ref, anchor.instance.as_deref()),
@@ -1754,6 +1757,7 @@ impl Deriver {
                             },
                             status: "ok",
                             message: None,
+                            styles: note.leader_styles(),
                         }),
                 ),
                 _ => None,

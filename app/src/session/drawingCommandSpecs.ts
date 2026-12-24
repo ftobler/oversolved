@@ -9,7 +9,7 @@
 // (a part pick, a note text) are page front ends over the same specs.
 
 import { TITLE_BLOCK_FIELDS } from '@/drawing/titleBlockFields'
-import type { Anchor, DrawingDoc, NoteLeader, ProjectedSide, ProjectionAngle, SourceRef } from '@/types/generated/drawing'
+import type { Anchor, DrawingDoc, LeaderStyle, NoteLeader, ProjectedSide, ProjectionAngle, SourceRef } from '@/types/generated/drawing'
 import { errorResult, okResult, type Result } from '@/session/result'
 import type { DrawingSession } from '@/drawing/session'
 import type { DrawingSelection } from '@/drawing/selection'
@@ -240,6 +240,12 @@ export interface AddTextParams {
 
 export interface AddNoteParams extends AddTextParams {
   leader: NoteLeader
+  // Absent, the engine picks the symbol from where the tip points.
+  leader_style?: LeaderStyle
+}
+
+function isLeaderStyle(raw: unknown): raw is LeaderStyle {
+  return raw === 'none' || raw === 'arrow' || raw === 'dot'
 }
 
 function parseTextItem(raw: unknown): ParseOutcome<AddTextParams> {
@@ -276,13 +282,22 @@ const textParams: ParamsSpec<AddTextParams> = {
 }
 
 const noteParams: ParamsSpec<AddNoteParams> = {
-  fields: [...textParams.fields, { name: 'leader', type: '{anchor?, at}' }],
+  fields: [
+    ...textParams.fields,
+    { name: 'leader', type: '{anchor?, at}' },
+    { name: 'leader_style', type: '"none" | "arrow" | "dot"?' },
+  ],
   parse(raw: unknown): ParseOutcome<AddNoteParams> {
     const item = parseTextItem(raw)
     if (!item.ok) return item
-    const leader = noteLeaderOf((raw as Dict).leader)
+    const { leader: rawLeader, leader_style } = raw as Dict
+    const leader = noteLeaderOf(rawLeader)
     if (leader === null) return { ok: false, error: 'field "leader": expected {anchor?, at}' }
-    return { ok: true, value: { ...item.value, leader } }
+    if (leader_style === undefined) return { ok: true, value: { ...item.value, leader } }
+    if (!isLeaderStyle(leader_style)) {
+      return { ok: false, error: 'field "leader_style": expected "none", "arrow" or "dot"' }
+    }
+    return { ok: true, value: { ...item.value, leader, leader_style } }
   },
 }
 
@@ -636,6 +651,7 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
       at: params.at,
       text: params.text,
       leader: params.leader,
+      ...(params.leader_style !== undefined ? { leader_style: params.leader_style } : {}),
     }),
   }),
   spec({

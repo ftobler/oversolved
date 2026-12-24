@@ -1087,13 +1087,81 @@ fn a_leader_moves_between_an_element_and_a_free_point() {
         }),
     );
     assert_eq!(note_of(&session)["leader"], json!({"at": [5.0, 6.0]}));
-    assert!(
-        serde_json::from_value::<DrawingMutation>(json!({
-            "type": "set_note_field", "target": "@n1", "field": "leader", "value": null
-        }))
-        .is_err(),
-        "a note always has a leader"
+    // A note always has a leader, so only the leader's style can be cleared.
+    assert_eq!(
+        refusal(
+            &mut session,
+            json!({"type": "set_note_field", "target": "@n1", "field": "leader", "value": null}),
+        ),
+        "that value is not valid for that field"
     );
+}
+
+#[test]
+fn a_leader_style_is_kept_until_null_clears_it() {
+    let set = |field: &str, value: Value| json!({"type": "set_note_field", "target": "@n1", "field": field, "value": value});
+    let anchored = json!({"anchor": {"ref": "q1", "role": "whole"}, "at": [2.0, 3.0]});
+    let mut session = view_with_note(anchored.clone());
+    assert_eq!(note_of(&session).get("leader_style"), None);
+    for style in ["none", "arrow", "dot"] {
+        exec_ok(&mut session, set("leader_style", json!(style)));
+        assert_eq!(note_of(&session)["leader_style"], style);
+    }
+
+    // A tip drag writes the whole leader, and dropping a note on another frame
+    // writes it with the attachment; neither says anything about the style.
+    let free = json!({"at": [5.0, 6.0]});
+    exec_ok(&mut session, set("leader", free.clone()));
+    assert_eq!(note_of(&session)["leader_style"], "dot");
+    exec_ok(&mut session, set("leader", anchored));
+    assert_eq!(note_of(&session)["leader_style"], "dot");
+    exec_ok(
+        &mut session,
+        set(
+            "attach",
+            json!({"attach": {"sheet": "@s1"}, "at": [50.0, 60.0], "leader": free}),
+        ),
+    );
+    assert_eq!(note_of(&session)["leader_style"], "dot");
+
+    exec_ok(&mut session, set("leader_style", Value::Null));
+    assert_eq!(note_of(&session).get("leader_style"), None);
+}
+
+#[test]
+fn an_unknown_leader_style_is_refused_by_name() {
+    let mut session = view_with_note(json!({"at": [1.0, 1.0]}));
+    let before = super::doc_value(&session);
+    let set = |value: Value| json!({"type": "set_note_field", "target": "@n1", "field": "leader_style", "value": value});
+    assert_eq!(
+        refusal(&mut session, set(json!("circle"))),
+        "\"circle\" is not a leader style; use \"none\", \"arrow\" or \"dot\""
+    );
+    assert_eq!(
+        refusal(&mut session, set(json!([1, 2]))),
+        "that value is not valid for that field"
+    );
+    assert_eq!(super::doc_value(&session), before);
+
+    let error = serde_json::from_value::<DrawingMutation>(json!({
+        "type": "add_note", "attach": {"sheet": "@s1"}, "at": [1, 2], "text": "NOTE",
+        "leader": {"at": [0, 0]}, "leader_style": "circle"
+    }))
+    .unwrap_err();
+    assert!(error.to_string().contains("circle"), "{error}");
+}
+
+#[test]
+fn add_note_takes_a_leader_style() {
+    let mut session = session();
+    exec_ok(
+        &mut session,
+        json!({
+            "type": "add_note", "id": "n1", "attach": {"sheet": "@s1"}, "at": [10, 10],
+            "text": "NOTE", "leader": {"at": [0, 0]}, "leader_style": "arrow"
+        }),
+    );
+    assert_eq!(note_of(&session)["leader_style"], "arrow");
 }
 
 #[test]

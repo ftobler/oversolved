@@ -477,7 +477,7 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                             format!("{label} has a leader position that is not finite"),
                         ));
                     }
-                    if let Some(anchor) = &leader.anchor {
+                    if let Some(anchor) = leader.anchor {
                         leader_anchor(doc, &label, note.attach, anchor, &mut diagnostics);
                     }
                 }

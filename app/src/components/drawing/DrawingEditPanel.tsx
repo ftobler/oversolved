@@ -82,6 +82,11 @@ const SPACE_OPTIONS: SelectMenuOption[] = [
   { value: '3d', label: '3D' },
   { value: '2d', label: '2D' },
 ]
+const LEADER_OPTIONS: SelectMenuOption[] = [
+  { value: 'none', label: 'None' },
+  { value: 'arrow', label: 'Arrow' },
+  { value: 'dot', label: 'Dot' },
+]
 const ALGO_OPTIONS: SelectMenuOption[] = [
   { value: 'exact', label: 'Exact' },
   { value: 'poly', label: 'Polygonal' },
@@ -710,7 +715,11 @@ export function DrawingEditPanel({
     )
   }
 
-  // A note or a text: the card holds the words, the sheet holds the rest.
+  // A note or a text: the card holds the words and a note's leader style, the
+  // sheet holds the rest.
+  const row = feature.kind === 'note'
+    ? session.handle.notes().find(candidate => candidate.id === feature.id)
+    : undefined
   return header(
     <div className="plane-editor">
       <label className="feature-field-row feature-field-row--stacked">
@@ -721,6 +730,22 @@ export function DrawingEditPanel({
           onChange={value => execute(setTextItemField(feature, { field: 'text', value }))}
         />
       </label>
+      {row !== undefined && (
+        <SegmentedRow
+          featureId={feature.id}
+          label="Leader"
+          value={row.leader_style}
+          options={LEADER_OPTIONS}
+          // The tip's own default is stored as no override, so the symbol
+          // changes when the tip is dragged from a line to a free place.
+          onChange={value => execute({
+            type: 'set_note_field',
+            target,
+            field: 'leader_style',
+            value: value === row.leader_style_default ? null : value,
+          })}
+        />
+      )}
     </div>,
   )
 }

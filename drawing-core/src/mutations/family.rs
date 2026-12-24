@@ -178,10 +178,14 @@ pub enum NoteField {
     Text,
     At,
     Leader,
+    /// `none`, `arrow` or `dot`; `null` follows the tip again.
+    LeaderStyle,
     /// The note's sheet or view, with the text and tip points in its frame.
     Attach,
 }
 
+/// A note field's value. The strings are a note's text and a leader style's
+/// name; only `leader_style` takes `null`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
 #[serde(untagged)]
@@ -191,6 +195,7 @@ pub enum NoteFieldValue {
     At([f64; 2]),
     Leader(NoteLeader),
     Attach(NotePlacement),
+    Clear(Clear),
 }
 
 /// A note moved into another frame. Its points are local to the sheet or view

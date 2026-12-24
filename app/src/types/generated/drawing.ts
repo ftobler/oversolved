@@ -188,13 +188,23 @@ export type NoteLeader = { anchor?: Anchor,
 at: [number, number], };
 
 /**
+ * The symbol a note's leader ends in at its tip.
+ */
+export type LeaderStyle = "none" | "arrow" | "dot";
+
+/**
  * A text that points at something: it always has a leader.
  */
 export type NoteDef = { attach: NoteAttach, 
 /**
  * Sheet millimetres for a sheet note, view-local for a view note.
  */
-at: [number, number], text: string, leader: NoteLeader, };
+at: [number, number], text: string, leader: NoteLeader, 
+/**
+ * Absent follows the tip: an arrow on an element, a dot anywhere else.
+ * It is not part of `leader`, which a tip drag replaces whole.
+ */
+leader_style?: LeaderStyle, };
 
 /**
  * A plain text on a sheet or a view, a note without the leader.
@@ -412,9 +422,13 @@ export type DetailField = "parent" | "center" | "radius" | "scale" | "sheet" | "
  */
 export type DetailFieldValue = { parent: string, } | { sheet: string, } | { letter: string, } | { center: [number, number], } | { radius: number, } | { scale: Ratio, } | { at: [number, number], } | Clear;
 
-export type NoteField = "text" | "at" | "leader" | "attach";
+export type NoteField = "text" | "at" | "leader" | "leader_style" | "attach";
 
-export type NoteFieldValue = string | [number, number] | NoteLeader | NotePlacement;
+/**
+ * A note field's value. The strings are a note's text and a leader style's
+ * name; only `leader_style` takes `null`.
+ */
+export type NoteFieldValue = string | [number, number] | NoteLeader | NotePlacement | Clear;
 
 /**
  * A note moved into another frame. Its points are local to the sheet or view
@@ -462,7 +476,7 @@ label?: string, orientation: ViewOrientation, scale?: Ratio, at: [number, number
 /**
  * Assembly instance handle paths to narrow this view to.
  */
-instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, leader: NoteLeader, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "add_text", id?: string, attach: NoteAttach, at: [number, number], text: string, } | { "type": "set_text_field", target: string, field: TextField, value: TextFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
+instances?: Array<string>, } | { "type": "add_projected_view", id?: string, parent: string, from: ProjectedSide, offset?: number, shift?: [number, number], } | { "type": "add_section_view", id?: string, parent: string, line: SectionLine, from: Side, offset: number, letter?: string, } | { "type": "set_section_field", target: string, field: SectionField, value: SectionFieldValue, } | { "type": "add_detail_view", id?: string, parent: string, center: [number, number], radius: number, scale: Ratio, sheet: string, at: [number, number], letter?: string, } | { "type": "set_detail_field", target: string, field: DetailField, value: DetailFieldValue, } | { "type": "move_view", target: string, to: [number, number], } | { "type": "set_view_field", target: string, field: ViewField, value: ViewFieldValue, } | { "type": "add_note", id?: string, attach: NoteAttach, at: [number, number], text: string, leader: NoteLeader, leader_style?: LeaderStyle, } | { "type": "set_note_field", target: string, field: NoteField, value: NoteFieldValue, } | { "type": "add_text", id?: string, attach: NoteAttach, at: [number, number], text: string, } | { "type": "set_text_field", target: string, field: TextField, value: TextFieldValue, } | { "type": "rename_feature", target: string, label: string, } | { "type": "set_feature_visible", target: string, visible: boolean, } | { "type": "move_feature", target: string, index: number, } | { "type": "add_dimension", id?: string, view: string, kind: DimKind, 
 /**
  * A linear dimension's model direction; required for `linear`,
  * optional on a one-anchor `diameter` (a linear diameter across the
