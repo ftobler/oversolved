@@ -110,11 +110,20 @@ describe('WorkspaceView', () => {
   })
 
   it('groups the rows by kind and labels each group', async () => {
-    installSession()
+    installSession([...entries, meta('d1', 'Layout', { docKind: 'drawing' })])
     const { container } = renderView()
     await screen.findByText('Bracket')
     const labels = [...container.querySelectorAll('.workspace-entry-group-label')].map(el => el.textContent)
-    expect(labels).toEqual(['Parts', 'Assemblies', 'Files'])
+    // The whole list: no "Other documents" while every kind is known.
+    expect(labels).toEqual(['Parts', 'Assemblies', 'Drawings', 'Files'])
+  })
+
+  it('lists a document of an unknown kind under Other documents, before the files', async () => {
+    installSession([...entries, meta('u1', 'Harness', { docKind: 'wiring' })])
+    const { container } = renderView()
+    await screen.findByText('Harness')
+    const labels = [...container.querySelectorAll('.workspace-entry-group-label')].map(el => el.textContent)
+    expect(labels).toEqual(['Parts', 'Assemblies', 'Other documents', 'Files'])
   })
 
   // The order toggle belongs to the app's one titlebar, as it does on the

@@ -6,16 +6,17 @@ import type { EntryMeta } from '@/workspace/types'
 export interface GroupedEntries {
   parts: EntryMeta[]
   assemblies: EntryMeta[]
+  drawings: EntryMeta[]
   otherDocs: EntryMeta[]
   files: EntryMeta[]
 }
 
-// Documents group by their open docKind, files by being files. A drawing (and
-// any other docKind beyond part and assembly) lands in otherDocs and is still
-// listed rather than dropped: a kind this list does not name is not permission
-// to hide the row.
+// Documents group by their open docKind, files by being files. A document with
+// no docKind, or one from a newer version that this list does not name, lands
+// in otherDocs and is still listed rather than dropped: an unknown kind is not
+// permission to hide the row.
 export function groupEntries(entries: EntryMeta[]): GroupedEntries {
-  const grouped: GroupedEntries = { parts: [], assemblies: [], otherDocs: [], files: [] }
+  const grouped: GroupedEntries = { parts: [], assemblies: [], drawings: [], otherDocs: [], files: [] }
   for (const entry of entries) {
     if (entry.kind === 'file') {
       grouped.files.push(entry)
@@ -23,6 +24,8 @@ export function groupEntries(entries: EntryMeta[]): GroupedEntries {
       grouped.parts.push(entry)
     } else if (entry.docKind === 'assembly') {
       grouped.assemblies.push(entry)
+    } else if (entry.docKind === 'drawing') {
+      grouped.drawings.push(entry)
     } else {
       grouped.otherDocs.push(entry)
     }

@@ -89,8 +89,6 @@
 .workspace-entries-title {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: #7a7a85;
 }
 
@@ -108,8 +106,6 @@
   margin: 0 0 6px 2px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: #666;
 }
 

@@ -13,17 +13,18 @@ const file = meta('f1', 'shaft.step', { kind: 'file', mime: 'application/step', 
 
 describe('groupEntries', () => {
   it('groups documents by docKind and keeps files separate', () => {
-    const grouped = groupEntries([part, assembly, file])
-    expect(grouped.parts).toEqual([part])
-    expect(grouped.assemblies).toEqual([assembly])
-    expect(grouped.files).toEqual([file])
-    expect(grouped.otherDocs).toEqual([])
+    const grouped = groupEntries([part, assembly, drawing, file])
+    expect(grouped).toEqual({
+      parts: [part], assemblies: [assembly], drawings: [drawing], otherDocs: [], files: [file],
+    })
   })
 
-  it('lists an unknown docKind in otherDocs rather than dropping it', () => {
-    const grouped = groupEntries([drawing])
-    expect(grouped.otherDocs).toEqual([drawing])
-    expect(grouped.parts).toEqual([])
+  it('lists an unknown or missing docKind in otherDocs rather than dropping it', () => {
+    const unknown = meta('u1', 'Harness', { docKind: 'wiring' })
+    const missing = meta('m1', 'Untyped')
+    expect(groupEntries([unknown, missing])).toEqual({
+      parts: [], assemblies: [], drawings: [], otherDocs: [unknown, missing], files: [],
+    })
   })
 })
 
