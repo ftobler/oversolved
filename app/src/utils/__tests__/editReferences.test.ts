@@ -118,10 +118,18 @@ describe('editReferencesFor', () => {
     expect(editReferencesFor('db1', [...features, del])).toEqual(new Set(['@ex1', PART_B]))
   })
 
-  it('collects a sketch plane and a plane definition\'s active references', () => {
+  it('holds no reference for a sketch, on a builtin plane or on a body face', () => {
+    const sketches: PartFeature[] = [
+      { id: 'skp', kind: 'sketch', plane: '@builtin_plane_front' },
+      { id: 'skf', kind: 'sketch', plane: FACE },
+    ]
+    expect(editReferencesFor('skp', sketches)).toEqual(new Set())
+    expect(editReferencesFor('skf', sketches)).toEqual(new Set())
+  })
+
+  it('collects a plane definition\'s active references', () => {
     const planeFeatures: PartFeature[] = [
       ...features,
-      { id: 'skp', kind: 'sketch', plane: '@builtin_plane_front' },
       {
         id: 'pl1', kind: 'plane',
         definition: { mode: 'mid_plane', plane: '@builtin_plane_front', plane2: '@builtin_plane_right', face: FACE },
@@ -131,7 +139,6 @@ describe('editReferencesFor', () => {
         definition: { mode: 'line_angle', line: '@sk1/l1', angle: 30 },
       } as PartFeature,
     ]
-    expect(editReferencesFor('skp', planeFeatures)).toEqual(new Set(['@builtin_plane_front']))
     expect(editReferencesFor('pl1', planeFeatures)).toEqual(
       new Set(['@builtin_plane_front', '@builtin_plane_right']),
     )

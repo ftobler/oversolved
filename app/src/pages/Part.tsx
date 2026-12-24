@@ -1103,6 +1103,9 @@ export default function Part() {
     const insertAt = newFeatureInsertIndex(features, editorState.getState().rollbackPosition)
     setRollbackAfterInsertions(insertAt)
     handleMutation({ type: 'add_sketch', featureId, label, plane, insertAt })
+    // The command consumed this pick as the sketch's plane; carried in, it would
+    // keep the face painted as selected. Other picks still carry in.
+    editorState.getState().dropFromNormalSelection([plane])
     // enterEditSketch resolves the feature out of `features`, which React has
     // not re-rendered with the new sketch yet. Defer to the effect below.
     pendingEditSketchId.current = featureId

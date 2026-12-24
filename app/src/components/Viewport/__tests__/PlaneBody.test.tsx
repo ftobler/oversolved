@@ -71,10 +71,10 @@ describe('PlaneBody', () => {
 
   it('is selected when the open feature editor holds this plane with no chip armed', () => {
     usePartEditorStore.setState({
-      features: [{ id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front' }],
+      features: [{ id: 'pl1', kind: 'plane', definition: { mode: 'offset', plane: '@builtin_plane_front' } }],
       parts: {},
     })
-    useEditorState.setState({ editingFeatureId: 'sk1', activePickField: null })
+    useEditorState.setState({ editingFeatureId: 'pl1', activePickField: null })
     render(<PlaneBody selId="@builtin_plane_front" size={10} rotation={ROT} label="Front" />)
     expect(seams.surfaceProps.mock.calls.at(-1)![0]).toMatchObject({ state: 'selected' })
   })

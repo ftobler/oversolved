@@ -184,4 +184,15 @@ describe('Part3D highlights the open feature\'s references', () => {
     expect(facePaint().selected).toEqual([true])
     expect(facePaint().palette?.selected).toEqual(paletteRGB(COLOR_SELECTED_EDITING))
   })
+
+  it('leaves the face under an open sketch unpainted until it is selected', async () => {
+    const sketch: PartFeature = { id: 'sk1', kind: 'sketch', plane: 'face-ex1' }
+    usePartEditorStore.setState({ features: [sketch], parts: {}, pickParts: {} })
+    useEditorState.setState({ editingFeatureId: 'sk1', activeSketchFeatureId: 'sk1' })
+    await renderPart()
+    expect(facePaint().selected?.some(Boolean)).toBe(false)
+
+    act(() => { useEditorState.setState({ normalSelection: new Set(['face-ex1']) }) })
+    expect(facePaint().selected).toEqual([true])
+  })
 })

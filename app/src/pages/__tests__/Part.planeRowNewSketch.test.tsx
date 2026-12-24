@@ -3,7 +3,7 @@
 // sketch edit. The board itself exists for every plane row; this suite drives
 // the tree-row door - the tridot - on a built-in datum plane and on a
 // user-defined plane, because the user asked the feature for the tree, not the
-// viewport.
+// viewport. The last suite covers the viewport's own door, a selected body face.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
@@ -23,7 +23,7 @@ vi.mock('../../components/Viewport', async () => {
   return {
     __esModule: true,
     default: React.forwardRef(function MockViewport(
-      _props: Record<string, unknown>,
+      props: { onRightClick?: (pos: [number, number]) => void },
       ref: React.Ref<unknown>,
     ) {
       React.useImperativeHandle(ref, () => ({
@@ -32,7 +32,7 @@ vi.mock('../../components/Viewport', async () => {
         alignCameraToFace: vi.fn(),
         captureScreenshotForSaving: vi.fn(),
       }))
-      return null
+      return <button data-testid="viewport-ctx" onClick={() => props.onRightClick?.([0, 0])} />
     }),
   }
 })
@@ -198,5 +198,35 @@ describe('Part - the plane row board opens a sketch on that plane', () => {
     expect(useEditorState.getState().editingFeatureId).toBe('sk1')
     // The direct entry refused: no second sketch landed on the plane.
     expect(usePartEditorStore.getState().features.filter(f => f.kind === 'sketch')).toHaveLength(1)
+  })
+})
+
+describe('Part - New Sketch on a selected body face', () => {
+  const FACE = '?1;@u|f@body_ex1:flatface'
+  const EDGE = '?1;@u|e@body_ex1:straightedge'
+
+  it('drops the face it sketches on from the selection and carries the other picks in', async () => {
+    partDocStoreMock()
+    renderPart()
+    await screen.findByTitle('Feature mode')
+    act(() => {
+      useEditorState.setState({
+        normalSelection: new Set([FACE, EDGE]),
+        chipOwnedSelection: new Set(),
+        activePickField: null,
+        activeFeatureId: null,
+        editingFeatureId: null,
+        rollbackPosition: null,
+        hoveredSelectionId: FACE,
+        hoveredFaceNormal: [0, 0, 1],
+        hoveredFaceCenter: [0, 0, 10],
+      })
+    })
+
+    await act(async () => { fireEvent.click(screen.getByTestId('viewport-ctx')) })
+    const sketchId = await pickNewSketch()
+    await waitFor(() => expect(useEditorState.getState().activeFeatureId).toBe(sketchId))
+    expect(sketchPlane(sketchId)).toBe(FACE)
+    expect(useEditorState.getState().normalSelection).toEqual(new Set([EDGE]))
   })
 })
