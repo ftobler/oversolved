@@ -175,7 +175,8 @@ fn analytic_tip(role: &AnchorRole, geometry: &AnchorGeometry, hint: [f64; 2]) ->
     ) {
         return geometry.point;
     }
-    if let Some([p0, p1]) = geometry.span {
+    let span = geometry.span.filter(|_| *role != AnchorRole::Axis);
+    if let Some([p0, p1]) = span {
         return nearest_on_segment(p0, p1, hint);
     }
     if let Some(circle) = geometry.circle {

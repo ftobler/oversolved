@@ -2,6 +2,7 @@
 
 mod angle_sectors;
 mod annotate;
+mod axis;
 mod document;
 mod duplicate;
 mod last_good;

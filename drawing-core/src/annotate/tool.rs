@@ -11,16 +11,18 @@ use crate::frames::ViewFrame;
 use crate::layout::{Bbox, Placement};
 use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
 use crate::render::PickTarget;
+use crate::resolutions::ResolutionStore;
 
 use super::anchor::{
-    edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
+    edge_geometry, edge_on, edge_on_span, face_on, outline, project, resolve, AnchorClass,
+    AnchorGeometry,
 };
 use super::outline::offered;
 use super::thread_anchor::{centre_mark_anchor, thread};
 
 /// What a click anchors to, plus its projected geometry and, when it names a
-/// whole line or a straight outline, that line's two ends in sheet millimetres for a one-anchor
-/// extent.
+/// whole line, a straight outline or a drawn centre line, that line's two ends
+/// in sheet millimetres.
 #[derive(Clone, Debug)]
 pub struct AnchorAt {
     pub anchor: Anchor,
@@ -54,6 +56,41 @@ pub fn anchor_at(
     Some(AnchorAt {
         anchor,
         geometry,
+        span,
+    })
+}
+
+/// What a click on a centre mark anchors to: the mark's own stored anchor, as
+/// it resolves now. A cross names its circle's centre and not the circle; a
+/// centre line names an axis with the two drawn ends as its span. `None` while
+/// the anchor does not resolve.
+pub fn marked_anchor(
+    anchor: &Anchor,
+    placement: &Placement,
+    projection: &Projection,
+    generation: &str,
+    resolutions: &ResolutionStore,
+) -> Option<AnchorAt> {
+    let mut geometry = resolve(
+        anchor,
+        Some(projection),
+        placement.frame,
+        Some(generation),
+        placement.source.doc_id.as_str(),
+        resolutions,
+        placement.scale,
+    )
+    .geometry?;
+    if anchor.role == AnchorRole::Center {
+        geometry.class = AnchorClass::Point;
+        geometry.circle = None;
+    }
+    let span = geometry
+        .span
+        .map(|span| span.map(|end| placement.model_to_sheet(end)));
+    Some(AnchorAt {
+        anchor: anchor.clone(),
+        geometry: Some(geometry),
         span,
     })
 }

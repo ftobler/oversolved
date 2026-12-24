@@ -9,12 +9,14 @@ use export_2d::text;
 use export_2d::{Primitive, Style};
 
 use crate::doc::features::LastCentreMark;
-use crate::layout::Placement;
-use crate::projection::Projection;
+use crate::frames::ViewFrame;
+use crate::layout::{curve_bbox, Bbox, Placement};
+use crate::projection::{Curve2d, Projection, SurfaceFacts};
 use crate::style;
 
 use super::anchor::{project, Line2};
 use super::label::{wrap_half_turn, LabelBox, Lift, LABEL_GAP_MM};
+use super::model::projected_direction;
 use super::value::Measurement;
 use super::{DimensionContext, Label};
 
@@ -651,32 +653,53 @@ fn centre_cross(
     strokes
 }
 
-/// One cylindrical or conical face's axis in view model coordinates, and how
-/// far the face's projected segments reach along it. None when the axis points
-/// at the viewer or nothing of the face is drawn.
+/// One cylindrical or conical face's axis in view model coordinates: the middle
+/// of the face's projected segments and how far they reach from it. None when
+/// the axis points at the viewer or nothing of the face is drawn.
 pub(crate) fn face_axis(
-    placement: &Placement,
+    frame: ViewFrame,
     projection: &Projection,
     face_index: usize,
-    origin: [f64; 3],
-    axis: [f64; 3],
 ) -> Option<LastCentreMark> {
-    let dir = unit(projected_direction(placement, axis))?;
-    let centre = project(placement.frame, origin);
-    let mut reach = 0.0_f64;
+    let (SurfaceFacts::Cylinder { origin, axis, .. } | SurfaceFacts::Cone { origin, axis, .. }) =
+        &projection.faces.get(face_index)?.facts
+    else {
+        return None;
+    };
+    let dir = unit(projected_direction(frame, *axis))?;
+    // The stored origin is any point of the axis, often one end of the face, so
+    // the line is centred on what is drawn and not on it.
+    let origin = project(frame, *origin);
+    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
     for segment in &projection.segments {
         if segment.source_kind != 1 || segment.source as usize != face_index {
             continue;
         }
-        let bbox = crate::layout::curve_bbox(&segment.curve);
-        if !bbox.min[0].is_finite() {
-            continue;
-        }
-        for corner in [bbox.min, bbox.max] {
-            reach = reach.max(distance_on(corner, centre, dir));
+        for point in outer_points(&segment.curve) {
+            let station = station_on(point, origin, dir);
+            low = low.min(station);
+            high = high.max(station);
         }
     }
-    (reach > 0.0).then_some(LastCentreMark::Line { centre, dir, reach })
+    let (middle, reach) = ((low + high) / 2.0, (high - low) / 2.0);
+    (reach > 0.0).then_some(LastCentreMark::Line {
+        centre: [origin[0] + dir[0] * middle, origin[1] + dir[1] * middle],
+        dir,
+        reach,
+    })
+}
+
+/// Points that bound a curve in every direction: exact for straight pieces,
+/// where a slanted line's box would reach past its ends, and the box otherwise.
+fn outer_points(curve: &Curve2d) -> Vec<[f64; 2]> {
+    match curve {
+        Curve2d::Line { p0, p1 } => vec![*p0, *p1],
+        Curve2d::Polyline { points } => points.clone(),
+        Curve2d::Arc { .. } | Curve2d::Ellipse { .. } => {
+            let Bbox { min, max } = curve_bbox(curve);
+            vec![min, [max[0], min[1]], max, [min[0], max[1]]]
+        }
+    }
 }
 
 /// One centre mark's strokes: the cross on a circle or the line along an axis.
@@ -703,8 +726,28 @@ fn centre_line(
     pick: &str,
 ) -> Vec<Primitive> {
     let centre = placement.model_to_sheet(centre);
-    let reach = reach * placement.scale + style::CENTRE_LINE_OVERSHOOT_MM;
-    chain_line(centre, dir, reach, pick)
+    chain_line(centre, dir, centre_line_reach(reach, placement.scale), pick)
+}
+
+/// How far a centre line is drawn from its middle, in sheet millimetres.
+fn centre_line_reach(reach: f64, scale: f64) -> f64 {
+    reach * scale + style::CENTRE_LINE_OVERSHOOT_MM
+}
+
+/// The two ends, in view model coordinates, of the centre line [`centre_mark`]
+/// draws for a cylindrical or conical face.
+pub(super) fn centre_line_span(
+    frame: ViewFrame,
+    projection: &Projection,
+    face_index: usize,
+    scale: f64,
+) -> Option<[[f64; 2]; 2]> {
+    let LastCentreMark::Line { centre, dir, reach } = face_axis(frame, projection, face_index)?
+    else {
+        return None;
+    };
+    let reach = centre_line_reach(reach, scale) / scale;
+    Some([-reach, reach].map(|along| [centre[0] + dir[0] * along, centre[1] + dir[1] * along]))
 }
 
 /// A view's `bodies` option keeps an element only when its body is named. A
@@ -721,20 +764,13 @@ pub(crate) fn body_shown(projection: &Projection, body: u32, bodies: Option<&[St
         .is_some_and(|id| bodies.iter().any(|wanted| wanted == id))
 }
 
-fn projected_direction(placement: &Placement, axis: [f64; 3]) -> [f64; 2] {
-    let frame = placement.frame;
-    [
-        axis[0] * frame.x[0] + axis[1] * frame.x[1] + axis[2] * frame.x[2],
-        axis[0] * frame.y[0] + axis[1] * frame.y[1] + axis[2] * frame.y[2],
-    ]
-}
-
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
     ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
 }
 
-fn distance_on(point: [f64; 2], origin: [f64; 2], dir: [f64; 2]) -> f64 {
-    ((point[0] - origin[0]) * dir[0] + (point[1] - origin[1]) * dir[1]).abs()
+/// How far `point` lies along `dir` from `origin`, negative behind it.
+fn station_on(point: [f64; 2], origin: [f64; 2], dir: [f64; 2]) -> f64 {
+    (point[0] - origin[0]) * dir[0] + (point[1] - origin[1]) * dir[1]
 }
 
 fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {

@@ -9,6 +9,7 @@ use crate::layout;
 use crate::projection::{Curve2d, EdgeGeom, Projection, SurfaceFacts, Vec3};
 use crate::resolutions::{anchor_state, ResolutionStore};
 
+use super::draw::centre_line_span;
 use super::model::{
     add3, cross, dot, lift_at, line3_between, midpoint3, normalised, projected_direction, scale3,
     Circle3, Depth3, Line3, Model3,
@@ -89,7 +90,8 @@ pub struct AnchorGeometry {
     /// A partial circle's projected angular span in view 2D: start angle and
     /// counter-clockwise sweep end. Absent for a full circle.
     pub arc_span: Option<(f64, f64)>,
-    /// A line edge's projected ends, for a one-anchor extent.
+    /// A line's drawn ends. With a model span they are also a one-anchor
+    /// extent; a centre line has only these.
     pub span: Option<[[f64; 2]; 2]>,
     /// A circle or arc's 3D axis, kept even when off face on so the derive
     /// can name the face-on requirement.
@@ -143,7 +145,8 @@ impl AnchorAnswer {
 }
 
 /// Resolve one anchor against one view's projection. `scale` is sheet
-/// millimetres per model unit, used only for the 1e-6 sheet-mm tie rule.
+/// millimetres per model unit, for what has a size on the sheet: the 1e-6
+/// tie rule and a centre line's overshoot.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve(
     anchor: &Anchor,
@@ -219,7 +222,7 @@ pub(super) fn lookup(
             scale,
             anchor.instance.as_deref(),
         )),
-        AnchorRole::Axis => axis(projection, frame, minted, anchor.instance.as_deref()),
+        AnchorRole::Axis => axis(projection, frame, minted, scale, anchor.instance.as_deref()),
         AnchorRole::SectionEdge { extreme } => Some(section_edge(
             projection,
             frame,
@@ -791,6 +794,7 @@ fn axis(
     projection: &Projection,
     frame: ViewFrame,
     minted: &str,
+    scale: f64,
     instance: Option<&str>,
 ) -> Option<AnchorAnswer> {
     let face_index = projection.faces.iter().position(|row| {
@@ -815,7 +819,9 @@ fn axis(
         line,
         circle: None,
         arc_span: None,
-        span: None,
+        // The centre line is drawn with two ends, so it has a span on the
+        // sheet. The axis itself has no length, so it has none in the model.
+        span: centre_line_span(frame, projection, face_index, scale),
         axis: Some(axis),
         body: face.body,
         face: Some(face_index),

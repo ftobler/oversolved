@@ -45,8 +45,8 @@ pub use snap::{
     snap_text, SnapGeometry, SnapGeometryKind, SnapKind, SnapRequest, SnapResult, SNAP_GRID_MM,
 };
 pub use tool::{
-    anchor_at, anchor_at_with_geometry, centre_mark_anchor_at, select_anchors, AnchorAt,
-    AnchorPredicate, AnchorSource, AxisOrientation,
+    anchor_at, anchor_at_with_geometry, centre_mark_anchor_at, marked_anchor, select_anchors,
+    AnchorAt, AnchorPredicate, AnchorSource, AxisOrientation,
 };
 pub use value::{effective_space, view_space, DimensionValue, Label, Measurement};
 

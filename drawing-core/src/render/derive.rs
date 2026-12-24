@@ -13,7 +13,7 @@ use crate::doc::DrawingDoc;
 use crate::last_good::{LastGood, ViewStates};
 use crate::layout::{sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
-use crate::projection::{Curve2d, Projection, Segment, SurfaceFacts};
+use crate::projection::{Curve2d, Projection, Segment};
 use crate::resolutions::ResolutionStore;
 use crate::sheet;
 use crate::style;
@@ -781,17 +781,9 @@ fn centre_mark_state(
                 centre: circle.centre,
                 radius: circle.radius,
             }),
-        AnchorRole::Axis => {
-            geometry
-                .face
-                .and_then(|index| match &projection.faces.get(index)?.facts {
-                    SurfaceFacts::Cylinder { origin, axis, .. }
-                    | SurfaceFacts::Cone { origin, axis, .. } => {
-                        annotate::face_axis(placement, projection, index, *origin, *axis)
-                    }
-                    _ => None,
-                })
-        }
+        AnchorRole::Axis => geometry
+            .face
+            .and_then(|index| annotate::face_axis(placement.frame, projection, index)),
         _ => None,
     };
     mark.map_or(MarkState::Lost, MarkState::Shown)
