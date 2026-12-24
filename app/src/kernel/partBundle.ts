@@ -214,10 +214,11 @@ export interface PartBundle {
  * cached schema-8 bundle would keep every tapped bore plain. Schema 10 adds the
  * per-body `finish`, so a cached schema-9 bundle would keep every finished body
  * smooth. Schema 11 adds the ellipse edge anchors, so a cached schema-10 bundle
- * would keep offering no mate target on a slanted cut's end curves. See
- * `bundleCache.bundleCacheGet`.
+ * would keep offering no mate target on a slanted cut's end curves. Schema 12
+ * takes a cone's tip off `hiddenVertices`, so a cached schema-11 bundle would
+ * keep hiding the end of every drill point. See `bundleCache.bundleCacheGet`.
  */
-export const BUNDLE_SCHEMA = 11
+export const BUNDLE_SCHEMA = 12
 
 // Bumped whenever geometry-producing code changes at an unchanged BUNDLE_SCHEMA
 // (a tessellation tweak, a boolean-op fix, a builder behavior change). The

@@ -419,11 +419,11 @@ describe('toPartBundle', () => {
     expect(toPartBundle('doc', 'h', parts).bodies.map(b => b.color)).toEqual(['#808080', '#cc3333', undefined])
   })
 
-  it('moved to schema 11 with the ellipse edge anchors, so a schema-10 bundle reads as a miss', () => {
+  it('moved to schema 12 with the visible cone tip, so a schema-11 bundle reads as a miss', () => {
     // bundleCacheGet treats any schema other than BUNDLE_SCHEMA as a miss; a
-    // cached schema-10 bundle has no ellipse anchors and would keep a slanted
-    // fillet's ends unmatable until its part's rev moved.
-    expect(BUNDLE_SCHEMA).toBe(11)
+    // cached schema-11 bundle lists a cone's tip as hidden and would keep a
+    // drill point's end unpickable until its part's rev moved.
+    expect(BUNDLE_SCHEMA).toBe(12)
   })
 
   it('carries a body finish from part_style and omits it for a smooth body', () => {

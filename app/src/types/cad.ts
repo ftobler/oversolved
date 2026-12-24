@@ -395,7 +395,8 @@ export interface PartResult {
   // untouched. Absent means "hide nothing" (an older cached result).
   hidden_edges?: number[]
   // Indices into `vertices` likewise: a vertex that ends no visible open edge
-  // (the one vertex of a full circle, the ends of a seam, a sphere pole).
+  // (the one vertex of a full circle, the ends of a seam, a sphere pole). A
+  // cone's tip is excepted and stays visible, though only its seam ends there.
   hidden_vertices?: number[]
   // Assembly only: the child handle path inside a rigid sub-assembly whose
   // solved body this is (`child` or `child/grandchild`). Absent for a direct
