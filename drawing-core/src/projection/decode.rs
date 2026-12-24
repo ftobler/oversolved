@@ -271,8 +271,8 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     }
     let version = r.u8()?;
     // Version 1 is the section-less layout; version 2 appends the region table
-    // and version 3 the thread table before `hlr_ms`. All decode, so an older
-    // cached projection keeps drawing.
+    // and version 3 the thread table before `hlr_ms`; version 5 names each
+    // thread. All decode, so an older cached projection keeps drawing.
     if !(1..=DVP_VERSION).contains(&version) {
         return Err(DecodeError::UnknownVersion(version));
     }
@@ -401,6 +401,7 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
             length: r.f64()?,
             minor: r.f64()?,
             major: r.f64()?,
+            designation: if version >= 5 { Some(r.u32()?) } else { None },
         });
     }
 
@@ -510,6 +511,9 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
                 row,
                 index: thread.face,
             });
+        }
+        if let Some(index) = thread.designation.filter(|index| *index >= strings) {
+            return Err(DecodeError::BadStringRef { row, index });
         }
     }
     for (row, region) in p.regions.iter().enumerate() {

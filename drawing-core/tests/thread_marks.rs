@@ -116,7 +116,11 @@ fn a_front_view_looking_into_the_bore_draws_the_three_quarter_arc() {
         unreachable!()
     };
     assert!((radius - 3.0 * scale(&deriver)).abs() < 1e-9);
-    assert_eq!(arcs[0].style().pick.as_deref(), Some("v:v1"));
+    let pick = arcs[0].style().pick.clone().expect("the arc has a pick");
+    assert!(
+        pick.starts_with("h:v1:") && pick.ends_with(":major"),
+        "{pick}"
+    );
 }
 
 #[test]

@@ -36,7 +36,8 @@ function centreMarkAnchor(result: DrawingAnchorResult): Anchor | null {
   if (result.centre_mark !== undefined) return result.centre_mark
   // A fake or older engine answer without the classified anchor still names a
   // circle or an arc by its shape; an outline axis cannot be known without the
-  // helper.
+  // helper, and a thread's anchor names its bore's face, which is no circle.
+  if (typeof result.anchor.role === 'object' && 'thread' in result.anchor.role) return null
   if (result.shape === 'circle' || result.shape === 'arc') return { ...result.anchor, role: 'center' }
   return null
 }

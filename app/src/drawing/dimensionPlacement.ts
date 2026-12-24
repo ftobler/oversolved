@@ -146,6 +146,12 @@ function linesParallel(a: DrawingDimensionPick, b: DrawingDimensionPick): boolea
   return Math.abs(da[0] * db[1] - da[1] * db[0]) / (la * lb) <= PARALLEL_TOL_RAD
 }
 
+/** Whether an anchor is on a thread's major diameter: its arc, or either of its
+ *  two lines. */
+function onThreadMajor(anchor: Anchor): boolean {
+  return typeof anchor.role === 'object' && 'thread' in anchor.role && anchor.role.thread.part !== 'end'
+}
+
 /** Whether two parallel outlines are the two sides of one cylinder. */
 function acrossOneCylinder(a: DrawingDimensionPick, b: DrawingDimensionPick): boolean {
   return a.revolved === true && b.revolved === true
@@ -166,6 +172,7 @@ function acrossOneCylinder(a: DrawingDimensionPick, b: DrawingDimensionPick): bo
  * | two lines | angle, or aligned (their distance) when parallel |
  * | point + line, circle + line | aligned (perpendicular distance, a circle by its centre) |
  * | the same element twice | as that element alone |
+ * | a thread's major line, or both of them | diameter, which prints the thread |
  *
  * In an axonometric view the engine's model-axis scoring replaces the sheet
  * box rule, and a circle keeps its radial diameter.
@@ -177,7 +184,12 @@ export function inferDrawingDimension(
 ): DrawingDimensionInference {
   const keyed = picks.map(pick => ({
     isVertex: pick.shape === 'point',
-    target: JSON.stringify([pick.anchor.ref, pick.anchor.instance ?? null, pick.anchor.role]),
+    // Both major lines of one thread are the same diameter.
+    target: JSON.stringify([
+      pick.anchor.ref,
+      pick.anchor.instance ?? null,
+      onThreadMajor(pick.anchor) ? 'thread' : pick.anchor.role,
+    ]),
     entityKind: pick.shape === 'point' ? null : pick.shape,
   }))
   const trigger = dimensionTrigger(keyed)
@@ -207,6 +219,7 @@ export function inferDrawingDimension(
 
   if (trigger.type === 'single_entity') {
     if (trigger.entityKind === 'line') {
+      if (onThreadMajor(first.anchor)) return hang({ kind: 'diameter' })
       return hang(pair(first.span?.[0], first.span?.[1], first.anchor, undefined))
     }
     // A radial dimension on an oblique circle reads its true size only in a

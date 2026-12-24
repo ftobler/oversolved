@@ -4,8 +4,9 @@
  * A tapped hole changes no geometry, so hidden-line removal draws only its
  * bore (the minor diameter). The thread's major diameter and its end are
  * derived by the drawing from one row per tapped bore: where the run starts, its
- * axis, how far it goes and both radii. A bore is found by the same identity the
- * viewport shades by (the UUID in its face query), never by matching a radius.
+ * axis, how far it goes, both radii and what the thread is called. A bore is
+ * found by the same identity the viewport shades by (the UUID in its face
+ * query), never by matching a radius.
  *
  * Every value is in the frame the HLR ran in. A placed assembly part's sites are
  * posed with the instance transform and scaled to millimetres first (`poseSites`),
@@ -41,6 +42,7 @@ export function poseSites(index: ThreadSiteIndex | null, transform: Transform3D,
         pitch: site.pitch * scale,
         minor: site.minor * scale,
         major: site.major * scale,
+        designation: site.designation,
       }
       posed.set(site, moved)
     }
@@ -84,6 +86,7 @@ export function threadRowsForTable(
           length: site.length,
           minor: site.minor,
           major: site.major,
+          designation: site.designation,
         })
       }
       break

@@ -12,6 +12,7 @@ mod mutations;
 mod note;
 mod outline;
 mod section;
+mod thread;
 mod view_label;
 
 use serde_json::{json, Value};

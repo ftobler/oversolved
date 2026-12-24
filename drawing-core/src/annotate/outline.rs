@@ -230,6 +230,7 @@ fn sphere(
         body: projection.faces[face_index].body,
         face: Some(face_index),
         class: AnchorClass::Outline,
+        thread: None,
         model: Model3 {
             point: origin,
             line: None,
@@ -281,6 +282,7 @@ fn ruling(
         body: projection.faces[face_index].body,
         face: Some(face_index),
         class: AnchorClass::Outline,
+        thread: None,
         model: Model3 {
             point: on_circle3,
             line: None,

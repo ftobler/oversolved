@@ -65,14 +65,24 @@ describe('DVP1 section regions', () => {
 
 describe('DVP1 cosmetic threads', () => {
   const threads: DvpThread[] = [
-    { face: 0, center: [1, 2, 3], axis: [0, 0, 1], length: 8, minor: 2.5, major: 3 },
-    { face: 0, center: [10, 2, 3], axis: [1, 0, 0], length: 4.5, minor: 1.25, major: 1.5 },
+    { face: 0, center: [1, 2, 3], axis: [0, 0, 1], length: 8, minor: 2.5, major: 3, designation: 'M6x1' },
+    { face: 0, center: [10, 2, 3], axis: [1, 0, 0], length: 4.5, minor: 1.25, major: 1.5, designation: 'M3x0.5' },
   ]
 
   it('round-trips a thread table with two rows', () => {
     const decoded = decodeDvp(encodeDvp({ ...projection(), threads }))
     expect(decoded.threads).toEqual(threads)
     expect(decoded.regions).toHaveLength(1)
+  })
+
+  it('decodes a version 4 thread row, which has no designation', () => {
+    const bytes = encodeDvp({ ...projection(), threads: threads.slice(0, 1) })
+    // Strip the row's last four bytes, the string index before `f64 hlr_ms`.
+    const v4 = new Uint8Array(bytes.length - 4)
+    v4.set(bytes.subarray(0, bytes.length - 12))
+    v4[4] = 4
+    v4.set(bytes.subarray(bytes.length - 8), bytes.length - 12)
+    expect(decodeDvp(v4).threads).toEqual([{ ...threads[0], designation: '' }])
   })
 
   it('decodes a version 2 buffer with an empty thread table', () => {

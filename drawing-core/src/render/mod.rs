@@ -24,7 +24,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::doc::features::{
-    DrawingFeature, Extreme, ProjectionAngle, SourceRef, TangentEdges, TextItem,
+    DrawingFeature, Extreme, ProjectionAngle, SourceRef, TangentEdges, TextItem, ThreadPart,
 };
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
@@ -716,6 +716,13 @@ pub enum PickTarget {
         face: String,
         instance: Option<String>,
     },
+    /// A line of a cosmetic thread; `face` is the wall of the bore it is on.
+    Thread {
+        view: String,
+        face: String,
+        part: ThreadPart,
+        instance: Option<String>,
+    },
     View {
         view: String,
     },
@@ -969,6 +976,16 @@ impl DrawingModel {
                 face,
                 instance,
             } => PickInfo::new("section_edge")
+                .view(view.clone())
+                .minted(face.clone())
+                .face(face.clone())
+                .instance(instance.clone()),
+            PickTarget::Thread {
+                view,
+                face,
+                instance,
+                ..
+            } => PickInfo::new("thread")
                 .view(view.clone())
                 .minted(face.clone())
                 .face(face.clone())

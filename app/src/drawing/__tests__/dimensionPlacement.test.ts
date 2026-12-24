@@ -90,6 +90,64 @@ describe('inferDrawingDimension', () => {
     expect(kindOf([rimArc], [2, 9])).toBe('Radius needs the circle seen face on in this view')
   })
 
+  describe('on a cosmetic thread', () => {
+    type Part = 'major' | 'major_b' | 'end'
+    const threadLine = (part: Part, start: [number, number], end: [number, number], ref = 'bore') =>
+      ({ ...line(ref, start, end), anchor: anchor(ref, { thread: { part } }) })
+    const left = threadLine('major', [0, 0], [0, 8])
+    const right = threadLine('major_b', [6, 0], [6, 8])
+
+    it('hangs the diameter on one major line, wherever the text is', () => {
+      for (const pick of [left, right]) {
+        for (const cursor of [[3, 4], [3, 20], [20, 4], [20, 20]] as [number, number][]) {
+          expect(inferDrawingDimension([pick], cursor, PRINCIPAL)).toEqual({
+            status: 'hang', kind: { kind: 'diameter' }, a: pick.anchor,
+          })
+        }
+      }
+    })
+
+    it('hangs the same diameter for both lines of one thread, not their distance', () => {
+      expect(inferDrawingDimension([left, right], [3, 20], PRINCIPAL)).toEqual({
+        status: 'hang', kind: { kind: 'diameter' }, a: left.anchor,
+      })
+      expect(inferDrawingDimension([right, left], [3, 20], PRINCIPAL)).toEqual({
+        status: 'hang', kind: { kind: 'diameter' }, a: right.anchor,
+      })
+    })
+
+    it('measures the distance between lines of two threads, or of two instances', () => {
+      const other = threadLine('major', [30, 0], [30, 8], 'bore2')
+      expect(kindOf([left, other], [15, 20])).toEqual({ kind: 'aligned' })
+      const placed = { ...right, anchor: { ...right.anchor, instance: 'b' } }
+      expect(kindOf([left, placed], [3, 20])).toEqual({ kind: 'aligned' })
+    })
+
+    it('measures from a major line to another element', () => {
+      const side = line('side', [40, 0], [40, 20])
+      expect(inferDrawingDimension([left, side], [20, 30], PRINCIPAL)).toEqual({
+        status: 'hang', kind: { kind: 'aligned' }, a: left.anchor, b: side.anchor,
+      })
+    })
+
+    it('measures the tapped depth from the thread end to the entry edge', () => {
+      const end = threadLine('end', [0, 8], [6, 8])
+      expect(kindOf([end, line('entry', [0.5, 0], [5.5, 0])], [20, 4])).toEqual({ kind: 'aligned' })
+      // Alone the end is a line like any other.
+      expect(kindOf([end], [3, 20])).toEqual({ kind: 'linear', along: 'view_x' })
+    })
+
+    it('takes the arc of the end view as the circle it stands for', () => {
+      const answer = {
+        anchor: anchor('bore', { thread: { part: 'major' } }),
+        shape: 'circle', point: [0, 0], radius: 3,
+      } as unknown as DrawingAnchorResult
+      const pick = dimensionPickOf(answer)!
+      expect(kindOf([pick], [1, 1])).toEqual({ kind: 'diameter' })
+      expect(kindOf([pick], [1, 9])).toEqual({ kind: 'diameter', along: 'view_x' })
+    })
+  })
+
   it('waits for a second element after a point', () => {
     expect(kindOf([point('p', [0, 0])], [5, 5])).toBe('wait')
     expect(kindOf([], [5, 5])).toBe('wait')

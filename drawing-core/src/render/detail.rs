@@ -11,6 +11,7 @@ use export_2d::{Primitive, Style};
 use geom_core::curve_intersect::{closed_form, intersect_curves, Curve as GCurve, Hit};
 use geom_core::Vec2;
 
+use crate::annotate::thread::thread_pick;
 use crate::layout::Placement;
 
 use super::{DerivedGeometry, PickTarget};
@@ -393,6 +394,10 @@ pub(super) fn detail_geometry(
             if let Some(rest) = pick.strip_prefix(&prefix) {
                 return format!("s:{detail_id}:{rest}");
             }
+            let prefix = format!("h:{parent_id}:");
+            if let Some(rest) = pick.strip_prefix(&prefix) {
+                return format!("h:{detail_id}:{rest}");
+            }
             pick
         });
         Style {
@@ -472,6 +477,20 @@ pub(super) fn detail_geometry(
                 PickTarget::SectionEdge {
                     view: placement.id.clone(),
                     face: face.clone(),
+                    instance: instance.clone(),
+                },
+            ),
+            PickTarget::Thread {
+                face,
+                part,
+                instance,
+                ..
+            } => (
+                thread_pick(&placement.id, instance.as_deref(), face, *part),
+                PickTarget::Thread {
+                    view: placement.id.clone(),
+                    face: face.clone(),
+                    part: *part,
                     instance: instance.clone(),
                 },
             ),

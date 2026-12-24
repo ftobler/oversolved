@@ -805,13 +805,14 @@ impl DrawingEngine {
     }
 }
 
-/// The view a pick belongs to, when the pick is an edge or an outline. A view,
+/// The view a pick belongs to, when the pick is a line of the view. A view,
 /// note, title or dimension pick names no anchor of its own.
 fn pick_view(target: &PickTarget) -> Option<String> {
     match target {
         PickTarget::Edge { view, .. }
         | PickTarget::Outline { view, .. }
-        | PickTarget::SectionEdge { view, .. } => Some(view.clone()),
+        | PickTarget::SectionEdge { view, .. }
+        | PickTarget::Thread { view, .. } => Some(view.clone()),
         _ => None,
     }
 }

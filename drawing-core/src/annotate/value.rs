@@ -53,6 +53,8 @@ pub struct DimensionValue {
     /// The value before the drawing's unit: millimetres, or degrees for an
     /// angle.
     pub quantity: Option<f64>,
+    /// The thread the text names, on a thread's diameter.
+    pub designation: Option<String>,
 }
 
 impl DimensionValue {
@@ -66,6 +68,7 @@ impl DimensionValue {
             lost: false,
             measurement: None,
             quantity: None,
+            designation: None,
         }
     }
 
@@ -376,7 +379,8 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
     } else {
         model_value * unit_to_mm(context)
     };
-    let (value, label) = printed(context, quantity);
+    let designation = designation_of(def, geometry_a);
+    let (value, label) = printed(context, quantity, designation.as_deref());
     DimensionValue {
         value: Some(value),
         text: Some(label.flat()),
@@ -386,12 +390,18 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         lost: false,
         measurement: Some(measurement),
         quantity: Some(quantity),
+        designation,
     }
 }
 
 /// A quantity as this dimension prints it: its value in the drawing's unit and
-/// the label with the text override, decimals and tolerance applied.
-fn printed(context: &DimensionContext<'_>, quantity: f64) -> (f64, Label) {
+/// the label with the text override, decimals and tolerance applied. A
+/// `designation` names a thread, which reads better than its diameter.
+fn printed(
+    context: &DimensionContext<'_>,
+    quantity: f64,
+    designation: Option<&str>,
+) -> (f64, Label) {
     let def = context.def;
     let value = if def.kind != DimKind::Angle && context.unit == LengthUnit::Inch {
         quantity / 25.4
@@ -401,7 +411,16 @@ fn printed(context: &DimensionContext<'_>, quantity: f64) -> (f64, Label) {
     let precision = def
         .precision
         .unwrap_or_else(|| style::default_decimals(context.unit, value));
-    (value, label_for(def, value, precision))
+    (value, label_for(def, value, precision, designation))
+}
+
+/// The thread a diameter prints instead of its number. A radius or a distance
+/// from the same line is an ordinary number.
+fn designation_of(def: &DimensionDef, a: &AnchorGeometry) -> Option<String> {
+    let thread = a.thread.as_ref()?;
+    (def.kind == DimKind::Diameter)
+        .then(|| thread.designation.clone())
+        .flatten()
 }
 
 /// The unit the projection's coordinates are in. The placement of a view with
@@ -424,12 +443,13 @@ pub(crate) fn remember(
     Some(LastDimension {
         quantity,
         measurement: value.measurement.as_ref()?.scaled(unit_to_mm(context)),
+        designation: value.designation.clone(),
     })
 }
 
 /// The label and view geometry of a remembered measurement, ready to draw.
 pub(crate) fn recall(context: &DimensionContext<'_>, last: &LastDimension) -> (Label, Measurement) {
-    let (_, label) = printed(context, last.quantity);
+    let (_, label) = printed(context, last.quantity, last.designation.as_deref());
     (label, last.measurement.scaled(1.0 / unit_to_mm(context)))
 }
 
@@ -617,6 +637,9 @@ fn radial(
 ) -> Result<(Measurement, f64), String> {
     let frame = context.placement.frame;
     if def.kind == DimKind::Diameter {
+        if let Some(across) = thread_diameter(a, b) {
+            return Ok(across);
+        }
         if let (Some(b), AnchorRole::Outline { extreme }) = (b, &def.a.role) {
             if matches!(
                 def.b.as_ref().map(|anchor| &anchor.role),
@@ -740,6 +763,24 @@ fn radial(
         }
     };
     Ok((measurement, value))
+}
+
+/// A thread's major diameter where the bore is seen from the side, measured
+/// across both of its major lines whichever of them was picked. A second anchor
+/// has to be on the same thread.
+fn thread_diameter(a: &Side<'_>, b: Option<&Side<'_>>) -> Option<(Measurement, f64)> {
+    let thread = a.view.thread.as_ref()?;
+    let same = |b: &Side<'_>| b.view.thread.as_ref().map(|other| other.row) == Some(thread.row);
+    let [first, second] = thread.lines.filter(|_| b.is_none_or(same))?;
+    Some((
+        Measurement::ParallelLines {
+            first: anchor::line_between(first[0], first[1])?,
+            second: anchor::line_between(second[0], second[1])?,
+            first_span: Some(first),
+            second_span: Some(second),
+        },
+        thread.radius * 2.0,
+    ))
 }
 
 /// A linear diameter: the circle's two extremes along `along`, drawn as a
@@ -869,15 +910,17 @@ pub(crate) fn angle_sector(
     best
 }
 
-fn label_for(def: &DimensionDef, value: f64, precision: u8) -> Label {
+fn label_for(def: &DimensionDef, value: f64, precision: u8, designation: Option<&str>) -> Label {
     let (prefix, suffix) = match def.kind {
         DimKind::Diameter => ("\u{00d8}", ""),
         DimKind::Radius => ("R", ""),
         DimKind::Angle => ("", "\u{00b0}"),
         _ => ("", ""),
     };
-    let printed = format_number(value, precision);
-    let measured = format!("{prefix}{printed}{suffix}");
+    let measured = designation.map_or_else(
+        || format!("{prefix}{}{suffix}", format_number(value, precision)),
+        str::to_string,
+    );
     let main = match &def.text {
         Some(text) => text.replace("<>", &measured),
         None => measured,

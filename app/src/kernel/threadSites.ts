@@ -28,6 +28,8 @@ export interface ThreadSite {
   minor: number
   // The thread's nominal radius (the major diameter), in document units.
   major: number
+  // The thread as the document names it (`M6x1`).
+  designation: string
 }
 
 /** Tapped bores keyed by the bore face's UUID. */
@@ -94,6 +96,7 @@ export function collectThreadSites(
       pitch,
       minor: site.radius,
       major: site.nominal / perUnit / 2,
+      designation: site.designation,
     }
     for (const uuid of site.bore_uuids) out.set(uuid, record)
   }

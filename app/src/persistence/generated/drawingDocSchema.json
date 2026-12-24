@@ -822,6 +822,27 @@
             "section_edge"
           ],
           "additionalProperties": false
+        },
+        {
+          "description": "A drawn part of a cosmetic thread. The anchor's `ref` names the bore\nface the thread belongs to, which carries it through a change of size.",
+          "type": "object",
+          "properties": {
+            "thread": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "$ref": "#/$defs/ThreadPart"
+                }
+              },
+              "required": [
+                "part"
+              ]
+            }
+          },
+          "required": [
+            "thread"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -833,6 +854,26 @@
         "x_max",
         "y_min",
         "y_max"
+      ]
+    },
+    "ThreadPart": {
+      "description": "Which line of a thread's representation an anchor names.",
+      "oneOf": [
+        {
+          "description": "The major diameter: the three-quarter arc, or one of its two lines where\nthe bore is seen from the side.",
+          "type": "string",
+          "const": "major"
+        },
+        {
+          "description": "The other of those two lines.",
+          "type": "string",
+          "const": "major_b"
+        },
+        {
+          "description": "The line across the bore where the thread ends.",
+          "type": "string",
+          "const": "end"
+        }
       ]
     },
     "Side": {
@@ -1184,6 +1225,10 @@
         "measurement": {
           "description": "The view geometry it was drawn from, in the view's model frame in\nmillimetres.",
           "$ref": "#/$defs/Measurement"
+        },
+        "designation": {
+          "description": "The thread a diameter named, which it prints in place of its number.",
+          "type": "string"
         }
       },
       "additionalProperties": false,

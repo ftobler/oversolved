@@ -4,9 +4,9 @@
 //! hole shows its bore (the minor diameter) and nothing else. The thread's
 //! major diameter and its end are not geometry; they are derived here from the
 //! projection's thread table, the way centre marks are derived from circles.
-//! Nothing is stored in the drawing document, and every primitive carries the
-//! view's own pick (`v:<id>`), so a click on a thread line selects the view and
-//! never a non-existent edge.
+//! Nothing is stored in the drawing document. Every line carries a pick of its
+//! own (`h:<view>:<bore face>:<part>`), so it can be hovered and dimensioned
+//! (see [`super::thread_anchor`]) without passing for a real edge.
 //!
 //! Internal threads only: the thread table has no external entries. A view along
 //! the bore (an end view) draws the major diameter as a three-quarter arc, a view
@@ -17,8 +17,11 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use export_2d::{Primitive, Style};
 
+use crate::doc::features::ThreadPart;
+use crate::frames::ViewFrame;
 use crate::layout::Placement;
-use crate::projection::{EdgeGeom, Projection, ThreadRow};
+use crate::projection::{Curve2d, EdgeGeom, Projection, ThreadRow};
+use crate::render::PickTarget;
 use crate::style::{self, LineOptions};
 
 use super::anchor::project;
@@ -75,53 +78,242 @@ pub(crate) fn thread_style(
     }
 }
 
-/// A view's derived thread representation, one set of primitives per tapped
-/// bore in the projection's thread table.
-pub(crate) fn thread_marks(placement: &Placement, projection: &Projection) -> Vec<Primitive> {
-    let mut primitives = Vec::new();
+/// A view's derived thread representation, every line with what its pick means:
+/// one set of lines per tapped bore in the projection's thread table.
+pub(crate) fn thread_marks(
+    placement: &Placement,
+    projection: &Projection,
+) -> Vec<(Primitive, PickTarget)> {
+    let mut marks = Vec::new();
     for row in &projection.threads {
         if !row_allowed(placement, projection, row) {
             continue;
         }
-        let Some(axis) = normalised(row.axis) else {
+        let Some(thread) = SeenThread::new(projection, row, placement.frame) else {
             continue;
         };
-        let Some(view) = classify(axis, projection.frame.dir) else {
+        let visible = thread.bore_visible(projection);
+        let Some(look) = thread_style(thread.view, visible, placement.options) else {
             continue;
         };
-        let mouth = match view {
-            ThreadView::Oblique => visible_mouth(projection, row, axis, placement.frame.n),
-            ThreadView::Side | ThreadView::End => None,
-        };
-        let visible = match view {
-            ThreadView::Side => side_visible(projection, row),
-            ThreadView::End => rims(projection, row, axis).any(|rim| rim.visible),
-            ThreadView::Oblique => mouth.is_some(),
-        };
-        let Some(look) = thread_style(view, visible, placement.options) else {
+        let Some(face) = projection.faces.get(row.face as usize) else {
             continue;
         };
-        let pen = Pen {
-            pick: format!("v:{}", placement.id),
+        let Some(query) = projection.face_query(face) else {
+            continue;
         };
-        match view {
-            ThreadView::Side => side_marks(&pen, placement, row, axis, look, &mut primitives),
-            ThreadView::End => end_marks(&pen, placement, row, look, &mut primitives),
-            ThreadView::Oblique => primitives.extend(
-                mouth.and_then(|centre| mouth_mark(&pen, placement, row, axis, centre, look)),
-            ),
+        let instance = projection
+            .bodies
+            .get(face.body as usize)
+            .and_then(|body| projection.body_instance_path(body));
+        for part in thread.parts() {
+            let Some(curve) = thread.curve(*part) else {
+                continue;
+            };
+            let id = match part {
+                ThreadPart::Major | ThreadPart::MajorB => look.major,
+                ThreadPart::End => look.end,
+            };
+            let style = Style::new(id, style::layer(id)).with_pick(Some(thread_pick(
+                &placement.id,
+                instance,
+                query,
+                *part,
+            )));
+            let target = PickTarget::Thread {
+                view: placement.id.clone(),
+                face: query.to_string(),
+                part: *part,
+                instance: instance.map(str::to_string),
+            };
+            marks.extend(on_sheet(&curve, placement, style).map(|primitive| (primitive, target)));
         }
     }
-    primitives
+    marks
 }
 
-struct Pen {
-    pick: String,
+/// The pick id of one drawn thread line.
+pub(crate) fn thread_pick(
+    view: &str,
+    instance: Option<&str>,
+    face: &str,
+    part: ThreadPart,
+) -> String {
+    let part = part.as_str();
+    match instance {
+        Some(path) => format!("h:{view}:{path}:{face}:{part}"),
+        None => format!("h:{view}:{face}:{part}"),
+    }
 }
 
-impl Pen {
-    fn style(&self, id: u32) -> Style {
-        Style::new(id, style::layer(id)).with_pick(Some(self.pick.clone()))
+/// One thread as a view sees it: the single source of the lines the view draws,
+/// a dimension measures and a leader points at.
+pub(super) struct SeenThread<'a> {
+    pub(super) row: &'a ThreadRow,
+    pub(super) axis: [f64; 3],
+    pub(super) view: ThreadView,
+    frame: ViewFrame,
+    /// The centre of the mouth an oblique view looks into, when it sees one.
+    mouth: Option<[f64; 3]>,
+}
+
+impl<'a> SeenThread<'a> {
+    pub(super) fn new(
+        projection: &Projection,
+        row: &'a ThreadRow,
+        frame: ViewFrame,
+    ) -> Option<Self> {
+        let axis = normalised(row.axis)?;
+        let view = classify(axis, projection.frame.dir)?;
+        let mouth = match view {
+            ThreadView::Oblique => visible_mouth(projection, row, axis, frame.n),
+            ThreadView::Side | ThreadView::End => None,
+        };
+        Some(Self {
+            row,
+            axis,
+            view,
+            frame,
+            mouth,
+        })
+    }
+
+    fn bore_visible(&self, projection: &Projection) -> bool {
+        match self.view {
+            ThreadView::Side => side_visible(projection, self.row),
+            ThreadView::End => rims(projection, self.row, self.axis).any(|rim| rim.visible),
+            ThreadView::Oblique => self.mouth.is_some(),
+        }
+    }
+
+    fn parts(&self) -> &'static [ThreadPart] {
+        match self.view {
+            ThreadView::Side => &[ThreadPart::Major, ThreadPart::MajorB, ThreadPart::End],
+            ThreadView::End | ThreadView::Oblique => &[ThreadPart::Major],
+        }
+    }
+
+    /// The centre of the major circle a view that shows it as a circle or an
+    /// ellipse draws; the thread's start where the view sees no mouth.
+    pub(super) fn centre(&self) -> [f64; 3] {
+        self.mouth.unwrap_or(self.row.center)
+    }
+
+    /// The model-space ends of a line of the side view: a major line runs from
+    /// the thread's start to its end, the thread end from one to the other.
+    pub(super) fn span(&self, part: ThreadPart) -> Option<[[f64; 3]; 2]> {
+        if self.view != ThreadView::Side {
+            return None;
+        }
+        // `n x axis` appears a quarter turn counter-clockwise from the axis.
+        let reach = scale3(normalised(cross(self.frame.n, self.axis))?, self.row.major);
+        let start = self.row.center;
+        let end = add3(start, scale3(self.axis, self.row.length));
+        Some(match part {
+            ThreadPart::Major => [sub3(start, reach), sub3(end, reach)],
+            ThreadPart::MajorB => [add3(start, reach), add3(end, reach)],
+            ThreadPart::End => [sub3(end, reach), add3(end, reach)],
+        })
+    }
+
+    /// One part's line in the view's model 2D frame, whether or not the view's
+    /// line options draw it. A view that sees one major circle has one line for
+    /// both major parts and none for the end.
+    pub(super) fn curve(&self, part: ThreadPart) -> Option<Curve2d> {
+        match (self.view, part) {
+            (ThreadView::Side, _) => {
+                let [p0, p1] = self.span(part)?.map(|end| project(self.frame, end));
+                Some(Curve2d::Line { p0, p1 })
+            }
+            (_, ThreadPart::End) => None,
+            // The open quarter is in the upper right of the sheet.
+            (ThreadView::End, _) => Some(Curve2d::Arc {
+                center: project(self.frame, self.centre()),
+                radius: self.row.major,
+                angle_start: FRAC_PI_2,
+                angle_end: TAU,
+            }),
+            (ThreadView::Oblique, _) => self.mouth_curve(),
+        }
+    }
+
+    /// The major diameter on a mouth seen obliquely: the end view's three-quarter
+    /// arc drawn in the thread's own plane, so it appears as an ellipse arc. The
+    /// open quarter lies between the plane's directions nearest sheet right and
+    /// sheet up, which turns into the end view's as the view swings onto the axis.
+    fn mouth_curve(&self) -> Option<Curve2d> {
+        let frame = self.frame;
+        // The axis turned toward the viewer, so counter-clockwise about it is
+        // counter-clockwise on the sheet.
+        let lean = dot(self.axis, frame.n);
+        let facing = scale3(self.axis, lean.signum());
+        // The one diameter parallel to the sheet keeps its length: the ellipse's
+        // long axis. The one across it is foreshortened by the lean.
+        let long = normalised(cross(frame.n, facing))?;
+        let short = cross(facing, long);
+        let right = normalised(sub3(frame.x, scale3(self.axis, dot(frame.x, self.axis))))?;
+        let open = dot(right, short).atan2(dot(right, long));
+        let on_sheet = project(frame, long);
+        Some(Curve2d::Ellipse {
+            center: project(frame, self.centre()),
+            a: self.row.major,
+            b: self.row.major * lean.abs(),
+            rotation: on_sheet[1].atan2(on_sheet[0]),
+            t0: open + FRAC_PI_2,
+            t1: open + TAU,
+        })
+    }
+
+    /// The edge row of the visible bore rim nearest the viewer, which is the
+    /// bore's own circle in an end view.
+    pub(super) fn front_rim(&self, projection: &Projection) -> Option<usize> {
+        let toward_viewer = dot(self.axis, self.frame.n);
+        rims(projection, self.row, self.axis)
+            .filter(|rim| rim.visible)
+            .max_by(|a, b| (a.along * toward_viewer).total_cmp(&(b.along * toward_viewer)))
+            .map(|rim| rim.edge)
+    }
+}
+
+/// A thread curve carried into sheet millimetres.
+fn on_sheet(curve: &Curve2d, placement: &Placement, style: Style) -> Option<Primitive> {
+    match curve {
+        Curve2d::Line { p0, p1 } => Some(Primitive::Line {
+            a: placement.model_to_sheet(*p0),
+            b: placement.model_to_sheet(*p1),
+            style,
+        }),
+        Curve2d::Arc {
+            center,
+            radius,
+            angle_start,
+            angle_end,
+        } => Some(Primitive::Arc {
+            centre: placement.model_to_sheet(*center),
+            radius: radius * placement.scale,
+            start_angle: *angle_start,
+            end_angle: *angle_end,
+            ccw: true,
+            style,
+        }),
+        Curve2d::Ellipse {
+            center,
+            a,
+            b,
+            rotation,
+            t0,
+            t1,
+        } => Some(Primitive::EllipseArc {
+            centre: placement.model_to_sheet(*center),
+            a: a * placement.scale,
+            b: b * placement.scale,
+            rotation: *rotation,
+            start_angle: *t0,
+            end_angle: *t1,
+            style,
+        }),
+        // No part of a thread is one.
+        Curve2d::Polyline { .. } => None,
     }
 }
 
@@ -188,6 +380,8 @@ struct Rim {
     /// The distance from the thread start along the axis.
     along: f64,
     visible: bool,
+    /// The circle's edge row.
+    edge: usize,
 }
 
 /// The circles of the bore: the minor radius, centred on the axis, on the bore's
@@ -232,6 +426,7 @@ fn rims<'a>(
         (length3(sub3(offset, scale3(axis, along))) <= tolerance).then_some(Rim {
             along,
             visible: segment.class & 1 != 0,
+            edge: segment.source as usize,
         })
     })
 }
@@ -278,112 +473,6 @@ fn visible_mouth(
         .map(|rim| add3(row.center, scale3(axis, rim.along)))
 }
 
-/// Two lines at the major diameter along the tapped run, and the thread end
-/// across the bore.
-fn side_marks(
-    pen: &Pen,
-    placement: &Placement,
-    row: &ThreadRow,
-    axis: [f64; 3],
-    look: ThreadStyle,
-    out: &mut Vec<Primitive>,
-) {
-    let tip = [
-        row.center[0] + axis[0] * row.length,
-        row.center[1] + axis[1] * row.length,
-        row.center[2] + axis[2] * row.length,
-    ];
-    let start = placement.model_to_sheet(project(placement.frame, row.center));
-    let end = placement.model_to_sheet(project(placement.frame, tip));
-    let Some(along) = unit2([end[0] - start[0], end[1] - start[1]]) else {
-        return;
-    };
-    let across = [-along[1], along[0]];
-    let reach = row.major * placement.scale;
-    let shifted = |point: [f64; 2], sign: f64| {
-        [
-            point[0] + across[0] * reach * sign,
-            point[1] + across[1] * reach * sign,
-        ]
-    };
-    for sign in [-1.0, 1.0] {
-        out.push(Primitive::Line {
-            a: shifted(start, sign),
-            b: shifted(end, sign),
-            style: pen.style(look.major),
-        });
-    }
-    out.push(Primitive::Line {
-        a: shifted(end, -1.0),
-        b: shifted(end, 1.0),
-        style: pen.style(look.end),
-    });
-}
-
-/// The major diameter seen along the bore: a three-quarter arc with the open
-/// quarter in the upper right of the sheet.
-fn end_marks(
-    pen: &Pen,
-    placement: &Placement,
-    row: &ThreadRow,
-    look: ThreadStyle,
-    out: &mut Vec<Primitive>,
-) {
-    out.push(Primitive::Arc {
-        centre: placement.model_to_sheet(project(placement.frame, row.center)),
-        radius: row.major * placement.scale,
-        start_angle: FRAC_PI_2,
-        end_angle: TAU,
-        ccw: true,
-        style: pen.style(look.major),
-    });
-}
-
-/// The major diameter on a mouth seen obliquely: the end view's three-quarter
-/// arc drawn in the thread's own plane, so it appears as an ellipse arc. The open
-/// quarter lies between the plane's directions nearest sheet right and sheet up,
-/// which turns into the end view's as the view swings onto the axis.
-fn mouth_mark(
-    pen: &Pen,
-    placement: &Placement,
-    row: &ThreadRow,
-    axis: [f64; 3],
-    centre: [f64; 3],
-    look: ThreadStyle,
-) -> Option<Primitive> {
-    let frame = placement.frame;
-    // The axis turned toward the viewer, so counter-clockwise about it is
-    // counter-clockwise on the sheet.
-    let lean = dot(axis, frame.n);
-    let facing = scale3(axis, lean.signum());
-    // The one diameter parallel to the sheet keeps its length: the ellipse's long
-    // axis. The one across it is foreshortened by the lean.
-    let long = normalised(cross(frame.n, facing))?;
-    let short = cross(facing, long);
-    let right = normalised(sub3(frame.x, scale3(axis, dot(frame.x, axis))))?;
-    let open = dot(right, short).atan2(dot(right, long));
-    let on_sheet = project(frame, long);
-    let radius = row.major * placement.scale;
-    Some(Primitive::EllipseArc {
-        centre: placement.model_to_sheet(project(frame, centre)),
-        a: radius,
-        b: radius * lean.abs(),
-        rotation: on_sheet[1].atan2(on_sheet[0]),
-        start_angle: open + FRAC_PI_2,
-        end_angle: open + TAU,
-        style: pen.style(look.major),
-    })
-}
-
-fn unit2(vector: [f64; 2]) -> Option<[f64; 2]> {
-    let length = (vector[0] * vector[0] + vector[1] * vector[1]).sqrt();
-    if !length.is_finite() || length <= 1e-12 {
-        None
-    } else {
-        Some([vector[0] / length, vector[1] / length])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +482,21 @@ mod tests {
         Body, Curve2d, EdgeRow, FaceRow, Frame, Region, RegionCurve, RegionLoop, Segment,
         SurfaceFacts,
     };
+
+    /// The drawn lines alone, which most of these tests read.
+    fn thread_marks(placement: &Placement, projection: &Projection) -> Vec<Primitive> {
+        super::thread_marks(placement, projection)
+            .into_iter()
+            .map(|(primitive, _)| primitive)
+            .collect()
+    }
+
+    fn picks(primitives: &[Primitive]) -> Vec<&str> {
+        primitives
+            .iter()
+            .filter_map(|primitive| primitive.style().pick.as_deref())
+            .collect()
+    }
 
     fn options(hidden_lines: bool) -> LineOptions {
         LineOptions {
@@ -461,6 +565,7 @@ mod tests {
             length: 8.0,
             minor: 2.5,
             major: 3.0,
+            designation: None,
         }
     }
 
@@ -555,13 +660,49 @@ mod tests {
     }
 
     #[test]
-    fn every_thread_primitive_picks_the_view() {
-        let projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
+    fn every_line_of_every_thread_has_a_pick_of_its_own() {
+        // Two holes in one part, so a hover on one line must name its hole too.
+        let mut projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
+        projection.strings.push("?other".to_string());
+        let mut other = projection.faces[0].clone();
+        other.query = 2;
+        projection.faces.push(other);
+        projection.segments.push(segment(0x11, 1, 1));
+        let mut second = row(ACROSS);
+        second.face = 1;
+        projection.threads.push(second);
+        let marks = super::thread_marks(&placement(true), &projection);
+        let lines: Vec<Primitive> = marks.iter().map(|(line, _)| line.clone()).collect();
+        assert_eq!(
+            picks(&lines),
+            vec![
+                "h:v1:?bore:major",
+                "h:v1:?bore:major_b",
+                "h:v1:?bore:end",
+                "h:v1:?other:major",
+                "h:v1:?other:major_b",
+                "h:v1:?other:end",
+            ]
+        );
+        assert_eq!(
+            marks[4].1,
+            PickTarget::Thread {
+                view: "v1".to_string(),
+                face: "?other".to_string(),
+                part: ThreadPart::MajorB,
+                instance: None,
+            }
+        );
+    }
+
+    #[test]
+    fn a_thread_in_an_assembly_names_its_instance() {
+        let mut projection = projection(vec![segment(0x11, 1, 0)], Vec::new(), Vec::new(), ACROSS);
+        projection.strings.push("plate-1".to_string());
+        projection.bodies[0].instance_path = Some(2);
         let out = thread_marks(&placement(true), &projection);
-        assert!(!out.is_empty());
-        for primitive in &out {
-            assert_eq!(primitive.style().pick.as_deref(), Some("v:v1"));
-        }
+        assert_eq!(out.len(), 3);
+        assert_eq!(picks(&out)[0], "h:v1:plate-1:?bore:major");
     }
 
     #[test]
@@ -628,6 +769,7 @@ mod tests {
         };
         assert_eq!(style.id, style::THIN);
         assert!(*ccw);
+        assert_eq!(picks(&out), vec!["h:v1:?bore:major"]);
         assert!((radius - 3.0).abs() < 1e-9);
         assert!((centre[0] - 110.0).abs() < 1e-9 && (centre[1] - 100.0).abs() < 1e-9);
         // From 90 degrees round to 360: the open quarter is 0..90, upper right.
@@ -708,7 +850,7 @@ mod tests {
     fn an_oblique_view_draws_one_ellipse_arc_on_the_visible_mouth() {
         let out = thread_marks(&placement(true), &leaning(0x01, 0.0, AWAY));
         assert_eq!(style_ids(&out), vec![style::THIN]);
-        assert_eq!(out[0].style().pick.as_deref(), Some("v:v1"));
+        assert_eq!(picks(&out), vec!["h:v1:?bore:major"]);
         // The mouth leans about the sheet's x axis: 3 across, 3 * 0.8 up. The arc
         // runs from straight up, round the left and the bottom, to the right.
         let points = arc_points(&out[0], 3);

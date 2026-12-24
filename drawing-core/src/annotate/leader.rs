@@ -15,6 +15,7 @@ use crate::resolutions::{self, ResolutionStore};
 use crate::style;
 
 use super::anchor::{self, AnchorGeometry, AnchorState};
+use super::thread_anchor::thread_curve;
 use super::tool::anchor_at;
 
 /// What a leader dropped on an element stores, and the sheet point its tip is
@@ -78,12 +79,24 @@ fn tip_on(
     hint: [f64; 2],
 ) -> Option<[f64; 2]> {
     let hint = placement.sheet_to_model(hint);
-    let tip = nearest_on_curves(drawn_curves(anchor, minted, placement, projection), hint)
-        .or_else(|| {
-            let answer =
-                anchor::lookup(projection, placement.frame, minted, anchor, placement.scale)?;
-            Some(analytic_tip(&anchor.role, &answer.geometry?, hint))
-        })?;
+    // A thread line is drawn but is no curve of the projection.
+    let thread = match anchor.role {
+        AnchorRole::Thread { part } => thread_curve(
+            projection,
+            placement.frame,
+            minted,
+            part,
+            anchor.instance.as_deref(),
+        ),
+        _ => None,
+    };
+    let curves = drawn_curves(anchor, minted, placement, projection)
+        .into_iter()
+        .chain(&thread);
+    let tip = nearest_on_curves(curves, hint).or_else(|| {
+        let answer = anchor::lookup(projection, placement.frame, minted, anchor, placement.scale)?;
+        Some(analytic_tip(&anchor.role, &answer.geometry?, hint))
+    })?;
     Some(placement.model_to_sheet(tip))
 }
 
@@ -127,7 +140,8 @@ fn drawn_curves<'a>(
         | AnchorRole::Mid
         | AnchorRole::Center
         | AnchorRole::Vertex
-        | AnchorRole::Axis => Vec::new(),
+        | AnchorRole::Axis
+        | AnchorRole::Thread { .. } => Vec::new(),
     }
 }
 

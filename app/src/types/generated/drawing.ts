@@ -227,11 +227,16 @@ export type MeasureSpace = "3d" | "2d";
 export type Extreme = "x_min" | "x_max" | "y_min" | "y_max";
 
 /**
+ * Which line of a thread's representation an anchor names.
+ */
+export type ThreadPart = "major" | "major_b" | "end";
+
+/**
  * What part of a resolved element a dimension attaches to. The stored `ref`
  * is the opaque minted query, never parsed here (architecture R5); the role
  * says which point of that element the dimension names.
  */
-export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": { extreme?: Extreme, } };
+export type AnchorRole = "whole" | "start" | "end" | "mid" | "center" | "vertex" | { "outline": { extreme: Extreme, } } | "axis" | { "section_edge": { extreme?: Extreme, } } | { "thread": { part: ThreadPart, } };
 
 /**
  * One end of a dimension. `instance` names an assembly instance and stays
@@ -274,7 +279,11 @@ quantity: number,
  * The view geometry it was drawn from, in the view's model frame in
  * millimetres.
  */
-measurement: Measurement, };
+measurement: Measurement, 
+/**
+ * The thread a diameter named, which it prints in place of its number.
+ */
+designation?: string, };
 
 export type DimensionDef = { view: Ref, kind: DimKind, 
 /**

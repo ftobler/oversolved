@@ -13,7 +13,7 @@ use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, NamedView, NoteAttach,
     NoteLeader, Orientation, ProjectedSide, Ratio, SheetSize, SourceKind, SourceRef, TangentEdges,
-    Tolerance, ViewOrientation,
+    ThreadPart, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -435,7 +435,7 @@ fn drawing_fuzz_pinned_seeds() {
 }
 
 fn random_anchor(rng: &mut Prng) -> Anchor {
-    let role = match rng.next_u32() % 8 {
+    let role = match rng.next_u32() % 9 {
         0 => AnchorRole::Whole,
         1 => AnchorRole::Start,
         2 => AnchorRole::End,
@@ -448,6 +448,10 @@ fn random_anchor(rng: &mut Prng) -> Anchor {
             } else {
                 Extreme::YMax
             },
+        },
+        7 => AnchorRole::Thread {
+            part: [ThreadPart::Major, ThreadPart::MajorB, ThreadPart::End]
+                [(rng.next_u32() % 3) as usize],
         },
         _ => AnchorRole::Axis,
     };
