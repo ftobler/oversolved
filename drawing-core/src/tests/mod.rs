@@ -12,6 +12,9 @@ mod mutations;
 mod note;
 mod outline;
 mod section;
+mod section_edge;
+mod section_line;
+mod section_tool;
 mod view_label;
 
 use serde_json::{json, Value};

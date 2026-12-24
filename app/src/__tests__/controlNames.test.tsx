@@ -221,6 +221,7 @@ describe('control names', () => {
           onAddSheet={() => {}}
           onBaseView={() => {}}
           onProjectedView={() => {}}
+          onSectionView={() => {}}
           onNote={() => {}}
           onText={() => {}}
           onDimension={() => {}}
@@ -228,6 +229,7 @@ describe('control names', () => {
           onExportSvg={() => {}}
           onFit={() => {}}
           canProject
+          canSection
           canNote
           canDimension
           canCentreMark

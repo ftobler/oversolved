@@ -1013,6 +1013,8 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
             offset: 60.0,
             letter: Some("A".to_string()),
             hidden_lines: None,
+            uncut: None,
+            last: None,
         },
     });
     doc.features.push(DrawingFeature::Dimension {
@@ -1050,6 +1052,7 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
         .expect("the section requests a projection");
     let plane = section_request
         .section
+        .as_ref()
         .expect("the section carries a cut plane");
     assert_eq!(plane.normal, [1.0, 0.0, 0.0]);
     close(plane.origin[0], 20.0);

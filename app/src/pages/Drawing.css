@@ -73,6 +73,22 @@
   pointer-events: none;
 }
 
+/* A section being placed or a cut line being dragged: the line looks as it will
+   be drawn, the cross and the frame are aids and stay quiet beside it. */
+.drawing-section-overlay {
+  color: var(--text);
+}
+
+/* A dragged line stands in for one that is selected. */
+.drawing-section-line.dragged {
+  color: var(--pick);
+}
+
+.drawing-section-cross,
+.drawing-section-frame {
+  stroke: var(--text-3);
+}
+
 /* The point-anchor hover dot is part of the hover, so it takes the hovered
    edge's colour. */
 .drawing-anchor-dot {

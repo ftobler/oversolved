@@ -341,6 +341,28 @@ describe.skipIf(!oc || !solveBytes)('section view (real OCC)', () => {
     expect(turned.decoded.regions ?? []).toEqual([])
   }, 300_000)
 
+  it('leaves a listed body whole where the plane passes through it, and ignores a path that names none', async () => {
+    const frame = cutAtX(25)
+    const uncut = (...paths: string[]): ViewFrame => ({ ...frame, section: { ...frame.section!, uncut: paths } })
+    const middle = await cut(blocksAlongX(0, 20, 40), uncut('body_ex1', 'body_gone'))
+    expect(middle.notes).toEqual([])
+    expect(drawnParts(middle.decoded)).toEqual([0, 1])
+    expect(hatchedParts(middle.decoded)).toEqual([])
+    expect(middle.decoded.edges.filter(edge => edge.body === 1)).toHaveLength(12)
+
+    // One wholly in front of the plane is removed like any other: it would
+    // float before the section, and the list is about what the plane cuts.
+    const front = await cut(blocksAlongX(0, 20, 40), uncut('body_ex2'))
+    expect(drawnParts(front.decoded)).toEqual([0, 1])
+    expect(hatchedParts(front.decoded)).toEqual([1])
+    // One that only touches the plane from the front is in front of it too.
+    const touching = await cut(blocksAlongX(0, 25), uncut('body_ex1'))
+    expect(drawnParts(touching.decoded)).toEqual([0])
+    // One behind it stays as it is.
+    const behind = await cut(blocksAlongX(0, 20, 40), uncut('body_ex0'))
+    expect(drawnParts(behind.decoded)).toEqual([0, 1])
+  }, 300_000)
+
   it('has an empty picture when every body is in front of the plane', async () => {
     const { decoded, notes } = await cut(blocksAlongX(0, 20), cutAtX(-5))
     expect(decoded.bodies).toHaveLength(2)

@@ -41,6 +41,7 @@ describe('sheet icon', () => {
         onAddSheet={vi.fn()}
         onBaseView={vi.fn()}
         onProjectedView={vi.fn()}
+        onSectionView={vi.fn()}
         onNote={vi.fn()}
         onText={vi.fn()}
         onDimension={vi.fn()}
@@ -48,6 +49,7 @@ describe('sheet icon', () => {
         onExportSvg={vi.fn()}
         onFit={vi.fn()}
         canProject
+        canSection
         canNote
         canDimension
         canCentreMark

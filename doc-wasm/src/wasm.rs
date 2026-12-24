@@ -235,6 +235,42 @@ impl DrawingEngine {
             .dimension_kind_at(view, a_json, b_json, sheet_x, sheet_y)
     }
 
+    #[wasm_bindgen(js_name = section_line_at)]
+    pub fn section_line_at(
+        &mut self,
+        view: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+        mm_per_pixel: f64,
+        free: bool,
+    ) -> String {
+        self.inner
+            .section_line_at(view, sheet_x, sheet_y, mm_per_pixel, free)
+    }
+
+    #[wasm_bindgen(js_name = section_line_preview)]
+    pub fn section_line_preview(
+        &mut self,
+        parent: &str,
+        section: &str,
+        orientation: &str,
+        coordinate: f64,
+        from: &str,
+    ) -> String {
+        self.inner
+            .section_line_preview(parent, section, orientation, coordinate, from)
+    }
+
+    #[wasm_bindgen(js_name = section_bodies)]
+    pub fn section_bodies(&mut self, section: &str) -> String {
+        self.inner.section_bodies(section)
+    }
+
+    #[wasm_bindgen(js_name = section_body_at)]
+    pub fn section_body_at(&mut self, section: &str, pick: &str) -> String {
+        self.inner.section_body_at(section, pick)
+    }
+
     #[wasm_bindgen(js_name = view_origin)]
     pub fn view_origin(&mut self, view: &str) -> String {
         self.inner.view_origin(view)

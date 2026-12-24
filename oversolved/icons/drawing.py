@@ -1,6 +1,6 @@
 from icon_cairo import icon, px, stroke
 
-from .helpers import _draw_arrow, _draw_rect_outline, _page, _part_cube
+from .helpers import _arrowhead, _draw_arrow, _draw_rect_outline, _page, _part_cube
 
 
 @icon("app/src/assets/icons/drawing.svg")
@@ -29,6 +29,20 @@ def drawing_projected_view(ctx):
     ctx.line_to(0.73, 0.78)
     ctx.line_to(0.73, 0.62)
     stroke(ctx, 1.2)
+
+
+@icon("app/src/assets/icons/drawing-section-view.svg")
+def drawing_section_view(ctx):
+    """A view outline with the cut line through it and the arrow it is seen along."""
+    _draw_rect_outline(ctx, px(3), px(21), px(8), px(19))
+    # Chain line: the long pieces cross the outline, the short one is the dot.
+    for y0, y1 in ((3, 10), (12.5, 14.5), (17, 23)):
+        ctx.move_to(px(12), px(y0))
+        ctx.line_to(px(12), px(y1))
+    ctx.move_to(px(12), px(3))
+    ctx.line_to(px(18), px(3))
+    stroke(ctx, 1.5)
+    _arrowhead(ctx, px(21), px(3), 0, px(4.5))
 
 
 @icon("app/src/assets/icons/drawing-note.svg")

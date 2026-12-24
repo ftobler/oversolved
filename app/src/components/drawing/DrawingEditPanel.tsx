@@ -4,6 +4,7 @@ import type {
   DrawingDoc,
   DrawingFeature,
   HlrAlgo,
+  LineOrientation,
   NamedView,
   ProjectedSide,
   SheetSize,
@@ -31,12 +32,14 @@ import { quickDocFor } from '@/registry/featureQuickDocs'
 import { Switch } from '@/components/shared/Switch'
 import { VectorFieldRows } from '@/components/shared/VectorFieldRows'
 import { PickChip } from '@/components/sketch/PickChip'
+import { PickChipView } from '@/components/sketch/PickChipView'
 import { TabsField } from '@/components/editors/widgets/TabsField'
 import { InlineFieldHint } from '@/components/editors/widgets/InlineFieldHint'
 import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
@@ -60,8 +63,24 @@ export interface DrawingEditPanelProps {
   // or double-clicked), or a title-block field named by a double-clicked
   // title cell. `seq` changes on every request, so a repeat still refocuses.
   focus?: { field: string; seq: number } | null
+  // The page's half of a section's Not cut field; without it the field is absent.
+  uncutParts?: UncutParts
 }
 
+export interface UncutParts {
+  // Whether a click on the sheet picks a part for the open section.
+  picking: boolean
+  onTogglePick: () => void
+  // The name of one part of the section's source, undefined for a lost one.
+  nameOf: (sectionId: string, path: string, paths: readonly string[]) => string | undefined
+}
+
+// The two ways to look at a cut. A choice stores the viewer's side and reads as
+// the way the arrows point, which is away from the viewer.
+const SECTION_DIRECTIONS: Record<LineOrientation, readonly SelectMenuOption[]> = {
+  vertical: [{ value: 'right', label: 'Left' }, { value: 'left', label: 'Right' }],
+  horizontal: [{ value: 'below', label: 'Above' }, { value: 'above', label: 'Below' }],
+}
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
 const NAMED_VIEWS: NamedView[] = ['front', 'back', 'top', 'bottom', 'left', 'right', 'iso']
 const RATIOS: Array<[number, number]> = [[1, 1], [1, 2], [1, 5], [1, 10], [2, 1], [5, 1], [10, 1]]
@@ -95,7 +114,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'sheet': return drawingIcon
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
-    case 'section_view': return drawingProjectedViewIcon
+    case 'section_view': return drawingSectionViewIcon
     case 'detail_view': return drawingProjectedViewIcon
     case 'note': return drawingNoteIcon
     case 'text': return drawingTextIcon
@@ -338,6 +357,7 @@ export function DrawingEditPanel({
   onCommit,
   onCancel,
   focus,
+  uncutParts,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -563,18 +583,13 @@ export function DrawingEditPanel({
   if (feature.kind === 'section_view') {
     const view = feature.section_view
     const lines = lineOptions()
-    const orientation = view.line.orientation
     return header(
       <div className="plane-editor">
-        <ReadOnlyRow label="Parent" value={featureKindNameById(doc, view.parent)} />
-        <ReadOnlyRow label="Line" value={orientation} />
-        <SelectRow
-          label="From"
+        <SegmentedRow
+          featureId={feature.id}
+          label="Direction"
           value={view.from}
-          options={(['left', 'right', 'above', 'below'] as const).map(side => ({
-            value: side,
-            label: side[0].toUpperCase() + side.slice(1),
-          }))}
+          options={SECTION_DIRECTIONS[view.line.orientation]}
           onChange={(value) => execute({ type: 'set_section_field', target, field: 'from', value: { from: value as Side } })}
         />
         <TextField
@@ -592,6 +607,16 @@ export function DrawingEditPanel({
           checked={lines?.hidden_lines ?? false}
           onChange={next => execute({ type: 'set_section_field', target, field: 'hidden_lines', value: next })}
         />
+        {uncutParts && (
+          <UncutField
+            uncut={view.uncut ?? []}
+            paths={session.handle.sectionParts(feature.id)}
+            nameOf={(path, paths) => uncutParts.nameOf(feature.id, path, paths)}
+            picking={uncutParts.picking}
+            onToggle={uncutParts.onTogglePick}
+            onChange={uncut => execute({ type: 'set_section_field', target, field: 'uncut', value: { uncut } })}
+          />
+        )}
       </div>,
     )
   }
@@ -728,6 +753,42 @@ export function DrawingEditPanel({
 function featureKindNameById(doc: DrawingDoc, id: string): string {
   const feature = featureById(doc, id)
   return feature ? featureKindName(feature) : 'a missing row'
+}
+
+/** The parts a section leaves whole. A source with one part has nothing to
+ *  choose from, so the field only shows for more, or while parts are listed. */
+function UncutField({ uncut, paths, nameOf, picking, onToggle, onChange }: {
+  uncut: string[]
+  // Every part of the source, or null while the parent is not drawn.
+  paths: readonly string[] | null
+  nameOf: (path: string, paths: readonly string[]) => string | undefined
+  picking: boolean
+  onToggle: () => void
+  onChange: (uncut: string[]) => void
+}) {
+  if ((paths?.length ?? 0) < 2 && uncut.length === 0) return null
+  const gone = new Set(paths === null ? [] : uncut.filter(path => !paths.includes(path)))
+  return (
+    <div className="feature-field-row feature-field-row--stacked">
+      <span className="feature-field-label">Not cut</span>
+      <PickChipView
+        values={uncut}
+        labels={uncut.map(path => nameOf(path, paths ?? []) ?? 'Missing part')}
+        isPicking={picking}
+        emptyText={picking ? 'Click a part' : 'None'}
+        unresolvedValues={gone}
+        onActivate={onToggle}
+        onRemove={index => onChange(uncut.filter((_, entry) => entry !== index))}
+      />
+      {gone.size > 0 && (
+        <InlineFieldHint
+          text={gone.size === 1
+            ? 'A listed part is no longer in the source.'
+            : `${gone.size} listed parts are no longer in the source.`}
+        />
+      )}
+    </div>
+  )
 }
 
 function sheetSideLabel(side: ProjectedSide): string {

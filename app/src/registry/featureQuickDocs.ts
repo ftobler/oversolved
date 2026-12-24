@@ -664,11 +664,15 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     category: 'drawing',
     summary: 'A cut view of a parent view along a section line.',
     steps: [
-      'Choose the parent view and section line orientation when creating the view.',
-      'Choose the From side, set a Letter and toggle Hidden lines.',
+      'Start Section View (S) and click where to cut in a base or projected view.',
+      'Move to where the section goes and click: beside the view cuts it vertically, above or below it horizontally.',
+      'Set the Direction, a Letter, Hidden lines and the parts that are Not cut.',
     ],
     notes: [
-      'Parent and Line are read-only here; re-create the view to change the cut.',
+      'The cut line snaps to a centre, an axis or the end or middle of an edge and then follows it; hold Alt to place it freely.',
+      'Drag the cut line on the sheet to move the cut.',
+      'Direction is the way the arrows point; changing it moves the section to the other side.',
+      'Not cut lists parts drawn whole, such as bolts and shafts: click the field, then an edge of the part in the section or its parent.',
       'Letter tags the section view; leave it empty for the default.',
       'Hidden lines is off unless enabled.',
     ],

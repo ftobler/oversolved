@@ -380,6 +380,7 @@ both register). Regenerate with `npm run docs:commands`;
 | `start_dimension` | Dimension | `d` | no | drawing |
 | `start_note` | Note | `n` | no | drawing |
 | `start_projected_view` | Projected view | `p` | no | drawing |
+| `start_section_view` | Section view | `s` | no | drawing |
 | `start_text` | Text | `t` | no | drawing |
 | `toggle_construction` | Toggle construction (draw or selection) | `q` | yes | sketch/part |
 | `toggle_plane_visibility` | Toggle planes | `p` | yes | sketch/part |

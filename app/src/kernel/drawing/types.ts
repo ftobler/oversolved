@@ -29,6 +29,9 @@ export interface ViewFrame {
 export interface SectionFrame {
   origin: Vec3
   normal: Vec3
+  // The bodies left whole where the plane passes through them: a part's body
+  // ids, an assembly's instance paths. A path that names no body is ignored.
+  uncut?: readonly string[]
 }
 
 /** Three-valued anchor resolution (architecture R5). */

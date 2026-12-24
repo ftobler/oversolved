@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
 use crate::layout;
-use crate::projection::{Curve2d, EdgeGeom, Projection, SurfaceFacts, Vec3};
+use crate::projection::{Curve2d, EdgeGeom, Projection, RegionCurve, SurfaceFacts, Vec3};
 use crate::resolutions::{anchor_state, ResolutionStore};
 
 use super::model::{
@@ -233,7 +233,7 @@ pub(super) fn lookup(
     }
 }
 
-pub(super) fn edge_geometry(
+pub(crate) fn edge_geometry(
     frame: ViewFrame,
     body: u32,
     geom: &EdgeGeom,
@@ -643,6 +643,30 @@ fn outline_point3(frame: ViewFrame, facts: &SurfaceFacts, point: [f64; 2]) -> Op
     }
 }
 
+/// Every cut curve of one source face. The cut can leave the face as several
+/// rows of one query: a bore cut along its seam keeps a row per wall.
+pub(super) fn cut_pieces<'a>(
+    projection: &'a Projection,
+    minted: &str,
+    instance: Option<&str>,
+) -> Vec<&'a RegionCurve> {
+    projection
+        .regions
+        .iter()
+        .flat_map(|region| &region.loops)
+        .flat_map(|loop_| &loop_.curves)
+        .filter(|curve| {
+            projection
+                .faces
+                .get(curve.face as usize)
+                .is_some_and(|row| {
+                    projection.body_matches_instance(row.body, instance)
+                        && projection.face_query(row) == Some(minted)
+                })
+        })
+        .collect()
+}
+
 /// A section cut curve: the region loop edges of one source face. A face cut
 /// into several pieces is ambiguous until an extreme names which one, the
 /// outline rule of step 8. An assembly section names the instance it means.
@@ -654,21 +678,13 @@ pub(crate) fn section_edge(
     scale: f64,
     instance: Option<&str>,
 ) -> AnchorAnswer {
-    let Some(face_index) = projection.faces.iter().position(|row| {
+    if !projection.faces.iter().any(|row| {
         projection.body_matches_instance(row.body, instance)
             && projection.face_query(row) == Some(minted)
-    }) else {
+    }) {
         return AnchorAnswer::unresolved("its face is not in this view");
-    };
-    let face_body = projection.faces[face_index].body;
-    let pieces: Vec<&Curve2d> = projection
-        .regions
-        .iter()
-        .flat_map(|region| region.loops.iter())
-        .flat_map(|loop_| loop_.curves.iter())
-        .filter(|curve| curve.face as usize == face_index)
-        .map(|curve| &curve.curve)
-        .collect();
+    }
+    let pieces = cut_pieces(projection, minted, instance);
     if pieces.is_empty() {
         return AnchorAnswer::unresolved("its face is not cut in this section");
     }
@@ -678,8 +694,8 @@ pub(crate) fn section_edge(
         Some(extreme) => {
             let axis = extreme.axis();
             let want_min = extreme.sign() < 0.0;
-            let value = |curve: &Curve2d| {
-                let bbox = layout::curve_bbox(curve);
+            let value = |piece: &RegionCurve| {
+                let bbox = layout::curve_bbox(&piece.curve);
                 if want_min {
                     bbox.min[axis]
                 } else {
@@ -700,7 +716,7 @@ pub(crate) fn section_edge(
                     }
                 },
             );
-            let tied: Vec<&&Curve2d> = pieces
+            let tied: Vec<&&RegionCurve> = pieces
                 .iter()
                 .filter(|curve| (value(curve) - best).abs() * scale <= 1e-6)
                 .collect();
@@ -710,7 +726,9 @@ pub(crate) fn section_edge(
             tied[0]
         }
     };
-    let chosen: &Curve2d = chosen;
+    let face_index = chosen.face as usize;
+    let face_body = projection.faces[face_index].body;
+    let chosen: &Curve2d = &chosen.curve;
     let point = match extreme {
         Some(extreme) => curve_extreme(chosen, extreme),
         None => match chosen {

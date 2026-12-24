@@ -1,4 +1,4 @@
-//! What each dimension and centre mark was last drawn from.
+//! What each dimension, centre mark and section line was last drawn from.
 //!
 //! An annotation stores its anchors, never what it measured, so one whose
 //! anchor stops resolving has nothing left to draw. This table keeps the last
@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::doc::features::{
     Anchor, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, LastCentreMark, LastDimension,
-    MeasureSpace,
+    MeasureSpace, SectionLine, SectionViewDef,
 };
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
@@ -62,6 +62,24 @@ impl CentreMarkIdentity {
             view: view.to_string(),
             frame: layout::view_frame(doc, view)?,
             anchor: def.anchor.clone(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct SectionIdentity {
+    parent: String,
+    frame: ViewFrame,
+    line: SectionLine,
+}
+
+impl SectionIdentity {
+    fn of(doc: &DrawingDoc, def: &SectionViewDef) -> Option<Self> {
+        let parent = def.parent.target();
+        Some(Self {
+            parent: parent.to_string(),
+            frame: layout::view_frame(doc, parent)?,
+            line: def.line.clone(),
         })
     }
 }
@@ -122,6 +140,7 @@ fn remember<I: PartialEq, S: Serialize + DeserializeOwned>(
 pub struct LastGood {
     dimensions: BTreeMap<String, Answers<DimensionIdentity, LastDimension>>,
     centre_marks: BTreeMap<String, Answers<CentreMarkIdentity, LastCentreMark>>,
+    sections: BTreeMap<String, Answers<SectionIdentity, f64>>,
 }
 
 impl LastGood {
@@ -129,6 +148,7 @@ impl LastGood {
     /// authored document behind.
     pub fn take_from(doc: &mut DrawingDoc) -> Self {
         let mut taken = ViewStates::default();
+        let mut sections = Vec::new();
         for feature in &mut doc.features {
             match feature {
                 DrawingFeature::Dimension { id, dimension, .. } => {
@@ -143,12 +163,46 @@ impl LastGood {
                         taken.centre_marks.push((id.clone(), last));
                     }
                 }
+                DrawingFeature::SectionView {
+                    id, section_view, ..
+                } => {
+                    if let Some(last) = section_view.last.take() {
+                        sections.push((id.clone(), last));
+                    }
+                }
                 _ => {}
             }
         }
         let mut table = Self::default();
         table.record(doc, &taken);
+        for (id, last) in sections {
+            table.record_section(doc, &id, last);
+        }
         table
+    }
+
+    /// Keep where a section's line runs, in the parent's view coordinate. Only
+    /// a line held by an anchor can lose its place.
+    pub(crate) fn record_section(&mut self, doc: &DrawingDoc, id: &str, position: f64) {
+        let Some(DrawingFeature::SectionView { section_view, .. }) = doc.feature(id) else {
+            return;
+        };
+        if !matches!(section_view.line, SectionLine::Through { .. })
+            || self.section(doc, id, section_view) == Some(position)
+        {
+            return;
+        }
+        if let Some(identity) = SectionIdentity::of(doc, section_view) {
+            remember(
+                self.sections.entry(id.to_string()).or_default(),
+                identity,
+                position,
+            );
+        }
+    }
+
+    pub(crate) fn section(&self, doc: &DrawingDoc, id: &str, def: &SectionViewDef) -> Option<f64> {
+        answer(self.sections.get(id)?, &SectionIdentity::of(doc, def)?).copied()
     }
 
     /// Replace the states a derive just measured.
@@ -208,6 +262,11 @@ impl LastGood {
                     id, centre_mark, ..
                 } => {
                     centre_mark.last = self.centre_mark(doc, id, centre_mark);
+                }
+                DrawingFeature::SectionView {
+                    id, section_view, ..
+                } => {
+                    section_view.last = self.section(doc, id, section_view);
                 }
                 _ => {}
             }

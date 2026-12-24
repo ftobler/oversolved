@@ -6,6 +6,14 @@
 // the solve-time reconcile in partStyle.ts would, by walking `orderedBodyIds`
 // in store order and skipping numbers already claimed by `partLabels`.
 
+/** The part names a part document stores. */
+export function storedPartNames(spec: { part_style?: unknown }): Record<string, string> {
+  const style = (spec.part_style ?? {}) as Record<string, { name?: unknown } | undefined>
+  return Object.fromEntries(Object.entries(style).flatMap(([id, entry]) => (
+    typeof entry?.name === 'string' ? [[id, entry.name]] : []
+  )))
+}
+
 export function partDisplayName(
   partId: string,
   partLabels: Record<string, string> | null | undefined,

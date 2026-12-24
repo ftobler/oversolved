@@ -32,6 +32,7 @@ use crate::last_good::LastGood;
 use crate::layout::{plan_views, Placement};
 use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection};
 use crate::resolutions::ResolutionStore;
+use crate::section_cut::{self, CutLine, CutParent};
 use crate::sheet::{self, SheetLayout};
 use crate::style;
 
@@ -58,6 +59,10 @@ pub struct ProjectionRequest {
     /// normal; absent for a normal view.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<SectionRequest>,
+    /// A section that has no line to cut along yet. Its anchor still needs an
+    /// answer, but projecting it would draw the whole part under its name.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
     /// Opaque anchor queries plus the assembly instance each names.
     pub anchors: Vec<RequestAnchor>,
 }
@@ -73,10 +78,14 @@ pub struct RequestAnchor {
 
 /// A section's cut plane in model units. `normal` points toward the section's
 /// viewer, so the Worker removes the half-space on that side.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SectionRequest {
     pub origin: [f64; 3],
     pub normal: [f64; 3],
+    /// The bodies the Worker leaves whole. Left out when there are none, so the
+    /// key of a plain section says nothing about them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub uncut: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -99,20 +108,20 @@ struct KeyInput<'a> {
     source: &'a SourceRef,
     frame: RequestFrameOut,
     options: RequestOptions,
-    section: Option<SectionRequest>,
+    section: Option<&'a SectionRequest>,
+    /// Keeps a section without a line apart from the uncut view that looks the
+    /// same way, whose picture it would show otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    waiting: bool,
 }
 
-fn request_key(
-    source: &SourceRef,
-    frame: RequestFrameOut,
-    options: RequestOptions,
-    section: Option<&SectionRequest>,
-) -> String {
+fn view_key(placement: &Placement, section: Option<&SectionRequest>, waiting: bool) -> String {
     doc_core::hash::doc_hash_of(&KeyInput {
-        source,
-        frame,
-        options,
-        section: section.copied(),
+        source: &placement.source,
+        frame: request_frame(placement.frame),
+        options: request_options(placement),
+        section,
+        waiting,
     })
 }
 
@@ -156,17 +165,33 @@ pub fn projection_requests_with_store(
     store: &ProjectionStore,
     resolutions: &ResolutionStore,
 ) -> Vec<ProjectionRequest> {
+    projection_requests_recalling(doc, store, resolutions, &LastGood::default())
+}
+
+/// The same for a session, which also knows where a section line that lost its
+/// target last ran.
+pub fn projection_requests_recalling(
+    doc: &DrawingDoc,
+    store: &ProjectionStore,
+    resolutions: &ResolutionStore,
+    last_good: &LastGood,
+) -> Vec<ProjectionRequest> {
     let empty: HashMap<String, &Projection> = HashMap::new();
-    plan_views(doc, &empty)
-        .into_iter()
+    let placements = plan_views(doc, &empty);
+    placements
+        .iter()
         .filter(|placement| {
             !doc.feature(&placement.id)
                 .is_some_and(|feature| feature.is_detail_view())
         })
         .map(|placement| {
             let frame = request_frame(placement.frame);
-            let options = request_options(&placement);
+            let options = request_options(placement);
             let mut anchors = dimension_anchors(doc, &placement.id);
+            let is_section = matches!(
+                doc.feature(&placement.id),
+                Some(DrawingFeature::SectionView { .. })
+            );
             if let Some(DrawingFeature::SectionView { section_view, .. }) =
                 doc.feature(&placement.id)
             {
@@ -184,13 +209,16 @@ pub fn projection_requests_with_store(
                     }
                 }
             }
-            let section = section_request(doc, &placement, store, resolutions);
+            let section =
+                section_request(doc, placement, &placements, store, resolutions, last_good);
+            let waiting = is_section && section.is_none();
             ProjectionRequest {
-                key: request_key(&placement.source, frame, options, section.as_ref()),
+                key: view_key(placement, section.as_ref(), waiting),
                 view: placement.id.clone(),
                 source: placement.source.clone(),
                 frame,
                 options,
+                waiting,
                 section,
                 anchors,
             }
@@ -198,15 +226,15 @@ pub fn projection_requests_with_store(
         .collect()
 }
 
-/// A section view's cut plane, or `None` for a normal view. `Through` resolves
-/// through the parent's cached projection and the resolution table; until both
-/// are present there is no request, so the section reads pending rather than
-/// drawing an uncut view.
+/// A section view's cut plane, or `None` for a normal view and for a section
+/// that has no line to cut along yet.
 fn section_request(
     doc: &DrawingDoc,
     placement: &Placement,
+    placements: &[Placement],
     store: &ProjectionStore,
     resolutions: &ResolutionStore,
+    last_good: &LastGood,
 ) -> Option<SectionRequest> {
     let feature = doc.feature(&placement.id)?;
     let DrawingFeature::SectionView { section_view, .. } = feature else {
@@ -218,36 +246,31 @@ fn section_request(
         }
         _ => return None,
     };
-    let mut cached: HashMap<String, &Projection> = HashMap::new();
-    for feature in &doc.features {
-        if let Some(slot) = store.latest(feature.id()) {
-            cached.insert(feature.id().to_string(), &slot.projection);
-        }
-    }
+    // Two equal views share one projection, stored under either of them, so the
+    // parent's is found by its key.
+    let unprojected = placements.iter().find(|other| other.id == parent)?;
+    let slot = store.for_view(&parent, &view_key(unprojected, None, false));
+    let cached = slot
+        .map(|slot| (parent.clone(), &slot.projection))
+        .into_iter()
+        .collect();
     let parent_placement = plan_views(doc, &cached)
         .into_iter()
         .find(|other| other.id == parent)?;
-    // Both line kinds need the parent's projection: `At` reads its box centre,
-    // `Through` its resolved anchor. Until the parent is cached the section
-    // reads pending rather than cutting at an assumed origin.
-    let slot = store.latest(&parent)?;
-    let anchor_model = match &section_view.line {
-        crate::doc::features::SectionLine::Through { anchor, .. } => {
-            let answer = crate::annotate::anchor::resolve(
-                anchor,
-                Some(&slot.projection),
-                parent_placement.frame,
-                Some(slot.generation.as_str()),
-                parent_placement.source.doc_id.as_str(),
-                resolutions,
-                parent_placement.scale,
-            );
-            Some(answer.geometry?.point)
-        }
-        crate::doc::features::SectionLine::At { .. } => None,
+    let cut_parent = CutParent {
+        placement: &parent_placement,
+        projection: slot.map(|slot| &slot.projection),
+        generation: slot.map(|slot| slot.generation.as_str()),
     };
-    let coordinate =
-        crate::section::line_coordinate(&section_view.line, &parent_placement, anchor_model)?;
+    let coordinate = section_cut::cut_line(
+        doc,
+        &placement.id,
+        section_view,
+        &cut_parent,
+        resolutions,
+        last_good,
+    )
+    .place()?;
     let axis = section_view.line.orientation().position_axis();
     let along = parent_placement.box_centre[axis];
     let mut local = [0.0, 0.0];
@@ -261,18 +284,27 @@ fn section_request(
     Some(SectionRequest {
         origin,
         normal: placement.frame.n,
+        uncut: section_view.uncut.clone().unwrap_or_default(),
     })
 }
 
 /// A section's cut plane offset along its normal, which is the section view's
 /// own view normal: the depth every cut curve of that view lies at.
-fn cut_depth(section: SectionRequest) -> f64 {
+fn cut_depth(section: &SectionRequest) -> f64 {
     section
         .origin
         .iter()
         .zip(section.normal.iter())
         .map(|(origin, normal)| origin * normal)
         .sum()
+}
+
+/// The cut depth of every section that has one, by view id.
+fn cut_depths(requests: &[ProjectionRequest]) -> HashMap<String, f64> {
+    requests
+        .iter()
+        .filter_map(|request| Some((request.view.clone(), cut_depth(request.section.as_ref()?))))
+        .collect()
 }
 
 /// Per-gesture cache for dimension text snapping. It keeps the view layout
@@ -307,6 +339,7 @@ impl SnapCache {
         id: &str,
         store: &ProjectionStore,
         resolutions: &ResolutionStore,
+        last_good: &LastGood,
         request: crate::annotate::SnapRequest,
     ) -> crate::annotate::SnapResult {
         let free = crate::annotate::SnapResult::free(request.at);
@@ -325,7 +358,7 @@ impl SnapCache {
         };
         let layout = self
             .layout
-            .get_or_insert_with(|| build_snap_layout(doc, store, resolutions));
+            .get_or_insert_with(|| build_snap_layout(doc, store, resolutions, last_good));
         let SnapLayout {
             key_by_view,
             cut_depth_by_view,
@@ -404,12 +437,10 @@ fn build_snap_layout(
     doc: &DrawingDoc,
     store: &ProjectionStore,
     resolutions: &ResolutionStore,
+    last_good: &LastGood,
 ) -> SnapLayout {
-    let requests = projection_requests_with_store(doc, store, resolutions);
-    let cut_depth_by_view: HashMap<String, f64> = requests
-        .iter()
-        .filter_map(|request| Some((request.view.clone(), cut_depth(request.section?))))
-        .collect();
+    let requests = projection_requests_recalling(doc, store, resolutions, last_good);
+    let cut_depth_by_view = cut_depths(&requests);
     let key_by_view: HashMap<String, String> = requests
         .into_iter()
         .map(|request| (request.view, request.key))
@@ -725,6 +756,12 @@ pub enum PickTarget {
         view: String,
         at: [f64; 2],
     },
+    /// A section's cut line, drawn on the view it cuts. `view` is the section;
+    /// `at` is a sheet point on the line, where a drag measures from.
+    SectionLine {
+        view: String,
+        at: [f64; 2],
+    },
     Note {
         feature: String,
     },
@@ -976,6 +1013,9 @@ impl DrawingModel {
             PickTarget::View { view } => PickInfo::new("view").view(view.clone()),
             PickTarget::ViewLabel { view, at } => {
                 PickInfo::new("view_label").view(view.clone()).at(*at)
+            }
+            PickTarget::SectionLine { view, at } => {
+                PickInfo::new("section_line").view(view.clone()).at(*at)
             }
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
@@ -1328,12 +1368,9 @@ impl Deriver {
         resolutions: &ResolutionStore,
     ) {
         let angle = doc.effective_projection();
-        let requests = projection_requests_with_store(doc, store, resolutions);
+        let requests = projection_requests_recalling(doc, store, resolutions, &self.last_good);
         store.note_requests(&requests);
-        let cut_depth_by_view: HashMap<String, f64> = requests
-            .iter()
-            .filter_map(|request| Some((request.view.clone(), cut_depth(request.section?))))
-            .collect();
+        let cut_depth_by_view = cut_depths(&requests);
         let key_by_view: HashMap<String, String> = requests
             .into_iter()
             .map(|request| (request.view, request.key))
@@ -1352,6 +1389,7 @@ impl Deriver {
         let mut picks: HashMap<String, PickTarget> = HashMap::new();
         let mut live_views: HashSet<String> = HashSet::new();
         let mut live_sheets: HashSet<String> = HashSet::new();
+        let mut lost_sections: HashMap<String, &'static str> = HashMap::new();
 
         for placement in &placements {
             let key = key_by_view
@@ -1434,13 +1472,26 @@ impl Deriver {
             };
 
             let attached = attached_items(doc, false, &placement.id);
-            let (mark_primitives, mark_picks, marks) = derive::view_marks(
+            let marks = derive::view_marks(
                 doc,
                 placement,
                 slot.map(|s| &s.projection),
                 slot.map(|s| s.generation.as_str()),
                 resolutions,
+                &self.last_good,
             );
+            for (section, cut) in &marks.cuts {
+                match cut {
+                    CutLine::At(place) => {
+                        let position = place / placement.scale;
+                        self.last_good.record_section(doc, section, position);
+                    }
+                    CutLine::Lost(_) => {
+                        lost_sections.extend(cut.lost_message().map(|why| (section.clone(), why)));
+                    }
+                    CutLine::Waiting => {}
+                }
+            }
             let label = crate::section::view_label(doc, placement);
             let mut note_answers: Vec<(String, Option<&crate::resolutions::ResolutionRow>)> =
                 Vec::new();
@@ -1469,7 +1520,7 @@ impl Deriver {
                 scale: placement.scale,
                 line_options: placement.options,
                 items: attached.clone(),
-                marks: marks.clone(),
+                marks: marks.marks,
                 label: label.as_ref(),
                 answers: note_answers,
             };
@@ -1484,8 +1535,8 @@ impl Deriver {
                         generation,
                         resolutions,
                     );
-                    derived.primitives.extend(mark_primitives);
-                    derived.picks.extend(mark_picks);
+                    derived.primitives.extend(marks.primitives);
+                    derived.picks.extend(marks.picks);
                     if let Some(label) = &label {
                         note::push_view_label(&mut derived, doc, placement, label);
                     }
@@ -1768,8 +1819,9 @@ impl Deriver {
                         .find(|view| view.id == *id)
                         .map(|view| view.geometry.drops)
                         .unwrap_or_default();
-                    let messages: Vec<String> = view_status
-                        .message()
+                    let lost = lost_sections.get(id).copied();
+                    let messages: Vec<String> = lost
+                        .or(view_status.message())
                         .map(|message| message.to_string())
                         .into_iter()
                         .chain(drops.messages())
@@ -1777,7 +1829,11 @@ impl Deriver {
                     FeatureStatus {
                         id: id.clone(),
                         kind: feature.kind_name(),
-                        status: view_status.status_str(),
+                        status: if lost.is_some() {
+                            "error"
+                        } else {
+                            view_status.status_str()
+                        },
                         message: (!messages.is_empty()).then(|| messages.join("; ")),
                     }
                 }
@@ -2166,6 +2222,8 @@ mod tests {
                 offset: 60.0,
                 letter: Some("A".to_string()),
                 hidden_lines: None,
+                uncut: None,
+                last: None,
             },
         });
         doc
@@ -2263,7 +2321,7 @@ mod tests {
             .find(|request| request.view == "v2")
             .expect("the section");
         assert_eq!(
-            section.section.expect("a cut plane").normal,
+            section.section.as_ref().expect("a cut plane").normal,
             [1.0, 0.0, 0.0]
         );
         assert!(section.anchors.contains(&RequestAnchor {

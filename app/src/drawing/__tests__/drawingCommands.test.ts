@@ -371,6 +371,14 @@ describe('drawing command table', () => {
     expect(spec('start_centre_mark').enabled(context({ session: null }))).toBe('no drawing is open')
   })
 
+  it('enables start_section_view whenever the active sheet has a view', () => {
+    expect(spec('start_section_view').shortcut).toBe('s')
+    expect(spec('start_section_view').enabled(context())).toBe(true)
+    const empty: DrawingDoc = { ...DOC, features: DOC.features.filter(feature => feature.kind === 'sheet') }
+    expect(spec('start_section_view').enabled(context({ doc: empty }))).toBe('add a base view first')
+    expect(spec('start_section_view').enabled(context({ session: null }))).toBe('no drawing is open')
+  })
+
   it('disables start_dimension when the active sheet has no view', () => {
     const sheet = DOC.features[0]
     if (sheet?.kind !== 'sheet') throw new Error('fixture sheet missing')

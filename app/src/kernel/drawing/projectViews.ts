@@ -52,7 +52,7 @@ import {
 } from './dvpCodec'
 import { collectThreadSites, type ThreadSiteIndex } from '../threadSites'
 import { lengthUnitOf, partToAssemblyScale } from '../../utils/lengthUnit'
-import { partDisplayName } from '../../utils/core/partDisplayName'
+import { partDisplayName, storedPartNames } from '../../utils/core/partDisplayName'
 import type { SketchData } from '../../types/cad'
 import { poseSites, threadRowsForTable } from './threadRows'
 import {
@@ -633,14 +633,6 @@ function threadSitesOf(result: Record<string, SketchData>, spec: { length_unit?:
     result,
     lengthUnitOf(spec.length_unit),
   )
-}
-
-/** The body names the part document stores. */
-function storedPartNames(spec: { part_style?: unknown }): Record<string, string> {
-  const style = (spec.part_style ?? {}) as Record<string, { name?: unknown } | undefined>
-  return Object.fromEntries(Object.entries(style).flatMap(([id, entry]) => (
-    typeof entry?.name === 'string' ? [[id, entry.name]] : []
-  )))
 }
 
 /** A part's render payload for one placed body, or a named refusal. */

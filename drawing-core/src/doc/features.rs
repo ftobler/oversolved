@@ -513,6 +513,20 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "bool"))]
     pub hidden_lines: Option<bool>,
+    /// The bodies drawn whole where the plane passes through them, as bolts and
+    /// shafts are: body ids of a part source, instance paths of an assembly's.
+    /// A path the source no longer has is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "Vec<String>"))]
+    pub uncut: Option<Vec<String>>,
+    /// Where a `through` line last ran, written when the drawing is saved: the
+    /// parent's view coordinate in model units, so a line that lost its target
+    /// stays there. Derived, never authored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "f64"))]
+    pub last: Option<f64>,
 }
 
 /// A detail view: a circle on its parent, drawn again enlarged and placed

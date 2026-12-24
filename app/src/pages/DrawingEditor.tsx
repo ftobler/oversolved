@@ -23,6 +23,7 @@ import { cryptoGenerationSeed } from '@/drive/seededIds'
 import { CommandRegistryProvider, useCommandRegistryWithContext, useCommandRevision } from '@/contexts/CommandRegistryContext'
 import { executeCommand } from '@/hooks/commandRegistry'
 import type {
+  DrawingAnchorHover,
   DrawingEngineGroup,
   DrawingEngineStatus,
   DrawingPickInfo,
@@ -49,6 +50,7 @@ import {
   resolveActiveSheet,
   sheetFeatures,
   sheetOfFeature,
+  sourceOfView,
   takenFrom,
   viewPlacement,
 } from '@/drawing/viewModel'
@@ -75,6 +77,9 @@ import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
 import { useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
+import { useSectionLineDrag } from '@/pages/hooks/useSectionLineDrag'
+import { useSectionTool } from '@/pages/hooks/useSectionTool'
+import { useUncutPick } from '@/pages/hooks/useUncutPick'
 import { useViewDrag } from '@/pages/hooks/useViewDrag'
 import { useViewLabelDrag } from '@/pages/hooks/useViewLabelDrag'
 import DrawingToolbar, { DrawingToolRow } from '@/pages/DrawingToolbar'
@@ -103,6 +108,13 @@ type Placement =
   | { kind: 'base'; source: SourceRef }
   | { kind: 'projected_pick' }
   | { kind: 'projected'; parent: string; picked: string }
+
+/** A tool whose clicks collect points or elements off the sheet. */
+interface AnchorTool {
+  anchorHover?: DrawingAnchorHover | null
+  onAnchorHover(pick: string | null, at?: [number, number], options?: DrawingSnapOptions): void
+  onAnchorPick(pick: string | null, at: [number, number], options: DrawingSnapOptions): void
+}
 
 type PickerState =
   | { kind: 'base' }
@@ -436,9 +448,12 @@ export default function DrawingEditor({
 
   const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
 
-  // The host owns the missing-source rule; the canvas and the tree both read
-  // its state rather than keeping an editor-local copy.
-  const missingViewIds = useMemo(() => new Set(hostState.missing.keys()), [hostState.missing])
+  // The views whose picture is no longer true, drawn red: the source is missing,
+  // a rule the host owns, or a section's cut line lost its target.
+  const failedViewIds = useMemo(() => new Set([
+    ...hostState.missing.keys(),
+    ...engineStatuses.filter(row => row.kind === 'section_view' && row.status === 'error').map(row => row.id),
+  ]), [hostState.missing, engineStatuses])
 
   const labelOf = useCallback((id: string) => {
     const feature = doc ? featureById(doc, id) : undefined
@@ -591,25 +606,6 @@ export default function DrawingEditor({
     beginEdit,
     reject,
   })
-  const dimensionCancel = dimensionTool.cancel
-  const dimensionEscape = dimensionTool.escape
-  const dimensionStart = dimensionTool.start
-  const dimensionPlacing = dimensionTool.placing
-  const onDimensionPlace = dimensionTool.onPlace
-  // Every anchor tool shares one hover path: while one is armed the plain hover
-  // is dropped and the tool resolves the pick itself.
-  const anchorMode = noteTool.armed || centreMarkTool.armed
-    || dimensionTool.mode
-  const activeAnchorTool = noteTool.armed
-    ? noteTool
-    : centreMarkTool.armed
-      ? centreMarkTool
-      : dimensionTool.mode
-        ? dimensionTool
-        : null
-  useEffect(() => {
-    if (anchorMode) setHoveredPick(null)
-  }, [anchorMode])
   // The view a sheet pick lands in, or null for a note, a dimension, a centre
   // mark, the title block or empty paper.
   const viewOfPick = useCallback((pick: string | null): string | null => {
@@ -618,18 +614,6 @@ export default function DrawingEditor({
     const feature = target === null ? undefined : featureById(doc, target)
     return feature !== undefined && isView(feature) ? feature.id : null
   }, [session, doc])
-  const onCanvasHover = useCallback((pick: string | null, at?: [number, number]) => {
-    if (activeAnchorTool !== null) {
-      activeAnchorTool.onAnchorHover(pick, at)
-      return
-    }
-    // The projected-view pick step lights only what it would take: a view.
-    if (placementRef.current?.kind === 'projected_pick') {
-      setHoveredPick(viewOfPick(pick) === null ? null : pick)
-      return
-    }
-    setHoveredPick(pick)
-  }, [activeAnchorTool, viewOfPick])
   // The view the pointer is over, for its outline: the picked element's own
   // view (its pick reaches a little past the geometry), else the view whose box
   // holds the point, so an empty spot inside a view counts. The title block
@@ -639,6 +623,64 @@ export default function DrawingEditor({
     if (pick !== null && session.handle.pickInfo(pick)?.kind === 'title') return null
     return viewOfPick(pick) ?? session.handle.viewAt(sheetId, at[0], at[1])?.view ?? null
   }, [session, sheetId, viewOfPick])
+  const sectionTool = useSectionTool({
+    session,
+    sheetId,
+    viewUnder,
+    seedAnchors: seedNoteAnchor,
+    beginEdit,
+    reject,
+  })
+  const sectionLineDrag = useSectionLineDrag({
+    session,
+    seedAnchors: seedNoteAnchor,
+    closeEdit,
+    select: selectOnly,
+    reject,
+  })
+  const uncutPick = useUncutPick({ session, editingId, reject })
+  const sectionCancel = sectionTool.cancel
+  const sectionEscape = sectionTool.escape
+  const uncutCancel = uncutPick.cancel
+  // Another tool or row action ends both section gestures that own the clicks.
+  const cancelSectionTools = useCallback((): boolean => {
+    const placing = sectionCancel()
+    return uncutCancel() || placing
+  }, [sectionCancel, uncutCancel])
+  const dimensionCancel = dimensionTool.cancel
+  const dimensionEscape = dimensionTool.escape
+  const dimensionStart = dimensionTool.start
+  const dimensionPlacing = dimensionTool.placing
+  const onDimensionPlace = dimensionTool.onPlace
+  // Every anchor tool shares one hover path: while one is armed the plain hover
+  // is dropped and the tool resolves the pick itself.
+  const activeAnchorTool: AnchorTool | null = noteTool.armed
+    ? noteTool
+    : centreMarkTool.armed
+      ? centreMarkTool
+      : dimensionTool.mode
+        ? dimensionTool
+        : sectionTool.armed
+          ? sectionTool
+          : uncutPick.armed
+            ? uncutPick
+            : null
+  const anchorMode = activeAnchorTool !== null
+  useEffect(() => {
+    if (anchorMode) setHoveredPick(null)
+  }, [anchorMode])
+  const onCanvasHover = useCallback((pick: string | null, at?: [number, number], options?: DrawingSnapOptions) => {
+    if (activeAnchorTool !== null) {
+      activeAnchorTool.onAnchorHover(pick, at, options)
+      return
+    }
+    // The projected-view pick step lights only what it would take: a view.
+    if (placementRef.current?.kind === 'projected_pick') {
+      setHoveredPick(viewOfPick(pick) === null ? null : pick)
+      return
+    }
+    setHoveredPick(pick)
+  }, [activeAnchorTool, viewOfPick])
   const canvasViewCenter = useCallback(
     (viewId: string) => canvasRef.current?.viewCenter(viewId) ?? null,
     [],
@@ -667,13 +709,15 @@ export default function DrawingEditor({
     if (centreMarkTool.cancel()) any = true
     if (noteTool.cancel()) any = true
     if (dimensionCancel()) any = true
+    if (cancelSectionTools()) any = true
     if (placementRef.current !== null) {
       setPlacement(null)
       any = true
     }
     if (viewDrag.cancel()) any = true
+    if (sectionLineDrag.cancel()) any = true
     return any
-  }, [centreMarkTool, noteTool, dimensionCancel, viewDrag])
+  }, [centreMarkTool, noteTool, dimensionCancel, cancelSectionTools, viewDrag, sectionLineDrag])
 
   // A tool or drag cancel asks the engine to drop its preview, and the engine
   // calls onReset back synchronously. The flag keeps that callback from
@@ -719,10 +763,22 @@ export default function DrawingEditor({
     if (!session) return
     dimensionCancel()
     noteTool.cancel()
+    cancelSectionTools()
     closeEdit(true)
     setPlacement(null)
     centreMarkTool.start()
-  }, [session, dimensionCancel, noteTool, closeEdit, centreMarkTool])
+  }, [session, dimensionCancel, noteTool, cancelSectionTools, closeEdit, centreMarkTool])
+
+  const startSectionView = useCallback(() => {
+    if (!session) return
+    dimensionCancel()
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    uncutCancel()
+    closeEdit(true)
+    setPlacement(null)
+    sectionTool.start()
+  }, [session, dimensionCancel, noteTool, centreMarkTool, uncutCancel, closeEdit, sectionTool])
 
   const startDimension = useCallback(() => {
     // One entry point: any preview or anchor collection in flight is dropped
@@ -730,9 +786,10 @@ export default function DrawingEditor({
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     if (!dimensionStart()) return
     setPlacement(null)
-  }, [dimensionCancel, dimensionStart, noteTool, centreMarkTool])
+  }, [dimensionCancel, dimensionStart, noteTool, centreMarkTool, cancelSectionTools])
 
   const noteDrag = useNoteDrag({
     session,
@@ -777,12 +834,14 @@ export default function DrawingEditor({
     // when one is in progress and stops there, so ending a tool leaves the card
     // of its last placement open with its edits; otherwise the card and then
     // the selection answer it. The dimension tool takes two presses, as in the
-    // sketcher: the first drops its picks, the next ends the tool.
+    // sketcher: the first drops its picks, the next ends the tool. The section
+    // tool likewise goes back one click at a time.
     if (dimensionEscape()) return
+    if (sectionEscape()) return
     if (cancelGestures()) return
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [dimensionEscape, cancelGestures, closeEdit])
+  }, [dimensionEscape, sectionEscape, cancelGestures, closeEdit])
 
   // An execute commits an open preview, so a row or key action that runs while
   // a dimension or note hangs at the cursor drops it first. The dimension tool
@@ -863,10 +922,11 @@ export default function DrawingEditor({
     if (!session || sheetId === null) return false
     dimensionCancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     closeEdit(true)
     setPlacement(null)
     return true
-  }, [session, sheetId, dimensionCancel, centreMarkTool, closeEdit])
+  }, [session, sheetId, dimensionCancel, centreMarkTool, cancelSectionTools, closeEdit])
   const startNote = useCallback(() => {
     if (readyTextTool()) noteTool.start()
   }, [readyTextTool, noteTool])
@@ -879,11 +939,12 @@ export default function DrawingEditor({
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     closeEdit(true)
     setPlacement(null)
     const result = executeCommand('add_sheet')
     if (!result.ok) toast.reject(result.message)
-  }, [session, dimensionCancel, noteTool, centreMarkTool, closeEdit, toast])
+  }, [session, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, closeEdit, toast])
 
   // A single selected view skips the pick step: placement starts from that
   // view's base view at once. Otherwise, or when the selected view cannot be
@@ -893,6 +954,7 @@ export default function DrawingEditor({
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     closeEdit(true)
     if (selectedView !== null) {
       const resolved = projectionParent(doc, selectedView, sheetId)
@@ -906,7 +968,23 @@ export default function DrawingEditor({
     // would not take; its plain hover goes until the next move filters it.
     setHoveredPick(null)
     setPlacement({ kind: 'projected_pick' })
-  }, [doc, selectedView, sheetId, closeEdit, dimensionCancel, noteTool, centreMarkTool, toast])
+  }, [doc, selectedView, sheetId, closeEdit, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, toast])
+
+  // The card's Not cut chip: arming it ends any tool that owns the sheet's
+  // clicks, and leaves the card it belongs to open.
+  const toggleUncutPick = useCallback(() => {
+    dimensionCancel()
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    sectionCancel()
+    setPlacement(null)
+    uncutPick.toggle()
+  }, [dimensionCancel, noteTool, centreMarkTool, sectionCancel, uncutPick])
+
+  const partNameOf = useCallback((section: string, path: string, paths: readonly string[]) => {
+    const source = doc === null ? null : sourceOfView(doc, section)
+    return source === null ? undefined : hostRef.current?.partName(source, path, paths)
+  }, [doc])
 
   // The pick step's click: a view moves on to placement around its base view;
   // a click on anything else leaves the tool armed.
@@ -958,12 +1036,13 @@ export default function DrawingEditor({
     cancelEdit: cancelEditOrPlacement,
     deleteSelected: () => { if (selection.length > 0) deleteFeatures(selection) },
     startProjectedView,
+    startSectionView,
     startNote,
     startText,
     startDimension,
     startCentreMark,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startNote, startText, startDimension, startCentreMark, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startSectionView, startNote, startText, startDimension, startCentreMark, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -975,8 +1054,9 @@ export default function DrawingEditor({
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     setPicker(mode)
-  }, [dimensionCancel, noteTool, centreMarkTool])
+  }, [dimensionCancel, noteTool, centreMarkTool, cancelSectionTools])
 
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
@@ -1084,8 +1164,9 @@ export default function DrawingEditor({
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     beginEdit(id)
-  }, [dimensionCancel, noteTool, centreMarkTool, beginEdit])
+  }, [dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, beginEdit])
   const toggleFeatureVisible = useCallback((id: string, visible: boolean) => {
     if (!session) return
     dropHangingPreview()
@@ -1103,6 +1184,7 @@ export default function DrawingEditor({
     dimensionCancel()
     noteTool.cancel()
     centreMarkTool.cancel()
+    cancelSectionTools()
     closeEdit(true)
     const result = session.execute({
       type: 'duplicate_feature',
@@ -1120,7 +1202,7 @@ export default function DrawingEditor({
     const targetSheet = doc ? sheetOfFeature(doc, id) : null
     if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
     beginEdit(created)
-  }, [session, dimensionCancel, noteTool, centreMarkTool, closeEdit, toast, doc, sheetId, beginEdit])
+  }, [session, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, closeEdit, toast, doc, sheetId, beginEdit])
 
   // A stationary right release or a touch hold on the sheet: like a tree row's
   // right click, an unselected target is selected first (which commits an
@@ -1250,6 +1332,7 @@ export default function DrawingEditor({
     ? [dimensionTool.previewPick]
     : noteDrag.ownPicks
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
+    ?? sectionTool.prompt ?? uncutPick.prompt
     ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
 
   return (
@@ -1274,6 +1357,7 @@ export default function DrawingEditor({
               onAddSheet={addSheet}
               onBaseView={() => pickPart({ kind: 'base' })}
               onProjectedView={() => { executeCommand('start_projected_view') }}
+              onSectionView={() => { executeCommand('start_section_view') }}
               onNote={() => { executeCommand('start_note') }}
               onText={() => { executeCommand('start_text') }}
               onDimension={() => { executeCommand('start_dimension') }}
@@ -1281,6 +1365,7 @@ export default function DrawingEditor({
               onExportSvg={() => { if (sheetId) executeCommand('export_svg', sheetId) }}
               onFit={() => canvasRef.current?.fit()}
               canProject={commandRegistry.enabled('start_projected_view') === true}
+              canSection={commandRegistry.enabled('start_section_view') === true}
               canNote={sheetId !== null}
               canDimension={commandRegistry.enabled('start_dimension') === true}
               canCentreMark={commandRegistry.enabled('start_centre_mark') === true}
@@ -1290,12 +1375,12 @@ export default function DrawingEditor({
                 ref={canvasRef}
                 groups={visibleGroups}
                 paper={paper}
-                hovered={anchorMode ? null : hoveredPick}
+                hovered={anchorMode ? uncutPick.hovered : hoveredPick}
                 anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : noteDrag.anchorHover}
                 armedPicks={dimensionTool.armedPicks}
                 passThroughPicks={passThroughPicks}
                 selection={selection}
-                missingViews={missingViewIds}
+                failedViews={failedViewIds}
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
                 onHover={onCanvasHover}
@@ -1312,6 +1397,10 @@ export default function DrawingEditor({
                 onViewLabelDragStart={viewLabelDrag.onDragStart}
                 onViewLabelDragMove={viewLabelDrag.onDragMove}
                 onViewLabelDragEnd={viewLabelDrag.onDragEnd}
+                onSectionLineDragStart={sectionLineDrag.onDragStart}
+                onSectionLineDragMove={sectionLineDrag.onDragMove}
+                onSectionLineDragEnd={sectionLineDrag.onDragEnd}
+                sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay}
                 dragFamily={viewDrag.family}
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}
@@ -1382,6 +1471,7 @@ export default function DrawingEditor({
                     onRename={(id, name) => setRenameTarget({ id, name })}
                     onCommit={() => closeEdit(true)}
                     onCancel={() => closeEdit(false)}
+                    uncutParts={{ picking: uncutPick.armed, onTogglePick: toggleUncutPick, nameOf: partNameOf }}
                     focus={openFocus !== null && openFocus.id === shownEditingId ? openFocus : null}
                   />
                 </div>

@@ -8,13 +8,14 @@ use serde::Deserialize;
 
 use crate::doc::features::{Anchor, AnchorRole, Extreme};
 use crate::frames::ViewFrame;
-use crate::layout::{Bbox, Placement};
+use crate::layout::{curve_bbox, Bbox, Placement};
 use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
 use crate::render::PickTarget;
 
 use super::anchor::{
     edge_geometry, edge_on, edge_on_span, face_on, outline, project, AnchorClass, AnchorGeometry,
 };
+use super::leader::nearest_on_curve;
 use super::outline::offered;
 
 /// What a click anchors to, plus its projected geometry and, when it names a
@@ -37,7 +38,8 @@ pub fn anchor_at(
     projection: &Projection,
     click: [f64; 2],
 ) -> Option<AnchorAt> {
-    let (anchor, geometry) = anchor_at_with_geometry(pick, placement, projection, click)?;
+    let (anchor, geometry) = clicked_cut_edge(pick, placement, projection, click)
+        .or_else(|| anchor_at_with_geometry(pick, placement, projection, click))?;
     let span = geometry
         .as_ref()
         .filter(|geometry| match geometry.class {
@@ -52,6 +54,64 @@ pub fn anchor_at(
         anchor,
         geometry,
         span,
+    })
+}
+
+/// The clicked one of several cut edges of a face, named by the side it lies
+/// furthest on. `None` when the face has only one, or when the clicked one is
+/// the outermost on no side, so the anchor stays ambiguous rather than wrong.
+fn clicked_cut_edge(
+    pick: &PickTarget,
+    placement: &Placement,
+    projection: &Projection,
+    click: [f64; 2],
+) -> Option<(Anchor, Option<AnchorGeometry>)> {
+    let PickTarget::SectionEdge { face, instance, .. } = pick else {
+        return None;
+    };
+    let pieces = super::anchor::cut_pieces(projection, face, instance.as_deref());
+    if pieces.len() < 2 {
+        return None;
+    }
+    let at = placement.sheet_to_model(click);
+    let clicked = pieces
+        .into_iter()
+        .map(|piece| &piece.curve)
+        .min_by(|a, b| {
+            let gap =
+                |curve| nearest_on_curve(curve, at).map_or(f64::INFINITY, |p| distance(p, at));
+            gap(a).total_cmp(&gap(b))
+        })?;
+    let bbox = curve_bbox(clicked);
+    let size = bbox.size();
+    let mut sides = [Extreme::YMin, Extreme::YMax, Extreme::XMin, Extreme::XMax];
+    // A side the edge faces squarely is the one that keeps naming it.
+    if size[0] < size[1] {
+        sides.rotate_left(2);
+    }
+    sides.into_iter().find_map(|extreme| {
+        let geometry = super::anchor::section_edge(
+            projection,
+            placement.frame,
+            face,
+            Some(extreme),
+            placement.scale,
+            instance.as_deref(),
+        )
+        .geometry?;
+        let own = nearest_on_curve(clicked, geometry.point)?;
+        (distance(own, geometry.point) * placement.scale <= 1e-6).then(|| {
+            (
+                Anchor {
+                    r#ref: face.clone(),
+                    role: AnchorRole::SectionEdge {
+                        extreme: Some(extreme),
+                    },
+                    instance: instance.clone(),
+                },
+                Some(geometry),
+            )
+        })
     })
 }
 

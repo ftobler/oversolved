@@ -56,7 +56,7 @@ const PROJECTED_VIEW: DrawingFeature = {
   projected_view: { parent: '@v1', from: 'above', offset: 60 },
 }
 
-const SECTION_VIEW: DrawingFeature = {
+const SECTION_VIEW: Extract<DrawingFeature, { kind: 'section_view' }> = {
   kind: 'section_view',
   id: 'v3',
   section_view: {
@@ -312,7 +312,8 @@ describe('DrawingEditPanel property rows', () => {
   it('draws the section and detail cards as shared rows', () => {
     const section = renderPanel(SECTION_VIEW)
     expectSharedRows(section.panel)
-    expect(section.panel.querySelectorAll('.feature-field-value')[1]).toHaveTextContent('vertical')
+    expect(within(section.panel).queryByText('Parent')).toBeNull()
+    expect(within(section.panel).queryByText('Line')).toBeNull()
     fireEvent.change(within(section.panel).getByLabelText('Letter'), { target: { value: 'C' } })
     expect(section.execute).toHaveBeenLastCalledWith({
       type: 'set_section_field', target: '@v3', field: 'letter', value: { letter: 'C' },
@@ -327,6 +328,78 @@ describe('DrawingEditPanel property rows', () => {
       type: 'set_detail_field', target: '@v4', field: 'at', value: { at: [80, 90] },
     })
     detail.unmount()
+  })
+
+  it.each([
+    // The label is the way the arrows point; the stored side is the viewer's.
+    ['vertical', 'left', ['Left', 'Right'], 'Left', 'right'],
+    ['horizontal', 'below', ['Above', 'Below'], 'Below', 'above'],
+  ] as const)('offers a %s cut its two directions only', (orientation, from, names, other, stored) => {
+    const { panel, execute } = renderPanel({
+      ...SECTION_VIEW,
+      section_view: { ...SECTION_VIEW.section_view, line: { type: 'at', orientation, position: 0 }, from },
+    })
+    const row = within(panel).getByText('Direction').closest<HTMLElement>('.feature-field-row')!
+    expect(within(row).getAllByRole('button').map(button => button.textContent)).toEqual(names)
+    fireEvent.click(within(row).getByRole('button', { name: other }))
+    expect(execute).toHaveBeenLastCalledWith({
+      type: 'set_section_field', target: '@v3', field: 'from', value: { from: stored },
+    })
+  })
+
+  it('lists the parts that are not cut, and removes one', () => {
+    const names: Record<string, string> = { a: 'Housing', b: 'Bolt' }
+    const mount = (uncut: string[], paths: string[] | null) => {
+      const execute = vi.fn()
+      const onTogglePick = vi.fn()
+      const feature = { ...SECTION_VIEW, section_view: { ...SECTION_VIEW.section_view, uncut } }
+      const utils = render(
+        <DrawingEditPanel
+          doc={docWith(feature)}
+          editingId="v3"
+          session={{
+            execute,
+            handle: { dimensions: () => [], viewLineOptions: () => [], sectionParts: () => paths },
+          } as unknown as DrawingSession}
+          statuses={[]}
+          parts={[]}
+          nameOf={() => undefined}
+          onPickPart={vi.fn()}
+          onRename={vi.fn()}
+          onCommit={vi.fn()}
+          onCancel={vi.fn()}
+          uncutParts={{ picking: false, onTogglePick, nameOf: (_section, path) => names[path] }}
+        />,
+      )
+      return { ...utils, execute, onTogglePick }
+    }
+
+    // One part has nothing to choose from.
+    const single = mount([], ['a'])
+    expect(screen.queryByText('Not cut')).toBeNull()
+    single.unmount()
+
+    const empty = mount([], ['a', 'b'])
+    fireEvent.click(screen.getByText('None'))
+    expect(empty.onTogglePick).toHaveBeenCalledOnce()
+    empty.unmount()
+
+    const listed = mount(['b', 'gone'], ['a', 'b'])
+    expectSharedRows(listed.container.querySelector<HTMLElement>('.drawing-edit-panel')!)
+    expect(screen.getByText('Bolt')).toBeInTheDocument()
+    // A part the source lost is named as such, never by its id.
+    expect(screen.getByText('Missing part')).toBeInTheDocument()
+    expect(listed.container.textContent).not.toContain('gone')
+    expect(screen.getByText('A listed part is no longer in the source.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Bolt' }))
+    expect(listed.execute).toHaveBeenLastCalledWith({
+      type: 'set_section_field', target: '@v3', field: 'uncut', value: { uncut: ['gone'] },
+    })
+    listed.unmount()
+
+    // While the parent is not drawn, no part can be called missing.
+    mount(['b'], null)
+    expect(screen.queryByText(/no longer in the source/)).toBeNull()
   })
 
   it('draws the note textarea as a multiline well and commits note fields', () => {

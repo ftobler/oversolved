@@ -15,6 +15,7 @@ import { closureKey, refsInSpec, workspaceDocGraph, type DocGraph } from '@/work
 import { deriveEdgesOf, workspaceDeriveClosure } from '@/workspace/deriveSources'
 import type { DerivedSourceRequest } from '@/kernel/derivedSourceTypes'
 import { partToAssemblyScale } from '@/utils/lengthUnit'
+import { partDisplayName, storedPartNames } from '@/utils/core/partDisplayName'
 import { PROJECTION_BUILD_FINGERPRINT } from '@/kernel/drawing/fingerprint'
 import {
   DVP_VERSION,
@@ -147,6 +148,10 @@ export interface ProjectionHost {
   /** Seed the resolution table for a fresh pick: its minted query is current
    *  for the last build, so the dimension resolves without a Worker trip. */
   seedAnchors(view: string, anchors: readonly (string | RequestAnchor)[]): void
+  /** The name a reader knows one part of a source by: an assembly instance's
+   *  label, or the part's own name. Undefined for one the source no longer has.
+   *  `paths` are all the parts the source has now, in source order. */
+  partName(sourceDocId: string, path: string, paths: readonly string[]): string | undefined
   subscribe(listener: () => void): () => void
   state(): ProjectionHostState
   // The DVP bytes of the last refresh, keyed by view id. A headless report
@@ -206,6 +211,8 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
   // The last display label each assembly instance path resolved to, so a
   // deleted instance's anchors still read "Bracket (2)" rather than a handle.
   const knownInstanceLabels = new Map<string, string>()
+  // The part names each part document stores, by its doc id.
+  const storedNames = new Map<string, Record<string, string>>()
   let errors = new Map<string, string>()
   let missing = new Map<string, string>()
   let notes = new Map<string, DrawingNote>()
@@ -412,6 +419,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       throw new Error(`the source '${entry.name}' references an entry whose content cannot be resolved`)
     }
     knownNames.set(sourceDocId, entry.name)
+    storedNames.set(sourceDocId, storedPartNames(built.spec))
     return {
       generation: sha256Hex([closure, fingerprint].join('|')),
       spec: built.spec,
@@ -525,6 +533,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
       if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
 
       for (const request of sourceRequests) {
+        if (request.waiting) continue
         const cacheKey = cacheKeyFor(request, build.generation)
         // The cache is a derived artefact: a blocked or unavailable database
         // is a miss, never a stuck projection (the Worker still draws it).
@@ -628,9 +637,10 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         } catch (error) {
           for (const miss of misses) errors.set(miss.request.view, errorText(error))
         }
-      } else if (hits.length > 0) {
+      } else {
         const awaiting = resolutions.missing(sourceDocId, build.generation, anchors)
-        // Every view came from the cache; only the new anchors need the part.
+        // Every view came from the cache or waits for its cut line; only the new
+        // anchors need the part.
         // A resolve-only job shares the projection Worker lane, and the host
         // serialises its passes, so it is never queued behind a full job.
         if (awaiting.length > 0) {
@@ -726,6 +736,11 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         running = drain().finally(() => { running = null })
       }
       return running
+    },
+    partName(sourceDocId, path, paths) {
+      const names = storedNames.get(sourceDocId)
+      if (names === undefined) return knownInstanceLabels.get(path)
+      return paths.includes(path) || names[path] !== undefined ? partDisplayName(path, names, paths) : undefined
     },
     subscribe(listener) {
       listeners.add(listener)

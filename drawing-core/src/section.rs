@@ -376,6 +376,28 @@ pub fn line_coordinate(
     }
 }
 
+/// How far a cut line reaches past its parent's picture, sheet millimetres.
+const LINE_OVERSHOOT_MM: f64 = 5.0;
+
+/// The two sheet ends of a cut line, the lower or left one first. The line runs
+/// across the whole parent picture, so its extent is the parent's own box.
+pub(crate) fn line_segment(
+    parent: &Placement,
+    orientation: LineOrientation,
+    coordinate: f64,
+) -> [[f64; 2]; 2] {
+    let axis = orientation.position_axis();
+    let across = 1 - axis;
+    let half = parent.box_size[across] * parent.scale * 0.5 + LINE_OVERSHOOT_MM;
+    let centre = parent.scale * parent.box_centre[across];
+    [centre - half, centre + half].map(|along| {
+        let mut local = [0.0, 0.0];
+        local[axis] = coordinate;
+        local[across] = along;
+        parent.to_sheet(local)
+    })
+}
+
 /// The parent's section line for one section: thick end strokes, a chain-thin
 /// middle, arrows at both ends in the viewing direction, and the letter at
 /// each arrow. The line spans the parent's box plus the ISO overshoot.
@@ -386,34 +408,19 @@ pub fn section_line_primitives(
     from: Side,
     parent: &Placement,
 ) -> Vec<Primitive> {
-    // The line runs across the whole parent picture, so its extent is the
-    // parent's own box on the line's axis, in view-local sheet millimetres.
-    let (axis, across) = match orientation {
-        LineOrientation::Vertical => (0, 1),
-        LineOrientation::Horizontal => (1, 0),
-    };
-    let half = parent.box_size[across] * parent.scale * 0.5;
-    let centre = parent.scale * parent.box_centre[across];
-    let overshoot = 5.0;
-    let start = centre - half - overshoot;
-    let end = centre + half + overshoot;
-    let line_point = |along: f64| {
-        let mut local = [0.0, 0.0];
-        local[axis] = coordinate;
-        local[across] = along;
-        parent.to_sheet(local)
-    };
-    let a = line_point(start);
-    let b = line_point(end);
+    let [a, b] = line_segment(parent, orientation, coordinate);
+    let across = 1 - orientation.position_axis();
     let thick = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize]);
     let thin = Style::new(style::CENTER, style::LAYERS[style::CENTER as usize]);
     let mut out = vec![Primitive::Line { a, b, style: thin }];
     // The two end strokes are the thick, "cut here" part of ISO 128-40 type J.
-    let end_len = 6.0_f64.min((end - start) * 0.2);
-    for (along, sign) in [(start, 1.0), (end, -1.0)] {
+    let end_len = 6.0_f64.min((b[across] - a[across]) * 0.2);
+    for (end, sign) in [(a, 1.0), (b, -1.0)] {
+        let mut inner = end;
+        inner[across] += sign * end_len;
         out.push(Primitive::Line {
-            a: line_point(along),
-            b: line_point(along + sign * end_len),
+            a: end,
+            b: inner,
             style: thick.clone(),
         });
     }
@@ -421,8 +428,7 @@ pub fn section_line_primitives(
     let [dir_x, dir_y] = from.sheet_vector();
     let direction = [-dir_x, -dir_y];
     let arrow = style::arrow_head();
-    for along in [start, end] {
-        let tip = line_point(along);
+    for tip in [a, b] {
         let base = [
             tip[0] - direction[0] * arrow.length_mm,
             tip[1] - direction[1] * arrow.length_mm,
