@@ -488,8 +488,8 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // rows the chain's previous span added. Runs before the click's primary write
   // (focusPart), so the span's fallback anchor reads the selection it extends.
   selectPartRange: (ids: readonly string[], replaceRange: readonly string[]) => void
-  // Select exactly these part rows, the first as the subject: a paste selects
-  // what it created, so the next drag or Delete acts on the copies.
+  // Select exactly these part rows, the first as the subject: an insert and
+  // a paste select what they created, so the next drag or Delete acts on it.
   selectPartRows: (handles: readonly string[]) => void
   // The same span for the mates list. A mate range is highlight only: Hide/Show
   // and Delete stay single-target.

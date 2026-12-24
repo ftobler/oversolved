@@ -295,11 +295,7 @@ export function planAssemblyPaste(
     }
   }
 
-  const mintHandle = ctx.mintHandle ?? ((doc: AssemblyDoc, taken: ReadonlySet<string>) => {
-    let handle = mintInstanceHandle(doc)
-    while (taken.has(handle)) handle = mintInstanceHandle(doc)
-    return handle
-  })
+  const mintHandle = ctx.mintHandle ?? mintInstanceHandle
   const mintId = ctx.mintId ?? mintFeatureId
   const takenIds = new Set((ctx.doc.features ?? []).map(feature => feature.id))
   const nextId = (): string => {

@@ -37,6 +37,7 @@ import {
 } from '@/utils/assemblyMutations'
 import { ASSEMBLY_HANDLE, ASSEMBLY_BUILTIN_DEFAULTS, ASSEMBLY_TOP_ID } from '@/utils/assemblyBuiltins'
 import { EMPTY_MATE_REF } from '@/utils/mateKinds'
+import { getIdSource, setIdSource } from '@/utils/yamlMutations/helpers'
 
 const emptyDoc: AssemblyDoc = { kind: 'assembly', features: [] }
 
@@ -93,6 +94,19 @@ describe('mintInstanceHandle', () => {
     const existing = instances(doc)[0].handle
     const fresh = mintInstanceHandle(doc)
     expect(fresh).not.toBe(existing)
+  })
+
+  // The insert and the paste mint a whole batch before any of it is placed.
+  it('avoids the handles its own batch has already given out', () => {
+    const doc = appendPartInstance(emptyDoc, 'doc-A', 1, { handle: 'placed' })
+    const draws = ['placed', 'given', 'free']
+    const previousSource = getIdSource()
+    setIdSource(() => draws.shift()!)
+    try {
+      expect(mintInstanceHandle(doc, new Set(['given']))).toBe('free')
+    } finally {
+      setIdSource(previousSource)
+    }
   })
 })
 

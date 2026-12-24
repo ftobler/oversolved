@@ -1,7 +1,7 @@
 import type { MateKind } from '@/types/cad'
 import { MATE_KINDS, MATE_KIND_LABELS } from '@/utils/mateKinds'
 import type { AssemblySubject } from '@/utils/assemblySelection'
-import type { AssemblyOperationId, AssemblyOperationInputs } from '@/utils/assemblyOperations'
+import type { AddPartInput, AssemblyOperationId, AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import type { MateParamPatch } from '@/utils/assemblyMutations'
 import { okResult, errorResult } from '@/session/result'
 import { errorMessage } from '@/utils/core/errorMessage'
@@ -82,9 +82,10 @@ export function insertMateCommand(kind: MateKind): MateInsertCommandName {
  * history depths the enabled verdicts read. Every document mutation is
  * expressed here as `runOperation`, so the wiring from command name to
  * operation is in one place and a test can execute the specs and observe which
- * operations fired. The delete commands are the exception: they hand off to the
- * store's one `deleteSubject`, which runs the delete operation cell itself, so
- * the [Delete] key and the tree rows cannot drift. The remaining deps are the
+ * operations fired. Two hand-offs are the exception. The delete commands go to
+ * the store's one `deleteSubject`, which runs the delete operation cell itself,
+ * so the [Delete] key and the tree rows cannot drift. `add_part` goes to
+ * `insertPart`, the page's one insert path. The remaining deps are the
  * UI side effects (open the picker/export, open a fresh mate's editor) and the
  * id minting.
  */
@@ -99,6 +100,9 @@ export interface AssemblyCommandContext extends CommandContext {
   // no viewport (headless) has nothing to frame and does nothing.
   homeView: () => void
   openInsertPart: () => void
+  // Run add_part and select the new instance, where there is a selection. It
+  // throws the operation's own refusal.
+  insertPart: (part: AddPartInput) => void
   openExport: () => void
   // A fresh mate's feature id and the editor side effects after its append.
   mintMateId: () => string
@@ -297,7 +301,7 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
     label: 'Add part',
     params: objectParams({ docId: Field.string(), docRev: Field.number() }),
     run: (ctx, params) => guardedOperation(
-      () => ctx.runOperation('add_part', params),
+      () => ctx.insertPart(params),
       'Failed to insert part',
     ),
   }),

@@ -37,7 +37,7 @@ export function partContext(overrides: Partial<PartCommandContext> = {}): PartCo
 }
 
 export function assemblyContext(overrides: Partial<AssemblyCommandContext> = {}): AssemblyCommandContext {
-  return {
+  const context: AssemblyCommandContext = {
     editor: 'assembly',
     runOperation: () => {},
     undo: () => {},
@@ -46,6 +46,8 @@ export function assemblyContext(overrides: Partial<AssemblyCommandContext> = {})
     cancelEdit: () => {},
     homeView: () => {},
     openInsertPart: () => {},
+    // Through the assembled context, so an overridden runOperation sees it.
+    insertPart: part => { context.runOperation('add_part', part) },
     openExport: () => {},
     mintMateId: () => 'mate-new',
     closeOpenEditor: () => {},
@@ -57,6 +59,7 @@ export function assemblyContext(overrides: Partial<AssemblyCommandContext> = {})
     redoDepth: () => 0,
     ...overrides,
   }
+  return context
 }
 
 // A part context whose undo/redo availability comes from the store mirror the

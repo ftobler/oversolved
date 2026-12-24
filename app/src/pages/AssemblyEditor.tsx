@@ -33,10 +33,11 @@ import {
   findInstance,
   findMate,
   mintFeatureId,
+  mintInstanceHandle,
   partInstances,
 } from '@/utils/assemblyMutations'
 import { loadAssemblyDocText } from '@/persistence/docSchema'
-import { runAssemblyOperation, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
+import { runAssemblyOperation, type AddPartInput, type AssemblyOperationId, type AssemblyOperationInputs } from '@/utils/assemblyOperations'
 import { useWorkspaceSessionStore } from '@/stores/workspaceSessionStore'
 import { interpretEntry } from '@/workspace/kinds'
 import { cyclePath } from '@/workspace/refs'
@@ -584,6 +585,28 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     })
   }, [docRef, mutate, mutateOneShot, requestSolve, uuid, effectiveReferences, docNames])
 
+  // Every way to insert ends here, and what it placed arrives selected so it can
+  // be dragged at once: the paste rule. The page names the handles up front, as
+  // the engine does not report the ones it would mint. A refused operation
+  // throws past the selection, which then stays as it was.
+  const insertParts = useCallback((parts: readonly AddPartInput[]) => {
+    const live = assemblyHistory.doc()
+    if (live === null) return
+    const handles = new Set<string>()
+    const placed = parts.map(part => {
+      const handle = mintInstanceHandle(live, handles)
+      handles.add(handle)
+      return { ...part, handle }
+    })
+    closeOpenEditor()
+    if (placed.length === 1) runOperation('add_part', placed[0])
+    else runOperation('add_parts', placed)
+    const after = assemblyHistory.doc()
+    if (after === null || !findInstance(after, placed[0].handle)) return
+    useAssemblyStore.getState().selectPartRows([...handles])
+  }, [closeOpenEditor, runOperation])
+  const insertPart = useCallback((part: AddPartInput) => insertParts([part]), [insertParts])
+
   // Ctrl+C / Ctrl+V of part instances. The guard sets and names are read at
   // event time through the hook's ref, so a paste checks the list as it stands.
   useAssemblyClipboard({
@@ -770,11 +793,11 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         intoAssembly: uuid,
       })
       registerImportedParts(imported.parts)
-      runOperation('add_parts', imported.parts.map(part => ({ docId: part.id, docRev: 0 })))
+      insertParts(imported.parts.map(part => ({ docId: part.id, docRev: 0 })))
     } catch (e) {
       toast.reject(errorMessage(e, 'Failed to import STEP'))
     }
-  }, [uuid, workspaceId, session, stepImport, toast, registerImportedParts, runOperation, runCommand])
+  }, [uuid, workspaceId, session, stepImport, toast, registerImportedParts, insertParts, runCommand])
 
   const openEntryInNewTab = useOpenEntryInNewTab(workspaceId ?? uuid)
   const handleOpenPartNewTab = useCallback((handle: string, docId?: string) => {
@@ -970,6 +993,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     cancelEdit: handleCancelEdit,
     homeView: () => viewportRef.current?.homeView(),  // camera-only; intentional no-op when the viewport is absent
     openInsertPart: openPicker,
+    insertPart,
     openExport,
     mintMateId: mintFeatureId,
     closeOpenEditor,
@@ -981,7 +1005,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     redoDepth: () => useAssemblyStore.getState().redoStack.length,
   }), [
     runOperation, handleUndo, handleRedo, handleDeleteSelected, handleCancelEdit,
-    openPicker, openExport, closeOpenEditor, handleMateInserted,
+    openPicker, insertPart, openExport, closeOpenEditor, handleMateInserted,
     handleDeleteSubject, manipulationLive, cancelManipulation,
   ])
   const commandRegistry = useCommandRegistryWithContext(commandContext)

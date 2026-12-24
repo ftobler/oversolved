@@ -751,6 +751,8 @@ export function createHeadlessAssembly(opts: HeadlessAssemblyOptions): HeadlessA
     deleteSelected: () => {},
     cancelEdit: () => {},
     openInsertPart: () => {},
+    // Nothing is selected headlessly, so an insert is the operation alone.
+    insertPart: part => { runAssemblyOperation('add_part', part, host()) },
     openExport: () => {},
     // No camera headlessly, so Home has nothing to frame.
     homeView: () => {},

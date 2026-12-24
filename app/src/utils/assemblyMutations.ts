@@ -120,17 +120,18 @@ function existingHandles(doc: AssemblyDoc): Set<string> {
 }
 
 // Mint an assembly-local handle (randomId(8)) that no current instance uses.
-export function mintInstanceHandle(doc: AssemblyDoc): string {
+// `minted` holds the handles a batch has already given out but not yet placed.
+export function mintInstanceHandle(doc: AssemblyDoc, minted?: ReadonlySet<string>): string {
   const taken = existingHandles(doc)
   let handle = randomId(8)
-  while (taken.has(handle)) handle = randomId(8)
+  while (taken.has(handle) || minted?.has(handle)) handle = randomId(8)
   return handle
 }
 
 /**
- * Explicit identity and placement for a new instance. The UI passes none and
- * keeps the minted handle and identity drop; the drive passes all four so one
- * script step is one deterministic undo entry (D10).
+ * Explicit identity and placement for a new instance. An insert in the
+ * editor passes only the handle and keeps the identity drop; the drive passes
+ * all four so one script step is one deterministic undo entry (D10).
  */
 export interface AppendInstanceOptions {
   handle?: string
