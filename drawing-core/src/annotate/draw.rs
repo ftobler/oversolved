@@ -106,7 +106,7 @@ impl<'a> Pen<'a> {
 
     /// A filled arrowhead whose tip is `tip` and which points along `direction`.
     fn arrow(&mut self, tip: [f64; 2], direction: [f64; 2]) {
-        let Some(points) = self.arrow_points(tip, direction) else {
+        let Some(points) = arrow_points(tip, direction) else {
             return;
         };
         self.primitives.push(Primitive::LwPolyline {
@@ -114,22 +114,6 @@ impl<'a> Pen<'a> {
             closed: true,
             style: self.pen_style(),
         });
-    }
-
-    /// The arrowhead triangle `arrow` would draw: tip, then its base corners.
-    fn arrow_points(&self, tip: [f64; 2], direction: [f64; 2]) -> Option<[[f64; 2]; 3]> {
-        let direction = unit(direction)?;
-        let base = [
-            tip[0] - direction[0] * self.arrows.length_mm,
-            tip[1] - direction[1] * self.arrows.length_mm,
-        ];
-        let across = [-direction[1], direction[0]];
-        let half = self.arrows.half_width_mm;
-        Some([
-            tip,
-            [base[0] + across[0] * half, base[1] + across[1] * half],
-            [base[0] - across[0] * half, base[1] - across[1] * half],
-        ])
     }
 
     /// Whether `count` arrowheads fit a dimension line of `length` from the
@@ -398,7 +382,7 @@ impl<'a> Pen<'a> {
             || label_passes_leg(&label_box, c, middle, sweep)
             || inside
                 .iter()
-                .filter_map(|(tip, direction)| self.arrow_points(*tip, *direction))
+                .filter_map(|(tip, direction)| arrow_points(*tip, *direction))
                 .any(|points| label_box.crossed_by_polygon(&points));
         let (arrows, tail) = if turned {
             // An arrowhead is straight: along the chord of its own length its
@@ -735,6 +719,24 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 
 fn distance_on(point: [f64; 2], origin: [f64; 2], dir: [f64; 2]) -> f64 {
     ((point[0] - origin[0]) * dir[0] + (point[1] - origin[1]) * dir[1]).abs()
+}
+
+/// The drawing's arrowhead as a triangle: `tip`, then its base corners. It
+/// points along `direction`, and without one there is no arrowhead.
+pub(crate) fn arrow_points(tip: [f64; 2], direction: [f64; 2]) -> Option<[[f64; 2]; 3]> {
+    let direction = unit(direction)?;
+    let head = style::arrow_head();
+    let base = [
+        tip[0] - direction[0] * head.length_mm,
+        tip[1] - direction[1] * head.length_mm,
+    ];
+    let across = [-direction[1], direction[0]];
+    let half = head.half_width_mm;
+    Some([
+        tip,
+        [base[0] + across[0] * half, base[1] + across[1] * half],
+        [base[0] - across[0] * half, base[1] - across[1] * half],
+    ])
 }
 
 fn unit(vector: [f64; 2]) -> Option<[f64; 2]> {

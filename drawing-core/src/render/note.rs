@@ -1,12 +1,13 @@
-//! Notes and texts: the text itself, and a note's bare leader line that bends
-//! into an underline. A view note's tip may sit on an element, resolved here;
-//! a free tip is drawn where it is stored.
+//! Notes and texts: the text itself, and a note's leader line that bends into
+//! an underline and ends in an arrow, a dot or nothing at its tip. A view note's
+//! tip may sit on an element, resolved here; a free tip is drawn where it is
+//! stored.
 
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
 use crate::annotate::{self, AnchorState};
-use crate::doc::features::TextItem;
+use crate::doc::features::{LeaderStyle, TextItem};
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
 use crate::projection::Projection;
@@ -37,7 +38,7 @@ pub(super) fn view_items(
             continue;
         };
         let stored = placement.to_sheet(leader.at);
-        let tip = match &leader.anchor {
+        let tip = match leader.anchor {
             None => Ok(stored),
             Some(anchor) => annotate::leader_tip(
                 anchor,
@@ -54,7 +55,8 @@ pub(super) fn view_items(
         };
         let (status, message) = match tip {
             Ok(tip) => {
-                push_leader(primitives, picks, item, at, tip);
+                let leader_style = leader.styles.leader_style;
+                push_leader(primitives, picks, item, leader_style, at, tip);
                 ("ok", None)
             }
             Err((status, message)) => {
@@ -69,6 +71,7 @@ pub(super) fn view_items(
             view: Some(placement.id.clone()),
             status,
             message,
+            styles: leader.styles,
         });
     }
     derived
@@ -84,7 +87,8 @@ pub(super) fn sheet_items(
     for item in items {
         push_text(primitives, picks, item, item.at);
         if let Some(leader) = item.leader {
-            push_leader(primitives, picks, item, item.at, leader.at);
+            let leader_style = leader.styles.leader_style;
+            push_leader(primitives, picks, item, leader_style, item.at, leader.at);
         }
     }
 }
@@ -149,6 +153,7 @@ fn push_leader(
     primitives: &mut Vec<Primitive>,
     picks: &mut Vec<(String, PickTarget)>,
     item: &TextItem<'_>,
+    leader_style: LeaderStyle,
     text_at: [f64; 2],
     tip: [f64; 2],
 ) {
@@ -163,19 +168,53 @@ fn push_leader(
     } else {
         right
     };
+    let pen =
+        Style::new(style::DIM, style::LAYERS[style::DIM as usize]).with_pick(Some(item_pick(item)));
     for (a, b) in [(tip, near), (left, right)] {
         primitives.push(Primitive::Line {
             a,
             b,
-            style: Style::new(style::DIM, style::LAYERS[style::DIM as usize])
-                .with_pick(Some(item_pick(item))),
+            style: pen.clone(),
         });
     }
+    primitives.extend(symbol(leader_style, tip, near, pen));
     push_tip(primitives, picks, item, tip);
 }
 
+/// The symbol at the tip of a leader that comes from `from`. A leader shorter
+/// than an arrowhead has none: the head would run over the underline and the
+/// words.
+fn symbol(
+    leader_style: LeaderStyle,
+    tip: [f64; 2],
+    from: [f64; 2],
+    pen: Style,
+) -> Option<Primitive> {
+    match leader_style {
+        LeaderStyle::None => None,
+        LeaderStyle::Arrow => {
+            let along = [tip[0] - from[0], tip[1] - from[1]];
+            if along[0].hypot(along[1]) < style::arrow_head().length_mm {
+                return None;
+            }
+            let points = annotate::arrow_points(tip, along)?;
+            Some(Primitive::LwPolyline {
+                points: points.to_vec(),
+                closed: true,
+                style: pen,
+            })
+        }
+        LeaderStyle::Dot => Some(Primitive::Circle {
+            centre: tip,
+            radius: style::NOTE_DOT_DIAMETER_MM * 0.5,
+            style: pen,
+        }),
+    }
+}
+
 /// The unpainted disc that makes the tip its own drag target. It comes after
-/// the leader line so it wins the pick where the two meet; no export draws it.
+/// the leader and its symbol so it wins the pick where they meet; no export
+/// draws it.
 fn push_tip(
     primitives: &mut Vec<Primitive>,
     picks: &mut Vec<(String, PickTarget)>,

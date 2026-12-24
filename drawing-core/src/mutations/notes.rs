@@ -5,7 +5,7 @@ use doc_core::document::Applied;
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
-use crate::doc::features::{DrawingFeature, NoteAttach, NoteDef, NoteLeader, TextDef};
+use crate::doc::features::{DrawingFeature, LeaderStyle, NoteAttach, NoteDef, NoteLeader, TextDef};
 use crate::doc::DrawingDoc;
 use crate::mutations::dimensions::anchor_is_usable;
 use crate::mutations::family::{NoteField, NoteFieldValue, TextField, TextFieldValue};
@@ -15,29 +15,21 @@ pub(crate) fn add_note(
     doc: &mut DrawingDoc,
     ids: &mut IdSource,
     given_id: Option<&str>,
-    attach: NoteAttach,
-    at: [f64; 2],
-    text: &str,
-    leader: NoteLeader,
+    mut note: NoteDef,
 ) -> Result<Applied, Refusal> {
     // The payload boundary already normalises; direct construction is held to
     // the same stored spelling here.
-    let attach = attach.normalized();
-    attach_is_usable(doc, &attach, "note")?;
-    text_is_usable(text, "note")?;
-    finite_point(at, "note position")?;
-    leader_is_usable(doc, &attach, &leader)?;
+    note.attach = note.attach.normalized();
+    attach_is_usable(doc, &note.attach, "note")?;
+    text_is_usable(&note.text, "note")?;
+    finite_point(note.at, "note position")?;
+    leader_is_usable(doc, &note.attach, &note.leader)?;
     let id = pick_id(doc, ids, given_id)?;
     doc.features.push(DrawingFeature::Note {
         id: id.clone(),
         label: None,
         visible: None,
-        note: NoteDef {
-            attach,
-            at,
-            text: text.to_string(),
-            leader,
-        },
+        note,
     });
     Ok(added(id))
 }
@@ -94,6 +86,10 @@ pub(crate) fn set_note_field(
             leader_is_usable(doc, &next.attach, leader)?;
             next.leader = leader.clone();
         }
+        (NoteField::LeaderStyle, NoteFieldValue::Text(name)) => {
+            next.leader_style = Some(leader_style_named(name)?);
+        }
+        (NoteField::LeaderStyle, NoteFieldValue::Clear(_)) => next.leader_style = None,
         (NoteField::Attach, NoteFieldValue::Attach(placement)) => {
             let attach = placement.attach.normalized();
             attach_is_usable(doc, &attach, "note")?;
@@ -162,6 +158,17 @@ fn text_is_usable(text: &str, what: &str) -> Result<(), Refusal> {
         return Err(Refusal::refused(format!("a {what} needs text")));
     }
     Ok(())
+}
+
+fn leader_style_named(name: &str) -> Result<LeaderStyle, Refusal> {
+    match name {
+        "none" => Ok(LeaderStyle::None),
+        "arrow" => Ok(LeaderStyle::Arrow),
+        "dot" => Ok(LeaderStyle::Dot),
+        _ => Err(Refusal::refused(format!(
+            "\"{name}\" is not a leader style; use \"none\", \"arrow\" or \"dot\""
+        ))),
+    }
 }
 
 fn leader_is_usable(

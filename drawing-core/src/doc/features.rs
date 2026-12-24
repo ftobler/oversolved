@@ -875,6 +875,24 @@ pub struct NoteLeader {
     pub at: [f64; 2],
 }
 
+/// The symbol a note's leader ends in at its tip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum LeaderStyle {
+    None,
+    Arrow,
+    Dot,
+}
+
+/// The style a leader draws with, and the one it would draw with if the note
+/// stored none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct LeaderStyles {
+    pub leader_style: LeaderStyle,
+    pub leader_style_default: LeaderStyle,
+}
+
 /// A text that points at something: it always has a leader.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
@@ -885,6 +903,28 @@ pub struct NoteDef {
     pub at: [f64; 2],
     pub text: String,
     pub leader: NoteLeader,
+    /// Absent follows the tip: an arrow on an element, a dot anywhere else.
+    /// It is not part of `leader`, which a tip drag replaces whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "LeaderStyle"))]
+    pub leader_style: Option<LeaderStyle>,
+}
+
+impl NoteDef {
+    /// The one place that knows the default: an arrow touches a line, a dot
+    /// marks a place inside a part or on empty paper.
+    pub fn leader_styles(&self) -> LeaderStyles {
+        let default = if self.leader.anchor.is_some() {
+            LeaderStyle::Arrow
+        } else {
+            LeaderStyle::Dot
+        };
+        LeaderStyles {
+            leader_style: self.leader_style.unwrap_or(default),
+            leader_style_default: default,
+        }
+    }
 }
 
 /// A plain text on a sheet or a view, a note without the leader.
@@ -906,7 +946,15 @@ pub struct TextItem<'a> {
     pub attach: &'a NoteAttach,
     pub at: [f64; 2],
     pub text: &'a str,
-    pub leader: Option<&'a NoteLeader>,
+    pub leader: Option<ItemLeader<'a>>,
+}
+
+/// A note's leader with the symbol it ends in.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct ItemLeader<'a> {
+    pub anchor: Option<&'a Anchor>,
+    pub at: [f64; 2],
+    pub styles: LeaderStyles,
 }
 
 /// One entry of the ordered feature log, tagged by `kind` with the base fields
@@ -1144,7 +1192,11 @@ impl DrawingFeature {
                 attach: &note.attach,
                 at: note.at,
                 text: &note.text,
-                leader: Some(&note.leader),
+                leader: Some(ItemLeader {
+                    anchor: note.leader.anchor.as_ref(),
+                    at: note.leader.at,
+                    styles: note.leader_styles(),
+                }),
             }),
             Self::Text { id, text, .. } => Some(TextItem {
                 id,

@@ -120,6 +120,8 @@ pub const CENTRE_REPEATS_MAX: f64 = 150.0;
 pub const NOTE_UNDERLINE_GAP_MM: f64 = TEXT_NORMAL_MM * 0.3;
 /// The unpainted disc around a note's leader tip that a drag can grab.
 pub const NOTE_TIP_HIT_RADIUS_MM: f64 = 1.0;
+/// The dot a note's leader ends in when it points at a place, not at a line.
+pub const NOTE_DOT_DIAMETER_MM: f64 = 1.0;
 
 /// An arrowhead's length along its line and half its width across it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -212,8 +214,8 @@ pub fn table() -> StyleTable {
         StyleDef::new(HIDDEN, THIN_MM, "HIDDEN").with_dash([3.0, 0.75]),
         StyleDef::new(THIN, THIN_MM, "THIN"),
         StyleDef::new(CENTER, THIN_MM, "CENTER").with_dash([12.0, 2.0, 2.0, 2.0]),
-        // The DIM layer's only closed shapes are its arrowheads, so its fill is
-        // the ink the heads are filled with; open lines and text ignore it.
+        // The DIM layer's only closed shapes are its arrowheads and a note
+        // leader's dot, so its fill is their ink; open lines and text ignore it.
         StyleDef::new(DIM, THIN_MM, "DIM").with_fill(Fill::Ink),
         StyleDef::new(TEXT, THIN_MM, "TEXT"),
         StyleDef::new(HATCH, THIN_MM, "HATCH"),

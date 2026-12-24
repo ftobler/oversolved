@@ -35,7 +35,7 @@ use crate::projection::Projection;
 use crate::resolutions::ResolutionStore;
 
 pub use anchor::{AnchorGeometry, AnchorState, Line2};
-pub(crate) use draw::{body_shown, centre_mark, face_axis};
+pub(crate) use draw::{arrow_points, body_shown, centre_mark, face_axis};
 pub use infer::{infer_kind, InferredKind};
 pub(crate) use leader::leader_tip;
 pub use leader::{leader_anchor_at, LeaderAt};

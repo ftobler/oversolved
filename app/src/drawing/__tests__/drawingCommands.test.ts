@@ -320,6 +320,22 @@ describe('drawing command table', () => {
     }
   })
 
+  it('passes a leader style through add_note and refuses an unknown one', () => {
+    const raw = { attach: { view: '@v1' }, at: [0, -20], text: 'DEBURR', leader: { at: [1, 2] } }
+    for (const leader_style of ['none', 'arrow', 'dot']) {
+      const parsed = spec('add_note').params.parse({ ...raw, leader_style })
+      if (!parsed.ok) throw new Error(parsed.error)
+      const ctx = context()
+      spec('add_note').run(ctx as never, parsed.value as never)
+      expect(ctx.executed).toHaveBeenCalledWith({ type: 'add_note', ...raw, leader_style })
+    }
+    expect(spec('add_note').params.parse(raw)).toEqual({ ok: true, value: raw })
+    for (const leader_style of ['circle', null, 1]) {
+      expect(spec('add_note').params.parse({ ...raw, leader_style }))
+        .toEqual({ ok: false, error: 'field "leader_style": expected "none", "arrow" or "dot"' })
+    }
+  })
+
   it('refuses a note without a leader and one with a malformed anchor', () => {
     const base = { attach: { sheet: 's1' }, at: [0, 0], text: 'DEBURR' }
     const refusal = { ok: false, error: 'field "leader": expected {anchor?, at}' }

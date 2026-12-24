@@ -11,9 +11,9 @@ use doc_core::testing::{run_document_fuzz, FuzzDocument, FUZZ_SEEDS, FUZZ_STEPS}
 
 use crate::context::DrawingContext;
 use crate::doc::features::{
-    Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, NamedView, NoteAttach,
-    NoteLeader, Orientation, ProjectedSide, Ratio, SheetSize, SourceKind, SourceRef, TangentEdges,
-    Tolerance, ViewOrientation,
+    Anchor, AnchorRole, DimKind, DrawingFeature, Extreme, HlrAlgo, LeaderStyle, NamedView,
+    NoteAttach, NoteLeader, Orientation, ProjectedSide, Ratio, SheetSize, SourceKind, SourceRef,
+    TangentEdges, Tolerance, ViewOrientation,
 };
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
@@ -320,6 +320,12 @@ fn random_add_note(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
             random_label(rng)
         },
         leader: random_leader(rng),
+        leader_style: [
+            None,
+            Some(LeaderStyle::None),
+            Some(LeaderStyle::Arrow),
+            Some(LeaderStyle::Dot),
+        ][(rng.next_u32() % 4) as usize],
     }
 }
 
@@ -364,17 +370,20 @@ fn random_text_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
 }
 
 fn random_note_field(doc: &DrawingDoc, rng: &mut Prng) -> DrawingMutation {
-    let field = match rng.next_u32() % 4 {
+    let field = match rng.next_u32() % 5 {
         0 => NoteField::Text,
         1 => NoteField::At,
         2 => NoteField::Attach,
+        3 => NoteField::LeaderStyle,
         _ => NoteField::Leader,
     };
-    let value = match rng.next_u32() % 5 {
+    let value = match rng.next_u32() % 7 {
         0 => NoteFieldValue::Text(random_label(rng)),
         1 => NoteFieldValue::Text(String::new()),
         2 => NoteFieldValue::At([1.0, 2.0]),
         3 => NoteFieldValue::Leader(random_leader(rng)),
+        4 => NoteFieldValue::Text("dot".to_string()),
+        5 => NoteFieldValue::Clear(Clear),
         _ => NoteFieldValue::Attach(NotePlacement {
             attach: random_attach(doc, rng),
             at: [5.0, 6.0],

@@ -7,9 +7,9 @@
 
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import type { DrawingDoc, DrawingFeature } from '@/types/generated/drawing'
+import type { DrawingDoc, DrawingFeature, LeaderStyle } from '@/types/generated/drawing'
 import type { DrawingSession } from '@/drawing/session'
-import type { DrawingDimensionRow, DrawingViewLineOptions } from '@/drawing/engine'
+import type { DrawingDimensionRow, DrawingNoteRow, DrawingViewLineOptions } from '@/drawing/engine'
 import type { DrawingViewStatus } from '@/drawing/status'
 import { QUICK_DOCS } from '@/registry/featureQuickDocs'
 import { fieldLabelOffenders } from '@/testing/fieldBudgets'
@@ -123,12 +123,14 @@ function renderPanel(
   statuses: readonly DrawingViewStatus[] = [],
   parts: Array<{ id: string; name: string }> = [{ id: 'part-1', name: 'Bracket' }],
   lines: Omit<DrawingViewLineOptions, 'view'> = { hidden_lines: true, tangent_edges: 'thin' },
+  noteRows: DrawingNoteRow[] = [],
 ) {
   const execute = vi.fn()
   const session = {
     execute,
     handle: {
       dimensions: () => dimensionRows,
+      notes: () => noteRows,
       viewLineOptions: () => [{ view: feature.id, ...lines }],
     },
   } as unknown as DrawingSession
@@ -152,6 +154,15 @@ function renderPanel(
 }
 
 afterEach(() => { vi.useRealTimers() })
+
+function noteRow(style: LeaderStyle, byDefault: LeaderStyle): DrawingNoteRow {
+  return { id: 'n1', status: 'ok', leader_style: style, leader_style_default: byDefault }
+}
+
+function leaderButtons(panel: HTMLElement): HTMLElement[] {
+  const row = within(panel).getByText('Leader').closest('.feature-field-row') as HTMLElement
+  return within(row).getAllByRole('button')
+}
 
 // The shared row invariant the restyle is for.
 function expectSharedRows(panel: HTMLElement): void {
@@ -341,23 +352,36 @@ describe('DrawingEditPanel property rows', () => {
     })
   })
 
-  it('shows only the text of a note with a leader', () => {
-    const { panel } = renderPanel({
-      kind: 'note',
-      id: 'n1',
-      note: {
-        attach: { view: '@v1' },
-        at: [10, 10],
-        text: 'NOTE',
-        leader: { anchor: { ref: 'q1', role: 'whole' }, at: [2, 3] },
-      },
-    })
+  it('shows a note its text and the style its leader draws with', () => {
+    const { panel } = renderPanel(NOTE, [], undefined, undefined, undefined, [noteRow('arrow', 'dot')])
     expectSharedRows(panel)
     const labels = [...panel.querySelectorAll('.feature-field-label')].map(node => node.textContent)
-    expect(labels).toEqual(['Text'])
-    for (const gone of ['Height', 'Attached to', 'Leader', 'Re-pick', 'Remove']) {
+    expect(labels).toEqual(['Text', 'Leader'])
+    expect(leaderButtons(panel).map(button => [button.textContent, button.classList.contains('active')]))
+      .toEqual([['None', false], ['Arrow', true], ['Dot', false]])
+    for (const gone of ['Height', 'Attached to', 'Re-pick', 'Remove']) {
       expect(within(panel).queryByText(gone)).toBeNull()
     }
+  })
+
+  it('writes a leader style and clears it back to the default of the tip', () => {
+    const style = (value: string | null) => ({
+      type: 'set_note_field', target: '@n1', field: 'leader_style', value,
+    })
+    const { panel, execute } = renderPanel(NOTE, [], undefined, undefined, undefined, [noteRow('none', 'arrow')])
+    const [, arrow, dot] = leaderButtons(panel)
+    fireEvent.click(dot)
+    expect(execute).toHaveBeenLastCalledWith(style('dot'))
+    fireEvent.click(arrow)
+    expect(execute).toHaveBeenLastCalledWith(style(null))
+  })
+
+  it('gives a text no leader row', () => {
+    const { panel } = renderPanel({
+      kind: 'text', id: 't1', text: { attach: { sheet: '@s1' }, at: [20, 20], text: 'PLAIN' },
+    })
+    const labels = [...panel.querySelectorAll('.feature-field-label')].map(node => node.textContent)
+    expect(labels).toEqual(['Text'])
   })
 
   it('draws the dimension fields and what its text evaluates to', () => {
@@ -584,7 +608,7 @@ describe('DrawingEditPanel property rows', () => {
     const sheet2: DrawingFeature = { ...SHEET, id: 's2' }
     const session = {
       execute: vi.fn(),
-      handle: { dimensions: () => [] },
+      handle: { dimensions: () => [], notes: () => [] },
     } as unknown as DrawingSession
     const props = (feature: DrawingFeature) => ({
       doc: docWith(feature),
@@ -612,7 +636,7 @@ describe('DrawingEditPanel property rows', () => {
 
 describe('DrawingEditPanel focus on open', () => {
   function panelFor(feature: DrawingFeature, focus: { field: string; seq: number } | null) {
-    const session = { execute: vi.fn(), handle: { dimensions: () => [] } } as unknown as DrawingSession
+    const session = { execute: vi.fn(), handle: { dimensions: () => [], notes: () => [] } } as unknown as DrawingSession
     return (
       <DrawingEditPanel
         doc={docWith(feature)}

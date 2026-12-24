@@ -19,7 +19,7 @@ use doc_core::document::{Applied, Mutation};
 use doc_core::ids::IdSource;
 use doc_core::refusal::Refusal;
 
-use crate::doc::features::NoteAttach;
+use crate::doc::features::{LeaderStyle, NoteAttach, NoteDef};
 use crate::doc::DrawingDoc;
 
 pub(crate) use dimensions::unit_along;
@@ -155,8 +155,9 @@ pub enum DrawingMutation {
     },
     /// Add a note attached to a sheet or a view. Its leader points at an
     /// element of the view (`anchor`) or, without one, at the free point `at`;
-    /// a sheet note's leader is always free. For a text without a leader use
-    /// `add_text`.
+    /// a sheet note's leader is always free. Without a `leader_style` the tip
+    /// is an arrow on an element and a dot at a free point. For a text without
+    /// a leader use `add_text`.
     AddNote {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -166,9 +167,13 @@ pub enum DrawingMutation {
         at: [f64; 2],
         text: String,
         leader: crate::doc::features::NoteLeader,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        leader_style: Option<LeaderStyle>,
     },
-    /// Set one note field: its text, position or leader, or `attach` to move it
-    /// to another sheet or view with its position and leader in that frame.
+    /// Set one note field: its text, position, leader or leader style (`null`
+    /// returns to the default), or `attach` to move it to another sheet or view
+    /// with its position and leader in that frame.
     SetNoteField {
         target: String,
         field: NoteField,
@@ -309,6 +314,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 NoteField::Text => "set note text".to_string(),
                 NoteField::At => "move note".to_string(),
                 NoteField::Leader => "set note leader".to_string(),
+                NoteField::LeaderStyle => "set note leader style".to_string(),
                 NoteField::Attach => "attach note".to_string(),
             },
             Self::AddText { .. } => "add text".to_string(),
@@ -490,14 +496,18 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 at,
                 text,
                 leader,
+                leader_style,
             } => notes::add_note(
                 doc,
                 ids,
                 id.as_deref(),
-                attach.clone(),
-                *at,
-                text,
-                leader.clone(),
+                NoteDef {
+                    attach: attach.clone(),
+                    at: *at,
+                    text: text.clone(),
+                    leader: leader.clone(),
+                    leader_style: *leader_style,
+                },
             ),
             Self::SetNoteField {
                 target,

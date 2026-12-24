@@ -920,6 +920,10 @@
         },
         "leader": {
           "$ref": "#/$defs/NoteLeader"
+        },
+        "leader_style": {
+          "description": "Absent follows the tip: an arrow on an element, a dot anywhere else.\nIt is not part of `leader`, which a tip drag replaces whole.",
+          "$ref": "#/$defs/LeaderStyle"
         }
       },
       "additionalProperties": false,
@@ -979,6 +983,15 @@
       "additionalProperties": false,
       "required": [
         "at"
+      ]
+    },
+    "LeaderStyle": {
+      "description": "The symbol a note's leader ends in at its tip.",
+      "type": "string",
+      "enum": [
+        "none",
+        "arrow",
+        "dot"
       ]
     },
     "TextDef": {

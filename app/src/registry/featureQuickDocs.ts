@@ -698,6 +698,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'Drag the text to move it, or drag the tip to point the note elsewhere.',
       'A tip on an edge or face follows it when the part changes; hold Alt while dragging for a free tip.',
+      'The leader ends in an arrow on a line and in a dot anywhere else; Leader picks an arrow, a dot or nothing instead.',
       'A tip whose target is gone draws no line; drag the tip onto something else.',
     ],
   },

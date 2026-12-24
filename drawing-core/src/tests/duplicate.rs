@@ -45,7 +45,8 @@ fn leader_note() -> Value {
             "attach": {"view": "@v1"},
             "at": [12.0, 8.0],
             "text": "4x M6",
-            "leader": {"anchor": {"ref": "q1", "role": "whole"}, "at": [3.0, -2.0]}
+            "leader": {"anchor": {"ref": "q1", "role": "whole"}, "at": [3.0, -2.0]},
+            "leader_style": "dot"
         }
     })
 }
@@ -185,7 +186,7 @@ fn a_refused_minted_copy_leaves_the_id_source_alone() {
 }
 
 #[test]
-fn a_view_note_copies_text_target_and_leader() {
+fn a_view_note_copies_text_target_leader_and_style() {
     let mut session = session_with(family());
     exec_ok(&mut session, duplicate("@n1", "n9", [20.0, -20.0]));
     let mut expected = leader_note();

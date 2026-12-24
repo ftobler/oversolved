@@ -13,6 +13,7 @@ import type {
   DimKind,
   DrawingDoc,
   Extreme,
+  LeaderStyle,
   MeasureSpace,
   TangentEdges,
 } from '@/types/generated/drawing'
@@ -147,12 +148,15 @@ export interface DrawingCentreMarkRow {
   message?: string
 }
 
-/** One note's derived row: its view (absent on a sheet note) and leader status. */
+/** One note's derived row: its view (absent on a sheet note), its leader status,
+ *  the style the leader draws with and the one it has without an override. */
 export interface DrawingNoteRow {
   id: string
   view?: string
   status: 'ok' | 'pending' | 'error'
   message?: string
+  leader_style: LeaderStyle
+  leader_style_default: LeaderStyle
 }
 
 /** A view under a sheet point: the view id and its annotation origin. */

@@ -85,8 +85,11 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
     const row = measured.notes.find(note => note.id === 'n1')
     expect(row?.status).toBe('ok')
     expect(row?.view).toBe('v1')
+    expect(row?.leader_style).toBe('arrow')
     // A free tip has nothing to lose, and a text has no leader to report.
-    expect(measured.notes.find(note => note.id === 'n2')?.status).toBe('ok')
+    const loose = measured.notes.find(note => note.id === 'n2')
+    expect(loose?.status).toBe('ok')
+    expect(loose?.leader_style).toBe('dot')
     expect(measured.notes.some(note => note.id === 't1')).toBe(false)
 
     const exported = await exportDrawing(noted.doc, { sources, cache, format: 'svg' })
@@ -94,5 +97,6 @@ describeReal('drawing note leaders through the MCP operations (real OCC)', () =>
     for (const text of ['HOLE', 'LOOSE', 'PLAIN']) expect(exported.svg).toContain(`>${text}<`)
     // The sheet note's leader starts at its free tip.
     expect(exported.svg).toMatch(/<line x1="30" y1="40"/)
+    expect(exported.svg).toMatch(/<circle cx="30" cy="40" r="0.5" fill="#000000"/)
   }, 180_000)
 })

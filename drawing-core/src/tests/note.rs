@@ -1,6 +1,8 @@
 //! Note leader rendering over the DVP fixtures: tip snapping, the underline
-//! the leader bends into from either side, the bare tip and the lost-target
-//! status.
+//! the leader bends into from either side and the lost-target status. The
+//! symbol at the tip has its own tests in `symbols`.
+
+mod symbols;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -174,6 +176,7 @@ fn edge_leader(content: &str, text_side: f64) -> LeaderFixture {
             anchor: None,
             at: [0.0, 0.0],
         },
+        leader_style: None,
     });
     let placement = placement_of(&doc, &projection);
     let (query, a, b) = edge_line(&projection, &placement);
@@ -215,6 +218,7 @@ fn a_note_leader_anchor_is_requested_with_its_view() {
             }),
             at: [1.0, 2.0],
         },
+        leader_style: None,
     });
     let requests = crate::render::projection_requests(&doc);
     let anchors = &requests
@@ -243,7 +247,7 @@ fn tip_of(primitives: &[Primitive], id: &str) -> [f64; 2] {
 
 type Segment = ([f64; 2], [f64; 2]);
 
-/// The leader and the underline, the only shapes a note adds to its text.
+/// The leader and the underline, the only lines a note adds to its text.
 fn leader_and_underline(deriver: &Deriver) -> (Segment, Segment) {
     let lines: Vec<Segment> = deriver.model().views[0]
         .notes
@@ -256,8 +260,13 @@ fn leader_and_underline(deriver: &Deriver) -> (Segment, Segment) {
                 Some((*a, *b))
             }
             Primitive::Text { .. } => None,
-            // The unpainted tip, asserted on its own.
-            Primitive::Circle { style, .. } if style.pick.as_deref() == Some("n:n1:tip") => None,
+            // The symbol and the unpainted tip, asserted on their own.
+            Primitive::LwPolyline { style, .. } if style.pick.as_deref() == Some("n:n1") => None,
+            Primitive::Circle { style, .. }
+                if matches!(style.pick.as_deref(), Some("n:n1" | "n:n1:tip")) =>
+            {
+                None
+            }
             other => panic!("a note draws no {other:?}"),
         })
         .collect();
@@ -307,7 +316,7 @@ fn a_multi_line_note_is_underlined_below_its_last_line_across_the_widest() {
 }
 
 #[test]
-fn a_face_leader_ends_bare_on_the_tip() {
+fn a_face_leader_ends_on_the_cut_curve() {
     let projection = Projection {
         version: crate::projection::DVP_VERSION,
         unit_to_mm: 1.0,
@@ -360,6 +369,7 @@ fn a_face_leader_ends_bare_on_the_tip() {
             }),
             at: [5.0, 0.0],
         },
+        leader_style: None,
     });
     let mut resolutions = ResolutionStore::default();
     resolved(&mut resolutions, "wall");
@@ -383,6 +393,7 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
                 anchor: None,
                 at: [0.0, 0.0],
             },
+            leader_style: None,
         }),
         &projection,
     );
@@ -399,6 +410,7 @@ fn an_unresolved_anchor_draws_the_text_only_and_reports_the_status() {
             }),
             at: [0.0, 0.0],
         },
+        leader_style: None,
     });
     let mut resolutions = ResolutionStore::default();
     resolutions.merge(
@@ -468,6 +480,7 @@ fn a_circle_leader_snaps_to_the_circle_nearest_the_hint() {
             anchor: None,
             at: [0.0, 0.0],
         },
+        leader_style: None,
     });
     let placement = placement_of(&doc, &projection);
     let circle = match &projection.edges[edge_index].geom {
@@ -506,6 +519,7 @@ fn a_free_tip_is_drawn_where_it_is_stored_and_requests_nothing() {
         at: [30.0, 20.0],
         text: "NOTE".to_string(),
         leader: free_leader([4.0, -3.0]),
+        leader_style: None,
     });
     let requests = crate::render::projection_requests(&doc);
     assert!(requests.iter().all(|request| request.anchors.is_empty()));
@@ -534,6 +548,7 @@ fn a_sheet_note_draws_its_leader_and_a_text_draws_none() {
         at: [60.0, 50.0],
         text: "SEE SHEET 2".to_string(),
         leader: free_leader([40.0, 30.0]),
+        leader_style: None,
     });
     doc.features.push(DrawingFeature::Text {
         id: "t1".to_string(),
@@ -590,6 +605,7 @@ impl LeaderCase {
             at: [30.0, 30.0],
             text: "NOTE".to_string(),
             leader: free_leader([0.0, 0.0]),
+            leader_style: None,
         });
         if let Some(DrawingFeature::BaseView { base_view, .. }) = doc.feature_mut("v1") {
             base_view.orientation = ViewOrientation::Named { named };

@@ -96,6 +96,7 @@ fn note(id: &str, attach: NoteAttach, text: &str) -> DrawingFeature {
                 anchor: None,
                 at: [0.0, 0.0],
             },
+            leader_style: None,
         },
     }
 }
