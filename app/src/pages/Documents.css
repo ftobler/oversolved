@@ -83,8 +83,6 @@
      margin lines it up with the row boxes. */
   margin: 31px 12px 6px 0;
   font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: #7a7a85;
   user-select: none;
 }

@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { EntryMeta } from '@/workspace/types'
 import type { WorkspaceSession } from '@/workspace/session'
-import { readEntryOrderIds } from '@/workspace/entryOrder'
+import { resetWorkspaceIdb } from '@/workspace/__tests__/idbHarness'
+import { readEntryOrderIds, writeEntryOrderIds } from '@/workspace/entryOrder'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
 // jsdom has no PointerEvent; without the stub fireEvent drops button, id and type.
@@ -33,11 +34,11 @@ const entries: EntryMeta[] = [
   { id: 'a1', path: 'documents/Gearbox.yaml', kind: 'document', name: 'Gearbox', docKind: 'assembly', rev: 1, updatedAt: 0 },
 ]
 
-function installSession() {
+function installSession(all: EntryMeta[] = entries) {
   const session = {
     workspace: 'ws',
-    listEntries: vi.fn(async () => entries),
-    savedRevs: vi.fn(async () => new Map(entries.map(entry => [entry.id, entry.rev ?? 0]))),
+    listEntries: vi.fn(async () => all),
+    savedRevs: vi.fn(async () => new Map(all.map(entry => [entry.id, entry.rev ?? 0]))),
     readEntry: vi.fn(),
     writeEntry: vi.fn(),
     resolveFile: vi.fn(async () => undefined),
@@ -72,6 +73,7 @@ const custom = () => fireEvent.click(screen.getByRole('button', { name: 'Custom'
 const date = () => fireEvent.click(screen.getByRole('button', { name: 'Date' }))
 
 beforeEach(() => {
+  resetWorkspaceIdb()
   localStorage.clear()
   useWorkspaceSessionStore.setState({ session: null })
   useUnsavedChangesStore.getState().setDirty(false)
@@ -156,5 +158,31 @@ describe('WorkspaceView row drag', () => {
     expect(names()).toEqual(before)
     // A drop writes the order even when it lands where it started.
     expect(await readEntryOrderIds('ws')).toEqual([])
+  })
+
+  it('reorders a drawing among the drawings and leaves every other section as it was', async () => {
+    const doc = (id: string, name: string, docKind: string): EntryMeta =>
+      ({ id, path: `documents/${name}.yaml`, kind: 'document', name, docKind, rev: 1, updatedAt: 0 })
+    // The stored list interleaves the sections, and a document of an unknown
+    // kind sits between the drawings: it is not one of their slots.
+    installSession([
+      ...entries, doc('p2', 'Plate', 'part'),
+      doc('d1', 'Layout', 'drawing'), doc('d2', 'Detail', 'drawing'), doc('u1', 'Harness', 'wiring'),
+    ])
+    await writeEntryOrderIds('ws', ['p2', 'd1', 'u1', 'a1', 'd2', 'p1'])
+    renderView()
+    await screen.findByText('Layout')
+    custom()
+    await waitFor(() => expect(names()).toEqual(['Plate', 'Bracket', 'Gearbox', 'Layout', 'Detail', 'Harness']))
+
+    // jsdom lays nothing out, so every row's midpoint is 0 and a drop at 60
+    // lands behind the section's last row.
+    press(row('Layout'))
+    move(60)
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 20, clientY: 60 })
+
+    expect(names()).toEqual(['Plate', 'Bracket', 'Gearbox', 'Detail', 'Layout', 'Harness'])
+    await waitFor(async () =>
+      expect(await readEntryOrderIds('ws')).toEqual(['p2', 'd2', 'u1', 'a1', 'd1', 'p1']))
   })
 })

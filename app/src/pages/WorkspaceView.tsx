@@ -526,6 +526,7 @@ export default function WorkspaceView() {
   const groups: Array<{ label: string; entries: EntryMeta[] }> = [
     { label: 'Parts', entries: grouped.parts },
     { label: 'Assemblies', entries: grouped.assemblies },
+    { label: 'Drawings', entries: grouped.drawings },
     { label: 'Other documents', entries: grouped.otherDocs },
     { label: 'Files', entries: grouped.files },
   ]

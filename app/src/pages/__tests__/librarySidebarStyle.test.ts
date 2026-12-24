@@ -1,7 +1,7 @@
 // The Library rail's fills and header are CSS only: jsdom applies no
 // stylesheet, so the sheet is the source of truth. The active row must sit
 // halfway between the hover fill and black (user, 2026-11-29), there is no
-// rule above the LIBRARY label, and the label starts at the row boxes' left
+// rule above the Library label, and the label starts at the row boxes' left
 // edge.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -77,13 +77,13 @@ describe('library sidebar style', () => {
     expect(hover).not.toMatch(/rgba/)
   })
 
-  it('drops the rule above the LIBRARY label', () => {
+  it('drops the rule above the Library label', () => {
     const section = rulePart('.sidebar-section')
     expect(section).not.toMatch(/(?:^|[\s;])border(?:-top)?\s*:/)
     expect(section).not.toMatch(/(?:^|[\s;])padding(?:-top)?\s*:/)
   })
 
-  it('aligns the LIBRARY label with the row boxes', () => {
+  it('aligns the Library label with the row boxes', () => {
     expect(marginLeft(rulePart('.sidebar-section'))).toBe('0')
   })
 })
