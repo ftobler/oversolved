@@ -37,8 +37,6 @@ export interface LeafPickContext {
   // Composite element identities keyed like the store's parts (`<handle>:body_<i>`).
   // Direct part entries carry no leaf identity.
   identities?: Readonly<Record<string, CompositeLeafIdentity | undefined>>
-  // View-only hidden child leaves, keyed `<top>/<leafPath>`.
-  hiddenLeafPaths?: ReadonlySet<string>
 }
 
 /** One leaf pick: a direct part, or one element of a composite leaf. */
@@ -93,9 +91,8 @@ function leafTransform(
  * kind and index, gaining its document and world pose. A composite element pick
  * maps through its body's `leafPath`/`leafBody` to that leaf's document, pose
  * and body index. A whole-instance pick on a composite becomes a group over
- * every visible leaf (the child's own hidden leaves and the tree's view-only
- * hidden paths are left out), so the Worker compounds the whole sub-assembly.
- * Null when the pick names nothing resolvable.
+ * every visible leaf (the child's own hidden leaves are left out), so the Worker
+ * compounds the whole sub-assembly. Null when the pick names nothing resolvable.
  */
 export function resolveLeafPick(
   pick: MeasureAssemblyPick,
@@ -127,7 +124,6 @@ export function resolveLeafPick(
     const handles: string[] = []
     for (const leaf of topLeaves) {
       if (leaf.visible === false) continue
-      if (leaf.path !== undefined && ctx.hiddenLeafPaths?.has(`${pick.handle}/${leaf.path}`)) continue
       const handle = leafHandle(pick.handle, leaf)
       handles.push(handle)
       leaves.push({ handle, doc_id: leaf.doc_id, transform: leafTransform(pick.handle, leaf, ctx) })

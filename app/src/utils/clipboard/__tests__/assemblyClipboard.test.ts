@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  LEAF_NOT_COPYABLE, NOT_OURS, OTHER_WORKSPACE, assemblyCopyMessage, buildAssemblyClip,
+  NOT_OURS, OTHER_WORKSPACE, assemblyCopyMessage, buildAssemblyClip,
   parseAssemblyClip, planAssemblyPaste, serializeAssemblyClip, type AssemblyPartsClip,
   type AssemblyPasteContext,
 } from '@/utils/clipboard/assemblyClipboard'
@@ -229,9 +229,5 @@ describe('assemblyCopyMessage', () => {
     expect(assemblyCopyMessage(1, 0, 0)).toBe('Copied 1 part.')
     expect(assemblyCopyMessage(2, 1, 3)).toBe('Copied 2 parts and 1 mate; 3 mates to other parts were not copied.')
     expect(assemblyCopyMessage(2, 2, 1)).toBe('Copied 2 parts and 2 mates; 1 mate to other parts was not copied.')
-  })
-
-  it('the leaf refusal names the sub-assembly rule', () => {
-    expect(LEAF_NOT_COPYABLE).toContain('sub-assembly')
   })
 })

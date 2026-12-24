@@ -58,7 +58,6 @@ describe('useAssemblyKernelMeasure', () => {
     useAssemblyStore.setState({
       leaves: {},
       parts: {},
-      hiddenLeafPaths: new Set(),
       transforms: {},
       pickGeometryPose: {},
       manipulation: null,

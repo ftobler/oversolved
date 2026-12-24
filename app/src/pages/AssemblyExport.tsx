@@ -182,7 +182,7 @@ async function buildBytes(
   poses: Record<string, Transform3D>,
 ): Promise<Uint8Array | null> {
   const store = useAssemblyStore.getState()
-  const leaves = flattenExportLeaves(instances, store.leaves ?? {}, store.hiddenLeafPaths, poses)
+  const leaves = flattenExportLeaves(instances, store.leaves ?? {}, poses)
   const parts = buildExportPartsFromLeaves(leaves, await loadPartContents(leaves))
   const session = useWorkspaceSessionStore.getState().session
   const fileIds = fileIdsMissingFromWorker(collectExportFileIds(parts))

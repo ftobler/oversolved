@@ -5,29 +5,20 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode,
 } from 'react'
-import type { AssemblyDoc, PartInstance, MateFeature, MateFeatureDef } from '@/types/cad'
+import type { PartInstance, MateFeature, MateFeatureDef } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { mateFailure, partRowMark } from '@/utils/core/assemblyStatus'
 import { RowIcon } from '@/components/layout/RowIcon'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
 import { readSelection, readRowSelection, primaryRowSelection, type AssemblyRowSelection, type AssemblySubject } from '@/utils/assemblySelection'
-import {
-  buildAssemblyTree,
-  leafPathOf,
-  partInstanceLabel,
-  type AssemblyTreeNode,
-} from '@/utils/assemblyTreeModel'
+import { partInstanceLabel } from '@/utils/instanceLabel'
 import { hintDrivers, relatedHints } from '@/picking/relationHint'
 import { ASSEMBLY_RULES, buildAssemblyRelationCtx } from '@/registry/relationRuleRegistry'
 import { MATE_KIND_LABELS } from '@/utils/mateKinds'
 import { getFeatureIcon } from '@/components/layout/featureIcons'
 import { previewOrder } from '@/components/layout/featureDropSlot'
-import {
-  DEFAULT_PRESS_IGNORE_SELECTOR,
-  useRowReorderGesture,
-} from '@/components/layout/useRowReorderGesture'
+import { DEFAULT_PRESS_IGNORE_SELECTOR, useRowReorderGesture } from '@/components/layout/useRowReorderGesture'
 import { useListRangeSelect } from '@/components/layout/useRangeSelect'
 import { useLongPress } from '@/hooks/useLongPress'
 import { hasFeatureVisibilityToggle } from '@/components/layout/featureVisibilityKinds'
@@ -70,18 +61,9 @@ export interface AssemblyTreeProps {
   isRebuilding?: boolean
   // Map from a part handle to a display label (the part document's name).
   labelFor?: (handle: string) => string | undefined
-  // The workspace's assembly documents by doc id, loaded for the tree's child
-  // rows. `null` is a document that could not be read (a failed row);
-  // `undefined` is still loading.
-  subassemblies?: Record<string, AssemblyDoc | null>
-  // Whether a doc id names a part or an assembly. Absent means every instance is
-  // a part, which keeps the pre-tree callers working.
+  // Whether a doc id names a part or an assembly, for the row's icon. Absent
+  // reads as a part.
   docKindOf?: (docId: string) => 'part' | 'assembly' | undefined
-  // Doc id -> display name, for child rows whose handle is not a top-level one.
-  docNames?: Record<string, string>
-  // The child leaves hidden for viewing, keyed by the full handle path.
-  hiddenLeafPaths?: ReadonlySet<string>
-  onSetLeafVisible?: (key: string, visible: boolean) => void
   // The tree subject: at most one part handle or mate id. The union makes "both
   // a part and a mate selected" unrepresentable. The cross-highlight reads it;
   // the rows' `.selected` read comes from `rowSelection` below.
@@ -108,16 +90,13 @@ export interface AssemblyTreeProps {
   editingMateId?: string | null
   // The instance whose editor is open.
   editingInstanceHandle?: string | null
-  // A child row selects the top-level instance (what moves) plus its leaf path.
-  onSelectPart?: (handle: string, leafPath?: string) => void
+  onSelectPart?: (handle: string) => void
   // Drag-reorder callbacks. `beforeHandle`/`beforeId` name the row the dragged
   // item is dropped in front of, or null when dropped past the last row of its
   // list. The owner persists the new order in the document's feature array.
   onReorderInstance?: (movingHandle: string, beforeHandle: string | null) => void
   onReorderMate?: (movingId: string, beforeId: string | null) => void
-  // `docId` is the child document for a sub-assembly row; absent means the
-  // top-level instance's own doc_id, which the owner resolves from the handle.
-  onOpenPartNewTab: (handle: string, docId?: string) => void
+  onOpenPartNewTab: (handle: string) => void
   onDuplicateInstance: (handle: string) => void
   onDeleteInstance: (handle: string) => void
   onToggleVisible: (handle: string, visible: boolean) => void
@@ -167,11 +146,7 @@ export function AssemblyTree({
   onRebuild,
   isRebuilding,
   labelFor,
-  subassemblies,
   docKindOf,
-  docNames,
-  hiddenLeafPaths,
-  onSetLeafVisible,
   subject,
   rowSelection,
   onSelectPartRange,
@@ -205,24 +180,6 @@ export function AssemblyTree({
   onRequestRenameMate,
 }: AssemblyTreeProps) {
   const [menu, setMenu] = useState<{ position: [number, number]; subject: AssemblyMenuSubject } | null>(null)
-
-  // Expanded sub-assembly rows are a view state keyed by the handle path, not a
-  // document write and not an undo step. A new document starts folded.
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
-  const toggleExpanded = useCallback((key: string) => {
-    setExpanded(prev => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  }, [])
-
-  const tree = useMemo(() => buildAssemblyTree(instances, {
-    docFor: docId => (subassemblies !== undefined && docId in subassemblies ? subassemblies[docId] : undefined),
-    kindOf: docId => docKindOf?.(docId),
-    nameOf: (handle, docId) => labelFor?.(handle) ?? docNames?.[docId] ?? docId,
-  }), [instances, subassemblies, docKindOf, labelFor, docNames])
 
   // One opener for the tridot, the row's right-click and the row's hold: the
   // menu takes the subject and the point, never the event.
@@ -260,18 +217,14 @@ export function AssemblyTree({
 
   // Parts and mates are two independent lists, so each one gets its own
   // gesture: a part can never land among mates, nor a mate among parts, and a
-  // drop maps straight back to one handle or id. Only top-level instance rows
-  // are slots (`.assembly-part-row`): a sub-assembly's child rows belong to the
-  // child document. Neither list renders an insertion line: the held row moves
-  // to its preview slot and everything else renders as it will after the drop.
+  // drop maps straight back to one handle or id. Only instance rows are slots
+  // (`.assembly-part-row`), never the built-ins above them. Neither list renders
+  // an insertion line: the held row moves to its preview slot and everything
+  // else renders as it will after the drop.
   const partsListRef = useRef<HTMLUListElement>(null)
-  // A press on a child row belongs to the child document; it must not grab the
-  // top-level instance those rows are drawn under. The hold has the same rule.
-  const partsPressIgnoreSelector = `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-row, .subassembly-chevron`
   const partsReorder = useRowReorderGesture({
     listRef: partsListRef,
     rowSelector: '.assembly-part-row',
-    pressIgnoreSelector: partsPressIgnoreSelector,
     canDrag: handle => handle !== editingInstanceHandle,
     onDrop: ({ id, slot }) => onReorderInstance?.(id, instances[slot]?.handle ?? null),
     // A touch or pen hold released in place opens the row's own menu, selecting
@@ -295,19 +248,15 @@ export function AssemblyTree({
       openMenuAt(position, { kind: 'mate', id })
     },
   })
-  // Rows the reorder gestures refuse (the edited part, the edited mate) and the
-  // sub-assembly children still have menus, so their hold is the shared long
-  // press. One hook per row kind; each press names its own subject.
-  const rowHold = useLongPress({ pressIgnoreSelector: partsPressIgnoreSelector })
-  const childHold = useLongPress({
-    pressIgnoreSelector: `${DEFAULT_PRESS_IGNORE_SELECTOR}, .subassembly-chevron`,
-  })
+  // Rows the reorder gestures refuse (the edited part, the edited mate) still
+  // have menus, so their hold is the shared long press; each press names its own
+  // subject.
+  const rowHold = useLongPress({ pressIgnoreSelector: DEFAULT_PRESS_IGNORE_SELECTOR })
 
   // Each list renders in its preview order while one of its own rows is held,
   // from the same slot the release reports: render and commit are two readings
   // of one value, so the drop cannot land anywhere but where the row is shown.
-  // A part keeps its committed index so its sub-assembly children and row
-  // lookups follow it.
+  // A part keeps its committed index, which is what a new press reports.
   const { draggedId: draggedPart, slot: partSlot } = partsReorder
   const partHandles = useMemo(() => instances.map(inst => inst.handle), [instances])
   const orderedParts = useMemo(() => {
@@ -419,105 +368,6 @@ export function AssemblyTree({
     return subjects
   }, [mates])
 
-  // One sub-assembly's children, folded behind its chevron. A child is owned by
-  // the child document: it can be selected, its view eye toggled and it can be
-  // opened in a new tab, but it cannot be edited, deleted, reordered or
-  // re-fixed here. Selecting it selects the top-level instance that moves.
-  const renderDescendants = (node: AssemblyTreeNode, topHandle: string): ReactNode => {
-    if (node.children.length === 0 || !expanded.has(node.key)) return null
-    return (
-      <ul className="features-list assembly-subtree" role="group" aria-label={`${node.label} contents`}>
-        {node.children.map(child => {
-          const hidden = hiddenLeafPaths?.has(child.key) ?? false
-          const selected = view.parts.has(topHandle) && view.leafPath === leafPathOf(child)
-          const expandable = child.children.length > 0
-          const childSubject: AssemblyMenuSubject = { kind: 'child', topHandle, docId: child.docId }
-          return (
-            <li
-              key={child.key}
-              className={`feature-item subassembly-row${selected ? ' selected' : ''}${hidden ? ' invisible' : ''}${childHold.heldKey === child.key ? ' held' : ''}`}
-              role="option"
-              tabIndex={0}
-              aria-selected={selected}
-              title={child.failed ? `${child.label} could not be read` : undefined}
-              onPointerDown={(e) => {
-                // The parent part row's own gesture must not see this press: a
-                // child belongs to the child document.
-                e.stopPropagation()
-                childHold.onPointerDown(e, position => {
-                  onSelectPart?.(topHandle, leafPathOf(child))
-                  openMenuAt(position, childSubject)
-                }, child.key)
-              }}
-              onClick={(e) => {
-                e.stopPropagation()
-                if (childHold.suppressClick()) return  // the hold opened the menu
-                onSelectPart?.(topHandle, leafPathOf(child))
-              }}
-              // The row right-click selects what it names, exactly like a left
-              // click, and opens that row's own menu.
-              onContextMenu={(e) => {
-                e.preventDefault()
-                onSelectPart?.(topHandle, leafPathOf(child))
-                openMenu(e, childSubject)
-              }}
-              onKeyDown={(e) => {
-                e.stopPropagation()
-                rowKeyDown(e, () => onSelectPart?.(topHandle, leafPathOf(child)))
-              }}
-            >
-              <div className="feature-item-title" style={{ paddingLeft: `${8 + Math.max(0, child.depth - 1) * 14}px` }}>
-                {/* A child document that could not be read is the row's error. */}
-                <RowIcon level={child.failed ? 'error' : null}>
-                  <Icon
-                    className="feature-icon"
-                    src={DOCUMENT_KIND_ICONS[child.kind === 'assembly' ? 'assembly' : 'part']}
-                  />
-                </RowIcon>
-                <span className="feature-name">{child.label}</span>
-                {/* The disclosure follows the name so the icon column stays
-                    fixed; the indent lives in the title's padding. */}
-                {expandable && (
-                  <button
-                    type="button"
-                    className="subassembly-chevron"
-                    onClick={(e) => { e.stopPropagation(); toggleExpanded(child.key) }}
-                    aria-label={`${expanded.has(child.key) ? 'Collapse' : 'Expand'} ${child.label}`}
-                    aria-expanded={expanded.has(child.key)}
-                    data-tip={expanded.has(child.key) ? 'Collapse' : 'Expand'}
-                  >
-                    <span className="material-icons">{expanded.has(child.key) ? 'expand_more' : 'chevron_right'}</span>
-                  </button>
-                )}
-                <div className="feature-item-actions">
-                  <button
-                    type="button"
-                    className="feature-visibility-btn"
-                    onClick={(e) => { e.stopPropagation(); onSetLeafVisible?.(child.key, hidden) }}
-                    data-tip={hidden ? 'Show' : 'Hide'}
-                    aria-label={hidden ? `Show ${child.label}` : `Hide ${child.label}`}
-                  >
-                    <Icon src={hidden ? iconEyeOffIcon : iconEyeIcon} label={hidden ? 'Hidden' : 'Visible'} />
-                  </button>
-                  <button
-                    type="button"
-                    className="feature-context-btn"
-                    onClick={(e) => openMenu(e, childSubject)}
-                    title="More options"
-                    aria-label={`${child.label} options`}
-                  >
-                    <Icon src={iconDotsIcon} label="Options" />
-                  </button>
-                </div>
-              </div>
-              {renderDescendants(child, topHandle)}
-            </li>
-          )
-        })}
-      </ul>
-    )
-  }
-
   return (
     <>
       <div className="sidebar-top glass-panel assembly-panel">
@@ -563,8 +413,6 @@ export function AssemblyTree({
           ))}
 
           {orderedParts.map(({ inst, index }) => {
-            const node = tree[index]
-            const isAssembly = node?.kind === 'assembly'
             const visible = inst.visible !== false
             const label = partInstanceLabel(inst, labelFor)
             const selected = selectedParts.has(inst.handle)
@@ -640,7 +488,7 @@ export function AssemblyTree({
               >
                 <div className="feature-item-title">
                   <RowIcon level={rowMark.level}>
-                    <Icon className="feature-icon" src={DOCUMENT_KIND_ICONS[isAssembly ? 'assembly' : 'part']} />
+                    <Icon className="feature-icon" src={DOCUMENT_KIND_ICONS[docKindOf?.(inst.doc_id) ?? 'part']} />
                   </RowIcon>
                   <span
                     className="feature-name"
@@ -658,20 +506,6 @@ export function AssemblyTree({
                       label="Fixed"
                       title="Fixed"
                     />
-                  )}
-                  {/* The disclosure follows the name: a leaf row has no empty
-                      slot, so its icon shares the builtin and mate left edge. */}
-                  {!!node?.children.length && (
-                    <button
-                      type="button"
-                      className="subassembly-chevron"
-                      onClick={(e) => { e.stopPropagation(); toggleExpanded(node.key) }}
-                      aria-label={`${expanded.has(node.key) ? 'Collapse' : 'Expand'} ${label}`}
-                      aria-expanded={expanded.has(node.key)}
-                      data-tip={expanded.has(node.key) ? 'Collapse' : 'Expand'}
-                    >
-                      <span className="material-icons">{expanded.has(node.key) ? 'expand_more' : 'chevron_right'}</span>
-                    </button>
                   )}
                   {/* Row actions are not selections: without stopPropagation the
                       row's onClick would re-select the part these buttons just
@@ -729,7 +563,6 @@ export function AssemblyTree({
                     </button>
                   </div>
                 </div>
-                {node && renderDescendants(node, inst.handle)}
               </li>
             )
           })}

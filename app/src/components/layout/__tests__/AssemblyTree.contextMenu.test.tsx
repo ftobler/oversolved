@@ -7,7 +7,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
-import type { AssemblyDoc, MateFeature, PartInstance } from '@/types/cad'
+import type { MateFeature, PartInstance } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { instanceLabel } from '@/utils/instanceLabel'
 
@@ -27,16 +27,9 @@ function mate(id: string, label?: string): MateFeature {
   }
 }
 
-const childDoc: AssemblyDoc = {
-  kind: 'assembly',
-  features: [
-    { id: 'cf1', kind: 'part_instance', instance: instance('bolt', 'part-bolt') },
-  ],
-}
-
 const noop = () => {}
 
-const DOC_NAMES = { 'asm-sub': 'Gripper', 'part-bolt': 'Bolt' }
+const DOC_NAMES = { 'asm-sub': 'Gripper' }
 
 function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = {}) {
   const instances = props.instances ?? [instance('h1')]
@@ -45,9 +38,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       instances={instances}
       builtins={[]}
       mates={[]}
-      subassemblies={{ 'asm-sub': childDoc }}
       docKindOf={docId => (docId === 'asm-sub' ? 'assembly' : 'part')}
-      docNames={DOC_NAMES}
       labelFor={handle => instanceLabel(instances, DOC_NAMES, handle)}
       onOpenPartNewTab={noop}
       onDuplicateInstance={noop}
@@ -106,17 +97,16 @@ describe('AssemblyTree right-click menus', () => {
     expect(openLabels()).toEqual(fromDots)
   })
 
-  it('opens the child menu on a sub-assembly leaf row', () => {
-    const props = { instances: [instance('sub', 'asm-sub')] }
-    const { container } = renderTree(props)
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]') as HTMLButtonElement)
+  it('opens the full part menu on a sub-assembly row, and its tab names the placed instance', () => {
+    const onOpenPartNewTab = vi.fn()
+    const { container } = renderTree({ instances: [instance('sub', 'asm-sub')], onOpenPartNewTab })
+    const fromDots = dotsLabels(container, 'Part options')
+    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
 
-    const fromDots = dotsLabels(container, 'Bolt options')
-    expect(fromDots).toEqual(['Open in new tab'])
-
-    const row = rowByName(container, 'Bolt')
-    expect(fireEvent.contextMenu(row)).toBe(false)
+    expect(fireEvent.contextMenu(rowByName(container, 'Gripper'))).toBe(false)
     expect(openLabels()).toEqual(fromDots)
+    fireEvent.click(document.querySelector('.tile-menu-tile[aria-label="Open in new tab"]')!)
+    expect(onOpenPartNewTab).toHaveBeenCalledWith('sub')
   })
 
   it('right-click selects the clicked part, so the menu acts on the highlighted row', () => {
@@ -126,18 +116,11 @@ describe('AssemblyTree right-click menus', () => {
     expect(onSelectPart).toHaveBeenCalledWith('h1')
   })
 
-  it('right-click selects the clicked mate and the clicked child leaf', () => {
+  it('right-click selects the clicked mate', () => {
     const onSelectMate = vi.fn()
-    const onSelectPart = vi.fn()
     const { container } = renderTree({ mates: [mate('m1', 'Fixed 1')], onSelectMate })
     fireEvent.contextMenu(rowByName(container, 'Fixed 1'))
     expect(onSelectMate).toHaveBeenCalledWith('m1')
-    fireEvent.keyDown(window, { key: 'Escape' })
-
-    const childRender = renderTree({ instances: [instance('sub', 'asm-sub')], onSelectPart })
-    fireEvent.click(childRender.container.querySelector('[aria-label="Expand Gripper"]') as HTMLButtonElement)
-    fireEvent.contextMenu(rowByName(childRender.container, 'Bolt'))
-    expect(onSelectPart).toHaveBeenCalledWith('sub', 'bolt')
   })
 
   it('runs the same handler as the tridot when Fix is chosen from the right-click menu', () => {

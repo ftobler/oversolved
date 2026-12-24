@@ -400,7 +400,7 @@ export interface PartResult {
   hidden_vertices?: number[]
   // Assembly only: the child handle path inside a rigid sub-assembly whose
   // solved body this is (`child` or `child/grandchild`). Absent for a direct
-  // part instance. The tree's view-only eye and leaf highlight key on it.
+  // part instance. A kernel measure finds the leaf part to rebuild by it.
   leaf_path?: string
   // Assembly only: the body's index in its leaf part's own body order (the
   // worker measure rebuild's partIndex), carried beside leaf_path; innermost

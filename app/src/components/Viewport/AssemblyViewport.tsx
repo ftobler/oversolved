@@ -301,18 +301,14 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   const selection = useMemo(() => readSelection(subject, EMPTY_ENTITIES), [subject])
   const selectedParts = selection.parts
   const subjectFrom = subject?.kind === 'part' ? subject.from : undefined
-  // The tree's view-only eye over child leaves of a rigid sub-assembly.
-  const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
   const groups = useMemo(
     () => getAssemblyPartGroups(parts, instances, manipulation, selectedParts, settlingOffsets, {
-      hiddenLeafPaths,
-      selectedLeafPath: selection.leafPath,
       flatInstances,
       sheets: flatSheets,
       solvedTransforms: transforms,
       subjectFrom,
     }),
-    [parts, instances, manipulation, selectedParts, settlingOffsets, hiddenLeafPaths, selection.leafPath, flatInstances, flatSheets, transforms, subjectFrom],
+    [parts, instances, manipulation, selectedParts, settlingOffsets, flatInstances, flatSheets, transforms, subjectFrom],
   )
   // The drawn pose of every handle, the same offset the render groups carry.
   const drawnPoses = useMemo(
@@ -329,8 +325,8 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
   // which is rebuilt on every drag tick and selection. The selection highlight
   // keeps the full list: a selected mate still outlines a hidden part's face.
   const drawnIds = useMemo(
-    () => drawnPartIds({ parts, instances, hiddenLeafPaths }),
-    [parts, instances, hiddenLeafPaths],
+    () => drawnPartIds({ parts, instances }),
+    [parts, instances],
   )
   const pickableGeometry = useMemo(
     () => drawnPickParts(drawnPickGeometry, drawnIds),
@@ -1149,7 +1145,7 @@ export default forwardRef<AssemblyViewportHandle, AssemblyViewportProps>(functio
                 // A flat display swaps the mesh, so its face indices no longer
                 // name the bundle's faces: a flat instance is drawn plain.
                 threads={flatInstances?.has(g.handle) ? undefined : threadFaces?.[item.partId]}
-                selected={g.selected && (g.selectedLeaf === undefined || item.leafPath === g.selectedLeaf)}
+                selected={g.selected}
                 aiming={aiming}
                 onGrab={(point, event) => handleGrabPart(g.handle, point, pointerOf(event))}
                 showFaces={shading}

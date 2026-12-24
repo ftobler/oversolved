@@ -106,9 +106,8 @@ describe('flattenExportLeaves', () => {
     ])
   })
 
-  it('drops a hidden leaf and a view-hidden child row', () => {
-    const hidden = flattenExportLeaves([instance('sub', 'asm-child')], childLeaves('sub'), new Set(['sub/right']))
-    expect(hidden.map(leaf => leaf.doc_id)).toEqual(['part_left'])
+  it('drops a hidden sub-assembly whole, and a leaf its own document hides', () => {
+    expect(flattenExportLeaves([instance('sub', 'asm-child', { visible: false })], childLeaves('sub'))).toEqual([])
 
     const docHidden = childLeaves('sub')
     docHidden.sub[1] = { ...docHidden.sub[1], visible: false }

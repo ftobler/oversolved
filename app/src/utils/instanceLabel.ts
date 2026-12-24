@@ -29,3 +29,16 @@ export function instanceLabel(
   // numbered, so a single instance is never decorated with a redundant "(1)".
   return ordinal === 1 ? name : `${name} (${ordinal})`
 }
+
+/**
+ * The name a part row shows: `labelFor`'s answer when the workspace knows the
+ * document, else the doc id. Never the instance handle, which is an
+ * implementation key. The rebuild timing rows share this so both surfaces name
+ * a part the same way.
+ */
+export function partInstanceLabel(
+  inst: Pick<PartInstance, 'handle' | 'doc_id'>,
+  labelFor?: (handle: string) => string | undefined,
+): string {
+  return labelFor?.(inst.handle) || inst.doc_id
+}

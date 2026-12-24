@@ -599,9 +599,8 @@
    it left behind. One class more specific than the states above, so a held
    selected or related row keeps the cue, and the presence fade below skips
    it. A row that cannot be grabbed (a built-in, a row being edited, a Parts
-   row, a sub-assembly child) wears the same accent while its hold stands, so
-   the hold is confirmed there too; it keeps its pointer cursor because nothing
-   is being dragged. */
+   row) wears the same accent while its hold stands, so the hold is confirmed
+   there too; it keeps its pointer cursor because nothing is being dragged. */
 .features-list .feature-item.dragging {
   color: var(--accent);
   cursor: grabbing;
@@ -664,8 +663,7 @@
 /* Presence: a hidden row (eye off) and a rolled-back row (below the bar) fade
    their icon, label and buttons to 40%, never the fill, so a dimmed row still
    shows its state. The health badge stays whole, so a hidden sketch with a
-   warning still shows it. Child combinators keep a sub-assembly's fade off the
-   rows nested inside it. */
+   warning still shows it. */
 .feature-item:is(.invisible, .rolled-back):not(.dragging) > .feature-item-title > :is(.feature-name, .feature-item-actions),
 .feature-item:is(.invisible, .rolled-back):not(.dragging) > .feature-item-title > .row-icon > .feature-icon,
 .part-item.invisible > :is(.part-icon, .part-name, .part-item-actions) {

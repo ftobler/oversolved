@@ -1,11 +1,11 @@
-// The assembly tree has three row kinds with one rule: a touch or pen hold is
-// the row's right click. A top-level part or mate row has a reorder to resolve,
-// so only a hold released in place opens its menu; a sub-assembly child cannot
-// be grabbed and takes the shared hold. A hold on empty space opens nothing.
+// The assembly tree has two row kinds with one rule: a touch or pen hold is the
+// row's right click. A part or mate row has a reorder to resolve, so only a hold
+// released in place opens its menu; the edited row cannot be grabbed and takes
+// the shared hold. A hold on empty space opens nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
-import type { AssemblyDoc, MateFeature, PartInstance } from '@/types/cad'
+import type { MateFeature, PartInstance } from '@/types/cad'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import { installPointerEventStub } from '@/testing/pointerEventStub'
 
@@ -34,11 +34,6 @@ function mate(id: string, label: string): MateFeature {
 const instances = [instance('p1', 'part-a'), instance('p2', 'part-b'), instance('p3', 'part-c')]
 const mates = [mate('m1', 'Fix 1'), mate('m2', 'Fix 2')]
 
-const childDoc: AssemblyDoc = {
-  kind: 'assembly',
-  features: [{ id: 'cf1', kind: 'part_instance', instance: instance('bolt', 'part-bolt') }],
-}
-
 const noop = () => {}
 
 function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = {}) {
@@ -47,10 +42,7 @@ function renderTree(props: Partial<React.ComponentProps<typeof AssemblyTree>> = 
       instances={instances}
       builtins={[]}
       mates={mates}
-      subassemblies={{ 'asm-sub': childDoc }}
-      docKindOf={docId => (docId === 'asm-sub' ? 'assembly' : 'part')}
-      docNames={{ 'asm-sub': 'Gripper', 'part-bolt': 'Bolt' }}
-      labelFor={handle => ({ p1: 'Alpha', p2: 'Beta', p3: 'Gamma', sub: 'Gripper' })[handle]}
+      labelFor={handle => ({ p1: 'Alpha', p2: 'Beta', p3: 'Gamma' })[handle]}
       onReorderInstance={noop}
       onReorderMate={noop}
       onOpenPartNewTab={noop}
@@ -237,39 +229,6 @@ describe('AssemblyTree long press', () => {
     expect(onSelectMate).toHaveBeenCalledWith('m1')
   })
 
-  it('opens the child menu on a sub-assembly leaf hold, without grabbing its parent', () => {
-    const onSelectPart = vi.fn()
-    const onReorderInstance = vi.fn()
-    const { container } = renderTree({
-      instances: [instance('sub', 'asm-sub')],
-      onSelectPart,
-      onReorderInstance,
-    })
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]') as HTMLButtonElement)
-    layoutLists(container)
-
-    const bolt = rowByName(container, 'Bolt')
-    press(bolt, { clientY: 20 })
-    hold()
-    // A child row cannot be grabbed, so its cue is the shared held accent.
-    expect(bolt).toHaveClass('held')
-    fireEvent.pointerMove(window, { clientY: 120, clientX: 0, pointerId: 1 })
-    fireEvent.pointerUp(window, { clientY: 120, clientX: 0, pointerId: 1 })
-
-    expect(bolt).not.toHaveClass('dragging')
-    expect(bolt).not.toHaveClass('held')
-    expect(onReorderInstance).not.toHaveBeenCalled()
-    // The hold travelled, so it is no menu request either.
-    expect(openLabels()).toEqual([])
-
-    press(bolt, { clientY: 20 })
-    hold()
-    expect(bolt).toHaveClass('held')
-    fireEvent.pointerUp(window, { clientY: 20, clientX: 0, pointerId: 1 })
-    expect(openLabels()).toEqual(['Open in new tab'])
-    expect(onSelectPart).toHaveBeenCalledWith('sub', 'bolt')
-  })
-
   it('wears the held cue on an edited part row, whose grab is refused', () => {
     const { container } = renderTree({ editingInstanceHandle: 'p1' })
     layoutRows(container)
@@ -282,5 +241,17 @@ describe('AssemblyTree long press', () => {
     fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
 
     expect(openLabels()).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
+  })
+
+  it('leaves a hold on an edited row\'s own button to that button', () => {
+    const { container } = renderTree({ editingInstanceHandle: 'p1' })
+    layoutRows(container)
+
+    const row = rowByName(container, 'Alpha')
+    press(row.querySelector('.feature-ok-btn')!, { clientY: 10 })
+    hold()
+    expect(row).not.toHaveClass('held')
+    fireEvent.pointerUp(window, { clientY: 10, clientX: 0, pointerId: 1 })
+    expect(openLabels()).toEqual([])
   })
 })

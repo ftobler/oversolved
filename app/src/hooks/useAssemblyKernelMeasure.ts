@@ -91,7 +91,6 @@ export function useAssemblyKernelMeasure(
 ): KernelMeasureState {
   const leaves = useAssemblyStore(s => s.leaves ?? {})
   const parts = useAssemblyStore(s => s.parts)
-  const hiddenLeafPaths = useAssemblyStore(s => s.hiddenLeafPaths)
   const baseTransforms = useAssemblyStore(s => s.pickGeometryPose)
 
   // Composite part -> leaf identity, keyed like the store's solved parts.
@@ -114,9 +113,8 @@ export function useAssemblyKernelMeasure(
       baseTransforms,
       leaves,
       identities: leafIdentities,
-      hiddenLeafPaths,
     })
-  }, [ask, drawn, baseTransforms, leaves, leafIdentities, hiddenLeafPaths])
+  }, [ask, drawn, baseTransforms, leaves, leafIdentities])
 
   const resolvable = ask !== null && doc !== null && plan !== null
 

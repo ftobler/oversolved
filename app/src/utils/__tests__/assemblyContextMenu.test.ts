@@ -10,7 +10,6 @@ import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import {
   assemblyMenuItems,
-  childMenuItems,
   mateMenuItems,
   partMenuRows,
   resolveAssemblyVisibilityTargets,
@@ -150,7 +149,7 @@ describe('partMenuRows', () => {
     const rows = partMenuRows(inst, { visible: false, failed: false }, callbacks)
 
     item(rows, 'Open in new tab').onClick()
-    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('h1', 'doc-h1')
+    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('h1')
     item(rows, 'Duplicate').onClick()
     expect(callbacks.onDuplicateInstance).toHaveBeenCalledWith('h1')
     item(rows, 'Show').onClick()
@@ -174,7 +173,7 @@ describe('partMenuRows', () => {
   })
 })
 
-describe('mateMenuItems and childMenuItems', () => {
+describe('mateMenuItems', () => {
   it('lists Rename then Delete and names the mate', () => {
     const callbacks = noopCallbacks()
     const items = mateMenuItems({ id: 'm1', name: 'Fixed 1' }, callbacks)
@@ -183,14 +182,6 @@ describe('mateMenuItems and childMenuItems', () => {
     expect(callbacks.onRequestRenameMate).toHaveBeenCalledWith('m1', 'Fixed 1')
     item(items, 'Delete').onClick()
     expect(callbacks.onDeleteMate).toHaveBeenCalledWith('m1')
-  })
-
-  it('offers only Open in new tab for a sub-assembly child', () => {
-    const callbacks = noopCallbacks()
-    const items = childMenuItems('sub', { docId: 'part-bolt' }, callbacks)
-    expect(labels(items)).toEqual(['Open in new tab'])
-    item(items, 'Open in new tab').onClick()
-    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('sub', 'part-bolt')
   })
 })
 
@@ -204,14 +195,12 @@ describe('assemblyMenuItems', () => {
     ])
   })
 
-  it('opens a placed document with its kind\'s icon, on a top row and a child row', () => {
+  it('opens a placed document with its kind\'s icon', () => {
     const placed = instance('h1')
     for (const kind of ['part', 'assembly'] as const) {
       const withKind = { ...data, instances: [placed], docKindOf: () => kind }
       const top = assemblyMenuItems({ kind: 'part', handle: 'h1' }, withKind, noopCallbacks())
-      const child = assemblyMenuItems({ kind: 'child', topHandle: 'h1', docId: 'd' }, withKind, noopCallbacks())
       expect(item(top!, 'Open in new tab').icon).toBe(DOCUMENT_KIND_ICONS[kind])
-      expect(item(child!, 'Open in new tab').icon).toBe(DOCUMENT_KIND_ICONS[kind])
     }
   })
 
@@ -251,14 +240,6 @@ describe('assemblyMenuItems', () => {
     const items = assemblyMenuItems({ kind: 'viewport' }, data, noopCallbacks())
     expect(items && labels(items)).toEqual(['Show all parts'])
     expect(flatten(items!)[0].disabled).toBe(true)
-  })
-
-  it('resolves a child subject to the child document tab', () => {
-    const callbacks = noopCallbacks()
-    const items = assemblyMenuItems({ kind: 'child', topHandle: 'sub', docId: 'part-bolt' }, data, callbacks)
-    expect(items && labels(items)).toEqual(['Open in new tab'])
-    item(items as ContextMenuItem[][], 'Open in new tab').onClick()
-    expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('sub', 'part-bolt')
   })
 })
 

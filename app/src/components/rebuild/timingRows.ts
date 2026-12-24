@@ -1,6 +1,6 @@
 import type { PartFeature, PartInstance } from '@/types/cad'
 import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
-import { partInstanceLabel } from '@/utils/assemblyTreeModel'
+import { partInstanceLabel } from '@/utils/instanceLabel'
 import { featureRowName } from '@/utils/core/displayNames'
 
 /** One line of the rebuild timing popover: a stable key, the label the user

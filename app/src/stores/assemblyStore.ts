@@ -47,9 +47,8 @@ export interface MateFieldTarget {
   field: MateRefField
 }
 
-/** The subject options `selectPart` accepts; a bare string is the tree's leaf path. */
+/** The subject options `selectPart` accepts. */
 export interface SelectPartOptions {
-  leafPath?: string
   from?: 'tree' | 'viewport'
 }
 
@@ -228,12 +227,6 @@ export interface AssemblyEditorData {
   // viewport brightens that mate's flip axis, so the switch and the line it
   // turns the part about read as one thing.
   flipRowMateId: string | null
-  /**
-   * Child leaf rows hidden for viewing, keyed by the full tree handle path
-   * (`<top>/<child>`). View state only: a child's own `visible` belongs to the
-   * child document, and this eye must never write there. Not an undo step.
-   */
-  hiddenLeafPaths: Set<string>
   // Handles whose instance draws its flat pattern instead of the folded body.
   // View state only: never a document field, never an undo entry, and mates
   // keep solving on the folded body.
@@ -313,7 +306,6 @@ export function createDefaultAssemblyEditorData(): AssemblyEditorData {
     hoverLatched: false,
     hoveredOrbKey: null,
     flipRowMateId: null,
-    hiddenLeafPaths: new Set(),
     flatInstances: new Set(),
     entitySelection: new Set(),
     hoveredEntity: null,
@@ -397,7 +389,6 @@ const STORE_OWNED_FIELDS = [
   'activeMateField', 'inferredMateAngles', 'mateFieldDirty',
   'editingSubject',
   'pickCandidates', 'pickIndex', 'hoverHits', 'hoverLatched', 'hoveredOrbKey', 'flipRowMateId',
-  'hiddenLeafPaths',
   'flatInstances',
   'entitySelection', 'hoveredEntity',
   'solveStatus', 'movedParts',
@@ -461,8 +452,7 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // try to commit into the new doc.
   resetTransientAssemblyState: () => void
   // Set the tree subject to one part handle, or clear it. By construction a pick
-  // drops any mate subject, so the two can never both be set. `leafPath` narrows
-  // the subject to one child leaf of a rigid sub-assembly. `from` is the pick's
+  // drops any mate subject, so the two can never both be set. `from` is the pick's
   // origin: only a tree-origin subject tints the whole body, while a viewport
   // pick still arms the triad and highlights its row. A plain click is the only
   // caller that sets the row selection here: the clicked row becomes the one
@@ -471,7 +461,7 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // dropped them. A delete prunes the rows instead (see deleteSubject); the
   // page's dangling-subject cleanup uses clearSubject so a live doc change does
   // not blank the rest of a range.
-  selectPart: (handle: string | null, options?: string | SelectPartOptions) => void
+  selectPart: (handle: string | null, options?: SelectPartOptions) => void
   // Clear the primary subject only, leaving the row selection. Used when the
   // document retired the primary (a reload, an undo, a delete elsewhere) and the
   // other selected rows are still live. Disarms an armed mate field, so the
@@ -497,8 +487,6 @@ interface AssemblyEditorState extends AssemblyEditorData {
   // Open the viewport's context menu on one subject, or close the open one.
   openContextMenu: (position: [number, number], subject: AssemblyMenuSubject) => void
   closeContextMenu: () => void
-  // Toggle one child leaf row's view-only eye; the key is the full handle path.
-  setLeafVisible: (key: string, visible: boolean) => void
   // Show or hide one instance's flat pattern. Display state only: the document,
   // the history and the mate solve are untouched.
   toggleInstanceFlat: (handle: string) => void
@@ -721,14 +709,10 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
   // deleteSubject prunes the rows itself, and clearSubject is the primary-only
   // clear.
   selectPart: (handle, options) => {
-    const { leafPath, from } = typeof options === 'string' ? { leafPath: options } : (options ?? {})
     set(handle === null
       ? { subject: null, rowSelection: null }
       : {
-          subject: {
-            kind: 'part', handle, from: from ?? 'tree',
-            ...(leafPath !== undefined && leafPath !== '' && { leafPath }),
-          },
+          subject: { kind: 'part', handle, from: options?.from ?? 'tree' },
           rowSelection: { kind: 'part', ids: new Set([handle]) },
         })
   },
@@ -780,13 +764,6 @@ export const useAssemblyStore = create<AssemblyEditorState>((set, get) => ({
 
   openContextMenu: (position, subject) => set({ contextMenu: { position, subject } }),
   closeContextMenu: () => set(prev => (prev.contextMenu === null ? prev : { contextMenu: null })),
-
-  setLeafVisible: (key, visible) => set(prev => {
-    const next = new Set(prev.hiddenLeafPaths)
-    if (visible) next.delete(key)
-    else next.add(key)
-    return { hiddenLeafPaths: next, ...dropHiddenPicks(prev, prev, { ...prev, hiddenLeafPaths: next }) }
-  }),
 
   toggleInstanceFlat: (handle) => set(prev => {
     const next = new Set(prev.flatInstances)

@@ -219,40 +219,15 @@ describe('getAssemblyPartGroups', () => {
     expect(Math.min(...edgeXs)).toBeCloseTo(100, 9)
   })
 
-  it('still swaps the sheet body when a child leaf filter drops an earlier body', () => {
+  it('draws every body of a sub-assembly, and none while its instance is hidden', () => {
     const parts: Record<string, PartResult> = {
       'sub:body_0': { ...part('sub', 0), leaf_path: 'left' },
       'sub:body_1': { ...part('sub', 1), leaf_path: 'right' },
     }
-    const groups = getAssemblyPartGroups(parts, [instance('sub')], null, new Set(), {}, {
-      hiddenLeafPaths: new Set(['sub/left']),
-      flatInstances: new Set(['sub']),
-      sheets: { sub: [undefined, bundleSheet()] },
-      solvedTransforms: { sub: IDENTITY_TRANSFORM },
-    })
-    expect(groups[0].items.map(item => item.leafPath)).toEqual(['right'])
-    // The remaining item is body_1, so it draws the flat, not body_0's folded mesh.
-    expect(groups[0].items[0].mesh).not.toEqual(parts['sub:body_1'].mesh)
-  })
-
-  it('filters one child leaf by the view-only eye and highlights the selected one', () => {
-    const leaf = (index: number, leafPath: string): PartResult => ({
-      ...part('sub', index),
-      leaf_path: leafPath,
-    })
-    const parts: Record<string, PartResult> = {
-      'sub:body_0': leaf(0, 'left'),
-      'sub:body_1': leaf(1, 'right'),
-    }
-    const all = getAssemblyPartGroups(parts, [instance('sub')], null, new Set())
-    expect(all[0].items.map(item => item.leafPath)).toEqual(['left', 'right'])
-
-    const filtered = getAssemblyPartGroups(parts, [instance('sub')], null, new Set(), {}, {
-      hiddenLeafPaths: new Set(['sub/left']),
-      selectedLeafPath: 'right',
-    })
-    expect(filtered[0].items.map(item => item.leafPath)).toEqual(['right'])
-    expect(filtered[0].selectedLeaf).toBe('right')
+    const shown = getAssemblyPartGroups(parts, [instance('sub')], null, new Set(['sub']))
+    expect(shown[0].items.map(item => item.partId)).toEqual(['sub:body_0', 'sub:body_1'])
+    expect(shown[0].selected).toBe(true)
+    expect(getAssemblyPartGroups(parts, [{ ...instance('sub'), visible: false }], null, new Set())).toEqual([])
   })
 
   it('offsets only the dragged part, by the drag delta', () => {

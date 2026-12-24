@@ -1,11 +1,11 @@
 // The icon column is one shared row grammar: a part editor feature row, the
 // assembly's built-in and mate rows, and its part rows all start their title
-// with the `.row-icon` column around `.feature-icon`. A disclosure chevron must not buy its width by pushing
-// the part icon to the right.
+// with the `.row-icon` column around `.feature-icon`. A sub-assembly row is a part
+// row and starts the same way.
 import { describe, it, expect } from 'vitest'
-import { fireEvent, render } from '@testing-library/react'
+import { render } from '@testing-library/react'
 import { AssemblyTree } from '@/components/layout/AssemblyTree'
-import type { AssemblyDoc, MateFeature, PartInstance } from '@/types/cad'
+import type { MateFeature, PartInstance } from '@/types/cad'
 import type { AssemblyBuiltinListItem } from '@/utils/assemblyRender'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 
@@ -77,40 +77,16 @@ function leadsWithIcon(title: HTMLElement): boolean {
 describe('AssemblyTree row icon column', () => {
   it('starts every plain part, builtin and mate title with the icon', () => {
     const { container } = renderTree()
-    expect(container.querySelector('.subassembly-chevron-spacer')).toBeNull()
     for (const name of ['Origin', 'Top', 'Alpha', 'Beta', 'Fix 1']) {
       expect(leadsWithIcon(titleOf(rowByName(container, name))), `${name} title`).toBe(true)
     }
   })
 
-  it('keeps a sub-assembly icon in the same column, its chevron after the name', () => {
-    const childDoc: AssemblyDoc = {
-      kind: 'assembly',
-      features: [{ id: 'cf1', kind: 'part_instance', instance: instance('bolt', 'part-bolt') }],
-    }
+  it('keeps a sub-assembly icon in the same column', () => {
     const { container } = renderTree({
       instances: [instance('sub', 'asm-sub'), instance('p2', 'part-b')],
-      subassemblies: { 'asm-sub': childDoc },
       docKindOf: docId => (docId === 'asm-sub' ? 'assembly' : 'part'),
-      docNames: { 'part-bolt': 'Bolt' },
     })
-    const subRow = rowByName(container, 'Gripper')
-    const subTitle = titleOf(subRow)
-    expect(leadsWithIcon(subTitle)).toBe(true)
-    const chevron = subTitle.querySelector('.subassembly-chevron') as HTMLButtonElement
-    expect(chevron).not.toBeNull()
-    const name = subTitle.querySelector('.feature-name')!
-    expect(name.compareDocumentPosition(chevron) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-
-    expect(subRow.querySelector('.subassembly-chevron-spacer')).toBeNull()
-    expect(rowByName(container, 'Beta').querySelector('.subassembly-chevron-spacer')).toBeNull()
-
-    fireEvent.click(container.querySelector('[aria-label="Expand Gripper"]')!)
-    const boltTitle = titleOf(rowByName(container, 'Bolt'))
-    expect(boltTitle.getAttribute('style')).toMatch(/padding-left/)
-    expect(leadsWithIcon(boltTitle)).toBe(true)
-
-    fireEvent.click(container.querySelector('[aria-label="Collapse Gripper"]')!)
-    expect(container.querySelector('.assembly-subtree')).toBeNull()
+    expect(leadsWithIcon(titleOf(rowByName(container, 'Gripper')))).toBe(true)
   })
 })
