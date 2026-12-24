@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 import { runHeadless, seedBuiltins } from '../headlessOps'
-import { MUTATION_EXAMPLES } from '../mutationExamples'
+import { MUTATION_EXAMPLES, TOP_EDGE } from '../mutationExamples'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
@@ -41,8 +41,6 @@ function sketchOf(doc: PartDoc, id: string): SketchFeature {
   return feature
 }
 
-const EDGE = '?15,4,9,15,7,7;@u|e_92c5d4ed1b46bd1d@ex1@body_ex1@sk1/Xkck0RRPy6V4_iVJ@cls_yp@cls_zp:straightedge'
-
 describe.skipIf(!ready)('a dormant projection settles', () => {
   it('keeps the cast, stops the settle and hashes the same twice', async () => {
     const setup = await runHeadless({
@@ -53,7 +51,7 @@ describe.skipIf(!ready)('a dormant projection settles', () => {
         {
           mutation: {
             type: 'add_projected_entity', featureId: 'sk2', kind: 'line',
-            source: EDGE, entityId: 'pe1',
+            source: TOP_EDGE, entityId: 'pe1',
           },
         },
       ],

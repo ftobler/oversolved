@@ -12,6 +12,7 @@ import { SharedHarness } from '@/kernel/occ/sharedHarness'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
+import { Repository } from '@/kernel/query'
 import { solveSheetMetalStart } from '@/kernel/features/sheetMetalStart'
 import { flattenPart } from '@/kernel/sheet/flatReply'
 import {
@@ -112,8 +113,7 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     expect(() => solveSheetMetalStart(
       oc!, scope, h.table,
       { id: 'sm1', kind: 'sheet_metal_start', sheet_metal_start: { fixed_face: face } },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a repository is unused by the leaf
-      {} as any, store, {},
+      new Repository(), store, {},
     )).toThrow('this face has no stable name; pick another')
     scope.dispose()
   }, 240_000)
@@ -143,7 +143,7 @@ describe.skipIf(!ready)('Convert through the real build', () => {
     const face = fixedFaceQuery(oc!, L_DOC())
     const response = h.run(withStart(L_DOC(), startFeature(face)))
     const scope = new DisposeScope()
-    const flat = flattenPart(oc!, scope, h.table, lastStore(response), null, { face, k: 0.44 })
+    const flat = flattenPart(oc!, scope, h.table, lastStore(response), null, { face, k: 0.44 }, null)
     scope.dispose()
     expect(flat).not.toBeNull()
     expect(flat!.ok).toBe(true)

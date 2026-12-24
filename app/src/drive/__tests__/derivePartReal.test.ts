@@ -315,6 +315,35 @@ describe.skipIf(!ready)('derive part placement and naming real', () => {
     }
   }
 
+  it('a pick on the cap of one copy is red once that copy is gone', async () => {
+    const points = (ids: string[]): Record<string, unknown> => ({
+      id: 'skPts', kind: 'sketch', plane: '@builtin_plane_front', constraints: [],
+      entities: ids.map((id) => ({ id, kind: 'point' })),
+      initial: Object.fromEntries(ids.map((id) => [id, [20 * Number(id.slice(1)), 0]])),
+    })
+    const host = (ids: string[], ...after: Record<string, unknown>[]): Record<string, unknown> => ({
+      version: 1, kind: 'part',
+      features: [
+        points(ids),
+        { id: 'dv1', kind: 'derive_part', label: 'Copy', derive_part: { source: 'src', targets: ['@skPts'] } },
+        ...after,
+      ],
+    })
+    const before = await derivedRun(sourceBox(4, 6, 2), host(['p0', 'p1', 'p2']))
+    const mesh = h.part(before, 'body_dv1_p2_body_ex1').mesh as {
+      face_data: { normal: number[] }[]; face_queries: string[]
+    }
+    const pick = mesh.face_queries[mesh.face_data.findIndex((f) => f.normal[2] > 0.999)]
+    const use = [
+      { id: 'pl1', kind: 'plane', definition: { mode: 'on_face', face: pick } },
+      { id: 'sh1', kind: 'shell', shell: { faces: [pick], thickness: 0.5 } },
+    ]
+    const kept = await derivedRun(sourceBox(4, 6, 2), host(['p1', 'p2'], ...use))
+    expect(['pl1', 'sh1'].map((id) => h.res(kept, id).status)).toEqual(['ok', 'ok'])
+    const gone = await derivedRun(sourceBox(4, 6, 2), host(['p0', 'p1'], ...use))
+    expect(['pl1', 'sh1'].map((id) => h.res(gone, id).status)).toEqual(['exception', 'exception'])
+  }, 240_000)
+
   it('places three copies on a tilted plane, aligning the normal, rotating 90 and translating fixed', async () => {
     const source = sourceBox(4, 6, 2)
     const hostFeatures = (extra: Record<string, unknown>) => [

@@ -16,7 +16,7 @@ import type { PlaneLike } from '../../features/shared/planes'
 import type { LoopEdge } from '../../profileLoops'
 import type { OccModule } from '../occTypes'
 import type { Vec3 } from '../primitives'
-import { mintFaceUuid, sideFacePath, capFacePath, capRegionKey } from '../../constructionName'
+import { mintFaceUuid, sideFacePath, capFacePath } from '../../constructionName'
 
 const oc = await loadOcc()
 
@@ -91,10 +91,9 @@ describe.skipIf(!oc)('construction-name minting (real OCC)', () => {
       mintFaceUuid(sideFacePath(CREATED_BY, `${SKETCH_ID}/${e}`)),
     )
     const capTokens = ['l0', 'l1', 'l2', 'l3'].map((e) => `@${SKETCH_ID}/${e}`).sort()
-    const regionKey = capRegionKey(capTokens)
     const expectedCaps = [
-      mintFaceUuid(capFacePath(CREATED_BY, 'start', regionKey)),
-      mintFaceUuid(capFacePath(CREATED_BY, 'end', regionKey)),
+      mintFaceUuid(capFacePath(CREATED_BY, 'start', null)),
+      mintFaceUuid(capFacePath(CREATED_BY, 'end', null)),
     ]
     for (const u of [...expectedSides, ...expectedCaps]) {
       expect(uuids).toContain(u)
@@ -102,14 +101,14 @@ describe.skipIf(!oc)('construction-name minting (real OCC)', () => {
 
     // Side faces carry the generating profile entity as ancestral fallback; a
     // cap's net is its whole profile, kept in the cap map so an edge's lineage
-    // union never inherits it (join-cap-lineage).
+    // union never inherits it (join-cap-lineage). The edges do inherit its side.
     for (let i = 0; i < 4; i++) {
       expect(faceAncestry[expectedSides[i]]).toEqual([`@${SKETCH_ID}/l${i}`])
     }
-    for (const cap of expectedCaps) {
-      expect(faceAncestry[cap]).toEqual([])
+    expectedCaps.forEach((cap, i) => {
+      expect(faceAncestry[cap]).toEqual([`@${CREATED_BY}/cap|${['start', 'end'][i]}`])
       expect(capAncestry[cap]).toEqual(capTokens)
-    }
+    })
   })
 
   it('derives collision-free edge UUIDs from face adjacency', () => {

@@ -36,6 +36,7 @@ import {
 } from '../occ/cornerBlend'
 import type { EdgeFallback, NewNames } from '../occ/edgeModifier'
 import { filletFacePath, mintFaceUuid } from '../constructionName'
+import { withoutCapSides } from '../queryWire'
 import { transferBooleanNames } from './booleanLineage'
 import { tangentChain } from './tangentChain'
 import { swallowUnlessTrap } from '../errors'
@@ -229,7 +230,7 @@ function carryNames(
     targetFaceOwner: names.faceOwner,
     targetEdgeOwner: names.edgeOwner,
     toolFaceNames,
-    toolFaceAncestry: { [blend.blendUuid]: names.edgeAncestry[blend.edgeUuid] ?? [] },
+    toolFaceAncestry: { [blend.blendUuid]: withoutCapSides(names.edgeAncestry[blend.edgeUuid] ?? []) },
     toolFaceOwner: { [blend.blendUuid]: blend.createdBy },
     toolCreatedBy: blend.createdBy,
     toolUuidScope: null,

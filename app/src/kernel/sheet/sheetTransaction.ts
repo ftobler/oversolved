@@ -21,6 +21,7 @@ import { canonicalFaces } from '../occ/partNames'
 import { deriveEdgeNames } from '../occ/constructionLineage'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import { mintFaceUuid, sheetEndFacePath } from '../constructionName'
+import { copiedCapSides } from '../capSideTags'
 import { buildFlatSolid } from './flatSolid'
 import { recognizeBody } from './recognizeBody'
 import { DEFAULT_K_FACTOR } from './defaultKFactor'
@@ -147,7 +148,10 @@ function installFlatEnd(
     const sourceName = source !== '' ? source : uuid
     sourceNames.set(face, sourceName)
     if (source !== '' && oldFaceAncestry[source] !== undefined) {
-      faceAncestry[uuid] = [...oldFaceAncestry[source]]
+      // A second piece of a folded face is another face than the first one.
+      faceAncestry[uuid] = prefer.has(uuid)
+        ? copiedCapSides(oldFaceAncestry[source], featureId, uuid)
+        : [...oldFaceAncestry[source]]
       derivedFaceAncestry[source] = [...oldFaceAncestry[source]]
     }
     if (source !== '' && oldFaceCapAncestry[source] !== undefined) {

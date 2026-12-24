@@ -20,6 +20,7 @@ import { solveBoolean } from '../../features/boolean'
 import { SharedHarness } from '../sharedHarness'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { Repository } from '../../query'
+import { copiedCapSides } from '../../capSideTags'
 import { canonicalFaces, namesToArray } from '../partNames'
 import type { SubShapeMap } from '../subshapeIdentity'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
@@ -32,18 +33,12 @@ import {
   mintFaceUuid,
   sideFacePath,
   capFacePath,
-  capRegionKey,
   filletFacePath,
   toolCopyFacePath,
 } from '../../constructionName'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
-
-/** The region key of the `l0..l3` square the box tests extrude. */
-function boxKey(sketchId: string): string {
-  return capRegionKey(['l0', 'l1', 'l2', 'l3'].map((e) => `@${sketchId}/${e}`))
-}
 
 function planeAt(z: number): PlaneLike {
   return { origin: [0, 0, z], x_axis: [1, 0, 0], y_axis: [0, 1, 0], normal: [0, 0, 1] }
@@ -95,7 +90,7 @@ describe.skipIf(!oc)('construction-name threading through ops (real OCC)', () =>
 
       // The base box's bottom cap and 4 side walls are untouched by the fuse, so
       // their exact minted UUIDs must survive.
-      expect(carried.has(mintFaceUuid(capFacePath('e1', 'start', boxKey('sk1'))))).toBe(true)
+      expect(carried.has(mintFaceUuid(capFacePath('e1', 'start', null)))).toBe(true)
       for (let i = 0; i < 4; i++) {
         expect(carried.has(mintFaceUuid(sideFacePath('e1', `sk1/l${i}`)))).toBe(true)
       }
@@ -141,7 +136,7 @@ describe.skipIf(!oc)('construction-name threading through ops (real OCC)', () =>
         expect(carried.has(mintFaceUuid(toolCopyFacePath(toolUuid, 'bool1')))).toBe(true)
       }
       // The target's own faces are untouched by the re-mint.
-      expect(carried.has(mintFaceUuid(capFacePath('e1', 'start', boxKey('sk1'))))).toBe(true)
+      expect(carried.has(mintFaceUuid(capFacePath('e1', 'start', null)))).toBe(true)
 
       // A consuming boolean keeps the verbatim carry-over: its tool is gone, so
       // the inherited UUID is unique and re-minting would only churn it.
@@ -166,7 +161,8 @@ describe.skipIf(!oc)('construction-name threading through ops (real OCC)', () =>
       for (const toolUuid of bump.faceNames.values()) {
         const reminted = mintFaceUuid(toolCopyFacePath(toolUuid, 'bool1'))
         if (!carried.has(reminted)) continue  // face consumed by the fuse
-        expect(kept.faceAncestry[reminted]).toEqual(bump.faceAncestry[toolUuid])
+        // The lineage is the tool's; a cap also says that this is the copy.
+        expect(kept.faceAncestry[reminted]).toEqual(copiedCapSides(bump.faceAncestry[toolUuid], 'bool1'))
         if ((kept.faceAncestry[reminted] ?? []).length > 0) withTokens++
       }
       // And at least one of them really has tokens -- the wrong lookup key
@@ -212,7 +208,7 @@ describe.skipIf(!oc)('construction-name threading through ops (real OCC)', () =>
       expect(carried.has(mintFaceUuid(filletFacePath('f1', pickedUuid)))).toBe(true)
       // A box face not adjacent to the filleted edge keeps its UUID; the bottom
       // cap (start) survives every single-edge fillet.
-      expect(carried.has(mintFaceUuid(capFacePath('e1', 'start', boxKey('sk1'))))).toBe(true)
+      expect(carried.has(mintFaceUuid(capFacePath('e1', 'start', null)))).toBe(true)
     } finally {
       scope.dispose()
     }

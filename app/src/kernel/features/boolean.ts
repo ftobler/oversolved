@@ -661,7 +661,7 @@ export function solveBoolean(
   }
 
   const partIds = resplitPart(oc, scope, table, partStore, targetPart, resultShape, featureId, {
-    faceNames, edgeNames, faceAncestry, edgeAncestry, faceOwner, edgeOwner,
+    faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry, faceOwner, edgeOwner,
   }, preferredFirst, precision)
 
   const ceiling = foldedAny && precision !== null ? precisionCeilingWarning(precision) : null

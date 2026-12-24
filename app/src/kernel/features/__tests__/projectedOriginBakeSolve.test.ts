@@ -25,11 +25,13 @@ const FACE = {
 }
 
 function repoOf(entries: Dict): Repository {
+  const query = (q: string): unknown => {
+    const key = q.startsWith('@') ? q.slice(1) : q
+    return key in entries ? entries[key] : null
+  }
   return {
-    query: (q: string) => {
-      const key = q.startsWith('@') ? q.slice(1) : q
-      return (key in entries ? entries[key] : null) as never
-    },
+    query,
+    queryPlane: query,
     elements: new Map<string, unknown>(Object.entries(entries)),
   } as unknown as Repository
 }

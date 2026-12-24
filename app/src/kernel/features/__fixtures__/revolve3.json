@@ -198,10 +198,10 @@
       "label": "revolve 2",
       "revolve": {
         "sketch": [
-          "?15,4,9,15,15,15,15,7;@u|u_f1f3430b8c166c93@ex1@body_ex1@sk1/4iejEu0DIweXuHyU@sk1/CBwI0hYnpud6k1Be@sk1/rl7cXPyFcqFF6xuq@sk1/wWsYjbNYOs7x3PkN@cls_zp:flatface"
+          "?15,4,9,15,15,15,15,7,c;@u|u_42825f874782e937@ex1@body_ex1@sk1/4iejEu0DIweXuHyU@sk1/CBwI0hYnpud6k1Be@sk1/rl7cXPyFcqFF6xuq@sk1/wWsYjbNYOs7x3PkN@cls_zp@ex1/cap|end:flatface"
         ],
         "angle": 30,
-        "axis": "?15,4,9,15,7,7;@u|e_d5d6ed8ba144c73e@ex1@body_ex1@sk1/wWsYjbNYOs7x3PkN@cls_yn@cls_zp:straightedge"
+        "axis": "?15,4,9,15,7,7,c;@u|e_4aedf814db292496@ex1@body_ex1@sk1/wWsYjbNYOs7x3PkN@cls_yn@cls_zp@ex1/cap|end:straightedge"
       }
     },
     {

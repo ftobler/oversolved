@@ -23,6 +23,7 @@ import { resolvePart } from './shared/partResolution'
 import { resplitPart } from './partSplit'
 import { readPartNames, type ShapeNames } from '../occ/partNames'
 import { SubShapeMap } from '../occ/subshapeIdentity'
+import { movedCapSides } from '../capSideTags'
 import { partOfQuery, makeFaceIndexCache, queryFaceUuid, resolveFacesByQuery } from './shared/faceResolution'
 import {
   applyMoveFaces,
@@ -113,7 +114,7 @@ function solveMoveFaceDirect(
   scope: DisposeScope,
   table: HandleTable,
   feature: Dict,
-  _globalRepo: Repository,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
 ): MoveFaceResult {
   const featureId = (feature.id as string) ?? ''
@@ -125,13 +126,13 @@ function solveMoveFaceDirect(
   if (faces.length === 0) throw new NeedsPickError('move_face: requires at least one face')
   if (Object.keys(partStore).length === 0) throw new Error('move_face: no parts in body_store')
 
-  const indexFor = makeFaceIndexCache(oc, scope, table)
+  const indexFor = makeFaceIndexCache(oc, scope, table, globalRepo)
 
   // Group picks by owning body, preserving list order within a body.
   const groups = new Map<string, string[]>()
   const unresolved: string[] = []
   for (const q of faces) {
-    const bid = partOfQuery(oc, scope, table, partStore, indexFor, q)
+    const bid = partOfQuery(oc, scope, table, partStore, indexFor, q, globalRepo)
     if (bid === null) {
       unresolved.push(q)
       continue
@@ -209,19 +210,25 @@ function solveMoveFaceDirect(
       // Inward cutter caps have no original face; the tool face the cut
       // generated carries the pick's UUID.
       const toolFaceNames = new SubShapeMap<string>()
+      // The moved cap keeps its uuid, but no longer lies in the plane its
+      // feature capped: it must not answer for one that does, nor the reverse.
+      const ancestry = { ...baseNames.faceAncestry }
+      for (const { liveUuid } of picks) {
+        if (liveUuid !== null && distance !== 0) ancestry[liveUuid] = movedCapSides(ancestry[liveUuid] ?? [], featureId)
+      }
       const toolFaceAncestry: Record<string, string[]> = {}
       for (const [toolFace, pick] of res.toolFacePick.entries()) {
         const owner = picks.find((p) => (p.face as OccSubShape).IsSame(pick.face as OccSubShape))
         const uuid = owner?.liveUuid ?? (owner ? queryFaceUuid(owner.q) : null)
         if (uuid === null) continue
         toolFaceNames.set(toolFace, uuid)
-        toolFaceAncestry[uuid] = [...(baseNames.faceAncestry[uuid] ?? [])]
+        toolFaceAncestry[uuid] = [...(ancestry[uuid] ?? [])]
       }
       const names = transferBooleanNames(oc, scope, {
         partShape: res.shape,
         faceOrigin: res.faceOrigin,
         targetFaceNames: baseNames.faceNames,
-        targetFaceAncestry: baseNames.faceAncestry,
+        targetFaceAncestry: ancestry,
         targetCapAncestry: baseNames.capAncestry,
         targetFaceOwner: baseNames.faceOwner,
         targetEdgeOwner: baseNames.edgeOwner,

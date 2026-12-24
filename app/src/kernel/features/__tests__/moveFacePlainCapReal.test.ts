@@ -1,11 +1,11 @@
 // @vitest-environment node
 //
 // The move-face regression reported on 2026-11-22: a 19 x 35 x 27 box stores
-// four live side-wall UUIDs and a bottom-cap pick minted before caps were keyed
-// by their region entities. The full resolver hands that dead cap off by its
-// verified lineage, and the direct tweak now applies the whole picked set in
-// one operation, so the resolution is what decides success (the old slab set
-// path notched every shared edge: 25117 mm3 and 22 faces instead of 26013).
+// four live side-wall UUIDs and a bottom-cap pick from before caps carried their
+// side. The lone cap's name is the bare side name the pick stored, so it
+// resolves by UUID, and the direct tweak applies the whole picked set in one
+// operation, so the resolution is what decides success (the old slab set path
+// notched every shared edge: 25117 mm3 and 22 faces instead of 26013).
 //
 // The set path and its adjacent-pick refusal are gone with the slab route; the
 // adjacent-pick test pins that the direct route applies such a group together.
@@ -131,7 +131,7 @@ function lProfileSpec(): { features: Array<Record<string, unknown>> } {
   ] }
 }
 
-describe.skipIf(!oc || !solveBytes)('move-face legacy cap (real OCC + Rust solver)', () => {
+describe.skipIf(!oc || !solveBytes)('move-face plain cap (real OCC + Rust solver)', () => {
   const h = new SharedHarness(oc!)
 
   beforeAll(() => {
@@ -168,7 +168,7 @@ describe.skipIf(!oc || !solveBytes)('move-face legacy cap (real OCC + Rust solve
     return (move.move_face as { faces: string[] }).faces
   }
 
-  it('the report document builds the 23 x 39 x 29 box through the live cap hand-off', () => {
+  it('the report document builds the 23 x 39 x 29 box', () => {
     const r = runReport()
     expect(h.res(r, MOVE_ID).status, String(h.res(r, MOVE_ID).exception ?? '')).toBe('ok')
     const part = h.part(r, PART_ID) as PartView
@@ -181,7 +181,7 @@ describe.skipIf(!oc || !solveBytes)('move-face legacy cap (real OCC + Rust solve
     for (let i = 0; i < 6; i++) expect(box[i]).toBeCloseTo(want[i], 4)
   })
 
-  it('a legacy cap pick and the same pick re-picked live build the same body', () => {
+  it('a stored cap pick without its side and the same pick re-picked live build the same body', () => {
     // Build the box without the move to read the bottom cap's current query.
     const baseDoc = structuredClone(REPORT_DOC)
     ;(baseDoc.features as Array<Record<string, unknown>>).pop()
@@ -195,16 +195,16 @@ describe.skipIf(!oc || !solveBytes)('move-face legacy cap (real OCC + Rust solve
     livePicks[BOTTOM_PICK] = liveBottom
     expect(livePicks[BOTTOM_PICK]).not.toBe(stored[BOTTOM_PICK])
 
-    const legacyRun = runReport()
+    const storedRun = runReport()
     const liveRun = runReport(livePicks)
     expect(h.res(liveRun, MOVE_ID).status).toBe('ok')
-    expect(volumeAfter(liveRun, MOVE_ID)).toBeCloseTo(volumeAfter(legacyRun, MOVE_ID), 6)
-    const legacyPart = h.part(legacyRun, PART_ID) as PartView
+    expect(volumeAfter(liveRun, MOVE_ID)).toBeCloseTo(volumeAfter(storedRun, MOVE_ID), 6)
+    const storedPart = h.part(storedRun, PART_ID) as PartView
     const livePart = h.part(liveRun, PART_ID) as PartView
-    expect(faceQueries(livePart)).toHaveLength(faceQueries(legacyPart).length)
+    expect(faceQueries(livePart)).toHaveLength(faceQueries(storedPart).length)
     const uuids = (part: PartView): string[] =>
       faceQueries(part).map(uuidOf).filter((u): u is string => u !== null).sort()
-    expect(uuids(livePart)).toEqual(uuids(legacyPart))
+    expect(uuids(livePart)).toEqual(uuids(storedPart))
   })
 
   it('the five picks reversed build the same volume, face count and UUID set', () => {

@@ -112,7 +112,9 @@ export function applyPartPattern(
     // The source rows are identical for every instance, so they are read once
     // above the instance loop instead of re-explored and re-hashed per copy
     // (M37 Change 2a).
-    const rows = readSourceFaceRows(oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry)
+    const rows = readSourceFaceRows(
+      oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry, sourceNames().capAncestry,
+    )
     for (const copy of copies) {
       const { shape: instShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, copy.trsf)
       const shape = scope.track(instShape)
@@ -140,7 +142,9 @@ export function applyPartPattern(
   // instances get instance-specific UUIDs so the fused body has no collisions.
   // Same one-read-per-instance-loop hoist as the new branch: the source rows
   // are identical for every instance (M37 Change 2a).
-  const rows = readSourceFaceRows(oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry)
+  const rows = readSourceFaceRows(
+    oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry, sourceNames().capAncestry,
+  )
   const buildCopy = (copy: PatternCopy): { shape: OccShape; names: NameMaps } => {
     const { shape: instShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, copy.trsf)
     const shape = scope.track(instShape)

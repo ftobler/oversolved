@@ -53,7 +53,7 @@ const CHORD_I = 197.896685712
 const Z_LEN = 20
 
 function repoReturning(entry: unknown): Repository {
-  return { query: () => entry } as unknown as Repository
+  return { queryPlane: () => entry } as unknown as Repository
 }
 
 /** A planar profile face on the Top frame at world y = planeY, local rectangle

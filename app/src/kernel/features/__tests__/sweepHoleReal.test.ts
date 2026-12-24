@@ -24,7 +24,7 @@ import { countSolids, countSubShapes, shapeIsValid } from '../../occ/booleans'
 import { faceSurfaceType, type SurfaceType } from '../../occ/primitives'
 import { solidToEdges } from '../../occ/tessellation'
 import {
-  deriveEdgeUuid, deriveSeamEdgeUuid, capFacePath, capRegionKey, mintFaceUuid, sideFacePath,
+  deriveEdgeUuid, deriveSeamEdgeUuid, capFacePath, mintFaceUuid, sideFacePath,
 } from '../../constructionName'
 import type { PartSolid } from '../../types3d'
 import type { OccShape } from '../../occ/occTypes'
@@ -314,10 +314,9 @@ describe.skipIf(!oc)('sweep of a profile with holes (real OCC)', () => {
     expect(built.faces).toBe(3)
     const faces = (built.body!.face_uuids ?? []).filter((u): u is string => u !== null).sort()
     const edges = (built.body!.edge_uuids ?? []).filter((u): u is string => u !== null).sort()
-    const region = capRegionKey(['@prof/c0'])
     const side = mintFaceUuid(sideFacePath('sw1', 'prof/c0'))
-    const start = mintFaceUuid(capFacePath('sw1', 'start', region))
-    const end = mintFaceUuid(capFacePath('sw1', 'end', region))
+    const start = mintFaceUuid(capFacePath('sw1', 'start', null))
+    const end = mintFaceUuid(capFacePath('sw1', 'end', null))
     expect(faces).toEqual([side, start, end].sort())
     expect(edges).toEqual([
       deriveEdgeUuid(side, start), deriveEdgeUuid(side, end), deriveSeamEdgeUuid(side),

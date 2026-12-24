@@ -16,7 +16,7 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
-import { partIdOf } from '../query'
+import { partIdOf, type Repository } from '../query'
 import { makeWire } from '../occ/primitives'
 import { makeEdgeIndexCache, resolveEdgesWithIndex } from './filletChamfer'
 
@@ -64,11 +64,12 @@ export function resolveProfileEdges(
   table: HandleTable,
   edgeRefs: string[],
   partStore: Record<string, PartSolid>,
+  globalRepo: Repository | null = null,
 ): OccShape[] {
   // One edge index per body for the whole ref set: a fresh index build explores
   // every edge and computes geometry, a hash, classifiers and a bodyFrame, and
   // the double loop below can reach the same body once per ref (L11).
-  const indexFor = makeEdgeIndexCache(oc, scope, table)
+  const indexFor = makeEdgeIndexCache(oc, scope, table, globalRepo)
   const edges: OccShape[] = []
   for (const refStr of edgeRefs) {
     const named = partIdOf(refStr, partStore)
@@ -101,6 +102,7 @@ export function resolveEdgeProfileFace(
   table: HandleTable,
   edgeRefs: string[],
   partStore: Record<string, PartSolid>,
+  globalRepo: Repository | null = null,
 ): OccShape {
-  return edgesToProfileFace(oc, scope, resolveProfileEdges(oc, scope, table, edgeRefs, partStore))
+  return edgesToProfileFace(oc, scope, resolveProfileEdges(oc, scope, table, edgeRefs, partStore, globalRepo))
 }

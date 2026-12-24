@@ -28,6 +28,7 @@ import {
   orderSplitChildren,
   type SplitChild,
 } from '../constructionName'
+import { withoutCapSides } from '../queryWire'
 import { swallowUnlessTrap } from '../errors'
 
 // ─── shared parent-frame normalization (the confined world-geometry) ───
@@ -504,7 +505,7 @@ export function nameFacesFromNeighbours(
       faceNames.set(face, uuid)
       const tokens: string[] = []
       for (const nu of neighbours) for (const t of faceAncestry[nu] ?? []) if (!tokens.includes(t)) tokens.push(t)
-      faceAncestry[uuid] = tokens
+      faceAncestry[uuid] = withoutCapSides(tokens)  // a neighbour of a cap is not a cap
     }
   }
 }

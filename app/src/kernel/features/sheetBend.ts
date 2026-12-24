@@ -19,6 +19,7 @@ import { SubShapeMap } from '../occ/subshapeIdentity'
 import { makeRotationTrsf, makeTranslationTrsf } from '../occ/transforms'
 import { rekeyNamesForTransformedPart, transformCopyWithMapping } from '../occ/transformLineage'
 import { mintFaceUuid, sheetFacePath, sheetSplitFacePath } from '../constructionName'
+import { copiedCapSides } from '../capSideTags'
 import { transferBooleanNames } from './booleanLineage'
 import { resplitPart } from './partSplit'
 import { carryThreadSites, threadResult, threadSitesOfPart } from './threadCarry'
@@ -419,7 +420,8 @@ export function solveSheetBend(
     const split = fixedSourceUuids.has(uuid)
     const next = split ? mintFaceUuid(sheetSplitFacePath(uuid, featureId, 'moving')) : uuid
     movedTargetFaceNames.set(shape, next)
-    movedTargetFaceAncestry[next] = [...(originalNames.faceAncestry[uuid] ?? [])]
+    const ancestry = originalNames.faceAncestry[uuid] ?? []
+    movedTargetFaceAncestry[next] = split ? copiedCapSides(ancestry, featureId, 'moving') : [...ancestry]
     if (originalNames.capAncestry[uuid] !== undefined) {
       movedTargetCapAncestry[next] = [...originalNames.capAncestry[uuid]]
     }
@@ -457,7 +459,7 @@ export function solveSheetBend(
   const moved = transformCopyWithMapping(oc, scope, movingCut.shape, combined)
   scope.track(moved.shape)
   const movedNames = rekeyNamesForTransformedPart(
-    oc, scope, moved.shape, movingCut.shape, movingNames, moved.builder,
+    oc, scope, moved.shape, movingCut.shape, movingNames, moved.builder, featureId,
   )
 
   // The moving side's tapped bores swing with it. One the fixed side has a piece

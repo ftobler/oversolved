@@ -65,6 +65,8 @@ import {
   orderSplitChildren,
   type SplitChild,
 } from '../constructionName'
+import { capSideToken } from '../queryWire'
+import { areaCapSide, withoutArea } from '../capSideTags'
 import { sketchLoopsToFace, canonicalizeFaceCircles } from './prismProfile'
 import type { DraftPrismBuilder } from './draftPrism'
 import { sweepBuilderFor } from './twistPrism'
@@ -88,6 +90,44 @@ export type LineageResult = LineageMaps & {
   /** The apex an extrude's taper closed to, when it closed to a point: there is
    *  no top face to register on such a body. Absent on every other producer. */
   apex?: Vec3 | null
+}
+
+const entityId = (entity: LoopEdge): string => String(entity['id'] ?? '')
+
+/** Every sketch entity one profile edge stands for: a fused run names them all. */
+function entityAliases(entity: LoopEdge): string[] {
+  const merged = entity['mergedIds']
+  if (Array.isArray(merged)) {
+    const ids = (merged as unknown[]).map((id) => String(id)).filter((id) => id !== '')
+    if (ids.length > 0) return ids
+  }
+  const id = entityId(entity)
+  return id ? [id] : []
+}
+
+type ProfileGroup = [LoopEdge[], LoopEdge[][]]
+
+/** The entities bounding more than one of a feature's areas, as the qualified
+ *  tokens a query names them by; null when there is only one area. */
+type SharedEntities = ReadonlySet<string> | null
+
+/**
+ * The profile entities that bound more than one of `areas`. One long line can
+ * close two separate areas, and then it says nothing about which one a cap or a
+ * rim edge belongs to; a dead pick must know that.
+ */
+function sharedEntities(areas: readonly ProfileGroup[][], tokenPrefix: string): ReadonlySet<string> {
+  const seen = new Set<string>()
+  const shared = new Set<string>()
+  for (const area of areas) {
+    const own = new Set(area.flatMap(([outer, holes]) => [outer, ...holes].flat().flatMap(entityAliases)))
+    for (const id of own) {
+      const token = id.startsWith('@') ? id : tokenPrefix + id
+      if (seen.has(token)) shared.add(token)
+      seen.add(token)
+    }
+  }
+  return shared
 }
 
 /** Faces of the builder's FirstShape()/LastShape(), the sweep caps, by IsSame. */
@@ -225,6 +265,13 @@ export function buildPrismLineageMap(
   },
   loops: LoopEdge[][],
   plane: PlaneLike,
+  /**
+   * Null when this solid closes the feature's whole profile: each of its caps is
+   * the feature's only one on that side and takes the bare side name. Otherwise
+   * a cap is told apart by its region's own profile entities, and this is the
+   * set of entities that bound another area too (`sharedEntities`).
+   */
+  shared: SharedEntities,
   createdBy = '',
   sketchId = '',
   /**
@@ -263,17 +310,6 @@ export function buildPrismLineageMap(
   // off the edge that actually built this profile edge: the same entity id can
   // occur in two loops with a different alias list, so a global id map would
   // lose one occurrence's aliases.
-  const entityId = (entity: LoopEdge): string => String(entity['id'] ?? '')
-  const entityAliases = (entity: LoopEdge): string[] => {
-    const merged = entity['mergedIds']
-    if (Array.isArray(merged)) {
-      const ids = (merged as unknown[]).map((id) => String(id)).filter((id) => id !== '')
-      if (ids.length > 0) return ids
-    }
-    const id = entityId(entity)
-    return id ? [id] : []
-  }
-
   // profile edge -> generated lateral face(s) via Generated(). Match these to
   // solid faces by subshape identity (IsSame), NOT by geom hash: Generated()
   // can return a face whose orientation -- and therefore normal-sign-dependent
@@ -381,18 +417,27 @@ export function buildPrismLineageMap(
   //
   // It goes in `capAncestry`, not `faceAncestry`: edge lineage unions the
   // adjacent faces' ancestry, and a cap's whole-loop list on a rim edge would
-  // swamp the one profile entity that edge actually lies on.
+  // swamp the one profile entity that edge actually lies on. The cap's side is
+  // what a rim edge should inherit, so that one token is in `faceAncestry`.
   const capTokens = [...new Set(edgeEntities.flatMap((entity) =>
     entity === null ? [] : entityAliases(entity),
   ))].sort()
+  // The same for the outer boundary alone: what tells the area from its siblings.
+  const outerTokens = (): string[] => {
+    const outer = new SubShapeMap<true>()
+    const wire = scope.track(oc.BRepTools.OuterWire(occFace))
+    const wexp = scope.track(new oc.TopExp_Explorer_2(wire, E.TopAbs_EDGE, E.TopAbs_SHAPE))
+    for (; wexp.More(); wexp.Next()) outer.set(scope.track(wexp.Current()) as OccSubShape, true)
+    return qualified(edgeEntities.flatMap((entity, i) =>
+      entity !== null && outer.has(profEdges[i] as OccSubShape) ? entityAliases(entity) : []))
+  }
   const capTokensFor = (which: 'start' | 'end'): string[] =>
     capTokensByRole === null ? capTokens : capTokensByRole[which]
   // The minted path needs the same tokens the query will carry, so a bare
   // entity id is qualified with this profile's sketch exactly as the later
   // prefix pass will do it. The stored capAncestry keeps the raw list.
-  const qualifiedCapTokens = (which: 'start' | 'end'): string[] =>
-    capTokensFor(which).map((t) =>
-      t.startsWith('@') ? t : (sketchId ? `@${sketchId}/${t}` : `@${t}`))
+  const qualified = (tokens: readonly string[]): string[] =>
+    tokens.map((t) => (t.startsWith('@') ? t : (sketchId ? `@${sketchId}/${t}` : `@${t}`)))
 
   // solid face -> construction uuid, its tokens the generating profile entity.
   const faceNames = new SubShapeMap<string>()
@@ -404,6 +449,7 @@ export function buildPrismLineageMap(
     if (createdBy) {
       let uuid: string | null = null
       let capRole: 'start' | 'end' = 'start'
+      let capSide = ''
       if (match !== undefined) {
         uuid = sideUuids.get(sf) ?? null
       } else {
@@ -411,10 +457,11 @@ export function buildPrismLineageMap(
         // cheaper than an index build, so it stays a find.
         const cap = capCandidates.find((c) => (sf as OccSubShape).IsSame(c.face))
         if (cap) {
-          // The cap is keyed by the region's own profile entities, never by
-          // the group's position in the loop order.
-          const regionKey = capRegionKey(qualifiedCapTokens(cap.which))
-          uuid = mintFaceUuid(capFacePath(createdBy, cap.which, regionKey))
+          // Never keyed by the group's position in the loop order.
+          const side = capSideToken(createdBy, cap.which)
+          const net = qualified(capTokensFor(cap.which))
+          uuid = mintFaceUuid(capFacePath(createdBy, cap.which, shared === null ? null : capRegionKey(net)))
+          capSide = shared === null ? side : areaCapSide(side, net, outerTokens(), shared)
           capRole = cap.which
         }
       }
@@ -422,7 +469,7 @@ export function buildPrismLineageMap(
         faceNames.set(sf, uuid)
         if (match !== undefined) faceAncestry[uuid] = match.aliases
         else {
-          faceAncestry[uuid] = []
+          faceAncestry[uuid] = [capSide]
           capAncestry[uuid] = capTokensFor(capRole)
         }
       }
@@ -608,6 +655,7 @@ function prismFaceWithLineage(
   plane: PlaneLike,
   directionVec: Vec3,
   distance: number,
+  shared: SharedEntities,
   tokenPrefix: string,
   createdBy: string,
   sketchId: string,
@@ -626,10 +674,31 @@ function prismFaceWithLineage(
   // The profile face is read one last time here; afterwards the solid keeps
   // the shared TShapes alive, so the proxy itself can go.
   const face = scope.track(profileFace)
-  const lineage = buildPrismLineageMap(oc, scope, face, builder, lineageLoops, plane, createdBy, sketchId)
+  const lineage = buildPrismLineageMap(oc, scope, face, builder, lineageLoops, plane, shared, createdBy, sketchId)
   prefixLineageMaps(lineage, tokenPrefix)
   scope.release(face)
   return { solid, apex, ...lineage }
+}
+
+/**
+ * Give a side's cap its bare name when it is the only one left there. A side
+ * with an unnamed face anywhere on the solid keeps its region key: that face may
+ * be a second cap, and the bare name is a claim that there is none.
+ */
+function nameSoleCaps(table: FaceEdgeTable, names: ShapeNames, createdBy: string): void {
+  if (table.rows.some((row) => !names.faceNames.has(row.face))) return
+  for (const which of ['start', 'end'] as const) {
+    const side = capSideToken(createdBy, which)
+    const isCap = (uuid: string): boolean => (names.faceAncestry[uuid] ?? []).some((t) => withoutArea(t) === side)
+    const caps = table.rows.filter((row) => isCap(names.faceNames.get(row.face)!))
+    if (caps.length !== 1) continue
+    const uuid = mintFaceUuid(capFacePath(createdBy, which, null))
+    // The folded cap is bounded by what is left of every region's entities.
+    const net = Object.keys(names.capAncestry).filter(isCap).flatMap((u) => names.capAncestry[u])
+    names.faceNames.set(caps[0].face, uuid)
+    names.faceAncestry[uuid] = [side]
+    names.capAncestry[uuid] = [...new Set(net)].sort()
+  }
 }
 
 /**
@@ -638,8 +707,13 @@ function prismFaceWithLineage(
  * Ancestry maps are merged; edges are derived once, on the finished solid,
  * from its face adjacency. Every intermediate solid is released as soon as the
  * next one replaces it; `finish` hands the survivor over untracked.
+ *
+ * `soleCluster` is the creator when the parts are the feature's whole profile:
+ * every part's cap is minted under its region key, and where the fuse and the
+ * clean folded a side's caps into one, that one is the feature's only cap there
+ * and takes the bare side name. Null keeps the region keys.
  */
-function namedFuse(oc: OccModule, scope: DisposeScope) {
+function namedFuse(oc: OccModule, scope: DisposeScope, soleCluster: string | null) {
   let solid: OccShape | null = null
   const names = emptyShapeNames()
   return {
@@ -694,6 +768,7 @@ function namedFuse(oc: OccModule, scope: DisposeScope) {
       // The prism pass, so an edge's ancestry tokens keep the order every
       // single-group prism gives them.
       const table = FaceEdgeTable.read(oc, scope, out)
+      if (soleCluster !== null) nameSoleCaps(table, names, soleCluster)
       const { edgeNames, edgeAncestry } = derivePrismEdgeNames(oc, scope, table, names.faceNames, names.faceAncestry, '', false)
       names.edgeNames = edgeNames
       Object.assign(names.edgeAncestry, edgeAncestry)
@@ -716,12 +791,14 @@ function perGroupPrismWithLineage(
   groups: [LoopEdge[], LoopEdge[][]][],
   plane: PlaneLike,
   makeBuilder: (face: OccShape) => OccPrismBuilder,
+  shared: SharedEntities,
   tokenPrefix: string,
   createdBy: string,
   sketchId: string,
   tolerance?: MergeTolerance,
 ): LineageResult {
-  const fuse = namedFuse(oc, scope)
+  const fuse = namedFuse(oc, scope, shared === null ? createdBy : null)
+  const sharedByGroups = new Set([...(shared ?? []), ...sharedEntities(groups.map((g) => [g]), tokenPrefix)])
   // A group that closes to a point has no top face; the feature registers none
   // even when its other groups end in one.
   let apex: Vec3 | null = null
@@ -736,7 +813,7 @@ function perGroupPrismWithLineage(
     // except the survivor returned at the end; scope-own them all here and
     // detach only that survivor, which the caller takes over.
     scope.track(part)
-    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, createdBy, sketchId)
+    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, sharedByGroups, createdBy, sketchId)
     prefixLineageMaps(lineage, tokenPrefix)
     // The profile face is dead once the lineage has been read off it.
     scope.release(face)
@@ -804,6 +881,7 @@ function extrudeClusterWithLineage(
   plane: PlaneLike,
   directionVec: Vec3,
   distance: number,
+  shared: SharedEntities,
   tokenPrefix: string,
   createdBy: string,
   sketchId: string,
@@ -815,7 +893,7 @@ function extrudeClusterWithLineage(
     const [outer, holes] = groups[0]
     const face = sketchLoopsToFace(oc, scope, [outer, ...holes], plane)
     return prismFaceWithLineage(
-      oc, scope, face, [outer, ...holes], plane, directionVec, distance, tokenPrefix, createdBy, sketchId,
+      oc, scope, face, [outer, ...holes], plane, directionVec, distance, shared, tokenPrefix, createdBy, sketchId,
       taperRad, twistRad,
     )
   }
@@ -829,7 +907,7 @@ function extrudeClusterWithLineage(
   if (merged.kind === 'merged') {
     const lineageLoops = groups.flatMap(([outer, holes]) => [outer, ...holes])
     return prismFaceWithLineage(
-      oc, scope, merged.face, lineageLoops, plane, directionVec, distance, tokenPrefix, createdBy, sketchId,
+      oc, scope, merged.face, lineageLoops, plane, directionVec, distance, shared, tokenPrefix, createdBy, sketchId,
       taperRad, twistRad,
     )
   }
@@ -844,7 +922,7 @@ function extrudeClusterWithLineage(
   return perGroupPrismWithLineage(
     oc, scope, groups, plane,
     (f) => sweepBuilderFor(oc, scope, f, plane.origin as Vec3, directionVec, distance, taperRad, twistRad),
-    tokenPrefix, createdBy, sketchId, tolerance,
+    shared, tokenPrefix, createdBy, sketchId, tolerance,
   )
 }
 
@@ -899,9 +977,10 @@ export function extrudeProfileWithLineage(
   const tolerance = mergeTolerance(precision)
 
   const clusters = profileClusters(groups)
+  const shared = clusters.length === 1 ? null : sharedEntities(clusters, tokenPrefix)
   const build = (cluster: [LoopEdge[], LoopEdge[][]][]): LineageResult =>
     extrudeClusterWithLineage(
-      oc, scope, cluster, plane, directionVec, distance, tokenPrefix, createdBy, sketchId,
+      oc, scope, cluster, plane, directionVec, distance, shared, tokenPrefix, createdBy, sketchId,
       taperRad, twistRad, tolerance,
     )
   if (clusters.length === 1) return build(groups)
@@ -928,6 +1007,7 @@ function sweepClusterWithLineage(
   groups: [LoopEdge[], LoopEdge[][]][],
   plane: PlaneLike,
   makeBuilder: (face: OccShape) => OccPrismBuilder,
+  shared: SharedEntities,
   tokenPrefix: string,
   createdBy: string,
   sketchId: string,
@@ -941,13 +1021,13 @@ function sweepClusterWithLineage(
     const builder = makeBuilder(face)
     if (!builder.IsDone()) throw new Error('sweep builder did not complete')
     const solid = builder.Shape()
-    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, createdBy, sketchId)
+    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, shared, createdBy, sketchId)
     prefixLineageMaps(lineage, tokenPrefix)
     scope.release(face)
     return { solid, ...lineage }
   }
   return perGroupPrismWithLineage(
-    oc, scope, groups, plane, makeBuilder, tokenPrefix, createdBy, sketchId, tolerance,
+    oc, scope, groups, plane, makeBuilder, shared, tokenPrefix, createdBy, sketchId, tolerance,
   )
 }
 
@@ -981,9 +1061,10 @@ export function sweepLoopsWithLineage(
   const tolerance = mergeTolerance(precision)
 
   const clusters = profileClusters(groups)
+  const shared = clusters.length === 1 ? null : sharedEntities(clusters, tokenPrefix)
   const build = (cluster: [LoopEdge[], LoopEdge[][]][]): LineageResult =>
     sweepClusterWithLineage(
-      oc, scope, cluster, plane, makeBuilder, tokenPrefix, createdBy, sketchId, tolerance,
+      oc, scope, cluster, plane, makeBuilder, shared, tokenPrefix, createdBy, sketchId, tolerance,
     )
   if (clusters.length === 1) return build(groups)
 
@@ -1047,6 +1128,7 @@ function revolveClusterWithLineage(
   axisOrigin: Vec3,
   axisDirection: Vec3,
   angleRad: number,
+  shared: SharedEntities,
   tokenPrefix: string,
   createdBy: string,
   sketchId: string,
@@ -1065,7 +1147,7 @@ function revolveClusterWithLineage(
     const builder = scope.track(new oc.BRepPrimAPI_MakeRevol_1(face, ax as unknown as OccShape, angleRad, true))
     if (!builder.IsDone()) throw new Error('revolve builder did not complete')
     const solid = builder.Shape()
-    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, createdBy, sketchId)
+    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, shared, createdBy, sketchId)
     prefixLineageMaps(lineage, tokenPrefix)
     // The profile face is dead once the lineage has been read off it.
     scope.release(face)
@@ -1074,7 +1156,8 @@ function revolveClusterWithLineage(
 
   // Multi-group fan-out (mirrors perGroupPrismWithLineage): each group is one
   // revolve, the solids are fused.
-  const fuse = namedFuse(oc, scope)
+  const fuse = namedFuse(oc, scope, shared === null ? createdBy : null)
+  const sharedByGroups = new Set([...(shared ?? []), ...sharedEntities(groups.map((g) => [g]), tokenPrefix)])
   for (const [outer, holes] of groups) {
     const face = scope.track(sketchLoopsToFace(oc, scope, [outer, ...holes], plane))
     const ax = makeAxis(oc, scope, axisOrigin, axisDirection)
@@ -1085,7 +1168,7 @@ function revolveClusterWithLineage(
     // except the survivor returned at the end; scope-own them all here and
     // detach only that survivor, which the caller takes over.
     scope.track(part)
-    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, createdBy, sketchId)
+    const lineage = buildPrismLineageMap(oc, scope, face, builder, [outer, ...holes], plane, sharedByGroups, createdBy, sketchId)
     prefixLineageMaps(lineage, tokenPrefix)
     // The profile face is dead once the lineage has been read off it.
     scope.release(face)
@@ -1130,9 +1213,11 @@ export function revolveProfileWithLineage(
   const tolerance = mergeTolerance(precision)
 
   const clusters = profileClusters(groups)
+  const shared = clusters.length === 1 ? null : sharedEntities(clusters, tokenPrefix)
   const build = (cluster: [LoopEdge[], LoopEdge[][]][]): LineageResult =>
     revolveClusterWithLineage(
-      oc, scope, cluster, plane, axisOrigin, axisDirection, angleRad, tokenPrefix, createdBy, sketchId, tolerance,
+      oc, scope, cluster, plane, axisOrigin, axisDirection, angleRad, shared,
+      tokenPrefix, createdBy, sketchId, tolerance,
     )
   if (clusters.length === 1) return build(groups)
 
@@ -1367,7 +1452,7 @@ export function sweepProfileWithLineage(
   const { solid, pipeBuilder, mode } = result
 
   const lineage = buildPrismLineageMap(
-    oc, scope, face, pipeBuilder, fusedLoops, plane, createdBy, sketchId, outerWire,
+    oc, scope, face, pipeBuilder, fusedLoops, plane, null, createdBy, sketchId, outerWire,
   )
   if (holeWires.length === 0) {
     // The shell builder holds its own handle to the spine wire.
@@ -1400,7 +1485,7 @@ export function sweepProfileWithLineage(
     // cannot claim the outer caps' name space. The hole caps are cut away, so
     // their names are never carried.
     holeLineages.push(buildPrismLineageMap(
-      oc, scope, face, inner.pipeBuilder, fusedLoops, plane, createdBy, sketchId, holeWire,
+      oc, scope, face, inner.pipeBuilder, fusedLoops, plane, new Set(), createdBy, sketchId, holeWire,
     ))
   }
   scope.release(spineWire)

@@ -23,7 +23,7 @@ import type { OccModule, OccShape } from '../../occ/occTypes'
 const oc = await loadOcc()
 
 function repoReturning(entry: unknown): Repository {
-  return { query: () => entry } as unknown as Repository
+  return { queryPlane: () => entry } as unknown as Repository
 }
 
 describe.skipIf(!oc)('extrude up-to termination (real OCC)', () => {
@@ -584,7 +584,7 @@ describe.skipIf(!oc)('extrude up-to termination (real OCC)', () => {
       const partStore = makeBoxPart(scope, table)
       const loop = bottomLoop(table, partStore.body_b)
       const ambiguousRepo = {
-        query: (q: unknown) => {
+        queryPlane: (q: unknown) => {
           if (q === 'amb_q') throw new AmbiguousQueryError("query 'amb_q' matched 2 elements")
           return null
         },

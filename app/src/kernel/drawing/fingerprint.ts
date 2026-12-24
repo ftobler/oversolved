@@ -24,8 +24,10 @@ import { DVP_VERSION } from './types'
  * 1: the first projection wire and mapping.
  * 2: thread rows for copied, moved and split bores.
  * 3: a cone's tip is published as a vertex row.
+ * 4: a cap and its rim edges carry the cap's side, and a lone cap has no region
+ *    in its name.
  */
-export const PROJECTION_BUILD_ID = 3
+export const PROJECTION_BUILD_ID = 4
 
 /** Deterministic short hash of the wire version and build id (djb2, base36). */
 export function projectionBuildFingerprint(dvpVersion: number, buildId: number): string {

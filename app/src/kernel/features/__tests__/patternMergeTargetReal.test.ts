@@ -261,24 +261,24 @@ describe.skipIf(!oc || !solveBytes)('Part pattern merge target (real OCC + Rust 
     },
     faces: {
       body_ex_boss: [
-        'u_1262eb73da523418', 'u_13645c8b3560be70', 'u_4e820957f05d1090',
-        'u_5e8b4d50c7a37941', 'u_605a565253831183', 'u_e53be665aa08d1be',
+        'u_13645c8b3560be70', 'u_4e820957f05d1090', 'u_5e8b4d50c7a37941',
+        'u_605a565253831183', 'u_a88b163bb146c2d0', 'u_f516405a54d67900',
       ],
       body_ex_boss_1: [
-        'u_0e1ec4f3236cc775', 'u_3941f1910b66a927', 'u_bd5ed88cb18a698d',
-        'u_efb034e5fd631d42', 'u_efd0968a6d947036', 'u_f875b9642b40c918',
+        'u_3941f1910b66a927', 'u_695de4805649ef2f', 'u_7c46b27bc7809a9d',
+        'u_bd5ed88cb18a698d', 'u_efb034e5fd631d42', 'u_f875b9642b40c918',
       ],
       body_ex_boss_2: [
-        'u_129cb1513264301e', 'u_2c1d5ef6a420f324', 'u_94c94ddbcad9acaf',
-        'u_a54ee16cd4b6d86c', 'u_abc2a0b2a13fd219', 'u_d0864093e29298ff',
+        'u_0360193f38cf02fc', 'u_2c1d5ef6a420f324', 'u_70e2b34b95bd4ba4',
+        'u_94c94ddbcad9acaf', 'u_a54ee16cd4b6d86c', 'u_abc2a0b2a13fd219',
       ],
       body_ex_boss_3: [
-        'u_0760459c37f90eed', 'u_715024edd81dd532', 'u_7b9b1e814fde33d9',
-        'u_7f73e8350bff5616', 'u_7f74fd46ea6936a7', 'u_e7ad0b489a0b5ff5',
+        'u_18d1b534731f8729', 'u_715024edd81dd532', 'u_7f73e8350bff5616',
+        'u_7f74fd46ea6936a7', 'u_aca0337119d994f7', 'u_e7ad0b489a0b5ff5',
       ],
       body_ex_plate: [
-        'u_0aae136210696993', 'u_2c10c848c06fa213', 'u_43c7ea43a60e046b',
-        'u_4bd1a7c7e7796c1a', 'u_6a16750f8a360bad', 'u_b318b12486a8d084',
+        'u_0aae136210696993', 'u_43c7ea43a60e046b', 'u_6a16750f8a360bad',
+        'u_98b282f4619cf131', 'u_b318b12486a8d084', 'u_f7e62f9f0a39336b',
       ],
     },
   }

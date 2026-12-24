@@ -13,6 +13,7 @@ import type { OccModule, OccShape } from '../occ/occTypes'
 import type { PartResult } from '../../types/cad'
 import { canonicalFaces } from '../occ/partNames'
 import { buildFaceIndex, resolveFacesByQuery } from '../features/shared/faceResolution'
+import type { Repository } from '../query'
 import type { PartSolid } from '../types3d'
 import { flatSeed, recognizeBody } from './recognizeBody'
 import { DEFAULT_K_FACTOR } from './defaultKFactor'
@@ -115,11 +116,12 @@ export function resolveSheetFixedFace(
   table: HandleTable,
   parts: Record<string, PartSolid>,
   query: string,
+  globalRepo: Repository | null,
 ): Found | null {
   for (const [partId, part] of Object.entries(parts)) {
     if (part.shape == null) continue
     const shape = table.get<OccShape>(part.shape)
-    const index = buildFaceIndex(oc, scope, table, part)
+    const index = buildFaceIndex(oc, scope, table, part, globalRepo)
     const resolved = resolveFacesByQuery(oc, scope, table, part, index, [query])
     const face = resolved.get(query) ?? null
     if (face === null) continue
@@ -301,8 +303,9 @@ export function flattenPart(
   parts: Record<string, PartSolid>,
   partResults: Record<string, PartResult> | null,
   args: FlatArgs,
+  globalRepo: Repository | null,
 ): FlatReply | null {
-  const found = resolveSheetFixedFace(oc, scope, table, parts, args.face)
+  const found = resolveSheetFixedFace(oc, scope, table, parts, args.face, globalRepo)
   if (found === null || found.faceUuid === null) {
     const refusal = {
       code: 'fixed_face_not_found' as const,

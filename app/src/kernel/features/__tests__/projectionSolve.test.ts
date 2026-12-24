@@ -24,13 +24,14 @@ const solveBytes = loadSolver()
 function stubRepo(payload: Dict): Repository {
   return {
     query: () => payload,
+    queryPlane: () => payload,
     elements: new Map(),
   } as unknown as Repository
 }
 
 /** Repository stub that never resolves a query (stale ancestry / missing edge). */
 function deadRepo(): Repository {
-  return { query: () => null, elements: new Map() } as unknown as Repository
+  return { query: () => null, queryPlane: () => null, elements: new Map() } as unknown as Repository
 }
 
 /** The entity ids the sketch solve left in its profile topology. */
@@ -563,13 +564,15 @@ describe('solveSketch projects the document origin as a point', () => {
   const originPoint = { external_xy: [0, 0] }
 
   function repoOf(entries: Dict): Repository {
+    // Repository keys strip the ref sigil: `@builtin_origin` reads the
+    // `builtin_origin` element, exactly as production registers it.
+    const query = (q: string): unknown => {
+      const key = q.startsWith('@') ? q.slice(1) : q
+      return key in entries ? entries[key] : null
+    }
     return {
-      // Repository keys strip the ref sigil: `@builtin_origin` reads the
-      // `builtin_origin` element, exactly as production registers it.
-      query: (q: string) => {
-        const key = q.startsWith('@') ? q.slice(1) : q
-        return key in entries ? entries[key] : null
-      },
+      query,
+      queryPlane: query,
       elements: new Map(Object.entries(entries)),
     } as unknown as Repository
   }
@@ -643,11 +646,13 @@ describe('solveSketch projects another sketch\'s whole entity', () => {
   /** A repository over `entries`, keyed the way the slash registry stores them
    *  (`@` stripped), with the element map the frame lookup reads. */
   function repoOf(entries: Record<string, unknown> = ENTRIES): Repository {
+    const query = (q: string): unknown => {
+      const key = q.startsWith('@') ? q.slice(1) : q
+      return key in entries ? entries[key] : null
+    }
     return {
-      query: (q: string) => {
-        const key = q.startsWith('@') ? q.slice(1) : q
-        return (key in entries ? entries[key] : null) as never
-      },
+      query,
+      queryPlane: query,
       elements: new Map<string, unknown>(Object.entries(entries)),
     } as unknown as Repository
   }

@@ -30,6 +30,7 @@ import { SubShapeIndexMap, faceCentroid } from './primitives'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { booleanWithDiff } from './booleans'
 import { offsetResultSolid } from './offsetShape'
+import { withoutCapSides } from '../queryWire'
 import { mintFaceUuid, shellFacePath, splitFacePath, orderSplitChildren, type SplitChild, type ShellFaceRole } from '../constructionName'
 import {
   builtFaceOf,
@@ -153,7 +154,9 @@ function mintRoleFaces(
       continue
     }
     if (images.length === 0) continue
-    const ancestry = ancestryOf(srcUuid)
+    // An offset wall, rim, blend or corner grows from a cap or its rim edge and
+    // is none itself.
+    const ancestry = withoutCapSides(ancestryOf(srcUuid))
     const base = mintFaceUuid(shellFacePath(createdBy, role, srcUuid))
     const assign = (face: OccShape, uuid: string): void => {
       const key = builtFace(face)
@@ -406,14 +409,17 @@ function applySealedShell(
   // Ancestry for inherited/offset names: each name's tokens come from the
   // source face it was minted or carried from.
   const faceAncestry: Lineage = {}
+  const capAncestry: Lineage = {}
   for (const [face, uuid] of faceNames.entries()) {
     const srcUuid = offsetUuid.get(face)
     if (offsetFaceAncestry[uuid]) faceAncestry[uuid] = [...offsetFaceAncestry[uuid]]
-    else faceAncestry[uuid] = [...(old.faceAncestry[srcUuid ?? uuid] ?? [])]
+    else if (srcUuid !== undefined) faceAncestry[uuid] = withoutCapSides(old.faceAncestry[srcUuid] ?? [])
+    else faceAncestry[uuid] = [...(old.faceAncestry[uuid] ?? [])]
+    if (old.capAncestry[uuid]) capAncestry[uuid] = [...old.capAncestry[uuid]]
   }
   const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, built, faceNames, faceAncestry)
   let names: NewNames = {
-    faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry: {},
+    faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry,
     faceOwner: old.faceOwner, edgeOwner: old.edgeOwner,
   }
   const invalid = !isValidShape(oc, scope, built)
@@ -572,7 +578,8 @@ export function applyShellWithLineage(
     keptFaces.forEach((f, i) => keptIdx.set(f as OccSubShape, i))
     const keptModified = new Map<number, OccShape[]>()
     for (const f of keptFaces) keptModified.set(keptIdx.get(f as OccSubShape), [])
-    inheritOldFaceNames(oc, scope, maker, oldNames, builtFace, faceNames, faceAncestry, keptFaces, keptIdx, keptModified)
+    const capAncestry: Lineage = {}
+    inheritOldFaceNames(oc, scope, maker, oldNames, builtFace, faceNames, faceAncestry, keptFaces, keptIdx, keptModified, capAncestry)
 
     // Offset walls (Generated from a kept face) then rims (Modified from a
     // removed face). The uuidOf map reads the source face's old UUID.
@@ -592,7 +599,7 @@ export function applyShellWithLineage(
 
     const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, built, faceNames, faceAncestry)
     names = {
-      faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry: {},
+      faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry,
       faceOwner: oldNames.faceOwner, edgeOwner: oldNames.edgeOwner,
     }
   }

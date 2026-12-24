@@ -25,6 +25,7 @@ import { makeLineEdge, makeArcEdge, makeWire, healWire } from '../primitives'
 import type { PlaneLike } from '../../features/shared/planes'
 import type { LoopEdge } from '../../profileLoops'
 import type { OccModule, OccShape, OccListOfShape } from '../occTypes'
+import { isCapSideToken } from '../../query'
 
 const oc = await loadOcc()
 
@@ -62,7 +63,7 @@ describe.skipIf(!oc)('prism caps with a builder that omits FirstShape/LastShape 
           Shape: (): OccShape => builder.Shape(),
           Generated: (s: OccShape): OccListOfShape => builder.Generated(s),
         }
-        const maps = buildPrismLineageMap(occ, scope, face, stub, square, planeXY, 'feat', 'sk1')
+        const maps = buildPrismLineageMap(occ, scope, face, stub, square, planeXY, null, 'feat', 'sk1')
         return {
           faces: [...maps.faceNames.values()].sort(),
           edges: [...maps.edgeNames.values()].sort(),
@@ -78,12 +79,13 @@ describe.skipIf(!oc)('prism caps with a builder that omits FirstShape/LastShape 
       // from the geometric fallback). Zero faces left unnamed.
       expect(first.faces.length).toBe(6)
 
-      // The caps went through the cap construction path: their faceAncestry is
-      // EMPTY (a cap carries no per-face token), and their own net - the whole
-      // profile - sits in capAncestry instead, so an edge's lineage union never
-      // inherits it (join-cap-lineage). A neighbour-corner name would have put
-      // one lateral entity in faceAncestry.
-      expect(Object.values(first.ancestry).filter((tokens) => tokens.length === 0).length).toBe(2)
+      // The caps went through the cap construction path: their faceAncestry holds
+      // their side alone, and their own net - the whole profile - sits in
+      // capAncestry instead, so an edge's lineage union never inherits it
+      // (join-cap-lineage). A neighbour-corner name would have put one lateral
+      // entity in faceAncestry.
+      expect(Object.values(first.ancestry).filter((tokens) => tokens.every(isCapSideToken)).flat().sort())
+        .toEqual(['@feat/cap|end', '@feat/cap|start'])
       // buildPrismLineageMap is called directly, so the tokens are still bare
       // entity ids (the caller's `@<sketch>/` prefix is a later step).
       const profileTokens = JSON.stringify(['b', 'l', 'r', 't'])
@@ -126,7 +128,7 @@ describe.skipIf(!oc)('prism caps with a builder that omits FirstShape/LastShape 
         Shape: (): OccShape => solid,
         Generated: (): OccListOfShape => emptyList,
       }
-      expect(() => buildPrismLineageMap(occ, scope, face, stub, rect, planeXY, 'feat', 'sk1')).toThrow(
+      expect(() => buildPrismLineageMap(occ, scope, face, stub, rect, planeXY, null, 'feat', 'sk1')).toThrow(
         /generated no face for any profile edge/,
       )
     } finally {
@@ -161,7 +163,7 @@ describe.skipIf(!oc)('prism caps with a builder that omits FirstShape/LastShape 
         Shape: (): OccShape => builder.Shape(),
         Generated: (s: OccShape): OccListOfShape => builder.Generated(s),
       }
-      const maps = buildPrismLineageMap(occ, scope, face, stub, square, planeXY, 'feat', 'sk1')
+      const maps = buildPrismLineageMap(occ, scope, face, stub, square, planeXY, null, 'feat', 'sk1')
 
       // The 4 generated lateral faces plus the end cap (which the M7 fix no
       // longer classifies as a cap-role face because it is rotated by the arc

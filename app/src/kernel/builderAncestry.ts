@@ -11,6 +11,7 @@ import {
   ref,
   evictAncestryAndRegister,
   classifiersOfQuery,
+  lineageTokens,
 } from './query'
 import type { Repository } from './query'
 import { sketchFrameAxes } from './types3d'
@@ -53,15 +54,11 @@ function _registerBrepFaceAncestry(globalRepo: Repository, part: PartSolid, mesh
     // A cap's net lives in `face_cap_ancestry` (it is kept out of
     // face_ancestry, which also feeds edge lineage): a joined cap names its
     // producing profile instead of falling through to the body-wide queries.
-    const faceTokens = uuid ? (part.face_ancestry?.[uuid] ?? null) : null
-    const ancestryTokens = (faceTokens && faceTokens.length)
-      ? faceTokens
-      : (uuid ? (part.face_cap_ancestry?.[uuid] ?? null) : null)
-    if (ancestryTokens && ancestryTokens.length) {
-      ancestorIds.push(...ancestryTokens)
-    } else if (part.profile_queries.length) {
-      ancestorIds.push(...part.profile_queries)
-    }
+    ancestorIds.push(...lineageTokens(
+      uuid ? part.face_ancestry?.[uuid] : null,
+      uuid ? part.face_cap_ancestry?.[uuid] : null,
+      part.profile_queries,
+    ))
     const { x_axis, y_axis } = sketchFrameAxes(normal as [number, number, number])
     const axis = faceInfo.axis ?? undefined
     // The analytic frame the mesh already read from OCC: a curved face's true
@@ -156,12 +153,7 @@ function _registerBrepEdgeAncestry(
       emitWire(absolute(part.id)),
     ]
     const uuid = edgeUuids[idx] ?? null
-    const ancestryTokens = (uuid && part.edge_ancestry) ? (part.edge_ancestry[uuid] ?? null) : null
-    if (ancestryTokens && ancestryTokens.length) {
-      ancestorIds.push(...ancestryTokens)
-    } else if (part.profile_queries.length) {
-      ancestorIds.push(...part.profile_queries)
-    }
+    ancestorIds.push(...lineageTokens(uuid ? part.edge_ancestry?.[uuid] : null, null, part.profile_queries))
     const classifiers = classifiersOfQuery(edgeQueries[idx])
     const payload = {
       ...edgeAncestryPayload(edge, part.id, edgeCreatedBy, idx, classifiers),

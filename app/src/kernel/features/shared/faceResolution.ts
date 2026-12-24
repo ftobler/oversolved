@@ -18,6 +18,7 @@ import {
   isClassifierId,
   isConstructionUuidId,
   parseConstructionUuidId,
+  lineageTokens,
   makeAncestryQuery,
   partIdOf,
 } from '../../query'
@@ -26,7 +27,6 @@ import { faceCentroid, faceSurfaceType, type Vec3 } from '../../occ/primitives'
 import { geometryClassifiers } from '../../geomHash'
 import { mintFaceUuid, moveFaceExtendPath, moveFaceSetExtendPath, sideFacePath, splitFacePath } from '../../constructionName'
 import { partFrame } from '../../occ/tessellation'
-import { resolveLegacyCapQuery } from './legacyCapHandoff'
 
 /** Payload registered per face in the ancestry repo; carries the OCC shape out. */
 interface FaceAncestryPayload {
@@ -39,6 +39,19 @@ interface FaceAncestryPayload {
 export interface FaceIndex {
   byUuid: Map<string, OccShape>
   ancestryRepo: Repository
+  // See `liveQueryOn`.
+  globalRepo?: Repository | null
+}
+
+/**
+ * The query to look up on one body for the stored pick `q`: `q` itself, or, for
+ * a cap or rim pick whose name died, the one that names its live successor. The
+ * document's repository decides, because one body cannot know that another one
+ * matches the pick as well. An index built without it (a tool or a test looking
+ * at a bare body) takes every query as stored.
+ */
+export function liveQueryOn(index: { globalRepo?: Repository | null }, q: string): string {
+  return index.globalRepo?.liveCapQuery(q) ?? q
 }
 
 /** Build the per-body face index for construction-based face resolution. */
@@ -47,10 +60,11 @@ export function buildFaceIndex(
   scope: DisposeScope,
   table: HandleTable,
   part: PartSolid,
+  globalRepo: Repository | null = null,
 ): FaceIndex {
   const byUuid = new Map<string, OccShape>()
-  const ancestryRepo = new Repository()
-  if (part.shape === null) return { byUuid, ancestryRepo }
+  const ancestryRepo = new Repository({ singlePart: true })
+  if (part.shape === null) return { byUuid, ancestryRepo, globalRepo }
   const shape = table.get<OccShape>(part.shape)
   const faces = canonicalFaces(oc, scope, shape) as OccShape[]
   assertAligned(faces.length, part.face_uuids, `${part.id} face index`)
@@ -65,16 +79,18 @@ export function buildFaceIndex(
     const ids: string[] = []
     if (uuid) ids.push(constructionUuidToken(uuid))
     ids.push(ref(part.created_by), ref(part.id))
-    const ancestryTokens = (uuid && part.face_ancestry) ? (part.face_ancestry[uuid] ?? null) : null
-    if (ancestryTokens && ancestryTokens.length) ids.push(...ancestryTokens)
-    else if (part.profile_queries.length > 0) ids.push(...part.profile_queries)
+    ids.push(...lineageTokens(
+      uuid ? part.face_ancestry?.[uuid] : null,
+      uuid ? part.face_cap_ancestry?.[uuid] : null,
+      part.profile_queries,
+    ))
     if (classifiers.length) ids.push(...classifiers.map(ref))
     const stableIds = ids.filter((t) => !isClassifierId(t))
     const payload: FaceAncestryPayload = { type: faceSurfaceType(oc, scope, face), classifiers, shape: face }
     ancestryRepo.registerAncestor(stableIds, payload, uuid)
   })
 
-  return { byUuid, ancestryRepo }
+  return { byUuid, ancestryRepo, globalRepo }
 }
 
 /** Per-body FaceIndex cache for one solve; building it walks every face and
@@ -83,12 +99,13 @@ export function makeFaceIndexCache(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
+  globalRepo: Repository | null = null,
 ): (part: PartSolid) => FaceIndex {
   const cache = new Map<string, FaceIndex>()
   return (part: PartSolid): FaceIndex => {
     let idx = cache.get(part.id)
     if (idx === undefined) {
-      idx = buildFaceIndex(oc, scope, table, part)
+      idx = buildFaceIndex(oc, scope, table, part, globalRepo)
       cache.set(part.id, idx)
     }
     return idx
@@ -131,8 +148,10 @@ export function partOfQuery(
   table: HandleTable,
   partStore: Record<string, PartSolid>,
   indexFor: (part: PartSolid) => FaceIndex,
-  q: string,
+  stored: string,
+  globalRepo: Repository | null = null,
 ): string | null {
+  const q = liveQueryOn({ globalRepo }, stored)
   const contains = (bid: string): boolean => {
     const part = partStore[bid]
     if (part === undefined || part.shape === null) return false
@@ -234,11 +253,6 @@ function resolveByStableAncestry(
     }
     return null
   }
-  // A stored cap pick minted before caps were keyed by their region entities.
-  // The query's own lineage recomputes the live cap, so this is a verified
-  // hand-off, never a positional guess.
-  const migrated = resolveLegacyCapQuery(repo, q)
-  if (migrated !== null) return accept(migrated)
   try {
     const hit = accept(repo.query(q, null, partStore))
     if (hit !== null) return hit
@@ -309,9 +323,10 @@ function resolveExtendHandoff(part: PartSolid, index: FaceIndex, q: string): Occ
  * each. A query that matches nothing comes back as null rather than vanishing,
  * so a stale pick can be reported (`unresolved_faces`) and struck through.
  *
- * Only construction identity is consulted: the exact UUID tier first, then the
- * extension hand-off, then the stable-ancestry tier. Geometry never decides
- * which face a query means.
+ * Only construction identity is consulted: a renamed cap is looked up under its
+ * live name (`liveQueryOn`), then the exact UUID tier, the extension hand-off
+ * and the stable-ancestry tier follow. Geometry never decides which face a query
+ * means.
  */
 export function resolveFacesByQuery(
   _oc: OccModule,
@@ -331,11 +346,12 @@ export function resolveFacesByQuery(
       continue
     }
     let face: OccShape | null = null
-    const uuid = queryFaceUuid(q)
+    const live = liveQueryOn(index, q)
+    const uuid = queryFaceUuid(live)
     if (uuid !== null) face = index.byUuid.get(uuid) ?? null
-    if (face === null && uuid !== null) face = resolveExtendHandoff(part, index, q)
-    if (face === null && q.startsWith('?')) {
-      face = resolveByStableAncestry(index.ancestryRepo, q, partStore)
+    if (face === null && uuid !== null) face = resolveExtendHandoff(part, index, live)
+    if (face === null && live.startsWith('?')) {
+      face = resolveByStableAncestry(index.ancestryRepo, live, partStore)
     }
     memo.set(q, face)
     out.set(q, face)

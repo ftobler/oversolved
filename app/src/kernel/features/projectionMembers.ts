@@ -786,7 +786,7 @@ export interface FaceBoundaryPartLike {
   mesh?: {
     face_queries?: string[]
     // The canonical face UUIDs; the solve-time lookup falls back to these when
-    // a stored query drifted, and the headless lookup must agree.
+    // a stored query drifted, and so does the headless lookup.
     face_uuids?: (string | null)[]
     face_edge_queries?: string[][]
     face_seam_queries?: string[][]
@@ -799,12 +799,16 @@ export interface FaceBoundaryPartLike {
  * Build a boundary lookup from the last solved body results (the headless drive
  * path). A face's mesh lists its boundary edges and the seam edges it meets
  * twice, exactly what the UI registry reads; the edge kinds come from the
- * parallel edge arrays.
+ * parallel edge arrays. `liveQuery` puts the live name into a cap pick whose own
+ * name died (`Repository.liveCapQuery`), as the solve does: the body results
+ * hold live names only.
  */
 export function faceBoundaryFromParts(
   getParts: () => Record<string, FaceBoundaryPartLike> | null | undefined,
+  liveQuery: (query: string) => string = (query) => query,
 ): (source: string) => FaceBoundary | null {
-  return (source) => {
+  return (stored) => {
+    const source = liveQuery(stored)
     for (const part of Object.values(getParts() ?? {})) {
       const mesh = part.mesh
       let faceIndex = mesh?.face_queries?.indexOf(source) ?? -1
