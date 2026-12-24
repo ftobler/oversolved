@@ -342,6 +342,22 @@ describe('deriveConstraints expression value', () => {
   })
 })
 
+describe('deriveConstraints dimension names', () => {
+  it('shows a dimension that reads another of the same sketch before the solve', () => {
+    const feature: PartFeature = {
+      id: 'sk',
+      kind: 'sketch',
+      constraints: [
+        { id: 'd2', kind: 'length', target: '$l1', value: 'a*width' },
+        { id: 'd1', kind: 'length', target: '$l1', value: 3, name: 'a' },
+      ],
+    }
+    const sketch = { l1: { start: [0, 0], end: [10, 0] } } as unknown as Sketch
+    const rendered = deriveConstraints(feature, sketch, { variables: { width: 40 } })
+    expect((rendered['d2'].render as DimLinearRender).value).toBe(120)
+  })
+})
+
 describe('unflattenGeometry fit_spline', () => {
   it('reads the points then the optional handles', () => {
     const sketch = unflattenGeometry(

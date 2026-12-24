@@ -115,6 +115,54 @@ describe('dimension value expressions', () => {
   })
 })
 
+describe('a dimension that names another of its sketch', () => {
+  function pairDoc(): PartDoc {
+    return {
+      version: 1, kind: 'part',
+      features: [{
+        id: 'sk1', kind: 'sketch',
+        constraints: [
+          { id: 'c1', kind: 'length', target: '$l1', value: 10, name: 'a' },
+          { id: 'c2', kind: 'length', target: '$l2', value: 'a*2', name: 'b' },
+        ],
+      }],
+    } as unknown as PartDoc
+  }
+
+  function openRow(cid: string, extra: Partial<Parameters<typeof openDimensionEditor>[0]> = {}): DialogState {
+    const captured: { current: DialogState | null } = { current: null }
+    setSketchCallback('openDialog', (state) => { captured.current = state })
+    setSketchCallback('getDoc', () => pairDoc())
+    openDimensionEditor({
+      featureId: 'sk1', cid, clientPos: [0, 0],
+      value: 10, kind: 'length', label: 'Length', quantity: 'length', ...extra,
+    })
+    return captured.current!
+  }
+
+  it('accepts the name and still applies the value rule', () => {
+    const dialog = openRow('c2')
+    expect(dialog.validate!('a*3')).toBeNull()
+    expect(dialog.validate!('a-20')).toContain('must be greater than 0')
+  })
+
+  it('refuses a loop with its path', () => {
+    expect(openRow('c1').validate!('b/2')).toContain('"a" depends on itself: a, b, a')
+  })
+
+  it('leaves the switch and the typed value alone when Driven is refused', () => {
+    const handler = vi.fn()
+    setSketchCallback('onMutation', handler)
+    const dialog = openRow('c1', { onDrivenChange: () => false })
+    dialog.onPreview!('14')
+    expect(dialog.toggle!.onChange!(true)).toBe(false)
+    expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ value: 14 }))
+    // The row still drives, so the box keeps writing.
+    dialog.onPreview!('15')
+    expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ value: 15 }))
+  })
+})
+
 describe('dimension name field', () => {
   it('validates the name with the shared rule and writes value plus name on confirm', () => {
     const handler = vi.fn()

@@ -362,6 +362,8 @@ fn instantiate(
 ) -> Option<Map<String, Value>> {
     let c = &template.constraint;
     let mut cloned = c.clone();
+    // A name belongs to one dimension; the copy starts unnamed.
+    cloned.shift_remove("name");
     if let Some(group_refs) = &template.group_refs {
         let refs = group_refs
             .iter()

@@ -226,6 +226,35 @@ fn a_copy_carries_an_expression_value_verbatim() {
 }
 
 #[test]
+fn a_copied_dimension_leaves_its_name_with_the_original() {
+    let mut doc = sketch_doc(json!({
+        "id": "sk", "kind": "sketch",
+        "entities": [{ "id": "ax", "kind": "line", "construction": true }, { "id": "l1", "kind": "line" }],
+        "initial": { "ax": [0, -10, 0, 10], "l1": [2, 0, 5, 0] },
+        "constraints": [
+            { "id": "len", "kind": "length", "target": "$l1", "value": 3, "name": "a" },
+        ],
+    }));
+    mirror_entities(&mut doc, "sk", &ids(&["l1"]), "ax", &mut counter());
+    let sources = ids(&["l1"]);
+    let fields = PatternFields {
+        mode: "linear",
+        count: Some(2.0),
+        pitch: Some(20.0),
+        ..PatternFields::default()
+    };
+    pattern_entities(&mut doc, &pattern_step(&sources, fields), &mut counter());
+    let names: Vec<Option<&str>> = doc["features"][0]["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["kind"] == "length")
+        .map(|row| row["name"].as_str())
+        .collect();
+    assert_eq!(names, [Some("a"), None, None]);
+}
+
+#[test]
 fn a_linear_pattern_mints_instance_major_and_carries_inside_constraints() {
     let mut doc = square_doc();
     let sources = ids(&["b", "r"]);

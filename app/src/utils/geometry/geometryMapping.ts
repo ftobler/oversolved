@@ -14,6 +14,7 @@ import { resolveVertexRef } from '@/types/vertexRef'
 import { fitPointIndex } from '@/types/vertexKeys'
 import { dimensionValueFromRender } from '@/utils/geometry/dimensionMeasure'
 import { evalExpr } from '@/kernel/evalExpr'
+import { resolveSketchDimensions } from '@/kernel/sketchDimensions'
 
 type ResolvedRef = { entity: string; point?: string } | null | undefined
 
@@ -27,9 +28,8 @@ const ORIGIN_REF = '@builtin_origin'
  *  [0,0], which is exact for the builtin planes. */
 export interface ConstraintRenderContext {
   originLocal?: Point
-  /** Variables for an expression constraint value the fallback render reads
-   *  before a solve has landed. A string that cannot evaluate renders 0, never
-   *  NaN; a solve publishes the resolved number instead. */
+  /** The names above the sketch, which `deriveConstraints` reads for the
+   *  dimension texts it draws before a solve has landed. */
   variables?: Record<string, number>
 }
 
@@ -308,17 +308,13 @@ function pointDistanceAxisRender(
   }
 }
 
-/** A constraint's rendered number: a stored number, a constant expression, or
- *  a variable expression evaluated against the caller's scope. An expression
- *  that cannot evaluate renders 0 rather than NaN; the solve owns the real
- *  value and its dropped list. */
-function renderValue(constraint: PartConstraint, ctx: ConstraintRenderContext): number | undefined {
+/** A constraint's rendered number: a stored number or a constant expression.
+ *  `deriveConstraints` resolves any text that names something before it gets
+ *  here. What still cannot evaluate renders 0 rather than NaN; the solve owns
+ *  the real value and its dropped list. */
+function renderValue(constraint: PartConstraint): number | undefined {
   const raw = constraint.value
-  const value = typeof raw === 'number'
-    ? raw
-    : typeof raw === 'string'
-      ? evalExpr(raw, ctx.variables ?? {})
-      : undefined
+  const value = typeof raw === 'string' ? evalExpr(raw) : raw
   if (value === undefined) return undefined
   if (!Number.isFinite(value)) return 0
   // An angle stores the number its label shows; the render carries theta (what
@@ -336,7 +332,7 @@ function computeConstraintRenderCore(
   const normalize = (q: string | undefined): ResolvedRef => normalizeRef(q, knownIds)
   const resolved: ResolvedConstraint = {
     ...constraint,
-    value: renderValue(constraint, ctx),
+    value: renderValue(constraint),
     target:  normalize(constraint.target),
     a:       normalize(constraint.a),
     b:       normalize(constraint.b),
@@ -874,14 +870,16 @@ export function deriveConstraints(
 ): Constraints {
   if (!feature.constraints) return {}
   const result: Constraints = {}
-  for (const c of feature.constraints) {
-    const render = computeConstraintRender(c, sketch, ctx)
-    if (render.kind === 'unknown') continue
+  const { values } = resolveSketchDimensions(feature.constraints, ctx.variables)
+  feature.constraints.forEach((c, i) => {
+    const drawn = typeof c.value === 'string' ? { ...c, value: values[i] ?? NaN } : c
+    const render = computeConstraintRender(drawn, sketch, ctx)
+    if (render.kind === 'unknown') return
     result[c.id] = {
       render,
       residual: 0,
       ...(c.driven === true ? { driven: true } : {}),
     }
-  }
+  })
   return result
 }

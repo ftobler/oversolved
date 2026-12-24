@@ -403,6 +403,28 @@ describe('value rules cover the catalog', () => {
     }, { doc })).toMatchObject({ ok: true })
   })
 
+  it('reads the driving dimensions of the same sketch and refuses a loop', () => {
+    const doc = {
+      version: 1, kind: 'part',
+      features: [{
+        id: 'sk1', kind: 'sketch',
+        entities: [{ id: 'l1', kind: 'line' }, { id: 'l2', kind: 'line' }],
+        initial: { l1: [0, 0, 5, 0], l2: [0, 0, 0, 5] },
+        constraints: [
+          { id: 'c1', kind: 'length', target: '$l1', value: 5, name: 'a' },
+        ],
+      }],
+    } as unknown as PartDoc
+    const add = { type: 'add_constraint', featureId: 'sk1', kind: 'length', targets: ['$l2'], value: 'a*2' }
+    expect(validateMutation(add, { doc })).toMatchObject({ ok: true })
+    expect(refusal({ ...add, name: 'b', value: 'b+a' }, doc).message).toContain('"b" depends on itself: b, b')
+    // The length rule judges the number the text gives, not only its syntax.
+    expect(refusal({ ...add, value: 'a-9' }, doc).message).toContain('length must be greater than 0')
+    expect(refusal({
+      type: 'set_constraint_value', featureId: 'sk1', constraintId: 'c1', value: 'a+1',
+    }, doc).message).toContain('"a" depends on itself: a, a')
+  })
+
   // The empty-clear table is a decision, not a list: a field it names is cleared
   // by "" and must therefore be a ref the kind's schema makes optional, because
   // deleting a required key would save a document the loader refuses. Each add

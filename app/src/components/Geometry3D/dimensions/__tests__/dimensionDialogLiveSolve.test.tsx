@@ -20,6 +20,7 @@ import type { Repository } from '@/kernel/query'
 import type { PartSolid } from '@/kernel/types3d'
 import type { PartDoc, SketchData, SketchFeature } from '@/types/cad'
 import { initializeTools } from '@/tools'
+import { MutationRefusal } from '@/utils/yamlMutations/helpers'
 
 const solveBytes = loadSolver()
 const repo = { query: () => null, elements: new Map() } as unknown as Repository
@@ -67,7 +68,15 @@ function makeHarness(): Harness {
     dirtyFacts: () => ({ dirty: false, saves: 0, savedHash: null }),
   })
   // The page's ports, as the action-matrix harness wires them.
-  setSketchCallback('onMutation', m => session.execute(m))
+  // A refusal comes back as a failed result, as usePartDoc returns it.
+  setSketchCallback('onMutation', m => {
+    try {
+      return session.execute(m)
+    } catch (e) {
+      if (!(e instanceof MutationRefusal)) throw e
+      return { ok: false, code: 'refused', message: e.message }
+    }
+  })
   setSketchCallback('getDoc', () => cell.current)
   setSketchCallback('beginPlacement', opts => {
     session.begin('placement', opts?.adopt !== undefined ? { adopt: opts.adopt } : {})
@@ -91,12 +100,14 @@ function valueOf(doc: PartDoc | null, id: string): unknown {
   return sketchOf(doc).constraints?.find(c => c.id === id)?.value
 }
 
-/** The bottom edge's solved length for the document as it stands. */
-function solvedWidth(doc: PartDoc | null): number {
+/** One square edge's solved length for the document as it stands. */
+function solvedLength(doc: PartDoc | null, edge: 'b' | 'r'): number {
   const out = solveSketch(sketchOf(doc) as unknown as Record<string, unknown>, repo, {} as Record<string, PartSolid>)
-  const [x0, y0, x1, y1] = (out.geometry as Record<string, number[]>).b
+  const [x0, y0, x1, y1] = (out.geometry as Record<string, number[]>)[edge]
   return Math.hypot(x1 - x0, y1 - y0)
 }
+
+const solvedWidth = (doc: PartDoc | null) => solvedLength(doc, 'b')
 
 function openLabel(interaction: DimInteraction, value: number) {
   const { result } = renderHook(() => useDimInteraction(interaction.constraintId, value, interaction, true, undefined, 'length'))
@@ -192,6 +203,43 @@ describe.skipIf(!solveBytes)('the dimension dialog solves live (real session and
     expect(h.session.undo()).toBe(true)
     expect(valueOf(h.doc.current, 'w')).toBe(18)
     expect(width()?.name).toBeUndefined()
+  })
+
+  it('a height that names the width follows it live, and a loop is refused', () => {
+    const h = makeHarness()
+    h.session.execute({ type: 'set_constraint_name', featureId: 'sk1', constraintId: 'w', name: 'a' })
+    const before = h.session.historyEntries().undo.length
+
+    const height = openLabel(HEIGHT, 18)
+    act(() => { fireEvent.change(height, { target: { value: 'a*2' } }) })
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    expect(valueOf(h.doc.current, 'ht')).toBe('a*2')
+    expect(h.session.historyEntries().undo).toHaveLength(before + 1)
+    h.session.execute({ type: 'set_constraint_name', featureId: 'sk1', constraintId: 'ht', name: 'b' })
+
+    const width = openLabel(WIDTH, 18)
+    act(() => { fireEvent.change(width, { target: { value: '15' } }) })
+    expect(solvedLength(h.doc.current, 'b')).toBeCloseTo(15, 6)
+    expect(solvedLength(h.doc.current, 'r')).toBeCloseTo(30, 6)
+
+    act(() => { fireEvent.change(width, { target: { value: 'b' } }) })
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'OK' })) })
+    // The refused text never reached the row, and the box stays open on it.
+    expect(useSketchUiStore.getState().pendingDialog).not.toBeNull()
+    expect(valueOf(h.doc.current, 'w')).toBe(15)
+  })
+
+  it('a refused Driven switch stays off and keeps the typed value', () => {
+    const h = makeHarness()
+    h.session.execute({ type: 'set_constraint_name', featureId: 'sk1', constraintId: 'w', name: 'a' })
+    h.session.execute({ type: 'set_constraint_value', featureId: 'sk1', constraintId: 'ht', value: 'a*2' })
+    const input = openLabel(WIDTH, 18)
+    act(() => { fireEvent.change(input, { target: { value: '14' } }) })
+    act(() => { fireEvent.click(screen.getByRole('switch', { name: 'Driven' })) })
+    expect(screen.getByRole('switch', { name: 'Driven' }).getAttribute('aria-checked')).toBe('false')
+    expect(input.value).toBe('14')
+    expect(valueOf(h.doc.current, 'w')).toBe(14)
+    expect(sketchOf(h.doc.current).constraints?.find(c => c.id === 'w')?.driven).toBeUndefined()
   })
 
   it('a refused draft keeps the last valid preview on the row', () => {

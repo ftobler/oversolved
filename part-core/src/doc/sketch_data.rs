@@ -58,7 +58,8 @@ pub struct PartConstraint {
     #[cfg_attr(test, ts(optional))]
     pub value: Option<NumberOrExpr>,
     /// An optional expression name for a dimension; its value publishes to the
-    /// expression scope of every feature after the owning sketch.
+    /// expression scope of every feature after the owning sketch and, while the
+    /// dimension drives, to the other dimensions of that sketch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub name: Option<String>,

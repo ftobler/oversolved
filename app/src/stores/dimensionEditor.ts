@@ -2,10 +2,11 @@
 // label's double-click open the same dialog: the label, the expression input,
 // the kind's value rule and Flip side all come
 // from here, so the two entry points cannot drift apart.
+import { draftDimension } from '@/kernel/sketchDimensions'
 import { laterVariablesAt, nameProblem, variableScopeAt, type SolveResultsByFeature } from '@/kernel/features/variable'
 import type { Quantity } from '@/utils/fieldUnit'
 import { refusalText } from '@/utils/core/statusMark'
-import { expressionRefusal, positive } from '@/utils/core/valueRules'
+import { expressionRefusal, positive, type ValueRule } from '@/utils/core/valueRules'
 import { dimensionValueRule } from '@/utils/core/dimensionValueRules'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { CONSTRAINT_BY_KIND, DIMENSION_TOOL_ICON } from '@/registry/constraintRegistry'
@@ -83,28 +84,28 @@ export interface DimensionEditorOptions {
   // found the measurement already implied by the other constraints.
   driven?: boolean
   drivenLockHint?: string
+  // False when the change was refused: the switch and the value stay.
   onDrivenChange?: (driven: boolean) => boolean | void
   // Runs after the value branch of confirm, for an edit dialog whose probe
   // requires the row itself to become driven.
   afterConfirm?: () => void
 }
 
-/** The variable scope visible to a feature's expression fields: the same
- *  earlier-variable fold the builder gives the solve, plus the names defined
- *  below it, so a forward reference is named rather than reported as a syntax
- *  error. Null in a headless use with no document port. */
-function expressionScope(featureId: string): {
-  context: Record<string, number>
-  later: Record<string, number>
-} | null {
-  const doc = getSketchCallback('getDoc')?.()
-  if (!doc) return null
-  const features = doc.features ?? []
+/** Why the box's text cannot be row `cid`'s value, or null when it can. The
+ *  text is judged in place of the row's own, against the same scope the solve
+ *  reads: the names above the sketch and its other driving dimensions. A
+ *  headless use with no document port judges the text on its own. */
+function draftRefusal(featureId: string, cid: string, input: string, rule: ValueRule | undefined): string | null {
+  const features = getSketchCallback('getDoc')?.()?.features ?? []
   const index = features.findIndex(f => f.id === featureId)
-  if (index < 0) return null
+  const sketch = features[index]
+  if (sketch?.kind !== 'sketch') return expressionRefusal(input, rule)
   const solveResults = usePartEditorStore.getState().solveResults as SolveResultsByFeature
-  const context = variableScopeAt(features, index, solveResults)
-  return { context, later: laterVariablesAt(features, index, context) }
+  const scope = variableScopeAt(features, index, solveResults)
+  const { value, reason } = draftDimension(
+    sketch.constraints ?? [], { id: cid, value: input }, scope, laterVariablesAt(features, index, scope),
+  )
+  return reason ?? (value === undefined ? null : rule?.(value) ?? null)
 }
 
 /** Whether the shared dialog port is live. The placement checks this before it
@@ -220,10 +221,7 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
     defaultValue,
     quantity: opts.quantity,
     icon: dimensionEditorIcon(kind),
-    validate: input => {
-      const scope = expressionScope(opts.featureId)
-      return refusalText('Value', expressionRefusal(input, rule, scope?.context, scope?.later))
-    },
+    validate: input => refusalText('Value', draftRefusal(opts.featureId, opts.cid, input, rule)),
     name: {
       defaultValue: opts.name ?? '',
       placeholder: 'name',
@@ -274,9 +272,15 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
               // previews already wrote: put the original back first, so the
               // row measures from where the dialog opened and the gesture
               // carries no stray value.
+              const typed = lastWritten
               if (value && !isDriven && defaultValue !== undefined) writeDraft(defaultValue)
+              if (opts.onDrivenChange?.(value) === false) {
+                // The row keeps its role, so the box still shows, and the row
+                // takes back, the value that was typed.
+                if (typed !== undefined) writeDraft(typed)
+                return false
+              }
               isDriven = value
-              return opts.onDrivenChange?.(value)
             },
           },
         }

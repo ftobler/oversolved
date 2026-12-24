@@ -39,8 +39,8 @@ import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
 import { addConstraintProblem, constraintOperandRefProblem, isLegacyQueryWrapper } from '@/utils/constraintProblems'
 import { classifyBrepOperand } from '@/tools/operandProjection'
 import { dimensionSizeProblem, entitySizeProblem } from '@/utils/entitySizeProblems'
-import { evalExpr, exprRefusal } from '@/kernel/evalExpr'
-import { cannotEvaluate } from '@/utils/core/valueRules'
+import { evalExpr } from '@/kernel/evalExpr'
+import { draftDimension } from '@/kernel/sketchDimensions'
 import { laterVariablesAt, nameProblem, variableScopeAt, type SolveResultsByFeature } from '@/kernel/features/variable'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { isVertexPointKey } from '@/types/vertexKeys'
@@ -574,13 +574,15 @@ function targetProblem(value: unknown, index: number): string | null {
 // ─── specific rules ───
 
 /** A dimension value a caller may send: a finite number, or an expression that
- *  evaluates against the variables visible above its sketch. The solve owns a
- *  variable it cannot see yet only when the expression is valid at the drive
- *  boundary; a malformed or unknown string is refused here with the same
- *  sentence the editor's box gives. */
+ *  evaluates against the names above its sketch and the sketch's other driving
+ *  dimensions. A malformed or unknown string, and one that would make the row
+ *  depend on itself, is refused here with the same sentence the editor's box
+ *  gives. `row` is what the step says about the row itself: the id of a stored
+ *  one, or the kind, name and role of the one being added. */
 function authoredConstraintValue(
   raw: unknown,
   featureId: unknown,
+  row: { id?: string; kind?: string; name?: string; driven?: boolean },
   ctx: ValueContext,
 ): { value?: number; problem: string | null } {
   if (raw === undefined || typeof raw === 'number') {
@@ -593,9 +595,10 @@ function authoredConstraintValue(
   const index = typeof featureId === 'string' ? features.findIndex(f => f.id === featureId) : -1
   const variables = index >= 0 ? variableScopeAt(features, index, ctx.solveResults) : {}
   const laterVariables = index >= 0 ? laterVariablesAt(features, index, variables) : {}
-  const failure = exprRefusal(text, variables, laterVariables)
-  if (failure !== null) return { value: undefined, problem: cannotEvaluate(text, variables, laterVariables) }
-  return { value: evalExpr(text, variables), problem: null }
+  const sketch = features[index]
+  const constraints = sketch?.kind === 'sketch' ? sketch.constraints ?? [] : []
+  const { value, reason } = draftDimension(constraints, { ...row, value: text }, variables, laterVariables)
+  return { value, problem: reason }
 }
 
 /** A length dimension is unsigned, the same rule the reducer applies before it
@@ -677,7 +680,9 @@ function addConstraint(raw: RawStep, ctx: ValueContext): ValueViolation | null {
     const sketch = ctx.doc !== null && typeof raw.featureId === 'string'
       ? sketchOf(ctx.doc, raw.featureId)
       : undefined
-    const authored = authoredConstraintValue(raw.value, raw.featureId, ctx)
+    const authored = authoredConstraintValue(raw.value, raw.featureId, {
+      kind, driven: raw.driven === true, ...(typeof raw.name === 'string' && { name: raw.name }),
+    }, ctx)
     if (authored.problem !== null) return invalid(authored.problem)
     const negative = lengthNegativeProblem(kind, authored.value)
     if (negative !== null) return invalid(negative)
@@ -785,7 +790,7 @@ function setConstraintValue(raw: RawStep, ctx: ValueContext): ValueViolation | n
   }
   if (ctx.doc === null) return null
   if (typeof raw.featureId !== 'string' || typeof raw.constraintId !== 'string') return null
-  const authored = authoredConstraintValue(raw.value, raw.featureId, ctx)
+  const authored = authoredConstraintValue(raw.value, raw.featureId, { id: raw.constraintId }, ctx)
   if (authored.problem !== null) return invalid(authored.problem)
   const constraint = sketchOf(ctx.doc, raw.featureId)?.constraints
     ?.find(c => c.id === raw.constraintId)

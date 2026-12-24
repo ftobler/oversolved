@@ -5,8 +5,8 @@
 
 import type { DroppedSketchConstraint, FeatureKind, PartFeature } from '@/types/cad'
 import { nestedFeatureParams } from './features/shared/featureParams'
-import { evalExpr, evalFeatureParams, EXPR_FIELDS_BY_KIND, isExprFieldKind, type ExprFieldKind } from './evalExpr'
-import { cannotEvaluate } from '@/utils/core/valueRules'
+import { evalFeatureParams, EXPR_FIELDS_BY_KIND, isExprFieldKind, type ExprFieldKind } from './evalExpr'
+import { resolveSketchDimensions } from './sketchDimensions'
 
 type FeatureOf<K extends FeatureKind> = Extract<PartFeature, { kind: K }>
 
@@ -82,15 +82,6 @@ export function resolveFeatureExpressions(
   return { feature: copy }
 }
 
-/** The constraint fields this resolver reads, before the generated part type
- *  is assumed. */
-interface ConstraintValueRow {
-  id?: unknown
-  kind?: unknown
-  value?: unknown
-  supplement?: unknown
-}
-
 /** A sketch's constraint rows with every expression value resolved. */
 export interface ResolvedSketchConstraintValues<T extends object> {
   /** The feature copy the solver lowers. A string that evaluates is a number,
@@ -103,16 +94,14 @@ export interface ResolvedSketchConstraintValues<T extends object> {
 }
 
 /**
- * Resolve every expression-string constraint value on a sketch feature before
- * the solver lowers it. A plain number passes through, a constant expression
- * becomes its number, and a variable expression evaluates against the same
- * scope the feature fields use. A dimension that cannot evaluate is a failing
+ * Put the number of every expression-string constraint value on a copy of the
+ * sketch before the solver lowers it. `resolveSketchDimensions` owns the
+ * numbers; this only writes them. A dimension that cannot evaluate is a failing
  * dimension, not a failing sketch: it is removed from the copy and returned on
  * `dropped` with the message the editor's expression box would give.
  *
- * An angle's value is the number its label shows, so it resolves as is and
- * keeps its `supplement` flag: the lowering (`partDocToSketches`) and the
- * render (`geometryMapping`) each read theta from the pair. The original
+ * An angle keeps its `supplement` flag: the lowering (`partDocToSketches`) and
+ * the render (`geometryMapping`) each read theta from the pair. The original
  * feature always keeps its raw strings.
  */
 export function resolveSketchConstraintValues<T extends object>(
@@ -122,33 +111,21 @@ export function resolveSketchConstraintValues<T extends object>(
 ): ResolvedSketchConstraintValues<T> {
   const constraints = (feature as { constraints?: unknown }).constraints
   if (!Array.isArray(constraints)) return { feature, dropped: [] }
-  let changed = false
+  if (!constraints.some(row => typeof row?.value === 'string')) return { feature, dropped: [] }
+  const { values, reasons } = resolveSketchDimensions(constraints, variables, laterVariables)
   const dropped: DroppedSketchConstraint[] = []
-  const resolved: unknown[] = []
-  for (const entry of constraints) {
-    if (typeof entry !== 'object' || entry === null) {
-      resolved.push(entry)
-      continue
-    }
-    const row = entry as ConstraintValueRow
-    const text = typeof row.value === 'string' ? row.value : null
-    if (text === null) {
-      resolved.push(entry)
-      continue
-    }
-    const value = evalExpr(text, variables)
-    if (isNaN(value)) {
-      changed = true
-      dropped.push({
-        id: typeof row.id === 'string' ? row.id : '',
-        kind: typeof row.kind === 'string' ? row.kind : 'constraint',
-        reason: cannotEvaluate(text, variables, laterVariables),
-      })
-      continue
-    }
-    resolved.push({ ...row, value })
-    changed = true
-  }
-  if (!changed) return { feature, dropped }
+  const resolved = constraints.flatMap((row, i) => {
+    if (typeof row?.value !== 'string') return [row]
+    const reason = reasons[i]
+    // A driven row measures: its stored text is a seed, so a stale one is no
+    // reason to lose the measurement.
+    if (reason === undefined || row.driven === true) return [{ ...row, value: values[i] }]
+    dropped.push({
+      id: typeof row.id === 'string' ? row.id : '',
+      kind: typeof row.kind === 'string' ? row.kind : 'constraint',
+      reason,
+    })
+    return []
+  })
   return { feature: { ...feature, constraints: resolved } as T, dropped }
 }

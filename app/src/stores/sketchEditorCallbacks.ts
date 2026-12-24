@@ -141,6 +141,13 @@ export interface SketchMessage {
 
 export { CANNOT_APPLY_TITLE } from '@/utils/core/applyTitles'
 
+/** Whether an `onMutation` reply says the document refused the change. The sink
+ *  returns the session Result for a live document and nothing headless, so the
+ *  shape is checked rather than assumed. The sink has already voiced it. */
+export function isRefusedResult(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && (result as { ok?: unknown }).ok === false
+}
+
 export function setSketchCallback(key: 'onMutation', cb: ((m: Mutation) => unknown) | null): void
 export function setSketchCallback(key: 'onMutationBatch', cb: ((ms: Mutation[]) => void) | null): void
 export function setSketchCallback(key: 'awaitSolveIdle', cb: (() => Promise<void>) | null): void

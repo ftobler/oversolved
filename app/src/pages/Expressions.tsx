@@ -50,7 +50,9 @@ sqrt(width)`}</pre>
           A named sketch dimension is an expression too. Set its name in the
           dimension value dialog, and every feature after that sketch can use the
           name: a driving dimension publishes its value, a driven dimension its
-          measured value. Inside the same sketch the name is not usable.
+          measured value. Other dimensions of the same sketch can use the name
+          of a driving dimension too, in any order. The name of a driven one is
+          not usable there, because its value exists only after the solve.
         </p>
 
         <h2>Names that do not work</h2>

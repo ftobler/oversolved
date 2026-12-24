@@ -385,7 +385,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     notes: [
       'An expression may be zero or negative; it adds no geometry.',
       'Later number fields read it by bare name; a forward reference is refused as defined below.',
-      'Named sketch dimensions are expressions too: later features read the name set in the dimension value dialog, and a driven dimension publishes its measured value.',
+      'Named sketch dimensions are expressions too: later features read the name set in the dimension value dialog, and a driven dimension publishes its measured value. The other dimensions of the same sketch can use the name too while the dimension drives.',
       'The tree shows the evaluated value beside the name, and the document keeps the expression.',
     ],
   },
@@ -447,7 +447,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     ],
     notes: [
       'A sketch should be fully constrained; an underconstrained sketch is a build warning, never a failed export.',
-      'Name a dimension in its value dialog to use its value by that name in later features; a driven dimension publishes its measured value.',
+      'Name a dimension in its value dialog to use its value by that name in later features, and in the other dimensions of the sketch while it drives; a driven dimension publishes its measured value to later features.',
       'Suppressed or hidden sketches are not drawn and do not pick.',
       'Sketch edits commit per entity or constraint, unlike a feature card that commits on OK.',
     ],
