@@ -16,6 +16,7 @@ use drawing_core::doc::features::{
 };
 use drawing_core::doc::refs::Ref;
 use drawing_core::doc::DrawingDoc;
+use drawing_core::projection::SurfaceFacts;
 use drawing_core::render::{
     projection_requests, projection_requests_with_store, Deriver, ProjectionStore,
 };
@@ -1879,28 +1880,56 @@ fn extent(points: &[[f64; 2]], axis: usize) -> f64 {
     high - low
 }
 
+/// The kernel stores a pin's or a hole's axis with its origin at one end, so
+/// the origin must not decide how far the line runs to either side.
 #[test]
-fn a_centre_line_on_a_side_on_cylinder_reaches_past_the_outline() {
-    let mut doc = DrawingDoc::new_default();
-    doc.features
-        .push(base_view("v1", [200.0, 150.0], NamedView::Front));
-    let face = face_query("cylinder-front", 2);
-    doc.features
-        .push(centre_mark("m1", "v1", anchor(&face, AnchorRole::Axis)));
-    let resolutions = all_resolved("cylinder-front");
-    let (deriver, _store) = derived_with(&doc, &[("v1", "cylinder-front")], &resolutions);
-    let view = deriver
-        .model()
-        .views
-        .iter()
-        .find(|view| view.id == "v1")
-        .expect("the view");
-    let ends = centre_mark_ends(&view.dimensions.primitives);
-    let (width, height) = (extent(&ends, 0), extent(&ends, 1));
-    assert!(width.min(height) <= 1e-9, "one line along the axis");
-    let length = width.max(height);
-    let expected = 2.0 * (20.0 * view.placement.scale + style::CENTRE_LINE_OVERSHOOT_MM);
-    assert!((length - expected).abs() <= 1e-9, "{length} != {expected}");
+fn a_centre_line_passes_both_ends_of_its_face_by_the_overshoot() {
+    for (what, name, named, low, high) in [
+        ("a pin", "cylinder-front", NamedView::Front, 0.0, 20.0),
+        ("a through hole", "box-hole-top", NamedView::Top, -10.0, 0.0),
+        (
+            "a blind hole",
+            "threaded-plate-top",
+            NamedView::Top,
+            0.0,
+            12.0,
+        ),
+    ] {
+        let projection = drawing_core::projection::decode(&fixture_bytes(name))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let face = projection
+            .faces
+            .iter()
+            .position(|face| matches!(face.facts, SurfaceFacts::Cylinder { .. }))
+            .expect("a cylinder");
+        let mut doc = DrawingDoc::new_default();
+        doc.features.push(base_view("v1", [200.0, 150.0], named));
+        let axis = anchor(&face_query(name, face), AnchorRole::Axis);
+        doc.features.push(centre_mark("m1", "v1", axis));
+        let (deriver, _store) = derived_with(&doc, &[("v1", name)], &all_resolved(name));
+        let view = deriver
+            .model()
+            .views
+            .iter()
+            .find(|view| view.id == "v1")
+            .expect("the view");
+        let ends = centre_mark_ends(&view.dimensions.primitives);
+        assert!(extent(&ends, 0) <= 1e-9, "{what}: one line along the axis");
+        let heights = || ends.iter().map(|end| end[1]);
+        let drawn = [
+            heights().fold(f64::INFINITY, f64::min),
+            heights().fold(f64::NEG_INFINITY, f64::max),
+        ];
+        let sheet = |y: f64| view.placement.model_to_sheet([0.0, y])[1];
+        let expected = [
+            sheet(low) - style::CENTRE_LINE_OVERSHOOT_MM,
+            sheet(high) + style::CENTRE_LINE_OVERSHOOT_MM,
+        ];
+        assert!(
+            (drawn[0] - expected[0]).abs() <= 1e-9 && (drawn[1] - expected[1]).abs() <= 1e-9,
+            "{what}: {drawn:?} != {expected:?}"
+        );
+    }
 }
 
 #[test]

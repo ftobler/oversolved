@@ -133,6 +133,47 @@ fn an_axis_spans_the_drawn_centre_line_and_has_no_model_length() {
 }
 
 #[test]
+fn a_centre_line_covers_its_face_from_an_origin_at_one_end_in_any_direction() {
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    for dir in [[0.0, 1.0], [-1.0, 0.0], [half, half], [half, -half]] {
+        let mut projection = pins();
+        projection.faces[0].facts = SurfaceFacts::Cylinder {
+            origin: [5.0, 5.0, 0.0],
+            axis: [dir[0], dir[1], 0.0],
+            radius: 4.0,
+        };
+        projection.segments.retain(|segment| segment.source != 0);
+        // The face runs from its origin to 30 along the axis.
+        let on_axis = |along: f64| [5.0 + dir[0] * along, 5.0 + dir[1] * along];
+        for side in [-4.0, 4.0] {
+            let at = |along: f64| {
+                let [x, y] = on_axis(along);
+                [x - dir[1] * side, y + dir[0] * side]
+            };
+            projection.segments.push(Segment {
+                class: VISIBLE_OUTLINE,
+                source_kind: 1,
+                source: 0,
+                curve: Curve2d::Line {
+                    p0: at(0.0),
+                    p1: at(30.0),
+                },
+            });
+        }
+        let over = CENTRE_LINE_OVERSHOOT_MM / named(&projection, NamedView::Front).scale;
+        let span = geometry(&projection, &axis("left"))
+            .span
+            .expect("the drawn centre line");
+        for (got, want) in span.iter().zip([on_axis(-over), on_axis(30.0 + over)]) {
+            assert!(
+                (got[0] - want[0]).hypot(got[1] - want[1]) <= 1e-9,
+                "along {dir:?}: got {got:?}, want {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn an_axis_measures_to_an_axis_an_edge_and_a_centre_point() {
     let projection = pins();
     let placement = named(&projection, NamedView::Front);
