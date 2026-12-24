@@ -5,8 +5,8 @@
 // schema (the cross-check on a loaded thread spec) and the kernel (the metadata
 // a solve reports). A cosmetic thread changes no geometry: the solve drills the
 // diameter the document stores. The editor writes the tap drill there when a
-// thread is picked, and the hole warns when the bore is no smaller than its
-// thread.
+// thread is picked, and the hole warns when the bore is outside the range from
+// the tap drill to the nominal.
 //
 // Tap drills are the published values for the coarse series (nominal minus
 // pitch for the metric sizes; the standard inch drills, e.g. #7 for 1/4-20 and

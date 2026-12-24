@@ -17,12 +17,16 @@ import { booleanWithDiff } from '../../occ/booleans'
 import { volumeOf } from '../../occ/volume'
 import { canonicalFaces } from '../../occ/partNames'
 import { Repository } from '../../query'
-import { solveHole } from '../hole'
+import { resolveFeatureExpressions } from '../../featureExpressions'
+import { THREAD_TABLE, threadEntry } from '../../threadTable'
+import { boreRangeNote, solveHole } from '../hole'
 import type { PartSolid } from '../../types3d'
 import type { OccModule, OccShape } from '../../occ/occTypes'
 import type { PlaneLike } from '../shared/planes'
 import type { LengthUnit, ThreadDisplayData } from '@/types/cad'
 import { leakedIds } from '@/testing/warningText'
+import { MM_PER_LENGTH_UNIT } from '@/utils/lengthUnit'
+import { round } from '@/utils/yamlMutations/helpers'
 
 const oc = await loadOcc()
 
@@ -32,6 +36,51 @@ interface HoleCase {
   bodies: Record<string, PartSolid>
   result: Record<string, unknown>
 }
+
+// The note is plain arithmetic, so its limits run without the kernel.
+describe('the bore range of a thread', () => {
+  const M10 = threadEntry('M10x1.5')!
+
+  it.each([
+    { diameter: 8.4, note: 'hole: the bore is narrower than the tap drill of M10x1.5, which is 8.5' },
+    { diameter: 8.5, note: null },
+    { diameter: 9, note: null },
+    { diameter: 10, note: null },
+    { diameter: 10.1, note: 'hole: the bore is wider than M10x1.5; its tap drill is 8.5' },
+  ])('judges a $diameter mm bore against M10x1.5', ({ diameter, note }) => {
+    expect(boreRangeNote(M10, diameter, 'mm')).toBe(note)
+  })
+
+  // Picking a thread writes its tap drill rounded to the document's grid, so the
+  // pick itself must never warn, and neither must a bore at the nominal.
+  it.each(['mm', 'inch'] as const)('allows every tap drill and nominal as a %s document stores them', (unit) => {
+    for (const entry of THREAD_TABLE) {
+      for (const size of [entry.tapDrill, entry.nominal]) {
+        const stored = round(size / MM_PER_LENGTH_UNIT[unit])
+        expect(boreRangeNote(entry, stored, unit), `${entry.designation} at ${stored}`).toBeNull()
+      }
+    }
+  })
+
+  // The size a message names is what the user types next, so it must be allowed.
+  it.each(['mm', 'inch'] as const)('names a tap drill that a %s document may drill', (unit) => {
+    for (const entry of THREAD_TABLE) {
+      for (const diameter of [entry.tapDrill * 0.9, entry.nominal * 1.1]) {
+        const note = boreRangeNote(entry, diameter / MM_PER_LENGTH_UNIT[unit], unit)
+        const named = /(?:which|tap drill) is ([\d.]+)$/.exec(note ?? '')
+        expect(named, `${entry.designation}: ${note}`).not.toBeNull()
+        expect(boreRangeNote(entry, Number(named![1]), unit), `${note}`).toBeNull()
+      }
+    }
+  })
+
+  it('holds a thread the table does not know to its nominal alone', () => {
+    const unknown = { designation: 'M7x1', nominal: 7, pitch: 1 }
+    expect(boreRangeNote(unknown, 1, 'mm')).toBeNull()
+    expect(boreRangeNote(unknown, 7, 'mm')).toBeNull()
+    expect(boreRangeNote(unknown, 7.1, 'mm')).toBe('hole: the bore is wider than M7x1')
+  })
+})
 
 describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
   let occ: OccModule
@@ -119,12 +168,15 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
   })
 
   it.each([
-    { diameter: 6, unit: 'mm', warning: 'hole: the bore is as wide as M6x1; its tap drill is 5' },
-    { diameter: 7, unit: 'mm', warning: 'hole: the bore is wider than M6x1; its tap drill is 5' },
+    { diameter: 4.9, unit: 'mm', warning: 'hole: the bore is narrower than the tap drill of M6x1, which is 5' },
     { diameter: 5, unit: 'mm', warning: undefined },
+    { diameter: 6, unit: 'mm', warning: undefined },
+    { diameter: 7, unit: 'mm', warning: 'hole: the bore is wider than M6x1; its tap drill is 5' },
     // The table is millimetres, whatever the document's unit.
-    { diameter: 6 / 25.4, unit: 'inch', warning: 'hole: the bore is as wide as M6x1; its tap drill is 0.1969' },
+    { diameter: 4.9 / 25.4, unit: 'inch', warning: 'hole: the bore is narrower than the tap drill of M6x1, which is 0.19685' },
     { diameter: 5 / 25.4, unit: 'inch', warning: undefined },
+    { diameter: 6 / 25.4, unit: 'inch', warning: undefined },
+    { diameter: 7 / 25.4, unit: 'inch', warning: 'hole: the bore is wider than M6x1; its tap drill is 0.19685' },
   ] as const)('judges a $diameter $unit bore against M6', ({ diameter, unit, warning }) => {
     const scope = new DisposeScope()
     const table = new HandleTable()
@@ -134,6 +186,23 @@ describe.skipIf(!oc)('the cosmetic thread on a hole (real OCC)', () => {
       }, unit)
       expect(result.status).toBe('ok')
       expect(result.solver_warning).toBe(warning)
+    } finally {
+      scope.dispose()
+    }
+  })
+
+  it('judges an expression diameter by its result', () => {
+    const scope = new DisposeScope()
+    const table = new HandleTable()
+    try {
+      const resolved = resolveFeatureExpressions({
+        id: 'h1', kind: 'hole',
+        hole: { diameter: 'drill - 1', depth_mode: 'blind', depth: 6, thread: { designation: 'M6x1', nominal: 6, pitch: 1 } },
+      }, { drill: 5 })
+      if (!('feature' in resolved)) throw new Error(resolved.exception)
+      const { result } = drill(scope, table, resolved.feature.hole as Record<string, unknown>)
+      expect(result.status).toBe('ok')
+      expect(result.solver_warning).toBe('hole: the bore is narrower than the tap drill of M6x1, which is 5')
     } finally {
       scope.dispose()
     }
