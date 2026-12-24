@@ -785,6 +785,38 @@ fn oracle_rejects_a_mutilated_topology() {
 }
 
 #[test]
+fn oracle_reports_a_lost_frame_middle() {
+    // Four touching rectangles: no single drawn loop holds the 2 x 2 middle, so
+    // an oracle that shared the builder's old guess would accept its loss.
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64, prefix: &str| {
+        outline(&[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], prefix)
+    };
+    let geom = [
+        rect(0.0, 0.0, 6.0, 2.0, "a"),
+        rect(0.0, 4.0, 6.0, 6.0, "b"),
+        rect(0.0, 2.0, 2.0, 4.0, "c"),
+        rect(4.0, 2.0, 6.0, 4.0, "d"),
+    ]
+    .concat();
+    let mut out = detect_topology(&geom, &[]);
+    assert_eq!(texts(&check_topology(&geom, &out)), Vec::<String>::new());
+    let middle = out
+        .surfaces
+        .iter()
+        .position(|s| {
+            let (_, c) = loop_area_centroid(&s.boundary);
+            (c[0] - 3.0).abs() < 1e-6 && (c[1] - 3.0).abs() < 1e-6
+        })
+        .expect("the middle is a face");
+    out.surfaces.remove(middle);
+    let v = check_topology(&geom, &out);
+    assert!(
+        v.iter().any(|x| x.class == "coverage"),
+        "a lost middle must read as a lost area: {v:?}"
+    );
+}
+
+#[test]
 fn a_self_crossing_spline_keeps_the_oracle_clean() {
     // The lobe the self-crossing pass splits out is real geometry: the oracle
     // judges it like any other face. Before the crossing was split the curve

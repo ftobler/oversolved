@@ -1,0 +1,46 @@
+{
+  "origin": {
+    "kind": "bug_report",
+    "ref": "bugreports/20261223_2013_star_pattern.md",
+    "date": "2026-12-23"
+  },
+  "license": "own",
+  "severity": "hard",
+  "what": "two pentagons joined by ten lines into a star, whole sketch extruded 5: the inner pentagon fills like the five spikes (2057.25 = 411.45 x 5)",
+  "features": {
+    "default": "ok",
+    "except": {
+      "Origin": "exception",
+      "Top": "exception",
+      "Front": "exception",
+      "Right": "exception",
+      "ZIDAjpr5_1KTuMzWmODDt5TN": "fully_constrained"
+    }
+  },
+  "tolerance": {
+    "rel": 0.000001,
+    "abs": 0.000001
+  },
+  "topology": "strict",
+  "measures": {
+    "bodies": 1,
+    "volume": 2057.2483830236556,
+    "area": 1422.326666515702,
+    "centroid": [
+      -1.573992837269566e-16,
+      -3.0057446865883825e-16,
+      2.5
+    ],
+    "bbox": [
+      -16.64348903516519,
+      -14.157797401561583,
+      0,
+      16.643489035165185,
+      17.5,
+      5
+    ],
+    "faces": 12,
+    "edges": 30
+  },
+  "snapshot": true
+}

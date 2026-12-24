@@ -126,38 +126,33 @@ describe.skipIf(!oc || !solveBytes)('a hole tangent to the outer loop (real OCC 
     expect(volume(result)).toBeCloseTo((SQUARE - DISC + Math.PI * 0.25) * DEPTH, 3)
   })
 
-  // Three unit circles, pairwise tangent. The curvilinear triangle they fence
-  // off lies inside no drawn loop, so the material rule reads it as a void:
-  // the whole sketch fills the three discs and the union is 3*pi. A circle
-  // drawn in that void is inside exactly one closed chain, so it is a filled
-  // island there rather than a hole.
+  // Three unit circles, pairwise tangent. The curvilinear triangle they enclose
+  // is an area like any other, so the whole sketch fills the discs and the gap.
+  // A circle drawn in the gap is nested in a filled area, so it is a hole.
   const RING = [[0, 0, 1], [2, 0, 1], [1, Math.sqrt(3), 1]]
-  const UNION = 3 * Math.PI
+  const GAP = Math.sqrt(3) - Math.PI / 2
+  const UNION = 3 * Math.PI + GAP
   const INSCRIBED = 2 / Math.sqrt(3) - 1  // the circle tangent to all three
 
-  it('fills only the three discs when no circle is drawn in the gap', () => {
+  it('fills the three discs and the gap between them', () => {
     const result = h.run(circlesSpec(RING, false))
     expect(volume(result)).toBeCloseTo(UNION * DEPTH, 3)
   })
 
-  it('adds a clear circle inside the ring void as an island', () => {
+  it('cuts a clear circle drawn in the gap', () => {
     const r = 0.9 * INSCRIBED
     const result = h.run(circlesSpec([...RING, [1, Math.sqrt(3) / 3, r]], false))
-    expect(volume(result)).toBeCloseTo((UNION + Math.PI * r * r) * DEPTH, 3)
+    expect(volume(result)).toBeCloseTo((UNION - Math.PI * r * r) * DEPTH, 3)
   })
 
-  it('adds the circle tangent to the whole ring the same way', () => {
+  it('cuts the circle tangent to the whole ring the same way', () => {
     // Tangent to all three, the circle is traced as an area beside the three
-    // void pieces instead of nesting in the gap; it is still a filled island.
+    // gap pieces instead of nesting in the gap; it is still a hole.
     const r = INSCRIBED
     const result = h.run(circlesSpec([...RING, [1, Math.sqrt(3) / 3, r]], false))
-    // The status is not pinned: the loop assembler reports one pinched gap
-    // boundary partial ("left 5 of 9 edges unused"), upstream of the fill rule
-    // and independent of it. The six tangency cusps sit on the atan2 seam, and
-    // before the departure fan canonicalised it the pinched face merged the
-    // small disc with one gap sliver. With the seam fixed the inscribed disc is
-    // its own island, exactly what the clear control adds; the old sliver
-    // volume this test used to record is gone (bug-sketch-fill-tangency-cusp).
-    expect(volume(result)).toBeCloseTo((UNION + Math.PI * r * r) * DEPTH, 3)
+    const ex = h.res(result, 'ex1')
+    expect(ex.status).toBe('ok')
+    expect(ex.exception).toBeUndefined()
+    expect(volume(result)).toBeCloseTo((UNION - Math.PI * r * r) * DEPTH, 3)
   })
 })

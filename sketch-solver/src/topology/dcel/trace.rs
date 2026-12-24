@@ -6,7 +6,6 @@ use super::super::{
     TOL_FACE_EXISTENCE_MIN_AREA, TOL_TOPOLOGY_EPS, TOL_TOPOLOGY_MERGE as MERGE, TWO_PI,
 };
 use super::build::{bend, depart, HalfEdge};
-use super::chains::FaceMeta;
 use super::{dedup, EdgeOut, Split, SurfaceOut, TopoEntity, Verts};
 use crate::radians;
 
@@ -204,17 +203,15 @@ fn collapse_spikes(cycle: &[usize]) -> Vec<usize> {
     stack
 }
 
-/// The traced faces plus the per-face metadata the material rule reads. Kept as
-/// one walk so a face and its piece index list cannot drift apart.
-pub(super) fn trace_face_cycles_detailed(
+/// Every bounded face of the half-edge graph, in half-edge order.
+pub(super) fn trace_face_cycles(
     hes: &[HalfEdge],
     he_eid: &[String],
     verts: &Verts,
-) -> (Vec<SurfaceOut>, Vec<FaceMeta>) {
+) -> Vec<SurfaceOut> {
     let mut surfaces: Vec<SurfaceOut> = Vec::new();
-    let mut metas: Vec<FaceMeta> = Vec::new();
     if hes.is_empty() {
-        return (surfaces, metas);
+        return surfaces;
     }
 
     let mut out_map: HashMap<String, Vec<(f64, f64, usize)>> = HashMap::new();
@@ -273,34 +270,6 @@ pub(super) fn trace_face_cycles_detailed(
         }
     }
 
-    // Exterior cycles first: a face borders the open plane when a twin of one
-    // of its sides belongs to a negative (clockwise) cycle. Those faces are the
-    // drawing's silhouette, never a void, and the material rule needs the flag
-    // before it can decide anything.
-    let mut exterior_hes: HashSet<usize> = HashSet::new();
-    let mut exterior_visited: HashSet<usize> = HashSet::new();
-    for start in 0..hes.len() {
-        if exterior_visited.contains(&start) || !next_he.contains_key(&start) {
-            continue;
-        }
-        let mut cycle: Vec<usize> = Vec::new();
-        let mut cur = start;
-        while !exterior_visited.contains(&cur) && next_he.contains_key(&cur) {
-            exterior_visited.insert(cur);
-            cycle.push(cur);
-            cur = next_he[&cur];
-            if cur == start {
-                break;
-            }
-        }
-        if !cycle.is_empty() && cur == start {
-            let cycle = collapse_spikes(&cycle);
-            if face_area(&cycle, hes, verts) < 0.0 {
-                exterior_hes.extend(cycle);
-            }
-        }
-    }
-
     let mut visited: HashSet<usize> = HashSet::new();
     for start in 0..hes.len() {
         if visited.contains(&start) || !next_he.contains_key(&start) {
@@ -329,14 +298,6 @@ pub(super) fn trace_face_cycles_detailed(
                     .collect();
                 let face_entity_ids: Vec<String> =
                     cycle.iter().map(|&i| he_eid[i].clone()).collect();
-                let mut pieces: Vec<usize> = cycle.iter().map(|&i| i & !1).collect();
-                pieces.sort_unstable();
-                pieces.dedup();
-                metas.push(FaceMeta {
-                    pieces,
-                    exterior: cycle.iter().any(|&i| exterior_hes.contains(&(i ^ 1))),
-                    traced: true,
-                });
                 surfaces.push(SurfaceOut {
                     boundary,
                     face_entity_ids,
@@ -346,10 +307,10 @@ pub(super) fn trace_face_cycles_detailed(
         }
     }
 
-    (surfaces, metas)
+    surfaces
 }
 
-pub(super) fn circle_arcs(cx: f64, cy: f64, r: f64, eid: &str) -> Vec<BoundaryEdge> {
+fn circle_arcs(cx: f64, cy: f64, r: f64, eid: &str) -> Vec<BoundaryEdge> {
     vec![
         BoundaryEdge {
             geom: EdgeGeom::Arc {

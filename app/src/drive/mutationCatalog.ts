@@ -151,7 +151,8 @@ const featureAddFields = () => ({
 const PROFILE_LOOPS_NOTE =
   'A whole-sketch profile fills even/odd: a loop nested inside another is a hole, loops that cross each '
   + 'other are filled as their union, so a circle meant as a hole that pokes past the rim of another loop '
-  + 'adds a bump there instead of cutting, with no warning; keep a cut loop inside its boundary.'
+  + 'adds a bump there instead of cutting, with no warning; keep a cut loop inside its boundary. A region '
+  + 'enclosed between touching loops is filled too, so draw a frame as an outer and an inner loop.'
 
 // The ref grammar the drive boundary accepts (mutationValues profileRefProblem)
 // and the leaves resolve. It is the same sentence on every profile and path

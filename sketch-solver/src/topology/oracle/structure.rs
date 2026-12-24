@@ -339,16 +339,10 @@ pub(crate) fn edge_end(eg: &EdgeGeom) -> Option<Vec2> {
 
 pub(crate) fn half_edge_usage_violations(out: &TopologyOut) -> Vec<Violation> {
     // Each traced face side must be one half-edge of a split edge piece, each
-    // piece is used by at most two sides, and no oriented side twice. A void
-    // region is a traced face too, so its sides count like a surface's.
+    // piece is used by at most two sides, and no oriented side twice.
     let mut uses: BTreeMap<usize, Vec<(String, String, EdgeGeom)>> = BTreeMap::new();
     let mut violations = Vec::new();
-    for (si, s) in out
-        .surfaces
-        .iter()
-        .chain(out.void_regions.iter())
-        .enumerate()
-    {
+    for (si, s) in out.surfaces.iter().enumerate() {
         for be in &s.boundary {
             let (Some(v0), Some(v1), Some(id)) = (&be.start_vertex, &be.end_vertex, &be.id) else {
                 continue; // a standalone loop's sides are not split pieces
@@ -413,9 +407,9 @@ pub(crate) fn half_edge_usage_violations(out: &TopologyOut) -> Vec<Violation> {
 }
 
 pub(crate) fn hole_wiring_violations(out: &TopologyOut) -> Vec<Violation> {
-    // Every hole loop is another surface's boundary: a material face's hole
-    // wire must be the loop of a region the builder also published as an area,
-    // not a wire invented by the nesting pass.
+    // Every hole loop is another surface's boundary: a face's hole wire must be
+    // the loop of a region the builder also published as an area, not a wire
+    // invented by the nesting pass.
     type SideKey = (Option<String>, Option<String>, Option<String>);
     let key_of = |loop_edges: &[BoundaryEdge]| -> Vec<SideKey> {
         loop_edges
@@ -480,7 +474,7 @@ pub(crate) fn euler_violations(out: &TopologyOut, declared: &[(Vec2, Vec2)]) -> 
     };
 
     let mut used: BTreeSet<String> = BTreeSet::new();
-    for s in out.surfaces.iter().chain(out.void_regions.iter()) {
+    for s in &out.surfaces {
         for be in &s.boundary {
             if let Some(v) = &be.start_vertex {
                 used.insert(v.clone());
@@ -544,9 +538,8 @@ pub(crate) fn euler_violations(out: &TopologyOut, declared: &[(Vec2, Vec2)]) -> 
 
     let vertex_count = used.len();
     let edge_count = edges.len() + self_loops;
-    // Every traced face, void regions included, plus the outer face: the Euler
-    // identity is over the planar subdivision, not over the fillable subset.
-    let face_count = out.surfaces.len() + out.void_regions.len() + 1;
+    // Every area plus the outer face.
+    let face_count = out.surfaces.len() + 1;
 
     // Connected components over the used vertices plus one for every
     // vertex-free standalone loop (a circle or full ellipse: it bounds area
@@ -579,7 +572,6 @@ pub(crate) fn euler_violations(out: &TopologyOut, declared: &[(Vec2, Vec2)]) -> 
     let vertex_free_faces = out
         .surfaces
         .iter()
-        .chain(out.void_regions.iter())
         .filter(|s| {
             s.boundary
                 .iter()

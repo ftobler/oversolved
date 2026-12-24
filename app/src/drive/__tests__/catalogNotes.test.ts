@@ -311,6 +311,8 @@ describe('batch B: the empty clear and the profile fill rule', () => {
       expect(note, where).toContain('nested inside another is a hole')
       expect(note, where).toContain('cross each other are filled as their union')
       expect(note, where).toContain('no warning')
+      expect(note, where).toContain('enclosed between touching loops is filled too')
+      expect(note, where).toContain('draw a frame as an outer and an inner loop')
     }
   })
 })
