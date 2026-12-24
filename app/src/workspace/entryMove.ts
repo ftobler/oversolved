@@ -52,7 +52,7 @@ export interface EntryMoveRefusal {
 
 export type EntryMovePlanResult = EntryMovePlan | EntryMoveRefusal
 
-function joinNames(names: readonly string[]): string {
+export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
@@ -192,6 +192,10 @@ export interface EntryMoveReport {
   copied: EntryMoveReportRow[]
 }
 
+export function filesWentAlong(count: number): string {
+  return `${count} ${count === 1 ? 'file' : 'files'} went along.`
+}
+
 // The notice a finished move leaves: documents by name, files by count, since
 // the STEP files are part of the documents that import them.
 export function entryMoveReportText(report: EntryMoveReport): string {
@@ -204,7 +208,7 @@ export function entryMoveReportText(report: EntryMoveReport): string {
     const one = copied.length === 1
     parts.push(`${joinNames(copied)} ${one ? 'is' : 'are'} still used here, so ${one ? 'it was' : 'they were'} copied.`)
   }
-  if (files > 0) parts.push(`${files} ${files === 1 ? 'file' : 'files'} went along.`)
+  if (files > 0) parts.push(filesWentAlong(files))
   return parts.join(' ')
 }
 

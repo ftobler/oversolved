@@ -188,7 +188,7 @@ export default function EntryRow({
         <button
           className="btn btn-delete-tile"
           aria-label={`Delete ${entry.name}`}
-          title="Delete"
+          title="Move to trash"
           disabled={deleting}
           onClick={() => onDelete(entry)}
         >

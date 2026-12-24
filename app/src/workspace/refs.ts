@@ -1,4 +1,5 @@
 import { MAX_SUBASSEMBLY_DEPTH } from '@/kernel/assemblyBundle'
+import type { EntryReferrer } from './errors'
 import type { ReferenceEdges, WorkspaceTree } from './types'
 
 export interface ResolvedEdge {
@@ -32,6 +33,35 @@ export function referentsOf(tree: WorkspaceTree, to: string): string[] {
     if (targets.includes(to)) out.push(from)
   }
   return out.sort()
+}
+
+// The entries of `among` (id -> name) that use `id` in any of the given edge
+// maps, by name. Which entries count is the caller's rule: the live ones block a
+// delete or a purge, the trashed ones only have to be named.
+export function referrersAmong(
+  among: ReadonlyMap<string, string>,
+  id: string,
+  ...edges: ReadonlyArray<ReferenceEdges | undefined>
+): EntryReferrer[] {
+  return [...among]
+    .filter(([from]) => edges.some(map => map?.[from]?.includes(id)))
+    .map(([from, name]) => ({ id: from, name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+// What restoring `id` brings back: the entry first, then every trashed entry it
+// needs, all levels down. The walk also passes through live entries, since one
+// of those can hold a trashed reference of its own. Empty when `id` is not in
+// the trash. The visited set is what ends a reference cycle.
+export function trashedClosure(references: ReferenceEdges, trash: readonly string[], id: string): string[] {
+  const trashed = new Set(trash)
+  if (!trashed.has(id)) return []
+  const seen = new Set<string>([id])
+  // A Set iterates members added during the loop, so it is its own queue.
+  for (const from of seen) {
+    for (const to of references[from] ?? []) seen.add(to)
+  }
+  return [...seen].filter(entry => trashed.has(entry))
 }
 
 // A dangling edge is a legal format state (C3's manifest-less mint branch

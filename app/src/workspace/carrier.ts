@@ -20,6 +20,8 @@ export interface WorkspaceCarrier {
   write(entry: WorkspaceEntry): Promise<void>
   add(entry: WorkspaceEntry): Promise<void>
   remove(id: string): Promise<void>
-  restore(id: string): Promise<void>
+  // Restores the entry with every trashed entry it references, all levels down,
+  // and returns the restored ids, the entry first.
+  restore(id: string): Promise<string[]>
   clone(id: string, name?: string): Promise<string>
 }

@@ -80,4 +80,7 @@ export interface EntryMeta {
   // sha256 of the payload (C5), the bundle cache's invalidation signal. Optional
   // only for a carrier that does not track it (the in-memory tree).
   contentHash?: string
+  // Set on a row that is in the workspace's trash, which only a listing asked
+  // for with `includeTrashed` returns.
+  trashed?: true
 }

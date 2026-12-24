@@ -6,7 +6,7 @@
 //
 // The stored list may be stale (an entry added, deleted or moved to another
 // workspace since); readers reconcile against the live entries every time.
-import { STORE_WORKSPACE_ORDER, idbDeleteFrom, idbGetFrom, idbPutTo } from '@/persistence/idb'
+import { STORE_WORKSPACE_ORDER, idbDeleteFrom, idbGetFrom, idbPutTo, idbUpdateFrom } from '@/persistence/idb'
 import type { WorkspaceSort } from '@/adapters/preferences'
 import type { EntryMeta } from './types'
 import { moveInOrder } from './order'
@@ -43,6 +43,18 @@ export async function writeEntryOrderIds(workspace: string, ids: readonly string
 
 export async function removeEntryOrder(workspace: string): Promise<void> {
   await idbDeleteFrom(STORE_WORKSPACE_ORDER, entryOrderKey(workspace))
+}
+
+// Forget purged entries. A workspace never reordered has no row and gets none.
+export async function dropFromEntryOrder(workspace: string, ids: readonly string[]): Promise<void> {
+  await idbUpdateFrom<EntryOrderRecord>(
+    [STORE_WORKSPACE_ORDER],
+    STORE_WORKSPACE_ORDER,
+    entryOrderKey(workspace),
+    record => record && Array.isArray(record.ids)
+      ? { ...record, ids: record.ids.filter(id => !ids.includes(id)) }
+      : undefined,
+  )
 }
 
 function byName(a: EntryMeta, b: EntryMeta): number {

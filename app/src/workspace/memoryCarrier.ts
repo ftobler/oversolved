@@ -36,6 +36,7 @@ export class MemoryCarrier implements WorkspaceCarrier {
       if (row.docKind !== undefined) meta.docKind = row.docKind
       if (row.mime !== undefined) meta.mime = row.mime
       if (row.fileKind !== undefined) meta.fileKind = row.fileKind
+      if (isTrashed(tree, id)) meta.trashed = true
       out.push(meta)
     }
     return out
@@ -67,10 +68,11 @@ export class MemoryCarrier implements WorkspaceCarrier {
     assertTree(tree)
   }
 
-  async restore(id: string): Promise<void> {
+  async restore(id: string): Promise<string[]> {
     const tree = this.requireTree()
-    restoreEntry(tree, id)
+    const restored = restoreEntry(tree, id)
     assertTree(tree)
+    return restored
   }
 
   // A fresh uuid and a content copy; reference edges are link semantics and

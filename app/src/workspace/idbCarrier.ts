@@ -35,7 +35,8 @@ import { suggestedCloneName } from '@/workspace/cloneName'
 import { randomUuid } from '@/utils/randomUuid'
 import { entrySizeOf } from '@/utils/entrySize'
 import { FORMAT_VERSION, pathFor } from './paths'
-import { canonicalizeReferences } from './refs'
+import { EntryNotInTrashError, EntryReferencedError } from './errors'
+import { canonicalizeReferences, referrersAmong, trashedClosure } from './refs'
 import { hashRecord } from './contentHash'
 
 // The workspace row. Structure edits (references, trash) land here, not on the
@@ -235,6 +236,36 @@ export async function purgeWorkspaceRows(workspace: string): Promise<void> {
   )
 }
 
+// A hard removal of single entries, shared by a move's source side and a purge.
+// The checkpoint row goes too, or Discard would bring the entry back.
+function deleteEntryRows(stores: Record<string, IDBObjectStore>, workspace: string, ids: Iterable<string>): void {
+  for (const id of ids) {
+    stores[STORE_WORKSPACE_ENTRIES].delete([workspace, id])
+    stores[STORE_WORKSPACE_ENTRY_META].delete([workspace, id])
+    stores[STORE_WORKSPACE_SAVED].delete([workspace, id])
+  }
+}
+
+// The meta row's half of that removal: the ids leave every structure the row
+// carries, working and saved. An edge from a remaining entry TO a removed one
+// stays, because that entry's text still names it.
+export function metaWithoutEntries(meta: WorkspaceMetaRecord, ids: ReadonlySet<string>, now: number): WorkspaceMetaRecord {
+  const keep = (id: string): boolean => !ids.has(id)
+  const keepKeys = <T>(map: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(map).filter(([id]) => keep(id)))
+  const next: WorkspaceMetaRecord = {
+    ...meta,
+    updatedAt: now,
+    references: keepKeys(meta.references),
+    trash: meta.trash.filter(keep),
+  }
+  if (meta.savedReferences !== undefined) next.savedReferences = keepKeys(meta.savedReferences)
+  if (meta.savedRevs !== undefined) next.savedRevs = keepKeys(meta.savedRevs)
+  if (meta.savedTrash !== undefined) next.savedTrash = meta.savedTrash.filter(keep)
+  if (meta.cover !== undefined && !keep(meta.cover)) delete next.cover
+  return next
+}
+
 // One entry move between two workspaces, as rows: what the target receives
 // (working copy and checkpoint, already keyed to the target with their target
 // paths), which source ids are dropped, and how each meta row changes.
@@ -296,11 +327,7 @@ export async function moveEntryRows(move: EntryRowsMove): Promise<void> {
           guard(stores[STORE_WORKSPACE_ENTRY_META].add(entryMetaOf(record)))
         }
         for (const record of move.saved) guard(stores[STORE_WORKSPACE_SAVED].add(record))
-        for (const id of move.drop) {
-          stores[STORE_WORKSPACE_ENTRIES].delete([move.from, id])
-          stores[STORE_WORKSPACE_ENTRY_META].delete([move.from, id])
-          stores[STORE_WORKSPACE_SAVED].delete([move.from, id])
-        }
+        deleteEntryRows(stores, move.from, move.drop)
         const rewrite = (workspace: string, edit: (meta: WorkspaceMetaRecord) => WorkspaceMetaRecord): void => {
           const request = stores[STORE_WORKSPACE_META].get(workspace) as IDBRequest<WorkspaceMetaRecord | undefined>
           request.onsuccess = () => {
@@ -513,8 +540,11 @@ export class IdbCarrier implements WorkspaceCarrier {
     const metas = await workspaceEntryMetas(this.workspace)
     const out: EntryMeta[] = []
     for (const row of metas.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-      if (!options.includeTrashed && meta.trash.includes(row.id)) continue
-      out.push(metaToEntryMeta(row))
+      const trashed = meta.trash.includes(row.id)
+      if (trashed && !options.includeTrashed) continue
+      const entry = metaToEntryMeta(row)
+      if (trashed) entry.trashed = true
+      out.push(entry)
     }
     return out
   }
@@ -634,11 +664,47 @@ export class IdbCarrier implements WorkspaceCarrier {
       : { ...meta, trash: [...meta.trash, id].sort(), updatedAt: Date.now() })
   }
 
-  async restore(id: string): Promise<void> {
-    if (!(await this.getRecord(id))) throw new Error(`Entry not found: ${id}`)
-    await this.updateMeta(meta => meta.trash.includes(id)
-      ? { ...meta, trash: meta.trash.filter(entry => entry !== id), updatedAt: Date.now() }
-      : undefined)
+  async restore(id: string): Promise<string[]> {
+    if (!(await this.getRecord(id))) throw new EntryNotInTrashError(id, `Entry not found: ${id}`)
+    let restored: string[] = []
+    await this.updateMeta(meta => {
+      restored = trashedClosure(meta.references, meta.trash, id)
+      if (restored.length === 0) return undefined
+      return { ...meta, trash: meta.trash.filter(entry => !restored.includes(entry)), updatedAt: Date.now() }
+    })
+    return restored
+  }
+
+  // Delete trashed entries for good, all of them or none. The checks run inside
+  // the transaction that deletes, so an entry restored or used again since the
+  // user looked refuses the whole unit. A live entry's edges at the last save
+  // count as well: Discard brings that text back, and it must still resolve.
+  async purge(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return
+    const names = new Map((await workspaceEntryMetas(this.workspace)).map(row => [row.id, row.name]))
+    await idbUpdateFrom<WorkspaceMetaRecord>(
+      [STORE_WORKSPACE_META, STORE_WORKSPACE_ENTRIES, STORE_WORKSPACE_ENTRY_META, STORE_WORKSPACE_SAVED],
+      STORE_WORKSPACE_META,
+      this.workspace,
+      (stored, stores) => {
+        if (!stored) throw new Error(`Workspace not found: ${this.workspace}`)
+        const meta = withoutLegacyProvenance(stored)
+        const trashed = new Set(meta.trash)
+        // Who counts as live comes from this row alone. `names` was read before
+        // the transaction and only labels: a user added since then has no name
+        // here, and must block the delete all the same.
+        const live = new Map([...Object.keys(meta.references), ...Object.keys(meta.savedReferences ?? {})]
+          .filter(id => !trashed.has(id))
+          .map(id => [id, names.get(id) ?? 'Another item']))
+        for (const id of ids) {
+          if (!trashed.has(id)) throw new EntryNotInTrashError(id, `${names.get(id) ?? 'That entry'} is not in the trash`)
+          const referrers = referrersAmong(live, id, meta.references, meta.savedReferences)
+          if (referrers.length > 0) throw new EntryReferencedError(id, referrers)
+        }
+        deleteEntryRows(stores, this.workspace, ids)
+        return metaWithoutEntries(meta, new Set(ids), Date.now())
+      },
+    )
   }
 
   async clone(id: string, name?: string): Promise<string> {

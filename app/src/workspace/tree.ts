@@ -7,6 +7,7 @@ import type {
 } from './types'
 import { assertPathFree, dirOf, pathFor } from './paths'
 import { assertManifest } from './manifest'
+import { trashedClosure } from './refs'
 
 export function createTree(manifest: WorkspaceManifest): WorkspaceTree {
   assertManifest(manifest)
@@ -101,9 +102,12 @@ export function removeEntry(tree: WorkspaceTree, id: string): void {
   if (!tree.manifest.trash.includes(id)) tree.manifest.trash.push(id)
 }
 
-export function restoreEntry(tree: WorkspaceTree, id: string): void {
+// Brings back the entry with the trashed entries it needs, and says which.
+export function restoreEntry(tree: WorkspaceTree, id: string): string[] {
   requireRow(tree, id)
-  tree.manifest.trash = tree.manifest.trash.filter(trashed => trashed !== id)
+  const restored = trashedClosure(tree.manifest.references, tree.manifest.trash, id)
+  tree.manifest.trash = tree.manifest.trash.filter(trashed => !restored.includes(trashed))
+  return restored
 }
 
 export function isTrashed(tree: WorkspaceTree, id: string): boolean {
