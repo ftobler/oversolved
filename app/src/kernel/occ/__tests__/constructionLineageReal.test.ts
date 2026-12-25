@@ -22,6 +22,7 @@ import {
   makeEllipseEdge,
   makeBezierEdge,
   faceCentroid,
+  faceNormal,
   edgeToGeom,
 } from '../primitives'
 import { booleanWithDiff } from '../booleans'
@@ -33,6 +34,7 @@ import {
   normalizedWorldKey,
   edgeMidpoint,
   deriveEdgeNames,
+  nameFacesFromNeighbours,
   FaceEdgeTable,
 } from '../constructionLineage'
 import { orderSplitChildren } from '../../constructionName'
@@ -360,6 +362,44 @@ describe.skipIf(!hasOcc)('edge multiplicity: a face pair sharing 2 edges', () =>
     } finally {
       scope.dispose()
     }
+  })
+
+  it('names the walls of a box from one named neighbour the same when the widest axis flips', () => {
+    // A box whose four walls share one named face (the top, as in the unnamed
+    // box start of robustness-fuzz seed 672) is told apart by place. Growing its
+    // width from 40 to 42.5 pulls x into the old 0.9 near-widest band of y, so
+    // the old code switched its primary axis from y to x; the wall names must
+    // not move with it.
+    const walls = (width: number): Map<string, string> => {
+      const scope = new DisposeScope()
+      try {
+        const shape = makeBoxAt(oc, scope, [0, 0, 0], width, 45, 20)
+        const faces = canonicalFaces(oc, scope, shape)
+        const faceNames = new SubShapeMap<string>()
+        const faceAncestry: Record<string, string[]> = {}
+        const top = faces.find((f) => faceNormal(oc, scope, f)[2] > 0.999)!
+        faceNames.set(top, 'u_top')
+        faceAncestry.u_top = ['top']
+        nameFacesFromNeighbours(oc, scope, shape, faceNames, faceAncestry)
+        const out = new Map<string, string>()
+        for (const face of faces) {
+          const [x, y] = faceNormal(oc, scope, face)
+          const side = Math.abs(x) > 0.999 ? (x > 0 ? '+x' : '-x')
+            : Math.abs(y) > 0.999 ? (y > 0 ? '+y' : '-y') : null
+          if (side === null) continue
+          const uuid = faceNames.get(face)
+          expect(uuid, `wall ${side} is named`).toBeDefined()
+          out.set(side, uuid!)
+        }
+        expect([...out.keys()].sort()).toEqual(['+x', '+y', '-x', '-y'])
+        return out
+      } finally {
+        scope.dispose()
+      }
+    }
+    const before = walls(40)
+    expect(new Set(before.values()).size).toBe(4)
+    expect(walls(42.5)).toEqual(before)
   })
 
   it('a parametric edit pushing the pair into a near-tie leaves BOTH unnamed', () => {
