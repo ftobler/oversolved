@@ -710,7 +710,7 @@ fn jacobian_sparse_matches_dense_jacobian() {
     let n = x.len();
 
     let dense = p.jacobian(&x, n);
-    let sparse = p.jacobian_sparse(&x, n);
+    let sparse = p.jacobian_rows_of(&p.every_row(), &x, &mut x.clone());
 
     assert_eq!(sparse.len(), dense.nrows());
     assert!(
@@ -754,7 +754,7 @@ fn sparse_rows_sum_columns_that_two_references_share() {
     );
     let p = Problem::new(&inp);
     let x = p.x0.clone();
-    let rows = p.jacobian_sparse(&x, x.len());
+    let rows = p.jacobian_rows_of(&p.every_row(), &x, &mut x.clone());
     // x row: d/dr = cos 0 - cos 90 = 1, d/da0 = 0 (sin 0), d/da1 = 3*sin(90)*pi/180.
     assert_eq!(rows[0].len(), 2, "x row: {:?}", rows[0]);
     assert_eq!(rows[0][0].0, 2);

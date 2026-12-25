@@ -1,8 +1,9 @@
 //! Analytic and finite-difference Jacobian rows for the constraint set.
 
+use super::body::Membership;
 use super::geom::is_curve;
 use super::misc::{is_angle_param, GroupCarrier, GroupFrame, GroupWalk};
-use super::Problem;
+use super::{Problem, RowSet};
 use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref, RefRole};
 use crate::fit_spline::ParamLayout;
 use crate::{Kind, DEG2RAD};
@@ -61,6 +62,17 @@ fn bbox_span(points: &[[f64; 2]]) -> f64 {
     (max[0] - min[0]).hypot(max[1] - min[1])
 }
 
+/// Sparse rows as the dense matrix the decompositions read.
+pub fn dense_jacobian(rows: &[SparseRow], n: usize) -> DMatrix<f64> {
+    let mut j = DMatrix::<f64>::zeros(rows.len(), n);
+    for (r_i, row) in rows.iter().enumerate() {
+        for &(c_i, v) in row {
+            j[(r_i, c_i)] = v;
+        }
+    }
+    j
+}
+
 impl Problem<'_> {
     // ─── Analytic Jacobian ───
     //
@@ -71,71 +83,40 @@ impl Problem<'_> {
     // The fallback keeps correctness trivially (it IS finite differences) while
     // the common cheap constraints avoid the O(2N) full-FD cost.
 
-    /// Sparse rows of the full stacked Jacobian: one row per residual
-    /// (constraint rows from `jac_one_at`) followed by the pin and equality-pin
-    /// rows. Shared by both the dense and sparse Jacobian builders. Rows are
-    /// built sparse from the start; materializing them n wide made every drag
-    /// tick O(m n) before the sparse solver even saw them.
+    /// Sparse rows of the stacked Jacobian over one selection: one row per
+    /// residual of `residuals_of`, in its order. Rows are built sparse from the
+    /// start; materializing them n wide made every drag tick O(m n) before the
+    /// sparse solver even saw them.
     ///
-    /// `skip` drops every row of the named wire constraints. The status pass
-    /// uses it for a case B axis distance at an arc's extreme: that row is
-    /// stationary there, so counting it would hide the free rotation it cannot
-    /// hold.
-    fn jacobian_rows(
-        &self,
-        x: &[f64],
-        skip: Option<&std::collections::HashSet<usize>>,
-    ) -> Vec<SparseRow> {
+    /// The columns are entity params and body unknowns as the builders name
+    /// them. A param a body computes still has its column here; `chain` turns
+    /// it into the body's.
+    ///
+    /// `xp` is a copy of `x`, the perturbation buffer of the finite-difference
+    /// rows; every builder restores it.
+    pub fn jacobian_rows_of(&self, select: &RowSet, x: &[f64], xp: &mut [f64]) -> Vec<SparseRow> {
         let mut rows: Vec<SparseRow> = Vec::new();
-        // One perturbation buffer for every finite-difference constraint.
-        let mut scratch = x.to_vec();
-        for (ci, c) in self.constraints.iter().enumerate() {
+        for &ci in &select.constraints {
             let wire = self.constraint_wire_indices[ci];
-            if skip.is_some_and(|skip| skip.contains(&wire)) {
-                continue;
-            }
-            self.jac_one_at(wire, c, x, &mut scratch, &mut rows);
+            self.jac_one_at(wire, self.constraints[ci], x, xp, &mut rows);
         }
-        for &i in &self.pinned_indices {
+        for &i in &select.pinned {
             rows.push(vec![(i, 1.0)]);
         }
-        for &(i, _) in &self.equality_pins {
+        for &(i, _) in &select.equality_pins {
             rows.push(vec![(i, 1.0)]);
         }
         rows
     }
 
-    /// Jacobian of the full stacked residual at `x` (m rows x `n` params).
+    /// Jacobian of the full stacked residual at `x` (m rows x `n` params), in
+    /// the row form, for the tests that check a builder against its residual.
+    #[cfg(test)]
     pub fn jacobian(&self, x: &[f64], n: usize) -> DMatrix<f64> {
-        self.dense_jacobian(self.jacobian_rows(x, None), n)
-    }
-
-    /// The stacked Jacobian without the rows of the constraints named in `skip`,
-    /// for the case B status pass.
-    pub fn jacobian_excluding(
-        &self,
-        x: &[f64],
-        n: usize,
-        skip: &std::collections::HashSet<usize>,
-    ) -> DMatrix<f64> {
-        self.dense_jacobian(self.jacobian_rows(x, Some(skip)), n)
-    }
-
-    fn dense_jacobian(&self, rows: Vec<SparseRow>, n: usize) -> DMatrix<f64> {
-        let mut j = DMatrix::<f64>::zeros(rows.len(), n);
-        for (r_i, row) in rows.iter().enumerate() {
-            for &(c_i, v) in row {
-                j[(r_i, c_i)] = v;
-            }
-        }
-        j
-    }
-
-    /// Sparse Jacobian: each row as `(col_index, value)` pairs for nonzero
-    /// entries, the same row set as `jacobian`. `n` is kept for symmetry with
-    /// the dense builder; sparse rows carry their own column indices.
-    pub fn jacobian_sparse(&self, x: &[f64], _n: usize) -> Vec<SparseRow> {
-        self.jacobian_rows(x, None)
+        dense_jacobian(
+            &self.jacobian_rows_of(&self.every_row(), x, &mut x.to_vec()),
+            n,
+        )
     }
 
     fn residual_one_vec(&self, c: &Constraint, x: &[f64]) -> Vec<f64> {
@@ -432,7 +413,11 @@ impl Problem<'_> {
             ConstraintKind::RadiusDifference => self.jac_radius_difference(c, x, rows),
             ConstraintKind::Coincident => self.jac_coincident(c, x, xp, rows),
             ConstraintKind::Fixed => self.jac_fixed(c, x, rows),
-            ConstraintKind::Group => self.jac_group(c, x, rows),
+            ConstraintKind::Group => match self.membership(wire) {
+                None => self.jac_group(c, x, rows),
+                Some(Membership::Absorbed(_)) => {}
+                Some(Membership::Held(body)) => self.jac_held(c, body, x, rows),
+            },
             // Direction-normalizing / atan2 residuals: finite-difference fallback.
             ConstraintKind::LineDistance
             | ConstraintKind::Normal
@@ -787,7 +772,7 @@ impl Problem<'_> {
     /// turn's derivative through the carrier; a point member's two rows are
     /// `point_jac(target) - point_jac(anchor)` plus the same turn term, and the
     /// carrier pair's two rows collapse to one distance row.
-    fn jac_group(&self, c: &Constraint, x: &[f64], rows: &mut Vec<SparseRow>) {
+    pub(super) fn jac_group(&self, c: &Constraint, x: &[f64], rows: &mut Vec<SparseRow>) {
         let Some(walk) = GroupWalk::of(self, c) else {
             return;
         };

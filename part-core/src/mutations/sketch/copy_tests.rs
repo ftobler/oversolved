@@ -505,6 +505,34 @@ fn a_dxf_import_rounds_its_rows_and_holds_them_in_one_group() {
 }
 
 #[test]
+fn an_import_keeps_file_order_past_a_bad_row_and_a_taken_id() {
+    let mut doc = sketch_doc(json!({
+        "id": "sk", "kind": "sketch",
+        "entities": [{ "id": "id2", "kind": "line" }],
+        "initial": { "id2": [0, 0, 1, 0] },
+    }));
+    let rows = [
+        row("line", &[0.0, 0.0, 1.0, 0.0]),
+        row("circle", &[f64::NAN, 1.0, 2.0]),
+        row("circle", &[3.0, 1.0, 2.0]),
+        row("line", &[4.0, 0.0, 5.0, 0.0]),
+    ];
+    import_dxf(&mut doc, "sk", &rows, None, &mut counter());
+    let s = &doc["features"][0];
+    assert_eq!(
+        s["entities"],
+        json!([
+            { "id": "id2", "kind": "line" },
+            { "id": "id1", "kind": "line" },
+            { "id": "id3", "kind": "circle" },
+            { "id": "id4", "kind": "line" },
+        ])
+    );
+    assert_eq!(s["initial"]["id3"], json!([3, 1, 2]));
+    assert_eq!(s["constraints"][0]["refs"], json!(["$id1", "$id3", "$id4"]));
+}
+
+#[test]
 fn text_rows_land_with_one_block_of_ids_and_a_full_sketch_refuses() {
     let mut doc = sketch_doc(json!({ "id": "sk", "kind": "sketch" }));
     let rows = [
