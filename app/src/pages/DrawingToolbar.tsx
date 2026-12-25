@@ -9,6 +9,7 @@ import { PanelsToggle } from '@/components/layout/PanelsToggle'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingDetailViewIcon from '@/assets/icons/drawing-detail-view.svg'
 import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingTextIcon from '@/assets/icons/drawing-text.svg'
@@ -105,6 +106,7 @@ export interface DrawingToolRowProps {
   onBaseView: () => void
   onProjectedView: () => void
   onSectionView: () => void
+  onDetailView: () => void
   onNote: () => void
   onText: () => void
   onDimension: () => void
@@ -113,6 +115,7 @@ export interface DrawingToolRowProps {
   onFit: () => void
   canProject: boolean
   canSection: boolean
+  canDetail: boolean
   canNote: boolean
   canDimension: boolean
   canCentreMark: boolean
@@ -130,6 +133,7 @@ export function DrawingToolRow({
   onBaseView,
   onProjectedView,
   onSectionView,
+  onDetailView,
   onNote,
   onText,
   onDimension,
@@ -138,6 +142,7 @@ export function DrawingToolRow({
   onFit,
   canProject,
   canSection,
+  canDetail,
   canNote,
   canDimension,
   canCentreMark,
@@ -168,6 +173,15 @@ export function DrawingToolRow({
         disabled={!canSection}
       >
         <Icon src={drawingSectionViewIcon} />
+      </button>
+      <button
+        className="editor-btn"
+        aria-label="Detail View"
+        title="Detail View (Z)"
+        onClick={onDetailView}
+        disabled={!canDetail}
+      >
+        <Icon src={drawingDetailViewIcon} />
       </button>
       <button
         className="editor-btn"

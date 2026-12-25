@@ -235,6 +235,11 @@ impl DrawingEngine {
             .dimension_kind_at(view, a_json, b_json, sheet_x, sheet_y)
     }
 
+    #[wasm_bindgen(js_name = detail_spot_at)]
+    pub fn detail_spot_at(&mut self, view: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.inner.detail_spot_at(view, sheet_x, sheet_y)
+    }
+
     #[wasm_bindgen(js_name = section_line_at)]
     pub fn section_line_at(
         &mut self,

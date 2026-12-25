@@ -195,7 +195,7 @@ impl DrawingEngine {
         }
     }
 
-    fn placed_view(&self, view: &str) -> Option<&ViewModel> {
+    pub(super) fn placed_view(&self, view: &str) -> Option<&ViewModel> {
         self.deriver
             .model()
             .views

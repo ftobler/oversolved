@@ -1357,7 +1357,7 @@
     },
     {
       "type": "add_detail_view",
-      "description": "Add a detail view: a circle on its parent, enlarged and placed freely.",
+      "description": "Add a detail view: a circle on its parent, enlarged and placed freely.\n`center` and `radius` are in the source's model units, `center` from the\nparent view's projected model origin.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1437,7 +1437,7 @@
     },
     {
       "type": "set_detail_field",
-      "description": "Set one detail field: its parent, circle, scale, sheet, position or\nletter.",
+      "description": "Set one detail field: its parent, circle (model units, see\n`add_detail_view`), scale, sheet, position or letter.",
       "schema": {
         "type": "object",
         "properties": {

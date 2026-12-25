@@ -121,6 +121,8 @@ pub enum DrawingMutation {
         value: SectionFieldValue,
     },
     /// Add a detail view: a circle on its parent, enlarged and placed freely.
+    /// `center` and `radius` are in the source's model units, `center` from the
+    /// parent view's projected model origin.
     AddDetailView {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(test, ts(optional))]
@@ -135,8 +137,8 @@ pub enum DrawingMutation {
         #[cfg_attr(test, ts(optional))]
         letter: Option<String>,
     },
-    /// Set one detail field: its parent, circle, scale, sheet, position or
-    /// letter.
+    /// Set one detail field: its parent, circle (model units, see
+    /// `add_detail_view`), scale, sheet, position or letter.
     SetDetailField {
         target: String,
         field: DetailField,

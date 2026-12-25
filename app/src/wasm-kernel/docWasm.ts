@@ -50,6 +50,7 @@ export interface DrawingWasmEngine {
   leader_at(pick: string, sheetX: number, sheetY: number): string
   snap_dimension_text(id: string, sheetX: number, sheetY: number, tolMm: number): string
   dimension_kind_at(view: string, aJson: string, bJson: string, sheetX: number, sheetY: number): string
+  detail_spot_at(view: string, sheetX: number, sheetY: number): string
   section_line_at(view: string, sheetX: number, sheetY: number, mmPerPixel: number, free: boolean): string
   section_line_preview(parent: string, section: string, orientation: string, coordinate: number, from: string): string
   section_bodies(section: string): string
