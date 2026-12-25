@@ -19,7 +19,8 @@ import { sourceTableForBody, type BodySourceTable } from '../sourceTables'
 import { projectViews } from '../projectViews'
 import { decodeDvp } from '../dvpCodec'
 import { canonicalArcParams } from '../canonicalArc'
-import { HLR_OUTLINE, HLR_SMOOTH } from '../types'
+import { tubeOutline, type TubeSeam } from '../tubeOutline'
+import { HLR_OUTLINE, HLR_SEWN, HLR_SMOOTH, HLR_VISIBLE } from '../types'
 import { FOUR_VIEWS, fixtureSpecs, installProjectionKernel, oc, solveBytes } from './projectTestUtils'
 
 const CORPUS = fileURLToPath(new URL('../../../wasm-kernel/regression-baseline.json', import.meta.url))
@@ -77,14 +78,28 @@ function dropReason(raw: HlrRaw, tables: readonly BodySourceTable[], index: numb
 /**
  * Attribute every raw piece of one view. A matched piece was emitted; an
  * unmatched piece must name a permitted drop. An unmatched DVP segment is an
- * invented line, which is a failure too.
+ * invented line, which is a failure too. The pieces of a torus seam stand for
+ * the raw ones of its edge, so they are accounted first, each exactly once.
  */
-function accountView(label: string, frame: number, raw: HlrRaw, tables: readonly BodySourceTable[], dvpSegments: ReturnType<typeof decodeDvp>['segments']): string[] {
+function accountView(
+  label: string,
+  frame: number,
+  raw: HlrRaw,
+  seams: readonly TubeSeam[],
+  tables: readonly BodySourceTable[],
+  dvpSegments: ReturnType<typeof decodeDvp>['segments'],
+): string[] {
   const failures: string[] = []
   const dvp = dvpKeys(dvpSegments)
+  for (const { visible, curve, params } of seams.flatMap(seam => seam.pieces)) {
+    const key = pieceKey(visible ? HLR_SEWN | HLR_VISIBLE : HLR_SEWN, curve, params)
+    const emitted = dvp.get(key) ?? 0
+    if (emitted === 0) failures.push(`${label}/view ${frame}: seam piece ${key} is not emitted`)
+    dvp.set(key, emitted - 1)
+  }
   const rawKeysByPiece = rawKeys(raw)
   for (const [key, rows] of rawKeysByPiece) {
-    const emitted = dvp.get(key) ?? 0
+    const emitted = Math.max(0, dvp.get(key) ?? 0)
     const matched = Math.min(emitted, rows.length)
     dvp.set(key, emitted - matched)
     if (matched === rows.length) continue
@@ -127,15 +142,16 @@ describe.skipIf(!oc || !solveBytes)('projection drop accounting (real OCC)', () 
       const frames = views.map((frame) => {
         const options = { hidden: true, smooth: true, sewn: true, outline: true }
         try {
-          return { raw: projectShapes(source.oc, source.scope, solids, frame, { ...options, algo: 'exact' as const }) }
+          const raw = projectShapes(source.oc, source.scope, solids, frame, { ...options, algo: 'exact' as const })
+          return { raw, seams: tubeOutline(source.oc, source.scope, tables, solids, raw, frame).flat() }
         } catch (error) {
           // The projection falls back to poly on an ordinary refusal; account
           // the same run the view actually drew. A trap poisons the module.
           if (isKernelTrap(error)) throw error
-          return { raw: projectShapes(source.oc, source.scope, solids, frame, { ...options, algo: 'poly' as const }) }
+          return { raw: projectShapes(source.oc, source.scope, solids, frame, { ...options, algo: 'poly' as const }), seams: [] }
         }
       })
-      return { frames, tables } satisfies { frames: { raw: HlrRaw }[]; tables: BodySourceTable[] }
+      return { frames, tables } satisfies { frames: { raw: HlrRaw; seams: TubeSeam[] }[]; tables: BodySourceTable[] }
     })
     if (built === null) return ['OCC is unavailable']
     const result = await projectViews(spec, undefined, views, [], 1)
@@ -143,7 +159,7 @@ describe.skipIf(!oc || !solveBytes)('projection drop accounting (real OCC)', () 
     const failures: string[] = []
     built.frames.forEach((frame, index) => {
       const dvp = decodeDvp(result!.projections[index])
-      failures.push(...accountView('fixture', index, frame.raw, built.tables, dvp.segments))
+      failures.push(...accountView('fixture', index, frame.raw, frame.seams, built.tables, dvp.segments))
     })
     return failures
   }

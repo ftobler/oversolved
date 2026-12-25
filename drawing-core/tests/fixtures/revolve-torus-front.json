@@ -59,6 +59,32 @@
   ],
   "segments": [
     {
+      "class": 9,
+      "source_kind": 1,
+      "source": 0,
+      "curve": 1,
+      "params": [
+        5,
+        0,
+        2,
+        -1.5707963267948966,
+        1.5707963267948966
+      ]
+    },
+    {
+      "class": 8,
+      "source_kind": 1,
+      "source": 0,
+      "curve": 1,
+      "params": [
+        5,
+        0,
+        2,
+        1.5707963267948966,
+        4.71238898038469
+      ]
+    },
+    {
       "class": 17,
       "source_kind": 1,
       "source": 0,

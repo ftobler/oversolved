@@ -132,22 +132,19 @@ describe.skipIf(!oc || !solveBytes)('seam-coincident silhouette (real OCC)', () 
     expect(outer, 'the torus outer equator is drawn from its owning face').toBeDefined()
   })
 
-  it('pins the torus front meridian seam as an OCCT hidden-seam limit', async () => {
-    // Accepted limitation: in the side view HLR reports the u=0 meridian seam
-    // as one hidden piece even though its right half is the outer silhouette.
-    // A hidden seam is never relabelled (it would draw the visible half
-    // dashed), so the stadium's right lobe stops at x=5 instead of R+r=7. A
-    // helper that splits the classification replaces this test deliberately.
+  it('draws the outer half of a torus seam from the front, the inner half hidden', async () => {
+    // HLR calls the whole seam circle hidden; `tubeOutline.ts` splits it where
+    // the surface turns, above and below the tube's centre (5, 0).
     const projection = await project((await fixtureSpecs())['revolve-torus'].spec, 'front')
-    let maxX = -Infinity
-    for (const segment of projection.segments) {
-      const p = segment.params
-      if (segment.curve === 0) maxX = Math.max(maxX, p[0], p[2])
-      else if (segment.curve === 1) maxX = Math.max(maxX, p[0] + p[2])
-      else if (segment.curve === 3) {
-        for (let i = 0; i < Math.round(p[0]); i++) maxX = Math.max(maxX, p[1 + i * 2])
-      }
+    const halves = projection.segments.filter(segment => segment.curve === 1).map(({ cls, params: [cx, cy, r, from, to] }) => {
+      const middle = (from + to) / 2
+      return { visible: (cls & 0x01) !== 0, sweep: to - from, at: [cx + r * Math.cos(middle), cy + r * Math.sin(middle)] }
+    })
+    expect(halves).toHaveLength(2)
+    for (const { visible, sweep, at } of halves) {
+      expect(sweep).toBeCloseTo(Math.PI, 9)
+      expect(at[0]).toBeCloseTo(visible ? 7 : 3, 9)
+      expect(at[1]).toBeCloseTo(0, 9)
     }
-    expect(maxX).toBeCloseTo(5, 6)
   })
 })
