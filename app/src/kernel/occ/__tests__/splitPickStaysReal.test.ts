@@ -124,6 +124,20 @@ describe.skipIf(!oc || !solveBytes)('a pick on one piece (real OCC + Rust solver
       expect(raised(doc(20, 50), tip.query)).toBe('red')
     })
 
+    it('of a whole wall is red once a sketch edit cuts the wall, also when one piece lies like the whole', () => {
+      const at: Vec[] = [[0, 0], [44, 0], [44, -10], [120, -10], [120, 30], [0, 30]]
+      const outline: Shapes = Object.fromEntries(at.map((q, i) => [`w${i}`, [...q, ...at[(i + 1) % at.length]]]))
+      const walls = (r: BuildResponse): FaceRow[] => faces(r).filter((f) =>
+        f.type === 'flatface' && f.normal[1] < -0.999 && Math.abs(f.centroid[1]) < 1e-6)
+      const [whole, ...others] = walls(run(...plate(outline)))
+      expect(others).toEqual([])
+      const cut = plate({ ...outline, bump: [22, 0, 8] })
+      expect(walls(run(...cut))).toHaveLength(2)
+      const useOn = (doc: Feature[]): unknown => h.res(run(...doc, move(whole.query)), 'use').exception ?? 'ok'
+      expect(useOn(plate(outline))).toBe('ok')
+      expect(useOn(cut)).toBe('move_face: no picked face could be applied')
+    })
+
     it('of a ring cut by bars holds or goes red when a bar is added', () => {
       const ring = plate({ o: [0, 0, 20], i: [0, 0, 12] })
       const bars = (n: number): Feature[] => pocket('cu1', Object.assign({}, ...Array.from({ length: n }, (_, k) =>

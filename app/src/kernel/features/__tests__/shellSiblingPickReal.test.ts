@@ -38,9 +38,9 @@ const SKETCH_ID = 'ej5yKuzkrjyx1bIum42EJLki'
 const EXTRUDE_ID = 'UU4SAjHG0AQZAsU8C2j5JKjo'
 const PART_ID = 'body_' + EXTRUDE_ID
 const CIRCLE = '0IPnfibogdJZCeul'
-// The pick stored in the bug report's document: the pre-split proto uuid and
-// the `cls_yn` classifier of the sibling the shell is meant to open.
-const LEGACY_YN_QUERY =
+// The pick of the bug report's document: the name of the whole wall and the
+// `cls_yn` classifier of one piece.
+const WHOLE_WALL_YN_QUERY =
   '?15,19,1e,2a,7,7;@u|u_d81d3a83278682b2@UU4SAjHG0AQZAsU8C2j5JKjo@body_UU4SAjHG0AQZAsU8C2j5JKjo' +
   '@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@cls_xp@cls_yn:cylinderface'
 
@@ -171,38 +171,21 @@ describe.skipIf(!oc || !solveBytes)('shell sibling opening pick (real OCC + Rust
       expect(faceCentroid(occ, scope, faceYp as OccShape)[1]).toBeGreaterThan(0)
       expect(faceCentroid(occ, scope, faceYn as OccShape)[1]).toBeLessThan(0)
 
-      // A pick stored before this fix names the old shared UUID. That uuid is
-      // dead now, so the resolution must fall back to lineage plus classifiers
-      // and land on the sibling the query itself describes.
-      const legacy = (q: string): string => withUuid(q, 'u_d81d3a83278682b2')
-      const legacyResolved = resolveFacesByQuery(
-        occ, scope, h.table, part, index, [legacy(yp.query), legacy(yn.query)], { [PART_ID]: part },
-      )
-      const legacyYp = legacyResolved.get(legacy(yp.query))!
-      const legacyYn = legacyResolved.get(legacy(yn.query))!
-      expect(legacyYp).not.toBeNull()
-      expect(legacyYn).not.toBeNull()
-      expect(faceCentroid(occ, scope, legacyYp as OccShape)[1]).toBeGreaterThan(0)
-      expect(faceCentroid(occ, scope, legacyYn as OccShape)[1]).toBeLessThan(0)
+      // A pick by the name of the whole wall means neither piece, whatever its
+      // classifiers say, and so does one by a name nothing ever had.
+      const wholeWall = 'u_d81d3a83278682b2'
+      for (const query of [yp.query, yn.query]) {
+        for (const uuid of [wholeWall, 'u_0123456789abcdef']) {
+          const dead = withUuid(query, uuid)
+          expect(resolveFacesByQuery(occ, scope, h.table, part, index, [dead], { [PART_ID]: part }).get(dead)).toBeNull()
+        }
+      }
 
-      // The migration is only for a dead uuid the query's own lineage
-      // recomputes. A live foreign uuid must not be retried: with the exact
-      // tier bypassed, the stable tier still sees it live and must miss when
-      // the named face's classifiers contradict the query.
+      // The stable tier must miss as well when the name belongs to the other
+      // piece and the classifiers contradict it.
       const probe = { byUuid: new Map<string, OccShape>(), ancestryRepo: index.ancestryRepo }
-      const liveForeign = withUuid(legacy(yn.query), queryUuid(yp.query)!)
-      const probeResolved = resolveFacesByQuery(
-        occ, scope, h.table, part, probe, [liveForeign], { [PART_ID]: part },
-      )
-      expect(probeResolved.get(liveForeign)).toBeNull()
-
-      // A dead uuid that no (feature, sketch/entity) pair reproduces is not a
-      // pre-split prism side face either, so it misses rather than migrating.
-      const unknownDead = withUuid(legacy(yn.query), 'u_0123456789abcdef')
-      const unknownResolved = resolveFacesByQuery(
-        occ, scope, h.table, part, index, [unknownDead], { [PART_ID]: part },
-      )
-      expect(unknownResolved.get(unknownDead)).toBeNull()
+      const foreign = withUuid(yn.query, queryUuid(yp.query)!)
+      expect(resolveFacesByQuery(occ, scope, h.table, part, probe, [foreign], { [PART_ID]: part }).get(foreign)).toBeNull()
 
       // A profile entity that still reaches exactly one face keeps the old
       // per-entity UUID, so every existing document query for it stays live.
@@ -265,26 +248,17 @@ describe.skipIf(!oc || !solveBytes)('shell sibling opening pick (real OCC + Rust
     expect(pair()).toEqual(pair())
   })
 
-  it('migrates the literal stored pick to the cls_yn sibling', () => {
-    const base = h.run({ features: BASE_FEATURES })
-    const siblings = siblingFaces(base)
-    const yp = siblings.find((s) => s.y > 0)!
-    const yn = siblings.find((s) => s.y < 0)!
+  it('refuses the pick of the report, which names the whole wall', () => {
     const r = h.run({
       features: [
         ...BASE_FEATURES,
         {
           id: 'TE3etvAaKLdhcbtaACRcuK1q',
           kind: 'shell',
-          shell: { faces: [LEGACY_YN_QUERY], thickness: 1, direction: 'inward' },
+          shell: { faces: [WHOLE_WALL_YN_QUERY], thickness: 1, direction: 'inward' },
         },
       ],
     })
-    expect((r.result.TE3etvAaKLdhcbtaACRcuK1q as { status: string }).status).toBe('ok')
-    const uuids = partOf(r, 'TE3etvAaKLdhcbtaACRcuK1q').face_uuids ?? []
-    // The stored query names the y-negative sibling, so that is the opening;
-    // the y-positive sibling survives.
-    expect(uuids).not.toContain(queryUuid(yn.query))
-    expect(uuids).toContain(queryUuid(yp.query))
+    expect((r.result.TE3etvAaKLdhcbtaACRcuK1q as { status: string }).status).toBe('exception')
   })
 })
