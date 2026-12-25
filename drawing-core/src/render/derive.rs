@@ -61,17 +61,24 @@ pub(super) fn geometry(
             }
             continue;
         }
-        let Some((pick, _, _)) = segment_pick(placement, projection, segment, &mut outline_index)
-        else {
-            drops.pick += 1;
-            continue;
+        // A break line is no part of the model, so nothing can hold on to it.
+        let pick = if style::is_break(segment.class) {
+            None
+        } else {
+            let Some((pick, _, _)) =
+                segment_pick(placement, projection, segment, &mut outline_index)
+            else {
+                drops.pick += 1;
+                continue;
+            };
+            Some(pick)
         };
         let shape = transform_curve(&segment.curve, placement);
         shapes.push(StyledShape {
             shape,
             style: style_id,
             layer: style::LAYERS[style_id as usize].to_string(),
-            pick: Some(pick),
+            pick,
             order,
             visible: segment.class & 0x01 != 0,
         });
@@ -195,16 +202,11 @@ fn body_allowed(
     if bodies.is_none() && instances.is_none() {
         return true;
     }
-    let body_index = if segment.source_kind == 0 {
-        projection
-            .edges
-            .get(segment.source as usize)
-            .map(|edge| edge.body)
-    } else {
-        projection
-            .faces
-            .get(segment.source as usize)
-            .map(|face| face.body)
+    let row = segment.source as usize;
+    let body_index = match segment.source_kind {
+        0 => projection.edges.get(row).map(|edge| edge.body),
+        1 => projection.faces.get(row).map(|face| face.body),
+        _ => Some(segment.source),
     };
     let Some(body_index) = body_index else {
         return false;

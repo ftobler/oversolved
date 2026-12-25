@@ -378,6 +378,7 @@ both register). Regenerate with `npm run docs:commands`;
 | `set_tool_trim` | Trim tool | `x` | no | sketch/part |
 | `start_centre_mark` | Centre mark | `c` | no | drawing |
 | `start_dimension` | Dimension | `d` | no | drawing |
+| `start_local_cut` | Local cut | `l` | no | drawing |
 | `start_note` | Note | `n` | no | drawing |
 | `start_projected_view` | Projected view | `p` | no | drawing |
 | `start_section_view` | Section view | `s` | no | drawing |

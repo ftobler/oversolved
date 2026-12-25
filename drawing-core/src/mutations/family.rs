@@ -296,6 +296,7 @@ fn set_label(feature: &mut DrawingFeature, label: &str) {
         | DrawingFeature::ProjectedView { label: slot, .. }
         | DrawingFeature::SectionView { label: slot, .. }
         | DrawingFeature::DetailView { label: slot, .. }
+        | DrawingFeature::LocalCut { label: slot, .. }
         | DrawingFeature::Note { label: slot, .. }
         | DrawingFeature::Text { label: slot, .. }
         | DrawingFeature::Dimension { label: slot, .. }
@@ -321,6 +322,7 @@ pub fn set_feature_visible(
         | DrawingFeature::ProjectedView { visible: slot, .. }
         | DrawingFeature::SectionView { visible: slot, .. }
         | DrawingFeature::DetailView { visible: slot, .. }
+        | DrawingFeature::LocalCut { visible: slot, .. }
         | DrawingFeature::Note { visible: slot, .. }
         | DrawingFeature::Text { visible: slot, .. }
         | DrawingFeature::Dimension { visible: slot, .. }
@@ -398,6 +400,8 @@ pub fn delete_feature(
     // childless sheet without a word.
     let mut removal = vec![id.clone()];
     removal.extend(dependents_of(doc, &id));
+    let local_cuts = doc.local_cuts_of(&removal);
+    removal.extend(local_cuts);
     let notes = doc.notes_attached_to(&removal);
     removal.extend(notes);
     let dimensions = doc.dimensions_of(&removal);
@@ -457,6 +461,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     let mut projected_views = 0;
     let mut section_views = 0;
     let mut detail_views = 0;
+    let mut local_cuts = 0;
     let mut notes = 0;
     let mut texts = 0;
     let mut dimensions = 0;
@@ -470,6 +475,7 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
             Some(DrawingFeature::ProjectedView { .. }) => projected_views += 1,
             Some(DrawingFeature::SectionView { .. }) => section_views += 1,
             Some(DrawingFeature::DetailView { .. }) => detail_views += 1,
+            Some(DrawingFeature::LocalCut { .. }) => local_cuts += 1,
             Some(DrawingFeature::Note { .. }) => notes += 1,
             Some(DrawingFeature::Text { .. }) => texts += 1,
             Some(DrawingFeature::Dimension { .. }) => dimensions += 1,
@@ -490,6 +496,9 @@ fn count_phrase(doc: &DrawingDoc, target: &str, removal: &[String]) -> String {
     }
     if detail_views > 0 {
         parts.push(plural("detail view", "detail views", detail_views));
+    }
+    if local_cuts > 0 {
+        parts.push(plural("local cut", "local cuts", local_cuts));
     }
     if notes > 0 {
         parts.push(plural("note", "notes", notes));

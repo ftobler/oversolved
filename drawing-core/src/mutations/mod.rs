@@ -9,6 +9,7 @@ mod centre_marks;
 mod dimensions;
 mod duplicate;
 mod family;
+mod local_cuts;
 mod notes;
 mod sheet;
 mod views;
@@ -29,6 +30,7 @@ pub use family::{
     NotePlacement, SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField,
     TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
 };
+pub use local_cuts::{LocalCutField, LocalCutFieldValue};
 
 use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
 
@@ -141,6 +143,26 @@ pub enum DrawingMutation {
         target: String,
         field: DetailField,
         value: DetailFieldValue,
+    },
+    /// Cut an area of a base or projected view open down to a depth, while the
+    /// rest of the view stays the normal projection.
+    AddLocalCut {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
+        view: String,
+        boundary: crate::doc::local_cut::CutBoundary,
+        depth: crate::doc::local_cut::CutDepth,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        uncut: Option<Vec<String>>,
+    },
+    /// Set one field of a local cut: its border, depth or the parts it leaves
+    /// whole.
+    SetLocalCutField {
+        target: String,
+        field: LocalCutField,
+        value: LocalCutFieldValue,
     },
     /// Move a view. A section view and an axis projected view keep to their
     /// derived sheet side; every other view, a diagonal one included, moves
@@ -299,6 +321,12 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 DetailField::At => "move detail".to_string(),
                 DetailField::Letter => "set detail letter".to_string(),
             },
+            Self::AddLocalCut { .. } => "add local cut".to_string(),
+            Self::SetLocalCutField { field, .. } => match field {
+                LocalCutField::Boundary => "change local cut border".to_string(),
+                LocalCutField::Depth => "set local cut depth".to_string(),
+                LocalCutField::Uncut => "set uncut parts".to_string(),
+            },
             Self::MoveView { .. } => "move view".to_string(),
             Self::SetViewField { field, .. } => match field {
                 ViewField::Scale => "set view scale".to_string(),
@@ -362,6 +390,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::SetViewField { .. }
             | Self::SetSectionField { .. }
             | Self::SetDetailField { .. }
+            | Self::SetLocalCutField { .. }
             | Self::SetNoteField { .. }
             | Self::SetTextField { .. }
             | Self::MoveDimensionText { .. }
@@ -376,6 +405,7 @@ impl Mutation<DrawingDoc> for DrawingMutation {
             | Self::AddProjectedView { .. }
             | Self::AddSectionView { .. }
             | Self::AddDetailView { .. }
+            | Self::AddLocalCut { .. }
             | Self::AddNote { .. }
             | Self::AddText { .. }
             | Self::AddDimension { .. }
@@ -485,6 +515,26 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 field,
                 value,
             } => views::set_detail_field(doc, target, *field, value),
+            Self::AddLocalCut {
+                id,
+                view,
+                boundary,
+                depth,
+                uncut,
+            } => local_cuts::add_local_cut(
+                doc,
+                ids,
+                id.as_deref(),
+                view,
+                boundary,
+                depth,
+                uncut.as_deref(),
+            ),
+            Self::SetLocalCutField {
+                target,
+                field,
+                value,
+            } => local_cuts::set_local_cut_field(doc, target, *field, value),
             Self::MoveView { target, to } => views::move_view(doc, target, *to),
             Self::SetViewField {
                 target,

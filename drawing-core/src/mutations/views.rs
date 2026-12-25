@@ -770,6 +770,6 @@ fn name_after_rebind(
     numbered_after(doc, &named.new_name).map(Some)
 }
 
-fn value_does_not_fit() -> Refusal {
+pub(crate) fn value_does_not_fit() -> Refusal {
     Refusal::refused("that value is not valid for that field")
 }

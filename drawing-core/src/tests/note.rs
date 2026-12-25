@@ -350,7 +350,7 @@ fn a_face_leader_ends_on_the_cut_curve() {
                         p0: [0.0, 0.0],
                         p1: [10.0, 0.0],
                     },
-                    face: 0,
+                    face: Some(0),
                 }],
             }],
         }],
@@ -908,7 +908,7 @@ fn a_section_leader_lands_on_the_clicked_piece_of_a_cut_wall() {
             p0: [0.0, y],
             p1: [10.0, y],
         },
-        face: 0,
+        face: Some(0),
     };
     let mut projection = fixture("box-front");
     projection.regions = vec![Region {

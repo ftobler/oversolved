@@ -10,6 +10,8 @@
 import type {
   Anchor,
   AnchorRole,
+  CutBoundary,
+  CutDepth,
   DimKind,
   DrawingDoc,
   Extreme,
@@ -89,6 +91,15 @@ export interface DrawingOpenOptions {
 
 export type DrawingRewindReason = 'history' | 'cancel'
 
+/** One local cut of a requested view: what to remove, from the border down to
+ *  the depth, and the parts it leaves whole. */
+export interface DrawingCutRequest {
+  depth_origin: [number, number, number]
+  normal: [number, number, number]
+  boundary: import('@/kernel/drawing/types').BorderPiece[]
+  uncut?: string[]
+}
+
 /** One frame the OCC Worker must project, as Rust names it. */
 export interface DrawingProjectionRequest {
   key: string
@@ -104,6 +115,11 @@ export interface DrawingProjectionRequest {
   // A section with no line to cut along yet: its anchors want an answer, but
   // projecting it would draw the whole part.
   waiting?: boolean
+  // The view's local cuts, as resolved as a section's plane.
+  cuts?: DrawingCutRequest[]
+  // The view without its local cuts, which their depths and the view's place
+  // are read from. The engine wants the bytes; the view never shows them.
+  measure_only?: boolean
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
   anchors: import('@/kernel/drawing/types').RequestAnchor[]
 }
@@ -169,6 +185,18 @@ export interface DrawingNoteRow {
 export interface DrawingViewAt {
   view: string
   origin: [number, number]
+}
+
+/** The view a rectangle or a click is meant for, and whether it reaches it. */
+export interface DrawingCutView {
+  view: string
+  touches: boolean
+}
+
+/** A clicked line that sets no depth, and the reason to show. */
+export interface DrawingNoDepth {
+  type: 'none'
+  problem: string
 }
 
 /** A fresh pick's answer: where it anchors, in which view, and the source build
@@ -261,6 +289,23 @@ export interface DrawingSectionLineAt {
   horizontal: DrawingSectionLineOption
   picture: [[number, number], [number, number]]
 }
+
+/** The border of a local cut while it is drawn or reshaped. */
+export interface DrawingCutBorder {
+  // The line as SVG in the paper's coordinates.
+  svg: string
+  // The border in sheet millimetres, what the next question takes back.
+  sheet: CutBoundary
+  // The points it is shaped by, in sheet millimetres.
+  handles: [number, number][]
+  // The border as the document stores it.
+  boundary: CutBoundary
+  // Why it cannot be stored as it is.
+  problem?: string
+}
+
+/** What a drag of a border holds: one of its points, or the line after one. */
+export type DrawingBorderGrab = { point: number } | { side: number }
 
 /** Whether a snap kind is an alignment with another dimension. */
 export function isAlignSnap(kind: DrawingSnapKind | null): kind is { align: { other: string } } {
@@ -431,6 +476,29 @@ export interface DrawingHandle {
   sectionParts(section: string): string[] | null
   // The path of the part behind a pick in the section or in its parent, or null.
   sectionPartAt(section: string, pick: string): string | null
+  // A border drawn in sheet millimetres, or the one a local cut has now. Null
+  // for a view that takes no local cut or is not drawn.
+  localCutBorder(view: string, boundary: CutBoundary): DrawingCutBorder | null
+  localCutBorderOf(cut: string): DrawingCutBorder | null
+  // What a press holds of a border in sheet millimetres, and the border after
+  // the held part moved to a sheet point.
+  localCutGrab(boundary: CutBoundary, sheetX: number, sheetY: number, mmPerPx: number): DrawingBorderGrab | null
+  localCutDrag(
+    view: string,
+    boundary: CutBoundary,
+    grab: DrawingBorderGrab,
+    sheetX: number,
+    sheetY: number,
+  ): DrawingCutBorder | null
+  // Of the sheet's views that take a border, the one a rectangle between two
+  // points covers most of, else the nearest; null when there is none. A click
+  // is a rectangle of no size.
+  localCutView(sheet: string, from: [number, number], to: [number, number]): DrawingCutView | null
+  // The depth a click on a line of the view names, or null when it is on none.
+  localCutDepth(view: string, pick: string, sheetX: number, sheetY: number): CutDepth | DrawingNoDepth | null
+  // From the next derive on, draw one view's hidden lines whatever its options
+  // say. No edit, and no export shows it. Null ends it.
+  revealHidden(view: string | null): void
   // The topmost placed view on the sheet whose box contains the point, or null.
   viewAt(sheet: string, sheetX: number, sheetY: number): DrawingViewAt | null
   // The anchors a predicate matches in one view, ready for add_dimension.
@@ -692,6 +760,22 @@ function wrap(
       engine.section_line_preview(parent, section ?? '', orientation, coordinate, from),
     sectionParts: section => JSON.parse(engine.section_bodies(section)) as string[] | null,
     sectionPartAt: (section, pick) => engine.section_body_at(section, pick) || null,
+    localCutBorder: (view, boundary) =>
+      JSON.parse(engine.local_cut_border(view, JSON.stringify(boundary))) as DrawingCutBorder | null,
+    localCutBorderOf: cut => JSON.parse(engine.local_cut_border_of(cut)) as DrawingCutBorder | null,
+    localCutGrab: (boundary, sheetX, sheetY, mmPerPx) =>
+      JSON.parse(
+        engine.local_cut_grab(JSON.stringify(boundary), sheetX, sheetY, mmPerPx),
+      ) as DrawingBorderGrab | null,
+    localCutDrag: (view, boundary, grab, sheetX, sheetY) =>
+      JSON.parse(
+        engine.local_cut_drag(view, JSON.stringify(boundary), JSON.stringify(grab), sheetX, sheetY),
+      ) as DrawingCutBorder | null,
+    localCutView: (sheet, from, to) =>
+      JSON.parse(engine.local_cut_view(sheet, from[0], from[1], to[0], to[1])) as DrawingCutView | null,
+    localCutDepth: (view, pick, sheetX, sheetY) =>
+      JSON.parse(engine.local_cut_depth(view, pick, sheetX, sheetY)) as CutDepth | DrawingNoDepth | null,
+    revealHidden: view => engine.reveal_hidden(view ?? ''),
     viewAt: (sheet, sheetX, sheetY) =>
       JSON.parse(engine.view_at(sheet, sheetX, sheetY)) as DrawingViewAt | null,
     selectAnchors: (view, predicate) =>

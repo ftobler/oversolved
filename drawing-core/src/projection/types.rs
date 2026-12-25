@@ -13,8 +13,10 @@ pub type Vec3 = [f64; 3];
 /// with the missing tables empty. Version 4 keeps the layout of 3 and changes
 /// what a section says: region loops are in walking order, and the body table
 /// has a row for a body the cut removed. Version 5 ends a thread row with its
-/// designation. Any layout or meaning change bumps it again (architecture R12).
-pub const DVP_VERSION: u8 = 5;
+/// designation. Version 6 adds what a local cut draws: break segments, and
+/// region curves that belong to no face. Any layout or meaning change bumps it
+/// again (architecture R12).
+pub const DVP_VERSION: u8 = 6;
 
 /// Magic bytes at offset 0.
 pub const DVP_MAGIC: [u8; 4] = *b"DVP1";
@@ -162,11 +164,13 @@ pub enum Curve2d {
 /// One output segment of one view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Segment {
-    /// Bits: visible / sharp / smooth / sewn / outline.
+    /// Bits: visible / sharp / smooth / sewn / outline / break.
     pub class: u8,
-    /// 0 = an edge row, 1 = a face row.
+    /// 0 = an edge row, 1 = a face row, 2 = a body row. A break line is the
+    /// border of a local cut, no edge or face of the part, so it only names the
+    /// body it crosses.
     pub source_kind: u8,
-    /// Row index in `edges` or `faces`.
+    /// Row index in `edges`, `faces` or `bodies`.
     pub source: u32,
     pub curve: Curve2d,
 }
@@ -178,8 +182,9 @@ pub struct RegionCurve {
     pub curve: Curve2d,
     /// The face row index of the body face this cut edge belongs to. An anchor
     /// names that face's query, so `SectionEdge` finds the cut curve through
-    /// the same identity the rest of the drawing uses.
-    pub face: u32,
+    /// the same identity the rest of the drawing uses. None where the border of
+    /// a local cut ends the region: it bounds the hatch and is no cut edge.
+    pub face: Option<u32>,
 }
 
 /// One closed loop of a section region: the outer boundary or a hole. Its curves

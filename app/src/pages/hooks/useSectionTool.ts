@@ -5,11 +5,11 @@
 // canvas wiring.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Anchor, DrawingDoc } from '@/types/generated/drawing'
+import type { Anchor } from '@/types/generated/drawing'
 import type { DrawingSectionLineAt, DrawingSnapOptions } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
 import { sectionPlacement, type DrawingSectionOverlay } from '@/drawing/sectionPlacement'
-import { effectiveProjection, featureById } from '@/drawing/viewModel'
+import { effectiveProjection, takesCut } from '@/drawing/viewModel'
 
 export const SECTION_CUT_PROMPT = 'Click where to cut'
 export const SECTION_PLACE_PROMPT = 'Click to place the section'
@@ -57,13 +57,6 @@ function crossOf(lines: DrawingSectionLineAt): DrawingSectionOverlay {
     cross: both.map(line => line.segment),
     marks: both.flatMap(line => line.snapped === undefined ? [] : [line.snapped]),
   }
-}
-
-/** Whether the drawing can cut this view: a section shows a cut already, and a
- *  detail only repeats its parent. */
-function canCut(doc: DrawingDoc, view: string): boolean {
-  const kind = featureById(doc, view)?.kind
-  return kind === 'base_view' || kind === 'projected_view'
 }
 
 export function useSectionTool(options: SectionToolOptions): SectionTool {
@@ -151,7 +144,7 @@ export function useSectionTool(options: SectionToolOptions): SectionTool {
     }
     if (stepRef.current !== 'cut') return
     const view = viewUnder(pick, at)
-    const lines = view !== null && canCut(session.doc(), view)
+    const lines = view !== null && takesCut(session.doc(), view)
       ? session.handle.sectionLineAt(view, at[0], at[1], snap)
       : null
     setOverlay(lines === null ? null : crossOf(lines))
@@ -162,7 +155,7 @@ export function useSectionTool(options: SectionToolOptions): SectionTool {
     const view = viewUnder(pick, at)
     // Empty paper is a miss, not a mistake: the tool keeps waiting.
     if (view === null) return
-    if (!canCut(session.doc(), view)) {
+    if (!takesCut(session.doc(), view)) {
       reject(SECTION_WRONG_VIEW)
       return
     }

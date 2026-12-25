@@ -25,7 +25,7 @@ use crate::render::PickTarget;
 use crate::style::{self, LineOptions};
 
 use super::anchor::project;
-use super::model::{add3, cross, dot, length3, normalised, scale3, sub3};
+use super::model::{add3, cross, dot, length3, normalised, projected_direction, scale3, sub3};
 
 /// How the bore axis meets the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,10 +106,15 @@ pub(crate) fn thread_marks(
             .bodies
             .get(face.body as usize)
             .and_then(|body| projection.body_instance_path(body));
-        for part in thread.parts() {
-            let Some(curve) = thread.curve(*part) else {
-                continue;
-            };
+        let pieces = match thread.opened(projection) {
+            Some(open) => thread.opened_pieces(&open, placement.options),
+            None => thread
+                .parts()
+                .iter()
+                .filter_map(|part| Some((*part, thread.curve(*part)?, look)))
+                .collect(),
+        };
+        for (part, curve, look) in pieces {
             let id = match part {
                 ThreadPart::Major | ThreadPart::MajorB => look.major,
                 ThreadPart::End => look.end,
@@ -118,12 +123,12 @@ pub(crate) fn thread_marks(
                 &placement.id,
                 instance,
                 query,
-                *part,
+                part,
             )));
             let target = PickTarget::Thread {
                 view: placement.id.clone(),
                 face: query.to_string(),
-                part: *part,
+                part,
                 instance: instance.map(str::to_string),
             };
             marks.extend(on_sheet(&curve, placement, style).map(|primitive| (primitive, target)));
@@ -184,6 +189,97 @@ impl<'a> SeenThread<'a> {
             ThreadView::End => rims(projection, self.row, self.axis).any(|rim| rim.visible),
             ThreadView::Oblique => self.mouth.is_some(),
         }
+    }
+
+    /// The stretches along the axis, from the thread's start, where a local cut
+    /// opens the bore. `None` for a bore no such cut reaches: its lines are one
+    /// piece each, open or not over their whole length.
+    fn opened(&self, projection: &Projection) -> Option<Vec<[f64; 2]>> {
+        if self.view != ThreadView::Side {
+            return None;
+        }
+        let along = projected_direction(self.frame, self.axis);
+        let start = project(self.frame, self.row.center);
+        let at =
+            |point: &[f64; 2]| (point[0] - start[0]) * along[0] + (point[1] - start[1]) * along[1];
+        let mut open: Vec<[f64; 2]> = projection
+            .regions
+            .iter()
+            .flat_map(|region| &region.loops)
+            // Only a border leaves a region curve without a face, so the
+            // regions of a full section never come here.
+            .filter(|loop_| loop_.curves.iter().any(|curve| curve.face.is_none()))
+            .flat_map(|loop_| &loop_.curves)
+            .filter(|curve| curve.face == Some(self.row.face))
+            .filter_map(|curve| match &curve.curve {
+                Curve2d::Line { p0, p1 } => {
+                    let (a, b) = (at(p0), at(p1));
+                    Some([a.min(b).max(0.0), a.max(b).min(self.row.length)])
+                }
+                _ => None,
+            })
+            .filter(|[from, to]| to > from)
+            .collect();
+        if open.is_empty() {
+            return None;
+        }
+        open.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let slack = 1e-6 * self.row.length;
+        let mut merged: Vec<[f64; 2]> = Vec::new();
+        for [from, to] in open {
+            match merged.last_mut() {
+                Some(last) if from <= last[1] + slack => last[1] = last[1].max(to),
+                _ => merged.push([from, to]),
+            }
+        }
+        Some(merged)
+    }
+
+    /// The side view's lines where a local cut opens part of the bore: visible
+    /// over the open stretches, and hidden lines over the rest.
+    fn opened_pieces(
+        &self,
+        open: &[[f64; 2]],
+        options: LineOptions,
+    ) -> Vec<(ThreadPart, Curve2d, ThreadStyle)> {
+        let length = self.row.length;
+        let slack = 1e-6 * length;
+        let mut stretches: Vec<([f64; 2], bool)> = Vec::new();
+        let mut reached = 0.0;
+        for [from, to] in open {
+            stretches.push(([reached, *from], false));
+            stretches.push(([*from, *to], true));
+            reached = *to;
+        }
+        stretches.push(([reached, length], false));
+        let mut pieces = Vec::new();
+        for ([from, to], visible) in stretches {
+            let look = thread_style(self.view, visible, options);
+            let (Some(look), true) = (look, to - from > slack) else {
+                continue;
+            };
+            for part in [ThreadPart::Major, ThreadPart::MajorB] {
+                let Some([start, _]) = self.span(part) else {
+                    continue;
+                };
+                let end = |t| project(self.frame, add3(start, scale3(self.axis, t)));
+                pieces.push((
+                    part,
+                    Curve2d::Line {
+                        p0: end(from),
+                        p1: end(to),
+                    },
+                    look,
+                ));
+            }
+            if length - to <= slack {
+                pieces.extend(
+                    self.curve(ThreadPart::End)
+                        .map(|curve| (ThreadPart::End, curve, look)),
+                );
+            }
+        }
+        pieces
     }
 
     fn parts(&self) -> &'static [ThreadPart] {
@@ -367,10 +463,12 @@ fn side_visible(projection: &Projection, row: &ThreadRow) -> bool {
     });
     silhouette
         || projection.regions.iter().any(|region| {
-            region
-                .loops
-                .iter()
-                .any(|loop_| loop_.curves.iter().any(|curve| curve.face == row.face))
+            region.loops.iter().any(|loop_| {
+                loop_
+                    .curves
+                    .iter()
+                    .any(|curve| curve.face == Some(row.face))
+            })
         })
 }
 
@@ -731,7 +829,7 @@ mod tests {
                         p0: [0.0, 0.0],
                         p1: [1.0, 0.0],
                     },
-                    face: 0,
+                    face: Some(0),
                 }],
             }],
         };
@@ -744,6 +842,55 @@ mod tests {
             style_ids(&out),
             vec![style::THIN, style::THIN, style::VISIBLE]
         );
+    }
+
+    #[test]
+    fn a_local_cut_shows_the_thread_only_where_it_opens_the_bore() {
+        let line = |p0, p1, face| RegionCurve {
+            curve: Curve2d::Line { p0, p1 },
+            face,
+        };
+        // The bore runs from y = 0 to 8; the border cuts it at 2 and 5.
+        let region = Region {
+            body: 0,
+            loops: vec![RegionLoop {
+                outer: true,
+                curves: vec![
+                    line([12.5, 5.0], [12.5, 2.0], Some(0)),
+                    line([12.5, 2.0], [16.0, 2.0], None),
+                    line([16.0, 2.0], [16.0, 5.0], None),
+                    line([16.0, 5.0], [12.5, 5.0], None),
+                ],
+            }],
+        };
+        let of = |hidden| {
+            let projection = projection(Vec::new(), Vec::new(), vec![region.clone()], ACROSS);
+            thread_marks(&placement(hidden), &projection)
+        };
+        let spans: Vec<(u32, [f64; 2])> = of(true)
+            .iter()
+            .map(|primitive| match primitive {
+                Primitive::Line { a, b, style } => (style.id, [a[1] - 100.0, b[1] - 100.0]),
+                other => panic!("a side view draws lines, got {other:?}"),
+            })
+            .collect();
+        let near = |got: [f64; 2], want: [f64; 2]| {
+            (got[0] - want[0]).abs() < 1e-9 && (got[1] - want[1]).abs() < 1e-9
+        };
+        let wanted = [
+            (style::HIDDEN, [0.0, 2.0]),
+            (style::HIDDEN, [0.0, 2.0]),
+            (style::THIN, [2.0, 5.0]),
+            (style::THIN, [2.0, 5.0]),
+            (style::HIDDEN, [5.0, 8.0]),
+            (style::HIDDEN, [5.0, 8.0]),
+            (style::HIDDEN, [8.0, 8.0]),
+        ];
+        assert_eq!(spans.len(), wanted.len(), "{spans:?}");
+        for (got, want) in spans.iter().zip(wanted) {
+            assert!(got.0 == want.0 && near(got.1, want.1), "{got:?} {want:?}");
+        }
+        assert_eq!(style_ids(&of(false)), vec![style::THIN; 2]);
     }
 
     #[test]
