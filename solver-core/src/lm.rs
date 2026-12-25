@@ -172,12 +172,170 @@ fn anchor_cost(anchor: &[f64], x0: &[f64], x: &[f64]) -> f64 {
 
 /// Solve `min_x 0.5 * ||f(x)||²` from the seed `x0`. `jac(x)` returns the
 /// Jacobian of `f` at `x` (m rows x n cols); the caller supplies it analytically.
+///
+/// The plain driver on one matrix. Only tests call it: the sketch solver runs
+/// the same arithmetic block by block (`solve_lm_blocks`), the mate solver
+/// through the entries below.
 pub fn solve_lm(
     x0: &[f64],
     f: &impl Fn(&[f64]) -> Vec<f64>,
     jac: &impl Fn(&[f64]) -> DMatrix<f64>,
 ) -> LmResult {
     solve_lm_damped(x0, f, jac, &vec![1.0; x0.len()])
+}
+
+/// One diagonal block of a system: the residual rows and the params that only
+/// meet each other. Both lists are ascending.
+#[derive(Debug, Clone, Default)]
+pub struct LmBlock {
+    pub rows: Vec<usize>,
+    pub cols: Vec<usize>,
+}
+
+/// An [`LmResult`] with one Jacobian per block of the system.
+pub struct LmBlocksResult {
+    pub x: Vec<f64>,
+    pub jacobians: Vec<DMatrix<f64>>,
+    pub residual_norm: f64,
+    /// True when every Jacobian can be handed to a decomposition.
+    pub jacobian_finite: bool,
+    pub iters: u32,
+    pub stop: LmStop,
+    pub stop_phase: u8,
+}
+
+impl From<LmResult> for LmBlocksResult {
+    /// A system that is one block.
+    fn from(one: LmResult) -> Self {
+        LmBlocksResult {
+            x: one.x,
+            jacobians: vec![one.jacobian],
+            residual_norm: one.residual_norm,
+            jacobian_finite: one.jacobian_finite,
+            iters: one.iters,
+            stop: one.stop,
+            stop_phase: one.stop_phase,
+        }
+    }
+}
+
+/// As `solve_lm` on a system whose Jacobian is block diagonal: `jac` returns one
+/// matrix per entry of `blocks`, and each is factored alone.
+///
+/// The blocks run in lockstep. They share the damping, the anchor, the accept
+/// test, the stop tests and the budget, so the steps are the ones the whole
+/// matrix would give and only the cubic work shrinks. Solved one after another
+/// they would land elsewhere: where a free direction stops is a matter of when
+/// the descent stops, and that is decided by all blocks together.
+///
+/// A param in no block stays at its seed but counts in the state's size, which
+/// the step test is relative to. A row in no block counts in the cost.
+/// `curvature_floor` is curvature the caller keeps out of `jac` and still wants
+/// the damping and the anchor sized for.
+pub fn solve_lm_blocks(
+    x0: &[f64],
+    f: &impl Fn(&[f64]) -> Vec<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
+    blocks: &[LmBlock],
+    curvature_floor: f64,
+) -> LmBlocksResult {
+    let setup = dense::Setup {
+        damp_scale: &vec![1.0; x0.len()],
+        prices: None,
+        curvature_floor,
+        project: false,
+    };
+    dense::solve_blocks(x0, f(x0), f, jac, blocks, setup, &mut |_| {})
+}
+
+/// As `solve_lm_blocks`, with each column damped by the largest curvature it has
+/// shown (see `Ctx::hold_curvature`). It gets through where the plain damping
+/// creeps on a fading column, but lands elsewhere on a free direction, so it is
+/// for a system the plain descent leaves unsolved.
+pub fn solve_lm_blocks_held(
+    x0: &[f64],
+    f: &impl Fn(&[f64]) -> Vec<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
+    blocks: &[LmBlock],
+) -> LmBlocksResult {
+    let ones = vec![1.0; x0.len()];
+    let prices = dense::AnchorPrices {
+        scale: &ones,
+        bodies: Some(&[]),
+    };
+    let setup = dense::Setup {
+        damp_scale: &ones,
+        prices: Some(prices),
+        curvature_floor: 0.0,
+        project: false,
+    };
+    dense::solve_blocks(x0, f(x0), f, jac, blocks, setup, &mut |_| {})
+}
+
+/// The seed anchor of a param that turns a set of points instead of moving one.
+///
+/// Turning points by `phi` costs the anchor their squared chords, `2 r^2 (1 -
+/// cos phi)`, not the squared arc: a quarter turn is already a fifth cheaper
+/// than a spring says, and an anchor that prices it as a spring lands
+/// elsewhere on the solution set than the points themselves would.
+#[derive(Debug, Clone, Copy)]
+pub struct Swing {
+    /// The param's length per radian.
+    pub lever: f64,
+    /// The share of the price that is chords; the rest is a plain spring (a
+    /// degree-valued slot that gains the turn).
+    pub chords: f64,
+}
+
+impl Swing {
+    /// The price of a displacement, `d^2` near zero.
+    fn price(self, d: f64) -> f64 {
+        let chord = 2.0 * self.lever * (0.5 * d / self.lever).sin();
+        self.chords * chord * chord + (1.0 - self.chords) * d * d
+    }
+
+    /// Half the price's derivative.
+    fn pull(self, d: f64) -> f64 {
+        self.chords * self.lever * (d / self.lever).sin() + (1.0 - self.chords) * d
+    }
+
+    /// Half the price's second derivative, floored: past a quarter turn the
+    /// chords stop curving upward, and a step needs a positive metric.
+    fn stiffness(self, d: f64) -> f64 {
+        (self.chords * (d / self.lever).cos() + 1.0 - self.chords).max(0.1)
+    }
+}
+
+/// As `solve_lm`, for params that stand for many others (a rigid body's shift
+/// and turn). `anchor_scale[i]` multiplies the seed anchor's weight on param
+/// `i`, so it resists the anchor's choice like the many would; `swings` names
+/// the params whose price is a [`Swing`]'s. The damping stays unscaled.
+///
+/// The free directions land at the anchor's minimiser on the solution set (see
+/// `dense::manifold_phase`): a heavy param linked to a light one makes the
+/// anchored descent creep, and stopping it on its budget lands anywhere. Each
+/// column is damped by the largest curvature it has shown (see
+/// `Ctx::hold_curvature`).
+pub fn solve_lm_priced(
+    x0: &[f64],
+    f: &impl Fn(&[f64]) -> Vec<f64>,
+    jac: &impl Fn(&[f64]) -> DMatrix<f64>,
+    anchor_scale: &[f64],
+    swings: &[(usize, Swing)],
+) -> LmResult {
+    let mut no_retract = |_state: &mut [f64]| {};
+    let damp_scale = vec![1.0; x0.len()];
+    let prices = dense::AnchorPrices {
+        scale: anchor_scale,
+        bodies: Some(swings),
+    };
+    let setup = dense::Setup {
+        damp_scale: &damp_scale,
+        prices: Some(prices),
+        curvature_floor: 0.0,
+        project: true,
+    };
+    dense::solve(x0, f, jac, setup, &mut no_retract)
 }
 
 /// As `solve_lm`, but `damp_scale[i]` multiplies the Marquardt damping on param
@@ -228,10 +386,16 @@ pub fn solve_lm_damped_retract(
     damp_scale: &[f64],
     retract: &mut dyn FnMut(&mut [f64]),
 ) -> LmResult {
-    // One scale for both prices: this entry predates the split and its callers
-    // (the sketch solver, the mate verdict retry) asked for the single-scale
-    // behaviour, which the dense driver reproduces bit for bit.
-    dense::solve(x0, f, jac, damp_scale, None, retract, false)
+    // One scale for both prices: this entry predates the split and its caller
+    // (the mate verdict retry) asked for the single-scale behaviour, which the
+    // dense driver reproduces bit for bit.
+    let setup = dense::Setup {
+        damp_scale,
+        prices: None,
+        curvature_floor: 0.0,
+        project: false,
+    };
+    dense::solve(x0, f, jac, setup, retract)
 }
 
 /// As `solve_lm_damped_retract`, with a manifold phase between the anchored
@@ -262,7 +426,17 @@ pub fn solve_lm_anchor_projected(
     anchor_scale: Option<&[f64]>,
     retract: &mut dyn FnMut(&mut [f64]),
 ) -> LmResult {
-    dense::solve(x0, f, jac, damp_scale, anchor_scale, retract, true)
+    let prices = anchor_scale.map(|scale| dense::AnchorPrices {
+        scale,
+        bodies: None,
+    });
+    let setup = dense::Setup {
+        damp_scale,
+        prices,
+        curvature_floor: 0.0,
+        project: true,
+    };
+    dense::solve(x0, f, jac, setup, retract)
 }
 
 // ─── Sparse LM solver (CG-based) for the drag fast path ───

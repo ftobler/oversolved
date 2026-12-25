@@ -46,7 +46,7 @@ fn angle_carrier_slot(kind: Kind) -> Option<usize> {
 /// half a turn would otherwise see its held angle jump a whole turn; the
 /// derivative is unchanged except at the seam, where the half-away-from-zero
 /// rounding sends an exact +180 to -180.
-fn wrap180(deg: f64) -> f64 {
+pub(super) fn wrap180(deg: f64) -> f64 {
     deg - 360.0 * (deg / 360.0).round()
 }
 
@@ -78,7 +78,7 @@ impl GroupCarrier {
     /// The carrier a wire `Group` row names under the `b` role (a point) or the
     /// `arc` role (an angle). A ref the walk cannot use as a carrier is no
     /// carrier: the rows then keep the old translation-only shape.
-    fn of(problem: &Problem, c: &Constraint) -> Option<Self> {
+    pub(super) fn of(problem: &Problem, c: &Constraint) -> Option<Self> {
         // A point carrier rides the `b` role; the angle fallback rides `arc`,
         // which is the whole arc or ellipse entity and no point selector.
         let carrier_ref = c.ref_for(RefRole::B).or_else(|| c.ref_for(RefRole::Arc))?;

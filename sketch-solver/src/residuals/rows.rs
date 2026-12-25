@@ -18,9 +18,10 @@
 //! `RowClass::Unclassified`, which makes both misses non-finite rather than
 //! quietly granting the row a looser target.
 
+use super::body::Membership;
 use super::geom::{is_curve, is_spline};
 use super::misc::{is_angle_param, GroupWalk};
-use super::Problem;
+use super::{Problem, RowSet};
 use crate::constraints::{Axis, Constraint, ConstraintKind, Ref, RefRole};
 use crate::tolerance::{contract_angular, contract_positional};
 use crate::Kind;
@@ -72,7 +73,7 @@ fn angular(n: usize, seed_len: f64) -> Vec<RowClass> {
 /// `(cx, cy, r, a0, a1)` and `Kind::Ellipse` `(cx, cy, rx, ry, theta)`, so the
 /// trailing degree slots are the only non-world scalars. Everything else is a
 /// position, a length or a control point.
-fn param_class(kind: Kind, index: usize) -> RowClass {
+pub(super) fn param_class(kind: Kind, index: usize) -> RowClass {
     if is_angle_param(kind, index) {
         RowClass::Parameter
     } else {
@@ -421,12 +422,23 @@ impl Problem<'_> {
     /// Every residual row with the class the contract reads it as, in wire
     /// order: constraint rows, then the pin rows, then the equality pins.
     pub fn contract_rows(&self, x: &[f64]) -> Vec<(f64, RowClass)> {
-        let mut out = Vec::with_capacity(x.len());
+        self.contract_rows_of(&self.every_row(), x)
+    }
+
+    /// `contract_rows` restricted to one selection of rows.
+    pub fn contract_rows_of(&self, select: &RowSet, x: &[f64]) -> Vec<(f64, RowClass)> {
+        let mut out = Vec::new();
         let mut rows: Vec<f64> = Vec::new();
-        for c in &self.constraints {
+        for &ci in &select.constraints {
+            let c = self.constraints[ci];
+            let wire = self.constraint_wire_indices[ci];
             rows.clear();
-            self.residual_one(c, x, &mut rows);
-            let classes = self.row_classes(c);
+            self.residual_one_at(wire, c, x, &mut rows);
+            let classes = match self.membership(wire) {
+                None => self.row_classes(c),
+                Some(Membership::Absorbed(_)) => Vec::new(),
+                Some(Membership::Held(_)) => self.class_held(c),
+            };
             debug_assert_eq!(
                 classes.len(),
                 rows.len(),
@@ -442,10 +454,10 @@ impl Problem<'_> {
                 out.push((residual, class));
             }
         }
-        for &i in &self.pinned_indices {
+        for &i in &select.pinned {
             out.push((x[i] - self.x0[i], self.param_class_at(i)));
         }
-        for &(i, target) in &self.equality_pins {
+        for &(i, target) in &select.equality_pins {
             out.push((x[i] - target, self.param_class_at(i)));
         }
         out
@@ -458,21 +470,26 @@ impl Problem<'_> {
     /// `RowClass::Parameter`). Both 0 when no row of that class exists, both
     /// non-finite when the classification invariant broke.
     pub fn contract_misses(&self, x: &[f64]) -> (f64, f64) {
-        let mut angular_miss = 0.0_f64;
-        let mut linear_miss = 0.0_f64;
-        for (residual, class) in self.contract_rows(x) {
-            match class {
-                RowClass::Angular { seed_len } => {
-                    let divisor = if seed_len > 0.0 { seed_len } else { 1.0 };
-                    angular_miss = angular_miss.max(residual.abs() / divisor);
-                }
-                RowClass::Positional => linear_miss = linear_miss.max(residual.abs()),
-                RowClass::Parameter => {}
-                RowClass::Unclassified => return (f64::INFINITY, f64::INFINITY),
-            }
-        }
-        (angular_miss, linear_miss)
+        worst_misses(&self.contract_rows(x))
     }
+}
+
+/// The two numbers of `Problem::contract_misses` over any set of rows.
+pub fn worst_misses(rows: &[(f64, RowClass)]) -> (f64, f64) {
+    let mut angular_miss = 0.0_f64;
+    let mut linear_miss = 0.0_f64;
+    for &(residual, class) in rows {
+        match class {
+            RowClass::Angular { seed_len } => {
+                let divisor = if seed_len > 0.0 { seed_len } else { 1.0 };
+                angular_miss = angular_miss.max(residual.abs() / divisor);
+            }
+            RowClass::Positional => linear_miss = linear_miss.max(residual.abs()),
+            RowClass::Parameter => {}
+            RowClass::Unclassified => return (f64::INFINITY, f64::INFINITY),
+        }
+    }
+    (angular_miss, linear_miss)
 }
 
 #[cfg(test)]
