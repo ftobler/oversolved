@@ -24,7 +24,7 @@ import { loadOcc } from '../../occ/loadOcc'
 import { SharedHarness } from '../../occ/sharedHarness'
 import { setSketchSolver, resetSketchSolver } from '../sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
-import { parseAncestry } from '../../query'
+import { isCapSideToken, parseAncestry } from '../../query'
 import { selectByPredicate } from '../../select'
 import { mintFaceUuid, splitPlaneFacePath, moveFaceExtendPath } from '../../constructionName'
 import type { BuildResponse } from '../../builder'
@@ -168,9 +168,16 @@ const meshOf = (r: BuildResponse, partId = 'body_ex1'): FaceMesh => partOf(r, pa
 
 /** Index of the face whose query ancestry names `token` (`@sk2/c1`, a uuid...). */
 function faceWithToken(mesh: FaceMesh, token: string): number {
-  const queries = mesh.face_queries ?? []
-  for (let i = 0; i < queries.length; i++) if (tokensOf(queries[i]).includes(token)) return i
-  return -1
+  return (mesh.face_queries ?? []).findIndex((query) => tokensOf(query).includes(token))
+}
+
+/** Index of the wall swept from the profile entity `token`. A cap names its
+ *  whole profile too, so it is told apart by its side. */
+function wallWithToken(mesh: FaceMesh, token: string): number {
+  return (mesh.face_queries ?? []).findIndex((query) => {
+    const tokens = tokensOf(query)
+    return tokens.includes(token) && !tokens.some(isCapSideToken)
+  })
 }
 
 /** The edge queries shared by the two faces (the edges where they meet). */
@@ -224,8 +231,8 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
 
     const view = partOf(r)
     const mesh = meshOf(r)
-    const bore = faceWithToken(mesh, '@skh/p1')
-    const pocketWall = faceWithToken(mesh, '@sk2/c1')
+    const bore = wallWithToken(mesh, '@skh/p1')
+    const pocketWall = wallWithToken(mesh, '@sk2/c1')
     // The bore's far boundary is where it opens into the pocket: the seam
     // between the hole's own wall and the pocket's wall. This is the reported
     // edge, which read `ex2` (the pocket face's owner) before the fix.
@@ -275,7 +282,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     // The entry circle on the -Y face and the exit circle on the +Y face.
     expect(circles).toHaveLength(2)
     for (const e of circles) expect(e.creator).toBe('ho1')
-    expect(meshOf(r).face_created_by?.[faceWithToken(meshOf(r), '@skh/p1')]).toBe('ho1')
+    expect(meshOf(r).face_created_by?.[wallWithToken(meshOf(r), '@skh/p1')]).toBe('ho1')
   })
 
   it('control: an extrude cut at the same site credits its breakout to the extrude', () => {
@@ -289,7 +296,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     expect(h.res(r, 'exc1').status).toBe('ok')
     const view = partOf(r)
     const mesh = meshOf(r)
-    const breakout = edgesBetween(mesh, faceWithToken(mesh, '@skh/c1'), faceWithToken(mesh, '@sk2/c1'))
+    const breakout = edgesBetween(mesh, wallWithToken(mesh, '@skh/c1'), wallWithToken(mesh, '@sk2/c1'))
     expect(breakout).toHaveLength(1)
     expect(edgeAt(view, breakout[0]).kind).toBe('spline')
     expect(creatorOf(view, breakout[0])).toBe('exc1')
@@ -320,7 +327,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
 
     const view = partOf(r)
     const mesh = meshOf(r)
-    const crossing = edgesBetween(mesh, faceWithToken(mesh, '@skh1/p1'), faceWithToken(mesh, '@skh2/p1'))
+    const crossing = edgesBetween(mesh, wallWithToken(mesh, '@skh1/p1'), wallWithToken(mesh, '@skh2/p1'))
     expect(crossing.length).toBeGreaterThanOrEqual(1)
     for (const q of crossing) {
       expect(creatorOf(view, q), q).toBe('ho2')
@@ -331,7 +338,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     const firstEdges = edgesNaming(view, '@skh1/p1').filter((e) => !crossing.includes(e.query))
     expect(firstEdges.length).toBeGreaterThanOrEqual(2)
     for (const e of firstEdges) expect(e.creator, e.query).toBe('ho1')
-    expect(mesh.face_created_by?.[faceWithToken(mesh, '@skh1/p1')]).toBe('ho1')
+    expect(mesh.face_created_by?.[wallWithToken(mesh, '@skh1/p1')]).toBe('ho1')
   })
 
   it('split by plane: the cap-to-old-face edge belongs to the split', () => {
@@ -349,7 +356,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     const view = partOf(r)
     const mesh = meshOf(r)
     const cap = faceWithToken(mesh, '@u|' + capUuid('sp1', 'body_ex1', 'above'))
-    const pocketWall = faceWithToken(mesh, '@sk2/c1')
+    const pocketWall = wallWithToken(mesh, '@sk2/c1')
     const capToPocket = edgesBetween(mesh, cap, pocketWall)
     expect(capToPocket).toHaveLength(1)
     expect(edgeAt(view, capToPocket[0]).kind).toBe('circle')
@@ -384,7 +391,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     const floorQuery = floorQueries[floorIndex]
     const floorUuid = uuidTokenOf(floorQuery)
     expect(floorUuid).toBeDefined()
-    const wallUuid = uuidTokenOf(baseMesh.face_queries?.[faceWithToken(baseMesh, '@sk2/c1')] ?? '')
+    const wallUuid = uuidTokenOf(baseMesh.face_queries?.[wallWithToken(baseMesh, '@sk2/c1')] ?? '')
     expect(wallUuid).toBeDefined()
 
     const r = h.run({
@@ -403,7 +410,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     // has no minted tool face to reassign either element to mf1.
     expect(mesh.face_created_by?.[cap]).toBe('ex2')
     // The cap's boundary against the pocket wall: one circle the move owns.
-    const wall = faceWithToken(mesh, '@sk2/c1')
+    const wall = wallWithToken(mesh, '@sk2/c1')
     const boundary = edgesBetween(mesh, cap, wall)
     expect(boundary).toHaveLength(1)
     expect(edgeAt(view, boundary[0]).kind).toBe('circle')
@@ -448,7 +455,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     const built = h.run({ features })
     expect(h.res(built, 'ho1').status).toBe('ok')
     const mesh = meshOf(built)
-    const breakout = edgesBetween(mesh, faceWithToken(mesh, '@skh/p1'), faceWithToken(mesh, '@sk2/c1'))
+    const breakout = edgesBetween(mesh, wallWithToken(mesh, '@skh/p1'), wallWithToken(mesh, '@sk2/c1'))
     expect(breakout).toHaveLength(1)
     const uuid = uuidTokenOf(breakout[0])
     expect(uuid).toBeDefined()

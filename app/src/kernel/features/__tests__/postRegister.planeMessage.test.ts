@@ -60,7 +60,7 @@ describe('resolveSketchPlane pick message', () => {
 
   it('drops a thrown reason that is itself a raw query', () => {
     const repo = new Repository()
-    vi.spyOn(repo, 'query').mockImplementation(() => {
+    vi.spyOn(repo, 'queryPlane').mockImplementation(() => {
       throw new Error("query '?1;@ex2:flatface' matched nothing")
     })
     const query = makeAncestryQuery(['@ex2/face'], 'flatface')
@@ -80,7 +80,7 @@ describe('resolveSketchPlane pick message', () => {
 
   it('keeps a thrown reason that names a cause without a query', () => {
     const repo = new Repository()
-    vi.spyOn(repo, 'query').mockImplementation(() => {
+    vi.spyOn(repo, 'queryPlane').mockImplementation(() => {
       throw new Error('the face is ambiguous')
     })
     const query = makeAncestryQuery(['@ex2/face'], 'flatface')

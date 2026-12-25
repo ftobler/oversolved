@@ -9,11 +9,10 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
-import { Repository, ref, makeAncestryQuery, parseAncestry, partIdOf, isClassifierId, constructionUuidToken } from '../query'
+import { Repository, ref, makeAncestryQuery, parseAncestry, partIdOf, isClassifierId, constructionUuidToken, lineageTokens } from '../query'
 import { geometryClassifiers } from '../geomHash'
 import { resolvePart, resolvePartIds } from './shared/partResolution'
-import { buildFaceIndex, makeFaceIndexCache, resolveFacesByQuery, type FaceIndex } from './shared/faceResolution'
-import { resolveLegacyCapRimQuery } from './shared/legacyCapHandoff'
+import { buildFaceIndex, liveQueryOn, makeFaceIndexCache, resolveFacesByQuery, type FaceIndex } from './shared/faceResolution'
 import { resplitPart } from './partSplit'
 import { canonicalEdges, assertAligned, readPartNames } from '../occ/partNames'
 import { namedElementCreator, newIndexSets } from '../occ/modifierAttribution'
@@ -69,6 +68,8 @@ export interface EdgeIndex {
   // these rather than last-wins onto an arbitrary edge -- see resolveEdgesWithIndex.
   ambiguousQueries: Set<string>
   ancestryRepo: Repository
+  // See `liveQueryOn`.
+  globalRepo?: Repository | null
 }
 
 /** Payload registered per edge in the ancestry repo; carries the OCC shape back out. */
@@ -123,11 +124,17 @@ export function registerExactEdge(
 }
 
 /** Build the per-body edge index for fillet/chamfer edge resolution. */
-function buildEdgeIndex(oc: OccModule, scope: DisposeScope, table: HandleTable, part: PartSolid): EdgeIndex {
+function buildEdgeIndex(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: HandleTable,
+  part: PartSolid,
+  globalRepo: Repository | null = null,
+): EdgeIndex {
   const queryToEdge = new Map<string, OccShape>()
   const ambiguousQueries = new Set<string>()
-  const ancestryRepo = new Repository()
-  if (part.shape === null) return { queryToEdge, ambiguousQueries, ancestryRepo }
+  const ancestryRepo = new Repository({ singlePart: true })
+  if (part.shape === null) return { queryToEdge, ambiguousQueries, ancestryRepo, globalRepo }
   const shape = table.get<OccShape>(part.shape)
 
   // The unique edges in explorer order ARE the canonical order, so an edge's
@@ -179,9 +186,7 @@ function buildEdgeIndex(oc: OccModule, scope: DisposeScope, table: HandleTable, 
       const ids: string[] = []
       if (uuid) ids.push(constructionUuidToken(uuid))
       ids.push(ref(edgeCreatedBy), ref(part.id))
-      const ancestryTokens = (uuid && part.edge_ancestry) ? (part.edge_ancestry[uuid] ?? null) : null
-      if (ancestryTokens && ancestryTokens.length) ids.push(...ancestryTokens)
-      else if (part.profile_queries.length > 0) ids.push(...part.profile_queries)
+      ids.push(...lineageTokens(uuid ? part.edge_ancestry?.[uuid] : null, null, part.profile_queries))
       if (classifiers.length) ids.push(...classifiers.map(ref))
       registerExactEdge(queryToEdge, ambiguousQueries, makeAncestryQuery(ids, edgeType), te)
 
@@ -196,7 +201,7 @@ function buildEdgeIndex(oc: OccModule, scope: DisposeScope, table: HandleTable, 
     queryToEdge.set(`?${part.id}:edge:${idx}`, te)
   })
 
-  return { queryToEdge, ambiguousQueries, ancestryRepo }
+  return { queryToEdge, ambiguousQueries, ancestryRepo, globalRepo }
 }
 
 /**
@@ -209,12 +214,13 @@ export function makeEdgeIndexCache(
   oc: OccModule,
   scope: DisposeScope,
   table: HandleTable,
+  globalRepo: Repository | null = null,
 ): (part: PartSolid) => EdgeIndex {
   const indexCache = new Map<string, EdgeIndex>()
   return (part: PartSolid): EdgeIndex => {
     let idx = indexCache.get(part.id)
     if (idx === undefined) {
-      idx = buildEdgeIndex(oc, scope, table, part)
+      idx = buildEdgeIndex(oc, scope, table, part, globalRepo)
       indexCache.set(part.id, idx)
     }
     return idx
@@ -278,13 +284,13 @@ export function resolveEdgesByQuery(
     }
     let edge = index.ambiguousQueries.has(q) ? undefined : index.queryToEdge.get(q)
     if (edge === undefined && q.startsWith('?') && !isFaceQuery(q)) {
-      edge = resolveByStableAncestry(index.ancestryRepo, q, part, partStore)
+      edge = resolveByStableAncestry(index.ancestryRepo, liveQueryOn(index, q), partStore)
     }
     if (edge === undefined && isFaceQuery(q)) {
       // A face query resolves every edge of the face: build the per-body face
       // index once per solve (the caller passes a shared cache), never once per
       // query.
-      const faceIndex = faceIndexFor ? faceIndexFor(part) : buildFaceIndex(oc, scope, table, part)
+      const faceIndex = faceIndexFor ? faceIndexFor(part) : buildFaceIndex(oc, scope, table, part, index.globalRepo)
       for (const fe of resolveFaceToEdges(oc, scope, table, q, part, faceIndex)) addUnique(fe)
     }
     if (edge !== undefined) addUnique(edge)
@@ -325,20 +331,8 @@ export function resolveEdgesWithIndex(
 function resolveByStableAncestry(
   repo: Repository,
   q: string,
-  part: PartSolid,
   partStore: Record<string, unknown> | null = null,
 ): OccShape | undefined {
-  // A stored cap rim pick minted before caps were keyed by their region.
-  // The query's own side entity plus the body's cap tokens recompute the live
-  // edge, so this is a verified hand-off, never a positional guess.
-  const migrated = resolveLegacyCapRimQuery(repo, q, part)
-  if (migrated !== null && typeof migrated === 'object' && 'shape' in migrated) {
-    const payload = migrated as AncestryEdgePayload
-    const [ids] = parseAncestry(q)
-    const wanted = ids.filter(isClassifierId).map((i) => i.slice(1))
-    if (wanted.every((c) => payload.classifiers.includes(c))) return payload.shape
-    return undefined
-  }
   try {
     const resolved = repo.query(q, null, partStore)
     if (resolved !== null && typeof resolved === 'object' && 'shape' in resolved) {
@@ -455,6 +449,7 @@ function applyEdgeFeature(
   table: HandleTable,
   feature: Dict,
   featureId: string,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   featureKind: string,
   applyFn: ApplyFn,
@@ -468,10 +463,10 @@ function applyEdgeFeature(
   if (Object.keys(partStore).length === 0) throw new Error(`${featureKind}: no parts in body_store`)
 
   const sourcePart = (feature.source_body as string) ?? ''
-  const indexFor = makeEdgeIndexCache(oc, scope, table)
+  const indexFor = makeEdgeIndexCache(oc, scope, table, globalRepo)
   // A face query resolves to every edge of the face, which walks the body's
   // faces; one shared cache keeps that walk to once per body per solve.
-  const faceIndexFor = makeFaceIndexCache(oc, scope, table)
+  const faceIndexFor = makeFaceIndexCache(oc, scope, table, globalRepo)
   const contains = (bid: string, q: string): boolean => {
     const part = partStore[bid]
     if (part === undefined || part.shape === null) return false
@@ -741,14 +736,14 @@ export function solveFillet(
   scope: DisposeScope,
   table: HandleTable,
   feature: Dict,
-  _globalRepo: Repository,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
 ): EdgeFeatureResult {
   const sub = (feature.fillet as Dict) ?? {}
   const radius = Number(sub.radius ?? 1.0)
   if (!Number.isFinite(radius) || radius <= 0) throw new Error('fillet: radius must be positive')
   const prism = endFacePrismEnabled() ? makeFilletPrismFallback(radius, (feature.id as string) ?? '') : undefined
-  return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', partStore, 'fillet', (o, s, shape, edges, nm) =>
+  return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', globalRepo, partStore, 'fillet', (o, s, shape, edges, nm) =>
     applyFilletWithLineage(o, s, shape, radius, edges, nm, prism),
   `radius ${shown(radius)}`,
   // unit_scale=1 here is a 1:1 UX approximation: dragging along the
@@ -777,7 +772,7 @@ export function solveChamfer(
   scope: DisposeScope,
   table: HandleTable,
   feature: Dict,
-  _globalRepo: Repository,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
 ): EdgeFeatureResult {
   const sub = (feature.chamfer as Dict) ?? {}
@@ -811,7 +806,7 @@ export function solveChamfer(
     : chamferMode === 'angle_distance'
       ? `distance ${shown(distance)} at ${shown(angle)} deg`
       : `distance ${shown(distance)}`
-  return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', partStore, 'chamfer', (o, s, shape, edges, nm) =>
+  return applyEdgeFeature(oc, scope, table, sub, (feature.id as string) ?? '', globalRepo, partStore, 'chamfer', (o, s, shape, edges, nm) =>
     applyChamferWithLineage(o, s, shape, { kind: chamferMode, distance, distance2, angleDeg: angle, reverse }, edges, nm, fallback),
   asked,
   // See fillet above: unit_scale=1 is a 1:1 UX approximation along the

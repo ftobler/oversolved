@@ -31,13 +31,15 @@ const COS60 = Math.cos(Math.PI / 3)
 // register, and the face record carries the axes a real flatface entry does.
 function faceQueryRepo(face: Dict, extra: Record<string, Dict> = {}): Repository {
   const elements = new Map<string, unknown>(Object.entries(extra))
+  const query = (ref: string): unknown => {
+    if (ref.startsWith('?')) return face
+    if (ref.startsWith('@')) return elements.get(ref.slice(1)) ?? null
+    return null
+  }
   return {
     elements,
-    query: (query: string) => {
-      if (query.startsWith('?')) return face
-      if (query.startsWith('@')) return elements.get(query.slice(1)) ?? null
-      return null
-    },
+    query,
+    queryPlane: query,
     register: (id: string, payload: unknown) => { elements.set(id, payload) },
   } as unknown as Repository
 }

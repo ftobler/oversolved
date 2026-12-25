@@ -25,6 +25,7 @@ import type { PlaneLike } from '../../features/shared/planes'
 import type { LoopEdge } from '../../profileLoops'
 import type { OccModule, OccShape, OccListOfShape } from '../occTypes'
 import { noProgress } from '../defaultArgs'
+import { isCapSideToken, withoutCapSides } from '../../query'
 import fixture from '../__fixtures__/extrude.json'
 
 const oc = await loadOcc()
@@ -54,11 +55,13 @@ const fx = fixture as unknown as { cases: Case[] }
  * The geom-hash face_lineage/edge_lineage producer was removed; the
  * same profile-entity tokens now survive on the construction-name ancestry maps
  * (uuid -> tokens), so we compare token attribution key-independently. Empty
- * lists are dropped: caps carry no token, and ancestry only holds entries for
- * entities that were minted a UUID (a cylinder seam edge gets none).
+ * lists are dropped: caps carry no profile token, and ancestry only holds
+ * entries for entities that were minted a UUID (a cylinder seam edge gets none).
+ * A cap's side is not a profile token, so it is left out here.
  */
 function tokenMultiset(d: Lineage): string[] {
   return Object.values(d)
+    .map(withoutCapSides)
     .filter((v) => v.length > 0)
     .map((v) => JSON.stringify([...v].sort()))
     .sort()
@@ -337,15 +340,19 @@ describe.skipIf(!oc)('sweptProfile lineage off a rebuilt wire (real OCC)', () =>
 
       // Without sweptProfile the builder is asked about the face's pre-heal
       // edges, which never went through the shell: the loud guard fires.
-      expect(() => buildPrismLineageMap(occ, scope, face, stub, square, planeXY, 'feat', 'sk1')).toThrow(
+      expect(() => buildPrismLineageMap(occ, scope, face, stub, square, planeXY, null, 'feat', 'sk1')).toThrow(
         /generated no face for any profile edge/,
       )
 
       // With sweptProfile the explorer walks the rebuilt wire, Generated()
       // answers, and all four lateral faces plus both caps get named.
-      const maps = buildPrismLineageMap(occ, scope, face, stub, square, planeXY, 'feat', 'sk1', rebuiltWire)
+      const maps = buildPrismLineageMap(occ, scope, face, stub, square, planeXY, null, 'feat', 'sk1', rebuiltWire)
       expect(maps.faceNames.size).toBe(6)
-      expect(Object.values(maps.faceAncestry).filter((tokens) => tokens.length > 0).length).toBe(4)
+      // A lateral face descends from its profile entity, a cap from its side.
+      const lineages = Object.values(maps.faceAncestry)
+      expect(lineages.filter((tokens) => tokens.some((t) => !isCapSideToken(t))).length).toBe(4)
+      expect(lineages.filter((tokens) => tokens.some(isCapSideToken)).flat().sort())
+        .toEqual(['@feat/cap|end', '@feat/cap|start'])
     } finally {
       scope.dispose()
     }

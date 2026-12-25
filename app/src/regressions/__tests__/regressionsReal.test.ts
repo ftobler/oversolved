@@ -110,9 +110,16 @@ describe.skipIf(!ready)('regression corpus (real OCC)', () => {
     expect(run.issues.every((issue) => issue.check === 'volume')).toBe(true)
   })
 
-  it('explains the two-rings underconstrained row by its four dormant projections', async () => {
+  it('explains an underconstrained row by its four dormant projections', async () => {
     const pinned = cases.find((c) => c.name === 'two-rings') as RegressionCase
-    const run = await runRegressionCase(pinned)
+    // Name four edges no build mints, so each projection loses its source.
+    let lost = 0
+    const recipe = pinned.recipe.replace(
+      /(source: .*@u\|)e_[0-9a-f]{16}/g,
+      (_match, head: string) => `${head}e_${String(++lost).padStart(16, '0')}`,
+    )
+    expect(lost).toBe(4)
+    const run = await runRegressionCase({ ...pinned, recipe })
     const id = 'eG6DKBSW-XtU1SNEpN8-q91S'
     expect(run.statuses[id]).toBe('underconstrained')
     const detail = run.details[id] ?? ''

@@ -20,13 +20,15 @@ function close(a: number[], b: number[]) {
 // (postRegister registers the same shape from the sketch plane).
 function faceQueryRepo(face: Dict, extra: Record<string, Dict> = {}): Repository {
   const elements = new Map<string, unknown>(Object.entries(extra))
+  const query = (ref: string): unknown => {
+    if (ref.startsWith('?')) return face
+    if (ref.startsWith('@')) return elements.get(ref.slice(1)) ?? null
+    return null
+  }
   return {
     elements,
-    query: (query: string) => {
-      if (query.startsWith('?')) return face
-      if (query.startsWith('@')) return elements.get(query.slice(1)) ?? null
-      return null
-    },
+    query,
+    queryPlane: query,
     register: (id: string, payload: unknown) => { elements.set(id, payload) },
   } as unknown as Repository
 }

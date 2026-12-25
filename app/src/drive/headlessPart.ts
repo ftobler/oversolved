@@ -36,7 +36,7 @@ import { BUILTIN_FEATURE_IDS } from '@/utils/builtins'
 import type { RebuildValidation } from '@/kernel/builderTypes'
 import { createWorkerSolveScheduler, type ReSolveFn } from '@/session/workerSolveScheduler'
 import { createDeferredSolveScheduler, type DeferredSolveScheduler } from '@/drive/deferredSolveScheduler'
-import { finalLivePartIds, measureSolveFeatures, solveLocally, type FeatureMeasure } from '@/kernel/solveLocally'
+import { finalLivePartIds, finalRepoOf, measureSolveFeatures, solveLocally, type FeatureMeasure } from '@/kernel/solveLocally'
 import { CommandRegistry } from '@/utils/core/commandSpec'
 import type { CommandName } from '@/utils/core/commandNames'
 import { PART_COMMAND_SPECS, type PartCommandContext } from '@/session/partCommandSpecs'
@@ -528,6 +528,10 @@ export function createHeadlessPart(opts: HeadlessPartOptions): HeadlessPart {
     // the solved bodies; the headless host answers from its own response box.
     projectionBoundary: faceBoundaryFromParts(
       () => responseBox.current?.bodies as Record<string, FaceBoundaryPartLike> | undefined,
+      query => {
+        const state = responseBox.current?._build_state
+        return (state == null ? null : finalRepoOf(state))?.liveCapQuery(query) ?? query
+      },
     ),
     projectionResolves: partProjectionResolveCheck(() => responseBox.current),
     ...(opts.journal && { journal: journalSink(opts.journal) }),

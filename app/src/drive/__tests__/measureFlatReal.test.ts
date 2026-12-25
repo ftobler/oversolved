@@ -15,7 +15,7 @@ import { setOccLoader } from '@/kernel/solveLocally'
 import { setSketchSolver, setSketchTopology } from '@/kernel/features/sketch'
 import { setSheetRecognizeBytes, setSheetCodesBytes } from '@/kernel/sheet/sheetCore'
 import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
-import { measureHeadless, selectHeadless, seedBuiltins } from '@/drive/headlessOps'
+import { exportFlatDxfHeadless, measureHeadless, selectHeadless, seedBuiltins } from '@/drive/headlessOps'
 import { stripPartDoc } from '@/kernel/sheet/__fixtures__/partDocs'
 import type { PartDoc } from '@/types/cad'
 
@@ -152,5 +152,20 @@ describe.skipIf(!ready)('measure flat over a real document', () => {
     // The query token may carry the canonical UUID after a `|`, but a bare\n    // UUID must never be the whole label.\n    expect(flat.refusal.text).not.toMatch(/(?:^|[^|])\\bu_[0-9a-f]{6,}\\b/)
     expect(flat.refusal.measured).toBeCloseTo(2, 9)
     expect(flat.refusal.expected).toBeCloseTo(1.5, 9)
+  }, 240_000)
+
+  it('a face picked before the sketch gained a second area still flattens and exports', async () => {
+    const face = await topFaceQuery(plateDoc())
+    const two = plateDoc()
+    const sketch = two.features!.find((f) => f.id === 'sk1') as unknown as {
+      entities: { id: string; kind: string }[]; initial: Record<string, number[]>
+    }
+    sketch.entities.push({ id: 'island', kind: 'circle' })
+    sketch.initial.island = [150, 30, 10]
+    const measured = await measureHeadless(two, { flat: { face } })
+    expect(measured!.flat!.ok).toBe(true)
+    if (!measured!.flat!.ok) throw new Error('unreachable')
+    expect(measured!.flat!.area).toBeCloseTo(6000, 4)
+    expect((await exportFlatDxfHeadless(two, { face, partName: 'plate' }))?.bytes).not.toBeNull()
   }, 240_000)
 })

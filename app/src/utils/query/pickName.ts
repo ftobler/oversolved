@@ -10,7 +10,7 @@ import { parseQuery } from '@/utils/query'
 import { parseSelectionId, parseTopoFallbackQuery } from './selectionId'
 import { featureIdOfToken } from './pickOrder'
 import { isFaceRestriction, isEdgeRestriction, isVertexRestriction } from '@/kernel/occ/primitives'
-import { isClassifierId, isConstructionUuidId } from '@/kernel/query'
+import { isCapSideToken, isClassifierId, isConstructionUuidId } from '@/kernel/query'
 
 /** What a name may be built from: the document's feature rows by id (the
  *  kernel's map or an editor's list keyed the same way), and the optional part
@@ -157,9 +157,11 @@ export function pickName(query: string, context: PickNameContext = {}): string |
     if (parsed.kind === 'ancestry') {
       // Scan from the closest (last-in-chain) ancestor id backward toward the
       // root, since a trailing special token resolves to null even when an
-      // earlier id in the same chain names the owning feature.
+      // earlier id in the same chain names the owning feature. A cap's side is
+      // identity like a UUID, so it does not change what the pick is called.
       let featureId: string | null = null
       for (let i = parsed.ancestorIds.length - 1; i >= 0; i--) {
+        if (isCapSideToken(parsed.ancestorIds[i])) continue
         featureId = ownerOf(parsed.ancestorIds[i])
         if (featureId) break
       }

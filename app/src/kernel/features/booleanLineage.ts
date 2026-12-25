@@ -16,6 +16,7 @@ import {
   orderSplitChildren,
   type SplitChild,
 } from '../constructionName'
+import { copiedCapSides, splitCapSides } from '../capSideTags'
 import { nameNeighboursAndDeriveEdges, faceSplitKey } from '../occ/constructionLineage'
 import type { FaceOrigin } from '../occ/booleans'
 
@@ -110,9 +111,8 @@ export function transferBooleanNames(
     if (!sourceUuid) continue
     // Something else live keeps `sourceUuid`, so this copy takes a scoped one
     // instead of laying a second claim on the same id.
-    const uuid = o.fromTool && toolUuidScope !== null
-      ? mintFaceUuid(toolCopyFacePath(sourceUuid, toolUuidScope))
-      : sourceUuid
+    const copyScope = o.fromTool ? toolUuidScope : null
+    const uuid = copyScope !== null ? mintFaceUuid(toolCopyFacePath(sourceUuid, copyScope)) : sourceUuid
     const owner = o.fromTool
       ? toolFaceOwner?.[sourceUuid] ?? toolCreatedBy ?? null
       : targetFaceOwner?.[sourceUuid] ?? null
@@ -124,7 +124,10 @@ export function transferBooleanNames(
     const children = bySource.get(uuid)
     if (children === undefined) bySource.set(uuid, [{ output, source }])
     else children.push({ output, source })
-    if (!(uuid in ancestryOf)) ancestryOf[uuid] = [...((ancestry ?? {})[sourceUuid] ?? [])]
+    if (!(uuid in ancestryOf)) {
+      const own = ancestry?.[sourceUuid] ?? []
+      ancestryOf[uuid] = copyScope !== null ? copiedCapSides(own, copyScope) : [...own]
+    }
     // A cap stays a cap when its UUID is carried: the output face's profile net
     // is the source's. A split child keeps it too (both children bound the same
     // profile entities).
@@ -155,7 +158,7 @@ export function transferBooleanNames(
     ordered.forEach((out, i) => {
       const childUuid = mintFaceUuid(splitFacePath(uuid, i))
       faceNames.set(out, childUuid)
-      faceAncestry[childUuid] = ancestryOf[uuid]
+      faceAncestry[childUuid] = splitCapSides(ancestryOf[uuid], i)
       if (capAncestryOf[uuid]) capAncestry[childUuid] = capAncestryOf[uuid]
       if (ownerOfUuid[uuid]) faceOwner[childUuid] = ownerOfUuid[uuid]
     })

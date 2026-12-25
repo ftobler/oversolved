@@ -20,6 +20,7 @@
 import type { DisposeScope } from '../occ/disposeScope'
 import type { HandleTable } from '../occ/handleTable'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
+import type { Repository } from '../query'
 import type { PartSolid } from '../types3d'
 import { mintFaceUuid, sheetFacePath } from '../constructionName'
 import { SubShapeMap, SubShapeIndexMap } from '../occ/subshapeIdentity'
@@ -41,7 +42,6 @@ import { booleanWithDiffMany } from '../occ/booleans'
 import { transferBooleanNames } from '../features/booleanLineage'
 import {
   buildFaceIndex,
-  makeFaceIndexCache,
   resolveFacesByQuery,
 } from '../features/shared/faceResolution'
 import { makeEdgeIndexCache, resolveEdgesByQuery } from '../features/filletChamfer'
@@ -588,11 +588,11 @@ export function cutRips(
   startId: string,
   field: RipField,
   thickness: number,
+  globalRepo: Repository | null = null,
 ): RipCutResult {
   const tolerance = ripTolerance(thickness)
-  const faceIndexFor = makeFaceIndexCache(oc, scope, table)
-  const faceIndex = faceIndexFor(part) ?? buildFaceIndex(oc, scope, table, part)
-  const edgeIndexFor = makeEdgeIndexCache(oc, scope, table)
+  const faceIndex = buildFaceIndex(oc, scope, table, part, globalRepo)
+  const edgeIndexFor = makeEdgeIndexCache(oc, scope, table, globalRepo)
   const inc = buildIncidence(oc, scope, shape)
   const facePos = new SubShapeIndexMap()
   inc.faces.forEach((face, i) => facePos.set(face, i))

@@ -7,6 +7,8 @@ import { isDevOrTestBuild } from "./isDevBuild"
 import {
   isClassifierId,
   isConstructionUuidId,
+  constructionUuidToken,
+  makeAncestryQuery,
   partitionAncestryIds,
   parseAncestry,
   parseAbsolute,
@@ -15,7 +17,7 @@ import {
 } from './queryWire'
 import type { LocalQuery, AncestryQuery, Query } from "@/types/query"
 import { AmbiguousQueryError, coerceType, isDict, isSubtype, objType } from './queryCoerce'
-import { legacyCapUuid } from './queryLegacyCap'
+import { chooseCapCandidate, readCapPick, type NamedElement, type PickNeed } from './queryCapHandoff'
 
 /** Local alias for the canonical Query union (re-exported by query.ts as QueryType). */
 type QueryType = Query
@@ -99,6 +101,7 @@ function genId(): string {
  *  a weaker tier is caught, not masked. Not persisted, not part of any result. */
 export type ResolveTier =
   | "uuid"               // primary: construction UUID exact match
+  | "cap-handoff"        // a renamed cap or cap rim, by its feature and side
   | "ancestral"          // ancestor-set subset match (optionally classifier narrowed)
   | "ancestral-partial"  // relaxed superset fallback when the subset match was empty
   | "miss"               // nothing resolved
@@ -121,6 +124,14 @@ export class Repository {
   private _dirtyUuids = new Set<string>()
   featureIndex = new Map<string, number>()
   _lastTier: ResolveTier = "miss"
+  /** False on a repository that holds one body: "the only cap that matches" is
+   *  proof only where every body can be seen, so such an index asks the global
+   *  repository first (`liveCapQuery`) and never hands off on its own. */
+  private readonly handsOffCaps: boolean
+
+  constructor(options: { singlePart?: boolean } = {}) {
+    this.handsOffCaps = options.singlePart !== true
+  }
 
   setFeatureOrder(featureOrder: string[]): void {
     this.featureIndex = new Map(featureOrder.map((fid, i) => [fid, i]))
@@ -526,11 +537,74 @@ export class Repository {
     }
   }
 
+  /** Like `query`, for a consumer that reads only the plane of the face it asks
+   *  for. When a sketch edit left several caps that a face pick matches equally
+   *  well, or only caps of other areas, their common plane still answers. */
+  queryPlane(
+    queryStr: string,
+    partStore: Parameters<Repository['query']>[2] = null,
+    currentFeatureId: string | null = null,
+  ): unknown {
+    if (!queryStr.startsWith("?")) return this.query(queryStr, null, partStore, currentFeatureId)
+    const [ids, typeRestriction] = parseAncestry(queryStr)
+    return this.resolveAncestryIds(ids, typeRestriction, partStore, currentFeatureId, "plane")
+  }
+
+  /** `queryStr` with the name of the live element in place of a dead cap or rim
+   *  uuid the hand-off recovers; any other query comes back unchanged. The leaves
+   *  that need the OCC shape look it up by uuid on one body, and a body alone
+   *  cannot tell whether another one matches the pick as well. */
+  liveCapQuery(queryStr: string): string {
+    if (!queryStr.startsWith("?")) return queryStr
+    let parsed: ReturnType<typeof parseAncestry>
+    try {
+      parsed = parseAncestry(queryStr)
+    } catch {
+      return queryStr  // the leaf refuses a malformed query in its own words
+    }
+    const [ids, typeRestriction, classifier] = parsed
+    let eid: string | null = null
+    try {
+      eid = this.handOffCap(ids, typeRestriction, this.orderFilter(null), "element")
+    } catch (e) {
+      if (!(e instanceof AmbiguousQueryError)) throw e  // several matches: the pick stays dead
+    }
+    const uuid = eid === null ? undefined : this.elementUuid.get(eid)
+    if (uuid === undefined) return queryStr
+    const live = ids.map(id => (isConstructionUuidId(id) ? constructionUuidToken(uuid) : id))
+    return makeAncestryQuery(live, typeRestriction, classifier)
+  }
+
+  /** The element id a dead cap or cap rim pick hands off to (`queryCapHandoff`),
+   *  null when the query is no such pick, its element is live, or it is gone. An
+   *  element the ordering guard hides is live: the pick is on something that does
+   *  not exist yet here, not on something that was renamed. */
+  private handOffCap(
+    ids: string[],
+    typeRestriction: string | null,
+    orderFilter: (eids: string[]) => string[],
+    need: PickNeed,
+  ): string | null {
+    if (!this.handsOffCaps) return null
+    const pick = readCapPick(ids)
+    if (pick === null) return null
+    if ((this.byUuid.get(pick.uuid) ?? []).some(eid => this.elements.has(eid))) return null
+    const named: NamedElement[] = []
+    for (const entry of this.entriesContainingAll(new Set(pick.refs))) {
+      for (const eid of orderFilter(this.liveEntryEids(entry))) {
+        if (!this.elementUuid.has(eid)) continue
+        named.push({ eid, element: this.elements.get(eid), tokens: entry.set })
+      }
+    }
+    return chooseCapCandidate(pick, typeRestriction, named, need)?.eid ?? null
+  }
+
   private resolveAncestryIds(
     ids: string[],
     typeRestriction: string | null,
     partStore: Record<string, unknown> | null = null,
     currentFeatureId: string | null = null,
+    need: PickNeed = "element",
   ): unknown {
     this._lastTier = "miss"
     const orderFilter = this.orderFilter(currentFeatureId)
@@ -583,54 +657,10 @@ export class Repository {
       this._lastTier = "uuid"
       return uuidResolution
     }
-    // A stored cap pick minted before caps were keyed by their region's own
-    // profile entities. The query's lineage recomputes the live uuid, so this
-    // is a verified identity hand-off, not a positional guess. It lives here,
-    // at the one tier every face consumer shares, so a pattern axis, a
-    // projection source and a sketch plane all recover alike.
-    if (uuidTokens.length === 1) {
-      const migrated = legacyCapUuid(ids, uuidTokens[0])
-      if (migrated !== null) {
-        const liveHits = (this.byUuid.get(migrated) ?? []).filter(eid => this.elements.has(eid))
-        if (liveHits.length > 1) {
-          throw new AmbiguousQueryError(
-            `Migrated cap UUID ${migrated} matched ${liveHits.length} live elements (collision by construction)`,
-          )
-        }
-        const eid = liveHits[0]
-        if (eid !== undefined && orderFilter([eid]).length > 0) {
-          const element = this.elements.get(eid)
-          const t = objType(element)
-          if (typeRestriction === null || t === typeRestriction || isSubtype(t, typeRestriction)) {
-            uuidResolution = element ?? null
-          } else {
-            uuidTypeExcluded = uuidTokens[0]
-          }
-        }
-        // A downstream producer (a pattern, a transform, a boolean) may have
-        // re-minted the cap, so the exact recompute can name a uuid the body no
-        // longer carries. The query's own lineage still has to name exactly one
-        // live named face, with no classifier contradiction, before the
-        // hand-off fires. Anything else stays red.
-        if (uuidResolution === null && uuidTypeExcluded === null && lineage.length > 0) {
-          const querySet = new Set(lineage)
-          let candidates: string[] = []
-          for (const entry of this.entriesContainingAll(querySet)) {
-            candidates.push(...this.liveEntryEids(entry))
-          }
-          candidates = candidates.filter(eid => this.elementUuid.has(eid) && orderFilter([eid]).length > 0)
-          if (typeRestriction !== null) candidates = this.typeCompatible(candidates, typeRestriction)
-          if (classifierIds.length && candidates.length) {
-            candidates = this.narrowByClassifier(candidates, classifierIds)
-          }
-          const unique = [...new Set(candidates)]
-          if (unique.length === 1) uuidResolution = this.elements.get(unique[0]) ?? null
-        }
-      }
-      if (uuidResolution !== null) {
-        this._lastTier = "uuid"
-        return uuidResolution
-      }
+    const cap = this.handOffCap(ids, typeRestriction, orderFilter, need)
+    if (cap !== null) {
+      this._lastTier = "cap-handoff"
+      return this.elements.get(cap)
     }
     // Gate every non-null exit of the weaker tiers while a live uuid element
     // was excluded by the type restriction: such a result is a different
@@ -842,6 +872,20 @@ export class Repository {
         // Order-hidden bucket falls through like the resolver's "continue": the
         // weaker tiers order-filter too, so the hidden element stays excluded.
       }
+    }
+
+    // The same hand-off the resolver makes, so both answer alike. A tie answers
+    // [] here: several equally good matches are no enumeration of the picked one.
+    try {
+      const cap = this.handOffCap(ids, typeRestriction, orderFilter, "element")
+      if (cap !== null) {
+        this._lastTier = "cap-handoff"
+        return [this.elements.get(cap)]
+      }
+    } catch (e) {
+      if (!(e instanceof AmbiguousQueryError)) throw e
+      this._lastTier = "miss"
+      return []
     }
 
     // Guard: no lineage means the query set is empty; subset({}, set) is

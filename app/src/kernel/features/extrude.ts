@@ -15,7 +15,7 @@ import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import type { HandleTable } from '../occ/handleTable'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
-import { AmbiguousQueryError } from '../query'
+import { AmbiguousQueryError, withoutCapSides } from '../query'
 import { faceNormal, faceCentroid, type Vec3 } from '../occ/primitives'
 import { booleanWithHistory, shapesIntersect, shapesTouch } from '../occ/booleans'
 import { collectExtrudeLoops } from './faceProfile'
@@ -44,6 +44,7 @@ import {
   trimAtNext,
   type NextCandidate,
 } from './upToSurface'
+import { nameTrimmedEnds } from './upToNames'
 import { deriveEdgeNames, nameNeighboursAndDeriveEdges } from '../occ/constructionLineage'
 import {
   canonicalFaces, canonicalIndex, carryFaceNames, emptyShapeNames, mergeShapeNames,
@@ -125,7 +126,9 @@ function fuseChain(
 
 /**
  * The construction name a body gives `face` (one of its own faces, as a face
- * profile pick resolves it), with its ancestry; null when no body names it.
+ * profile pick resolves it), with its ancestry; null when no body names it. A cap
+ * side stays behind: the prism's end is a copy of the picked face, not a cap of
+ * the feature that made it.
  */
 function partFaceName(
   oc: OccModule,
@@ -139,7 +142,7 @@ function partFaceName(
     const at = canonicalIndex(canonicalFaces(oc, scope, table.get<OccShape>(part.shape))).get(face as OccSubShape)
     if (at < 0) continue
     const uuid = part.face_uuids[at]
-    return uuid ? { uuid, ancestry: [...(part.face_ancestry?.[uuid] ?? [])] } : null
+    return uuid ? { uuid, ancestry: withoutCapSides(part.face_ancestry?.[uuid] ?? []) } : null
   }
   return null
 }
@@ -519,7 +522,7 @@ export function solveExtrude(
   // All picked edges together bound one coplanar profile loop -> one face.
   if (edgeRefs.length > 0) {
     try {
-      cqFaces.push(scope.track(resolveEdgeProfileFace(oc, scope, table, edgeRefs, partStore)))
+      cqFaces.push(scope.track(resolveEdgeProfileFace(oc, scope, table, edgeRefs, partStore, globalRepo)))
     } catch (exc) {
       swallowUnlessTrap(exc)
       profileErrors.push(extractErrorMessage(exc))
@@ -950,6 +953,7 @@ export function solveExtrude(
         names.faceNames = carryFaceNames(trimmed.faceOrigin, names.faceNames, null)
       }
       scope.release(swept)
+      nameTrimmedEnds(oc, scope, toolShape, names, featureId)
       const edges = deriveEdgeNames(oc, scope, toolShape, names.faceNames, names.faceAncestry)
       names.edgeNames = edges.edgeNames
       Object.assign(names.edgeAncestry, edges.edgeAncestry)

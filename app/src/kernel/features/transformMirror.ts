@@ -256,14 +256,16 @@ export function solveTransform(
     const sourceNames: NameMaps = readPartNames(oc, scope, sourceShape, sourceBody)
     // One transform copy per source body, so there is nothing per-instance to
     // hoist: the source rows are read once here, per body (M37 Change 2a).
-    const rows = readSourceFaceRows(oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry)
+    const rows = readSourceFaceRows(
+      oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry,
+    )
     const { shape: newShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, combined)
     carryThreads(sourceBody, operation === 'replace'
       ? (uuid) => uuid
       : (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, index)))
 
     if (operation === 'replace') {
-      const names = rekeyNamesForTransformedPart(oc, scope, newShape, sourceShape, sourceNames, builder)
+      const names = rekeyNamesForTransformedPart(oc, scope, newShape, sourceShape, sourceNames, builder, featureId)
       // A rigid transform cannot disconnect a body, but a non-uniform scale is in
       // the same composed Trsf, so this goes through the one path anyway rather
       // than resting on that argument.
@@ -420,14 +422,16 @@ export function solveMirror(
   const sourceNames: NameMaps = readPartNames(oc, scope, sourceShape, sourcePart)
   // One mirror copy of one source body: no per-instance repetition, so the rows
   // are simply read once here (M37 Change 2a).
-  const rows = readSourceFaceRows(oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry)
+  const rows = readSourceFaceRows(
+    oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry,
+  )
   const trsf = makeMirrorTrsf(oc, scope, origin, normal)
   const { shape: mirroredRaw, builder } = transformCopyWithMapping(oc, scope, sourceShape, trsf)
   const mirrored = scope.track(mirroredRaw)
   // When replacing (keep_original: false), preserve the original body's face
   // UUIDs so existing picks survive. When spawning a new body, mint fresh UUIDs.
   const mirroredNames = !keepOriginal
-    ? rekeyNamesForTransformedPart(oc, scope, mirrored, sourceShape, sourceNames, builder)
+    ? rekeyNamesForTransformedPart(oc, scope, mirrored, sourceShape, sourceNames, builder, featureId)
     : rebuildNamesForTransformedCopy(oc, scope, mirrored, rows, featureId, 0, builder)
 
   // Read before the part changes below: the reflected bores, named like the faces.

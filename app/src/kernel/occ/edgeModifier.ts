@@ -26,6 +26,8 @@ import { SubShapeDedup, SubShapeMap } from './subshapeIdentity'
 import { canonicalEdges, canonicalVertices, type ShapeNames } from './partNames'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { mergeBrepDiff } from '../features/shared/brepDiff'
+import { withoutCapSides } from '../queryWire'
+import { splitCapSides } from '../capSideTags'
 import { mintFaceUuid, filletFacePath, splitFacePath, orderSplitChildren, type SplitChild } from '../constructionName'
 import {
   nameNeighboursAndDeriveEdges,
@@ -266,7 +268,7 @@ export function inheritOldFaceNames(
       ordered.forEach((m, i) => {
         const childUuid = mintFaceUuid(splitFacePath(uuid, i))
         faceNames.set(builtFace(m), childUuid)
-        faceAncestry[childUuid] = [...ancestry]
+        faceAncestry[childUuid] = splitCapSides(ancestry, i)
         if (capNet) capAncestry[childUuid] = [...capNet]
       })
     }
@@ -287,7 +289,7 @@ function mintGeneratedFilletFaces(
   for (const edge of modifiedEdges) {
     const edgeUuid = old.edgeNames.get(edge as OccSubShape)
     if (!edgeUuid) continue
-    const edgeAncestry = old.edgeAncestry[edgeUuid] ?? []
+    const edgeAncestry = withoutCapSides(old.edgeAncestry[edgeUuid] ?? [])  // a blend on a rim is no cap
     let generated: OccShape[]
     try {
       generated = drainList(scope, maker.Generated(edge))

@@ -223,7 +223,7 @@ features:
   - id: e2swwghaXztziTHhmvZlI77_
     kind: sketch
     label: sketch 2
-    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_638f2a91e32546f0@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yn:flatface
+    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7,23;@u|u_0db75c02a4760891@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:flatface
     initial:
       u006HZeuRmdTvikZ:
         - 11
@@ -305,19 +305,19 @@ features:
       - id: proj_u006HZeuRmdTvikZ
         kind: projection
         target: $u006HZeuRmdTvikZ
-        source: ?15,19,1e,2a,7,7;@u|e_b5d94b4ceebb45d9@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@cls_yp@cls_zp:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_f6888a2ab491ce86@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@cls_yp@cls_zp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_e_oTUkayIOD4jCaH
         kind: projection
         target: $e_oTUkayIOD4jCaH
-        source: ?15,19,1e,2a,7,7;@u|e_63cfb03b9d291673@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@cls_xn@cls_yn:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_902caa46286fe261@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@cls_xn@cls_yn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: proj_yCGZNVNhObl2AkKH
         kind: projection
         target: $yCGZNVNhObl2AkKH
-        source: ?15,19,1e,2a,7,7;@u|e_b42c8bfa361c9e7d@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@cls_yn@cls_zn:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_7ae99435240f7ae3@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@cls_yn@cls_zn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: proj_yhrq3VFumw8E9xf_
         kind: projection
         target: $yhrq3VFumw8E9xf_
-        source: ?15,19,1e,2a,7,7;@u|e_42208c489557aae5@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_xp@cls_yn:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_c3e86620421216fa@VO2cKsoaLfRU9QZoFDH8xbhF@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_xp@cls_yn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: c_horizontal_sr4220wk
         kind: horizontal
         target: $0zpGvPkjtIGCGRMu
@@ -456,7 +456,7 @@ features:
   - id: hJ8kMyqZL-9E0IIPiJ6QnNLv
     kind: sketch
     label: sketch 3
-    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_adff3de41b5c5017@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yp:flatface
+    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7,21;@u|u_ef26a573903338d0@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:flatface
     initial:
       YpMvh24waA14sfar:
         - 35
@@ -547,19 +547,19 @@ features:
       - id: proj_YpMvh24waA14sfar
         kind: projection
         target: $YpMvh24waA14sfar
-        source: ?15,19,1e,2a,7,7,7;@u|e_e03538a65d89b5b1@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@cls_xp@cls_yp@cls_zp:straightedge
+        source: ?15,19,1e,2a,7,7,7,21;@u|e_d05fa8be2b10c5a1@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@cls_xp@cls_yp@cls_zp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_9IAUbACQizTvjhYY
         kind: projection
         target: $9IAUbACQizTvjhYY
-        source: ?15,19,1e,2a,7,7;@u|e_d9bb13db55b66a21@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_xp@cls_yp:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_9a2ab4e2d7369a05@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_xp@cls_yp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_mwCzw8mxXgc4F_e0
         kind: projection
         target: $mwCzw8mxXgc4F_e0
-        source: ?15,19,1e,2a,7,7,7;@u|e_93b8e1fc68322d7e@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@cls_xn@cls_yp@cls_zn:straightedge
+        source: ?15,19,1e,2a,7,7,7,21;@u|e_5357571f75471137@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@cls_xn@cls_yp@cls_zn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_mbr9uv_7AXm_0OHb
         kind: projection
         target: $mbr9uv_7AXm_0OHb
-        source: ?15,19,1e,2a,7,7;@u|e_ccde114e6399201b@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@cls_xn@cls_yp:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_c969d6973d603b5f@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@cls_xn@cls_yp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: c_coincident_Vi6kWBgE
         kind: coincident
         a: $zfRVCBdBHD4uSsA5end
@@ -601,19 +601,19 @@ features:
       - id: proj_MYxygiwXpDU53fIR
         kind: projection
         target: $MYxygiwXpDU53fIR
-        source: ?15,19,1e,2a,7,7;@u|e_ea641ca7d5b3b24a@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zp:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_5d064156a173c24e@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_vlfOCLFlN4yTgcBD
         kind: projection
         target: $vlfOCLFlN4yTgcBD
-        source: ?15,19,1e,2a,7,7;@u|e_501d602d48ffb9c2@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yp:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_6f33aba705481654@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_WwTo2wgE33PWvG0Z
         kind: projection
         target: $WwTo2wgE33PWvG0Z
-        source: ?15,19,1e,2a,7,7;@u|e_5e0d8f9ba175e4cb@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_yp:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_0a241a9ab8084108@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_yp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
       - id: proj_FwOZObZi9GkqD-Ma
         kind: projection
         target: $FwOZObZi9GkqD-Ma
-        source: ?15,19,1e,2a,7,7;@u|e_36612bd89cd6f405@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zn:straightedge
+        source: ?15,19,1e,2a,7,7,21;@u|e_3c181ef8c25c7b83@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|end:straightedge
   - id: UqohEOZzdlYbmMc1_Hhu9Hmz
     kind: extrude
     label: extrude 2
@@ -625,7 +625,7 @@ features:
   - id: H9kW9iWCfYbE_9UHHdSD0ipW
     kind: sketch
     label: sketch 4
-    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_638f2a91e32546f0@9BRAxB102uiVXb0w81Af0K79@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yn:flatface
+    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7,23;@u|u_0db75c02a4760891@9BRAxB102uiVXb0w81Af0K79@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:flatface
     initial:
       dGmWG6uCCV9yb880:
         - 38
@@ -688,19 +688,19 @@ features:
       - id: proj_dGmWG6uCCV9yb880
         kind: projection
         target: $dGmWG6uCCV9yb880
-        source: ?15,19,1e,2a,7,7;@u|e_519b922a0dff2ae6@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_yn:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_fe6a1acce13d9948@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_yn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: proj_TFjb1OOGlBcC2kT5
         kind: projection
         target: $TFjb1OOGlBcC2kT5
-        source: ?15,19,1e,2a,7,7;@u|e_cc38122a69d81b9f@9BRAxB102uiVXb0w81Af0K79@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yn@cls_zn:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_e112eaf8223e8369@9BRAxB102uiVXb0w81Af0K79@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yn@cls_zn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: proj_53M0whYjpFjkhuEA
         kind: projection
         target: $53M0whYjpFjkhuEA
-        source: ?15,19,1e,2a,7,7;@u|e_04924fe7d806cf6a@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yn:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_b37be023b02a81ee@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yn@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: proj_sYzdHIE0OXH1BW0_
         kind: projection
         target: $sYzdHIE0OXH1BW0_
-        source: ?15,19,1e,2a,7,7;@u|e_c14746f8f662d41e@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yn@cls_zp:straightedge
+        source: ?15,19,1e,2a,7,7,23;@u|e_c4073ed3c83a2409@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yn@cls_zp@VO2cKsoaLfRU9QZoFDH8xbhF/cap|start:straightedge
       - id: c_coincident_nnijeRzF
         kind: coincident
         a: $L65EtiSQmvxtmqBJend
@@ -779,7 +779,7 @@ features:
   - id: vGDRVUQgtHqCaIA_D-bw95Bu
     kind: sketch
     label: sketch 5
-    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_fee9982bf5e2f440@UqohEOZzdlYbmMc1_Hhu9Hmz@body_VO2cKsoaLfRU9QZoFDH8xbhF@hJ8kMyqZL-9E0IIPiJ6QnNLv/9IAUbACQizTvjhYY@hJ8kMyqZL-9E0IIPiJ6QnNLv/FwOZObZi9GkqD-Ma@hJ8kMyqZL-9E0IIPiJ6QnNLv/MYxygiwXpDU53fIR@hJ8kMyqZL-9E0IIPiJ6QnNLv/NOs02d9gVnjR-3hZ@hJ8kMyqZL-9E0IIPiJ6QnNLv/WwTo2wgE33PWvG0Z@hJ8kMyqZL-9E0IIPiJ6QnNLv/YpMvh24waA14sfar@hJ8kMyqZL-9E0IIPiJ6QnNLv/ajMT8YJZYX6kmSpE@hJ8kMyqZL-9E0IIPiJ6QnNLv/evetjNSsmgDbsMGU@hJ8kMyqZL-9E0IIPiJ6QnNLv/mbr9uv_7AXm_0OHb@hJ8kMyqZL-9E0IIPiJ6QnNLv/mwCzw8mxXgc4F_e0@hJ8kMyqZL-9E0IIPiJ6QnNLv/vlfOCLFlN4yTgcBD@hJ8kMyqZL-9E0IIPiJ6QnNLv/zfRVCBdBHD4uSsA5@cls_yp:flatface
+    plane: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,2a,2a,2a,2a,7,21;@u|u_4346da48c0099f38@UqohEOZzdlYbmMc1_Hhu9Hmz@body_VO2cKsoaLfRU9QZoFDH8xbhF@hJ8kMyqZL-9E0IIPiJ6QnNLv/9IAUbACQizTvjhYY@hJ8kMyqZL-9E0IIPiJ6QnNLv/FwOZObZi9GkqD-Ma@hJ8kMyqZL-9E0IIPiJ6QnNLv/MYxygiwXpDU53fIR@hJ8kMyqZL-9E0IIPiJ6QnNLv/NOs02d9gVnjR-3hZ@hJ8kMyqZL-9E0IIPiJ6QnNLv/WwTo2wgE33PWvG0Z@hJ8kMyqZL-9E0IIPiJ6QnNLv/YpMvh24waA14sfar@hJ8kMyqZL-9E0IIPiJ6QnNLv/ajMT8YJZYX6kmSpE@hJ8kMyqZL-9E0IIPiJ6QnNLv/evetjNSsmgDbsMGU@hJ8kMyqZL-9E0IIPiJ6QnNLv/mbr9uv_7AXm_0OHb@hJ8kMyqZL-9E0IIPiJ6QnNLv/mwCzw8mxXgc4F_e0@hJ8kMyqZL-9E0IIPiJ6QnNLv/vlfOCLFlN4yTgcBD@hJ8kMyqZL-9E0IIPiJ6QnNLv/zfRVCBdBHD4uSsA5@cls_yp@UqohEOZzdlYbmMc1_Hhu9Hmz/cap|end:flatface
     initial: {}
   - id: 7uLufDQ7mjHOHhHDBFae-Olo
     kind: linear_pattern
@@ -790,7 +790,7 @@ features:
       count: 2
       pitch: 77
       source_body: ?15,19,1e,2a,7;@u|u_273d6f14e09b6025@41i-XrVbl3PIEEDaYW0XyFS8@body_41i-XrVbl3PIEEDaYW0XyFS8@H9kW9iWCfYbE_9UHHdSD0ipW/L65EtiSQmvxtmqBJ@cls_zn:flatface
-      direction_query: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_b2b48f2e1115bab1@41i-XrVbl3PIEEDaYW0XyFS8@body_41i-XrVbl3PIEEDaYW0XyFS8@H9kW9iWCfYbE_9UHHdSD0ipW/53M0whYjpFjkhuEA@H9kW9iWCfYbE_9UHHdSD0ipW/L65EtiSQmvxtmqBJ@H9kW9iWCfYbE_9UHHdSD0ipW/TFjb1OOGlBcC2kT5@H9kW9iWCfYbE_9UHHdSD0ipW/_kfYE3KfWWDu-mWm@H9kW9iWCfYbE_9UHHdSD0ipW/dGmWG6uCCV9yb880@H9kW9iWCfYbE_9UHHdSD0ipW/f2R7Oo1B3XedIjGI@H9kW9iWCfYbE_9UHHdSD0ipW/miwPNuZp-6wzDQZq@H9kW9iWCfYbE_9UHHdSD0ipW/sYzdHIE0OXH1BW0_@cls_yp:flatface
+      direction_query: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7,21;@u|u_47070b10d54d9a12@41i-XrVbl3PIEEDaYW0XyFS8@body_41i-XrVbl3PIEEDaYW0XyFS8@H9kW9iWCfYbE_9UHHdSD0ipW/53M0whYjpFjkhuEA@H9kW9iWCfYbE_9UHHdSD0ipW/L65EtiSQmvxtmqBJ@H9kW9iWCfYbE_9UHHdSD0ipW/TFjb1OOGlBcC2kT5@H9kW9iWCfYbE_9UHHdSD0ipW/_kfYE3KfWWDu-mWm@H9kW9iWCfYbE_9UHHdSD0ipW/dGmWG6uCCV9yb880@H9kW9iWCfYbE_9UHHdSD0ipW/f2R7Oo1B3XedIjGI@H9kW9iWCfYbE_9UHHdSD0ipW/miwPNuZp-6wzDQZq@H9kW9iWCfYbE_9UHHdSD0ipW/sYzdHIE0OXH1BW0_@cls_yp@41i-XrVbl3PIEEDaYW0XyFS8/cap|end:flatface
   - id: D4W3mV8y93wzd6kobQfOk9BV
     kind: linear_pattern
     label: Linear Pattern 4
@@ -800,7 +800,7 @@ features:
       count: 2
       pitch: 62
       source_body: ?15,19,1e,2a,7;@u|u_273d6f14e09b6025@41i-XrVbl3PIEEDaYW0XyFS8@body_41i-XrVbl3PIEEDaYW0XyFS8@H9kW9iWCfYbE_9UHHdSD0ipW/L65EtiSQmvxtmqBJ@cls_zn:flatface
-      direction_query: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_b2b48f2e1115bab1@41i-XrVbl3PIEEDaYW0XyFS8@body_41i-XrVbl3PIEEDaYW0XyFS8@H9kW9iWCfYbE_9UHHdSD0ipW/53M0whYjpFjkhuEA@H9kW9iWCfYbE_9UHHdSD0ipW/L65EtiSQmvxtmqBJ@H9kW9iWCfYbE_9UHHdSD0ipW/TFjb1OOGlBcC2kT5@H9kW9iWCfYbE_9UHHdSD0ipW/_kfYE3KfWWDu-mWm@H9kW9iWCfYbE_9UHHdSD0ipW/dGmWG6uCCV9yb880@H9kW9iWCfYbE_9UHHdSD0ipW/f2R7Oo1B3XedIjGI@H9kW9iWCfYbE_9UHHdSD0ipW/miwPNuZp-6wzDQZq@H9kW9iWCfYbE_9UHHdSD0ipW/sYzdHIE0OXH1BW0_@cls_yp:flatface
+      direction_query: ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7,21;@u|u_47070b10d54d9a12@41i-XrVbl3PIEEDaYW0XyFS8@body_41i-XrVbl3PIEEDaYW0XyFS8@H9kW9iWCfYbE_9UHHdSD0ipW/53M0whYjpFjkhuEA@H9kW9iWCfYbE_9UHHdSD0ipW/L65EtiSQmvxtmqBJ@H9kW9iWCfYbE_9UHHdSD0ipW/TFjb1OOGlBcC2kT5@H9kW9iWCfYbE_9UHHdSD0ipW/_kfYE3KfWWDu-mWm@H9kW9iWCfYbE_9UHHdSD0ipW/dGmWG6uCCV9yb880@H9kW9iWCfYbE_9UHHdSD0ipW/f2R7Oo1B3XedIjGI@H9kW9iWCfYbE_9UHHdSD0ipW/miwPNuZp-6wzDQZq@H9kW9iWCfYbE_9UHHdSD0ipW/sYzdHIE0OXH1BW0_@cls_yp@41i-XrVbl3PIEEDaYW0XyFS8/cap|end:flatface
   - id: u348zvxJssE8KdRHtMGe27XY
     kind: boolean
     label: boolean 5
@@ -858,8 +858,8 @@ features:
     label: chamfer 2
     chamfer:
       edges:
-        - ?15,19,1e,2a,7,7;@u|e_900304d5b4bac284@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zn:straightedge
-        - ?15,19,1e,2a,7;@u|e_acb53f6b61e11ca7@D4W3mV8y93wzd6kobQfOk9BV@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_zn:straightedge
+        - ?15,19,1e,2a,7,7,23;@u|e_8abef9fe7393e0cb@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zn@41i-XrVbl3PIEEDaYW0XyFS8/cap|start:straightedge
+        - ?15,19,1e,2a,7,23;@u|e_17745cdf8eb68290@D4W3mV8y93wzd6kobQfOk9BV@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_zn@41i-XrVbl3PIEEDaYW0XyFS8/cap|start:straightedge
       distance: 1
       kind: two_distance
       angle: 45
@@ -869,5 +869,5 @@ features:
     label: delete_face 2
     delete_face:
       faces:
-        - ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7;@u|u_68224e8746b76483@7uLufDQ7mjHOHhHDBFae-Olo@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yp:flatface
-        - ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a;@u|u_4d128e28c085e222@D4W3mV8y93wzd6kobQfOk9BV@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5:flatface
+        - ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,7,23;@u|u_634e15d15cbb5f77@7uLufDQ7mjHOHhHDBFae-Olo@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@cls_yp@41i-XrVbl3PIEEDaYW0XyFS8/cap|start:flatface
+        - ?15,19,1e,2a,2a,2a,2a,2a,2a,2a,2a,23;@u|u_c97277f06f66ddb0@D4W3mV8y93wzd6kobQfOk9BV@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/1SWFMhbbBhLlP1cS@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/4ne_IrcAdPV-43Ci@10EG8FjjLI8pRDRhKB2YVkeM/JZacDoE81OEXlZv6@10EG8FjjLI8pRDRhKB2YVkeM/QnaVUYb4ieRW7tak@10EG8FjjLI8pRDRhKB2YVkeM/uk6VNFkTFwJM0ls5@41i-XrVbl3PIEEDaYW0XyFS8/cap|start:flatface

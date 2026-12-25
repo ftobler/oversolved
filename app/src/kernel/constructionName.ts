@@ -36,6 +36,11 @@ function shortHash(s: string): string {
   return sha256Hex(s).slice(0, 16)
 }
 
+/** A short name for a symbolic key too long to spell out inside a token. */
+export function digestName(key: string): string {
+  return shortHash(key)
+}
+
 // ─── path grammar (symbolic only, never a float) ───
 
 /** A side face generated from one profile edge: `<createdBy>|side|<entityId>`. */
@@ -54,24 +59,19 @@ export function capRegionKey(tokens: string[]): string {
   return [...new Set(tokens)].sort().join('+')
 }
 
-/**
- * A prism/revolve/sweep cap: `<createdBy>|cap|<which>|r|<regionKey>`. The key is
- * the region's own profile entities, so a cap keeps its identity when other
- * regions come or go. `which` distinguishes the profile-side cap from the far
- * one when both exist.
- */
-export function capFacePath(createdBy: string, which: 'start' | 'end', regionKey: string): string {
-  return `${createdBy}|cap|${which}|r|${regionKey}`
-}
+/** Which end of its producer a cap closes: the profile side or the far one. */
+export type CapSide = 'start' | 'end'
 
 /**
- * The pre-fix cap path, `<createdBy>|cap|<which>` (a bare single-group cap) or
- * `<createdBy>|cap|<which>|g<i>` (a multi-group cap keyed by loop order). Only
- * the bare form can hand off to a stored pick: the query's own lineage has to
- * recompute a live region, which the ordinal form cannot prove.
+ * A prism/revolve/sweep cap. A feature that makes one cap on a side names it
+ * `<createdBy>|cap|<which>` (`regionKey` null): the feature and the side say
+ * everything, so no profile edit can rename it. With several caps on the side
+ * each adds `|r|<regionKey>`, its region's own profile entities, so a cap keeps
+ * its identity when other regions come or go.
  */
-export function legacyCapFacePath(createdBy: string, which: 'start' | 'end'): string {
-  return `${createdBy}|cap|${which}`
+export function capFacePath(createdBy: string, which: CapSide, regionKey: string | null): string {
+  const side = `${createdBy}|cap|${which}`
+  return regionKey === null ? side : `${side}|r|${regionKey}`
 }
 
 /** A fillet/chamfer face generated on one edge: `<createdBy>|fillet|<edgeUuid>`. */

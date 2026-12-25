@@ -7,6 +7,7 @@ import { failLoud } from '@/utils/core/failLoud'
 import { isDevOrTestBuild } from './isDevBuild'
 import { VERTEX_POINT_KEY_SUFFIXES } from '@/types/vertexKeys'
 import type { LocalQuery, AbsoluteQuery, AncestryQuery, Query } from '@/types/query'
+import type { CapSide } from './constructionName'
 
 /** Local alias for the canonical Query union (re-exported by query.ts as QueryType). */
 type QueryType = Query
@@ -376,6 +377,52 @@ export function classifiersOfQuery(query: string): string[] {
   } catch {
     return []
   }
+}
+
+// ─── cap side token ───
+
+// The bar cannot occur in a sketch entity id, so no authored entity can pose as
+// a cap side.
+const CAP_SIDE_MARK = "/cap|"
+
+/**
+ * The lineage token of one feature's caps on one side: `@<feature>/cap|<which>`,
+ * with a producer that builds in halves (`rv1|sym|pos`) keeping the half behind
+ * the side. Every cap carries it in its ancestry, so a cap whose own name
+ * changed (one area became two) is still known to be a cap of that feature and
+ * side. Rim edges get it through the edge derivation; a face merely grown from
+ * a cap or its rim must drop it (`withoutCapSides`).
+ */
+export function capSideToken(createdBy: string, which: CapSide): string {
+  const [feature, ...half] = createdBy.split("|")
+  return `@${feature}${CAP_SIDE_MARK}${[which, ...half].join("|")}`
+}
+
+export function isCapSideToken(idStr: string): boolean {
+  return idStr.startsWith("@") && idStr.includes(CAP_SIDE_MARK)
+}
+
+/** `tokens` less the cap sides: the ancestry a new face takes from the cap or
+ *  the rim edge it grew on. It descends from them, but it is not a cap. */
+export function withoutCapSides(tokens: readonly string[]): string[] {
+  return tokens.filter((t) => !isCapSideToken(t))
+}
+
+/**
+ * The ancestry tokens an element is emitted and registered under: its own
+ * entities, else a cap's profile entities, else the body's profile. The cap
+ * sides are added on top and never count as entities, or a cap would lose the
+ * profile net behind its name. Emission and registration both read this, so a
+ * query and the entry it must match cannot drift apart.
+ */
+export function lineageTokens(
+  own: readonly string[] | null | undefined,
+  capNet: readonly string[] | null | undefined,
+  profileQueries: readonly string[] | null | undefined,
+): string[] {
+  const entities = withoutCapSides(own ?? [])
+  const net = entities.length ? entities : capNet?.length ? capNet : profileQueries ?? []
+  return [...net, ...(own ?? []).filter(isCapSideToken)]
 }
 
 // ─── construction-by-name UUID token (query-naming-by-construction) ───

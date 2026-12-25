@@ -409,7 +409,7 @@ export function faceIndexCache(ctx: PickTargetContext): (part: PartSolid) => Fac
   return (part: PartSolid): FaceIndex => {
     let index = cache.get(part.id)
     if (index === undefined) {
-      index = buildFaceIndex(ctx.oc, ctx.scope, ctx.table, part)
+      index = buildFaceIndex(ctx.oc, ctx.scope, ctx.table, part, ctx.globalRepo)
       cache.set(part.id, index)
     }
     return index
