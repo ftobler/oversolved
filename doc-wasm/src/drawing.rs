@@ -23,6 +23,8 @@ use drawing_core::mutations::DrawingMutation;
 use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SnapCache, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
+mod detail_tool;
+mod local_cut_tool;
 mod section_tool;
 
 type DrawingSession = Session<DrawingDoc, DrawingMutation>;
@@ -426,7 +428,7 @@ impl DrawingEngine {
 
     /// One sheet as a complete standalone SVG.
     pub fn export_svg(&mut self, sheet: &str) -> Result<String, String> {
-        self.update_deriver();
+        self.update_for_export();
         self.export_notes = self.deriver.export_notes(Some(sheet), None);
         self.deriver
             .export_sheet(sheet)
@@ -435,7 +437,7 @@ impl DrawingEngine {
 
     /// Every sheet as PDF pages, in sheet order.
     pub fn export_pdf(&mut self) -> Result<Vec<u8>, String> {
-        self.update_deriver();
+        self.update_for_export();
         let title = pdf_title(self.session.doc());
         let export = self
             .deriver
@@ -454,7 +456,7 @@ impl DrawingEngine {
         sheet: &str,
         layers_json: Option<&str>,
     ) -> Result<Vec<u8>, String> {
-        self.update_deriver();
+        self.update_for_export();
         let layers: Option<Vec<String>> = match layers_json {
             Some(text) if !text.is_empty() => Some(
                 serde_json::from_str(text)
@@ -838,6 +840,14 @@ impl DrawingEngine {
     fn update_deriver(&mut self) {
         self.deriver
             .update(self.session.doc(), &mut self.projections, &self.resolutions);
+    }
+
+    /// Derive the drawing as it prints: hidden lines a tool shows for picking
+    /// are no part of it. The next update shows them again.
+    fn update_for_export(&mut self) {
+        let revealed = self.deriver.reveal_hidden(None);
+        self.update_deriver();
+        self.deriver.reveal_hidden(revealed);
     }
 
     pub fn doc(&self) -> &DrawingDoc {

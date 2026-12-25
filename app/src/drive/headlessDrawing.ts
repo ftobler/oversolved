@@ -714,6 +714,12 @@ function viewNotes(
   return notes
 }
 
+/** The request each drawn view shows. A view with local cuts also asks for its
+ *  uncut picture, which is only measured and is no view of its own. */
+function shownRequests(handle: DrawingHandle): DrawingProjectionRequest[] {
+  return handle.projectionRequests().filter(request => !request.measure_only)
+}
+
 function viewRows(
   doc: DrawingDoc,
   handle: DrawingHandle,
@@ -721,7 +727,7 @@ function viewRows(
 ): DrawingViewRow[] {
   const projections = host.viewProjections()
   const lineOptions = new Map(handle.viewLineOptions().map(row => [row.view, row]))
-  return handle.projectionRequests().map((request) => {
+  return shownRequests(handle).map((request) => {
     const bytes = projections.get(request.view)
     const projection = bytes === undefined ? null : decodeDvp(bytes)
     const options = { hidden: request.options.hidden, tangent: lineOptions.get(request.view)!.tangent_edges }
@@ -747,7 +753,7 @@ function measureViewRows(
   handle: DrawingHandle,
   host: ProjectionHost,
 ): DrawingMeasureViewRow[] {
-  const requests = new Map(handle.projectionRequests().map(request => [request.view, request]))
+  const requests = new Map(shownRequests(handle).map(request => [request.view, request]))
   return viewRows(doc, handle, host).map(row => ({
     ...row,
     frame: frameOf(requests.get(row.view)!),
@@ -1155,6 +1161,8 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       onFit: () => {},
       startProjectedView: () => {},
       startSectionView: () => {},
+      startDetailView: () => {},
+      startLocalCut: () => {},
       startNote: () => {},
       startText: () => {},
       startDimension: () => {},

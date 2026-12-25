@@ -84,9 +84,37 @@
   color: var(--pick);
 }
 
+/* The border of the selected local cut with its points, and one that crosses
+   itself while it is drawn. */
+.drawing-section-overlay.picked {
+  color: var(--pick);
+}
+
+.drawing-section-overlay.picked .drawing-anchor-dot {
+  fill: var(--pick);
+}
+
+.drawing-section-overlay.refused {
+  color: var(--error-text);
+}
+
 .drawing-section-cross,
 .drawing-section-frame {
   stroke: var(--text-3);
+}
+
+/* The circle of a detail being drawn, in the ink it is about to have. */
+.drawing-detail-circle {
+  stroke: var(--text);
+}
+
+/* The grab point in the middle of a selected detail's circle. */
+.drawing-detail-middle {
+  cursor: move;
+}
+
+.drawing-detail-middle-dot {
+  fill: var(--pick);
 }
 
 /* The point-anchor hover dot is part of the hover, so it takes the hovered

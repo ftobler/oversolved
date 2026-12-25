@@ -42,7 +42,7 @@ describeWasm('drawing mutation catalog', () => {
 
   it('has one documented, schematised row per mutation', () => {
     expect(catalog.format).toBe(1)
-    expect(catalog.mutations).toHaveLength(27)
+    expect(catalog.mutations).toHaveLength(29)
     expect(Object.keys(catalog.$defs).length).toBeGreaterThan(0)
     for (const row of catalog.mutations) {
       expect(row.description.length).toBeGreaterThan(0)
@@ -59,7 +59,7 @@ describeWasm('drawing mutation catalog', () => {
       const applied = handle.execute(row.example)
       expect(applied.ok, `${row.type}: ${applied.ok ? '' : applied.message}`).toBe(true)
     }
-    expect(handle.doc().features).toHaveLength(10)
+    expect(handle.doc().features).toHaveLength(12)
     expect(handle.doc().features.map(feature => feature.kind)).toEqual([
       'sheet',
       'sheet',
@@ -67,13 +67,15 @@ describeWasm('drawing mutation catalog', () => {
       'projected_view',
       'section_view',
       'detail_view',
+      'local_cut',
       'text',
       'dimension',
       'centre_mark',
       'base_view',
+      'local_cut',
     ])
-    // The duplicate copied only its base view, 20 mm right and down of v1's
-    // moved position [150, 160].
+    // The duplicate copied its base view with the local cut in it, 20 mm right
+    // and down of v1's moved position [150, 160].
     const copy = handle.doc().features.find(feature => feature.id === 'v5')
     expect(copy?.kind === 'base_view' && copy.base_view.at).toEqual([170, 140])
     handle.dispose()

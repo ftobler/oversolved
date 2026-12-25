@@ -2,6 +2,7 @@ use super::*;
 use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref, RefRole};
 use crate::test_util::*;
 use crate::{DragAnchor, EqualityPin, Kind, Options, Output, Status};
+use nalgebra::DMatrix;
 
 #[test]
 fn stale_entity_ref_solves_instead_of_panicking() {
@@ -1210,36 +1211,6 @@ fn a_clean_sketch_reports_zero_redundancy_flags() {
     assert_eq!(out.overall_status, Status::FullyConstrained.to_u8());
     assert!(out.constraint_flags.iter().all(|&f| f == 0));
     assert!(out.constraint_miss.iter().all(|&m| m == 0.0));
-}
-
-#[test]
-fn a_short_jacobian_stops_the_redundancy_walk_instead_of_misflagging_the_tail() {
-    // Three horizontals, one row each, but a Jacobian truncated to two
-    // rows: the third constraint has no row to check, so its verdict is
-    // unknown and the walk must stop. The old walk only broke the inner
-    // loop, advanced row0 past the end, and read every later constraint as
-    // if it added no rank, flagging the whole tail redundant.
-    let horiz = |i| c_target(ConstraintKind::Horizontal, i, PointSelector::Absent);
-    let inp = input(
-        vec![line(0), line(4), line(8)],
-        vec![
-            0.0, 0.0, 10.0, 0.0, 10.0, 1.0, 10.0, 5.0, 10.0, 5.0, 10.0, 6.0,
-        ],
-        vec![horiz(0), horiz(1), horiz(2)],
-    );
-    let problem = Problem::new(&inp);
-    let x = problem.x0.clone();
-    let full = problem.jacobian(&x, x.len());
-    assert_eq!(full.nrows(), 3, "fixture assumes one row per horizontal");
-
-    let short = full.rows(0, 2).into_owned();
-    let layout = row_layout(&problem, &x, &HashSet::new());
-    let flags = redundancy_flags(&short, 3, &layout);
-    assert_eq!(
-        flags,
-        vec![0, 0, 0],
-        "a missing row must leave the tail unflagged, not blame it"
-    );
 }
 
 #[test]

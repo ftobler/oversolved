@@ -549,7 +549,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         }
         hits.push({ request, cacheKey })
         touchedSources.add(sourceDocId)
-        if (cached.note) notes.set(request.view, cached.note)
+        if (cached.note && !request.measure_only) notes.set(request.view, cached.note)
         resolutions.merge(sourceDocId, build.generation, cached.resolutions)
         if (lostRows.length > 0) resolutions.merge(sourceDocId, build.generation, lostRows)
         const rows = resolutions.rows(sourceDocId, build.generation)
@@ -563,6 +563,7 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
           errors.set(request.view, result.message)
           continue
         }
+        if (request.measure_only) continue
         viewProjections.set(request.view, cached.bytes)
         applied.set(request.view, { source: sourceDocId, generation: build.generation })
       }
@@ -580,6 +581,9 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               ...miss.request.frame,
               ...(miss.request.options.algo === 'poly' ? { algo: 'poly' as const } : {}),
               ...(miss.request.section ? { section: miss.request.section } : {}),
+              ...(miss.request.cuts
+                ? { cuts: miss.request.cuts.map(({ depth_origin, ...cut }) => ({ origin: depth_origin, ...cut })) }
+                : {}),
             })),
             anchors,
             unitScale: build.unitScale,
@@ -614,13 +618,15 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
               errors.set(miss.request.view, result.message)
               continue
             }
-            viewProjections.set(miss.request.view, reply.projections[index])
-            applied.set(miss.request.view, { source: sourceDocId, generation: build.generation })
+            if (!miss.request.measure_only) {
+              viewProjections.set(miss.request.view, reply.projections[index])
+              applied.set(miss.request.view, { source: sourceDocId, generation: build.generation })
+            }
             // The note is part of the cached view: reopening a polygonal
             // fallback or a lost silhouette must keep saying so.
             const note = noteByFrame.get(index)
             const drawingNote = note ? { code: note.code, message: note.message } : undefined
-            if (drawingNote) notes.set(miss.request.view, drawingNote)
+            if (drawingNote && !miss.request.measure_only) notes.set(miss.request.view, drawingNote)
             try {
               await cache.put({
                 cacheKey: miss.cacheKey,
@@ -695,11 +701,12 @@ export function createProjectionHost(options: ProjectionHostOptions): Projection
         // A failed recency write only costs an earlier eviction later.
       }
     }
-    // A section's cut plane is resolved from its parent's projection, so its
-    // request only appears after the parent's bytes are stored. One more pass
-    // in the same refresh keeps a headless run from leaving the section
-    // pending; a request that keeps appearing would mean a moving key, which
-    // the `asked` guard stops from spinning.
+    // A section's cut plane is resolved from its parent's projection, and a
+    // local cut's depth from its view's uncut one, so such a request only
+    // appears after those bytes are stored. One more pass in the same refresh
+    // keeps a headless run from leaving the view pending; a request that keeps
+    // appearing would mean a moving key, which the `asked` guard stops from
+    // spinning.
     if (!disposed) {
       const next = engine.projectionRequests()
       if (next.some(request => !asked.has(request.key))) pending = true

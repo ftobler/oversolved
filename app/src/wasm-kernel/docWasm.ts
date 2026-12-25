@@ -50,10 +50,18 @@ export interface DrawingWasmEngine {
   leader_at(pick: string, sheetX: number, sheetY: number): string
   snap_dimension_text(id: string, sheetX: number, sheetY: number, tolMm: number): string
   dimension_kind_at(view: string, aJson: string, bJson: string, sheetX: number, sheetY: number): string
+  detail_spot_at(view: string, sheetX: number, sheetY: number): string
   section_line_at(view: string, sheetX: number, sheetY: number, mmPerPixel: number, free: boolean): string
   section_line_preview(parent: string, section: string, orientation: string, coordinate: number, from: string): string
   section_bodies(section: string): string
   section_body_at(section: string, pick: string): string
+  local_cut_border(view: string, boundaryJson: string): string
+  local_cut_border_of(cut: string): string
+  local_cut_grab(boundaryJson: string, sheetX: number, sheetY: number, mmPerPixel: number): string
+  local_cut_drag(view: string, boundaryJson: string, grabJson: string, sheetX: number, sheetY: number): string
+  local_cut_view(sheet: string, fromX: number, fromY: number, toX: number, toY: number): string
+  local_cut_depth(view: string, pick: string, sheetX: number, sheetY: number): string
+  reveal_hidden(view: string): void
   view_at(sheet: string, sheetX: number, sheetY: number): string
   select_anchors(view: string, predicateJson: string): string
   view_origin(view: string): string

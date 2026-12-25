@@ -1,9 +1,9 @@
 import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
 
 /**
- * What a section gesture shows over the sheet: the dashed cross under the
- * pointer, the cut line as it will be drawn, the points it holds on to and the
- * frame of the new view. None of it takes a pointer event.
+ * What a section or local cut gesture shows over the sheet: the dashed cross
+ * under the pointer, the cut line or border as it will be drawn, the points it
+ * holds on to and the frame of the new view. None of it takes a pointer event.
  */
 export function SectionOverlay({ overlay, paperHeight, markRadius }: {
   overlay: DrawingSectionOverlay
@@ -13,7 +13,7 @@ export function SectionOverlay({ overlay, paperHeight, markRadius }: {
 }) {
   const { cross = [], lineSvg, marks = [], frame } = overlay
   return (
-    <g className="drawing-section-overlay" pointerEvents="none">
+    <g className={`drawing-section-overlay${overlay.tone ? ` ${overlay.tone}` : ''}`} pointerEvents="none">
       {lineSvg !== undefined && (
         <g
           className={`drawing-section-line${overlay.replaces !== undefined ? ' dragged' : ''}`}

@@ -53,6 +53,13 @@ impl Bbox {
         }
     }
 
+    /// Whether a circle's square around `centre` touches this box.
+    pub fn near_circle(self, centre: [f64; 2], radius: f64) -> bool {
+        [0, 1].iter().all(|&axis| {
+            self.min[axis] <= centre[axis] + radius && self.max[axis] >= centre[axis] - radius
+        })
+    }
+
     fn is_empty(self) -> bool {
         self.min[0] > self.max[0] || self.min[1] > self.max[1]
     }
@@ -100,6 +107,12 @@ impl Placement {
         ]
     }
 
+    /// The circle a detail view cuts out of its parent, middle and radius in
+    /// model units; `None` for a view that draws all of its projection.
+    pub fn detail_circle(&self) -> Option<([f64; 2], f64)> {
+        (self.id != self.projection_view).then(|| (self.box_centre, self.box_size[0] * 0.5))
+    }
+
     /// The model-space view point `(u, v)` drawn at a sheet position, the
     /// inverse of [`Self::model_to_sheet`].
     pub fn sheet_to_model(&self, point: [f64; 2]) -> [f64; 2] {
@@ -112,6 +125,16 @@ impl Placement {
 
 /// One view's derivation, keyed by its id for the render step.
 pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) -> Vec<Placement> {
+    plan_views_around(doc, projections, &HashMap::new())
+}
+
+/// The same with the box of some views taken from another projection than the
+/// one they show: `boxes`, by view id.
+pub(crate) fn plan_views_around(
+    doc: &DrawingDoc,
+    projections: &HashMap<String, &Projection>,
+    boxes: &HashMap<String, &Projection>,
+) -> Vec<Placement> {
     let mut plan = Vec::new();
     for feature in &doc.features {
         if !feature.is_view() || feature.is_detail_view() || !view_is_visible(doc, feature.id()) {
@@ -136,7 +159,8 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         let ratio = base_view.scale.unwrap_or(sheet_scale);
         let projection = projections.get(feature.id()).copied();
         let unit_to_mm = projection.map(|p| p.unit_to_mm).unwrap_or(1.0);
-        let bbox = projection.map(projection_bbox);
+        let bbox = projection
+            .map(|shown| projection_bbox(boxes.get(feature.id()).copied().unwrap_or(shown)));
         let box_centre = bbox.map(Bbox::centre).unwrap_or([0.0, 0.0]);
         let box_size = bbox.map(Bbox::size).unwrap_or([0.0, 0.0]);
         let scale = unit_to_mm * ratio.0 as f64 / ratio.1 as f64;
@@ -182,15 +206,9 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         let scale = parent.scale * detail_view.scale.0 as f64
             / detail_view.scale.1 as f64
             / parent_ratio(doc, &parent.id);
-        let box_centre = [
-            detail_view.center[0] / parent.scale,
-            detail_view.center[1] / parent.scale,
-        ];
-        // The detail's box is its own circle: model units that the parent
-        // scale turns back into the authored parent-sheet radius, and the
-        // detail scale turns into the enlarged circle it draws.
-        let diameter = 2.0 * detail_view.radius / parent.scale;
-        let box_size = [diameter, diameter];
+        // The detail's box is its own circle.
+        let box_centre = detail_view.center;
+        let box_size = [2.0 * detail_view.radius; 2];
         let at = detail_view.at;
         let origin_on_sheet = [at[0] - scale * box_centre[0], at[1] - scale * box_centre[1]];
         plan.push(Placement {

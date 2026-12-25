@@ -850,7 +850,7 @@ export const CULPRIT_COVERAGE = 0.9
  * satisfied ones) stops after the offender. The magnitudes are comparable
  * across constraint kinds because the solver already divided each row's
  * residual by its Jacobian row norm and the sketch scale (see
- * `constraint_miss` in sketch-solver/src/solve.rs). An all-zero miss (the
+ * `constraint_miss` in sketch-solver/src/solve/status.rs). An all-zero miss (the
  * defect sits in the pin rows, not the constraints) selects nothing. A
  * non-finite value is not a measurement: one Infinity makes the total
  * unmeetable by every finite miss, so the whole positive set (not just the

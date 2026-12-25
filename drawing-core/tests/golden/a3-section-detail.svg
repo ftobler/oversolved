@@ -95,6 +95,7 @@
 <text x="0" y="0" transform="translate(44.195682 201) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="6.963788" fill="#000000">A-A</text>
 </g>
 <g transform="matrix(1 0 0 -1 0 297)">
+<circle cx="330" cy="120" r="60" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="330" y1="120" x2="390" y2="120" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 <line x1="330" y1="180" x2="330" y2="120" fill="none" stroke="#000000" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round"/>
 </g>

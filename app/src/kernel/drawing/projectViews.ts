@@ -36,7 +36,10 @@ import {
   sourceTableForBody,
   type BodySourcePayload,
   type BodySourceTable,
+  type InnerEdge,
 } from './sourceTables'
+import { drawnOnce } from './breakLines'
+import { borderTolerance, cutLocally } from './localCut'
 import { cutSection, type SectionPart } from './sectionCut'
 import { canonicalArcParams } from './canonicalArc'
 import {
@@ -56,6 +59,7 @@ import { partDisplayName, storedPartNames } from '../../utils/core/partDisplayNa
 import type { SketchData } from '../../types/cad'
 import { poseSites, threadRowsForTable } from './threadRows'
 import {
+  HLR_BREAK,
   HLR_OUTLINE,
   HLR_SEWN,
   HLR_SMOOTH,
@@ -85,7 +89,7 @@ export interface SilhouettePiece {
 }
 
 /** The named reasons a raw HLR segment never reaches the DVP. */
-export type DropReason = 'seam' | 'degenerated' | 'section'
+export type DropReason = 'seam' | 'degenerated' | 'section' | 'lost'
 
 /**
  * A frame's per-reason drop tally. Visible and hidden pieces are counted apart
@@ -104,8 +108,8 @@ export interface DropTally {
 
 export function emptyDropTally(): DropTally {
   return {
-    visible: { seam: 0, degenerated: 0, section: 0 },
-    hidden: { seam: 0, degenerated: 0, section: 0 },
+    visible: { seam: 0, degenerated: 0, section: 0, lost: 0 },
+    hidden: { seam: 0, degenerated: 0, section: 0, lost: 0 },
     displayOnly: 0,
     classes: new Map(),
   }
@@ -158,7 +162,8 @@ export function seamSilhouetteNote(
  * and never raise this note.
  */
 export function linesDroppedNote(frame: number, tally: DropTally): ProjectionNote | null {
-  const dropped = tally.visible.seam
+  const { seam, lost } = tally.visible
+  const dropped = seam + lost
   if (dropped === 0) return null
   const classes = [...tally.classes.keys()].sort((a, b) => a - b)
     .map(cls => `0x${cls.toString(16)}`)
@@ -167,7 +172,7 @@ export function linesDroppedNote(frame: number, tally: DropTally): ProjectionNot
   return {
     frame,
     code: 'lines-dropped',
-    message: `view ${frame}: ${dropped} visible seam ${line} dropped, so the view may be incomplete (class${classes.includes(',') ? 'es' : ''} ${classes})`,
+    message: `view ${frame}: ${dropped} visible ${lost === 0 ? 'seam ' : ''}${line} dropped, so the view may be incomplete (class${classes.includes(',') ? 'es' : ''} ${classes})`,
   }
 }
 
@@ -195,8 +200,15 @@ function runFrame(
   frame: ViewFrame,
   notes: ProjectionNote[],
   index: number,
+  unitScale: number,
 ): HlrRaw {
-  const opts = { hidden: true, smooth: true, sewn: true, outline: true }
+  const opts = {
+    hidden: true,
+    smooth: true,
+    sewn: true,
+    outline: true,
+    ...(frame.cuts?.length && { chordTol: borderTolerance(frame.cuts, unitScale) }),
+  }
   if (frame.algo === 'poly') {
     return projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'poly' })
   }
@@ -298,6 +310,17 @@ function tangentOnOutline(table: BodySourceTable, edge: number, frame: ViewFrame
   return false
 }
 
+/**
+ * Whether a piece inside one face of a locally cut part is that face's outline.
+ * A round face is asked about the piece's own place; HLR's word counts only for
+ * a freeform one, whose facts prove nothing. A flat face has no outline inside.
+ */
+function innerOnOutline(table: BodySourceTable, inner: InnerEdge, cls: number, frame: ViewFrame): boolean {
+  const fact = table.faceFacts[inner.face]
+  if (fact === undefined || fact.surfaceType === 'face') return (cls & HLR_OUTLINE) !== 0
+  return fact.surfaceType !== 'flatface' && edgeOnSilhouette(inner.geom, fact, frame)
+}
+
 function isPureTangent(cls: number): boolean {
   return (cls & HLR_SMOOTH) !== 0 && (cls & (HLR_SEWN | HLR_OUTLINE)) === 0
 }
@@ -306,8 +329,9 @@ function isPureTangent(cls: number): boolean {
  * Project every frame from one built source. A normal frame shares the source
  * bodies and their tables; a section frame first cuts each body to its plane
  * (the OCC half-space cut) and encodes against the cut tables and region
- * table, so the section view's HLR sees only the material it keeps. Both have
- * one row per source body, so a site set belongs to the same body in either.
+ * table, so the section view's HLR sees only the material it keeps. A frame
+ * with local cuts does the same inside their borders. All have one row per
+ * source body, so a site set belongs to the same body in each.
  */
 function projectFrame(
   built: EphemeralBuild,
@@ -327,8 +351,9 @@ function projectFrame(
     let extraFaces: Set<number>[] = []
     let regions: DvpRegion[] = []
     let failed: readonly number[] = []
-    if (frame.section !== undefined) {
-      const cut = cutSection(built.oc, built.scope, tables, solids, frame, parts)
+    if (frame.section !== undefined || frame.cuts !== undefined) {
+      const make = frame.section !== undefined ? cutSection : cutLocally
+      const cut = make(built.oc, built.scope, tables, solids, frame, parts)
       frameTables = cut.tables
       frameShapes = cut.shapes
       shapeParts = cut.shapeParts
@@ -336,7 +361,7 @@ function projectFrame(
       regions = cut.regions
       failed = cut.failed
     }
-    const raw = runFrame(built, frameShapes, frame, notes, index)
+    const raw = runFrame(built, frameShapes, frame, notes, index, unitScale)
     ms += raw.ms
     if (failed.length > 0) addNote(notes, notCutNote(index, failed.map(body => parts[body]?.name)))
     // HLR numbers the shapes it was given; a cut that removed a body leaves
@@ -368,11 +393,16 @@ function encodeFrame(
   // Which faces own an outline in this view: the helper names a silhouette by
   // its face, and a freeform face has to be in the table to be referenced.
   const outlineFaces = tables.map(() => new Set<number>())
+  tables.forEach((table, body) => {
+    // An inner edge that is outline is drawn under its face's name.
+    for (const { face } of table.drawn?.innerEdges.values() ?? []) outlineFaces[body].add(table.faceByCanon[face])
+  })
   for (let i = 0; i < raw.segClass.length; i++) {
     if (raw.segSourceKind[i] !== 1) continue
     const table = tables[raw.segShape[i]]
     if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
-    const face = table.faceByCanon[raw.segSource[i]]
+    if (table.drawn?.wallFaces.has(raw.segSource[i])) continue
+    const face = (table.drawn ?? table).faceByCanon[raw.segSource[i]]
     if (face === undefined || face < 0) {
       throw new Error(`HLR: segment ${i} names canonical face ${raw.segSource[i]} outside body ${table.bodyId}`)
     }
@@ -397,7 +427,7 @@ function encodeFrame(
 
     const edgeRows = new Int32Array(table.edges.length).fill(-1)
     table.edges.forEach((geom, edgeIndex) => {
-      if (table.hiddenEdges.has(edgeIndex)) return
+      if (table.hiddenEdges.has(edgeIndex) || table.goneEdges?.has(edgeIndex)) return
       edgeRows[edgeIndex] = edges.length
       edges.push({ body: bodyIndex, query: table.edgeQueries[edgeIndex], geom })
     })
@@ -414,6 +444,7 @@ function encodeFrame(
     const canonOfFace = canonByRender(table)
     const faceRows = new Int32Array(table.faceQueries.length).fill(-1)
     table.faceQueries.forEach((query, faceIndex) => {
+      if (table.goneFaces?.has(faceIndex)) return
       const canon = canonOfFace[faceIndex]
       const fact = canon >= 0 ? table.faceFacts[canon] : undefined
       if (fact === undefined) {
@@ -437,6 +468,7 @@ function encodeFrame(
   })
 
   const segments: DvpSegment[] = []
+  const breakLines: DvpSegment[] = []
   const silhouette: SilhouettePiece[] = []
   const drops = emptyDropTally()
   let otherVisible = 0
@@ -448,9 +480,39 @@ function encodeFrame(
     const source = raw.segSource[i]
     let isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
     let row: number
-    let outKind: 0 | 1 = srcKind === 1 ? 1 : 0
-    if (srcKind === 0) {
-      const edge = table.edgeByCanon[source]
+    let outKind: DvpSegment['sourceKind'] = srcKind === 1 ? 1 : 0
+    const onBreak = (srcKind === 0 ? table.drawn?.breakEdges : table.drawn?.wallFaces)?.has(source) === true
+    if (onBreak) {
+      // The border is a line on the material and no edge behind something.
+      if ((cls & HLR_VISIBLE) === 0) continue
+      cls = HLR_VISIBLE | HLR_BREAK
+      isSilhouetteClass = false
+      outKind = 2
+      row = table.bodyIndex
+    } else if (srcKind === 0 && table.drawn?.innerEdges.has(source)) {
+      const inner = table.drawn.innerEdges.get(source)!
+      const visible = (cls & HLR_VISIBLE) !== 0
+      if (!visible || !innerOnOutline(table, inner, cls, frame)) {
+        // As a seam: a hidden piece is dropped and one in the open is no line.
+        if (visible) drops.displayOnly++
+        else countDrop(drops, 'seam', cls)
+        continue
+      }
+      cls = HLR_VISIBLE | HLR_OUTLINE
+      isSilhouetteClass = true
+      outKind = 1
+      row = faceRowByBodyFace[table.bodyIndex][table.faceByCanon[inner.face]]
+      if (row < 0) throw new Error(`projection: body ${table.bodyId} outline face ${inner.face} has no DVP row`)
+    } else if (srcKind === 0) {
+      if (table.drawn?.lostEdges.has(source)) {
+        countDrop(drops, 'lost', cls)
+        continue
+      }
+      if (table.drawn?.cutEdges.has(source)) {
+        countDrop(drops, 'section', cls)
+        continue
+      }
+      const edge = (table.drawn ?? table).edgeByCanon[source]
       if (edge === undefined || edge < 0) {
         // A degenerated edge (a sphere pole) is a point, not a line.
         countDrop(drops, 'degenerated', cls)
@@ -502,7 +564,7 @@ function encodeFrame(
         }
       }
     } else if (srcKind === 1) {
-      const face = table.faceByCanon[source]
+      const face = (table.drawn ?? table).faceByCanon[source]
       if (face === undefined || face < 0) {
         throw new Error(`projection: body ${table.bodyId} canonical face ${source} is outside the body`)
       }
@@ -512,11 +574,11 @@ function encodeFrame(
       throw new Error(`HLR: segment ${i} has unknown source kind ${srcKind}`)
     }
     if (isSilhouetteClass) silhouette.push({ cls, dropped: false })
-    else if ((cls & HLR_VISIBLE) !== 0) otherVisible++
+    else if ((cls & HLR_VISIBLE) !== 0 && !onBreak) otherVisible++
     const start = raw.segParamStart[i]
     const end = raw.segParamStart[i + 1]
     const curve = raw.segCurve[i]
-    segments.push({
+    ;(onBreak ? breakLines : segments).push({
       cls,
       sourceKind: outKind,
       source: row,
@@ -524,6 +586,7 @@ function encodeFrame(
       params: canonicalArcParams(curve, Array.from(raw.params.subarray(start, end))),
     })
   }
+  if (breakLines.length > 0) segments.push(...drawnOnce(breakLines, borderTolerance(frame.cuts ?? [], unitScale)))
   const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)
   if (seamNote !== null) addNote(notes, seamNote)
   else {
@@ -541,6 +604,7 @@ function encodeFrame(
       loops: region.loops.map((loop) => ({
         outer: loop.outer,
         curves: loop.curves.map((curve) => {
+          if (curve.face === null) return curve
           const face = table.faceByCanon[curve.face]
           if (face === undefined || face < 0) {
             throw new Error(`section: canonical face ${curve.face} is outside body ${table.bodyId}`)
@@ -612,6 +676,18 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
       const normalLength = length(normal)
       if (!normal.every(Number.isFinite) || Math.abs(normalLength - 1) > 1e-9) {
         throw new Error(`projection: frame ${index} section normal is not a unit vector (${normalLength})`)
+      }
+    }
+    for (const { origin, normal, boundary } of frame.cuts ?? []) {
+      if (frame.section !== undefined) throw new Error(`projection: frame ${index} has a section and local cuts`)
+      if (![...origin, ...normal, ...boundary.flat(2)].every(Number.isFinite)) {
+        throw new Error(`projection: frame ${index} has a local cut that is not finite`)
+      }
+      if (Math.abs(dot(normal, frame.dir) + 1) > 1e-9) {
+        throw new Error(`projection: frame ${index} has a local cut that does not face the viewer`)
+      }
+      if (boundary.length < 3 || boundary.some(piece => piece.length !== 2 && piece.length !== 4)) {
+        throw new Error(`projection: frame ${index} has a local cut whose border is not closed`)
       }
     }
   })

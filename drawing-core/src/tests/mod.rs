@@ -3,12 +3,15 @@
 mod angle_sectors;
 mod annotate;
 mod axis;
+mod detail;
 mod document;
 mod duplicate;
 mod extension_lines;
 mod last_good;
 mod line_options;
 mod linear_diameter;
+mod local_cut;
+mod local_cut_view;
 mod model_space;
 mod mutations;
 mod note;

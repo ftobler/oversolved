@@ -54,16 +54,14 @@ pub(crate) fn import_dxf(
         return;
     };
     materialize(feature, &["entities", "initial"]);
-    let mut imported: Vec<String> = Vec::new();
-    for row in rows {
-        // The parser checks each coordinate; this is the seed writers' gate.
-        if !all_finite(&row.params) {
-            continue;
-        }
-        let id = fresh_ids(feature, 1, mint).remove(0);
+    // The parser checks each coordinate; this is the seed writers' gate.
+    let rows: Vec<&SketchRow> = rows.iter().filter(|row| all_finite(&row.params)).collect();
+    // One batch: minting reads every entity of the sketch, so asking per row
+    // makes the import quadratic in the drawing.
+    let imported = fresh_ids(feature, rows.len(), mint);
+    for (row, id) in rows.iter().zip(&imported) {
         let stored: Vec<f64> = row.params.iter().map(|v| round_stored(*v)).collect();
-        push_row(feature, &id, &row.kind, &stored);
-        imported.push(id);
+        push_row(feature, id, &row.kind, &stored);
     }
     if group == Some(false) || imported.is_empty() {
         return;

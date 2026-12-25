@@ -13,6 +13,7 @@ import {
   isFeatureOrDescendant,
   isTextItem,
   isView,
+  localCutsOf,
   rootBaseView,
   textItemTarget,
   viewFeatures,
@@ -78,7 +79,8 @@ export function clear(): DrawingSelection {
 
 /** The ids Rust's `delete_feature` cascade removes for one target: a sheet's
  *  base views and every view whose parent chain reaches them, a view's
- *  descendants, then the notes, texts and dimensions attached to that whole set. */
+ *  descendants, then the notes, texts, dimensions, centre marks and local cuts
+ *  attached to that whole set. */
 function removalSetFor(doc: DrawingDoc, id: string): Set<string> | null {
   const feature = featureById(doc, id)
   if (!feature) return null
@@ -113,6 +115,9 @@ function removalSetFor(doc: DrawingDoc, id: string): Set<string> | null {
     if (candidate.kind === 'centre_mark' && removal.has(bareRef(centreMarkView(candidate)))) {
       removal.add(candidate.id)
     }
+  }
+  for (const cut of localCutsOf(doc)) {
+    if (removal.has(bareRef(cut.local_cut.view))) removal.add(cut.id)
   }
   return removal
 }

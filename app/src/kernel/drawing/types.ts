@@ -24,6 +24,22 @@ export interface ViewFrame {
   // A section view's cut plane, resolved by Rust to a model point and a
   // normal pointing toward the viewer. Absent for a normal view.
   section?: SectionFrame
+  // The view's local cuts, made one after another. Never with a section.
+  cuts?: readonly LocalCutFrame[]
+}
+
+/** One piece of a closed border in the view's 2D axes, model units from the
+ *  model origin: two points of a straight line, or the four of a Bezier curve. */
+export type BorderPiece = readonly (readonly [number, number])[]
+
+export interface LocalCutFrame {
+  // A point on the plane the cut goes down to, and the way to the viewer.
+  origin: Vec3
+  normal: Vec3
+  // The pieces in order, each starting where the one before it ends.
+  boundary: readonly BorderPiece[]
+  // As in a section.
+  uncut?: readonly string[]
 }
 
 export interface SectionFrame {
@@ -105,6 +121,9 @@ export const HLR_VISIBLE = 1
 export const HLR_SMOOTH = 4
 export const HLR_SEWN = 8
 export const HLR_OUTLINE = 16
+// Never from the helper: the encoder marks the line a cut's border leaves on
+// the material. It belongs to a body and to no edge or face of the part.
+export const HLR_BREAK = 32
 
 // ─── DVP1 ───
 
@@ -113,6 +132,7 @@ export const HLR_OUTLINE = 16
  *  buffer still decodes with the missing tables empty. Version 4 keeps the
  *  layout of 3 and changes what a section says: region loops are in walking
  *  order, and the body table has a row for a body the cut removed. Version 5
- *  ends a thread row with its designation. */
+ *  ends a thread row with its designation. Version 6 adds the break line, a
+ *  segment that names a body, and a region curve without a face. */
 export const DVP_MAGIC = 'DVP1'
-export const DVP_VERSION = 5
+export const DVP_VERSION = 6
