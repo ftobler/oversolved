@@ -130,8 +130,8 @@ function sideHole(id = 'ho1', depth = 10): Dict {
 }
 
 /** The same pocket, only 2 deep (z=8 to the top), so moving its floor outward by
- *  more than the depth pushes the floor past the top face: the boss wall that
- *  move leaves is its extension face, and it meets the top face on a new edge. */
+ *  more than the depth pushes the floor past the top face: the boss wall is
+ *  exposed there, and it meets the top face on a new edge. */
 function shallowPocketBlock(): Dict[] {
   return [
     rectSketch('sk1', 20, 20),
