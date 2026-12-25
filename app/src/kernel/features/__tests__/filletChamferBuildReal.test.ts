@@ -483,34 +483,51 @@ describe.skipIf(!oc || !solveBytes)('fillet chamfer build-level (real OCC + Rust
 
   it('a dead UUID on a classifier-distinguished sibling edge goes red, not to the sibling', () => {
     /**
-     * Two edges can share every lineage token (e.g. the two cap edges swept
-     * from one sketch line, or the bugreport's two seam edges of overlapping
-     * circles) and differ only in @cls_* spatial role. Both carry their own
-     * UUID, so with the query's UUID dead neither may be recovered, even the
-     * one the classifiers would pick: the fillet fails loud. Classifier
-     * narrowing among UUID-less siblings is unit-tested in queryClassifier.
+     * A slot cuts a rim edge in two: the halves share every lineage token but
+     * the number of their piece, and differ in @cls_* spatial role. With the
+     * query's UUID dead neither may be recovered, even the one the classifiers
+     * would pick: the fillet fails loud. Classifier narrowing among UUID-less
+     * siblings is unit-tested in queryClassifier.
      */
-    const r0 = h.run(fullRectExtrudeSpec(10, 10, 5))
-    const eq = (h.part(r0, 'body_ex1').edge_queries as string[]) ?? []
+    const slotted = (): { features: Array<Record<string, unknown>> } => {
+      const spec = fullRectExtrudeSpec(20, 20, 5)
+      const slot = rectSketch('sk2', 4, 30)
+      spec.features.push(
+        { ...slot, initial: { bottom: [8, -5, 12, -5], right: [12, -5, 12, 25], top: [12, 25, 8, 25], left: [8, 25, 8, -5] } },
+        { id: 'ex2', kind: 'extrude', sketch: '$sk2', distance: 2, direction: 'normal', operation: 'cut' },
+      )
+      return spec
+    }
+    const filletSlotted = (q: string): Record<string, unknown> => {
+      const spec = slotted()
+      spec.features.push({ id: 'fil', kind: 'fillet', edges: [q], radius: 0.5 })
+      return h.res(h.run(spec), 'fil')
+    }
+    const eq = (h.part(h.run(slotted()), 'body_ex1').edge_queries as string[]) ?? []
     const sigNoCls = (q: string): string => {
       const [ids, tr] = parseAncestry(q)
-      return makeAncestryQuery(
-        // Ignore the construction UUID too: it is what distinguishes the sibling
-        // edges directly now, so two ancestral siblings share this reduced
-        // signature and the classifier/UUID tier picks the right one below.
-        ids.filter((i) => !i.startsWith('@cls_') && !i.startsWith('@u|')),
-        tr,
-      )
+      const own = ids.filter((i) => !i.startsWith('@cls_') && !i.startsWith('@u|'))
+      return makeAncestryQuery(own.map((i) => i.replace(/\|split\.\d+$/, '')), tr)
     }
     const target = eq.find(
-      (q) =>
-        parseAncestry(q)[0].some((i) => i.startsWith('@cls_')) &&
-        eq.some((o) => o !== q && sigNoCls(o) === sigNoCls(q)),
+      (q) => q.includes('/cap|') && eq.some((o) => o !== q && sigNoCls(o) === sigNoCls(q)),
     )
     expect(target).toBeDefined()
 
-    expect(filletOn(target!).status).toBe('ok')
-    expect(filletOn(withDeadGeomToken(target!)).status).toBe('exception')
+    expect(filletSlotted(target!).status).toBe('ok')
+    expect(filletSlotted(withDeadGeomToken(target!)).status).toBe('exception')
+  })
+
+  it('a dead UUID on one of the two rims of a sketch line stays on its own side', () => {
+    const eq = (h.part(h.run(fullRectExtrudeSpec(10, 10, 5)), 'body_ex1').edge_queries as string[]) ?? []
+    const rims = eq.filter((q) => q.includes('@sk1/bottom') && q.includes('/cap|'))
+    expect(rims).toHaveLength(2)
+    for (const rim of rims) {
+      const dead = filletOn(withDeadGeomToken(rim))
+      expect(dead.status).toBe('ok')
+      expect(dead.handle).toEqual(filletOn(rim).handle)
+    }
+    expect(filletOn(rims[0]).handle).not.toEqual(filletOn(rims[1]).handle)
   })
 
   it('fillet populates brepDiff on the modified body', () => {

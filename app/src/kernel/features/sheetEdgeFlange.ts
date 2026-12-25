@@ -337,7 +337,7 @@ export function solveSheetEdgeFlange(
   if (part.shape === null) throw new Error('Edge flange: the body has no shape')
   const partShape = table.get<OccShape>(part.shape)
   const canonical = canonicalEdges(oc, scope, partShape)
-  const indexFor = makeEdgeIndexCache(oc, scope, table)
+  const indexFor = makeEdgeIndexCache(oc, scope, table, globalRepo)
   const length = requiredNumber(params, 'length')
   if (!(length > 0)) throw new Error('Edge flange: length must be greater than 0')
   const angleDeg = optionalNumber(params, 'angle') ?? 90

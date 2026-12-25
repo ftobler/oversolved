@@ -78,6 +78,8 @@ import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
 import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
 import { useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
+import { useDetailCircleDrag } from '@/pages/hooks/useDetailCircleDrag'
+import { useDetailTool } from '@/pages/hooks/useDetailTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
 import { useLocalCutBorder } from '@/pages/hooks/useLocalCutBorder'
 import { useLocalCutTool } from '@/pages/hooks/useLocalCutTool'
@@ -561,10 +563,10 @@ export default function DrawingEditor({
   // named card field (a title-block field from its double-clicked cell).
   const beginEdit = useCallback((id: string, options?: { selectText?: boolean; focusField?: string }) => {
     if (!session) return
-    if (doc) {
-      const targetSheet = sheetOfFeature(doc, id)
-      if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
-    }
+    // Read from the session: a tool opens the card of what it just placed,
+    // before the page has rendered that change.
+    const targetSheet = sheetOfFeature(session.doc(), id)
+    if (targetSheet !== null && targetSheet !== sheetId) setActiveSheetId(targetSheet)
     const field = options?.selectText ? 'text' : options?.focusField
     if (editingIdRef.current === id) {
       if (field !== undefined) setOpenFocus({ id, field, seq: ++focusSeqRef.current })
@@ -578,7 +580,7 @@ export default function DrawingEditor({
     editingIdRef.current = id
     setEditingId(id)
     setOpenFocus(field !== undefined ? { id, field, seq: ++focusSeqRef.current } : null)
-  }, [session, closeEdit, applySelection, doc, sheetId])
+  }, [session, closeEdit, applySelection, sheetId])
 
   const onSheetAdded = useCallback((id: string) => {
     setActiveSheetId(id)
@@ -651,6 +653,15 @@ export default function DrawingEditor({
     select: selectOnly,
     reject,
   })
+  const detailTool = useDetailTool({ session, sheetId, viewUnder, beginEdit, reject })
+  const detailCircleDrag = useDetailCircleDrag({
+    session,
+    sheetId,
+    selection,
+    closeEdit,
+    select: selectOnly,
+    reject,
+  })
   const uncutPick = useUncutPick({ session, editingId, reject })
   const localCutTool = useLocalCutTool({
     session,
@@ -664,15 +675,18 @@ export default function DrawingEditor({
   useEffect(() => { setRevealedView(localCutTool.revealed) }, [localCutTool.revealed])
   const sectionCancel = sectionTool.cancel
   const sectionEscape = sectionTool.escape
+  const detailCancel = detailTool.cancel
+  const detailEscape = detailTool.escape
+  const detailCircleCancel = detailCircleDrag.cancel
   const uncutCancel = uncutPick.cancel
   const localCutCancel = localCutTool.cancel
   const localCutEscape = localCutTool.escape
-  // Another tool or row action ends every section and local cut gesture that
-  // owns the clicks.
+  // Another tool or row action ends every section, detail and local cut
+  // gesture that owns the clicks.
   const cancelSectionTools = useCallback((): boolean => {
-    const ended = [sectionCancel(), localCutCancel(), uncutCancel()]
+    const ended = [sectionCancel(), detailCancel(), localCutCancel(), uncutCancel()]
     return ended.includes(true)
-  }, [sectionCancel, localCutCancel, uncutCancel])
+  }, [sectionCancel, detailCancel, localCutCancel, uncutCancel])
   const dimensionCancel = dimensionTool.cancel
   const dimensionEscape = dimensionTool.escape
   const dimensionStart = dimensionTool.start
@@ -688,11 +702,13 @@ export default function DrawingEditor({
         ? dimensionTool
         : sectionTool.armed
           ? sectionTool
-          : localCutTool.armed
-            ? localCutTool
-            : uncutPick.armed
-              ? uncutPick
-              : null
+          : detailTool.armed
+            ? detailTool
+            : localCutTool.armed
+              ? localCutTool
+              : uncutPick.armed
+                ? uncutPick
+                : null
   const anchorMode = activeAnchorTool !== null
   useEffect(() => {
     if (anchorMode) setHoveredPick(null)
@@ -744,8 +760,9 @@ export default function DrawingEditor({
     }
     if (viewDrag.cancel()) any = true
     if (sectionLineDrag.cancel()) any = true
+    if (detailCircleCancel()) any = true
     return any
-  }, [centreMarkTool, noteTool, dimensionCancel, cancelSectionTools, viewDrag, sectionLineDrag])
+  }, [centreMarkTool, noteTool, dimensionCancel, cancelSectionTools, viewDrag, sectionLineDrag, detailCircleCancel])
 
   // A tool or drag cancel asks the engine to drop its preview, and the engine
   // calls onReset back synchronously. The flag keeps that callback from
@@ -807,6 +824,17 @@ export default function DrawingEditor({
     setPlacement(null)
     sectionTool.start()
   }, [session, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, closeEdit, sectionTool])
+
+  const startDetailView = useCallback(() => {
+    if (!session) return
+    dimensionCancel()
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    cancelSectionTools()
+    closeEdit(true)
+    setPlacement(null)
+    detailTool.start()
+  }, [session, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, closeEdit, detailTool])
 
   const startLocalCut = useCallback(() => {
     if (!session) return
@@ -874,22 +902,25 @@ export default function DrawingEditor({
     // of its last placement open with its edits; otherwise the card and then
     // the selection answer it. The dimension tool takes two presses, as in the
     // sketcher: the first drops its picks, the next ends the tool. The section
-    // and local cut tools likewise go back one click at a time.
+    // and detail and local cut tools likewise go back one click at a time.
     if (dimensionEscape()) return
     if (sectionEscape()) return
+    if (detailEscape()) return
     if (localCutEscape()) return
     if (cancelGestures()) return
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [dimensionEscape, sectionEscape, localCutEscape, cancelGestures, closeEdit])
+  }, [dimensionEscape, sectionEscape, detailEscape, localCutEscape, cancelGestures, closeEdit])
 
   // An execute commits an open preview, so a row or key action that runs while
-  // a dimension or note hangs at the cursor drops it first. The dimension tool
-  // stays armed: the action is on another feature, not a tool change.
+  // a dimension, note or detail hangs at the cursor drops it first. The
+  // dimension tool stays armed: the action is on another feature, not a tool
+  // change.
   const dropHangingPreview = useCallback(() => {
     dimensionEscape()
     if (noteTool.placing) noteTool.cancel()
-  }, [dimensionEscape, noteTool])
+    if (detailTool.placing) detailTool.cancel()
+  }, [dimensionEscape, noteTool, detailTool])
 
   const deleteFeatures = useCallback((ids: readonly string[]) => {
     if (!session) return
@@ -1017,10 +1048,11 @@ export default function DrawingEditor({
     noteTool.cancel()
     centreMarkTool.cancel()
     sectionCancel()
+    detailCancel()
     localCutCancel()
     setPlacement(null)
     uncutPick.toggle()
-  }, [dimensionCancel, noteTool, centreMarkTool, sectionCancel, localCutCancel, uncutPick])
+  }, [dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, localCutCancel, uncutPick])
 
   // A local cut card's Depth chip, by the same rule.
   const toggleDepthPick = useCallback(() => {
@@ -1029,10 +1061,11 @@ export default function DrawingEditor({
     noteTool.cancel()
     centreMarkTool.cancel()
     sectionCancel()
+    detailCancel()
     uncutCancel()
     setPlacement(null)
     localCutTool.toggleDepth(editingId)
-  }, [editingId, dimensionCancel, noteTool, centreMarkTool, sectionCancel, uncutCancel, localCutTool])
+  }, [editingId, dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, uncutCancel, localCutTool])
 
   const partNameOf = useCallback((cut: string, path: string, paths: readonly string[]) => {
     const source = doc === null ? null : sourceOfView(doc, cut)
@@ -1090,13 +1123,14 @@ export default function DrawingEditor({
     deleteSelected: () => { if (selection.length > 0) deleteFeatures(selection) },
     startProjectedView,
     startSectionView,
+    startDetailView,
     startLocalCut,
     startNote,
     startText,
     startDimension,
     startCentreMark,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startSectionView, startLocalCut, startNote, startText, startDimension, startCentreMark, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startSectionView, startDetailView, startLocalCut, startNote, startText, startDimension, startCentreMark, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -1396,7 +1430,7 @@ export default function DrawingEditor({
     ? [dimensionTool.previewPick]
     : noteDrag.ownPicks
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
-    ?? sectionTool.prompt ?? localCutTool.prompt ?? uncutPick.prompt
+    ?? sectionTool.prompt ?? detailTool.prompt ?? localCutTool.prompt ?? uncutPick.prompt
     ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
 
   return (
@@ -1422,6 +1456,7 @@ export default function DrawingEditor({
               onBaseView={() => pickPart({ kind: 'base' })}
               onProjectedView={() => { executeCommand('start_projected_view') }}
               onSectionView={() => { executeCommand('start_section_view') }}
+              onDetailView={() => { executeCommand('start_detail_view') }}
               onLocalCut={() => { executeCommand('start_local_cut') }}
               onNote={() => { executeCommand('start_note') }}
               onText={() => { executeCommand('start_text') }}
@@ -1431,6 +1466,7 @@ export default function DrawingEditor({
               onFit={() => canvasRef.current?.fit()}
               canProject={commandRegistry.enabled('start_projected_view') === true}
               canSection={commandRegistry.enabled('start_section_view') === true}
+              canDetail={commandRegistry.enabled('start_detail_view') === true}
               canLocalCut={commandRegistry.enabled('start_local_cut') === true}
               canNote={sheetId !== null}
               canDimension={commandRegistry.enabled('start_dimension') === true}
@@ -1450,7 +1486,8 @@ export default function DrawingEditor({
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
                 onHover={onCanvasHover}
-                viewUnder={viewUnder}
+                // The view a hanging detail is over is the detail itself.
+                viewUnder={detailTool.placing ? undefined : viewUnder}
                 onPick={onPick}
                 onEditPick={onEditPick}
                 onContextPick={onContextPick}
@@ -1469,6 +1506,11 @@ export default function DrawingEditor({
                 sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag}
                 sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
                   ?? localCutTool.overlay ?? localCutBorder.overlay}
+                onDetailCircleDragStart={detailCircleDrag.onDragStart}
+                onDetailCircleDragMove={detailCircleDrag.onDragMove}
+                onDetailCircleDragEnd={detailCircleDrag.onDragEnd}
+                detailOverlay={detailTool.overlay}
+                detailMiddles={detailCircleDrag.middles}
                 dragFamily={viewDrag.family}
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}

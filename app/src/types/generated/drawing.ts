@@ -166,11 +166,12 @@ last?: number, };
  */
 export type DetailViewDef = { parent: Ref, 
 /**
- * View-local sheet millimetres from the parent's projected model origin.
+ * The circle's middle in model units of the parent's view, from its
+ * projected model origin, so the circle keeps its spot at every parent scale.
  */
 center: [number, number], 
 /**
- * Sheet millimetres in the parent, greater than zero.
+ * Model units, greater than zero.
  */
 radius: number, scale: Ratio, sheet: Ref, 
 /**

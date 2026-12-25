@@ -65,7 +65,7 @@ export function solveSheetMetalStart(
   scope: DisposeScope,
   table: HandleTable,
   feature: Record<string, unknown>,
-  _globalRepo: Repository,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
   featuresById: Record<string, Dict> = {},
 ): Record<string, unknown> {
@@ -74,7 +74,7 @@ export function solveSheetMetalStart(
   if (typeof fixedFace !== 'string' || fixedFace === '') {
     throw new NeedsPickError('pick the fixed face to convert')
   }
-  const found = resolveSheetFixedFace(oc, scope, table, partStore, fixedFace)
+  const found = resolveSheetFixedFace(oc, scope, table, partStore, fixedFace, globalRepo)
   if (found === null) throw new Error('the fixed face no longer exists')
   if (found.faceUuid === null) {
     throw new Error('this face has no stable name; pick another')
@@ -109,7 +109,7 @@ export function solveSheetMetalStart(
     const measured = measuredThickness(oc, scope, found.shape, found.face)
     const cut = cutRips(
       oc, scope, table, found.part, found.shape,
-      found.faceUuid, feature.id as string, rips, measured,
+      found.faceUuid, feature.id as string, rips, measured, globalRepo,
     )
     if (cut.shape === null) throw new Error('the rip targets cut nothing')
     const ids = resplitPart(

@@ -377,6 +377,7 @@ both register). Regenerate with `npm run docs:commands`;
 | `set_tool_split` | Split tool | `shift+s` | no | sketch/part |
 | `set_tool_trim` | Trim tool | `x` | no | sketch/part |
 | `start_centre_mark` | Centre mark | `c` | no | drawing |
+| `start_detail_view` | Detail view | `z` | no | drawing |
 | `start_dimension` | Dimension | `d` | no | drawing |
 | `start_local_cut` | Local cut | `l` | no | drawing |
 | `start_note` | Note | `n` | no | drawing |

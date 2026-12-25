@@ -17,7 +17,6 @@ import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewSta
 import {
   anchorElementLabel,
   featureById,
-  featureKindName,
   featureLabel,
   setTextItemField,
   textItemDef,
@@ -39,6 +38,7 @@ import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingDetailViewIcon from '@/assets/icons/drawing-detail-view.svg'
 import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
 import drawingLocalCutIcon from '@/assets/icons/drawing-local-cut.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
@@ -88,9 +88,8 @@ const SECTION_DIRECTIONS: Record<LineOrientation, readonly SelectMenuOption[]> =
 }
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
 const NAMED_VIEWS: NamedView[] = ['front', 'back', 'top', 'bottom', 'left', 'right', 'iso']
-const RATIOS: Array<[number, number]> = [[1, 1], [1, 2], [1, 5], [1, 10], [2, 1], [5, 1], [10, 1]]
+const RATIOS: Array<[number, number]> = [[1, 1], [1, 2], [1, 5], [1, 10], [2, 1], [5, 1], [10, 1], [20, 1]]
 const VECTOR_AXES = ['X', 'Y', 'Z'] as const
-const PLANE_AXES = ['X', 'Y'] as const
 
 const ORIENTATION_OPTIONS: SelectMenuOption[] = [
   { value: 'landscape', label: 'Landscape' },
@@ -125,7 +124,7 @@ function iconFor(feature: DrawingFeature): string {
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
     case 'section_view': return drawingSectionViewIcon
-    case 'detail_view': return drawingProjectedViewIcon
+    case 'detail_view': return drawingDetailViewIcon
     case 'local_cut': return drawingLocalCutIcon
     case 'note': return drawingNoteIcon
     case 'text': return drawingTextIcon
@@ -669,28 +668,11 @@ export function DrawingEditPanel({
     const view = feature.detail_view
     return header(
       <div className="plane-editor">
-        <ReadOnlyRow label="Parent" value={featureKindNameById(doc, view.parent)} />
-        <NumberField
-          label="Radius"
-          value={view.radius}
-          onChange={value => execute({ type: 'set_detail_field', target, field: 'radius', value: { radius: value } })}
-        />
         <ScaleFields
           label="Scale"
           value={view.scale}
           allowSheet={false}
           onChange={value => value && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
-        />
-        <VectorRows
-          label="Position"
-          axes={PLANE_AXES}
-          values={view.at}
-          onChange={(index, value) => execute({
-            type: 'set_detail_field',
-            target,
-            field: 'at',
-            value: { at: [index === 0 ? value : view.at[0], index === 1 ? value : view.at[1]] },
-          })}
         />
         <TextField
           label="Letter"
@@ -701,6 +683,11 @@ export function DrawingEditPanel({
             field: 'letter',
             value: value === '' ? null : { letter: value },
           })}
+        />
+        <NumberField
+          label="Radius"
+          value={view.radius}
+          onChange={value => execute({ type: 'set_detail_field', target, field: 'radius', value: { radius: value } })}
         />
       </div>,
     )
@@ -812,11 +799,6 @@ export function DrawingEditPanel({
       )}
     </div>,
   )
-}
-
-function featureKindNameById(doc: DrawingDoc, id: string): string {
-  const feature = featureById(doc, id)
-  return feature ? featureKindName(feature) : 'a missing row'
 }
 
 /** The parts a section or a local cut leaves whole. A source with one part has nothing to

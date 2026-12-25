@@ -2,6 +2,9 @@
 //
 // A multi-region extrude's caps are keyed by their OWN profile entities, never
 // by the region's position in the loop order (plan bug-multi-region-cap-identity).
+// A feature's only region has no key at all, so going from one region to several
+// or back renames its cap; the cases below then ask that the pick still lands on
+// it (plan bug-cap-pick-lost-on-sketch-edit).
 //
 // The report (MCP practice 02_cadquery cq-electronics rpi3b) found two faults on
 // the same face: with three disjoint regions A, B, C an add-extrude named B's
@@ -19,15 +22,11 @@ import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { type BuildResponse } from '../../builder'
 import {
-  constructionUuidToken,
+  isCapSideToken,
   isConstructionUuidId,
   makeAncestryQuery,
   parseAncestry,
 } from '../../query'
-import { mintFaceUuid, deriveEdgeUuid, legacyCapFacePath, sideFacePath } from '../../constructionName'
-import { DisposeScope } from '../disposeScope'
-import { volumeOf } from '../volume'
-import type { OccShape } from '../occTypes'
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -158,14 +157,6 @@ function withoutUuid(query: string): string {
   return makeAncestryQuery(ids.filter((id) => !isConstructionUuidId(id)), type)
 }
 
-function withUuid(query: string, uuid: string): string {
-  const [ids, type] = parseAncestry(query)
-  return makeAncestryQuery(
-    ids.map((id) => (isConstructionUuidId(id) ? constructionUuidToken(uuid) : id)),
-    type,
-  )
-}
-
 /**
  * A face sketch on `query`, carrying one small circle so the solve has
  * geometry. Its resolved frame origin is the cap centroid; that is the fact the
@@ -200,10 +191,10 @@ describe.skipIf(!oc || !solveBytes)('multi-region cap identity (real OCC + Rust 
   const threeRegions = (): Feature[] => [chipsSketch('sk2', ['a', 'b', 'c']), chipExtrude('ex2', 'sk2', 'new')]
 
   it('RC1: deleting an earlier region leaves a later region cap uuid unchanged (new)', () => {
-    const before = h.run({ features: twoRegions() })
+    const before = h.run({ features: threeRegions() })
     const bBefore = capAt(before, 0, chipCapY('new'))
 
-    const after = h.run({ features: [chipsSketch('sk2', ['b']), chipExtrude('ex2', 'sk2', 'new')] })
+    const after = h.run({ features: [chipsSketch('sk2', ['b', 'c']), chipExtrude('ex2', 'sk2', 'new')] })
     const bAfter = capAt(after, 0, chipCapY('new'))
 
     expect(bAfter.uuid).toBe(bBefore.uuid)
@@ -236,16 +227,17 @@ describe.skipIf(!oc || !solveBytes)('multi-region cap identity (real OCC + Rust 
     expect(bAfter.uuid).toBe(bBefore.uuid)
   })
 
-  it('RC1: a single region keeps its cap uuid across 1 <-> N', () => {
-    const one = h.run({ features: [chipsSketch('sk2', ['a']), chipExtrude('ex2', 'sk2', 'new')] })
-    const aOne = capAt(one, CHIP_X.a, chipCapY('new'))
+  it('RC1: a pick on a region cap stays on that region across 1 <-> N', () => {
+    const oneRegion = (): Feature[] => [chipsSketch('sk2', ['a']), chipExtrude('ex2', 'sk2', 'new')]
+    const aOne = capAt(h.run({ features: oneRegion() }), CHIP_X.a, chipCapY('new'))
+    const aTwo = capAt(h.run({ features: twoRegions() }), CHIP_X.a, chipCapY('new'))
 
-    const two = h.run({ features: [chipsSketch('sk2', ['a', 'b']), chipExtrude('ex2', 'sk2', 'new')] })
-    const aTwo = capAt(two, CHIP_X.a, chipCapY('new'))
-    expect(aTwo.uuid).toBe(aOne.uuid)
-
-    const back = h.run({ features: [chipsSketch('sk2', ['a']), chipExtrude('ex2', 'sk2', 'new')] })
-    expect(capAt(back, CHIP_X.a, chipCapY('new')).uuid).toBe(aOne.uuid)
+    const grown = h.run({ features: [...twoRegions(), probeSketch('sk7', aOne.query)] })
+    expect(probeFrameOrigin(grown, 'sk7')![0]).toBeCloseTo(CHIP_X.a, 6)
+    const shrunk = h.run({ features: [...oneRegion(), probeSketch('sk7', aTwo.query)] })
+    expect(probeFrameOrigin(shrunk, 'sk7')![0]).toBeCloseTo(CHIP_X.a, 6)
+    // The name of the lone cap is the same every time there is one region.
+    expect(capAt(shrunk, CHIP_X.a, chipCapY('new')).uuid).toBe(aOne.uuid)
   })
 
   it('RC1: deleting an earlier region on an add leaves B cap unchanged, and the query follows B', () => {
@@ -288,14 +280,17 @@ describe.skipIf(!oc || !solveBytes)('multi-region cap identity (real OCC + Rust 
       entities: [{ id: 'ax', kind: 'line' }],
       initial: { ax: [0, 0, 0, 1] }, constraints: [],
     }
-    // Two disjoint rectangles to one side of the Y axis; a 180 degree revolve
-    // puts the far cap at the mirrored x.
-    const rects = [rectEntities('a', 5, 0, 2, 2), rectEntities('b', 15, 0, 2, 2)]
-    const sketch = {
-      id: 'skr', kind: 'sketch', label: 'Profiles', plane: '@builtin_plane_front',
-      entities: rects.flatMap((r) => r.entities),
-      initial: Object.assign({}, ...rects.map((r) => r.initial)),
-      constraints: rects.flatMap((r) => r.constraints),
+    // Disjoint rectangles to one side of the Y axis; a 180 degree revolve puts
+    // the far cap at the mirrored x.
+    const at: Record<string, number> = { a: 5, b: 15, c: 25 }
+    const sketch = (prefixes: string[]): Feature => {
+      const rects = prefixes.map((p) => rectEntities(p, at[p], 0, 2, 2))
+      return {
+        id: 'skr', kind: 'sketch', label: 'Profiles', plane: '@builtin_plane_front',
+        entities: rects.flatMap((r) => r.entities),
+        initial: Object.assign({}, ...rects.map((r) => r.initial)),
+        constraints: rects.flatMap((r) => r.constraints),
+      }
     }
     const revolve = (angle: number): Feature => ({
       id: 'rv1', kind: 'revolve', angle, axis: '@skax/ax', operation: 'new', sketch: '@skr',
@@ -316,99 +311,26 @@ describe.skipIf(!oc || !solveBytes)('multi-region cap identity (real OCC + Rust 
       throw new Error(`no revolve cap at x=${x}`)
     }
 
-    const before = h.run({ features: [axis, sketch, revolve(180)] })
+    const before = h.run({ features: [axis, sketch(['a', 'b', 'c']), revolve(180)] })
     expect(h.res(before, 'rv1').status).toBe('ok')
     const bBefore = endCap(before, -15)
 
-    const after = h.run({
-      features: [
-        axis,
-        { ...sketch, entities: rectEntities('b', 15, 0, 2, 2).entities, initial: rectEntities('b', 15, 0, 2, 2).initial, constraints: rectEntities('b', 15, 0, 2, 2).constraints },
-        revolve(180),
-      ],
-    })
+    const after = h.run({ features: [axis, sketch(['b', 'c']), revolve(180)] })
     expect(h.res(after, 'rv1').status).toBe('ok')
     expect(endCap(after, -15).uuid).toBe(bBefore.uuid)
     expect(ancestryOf(bBefore.query).filter((id) => id.startsWith('@skr/'))).toEqual(regionTokens('skr', 'b'))
   })
 
-  it('migration: a legacy cap rim edge still fillets with the same volume', () => {
-    const base: Feature[] = [chipsSketch('sk2', ['a']), chipExtrude('ex2', 'sk2', 'new')]
-    const built = h.run({ features: base })
-    const cap = capAt(built, CHIP_X.a, chipCapY('new'))
-    const partRow = (built.bodies as Record<string, Record<string, unknown>>)['body_ex2']
-    const edgeQueries = (partRow.edge_queries as string[] | undefined) ?? []
-    // The end cap's rim edge on one of its four sides: same ancestry token, the
-    // upward classifier, and the single cap-side pair.
-    const liveEdge = edgeQueries.find((q) =>
-      q.includes('@sk2/a_left') && q.includes('@cls_yp'))
-    expect(liveEdge, 'the top rim edge on the left side').toBeDefined()
-
-    const legacyCap = mintFaceUuid(legacyCapFacePath('ex2', 'end'))
-    const sideUuid = mintFaceUuid(sideFacePath('ex2', 'sk2/a_left'))
-    const legacyEdge = deriveEdgeUuid(legacyCap, sideUuid)
-    expect(legacyEdge).not.toBe(afterUuid(liveEdge!))
-    const legacyQuery = withUuid(liveEdge!, legacyEdge)
-
-    const filletVolume = (edgeQuery: string): number => {
-      const r = h.run({
-        features: [...base, { id: 'fi1', kind: 'fillet', fillet: { edges: [edgeQuery], radius: 0.5 } }],
-      })
-      expect(h.res(r, 'fi1').status).toBe('ok')
-      const state = r._build_state!
-      const last = state.feature_order[state.feature_order.length - 1]
-      const part = (state.checkpoints[last].body_store_snapshot as Record<string, { shape: unknown }>)['body_ex2']
-      const scope = new DisposeScope()
-      try {
-        return volumeOf(oc!, scope, h.table.get<OccShape>(part.shape as never))
-      } finally {
-        scope.dispose()
-      }
-    }
-    expect(filletVolume(legacyQuery)).toBeCloseTo(filletVolume(liveEdge!), 9)
-    expect(cap.uuid).toBeTruthy()
-  })
-
-  it('migration: a legacy bare single-region cap query still resolves, g1 and wrong-token picks stay red', () => {
-    // The current single-group cap, and the pre-fix path it replaces.
-    const one = h.run({ features: [chipsSketch('sk2', ['a']), chipExtrude('ex2', 'sk2', 'new')] })
-    const current = capAt(one, CHIP_X.a, chipCapY('new'))
-    const legacyUuid = mintFaceUuid('ex2|cap|end')
-    expect(current.uuid, 'the cap identity moved off the legacy path').not.toBe(legacyUuid)
-
-    const legacyQuery = withUuid(current.query, legacyUuid)
-    const migrated = h.run({
-      features: [chipsSketch('sk2', ['a']), chipExtrude('ex2', 'sk2', 'new'), probeSketch('sk7', legacyQuery)],
+  it('a pick stored without its side has no hand-off and goes red', () => {
+    // The dead name alone says nothing about which face it was.
+    const b = capAt(h.run({ features: threeRegions() }), CHIP_X.b, chipCapY('new'))
+    const [ids, type] = parseAncestry(b.query)
+    const sideless = makeAncestryQuery(ids.filter((id) => !isCapSideToken(id)), type)
+    const one = h.run({
+      features: [chipsSketch('sk2', ['b']), chipExtrude('ex2', 'sk2', 'new'), probeSketch('sk7', sideless)],
     })
-    expect(h.res(migrated, 'sk7').status, 'legacy bare single-region cap resolves').not.toBe('exception')
-    expect(probeFrameOrigin(migrated, 'sk7')![0]).toBeCloseTo(CHIP_X.a, 6)
-
-    // A legacy g1 pick has no hand-off: the index it carried is exactly the
-    // unreliable part, so the feature goes red rather than binding another cap.
-    const multi = h.run({ features: threeRegions() })
-    const b = capAt(multi, CHIP_X.b, chipCapY('new'))
-    const g1Query = withUuid(b.query, mintFaceUuid('ex2|cap|end|g1'))
-    const g1 = h.run({
-      features: [chipsSketch('sk2', ['b', 'c']), chipExtrude('ex2', 'sk2', 'new'), probeSketch('sk7', g1Query)],
-    })
-    expect(h.res(g1, 'sk7').status).toBe('exception')
-    expect(String(h.res(g1, 'sk7').exception)).toContain('no longer resolves')
-
-    // A legacy bare cap whose query carries another region's tokens (the RC2
-    // damage on the per-group path) is not a verified hand-off either.
-    const a = capAt(multi, CHIP_X.a, chipCapY('new'))
-    const allTokens = [...regionTokens('sk2', 'a'), ...regionTokens('sk2', 'b'), ...regionTokens('sk2', 'c')].sort()
-    const wrongIds = parseAncestry(a.query)[0].filter((id) =>
-      !id.startsWith('@sk2/') && !isConstructionUuidId(id))
-    const wrongQuery = makeAncestryQuery(
-      [constructionUuidToken(mintFaceUuid('ex2|cap|end')), ...wrongIds, ...allTokens],
-      'flatface',
-    )
-    const wrong = h.run({
-      features: [chipsSketch('sk2', ['a', 'b']), chipExtrude('ex2', 'sk2', 'new'), probeSketch('sk7', wrongQuery)],
-    })
-    expect(h.res(wrong, 'sk7').status).toBe('exception')
-    expect(String(h.res(wrong, 'sk7').exception)).toContain('no longer resolves')
+    expect(h.res(one, 'sk7').status).toBe('exception')
+    expect(String(h.res(one, 'sk7').exception)).toContain('no longer resolves')
   })
 
   it('a fresh cap query resolves through its own UUID, and its uuid differs from its stripped-ancestry answer', () => {

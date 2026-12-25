@@ -15,6 +15,7 @@
 
 pub mod annotate;
 pub mod context;
+pub mod detail_tool;
 pub mod doc;
 pub mod frames;
 pub mod last_good;

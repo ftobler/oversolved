@@ -933,7 +933,7 @@
           "$ref": "#/$defs/Ref"
         },
         "center": {
-          "description": "View-local sheet millimetres from the parent's projected model origin.",
+          "description": "The circle's middle in model units of the parent's view, from its\nprojected model origin, so the circle keeps its spot at every parent scale.",
           "type": "array",
           "items": {
             "type": "number",
@@ -943,7 +943,7 @@
           "maxItems": 2
         },
         "radius": {
-          "description": "Sheet millimetres in the parent, greater than zero.",
+          "description": "Model units, greater than zero.",
           "type": "number",
           "format": "double"
         },

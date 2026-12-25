@@ -3,7 +3,7 @@
 // The plan's redundancy acceptance rule, run over the frozen document corpus:
 // a satisfied sketch the user accepts as clean must report zero redundant
 // constraints. This is the false-positive guard for the incremental
-// Gram-Schmidt walk (sketch-solver/src/solve.rs `redundancy_flags`): a walk
+// Gram-Schmidt walk (sketch-solver/src/solve/status.rs `redundancy_flags`): a walk
 // that flags a real driver would dim it in the UI forever, and the corpus is
 // the only large body of hand-accepted sketches available.
 //

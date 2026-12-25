@@ -22,10 +22,10 @@ const solveBytes = loadSolver()
 const PART = 'body_ex1'
 const FILLET = '-Dd5RNlJDw84y6RyeatuzSzu'
 const MOVE = 'xMzMp5tFZphlyN0DEIsaHhzg'
-// The report's stored +Z pick verbatim.
+// The report's stored +Z pick, under the cap's present name.
 const FRONT_PICK =
-  '?15,4,9,15,15,15,15,7;@u|u_f1f3430b8c166c93@ex1@body_ex1@sk1/4iejEu0DIweXuHyU' +
-  '@sk1/CBwI0hYnpud6k1Be@sk1/rl7cXPyFcqFF6xuq@sk1/wWsYjbNYOs7x3PkN@cls_zp:flatface'
+  '?15,4,9,15,15,15,15,7,c;@u|u_42825f874782e937@ex1@body_ex1@sk1/4iejEu0DIweXuHyU' +
+  '@sk1/CBwI0hYnpud6k1Be@sk1/rl7cXPyFcqFF6xuq@sk1/wWsYjbNYOs7x3PkN@cls_zp@ex1/cap|end:flatface'
 
 const BASE_FEATURES: Array<Record<string, unknown>> = [
   { id: 'Origin', kind: 'origin' },
@@ -83,7 +83,7 @@ const BASE_FEATURES: Array<Record<string, unknown>> = [
   {
     id: FILLET, kind: 'fillet', label: 'fillet 2',
     fillet: {
-      edges: ['?15,19,9,15;@u|e_b0c3492fdf1fbba3@kVJzib-YexiR7tbbApP8CAoC@body_ex1@sk1/rl7cXPyFcqFF6xuq:edge'],
+      edges: ['?15,19,9,15;@u|e_312cd4744a94e0d0@kVJzib-YexiR7tbbApP8CAoC@body_ex1@sk1/rl7cXPyFcqFF6xuq:edge'],
       radius: 0.4,
     },
   },

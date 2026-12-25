@@ -120,6 +120,15 @@ class ChainRepo {
     return this.resolvers.get(query)?.() ?? null
   }
 
+  queryPlane(query: string): unknown {
+    return this.query(query)
+  }
+
+  // Body picks are drawn off the live body, so none names a renamed cap.
+  liveCapQuery(query: string): string {
+    return query
+  }
+
   setFeatureOrder(): void {}
   gc(): void {}
 }

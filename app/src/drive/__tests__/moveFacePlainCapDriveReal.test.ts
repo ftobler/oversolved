@@ -1,7 +1,7 @@
 // @vitest-environment node
 //
 // The 2026-11-22 move-face regression through the drive path. The report
-// document stores four live side-wall UUIDs and a legacy bottom-cap UUID; the
+// document stores four live side-wall UUIDs and a plain bottom-cap UUID; the
 // user opened it, saw a silently wrong body and no warning. An empty script is
 // the "inspect this document" run: it must settle the stored document cleanly
 // and measure the 23 x 39 x 29 box (26013 mm3, 6 faces, 12 edges).
@@ -38,7 +38,7 @@ const RECIPE = readFileSync(
   'utf8',
 )
 
-describe.skipIf(!ready)('move-face legacy cap drive path (real OCC + Rust solver)', () => {
+describe.skipIf(!ready)('move-face plain cap drive path (real OCC + Rust solver)', () => {
   it('an empty script settles the stored report document into the 26013 box', async () => {
     const loaded = loadPartDocText(RECIPE)
     if (!loaded.ok) throw new Error(`the report recipe did not load: ${loaded.error.field}`)

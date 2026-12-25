@@ -7,7 +7,6 @@ import {
   sideFacePath,
   capFacePath,
   capRegionKey,
-  legacyCapFacePath,
   filletFacePath,
   moveFaceExtendPath,
   moveFaceSetExtendPath,
@@ -45,7 +44,8 @@ describe('construction path grammar', () => {
   it('keys a cap by its own region entities, never by a group ordinal', () => {
     const region = capRegionKey(['@sk1/top', '@sk1/bottom'])
     expect(capFacePath('ex1', 'end', region)).toBe('ex1|cap|end|r|@sk1/bottom+@sk1/top')
-    expect(legacyCapFacePath('ex1', 'end')).toBe('ex1|cap|end')
+    // A feature's only cap on a side needs no region to be told apart.
+    expect(capFacePath('ex1', 'end', null)).toBe('ex1|cap|end')
     // Two regions keep two names; the same region keeps one across a set order.
     expect(capRegionKey(['@sk1/b', '@sk1/a'])).toBe(capRegionKey(['@sk1/a', '@sk1/b']))
     expect(capFacePath('ex1', 'end', capRegionKey(['@sk1/a'])))

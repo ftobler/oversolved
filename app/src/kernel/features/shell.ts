@@ -187,7 +187,7 @@ export function solveShell(
   scope: DisposeScope,
   table: HandleTable,
   feature: Dict,
-  _globalRepo: Repository,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
 ): ShellResult {
   const featureId = (feature.id as string) ?? ''
@@ -201,7 +201,7 @@ export function solveShell(
   if (faces.length === 0 && !sourcePart) throw new NeedsPickError('shell: no faces and no source_body; a closed hollow needs a part')
   if (Object.keys(partStore).length === 0) throw new Error('shell: no parts in body_store')
 
-  const indexFor = makeFaceIndexCache(oc, scope, table)
+  const indexFor = makeFaceIndexCache(oc, scope, table, globalRepo)
 
   // The one body this feature acts on.
   let targetId: string | null = null
@@ -210,7 +210,7 @@ export function solveShell(
   } else {
     const ids = new Set<string>()
     for (const q of faces) {
-      const bid = partOfQuery(oc, scope, table, partStore, indexFor, q)
+      const bid = partOfQuery(oc, scope, table, partStore, indexFor, q, globalRepo)
       if (bid !== null) ids.add(bid)
     }
     if (ids.size > 1) {

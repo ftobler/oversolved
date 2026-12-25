@@ -9,6 +9,7 @@ import { type DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape, OccTrsf, OccTransformBuilder } from './occTypes'
 import { deriveEdgeNames, FaceEdgeTable } from './constructionLineage'
 import { mintFaceUuid, arrayInstancePath } from '../constructionName'
+import { copiedCapSides, movedCapSides } from '../capSideTags'
 import { drainList } from './disposeScope'
 import { unplacer, SubShapeIndexMap } from './primitives'
 import { SubShapeMap } from './subshapeIdentity'
@@ -136,7 +137,7 @@ export function remapFaceNamesForInstance(
       const match = instanceFaces[j]
       const newUuid = mintFaceUuid(facePath(row.uuid, featureId, index))
       faceNames.set(match, newUuid)
-      faceAncestry[newUuid] = [...row.ancestry]
+      faceAncestry[newUuid] = copiedCapSides(row.ancestry, featureId, index)
       faceOwner[newUuid] = featureId
       if (row.capAncestry) capAncestry[newUuid] = [...row.capAncestry]
     }
@@ -148,7 +149,8 @@ export function remapFaceNamesForInstance(
  * Re-key a body's existing face UUIDs onto the transformed shape's own faces
  * without minting new UUIDs. Used for in-place transforms where the
  * construction path does not change (e.g. a pure translation/rotation that
- * keeps the same body), so existing face queries keep resolving.
+ * keeps the same body), so existing face queries keep resolving. A cap records
+ * that `featureId` moved it: its plane is no longer the one its feature gave it.
  */
 export function rekeyFaceNamesForTransform(
   oc: OccModule,
@@ -158,6 +160,7 @@ export function rekeyFaceNamesForTransform(
   sourceFaceNames: SubShapeMap<string>,
   sourceFaceAncestry: Record<string, string[]>,
   builder: OccTransformBuilder,
+  featureId: string,
   sourceCapAncestry: Record<string, string[]> = {},
   sourceFaceOwner: Record<string, string> = {},
 ): FaceNameMaps {
@@ -197,7 +200,7 @@ export function rekeyFaceNamesForTransform(
       if (j < 0) throw new Error('transformed source face has no shell-oriented partner')
       const match = transformedFaces[j]
       faceNames.set(match, sourceUuid)
-      faceAncestry[sourceUuid] = [...(sourceFaceAncestry[sourceUuid] ?? [])]
+      faceAncestry[sourceUuid] = movedCapSides(sourceFaceAncestry[sourceUuid] ?? [], featureId)
       if (sourceFaceOwner[sourceUuid]) faceOwner[sourceUuid] = sourceFaceOwner[sourceUuid]
       if (sourceCapAncestry[sourceUuid]) capAncestry[sourceUuid] = [...sourceCapAncestry[sourceUuid]]
     }
@@ -216,6 +219,7 @@ export function rekeyNamesForTransformedPart(
   sourceShape: OccShape,
   sourceNames: NameMaps,
   builder: OccTransformBuilder,
+  featureId: string,
 ): NameMaps {
   const face = rekeyFaceNamesForTransform(
     oc,
@@ -225,6 +229,7 @@ export function rekeyNamesForTransformedPart(
     sourceNames.faceNames,
     sourceNames.faceAncestry,
     builder,
+    featureId,
     sourceNames.capAncestry,
     sourceNames.faceOwner ?? {},
   )

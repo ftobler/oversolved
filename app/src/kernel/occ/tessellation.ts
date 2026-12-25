@@ -31,7 +31,7 @@ import { buildFaceQuery } from '../faceQuery'
 import { isKernelTrap } from '../errors'
 import { classifyFaceEdges } from './moveFace'
 import { emitWithTiesTagged, type QueryParts } from '../tiedQuery'
-import { ref, makeAncestryQuery, constructionUuidToken } from '../query'
+import { ref, makeAncestryQuery, constructionUuidToken, lineageTokens } from '../query'
 import type { EdgeData } from '@/types/cad'
 import { timePhase } from './phaseTimer'
 import { readFaceFacts, assertFactCount, factAt, factNormal, type FaceFact } from './faceFacts'
@@ -379,23 +379,17 @@ function classifyFace(
   creator: string,
 ): { classifiers: string[]; query: string | null } {
   const classifiers = geometryClassifiers(centroid, center, half)
-  // An EMPTY ancestry token list is "no ancestry": read `[]` as absent so the
-  // profile-token fallback fires, matching buildFaceQuery and the builder's
-  // registered key. A bare createdBy+bodyId net would leave a stale cap UUID
-  // with no ancestral recovery.
-  const ancestry = uuid ? opts.faceAncestry?.[uuid] ?? null : null
-  // An empty faceAncestry list is "no ancestry" (a cap keeps its net in
-  // `faceCapAncestry`, see prismLineage), so the cap map is the second read.
-  const ancestorTokens = (ancestry && ancestry.length)
-    ? ancestry
-    : (uuid ? (opts.faceCapAncestry?.[uuid] ?? null) : null)
-  const fallbackPq = ancestorTokens ? null : opts.profileQueries
+  // A face with no name has no tokens of its own; its body's profile stays the
+  // separate argument, because buildFaceQuery has to know it names no one face.
+  const ancestorTokens = uuid
+    ? lineageTokens(opts.faceAncestry?.[uuid], opts.faceCapAncestry?.[uuid], opts.profileQueries)
+    : null
   const query = buildFaceQuery(
     opts.createdBy ? creator : undefined,
     opts.partId,
     faceIdx,
     surfaceType,
-    fallbackPq,
+    uuid ? null : opts.profileQueries,
     ancestorTokens,
     classifiers,
     uuid,
@@ -867,14 +861,6 @@ export function solidToEdges(
         const pt = raw[i].rep ?? edgeRepresentativePoint(ed)
         const classifiers = pt ? geometryClassifiers(pt, center, half) : []
         const uuid = edge_uuids[i]
-        // An EMPTY edge ancestry token list is "no ancestry": read `[]` as
-        // absent so the profile-token fallback fires, matching the builder's
-        // registered key (same truthiness trap as classifyFace).
-        const ancestorTokens =
-          (uuid && opts.edgeAncestry && opts.edgeAncestry[uuid] && opts.edgeAncestry[uuid].length)
-            ? opts.edgeAncestry[uuid]
-            : null
-        const fallbackPq = ancestorTokens ? null : (opts.profileQueries ?? null)
         const edgeType = ed.kind === 'line' ? 'straightedge' : 'edge'
         const isNew = opts.newElements?.edges.has(raw[i].canon) ?? false
         const edgeCreatedBy = namedElementCreator(uuid, opts.edgeOwner, isNew, createdBy, opts.modifiedBy)
@@ -883,8 +869,7 @@ export function solidToEdges(
           const ids: string[] = []
           if (uuid) ids.push(constructionUuidToken(uuid))
           ids.push(ref(edgeCreatedBy), ref(bodyId))
-          if (ancestorTokens && ancestorTokens.length) ids.push(...ancestorTokens)
-          else if (fallbackPq && fallbackPq.length) ids.push(...fallbackPq)
+          ids.push(...lineageTokens(uuid ? opts.edgeAncestry?.[uuid] : null, null, opts.profileQueries))
           if (classifiers.length) ids.push(...classifiers.map(ref))
           parts.push({ ids, type: edgeType, named: uuid !== null })
         } else {

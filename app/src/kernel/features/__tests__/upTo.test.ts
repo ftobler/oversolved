@@ -38,7 +38,7 @@ afterEach(() => {
 })
 
 function repoReturning(entry: unknown): Repository {
-  return { query: () => entry } as unknown as Repository
+  return { queryPlane: () => entry } as unknown as Repository
 }
 
 const noOcc = null as unknown as OccModule
@@ -76,7 +76,7 @@ describe('resolveUpToPlane', () => {
     // An ambiguous ref matched SEVERAL elements; folding that into the null
     // fallback made the extrude report "did not resolve", which is false.
     const ambiguousRepo = {
-      query: () => {
+      queryPlane: () => {
         throw new AmbiguousQueryError("query '?q' matched 3 elements")
       },
     } as unknown as Repository
@@ -87,7 +87,7 @@ describe('resolveUpToPlane', () => {
 
   it('still folds non-ambiguity query failures into the null fallback', () => {
     const brokenRepo = {
-      query: () => {
+      queryPlane: () => {
         throw new Error('repo offline')
       },
     } as unknown as Repository

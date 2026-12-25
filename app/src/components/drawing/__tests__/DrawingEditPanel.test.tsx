@@ -333,10 +333,19 @@ describe('DrawingEditPanel property rows', () => {
 
     const detail = renderPanel(DETAIL_VIEW)
     expectSharedRows(detail.panel)
-    expect(within(detail.panel).getByText('Position')).toBeInTheDocument()
-    fireEvent.change(within(detail.panel).getByLabelText('Position Y'), { target: { value: '90' } })
+    // The tool starts a detail of a 10:1 view at 20:1, a standard scale too.
+    fireEvent.click(within(detail.panel).getByRole('combobox', { name: 'Scale' }))
+    fireEvent.click(screen.getByRole('option', { name: '20:1' }))
     expect(detail.execute).toHaveBeenLastCalledWith({
-      type: 'set_detail_field', target: '@v4', field: 'at', value: { at: [80, 90] },
+      type: 'set_detail_field', target: '@v4', field: 'scale', value: { scale: [20, 1] },
+    })
+    // The picture and its circle are dragged on the sheet, so the card holds
+    // neither the position nor the parent, and starts with what is set most.
+    expect([...detail.panel.querySelectorAll('.feature-field-label')].map(label => label.textContent))
+      .toEqual(['Scale', 'Letter', 'Radius'])
+    fireEvent.change(within(detail.panel).getByLabelText('Radius'), { target: { value: '4' } })
+    expect(detail.execute).toHaveBeenLastCalledWith({
+      type: 'set_detail_field', target: '@v4', field: 'radius', value: { radius: 4 },
     })
     detail.unmount()
   })

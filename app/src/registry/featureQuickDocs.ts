@@ -699,13 +699,16 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     category: 'drawing',
     summary: 'A magnified view of a circular region of a parent view.',
     steps: [
-      'Choose the parent view, centre and radius when creating the detail.',
-      'Set Radius, Scale, Position X/Y and Letter.',
+      'Start Detail View (Z) and click the middle of the spot in a base, projected or section view.',
+      'Move out and click to set the size of the circle, then click where the enlarged picture goes.',
+      'Set the Scale, a Letter and the Radius of the circle.',
     ],
     notes: [
-      'Radius and centre pick the parent region; Position places the detail on the sheet.',
-      'Scale overrides the sheet scale for this detail.',
-      'Parent is read-only here; re-create the view to change it.',
+      'Another sheet can be opened before the last click; the detail then goes there.',
+      'Scale is the detail\'s own and does not follow the sheet. Dimensions in the detail keep the true size.',
+      'On the parent, drag the circle\'s line to resize it, or its letter to move it. A selected detail can also be moved by the middle of its circle.',
+      'Radius is a size on the part, so the circle keeps its spot when the parent\'s scale changes.',
+      'Letter tags the detail; leave it empty for the default.',
     ],
   },
   note: {

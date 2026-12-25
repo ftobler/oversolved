@@ -236,7 +236,10 @@ export const BUNDLE_SCHEMA = 12
 // so its cached bundle must read back as a miss.
 // 4: a copied, moved or split bore keeps its cosmetic thread, so a bundle built
 // before misses `threads` on those faces.
-export const BUNDLE_BUILD_ID = 4
+// 5: a cap carries its feature and side, and a feature's only cap has no region
+// in its name. A bundle built before publishes face and edge names this code
+// never mints.
+export const BUNDLE_BUILD_ID = 5
 
 // Deterministic fingerprint of the code that produced a bundle. Stamped on the
 // cached record and compared at the cache's single call site (bundleCacheGet):

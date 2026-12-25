@@ -12,7 +12,8 @@ import { MeshReuseMismatchError } from './builderMeshReuse'
 import { featuresWithImportDigests, type ImportFeatureShape } from './importFileBytes'
 import { isDevBuild } from './isDevBuild'
 import { ExportSelectionError, extractErrorMessage, isKernelTrap, KernelFault, SolveSuperseded } from './errors'
-import { initGlobalRepo } from './query'
+import { initGlobalRepo, type Repository } from './query'
+import { repoFromSnapshot } from './builderSnapshot'
 import { createFeatureSolver } from './solverRegistry'
 import { initSketchSolver, consumeSketchTrap, isSketchSolverReady, isSketchTopologyReady, resetSketchSolverAfterTrap } from './features/sketch'
 import { postRegister } from './features/postRegister'
@@ -1007,7 +1008,9 @@ function flatExportBuild(
 ): FlatExportBuild {
   const store = finalPartStoreOf(response._build_state) ?? {}
   if (opts.face !== undefined) {
-    const found = resolveSheetFixedFace(oc, scope, table, store, opts.face)
+    const found = resolveSheetFixedFace(
+      oc, scope, table, store, opts.face, finalRepoOf(response._build_state),
+    )
     if (found === null) throw new Error('the flat face no longer exists')
     if (found.faceUuid === null) throw new Error('this face has no stable name; pick another')
     const tracked = found.part.sheet
@@ -1502,6 +1505,14 @@ export function finalLivePartIds(response: { _build_state?: unknown }): string[]
     .map(([id]) => id)
 }
 
+/** The repository after the last feature, for a pick resolved on a finished
+ *  build: only the document's own can say what a renamed cap is called now. */
+export function finalRepoOf(state: BuildState): Repository | null {
+  const last = state.feature_order.at(-1)
+  const snapshot = last === undefined ? undefined : state.checkpoints[last]?.repo_snapshot
+  return snapshot == null ? null : repoFromSnapshot(snapshot)
+}
+
 /** The final body set of a build: the last feature checkpoint's snapshot, the
  *  same one an export writes and a measure reports. */
 function finalPartStoreOf(state: BuildState): Record<string, PartSolid> | null {
@@ -1898,6 +1909,7 @@ export async function buildAndMeasureLocally(
           parts,
           response.bodies as Record<string, import('@/types/cad').PartResult>,
           flatArgs,
+          finalRepoOf(response._build_state),
         ) ?? undefined
     return { response, measures: measureParts(oc, scope, shapes, partIds), ...(flat !== undefined && { flat }) }
   } catch (e) {

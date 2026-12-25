@@ -20,6 +20,7 @@ use crate::{Entity, Input, Kind};
 use self::geom::{bezier_eval, is_curve, is_spline, ref_kind, tangent_pair_kinds_admitted};
 use std::collections::HashMap;
 
+mod body;
 mod coincident;
 mod distance;
 mod extreme;
@@ -31,7 +32,11 @@ pub(crate) mod rows;
 mod scale;
 mod tangent;
 
+use self::body::Bodies;
+pub use self::body::Membership;
 use self::extreme::AxisExtreme;
+pub use self::jacobian::dense_jacobian;
+pub use self::rows::{worst_misses, RowClass};
 
 #[cfg(test)]
 mod tests;
@@ -88,9 +93,36 @@ pub struct Problem<'a> {
     axis_extreme: HashMap<usize, AxisExtreme>,
     /// Characteristic length of the seed geometry (see `scale.rs`).
     scale: f64,
+    /// The groups solved as rigid bodies (see `body.rs`).
+    bodies: Bodies,
+}
+
+/// A selection of the problem's rows, in stacking order: constraints (indices
+/// into `Problem::constraints`), pinned params, equality pins.
+#[derive(Debug, Clone, Default)]
+pub struct RowSet {
+    pub constraints: Vec<usize>,
+    pub pinned: Vec<usize>,
+    pub equality_pins: Vec<(usize, f64)>,
+}
+
+impl RowSet {
+    pub fn is_empty(&self) -> bool {
+        self.constraints.is_empty() && self.pinned.is_empty() && self.equality_pins.is_empty()
+    }
 }
 
 impl<'a> Problem<'a> {
+    /// The problem the solver runs: every group that can be one is a rigid
+    /// body. `weight` is the seed anchor's weight on an entity param.
+    pub fn with_bodies(input: &'a Input, weight: &dyn Fn(usize) -> f64) -> Self {
+        let mut problem = Problem::new(input);
+        problem.form_bodies(weight);
+        problem
+    }
+
+    /// The row form: one unknown per param and every constraint, groups
+    /// included, as its stated rows.
     pub fn new(input: &'a Input) -> Self {
         let x0: Vec<f64> = input.params_initial.clone();
         // A malformed (partial) reference never reaches here: the codec refuses
@@ -155,6 +187,7 @@ impl<'a> Problem<'a> {
             curve_tangent_internal: HashMap::new(),
             axis_extreme: HashMap::new(),
             scale,
+            bodies: Bodies::default(),
         };
         problem.build_seed_decisions();
         problem.apply_seed_adjustments(input);
@@ -748,17 +781,32 @@ impl<'a> Problem<'a> {
     /// Evaluate the full stacked residual vector for `x`: every constraint's
     /// rows in order, then the pinned-mask rows, then the equality-pin rows.
     pub fn residuals(&self, x: &[f64]) -> Vec<f64> {
+        self.residuals_of(&self.every_row(), x)
+    }
+
+    /// `residuals` restricted to one selection of rows.
+    pub fn residuals_of(&self, select: &RowSet, x: &[f64]) -> Vec<f64> {
         let mut r: Vec<f64> = Vec::new();
-        for (ci, c) in self.constraints.iter().enumerate() {
-            self.residual_one_at(self.constraint_wire_indices[ci], c, x, &mut r);
+        for &ci in &select.constraints {
+            let wire = self.constraint_wire_indices[ci];
+            self.residual_one_at(wire, self.constraints[ci], x, &mut r);
         }
-        for &i in &self.pinned_indices {
+        for &i in &select.pinned {
             r.push(x[i] - self.x0[i]);
         }
-        for &(i, target) in &self.equality_pins {
+        for &(i, target) in &select.equality_pins {
             r.push(x[i] - target);
         }
         r
+    }
+
+    /// Every row of the problem as a selection.
+    pub fn every_row(&self) -> RowSet {
+        RowSet {
+            constraints: (0..self.constraints.len()).collect(),
+            pinned: self.pinned_indices.clone(),
+            equality_pins: self.equality_pins.clone(),
+        }
     }
 
     /// Residual rows of a single constraint, looked up by identity in the
@@ -766,8 +814,17 @@ impl<'a> Problem<'a> {
     /// has no wire index: no extreme row applies to it, which is the conservative
     /// reading.
     pub fn residual_one(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
-        let wire = self.wire_of(c).unwrap_or(usize::MAX);
-        self.residual_one_at(wire, c, x, r);
+        // Only these kinds read their wire index. The finite-difference rows
+        // come through here once per perturbed param, so the scan is not free.
+        let wire = match c.kind() {
+            Some(
+                ConstraintKind::PointDistanceX
+                | ConstraintKind::PointDistanceY
+                | ConstraintKind::Group,
+            ) => self.wire_of(c),
+            _ => None,
+        };
+        self.residual_one_at(wire.unwrap_or(usize::MAX), c, x, r);
     }
 
     /// The wire index of a surviving constraint, by identity.
@@ -802,8 +859,32 @@ impl<'a> Problem<'a> {
             ConstraintKind::Concentric => self.r_concentric(c, x, r),
             ConstraintKind::Fixed => self.r_fixed(c, x, r),
             ConstraintKind::RadiusDifference => self.r_radius_difference(c, x, r),
-            ConstraintKind::Group => self.r_group(c, x, r),
+            ConstraintKind::Group => match self.membership(wire) {
+                None => self.r_group(c, x, r),
+                Some(Membership::Absorbed(_)) => {}
+                Some(Membership::Held(body)) => self.r_held(c, body, x, r),
+            },
         }
+    }
+
+    /// One constraint's rows as a selection.
+    pub fn only(&self, ci: usize) -> RowSet {
+        RowSet {
+            constraints: vec![ci],
+            ..RowSet::default()
+        }
+    }
+
+    pub fn entities(&self) -> &[Entity] {
+        self.entities
+    }
+
+    /// The param block of an entity, or `None` for a stale one whose block does
+    /// not fit the buffer.
+    pub fn entity_block(&self, index: usize) -> Option<std::ops::Range<usize>> {
+        let entity = self.entities.get(index)?;
+        let end = entity.param_offset.checked_add(entity.param_count)?;
+        (end <= self.x0.len()).then_some(entity.param_offset..end)
     }
 
     /// The constraints that survived filtering, in residual-row order.

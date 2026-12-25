@@ -3,6 +3,7 @@
 mod angle_sectors;
 mod annotate;
 mod axis;
+mod detail;
 mod document;
 mod duplicate;
 mod extension_lines;

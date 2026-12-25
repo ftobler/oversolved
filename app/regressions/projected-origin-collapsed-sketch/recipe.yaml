@@ -49,7 +49,7 @@ features:
   - id: sk2
     kind: sketch
     label: Points
-    plane: "?15,4,9,7,7,7,7;@u|u_7f86b7193f8acbdc@ex1@body_ex1@sk1/l1@sk1/l2@sk1/l3@cls_yp:flatface"
+    plane: "?15,4,9,7,7,7,7,c;@u|u_42825f874782e937@ex1@body_ex1@sk1/l1@sk1/l2@sk1/l3@cls_yp@ex1/cap|end:flatface"
     entities:
       - id: a
         kind: point

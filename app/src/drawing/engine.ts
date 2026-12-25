@@ -18,6 +18,7 @@ import type {
   LeaderStyle,
   LineOrientation,
   MeasureSpace,
+  Ratio,
   SectionLine,
   Side,
   TangentEdges,
@@ -307,6 +308,17 @@ export interface DrawingCutBorder {
 /** What a drag of a border holds: one of its points, or the line after one. */
 export type DrawingBorderGrab = { point: number } | { side: number }
 
+/** A sheet point as a detail of the view there would store it. */
+export interface DrawingDetailSpot {
+  // Model units from the parent's projected model origin.
+  center: [number, number]
+  // Sheet millimetres per model unit in the parent: what a radius measured on
+  // the sheet is divided by.
+  mm_per_unit: number
+  // The scale a new detail starts at.
+  scale: Ratio
+}
+
 /** Whether a snap kind is an alignment with another dimension. */
 export function isAlignSnap(kind: DrawingSnapKind | null): kind is { align: { other: string } } {
   return kind !== null && typeof kind === 'object'
@@ -373,9 +385,11 @@ export interface DrawingPickInfo {
   feature?: string
   field?: string
   instance?: string
-  // Where a drag starts: the sheet point a view label's text is centred on, or
-  // a point on a section's cut line.
+  // Where a drag starts: the sheet point a view label's text is centred on, a
+  // point on a section's cut line, or the middle of a detail's circle.
   at?: [number, number]
+  // The radius of a detail's circle on its parent, in sheet millimetres.
+  radius?: number
 }
 
 export interface DrawingSnapshot {
@@ -454,6 +468,9 @@ export interface DrawingHandle {
     sheetX: number,
     sheetY: number,
   ): DrawingInferredKind | null
+  // The model point under a sheet point of a view, or null for a view a detail
+  // cannot enlarge and for one that is not drawn yet.
+  detailSpotAt(view: string, sheetX: number, sheetY: number): DrawingDetailSpot | null
   // The vertical and horizontal cut line through a sheet point of a view, or
   // null for a view that cannot be cut or is not drawn yet. Alt snaps nothing.
   sectionLineAt(
@@ -752,6 +769,8 @@ function wrap(
       JSON.parse(
         engine.dimension_kind_at(view, JSON.stringify(a), JSON.stringify(b ?? null), sheetX, sheetY),
       ) as DrawingInferredKind | null,
+    detailSpotAt: (view, sheetX, sheetY) =>
+      JSON.parse(engine.detail_spot_at(view, sheetX, sheetY)) as DrawingDetailSpot | null,
     sectionLineAt: (view, sheetX, sheetY, options) =>
       JSON.parse(
         engine.section_line_at(view, sheetX, sheetY, options.mmPerPx, options.alt),

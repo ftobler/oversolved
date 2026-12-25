@@ -53,6 +53,13 @@ impl Bbox {
         }
     }
 
+    /// Whether a circle's square around `centre` touches this box.
+    pub fn near_circle(self, centre: [f64; 2], radius: f64) -> bool {
+        [0, 1].iter().all(|&axis| {
+            self.min[axis] <= centre[axis] + radius && self.max[axis] >= centre[axis] - radius
+        })
+    }
+
     fn is_empty(self) -> bool {
         self.min[0] > self.max[0] || self.min[1] > self.max[1]
     }
@@ -98,6 +105,12 @@ impl Placement {
             self.at[0] + self.scale * (point[0] - self.box_centre[0]),
             self.at[1] + self.scale * (point[1] - self.box_centre[1]),
         ]
+    }
+
+    /// The circle a detail view cuts out of its parent, middle and radius in
+    /// model units; `None` for a view that draws all of its projection.
+    pub fn detail_circle(&self) -> Option<([f64; 2], f64)> {
+        (self.id != self.projection_view).then(|| (self.box_centre, self.box_size[0] * 0.5))
     }
 
     /// The model-space view point `(u, v)` drawn at a sheet position, the
@@ -193,15 +206,9 @@ pub(crate) fn plan_views_around(
         let scale = parent.scale * detail_view.scale.0 as f64
             / detail_view.scale.1 as f64
             / parent_ratio(doc, &parent.id);
-        let box_centre = [
-            detail_view.center[0] / parent.scale,
-            detail_view.center[1] / parent.scale,
-        ];
-        // The detail's box is its own circle: model units that the parent
-        // scale turns back into the authored parent-sheet radius, and the
-        // detail scale turns into the enlarged circle it draws.
-        let diameter = 2.0 * detail_view.radius / parent.scale;
-        let box_size = [diameter, diameter];
+        // The detail's box is its own circle.
+        let box_centre = detail_view.center;
+        let box_size = [2.0 * detail_view.radius; 2];
         let at = detail_view.at;
         let origin_on_sheet = [at[0] - scale * box_centre[0], at[1] - scale * box_centre[1]];
         plan.push(Placement {

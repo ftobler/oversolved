@@ -134,6 +134,7 @@ export function drawingContext(overrides: Partial<DrawingCommandContext> = {}): 
     onFit: () => {},
     startProjectedView: () => {},
     startSectionView: () => {},
+    startDetailView: () => {},
     startLocalCut: () => {},
     startNote: () => {},
     startText: () => {},

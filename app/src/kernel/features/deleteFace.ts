@@ -58,7 +58,7 @@ export function solveDeleteFace(
   scope: DisposeScope,
   table: HandleTable,
   feature: Dict,
-  _globalRepo: Repository,
+  globalRepo: Repository,
   partStore: Record<string, PartSolid>,
 ): DeleteFaceResult {
   const featureId = (feature.id as string) ?? ''
@@ -67,7 +67,7 @@ export function solveDeleteFace(
   if (faces.length === 0) throw new NeedsPickError('delete_face: requires at least one face')
   if (Object.keys(partStore).length === 0) throw new Error('delete_face: no parts in body_store')
 
-  const indexFor = makeFaceIndexCache(oc, scope, table)
+  const indexFor = makeFaceIndexCache(oc, scope, table, globalRepo)
 
   // Group the queries by the owning body. The stored `@body_*` token is only a
   // hint: a keep-both split or a resplit can leave the face on a sibling, which
@@ -75,7 +75,7 @@ export function solveDeleteFace(
   const groups = new Map<string, string[]>()
   const unresolved: string[] = []
   for (const q of faces) {
-    const target = partOfQuery(oc, scope, table, partStore, indexFor, q)
+    const target = partOfQuery(oc, scope, table, partStore, indexFor, q, globalRepo)
     if (target === null) {
       unresolved.push(q)
       continue

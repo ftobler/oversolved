@@ -43,7 +43,7 @@ function singlePartOf(ref: string, partStore: Record<string, PartSolid>): PartSo
  * Singular by contract -- every call site here wants ONE body (a boolean
  * target, a mirror source, a hole target). Exact body ids and `?` queries are
  * body-exact and always safe; a bare feature ref is only safe while that
- * feature owns one body, and fails loud otherwise (see `singleBodyOf`). Use
+ * feature owns one body, and fails loud otherwise (see `singlePartOf`). Use
  * `resolvePartIds` where every body of a feature is the right answer.
  */
 export function resolvePart(ref: string, partStore: Record<string, PartSolid>): PartSolid {

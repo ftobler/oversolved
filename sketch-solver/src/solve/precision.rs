@@ -12,9 +12,10 @@ use super::*;
 use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref, RefRole};
 use crate::residuals::Problem;
 use crate::test_util::*;
-use crate::Entity;
 use crate::Options;
-use solver_core::lm::{solve_lm, LmResult, LmStop};
+use crate::{Entity, Kind};
+use finish::FINISH_STEP_REL;
+use solver_core::lm::{solve_lm, LmBlocksResult, LmResult, LmStop};
 
 // ─── The report sketch ───
 
@@ -200,6 +201,18 @@ fn solve_raw(inp: &Input) -> (Problem<'_>, LmResult) {
     let jac = |x: &[f64]| problem.jacobian(x, n);
     let result = solve_lm(&inp.params_initial, &f, &jac);
     (problem, result)
+}
+
+/// Run `check` on the whole problem as one system.
+fn with_system<R>(problem: &Problem, check: impl FnOnce(&System) -> R) -> R {
+    let part = Part::whole(problem);
+    let space = Space::new(problem, std::slice::from_ref(&part), problem.x0.clone());
+    check(&space.system(&part))
+}
+
+/// The contract finish over the whole problem as one system.
+fn finish(problem: &Problem, x: &mut [f64]) -> Finish {
+    with_system(problem, |system| finish_contract(system, x))
 }
 
 // ─── Step 1: the confirmed mechanism ───
@@ -395,7 +408,7 @@ fn finish_does_not_move_free_directions() {
     assert!(satisfied(pre.residual_norm, problem.scale()));
     let pre_tilt = angle_between(direction(&pre.x, 0), [1.0, 0.0]);
     let mut post = pre.x.clone();
-    let finish = finish_contract(&inp, &problem, &mut post);
+    let finish = finish(&problem, &mut post);
     assert!(finish.angular_miss <= crate::tolerance::OCC_ANGULAR);
     let post_tilt = angle_between(direction(&post, 0), [1.0, 0.0]);
     assert!(
@@ -451,7 +464,7 @@ fn finish_vertical_line_through_point_stays() {
     x[2] = x[0] + dx * cos - dy * sin;
     x[3] = x[1] + dx * sin + dy * cos;
     let mut post = x.clone();
-    let finish = finish_contract(&inp, &problem, &mut post);
+    let finish = finish(&problem, &mut post);
     assert!(
         finish.steps > 0,
         "the fixture stopped giving the finish work to do"
@@ -528,7 +541,7 @@ fn finish_never_worsens_on_the_hard_parallel_chain() {
         assert!(satisfied(pre.residual_norm, problem.scale()), "s={s}");
         let (angular_before, linear_before) = problem.contract_misses(&pre.x);
         let mut post = pre.x.clone();
-        let finish = finish_contract(&inp, &problem, &mut post);
+        let finish = finish(&problem, &mut post);
         let (angular_after, linear_after) = problem.contract_misses(&post);
         assert!(
             angular_after <= angular_before && linear_after <= linear_before,
@@ -574,7 +587,7 @@ fn a_pre_existing_invalid_entity_no_longer_vetoes_every_trial() {
     // Tilt the line after the solve, so the finish has a row to tighten.
     let mut post = pre.x.clone();
     post[3] = 1e-9;
-    let finish = finish_contract(&inp, &problem, &mut post);
+    let finish = finish(&problem, &mut post);
     assert!(
         finish.steps > 0,
         "a pre-existing invalid entity still vetoed every trial"
@@ -595,9 +608,9 @@ fn an_unsatisfied_recompute_restores_the_pre_finish_params() {
     let problem = Problem::new(&inp);
     let n = inp.params_initial.len();
     let pre = inp.params_initial.clone();
-    let mut bogus = LmResult {
+    let mut bogus = LmBlocksResult {
         x: vec![0.0, 0.0, 10.0, 5.0],
-        jacobian: nalgebra::DMatrix::zeros(0, n),
+        jacobians: vec![nalgebra::DMatrix::zeros(0, n)],
         residual_norm: 1e9,
         jacobian_finite: true,
         iters: 1,
@@ -605,7 +618,11 @@ fn an_unsatisfied_recompute_restores_the_pre_finish_params() {
         stop_phase: 1,
     };
     assert!(
-        !keep_finished_else_restore(&problem, n, pre.clone(), &mut bogus),
+        !with_system(&problem, |system| keep_finished_else_restore(
+            system,
+            pre.clone(),
+            &mut bogus
+        )),
         "an unsatisfied result was kept"
     );
     assert_eq!(bogus.x, pre);
@@ -663,7 +680,7 @@ fn a_finish_that_would_flip_the_verdict_restores_the_plain_solve() {
     let verdict = crate::tolerance::verdict_tol(problem.scale());
     assert!(satisfied(pre.residual_norm, problem.scale()), "pre is red");
     let mut post = pre.x.clone();
-    let finish = finish_contract(&inp, &problem, &mut post);
+    let finish = finish(&problem, &mut post);
     assert!(
         finish.steps > 0,
         "the fixture stopped giving the finish work to do"
@@ -736,7 +753,7 @@ fn a_near_degenerate_tangent_step_is_bounded() {
     // angular contract, so the finish tries to close it.
     x[6] += 20.0;
     let before = x.clone();
-    let finish = finish_contract(&inp, &problem, &mut x);
+    let finish = finish(&problem, &mut x);
     let moved = before
         .iter()
         .zip(&x)
@@ -909,7 +926,7 @@ fn a_two_hundred_line_cold_solve_stays_within_its_budget() {
     post[4 + 2] = post[4] + dx * cos - dy * sin;
     post[4 + 3] = post[4 + 1] + dx * sin + dy * cos;
     let finish_start = std::time::Instant::now();
-    let finish = finish_contract(&inp, &problem, &mut post);
+    let finish = finish(&problem, &mut post);
     let finish_ms = finish_start.elapsed().as_secs_f64() * 1e3;
     println!(
         "200-line cold solve: LM {solve_ms:.1} ms, finish {} steps {finish_ms:.1} ms \
@@ -934,7 +951,7 @@ fn a_stagnating_finish_stays_within_its_budget() {
     x[6] += 20.0;
     let before = x.clone();
     let start = std::time::Instant::now();
-    let finish = finish_contract(&inp, &problem, &mut x);
+    let finish = finish(&problem, &mut x);
     let elapsed_ms = start.elapsed().as_secs_f64() * 1e3;
     let moved = before
         .iter()

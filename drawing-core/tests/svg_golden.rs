@@ -1307,7 +1307,8 @@ fn a_detail_dimension_equals_the_same_dimension_in_the_parent() {
     );
 
     // The detail's pieces are the parent's picture clipped to the circle and
-    // enlarged about its centre: nothing drawn lies outside the 5:1 circle.
+    // enlarged about its centre: nothing drawn lies outside the 5:1 circle. The
+    // border is that circle, so only its bounding corners do.
     let detail = deriver
         .model()
         .views
@@ -1315,7 +1316,11 @@ fn a_detail_dimension_equals_the_same_dimension_in_the_parent() {
         .find(|view| view.id == "dv1")
         .expect("the detail view");
     assert!(!detail.geometry.primitives.is_empty());
+    let is_border = |pick: Option<&str>| pick == Some("v:dv1");
     for primitive in &detail.geometry.primitives {
+        if is_border(primitive.style().pick.as_deref()) {
+            continue;
+        }
         let Some((min, max)) = primitive_bounds(primitive) else {
             continue;
         };

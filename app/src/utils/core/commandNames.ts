@@ -119,6 +119,7 @@ export const COMMAND_NAMES = [
   'add_text',
   'start_projected_view',
   'start_section_view',
+  'start_detail_view',
   'start_local_cut',
   'start_note',
   'start_text',

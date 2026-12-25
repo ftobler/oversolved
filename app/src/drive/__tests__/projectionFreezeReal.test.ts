@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import type { PartDoc, SketchFeature } from '@/types/cad'
 import { runHeadless, measureHeadless, seedBuiltins } from '../headlessOps'
-import { MUTATION_EXAMPLES } from '../mutationExamples'
+import { MUTATION_EXAMPLES, TOP_EDGE, TOP_FACE } from '../mutationExamples'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
@@ -79,13 +79,12 @@ describe.skipIf(!ready)('frozen projections (real OCC + Rust solver)', () => {
   }, 180_000)
 
   it('freezes a face projection into its derived member rows', async () => {
-    const topFace = '?15,4,9,15,15,15,15,7;@u|u_ecef3db5d2b83b9c@ex1@body_ex1@sk1/FTWh9huZRvo1rGJ6@sk1/Xkck0RRPy6V4_iVJ@sk1/eKPSVl164lTIlYEW@sk1/usUy8mnQpMYZgmKh@cls_yp:flatface'
     const setup = await runHeadless({
       doc: emptyDoc(),
       steps: [
         ...example('box').steps,
-        { mutation: { type: 'add_sketch', featureId: 'sk2', label: 'Face', plane: topFace } },
-        { mutation: { type: 'add_projected_entity', featureId: 'sk2', source: topFace } },
+        { mutation: { type: 'add_sketch', featureId: 'sk2', label: 'Face', plane: TOP_FACE } },
+        { mutation: { type: 'add_projected_entity', featureId: 'sk2', source: TOP_FACE } },
       ],
     })
     expect(setup.ok).toBe(true)
@@ -145,7 +144,7 @@ describe.skipIf(!ready)('frozen projections (real OCC + Rust solver)', () => {
         {
           mutation: {
             type: 'add_projected_entity', featureId: 'sk2', kind: 'line',
-            source: '?15,4,9,15,7,7;@u|e_92c5d4ed1b46bd1d@ex1@body_ex1@sk1/Xkck0RRPy6V4_iVJ@cls_yp@cls_zp:straightedge',
+            source: TOP_EDGE,
             entityId: 'pe1',
           },
         },
@@ -173,13 +172,12 @@ describe.skipIf(!ready)('frozen projections (real OCC + Rust solver)', () => {
   }, 180_000)
 
   it('freezes a dormant face projection from its cast rows', async () => {
-    const topFace = '?15,4,9,15,15,15,15,7;@u|u_ecef3db5d2b83b9c@ex1@body_ex1@sk1/FTWh9huZRvo1rGJ6@sk1/Xkck0RRPy6V4_iVJ@sk1/eKPSVl164lTIlYEW@sk1/usUy8mnQpMYZgmKh@cls_yp:flatface'
     const setup = await runHeadless({
       doc: emptyDoc(),
       steps: [
         ...example('box').steps,
         { mutation: { type: 'add_sketch', featureId: 'sk2', label: 'Face', plane: '@builtin_plane_top' } },
-        { mutation: { type: 'add_projected_entity', featureId: 'sk2', source: topFace } },
+        { mutation: { type: 'add_projected_entity', featureId: 'sk2', source: TOP_FACE } },
       ],
     })
     expect(setup.ok).toBe(true)

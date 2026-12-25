@@ -7,8 +7,8 @@
 use nalgebra::{DMatrix, DVector};
 
 use super::{
-    anchor_scale_at, damp_scale_at, norm2, LmResult, LmStop, FTOL, GTOL, LAMBDA_DOWN, LAMBDA_MAX,
-    LAMBDA_UP, MAX_ITERS, MAX_RETRIES, POLISH_ITERS, XTOL,
+    anchor_scale_at, damp_scale_at, norm2, LmBlock, LmBlocksResult, LmResult, LmStop, Swing, FTOL,
+    GTOL, LAMBDA_DOWN, LAMBDA_MAX, LAMBDA_UP, MAX_ITERS, MAX_RETRIES, POLISH_ITERS, XTOL,
 };
 
 /// Outer steps of the manifold phase. Each is one tangent step plus a short
@@ -49,8 +49,9 @@ const HANDOVER_REL: f64 = 1e-6;
 struct State {
     x: Vec<f64>,
     r: Vec<f64>,
-    jacm: DMatrix<f64>,
-    jtj: DMatrix<f64>,
+    /// One Jacobian and one `JᵀJ` per block of the context, in its order.
+    jac: Vec<DMatrix<f64>>,
+    jtj: Vec<DMatrix<f64>>,
     lambda: f64,
 }
 
@@ -63,12 +64,25 @@ impl State {
 /// The per-solve constants every phase prices its cost with.
 struct Ctx<'a> {
     n: usize,
+    /// The diagonal blocks of the system. Only the matrix work goes block by
+    /// block; every number the descent decides on (cost, step, damping, stop
+    /// tests) is the whole state's, so a system lands where it would as one
+    /// matrix.
+    blocks: &'a [LmBlock],
     damp_scale: &'a [f64],
     /// The caller's anchor prices, or `None` for the single-scale entry, whose
     /// anchor shares `damp_scale`. Stated, not inferred from equal slices: a
     /// caller that passes a separate slice always takes the split arithmetic,
     /// even where the two happen to agree entrywise.
     anchor_scale: Option<&'a [f64]>,
+    /// Params whose anchor is a swing's, not a spring's; empty when none is.
+    swings: &'a [(usize, Swing)],
+    /// Damp each column by the largest curvature it has shown, not by its
+    /// curvature here. The column of a distance fades as the distance turns
+    /// across that axis; damped by what is left of it, the step runs off
+    /// sideways, is refused, and the descent creeps. On for the priced entry
+    /// only: the other callers' iterates are pinned to the plain rule.
+    hold_curvature: bool,
     mu: f64,
     lambda0: f64,
 }
@@ -93,10 +107,77 @@ impl Ctx<'_> {
     /// be priced by that lever, while the Marquardt term already carries it in
     /// the curvature.
     fn anchor_cost(&self, scale: Option<&[f64]>, xs: &[f64], target: &[f64]) -> f64 {
-        0.5 * self.mu
-            * (0..self.n)
-                .map(|i| self.anchor_at(scale, i) * (xs[i] - target[i]).powi(2))
-                .sum::<f64>()
+        let springs = (0..self.n)
+            .map(|i| self.anchor_at(scale, i) * (xs[i] - target[i]).powi(2))
+            .sum::<f64>();
+        let swung: f64 = self
+            .swings_under(scale)
+            .iter()
+            .map(|&(i, swing)| {
+                let d = xs[i] - target[i];
+                self.anchor_at(scale, i) * (swing.price(d) - d.powi(2))
+            })
+            .sum();
+        0.5 * self.mu * (springs + swung)
+    }
+
+    /// The swings a phase prices. Like the split prices they only say where to
+    /// land, so a proximal phase (no scale) regularises with plain springs.
+    fn swings_under(&self, scale: Option<&[f64]>) -> &[(usize, Swing)] {
+        if scale.is_some() {
+            self.swings
+        } else {
+            &[]
+        }
+    }
+
+    /// What each anchor pulls with at displacement `d`: `d` itself, or what a
+    /// swing makes of it.
+    fn anchor_pull(&self, scale: Option<&[f64]>, mut d: DVector<f64>) -> DVector<f64> {
+        for &(i, swing) in self.swings_under(scale) {
+            d[i] = swing.pull(d[i]);
+        }
+        d
+    }
+
+    /// `Jᵀr` over the whole state; a param in no block reads zero.
+    fn gradient(&self, st: &State) -> DVector<f64> {
+        let mut g = DVector::zeros(self.n);
+        for (block, jac) in self.blocks.iter().zip(&st.jac) {
+            let r = DVector::from_iterator(block.rows.len(), block.rows.iter().map(|&i| st.r[i]));
+            let own = jac.transpose() * &r;
+            for (&i, v) in block.cols.iter().zip(own.iter()) {
+                g[i] = *v;
+            }
+        }
+        g
+    }
+
+    /// The largest diagonal entry of `JᵀJ`, zero without one.
+    fn max_curvature(&self, st: &State) -> f64 {
+        st.jtj
+            .iter()
+            .flat_map(|a| (0..a.nrows()).map(|k| a[(k, k)]))
+            .fold(0.0, f64::max)
+    }
+
+    /// Solve `(JᵀJ + diag) δ = -g`, one factorisation per block. A param in no
+    /// block has no curvature and no pull, so it stays. `None` when any block is
+    /// singular, as the whole matrix would be.
+    fn step(&self, st: &State, diag: &[f64], g: &DVector<f64>) -> Option<DVector<f64>> {
+        let mut delta = DVector::zeros(self.n);
+        for (block, jtj) in self.blocks.iter().zip(&st.jtj) {
+            let mut a = jtj.clone();
+            for (k, &i) in block.cols.iter().enumerate() {
+                a[(k, k)] += diag[i];
+            }
+            let down = DVector::from_iterator(block.cols.len(), block.cols.iter().map(|&i| -g[i]));
+            let own = a.lu().solve(&down)?;
+            for (&i, v) in block.cols.iter().zip(own.iter()) {
+                delta[i] = *v;
+            }
+        }
+        Some(delta)
     }
 }
 
@@ -115,7 +196,7 @@ fn run_phase(
     ctx: &Ctx,
     st: &mut State,
     f: &impl Fn(&[f64]) -> Vec<f64>,
-    jac: &impl Fn(&[f64]) -> DMatrix<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
     target_kind: Target,
     budget: u32,
     handover: Option<f64>,
@@ -143,14 +224,25 @@ fn run_phase(
     st.lambda = st.lambda.min(ctx.lambda0);
     let mut cost = st.residual_cost() + ctx.anchor_cost(anchor_scale, &st.x, &target);
     let mut phase_iters = 0;
+    let mut curvature = vec![1e-12_f64; n];
     while phase_iters < budget {
         phase_iters += 1;
         *iters += 1;
-        let rv = DVector::from_vec(st.r.clone());
+        for (block, jtj) in ctx.blocks.iter().zip(&st.jtj) {
+            for (k, &i) in block.cols.iter().enumerate() {
+                let floor = if ctx.hold_curvature {
+                    curvature[i]
+                } else {
+                    1e-12
+                };
+                curvature[i] = jtj[(k, k)].max(floor);
+            }
+        }
         let xv = DVector::from_column_slice(&st.x);
         let target_v = DVector::from_column_slice(&target);
         // gradient Jᵀr + μ·anchor·(x - target)
-        let g = st.jacm.transpose() * &rv + ctx.mu * anchor_v.component_mul(&(&xv - &target_v));
+        let pull = ctx.anchor_pull(anchor_scale, &xv - &target_v);
+        let g = ctx.gradient(st) + ctx.mu * anchor_v.component_mul(&pull);
         // A non-finite gradient means the curvature/probe has gone bad; stop
         // here rather than let the comparison below step on NaN.
         if g.iter().any(|&v| !v.is_finite()) {
@@ -164,15 +256,15 @@ fn run_phase(
         let mut accepted = false;
         let mut stop: Option<LmStop> = None;
         for _ in 0..MAX_RETRIES {
-            let mut a = st.jtj.clone();
-            for i in 0..n {
+            let mut diag = vec![0.0; n];
+            for (i, pumped) in diag.iter_mut().enumerate() {
                 // Marquardt scaling: damp proportional to each column's
                 // curvature (times the caller's per-param `damp_scale`), plus
                 // the absolute seed-anchor floor `mu` (times the phase's anchor
                 // price) so flat (free) directions stay finite.
                 let damp = damp_scale_at(ctx.damp_scale, i);
-                let marquardt = st.lambda * st.jtj[(i, i)].max(1e-12);
-                a[(i, i)] += if anchor_scale.is_none() {
+                let marquardt = st.lambda * curvature[i];
+                *pumped = if anchor_scale.is_none() {
                     // The single-scale entry (and every proximal phase): keep
                     // the pre-split lumped arithmetic exactly, so its steps and
                     // iteration counts are unchanged bit for bit.
@@ -181,7 +273,7 @@ fn run_phase(
                     marquardt * damp + ctx.mu * ctx.anchor_at(anchor_scale, i)
                 };
             }
-            let Some(delta) = a.lu().solve(&(-&g)) else {
+            let Some(delta) = ctx.step(st, &diag, &g) else {
                 st.lambda *= LAMBDA_UP;
                 continue;
             };
@@ -201,8 +293,8 @@ fn run_phase(
                 // at their reference.
                 retract(&mut st.x);
                 st.r = r_new;
-                st.jacm = jac(&st.x);
-                st.jtj = st.jacm.transpose() * &st.jacm;
+                st.jac = jac(&st.x);
+                st.jtj = st.jac.iter().map(|j| j.transpose() * j).collect();
                 st.lambda = (st.lambda * LAMBDA_DOWN).max(1e-12);
                 accepted = true;
 
@@ -250,10 +342,14 @@ fn run_phase(
 }
 
 /// Re-evaluate the residual and Jacobian at `st.x`.
-fn refresh(st: &mut State, f: &impl Fn(&[f64]) -> Vec<f64>, jac: &impl Fn(&[f64]) -> DMatrix<f64>) {
+fn refresh(
+    st: &mut State,
+    f: &impl Fn(&[f64]) -> Vec<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
+) {
     st.r = f(&st.x);
-    st.jacm = jac(&st.x);
-    st.jtj = st.jacm.transpose() * &st.jacm;
+    st.jac = jac(&st.x);
+    st.jtj = st.jac.iter().map(|j| j.transpose() * j).collect();
 }
 
 /// One Gauss-Newton step in the anchor's metric: solves
@@ -268,18 +364,22 @@ fn refresh(st: &mut State, f: &impl Fn(&[f64]) -> Vec<f64>, jac: &impl Fn(&[f64]
 fn anchor_metric_step(ctx: &Ctx, st: &State, d: Option<&DVector<f64>>) -> Option<DVector<f64>> {
     let n = ctx.n;
     let eps = ctx.mu * TANGENT_EPS_REL;
-    let rv = DVector::from_column_slice(&st.r);
-    let mut g = st.jacm.transpose() * &rv;
+    let mut g = ctx.gradient(st);
+    let mut diag: Vec<f64> = (0..n)
+        .map(|i| eps * ctx.anchor_at(ctx.anchor_scale, i))
+        .collect();
     if let Some(d) = d {
+        let pull = ctx.anchor_pull(ctx.anchor_scale, d.clone());
         for i in 0..n {
-            g[i] += eps * ctx.anchor_at(ctx.anchor_scale, i) * d[i];
+            g[i] += eps * ctx.anchor_at(ctx.anchor_scale, i) * pull[i];
+        }
+        // A swing softens as it opens. Taking the tangent at its own stiffness
+        // is what lets a wide one converge in a few steps.
+        for &(i, swing) in ctx.swings_under(ctx.anchor_scale) {
+            diag[i] += eps * ctx.anchor_at(ctx.anchor_scale, i) * (swing.stiffness(d[i]) - 1.0);
         }
     }
-    let mut a = st.jtj.clone();
-    for i in 0..n {
-        a[(i, i)] += eps * ctx.anchor_at(ctx.anchor_scale, i);
-    }
-    let delta = a.lu().solve(&(-&g))?;
+    let delta = ctx.step(st, &diag, &g)?;
     delta.iter().all(|v| v.is_finite()).then_some(delta)
 }
 
@@ -291,7 +391,7 @@ fn restore(
     trial: &mut State,
     target: f64,
     f: &impl Fn(&[f64]) -> Vec<f64>,
-    jac: &impl Fn(&[f64]) -> DMatrix<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
     iters: &mut u32,
 ) -> bool {
     for _ in 0..RESTORE_ITERS {
@@ -350,7 +450,7 @@ fn manifold_phase(
     st: &mut State,
     x0: &[f64],
     f: &impl Fn(&[f64]) -> Vec<f64>,
-    jac: &impl Fn(&[f64]) -> DMatrix<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
     retract: &mut dyn FnMut(&mut [f64]),
     iters: &mut u32,
 ) -> (bool, LmStop) {
@@ -392,7 +492,7 @@ fn manifold_phase(
         // the residual's, which is a few ulp of `|J| |x|` per row. Without
         // the second, a current point polished to its floor would refuse
         // every trial whose own floor happened to land a little higher.
-        let jnorm = st.jtj.diagonal().amax().sqrt();
+        let jnorm = ctx.max_curvature(st).sqrt();
         let row_noise = 16.0 * f64::EPSILON * jnorm * xnorm;
         let noise_floor = 0.5 * st.r.len() as f64 * row_noise * row_noise;
         let target = residual.max(f64::EPSILON * cost).max(noise_floor);
@@ -434,37 +534,88 @@ fn manifold_phase(
     (moved, lead_stop)
 }
 
-/// The dense driver. `project` runs the manifold phase between the anchored
-/// phase and the polish; without it the arithmetic is the two-phase driver's.
-/// `damp_scale` prices the Marquardt damping. `anchor_scale` prices the seed
-/// anchor when it is `Some`; `None` is the single-scale entry, whose anchor
-/// shares `damp_scale` and which keeps that entry's arithmetic bit for bit.
-/// The two are separate because the anchor is absolute and therefore must carry
-/// a lever the damping already carries in its curvature (see
-/// `solve_lm_anchor_projected`).
+/// How a caller prices the seed anchor apart from the damping.
+#[derive(Clone, Copy)]
+pub(super) struct AnchorPrices<'a> {
+    pub scale: &'a [f64],
+    /// Some when the unknowns include bodies that stand for many params, with
+    /// the turns among them.
+    pub bodies: Option<&'a [(usize, Swing)]>,
+}
+
+/// What shapes one run of the dense driver.
+#[derive(Clone, Copy)]
+pub(super) struct Setup<'a> {
+    /// Prices the Marquardt damping, one entry per param.
+    pub damp_scale: &'a [f64],
+    /// Prices the seed anchor when it is `Some`; `None` is the single-scale
+    /// entry, whose anchor shares `damp_scale` and which keeps that entry's
+    /// arithmetic bit for bit. The two are separate because the anchor is
+    /// absolute and therefore must carry a lever the damping already carries in
+    /// its curvature (see `solve_lm_anchor_projected`).
+    pub prices: Option<AnchorPrices<'a>>,
+    /// Curvature the caller knows of beyond the Jacobian it hands in; the
+    /// damping and the anchor are sized from the larger of the two.
+    pub curvature_floor: f64,
+    /// Run the manifold phase between the anchored phase and the polish;
+    /// without it the arithmetic is the two-phase driver's.
+    pub project: bool,
+}
+
+/// The dense driver on a system that is one block.
 pub(super) fn solve(
     x0: &[f64],
     f: &impl Fn(&[f64]) -> Vec<f64>,
     jac: &impl Fn(&[f64]) -> DMatrix<f64>,
-    damp_scale: &[f64],
-    anchor_scale: Option<&[f64]>,
+    setup: Setup,
     retract: &mut dyn FnMut(&mut [f64]),
-    project: bool,
 ) -> LmResult {
+    let r = f(x0);
+    let whole = [LmBlock {
+        rows: (0..r.len()).collect(),
+        cols: (0..x0.len()).collect(),
+    }];
+    let one = |x: &[f64]| vec![jac(x)];
+    let mut out = solve_blocks(x0, r, f, &one, &whole, setup, retract);
+    LmResult {
+        x: out.x,
+        jacobian: out.jacobians.remove(0),
+        residual_norm: out.residual_norm,
+        jacobian_finite: out.jacobian_finite,
+        iters: out.iters,
+        stop: out.stop,
+        stop_phase: out.stop_phase,
+    }
+}
+
+/// The dense driver. `r` is the residual at `x0`; `jac` returns one matrix per
+/// entry of `blocks`.
+pub(super) fn solve_blocks(
+    x0: &[f64],
+    r: Vec<f64>,
+    f: &impl Fn(&[f64]) -> Vec<f64>,
+    jac: &impl Fn(&[f64]) -> Vec<DMatrix<f64>>,
+    blocks: &[LmBlock],
+    setup: Setup,
+    retract: &mut dyn FnMut(&mut [f64]),
+) -> LmBlocksResult {
     let n = x0.len();
-    // Length contract: one entry per param. Deliberately NOT debug_assert'ed:
-    // release wasm compiles asserts out anyway, and the defensive reads in
-    // `damp_scale_at` make a short slice degrade to undamped instead of
-    // trapping mid-solve -- which the regression test pins.
+    // Length contract of `damp_scale`: one entry per param. Deliberately NOT
+    // debug_assert'ed: release wasm compiles asserts out anyway, and the
+    // defensive reads in `damp_scale_at` make a short slice degrade to undamped
+    // instead of trapping mid-solve -- which the regression test pins.
     let x = x0.to_vec();
-    let r = f(&x);
     let m = r.len();
+    let empty = || {
+        let size = |b: &LmBlock| DMatrix::zeros(b.rows.len(), b.cols.len());
+        blocks.iter().map(size).collect()
+    };
 
     // Degenerate problem: no residuals. Nothing to solve; report a 0xn Jacobian.
     if m == 0 || n == 0 {
-        return LmResult {
+        return LmBlocksResult {
             x,
-            jacobian: DMatrix::zeros(m, n),
+            jacobians: empty(),
             residual_norm: norm2(&r),
             jacobian_finite: true,
             iters: 0,
@@ -479,9 +630,9 @@ pub(super) fn solve(
     // the malformed problem instead of a silent "converged" seed. The returned
     // matrix is a placeholder, so the finite flag is false whatever it holds.
     if r.iter().any(|&v| !v.is_finite()) {
-        return LmResult {
+        return LmBlocksResult {
             x,
-            jacobian: DMatrix::zeros(m, n),
+            jacobians: empty(),
             residual_norm: norm2(&r),
             jacobian_finite: false,
             iters: 0,
@@ -490,12 +641,13 @@ pub(super) fn solve(
         };
     }
 
-    let jacm = jac(&x);
+    let jacobians = jac(&x);
+    let jtj: Vec<DMatrix<f64>> = jacobians.iter().map(|j| j.transpose() * j).collect();
     // Initial damping from the scale of JᵀJ's diagonal.
-    let jtj = jacm.transpose() * &jacm;
-    let max_diag = (0..n)
-        .map(|i| jtj[(i, i)])
-        .fold(0.0_f64, f64::max)
+    let max_diag = jtj
+        .iter()
+        .flat_map(|a| (0..a.nrows()).map(|k| a[(k, k)]))
+        .fold(setup.curvature_floor, f64::max)
         .max(1e-12);
     let lambda0 = 1e-3 * max_diag;
 
@@ -528,22 +680,26 @@ pub(super) fn solve(
     // 1e4 along its own valley), but it never pulls toward a fixed spot, so it
     // cannot leave a residual behind; re-anchoring once at the landing point
     // still left 3e-6 of that 5e-3 gap.
+    let bodies = setup.prices.and_then(|p| p.bodies);
     let ctx = Ctx {
         n,
-        damp_scale,
-        anchor_scale,
+        blocks,
+        damp_scale: setup.damp_scale,
+        anchor_scale: setup.prices.map(|p| p.scale),
+        swings: bodies.unwrap_or(&[]),
+        hold_curvature: bodies.is_some(),
         mu: 2e-9 * max_diag,
         lambda0,
     };
     let mut st = State {
         x,
         r,
-        jacm,
+        jac: jacobians,
         jtj,
         lambda: lambda0,
     };
     let mut iters = 0;
-    let handover = project.then(|| HANDOVER_REL * st.residual_cost());
+    let handover = setup.project.then(|| HANDOVER_REL * st.residual_cost());
     let anchored_stop = run_phase(
         &ctx,
         &mut st,
@@ -557,7 +713,7 @@ pub(super) fn solve(
     );
     let mut polish = true;
     let mut stop = anchored_stop;
-    if project {
+    if setup.project {
         let anchored_iters = iters;
         let (moved, lead_stop) = manifold_phase(&ctx, &mut st, x0, f, jac, retract, &mut iters);
         if !moved && anchored_stop == LmStop::Handover {
@@ -602,11 +758,12 @@ pub(super) fn solve(
 
     // The gate both SVD call sites read before decomposing: a non-finite
     // entry here would spin nalgebra's SVD forever (see the field's doc).
-    let jacobian_finite = st.jacm.iter().all(|v| v.is_finite()) && norm2(&st.r).is_finite();
-    LmResult {
+    let jacobian_finite =
+        st.jac.iter().flatten().all(|v| v.is_finite()) && norm2(&st.r).is_finite();
+    LmBlocksResult {
         residual_norm: norm2(&st.r),
         x: st.x,
-        jacobian: st.jacm,
+        jacobians: st.jac,
         jacobian_finite,
         iters,
         stop,

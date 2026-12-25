@@ -45,6 +45,15 @@ def drawing_section_view(ctx):
     _arrowhead(ctx, px(21), px(3), 0, px(4.5))
 
 
+@icon("app/src/assets/icons/drawing-detail-view.svg")
+def drawing_detail_view(ctx):
+    """A detail: a small circle and beside it the larger one it is enlarged into."""
+    ctx.arc(px(6), px(17), px(3), 0, 6.283185307179586)
+    stroke(ctx, 1.5)
+    ctx.arc(px(15.5), px(9), px(6.5), 0, 6.283185307179586)
+    stroke(ctx, 1.5)
+
+
 @icon("app/src/assets/icons/drawing-local-cut.svg")
 def drawing_local_cut(ctx):
     """A view outline cut open around a wavy border, the opened area hatched."""

@@ -1,25 +1,31 @@
-//! Sketch-solve orchestration: run the LM driver, then derive rank, overall
-//! status, per-entity status, and per-entity vertex freedom.
+//! Sketch-solve orchestration: split the sketch into its linked parts, run the
+//! LM driver over them, then derive rank, overall status, per-entity status,
+//! and per-entity vertex freedom.
 //!
 //! The crate handles solving only; query/projection resolution and writing
 //! solved params back into the doc stay in the TS builder (the "what stays
 //! scalar TS" boundary).
 
 use crate::constraints::Ref;
-use crate::residuals::rows::RowClass;
 use crate::residuals::Problem;
-use crate::tolerance::{
-    seed_keep_tol, verdict_tol, FREE_COMPONENT_TOL, RANK_TOL, REDUNDANT_ROW_REL,
-};
+use crate::tolerance::{seed_keep_tol, verdict_tol};
 use crate::{
-    Diagnostics, Input, Kind, Output, Status, CONSTRAINT_FLAG_AT_EXTREME, CONSTRAINT_FLAG_DROPPED,
+    Diagnostics, Input, Output, Status, CONSTRAINT_FLAG_AT_EXTREME, CONSTRAINT_FLAG_DROPPED,
     CONSTRAINT_FLAG_REDUNDANT,
 };
+use finish::{finish_contract, keep_finished_else_restore, reread, Finish};
 use nalgebra::DMatrix;
 use solver_core::lm::{
-    solve_lm, solve_lm_sparse, solve_lm_sparse_anchored, solve_lm_sparse_proximal, LmResult,
+    solve_lm_blocks, solve_lm_blocks_held, solve_lm_priced, solve_lm_sparse,
+    solve_lm_sparse_anchored, solve_lm_sparse_proximal, LmBlocksResult,
 };
+use status::Spectrum;
 use std::collections::HashSet;
+use system::{invalid_geometry, split, stated_curvature, Part, Space, System};
+
+mod finish;
+mod status;
+mod system;
 
 /// True when a solve's final residual reads as a satisfied system. The width
 /// comes from the tolerance ladder (`tolerance::verdict_tol`: the measured
@@ -28,6 +34,7 @@ use std::collections::HashSet;
 fn satisfied(residual_norm: f64, scale: f64) -> bool {
     residual_norm.is_finite() && residual_norm <= verdict_tol(scale)
 }
+
 /// Drag re-solve regularization. A linear
 /// penalty `w*(x - x0)` per param biases the constraint null-space toward the
 /// pre-drag state so free DOF do not drift; weights are small vs hard
@@ -35,7 +42,7 @@ fn satisfied(residual_norm: f64, scale: f64) -> bool {
 const REG_WEIGHT_BASE: f64 = 1e-3;
 const REG_WEIGHT_DRAG: f64 = 5e-2;
 
-/// The solve's overall verdict from its final residual, Jacobian health and
+/// The verdict of one part from its final residual, Jacobian health and
 /// rank. A non-finite residual or Jacobian is a failure whatever the rank
 /// reads: the rank pass is a placeholder zero then, so it cannot claim the
 /// system is constrained.
@@ -56,124 +63,170 @@ fn overall_status(
 }
 
 pub fn solve_sketch(input: &Input) -> Output {
-    let problem = Problem::new(input);
-    let x0: Vec<f64> = problem.x0.clone();
-    let n = x0.len();
-
-    // Drag fast path: sparse CG solves, no SVD/rank analysis.
     if input.options.drag_mode {
-        let f = |x: &[f64]| problem.residuals(x);
-        let jac_sp = |x: &[f64]| problem.jacobian_sparse(x, n);
-
-        // Satisfiability comes from the CONSTRAINT system alone. Solve it
-        // unanchored first: an anchored solve pulls x off the manifold by
-        // design, so a satisfiable drag far from a constraint would otherwise
-        // read as Overconstrained and the caller would drop the frame, freezing
-        // the point instead of sliding it.
-        let clean = solve_lm_sparse(&x0, &f, &jac_sp);
-
-        // Drag only operates when there are free DOF; we assume underconstrained
-        // without calling the expensive matrix_rank SVD.
-        // A non-finite norm or Jacobian is an unsatisfiable/malformed solve, not
-        // a clean underconstrained one: report it as Overconstrained so NaN
-        // never reads as success.
-        let status = if satisfied(clean.residual_norm, problem.scale()) && clean.jacobian_finite {
-            Status::Underconstrained
-        } else {
-            Status::Overconstrained
-        };
-
-        // Second pass: the driver-owned seed anchor pulls free DOF toward the
-        // pre-drag state. The driver anchors toward its seed, so seed from the
-        // pre-drag x0: that is the cursor/pre-drag gauge reference, and the
-        // anchored solve starts from it with the constraint residual pulling
-        // onto the manifold. Each pass gets the full iteration budget.
-        let x_final = if status == Status::Underconstrained {
-            let weights = drag_reg_weights(input, n);
-            // A pull of `w * (x - x0)` per param has Hessian `w²`, the
-            // driver's absolute anchor weight.
-            let anchor: Vec<f64> = weights.iter().map(|w| w * w).collect();
-            let anchored = solve_lm_sparse_anchored(&x0, &f, &jac_sp, &anchor).x;
-            // The anchored result is a compromise that violates the
-            // constraints in proportion to the cursor's distance from them (a
-            // point dragged 100 off its line sat 0.25 off it). It already
-            // picked the spot on the solution set nearest the cursor; a
-            // proximal pass from there projects back onto it. Its anchor
-            // follows the iterate, so it leaves no bias of its own while still
-            // holding the free directions: unanchored, a vertical line through
-            // the origin slid its dragged end off to ~1e4.
-            solve_lm_sparse_proximal(&anchored, &f, &jac_sp, &anchor).x
-        } else {
-            clean.x
-        };
-
-        let params_solved = x_final;
-        // The drag path answers with a frame; degenerate solved geometry (an
-        // arc radius driven through zero) is not a frame the caller may commit,
-        // so it takes the same red verdict as a cold solve.
-        let status = if invalid_geometry(input, &params_solved).is_empty() {
-            status
-        } else {
-            Status::Overconstrained
-        };
-
-        return Output {
-            params_solved,
-            entity_status: Vec::new(),
-            overall_status: status.to_u8(),
-            vertex_freedom: Vec::new(),
-            // The drag fast path stays untouched: no per-constraint walk at
-            // 60 Hz. The caller's count guard expects these empty.
-            constraint_flags: Vec::new(),
-            constraint_miss: Vec::new(),
-            // A drag commit goes through a mutation, not the write-back, so it
-            // reads no moved report; keep it empty like the other per-entity
-            // arrays.
-            entity_moved: Vec::new(),
-            diagnostics: Diagnostics {
-                residual_norm: clean.residual_norm,
-                rank: 0,
-                dof: 0,
-                iters: clean.iters,
-                ms: 0.0,
-                // A drag frame carries no precision report: its seed is the
-                // previous frame and its verdict is a satisfiability check on
-                // the constraint rows, not a settled solve. NaN says so,
-                // rather than a 0 that would read as a perfect contract.
-                angular_miss: f64::NAN,
-                linear_miss: f64::NAN,
-            },
-        };
+        return solve_drag(input);
     }
+    solve_cold(input, &Problem::with_bodies(input, &|_| 1.0))
+}
 
-    // Cold solve: dense LM, full status/rank analysis.
+/// The drag fast path: sparse CG solves, no SVD/rank analysis.
+fn solve_drag(input: &Input) -> Output {
+    let weights = drag_reg_weights(input, input.params_initial.len());
+    // A pull of `w * (x - x0)` per param has Hessian `w²`, the driver's
+    // absolute anchor weight.
+    let pull = |i: usize| weights[i] * weights[i];
+    let problem = Problem::with_bodies(input, &pull);
+    let part = Part::whole(&problem);
+    let space = Space::new(
+        &problem,
+        std::slice::from_ref(&part),
+        problem.extended_seed(&pull),
+    );
+    let system = space.system(&part);
+    let seed = system.seed();
+    let f = |q: &[f64]| system.residuals(q);
+    let jac_sp = |q: &[f64]| system.jacobian_rows(q);
+
+    // Satisfiability comes from the CONSTRAINT system alone. Solve it
+    // unanchored first: an anchored solve pulls x off the manifold by
+    // design, so a satisfiable drag far from a constraint would otherwise
+    // read as Overconstrained and the caller would drop the frame, freezing
+    // the point instead of sliding it.
+    let clean = solve_lm_sparse(&seed, &f, &jac_sp);
+
+    // Drag only operates when there are free DOF; we assume underconstrained
+    // without calling the expensive matrix_rank SVD.
+    // A non-finite norm or Jacobian is an unsatisfiable/malformed solve, not
+    // a clean underconstrained one: report it as Overconstrained so NaN
+    // never reads as success.
+    let status = if satisfied(clean.residual_norm, problem.scale()) && clean.jacobian_finite {
+        Status::Underconstrained
+    } else {
+        Status::Overconstrained
+    };
+
+    // Second pass: the driver-owned seed anchor pulls free DOF toward the
+    // pre-drag state. The driver anchors toward its seed, so seed from the
+    // pre-drag x0: that is the cursor/pre-drag gauge reference, and the
+    // anchored solve starts from it with the constraint residual pulling
+    // onto the manifold. Each pass gets the full iteration budget.
+    let solved = if status == Status::Underconstrained {
+        let anchor = system.priced(&pull);
+        let anchored = solve_lm_sparse_anchored(&seed, &f, &jac_sp, &anchor).x;
+        // The anchored result is a compromise that violates the
+        // constraints in proportion to the cursor's distance from them (a
+        // point dragged 100 off its line sat 0.25 off it). It already
+        // picked the spot on the solution set nearest the cursor; a
+        // proximal pass from there projects back onto it. Its anchor
+        // follows the iterate, so it leaves no bias of its own while still
+        // holding the free directions: unanchored, a vertical line through
+        // the origin slid its dragged end off to ~1e4.
+        solve_lm_sparse_proximal(&anchored, &f, &jac_sp, &anchor).x
+    } else {
+        clean.x
+    };
+    system.load(&solved);
+    let mut params_solved = space.candidate();
+
+    // The drag path answers with a frame; degenerate solved geometry (an
+    // arc radius driven through zero) is not a frame the caller may commit,
+    // so it takes the same red verdict as a cold solve.
+    let status = if invalid_geometry(&problem, &part.entities, &params_solved).is_empty() {
+        status
+    } else {
+        Status::Overconstrained
+    };
+    params_solved.truncate(problem.x0.len());
+
+    Output {
+        params_solved,
+        entity_status: Vec::new(),
+        overall_status: status.to_u8(),
+        vertex_freedom: Vec::new(),
+        // The drag fast path stays untouched: no per-constraint walk at
+        // 60 Hz. The caller's count guard expects these empty.
+        constraint_flags: Vec::new(),
+        constraint_miss: Vec::new(),
+        // A drag commit goes through a mutation, not the write-back, so it
+        // reads no moved report; keep it empty like the other per-entity
+        // arrays.
+        entity_moved: Vec::new(),
+        diagnostics: Diagnostics {
+            residual_norm: clean.residual_norm,
+            rank: 0,
+            dof: 0,
+            iters: clean.iters,
+            ms: 0.0,
+            // A drag frame carries no precision report: its seed is the
+            // previous frame and its verdict is a satisfiability check on
+            // the constraint rows, not a settled solve. NaN says so,
+            // rather than a 0 that would read as a perfect contract.
+            angular_miss: f64::NAN,
+            linear_miss: f64::NAN,
+        },
+    }
+}
+
+/// One system after its iteration and contract finish.
+struct Solved {
+    residual_norm: f64,
+    iters: u32,
+    finish: Finish,
+}
+
+/// Iterate one system to its answer: dense LM, then the contract finish.
+/// `curvature_floor` is the curvature of rows solved elsewhere that still sizes
+/// this system's damping and anchor (see `stated_curvature`).
+fn solve_system(system: &System, curvature_floor: f64) -> Solved {
+    let scale = system.space.problem.scale();
+    let seed = system.seed();
     // `Problem::new` already baked a signed case A row's side into the seed
     // (the chord's antipode is stationary, so the sign must win before the
-    // iteration); every seed reader below sees that same angle.
-    let f = |x: &[f64]| problem.residuals(x);
-    let jac = |x: &[f64]| problem.jacobian(x, n);
-    let mut result = solve_lm(&x0, &f, &jac);
+    // iteration); every seed reader sees that same angle.
+    let f = |q: &[f64]| system.residuals(q);
+    let mut result: LmBlocksResult = if system.bodies.is_empty() {
+        let jac = |q: &[f64]| system.jacobians(q);
+        let solves = |r: &LmBlocksResult| r.jacobian_finite && satisfied(r.residual_norm, scale);
+        let first = solve_lm_blocks(&seed, &f, &jac, &system.blocks, curvature_floor);
+        // Beside a Group the shapes no longer descend on the Group's own rows,
+        // which used to carry some of them over a creep. A second try with the
+        // damping a Group gets makes up for that; it only ever replaces a
+        // failure, and a sketch without a Group never takes it.
+        if curvature_floor > 0.0 && !solves(&first) {
+            let again = solve_lm_blocks_held(&seed, &f, &jac, &system.blocks);
+            if solves(&again) {
+                again
+            } else {
+                first
+            }
+        } else {
+            first
+        }
+    } else {
+        // A body stands for many params, so the seed anchor prices its
+        // unknowns by their number while the damping sees plain lengths.
+        let jac = |q: &[f64]| system.jacobians(q).remove(0);
+        let prices = system.priced(&|_| 1.0);
+        solve_lm_priced(&seed, &f, &jac, &prices, &system.swings()).into()
+    };
 
     // The contract finish runs only on a solve that already reads satisfied
     // with a finite Jacobian: it is a precision tightening, never a rescue, so
-    // an unsatisfied sketch keeps exactly the least-squares answer it had (and
-    // reports NaN precision). It runs before `rebase_arc_branches`; the misses
-    // it reports are recomputed afterwards from the shipped params.
-    let mut finish = if satisfied(result.residual_norm, problem.scale()) && result.jacobian_finite {
+    // an unsatisfied system keeps exactly the least-squares answer it had (and
+    // the sketch reports NaN precision). It runs before `rebase_arc_branches`;
+    // the shipped misses are recomputed afterwards.
+    let finish = if satisfied(result.residual_norm, scale) && result.jacobian_finite {
         let pre_finish = result.x.clone();
-        let mut finish = finish_contract(input, &problem, &mut result.x);
+        let mut finish = finish_contract(system, &mut result.x);
         if finish.steps > 0 {
             // The status pass reads the geometry we ship: rank, freedom and the
             // per-constraint walk all take the finished Jacobian and residual.
-            result.jacobian = problem.jacobian(&result.x, n);
-            result.residual_norm = norm(&problem.residuals(&result.x));
-            result.jacobian_finite =
-                result.jacobian.iter().all(|v| v.is_finite()) && result.residual_norm.is_finite();
+            reread(system, &mut result);
             // The finish accepted steps on the contract rows, not on LM's own
             // norm. A nonlinear row set can lower its worst scaled row while the
             // stacked norm crosses the verdict width; a solve must never become
             // unsatisfied because a precision pass ran.
-            if !keep_finished_else_restore(&problem, n, pre_finish, &mut result) {
+            if !keep_finished_else_restore(system, pre_finish, &mut result) {
                 finish = Finish::unsatisfied();
             }
         }
@@ -181,6 +234,80 @@ pub fn solve_sketch(input: &Input) -> Output {
     } else {
         Finish::unsatisfied()
     };
+    system.load(&result.x);
+    Solved {
+        residual_norm: result.residual_norm,
+        iters: result.iters,
+        finish,
+    }
+}
+
+/// Solve every part that has a row, leaving the answers in the space. Shapes
+/// without a Group go in lockstep; a part with a body is solved alone.
+fn solve_parts(space: &Space, parts: &[Part]) -> Vec<Solved> {
+    let (mut ordinary, mut rigid): (Vec<&Part>, Vec<&Part>) =
+        parts.iter().partition(|part| part.bodies.is_empty());
+    let mut solved = Vec::new();
+    ordinary.retain(|part| !part.rows.is_empty());
+    if !ordinary.is_empty() {
+        let floor = stated_curvature(space.problem, &rigid);
+        solved.push(solve_system(&space.lockstep(&ordinary), floor));
+    }
+    rigid.retain(|part| !part.rows.is_empty());
+    for part in rigid {
+        solved.push(solve_system(&space.system(part), 0.0));
+    }
+    solved
+}
+
+/// What the answer says about one part.
+struct Reading {
+    residual_norm: f64,
+    jacobian_finite: bool,
+    /// `None` when the part has no row: there is no matrix to decompose.
+    jacobian: Option<DMatrix<f64>>,
+}
+
+impl Reading {
+    fn of(space: &Space, part: &Part) -> Reading {
+        if part.rows.is_empty() {
+            return Reading {
+                residual_norm: 0.0,
+                jacobian_finite: true,
+                jacobian: None,
+            };
+        }
+        let system = space.system(part);
+        let q = system.here();
+        let residual_norm = norm(&system.residuals(&q));
+        let jacobian = system.jacobians(&q).remove(0);
+        Reading {
+            residual_norm,
+            jacobian_finite: residual_norm.is_finite() && jacobian.iter().all(|v| v.is_finite()),
+            jacobian: Some(jacobian),
+        }
+    }
+}
+
+/// Cold solve: dense LM, then the status and rank analysis part by part.
+///
+/// Rank and dof add up over the parts. Whether the sketch is satisfied is read
+/// from all its rows at once, at the verdict width of the whole sketch: splitting
+/// the matrices must not change a verdict.
+fn solve_cold(input: &Input, problem: &Problem) -> Output {
+    let parts = split(problem);
+    let space = Space::new(problem, &parts, problem.extended_seed(&|_| 1.0));
+    let solved = solve_parts(&space, &parts);
+    let readings: Vec<Reading> = parts.iter().map(|p| Reading::of(&space, p)).collect();
+    let is_satisfied =
+        |r: &Reading| r.jacobian_finite && satisfied(r.residual_norm, problem.scale());
+    let norms: Vec<f64> = solved.iter().map(|s| s.residual_norm).collect();
+    let residual_norm = norm(&norms);
+    // Small misses can add up to one that shows although no part's own does.
+    // Nothing singles out a culprit then, so every part with rows is unsatisfied.
+    let shared_miss =
+        !satisfied(residual_norm, problem.scale()) && readings.iter().all(is_satisfied);
+    let unsettled = |r: &Reading| !is_satisfied(r) || (shared_miss && r.jacobian.is_some());
 
     // Case B: an axis distance at an arc's extreme is stationary there and
     // repeats the radius, so it is excluded from the status Jacobian and the
@@ -188,56 +315,57 @@ pub fn solve_sketch(input: &Input) -> Output {
     // the solved geometry only, never a re-solve; a case A row was rewritten
     // before the iteration and is not reported here. Only a satisfied solve has
     // an extreme to speak of.
-    let at_extreme: Vec<usize> =
-        if result.jacobian_finite && satisfied(result.residual_norm, problem.scale()) {
-            problem.at_extreme_rows(&result.x)
-        } else {
-            Vec::new()
-        };
-    let skip: HashSet<usize> = at_extreme.iter().copied().collect();
-    let jac = result.jacobian;
-    let status_jac_owned =
-        (!skip.is_empty()).then(|| problem.jacobian_excluding(&result.x, n, &skip));
-    let status_jac: &DMatrix<f64> = status_jac_owned.as_ref().unwrap_or(&jac);
-    // One SVD serves the rank and, unless skipped, the whole status pass. A
-    // non-finite Jacobian is never handed to it: the decomposition has no
-    // answer for NaN (it can spin or panic), so it would wedge the worker.
-    // That solve has no trustworthy rank either.
-    let spectrum = if result.jacobian_finite {
-        Spectrum::of(status_jac, n, !input.options.skip_status_pass)
-    } else {
-        Spectrum::non_finite()
-    };
-    let rank = spectrum.rank;
+    let mut x = space.candidate();
+    let stationary: HashSet<usize> = problem.at_extreme_rows(&x).into_iter().collect();
+    let wires = problem.constraint_wire_indices();
+    let mut at_extreme: HashSet<usize> = HashSet::new();
+    for (part, reading) in parts.iter().zip(&readings) {
+        if !unsettled(reading) {
+            let own = part.constraints.iter().map(|&ci| wires[ci]);
+            at_extreme.extend(own.filter(|wire| stationary.contains(wire)));
+        }
+    }
+
+    // One SVD per part serves the rank and, unless skipped, the whole status
+    // pass. A non-finite Jacobian is never handed to it: the decomposition has
+    // no answer for NaN (it can spin or panic), so it would wedge the worker.
+    // That part has no trustworthy rank either.
+    let want_null = !input.options.skip_status_pass;
+    let spectra: Vec<Option<Spectrum>> = parts
+        .iter()
+        .zip(&readings)
+        .map(|(part, reading)| {
+            let jacobian = reading.jacobian.as_ref()?;
+            if !reading.jacobian_finite {
+                return Some(Spectrum::non_finite());
+            }
+            let excluded = |ci: usize| at_extreme.contains(&wires[ci]);
+            let n = part.unknowns.len();
+            Some(if part.constraints.iter().any(|&ci| excluded(ci)) {
+                let system = space.system(part);
+                let kept = system.jacobian_keeping(&system.here(), &|ci| !excluded(ci));
+                Spectrum::of(&kept, n, want_null)
+            } else {
+                Spectrum::of(jacobian, n, want_null)
+            })
+        })
+        .collect();
+    let rank_of = |k: usize| spectra[k].as_ref().map_or(0, |s| s.rank);
+
+    // A solve may satisfy the (periodic) arc angle rows a whole turn away from
+    // the authored spelling. That is the same geometry but a different branch
+    // to the document's "CCW from a0 to a1" reading, so put it back.
+    problem.rebase_arc_branches(&mut x);
 
     // Fully constrained means zero remaining DOF: the rank of the constraint
-    // Jacobian reaches the parameter count. Every grounding constraint (fixed,
+    // Jacobian reaches the unknown count. Every grounding constraint (fixed,
     // pinned_mask, equality pins, coincident-to-origin) already contributes its
     // own Jacobian rows, so the rank reflects them directly. We deliberately do
     // not forgive a "rigid-body" DOF allowance here: a point pinned to the
     // origin still leaves the geometry free to rotate about it, and that
     // rotation is a real, removable DOF (e.g. a horizontal/angle constraint),
     // not an unconstrainable gauge freedom.
-    // A non-finite norm (malformed residual, singular blow-up) is not a
-    // satisfiable sketch: classify it Overconstrained rather than let a NaN
-    // fall through to FullyConstrained. A non-finite Jacobian is the same
-    // verdict: the rank above is placeholder zero, so the solve cannot claim
-    // to be constrained.
-    let status = overall_status(
-        result.jacobian_finite,
-        result.residual_norm,
-        rank,
-        n,
-        problem.scale(),
-    );
-
-    // `result.x` is not read again, so move it instead of cloning.
-    let mut params_solved = result.x;
-    // A solve may satisfy the (periodic) arc angle rows a whole turn away from
-    // the authored spelling. That is the same geometry but a different branch
-    // to the document's "CCW from a0 to a1" reading, so put it back.
-    problem.rebase_arc_branches(&mut params_solved);
-
+    //
     // A solved radius is a magnitude. The solver's radius parameter is signed,
     // and a degenerate basin can drive an arc (or circle) through zero and out
     // the other side: the classic answer to the stale-length fillet. That
@@ -246,11 +374,34 @@ pub fn solve_sketch(input: &Input) -> Output {
     // length), so it is an unsatisfied solve, not a valid underconstrained one.
     // Every constraint that touches the degenerate entity is named, which is the
     // only causal information the residual stack has.
-    let invalid = invalid_geometry(input, &params_solved);
-    let status = if invalid.is_empty() {
-        status
-    } else {
+    let mut invalid: Vec<usize> = Vec::new();
+    let statuses: Vec<Status> = parts
+        .iter()
+        .zip(&readings)
+        .enumerate()
+        .map(|(k, (part, reading))| {
+            let bad = invalid_geometry(problem, &part.entities, &x);
+            let sound = bad.is_empty();
+            invalid.extend(bad);
+            if !sound || unsettled(reading) {
+                Status::Overconstrained
+            } else {
+                overall_status(
+                    reading.jacobian_finite,
+                    reading.residual_norm,
+                    rank_of(k),
+                    part.unknowns.len(),
+                    problem.scale(),
+                )
+            }
+        })
+        .collect();
+    let status = if statuses.contains(&Status::Overconstrained) {
         Status::Overconstrained
+    } else if statuses.contains(&Status::Underconstrained) {
+        Status::Underconstrained
+    } else {
+        Status::FullyConstrained
     };
 
     // The wire reports the SHIPPED geometry, measured after the arc rebase, so
@@ -259,63 +410,70 @@ pub fn solve_sketch(input: &Input) -> Output {
     // geometry) has no precision to promise: NaN, never the finish's last
     // reading. The measurement must not depend on whether the finish ran or was
     // restored.
-    let shipped_misses = problem.contract_misses(&params_solved);
-    finish = if finish.has_measured_miss() && status != Status::Overconstrained {
-        finish.with_misses(shipped_misses)
+    let measured =
+        status != Status::Overconstrained && solved.iter().all(|s| s.finish.has_measured_miss());
+    let (angular_miss, linear_miss) = if measured {
+        problem.contract_misses(&x)
     } else {
-        Finish::unsatisfied()
+        (f64::NAN, f64::NAN)
     };
-
-    // One evaluation of the constraint rows serves the per-constraint verdict
-    // walk; a case B row is left out of the layout the same way it was left out
-    // of the Jacobian, so row owners stay aligned.
-    let layout = row_layout(&problem, &params_solved, &skip);
 
     // Per-constraint verdicts: a satisfied cold solve marks redundancy, an
     // unsatisfied one reports the per-constraint miss so the UI can localise
-    // the conflict. Both are cold-path work with no SVD: the redundancy walk is
-    // incremental Gram-Schmidt over the Jacobian rows (the per-constraint SVD
-    // variant was measured at 5.9 s for 200 lines), the miss is a row-norm
-    // ratio. `skip_status_pass` does not gate them: it skips the per-ENTITY
-    // pass, which is a different cost class.
-    let (mut constraint_flags, constraint_miss) = if status == Status::Overconstrained {
-        let mut miss = constraint_miss(
-            status_jac,
-            problem.scale(),
-            input.constraints.len(),
-            &layout,
-        );
-        flag_invalid_geometry(&problem, &invalid, &mut miss);
-        (vec![0u8; input.constraints.len()], miss)
+    // the conflict. Both are cold-path work with no SVD. `skip_status_pass`
+    // does not gate them: it skips the per-ENTITY pass, which is a different
+    // cost class.
+    let mut constraint_flags = vec![0u8; input.constraints.len()];
+    let mut constraint_miss = vec![0f64; input.constraints.len()];
+    if status == Status::Overconstrained {
+        for part in &parts {
+            status::constraint_miss(problem, part, &x, &at_extreme, &mut constraint_miss);
+        }
+        flag_invalid_geometry(problem, &invalid, &mut constraint_miss);
     } else {
-        let mut flags = redundancy_flags(status_jac, input.constraints.len(), &layout);
+        for part in &parts {
+            status::redundancy_flags(problem, part, &x, &at_extreme, &mut constraint_flags);
+        }
         // The excluded row is redundant at first order (it repeats the radius)
         // and at an extreme (it cannot hold the angle). Naming both keeps every
         // non-driver path consistent and says why.
         for &wire in &at_extreme {
-            if let Some(flag) = flags.get_mut(wire) {
+            if let Some(flag) = constraint_flags.get_mut(wire) {
                 *flag |= CONSTRAINT_FLAG_REDUNDANT | CONSTRAINT_FLAG_AT_EXTREME;
             }
         }
-        (flags, vec![0f64; input.constraints.len()])
-    };
-    mark_dropped_constraints(&problem, &mut constraint_flags);
+    }
+    mark_dropped_constraints(problem, &mut constraint_flags);
 
-    let (entity_status, vertex_freedom) = if input.options.skip_status_pass {
-        (Vec::new(), Vec::new())
+    let (mut entity_status, mut vertex_freedom) = (Vec::new(), Vec::new());
+    if want_null {
+        // A stale entity whose block runs past the param buffer is in no part;
+        // it takes the sketch's own verdict.
+        entity_status = vec![status.to_u8(); input.entities.len()];
+        vertex_freedom = vec![0.0; input.entities.len() * 2];
+        for (k, part) in parts.iter().enumerate() {
+            let spectrum = spectra[k].as_ref();
+            status::entity_status(&space, part, &x, statuses[k], spectrum, &mut entity_status);
+            if let Some(spectrum) = spectrum {
+                status::vertex_freedom(&space, &x, part, spectrum, &mut vertex_freedom);
+            }
+        }
+    }
+
+    let unknowns: usize = parts.iter().map(|part| part.unknowns.len()).sum();
+    // A non-finite Jacobian anywhere leaves no usable rank: report rank and dof
+    // 0, the same reading the mate solver gives a poisoned Jacobian, rather
+    // than a count that would tell the UI those params are free.
+    let finite = readings.iter().all(|r| r.jacobian_finite);
+    let rank: usize = if finite {
+        (0..parts.len()).map(rank_of).sum()
     } else {
-        let es = entity_status(input, &spectrum, status);
-        let vf = if status_jac.nrows() == 0 {
-            vec![0.0; input.entities.len() * 2]
-        } else {
-            vertex_freedom(input, &spectrum)
-        };
-        (es, vf)
+        0
     };
-
-    let entity_moved = entity_moved(input, &problem.x0, &params_solved);
+    x.truncate(problem.x0.len());
+    let entity_moved = entity_moved(input, &problem.x0, &x);
     Output {
-        params_solved,
+        params_solved: x,
         entity_status,
         overall_status: status.to_u8(),
         vertex_freedom,
@@ -323,298 +481,20 @@ pub fn solve_sketch(input: &Input) -> Output {
         constraint_miss,
         entity_moved,
         diagnostics: Diagnostics {
-            residual_norm: result.residual_norm,
+            residual_norm,
             rank: rank as u32,
-            // A skipped spectrum leaves no usable rank: report dof 0, the same
-            // reading the mate solver gives a poisoned Jacobian, rather than
-            // `n`, which would tell the UI every param is free.
-            dof: if result.jacobian_finite {
-                n.saturating_sub(rank) as u32
-            } else {
-                0
-            },
-            iters: result.iters,
+            dof: if finite { (unknowns - rank) as u32 } else { 0 },
+            iters: solved.iter().map(|s| s.iters).sum(),
             // Wall-clocks are measured by the JS host (it has
             // performance.now()); the crate has no portable clock on
             // wasm32-unknown-unknown.
             ms: 0.0,
-            // The realised precision of the shipped geometry, as reported by
-            // the contract finish (NaN when the solve never reached it).
-            angular_miss: finish.angular_miss,
-            linear_miss: finish.linear_miss,
+            // The realised precision of the shipped geometry (NaN when some
+            // part never reached the finish).
+            angular_miss,
+            linear_miss,
         },
     }
-}
-
-/// Iteration budget of the contract finish.
-///
-/// The finish starts from a solve that already reads satisfied, which on a
-/// well-conditioned sketch leaves a row width or two to close; a Gauss-Newton
-/// step with a full-rank row set lands it in one. The cap only bounds a
-/// near-degenerate row set (a tangency pair whose curvature has collapsed),
-/// where the step stops shrinking and the stagnation test ends the loop first.
-const FINISH_STEPS: u32 = 8;
-
-/// Largest per-param finish step, as a share of the sketch scale. A step is a
-/// correction to rows the solve already reads satisfied, so a legitimate one is
-/// at most the verdict width (`1e-7 * scale`) and normally far smaller. A
-/// singular value just above `RANK_TOL` (1e-6) amplifies a row miss by ~1e6,
-/// which can turn a nanometre into a visible move along a nearly free
-/// direction: those steps are rejected, and the row stays honestly above the
-/// contract instead of the geometry being yanked. Ten times the verdict width
-/// leaves every real correction room.
-///
-/// The cap reads every param delta as a WORLD LENGTH, whatever the param means.
-/// An arc's endpoint angles and an ellipse's rotation are degrees, so the same
-/// numeric cap allows `pi/180` of the angular move a radian-valued one would:
-/// their effective angular allowance is 57.3x tighter. That is accepted rather
-/// than corrected by an angular variant, because a legitimate angle correction
-/// is tiny in radians: the angular rows are the contract's own
-/// (`1e-12 * seed_len`), so closing one from the verdict width needs ~1e-7 rad,
-/// i.e. ~1.7e-9 of a degree, orders under the tightened cap at any modelled
-/// scale. Only a large angle move is refused, and a large angle move is never a
-/// precision tightening.
-///
-/// The same cap refuses a correction whose singular value is under ~0.1: a row
-/// miss at the verdict width (`1e-7 * scale`) divided by it asks for more than
-/// `1e-6 * scale`. Both refusals cost precision, and the wire reports the loss
-/// honestly as the realised miss above the contract.
-const FINISH_STEP_REL: f64 = 1e-6;
-
-/// The contract finish's outcome: how many steps it took and the precision the
-/// shipped geometry realised. `angular_miss` is radians (the largest
-/// `|row| / seed_len` over angular rows); `linear_miss` is the largest
-/// positional row in document units. Both NaN when there is no measured miss
-/// for the shipped params: the solve never reached the finish, or its finished
-/// result was restored (it would have flipped the verdict).
-struct Finish {
-    steps: u32,
-    angular_miss: f64,
-    linear_miss: f64,
-}
-
-impl Finish {
-    fn unsatisfied() -> Finish {
-        Finish {
-            steps: 0,
-            angular_miss: f64::NAN,
-            linear_miss: f64::NAN,
-        }
-    }
-
-    /// True when the finish left a measured miss: a satisfied solve whose rows
-    /// it read (step count can be zero, the rows were already inside the
-    /// contract). Not "it ran": a result restored after the post-finish guard
-    /// has no measured miss for the params it ships, so it reports NaN.
-    fn has_measured_miss(&self) -> bool {
-        !(self.angular_miss.is_nan() && self.linear_miss.is_nan())
-    }
-
-    /// The same finish with the misses recomputed for the shipped params.
-    fn with_misses(self, (angular_miss, linear_miss): (f64, f64)) -> Finish {
-        Finish {
-            angular_miss,
-            linear_miss,
-            ..self
-        }
-    }
-
-    fn of(problem: &Problem, x: &[f64], steps: u32) -> Finish {
-        let (angular_miss, linear_miss) = problem.contract_misses(x);
-        Finish {
-            steps,
-            angular_miss,
-            linear_miss,
-        }
-    }
-}
-
-/// Drive the solved rows to the kernel precision contract with minimum-norm
-/// Gauss-Newton steps on the residual rows alone, no seed anchor.
-///
-/// The plain solve stops where LM's OWN stop tests say so: a relative step, a
-/// relative cost drop, or a small gradient. Those are verdict tests, sized from
-/// the solver's noise, not from the kernel's absolute widths, and a row can sit
-/// above `OCC_ANGULAR * seed_len` with the solve still reading satisfied (on a
-/// 0.01 mm eight-line chain the polish leaves a 2.66e-9 rad angular row, 2600x
-/// the contract). This phase applies the contract's own target to each row.
-///
-/// It runs with NO anchor. The anchor is what keeps a free direction near the
-/// seed, and dropping it outright is the trap the knowledge base records (a
-/// vertical line through a point slid to 3e4): LM with large residuals follows
-/// the free valley. A MINIMUM-NORM step is the safe form of the same removal:
-/// `dx = -J⁺r` has no component in the null space to first order, so
-/// directions the rows leave free stay where the anchored solve put them, while
-/// the constrained directions close. The free-direction pin is
-/// `finish_does_not_move_free_directions`.
-///
-/// A step is accepted only when it strictly lowers the largest scaled row miss,
-/// so the finish can never make a solve worse than it found it; a step that
-/// does not shrink it stops the loop (stagnation). The caller re-derives the
-/// status pass from the finished params.
-fn finish_contract(input: &Input, problem: &Problem, x: &mut [f64]) -> Finish {
-    let n = x.len();
-    let mut best = max_contract_miss(problem, x);
-    // An entity the seed already made invalid (a zero radius) must not veto
-    // every trial: the finish is not allowed to introduce a NEW invalid entity,
-    // but it can still tighten rows on valid geometry beside one.
-    let baseline_invalid = invalid_geometry(input, x);
-    let step_cap = FINISH_STEP_REL * problem.scale();
-    let mut steps = 0;
-    while steps < FINISH_STEPS && best > 1.0 {
-        let jac = problem.jacobian(x, n);
-        if !jac.iter().all(|v| v.is_finite()) {
-            break;
-        }
-        let residual = problem.residuals(x);
-        let Some(dx) = min_norm_step(&jac, &residual) else {
-            break;
-        };
-        // Near-degenerate direction: a singular value just over `RANK_TOL`
-        // divides a tiny row by ~1e-6 and asks for a visible move along a nearly
-        // free direction. A correction this large is not a precision tightening.
-        if step_cap <= 0.0 || dx.iter().any(|d| d.abs() > step_cap) {
-            break;
-        }
-        let mut trial = x.to_vec();
-        for (t, d) in trial.iter_mut().zip(&dx) {
-            *t += d;
-        }
-        // A smaller row miss is not worth handing the caller a radius driven
-        // through zero: the step is accepted only if the trial introduces no
-        // invalid entity the pre-finish geometry did not already have.
-        let trial_invalid = invalid_geometry(input, &trial);
-        if trial.iter().any(|v| !v.is_finite())
-            || trial_invalid
-                .iter()
-                .any(|index| !baseline_invalid.contains(index))
-        {
-            break;
-        }
-        let trial_miss = max_contract_miss(problem, &trial);
-        // A step that does not strictly lower the worst row is stagnation: keep
-        // the best params and stop, so the finish never makes a solve worse.
-        if trial_miss >= best {
-            break;
-        }
-        x.copy_from_slice(&trial);
-        best = trial_miss;
-        steps += 1;
-    }
-    Finish::of(problem, x, steps)
-}
-
-/// The largest row miss as a multiple of its contract target: at or under 1
-/// every targeted row is inside the contract. `Parameter` rows have no target
-/// (a degree-valued shape scalar) and are skipped; an `Unclassified` row is a
-/// classification failure, so it reads as infinite and no step is accepted on
-/// it.
-fn max_contract_miss(problem: &Problem, x: &[f64]) -> f64 {
-    let mut worst = 0.0_f64;
-    for (residual, class) in problem.contract_rows(x) {
-        if class == RowClass::Unclassified {
-            return f64::INFINITY;
-        }
-        let target = class.target();
-        if target > 0.0 {
-            let ratio = residual.abs() / target;
-            if !ratio.is_finite() {
-                return f64::INFINITY;
-            }
-            worst = worst.max(ratio);
-        }
-    }
-    worst
-}
-
-/// The minimum-norm least-squares step `dx = -J⁺ r`, from the Jacobian's SVD.
-///
-/// Singular values at or under `RANK_TOL` are treated as zero: they are the
-/// directions the rows do not constrain (the same numerical-rank floor the
-/// status pass uses), and including them would turn round-off into a huge
-/// step along a free direction. `None` when the decomposition cannot be read.
-fn min_norm_step(jac: &DMatrix<f64>, residual: &[f64]) -> Option<Vec<f64>> {
-    let n = jac.ncols();
-    if n == 0 || jac.nrows() == 0 || residual.len() != jac.nrows() {
-        return None;
-    }
-    let r = nalgebra::DVector::from_column_slice(residual);
-    let svd = jac.clone().svd(true, true);
-    let (u, v_t) = (svd.u?, svd.v_t?);
-    let sv = &svd.singular_values;
-    let mut scaled = nalgebra::DVector::zeros(sv.len());
-    for (i, &s) in sv.iter().enumerate() {
-        if s > RANK_TOL {
-            scaled[i] = -u.column(i).dot(&r) / s;
-        }
-    }
-    let dx = v_t.transpose() * scaled;
-    if dx.len() != n || dx.iter().any(|v| !v.is_finite()) {
-        return None;
-    }
-    Some(dx.iter().copied().collect())
-}
-
-/// The surviving constraints in residual-row order: the wire index, the first
-/// Jacobian row and the row count each owns, plus every constraint row's
-/// residual in that order.
-///
-/// The Jacobian stacks constraints, then pins, in exactly this order, so one
-/// evaluation of the constraint rows serves the redundancy walk, the
-/// per-constraint miss and the case B row exclusion. Rows are counted from the
-/// builders themselves; a broken residual/Jacobian mirror is still caught by
-/// each caller's own bounds checks.
-struct RowLayout {
-    /// `(wire index, first row, row count)`, one per surviving constraint.
-    constraints: Vec<(usize, usize, usize)>,
-    /// The residual of every constraint row, in Jacobian order.
-    residuals: Vec<f64>,
-}
-
-/// The row layout of the constraints the status Jacobian kept. `skip` names the
-/// wire constraints whose rows were excluded, so the row map stays aligned with
-/// the skipped Jacobian.
-fn row_layout(problem: &Problem, x: &[f64], skip: &HashSet<usize>) -> RowLayout {
-    let wire = problem.constraint_wire_indices();
-    let mut constraints = Vec::with_capacity(problem.constraints().len());
-    let mut residuals = Vec::new();
-    let mut rows: Vec<f64> = Vec::new();
-    for (ci, c) in problem.constraints().iter().enumerate() {
-        let index = wire.get(ci).copied().unwrap_or(ci);
-        if skip.contains(&index) {
-            continue;
-        }
-        rows.clear();
-        problem.residual_one(c, x, &mut rows);
-        constraints.push((index, residuals.len(), rows.len()));
-        residuals.extend_from_slice(&rows);
-    }
-    RowLayout {
-        constraints,
-        residuals,
-    }
-}
-
-/// Keep the finished LM answer when it still reads as a satisfied, finite
-/// solve; otherwise restore the pre-finish params (and re-derive the Jacobian
-/// and norm from them) and return false. A precision pass must never turn a
-/// green solve red, and its caller reports NaN precision when it does not keep
-/// the result.
-fn keep_finished_else_restore(
-    problem: &Problem,
-    n: usize,
-    pre_finish: Vec<f64>,
-    result: &mut LmResult,
-) -> bool {
-    if result.jacobian_finite && satisfied(result.residual_norm, problem.scale()) {
-        return true;
-    }
-    result.x = pre_finish;
-    result.jacobian = problem.jacobian(&result.x, n);
-    result.residual_norm = norm(&problem.residuals(&result.x));
-    result.jacobian_finite =
-        result.jacobian.iter().all(|v| v.is_finite()) && result.residual_norm.is_finite();
-    false
 }
 
 /// Per-param drag regularization weights. Every param gets `REG_WEIGHT_BASE`;
@@ -663,30 +543,6 @@ fn mark_dropped_constraints(problem: &Problem, flags: &mut [u8]) {
     }
 }
 
-/// Indices of entities whose solved params are not usable geometry: any
-/// non-finite value, or a circle/arc radius that is not strictly positive. The
-/// radius is the one signed field the residual stack can drive through zero
-/// (a line's direction is a difference, an ellipse's axes are floored in the
-/// conic residual), and the document's radius convention is a magnitude.
-fn invalid_geometry(input: &Input, x: &[f64]) -> Vec<usize> {
-    let mut bad = Vec::new();
-    for (index, entity) in input.entities.iter().enumerate() {
-        if !input.entity_params_in_range(index) {
-            continue;
-        }
-        let end = entity.param_offset + entity.param_count;
-        let params = &x[entity.param_offset..end];
-        if params.iter().any(|v| !v.is_finite()) {
-            bad.push(index);
-            continue;
-        }
-        if matches!(entity.kind, Kind::Circle | Kind::Arc) && params[2] <= 0.0 {
-            bad.push(index);
-        }
-    }
-    bad
-}
-
 /// Give every constraint that touches an invalid entity a non-zero miss, so the
 /// host's culprit selection names the geometry the solve could not keep. The
 /// residual stack itself is satisfied there (that is why the radius escaped),
@@ -716,194 +572,12 @@ fn flag_invalid_geometry(problem: &Problem, invalid: &[usize], miss: &mut [f64])
     }
 }
 
-/// Incremental rank walk over the constraint rows in authoring order.
-///
-/// Each constraint's rows are orthogonalised (modified Gram-Schmidt, with a
-/// second pass so the basis stays accurate as it grows) against the span of
-/// every earlier constraint's rows. A constraint whose rows all land in that
-/// span is redundant; blame falls on the LATER constraint, which is the one the
-/// user just authored. Rows are taken from the final Jacobian, so the walk sees
-/// the same linear structure the verdict was computed from; the pin and
-/// equality-pin rows are deliberately not part of the span, matching the plan's
-/// "earlier constraints" reading (a projected entity's pins would otherwise
-/// make every constraint on it redundant).
-///
-/// Once the basis spans the full parameter space every later row is dependent
-/// by construction, so the walk stops accumulating there. One pass, no SVD:
-/// O(m n^2) worst case, the alternative's 5.9 s for 200 lines is the stated
-/// reason.
-fn redundancy_flags(jac: &DMatrix<f64>, n_wire: usize, layout: &RowLayout) -> Vec<u8> {
-    let mut flags = vec![0u8; n_wire];
-    let n = jac.ncols();
-    if n == 0 {
-        return flags;
-    }
-    // Orthonormal basis of the span so far, one flat row per direction.
-    let mut basis: Vec<Vec<f64>> = Vec::new();
-    for &(wire, start, count) in &layout.constraints {
-        let mut adds_rank = false;
-        for r in 0..count {
-            // The residual and Jacobian builders mirror row counts by contract;
-            // a broken mirror must not trap the Worker, so a short Jacobian
-            // stops the WHOLE walk and keeps the flags decided so far. If only
-            // this row were skipped, the later constraints would still read a
-            // missing row as "adds no rank", misflagging the rest of the set as
-            // redundant.
-            if start + r >= jac.nrows() {
-                return flags;
-            }
-            if basis.len() == n {
-                break;
-            }
-            let mut v: Vec<f64> = jac.row(start + r).iter().copied().collect();
-            let before = norm(&v);
-            for _ in 0..2 {
-                for b in &basis {
-                    let d = dot(&v, b);
-                    if d != 0.0 {
-                        for (vi, bi) in v.iter_mut().zip(b.iter()) {
-                            *vi -= d * bi;
-                        }
-                    }
-                }
-            }
-            let after = norm(&v);
-            if after > REDUNDANT_ROW_REL * before {
-                for vi in v.iter_mut() {
-                    *vi /= after;
-                }
-                basis.push(v);
-                adds_rank = true;
-            }
-        }
-        if count > 0 && !adds_rank {
-            flags[wire] = CONSTRAINT_FLAG_REDUNDANT;
-        }
-    }
-    flags
-}
-
-/// Per-constraint miss at the final iterate, as a fraction of the sketch scale.
-///
-/// A row's raw residual mixes units across kinds (a parallel row is a cross
-/// product, i.e. a squared length, while a distance row is a length), so
-/// comparing raw magnitudes would always blame the squared-unit rows. Dividing
-/// each row's residual by its Jacobian row norm turns it into the position-space
-/// step that would zero that row alone, which IS comparable across kinds; the
-/// largest such step over a constraint's rows is its miss, and dividing by the
-/// sketch scale makes the value a unit-free fraction. The frontend reads these
-/// to pick the culprits of an unsatisfied solve (top contributors covering 90%
-/// of the total miss), so it needs exactly this: how far each constraint is
-/// from being satisfiable in the units of the sketch.
-fn constraint_miss(jac: &DMatrix<f64>, scale: f64, n_wire: usize, layout: &RowLayout) -> Vec<f64> {
-    let mut miss = vec![0f64; n_wire];
-    let denom = if scale > 0.0 { scale } else { 1.0 };
-    for &(wire, start, count) in &layout.constraints {
-        let mut worst = 0f64;
-        for r in 0..count {
-            if start + r >= jac.nrows() {
-                break;
-            }
-            let jn = jac.row(start + r).norm();
-            if jn > 0.0 {
-                let residual = layout.residuals.get(start + r).copied().unwrap_or(0.0);
-                worst = worst.max(residual.abs() / jn);
-            }
-        }
-        miss[wire] = worst / denom;
-    }
-    miss
-}
-
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
 }
 
 fn norm(v: &[f64]) -> f64 {
     dot(v, v).sqrt()
-}
-
-/// The singular structure of the final Jacobian: its rank and, on request, an
-/// orthonormal basis of its null space (the directions the constraints leave
-/// free), each with its singular value.
-struct Spectrum {
-    rank: usize,
-    /// `n x k`, one null direction per column; empty unless requested.
-    null: DMatrix<f64>,
-    null_sv: Vec<f64>,
-}
-
-impl Spectrum {
-    /// The spectrum of a Jacobian that cannot be decomposed. Nothing is
-    /// computed: rank 0 and an empty null basis are the only readings that do
-    /// not invent structure, and the caller's verdict is already failure.
-    fn non_finite() -> Spectrum {
-        Spectrum {
-            rank: 0,
-            null: DMatrix::zeros(0, 0),
-            null_sv: Vec::new(),
-        }
-    }
-
-    fn of(j: &DMatrix<f64>, n: usize, want_null: bool) -> Spectrum {
-        if n == 0 {
-            return Spectrum {
-                rank: 0,
-                null: DMatrix::zeros(0, 0),
-                null_sv: Vec::new(),
-            };
-        }
-        // The last line of defence: nalgebra's SVD has no answer for a NaN
-        // entry (its convergence test never fires there, and 0.33 panics on the
-        // NaN singular value), so a single non-finite entry either spins or
-        // aborts the worker. Callers gate on `LmResult::jacobian_finite` as
-        // well, but the matrix itself is checked here so no future caller can
-        // reach the SVD with one.
-        if !j.iter().all(|v| v.is_finite()) {
-            return Spectrum::non_finite();
-        }
-        // A thin SVD of an m x n matrix only returns min(m, n) right vectors,
-        // so with fewer rows than params part of the null space would be
-        // missing. Zero rows change neither the rank nor the null space, so
-        // pad up to square first.
-        let padded;
-        let j = if j.nrows() < n {
-            let mut p = DMatrix::<f64>::zeros(n, n);
-            p.view_mut((0, 0), (j.nrows(), n)).copy_from(j);
-            padded = p;
-            &padded
-        } else {
-            j
-        };
-        let svd = j.clone().svd(false, true);
-        let sv = &svd.singular_values;
-        // `RANK_TOL` is a numerical-rank floor on a dimensionless spectrum;
-        // its own comment in `tolerance` says why it is absolute.
-        let rank = sv.iter().filter(|&&s| s > RANK_TOL).count();
-        let Some(v_t) = svd.v_t else {
-            return Spectrum {
-                rank,
-                null: DMatrix::zeros(n, 0),
-                null_sv: Vec::new(),
-            };
-        };
-        let free: Vec<usize> = (0..sv.len()).filter(|&i| sv[i] <= RANK_TOL).collect();
-        // The null basis is the per-entity pass's input and is skipped on
-        // request.
-        let mut null = DMatrix::<f64>::zeros(n, if want_null { free.len() } else { 0 });
-        for (k, &i) in free.iter().enumerate().take(null.ncols()) {
-            null.set_column(k, &v_t.row(i).transpose());
-        }
-        Spectrum {
-            rank,
-            null,
-            null_sv: if want_null {
-                free.iter().map(|&i| sv[i]).collect()
-            } else {
-                Vec::new()
-            },
-        }
-    }
 }
 
 /// Per-entity moved report: one bit per entity, LSB-first, set when the cold
@@ -943,97 +617,12 @@ fn entity_moved(input: &Input, x0: &[f64], x: &[f64]) -> Vec<u8> {
     mask
 }
 
-/// Per-entity status. An entity is underconstrained exactly when one of its
-/// params can move without disturbing the constraints, i.e. when the null
-/// space has a component on its columns above `tolerance::FREE_COMPONENT_TOL`
-/// (absolute: the basis is orthonormal). That is the same test as pinning the
-/// entity (appending identity rows) and watching the rank rise, which is how
-/// this used to run: one SVD per entity, 5.9 s for 200 lines against 0.2 s
-/// for the solve itself.
-fn entity_status(input: &Input, spectrum: &Spectrum, overall: Status) -> Vec<u8> {
-    match overall {
-        Status::Overconstrained => {
-            return vec![Status::Overconstrained.to_u8(); input.entities.len()]
-        }
-        Status::FullyConstrained => {
-            return vec![Status::FullyConstrained.to_u8(); input.entities.len()]
-        }
-        Status::Underconstrained => {}
-    }
-
-    let null = &spectrum.null;
-    input
-        .entities
-        .iter()
-        .enumerate()
-        .map(|(ei, e)| {
-            // A stale entity whose block runs past the param buffer has no
-            // columns to read; call it unconstrained rather than indexing out
-            // of bounds (its constraints were dropped in `Problem::new`
-            // anyway). The shared range check is checked arithmetic, so a
-            // verbatim offset near u32::MAX cannot wrap past the guard on
-            // wasm32 and index far out of bounds below.
-            if !input.entity_params_in_range(ei) {
-                return Status::Underconstrained.to_u8();
-            }
-            let mut cols = e.param_offset..e.param_offset + e.param_count;
-            let free = cols.any(|i| null.row(i).iter().any(|v| v.abs() > FREE_COMPONENT_TOL));
-            if free {
-                Status::Underconstrained.to_u8()
-            } else {
-                Status::FullyConstrained.to_u8()
-            }
-        })
-        .collect()
-}
-
-/// Per-entity null-space direction (provisional, first-cut). For each entity we
-/// report the `(dx, dy)` movement of its anchor point (the first two params:
-/// line start / circle/arc center / point xy) under the freest null-space
-/// direction of the Jacobian. A fully constrained entity reports `(0, 0)`.
-///
-/// This is the seed of what the frontend drag math (`dofProjection`, not yet
-/// written) will consume to project a cursor delta onto allowed directions; the
-/// exact reduction across multiple null directions is refined when drag is
-/// wired (phase 5). Emitted as `entity_count` pairs flattened.
-fn vertex_freedom(input: &Input, spectrum: &Spectrum) -> Vec<f64> {
-    let mut out = vec![0.0f64; input.entities.len() * 2];
-
-    // The freest direction is the null vector with the smallest singular
-    // value. It comes out of the status pass's SVD; a separate JᵀJ eigen
-    // solve used to cost another O(n³) for this output alone.
-    let best = (0..spectrum.null_sv.len()).min_by(|&a, &b| {
-        spectrum.null_sv[a]
-            .partial_cmp(&spectrum.null_sv[b])
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let Some(col) = best else {
-        return out; // fully constrained: no free direction
-    };
-    let v = spectrum.null.column(col);
-    for (ei, e) in input.entities.iter().enumerate() {
-        let off = e.param_offset;
-        // Same stale-entity guard as `entity_status`: no anchor params in the
-        // buffer means no reportable freedom direction, so leave the (0, 0).
-        // Checked add keeps a verbatim offset near u32::MAX from wrapping the
-        // bounds check and slicing the eigenvector far out of range.
-        if off.checked_add(2).is_none_or(|end| end > v.len()) {
-            continue;
-        }
-        let dx = v[off];
-        let dy = v[off + 1];
-        let mag = (dx * dx + dy * dy).sqrt();
-        if mag > 1e-9 {
-            out[ei * 2] = dx / mag;
-            out[ei * 2 + 1] = dy / mag;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 #[path = "solve/extreme.rs"]
 mod extreme;
+#[cfg(test)]
+#[path = "solve/group_verdicts.rs"]
+mod group_verdicts;
 #[cfg(test)]
 #[path = "solve/precision.rs"]
 mod precision;

@@ -106,7 +106,9 @@ export function resolveUpToTarget(
   if (!upToRef) return null
   let entry: Dict | null
   try {
-    entry = globalRepo.query(upToRef, null, partStore) as Dict | null
+    // A flat target is read as its plane only; a curved one never hands off by
+    // plane, so it stays the face that was picked.
+    entry = globalRepo.queryPlane(upToRef, partStore) as Dict | null
   } catch (e) {
     swallowUnlessTrap(e)
     if (e instanceof AmbiguousQueryError) throw e

@@ -32,7 +32,6 @@ import { stripRefSigil } from '@/utils/refSigil'
 import { featureDisplayName, sketchDisplayName, featureRows } from '@/utils/core/displayNames'
 import { pickKindWord, pickName } from '@/utils/query/pickName'
 import { entityPointKeys, entityPointXY } from '@/registry'
-import { resolveLegacyCapQuery } from './shared/legacyCapHandoff'
 
 type Dict = Record<string, unknown>
 
@@ -231,7 +230,7 @@ export function resolveSketchPlane(
   if (planeQuery.startsWith('?')) {
     let resolved: unknown
     try {
-      resolved = resolveLegacyCapQuery(globalRepo, planeQuery) ?? globalRepo.query(planeQuery, null)
+      resolved = globalRepo.queryPlane(planeQuery)
     } catch (e) {
       throw unresolvedPlanePickError(
         planeQuery, context, e instanceof Error ? e.message : String(e),

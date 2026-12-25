@@ -3582,14 +3582,14 @@ describe('drawing editor layout', () => {
     expect(within(header).getByLabelText('Redo')).toBeInTheDocument()
     expect(within(header).getByLabelText('Save')).toBeInTheDocument()
     expect(within(header).getByLabelText('Clone document')).toBeInTheDocument()
-    for (const name of ['Base View', 'Projected View', 'Section View', 'Local Cut', 'Note', 'Text', 'Dimension', 'Centre mark', 'Export', 'Fit sheet']) {
+    for (const name of ['Base View', 'Projected View', 'Section View', 'Detail View', 'Local Cut', 'Note', 'Text', 'Dimension', 'Centre mark', 'Export', 'Fit sheet']) {
       expect(within(header).queryByLabelText(name)).toBeNull()
     }
 
     const tools = container.querySelector('.editor-toolbar') as HTMLElement
     expect(tools).not.toBeNull()
     const labels = within(tools).getAllByRole('button').map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Section View', 'Local Cut', 'Note', 'Text', 'Dimension', 'Centre mark', 'Export', 'Fit sheet'])
+    expect(labels).toEqual(['Show panels', 'Add Sheet', 'Base View', 'Projected View', 'Section View', 'Detail View', 'Local Cut', 'Note', 'Text', 'Dimension', 'Centre mark', 'Export', 'Fit sheet'])
     const dimensionIcon = iconMaskSrc(within(tools).getByLabelText('Dimension').querySelector('.icon'))
     const noteIcon = iconMaskSrc(within(tools).getByLabelText('Note').querySelector('.icon'))
     expect(dimensionIcon).toBe(drawingDimensionIcon)

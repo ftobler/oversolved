@@ -24,61 +24,61 @@
     "body_exR",
     "section:body_exL:edge:19",
     "section:body_exL:edge:17",
-    "?15,4,9,7,7,7;@u|e_b7777d3a69591b51@exL@body_exL@skL/e6@cls_xn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_6a51939d636710b7@exL@body_exL@skL/e6@exL/cap|start@cls_xn@cls_zn:straightedge",
     "section:body_exL:edge:23",
     "section:body_exL:edge:16",
     "section:body_exL:edge:3",
-    "?15,4,9,7,7,7;@u|e_8db6e6c6c7a1fab2@exL@body_exL@skL/e0@cls_yn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_b2ee8390f29d55a3@exL@body_exL@skL/e0@exL/cap|start@cls_yn@cls_zn:straightedge",
     "section:body_exL:edge:21",
-    "?15,4,9,7,7;@u|e_8733a1942b10e660@exL@body_exL@skL/e4@cls_zn:straightedge",
-    "?15,4,9,7,7,7,7;@u|e_1afc241f97d232b1@exL@body_exL@skL/e5@cls_xn@cls_yp@cls_zn:straightedge",
+    "?15,4,9,7,e,7;@u|e_ab3f713d6c48c35e@exL@body_exL@skL/e4@exL/cap|start@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7,7;@u|e_3d8d9002f13f3c8a@exL@body_exL@skL/e5@exL/cap|start@cls_xn@cls_yp@cls_zn:straightedge",
     "section:body_exL:edge:22",
     "section:body_exL:edge:15",
     "section:body_exL:edge:20",
     "section:body_exL:edge:13",
     "section:body_exL:edge:1",
-    "?15,4,9,7,7,7,7;@u|e_c6882fe51b022472@exL@body_exL@skL/e1@cls_xp@cls_yn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7,7;@u|e_24ff9d3f16dd8426@exL@body_exL@skL/e1@exL/cap|start@cls_xp@cls_yn@cls_zn:straightedge",
     "section:body_exL:edge:2",
-    "?15,4,9,7,7;@u|e_5313dc7fa9398fde@exL@body_exL@skL/e2@cls_zn:straightedge",
+    "?15,4,9,7,e,7;@u|e_6c410f66d391112e@exL@body_exL@skL/e2@exL/cap|start@cls_zn:straightedge",
     "section:body_exL:edge:11",
     "section:body_exL:edge:12",
-    "?15,4,9,7,7,7,7;@u|e_ef31aceba9af44a8@exL@body_exL@skL/e7@cls_xn@cls_yn@cls_zn:edge",
+    "?15,4,9,7,e,7,7,7;@u|e_0e7242f0a601c545@exL@body_exL@skL/e7@exL/cap|start@cls_xn@cls_yn@cls_zn:edge",
     "section:body_exL:edge:18",
-    "?15,4,9,7,7;@u|e_756648764a8983d8@exL@body_exL@skL/e3@cls_zn:edge",
+    "?15,4,9,7,e,7;@u|e_6ce2d942c1f36d9a@exL@body_exL@skL/e3@exL/cap|start@cls_zn:edge",
     "section:body_exL:edge:14",
     "section:body_exU:edge:3",
-    "?15,4,9,7,7,7;@u|e_5254f941bd56937d@exU@body_exU@skU/e0@cls_yn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_fa86a137743043e8@exU@body_exU@skU/e0@exU/cap|start@cls_yn@cls_zn:straightedge",
     "section:body_exU:edge:18",
-    "?15,4,9,7,7,7;@u|e_d17ffc6d4a1e7ffd@exU@body_exU@skU/e7@cls_xn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_1f14c2ddd6660dac@exU@body_exU@skU/e7@exU/cap|start@cls_xn@cls_zn:straightedge",
     "section:body_exU:edge:19",
     "section:body_exU:edge:17",
     "section:body_exU:edge:22",
-    "?15,4,9,7,7,7;@u|e_93a96fd1a5096023@exU@body_exU@skU/e5@cls_xn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_ff6ed5a11c12ed25@exU@body_exU@skU/e5@exU/cap|start@cls_xn@cls_zn:straightedge",
     "section:body_exU:edge:15",
-    "?15,4,9,7,7,7,7;@u|e_a32ddf9f9f52084c@exU@body_exU@skU/e6@cls_xn@cls_yp@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7,7;@u|e_18630ab8e3d31545@exU@body_exU@skU/e6@exU/cap|start@cls_xn@cls_yp@cls_zn:straightedge",
     "section:body_exU:edge:23",
     "section:body_exU:edge:16",
-    "?15,4,9,7,7,7;@u|e_f6a26ee5587317aa@exU@body_exU@skU/e4@cls_yn@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_24061f0f61eeea6b@exU@body_exU@skU/e4@exU/cap|start@cls_yn@cls_zn:straightedge",
     "section:body_exU:edge:21",
     "section:body_exU:edge:14",
-    "?15,4,9,7,7,7;@u|e_654b91dd13078439@exU@body_exU@skU/e3@cls_xp@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_d6cd3cdf18f6729f@exU@body_exU@skU/e3@exU/cap|start@cls_xp@cls_zn:straightedge",
     "section:body_exU:edge:20",
     "section:body_exU:edge:13",
     "section:body_exU:edge:1",
-    "?15,4,9,7,7,7;@u|e_476b5271df18fc01@exU@body_exU@skU/e1@cls_xp@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7;@u|e_61d5c337d31e69e6@exU@body_exU@skU/e1@exU/cap|start@cls_xp@cls_zn:straightedge",
     "section:body_exU:edge:2",
-    "?15,4,9,7,7,7,7;@u|e_5987756d003a5efc@exU@body_exU@skU/e2@cls_xp@cls_yp@cls_zn:straightedge",
+    "?15,4,9,7,e,7,7,7;@u|e_2b0108958a2bcd52@exU@body_exU@skU/e2@exU/cap|start@cls_xp@cls_yp@cls_zn:straightedge",
     "section:body_exU:edge:11",
     "section:body_exU:edge:12",
     "section:body_exR:edge:5",
     "section:body_exR:edge:1",
-    "?15,4,9,7,7;@u|e_3041ded16c2ed84a@exB@body_exR@skB/c1@cls_zn:edge",
-    "?15,4,9,7,7;@u|e_177003b9be37f1c2@exR@body_exR@skR/c1@cls_zn:edge",
+    "?15,4,9,7,e,7;@u|e_96ee821357faacc0@exB@body_exR@skB/c1@exR/cap|start@cls_zn:edge",
+    "?15,4,9,7,e,7;@u|e_4af06be5b48cc585@exR@body_exR@skR/c1@exR/cap|start@cls_zn:edge",
     "section:body_exR:edge:4",
     "section:body_exR:edge:2",
     "?15,4,9,7,7;@u|u_30b84debdea9d606@exL@body_exL@skL/e6@cls_xn:flatface",
     "?15,4,9,7,7;@u|u_e97e84e4507d7568@exL@body_exL@skL/e0@cls_yn:flatface",
-    "?15,4,9,7,7,7,7,7,7,7,7,7;@u|u_444c4424d34c7e05@exL@body_exL@skL/e0@skL/e1@skL/e2@skL/e3@skL/e4@skL/e5@skL/e6@skL/e7@cls_zn:flatface",
+    "?15,4,9,7,7,7,7,7,7,7,7,e,7;@u|u_175720d38773422b@exL@body_exL@skL/e0@skL/e1@skL/e2@skL/e3@skL/e4@skL/e5@skL/e6@skL/e7@exL/cap|start@cls_zn:flatface",
     "section:body_exL:cap:3",
     "?15,4,9,7,7,7;@u|u_77f891ffa3e060f3@exL@body_exL@skL/e5@cls_xn@cls_yp:flatface",
     "?15,4,9,7;@u|u_87d9dcc970bb6b77@exL@body_exL@skL/e2:flatface",
@@ -89,14 +89,14 @@
     "?15,4,9,7,7;@u|u_3112588a637f4945@exU@body_exU@skU/e7@cls_xn:flatface",
     "?15,4,9,7,7;@u|u_a0326912c98cfa9f@exU@body_exU@skU/e3@cls_xp:flatface",
     "?15,4,9,7,7;@u|u_fb2e2eee4a24f9b2@exU@body_exU@skU/e0@cls_yn:flatface",
-    "?15,4,9,7,7,7,7,7,7,7,7,7;@u|u_a37ed97ad0fe0923@exU@body_exU@skU/e0@skU/e1@skU/e2@skU/e3@skU/e4@skU/e5@skU/e6@skU/e7@cls_zn:flatface",
+    "?15,4,9,7,7,7,7,7,7,7,7,e,7;@u|u_7379cd4848e2360c@exU@body_exU@skU/e0@skU/e1@skU/e2@skU/e3@skU/e4@skU/e5@skU/e6@skU/e7@exU/cap|start@cls_zn:flatface",
     "section:body_exU:cap:3",
     "?15,4,9,7,7,7;@u|u_502440b2f577f6b6@exU@body_exU@skU/e6@cls_xn@cls_yp:flatface",
     "?15,4,9,7,7;@u|u_f2a219eb161772ff@exU@body_exU@skU/e4@cls_yn:flatface",
     "?15,4,9,7,7,7;@u|u_6e23a119eb205f76@exU@body_exU@skU/e2@cls_xp@cls_yp:flatface",
     "?15,4,9,7,7;@u|u_838ebfa0d654eb00@exU@body_exU@skU/e5@cls_xn:flatface",
     "?15,4,9,7,7;@u|u_20da92fd228d421f@exU@body_exU@skU/e1@cls_xp:flatface",
-    "?15,4,9,7,7;@u|u_4d7aac4942a22f11@exR@body_exR@skR/c1@cls_zn:flatface",
+    "?15,4,9,7,e,7;@u|u_3621d9994bbae9e6@exR@body_exR@skR/c1@exR/cap|start@cls_zn:flatface",
     "section:body_exR:cap:2",
     "?15,4,9,7;@u|u_8d2f8d92e2396678@exR@body_exR@skR/c1:cylinderface",
     "?15,4,9,7;@u|u_91e68a8335ccbdc3@exB@body_exR@skB/c1:cylinderface"
@@ -152,7 +152,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7,7;@u|e_b7777d3a69591b51@exL@body_exL@skL/e6@cls_xn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_6a51939d636710b7@exL@body_exL@skL/e6@exL/cap|start@cls_xn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -220,7 +220,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7,7;@u|e_8db6e6c6c7a1fab2@exL@body_exL@skL/e0@cls_yn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_b2ee8390f29d55a3@exL@body_exL@skL/e0@exL/cap|start@cls_yn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -254,7 +254,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7;@u|e_8733a1942b10e660@exL@body_exL@skL/e4@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7;@u|e_ab3f713d6c48c35e@exL@body_exL@skL/e4@exL/cap|start@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -271,7 +271,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7,7,7;@u|e_1afc241f97d232b1@exL@body_exL@skL/e5@cls_xn@cls_yp@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7,7;@u|e_3d8d9002f13f3c8a@exL@body_exL@skL/e5@exL/cap|start@cls_xn@cls_yp@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -373,7 +373,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7,7,7;@u|e_c6882fe51b022472@exL@body_exL@skL/e1@cls_xp@cls_yn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7,7;@u|e_24ff9d3f16dd8426@exL@body_exL@skL/e1@exL/cap|start@cls_xp@cls_yn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -407,7 +407,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7;@u|e_5313dc7fa9398fde@exL@body_exL@skL/e2@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7;@u|e_6c410f66d391112e@exL@body_exL@skL/e2@exL/cap|start@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -458,7 +458,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7,7,7;@u|e_ef31aceba9af44a8@exL@body_exL@skL/e7@cls_xn@cls_yn@cls_zn:edge",
+      "query": "?15,4,9,7,e,7,7,7;@u|e_0e7242f0a601c545@exL@body_exL@skL/e7@exL/cap|start@cls_xn@cls_yn@cls_zn:edge",
       "geom": {
         "kind": "arc",
         "center": [
@@ -508,7 +508,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7;@u|e_756648764a8983d8@exL@body_exL@skL/e3@cls_zn:edge",
+      "query": "?15,4,9,7,e,7;@u|e_6ce2d942c1f36d9a@exL@body_exL@skL/e3@exL/cap|start@cls_zn:edge",
       "geom": {
         "kind": "arc",
         "center": [
@@ -575,7 +575,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7;@u|e_5254f941bd56937d@exU@body_exU@skU/e0@cls_yn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_fa86a137743043e8@exU@body_exU@skU/e0@exU/cap|start@cls_yn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -609,7 +609,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7;@u|e_d17ffc6d4a1e7ffd@exU@body_exU@skU/e7@cls_xn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_1f14c2ddd6660dac@exU@body_exU@skU/e7@exU/cap|start@cls_xn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -677,7 +677,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7;@u|e_93a96fd1a5096023@exU@body_exU@skU/e5@cls_xn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_ff6ed5a11c12ed25@exU@body_exU@skU/e5@exU/cap|start@cls_xn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -711,7 +711,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7,7;@u|e_a32ddf9f9f52084c@exU@body_exU@skU/e6@cls_xn@cls_yp@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7,7;@u|e_18630ab8e3d31545@exU@body_exU@skU/e6@exU/cap|start@cls_xn@cls_yp@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -762,7 +762,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7;@u|e_f6a26ee5587317aa@exU@body_exU@skU/e4@cls_yn@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_24061f0f61eeea6b@exU@body_exU@skU/e4@exU/cap|start@cls_yn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -813,7 +813,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7;@u|e_654b91dd13078439@exU@body_exU@skU/e3@cls_xp@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_d6cd3cdf18f6729f@exU@body_exU@skU/e3@exU/cap|start@cls_xp@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -881,7 +881,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7;@u|e_476b5271df18fc01@exU@body_exU@skU/e1@cls_xp@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7;@u|e_61d5c337d31e69e6@exU@body_exU@skU/e1@exU/cap|start@cls_xp@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -915,7 +915,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7,7;@u|e_5987756d003a5efc@exU@body_exU@skU/e2@cls_xp@cls_yp@cls_zn:straightedge",
+      "query": "?15,4,9,7,e,7,7,7;@u|e_2b0108958a2bcd52@exU@body_exU@skU/e2@exU/cap|start@cls_xp@cls_yp@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -1000,7 +1000,7 @@
     },
     {
       "body": 2,
-      "query": "?15,4,9,7,7;@u|e_3041ded16c2ed84a@exB@body_exR@skB/c1@cls_zn:edge",
+      "query": "?15,4,9,7,e,7;@u|e_96ee821357faacc0@exB@body_exR@skB/c1@exR/cap|start@cls_zn:edge",
       "geom": {
         "kind": "circle",
         "center": [
@@ -1025,7 +1025,7 @@
     },
     {
       "body": 2,
-      "query": "?15,4,9,7,7;@u|e_177003b9be37f1c2@exR@body_exR@skR/c1@cls_zn:edge",
+      "query": "?15,4,9,7,e,7;@u|e_4af06be5b48cc585@exR@body_exR@skR/c1@exR/cap|start@cls_zn:edge",
       "geom": {
         "kind": "circle",
         "center": [
@@ -1135,7 +1135,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,7,7,7,7,7,7,7,7,7;@u|u_444c4424d34c7e05@exL@body_exL@skL/e0@skL/e1@skL/e2@skL/e3@skL/e4@skL/e5@skL/e6@skL/e7@cls_zn:flatface",
+      "query": "?15,4,9,7,7,7,7,7,7,7,7,e,7;@u|u_175720d38773422b@exL@body_exL@skL/e0@skL/e1@skL/e2@skL/e3@skL/e4@skL/e5@skL/e6@skL/e7@exL/cap|start@cls_zn:flatface",
       "surface": "flatface",
       "centroid": [
         21.656753663944365,
@@ -1327,7 +1327,7 @@
     },
     {
       "body": 1,
-      "query": "?15,4,9,7,7,7,7,7,7,7,7,7;@u|u_a37ed97ad0fe0923@exU@body_exU@skU/e0@skU/e1@skU/e2@skU/e3@skU/e4@skU/e5@skU/e6@skU/e7@cls_zn:flatface",
+      "query": "?15,4,9,7,7,7,7,7,7,7,7,e,7;@u|u_7379cd4848e2360c@exU@body_exU@skU/e0@skU/e1@skU/e2@skU/e3@skU/e4@skU/e5@skU/e6@skU/e7@exU/cap|start@cls_zn:flatface",
       "surface": "flatface",
       "centroid": [
         120,
@@ -1439,7 +1439,7 @@
     },
     {
       "body": 2,
-      "query": "?15,4,9,7,7;@u|u_4d7aac4942a22f11@exR@body_exR@skR/c1@cls_zn:flatface",
+      "query": "?15,4,9,7,e,7;@u|u_3621d9994bbae9e6@exR@body_exR@skR/c1@exR/cap|start@cls_zn:flatface",
       "surface": "flatface",
       "centroid": [
         210,

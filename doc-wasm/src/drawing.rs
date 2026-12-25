@@ -23,6 +23,7 @@ use drawing_core::mutations::DrawingMutation;
 use drawing_core::render::{Deriver, PickTarget, ProjectionStore, SnapCache, SvgMode};
 use drawing_core::resolutions::{ResolutionRow, ResolutionStatus, ResolutionStore};
 
+mod detail_tool;
 mod local_cut_tool;
 mod section_tool;
 

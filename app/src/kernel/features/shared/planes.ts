@@ -5,6 +5,7 @@
 
 import { normalToFrame, type PartSolid } from '../../types3d'
 import type { Repository } from '../../query'
+import type { PickNeed } from '../../queryCapHandoff'
 import { resolveBarePlaneId } from '../../solverConstants'
 import { dot, sub, type Vec3 } from '@/utils/vec3'
 
@@ -77,7 +78,7 @@ export function resolvePlaneRecord(
   partStore: Record<string, PartSolid> | null,
   leaf: string,
 ): PlaneRecord {
-  const planeData = lookupPlaneRecord(globalRepo, query, partStore)
+  const planeData = lookupPlaneRecord(globalRepo, query, partStore, 'plane')
   if (planeData === null) {
     throw new Error(
       `${leaf}: plane not found: ${JSON.stringify(query)}; use one of ${PLANE_REF_SPELLINGS}`,
@@ -100,18 +101,23 @@ export function resolvePlaneRecord(
  * record instead of querying again, so one ref costs one lookup.
  *
  * This does not classify the record: [[resolvePlaneRecord]] refuses a non-plane
- * one and [[axisOfPlaneRecord]] returns null for it.
+ * one and [[axisOfPlaneRecord]] returns null for it. `need` is 'plane' only
+ * for a caller that reads nothing but the plane; one that may take the record
+ * as a face or an edge needs that very element.
  */
 export function lookupPlaneRecord(
   globalRepo: Repository,
   query: string,
   partStore: Record<string, PartSolid> | null,
+  need: PickNeed = 'element',
 ): PlaneRecord | null {
   // A bare builtin name is a UI spelling, not a repo key: the repo holds
   // `builtin_plane_top`, so translate before asking it anything.
   const bareId = resolveBarePlaneId(query) ?? resolveBarePlaneId(query.replace(/^@/, ''))
   if (bareId !== null) return globalRepo.query('@' + bareId, null, partStore) as PlaneRecord | null
-  const direct = globalRepo.query(query, null, partStore) as PlaneRecord | null
+  const direct = (need === 'plane'
+    ? globalRepo.queryPlane(query, partStore)
+    : globalRepo.query(query, null, partStore)) as PlaneRecord | null
   if (direct !== null) return direct
   // A bare document plane id is an element key, not a query. The sketch rows
   // read it this way (`resolveSketchPlane`), so a user plane whose id is a plain
