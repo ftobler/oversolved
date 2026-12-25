@@ -135,6 +135,7 @@ export const DRAWING_KEYBINDINGS: readonly CoreKeybinding[] = [
   { key: 'backspace',    command: 'delete_selected',    label: 'Delete (alt)',      description: 'Delete the selected drawing row' },
   { key: 'p',            command: 'start_projected_view', label: 'Projected view', description: 'Click any view, then place a view projected from its base view' },
   { key: 's',            command: 'start_section_view',  label: 'Section view',     description: 'Click where to cut a view, then place its section' },
+  { key: 'z',            command: 'start_detail_view',   label: 'Detail view',      description: 'Circle a spot in a view, then place its enlarged picture' },
   { key: 'n',            command: 'start_note',         label: 'Note',             description: 'Click where the note points, then place its text' },
   { key: 't',            command: 'start_text',          label: 'Text',             description: 'Place a plain text on the sheet or a view' },
   { key: 'd',            command: 'start_dimension',     label: 'Dimension',        description: 'Dimension an edge, a circle or a face outline in a view' },

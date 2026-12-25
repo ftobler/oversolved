@@ -770,6 +770,14 @@ pub enum PickTarget {
         view: String,
         at: [f64; 2],
     },
+    /// A detail's circle and letter, drawn on the view it enlarges. `view` is the
+    /// detail; the middle and radius are where a drag measures from, in sheet
+    /// millimetres.
+    DetailCircle {
+        view: String,
+        at: [f64; 2],
+        radius: f64,
+    },
     Note {
         feature: String,
     },
@@ -1038,6 +1046,10 @@ impl DrawingModel {
             PickTarget::SectionLine { view, at } => {
                 PickInfo::new("section_line").view(view.clone()).at(*at)
             }
+            PickTarget::DetailCircle { view, at, radius } => PickInfo::new("detail_circle")
+                .view(view.clone())
+                .at(*at)
+                .radius(*radius),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
@@ -1105,6 +1117,8 @@ struct PickInfo {
     instance: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     at: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    radius: Option<f64>,
 }
 
 impl PickInfo {
@@ -1119,11 +1133,17 @@ impl PickInfo {
             field: None,
             instance: None,
             at: None,
+            radius: None,
         }
     }
 
     fn at(mut self, value: [f64; 2]) -> Self {
         self.at = Some(value);
+        self
+    }
+
+    fn radius(mut self, value: f64) -> Self {
+        self.radius = Some(value);
         self
     }
 
@@ -1216,10 +1236,8 @@ struct GeometryInput<'a> {
     algo: &'static str,
     bodies: Option<Vec<String>>,
     instances: Option<Vec<String>>,
-    /// A detail draws its parent's primitives, so the parent's own geometry
-    /// revision is part of the detail's input.
-    parent_view: Option<&'a str>,
-    parent_geometry_rev: Option<u64>,
+    /// What a detail cuts out of its parent.
+    circle: Option<([f64; 2], f64)>,
 }
 
 #[derive(Serialize)]
@@ -1425,16 +1443,6 @@ impl Deriver {
                 slot.map(|slot| slot.generation.as_str())
             };
             let paper_height = sheet_paper_height(doc, &placement.sheet).unwrap_or(0.0);
-            let is_detail = doc
-                .feature(&placement.id)
-                .is_some_and(|feature| feature.is_detail_view());
-            let (parent_view, parent_geometry_rev) = if !is_detail {
-                (None, None)
-            } else {
-                let parent_id = placement.projection_view.clone();
-                let parent_rev = self.geometry.get(&parent_id).map(|cached| cached.rev);
-                (Some(placement.projection_view.clone()), parent_rev)
-            };
             let input = GeometryInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
@@ -1453,34 +1461,17 @@ impl Deriver {
                 algo: request_options(placement).algo,
                 bodies: placement.bodies.clone(),
                 instances: placement.instances.clone(),
-                parent_view: parent_view.as_deref(),
-                parent_geometry_rev,
+                circle: placement.detail_circle(),
             };
             let geometry_rev = rev_of(&input);
             let geometry = match self.geometry.get(&placement.id) {
                 Some(cached) if cached.rev == geometry_rev => cached.value.clone(),
                 _ => {
-                    let derived = Arc::new(if is_detail {
-                        let parent_geometry = self.geometry.get(&placement.projection_view);
-                        match parent_geometry {
-                            Some(parent_geometry) => {
-                                let parent_placement = placements
-                                    .iter()
-                                    .find(|other| other.id == placement.projection_view);
-                                match parent_placement {
-                                    Some(parent_placement) => detail::detail_geometry(
-                                        placement,
-                                        parent_placement,
-                                        &parent_geometry.value,
-                                    ),
-                                    None => derive::geometry(placement, None, false),
-                                }
-                            }
-                            None => derive::geometry(placement, None, false),
-                        }
-                    } else {
-                        derive::geometry(placement, slot.map(|s| &s.projection), used_fallback)
-                    });
+                    let projection = slot.map(|slot| &slot.projection);
+                    let derived = Arc::new(detail::clipped(
+                        placement,
+                        derive::geometry(placement, projection, used_fallback),
+                    ));
                     self.geometry.insert(
                         placement.id.clone(),
                         Cached {

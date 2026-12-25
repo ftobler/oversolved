@@ -1155,6 +1155,7 @@ export function drawingCommandCatalog(): CommandCatalogEntry[] {
       onFit: () => {},
       startProjectedView: () => {},
       startSectionView: () => {},
+      startDetailView: () => {},
       startNote: () => {},
       startText: () => {},
       startDimension: () => {},

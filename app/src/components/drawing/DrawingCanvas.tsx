@@ -42,6 +42,8 @@ import {
 } from './viewBox'
 import { cssString, sheetBoundsOf, unionBounds, viewGroupBounds, type SheetBounds } from './sheetBounds'
 import { nearestPick, type PickedLine } from './nearestLine'
+import { detailGrabOf, type DetailGrab } from './detailGrab'
+import { DetailCircleOverlay, DetailMiddles } from './DetailOverlay'
 import { SectionOverlay } from './SectionOverlay'
 import { ViewOutlines } from './ViewOutlines'
 
@@ -143,6 +145,15 @@ export interface DrawingCanvasProps {
   onSectionLineDragEnd?: (moved: boolean) => void
   // What a section being placed or a cut line being dragged shows.
   sectionOverlay?: DrawingSectionOverlay | null
+  // A drag of a detail's circle on its parent, by its line, its letter or its
+  // middle. The move reports the pointer itself.
+  onDetailCircleDragStart?: (detailId: string, grab: DetailGrab, at: [number, number]) => void
+  onDetailCircleDragMove?: (at: [number, number]) => void
+  onDetailCircleDragEnd?: (moved: boolean) => void
+  // The circle of a detail that is still being drawn.
+  detailOverlay?: { at: [number, number]; radius: number } | null
+  // The selected details' circles, whose middle is a grab point.
+  detailMiddles?: ReadonlyArray<{ id: string; at: [number, number]; radius: number }>
   // While a view drag runs, the views whose association it shows.
   dragFamily?: readonly string[] | null
   // A placement gesture: the ghost follows the pointer and a click commits.
@@ -185,15 +196,18 @@ export interface DrawingCanvasProps {
 
 interface DragState {
   // `label` is a base view's name and scale, `note` a note's or text's words,
-  // `tip` a note's leader tip, `section_line` a section's cut line.
-  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip' | 'section_line'
+  // `tip` a note's leader tip, `section_line` a section's cut line,
+  // `detail_circle` a detail's circle on its parent.
+  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip' | 'section_line' | 'detail_circle'
   // The dragged feature's id: a view, a dimension, a note, a text or the section
-  // a cut line belongs to, by kind.
+  // or detail a mark belongs to, by kind.
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
   // The start centre of a dragged view or label.
   viewAt: [number, number]
+  // What a press on a detail's circle took hold of.
+  grab?: DetailGrab
   active: boolean
   pointerId: number
 }
@@ -230,6 +244,10 @@ interface PinchState {
 const PICK_SELECTOR = '[data-pick]'
 /** The lines of a view: its edges, outlines, section cuts and threads. */
 const VIEW_LINE_PICK = /^[eosh]:/
+/** The marks a view draws for its children, a section's cut line and a detail's
+ *  circle: each is one thing with its child in two places. */
+const CHILD_MARKS = ['cl', 'dc'] as const
+const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
 // A note's leader tip, `n:<note>:tip`, is an unpainted handle of the note's own
 // pick `n:<note>`.
 const TIP_PICK = /^(n:.+):tip$/
@@ -285,10 +303,11 @@ function visibleSelectors(featureId: string): string[] {
   const id = cssString(featureId)
   return [
     `.drawing-visible [data-group="view:${id}"] [data-pick]`,
-    // A cut line is drawn in the view it cuts but belongs to its section. The
-    // exception weighs nothing, so a later mark still outranks this rule.
-    `.drawing-visible [data-group="annotations:${id}"] [data-pick]:where(:not([data-pick^="cl:"]))`,
-    `.drawing-visible [data-pick="cl:${id}"]`,
+    // A cut line or a detail's circle is drawn in the parent but belongs to its
+    // section or detail. The exception weighs nothing, so a later mark still
+    // outranks this rule.
+    `.drawing-visible [data-group="annotations:${id}"] [data-pick]:where(${NO_CHILD_MARK})`,
+    ...CHILD_MARKS.map(kind => `.drawing-visible [data-pick="${kind}:${id}"]`),
     `.drawing-visible [data-group="dimensions:${id}"] [data-pick]`,
     `.drawing-visible [data-group="sheet:${id}"] [data-pick]`,
     `.drawing-visible [data-pick="v:${id}"]`,
@@ -350,6 +369,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onSectionLineDragMove,
     onSectionLineDragEnd,
     sectionOverlay,
+    onDetailCircleDragStart,
+    onDetailCircleDragMove,
+    onDetailCircleDragEnd,
+    detailOverlay,
+    detailMiddles,
     dragFamily,
     ghost,
     onPlace,
@@ -418,8 +442,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragEnd?.(moved)
     else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
     else if (drag.kind === 'section_line') onSectionLineDragEnd?.(moved)
+    else if (drag.kind === 'detail_circle') onDetailCircleDragEnd?.(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onViewDragEnd])
+  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -572,8 +597,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           if (!pick || pick.startsWith('t:') || TIP_PICK.test(pick)) continue
           const info = pickInfo(pick)
           // A label can be dragged anywhere; a view is where its picture is.
-          // A cut line lies in the view it cuts, not where its section is.
-          if (info?.kind === 'view_label' || info?.kind === 'section_line') continue
+          // A cut line and a detail's circle lie in the parent, not where
+          // their view is.
+          if (info?.kind === 'view_label' || info?.kind === 'section_line' || info?.kind === 'detail_circle') continue
           const id = targetOfPick(info)
           if (id === null) continue
           const bounds = sheetBoundsOf(element, paperHeight, svg)
@@ -795,6 +821,23 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         }
         return
       }
+      if (info?.kind === 'detail_circle') {
+        if (info.view && onDetailCircleDragStart) {
+          dragRef.current = {
+            kind: 'detail_circle',
+            viewId: info.view,
+            startClient: [event.clientX, event.clientY],
+            startSheet: clientToSheet(event.clientX, event.clientY),
+            viewAt: [0, 0],
+            grab: detailGrabOf(event.target),
+            active: false,
+            pointerId: event.pointerId,
+          }
+        } else {
+          emitPick(pick, info, event)
+        }
+        return
+      }
       const view = info?.view
       if (!view || (!onViewDragStart && !onViewDragMove)) {
         emitPick(pick, info, event)
@@ -909,6 +952,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragStart?.(drag.viewId, drag.kind === 'tip' ? 'tip' : 'text')
         else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'section_line') onSectionLineDragStart?.(drag.viewId, drag.startSheet)
+        else if (drag.kind === 'detail_circle') onDetailCircleDragStart?.(drag.viewId, drag.grab ?? 'resize', drag.startSheet)
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
@@ -921,6 +965,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       if (drag.kind === 'section_line') {
         onSectionLineDragMove?.(sheet, snapOptions(event))
+        return
+      }
+      if (drag.kind === 'detail_circle') {
+        onDetailCircleDragMove?.(sheet)
         return
       }
       if (drag.kind === 'note' || drag.kind === 'tip') {
@@ -1025,17 +1073,20 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // looked for: a tool's click, or the landing of another note's dragged tip.
   const tipsStepAside = onAnchorPick !== undefined
     || (passThroughPicks ?? []).some(pick => TIP_PICK.test(pick))
-  // A section view and its cut line are one thing in two places, so hovering
-  // either lights both. The engine names the section for a pick on the line.
+  // A child view and its mark on the parent are one thing in two places, so
+  // hovering either lights both. The engine names the child for a pick on the
+  // mark.
   const hoveredInfo = hovered === null ? null : pickInfo(hovered)
   const hoveredView = hoveredInfo?.view !== undefined && targetOfPick(hoveredInfo) === hoveredInfo.view
-    && pickInfo(`cl:${hoveredInfo.view}`) !== null
     ? hoveredInfo.view
     : null
-  const lineHovered = hoveredInfo?.kind === 'section_line'
+  const hoveredMark = hoveredView === null
+    ? null
+    : CHILD_MARKS.map(kind => `${kind}:${hoveredView}`).find(mark => pickInfo(mark) !== null) ?? null
   // A tool that collects elements looks for what lies under a cut line, which
-  // is where a cut runs: through a centre.
-  const linesStepAside = onAnchorPick !== undefined
+  // is where a cut runs: through a centre. A detail's circle is as much in the
+  // way of the part it frames.
+  const marksStepAside = onAnchorPick !== undefined
   const draggedLine = sectionOverlay?.replaces ?? null
   const style = useMemo(() => {
     const rules = [
@@ -1059,11 +1110,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (litPick !== null) {
       rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
     }
-    if (hoveredView !== null) {
+    if (hoveredView !== null && hoveredMark !== null) {
       rules.push(...inkRules(
-        lineHovered
+        hovered === hoveredMark
           ? visibleSelectors(hoveredView)
-          : [`.drawing-visible [data-pick="cl:${cssString(hoveredView)}"]`],
+          : [`.drawing-visible [data-pick="${cssString(hoveredMark)}"]`],
         'var(--hover-ink)',
       ))
     }
@@ -1080,7 +1131,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
     if (tipsStepAside) passThrough.push('[data-pick^="n:"][data-pick$=":tip"]')
-    if (linesStepAside) passThrough.push('[data-pick^="cl:"]')
+    if (marksStepAside) passThrough.push(...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`))
     if (draggedLine !== null) {
       rules.push(`.drawing-visible [data-pick="cl:${cssString(draggedLine)}"] { visibility: hidden; }`)
     }
@@ -1110,7 +1161,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(...inkRules(selectors, colour))
     }
     return rules.join('\n')
-  }, [hovered, hoveredView, lineHovered, anchorHover, armedPicks, passThroughPicks, tipsStepAside, linesStepAside, draggedLine, selection, failedViews, dimensionMarks])
+  }, [hovered, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, tipsStepAside, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
   // A view drag's family replaces the hover outline.
   const outlinedViews = useMemo(
@@ -1223,6 +1274,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       )}
       {sectionOverlay && (
         <SectionOverlay overlay={sectionOverlay} paperHeight={paper[1]} markRadius={dotRadius} />
+      )}
+      {detailOverlay && <DetailCircleOverlay circle={detailOverlay} paperHeight={paper[1]} />}
+      {detailMiddles && toolActive !== true && (
+        <DetailMiddles middles={detailMiddles} paperHeight={paper[1]} markRadius={dotRadius} />
       )}
       {ghostBox && (
         <g className="drawing-ghost" transform={`translate(0 ${paper[1]}) scale(1 -1)`}>
