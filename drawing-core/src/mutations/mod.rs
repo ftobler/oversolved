@@ -31,6 +31,7 @@ pub use family::{
     TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
 };
 pub use local_cuts::{LocalCutField, LocalCutFieldValue};
+pub(crate) use views::MIN_PROJECTED_OFFSET;
 
 use crate::doc::features::{Anchor, DimKind, Orientation, Ratio, SheetSize};
 
@@ -116,7 +117,9 @@ pub enum DrawingMutation {
         #[cfg_attr(test, ts(optional))]
         letter: Option<String>,
     },
-    /// Set one section field: its line, viewer side, letter or hidden lines.
+    /// Set one section field: its line, viewer side, letter, hidden lines, the
+    /// parts it leaves whole, the `ends` it stops at along its line or `at`, a
+    /// free place on its sheet. `null` clears the last five.
     SetSectionField {
         target: String,
         field: SectionField,
@@ -168,7 +171,8 @@ pub enum DrawingMutation {
     },
     /// Move a view. A section view and an axis projected view keep to their
     /// derived sheet side; every other view, a diagonal one included, moves
-    /// freely.
+    /// freely. A section at a free place comes back in line with its parent; to
+    /// place one freely set its `at` with `set_section_field`.
     MoveView { target: String, to: [f64; 2] },
     /// Set one view field: scale, orientation, hidden lines, tangent edges,
     /// hidden-line algorithm or the body list.
@@ -312,6 +316,8 @@ impl Mutation<DrawingDoc> for DrawingMutation {
                 SectionField::Letter => "set section letter".to_string(),
                 SectionField::HiddenLines => "set hidden lines".to_string(),
                 SectionField::Uncut => "set uncut parts".to_string(),
+                SectionField::Ends => "set section ends".to_string(),
+                SectionField::At => "move view".to_string(),
             },
             Self::AddDetailView { .. } => "add detail view".to_string(),
             Self::SetDetailField { field, .. } => match field {

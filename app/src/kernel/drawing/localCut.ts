@@ -42,6 +42,7 @@ import {
   type ViewAxes,
 } from './sectionCut'
 import type { DvpRegionLoop } from './dvpCodec'
+import { sectionEndCuts, waveHeight } from './sectionEnds'
 
 /** What a face of a cut body is: a face of the source body, by its canonical
  *  index, or what one of the cuts left. */
@@ -88,9 +89,18 @@ function borderBox(cut: LocalCutFrame): Rect2 {
  * have to be on the curve as closely as an enlarged view shows them: a hundredth
  * of a millimetre, whatever the part's unit, and less on a tiny border.
  */
-export function borderTolerance(cuts: readonly LocalCutFrame[], unitScale: number): number {
+function borderTolerance(cuts: readonly LocalCutFrame[], unitScale: number): number {
   const sizes = cuts.map(borderBox).map(([x0, y0, x1, y1]) => Math.min(x1 - x0, y1 - y0))
   return Math.min(0.01 / unitScale, Math.min(...sizes) / 2000)
+}
+
+/** The same for whatever breaks lines in a view: the borders of its local cuts,
+ *  or the wavy ends of a section, which are as fine as their wave is on paper.
+ *  Undefined for a view without break lines. */
+export function breakTolerance(frame: ViewFrame, unitScale: number): number | undefined {
+  const ends = frame.section?.ends
+  if (ends !== undefined) return Math.min(0.01 / unitScale, waveHeight(ends, unitScale) / 200)
+  return frame.cuts?.length ? borderTolerance(frame.cuts, unitScale) : undefined
 }
 
 /** The body's bounding rectangle in the view, off its bounding box. */
@@ -514,8 +524,24 @@ function cutPart(
   }
 }
 
-/** Make a view's local cuts in every body. A body the kernel cannot cut is drawn
- *  whole and named in `failed`. */
+/** The cuts of a view in one part. Those of a section with ends are made to the
+ *  part's size, so a small part of a large assembly gets a small tool. */
+function cutsOf(
+  oc: OccModule,
+  scope: DisposeScope,
+  frame: ViewFrame,
+  solid: OccShape,
+  axes: ViewAxes,
+  unitScale: number,
+): readonly LocalCutFrame[] {
+  const { section } = frame
+  if (section?.ends === undefined) return frame.cuts ?? []
+  const reach = { picture: pictureBox(oc, scope, solid, axes), ...reachPastPlane(oc, scope, solid, section) }
+  return sectionEndCuts(section, section.ends, reach, unitScale)
+}
+
+/** Make a view's local cuts, or a section with ends, in every body. A body the
+ *  kernel cannot cut is drawn whole and named in `failed`. */
 export function cutLocally(
   oc: OccModule,
   scope: DisposeScope,
@@ -523,11 +549,12 @@ export function cutLocally(
   solids: readonly OccShape[],
   frame: ViewFrame,
   parts: readonly SectionPart[],
+  unitScale: number,
 ): SectionCut {
-  const cuts = frame.cuts ?? []
   const axes = frameAxes(frame)
   const out: SectionCut = { shapes: [], shapeParts: [], tables: [], regions: [], requiredFaces: [], failed: [] }
   originals.forEach((original, body) => {
+    const cuts = cutsOf(oc, scope, frame, solids[body], axes, unitScale)
     const cut = cutPart(oc, scope, solids[body], original, parts[body]?.precision ?? null, cuts, axes)
     const required = new Set<number>()
     out.requiredFaces.push(required)

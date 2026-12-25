@@ -97,6 +97,7 @@ mod tests {
             ProjectedViewDef,
             LineOrientation,
             SectionLine,
+            SectionEnds,
             SectionViewDef,
             DetailViewDef,
             NoteAttach,

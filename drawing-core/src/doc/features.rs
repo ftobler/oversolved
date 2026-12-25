@@ -489,6 +489,48 @@ impl SectionLine {
     }
 }
 
+/// Where a section stops: places along its cut line, in model units from the
+/// parent's projected model origin (y up, x to the right). `start` is the lower
+/// or left end. Everything beyond an end is left out of the section, and an
+/// absent one leaves that side complete.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct SectionEnds {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "f64"))]
+    pub start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "f64"))]
+    pub end: Option<f64>,
+}
+
+impl SectionEnds {
+    /// Why these ends cannot be stored, as the user reads it.
+    pub fn problem(&self) -> Option<&'static str> {
+        if [self.start, self.end]
+            .iter()
+            .flatten()
+            .any(|end| !end.is_finite())
+        {
+            return Some("The ends of a section line must be finite numbers.");
+        }
+        match (self.start, self.end) {
+            (Some(start), Some(end)) if start >= end => {
+                Some("The two ends of the section line cross.")
+            }
+            _ => None,
+        }
+    }
+
+    /// The same, or `None` when both sides are complete.
+    pub fn stored(self) -> Option<Self> {
+        (self != Self::default()).then_some(self)
+    }
+}
+
 /// A section view: a parent view, a cut line in it, where the viewer stands to
 /// look at the cut, and its offset from the parent. Scale, source, tangent and
 /// algorithm are inherited; the plane contains the line and the parent's view
@@ -521,6 +563,19 @@ pub struct SectionViewDef {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, schemars(with = "Vec<String>"))]
     pub uncut: Option<Vec<String>>,
+    /// Where the section stops along its line. Absent means it runs across the
+    /// whole parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "SectionEnds"))]
+    pub ends: Option<SectionEnds>,
+    /// A free place on the parent's sheet, sheet millimetres: the centre of the
+    /// section as it is without `ends`. Absent means in line with the parent, at
+    /// `offset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    #[cfg_attr(test, schemars(with = "[f64; 2]"))]
+    pub at: Option<[f64; 2]>,
     /// Where a `through` line last ran, written when the drawing is saved: the
     /// parent's view coordinate in model units, so a line that lost its target
     /// stays there. Derived, never authored.

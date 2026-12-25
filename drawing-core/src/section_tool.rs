@@ -16,7 +16,7 @@ use crate::doc::features::{Anchor, AnchorRole, LineOrientation, SectionLine, Sid
 use crate::frames::Vec3;
 use crate::layout::{curve_bbox, sweep_of, Placement};
 use crate::projection::{EdgeGeom, Projection, SurfaceFacts};
-use crate::section::{line_segment, section_line_primitives};
+use crate::section::{section_line_primitives, DrawnLine};
 use crate::style;
 
 /// Two candidates this close along the perpendicular give the same cut.
@@ -126,7 +126,12 @@ fn line_option(
     SectionLineOption {
         line,
         coordinate,
-        segment: line_segment(placement, orientation, coordinate),
+        segment: DrawnLine {
+            orientation,
+            coordinate,
+            ends: None,
+        }
+        .segment(placement),
         snapped,
     }
 }
@@ -135,8 +140,7 @@ fn line_option(
 /// coordinates, for a line that is not in the document yet.
 pub fn preview_svg(
     letter: &str,
-    orientation: LineOrientation,
-    coordinate: f64,
+    line: DrawnLine,
     from: Side,
     parent: &Placement,
     paper_height: f64,
@@ -144,7 +148,7 @@ pub fn preview_svg(
     export_2d::svg::write_group(
         "section-line-preview",
         paper_height,
-        &section_line_primitives(letter, orientation, coordinate, from, parent),
+        &section_line_primitives(letter, line, from, parent),
         &style::table(),
         export_2d::svg::Mode::Interactive,
     )

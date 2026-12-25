@@ -13,4 +13,7 @@ export interface DrawingSheetDrag {
   onMove(at: [number, number], options: DrawingSnapOptions): void
   // `moved` is false for a drag that was abandoned.
   onEnd(moved: boolean): void
+  // A double click, asked before the pick under it opens its card. False leaves
+  // it to that.
+  onDoubleClick?(at: [number, number], options: DrawingSnapOptions): boolean
 }

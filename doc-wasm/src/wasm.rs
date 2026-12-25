@@ -266,6 +266,35 @@ impl DrawingEngine {
             .section_line_preview(parent, section, orientation, coordinate, from)
     }
 
+    #[wasm_bindgen(js_name = section_grips)]
+    pub fn section_grips(&mut self, section: &str) -> String {
+        self.inner.section_grips(section)
+    }
+
+    #[wasm_bindgen(js_name = section_end_drag)]
+    pub fn section_end_drag(
+        &mut self,
+        section: &str,
+        which: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+        mm_per_pixel: f64,
+        free: bool,
+    ) -> String {
+        self.inner
+            .section_end_drag(section, which, sheet_x, sheet_y, mm_per_pixel, free)
+    }
+
+    #[wasm_bindgen(js_name = section_place)]
+    pub fn section_place(&mut self, section: &str) -> String {
+        self.inner.section_place(section)
+    }
+
+    #[wasm_bindgen(js_name = section_move)]
+    pub fn section_move(&mut self, section: &str, sheet_x: f64, sheet_y: f64) -> String {
+        self.inner.section_move(section, sheet_x, sheet_y)
+    }
+
     #[wasm_bindgen(js_name = section_bodies)]
     pub fn section_bodies(&mut self, section: &str) -> String {
         self.inner.section_bodies(section)

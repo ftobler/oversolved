@@ -16,6 +16,7 @@ use crate::precedence::{self, Shape, StyledShape};
 use crate::projection::{Curve2d, Projection, Segment};
 use crate::resolutions::ResolutionStore;
 use crate::section_cut::{self, CutLine, CutParent};
+use crate::section_ends::EndsRequest;
 use crate::sheet;
 use crate::style;
 use crate::title_block;
@@ -23,6 +24,8 @@ use crate::title_block;
 pub(super) fn geometry(
     placement: &Placement,
     projection: Option<&Projection>,
+    // Where the picture stops, for a section with ends.
+    ends: Option<&EndsRequest>,
     used_fallback: bool,
 ) -> super::DerivedGeometry {
     let Some(projection) = projection else {
@@ -125,7 +128,7 @@ pub(super) fn geometry(
     // A cosmetic thread is no geometry, so HLR never draws its major diameter
     // or its end. It is derived last: over the hatch and the outlines, and
     // clipped with them in a detail view.
-    for (primitive, target) in annotate::thread::thread_marks(placement, projection) {
+    for (primitive, target) in annotate::thread::thread_marks(placement, projection, ends) {
         if let Some(pick) = &primitive.style().pick {
             picks.insert(pick.clone(), target);
         }
@@ -827,6 +830,8 @@ pub(super) struct MarkInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<crate::doc::features::Side>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<crate::doc::features::SectionEnds>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub center: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radius: Option<f64>,
@@ -873,11 +878,14 @@ pub(super) fn view_marks(
                 let cut =
                     section_cut::cut_line(doc, id, section_view, &parent, resolutions, last_good);
                 if let Some(coordinate) = cut.place() {
-                    let orientation = section_view.line.orientation();
+                    let drawn = crate::section::DrawnLine {
+                        orientation: section_view.line.orientation(),
+                        coordinate,
+                        ends: section_view.ends,
+                    };
                     let mut line = crate::section::section_line_primitives(
                         &letter,
-                        orientation,
-                        coordinate,
+                        drawn,
                         section_view.from,
                         placement,
                     );
@@ -888,7 +896,7 @@ pub(super) fn view_marks(
                     for primitive in &mut line {
                         primitive.style_mut().pick = Some(pick.clone());
                     }
-                    let [a, b] = crate::section::line_segment(placement, orientation, coordinate);
+                    let [a, b] = drawn.segment(placement);
                     picks.push((
                         pick,
                         super::PickTarget::SectionLine {
@@ -906,6 +914,7 @@ pub(super) fn view_marks(
                     coordinate: cut.place(),
                     lost: cut.lost_message().is_some(),
                     from: Some(section_view.from),
+                    ends: section_view.ends,
                     center: None,
                     radius: None,
                 });
@@ -940,6 +949,7 @@ pub(super) fn view_marks(
                     coordinate: None,
                     lost: false,
                     from: None,
+                    ends: None,
                     center: Some(detail_view.center),
                     radius: Some(detail_view.radius),
                 });
@@ -1082,6 +1092,14 @@ mod tests {
                 normal: [0.0, 0.0, 1.0],
             },
         }
+    }
+
+    fn geometry(
+        placement: &Placement,
+        projection: Option<&Projection>,
+        used_fallback: bool,
+    ) -> crate::render::DerivedGeometry {
+        super::geometry(placement, projection, None, used_fallback)
     }
 
     fn shown() -> style::LineOptions {

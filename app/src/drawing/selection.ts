@@ -156,7 +156,8 @@ export function deleteCascade(doc: DrawingDoc, roots: readonly string[]): Set<st
 /**
  * True when moving `ancestorId` carries `viewId` without its own move_view.
  * Projected and section views derive their placement from the parent chain;
- * a detail view is placed freely, so it breaks the riding chain.
+ * a detail view is placed freely, and so is a section pulled out of line, so
+ * they break the riding chain.
  */
 function viewRidesAncestor(doc: DrawingDoc, viewId: string, ancestorId: string): boolean {
   const ancestor = bareRef(ancestorId)
@@ -165,6 +166,7 @@ function viewRidesAncestor(doc: DrawingDoc, viewId: string, ancestorId: string):
   for (let depth = 0; depth < 64; depth++) {
     const feature = featureById(doc, current)
     if (!feature || !isView(feature) || feature.kind === 'detail_view') return false
+    if (feature.kind === 'section_view' && feature.section_view.at) return false
     const parent = viewParent(feature)
     if (parent === null) return false
     current = bareRef(parent)

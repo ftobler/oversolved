@@ -185,6 +185,7 @@ pub(crate) fn plan_views_around(
     }
 
     align_sections(doc, projections, &mut plan);
+    centre_shortened_sections(doc, projections, boxes, &mut plan);
 
     // A detail view draws its parent's projection through its own scale and
     // circle. It is placed freely, so its `at` is authored; everywhere else
@@ -289,6 +290,10 @@ fn align_sections(
         else {
             continue;
         };
+        // A section pulled out of line stands where it was dropped.
+        if section_view.at.is_some() {
+            continue;
+        }
         let parent = section_view.parent.target();
         let Some(origin) = plan
             .iter()
@@ -311,6 +316,33 @@ fn align_sections(
         if has_picture {
             section.at[shared] = origin[shared] + section.scale * section.box_centre[shared];
         }
+    }
+}
+
+/// Put the box of a section that is placed by its whole picture back around the
+/// part of it that is shown, so its label and its selection box sit at what is
+/// there. Nothing on the sheet moves for it.
+fn centre_shortened_sections(
+    doc: &DrawingDoc,
+    projections: &HashMap<String, &Projection>,
+    boxes: &HashMap<String, &Projection>,
+    plan: &mut [Placement],
+) {
+    for section in plan {
+        let is_section = matches!(
+            doc.feature(&section.id),
+            Some(DrawingFeature::SectionView { .. })
+        );
+        if !is_section || !boxes.contains_key(&section.id) {
+            continue;
+        }
+        let Some(shown) = projections.get(&section.id) else {
+            continue;
+        };
+        let shown = projection_bbox(shown);
+        section.at = section.model_to_sheet(shown.centre());
+        section.box_centre = shown.centre();
+        section.box_size = shown.size();
     }
 }
 
@@ -454,6 +486,9 @@ fn pose(doc: &DrawingDoc, id: &str) -> Option<(ViewFrame, [f64; 2])> {
         DrawingFeature::SectionView { section_view, .. } => {
             let (parent_frame, parent_at) = pose(doc, section_view.parent.target())?;
             let frame = ViewFrame::projected(parent_frame, section_view.from.into());
+            if let Some(at) = section_view.at {
+                return Some((frame, at));
+            }
             let [dx, dy] = doc.side_sheet_direction(section_view.from);
             Some((
                 frame,

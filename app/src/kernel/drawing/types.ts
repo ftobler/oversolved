@@ -48,6 +48,19 @@ export interface SectionFrame {
   // The bodies left whole where the plane passes through them: a part's body
   // ids, an assembly's instance paths. A path that names no body is ignored.
   uncut?: readonly string[]
+  // Where the section stops along its line. Absent when it is complete.
+  ends?: SectionEndsFrame
+}
+
+export interface SectionEndsFrame {
+  // The axis of the view the ends are places on: 0 is x, 1 is y. Model units
+  // from the model origin; everything before `start` and past `end` is left out.
+  axis: 0 | 1
+  start?: number
+  end?: number
+  // One period of the wavy line that closes an end, Bezier pieces over (along
+  // the line, out of it) in millimetres. It repeats from the model origin on.
+  wave: readonly BorderPiece[]
 }
 
 /** Three-valued anchor resolution (architecture R5). */

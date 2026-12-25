@@ -673,6 +673,8 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'Drag the cut line on the sheet to move the cut.',
       'Direction is the way the arrows point; changing it moves the section to the other side.',
       'Not cut lists parts drawn whole, such as bolts and shafts: click the field, then an edge of the part in the section or its parent.',
+      'Drag an end of the selected section line inward to stop the section there; double-click the end to make that side complete again.',
+      'Drag the section out of line to place it anywhere on the sheet, or back near its line to snap in.',
       'Letter tags the section view; leave it empty for the default.',
       'Hidden lines is off unless enabled.',
     ],

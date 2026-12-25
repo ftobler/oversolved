@@ -28,6 +28,8 @@ pub mod render;
 pub mod resolutions;
 pub mod section;
 pub(crate) mod section_cut;
+pub mod section_ends;
+pub mod section_place;
 pub mod section_tool;
 pub mod sheet;
 pub mod style;

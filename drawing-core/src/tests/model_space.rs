@@ -1014,6 +1014,8 @@ fn a_section_cut_edge_dimension_uses_the_cut_plane_depth() {
             letter: Some("A".to_string()),
             hidden_lines: None,
             uncut: None,
+            ends: None,
+            at: None,
             last: None,
         },
     });

@@ -197,7 +197,8 @@ describe('the Section View tool on the page', () => {
     click([VIEW_AT[0] + 90, VIEW_AT[1]])
     expect(section()).toMatchObject({ parent: '@v1', from: 'left', line: { type: 'at', orientation: 'vertical' } })
     await waitFor(() => expect(card()).toHaveTextContent('Direction'))
-    expect(container.querySelector('.drawing-section-overlay')).toBeNull()
+    expect(container.querySelector('.drawing-section-frame')).toBeNull()
+    expect(container.querySelector('.drawing-section-line')).toBeNull()
 
     fireEvent.click(undoable())
     await waitFor(() => expect(section()).toBeUndefined())
@@ -317,6 +318,134 @@ describe('the cut line', () => {
     await waitFor(() => expect(onLine()[0]).toBeCloseTo(x + 9, 5))
     await waitFor(() => expect(screen.queryByTitle(/lost its target/)).toBeNull())
     expect(styleText()).not.toContain('#ff6b61')
+  })
+})
+
+describe('the ends of the cut line', () => {
+  const grips = () => page.session!.handle.sectionGrips('v3')!
+  const dots = () => document.querySelectorAll('.drawing-section-overlay .drawing-anchor-dot')
+
+  async function selected(stored?: Partial<SectionViewDef>) {
+    const mounted = await mount(at(5), stored)
+    mounted.click(onLine(), mounted.cutLine())
+    await waitFor(() => expect(dots()).toHaveLength(2))
+    return mounted
+  }
+
+  it('shows only while the section is selected and no tool owns the clicks', async () => {
+    const { click } = await selected()
+    fireEvent.keyDown(window, { key: 'n' })
+    await waitFor(() => expect(dots()).toHaveLength(0))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(dots()).toHaveLength(2))
+    click([20, 20])
+    await waitFor(() => expect(dots()).toHaveLength(0))
+  })
+
+  it('stops the section where an end is dragged to, cut again on release as one undo step', async () => {
+    const { send, container } = await selected()
+    const [x, y] = grips()[1]
+    const jobsBefore = jobs.length
+    const version = page.session!.version()
+    send('pointerdown', [x, y])
+    send('pointermove', [x, y - 5], undefined, { altKey: true })
+    send('pointermove', [x, y - 9], undefined, { altKey: true })
+    expect(container.querySelector('.drawing-section-line.dragged')).not.toBeNull()
+    expect(page.session!.version()).toBe(version)
+    expect(jobs).toHaveLength(jobsBefore)
+    send('pointerup', [x, y - 9], undefined, { altKey: true })
+    // At 1:1 a model unit is a millimetre of the sheet.
+    const origin = page.session!.handle.viewOrigin('v1')!
+    expect(section()?.ends).toEqual({ end: expect.closeTo(y - 9 - origin[1], 5) })
+    expect(grips()[1][1]).toBeCloseTo(y - 9, 5)
+    await waitFor(() => expect(jobs.length).toBeGreaterThan(jobsBefore))
+    const frame = jobs.slice(jobsBefore).flatMap(job => job.frames).find(row => row.section?.ends !== undefined)
+    expect(frame?.section?.ends).toMatchObject({ axis: 1, end: expect.closeTo(y - 9 - origin[1], 5) })
+
+    fireEvent.click(undoable())
+    await waitFor(() => expect(section()?.ends).toBeUndefined())
+    expect(undoable()).toBeDisabled()
+  })
+
+  it('snaps to the middle of the hole', async () => {
+    const { send } = await selected()
+    const { center } = hole()
+    const holeY = page.session!.handle.viewOrigin('v1')![1] + center[1]
+    const [x, y] = grips()[1]
+    send('pointerdown', [x, y])
+    send('pointermove', [x, holeY + 4])
+    send('pointermove', [x, holeY + 0.2])
+    expect(dots()).toHaveLength(3)
+    send('pointerup', [x, holeY + 0.2])
+    expect(section()?.ends?.end).toBeCloseTo(center[1], 5)
+  })
+
+  it('takes the end from the release point and not the last move', async () => {
+    const { send } = await selected()
+    const { center } = hole()
+    const holeY = page.session!.handle.viewOrigin('v1')![1] + center[1]
+    const [x, y] = grips()[1]
+    send('pointerdown', [x, y])
+    send('pointermove', [x, holeY + 5])
+    send('pointerup', [x, holeY + 0.2])
+    expect(section()?.ends?.end).toBeCloseTo(center[1], 5)
+  })
+
+  it('takes the Alt key from the release and not the last move', async () => {
+    const { send } = await selected()
+    const { center } = hole()
+    const holeY = page.session!.handle.viewOrigin('v1')![1] + center[1]
+    const [x, y] = grips()[1]
+    send('pointerdown', [x, y])
+    send('pointermove', [x, holeY + 0.2])
+    expect(dots()).toHaveLength(3)
+    send('pointerup', [x, holeY + 0.2], undefined, { altKey: true })
+    expect(section()?.ends?.end).toBeCloseTo(center[1] + 0.2, 5)
+  })
+
+  it('is complete again past the edge of the view, and on a double-click', async () => {
+    const { send } = await selected({ ends: { start: 2, end: 8 } })
+    const [low, high] = grips()
+    send('pointerdown', low)
+    send('pointermove', [low[0], low[1] - 200], undefined, { altKey: true })
+    send('pointerup', [low[0], low[1] - 200], undefined, { altKey: true })
+    expect(section()?.ends).toEqual({ end: 8 })
+
+    await waitFor(() => expect(undoable()).not.toBeDisabled())
+    send('dblclick', high)
+    expect(section()?.ends).toBeUndefined()
+    expect(card()).toBeNull()
+    // A side that is complete leaves the double click to the line.
+    await waitFor(() => expect(dots()).toHaveLength(2))
+    send('dblclick', grips()[1], document.querySelector('.drawing-visible [data-pick="cl:v3"]')!)
+    await waitFor(() => expect(card()).toHaveTextContent('Direction'))
+  })
+
+  it('clears an end dragged past the far edge', async () => {
+    const { send } = await selected({ ends: { start: 2, end: 8 } })
+    const [low] = grips()
+    send('pointerdown', low)
+    send('pointermove', [low[0], low[1] + 200], undefined, { altKey: true })
+    send('pointerup', [low[0], low[1] + 200], undefined, { altKey: true })
+    expect(section()?.ends).toEqual({ end: 8 })
+  })
+
+  it('stores no crossing ends and says why, and nothing on Escape', async () => {
+    const { send } = await selected({ ends: { start: 2, end: 8 } })
+    const [low, high] = grips()
+    send('pointerdown', low)
+    send('pointermove', [low[0], high[1] + 1], undefined, { altKey: true })
+    expect(document.querySelector('.drawing-section-overlay.refused')).not.toBeNull()
+    send('pointerup', [low[0], high[1] + 1], undefined, { altKey: true })
+    expect(await screen.findByText('The two ends of the section line cross.')).toBeInTheDocument()
+    expect(section()?.ends).toEqual({ start: 2, end: 8 })
+
+    send('pointerdown', low)
+    send('pointermove', [low[0], low[1] + 5], undefined, { altKey: true })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    send('pointerup', [low[0], low[1] + 5], undefined, { altKey: true })
+    expect(section()?.ends).toEqual({ start: 2, end: 8 })
+    expect(undoable()).toBeDisabled()
   })
 })
 

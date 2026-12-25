@@ -646,13 +646,6 @@ export default function DrawingEditor({
     beginEdit,
     reject,
   })
-  const sectionLineDrag = useSectionLineDrag({
-    session,
-    seedAnchors: seedNoteAnchor,
-    closeEdit,
-    select: selectOnly,
-    reject,
-  })
   const detailTool = useDetailTool({ session, sheetId, viewUnder, beginEdit, reject })
   const detailCircleDrag = useDetailCircleDrag({
     session,
@@ -710,6 +703,28 @@ export default function DrawingEditor({
                 ? uncutPick
                 : null
   const anchorMode = activeAnchorTool !== null
+  // Whether a tool owns the sheet's clicks: the same tools and placement the
+  // gesture teardown cancels. The canvas then leaves a double-click or a
+  // stationary right release to the tool.
+  const toolActive = anchorMode || dimensionPlacing || noteTool.placing || placement !== null
+  // What the selected feature shows on this sheet to drag it into shape by: the
+  // border of a local cut, the ends of a section line. Only while no tool wants
+  // the clicks. Its card may be open: reshaping is part of that edit then.
+  const selectedOnSheet = useMemo(() => {
+    const feature = !doc || toolActive || selectedFeature === null ? undefined : featureById(doc, selectedFeature)
+    if (!doc || (feature?.kind !== 'local_cut' && feature?.kind !== 'section_view')) return null
+    return feature.visible !== false && sheetOfFeature(doc, feature.id) === sheetId ? feature : null
+  }, [doc, toolActive, selectedFeature, sheetId])
+  const reshaped = (kind: 'local_cut' | 'section_view') => selectedOnSheet?.kind === kind ? selectedOnSheet.id : null
+  const sectionLineDrag = useSectionLineDrag({
+    session,
+    sectionId: reshaped('section_view'),
+    revision: groups,
+    seedAnchors: seedNoteAnchor,
+    closeEdit,
+    select: selectOnly,
+    reject,
+  })
   useEffect(() => {
     if (anchorMode) setHoveredPick(null)
   }, [anchorMode])
@@ -1370,20 +1385,7 @@ export default function DrawingEditor({
             ? { snap: { parentAt: placementParentAt, angle: effectiveProjection(doc) } }
             : {}),
         }
-  // Whether a tool owns the sheet's clicks: the same tools and placement the
-  // gesture teardown cancels. The canvas then leaves a double-click or a
-  // stationary right release to the tool.
-  const toolActive = anchorMode || dimensionPlacing || noteTool.placing || placement !== null
-
-  // The border of a selected local cut can be dragged while no tool wants the
-  // clicks. Its card may be open: reshaping is part of that edit then.
-  const borderOf = useMemo(() => {
-    const feature = !doc || toolActive || selectedFeature === null ? undefined : featureById(doc, selectedFeature)
-    return doc && feature?.kind === 'local_cut' && feature.visible !== false && sheetOfFeature(doc, feature.id) === sheetId
-      ? feature.id
-      : null
-  }, [doc, toolActive, selectedFeature, sheetId])
-  const localCutBorder = useLocalCutBorder({ session, cutId: borderOf, revision: groups, reject })
+  const localCutBorder = useLocalCutBorder({ session, cutId: reshaped('local_cut'), revision: groups, reject })
 
   // Open paints the bare dark page, matching the assembly editor and the route
   // wait: a spinner this brief only flashes before the toolbar and sheet mount.
@@ -1503,7 +1505,7 @@ export default function DrawingEditor({
                 onSectionLineDragStart={sectionLineDrag.onDragStart}
                 onSectionLineDragMove={sectionLineDrag.onDragMove}
                 onSectionLineDragEnd={sectionLineDrag.onDragEnd}
-                sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag}
+                sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag ?? sectionLineDrag.sheetDrag}
                 sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
                   ?? localCutTool.overlay ?? localCutBorder.overlay}
                 onDetailCircleDragStart={detailCircleDrag.onDragStart}

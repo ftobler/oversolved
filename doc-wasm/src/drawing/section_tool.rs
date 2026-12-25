@@ -4,8 +4,12 @@
 use serde::Serialize;
 
 use drawing_core::doc::features::{Anchor, DrawingFeature, LineOrientation, SectionLine, Side};
+use drawing_core::mutations::DrawingMutation;
 use drawing_core::projection::{Body, Projection};
 use drawing_core::render::{PickTarget, ViewModel};
+use drawing_core::section::DrawnLine;
+use drawing_core::section_ends::{LineEnd, ParentLine};
+use drawing_core::section_place::{section_place, SectionPlace};
 use drawing_core::section_tool::{self, SectionLineAt};
 
 use super::DrawingEngine;
@@ -101,13 +105,123 @@ impl DrawingEngine {
         else {
             return String::new();
         };
-        section_tool::preview_svg(
-            &letter,
+        // A moved line keeps its ends: they are places along it.
+        let ends = match doc.feature(section) {
+            Some(DrawingFeature::SectionView { section_view, .. }) => section_view.ends,
+            _ => None,
+        };
+        let line = DrawnLine {
             orientation,
             coordinate,
-            from,
-            &view.placement,
-            view.paper_height,
+            ends,
+        };
+        section_tool::preview_svg(&letter, line, from, &view.placement, view.paper_height)
+    }
+
+    /// The two ends of a section's line on the sheet, the lower or left one
+    /// first, as JSON. Null while the parent shows no line for it.
+    pub fn section_grips(&mut self, section: &str) -> String {
+        self.update_deriver();
+        let grips = self
+            .drawn_line(section)
+            .map(|(line, view)| line.segment(&view.placement));
+        serde_json::to_string(&grips).expect("the grips serialise")
+    }
+
+    /// A section's line with one of its ends (`start` or `end`) at a sheet
+    /// point, or null when it has no line to drag. `free` (the Alt key) snaps
+    /// nothing. The document is not touched.
+    pub fn section_end_drag(
+        &mut self,
+        section: &str,
+        which: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+        mm_per_pixel: f64,
+        free: bool,
+    ) -> String {
+        self.update_deriver();
+        let which = match which {
+            "start" => LineEnd::Start,
+            "end" => LineEnd::End,
+            _ => return "null".to_string(),
+        };
+        let answer = (|| {
+            let doc = self.session.doc();
+            let Some(DrawingFeature::SectionView { section_view, .. }) = doc.feature(section)
+            else {
+                return None;
+            };
+            let (line, view) = self.drawn_line(section)?;
+            let (_, _, projection) = self.current_projection(&view.id)?;
+            let tolerance = if free { 0.0 } else { SNAP_PX * mm_per_pixel };
+            let parent = ParentLine {
+                def: section_view,
+                letter: &doc.view_letter(section)?,
+                coordinate: line.coordinate,
+                parent: &view.placement,
+                projection: &projection,
+                paper_height: view.paper_height,
+            };
+            Some(parent.end_at(which, [sheet_x, sheet_y], tolerance))
+        })();
+        serde_json::to_string(&answer).expect("the dragged end serialises")
+    }
+
+    /// A section's cut line and the view it is drawn on.
+    fn drawn_line(&self, section: &str) -> Option<(DrawnLine, &ViewModel)> {
+        let DrawingFeature::SectionView { section_view, .. } =
+            self.session.doc().feature(section)?
+        else {
+            return None;
+        };
+        let model = self.deriver.model();
+        let at = model.picks.values().find_map(|target| match target {
+            PickTarget::SectionLine { view, at } if view == section => Some(*at),
+            _ => None,
+        })?;
+        let view = self.placed_view(section_view.parent.target())?;
+        let orientation = section_view.line.orientation();
+        let axis = orientation.position_axis();
+        let line = DrawnLine {
+            orientation,
+            coordinate: at[axis] - view.placement.origin_on_sheet[axis],
+            ends: section_view.ends,
+        };
+        Some((line, view))
+    }
+
+    /// Where a section is, as the document places it, or null for a view that
+    /// is no section on the sheet.
+    pub fn section_place(&mut self, section: &str) -> String {
+        self.update_deriver();
+        serde_json::to_string(&self.place_of(section)).expect("the place serialises")
+    }
+
+    /// Where a section dragged to a sheet point stands, and the edit that puts
+    /// it there: back in line with its parent near that line, else free.
+    pub fn section_move(&mut self, section: &str, sheet_x: f64, sheet_y: f64) -> String {
+        #[derive(Serialize)]
+        struct Move {
+            at: [f64; 2],
+            mutation: DrawingMutation,
+        }
+        self.update_deriver();
+        let (doc, to) = (self.session.doc(), [sheet_x, sheet_y]);
+        let answer = self.place_of(section).map(|place| Move {
+            at: place.snapped(doc, section, to),
+            mutation: place.moved(doc, section, to),
+        });
+        serde_json::to_string(&answer).expect("the move serialises")
+    }
+
+    fn place_of(&self, section: &str) -> Option<SectionPlace> {
+        section_place(
+            self.session.doc(),
+            section,
+            &self.projections,
+            &self.resolutions,
+            self.deriver.last_good(),
         )
     }
 
@@ -415,6 +529,80 @@ mod tests {
         let bodies: Vec<String> =
             serde_json::from_str(&engine.section_bodies("v2")).expect("a list");
         assert_eq!(engine.section_body_at("v2", &pick), bodies[0]);
+    }
+
+    fn answer(json: String) -> Value {
+        serde_json::from_str(&json).expect("JSON")
+    }
+
+    fn with_section(engine: &mut DrawingEngine) {
+        execute(
+            engine,
+            json!({
+                "type": "add_section_view", "id": "v2", "parent": "@v1",
+                "line": {"type": "at", "orientation": "vertical", "position": 0},
+                "from": "right", "offset": 80
+            }),
+        );
+    }
+
+    #[test]
+    fn a_dragged_end_holds_on_to_the_hole_and_can_be_stored() {
+        let mut engine = engine();
+        with_section(&mut engine);
+        let [x, y] = hole(&mut engine);
+        let version = engine.version();
+        let drag = |engine: &mut DrawingEngine, free: bool| {
+            answer(engine.section_end_drag("v2", "start", x + 3.0, y + 0.5, 0.1, free))
+        };
+        let snapped = drag(&mut engine, false);
+        assert_eq!(snapped["snapped"][1], json!(y), "{snapped}");
+        assert!(snapped["svg"].as_str().expect("svg").contains(">A<"));
+        let free = drag(&mut engine, true);
+        assert!(free.get("snapped").is_none());
+        assert!((free["grips"][0][1].as_f64().expect("y") - y - 0.5).abs() < 1e-9);
+        assert_eq!(engine.version(), version, "a drag is no edit");
+
+        execute(
+            &mut engine,
+            json!({
+                "type": "set_section_field", "target": "v2", "field": "ends",
+                "value": {"ends": snapped["ends"]}
+            }),
+        );
+        let grips = answer(engine.section_grips("v2"));
+        assert_eq!(grips, snapped["grips"]);
+        assert!(requests(&mut engine)
+            .iter()
+            .any(|request| request["section"]["ends"].is_object()));
+        assert_eq!(answer(engine.section_grips("v1")), Value::Null);
+        assert_eq!(
+            answer(engine.section_end_drag("v2", "middle", x, y, 0.1, false)),
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn a_section_moves_out_of_line_and_back_with_the_edit_it_is_given() {
+        let mut engine = engine();
+        with_section(&mut engine);
+        set_fixture(&mut engine, "v2");
+        let place = answer(engine.section_place("v2"));
+        let at = |place: &Value| [0, 1].map(|axis| place["at"][axis].as_f64().expect("mm"));
+        let [x, y] = at(&place);
+        for (to, lands) in [
+            ([x, y + 40.0], [x, y + 40.0]),
+            ([x - 5.0, y + 2.0], [x - 5.0, y]),
+        ] {
+            let step = answer(engine.section_move("v2", to[0], to[1]));
+            assert_eq!(at(&step), lands);
+            execute(&mut engine, step["mutation"].clone());
+            let now = answer(engine.section_place("v2"));
+            for axis in [0, 1] {
+                assert!((at(&now)[axis] - lands[axis]).abs() < 1e-9, "{now}");
+            }
+        }
+        assert_eq!(answer(engine.section_place("v1")), Value::Null);
     }
 
     #[test]
