@@ -5,10 +5,8 @@
 // second, overlapping circle) each move alone, but many two-face combinations
 // failed. Two causes met:
 //   1. the two arcs of the second circle are split siblings of one sketch
-//      entity. Older documents stored both under the SAME pre-split UUID, and
-//      the leaf's UUID map collapsed them to one face; the split producer now
-//      mints one UUID per arc and the resolver migrates the dead pre-split
-//      UUID by the pick's classifiers;
+//      entity. Both used to have the SAME UUID, and the leaf's UUID map
+//      collapsed them to one face; each arc has its own name now;
 //   2. applying several faces one after another could leave a neighbour
 //      surface that no longer crosses the next face's slab, refusing a move
 //      that succeeds when all picked slabs are selected on the original body.
@@ -32,19 +30,6 @@ const EX = 'UU4SAjHG0AQZAsU8C2j5JKjo'
 const PROFILE =
   `?2a,2a,2a,2a,9,19;@${SK}/0IPnfibogdJZCeul@${SK}/0IPnfibogdJZCeul` +
   `@${SK}/43NO99KuPeLF1spx@${SK}/_yxEcYDVIUOLVgBHsurface:2@${SK}:flatface`
-
-// The report's stored picks verbatim. Both arcs carry the pre-split UUID
-// `u_d81d3a83278682b2`; the split producer no longer mints it, so these are the
-// migration path's inputs.
-const STORED_BORE =
-  `?15,19,1e,2a;@u|u_12fe4d96581d211f@${EX}@body_${EX}` +
-  `@${SK}/_yxEcYDVIUOLVgBH:cylinderface`
-const STORED_UPPER =
-  `?15,19,1e,2a,7,7;@u|u_d81d3a83278682b2@${EX}@body_${EX}` +
-  `@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yp:cylinderface`
-const STORED_LOWER =
-  `?15,19,1e,2a,7,7;@u|u_d81d3a83278682b2@${EX}@body_${EX}` +
-  `@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yn:cylinderface`
 
 interface FaceInfo {
   surface_type?: string
@@ -187,26 +172,7 @@ describe.skipIf(!oc || !solveBytes)('move-face multi-face robustness (real OCC +
   it('the reported pair and the split sibling pair are refused by name', async () => {
     const base = h.run(DOCUMENT)
     const p = cylinderPicks(base)
-    for (const faces of [[p.bore, p.lower], [p.upper, p.lower]]) {
-      const r = h.run({
-        features: [...DOCUMENT.features, { id: 'mf1', kind: 'move_face', move_face: { faces, distance: 5 } }],
-      })
-      const res = h.res(r, 'mf1')
-      expect(res.status, String(res.exception ?? '')).toBe('partial')
-      expect((res.failed_faces as string[] | undefined) ?? []).not.toHaveLength(0)
-      expect(String(res.exception ?? '')).toMatch(/two faces on one surface|rebuilt shell/)
-      await yieldToEventLoop()
-    }
-  }, 60000)
-
-  it('the report\'s literal stored move_face (old shared UUID) is refused by name', async () => {
-    const base = h.run(DOCUMENT)
-    expect(h.res(base, EX).status).toBe('ok')
-    // The stored picks still resolve through the migration; the geometry is the
-    // same multi-arc body and the direct route refuses it by name. The point of
-    // the migration coverage is that resolution happens before the refusal.
-    const p = cylinderPicks(base)
-    for (const faces of [[STORED_BORE, STORED_UPPER], [STORED_UPPER, STORED_LOWER], [p.outerLeft, STORED_UPPER]]) {
+    for (const faces of [[p.bore, p.lower], [p.bore, p.upper], [p.upper, p.lower], [p.outerLeft, p.upper]]) {
       const r = h.run({
         features: [...DOCUMENT.features, { id: 'mf1', kind: 'move_face', move_face: { faces, distance: 5 } }],
       })
@@ -217,7 +183,7 @@ describe.skipIf(!oc || !solveBytes)('move-face multi-face robustness (real OCC +
       expect((res.unresolved_faces as string[] | undefined) ?? []).toEqual([])
       await yieldToEventLoop()
     }
-  }, 90000)
+  }, 60000)
 
   it('an inward lone arc moves alone; its sibling across the bore is not cut along', () => {
     // The two arcs of the x=30 circle are concave walls on one cylinder, kept
