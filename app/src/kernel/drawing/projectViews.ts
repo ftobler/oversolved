@@ -71,6 +71,7 @@ import {
   type ViewFrame,
 } from './types'
 import { edgeOnSilhouette } from './silhouetteGeometry'
+import { tubeOutline, type TubeSeam } from './tubeOutline'
 
 /** The final checkpoint's repository snapshot, or an empty repo. */
 function finalRepoSnapshot(state: BuildState): Record<string, unknown> {
@@ -369,7 +370,11 @@ function projectFrame(
     const byPart = shapeParts === null
       ? raw
       : { ...raw, segShape: raw.segShape.map(shape => shapeParts[shape] ?? -1) }
-    return encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets)
+    // The polygonal line removal splits a torus seam rightly by itself.
+    const tubeSeams = raw.algo === 'exact'
+      ? tubeOutline(built.oc, built.scope, frameTables, frameShapes, byPart, frame)
+      : frameTables.map(() => [])
+    return encodeFrame(byPart, frameTables, frame, unitScale, extraFaces, regions, notes, index, siteSets, tubeSeams)
   })
   return { projections, ms }
 }
@@ -389,6 +394,7 @@ function encodeFrame(
   notes: ProjectionNote[],
   frameIndex: number,
   siteSets: readonly (ThreadSiteIndex | null)[],
+  tubeSeams: readonly (readonly TubeSeam[])[],
 ): Uint8Array {
   // Which faces own an outline in this view: the helper names a silhouette by
   // its face, and a freeform face has to be in the table to be referenced.
@@ -472,12 +478,27 @@ function encodeFrame(
   const silhouette: SilhouettePiece[] = []
   const drops = emptyDropTally()
   let otherVisible = 0
+  // The HLR's word on a torus seam that is the outline holds for one place on it.
+  // The pieces found for it stand for all the HLR says about that edge.
+  const splitSeams = tubeSeams.map(seams => new Set(seams.map(seam => seam.source)))
+  tubeSeams.forEach((seams, body) => {
+    for (const { face, pieces } of seams) {
+      const row = faceRowByBodyFace[body][tables[body].faceByCanon[face]]
+      if (row === undefined || row < 0) throw new Error(`projection: body ${tables[body].bodyId} outline face ${face} has no DVP row`)
+      for (const { visible, curve, params } of pieces) {
+        const cls = visible ? HLR_SEWN | HLR_VISIBLE : HLR_SEWN
+        silhouette.push({ cls, dropped: false })
+        segments.push({ cls, sourceKind: 1, source: row, curve, params })
+      }
+    }
+  })
   for (let i = 0; i < raw.segClass.length; i++) {
     const table = tables[raw.segShape[i]]
     if (table === undefined) throw new Error(`HLR: segment ${i} names body ${raw.segShape[i]} outside the built set`)
     let cls = raw.segClass[i]
     const srcKind = raw.segSourceKind[i]
     const source = raw.segSource[i]
+    if (srcKind === 0 && splitSeams[table.bodyIndex].has(source)) continue
     let isSilhouetteClass = (cls & (HLR_SEWN | HLR_OUTLINE)) !== 0
     let row: number
     let outKind: DvpSegment['sourceKind'] = srcKind === 1 ? 1 : 0
@@ -536,7 +557,8 @@ function encodeFrame(
         // class instead of sewn or outline, so the verdict does not depend on
         // the class bits. A hidden seam stays dropped: HLR normally splits a
         // hidden silhouette into its own visible piece, so a lone hidden seam
-        // would draw the whole curve dashed over the visible half.
+        // would draw the whole curve dashed over the visible half. The one it
+        // does not split, a torus seam, is in `tubeSeams`.
         const visible = (cls & HLR_VISIBLE) !== 0
         const verdict = visible
           ? seamVerdict(table, edge, cls, frame, faceCanonByBody[table.bodyIndex], faceRowByBodyFace[table.bodyIndex])
