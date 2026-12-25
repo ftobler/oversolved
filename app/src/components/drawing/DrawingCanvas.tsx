@@ -1064,6 +1064,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (drag.kind === 'tip') reportNoteMove(drag, event)
         else if (drag.kind === 'section_line') {
           onSectionLineDragMove?.(clientToSheet(event.clientX, event.clientY), snapOptions(event))
+        } else if (drag.kind === 'sheet') {
+          sheetDrag?.onMove(clientToSheet(event.clientX, event.clientY), snapOptions(event))
         }
         endDrag(drag, true)
         return

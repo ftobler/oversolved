@@ -380,6 +380,29 @@ describe('the ends of the cut line', () => {
     expect(section()?.ends?.end).toBeCloseTo(center[1], 5)
   })
 
+  it('takes the end from the release point and not the last move', async () => {
+    const { send } = await selected()
+    const { center } = hole()
+    const holeY = page.session!.handle.viewOrigin('v1')![1] + center[1]
+    const [x, y] = grips()[1]
+    send('pointerdown', [x, y])
+    send('pointermove', [x, holeY + 5])
+    send('pointerup', [x, holeY + 0.2])
+    expect(section()?.ends?.end).toBeCloseTo(center[1], 5)
+  })
+
+  it('takes the Alt key from the release and not the last move', async () => {
+    const { send } = await selected()
+    const { center } = hole()
+    const holeY = page.session!.handle.viewOrigin('v1')![1] + center[1]
+    const [x, y] = grips()[1]
+    send('pointerdown', [x, y])
+    send('pointermove', [x, holeY + 0.2])
+    expect(dots()).toHaveLength(3)
+    send('pointerup', [x, holeY + 0.2], undefined, { altKey: true })
+    expect(section()?.ends?.end).toBeCloseTo(center[1] + 0.2, 5)
+  })
+
   it('is complete again past the edge of the view, and on a double-click', async () => {
     const { send } = await selected({ ends: { start: 2, end: 8 } })
     const [low, high] = grips()
@@ -396,6 +419,15 @@ describe('the ends of the cut line', () => {
     await waitFor(() => expect(dots()).toHaveLength(2))
     send('dblclick', grips()[1], document.querySelector('.drawing-visible [data-pick="cl:v3"]')!)
     await waitFor(() => expect(card()).toHaveTextContent('Direction'))
+  })
+
+  it('clears an end dragged past the far edge', async () => {
+    const { send } = await selected({ ends: { start: 2, end: 8 } })
+    const [low] = grips()
+    send('pointerdown', low)
+    send('pointermove', [low[0], low[1] + 200], undefined, { altKey: true })
+    send('pointerup', [low[0], low[1] + 200], undefined, { altKey: true })
+    expect(section()?.ends).toEqual({ end: 8 })
   })
 
   it('stores no crossing ends and says why, and nothing on Escape', async () => {

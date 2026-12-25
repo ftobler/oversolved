@@ -94,9 +94,10 @@ pub(crate) fn inside_picture(ends: SectionEnds, parent: &Placement, axis: usize)
     }
     let [low, high] = [-half, half].map(|side| parent.box_centre[axis] + side);
     let touch = TOUCH_MM / parent.scale;
+    let inside = |place: f64| place > low + touch && place < high - touch;
     SectionEnds {
-        start: ends.start.filter(|start| *start > low + touch),
-        end: ends.end.filter(|end| *end < high - touch),
+        start: ends.start.filter(|start| inside(*start)),
+        end: ends.end.filter(|end| inside(*end)),
     }
 }
 

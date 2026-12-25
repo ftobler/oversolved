@@ -546,6 +546,19 @@ fn a_dragged_end_snaps_lets_go_and_completes() {
         .segment(&parent)
     );
 
+    // Past the far edge it is complete too, never a collapsed grip.
+    let far = line.end_at(LineEnd::Start, at(120.0), 0.0);
+    assert_eq!(far.ends, None, "a start past the top completes its side");
+    assert_eq!(far.grips, past.grips);
+    let below = line.end_at(LineEnd::End, at(-40.0), 0.0);
+    assert_eq!(
+        below.ends,
+        Some(SectionEnds {
+            start: Some(10.0),
+            end: None
+        })
+    );
+
     let crossed = line.end_at(LineEnd::End, at(4.0), 0.0);
     assert_eq!(
         crossed.problem,

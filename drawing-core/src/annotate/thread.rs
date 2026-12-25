@@ -914,6 +914,53 @@ mod tests {
     }
 
     #[test]
+    fn section_ends_do_not_take_a_cut_border_for_a_local_cut() {
+        let line = |p0, p1, face| RegionCurve {
+            curve: Curve2d::Line { p0, p1 },
+            face,
+        };
+        // The same border loop a local cut leaves, which bounds the section's
+        // own cut and is not an opening of the bore.
+        let region = Region {
+            body: 0,
+            loops: vec![RegionLoop {
+                outer: true,
+                curves: vec![
+                    line([12.5, 5.0], [12.5, 2.0], Some(0)),
+                    line([12.5, 2.0], [16.0, 2.0], None),
+                    line([16.0, 2.0], [16.0, 5.0], None),
+                    line([16.0, 5.0], [12.5, 5.0], None),
+                ],
+            }],
+        };
+        let projection = projection(Vec::new(), Vec::new(), vec![region], ACROSS);
+        let ends = crate::section_ends::EndsRequest {
+            axis: 1,
+            start: None,
+            end: Some(7.0),
+            wave: Vec::new(),
+        };
+        let marks = super::thread_marks(&placement(true), &projection, Some(&ends));
+        let lines: Vec<Primitive> = marks.into_iter().map(|(primitive, _)| primitive).collect();
+        // The whole run up to the end is visible, not split at the border's 2
+        // and 5, and the thread end past the section is gone.
+        assert_eq!(style_ids(&lines), vec![style::THIN, style::THIN]);
+        let spans: Vec<[f64; 2]> = lines
+            .iter()
+            .map(|primitive| match primitive {
+                Primitive::Line { a, b, .. } => [a[1] - 100.0, b[1] - 100.0],
+                other => panic!("a side view draws lines, got {other:?}"),
+            })
+            .collect();
+        for span in spans {
+            assert!(
+                (span[0] - 0.0).abs() < 1e-9 && (span[1] - 7.0).abs() < 1e-9,
+                "{span:?}"
+            );
+        }
+    }
+
+    #[test]
     fn an_end_view_with_the_entry_visible_draws_a_three_quarter_arc_open_upper_right() {
         let projection = projection(
             vec![segment(0x01, 0, 0)],
