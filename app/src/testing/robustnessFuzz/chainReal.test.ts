@@ -140,11 +140,12 @@ const KNOWN_HANGS: readonly { seed: number; phase: ChainPhase; step: number; kin
 // step 4, seed 1378 step 4 and seed 1476 step 3 left the table: each pick now
 // lands on the element it was drawn from, checked by position. Seeds 672, 1049
 // and 1100 came in: their surroundings change with the growth.
-// Two kinds share the pin: a re-mint (the reference goes dead under the +2.5 mm
-// growth) and an unreached pick (a stale pick at an earlier step stopped the
-// perturbed chain, so the reference cannot even be tested). The rate holds at
-// about 1 in 50 built references, so a wider range keeps surfacing new seeds:
-// the class awaits its own naming fix (backlog.md).
+// Then on 2026-12-25 (query-remint-on-resize) names from neighbours gave alike
+// faces a fixed x/y/z axis order, so seed 672 left the table: its box walls
+// shared one named neighbour and the deciding axis flipped from y to x when the
+// box grew wider. Every remint pin left is a real topology change under the
+// growth, named in its note at the first feature where the body's topology
+// differs; the unreached pins are consequences of the stale pick before them.
 type PickPin = { seed: number; step: number; match: string; note: string }
 
 const PICK_REMINT_EDGE = 'edge query'
@@ -156,68 +157,157 @@ const KNOWN_STALE_PICKS: readonly PickPin[] = [
     seed: 145,
     step: 3,
     match: PICK_REMINT_EDGE,
-    note: 'revolve-start edge @u|e_9310... re-mints under a +2.5 mm growth; the built step reference goes dead while the chain later refuses',
+    note: 'topology changes at s2 circular-array: the growth turns six line edges into arcs (line 66 -> 60, arc 30 -> 36), so the picked piece edge is gone',
   },
-  { seed: 145, step: 4, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
+  { seed: 145, step: 4, match: PICK_UNREACHED, note: 'unreached: the stale edge at step 3 stopped the chain' },
   {
     seed: 186,
     step: 4,
     match: PICK_REMINT_EDGE,
-    note: 'edge re-mints under the +2.5 mm growth; the chain reaches the pick again, so the unreached note no longer applies',
+    note: 'topology changes at s1 cylinder union: a cylinder face disappears (4 -> 3, line edges 16 -> 13, 24 -> 21 total) and by s3 30 faces become 28 with 90 edges becoming 75',
   },
   {
     seed: 187,
     step: 4,
     match: PICK_REMINT_FACE,
-    note: 'revolve-start face @u|u_9403... re-mints under a +2.5 mm growth; the built step reference goes dead while the chain later refuses',
+    note: 'topology changes at s1 sphere cut: a circle edge disappears, and by s3 the body has 22 faces instead of 25, splitting the picked side face into pieces',
   },
-  { seed: 227, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 227, step: 3, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
+  {
+    seed: 227,
+    step: 2,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s1 box cut: the body loses two arcs (8 -> 6, edges 36 -> 33) and the picked corner face no longer meets side e2',
+  },
+  { seed: 227, step: 3, match: PICK_UNREACHED, note: 'unreached: the stale edge at step 2 stopped the chain' },
   {
     seed: 235,
     step: 3,
     match: PICK_REMINT_FACE,
-    note: 'OCCT 8: the +2.5 mm perturbed three-copy array cuts the picked bottom face into four sectors, so the parent UUID dies; 7.4 kept the face whole (the 2026-11-04 short-array fix). A face split has no child to hand the parent name to, see backlog',
+    note: 'topology changes at s2 circular-array: the perturbed three-copy array cuts the bottom face into different sectors (51 -> 55 faces, flat 4 -> 11), so the picked piece face is gone',
   },
-  { seed: 252, step: 3, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 263, step: 3, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 366, step: 4, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
-  { seed: 378, step: 4, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth (the mirror step at 3 no longer hangs on OCCT 8)' },
-  { seed: 388, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 470, step: 3, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
-  { seed: 529, step: 5, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
-  { seed: 561, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 578, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 578, step: 5, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
-  { seed: 639, step: 5, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth (the mirror step at 2 no longer hangs on OCCT 8)' },
   {
-    seed: 672,
+    seed: 252,
+    step: 3,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s1 hole: the body gains cylinder pieces (6 -> 8 faces at s1) and side e4 becomes a piece by s2, so the cap-to-wall edge is gone',
+  },
+  {
+    seed: 263,
+    step: 3,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s2 circular-array: 53 faces become 42 (cylinder 33 -> 20) and 119 edges become 86 (spline 18 -> 1), so the picked edge and its piece faces are gone',
+  },
+  {
+    seed: 366,
     step: 4,
     match: PICK_REMINT_FACE,
-    note: 'four walls alike by name are told by place, and the growth makes x the deciding axis instead of y',
+    note: 'topology changes at s2 sphere union: sphere faces 2 -> 1 and cylinder faces 2 -> 3 (step-2 faces 10 -> 11, by s3 21 -> 27 faces), so the picked corner face is gone',
   },
-  { seed: 710, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 753, step: 2, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
-  { seed: 893, step: 3, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 893, step: 4, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
-  { seed: 951, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
+  {
+    seed: 378,
+    step: 4,
+    match: PICK_REMINT_FACE,
+    note: 'topology changes at s2 sphere union: sphere and cylinder faces trade counts (step-2 faces 11 -> 9, by s3 10 -> 8), so the picked piece face is gone',
+  },
+  {
+    seed: 388,
+    step: 2,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s1 box union: edges go 24 -> 30 (circle 3 -> 2, arc 3 -> 6) and the picked corner face meets side e4/e3 instead of side e2',
+  },
+  {
+    seed: 470,
+    step: 3,
+    match: PICK_REMINT_FACE,
+    note: 'topology changes at s2 box cut: edges go 23 -> 27 (circle 3 -> 2, arc 2 -> 6) and the picked corner face gains side e2 as a neighbour',
+  },
+  {
+    seed: 529,
+    step: 5,
+    match: PICK_REMINT_FACE,
+    note: 'topology changes at s3 box union: the body loses faces (16 -> 14 at s3, 17 -> 15 by s4) and the picked face is a corner instead of a piece of the mirrored array face',
+  },
+  {
+    seed: 561,
+    step: 4,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s2 cylinder union: edge classes change (arc 5 -> 6, spline 2 -> 1) and by s3 cylinder faces grow 4 -> 6 (7 -> 9 faces), so the picked corner face has other neighbours',
+  },
+  {
+    seed: 578,
+    step: 4,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s3 box union: 15 faces and 41 edges become 20 faces and 60 edges, so the picked corner faces are gone',
+  },
+  { seed: 578, step: 5, match: PICK_UNREACHED, note: 'unreached: the stale edge at step 4 stopped the chain' },
+  {
+    seed: 639,
+    step: 5,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s4 linear-array: 29 faces and 58 edges become 24 faces and 48 edges, so the picked shell pieces are gone',
+  },
+  {
+    seed: 710,
+    step: 2,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s1 box cut: the body gains two faces (8 -> 10) and side e1 is split into pieces, so the cap-to-wall edge is gone',
+  },
+  {
+    seed: 753,
+    step: 2,
+    match: PICK_REMINT_FACE,
+    note: 'topology changes at s1 cylinder union: edge classes change (line 14 -> 13, arc 12 -> 13) and the picked corner face loses cap start as a neighbour',
+  },
+  {
+    seed: 893,
+    step: 3,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s2 box union: 18 faces become 17 and edges 48 -> 45 (arc 6 -> 7), so the picked edge and its outer corner face are gone',
+  },
+  { seed: 893, step: 4, match: PICK_UNREACHED, note: 'unreached: the stale edge at step 3 stopped the chain' },
+  {
+    seed: 951,
+    step: 4,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s2 hole: arc and spline edge counts change (arc 4 -> 5, spline 2 -> 1), and by s3 35 faces become 29 so the picked edge\'s old piece face is gone',
+  },
   {
     seed: 1049,
     step: 3,
     match: PICK_REMINT_FACE,
-    note: 'the growth changes which faces the two cut pieces of the end cap meet, so their names change',
+    note: 'topology changes at s1 cylinder cut: 6 faces become 8 at s1 (10 -> 12 by s2) and the end-cap piece meets whole side faces instead of pieces',
   },
-  { seed: 1054, step: 3, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 1054, step: 4, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
+  {
+    seed: 1054,
+    step: 3,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s1 linear-array: 21 faces and 56 edges become 12 faces and 30 edges at s1, so the picked array-wall piece is gone',
+  },
+  { seed: 1054, step: 4, match: PICK_UNREACHED, note: 'unreached: the stale edge at step 3 stopped the chain' },
   {
     seed: 1100,
     step: 2,
     match: PICK_REMINT_EDGE,
-    note: 'the arms of the array cross differently after the growth (234 edges become 222), so the piece has other neighbours',
+    note: 'topology changes at s1 circular-array: the arms cross differently (104 -> 80 faces, 234 -> 222 edges), so the picked cap piece is gone',
   },
-  { seed: 1323, step: 2, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
-  { seed: 1350, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 1469, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth (the mirror step at 2 no longer hangs on OCCT 8)' },
+  {
+    seed: 1323,
+    step: 2,
+    match: PICK_REMINT_FACE,
+    note: 'topology changes at s1 sphere union: edges go 18 -> 14 (sphere 1 -> 2, cylinder 2 stays), so the picked cap piece is gone',
+  },
+  {
+    seed: 1350,
+    step: 2,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s1 cylinder cut: 7 faces and 18 edges become 6 faces and 12 edges, so the picked corner face is gone',
+  },
+  {
+    seed: 1469,
+    step: 4,
+    match: PICK_REMINT_EDGE,
+    note: 'topology changes at s2 mirror: by s3 the body has 19 faces instead of 9, so the picked corner face is gone',
+  },
 ]
 
 // The pin for a violation, or null. The message has to name the pinned class

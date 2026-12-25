@@ -358,11 +358,13 @@ export function deriveVertexUuid(faceUuids: string[], key: string | null = null)
  * when no other sibling says the same. Siblings no name can tell apart are told
  * by their place (`placeKeys`), and the key carries their number, so one of three
  * is never read as one of four. Null for siblings whose places near-tie.
+ * `fixedAxes` passes the fixed x/y/z axis order to `placeKeys`.
  */
 export function siblingKeys<T>(
   siblings: readonly T[],
   keyOf: (sibling: T) => string,
   positionOf: (sibling: T) => number[],
+  fixedAxes = false,
 ): (string | null)[] {
   const alike = new Map<string, number[]>()  // name -> the siblings it fits
   siblings.forEach((s, i) => {
@@ -377,7 +379,7 @@ export function siblingKeys<T>(
       out[members[0]] = key
       continue
     }
-    placeKeys(members.map((i) => positionOf(siblings[i]))).forEach((place, k) => {
+    placeKeys(members.map((i) => positionOf(siblings[i])), fixedAxes).forEach((place, k) => {
       if (place !== null) out[members[k]] = `${key}|${members.length}|${place}`
     })
   }
@@ -391,16 +393,24 @@ const CLEAR_GAP = 0.02
 // An axis this close to the widest one is as good: the first of them is used, so
 // a square arrangement does not depend on rounding.
 const NEARLY_WIDEST = 0.9
+// With fixedAxes, an axis whose spread is below this share of the widest is
+// noise and is skipped (the 2.5 mm growth can unalign two corners by a whisker
+// while the dominant extent still tells them apart).
+const FIXED_AXIS_SHARE = 0.25
 
 /**
  * Where each position lies among the others, as `y1/2`: the second of two places
- * along y. The axis they are furthest apart on decides, never one on which they
- * only differ by noise; positions that share a place there are told by the next
- * (`y1/2.x0/3`). The axis is part of the key, so when another one takes over the
- * old keys are gone instead of meaning another sibling. Null where nothing
- * separates two positions clearly.
+ * along y. Normally the axis they are furthest apart on decides, never one on
+ * which they only differ by noise; positions that share a place there are told
+ * by the next (`y1/2.x0/3`). With `fixedAxes`, the axes are tried in the fixed
+ * order x, y, z and the first that separates places decides, so faces alike by
+ * every name keep their keys when growth crosses the near-widest tie threshold
+ * the default rule switches axes at (the four box walls of seed 672). The axis
+ * is part of the key, so when another one takes over the old keys are gone
+ * instead of meaning another sibling. Null where nothing separates two
+ * positions clearly.
  */
-function placeKeys(positions: readonly number[][]): (string | null)[] {
+function placeKeys(positions: readonly number[][], fixedAxes = false): (string | null)[] {
   const out: (string | null)[] = positions.map(() => null)
   if (positions.some((p) => p.some((x) => Number.isNaN(x)))) return out
   const dims = Math.max(...positions.map((p) => p.length))
@@ -411,21 +421,41 @@ function placeKeys(positions: readonly number[][]): (string | null)[] {
   })
   const everyone = positions.map((_, i) => i)
   const clear = Math.max(SPLIT_EPS, CLEAR_GAP * Math.max(...extents(everyone)))
-  const place = (members: readonly number[], outer: string): void => {
-    const extent = extents(members)
-    const axis = extent.findIndex((e) => e >= NEARLY_WIDEST * Math.max(...extent))
+  const split = (members: readonly number[], axis: number): number[][] => {
     const sorted = [...members].sort((a, b) => at(a, axis) - at(b, axis))
     const places: number[][] = []
     sorted.forEach((i, k) => {
       if (k > 0 && at(i, axis) - at(sorted[k - 1], axis) < clear) places[places.length - 1].push(i)
       else places.push([i])
     })
-    if (places.length === 1) return
-    places.forEach((here, rank) => {
-      const key = `${outer}${AXES[axis] ?? axis}${rank}/${places.length}`
-      if (here.length === 1) out[here[0]] = key
-      else place(here, `${key}.`)
-    })
+    return places
+  }
+  const place = (members: readonly number[], outer: string): void => {
+    if (members.length < 2) return
+    const extent = extents(members)
+    if (!fixedAxes) {
+      const axis = extent.findIndex((e) => e >= NEARLY_WIDEST * Math.max(...extent))
+      const places = split(members, axis)
+      if (places.length === 1) return
+      places.forEach((here, rank) => {
+        const key = `${outer}${AXES[axis] ?? axis}${rank}/${places.length}`
+        if (here.length === 1) out[here[0]] = key
+        else place(here, `${key}.`)
+      })
+      return
+    }
+    const widest = Math.max(...extent)
+    for (let axis = 0; axis < dims; axis++) {
+      if (extent[axis] < FIXED_AXIS_SHARE * widest) continue
+      const places = split(members, axis)
+      if (places.length === 1) continue
+      places.forEach((here, rank) => {
+        const key = `${outer}${AXES[axis] ?? axis}${rank}/${places.length}`
+        if (here.length === 1) out[here[0]] = key
+        else place(here, `${key}.`)
+      })
+      return
+    }
   }
   place(everyone, '')
   return out

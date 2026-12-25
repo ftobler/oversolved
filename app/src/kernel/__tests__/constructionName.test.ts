@@ -231,6 +231,24 @@ describe('siblingKeys', () => {
       expect(places([-0.006, 0.5], [0, -0.5])).toEqual(halves)
     })
 
+    it('with fixedAxes, growth across the near-tie threshold keeps the keys', () => {
+      const fixed = (...at: number[][]): (string | null)[] =>
+        siblingKeys(at, () => '', (p) => p, true).map((key) => key && key.split('|')[2])
+      const near = fixed([0, 0], [0, 0.55], [0.5, 0], [0.5, 0.55])
+      const grown = fixed([0, 0], [0, 0.56], [0.5, 0], [0.5, 0.56])
+      // Growing y from 0.55 to 0.56 crosses the default rule's 0.9 near-tie
+      // threshold, where it switches the primary axis from x to y.
+      expect(grown).toEqual(near)
+      expect(grown).toEqual(['x0/2.y0/2', 'x0/2.y1/2', 'x1/2.y0/2', 'x1/2.y1/2'])
+      // The default rule keeps its old widest-axis names for the same points.
+      expect(places([0, 0], [0, 0.56], [0.5, 0], [0.5, 0.56]))
+        .toEqual(['y0/2.x0/2', 'y1/2.x0/2', 'y0/2.x1/2', 'y1/2.x1/2'])
+      // A weak x spread (a tenth of y) is skipped as noise, so y orders the
+      // corners first and x only tells each y pair apart.
+      expect(fixed([0, 0], [0.1, 0], [0, 1], [0.1, 1]))
+        .toEqual(['y0/2.x0/2', 'y0/2.x1/2', 'y1/2.x0/2', 'y1/2.x1/2'])
+    })
+
     it('says which axis it went by, so another axis never answers', () => {
       const before = places([0, 0], [0.5, 0.3])
       const after = places([0, 0.5], [0.3, 0])
@@ -240,6 +258,10 @@ describe('siblingKeys', () => {
     it('takes a second axis where the first leaves some together', () => {
       expect(places([0, 0], [0, 0.5], [0.5, 0], [0.5, 0.5])).toEqual(['x0/2.y0/2', 'x0/2.y1/2', 'x1/2.y0/2', 'x1/2.y1/2'])
       expect(places([0, 0], [0, 0.5], [0.5 - 1e-12, 0], [0.5, 0.5])).toEqual(['x0/2.y0/2', 'x0/2.y1/2', 'x1/2.y0/2', 'x1/2.y1/2'])
+      // A narrow x difference is noise until y leaves pairs together, then it
+      // still tells each pair apart (the fixed x-first order steps aside first).
+      expect(places([0, 0], [0.1, 0], [0, 1], [0.1, 1]))
+        .toEqual(['y0/2.x0/2', 'y0/2.x1/2', 'y1/2.x0/2', 'y1/2.x1/2'])
     })
 
     it('names only those that lie clearly apart', () => {

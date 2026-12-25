@@ -552,7 +552,7 @@ export function nameFacesFromNeighbours(
       // The whole neighbour set is already the name here, so only position is
       // left to tell a group apart.
       const keys = group.length === 1 ? [null] : siblingKeys(
-        group, () => '', (face) => normalizedWorldKey(t.normalFrame(), faceCentroid(oc, scope, face)),
+        group, () => '', (face) => normalizedWorldKey(t.normalFrame(), faceCentroid(oc, scope, face)), true,
       )
       group.forEach((face, i) => {
         const key = keys[i]
