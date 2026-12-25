@@ -140,27 +140,6 @@ export function bendLinePath(startFeatureId: string, bendId: string): string {
   return `${startFeatureId}|bendline|${bendId}`
 }
 
-/**
- * A lateral move-face cell face: `<createdBy>|extend|<neighbourUuid>`. The
- * direct tweak never mints one (the neighbour grows in place and keeps its own
- * UUID); the path is retained because an old document may still pick a dead
- * extension face, and `faceResolution.ts` hands that UUID off to the neighbour
- * by recomputing this same hash. Never mint it for a new move.
- */
-export function moveFaceExtendPath(createdBy: string, neighbourUuid: string): string {
-  return `${createdBy}|extend|${neighbourUuid}`
-}
-
-/**
- * A lateral cell face in the old multi-pick move, `<extend>|set|<pickIndex>`.
- * Like `moveFaceExtendPath`, this is a legacy hand-off input only: the direct
- * tweak applies every pick in one operation and mints no extension face. Kept so
- * a dead `|set|N` pick resolves to its neighbour.
- */
-export function moveFaceSetExtendPath(createdBy: string, neighbourUuid: string, pickIndex: number): string {
-  return `${moveFaceExtendPath(createdBy, neighbourUuid)}|set|${pickIndex}`
-}
-
 /** What one face of a hole's cutter is.
  *
  *  A simple hole's cutter is a cylinder: `bore` (lateral), `mouth` (the start
@@ -206,15 +185,6 @@ export type SplitSide = 'above' | 'below'
  */
 export function splitPlaneFacePath(createdBy: string, partSlot: string, side: SplitSide): string {
   return `${createdBy}|splitcap|${partSlot}|${side}`
-}
-
-/**
- * The name older builds gave piece `index` of a split face. A legacy hand-off
- * input only (`faceResolution.ts`): pieces are named by `mintPieceUuid`, because
- * an index means another piece as soon as a sibling comes or goes.
- */
-export function splitFacePath(parentUuid: string, index: number): string {
-  return `${parentUuid}|split|${index}`
 }
 
 /**

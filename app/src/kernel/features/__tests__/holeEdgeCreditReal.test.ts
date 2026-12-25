@@ -26,7 +26,7 @@ import { setSketchSolver, resetSketchSolver } from '../sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { isCapSideToken, parseAncestry } from '../../query'
 import { selectByPredicate } from '../../select'
-import { mintFaceUuid, splitPlaneFacePath, moveFaceExtendPath } from '../../constructionName'
+import { mintFaceUuid, splitPlaneFacePath } from '../../constructionName'
 import type { BuildResponse } from '../../builder'
 import type { PartResult } from '@/types/cad'
 
@@ -378,7 +378,7 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     // met the (ex1-owned) top face read `ex1`. The direct tweak has no extension
     // face: the floor moves and keeps its UUID, and the edge it shares with the
     // old pocket wall carries the move's creator. This test now pins the direct
-    // naming: no `|extend|` UUID, the moved face keeps the pick's UUID, and the
+    // naming: no new face, the moved face keeps the pick's UUID, and the
     // moved boundary edge belongs to the move.
     const base = h.run({ features: shallowPocketBlock() })
     const baseMesh = meshOf(base)
@@ -391,8 +391,6 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     const floorQuery = floorQueries[floorIndex]
     const floorUuid = uuidTokenOf(floorQuery)
     expect(floorUuid).toBeDefined()
-    const wallUuid = uuidTokenOf(baseMesh.face_queries?.[wallWithToken(baseMesh, '@sk2/c1')] ?? '')
-    expect(wallUuid).toBeDefined()
 
     const r = h.run({
       features: [...shallowPocketBlock(), { id: 'mf1', kind: 'move_face', move_face: { faces: [floorQuery], distance: 1 } }],
@@ -400,9 +398,9 @@ describe.skipIf(!oc || !solveBytes)('hole and self-tool edge credit (real OCC + 
     expect(h.res(r, 'mf1').status, String(h.res(r, 'mf1').exception ?? '')).toBe('ok')
     const view = partOf(r)
     const mesh = meshOf(r)
-    // The direct route mints no extension face; the old slab's name is dead.
-    const extension = faceWithToken(mesh, '@u|' + mintFaceUuid(moveFaceExtendPath('mf1', wallUuid as string)))
-    expect(extension).toBe(-1)
+    // The direct route mints no extension face: the same faces, by the same names.
+    const uuids = (m: { face_queries?: string[] }): (string | undefined)[] => (m.face_queries ?? []).map(uuidTokenOf).sort()
+    expect(uuids(mesh)).toEqual(uuids(baseMesh))
     const cap = faceWithToken(mesh, '@u|' + (floorUuid as string))
     expect(cap).toBeGreaterThanOrEqual(0)
     // The cap keeps its own face UUID, so the "a modified element keeps its

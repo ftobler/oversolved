@@ -18,7 +18,7 @@ import {
   makeAncestryQuery,
   parseAncestry,
 } from '@/kernel/query'
-import { mintFaceUuid, sideFacePath, splitFacePath } from '@/kernel/constructionName'
+import { mintFaceUuid, sideFacePath } from '@/kernel/constructionName'
 import { loadOcc, occInstalled } from '@/kernel/occ/loadOcc'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadTopology } from '@/wasm-kernel/loadTopology'
@@ -163,42 +163,11 @@ describe.skipIf(!ready)('collinear profile runs (real kernel)', () => {
     expect(measured!.measures.edges).toBe(3)
   }, 120_000)
 
-  it('a pick stored on a construction-split piece resolves to the merged face', async () => {
-    const built = await runHeadless({ doc: emptyDriveDoc(), steps: crossedRectangleSteps() })
-    expect(built.ok).toBe(true)
-    const doc = built.doc!
-    const wall = await selectHeadless(doc, {
-      kind: 'face',
-      where: { and: [{ parallel: [0, 1, 0] }, { extreme: { axis: [0, 1, 0], side: 'max' } }] },
-    })
-    expect(wall!.queries).toHaveLength(1)
-    const [ids, typeRestriction, classifier] = parseAncestry(wall!.queries[0])
-    const slot = ids.find((id) => id.startsWith('@sk1/'))!
-    const classifiers = ids.filter((id) => isClassifierId(id))
-    const base = mintFaceUuid(sideFacePath('ex1', slot.slice(1)))
-    // The two pieces of the construction-split top line were named
-    // splitFacePath(base, 0) and splitFacePath(base, 1) before the fuse.
-    for (const index of [0, 1]) {
-      const dead = mintFaceUuid(splitFacePath(base, index))
-      const stored = makeAncestryQuery(
-        ['@ex1', slot, constructionUuidToken(dead), ...classifiers],
-        typeRestriction,
-        classifier,
-      )
-      const shelled = await runHeadless({
-        doc,
-        steps: [{ mutation: { type: 'add_shell', featureId: `sh${index}`, faces: [stored], thickness: 0.1, direction: 'inward' } }],
-      })
-      expect(shelled.ok).toBe(true)
-      expect(shelled.features.find((problem) => problem.id === `sh${index}`)).toBeUndefined()
-    }
-  }, 120_000)
-
-  it('a face pick on the pre-fix mirror piece still resolves to the merged face', async () => {
+  it('a face pick by the name of the wall that was merged away is red', async () => {
     // A half rectangle mirrored about a construction Y line: the top side is
     // two authored collinear lines (top and its mirror). The merged wall is
-    // named by the smaller id; a pick made on the other piece's old face UUID
-    // must recover through the ancestral alias.
+    // named by the smaller id. A pick made while the other side was a wall of its
+    // own means a face that is gone, so it does not take the merged one.
     const quadrant = await runHeadless({
       doc: emptyDriveDoc(),
       steps: [
@@ -232,16 +201,15 @@ describe.skipIf(!ready)('collinear profile runs (real kernel)', () => {
     const [queryIds, typeRestriction, classifier] = parseAncestry(wall!.queries[0])
     const deadUuid = mintFaceUuid(sideFacePath('ex1', `sk1/${alias}`))
     const classifiers = queryIds.filter((id) => isClassifierId(id))
-    const migrated = makeAncestryQuery(
+    const gone = makeAncestryQuery(
       ['@ex1', `@sk1/${alias}`, constructionUuidToken(deadUuid), ...classifiers],
       typeRestriction,
       classifier,
     )
     const shelled = await runHeadless({
       doc,
-      steps: [{ mutation: { type: 'add_shell', featureId: 'sh1', faces: [migrated], thickness: 0.1, direction: 'inward' } }],
+      steps: [{ mutation: { type: 'add_shell', featureId: 'sh1', faces: [gone], thickness: 0.1, direction: 'inward' } }],
     })
-    expect(shelled.ok).toBe(true)
-    expect(shelled.features.find((problem) => problem.id === 'sh1')).toBeUndefined()
+    expect(shelled.features.find((problem) => problem.id === 'sh1')).toBeDefined()
   }, 120_000)
 })

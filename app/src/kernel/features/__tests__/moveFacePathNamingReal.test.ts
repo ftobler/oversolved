@@ -1,43 +1,15 @@
 // @vitest-environment node
 //
 // The direct move-face naming contract: a neighbour grows and keeps its own
-// UUID, so no `|extend|` face is minted in the first place. An old document
-// that picked an extension face by its dead `<f>|extend|<n>` UUID is handed off
-// to the neighbour through the path's own lineage (the path names `<n>`), which
-// is a verified hash probe, not a geometry guess.
+// UUID, so a move adds no face and no name.
 //
 // Skips when OCC.js or the Rust solver is absent.
-import { describe, it, expect, beforeAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll } from 'vitest'
 import { loadOcc } from '../../occ/loadOcc'
 import { SharedHarness } from '../../occ/sharedHarness'
 import { setSketchSolver, resetSketchSolver } from '../sketch'
-import {
-  constructionUuidToken,
-  makeAncestryQuery,
-  parseAncestry,
-  ref,
-} from '../../query'
-import { mintFaceUuid, moveFaceExtendPath } from '../../constructionName'
+import { parseAncestry } from '../../query'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
-
-const { minted } = vi.hoisted(() => ({ minted: [] as string[] }))
-
-vi.mock('../../constructionName', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../constructionName')>()
-  return {
-    ...actual,
-    moveFaceExtendPath: (featureId: string, neighbourUuid: string) => {
-      const path = actual.moveFaceExtendPath(featureId, neighbourUuid)
-      minted.push(path)
-      return path
-    },
-    moveFaceSetExtendPath: (featureId: string, neighbourUuid: string, pickIndex: number) => {
-      const path = actual.moveFaceSetExtendPath(featureId, neighbourUuid, pickIndex)
-      minted.push(path)
-      return path
-    },
-  }
-})
 
 const oc = await loadOcc()
 const solveBytes = loadSolver()
@@ -76,7 +48,7 @@ function boxSpec(d = 5): { features: Array<Record<string, unknown>> } {
 }
 
 interface PartView {
-  mesh?: { face_queries?: string[]; vertices?: number[][] }
+  mesh?: { face_queries?: string[] }
 }
 
 const uuidOf = (q: string): string | null => {
@@ -89,65 +61,25 @@ const faceAt = (parts: Record<string, unknown>, cls: string): string => {
   if (hit === undefined) throw new Error(`no ${cls} face`)
   return hit
 }
-const bboxMaxX = (part: PartView): number => {
-  const verts = part.mesh?.vertices ?? []
-  let max = -Infinity
-  for (const v of verts) max = Math.max(max, v[0])
-  return max
-}
-
 describe.skipIf(!oc || !solveBytes)('move-face direct naming (real OCC + Rust solver)', () => {
   const h = new SharedHarness(oc!)
-  const PART = 'body_ex1'
 
   beforeAll(() => {
     resetSketchSolver()
     setSketchSolver(solveBytes!)
   })
 
-  it('the direct tweak mints no extension face and keeps the neighbour UUID', () => {
+  it('adds no face and keeps every UUID', () => {
     const base = h.run(boxSpec())
     const top = faceAt(base.bodies, 'cls_zp')
-    const side = faceAt(base.bodies, 'cls_xp')
-    const sideUuid = uuidOf(side)
-    if (sideUuid === null) throw new Error('the side face has no UUID')
-    minted.length = 0
+    const uuids = (parts: Record<string, unknown>): (string | null)[] =>
+      ((Object.values(parts)[0] as PartView).mesh?.face_queries ?? []).map(uuidOf).sort()
+    expect(uuids(base.bodies)).toHaveLength(6)
     const r = h.run({ features: [
       ...boxSpec().features,
       { id: 'mf1', kind: 'move_face', move_face: { faces: [top], distance: 2 } },
     ] })
     expect(h.res(r, 'mf1').status).toBe('ok')
-    // No `|extend|` path was minted at all: the neighbour grew in place.
-    expect(minted).toEqual([])
-    const queries = ((h.part(r, PART) as PartView).mesh?.face_queries) ?? []
-    expect(queries.filter((q) => uuidOf(q) === sideUuid)).toHaveLength(1)
-  })
-
-  it('a dead extension pick resolves to its neighbour through the verified hand-off', () => {
-    const base = h.run(boxSpec())
-    const sideUuid = uuidOf(faceAt(base.bodies, 'cls_xp'))
-    if (sideUuid === null) throw new Error('the side face has no UUID')
-    const moved = h.run({ features: [
-      ...boxSpec().features,
-      { id: 'mf1', kind: 'move_face', move_face: { faces: [faceAt(base.bodies, 'cls_zp')], distance: 2 } },
-    ] })
-    expect(h.res(moved, 'mf1').status).toBe('ok')
-    // The face an old document would have picked: the extension of the +X
-    // neighbour, minted by the old slab route and dead after the direct move.
-    const dead = mintFaceUuid(moveFaceExtendPath('mf1', sideUuid))
-    const liveUuids = (((h.part(moved, PART) as PartView).mesh?.face_queries) ?? []).map(uuidOf)
-    expect(liveUuids).not.toContain(dead)
-    const deadPick = makeAncestryQuery(
-      [constructionUuidToken(dead), ref('ex1'), ref(PART), ref('cls_xp')],
-      'flatface',
-    )
-    const r = h.run({ features: [
-      ...boxSpec().features,
-      { id: 'mf1', kind: 'move_face', move_face: { faces: [faceAt(base.bodies, 'cls_zp')], distance: 2 } },
-      { id: 'mf2', kind: 'move_face', move_face: { faces: [deadPick], distance: 1 } },
-    ] })
-    expect(h.res(r, 'mf2').status, String(h.res(r, 'mf2').exception ?? '')).toBe('ok')
-    // mf2 resolved to the +X neighbour and grew it by 1.
-    expect(bboxMaxX(h.part(r, PART) as PartView)).toBeCloseTo(11, 6)
+    expect(uuids(r.bodies)).toEqual(uuids(base.bodies))
   })
 })

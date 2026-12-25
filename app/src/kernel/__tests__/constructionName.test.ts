@@ -8,9 +8,6 @@ import {
   capFacePath,
   capRegionKey,
   filletFacePath,
-  moveFaceExtendPath,
-  moveFaceSetExtendPath,
-  splitFacePath,
   splitPlaneFacePath,
   importedFacePath,
   importedInstanceFacePath,
@@ -38,7 +35,6 @@ describe('construction path grammar', () => {
       capFacePath('extrude1', 'start', capRegionKey(['@sk1/l1', '@sk1/l2'])),
       capFacePath('extrude1', 'end', capRegionKey(['@sk1/l1', '@sk1/l2'])),
       filletFacePath('fillet2', 'e_abc123'),
-      splitFacePath('u_deadbeef', 7),
       importedFacePath('import1', 17),
       importedInstanceFacePath('import1', 17, 1),
     ]
@@ -59,23 +55,10 @@ describe('construction path grammar', () => {
     expect(capFacePath('ex1', 'end', region)).not.toContain('|g0')
   })
 
-  it('gives each pick in a multi-pick move its own extend name', () => {
-    // Single-pick moves keep the shipped path unchanged.
-    expect(moveFaceExtendPath('mf1', 'u_n')).toBe('mf1|extend|u_n')
-    expect(moveFaceSetExtendPath('mf1', 'u_n', 0)).toBe('mf1|extend|u_n|set|0')
-    expect(moveFaceSetExtendPath('mf1', 'u_n', 1)).toBe('mf1|extend|u_n|set|1')
-    expect(new Set([
-      moveFaceExtendPath('mf1', 'u_n'),
-      moveFaceSetExtendPath('mf1', 'u_n', 0),
-      moveFaceSetExtendPath('mf1', 'u_n', 1),
-    ]).size).toBe(3)
-  })
-
   it('round-trips the expected path shapes', () => {
     expect(sideFacePath('extrude1', 'line3')).toBe('extrude1|side|line3')
     expect(capFacePath('extrude1', 'end', 'k')).toBe('extrude1|cap|end|r|k')
     expect(filletFacePath('fillet2', 'e_abc')).toBe('fillet2|fillet|e_abc')
-    expect(splitFacePath('u_p', 2)).toBe('u_p|split|2')
     expect(importedFacePath('import1', 17)).toBe('import1|step|17')
     expect(importedInstanceFacePath('import1', 17, 0)).toBe('import1|step|17')
     expect(importedInstanceFacePath('import1', 17, 1)).toBe('import1|step|17|1')
