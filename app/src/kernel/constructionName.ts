@@ -1,16 +1,15 @@
 // Construction-by-name identity (query-naming-by-construction).
 //
 // Every produced face/edge/vertex gets a stable UUID derived from HOW it was
-// constructed (feature ids, sketch entity ids, cap roles, parent UUIDs, split
-// indices) -- never from where it sits in space. Because the ingredients are
+// constructed (feature ids, sketch entity ids, cap roles, parent UUIDs, the
+// names around a piece) -- never from where it sits in space. Because the ingredients are
 // symbolic and never floats, the UUID recomputes to the same value on every
 // rebuild, so a persisted query token still matches after a reload+rebuild.
 //
-// The only geometry that survives is the split-sibling tie-break in
-// `orderSplitChildren`: when one parent face/edge genuinely splits into children
-// with identical ancestry, their arrangement in the parent's OWN (normalized)
-// frame deterministically sorts them into stable integer indices. That relative
-// key is used once at mint time and never stored or emitted.
+// Siblings that would share a name are told apart by what is around them
+// (`siblingKeys`), so one more sibling never moves a name. Geometry survives only
+// for siblings with the same surroundings: `placeKeys` tells them by their place in
+// a normalized frame, and the name then also says how many there are.
 
 import { sha256Hex } from './sha256'
 
@@ -25,8 +24,8 @@ export const VERTEX_UUID_PREFIX = 'v_'
 // fail-wrong) and the caller lets the ancestral path carry recovery.
 //
 // Dimensionless: every key convention normalizes by its own characteristic
-// length first (`faceSplitKey` by sqrt(face area), edges/vertices/corners and
-// body split by the parent AABB span), so the epsilon is one dimensionless
+// length first (pieces, edges, vertices, corners and body split by
+// the parent AABB span), so the epsilon is one dimensionless
 // fraction per convention (1e-3 = 0.1% of that convention's own characteristic
 // length), internally consistent and resize-invariant -- never an absolute
 // world-unit distance. A uniform parent resize cancels exactly.
@@ -210,9 +209,9 @@ export function splitPlaneFacePath(createdBy: string, partSlot: string, side: Sp
 }
 
 /**
- * A child face that split off a parent face during a boolean/modifier op. The
- * integer `index` is assigned by `orderSplitChildren`, so two rebuilds of the
- * same split produce the same index and therefore the same UUID.
+ * The name older builds gave piece `index` of a split face. A legacy hand-off
+ * input only (`faceResolution.ts`): pieces are named by `mintPieceUuid`, because
+ * an index means another piece as soon as a sibling comes or goes.
  */
 export function splitFacePath(parentUuid: string, index: number): string {
   return `${parentUuid}|split|${index}`
@@ -294,41 +293,66 @@ export function mintFaceUuid(path: string): string {
 }
 
 /**
- * An edge is the intersection of two faces, so its identity is the (unordered)
- * pair of adjacent face UUIDs. `multiplicity` disambiguates the rare case of two
- * faces sharing more than one edge; index 0 (the default) carries no suffix, so
- * a pair that gains a second shared edge keeps edge 0's UUID stable.
+ * One piece of a face that was cut apart, told from its siblings by `key`
+ * (`siblingKeys`). The uuid ends in the parent's, so a reader that follows a face
+ * through a cut (a tapped bore, a sheet panel) finds its pieces by name
+ * (`isPieceOf`). The piece's own hash comes first because ids are spelled from
+ * a uuid's leading digits.
  */
-export function deriveEdgeUuid(faceUuidA: string, faceUuidB: string, multiplicity = 0): string {
+export function mintPieceUuid(parentUuid: string, key: string): string {
+  return `${mintFaceUuid(`${parentUuid}|piece|${key}`)}${pieceSuffix(parentUuid)}`
+}
+
+function pieceSuffix(parentUuid: string): string {
+  return `.${parentUuid.slice(FACE_UUID_PREFIX.length)}`
+}
+
+/** Whether `uuid` names a piece of some face that was cut apart. */
+export function isPieceUuid(uuid: string): boolean {
+  return uuid.includes('.')
+}
+
+/**
+ * The uuid of a copy of the face `sourceUuid`, `pathOf` being the construction
+ * path of a copy. The copy of a piece is a piece of the copy, so it stays known as
+ * one, and its copied parent finds it.
+ */
+export function mintCopyUuid(sourceUuid: string, pathOf: (sourceUuid: string) => string): string {
+  const copy = mintFaceUuid(pathOf(sourceUuid))
+  if (!isPieceUuid(sourceUuid)) return copy
+  const parent = FACE_UUID_PREFIX + sourceUuid.slice(sourceUuid.indexOf('.') + 1)
+  return copy + pieceSuffix(mintCopyUuid(parent, pathOf))
+}
+
+/** Whether `uuid` names a piece of the face `ancestorUuid`, or a piece of one. */
+export function isPieceOf(uuid: string, ancestorUuid: string): boolean {
+  return uuid.endsWith(pieceSuffix(ancestorUuid))
+}
+
+/**
+ * An edge is the intersection of two faces, so its identity is the (unordered)
+ * pair of adjacent face UUIDs. `key` tells it from its siblings when the two
+ * faces share several edges (`siblingKeys` over the faces at its ends). A pair's
+ * only edge has none, so it never answers for one of several or the other way.
+ */
+export function deriveEdgeUuid(faceUuidA: string, faceUuidB: string, key: string | null = null): string {
   const [a, b] = [faceUuidA, faceUuidB].sort()
-  const base = `${a}|${b}`
-  const path = multiplicity > 0 ? `${base}|${multiplicity}` : base
-  return EDGE_UUID_PREFIX + shortHash(path)
+  return EDGE_UUID_PREFIX + shortHash(withEnds(`${a}|${b}`, key))
 }
 
 /**
  * A seam edge lies on a single face (e.g. a cylinder's lateral seam), so it has
  * no face pair to derive from. Its identity is that one face's UUID plus a
  * `|seam` role marker, so the path can never collide with a two-face edge path
- * (which is always `uuidA|uuidB` with distinct halves). `multiplicity` orders
- * the rare case of one face carrying more than one seam edge.
+ * (which is always `uuidA|uuidB` with distinct halves). `key` as for
+ * `deriveEdgeUuid`, when one face carries more than one seam edge.
  */
-export function deriveSeamEdgeUuid(faceUuid: string, multiplicity = 0): string {
-  const base = `${faceUuid}|seam`
-  const path = multiplicity > 0 ? `${base}|${multiplicity}` : base
-  return EDGE_UUID_PREFIX + shortHash(path)
+export function deriveSeamEdgeUuid(faceUuid: string, key: string | null = null): string {
+  return EDGE_UUID_PREFIX + shortHash(withEnds(`${faceUuid}|seam`, key))
 }
 
-/**
- * An edge of a multiplicity group whose split ordering refused on a near-tie,
- * told apart from its siblings by name instead: `endsKey` spells the named faces
- * met at its end vertices (see `nameEdgeGroups`). `namedBy` is the face pair, or
- * the one face of a seam. The `|ends|` marker keeps the path out of the
- * multiplicity namespace, whose suffix is a bare integer.
- */
-export function deriveEndsEdgeUuid(namedBy: string[], endsKey: string): string {
-  const base = namedBy.length === 1 ? `${namedBy[0]}|seam` : [...namedBy].sort().join('|')
-  return EDGE_UUID_PREFIX + shortHash(`${base}|ends|${endsKey}`)
+function withEnds(base: string, key: string | null): string {
+  return key === null ? base : `${base}|ends|${key}`
 }
 
 /**
@@ -336,37 +360,105 @@ export function deriveEndsEdgeUuid(namedBy: string[], endsKey: string): string {
  * where several blend faces meet, which OCC generates from a VERTEX rather than
  * from any filleted edge. Its identity is the (unordered) set of its named
  * neighbour faces, mirroring `deriveVertexUuid`. The `|corner` marker keeps the
- * path out of the vertex namespace, which uses the bare joined set.
+ * path out of the vertex namespace, which uses the bare joined set. `key` tells
+ * apart several faces with one neighbour set; `again` counts the faces that took
+ * the name in an earlier operation.
  */
-export function deriveCornerFaceUuid(neighbourUuids: string[], multiplicity = 0): string {
+export function deriveCornerFaceUuid(neighbourUuids: string[], key: string | null = null, again = 0): string {
   const sorted = [...new Set(neighbourUuids)].sort()
   const base = `${sorted.join('|')}|corner`
-  const path = multiplicity > 0 ? `${base}|${multiplicity}` : base
-  return FACE_UUID_PREFIX + shortHash(path)
+  const path = key === null ? base : `${base}|${key}`
+  return FACE_UUID_PREFIX + shortHash(again > 0 ? `${path}|again|${again}` : path)
 }
 
 /**
  * A vertex is where >=3 faces meet, so its identity is the (unordered) set of
- * adjacent face UUIDs. `multiplicity` handles >1 vertex per face set, mirroring
- * `deriveEdgeUuid`.
+ * adjacent face UUIDs. `key` tells it from its siblings when several vertices
+ * have one face set (`siblingKeys` over the edges it bounds).
  */
-export function deriveVertexUuid(faceUuids: string[], multiplicity = 0): string {
-  const sorted = [...new Set(faceUuids)].sort()
-  const base = sorted.join('|')
-  const path = multiplicity > 0 ? `${base}|#${multiplicity}` : base
-  return VERTEX_UUID_PREFIX + shortHash(path)
+export function deriveVertexUuid(faceUuids: string[], key: string | null = null): string {
+  const base = [...new Set(faceUuids)].sort().join('|')
+  return VERTEX_UUID_PREFIX + shortHash(key === null ? base : `${base}|edges|${key}`)
 }
 
+// ─── telling siblings apart ───
+
 /**
- * A vertex of a multiplicity group whose split ordering refused on a near-tie,
- * told apart from its siblings by the named edges it bounds (`edgeUuids`)
- * instead of by position. The `|edges|` marker keeps the path out of the
- * multiplicity namespace (`|#n`).
+ * One key per sibling: what `keyOf` says about it by name (the faces around it)
+ * when no other sibling says the same. Siblings no name can tell apart are told
+ * by their place (`placeKeys`), and the key carries their number, so one of three
+ * is never read as one of four. Null for siblings whose places near-tie.
  */
-export function deriveEdgesVertexUuid(faceUuids: string[], edgeUuids: string[]): string {
-  const faces = [...new Set(faceUuids)].sort().join('|')
-  const edges = [...new Set(edgeUuids)].sort().join('|')
-  return VERTEX_UUID_PREFIX + shortHash(`${faces}|edges|${edges}`)
+export function siblingKeys<T>(
+  siblings: readonly T[],
+  keyOf: (sibling: T) => string,
+  positionOf: (sibling: T) => number[],
+): (string | null)[] {
+  const alike = new Map<string, number[]>()  // name -> the siblings it fits
+  siblings.forEach((s, i) => {
+    const key = keyOf(s)
+    const list = alike.get(key)
+    if (list === undefined) alike.set(key, [i])
+    else list.push(i)
+  })
+  const out: (string | null)[] = siblings.map(() => null)
+  for (const [key, members] of alike) {
+    if (members.length === 1) {
+      out[members[0]] = key
+      continue
+    }
+    placeKeys(members.map((i) => positionOf(siblings[i]))).forEach((place, k) => {
+      if (place !== null) out[members[k]] = `${key}|${members.length}|${place}`
+    })
+  }
+  return out
+}
+
+const AXES = 'xyz'
+// Two places on an axis are apart when the gap between them is this share of the
+// group's extent. Less is what drilling a hole into one of them can move.
+const CLEAR_GAP = 0.02
+// An axis this close to the widest one is as good: the first of them is used, so
+// a square arrangement does not depend on rounding.
+const NEARLY_WIDEST = 0.9
+
+/**
+ * Where each position lies among the others, as `y1/2`: the second of two places
+ * along y. The axis they are furthest apart on decides, never one on which they
+ * only differ by noise; positions that share a place there are told by the next
+ * (`y1/2.x0/3`). The axis is part of the key, so when another one takes over the
+ * old keys are gone instead of meaning another sibling. Null where nothing
+ * separates two positions clearly.
+ */
+function placeKeys(positions: readonly number[][]): (string | null)[] {
+  const out: (string | null)[] = positions.map(() => null)
+  if (positions.some((p) => p.some((x) => Number.isNaN(x)))) return out
+  const dims = Math.max(...positions.map((p) => p.length))
+  const at = (i: number, axis: number): number => positions[i][axis] ?? 0
+  const extents = (members: readonly number[]): number[] => Array.from({ length: dims }, (_, axis) => {
+    const values = members.map((i) => at(i, axis))
+    return Math.max(...values) - Math.min(...values)
+  })
+  const everyone = positions.map((_, i) => i)
+  const clear = Math.max(SPLIT_EPS, CLEAR_GAP * Math.max(...extents(everyone)))
+  const place = (members: readonly number[], outer: string): void => {
+    const extent = extents(members)
+    const axis = extent.findIndex((e) => e >= NEARLY_WIDEST * Math.max(...extent))
+    const sorted = [...members].sort((a, b) => at(a, axis) - at(b, axis))
+    const places: number[][] = []
+    sorted.forEach((i, k) => {
+      if (k > 0 && at(i, axis) - at(sorted[k - 1], axis) < clear) places[places.length - 1].push(i)
+      else places.push([i])
+    })
+    if (places.length === 1) return
+    places.forEach((here, rank) => {
+      const key = `${outer}${AXES[axis] ?? axis}${rank}/${places.length}`
+      if (here.length === 1) out[here[0]] = key
+      else place(here, `${key}.`)
+    })
+  }
+  place(everyone, '')
+  return out
 }
 
 // ─── split-sibling ordering (the confined geometry) ───

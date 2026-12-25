@@ -297,14 +297,14 @@
       "fillet": {
         "edges": [
           "?15,8,c,b,7,7,11;@u|e_f5e97cd624d2ce68@ex_endL@body_ex_web@sk_endL/eL@cls_xn@cls_yn@ex_web/cap|start:edge",
-          "?15,8,c,b,7,f;@u|e_b3039d1ea5c76103@ex_endL@body_ex_web@sk_endL/eL@cls_xn@ex_web/cap|end:edge",
-          "?15,7,c,b,7,11;@u|e_f51841e458cbfba9@ex_web@body_ex_web@sk_boss/b0@cls_yn@ex_web/cap|start:edge",
-          "?15,7,c,b,7,11;@u|e_0f4ddd3ca2b5a581@ex_web@body_ex_web@sk_boss/b0@cls_yn@ex_web/cap|start:edge",
-          "?15,7,c,b,f;@u|e_8de3cbd85ab04d01@ex_web@body_ex_web@sk_boss/b0@ex_web/cap|end:edge",
-          "?15,7,c,b,f;@u|e_7038746d22252348@ex_web@body_ex_web@sk_boss/b0@ex_web/cap|end:edge",
-          "?15,7,c,b,f;@u|e_12c2c5821c189ac2@ex_web@body_ex_web@sk_boss/b0@ex_web/cap|end:edge",
+          "?15,8,c,b,15,7;@u|e_09486d61e0875cc8@ex_endR@body_ex_web@sk_endL/eL@ex_web/cap|end|split@cls_xn:edge",
+          "?15,8,c,b,17,7;@u|e_bdaaf663fd682cf3@ex_boss@body_ex_web@sk_boss/b0@ex_web/cap|start|split@cls_yn:edge",
+          "?15,8,c,b,17,7;@u|e_50e13e04e99ab065@ex_boss@body_ex_web@sk_boss/b0@ex_web/cap|start|split@cls_yn:edge",
+          "?15,8,c,b,15;@u|e_16a0b797cc7edd7d@ex_boss@body_ex_web@sk_boss/b0@ex_web/cap|end|split:edge",
+          "?15,8,c,b,15;@u|e_cbb6a06d4abe46fc@ex_boss@body_ex_web@sk_boss/b0@ex_web/cap|end|split:edge",
+          "?15,8,c,b,15;@u|e_5f8dda082edf77f1@ex_boss@body_ex_web@sk_boss/b0@ex_web/cap|end|split:edge",
           "?15,8,c,b,7,7,11;@u|e_c0439e382f2eaad7@ex_endR@body_ex_web@sk_endR/eR@cls_xp@cls_yn@ex_web/cap|start:edge",
-          "?15,8,c,b,7,f;@u|e_3c0d22c86929931e@ex_endR@body_ex_web@sk_endR/eR@cls_xp@ex_web/cap|end:edge",
+          "?15,8,c,b,15,7;@u|e_fc6ba07b7d7f2218@ex_endR@body_ex_web@sk_endR/eR@ex_web/cap|end|split@cls_xp:edge",
           "?15,8,c,b,7,10;@u|e_13e606548b60135a@ex_boss@body_ex_web@sk_boss/b0@cls_yp@ex_boss/cap|end:edge"
         ],
         "radius": 1

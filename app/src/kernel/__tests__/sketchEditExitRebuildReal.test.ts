@@ -26,6 +26,7 @@ const solveBytes = loadSolver()
 const SKETCH_ID = '10EG8FjjLI8pRDRhKB2YVkeM'
 const LENGTH_CONSTRAINT_ID = 'c_length_LSzm3jMM'
 const DOC_ID = 'kiste-sketch-edit-exit'
+const LAST_CHAMFER_ID = 'DnQT5h29HpBIJAwl3iEN8GSg'
 
 function recipe(): string {
   return readFileSync(
@@ -74,7 +75,7 @@ describe.skipIf(!oc || !solveBytes)('sketch edit exit rebuild (real OCC + Rust s
     resetSketchSolver()
   })
 
-  it('exits the sketch 1 edit at 19 with no errors and a fresh-equivalent result', async () => {
+  it('exits the sketch 1 edit at 19 with one chamfer to repick and a fresh-equivalent result', async () => {
     const loaded = partSpecFromText(recipe()) as unknown as PartDoc
     const initialPayload = partSolvePayload(loaded, DOC_ID)
     const at18 = await solveLocally(initialPayload, { rollbackPosition: initialPayload.rollback_position })
@@ -107,7 +108,14 @@ describe.skipIf(!oc || !solveBytes)('sketch edit exit rebuild (real OCC + Rust s
     const exitPayload = partSolvePayload(doc, DOC_ID)
     const exit = await solveLocally(exitPayload, { rollbackPosition: exitPayload.rollback_position })
     expect(exit).not.toBeNull()
-    expect(problems(exit!)).toEqual([])
+    // At 19 mm the pattern copy's wall lands exactly on the body's outer wall
+    // (21 - 9.5 = 11.5), the two merge under one name, and the wall piece beside
+    // them is named anew. The last chamfer picked an edge of that piece, so it goes
+    // red: a cut piece answers for its pick only while its surroundings hold.
+    expect(problems(exit!)).toEqual([
+      `${LAST_CHAMFER_ID}: status exception`,
+      `${LAST_CHAMFER_ID}: chamfer: no edges resolved`,
+    ])
     await yieldToEventLoop()
 
     // Ask the settled exit stack for its incremental validation against a fresh

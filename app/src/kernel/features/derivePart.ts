@@ -21,7 +21,7 @@ import { booleanWithDiffMany } from '../occ/booleans'
 import { SubShapeDedup } from '../occ/primitives'
 import { transferBooleanNames } from './booleanLineage'
 import { registerSplitParts, resplitPart, solidHoldingFaces } from './partSplit'
-import { derivedFacePath, mintFaceUuid } from '../constructionName'
+import { derivedFacePath, mintCopyUuid } from '../constructionName'
 import { carryThreadSites, sitesOnPart, threadResult } from './threadCarry'
 import type { ThreadSiteData } from '@/types/cad'
 import { resolvePatternTargetPart } from './patternTarget'
@@ -391,7 +391,7 @@ export function solveDerivePart(
     // is no tapped hole.
     ...threadResult(operation === 'subtract' ? [] : specs.flatMap(spec => carryThreadSites(
       oc, scope, spec.source.threads, spec.trsf,
-      uuid => mintFaceUuid(derivedFacePath(featureId, spec.key, uuid)),
+      uuid => mintCopyUuid(uuid, source => derivedFacePath(featureId, spec.key, source)),
     ))),
     ...(warnings.length > 0 && { solver_warning: warnings.join('; ') }),
   }

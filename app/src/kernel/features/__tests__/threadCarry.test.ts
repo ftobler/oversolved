@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadSiteData } from '@/types/cad'
 import type { PartSolid } from '../../types3d'
 import { initGlobalRepo } from '../../query'
-import { mintFaceUuid, splitFacePath } from '../../constructionName'
+import { mintPieceUuid } from '../../constructionName'
 import { settleThreadSites, threadSitesOfPart } from '../threadCarry'
 
 const site = (uuid: string, x = 0): ThreadSiteData => ({
@@ -12,7 +12,7 @@ const site = (uuid: string, x = 0): ThreadSiteData => ({
   center: [x, 0, 0], axis: [0, 0, 1], radius: 2.5, length: 8, bore_uuids: [uuid],
 })
 const part = (...uuids: string[]) => ({ face_uuids: uuids }) as unknown as PartSolid
-const child = (uuid: string, i: number) => mintFaceUuid(splitFacePath(uuid, i))
+const child = (uuid: string, i: number) => mintPieceUuid(uuid, `u_${i}`)
 
 describe('settleThreadSites', () => {
   it('hands a part only the bores it carries', () => {

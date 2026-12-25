@@ -19,7 +19,7 @@ import { SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { readFaceFacts, factAt, factNormal, type FaceFact } from '../occ/faceFacts'
 import { faceArea } from '../occ/primitives'
 import { fitCylinderToFace } from '../occ/canonicalSurfaces'
-import { mintFaceUuid, splitFacePath } from '../constructionName'
+import { isPieceOf } from '../constructionName'
 import type {
   EdgeFacts,
   FaceFacts,
@@ -207,24 +207,12 @@ function sampleAdaptive(
   return out
 }
 
-/** Build the child-UUID -> previous-parent map once per recognition. */
-function parentMap(previous: PreviousIdMap): Map<string, string> {
+/** Reads the face of the previous recognition that a face is a piece of, or null.
+ *  The nearest one, when a piece of a known face was known itself. */
+function previousParents(previous: PreviousIdMap): (uuid: string) => string | null {
   const known = [...previous.panels, ...previous.bends].flatMap((e) => e.faces)
-  const out = new Map<string, string>()
-  const level = (parents: string[], depth: number, base: string): void => {
-    if (depth >= 3) return
-    const next: string[] = []
-    for (const parent of parents) {
-      for (let i = 0; i < 32; i++) {
-        const child = mintFaceUuid(splitFacePath(parent, i))
-        if (!out.has(child)) out.set(child, base)
-        next.push(child)
-      }
-    }
-    level(next, depth + 1, base)
-  }
-  for (const base of known) level([base], 0, base)
-  return out
+  known.sort((a, b) => b.length - a.length)  // a piece's name is longer than its parent's
+  return (uuid) => known.find((face) => isPieceOf(uuid, face)) ?? null
 }
 
 /**
@@ -321,8 +309,8 @@ export function extractSheetFacts(
   if (edgeUuids.length !== edges.length) {
     throw new Error(`sheet facts: ${edgeUuids.length} edge UUIDs for ${edges.length} edges`)
   }
-  const parentOf = parentMap(seed.previous)
-  const parent_uuid = uuids.map((u) => (u === null ? null : parentOf.get(u) ?? null))
+  const parentOf = previousParents(seed.previous)
+  const parent_uuid = uuids.map((u) => (u === null ? null : parentOf(u)))
 
   return {
     faces: faceFacts,

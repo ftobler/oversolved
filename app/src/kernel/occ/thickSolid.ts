@@ -26,12 +26,12 @@ import { drainList, type DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape, OccModifierHistory } from './occTypes'
 import { canonicalFaces, canonicalEdges, canonicalVertices, carryFaceNames } from './partNames'
 import { SubShapeDedup, SubShapeMap } from './subshapeIdentity'
-import { SubShapeIndexMap, faceCentroid } from './primitives'
+import { readSolidVertices, SubShapeIndexMap } from './primitives'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { booleanWithDiff } from './booleans'
 import { offsetResultSolid } from './offsetShape'
 import { withoutCapSides } from '../queryWire'
-import { mintFaceUuid, shellFacePath, splitFacePath, orderSplitChildren, type SplitChild, type ShellFaceRole } from '../constructionName'
+import { mintFaceUuid, shellFacePath, siblingKeys, type ShellFaceRole } from '../constructionName'
 import {
   builtFaceOf,
   inheritOldFaceNames,
@@ -42,7 +42,7 @@ import {
 import { healShape } from './cleanup/heal'
 import { passRejected, runCleanup } from './cleanup/pipeline'
 import { modifierPlan } from './cleanup/presets'
-import { nameNeighboursAndDeriveEdges, shapeNormalFrame, normalizedWorldKey, type NormalFrame } from './constructionLineage'
+import { FaceEdgeTable, nameNeighboursAndDeriveEdges, nameSplitPieces, normalizedWorldKey, shapeNormalFrame, type FaceSplit } from './constructionLineage'
 import { swallowUnlessTrap } from '../errors'
 import { noProgress } from './defaultArgs'
 
@@ -122,9 +122,9 @@ function facesOf(oc: OccModule, scope: DisposeScope, shape: OccShape): OccShape[
  * Mint `<createdBy>|shell|<role>|<sourceKey>` for every image the maker narrates
  * for `sourceItems`. A source may be a face (offset/rim), an edge (blend) or a
  * vertex (corner), so both the key and its ancestry come from `uuidOf` and
- * `ancestryOf`. One image -> the base path; several -> ordered split children.
- * Existing names are never overwritten, so the kept faces inherited first win.
- * `which` selects the history call: a kept face's wall is `Generated`, a
+ * `ancestryOf`. One image -> the base path; several are added to `splits`, to be
+ * named once every other face is. Existing names are never overwritten, so the
+ * kept faces inherited first win. `which` selects the history call: a kept face's wall is `Generated`, a
  * removed face's rim is `Modified`.
  */
 function mintRoleFaces(
@@ -139,10 +139,9 @@ function mintRoleFaces(
   builtFace: (f: OccShape) => OccSubShape,
   faceNames: SubShapeMap<string>,
   faceAncestry: Lineage,
-  newShape: OccShape,
+  splits: FaceSplit[],
   ancestryOf: (srcUuid: string) => string[] = () => [],
 ): void {
-  let frame: NormalFrame | null = null
   for (const src of sourceItems) {
     const srcUuid = uuidOf(src)
     if (!srcUuid) continue
@@ -158,24 +157,12 @@ function mintRoleFaces(
     // is none itself.
     const ancestry = withoutCapSides(ancestryOf(srcUuid))
     const base = mintFaceUuid(shellFacePath(createdBy, role, srcUuid))
-    const assign = (face: OccShape, uuid: string): void => {
-      const key = builtFace(face)
-      if (faceNames.has(key)) return
-      faceNames.set(key, uuid)
-      faceAncestry[uuid] = [...ancestry]
-    }
-    if (images.length === 1) {
-      assign(images[0], base)
-    } else {
-      frame ??= shapeNormalFrame(oc, scope, newShape)
-      const f0 = frame
-      const ordered = orderSplitChildren(
-        images.map<SplitChild<OccShape>>((f) => ({
-          item: f,
-          key: normalizedWorldKey(f0, faceCentroid(oc, scope, f)),
-        })),
-      )
-      if (ordered !== null) ordered.forEach((f, i) => assign(f, mintFaceUuid(splitFacePath(base, i))))
+    const named = (uuid: string): void => { faceAncestry[uuid] = [...ancestry] }
+    const pieces = images.map(builtFace)
+    if (pieces.length > 1) splits.push({ base, pieces, named })
+    else if (!faceNames.has(pieces[0])) {
+      faceNames.set(pieces[0], base)
+      named(base)
     }
   }
 }
@@ -183,10 +170,10 @@ function mintRoleFaces(
 /**
  * A vertex has no UUID, so a corner face minted from one is keyed by the sorted
  * UUIDs of the named edges meeting there: construction-based and stable across
- * rebuilds, with no geometry. Two vertices that would share a key get a
- * deterministic `|m<n>` suffix in canonical vertex order, since one UUID must
- * never name two faces. The corner inherits the union of its edges' ancestry.
- * A vertex with no named adjacent edge stays unnamed and falls to the neighbour
+ * rebuilds, with no geometry. Vertices that would share a key are each `|m<i>/<n>`
+ * in canonical vertex order, since one UUID must never name two faces, nor
+ * another one when a further vertex joins them. The corner inherits the union of
+ * its edges' ancestry. A vertex with no named adjacent edge stays unnamed and falls to the neighbour
  * pass.
  */
 function cornerNames(
@@ -204,21 +191,25 @@ function cornerNames(
   }))
   const keys = new SubShapeMap<string>()
   const ancestryOfKey = new Map<string, string[]>()
-  const seen = new Map<string, number>()
-  for (const vertex of canonicalVertices(oc, scope, shape)) {
-    const hits = incident.filter((i) =>
-      i.uuid !== undefined && i.vertices.some((v) => v.IsSame(vertex as OccSubShape)))
+  const groups = new Map<string, { vertices: OccSubShape[]; tokens: string[] }>()
+  for (const vertex of canonicalVertices(oc, scope, shape) as OccSubShape[]) {
+    const hits = incident.filter((i) => i.uuid !== undefined && i.vertices.some((v) => v.IsSame(vertex)))
     if (hits.length === 0) continue
     const base = hits.map((i) => i.uuid as string).sort().join('|')
-    const n = seen.get(base) ?? 0
-    seen.set(base, n + 1)
-    const key = n === 0 ? base : `${base}|m${n}`
-    keys.set(vertex as OccSubShape, key)
-    const tokens: string[] = []
-    for (const hit of hits) {
-      for (const token of hit.ancestry) if (!tokens.includes(token)) tokens.push(token)
-    }
-    ancestryOfKey.set(key, tokens)
+    const group = groups.get(base)
+    if (group !== undefined) group.vertices.push(vertex)
+    else groups.set(base, { vertices: [vertex], tokens: [...new Set(hits.flatMap((hit) => hit.ancestry))] })
+  }
+  for (const [base, { vertices, tokens }] of groups) {
+    const places = vertices.length === 1 ? [null] : siblingKeys(
+      vertices, () => '', (vertex) => normalizedWorldKey(shapeNormalFrame(oc, scope, shape), readSolidVertices(oc, scope, vertex)[0]),
+    )
+    vertices.forEach((vertex, i) => {
+      if (vertices.length > 1 && places[i] === null) return  // a near-tie stays unnamed
+      const key = vertices.length === 1 ? base : `${base}|m${places[i]}`
+      keys.set(vertex, key)
+      ancestryOfKey.set(key, tokens)
+    })
   }
   return {
     keyOf: (vertex) => keys.get(vertex as OccSubShape),
@@ -338,41 +329,27 @@ function applySealedShell(
   }
   if (off === null || offMaker === null) return fail(shape, invalidReason ?? lastReason)
 
-  // Offset images keyed by source face UUID, so the cut origin can name them.
-  const offsetUuid: SubShapeMap<string> = new SubShapeMap()
-  for (const src of oldFaces) {
-    const srcUuid = old.faceNames.get(src as OccSubShape)
-    if (!srcUuid) continue
-    // The offset maker's history is not guaranteed to narrate every face (see
-    // mintRoleFaces): a throw here must leave the face to neighbour naming
-    // rather than escaping as a generic kernel exception.
-    let images: OccShape[]
-    try {
-      images = drainList(scope, offMaker.Generated(src)).flatMap((g) => facesOf(oc, scope, g))
-    } catch (e) {
-      swallowUnlessTrap(e)
-      continue
-    }
-    for (const img of images) offsetUuid.set(img as OccSubShape, srcUuid)
-  }
+  // The offset shell's own names, so the cut origin can carry them.
   const offsetNames: SubShapeMap<string> = new SubShapeMap()
-  for (const [face, srcUuid] of offsetUuid.entries()) {
-    offsetNames.set(face, mintFaceUuid(shellFacePath(old.createdBy, 'offset', srcUuid)))
-  }
+  const offsetFaceAncestry: Lineage = {}
+  const offsetSplits: FaceSplit[] = []
+  const offBuiltFace = builtFaceOf(canonicalFaces(oc, scope, off) as OccShape[])
+  mintRoleFaces(oc, scope, offMaker, oldFaces, (f) => old.faceNames.get(f as OccSubShape), 'Generated', 'offset', old.createdBy, offBuiltFace, offsetNames, offsetFaceAncestry, offsetSplits, (srcUuid) => old.faceAncestry[srcUuid] ?? [])
 
   // Arc join rounds the offset at the input's edges and vertices, so the maker
   // narrates blend faces from EDGES and corner faces from VERTICES. A sharp
   // build has neither, and probing every sub-shape there would only cost time.
-  const offsetFaceAncestry: Lineage = {}
   if (usedJoin === 'arc') {
-    const offBuiltFace = builtFaceOf(canonicalFaces(oc, scope, off) as OccShape[])
     const oldEdgesSealed = canonicalEdges(oc, scope, shape) as OccShape[]
     const edgeUuidOfSealed = (e: OccShape): string | undefined => old.edgeNames.get(e as OccSubShape)
-    mintRoleFaces(oc, scope, offMaker, oldEdgesSealed, edgeUuidOfSealed, 'Generated', 'blend', old.createdBy, offBuiltFace, offsetNames, offsetFaceAncestry, off, (srcUuid) => old.edgeAncestry[srcUuid] ?? [])
+    mintRoleFaces(oc, scope, offMaker, oldEdgesSealed, edgeUuidOfSealed, 'Generated', 'blend', old.createdBy, offBuiltFace, offsetNames, offsetFaceAncestry, offsetSplits, (srcUuid) => old.edgeAncestry[srcUuid] ?? [])
 
     const oldVerticesSealed = canonicalVertices(oc, scope, shape) as OccShape[]
     const corners = cornerNames(oc, scope, shape, oldEdgesSealed, old.edgeNames, old.edgeAncestry)
-    mintRoleFaces(oc, scope, offMaker, oldVerticesSealed, corners.keyOf, 'Generated', 'corner', old.createdBy, offBuiltFace, offsetNames, offsetFaceAncestry, off, corners.ancestryOf)
+    mintRoleFaces(oc, scope, offMaker, oldVerticesSealed, corners.keyOf, 'Generated', 'corner', old.createdBy, offBuiltFace, offsetNames, offsetFaceAncestry, offsetSplits, corners.ancestryOf)
+  }
+  if (offsetSplits.length > 0) {
+    nameSplitPieces(oc, scope, FaceEdgeTable.read(oc, scope, off), offsetNames, offsetSplits)
   }
 
   // Inward: material between the original skin (target) and the inner void
@@ -410,11 +387,8 @@ function applySealedShell(
   // source face it was minted or carried from.
   const faceAncestry: Lineage = {}
   const capAncestry: Lineage = {}
-  for (const [face, uuid] of faceNames.entries()) {
-    const srcUuid = offsetUuid.get(face)
-    if (offsetFaceAncestry[uuid]) faceAncestry[uuid] = [...offsetFaceAncestry[uuid]]
-    else if (srcUuid !== undefined) faceAncestry[uuid] = withoutCapSides(old.faceAncestry[srcUuid] ?? [])
-    else faceAncestry[uuid] = [...(old.faceAncestry[uuid] ?? [])]
+  for (const uuid of faceNames.values()) {
+    faceAncestry[uuid] = [...(offsetFaceAncestry[uuid] ?? old.faceAncestry[uuid] ?? [])]
     if (old.capAncestry[uuid]) capAncestry[uuid] = [...old.capAncestry[uuid]]
   }
   const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, built, faceNames, faceAncestry)
@@ -579,25 +553,25 @@ export function applyShellWithLineage(
     const keptModified = new Map<number, OccShape[]>()
     for (const f of keptFaces) keptModified.set(keptIdx.get(f as OccSubShape), [])
     const capAncestry: Lineage = {}
-    inheritOldFaceNames(oc, scope, maker, oldNames, builtFace, faceNames, faceAncestry, keptFaces, keptIdx, keptModified, capAncestry)
+    const splits = inheritOldFaceNames(maker, oldNames, builtFace, faceNames, faceAncestry, keptFaces, keptIdx, keptModified, capAncestry)
 
     // Offset walls (Generated from a kept face) then rims (Modified from a
     // removed face). The uuidOf map reads the source face's old UUID.
     const uuidOf = (f: OccShape): string | undefined => oldNames.faceNames.get(f as OccSubShape)
-    mintRoleFaces(oc, scope, maker, keptFaces, uuidOf, 'Generated', 'offset', oldNames.createdBy, builtFace, faceNames, faceAncestry, built, (srcUuid) => oldNames.faceAncestry[srcUuid] ?? [])
-    mintRoleFaces(oc, scope, maker, closingFaces, uuidOf, 'Modified', 'rim', oldNames.createdBy, builtFace, faceNames, faceAncestry, built, (srcUuid) => oldNames.faceAncestry[srcUuid] ?? [])
+    mintRoleFaces(oc, scope, maker, keptFaces, uuidOf, 'Generated', 'offset', oldNames.createdBy, builtFace, faceNames, faceAncestry, splits, (srcUuid) => oldNames.faceAncestry[srcUuid] ?? [])
+    mintRoleFaces(oc, scope, maker, closingFaces, uuidOf, 'Modified', 'rim', oldNames.createdBy, builtFace, faceNames, faceAncestry, splits, (srcUuid) => oldNames.faceAncestry[srcUuid] ?? [])
 
     // Arc join rounds the offset at the input's edges and vertices, so the maker
     // narrates blend faces from EDGES and corner faces from VERTICES. The
     // offset walls and rims above are the only images a sharp build has.
     if (usedJoin === 'arc') {
       const edgeUuidOf = (e: OccShape): string | undefined => oldNames.edgeNames.get(e as OccSubShape)
-      mintRoleFaces(oc, scope, maker, oldEdges, edgeUuidOf, 'Generated', 'blend', oldNames.createdBy, builtFace, faceNames, faceAncestry, built, (srcUuid) => oldNames.edgeAncestry[srcUuid] ?? [])
+      mintRoleFaces(oc, scope, maker, oldEdges, edgeUuidOf, 'Generated', 'blend', oldNames.createdBy, builtFace, faceNames, faceAncestry, splits, (srcUuid) => oldNames.edgeAncestry[srcUuid] ?? [])
       const corners = cornerNames(oc, scope, shape, oldEdges, oldNames.edgeNames, oldNames.edgeAncestry)
-      mintRoleFaces(oc, scope, maker, canonicalVertices(oc, scope, shape) as OccShape[], corners.keyOf, 'Generated', 'corner', oldNames.createdBy, builtFace, faceNames, faceAncestry, built, corners.ancestryOf)
+      mintRoleFaces(oc, scope, maker, canonicalVertices(oc, scope, shape) as OccShape[], corners.keyOf, 'Generated', 'corner', oldNames.createdBy, builtFace, faceNames, faceAncestry, splits, corners.ancestryOf)
     }
 
-    const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, built, faceNames, faceAncestry)
+    const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, built, faceNames, faceAncestry, splits)
     names = {
       faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry,
       faceOwner: oldNames.faceOwner, edgeOwner: oldNames.edgeOwner,

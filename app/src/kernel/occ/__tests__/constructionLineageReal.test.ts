@@ -2,7 +2,6 @@
 //
 // Gated real-OCC tests for the split-sibling ordering keys
 // (construction-order-stability.md):
-//   - `faceSplitKey` resize/translation behaviour (its first unit tests),
 //   - the shared `shapeNormalFrame` + `normalizedWorldKey` scheme: a uniform
 //     rescale leaves the keys byte-identical, so a near-tie refusal is
 //     scale-invariant (raw world keys are not -- the bug this fixes),
@@ -23,7 +22,6 @@ import {
   makeEllipseEdge,
   makeBezierEdge,
   faceCentroid,
-  faceNormal,
   edgeToGeom,
 } from '../primitives'
 import { booleanWithDiff } from '../booleans'
@@ -31,7 +29,6 @@ import { transformCopy, makeScaleTrsf } from '../transforms'
 import { canonicalEdges, canonicalFaces } from '../partNames'
 import { SubShapeMap } from '../subshapeIdentity'
 import {
-  faceSplitKey,
   shapeNormalFrame,
   normalizedWorldKey,
   edgeMidpoint,
@@ -45,18 +42,6 @@ import { SPLIT_EPS } from '../../constructionName'
 const loadedOcc = await loadOcc()
 const hasOcc = loadedOcc !== null
 const oc = loadedOcc!
-
-/** The bottom (z=0, normal -z) face of an axis-aligned box. */
-function bottomFace(scope: DisposeScope, box: OccShape): OccShape {
-  const E = oc.TopAbs_ShapeEnum
-  const exp = scope.track(new oc.TopExp_Explorer_2(box, E.TopAbs_FACE, E.TopAbs_SHAPE))
-  for (; exp.More(); exp.Next()) {
-    const f = scope.track(oc.TopoDS.Face_1(exp.Current()))
-    const n = faceNormal(oc, scope, f)
-    if (Math.abs(n[2] + 1) < 1e-6) return f
-  }
-  throw new Error('no bottom face found')
-}
 
 /** Assign every face a name keyed by sorted centroid, so two uniform rescales
  *  of the same shape map the same physical face to the same name. */
@@ -119,76 +104,6 @@ function multiplicityPair(
   }
   return null
 }
-
-describe.skipIf(!hasOcc)('faceSplitKey (parent-frame split ordering)', () => {
-  it('uniform resize of the parent leaves the key unchanged', () => {
-    const scope = new DisposeScope()
-    try {
-      const parent = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 10, 10, 10))
-      const child = bottomFace(scope, makeBoxAt(oc, scope, [2, 2, 0], 4, 4, 10))
-      const big = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 20, 20, 20))
-      const bigChild = bottomFace(scope, makeBoxAt(oc, scope, [4, 4, 0], 8, 8, 20))
-      const k1 = faceSplitKey(oc, scope, parent, child)
-      const k2 = faceSplitKey(oc, scope, big, bigChild)
-      expect(k1.length).toBe(2)
-      for (let i = 0; i < 2; i++) expect(k2[i]).toBeCloseTo(k1[i], 9)
-    } finally {
-      scope.dispose()
-    }
-  })
-
-  it('a translation of the parent cancels', () => {
-    const scope = new DisposeScope()
-    try {
-      const parent = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 10, 10, 10))
-      const child = bottomFace(scope, makeBoxAt(oc, scope, [2, 2, 0], 4, 4, 10))
-      const moved = bottomFace(scope, makeBoxAt(oc, scope, [7, 3, 9], 10, 10, 10))
-      const movedChild = bottomFace(scope, makeBoxAt(oc, scope, [9, 5, 9], 4, 4, 10))
-      const k1 = faceSplitKey(oc, scope, parent, child)
-      const k2 = faceSplitKey(oc, scope, moved, movedChild)
-      for (let i = 0; i < 2; i++) expect(k2[i]).toBeCloseTo(k1[i], 9)
-    } finally {
-      scope.dispose()
-    }
-  })
-
-  it('a non-uniform resize changes the key, but bounded by the parent scale', () => {
-    const scope = new DisposeScope()
-    try {
-      const parent = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 10, 10, 10))
-      const child = bottomFace(scope, makeBoxAt(oc, scope, [2, 2, 0], 4, 4, 10))
-      // Stretch x only: the u component follows the stretch while the frame
-      // scale only grows as sqrt(2), so the key moves -- but stays O(1), never
-      // becoming the ~0 distance that would silently tie two distinct siblings.
-      const sx = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 20, 10, 10))
-      const sxChild = bottomFace(scope, makeBoxAt(oc, scope, [4, 2, 0], 8, 4, 10))
-      const k1 = faceSplitKey(oc, scope, parent, child)
-      const k2 = faceSplitKey(oc, scope, sx, sxChild)
-      expect(Math.abs(k2[0] - k1[0])).toBeGreaterThan(1e-6)  // it really changed
-      for (let i = 0; i < 2; i++) expect(Math.abs(k2[i] - k1[i])).toBeLessThan(1.0)
-    } finally {
-      scope.dispose()
-    }
-  })
-
-  it('keys are dimensionless (sqrt area is the unit)', () => {
-    // The child centroid offset is projected and divided by sqrt(parent area),
-    // so the key has no world units: a 1mm offset on a 10x10 face reads the
-    // same as a 10mm offset on a 100x100 face.
-    const scope = new DisposeScope()
-    try {
-      const small = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 10, 10, 10))
-      const smallChild = bottomFace(scope, makeBoxAt(oc, scope, [4.5, 4.5, 0], 1, 1, 10))
-      const big = bottomFace(scope, makeBoxAt(oc, scope, [0, 0, 0], 100, 100, 100))
-      const bigChild = bottomFace(scope, makeBoxAt(oc, scope, [45, 45, 0], 10, 10, 100))
-      const k1 = faceSplitKey(oc, scope, small, smallChild)
-      const k2 = faceSplitKey(oc, scope, big, bigChild)
-      for (let i = 0; i < 2; i++) expect(k2[i]).toBeCloseTo(k1[i], 9)
-    } finally {
-      scope.dispose()
-    }
-  })
-})
 
 describe.skipIf(!hasOcc)('normalizedWorldKey (shared edge/vertex/corner frame)', () => {
   it('a uniform rescale produces identical keys', () => {

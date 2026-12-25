@@ -46,7 +46,8 @@ import { prismPlan } from './cleanup/presets'
 import {
   FaceEdgeTable,
   nameFacesFromNeighbours,
-  faceSplitKey,
+  nameSplitPieces,
+  type FaceSplit,
 } from './constructionLineage'
 import {
   carryFaceNames,
@@ -61,9 +62,6 @@ import {
   sideFacePath,
   capFacePath,
   capRegionKey,
-  splitFacePath,
-  orderSplitChildren,
-  type SplitChild,
 } from '../constructionName'
 import { capSideToken } from '../queryWire'
 import { areaCapSide, withoutArea } from '../capSideTags'
@@ -250,7 +248,7 @@ function geometricCapFaces(
  * FirstShape/LastShape role, or the profile-derived fallback when the builder
  * omits them), a face neither match reached is named off its named neighbours,
  * and each edge derives its UUID from its two adjacent face UUIDs; multiplicity
- * (a face pair sharing >1 edge) is ordered by `orderSplitChildren` and refuses
+ * (a face pair sharing >1 edge) is resolved by `edgeGroupUuids` and refuses
  * on a near-tie.
  */
 export function buildPrismLineageMap(
@@ -375,9 +373,10 @@ export function buildPrismLineageMap(
   // One profile entity can generate several solid faces: a circle split into
   // arcs where it meets another loop gives each arc its own lateral face. Mint
   // one UUID per face, not per entity, or the body carries the same identity on
-  // two faces and the face index collapses them. Deterministic split indices
-  // reuse `orderSplitChildren`; a near-tie leaves the faces unnamed for the
-  // neighbour pass, never one UUID shared by several faces.
+  // two faces and the face index collapses them. The walls of one entity are told
+  // apart by the walls beside them, as `nameSplitPieces` does for any cut face;
+  // walls it cannot tell apart stay unnamed for the neighbour pass, never one
+  // UUID shared by several faces.
   const sideRows = new Map<string, OccSubShape[]>()
   for (const row of faces.rows) {
     const match = genIdx.get(row.face)[0]
@@ -388,24 +387,15 @@ export function buildPrismLineageMap(
     else sideRows.set(slot, [row.face])
   }
   const sideUuids = new SubShapeMap<string>()
+  const sideSplits: FaceSplit[] = []
   for (const [slot, group] of sideRows) {
     const base = mintFaceUuid(sideFacePath(createdBy, slot))
-    if (group.length === 1) {
-      sideUuids.set(group[0], base)
-      continue
-    }
-    // The split key is relative to the PROFILE face these walls grew from, not
-    // the whole solid, so the refusal threshold means the same fraction of the
-    // parent surface and a body-wide resize cannot flip the order.
-    const ordered = orderSplitChildren(
-      group.map<SplitChild<OccSubShape>>((face) => ({
-        item: face,
-        key: faceSplitKey(oc, scope, occFace, face),
-      })),
-    )
-    if (ordered === null) continue
-    ordered.forEach((face, i) => sideUuids.set(face, mintFaceUuid(splitFacePath(base, i))))
+    if (group.length === 1) sideUuids.set(group[0], base)
+    else sideSplits.push({ base, pieces: group, named: () => {} })  // tokens follow below
   }
+  // Before the caps are named: a cap is beside every wall and renames itself when
+  // the sketch gains an area, so it must not be part of a wall's name.
+  nameSplitPieces(oc, scope, faces, sideUuids, sideSplits)
 
   // A cap's identification net is the profile entities that bounded it. The cap
   // is produced by THIS profile, so it says so itself instead of leaving an

@@ -8,8 +8,8 @@
 //     both siblings on the same cylinder.
 //   - 0650/0651: the same split left old r25 and r15 pieces at the corners.
 //   - 0654: the top face + bore + upper arc hung in the combined boolean.
-// The documents and picks below are copied verbatim from the reports (the
-// stored UUIDs match the rebuilt body, so the literal queries resolve).
+// The documents and picks below are copied from the reports; the two arc picks
+// were repicked when cut pieces got names of their own, so every query resolves.
 //
 // Skips when OCC.js or the Rust solver is absent.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -69,13 +69,13 @@ const BASE_FEATURES: Array<Record<string, unknown>> = [
 const BORE =
   `?15,19,1e,2a;@u|u_12fe4d96581d211f@${EX}@${PART}@${SK}/_yxEcYDVIUOLVgBH:cylinderface`
 const UPPER =
-  `?15,19,1e,2a,7,7;@u|u_8fee0efaff178537@${EX}@${PART}@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yp:cylinderface`
+  `?26,19,1e,2a,7,7;@u|u_cc1e5bc9a9b4b460.d81d3a83278682b2@${EX}@${PART}@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yp:cylinderface`
 // 0648's second move stores the first move's token in its ancestry.
 const UPPER_AFTER_BORE =
-  `?15,19,1e,2a,7,7;@u|u_8fee0efaff178537@kaq8NQBPIvFccTpLoxMfHDEV@${PART}` +
+  `?26,19,1e,2a,7,7;@u|u_cc1e5bc9a9b4b460.d81d3a83278682b2@kaq8NQBPIvFccTpLoxMfHDEV@${PART}` +
   `@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yp:cylinderface`
 const LOWER =
-  `?15,19,1e,2a,7,7;@u|u_ddc9b0766a2715e7@${EX}@${PART}@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yn:cylinderface`
+  `?26,19,1e,2a,7,7;@u|u_8d76b4da40e54706.d81d3a83278682b2@${EX}@${PART}@${SK}/0IPnfibogdJZCeul@cls_xp@cls_yn:cylinderface`
 const TOP_FLAT =
   `?15,19,1e,2a,2a,2a,7;@u|u_9c1f24e62f9dae31@${EX}@${PART}` +
   `@${SK}/0IPnfibogdJZCeul@${SK}/43NO99KuPeLF1spx@${SK}/_yxEcYDVIUOLVgBH@cls_zp:flatface`
