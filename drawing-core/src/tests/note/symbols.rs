@@ -166,7 +166,7 @@ fn a_leader_on_an_outline_or_a_section_edge_ends_in_an_arrow() {
                     p0: [0.0, 2.0],
                     p1: [10.0, 2.0],
                 },
-                face: 0,
+                face: Some(0),
             }],
         }],
     }];

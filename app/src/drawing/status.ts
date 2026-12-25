@@ -14,6 +14,7 @@ import {
   dimensionView,
   dimensionsOf,
   featureLabel,
+  localCutsOf,
   notesOf,
   textItemOnSheet,
   textItemTarget,
@@ -115,7 +116,8 @@ export function drawingStatuses(input: DrawingStatusInput): DrawingViewStatus[] 
       rows.push({ view, level: 'error', message: missingMessage(view, missing, input.labelOf) })
       continue
     }
-    // A section whose cut line lost its target; the picture it shows is its last.
+    // A section whose cut line, or a local cut whose depth, lost its target; the
+    // picture it shows is its last.
     if (row.status === 'error') {
       rows.push({
         view,
@@ -210,9 +212,24 @@ export function noteStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
     }))
 }
 
-/** Every annotation that rolls up into its view row: dimensions, centre marks and anchored notes. */
+/** The local cuts tagged with the view they cut. */
+export function localCutStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
+  return localCutsOf(doc).map(cut => ({
+    id: cut.id,
+    view: bareRef(cut.local_cut.view),
+    label: featureLabel(doc, cut),
+  }))
+}
+
+/** Everything that rolls up into its view row: dimensions, centre marks,
+ *  anchored notes and local cuts. */
 export function annotationStatusRefs(doc: DrawingDoc): AnnotationStatusRef[] {
-  return [...dimensionStatusRefs(doc), ...centreMarkStatusRefs(doc), ...noteStatusRefs(doc)]
+  return [
+    ...dimensionStatusRefs(doc),
+    ...centreMarkStatusRefs(doc),
+    ...noteStatusRefs(doc),
+    ...localCutStatusRefs(doc),
+  ]
 }
 
 const LEVEL_RANK: Record<DrawingStatusLevel, number> = {

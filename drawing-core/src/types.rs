@@ -15,13 +15,15 @@ mod tests {
 
     use crate::annotate::{Line2, Measurement};
     use crate::doc::features::*;
+    use crate::doc::local_cut::{CutBoundary, CutDepth, LocalCutDef};
     use crate::doc::refs::Ref;
     use crate::doc::DrawingDoc;
     use crate::mutations::{
         AlongInput, AlongName, AnchorSlot, Clear, DetailField, DetailFieldValue, DimensionField,
-        DimensionFieldValue, DrawingField, DrawingMutation, NamedSource, NoteField, NoteFieldValue,
-        NotePlacement, SectionField, SectionFieldValue, SheetField, SheetFieldValue, TextField,
-        TextFieldValue, TitleBlockField, ViewField, ViewFieldValue,
+        DimensionFieldValue, DrawingField, DrawingMutation, LocalCutField, LocalCutFieldValue,
+        NamedSource, NoteField, NoteFieldValue, NotePlacement, SectionField, SectionFieldValue,
+        SheetField, SheetFieldValue, TextField, TextFieldValue, TitleBlockField, ViewField,
+        ViewFieldValue,
     };
 
     fn repo_path(relative: &str) -> PathBuf {
@@ -108,6 +110,9 @@ mod tests {
             ThreadPart,
             AnchorRole,
             Anchor,
+            CutBoundary,
+            CutDepth,
+            LocalCutDef,
             Tolerance,
             Line2,
             Measurement,
@@ -129,6 +134,8 @@ mod tests {
             SectionFieldValue,
             DetailField,
             DetailFieldValue,
+            LocalCutField,
+            LocalCutFieldValue,
             NoteField,
             NoteFieldValue,
             NotePlacement,
@@ -278,6 +285,25 @@ mod tests {
                 json!({"type": "set_detail_field", "target": "@v4", "field": "scale", "value": {"scale": [2, 1]}}),
             ),
             (
+                "add_local_cut",
+                json!({
+                    "type": "add_local_cut",
+                    "id": "c1",
+                    "view": "@v1",
+                    "boundary": {"points": [[-12, -8], [14, -10], [16, 9], [-10, 11]]},
+                    "depth": {"type": "at", "depth": 0}
+                }),
+            ),
+            (
+                "set_local_cut_field",
+                json!({
+                    "type": "set_local_cut_field",
+                    "target": "@c1",
+                    "field": "boundary",
+                    "value": {"rect": [[-12, -8], [16, 11]]}
+                }),
+            ),
+            (
                 "move_view",
                 json!({"type": "move_view", "target": "@v1", "to": [150, 160]}),
             ),
@@ -396,7 +422,7 @@ mod tests {
 
         let catalog: Value = serde_json::from_str(&catalog()).expect("the catalog parses");
         let rows = catalog["mutations"].as_array().expect("rows are a list");
-        assert_eq!(rows.len(), 27, "one row per mutation type");
+        assert_eq!(rows.len(), 29, "one row per mutation type");
 
         let mut session: Session<DrawingDoc, DrawingMutation> =
             Session::new(DrawingDoc::new_default(), Default::default(), 7);

@@ -38,12 +38,14 @@ import { projectViewsViaWorker } from '@/kernel/worker/solverClient'
 import { OCC_PIN_TAG } from '@/drawing/occPin'
 import { drawingStatuses } from '@/drawing/status'
 import {
+  bareRef,
   effectiveProjection,
   featureById,
   featureKindName,
   featureLabel,
   groupsForSheet,
   isView,
+  localCutsOf,
   paperOf,
   PROJECTED_VIEW_PICK_PROMPT,
   projectionParent,
@@ -79,6 +81,8 @@ import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
 import { useDetailCircleDrag } from '@/pages/hooks/useDetailCircleDrag'
 import { useDetailTool } from '@/pages/hooks/useDetailTool'
 import { useDimensionTool } from '@/pages/hooks/useDimensionTool'
+import { useLocalCutBorder } from '@/pages/hooks/useLocalCutBorder'
+import { useLocalCutTool } from '@/pages/hooks/useLocalCutTool'
 import { useSectionLineDrag } from '@/pages/hooks/useSectionLineDrag'
 import { useSectionTool } from '@/pages/hooks/useSectionTool'
 import { useUncutPick } from '@/pages/hooks/useUncutPick'
@@ -404,6 +408,9 @@ export default function DrawingEditor({
     [doc],
   )
 
+  // The view whose hidden lines a tool shows for picking, whatever its options.
+  const [revealedView, setRevealedView] = useState<string | null>(null)
+
   // Derive during render so a preview move and the groups that show it land in
   // one commit, instead of an effect painting the previous frame first. The
   // engine only mutates its own derived caches here, never the document.
@@ -412,12 +419,13 @@ export default function DrawingEditor({
     engineStatuses: DrawingEngineStatus[]
   }>(() => {
     if (!session || !doc) return { groups: [], engineStatuses: [] }
+    session.handle.revealHidden(revealedView)
     const statuses = session.handle.derive()
     return { groups: session.handle.render('interactive'), engineStatuses: statuses }
     // version and hostState.revision are reactivity keys for the handle's
     // state, not arguments the callback reads itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- engine state identities invalidate the derived result
-  }, [session, version, hostState.revision, doc])
+  }, [session, version, hostState.revision, doc, revealedView])
 
   const visibleGroups = useMemo(
     () => doc ? groupsForSheet(doc, groups, sheetId) : [],
@@ -451,11 +459,16 @@ export default function DrawingEditor({
   const nameOf = useCallback((docId: string) => entries.find(entry => entry.id === docId)?.name, [entries])
 
   // The views whose picture is no longer true, drawn red: the source is missing,
-  // a rule the host owns, or a section's cut line lost its target.
-  const failedViewIds = useMemo(() => new Set([
-    ...hostState.missing.keys(),
-    ...engineStatuses.filter(row => row.kind === 'section_view' && row.status === 'error').map(row => row.id),
-  ]), [hostState.missing, engineStatuses])
+  // a rule the host owns, or a section's cut line or a local cut's depth lost its
+  // target.
+  const failedViewIds = useMemo(() => {
+    const lost = new Set(engineStatuses.filter(row => row.status === 'error').map(row => row.id))
+    return new Set([
+      ...hostState.missing.keys(),
+      ...engineStatuses.filter(row => row.kind === 'section_view' && lost.has(row.id)).map(row => row.id),
+      ...(doc ? localCutsOf(doc) : []).filter(cut => lost.has(cut.id)).map(cut => bareRef(cut.local_cut.view)),
+    ])
+  }, [hostState.missing, engineStatuses, doc])
 
   const labelOf = useCallback((id: string) => {
     const feature = doc ? featureById(doc, id) : undefined
@@ -650,18 +663,30 @@ export default function DrawingEditor({
     reject,
   })
   const uncutPick = useUncutPick({ session, editingId, reject })
+  const localCutTool = useLocalCutTool({
+    session,
+    sheetId,
+    editingId,
+    viewUnder,
+    seedAnchors: seedNoteAnchor,
+    beginEdit,
+    reject,
+  })
+  useEffect(() => { setRevealedView(localCutTool.revealed) }, [localCutTool.revealed])
   const sectionCancel = sectionTool.cancel
   const sectionEscape = sectionTool.escape
   const detailCancel = detailTool.cancel
   const detailEscape = detailTool.escape
   const detailCircleCancel = detailCircleDrag.cancel
   const uncutCancel = uncutPick.cancel
-  // Another tool or row action ends every section and detail gesture that owns
-  // the clicks.
+  const localCutCancel = localCutTool.cancel
+  const localCutEscape = localCutTool.escape
+  // Another tool or row action ends every section, detail and local cut
+  // gesture that owns the clicks.
   const cancelSectionTools = useCallback((): boolean => {
-    const ended = [sectionCancel(), detailCancel(), uncutCancel()]
+    const ended = [sectionCancel(), detailCancel(), localCutCancel(), uncutCancel()]
     return ended.includes(true)
-  }, [sectionCancel, detailCancel, uncutCancel])
+  }, [sectionCancel, detailCancel, localCutCancel, uncutCancel])
   const dimensionCancel = dimensionTool.cancel
   const dimensionEscape = dimensionTool.escape
   const dimensionStart = dimensionTool.start
@@ -679,9 +704,11 @@ export default function DrawingEditor({
           ? sectionTool
           : detailTool.armed
             ? detailTool
-            : uncutPick.armed
-              ? uncutPick
-              : null
+            : localCutTool.armed
+              ? localCutTool
+              : uncutPick.armed
+                ? uncutPick
+                : null
   const anchorMode = activeAnchorTool !== null
   useEffect(() => {
     if (anchorMode) setHoveredPick(null)
@@ -809,6 +836,17 @@ export default function DrawingEditor({
     detailTool.start()
   }, [session, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, closeEdit, detailTool])
 
+  const startLocalCut = useCallback(() => {
+    if (!session) return
+    dimensionCancel()
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    cancelSectionTools()
+    closeEdit(true)
+    setPlacement(null)
+    localCutTool.start()
+  }, [session, dimensionCancel, noteTool, centreMarkTool, cancelSectionTools, closeEdit, localCutTool])
+
   const startDimension = useCallback(() => {
     // One entry point: any preview or anchor collection in flight is dropped
     // first.
@@ -864,14 +902,15 @@ export default function DrawingEditor({
     // of its last placement open with its edits; otherwise the card and then
     // the selection answer it. The dimension tool takes two presses, as in the
     // sketcher: the first drops its picks, the next ends the tool. The section
-    // and detail tools likewise go back one click at a time.
+    // and detail and local cut tools likewise go back one click at a time.
     if (dimensionEscape()) return
     if (sectionEscape()) return
     if (detailEscape()) return
+    if (localCutEscape()) return
     if (cancelGestures()) return
     closeEdit(false)
     setSelection(clearDrawingSelection())
-  }, [dimensionEscape, sectionEscape, detailEscape, cancelGestures, closeEdit])
+  }, [dimensionEscape, sectionEscape, detailEscape, localCutEscape, cancelGestures, closeEdit])
 
   // An execute commits an open preview, so a row or key action that runs while
   // a dimension, note or detail hangs at the cursor drops it first. The
@@ -1010,12 +1049,26 @@ export default function DrawingEditor({
     centreMarkTool.cancel()
     sectionCancel()
     detailCancel()
+    localCutCancel()
     setPlacement(null)
     uncutPick.toggle()
-  }, [dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, uncutPick])
+  }, [dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, localCutCancel, uncutPick])
 
-  const partNameOf = useCallback((section: string, path: string, paths: readonly string[]) => {
-    const source = doc === null ? null : sourceOfView(doc, section)
+  // A local cut card's Depth chip, by the same rule.
+  const toggleDepthPick = useCallback(() => {
+    if (editingId === null) return
+    dimensionCancel()
+    noteTool.cancel()
+    centreMarkTool.cancel()
+    sectionCancel()
+    detailCancel()
+    uncutCancel()
+    setPlacement(null)
+    localCutTool.toggleDepth(editingId)
+  }, [editingId, dimensionCancel, noteTool, centreMarkTool, sectionCancel, detailCancel, uncutCancel, localCutTool])
+
+  const partNameOf = useCallback((cut: string, path: string, paths: readonly string[]) => {
+    const source = doc === null ? null : sourceOfView(doc, cut)
     return source === null ? undefined : hostRef.current?.partName(source, path, paths)
   }, [doc])
 
@@ -1071,12 +1124,13 @@ export default function DrawingEditor({
     startProjectedView,
     startSectionView,
     startDetailView,
+    startLocalCut,
     startNote,
     startText,
     startDimension,
     startCentreMark,
     onSheetAdded,
-  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startSectionView, startDetailView, startNote, startText, startDimension, startCentreMark, onSheetAdded])
+  }), [session, doc, parts, selection, selectedFeature, sheetId, openExport, cancelEditOrPlacement, deleteFeatures, startProjectedView, startSectionView, startDetailView, startLocalCut, startNote, startText, startDimension, startCentreMark, onSheetAdded])
 
   const commandRegistry = useCommandRegistryWithContext(commandContext)
   useDrawingCommands(commandRegistry)
@@ -1321,6 +1375,16 @@ export default function DrawingEditor({
   // stationary right release to the tool.
   const toolActive = anchorMode || dimensionPlacing || noteTool.placing || placement !== null
 
+  // The border of a selected local cut can be dragged while no tool wants the
+  // clicks. Its card may be open: reshaping is part of that edit then.
+  const borderOf = useMemo(() => {
+    const feature = !doc || toolActive || selectedFeature === null ? undefined : featureById(doc, selectedFeature)
+    return doc && feature?.kind === 'local_cut' && feature.visible !== false && sheetOfFeature(doc, feature.id) === sheetId
+      ? feature.id
+      : null
+  }, [doc, toolActive, selectedFeature, sheetId])
+  const localCutBorder = useLocalCutBorder({ session, cutId: borderOf, revision: groups, reject })
+
   // Open paints the bare dark page, matching the assembly editor and the route
   // wait: a spinner this brief only flashes before the toolbar and sheet mount.
   if (loading) return <div className="document-viewer" />
@@ -1366,7 +1430,7 @@ export default function DrawingEditor({
     ? [dimensionTool.previewPick]
     : noteDrag.ownPicks
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
-    ?? sectionTool.prompt ?? detailTool.prompt ?? uncutPick.prompt
+    ?? sectionTool.prompt ?? detailTool.prompt ?? localCutTool.prompt ?? uncutPick.prompt
     ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
 
   return (
@@ -1393,6 +1457,7 @@ export default function DrawingEditor({
               onProjectedView={() => { executeCommand('start_projected_view') }}
               onSectionView={() => { executeCommand('start_section_view') }}
               onDetailView={() => { executeCommand('start_detail_view') }}
+              onLocalCut={() => { executeCommand('start_local_cut') }}
               onNote={() => { executeCommand('start_note') }}
               onText={() => { executeCommand('start_text') }}
               onDimension={() => { executeCommand('start_dimension') }}
@@ -1402,6 +1467,7 @@ export default function DrawingEditor({
               canProject={commandRegistry.enabled('start_projected_view') === true}
               canSection={commandRegistry.enabled('start_section_view') === true}
               canDetail={commandRegistry.enabled('start_detail_view') === true}
+              canLocalCut={commandRegistry.enabled('start_local_cut') === true}
               canNote={sheetId !== null}
               canDimension={commandRegistry.enabled('start_dimension') === true}
               canCentreMark={commandRegistry.enabled('start_centre_mark') === true}
@@ -1411,7 +1477,7 @@ export default function DrawingEditor({
                 ref={canvasRef}
                 groups={visibleGroups}
                 paper={paper}
-                hovered={anchorMode ? uncutPick.hovered : hoveredPick}
+                hovered={anchorMode ? uncutPick.hovered ?? localCutTool.hovered : hoveredPick}
                 anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : noteDrag.anchorHover}
                 armedPicks={dimensionTool.armedPicks}
                 passThroughPicks={passThroughPicks}
@@ -1437,7 +1503,9 @@ export default function DrawingEditor({
                 onSectionLineDragStart={sectionLineDrag.onDragStart}
                 onSectionLineDragMove={sectionLineDrag.onDragMove}
                 onSectionLineDragEnd={sectionLineDrag.onDragEnd}
-                sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay}
+                sheetDrag={localCutTool.sheetDrag ?? localCutBorder.sheetDrag}
+                sectionOverlay={sectionTool.overlay ?? sectionLineDrag.overlay
+                  ?? localCutTool.overlay ?? localCutBorder.overlay}
                 onDetailCircleDragStart={detailCircleDrag.onDragStart}
                 onDetailCircleDragMove={detailCircleDrag.onDragMove}
                 onDetailCircleDragEnd={detailCircleDrag.onDragEnd}
@@ -1514,6 +1582,7 @@ export default function DrawingEditor({
                     onCommit={() => closeEdit(true)}
                     onCancel={() => closeEdit(false)}
                     uncutParts={{ picking: uncutPick.armed, onTogglePick: toggleUncutPick, nameOf: partNameOf }}
+                    localCutDepth={{ picking: localCutTool.depthOf !== null, onTogglePick: toggleDepthPick }}
                     focus={openFocus !== null && openFocus.id === shownEditingId ? openFocus : null}
                   />
                 </div>

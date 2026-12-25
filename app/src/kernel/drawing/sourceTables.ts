@@ -53,6 +53,38 @@ export interface BodySourceTable {
   // `faceFacts`). The tangent-outline relabel asks whether one of them meets
   // the viewer edge-on along the edge.
   edgeFaces: readonly (readonly number[])[]
+  // Set where a local cut changed the body: the HLR ran on another shape than
+  // the rows above describe, and some rows have nothing left of them.
+  drawn?: DrawnShape
+  goneEdges?: ReadonlySet<number>
+  goneFaces?: ReadonlySet<number>
+}
+
+/** The way from the canonical numbers of a locally cut shape to the rows of its
+ *  source body. */
+export interface DrawnShape {
+  // Canonical index in the cut shape -> render row of the source body, or -1.
+  edgeByCanon: Int32Array
+  faceByCanon: Int32Array
+  // Canonical edges drawn as the break line, and those not drawn at all: a
+  // region draws the outline of a cut face.
+  breakEdges: ReadonlySet<number>
+  cutEdges: ReadonlySet<number>
+  // Canonical edges that run inside one face of the source body, a piece of its
+  // seam or a split the boolean left there. Drawn only where they are that
+  // face's outline.
+  innerEdges: ReadonlyMap<number, InnerEdge>
+  // Canonical edges of real length that no row was found for.
+  lostEdges: ReadonlySet<number>
+  // Canonical faces the border left standing. They are seen edge-on.
+  wallFaces: ReadonlySet<number>
+}
+
+export interface InnerEdge {
+  // Canonical index of the face in the source body, as `faceFacts` counts.
+  face: number
+  // The piece itself. The seam it may once have been part of runs on elsewhere.
+  geom: EdgeData
 }
 
 /** The body fields the table reads, as the solve response carries them. */

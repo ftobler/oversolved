@@ -122,6 +122,19 @@ describe('deleteCascade', () => {
     expect([...deleteCascade(DOC, ['n1'])]).toEqual(['n1'])
     expect([...deleteCascade(DOC, ['gone'])]).toEqual([])
   })
+
+  it('takes the local cuts of a view along, and nothing with a cut', () => {
+    const cut: DrawingDoc['features'][number] = {
+      id: 'c1', kind: 'local_cut',
+      local_cut: { view: '@v1', boundary: { rect: [[0, 0], [5, 5]] }, depth: { type: 'at', depth: 1 } },
+    }
+    const doc: DrawingDoc = { ...DOC, features: [...DOC.features, cut] }
+    expect([...deleteCascade(doc, ['v1'])].sort()).toEqual(['c1', 'd1', 'v1'])
+    expect([...deleteCascade(doc, ['s1'])]).toContain('c1')
+    expect([...deleteCascade(doc, ['v2'])]).toEqual(['v2'])
+    expect([...deleteCascade(doc, ['c1'])]).toEqual(['c1'])
+    expect(deleteRoots(doc, ['c1', 'v1'])).toEqual(['v1'])
+  })
 })
 
 describe('moving view roots', () => {

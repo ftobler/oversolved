@@ -125,6 +125,16 @@ impl Placement {
 
 /// One view's derivation, keyed by its id for the render step.
 pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) -> Vec<Placement> {
+    plan_views_around(doc, projections, &HashMap::new())
+}
+
+/// The same with the box of some views taken from another projection than the
+/// one they show: `boxes`, by view id.
+pub(crate) fn plan_views_around(
+    doc: &DrawingDoc,
+    projections: &HashMap<String, &Projection>,
+    boxes: &HashMap<String, &Projection>,
+) -> Vec<Placement> {
     let mut plan = Vec::new();
     for feature in &doc.features {
         if !feature.is_view() || feature.is_detail_view() || !view_is_visible(doc, feature.id()) {
@@ -149,7 +159,8 @@ pub fn plan_views(doc: &DrawingDoc, projections: &HashMap<String, &Projection>) 
         let ratio = base_view.scale.unwrap_or(sheet_scale);
         let projection = projections.get(feature.id()).copied();
         let unit_to_mm = projection.map(|p| p.unit_to_mm).unwrap_or(1.0);
-        let bbox = projection.map(projection_bbox);
+        let bbox = projection
+            .map(|shown| projection_bbox(boxes.get(feature.id()).copied().unwrap_or(shown)));
         let box_centre = bbox.map(Bbox::centre).unwrap_or([0.0, 0.0]);
         let box_size = bbox.map(Bbox::size).unwrap_or([0.0, 0.0]);
         let scale = unit_to_mm * ratio.0 as f64 / ratio.1 as f64;

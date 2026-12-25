@@ -31,7 +31,8 @@ export interface DrawingMenuHandlers {
  * Every feature has an edit card, so Edit leads. Every view opens the document
  * it draws, found through its root base view; a sheet or an annotation has no
  * source. Only a base view, a note or a text duplicates: a projected view's side of
- * its parent is unique, a section or detail letter is one per cut, a sheet
+ * its parent is unique, a section or detail letter is one per cut, a local cut
+ * opens one place of its view and is copied with it, a sheet
  * would have to bring everything on it, and a second annotation on the same
  * anchors is noise. A dimension or centre mark is an annotation of its view
  * with no rename or hide UI anywhere, so it gets Edit and Delete only; a sheet

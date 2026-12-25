@@ -1,4 +1,5 @@
-//! What each dimension, centre mark and section line was last drawn from.
+//! What each dimension, centre mark, section line and local cut was last drawn
+//! from.
 //!
 //! An annotation stores its anchors, never what it measured, so one whose
 //! anchor stops resolving has nothing left to draw. This table keeps the last
@@ -16,6 +17,7 @@ use crate::doc::features::{
     Anchor, CentreMarkDef, DimKind, DimensionDef, DrawingFeature, LastCentreMark, LastDimension,
     MeasureSpace, SectionLine, SectionViewDef,
 };
+use crate::doc::local_cut::{CutDepth, LocalCutDef};
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::layout;
@@ -84,6 +86,24 @@ impl SectionIdentity {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct LocalCutIdentity {
+    view: String,
+    frame: ViewFrame,
+    depth: CutDepth,
+}
+
+impl LocalCutIdentity {
+    fn of(doc: &DrawingDoc, def: &LocalCutDef) -> Option<Self> {
+        let view = def.view.target();
+        Some(Self {
+            view: view.to_string(),
+            frame: layout::view_frame(doc, view)?,
+            depth: def.depth.clone(),
+        })
+    }
+}
+
 /// One view's states, both the ones a derive recorded and the ones it drew
 /// from. The latter are part of what the drawing shows, so a render revision
 /// hashes them.
@@ -141,6 +161,7 @@ pub struct LastGood {
     dimensions: BTreeMap<String, Answers<DimensionIdentity, LastDimension>>,
     centre_marks: BTreeMap<String, Answers<CentreMarkIdentity, LastCentreMark>>,
     sections: BTreeMap<String, Answers<SectionIdentity, f64>>,
+    local_cuts: BTreeMap<String, Answers<LocalCutIdentity, f64>>,
 }
 
 impl LastGood {
@@ -149,6 +170,7 @@ impl LastGood {
     pub fn take_from(doc: &mut DrawingDoc) -> Self {
         let mut taken = ViewStates::default();
         let mut sections = Vec::new();
+        let mut local_cuts = Vec::new();
         for feature in &mut doc.features {
             match feature {
                 DrawingFeature::Dimension { id, dimension, .. } => {
@@ -170,6 +192,11 @@ impl LastGood {
                         sections.push((id.clone(), last));
                     }
                 }
+                DrawingFeature::LocalCut { id, local_cut, .. } => {
+                    if let Some(last) = local_cut.last.take() {
+                        local_cuts.push((id.clone(), last));
+                    }
+                }
                 _ => {}
             }
         }
@@ -177,6 +204,9 @@ impl LastGood {
         table.record(doc, &taken);
         for (id, last) in sections {
             table.record_section(doc, &id, last);
+        }
+        for (id, last) in local_cuts {
+            table.record_local_cut(doc, &id, last);
         }
         table
     }
@@ -203,6 +233,30 @@ impl LastGood {
 
     pub(crate) fn section(&self, doc: &DrawingDoc, id: &str, def: &SectionViewDef) -> Option<f64> {
         answer(self.sections.get(id)?, &SectionIdentity::of(doc, def)?).copied()
+    }
+
+    /// Keep how deep a local cut goes, along its view's normal. Only a depth
+    /// held by an anchor can lose its place.
+    pub(crate) fn record_local_cut(&mut self, doc: &DrawingDoc, id: &str, depth: f64) {
+        let Some(DrawingFeature::LocalCut { local_cut, .. }) = doc.feature(id) else {
+            return;
+        };
+        if !matches!(local_cut.depth, CutDepth::Through { .. })
+            || self.local_cut(doc, id, local_cut) == Some(depth)
+        {
+            return;
+        }
+        if let Some(identity) = LocalCutIdentity::of(doc, local_cut) {
+            remember(
+                self.local_cuts.entry(id.to_string()).or_default(),
+                identity,
+                depth,
+            );
+        }
+    }
+
+    pub(crate) fn local_cut(&self, doc: &DrawingDoc, id: &str, def: &LocalCutDef) -> Option<f64> {
+        answer(self.local_cuts.get(id)?, &LocalCutIdentity::of(doc, def)?).copied()
     }
 
     /// Replace the states a derive just measured.
@@ -267,6 +321,9 @@ impl LastGood {
                     id, section_view, ..
                 } => {
                     section_view.last = self.section(doc, id, section_view);
+                }
+                DrawingFeature::LocalCut { id, local_cut, .. } => {
+                    local_cut.last = self.local_cut(doc, id, local_cut);
                 }
                 _ => {}
             }

@@ -188,7 +188,7 @@ fn hatching_keeps_its_spacing_on_paper() {
                         p0: corners[index],
                         p1: corners[(index + 1) % 4],
                     },
-                    face: 0,
+                    face: Some(0),
                 })
                 .collect(),
         }],

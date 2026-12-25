@@ -19,6 +19,7 @@ import type {
 } from '@/drawing/engine'
 import { isAlignSnap } from '@/drawing/engine'
 import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
+import type { DrawingSheetDrag } from '@/drawing/sheetDrag'
 import type { ProjectionAngle } from '@/types/generated/drawing'
 import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import { isLongPressPointer, useLongPress } from '@/hooks/useLongPress'
@@ -143,7 +144,10 @@ export interface DrawingCanvasProps {
   onSectionLineDragStart?: (sectionId: string, at: [number, number]) => void
   onSectionLineDragMove?: (at: [number, number], options: DrawingSnapOptions) => void
   onSectionLineDragEnd?: (moved: boolean) => void
-  // What a section being placed or a cut line being dragged shows.
+  // A drag of the sheet itself, such as a local cut's border: it comes before
+  // every pick and tool, and a press of it without travel is an ordinary click.
+  sheetDrag?: DrawingSheetDrag | null
+  // What a section being placed, a cut line being dragged or a border shows.
   sectionOverlay?: DrawingSectionOverlay | null
   // A drag of a detail's circle on its parent, by its line, its letter or its
   // middle. The move reports the pointer itself.
@@ -197,10 +201,11 @@ export interface DrawingCanvasProps {
 interface DragState {
   // `label` is a base view's name and scale, `note` a note's or text's words,
   // `tip` a note's leader tip, `section_line` a section's cut line,
-  // `detail_circle` a detail's circle on its parent.
-  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip' | 'section_line' | 'detail_circle'
-  // The dragged feature's id: a view, a dimension, a note, a text or the section
-  // or detail a mark belongs to, by kind.
+  // `detail_circle` a detail's circle on its parent, `sheet` the page's own
+  // drag.
+  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip' | 'section_line' | 'detail_circle' | 'sheet'
+  // The dragged feature's id: a view, a dimension, a note, a text, the section
+  // or detail a mark belongs to or the pick a `sheet` drag began on, by kind.
   viewId: string
   startClient: [number, number]
   startSheet: [number, number]
@@ -368,6 +373,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onSectionLineDragStart,
     onSectionLineDragMove,
     onSectionLineDragEnd,
+    sheetDrag,
     sectionOverlay,
     onDetailCircleDragStart,
     onDetailCircleDragMove,
@@ -443,8 +449,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
     else if (drag.kind === 'section_line') onSectionLineDragEnd?.(moved)
     else if (drag.kind === 'detail_circle') onDetailCircleDragEnd?.(moved)
+    else if (drag.kind === 'sheet') sheetDrag?.onEnd(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, onViewDragEnd])
+  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, sheetDrag, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -737,8 +744,21 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         const pressed = pointerPick(event)
         longPress.onPointerDown(event, position => openContextAt(pressed, position))
       }
+      const pressedAt = clientToSheet(event.clientX, event.clientY)
+      if (sheetDrag?.takes(pressedAt, snapOptions(event))) {
+        dragRef.current = {
+          kind: 'sheet',
+          viewId: pointerPick(event) ?? '',
+          startClient: [event.clientX, event.clientY],
+          startSheet: pressedAt,
+          viewAt: [0, 0],
+          active: false,
+          pointerId: event.pointerId,
+        }
+        return
+      }
       if (anchorPickRef.current) {
-        anchorPickRef.current(pointerPick(event), clientToSheet(event.clientX, event.clientY), snapOptions(event))
+        anchorPickRef.current(pointerPick(event), pressedAt, snapOptions(event))
         return
       }
       if (placingTextRef.current) {
@@ -953,6 +973,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'section_line') onSectionLineDragStart?.(drag.viewId, drag.startSheet)
         else if (drag.kind === 'detail_circle') onDetailCircleDragStart?.(drag.viewId, drag.grab ?? 'resize', drag.startSheet)
+        else if (drag.kind === 'sheet') sheetDrag?.onStart(drag.startSheet, drag.viewId || null, snapOptions(event))
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
@@ -969,6 +990,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       if (drag.kind === 'detail_circle') {
         onDetailCircleDragMove?.(sheet)
+        return
+      }
+      if (drag.kind === 'sheet') {
+        sheetDrag?.onMove(sheet, snapOptions(event))
         return
       }
       if (drag.kind === 'note' || drag.kind === 'tip') {
@@ -1047,8 +1072,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       // opens the menu (the hook's window listener runs after this one) and
       // must not also pick: that press belongs to the menu.
       if (longPress.isHolding()) return
+      if (drag.kind === 'sheet' && anchorPickRef.current) {
+        anchorPickRef.current(drag.viewId || null, drag.startSheet, snapOptions(event))
+        return
+      }
       const pick = pointerPick(event)
       if (pick) emitPick(pick, pickInfo(pick), event)
+      else if (drag.kind === 'sheet') onBackgroundPick?.()
     }
   }
 

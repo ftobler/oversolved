@@ -54,6 +54,20 @@ def drawing_detail_view(ctx):
     stroke(ctx, 1.5)
 
 
+@icon("app/src/assets/icons/drawing-local-cut.svg")
+def drawing_local_cut(ctx):
+    """A view outline cut open around a wavy border, the opened area hatched."""
+    _draw_rect_outline(ctx, px(3), px(21), px(5), px(19))
+    ctx.move_to(px(9), px(5))
+    ctx.curve_to(px(7), px(11), px(13), px(10), px(13), px(14))
+    ctx.curve_to(px(13), px(16.5), px(17), px(15), px(21), px(16.5))
+    # The hatch runs from the border to the outline, one gap between lines.
+    for x0, y0, x1, y1 in ((9.5, 9.5, 14, 5), (12, 12, 19, 5), (14, 15, 21, 8), (18.2, 15.8, 21, 13)):
+        ctx.move_to(px(x0), px(y0))
+        ctx.line_to(px(x1), px(y1))
+    stroke(ctx, 1.25)
+
+
 @icon("app/src/assets/icons/drawing-note.svg")
 def drawing_note(ctx):
     """A note as it looks on the sheet: an N on its underline, with the leader."""

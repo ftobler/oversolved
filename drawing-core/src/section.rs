@@ -302,8 +302,12 @@ pub fn region_outlines(
     for region in regions {
         for loop_ in &region.loops {
             for curve in &loop_.curves {
-                let face = projection.faces.get(curve.face as usize);
-                let Some(face) = face else {
+                // The border of a local cut only bounds the hatch: it is drawn
+                // as a break line and nothing can be attached to it.
+                let Some(face) = curve
+                    .face
+                    .and_then(|face| projection.faces.get(face as usize))
+                else {
                     continue;
                 };
                 let Some(query) = projection.face_query(face) else {
@@ -646,7 +650,7 @@ mod tests {
                     p0: corners[index],
                     p1: corners[(index + 1) % 4],
                 },
-                face: 0,
+                face: Some(0),
             })
             .collect();
         RegionLoop {
@@ -777,11 +781,11 @@ mod tests {
                     angle_start: 0.0,
                     angle_end: std::f64::consts::PI,
                 },
-                face: 0,
+                face: Some(0),
             };
             let line = RegionCurve {
                 curve: Curve2d::Line { p0, p1 },
-                face: 0,
+                face: Some(0),
             };
             [vec![arc.clone(), line.clone()], vec![line, arc]]
         };
@@ -843,7 +847,7 @@ mod tests {
                     angle_start: 0.0,
                     angle_end: std::f64::consts::TAU,
                 },
-                face: 0,
+                face: Some(0),
             }],
         };
         let (lines, _) = hatch(&[region(0, vec![disc])], &enlarged, 1.0);

@@ -11,6 +11,7 @@ import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
 import drawingDetailViewIcon from '@/assets/icons/drawing-detail-view.svg'
 import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
+import drawingLocalCutIcon from '@/assets/icons/drawing-local-cut.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
@@ -107,6 +108,7 @@ export interface DrawingToolRowProps {
   onProjectedView: () => void
   onSectionView: () => void
   onDetailView: () => void
+  onLocalCut: () => void
   onNote: () => void
   onText: () => void
   onDimension: () => void
@@ -116,6 +118,7 @@ export interface DrawingToolRowProps {
   canProject: boolean
   canSection: boolean
   canDetail: boolean
+  canLocalCut: boolean
   canNote: boolean
   canDimension: boolean
   canCentreMark: boolean
@@ -134,6 +137,7 @@ export function DrawingToolRow({
   onProjectedView,
   onSectionView,
   onDetailView,
+  onLocalCut,
   onNote,
   onText,
   onDimension,
@@ -143,6 +147,7 @@ export function DrawingToolRow({
   canProject,
   canSection,
   canDetail,
+  canLocalCut,
   canNote,
   canDimension,
   canCentreMark,
@@ -182,6 +187,15 @@ export function DrawingToolRow({
         disabled={!canDetail}
       >
         <Icon src={drawingDetailViewIcon} />
+      </button>
+      <button
+        className="editor-btn"
+        aria-label="Local Cut"
+        title="Local Cut (L)"
+        onClick={onLocalCut}
+        disabled={!canLocalCut}
+      >
+        <Icon src={drawingLocalCutIcon} />
       </button>
       <button
         className="editor-btn"

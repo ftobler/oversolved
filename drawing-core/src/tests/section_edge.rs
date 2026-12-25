@@ -85,8 +85,8 @@ fn the_walls_of_a_bore_cut_along_its_seam_are_two_rows_of_one_face() {
         .iter_mut()
         .flat_map(|loop_| &mut loop_.curves)
     {
-        if curve.face == BORE {
-            curve.face = twin;
+        if curve.face == Some(BORE) {
+            curve.face = Some(twin);
         }
     }
     expect_both_walls(&projection);

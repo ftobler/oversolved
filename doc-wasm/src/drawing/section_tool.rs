@@ -111,9 +111,9 @@ impl DrawingEngine {
         )
     }
 
-    /// Every body path a section can leave whole, as JSON, in source order: an
-    /// assembly's instance paths, else the part's body ids. Null while the
-    /// parent has no picture to read them from.
+    /// Every body path a section or a local cut can leave whole, as JSON, in
+    /// source order: an assembly's instance paths, else the part's body ids.
+    /// Null while the parent has no picture to read them from.
     pub fn section_bodies(&mut self, section: &str) -> String {
         let paths = self.section_parent(section).and_then(|parent| {
             let projection = self.drawn_projection(&parent)?;
@@ -129,8 +129,8 @@ impl DrawingEngine {
         serde_json::to_string(&paths).expect("the paths serialise")
     }
 
-    /// The body path behind a pick in a section or in its parent, empty for any
-    /// other pick.
+    /// The body path behind a pick in a section or in its parent, or in the view
+    /// of a local cut; empty for any other pick.
     pub fn section_body_at(&mut self, section: &str, pick: &str) -> String {
         self.update_deriver();
         self.body_of_pick(section, pick).unwrap_or_default()
@@ -186,11 +186,13 @@ impl DrawingEngine {
         Some(&slot.projection)
     }
 
+    /// The view a section or a local cut was made in.
     fn section_parent(&self, section: &str) -> Option<String> {
         match self.session.doc().feature(section)? {
             DrawingFeature::SectionView { section_view, .. } => {
                 Some(section_view.parent.target().to_string())
             }
+            DrawingFeature::LocalCut { local_cut, .. } => Some(local_cut.view.target().to_string()),
             _ => None,
         }
     }
@@ -203,7 +205,7 @@ impl DrawingEngine {
             .find(|model| model.id == view)
     }
 
-    fn seed_minted(&mut self, source: &str, generation: &str, anchor: &Anchor) {
+    pub(super) fn seed_minted(&mut self, source: &str, generation: &str, anchor: &Anchor) {
         self.resolutions
             .merge(source, generation, [super::resolved_row(anchor)]);
     }

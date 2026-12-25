@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
+<path fill="none" stroke-width="0.0833333" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.125 0.208333 L 0.875 0.208333 L 0.875 0.791667 L 0.125 0.791667 Z M 0.125 0.208333 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+<path fill="none" stroke-width="0.0520833" stroke-linecap="butt" stroke-linejoin="round" stroke="rgb(0%, 0%, 0%)" stroke-opacity="1" stroke-miterlimit="10" d="M 0.375 0.208333 C 0.291667 0.458333 0.541667 0.416667 0.541667 0.583333 C 0.541667 0.6875 0.708333 0.625 0.875 0.6875 M 0.395833 0.395833 L 0.583333 0.208333 M 0.5 0.5 L 0.791667 0.208333 M 0.583333 0.625 L 0.875 0.333333 M 0.758301 0.658366 L 0.875 0.541667 " transform="matrix(24, 0, 0, 24, 0, 0)"/>
+</svg>

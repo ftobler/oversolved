@@ -15,6 +15,7 @@ use crate::context::DrawingContext;
 use crate::doc::features::{
     Anchor, AnchorRole, DimKind, DrawingFeature, NoteAttach, SheetSize, SourceKind, ViewOrientation,
 };
+use crate::doc::local_cut::{CutDepth, LocalCutDef};
 use crate::doc::refs::Ref;
 use crate::doc::DrawingDoc;
 
@@ -266,6 +267,9 @@ pub fn validate(doc: &DrawingDoc, ctx: &DrawingContext) -> Vec<Diagnostic> {
                         format!("{label} has an empty letter"),
                     ));
                 }
+            }
+            DrawingFeature::LocalCut { local_cut, .. } => {
+                validate_local_cut(doc, &label, local_cut, &mut diagnostics);
             }
             DrawingFeature::Dimension { dimension, .. } => {
                 if let Some(finding) = bare_ref(&label, &dimension.view) {
@@ -527,6 +531,54 @@ fn leader_anchor(
             format!("{label} has a leader anchor with an empty instance"),
         )),
         _ => {}
+    }
+}
+
+fn validate_local_cut(
+    doc: &DrawingDoc,
+    label: &str,
+    cut: &LocalCutDef,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if let Some(finding) = bare_ref(label, &cut.view) {
+        diagnostics.push(finding);
+    }
+    match doc.feature(cut.view.target()) {
+        None => diagnostics.push(Diagnostic::new(
+            "missing-ref",
+            format!("{label} cuts a view that is not in the drawing"),
+        )),
+        Some(target) if !(target.is_base_view() || target.is_projected_view()) => {
+            diagnostics.push(Diagnostic::new(
+                "wrong-kind-ref",
+                format!("{label} cuts a feature that is not a base or projected view"),
+            ))
+        }
+        Some(_) => {}
+    }
+    if let Err(problem) = cut.boundary.curves() {
+        diagnostics.push(Diagnostic::new(
+            "bad-border",
+            format!("{label} has a border that cannot be used: {problem}"),
+        ));
+    }
+    match &cut.depth {
+        CutDepth::Through { anchor } => {
+            if anchor.r#ref.is_empty() {
+                diagnostics.push(Diagnostic::new(
+                    "empty-anchor",
+                    format!("{label} has a depth with no reference"),
+                ));
+            }
+        }
+        CutDepth::At { depth } => {
+            if !depth.is_finite() {
+                diagnostics.push(Diagnostic::new(
+                    "not-finite",
+                    format!("{label} has a depth that is not finite"),
+                ));
+            }
+        }
     }
 }
 

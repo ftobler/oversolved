@@ -20,6 +20,7 @@ pub mod doc;
 pub mod frames;
 pub mod last_good;
 pub mod layout;
+pub mod local_cut;
 pub mod mutations;
 mod precedence;
 pub mod projection;
@@ -41,5 +42,6 @@ mod types;
 
 pub use context::DrawingContext;
 pub use doc::features::*;
+pub use doc::local_cut::*;
 pub use doc::DrawingDoc;
 pub use mutations::DrawingMutation;

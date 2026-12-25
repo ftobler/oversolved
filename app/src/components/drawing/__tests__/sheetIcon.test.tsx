@@ -43,6 +43,7 @@ describe('sheet icon', () => {
         onProjectedView={vi.fn()}
         onSectionView={vi.fn()}
         onDetailView={vi.fn()}
+        onLocalCut={vi.fn()}
         onNote={vi.fn()}
         onText={vi.fn()}
         onDimension={vi.fn()}
@@ -52,6 +53,7 @@ describe('sheet icon', () => {
         canProject
         canSection
         canDetail
+        canLocalCut
         canNote
         canDimension
         canCentreMark

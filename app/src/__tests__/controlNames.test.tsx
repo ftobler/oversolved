@@ -223,6 +223,7 @@ describe('control names', () => {
           onProjectedView={() => {}}
           onSectionView={() => {}}
           onDetailView={() => {}}
+          onLocalCut={() => {}}
           onNote={() => {}}
           onText={() => {}}
           onDimension={() => {}}
@@ -232,6 +233,7 @@ describe('control names', () => {
           canProject
           canSection
           canDetail
+          canLocalCut
           canNote
           canDimension
           canCentreMark

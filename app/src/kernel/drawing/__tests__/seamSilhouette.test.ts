@@ -64,6 +64,16 @@ describe('linesDroppedNote', () => {
     expect(note?.message).toContain('0x9')
   })
 
+  it('counts a cut edge that lost its source, which is no seam', () => {
+    const tally = emptyDropTally()
+    tally.visible.lost = 1
+    tally.visible.seam = 1
+    tally.classes.set(HLR_VISIBLE, 2)
+    const note = linesDroppedNote(1, tally)
+    expect(note?.code).toBe('lines-dropped')
+    expect(note?.message).toContain('view 1: 2 visible lines dropped')
+  })
+
   it('does not fire for a hidden drop', () => {
     const tally = emptyDropTally()
     tally.hidden.seam = 3

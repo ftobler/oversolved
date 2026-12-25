@@ -84,6 +84,20 @@
   color: var(--pick);
 }
 
+/* The border of the selected local cut with its points, and one that crosses
+   itself while it is drawn. */
+.drawing-section-overlay.picked {
+  color: var(--pick);
+}
+
+.drawing-section-overlay.picked .drawing-anchor-dot {
+  fill: var(--pick);
+}
+
+.drawing-section-overlay.refused {
+  color: var(--error-text);
+}
+
 .drawing-section-cross,
 .drawing-section-frame {
   stroke: var(--text-3);

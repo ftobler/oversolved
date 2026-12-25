@@ -5,11 +5,12 @@ import type { LineOrientation, ProjectionAngle, Side } from '@/types/generated/d
 import type { DrawingSectionLineAt, DrawingSnapSegment } from '@/drawing/engine'
 import { MIN_PROJECTED_OFFSET, projectedFromForSheetSide } from '@/session/drawingCommandSpecs'
 
-/** What a section gesture draws over the sheet, in sheet millimetres. */
+/** What a section or local cut gesture draws over the sheet, in sheet
+ *  millimetres. */
 export interface DrawingSectionOverlay {
   // The dashed lines a click would cut along, before the direction is known.
   cross?: DrawingSnapSegment[]
-  // The cut line as it will be drawn: the engine's own SVG group.
+  // The cut line or border as it will be drawn: the engine's own SVG group.
   lineSvg?: string
   // The points the lines hold on to.
   marks?: Array<[number, number]>
@@ -17,6 +18,8 @@ export interface DrawingSectionOverlay {
   frame?: { at: [number, number]; size: [number, number] }
   // The section whose stored cut line `lineSvg` stands in for.
   replaces?: string
+  // Whether the line belongs to the selection, or cannot be stored as it lies.
+  tone?: 'picked' | 'refused'
 }
 
 export interface SectionPlacement {

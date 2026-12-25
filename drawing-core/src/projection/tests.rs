@@ -117,7 +117,7 @@ struct TwinLoop {
 struct TwinRegionCurve {
     curve: u8,
     params: Vec<f64>,
-    face: u32,
+    face: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -457,7 +457,7 @@ fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
         );
         for (got, want) in got.loops.iter().zip(&want.loops) {
             assert_eq!(got.outer, want.outer, "{stem}: region {row} outer");
-            let got: Vec<(u8, Vec<f64>, u32)> = got
+            let got: Vec<(u8, Vec<f64>, Option<u32>)> = got
                 .curves
                 .iter()
                 .map(|piece| {
@@ -468,7 +468,7 @@ fn assert_matches_twin(stem: &str, decoded: &Projection, twin: &Twin) {
                     )
                 })
                 .collect();
-            let want: Vec<(u8, Vec<f64>, u32)> = want
+            let want: Vec<(u8, Vec<f64>, Option<u32>)> = want
                 .curves
                 .iter()
                 .map(|piece| (piece.curve, piece.params.clone(), piece.face))
@@ -788,7 +788,7 @@ fn a_version_two_region_table_decodes() {
     assert_eq!(decoded.regions.len(), 1);
     assert_eq!(decoded.regions[0].body, 0);
     assert!(decoded.regions[0].loops[0].outer);
-    assert_eq!(decoded.regions[0].loops[0].curves[0].face, 0);
+    assert_eq!(decoded.regions[0].loops[0].curves[0].face, Some(0));
     assert_eq!(
         decoded.regions[0].loops[0].curves[0].curve,
         crate::projection::Curve2d::Line {
@@ -913,7 +913,8 @@ fn the_section_fixture_carries_two_regions() {
         assert!(!region.loops.is_empty());
         for loop_ in &region.loops {
             for curve in &loop_.curves {
-                assert!((curve.face as usize) < decoded.faces.len());
+                let face = curve.face.expect("a full section has no border");
+                assert!((face as usize) < decoded.faces.len());
             }
         }
     }
@@ -1006,14 +1007,14 @@ fn bad_surface_code_refuses_by_name() {
 fn bad_segment_class_refuses_by_name() {
     let wire = TestProjection {
         segments: vec![TestSegment {
-            class: 0x20,
+            class: 0x40,
             ..Default::default()
         }],
         ..Default::default()
     };
     expect_error(
         &wire,
-        |e| *e == DecodeError::BadSegmentClass(0x20),
+        |e| *e == DecodeError::BadSegmentClass(0x40),
         "BadSegmentClass",
     );
 }
@@ -1038,16 +1039,37 @@ fn bad_curve_kind_refuses_by_name() {
 fn bad_source_kind_refuses_by_name() {
     let wire = TestProjection {
         segments: vec![TestSegment {
-            source_kind: 2,
+            source_kind: 3,
             ..Default::default()
         }],
         ..Default::default()
     };
     expect_error(
         &wire,
-        |e| *e == DecodeError::BadSourceKind(2),
+        |e| *e == DecodeError::BadSourceKind(3),
         "BadSourceKind",
     );
+}
+
+#[test]
+fn a_break_segment_names_a_body() {
+    let mut wire = TestProjection {
+        segments: vec![TestSegment {
+            class: 0x21,
+            source_kind: 2,
+            source: 1,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    expect_error(
+        &wire,
+        |e| matches!(e, DecodeError::BadRowRef { index: 1, .. }),
+        "a break segment of no body",
+    );
+    wire.segments[0].source = 0;
+    let decoded = decode(&wire.encode()).expect("the break segment decodes");
+    assert_eq!(decoded.segments[0].class, 0x21);
 }
 
 #[test]

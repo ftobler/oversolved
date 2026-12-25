@@ -276,6 +276,69 @@ impl DrawingEngine {
         self.inner.section_body_at(section, pick)
     }
 
+    #[wasm_bindgen(js_name = local_cut_border)]
+    pub fn local_cut_border(&mut self, view: &str, boundary: &str) -> String {
+        self.inner.local_cut_border(view, boundary)
+    }
+
+    #[wasm_bindgen(js_name = local_cut_border_of)]
+    pub fn local_cut_border_of(&mut self, cut: &str) -> String {
+        self.inner.local_cut_border_of(cut)
+    }
+
+    #[wasm_bindgen(js_name = local_cut_grab)]
+    pub fn local_cut_grab(
+        &self,
+        boundary: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+        mm_per_pixel: f64,
+    ) -> String {
+        self.inner
+            .local_cut_grab(boundary, sheet_x, sheet_y, mm_per_pixel)
+    }
+
+    #[wasm_bindgen(js_name = local_cut_drag)]
+    pub fn local_cut_drag(
+        &mut self,
+        view: &str,
+        boundary: &str,
+        grab: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+    ) -> String {
+        self.inner
+            .local_cut_drag(view, boundary, grab, sheet_x, sheet_y)
+    }
+
+    #[wasm_bindgen(js_name = local_cut_view)]
+    pub fn local_cut_view(
+        &mut self,
+        sheet: &str,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+    ) -> String {
+        self.inner.local_cut_view(sheet, from_x, from_y, to_x, to_y)
+    }
+
+    #[wasm_bindgen(js_name = local_cut_depth)]
+    pub fn local_cut_depth(
+        &mut self,
+        view: &str,
+        pick: &str,
+        sheet_x: f64,
+        sheet_y: f64,
+    ) -> String {
+        self.inner.local_cut_depth(view, pick, sheet_x, sheet_y)
+    }
+
+    #[wasm_bindgen(js_name = reveal_hidden)]
+    pub fn reveal_hidden(&mut self, view: &str) {
+        self.inner.reveal_hidden(view)
+    }
+
     #[wasm_bindgen(js_name = view_origin)]
     pub fn view_origin(&mut self, view: &str) -> String {
         self.inner.view_origin(view)
