@@ -5,8 +5,9 @@
 // bug it guards against reported `ok` while the feature worked on another piece.
 //
 // Skips when OCC.js or the Rust sketch solver is absent.
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { loadOcc } from '../loadOcc'
+import { yieldToEventLoop } from '@/testing/yieldToEventLoop'
 import { SharedHarness } from '../sharedHarness'
 import { setSketchSolver, resetSketchSolver } from '../../features/sketch'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
@@ -41,6 +42,9 @@ describe.skipIf(!oc || !solveBytes)('a pick on one piece (real OCC + Rust solver
     resetSketchSolver()
     setSketchSolver(solveBytes)
   })
+  // Every case is a synchronous real-OCC build. Yield a macrotask between them
+  // so the worker can read its RPC replies instead of timing out at 120 s.
+  afterEach(async () => { await yieldToEventLoop() })
 
   const run = (...features: Feature[]): BuildResponse => h.run({ features })
   const ok = (r: BuildResponse, id = 'use'): boolean => String(h.res(r, id).status) === 'ok'
