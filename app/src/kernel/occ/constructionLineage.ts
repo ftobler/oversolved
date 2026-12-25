@@ -1,8 +1,11 @@
 // Edge construction names derived from face adjacency (query-naming-by-
 // construction.md). An edge is the intersection of two faces, so its UUID is
 // derived from the two adjacent face UUIDs -- op-independent, computed uniformly
-// after any producer has minted the face names. Multiplicity (a face pair
-// sharing >1 edge) is ordered by `orderSplitChildren` and refuses on a near-tie.
+// after any producer has minted the face names.
+//
+// Several elements that would carry one name (the pieces of a cut face, the edges
+// one face pair shares) are told apart by the names around them, and by position
+// only where no name can (`siblingKeys`).
 
 import { DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape } from './occTypes'
@@ -19,15 +22,15 @@ import {
   type Vec3,
 } from './primitives'
 import { SubShapeMap } from './subshapeIdentity'
-import { normalToFrame, projectWorldToFrame } from '../types3d'
 import {
   deriveEdgeUuid,
   deriveSeamEdgeUuid,
-  deriveEndsEdgeUuid,
   deriveCornerFaceUuid,
-  orderSplitChildren,
-  type SplitChild,
+  isPieceUuid,
+  mintPieceUuid,
+  siblingKeys,
 } from '../constructionName'
+import { splitCapSides } from '../capSideTags'
 import { withoutCapSides } from '../queryWire'
 import { swallowUnlessTrap } from '../errors'
 
@@ -43,8 +46,7 @@ export interface NormalFrame {
  * The characteristic frame of a parent shape: its B-rep vertex AABB centre and
  * max-axis span. This is the length every world-coordinate ordering key divides
  * by, so a uniform resize of the parent cancels and the key is dimensionless
- * (comparable to `faceSplitKey`'s sqrt-area scaling and partSplit's span
- * scaling). Vertex-based like partSplit's frame, so a curved-face bulge cannot
+ * (comparable to partSplit's span scaling). Vertex-based like partSplit's frame, so a curved-face bulge cannot
  * shift it between two rebuilds of the same shape.
  *
  * A vertex-less shape, or any shape whose span is at or below 1e-9 world units,
@@ -78,7 +80,7 @@ export function shapeNormalFrame(oc: OccModule, scope: DisposeScope, shape: OccS
  * (point - centre) / span. All three components dimensionless, so `SPLIT_EPS`
  * means the same fraction of the parent for edge, vertex and corner keys. A
  * NaN component (a failed geometry read) survives the division and is refused
- * by `orderSplitChildren`.
+ * by `siblingKeys`.
  */
 export function normalizedWorldKey(frame: NormalFrame, point: readonly number[]): number[] {
   const c = frame.centre
@@ -98,7 +100,7 @@ export function normalizedWorldKey(frame: NormalFrame, point: readonly number[])
  * along the curve with the angle range, so distinct arcs order instead. It
  * still cancels under a uniform resize because `normalizedWorldKey` divides by
  * the parent span, and the point scales with the radii exactly like the span.
- * Returns NaN components on a geometry-read failure so `orderSplitChildren`
+ * Returns NaN components on a geometry-read failure so `siblingKeys`
  * refuses the whole multiplicity group instead of ordering by a fabricated
  * point (the old `[0, 0, 0]` fallback could falsely tie with a real edge at
  * the origin). A conic missing its angle fields (defensive; `edgeToGeom` always
@@ -167,24 +169,6 @@ export function edgeMidpoint(oc: OccModule, scope: DisposeScope, edge: OccShape)
   return [NaN, NaN, NaN]
 }
 
-/**
- * A child face centroid expressed in its split parent's normalized in-plane
- * frame: the relative, resize-invariant ordering key for split siblings. The
- * frame comes from the parent's own centroid + normal, scaled by the parent's
- * characteristic length (sqrt area), so a uniform resize of the parent cancels.
- */
-export function faceSplitKey(oc: OccModule, scope: DisposeScope, parent: OccShape, child: OccShape): number[] {
-  const pc = faceCentroid(oc, scope, parent)
-  const pn = faceNormal(oc, scope, parent) as [number, number, number]
-  const pa = faceArea(oc, scope, parent)
-  const { x_axis, y_axis } = normalToFrame(pn)
-  const cc = faceCentroid(oc, scope, child)
-  const frame = { origin: pc as [number, number, number], x_axis, y_axis, normal: pn }
-  const [u, v] = projectWorldToFrame(cc as [number, number, number], frame)
-  const s = Math.sqrt(Math.max(pa, 1e-9))
-  return [u / s, v / s]
-}
-
 /** One row of `FaceEdgeTable`: a face and its edges. */
 export interface FaceRow {
   // Tracked TopoDS_Face on the CALLER's scope; outlives the table.
@@ -234,9 +218,10 @@ export class FaceEdgeTable {
   // The scope `read` was given: the vertex proxies `facesAtEnds` reads live on it
   // like the face and edge proxies do.
   private readonly scope: DisposeScope
-  // Vertex -> the faces around it, built on the first `facesAtEnds`; only a
-  // refused edge ordering asks, so the other passes never pay for the walk.
+  // Vertex -> the faces around it, built on the first `facesAtEnds`; only a face
+  // pair with several edges asks, so the other shapes never pay for the walk.
   private lazyVertexFaces: SubShapeMap<OccSubShape[]> | null = null
+  private lazyNormalFrame: NormalFrame | null = null
   // Lazy per-row caches: `undefined` means not yet computed, so a row whose read
   // threw is memoized as null and not recomputed on every access.
   private readonly lazyCentroidNormal = new Map<FaceRow, { centroid: Vec3; normal: Vec3 } | null>()
@@ -323,6 +308,12 @@ export class FaceEdgeTable {
     return out
   }
 
+  // The frame position keys are read in. The shape's own, not raw world
+  // coordinates: a uniform resize then cancels and the refusal is relative.
+  normalFrame(): NormalFrame {
+    return (this.lazyNormalFrame ??= shapeNormalFrame(this.oc, this.scope, this.shape))
+  }
+
   // The faces around each distinct end vertex of `edge` (one list for a closed
   // edge), in canonical face order.
   facesAtEnds(edge: OccSubShape): OccSubShape[][] {
@@ -355,11 +346,12 @@ export class FaceEdgeTable {
 }
 
 /**
- * Name the faces no source reached off their named neighbours, then derive the
- * edge names from the resulting face adjacency -- the pair every naming pass
- * runs back to back, over ONE traversal instead of two. The order matters and
- * is fixed here: neighbour naming must complete before edge derivation, which
- * needs both faces of an edge named.
+ * Name the pieces of the faces that were cut apart (`splits`) and the faces no
+ * source reached, then derive the edge names from the resulting face adjacency --
+ * what every naming pass runs back to back, over ONE traversal. The order
+ * matters and is fixed here: a piece is named by the faces around it, so every
+ * face the caller can name comes first; corner patches are named off all of
+ * those; and an edge needs both its faces named.
  */
 export function nameNeighboursAndDeriveEdges(
   oc: OccModule,
@@ -367,12 +359,98 @@ export function nameNeighboursAndDeriveEdges(
   shape: OccShape,
   faceNames: SubShapeMap<string>,
   faceAncestry: Record<string, string[]>,
-  skip?: FaceSet,
+  splits: readonly FaceSplit[] = [],
   owners?: EdgeOwnerSources,
 ): { edgeNames: SubShapeMap<string>; edgeAncestry: Record<string, string[]>; edgeOwner: Record<string, string> } {
   const t = FaceEdgeTable.read(oc, scope, shape)
-  nameFacesFromNeighbours(oc, scope, t, faceNames, faceAncestry, skip)
+  nameSplitPieces(oc, scope, t, faceNames, splits)
+  nameFacesFromNeighbours(oc, scope, t, faceNames, faceAncestry)
   return deriveEdgeNames(oc, scope, t, faceNames, faceAncestry, owners)
+}
+
+/** A named face that ended up as several faces of the result. */
+export interface FaceSplit {
+  // The name the face had, or would have had in one piece.
+  base: string
+  pieces: OccSubShape[]
+  // Called once per piece with its uuid, after the name is set: the caller's
+  // ancestry and owner entries for it.
+  named(uuid: string): void
+}
+
+/**
+ * Name each piece of a cut face by the faces around it: the names met across its
+ * outer wire. Its position never names it, because a rank among siblings means
+ * another piece as soon as one is added. A hole drilled into a piece is not on
+ * its outer wire and changes nothing.
+ *
+ * A neighbour counts under the name it had before any split of this operation,
+ * so two faces that cut each other need not wait for one another. A piece two
+ * sources claim, or one that already has a name, is left alone.
+ */
+export function nameSplitPieces(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: FaceEdgeTable,
+  faceNames: SubShapeMap<string>,
+  splits: readonly FaceSplit[],
+): void {
+  if (splits.length === 0) return
+  const claims = new SubShapeMap<string[]>()  // piece -> the faces it came from
+  for (const { base, pieces } of splits) {
+    for (const piece of pieces) if (!claims.get(piece)?.includes(base)) pushTo(claims, piece, base)
+  }
+  const labelsOf = (face: OccSubShape): string[] => {
+    const own = faceNames.get(face)
+    return own !== undefined ? [own] : claims.get(face) ?? []
+  }
+  const facesOnEdge = new SubShapeMap<OccSubShape[]>()
+  for (const row of table.rows) for (const edge of row.edges) pushTo(facesOnEdge, edge, row.face)
+  const across = (piece: OccSubShape, base: string, edges: readonly OccSubShape[]): string => {
+    const labels = new Set<string>()
+    for (const edge of edges) {
+      for (const face of facesOnEdge.get(edge) ?? []) {
+        if (!face.IsSame(piece)) for (const label of labelsOf(face)) labels.add(label)
+      }
+    }
+    labels.delete(base)  // a sibling
+    return [...labels].sort().join(',')
+  }
+  // A wall that closes on itself can have nothing named across its outer wire.
+  const around = (piece: OccSubShape, base: string): string =>
+    across(piece, base, outerEdges(oc, scope, piece)) || across(piece, base, table.rowOf(piece)!.edges)
+
+  // Read against the names from before this pass, set after it.
+  const minted: { piece: OccSubShape; uuid: string; split: FaceSplit }[] = []
+  for (const split of splits) {
+    const unique = new SubShapeDedup()
+    const pieces = split.pieces.filter((p) => unique.add(p) && table.rowOf(p) !== null)
+    const keys = pieces.length === 1 ? [null] : siblingKeys(
+      pieces,
+      (p) => around(p, split.base),
+      (p) => normalizedWorldKey(table.normalFrame(), faceCentroid(oc, scope, p)),
+    )
+    pieces.forEach((piece, i) => {
+      if (faceNames.has(piece) || claims.get(piece)!.length > 1) return
+      const key = keys[i]
+      if (pieces.length === 1) minted.push({ piece, uuid: split.base, split })
+      else if (key !== null) minted.push({ piece, uuid: mintPieceUuid(split.base, key), split })
+    })
+  }
+  for (const { piece, uuid, split } of minted) {
+    faceNames.set(piece, uuid)
+    split.named(uuid)
+  }
+}
+
+/** The edges of a face's outer wire. */
+function outerEdges(oc: OccModule, scope: DisposeScope, face: OccSubShape): OccSubShape[] {
+  const E = oc.TopAbs_ShapeEnum
+  const wire = scope.track(oc.BRepTools.OuterWire(face))
+  const out: OccSubShape[] = []
+  const exp = scope.track(new oc.TopExp_Explorer_2(wire, E.TopAbs_EDGE, E.TopAbs_SHAPE))
+  for (; exp.More(); exp.Next()) out.push(scope.track(exp.Current()) as OccSubShape)
+  return out
 }
 
 /** A set of faces by identity, as the neighbour pass reads its skip list. */
@@ -447,7 +525,6 @@ export function nameFacesFromNeighbours(
     if (uuid) taken.add(uuid)
   }
 
-  let frame: NormalFrame | null = null
   // Rounds, until a round names nothing. A face whose every neighbour is itself
   // new (a pocket floor inside unnamed walls) has nothing to be named
   // by until that neighbour is, so a single round left it unnamed. Each round
@@ -472,30 +549,20 @@ export function nameFacesFromNeighbours(
     const named: Array<{ face: OccSubShape; uuid: string; neighbours: string[] }> = []
     for (const [setKey, group] of bySet) {
       const neighbours = setKey.split('|')
-      let ordered: OccSubShape[] | null = group
-      if (group.length > 1) {
-        // The centroid key must be in the shape's OWN normalized frame, not raw
-        // world coordinates: a uniform resize otherwise scales the absolute
-        // distance under SPLIT_EPS and makes the refusal unit-dependent.
-        frame ??= shapeNormalFrame(oc, scope, t.shape)
-        const f = frame
-        ordered = orderSplitChildren(
-          group.map<SplitChild<OccSubShape>>((face) => ({
-            item: face,
-            key: normalizedWorldKey(f, faceCentroid(oc, scope, face)),
-          })),
-        )  // null on a near-tie -> leave unnamed
-      }
-      if (ordered === null) continue
-      // The multiplicity skips a uuid some face already holds; without a clash it
-      // is 0 for a lone face and the sibling rank for a group, as it always was.
-      let multiplicity = 0
-      for (const face of ordered) {
-        while (taken.has(deriveCornerFaceUuid(neighbours, multiplicity))) multiplicity++
-        const uuid = deriveCornerFaceUuid(neighbours, multiplicity++)
+      // The whole neighbour set is already the name here, so only position is
+      // left to tell a group apart.
+      const keys = group.length === 1 ? [null] : siblingKeys(
+        group, () => '', (face) => normalizedWorldKey(t.normalFrame(), faceCentroid(oc, scope, face)),
+      )
+      group.forEach((face, i) => {
+        const key = keys[i]
+        if (group.length > 1 && key === null) return  // a near-tie stays unnamed
+        let again = 0
+        while (taken.has(deriveCornerFaceUuid(neighbours, key, again))) again++
+        const uuid = deriveCornerFaceUuid(neighbours, key, again)
         taken.add(uuid)
         named.push({ face, uuid, neighbours })
-      }
+      })
     }
     if (named.length === 0) return
 
@@ -560,13 +627,34 @@ export function deriveEdgeNames(
 }
 
 /**
+ * The uuids of the edges that `namedBy` (a face pair, or a seam's one face)
+ * share. A lone edge is named by the faces alone. Several are told apart by the
+ * faces at their ends (`endsKey`), so a notch cut elsewhere on the same line
+ * renames none of them; null for edges only position could tell apart when that
+ * near-ties.
+ */
+export function edgeGroupUuids(
+  oc: OccModule,
+  scope: DisposeScope,
+  table: FaceEdgeTable,
+  faceNames: SubShapeMap<string>,
+  edges: readonly OccSubShape[],
+  namedBy: string[],
+): (string | null)[] {
+  const uuidOf = (key: string | null): string =>
+    namedBy.length === 1 ? deriveSeamEdgeUuid(namedBy[0], key) : deriveEdgeUuid(namedBy[0], namedBy[1], key)
+  if (edges.length === 1) return [uuidOf(null)]
+  return siblingKeys(
+    edges,
+    (edge) => endsKey(table, faceNames, edge, namedBy),
+    (edge) => normalizedWorldKey(table.normalFrame(), edgeMidpoint(oc, scope, edge)),
+  ).map((key) => (key === null ? null : uuidOf(key)))
+}
+
+/**
  * Name grouped edges: an edge between two named faces from the face pair, a
- * seam edge from its one face. A group of more than one edge (a face pair
- * sharing several edges) is ordered by the edge midpoints in the table shape's
- * own normalized frame. When that ordering refuses on a near-tie, each edge
- * whose ends tell it apart from its siblings by name is named by them instead
- * (`endsKey`), and only an edge still indistinguishable stays unnamed.
- * `ancestryOf` gives an edge's tokens from the face uuids it was named by.
+ * seam edge from its one face (`edgeGroupUuids`). `ancestryOf` gives an edge's
+ * tokens from the face uuids it was named by.
  */
 export function nameEdgeGroups(
   oc: OccModule,
@@ -581,20 +669,12 @@ export function nameEdgeGroups(
   const edgeNames = new SubShapeMap<string>()
   const edgeAncestry: Record<string, string[]> = {}
   const edgeOwner: Record<string, string> = {}
-  let frame: NormalFrame | null = null
-  const order = (edges: OccSubShape[]): OccSubShape[] | null => {
-    if (edges.length < 2) return edges
-    // Edge midpoints are world coordinates: normalize them by the parent
-    // shape's span so a uniform resize cancels and the refusal is relative.
-    frame ??= shapeNormalFrame(oc, scope, table.shape)
-    const f = frame
-    return orderSplitChildren(
-      edges.map<SplitChild<OccSubShape>>((edge) => ({ item: edge, key: normalizedWorldKey(f, edgeMidpoint(oc, scope, edge)) })),
-    )  // null on a near-tie -> try the ends below
-  }
   const name = (edge: OccSubShape, uuid: string, namedBy: string[]): void => {
     edgeNames.set(edge, uuid)
-    edgeAncestry[uuid] = ancestryOf(namedBy, edge)
+    // An edge of a wall's piece is a piece of the rim the whole wall had, also when
+    // a later cut left no other.
+    const tokens = ancestryOf(namedBy, edge)
+    edgeAncestry[uuid] = namedBy.some(isPieceUuid) ? splitCapSides(tokens) : tokens
     if (owners === undefined) return
     const candidates = namedBy.filter((fu) => owners.faceOwner[fu] !== undefined)
     // `prefer` is every face this operation's tool made, so this search only
@@ -605,24 +685,30 @@ export function nameEdgeGroups(
     const chosen = candidates.find((fu) => owners.prefer.has(fu)) ?? candidates[0]
     if (chosen !== undefined) edgeOwner[uuid] = owners.faceOwner[chosen]
   }
-  const nameByEnds = (edges: OccSubShape[], namedBy: string[]): void => {
-    const keys = edges.map((edge) => endsKey(table, faceNames, edge, namedBy))
+  for (const [key, edges] of [...byPair, ...bySingle]) {
+    const namedBy = key.split('|')
+    const uuids = edgeGroupUuids(oc, scope, table, faceNames, edges, namedBy)
     edges.forEach((edge, i) => {
-      if (keys.indexOf(keys[i]) === keys.lastIndexOf(keys[i])) name(edge, deriveEndsEdgeUuid(namedBy, keys[i]), namedBy)
+      const uuid = uuids[i]
+      if (uuid !== null) name(edge, uuid, namedBy)
     })
   }
-  for (const [pairKey, edges] of byPair) {
-    const [a, b] = pairKey.split('|')
-    const ordered = order(edges)
-    if (ordered === null) nameByEnds(edges, [a, b])
-    else ordered.forEach((edge, i) => name(edge, deriveEdgeUuid(a, b, edges.length > 1 ? i : 0), [a, b]))
-  }
-  for (const [faceUuid, edges] of bySingle) {
-    const ordered = order(edges)
-    if (ordered === null) nameByEnds(edges, [faceUuid])
-    else ordered.forEach((edge, i) => name(edge, deriveSeamEdgeUuid(faceUuid, edges.length > 1 ? i : 0), [faceUuid]))
-  }
+  tagRimPieces(edgeAncestry)
   return { edgeNames, edgeAncestry, edgeOwner }
+}
+
+/**
+ * Edges with one lineage are pieces of one rim: a notch cut the line they were
+ * drawn as, and often the wall below it too, so no two of them need share a face
+ * pair. Each says so on its cap sides, or the cap hand-off would take one that is
+ * left alone later for the rim that was picked.
+ */
+function tagRimPieces(edgeAncestry: Record<string, string[]>): void {
+  const alike = new Map<string, string[]>()  // lineage -> edge uuids
+  for (const [uuid, tokens] of Object.entries(edgeAncestry)) pushGroup(alike, [...tokens].sort().join(' '), uuid)
+  for (const uuids of alike.values()) {
+    if (uuids.length > 1) for (const uuid of uuids) edgeAncestry[uuid] = splitCapSides(edgeAncestry[uuid])
+  }
 }
 
 /**
@@ -640,10 +726,7 @@ export interface EdgeOwnerSources {
  * faces met there other than `namedBy` (the faces the edge is named after, which
  * every sibling shares), sorted; the ends sorted too, so the edge's orientation
  * does not matter. Topology and face uuids only, so it is copy-stable and no
- * geometry becomes identity. On the array-cut corpus a long elliptical edge and
- * a tiny spline between the same two faces near-tie on their midpoints, yet one
- * runs between two vertices only that pair meets at, the other ends on a third
- * face.
+ * geometry becomes identity.
  */
 function endsKey(table: FaceEdgeTable, faceNames: SubShapeMap<string>, edge: OccSubShape, namedBy: string[]): string {
   return table.facesAtEnds(edge)

@@ -122,12 +122,12 @@ export function entityForEdges(
  * Derive each solid edge's construction UUID from its two adjacent face UUIDs.
  * `table` is the solid's face/edge topology.
  *
- * A pair sharing >1 edge (multiplicity) is ordered by `orderSplitChildren` and
- * refuses on a near-tie, and an edge that is neither between two named faces nor
- * a single-face seam is a non-manifold junction or an unrescued topology, which
- * fails loud rather than silently collapsing onto the body-wide query. With
- * `strict` off (a fused multi-group solid, where a merged face may legitimately
- * stay unnamed) such an edge is just left unnamed.
+ * A pair sharing >1 edge (multiplicity) is resolved by `edgeGroupUuids`, and an
+ * edge that is neither between two named faces nor a single-face seam is a
+ * non-manifold junction or an unrescued topology, which fails loud rather than
+ * silently collapsing onto the body-wide query. With `strict` off (a fused
+ * multi-group solid, where a merged face may legitimately stay unnamed) such an
+ * edge is just left unnamed.
  */
 export function derivePrismEdgeNames(
   oc: OccModule,
@@ -154,8 +154,8 @@ export function derivePrismEdgeNames(
     }
   }
 
-  // Group edges by their face-pair so a pair sharing >1 edge (multiplicity) is
-  // ordered deterministically and each edge gets a stable multiplicity index.
+  // Group edges by their face-pair, so the edges one pair shares are named
+  // against each other.
   const byPair = new Map<string, OccSubShape[]>()  // "uuidA|uuidB" -> its edges
   const bySingle = new Map<string, OccSubShape[]>()  // "uuidA" -> its seam edges
   const group = (groups: Map<string, OccSubShape[]>, key: string, edge: OccSubShape): void => {

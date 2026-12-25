@@ -96,7 +96,7 @@ describe.skipIf(!oc)('neighbour naming rounds (real OCC)', () => {
     } finally { scope.dispose() }
   })
 
-  it('a group whose base uuid is already held takes the next free multiplicities', () => {
+  it('a group whose names are already held takes the next free ones', () => {
     const scope = new DisposeScope()
     try {
       // Two through bores, both between the top and the bottom face only.
@@ -109,9 +109,9 @@ describe.skipIf(!oc)('neighbour naming rounds (real OCC)', () => {
         else side ??= face
       }
       expect(capNames).toHaveLength(2)
-      // A side face of the body already holds the uuid the bore pair would start
-      // at, as when an earlier cut of the same hole named a bore off the same caps.
-      const base = deriveCornerFaceUuid(capNames, 0)
+      // A side face of the body already holds the uuid the first bore would take,
+      // as when an earlier cut of the same hole named a pair off the same caps.
+      const base = deriveCornerFaceUuid(capNames, '|2|x0/2')
       const lost = names.get(side!)!
       names.set(side!, base)
       ancestry[base] = ancestry[lost]
@@ -121,7 +121,7 @@ describe.skipIf(!oc)('neighbour naming rounds (real OCC)', () => {
       const bores = FaceEdgeTable.read(oc!, scope, shape).rows.map((r) => r.face).filter((f) => !names.has(f))
       expect(bores).toHaveLength(2)
       expect(new Set(bores.map((f) => faceNames.get(f)))).toEqual(
-        new Set([deriveCornerFaceUuid(capNames, 1), deriveCornerFaceUuid(capNames, 2)]),
+        new Set([deriveCornerFaceUuid(capNames, '|2|x0/2', 1), deriveCornerFaceUuid(capNames, '|2|x1/2')]),
       )
       expect(faceNames.get(side!), 'the holder keeps its uuid').toBe(base)
     } finally { scope.dispose() }

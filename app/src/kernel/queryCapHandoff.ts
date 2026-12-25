@@ -209,7 +209,8 @@ function onPickedAreas(pick: CapPick, rim: Candidate, caps: readonly Candidate[]
  * The rim edge that is still the picked one: it lies on exactly the entities the
  * query names, and it is the only one. A line says nothing about which area it
  * bounds, because another one can be drawn on it later, so a rim of one of
- * several areas also needs its own area back (`onPickedAreas`).
+ * several areas also needs its own area back (`onPickedAreas`). One piece of a rim
+ * that a notch cut apart is never the whole, nor another piece.
  */
 function chooseRim(pick: CapPick, edges: readonly Candidate[], caps: readonly Candidate[]): Candidate | null {
   if (pick.sides.split || pick.entities.size === 0) return null
@@ -220,5 +221,5 @@ function chooseRim(pick: CapPick, edges: readonly Candidate[], caps: readonly Ca
     throw new AmbiguousQueryError('The picked edge became several edges of the same sketch line; pick it again')
   }
   const [rim] = same
-  return rim !== undefined && rim.sides.moved === pick.sides.moved ? rim : null
+  return rim !== undefined && !rim.sides.split && rim.sides.moved === pick.sides.moved ? rim : null
 }

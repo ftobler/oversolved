@@ -40,7 +40,7 @@ import { SubShapeMap } from '../occ/subshapeIdentity'
 import { materialSolids, resplitPart, solidHoldingFaces } from './partSplit'
 import { transferBooleanNames } from './booleanLineage'
 import { threadSitesOfPart } from './threadCarry'
-import { mintFaceUuid, toolCopyFacePath } from '../constructionName'
+import { mintCopyUuid, toolCopyFacePath } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { featureDisplayName, featureRows } from '@/utils/core/displayNames'
 import { readPartNames } from '../occ/partNames'
@@ -585,7 +585,7 @@ export function solveBoolean(
     } else if (op !== 'cut') {
       for (const site of toolThreads) {
         keptThreads.push({
-          ...site, bore_uuids: site.bore_uuids.map((uuid) => mintFaceUuid(toolCopyFacePath(uuid, featureId))),
+          ...site, bore_uuids: site.bore_uuids.map((uuid) => mintCopyUuid(uuid, (source) => toolCopyFacePath(source, featureId))),
         })
       }
     }

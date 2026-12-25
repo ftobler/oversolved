@@ -16,7 +16,7 @@ import { setSketchSolver, resetSketchSolver } from '../features/sketch'
 import { repoFromSnapshot } from '../builder'
 import type { BuildResponse } from '../builder'
 import type { BuildState, FeatureCheckpoint } from '../types3d'
-import { mintFaceUuid, capFacePath, filletFacePath, splitFacePath, sideFacePath } from '../constructionName'
+import { mintFaceUuid, capFacePath, filletFacePath, isPieceOf, sideFacePath } from '../constructionName'
 import { parseAncestry } from '../query'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 
@@ -341,13 +341,13 @@ describe.skipIf(!oc || !solveBytes)('naming-by-construction corpus (real OCC + R
     expect(repo._lastTier, 'the neighbour keeps its own UUID tier').toBe('uuid')
   })
 
-  it('boolean cut splitting a face: each half resolves to its own split-index UUID', () => {
+  it('boolean cut splitting a face: each half resolves to its own UUID', () => {
     // A full-width, narrow, shallow cut across the bottom of the box removes a
     // band z[0,3], y[4,6] spanning the whole X, splitting the original bottom cap
     // into two disjoint strips (y[0,4] and y[6,10]) while the body stays intact
-    // above the groove. The two children share identical ancestry, so only the
-    // confined split-index UUID (ordered by their relative position in the parent
-    // face's frame) can tell them apart -- and it survives an unrelated edit.
+    // above the groove. The two halves share identical ancestry, so only their
+    // UUIDs (named by the walls around each) can tell them apart -- and those
+    // survive an unrelated edit.
     const base = [
       rectSketch('sk1', 10, 10),
       { id: 'ex1', kind: 'extrude', sketch: '$sk1', distance: 10, direction: 'normal', operation: 'new' },
@@ -359,13 +359,12 @@ describe.skipIf(!oc || !solveBytes)('naming-by-construction corpus (real OCC + R
     const r1 = h.run({ features: [...base, ...tool] })
 
     const parentUuid = mintFaceUuid(capFacePath('ex1', 'start', null))
-    const child0 = mintFaceUuid(splitFacePath(parentUuid, 0))
-    const child1 = mintFaceUuid(splitFacePath(parentUuid, 1))
-    const q0 = faceQueryWithUuid(r1, 'body_ex1', child0)
-    const q1 = faceQueryWithUuid(r1, 'body_ex1', child1)
-    expect(q0, 'the first split half should carry its :split:0 UUID').toBeDefined()
-    expect(q1, 'the second split half should carry its :split:1 UUID').toBeDefined()
-    expect(q0).not.toBe(q1)
+    const uuidOf = (q: string): string => parseAncestry(q)[0].find((i) => i.startsWith('@u|'))!.slice('@u|'.length)
+    const halves = faceQueries(r1, 'body_ex1').filter((q) => isPieceOf(uuidOf(q), parentUuid))
+    expect(halves).toHaveLength(2)
+    const [q0, q1] = halves
+    const [child0, child1] = halves.map(uuidOf)
+    expect(child0).not.toBe(child1)
 
     // Edit: grow the base height. The bottom cut (and its split) is untouched.
     const base2 = [

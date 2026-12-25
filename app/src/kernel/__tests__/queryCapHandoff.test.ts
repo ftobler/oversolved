@@ -19,7 +19,7 @@ const choose = (p: ReturnType<typeof pick>, type: string, named: NamedElement[],
 describe('cap side tags', () => {
   it('read back what each step wrote, whatever the order', () => {
     const area = areaCapSide(END, net('a', 'hole', 'low'), net('a', 'low'), new Set(net('low')))
-    const [token] = splitCapSides(movedCapSides(copiedCapSides([area], 'lp1', '2:-1'), 'mf1'), 1)
+    const [token] = splitCapSides(movedCapSides(copiedCapSides([area], 'lp1', '2:-1'), 'mf1'))
     const read = readCapSide(token)
     expect(read.face).toBe('@ex1/cap|end|copy.lp1.2:-1')
     expect(read.moved).toBe('moved.mf1')
@@ -28,6 +28,8 @@ describe('cap side tags', () => {
     expect(read.area?.outer).toBe(capRegionDigest(net('low', 'a')))
     expect(read.area?.region).toBe(capRegionDigest(net('low', 'hole', 'a')))
     expect(withoutArea(area)).toBe(END)
+    // A piece of a piece is a piece.
+    expect(splitCapSides([token])).toEqual([token])
   })
 
   it('leave every other token alone', () => {
@@ -99,10 +101,18 @@ describe('chooseCapCandidate', () => {
 
   it('a lone piece gives its plane, never itself', () => {
     const one = [face('one', END, ['a'])]
-    const piece = pick(`${END}|split.1`, ['a'])
+    const piece = pick(`${END}|split`, ['a'])
     expect(choose(piece, 'flatface', one)).toBeNull()
     expect(choose(piece, 'flatface', one, 'plane')).toBe('one')
-    expect(choose(pick(END, ['a']), 'flatface', [face('left', `${END}|split.0`, ['a'])])).toBeNull()
+    expect(choose(pick(END, ['a']), 'flatface', [face('left', `${END}|split`, ['a'])])).toBeNull()
+  })
+
+  it('a piece of a rim answers for nothing, and nothing for it', () => {
+    const [whole, piece] = [edge('whole', END, ['a']), edge('piece', `${END}|split`, ['a'])]
+    expect(choose(pick(END, ['a']), 'edge', [whole])).toBe('whole')
+    expect(choose(pick(`${END}|split`, ['a']), 'edge', [whole])).toBeNull()
+    expect(choose(pick(`${END}|split`, ['a']), 'edge', [piece])).toBeNull()
+    expect(choose(pick(END, ['a']), 'edge', [piece])).toBeNull()
   })
 
   it('a moved cap makes the plane uncertain for every other cap of the side', () => {

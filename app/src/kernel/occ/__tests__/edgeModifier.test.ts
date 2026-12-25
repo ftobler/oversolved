@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest'
 import { DisposeScope, drainList } from '../disposeScope'
 import { extractNames, applyChamferWithDiff, type ChamferKind, type NewNames, type OldNames } from '../edgeModifier'
 import { emptyBrepDiff } from '../../types3d'
-import { mintFaceUuid, splitFacePath, filletFacePath } from '../../constructionName'
+import { mintFaceUuid, mintPieceUuid, filletFacePath } from '../../constructionName'
 import { SubShapeIndexMap } from '../primitives'
 import { SubShapeMap } from '../subshapeIdentity'
 import type { OccModule, OccShape, OccSubShape, OccEdgeModifierMaker } from '../occTypes'
@@ -96,6 +96,7 @@ function makeOcc(): OccModule {
       Face_1: (s: OccShape) => s,
       Edge_1: (s: OccShape) => s,
     },
+    BRepTools: { OuterWire: (face: OccShape) => face },
     TopExp_Explorer_2: function (shape: OccShape, kind: object) {
       const holder = shape as unknown as { faces?: OccShape[]; edges?: OccShape[] }
       const items = kind === E.TopAbs_FACE ? holder.faces ?? [] : holder.edges ?? []
@@ -346,12 +347,9 @@ describe('extractNames split children / orphan image / generated failure', () =>
       newShapeFaces: [childA, childB],
       newFaces: [childA, childB],
     })
-    // Each child gets its own split-sibling UUID; which index lands on which
-    // child is orderSplitChildren's contract, tested there.
-    const expected = [
-      mintFaceUuid(splitFacePath('uuid_P', 0)),
-      mintFaceUuid(splitFacePath('uuid_P', 1)),
-    ]
+    // Nothing surrounds these two, so only their place tells them apart; which
+    // place lands on which child is siblingKeys' contract, tested there.
+    const expected = [mintPieceUuid('uuid_P', '|2|x0/2'), mintPieceUuid('uuid_P', '|2|x1/2')]
     expect(new Set(res.faceNames.values())).toEqual(new Set(expected))
     for (const uuid of expected) expect(res.faceAncestry[uuid]).toEqual(['extrude1'])
   })

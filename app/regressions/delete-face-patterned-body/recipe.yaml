@@ -826,14 +826,14 @@ features:
     label: fillet 2
     fillet:
       edges:
-        - ?15,19,1e,2a,2a,7,7,7;@u|e_429f6652fec8997a@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yp@cls_zn:straightedge
-        - ?15,19,1e,2a,2a,7,7;@u|e_38562498b448351d@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_zn:straightedge
-        - ?15,19,1e,2a,2a,7,7;@u|e_b1641f90310384c3@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_xn@cls_zn:straightedge
-        - ?15,19,1e,2a,2a,7,7,7;@u|e_f4be4588075374c4@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_xn@cls_yp@cls_zn:straightedge
-        - ?15,19,1e,2a,2a,7,7,7;@u|e_f9da68cd0124a8f3@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_xn@cls_yp@cls_zp:straightedge
-        - ?15,19,1e,2a,2a,7,7;@u|e_e2961fd75280f024@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_zp:straightedge
-        - ?15,19,1e,2a,2a,7,7,7;@u|e_924a9fc196a08e8d@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yp@cls_zp:straightedge
-        - ?15,19,1e,2a,2a,7,7;@u|e_1d482af42eceba1d@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_zp:straightedge
+        - ?15,19,1e,2a,2a,7,7,7;@u|e_b77cd0b911e5d499@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_yp@cls_zn:straightedge
+        - ?15,19,1e,2a,2a,7,7;@u|e_cbc1300597215ac8@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_zn:straightedge
+        - ?15,19,1e,2a,2a,7,7;@u|e_896f56822f6366be@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_zn:straightedge
+        - ?15,19,1e,2a,2a,7,7,7;@u|e_e9ee3892ad1cb96a@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_yp@cls_zn:straightedge
+        - ?15,19,1e,2a,2a,7,7,7;@u|e_f1a3afeb5dfd8d98@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_xn@cls_yp@cls_zp:straightedge
+        - ?15,19,1e,2a,2a,7,7;@u|e_9c7f411494025b07@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/mnEslmzCMgOJGCLI@cls_xn@cls_zp:straightedge
+        - ?15,19,1e,2a,2a,7,7,7;@u|e_338ebf641f1203d9@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_xp@cls_yp@cls_zp:straightedge
+        - ?15,19,1e,2a,2a,7,7;@u|e_4c2c431742e61ada@31ofxj8uz6RHvBZk8o-ffv9M@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@10EG8FjjLI8pRDRhKB2YVkeM/0CarXaZHMDC7HnFa@cls_xp@cls_zp:straightedge
       radius: 10
   - id: ruIRfeEqBlpPfRUUipG6uKFU
     kind: fillet
@@ -858,8 +858,8 @@ features:
     label: chamfer 2
     chamfer:
       edges:
-        - ?15,19,1e,2a,7,7,23;@u|e_8abef9fe7393e0cb@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_yp@cls_zn@41i-XrVbl3PIEEDaYW0XyFS8/cap|start:straightedge
-        - ?15,19,1e,2a,7,23;@u|e_17745cdf8eb68290@D4W3mV8y93wzd6kobQfOk9BV@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@cls_zn@41i-XrVbl3PIEEDaYW0XyFS8/cap|start:straightedge
+        - ?15,19,1e,2a,49,7,7;@u|e_8fd297ce587f5d77@Wegd9NNzslqfo51D65p5EKBf@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@41i-XrVbl3PIEEDaYW0XyFS8/cap|start|copy.7uLufDQ7mjHOHhHDBFae-Olo.1|split@cls_yp@cls_zn:straightedge
+        - ?15,19,1e,2a,49,7,7;@u|e_57429e9a25294eeb@D4W3mV8y93wzd6kobQfOk9BV@body_VO2cKsoaLfRU9QZoFDH8xbhF@10EG8FjjLI8pRDRhKB2YVkeM/YSAa-PwiMPNuNJUH@41i-XrVbl3PIEEDaYW0XyFS8/cap|start|copy.D4W3mV8y93wzd6kobQfOk9BV.1|split@cls_yp@cls_zn:straightedge
       distance: 1
       kind: two_distance
       angle: 45

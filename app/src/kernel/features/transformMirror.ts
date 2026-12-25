@@ -28,7 +28,7 @@ import { mirrorSubject } from '@/utils/core/mirrorSubject'
 import { pickPhrase } from '@/utils/query/pickName'
 import { quatFromEulerXyz, quatToAxisAngle } from '@/utils/transform3d'
 import { NeedsPickError } from '../errors'
-import { arrayInstancePath, mintFaceUuid } from '../constructionName'
+import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import { carryThreadSites, threadResult, threadSitesOfPart } from './threadCarry'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 
@@ -262,7 +262,7 @@ export function solveTransform(
     const { shape: newShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, combined)
     carryThreads(sourceBody, operation === 'replace'
       ? (uuid) => uuid
-      : (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, index)))
+      : (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, index)))
 
     if (operation === 'replace') {
       const names = rekeyNamesForTransformedPart(oc, scope, newShape, sourceShape, sourceNames, builder, featureId)
@@ -437,7 +437,7 @@ export function solveMirror(
   // Read before the part changes below: the reflected bores, named like the faces.
   const thread = threadResult(carryThreadSites(
     oc, scope, threadSitesOfPart(globalRepo, sourcePart), trsf,
-    keepOriginal ? (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, 0)) : (uuid) => uuid,
+    keepOriginal ? (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, 0)) : (uuid) => uuid,
   ))
 
   if (!keepOriginal) {

@@ -25,7 +25,7 @@ import { triangleArea, faceSortKey, compareFaceSortKeys, type FaceSortItem } fro
 import { geometryClassifiers } from '../geomHash'
 import { assertAligned, canonicalEdges, canonicalFaces, canonicalIndex, canonicalVertices } from './partNames'
 import { elementCreator, namedElementCreator, type NewIndexSets } from './modifierAttribution'
-import { deriveVertexUuid, deriveEdgesVertexUuid, orderSplitChildren, type SplitChild } from '../constructionName'
+import { deriveVertexUuid, siblingKeys } from '../constructionName'
 import { shapeNormalFrame, normalizedWorldKey, type NormalFrame } from './constructionLineage'
 import { buildFaceQuery } from '../faceQuery'
 import { isKernelTrap } from '../errors'
@@ -594,10 +594,10 @@ interface SolidVerticesResult {
  * Vertex construction UUIDs derived from face adjacency, one per canonical
  * vertex of `solid` (null where none). A vertex's UUID is the
  * (unordered) set of its adjacent NAMED face UUIDs (`deriveVertexUuid`).
- * Multiplicity (>1 vertex sharing one face set) is ordered by
- * `orderSplitChildren`; on a near-tie the named edges at each vertex break it
- * (`nameVerticesByEdges`), else the vertex stays unnamed -- never fail-wrong.
- * Mirrors the edge derivation, op-independent.
+ * Several vertices sharing one face set are told apart by the named edges each
+ * bounds, and by position only where those are the same (`siblingKeys`); on a
+ * near-tie they stay unnamed -- never fail-wrong. Mirrors the edge derivation,
+ * op-independent.
  *
  * ANY non-empty named-face set identifies a vertex; there is no >=3 bar. The
  * bar came from "a vertex is where 3 faces meet", which holds for a box but not
@@ -646,56 +646,28 @@ function vertexUuidsFromFaces(
   // Vertex points are world coordinates: normalize them by the solid's span so
   // a uniform resize cancels and the refusal is relative, not unit-dependent.
   let frame: NormalFrame | null = null
-  // Built on the first near-tie only: most bodies never need the edge fallback,
-  // and one that does reuses the same walk for every tied group.
+  // Built on the first group only: a body without one never pays for the walk.
   let boundingEdges: Map<number, string[]> | null = null
   for (const [setKey, group] of bySet) {
     const adjacent = setKey.split('|')
-    let ordered: number[] | null = group
-    if (group.length > 1) {
-      frame ??= shapeNormalFrame(oc, scope, solid)
-      const f = frame
-      const children: SplitChild<number>[] = group.map((vi) => ({
-        item: vi,
-        key: normalizedWorldKey(f, vertexPoints[vi]),
-      }))
-      ordered = orderSplitChildren(children)  // null on a near-tie -> try the edges below
-    }
-    if (ordered === null) {
-      if (edgeUuids) {
-        boundingEdges ??= vertexBoundingEdges(oc, scope, solid, vertexIdx, edgeUuids)
-        nameVerticesByEdges(group, adjacent, boundingEdges, out)
-      }
+    if (group.length === 1) {
+      out[group[0]] = deriveVertexUuid(adjacent)
       continue
     }
-    ordered.forEach((vi, i) => {
-      out[vi] = deriveVertexUuid(adjacent, group.length > 1 ? i : 0)
+    frame ??= shapeNormalFrame(oc, scope, solid)
+    boundingEdges ??= edgeUuids ? vertexBoundingEdges(oc, scope, solid, vertexIdx, edgeUuids) : new Map()
+    const [f, bounds] = [frame, boundingEdges]
+    const keys = siblingKeys(
+      group,
+      (vi) => [...new Set(bounds.get(vi) ?? [])].sort().join('|'),
+      (vi) => normalizedWorldKey(f, vertexPoints[vi]),
+    )
+    group.forEach((vi, i) => {
+      const key = keys[i]
+      if (key !== null) out[vi] = deriveVertexUuid(adjacent, key)
     })
   }
   return out
-}
-
-/**
- * The fallback for a vertex group whose positions near-tie: a vertex the named
- * edges it bounds tell apart from its siblings is named by them
- * (`deriveEdgesVertexUuid`), so the tiebreak stays symbolic and copy-stable.
- * One whose edge set matches a sibling's stays unnamed. On the array-cut corpus
- * the two ends of a long elliptical edge both meet only the same two faces and
- * sit a hair apart, yet each also bounds a different second edge.
- */
-function nameVerticesByEdges(
-  group: readonly number[],
-  adjacent: string[],
-  boundingEdges: ReadonlyMap<number, string[]>,
-  out: (string | null)[],
-): void {
-  const bounds = group.map((vi) => boundingEdges.get(vi) ?? [])
-  const keys = bounds.map((b) => [...new Set(b)].sort().join('|'))
-  group.forEach((vi, i) => {
-    if (keys[i] !== '' && keys.indexOf(keys[i]) === keys.lastIndexOf(keys[i])) {
-      out[vi] = deriveEdgesVertexUuid(adjacent, bounds[i])
-    }
-  })
 }
 
 /** Canonical vertex index -> the uuids of the named edges it bounds, in edge

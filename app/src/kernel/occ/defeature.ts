@@ -60,8 +60,8 @@ import {
 } from './edgeModifier'
 import { passRejected, runCleanup } from './cleanup/pipeline'
 import { modifierPlan } from './cleanup/presets'
-import { SubShapeDedup, SubShapeMultiIndex, SubShapeIndexMap } from './subshapeIdentity'
-import { faceSurfaceType, FACE_RESTRICTION_TYPES, shapeBndBox } from './primitives'
+import { SubShapeDedup, SubShapeMap, SubShapeMultiIndex, SubShapeIndexMap } from './subshapeIdentity'
+import { faceSurfaceType, FACE_RESTRICTION_TYPES } from './primitives'
 import { canonicalEdges } from './partNames'
 import { sameAnalyticSurface } from './moveFaceSurfaces'
 import { booleanWithDiff, exploreSolids } from './booleans'
@@ -69,7 +69,9 @@ import { volumeOf } from './volume'
 import { shapeIsValid } from './booleans'
 import { modifierWedge, RUNG_WEDGE } from './defeatureWedge'
 import { transferBooleanNames } from '../features/booleanLineage'
-import { deriveEdgeUuid } from '../constructionName'
+import { isPieceOf, isPieceUuid } from '../constructionName'
+import { splitCapSides } from '../capSideTags'
+import { edgeGroupUuids, FaceEdgeTable } from './constructionLineage'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { isHeapCorruptionTrap, swallowUnlessTrap } from '../errors'
 import { timePhase } from './phaseTimer'
@@ -200,7 +202,7 @@ function carryEdgeNames(
 
 /**
  * Give the restored sharp edge the UUID the pre-modifier naming gave it: the
- * face-pair rule over the two supports (`deriveEdgeUuid`). The fuse can leave
+ * face-pair rule over the two supports (`edgeGroupUuids`). The fuse can leave
  * the support on one side split (the wedge's tangent sliver does not always
  * fold), so the output edge may border a sibling piece instead of the support
  * face that kept its UUID. The supports' SURFACES (not the faces) identify the
@@ -221,34 +223,45 @@ function nameRestoredEdges(
   for (const face of faces) {
     for (const edge of exploreEdges(oc, scope, face)) adjacency.add(edge as OccSubShape, face)
   }
-  const edgeKeys = new Map<OccSubShape, [number, number, number]>()
+  const table = FaceEdgeTable.read(oc, scope, partShape)
+  const claimed = new SubShapeDedup()
   for (const [a, b] of pairs) {
     const ua = old.faceNames.get(a as OccSubShape)
     const ub = old.faceNames.get(b as OccSubShape)
     if (ua === undefined || ub === undefined) continue
-    const found: OccSubShape[] = []
+    const alongBoth: OccSubShape[] = []
     for (const edge of canonicalEdges(oc, scope, partShape) as OccShape[]) {
       const key = edge as OccSubShape
-      if (edgeKeys.has(key)) continue
+      if (claimed.has(key)) continue
       const adj = adjacency.get(key)
       if (adj.length < 2) continue
       if (!adj.some((f) => sameAnalyticSurface(oc, scope, f, a))) continue
       if (!adj.some((f) => sameAnalyticSurface(oc, scope, f, b))) continue
-      edgeKeys.set(key, shapeBndBox(oc, scope, edge).min)
-      found.push(key)
+      alongBoth.push(key)
     }
-    if (found.length === 0) continue
-    found.sort((x, y) => {
-      const kx = edgeKeys.get(x) as [number, number, number]
-      const ky = edgeKeys.get(y) as [number, number, number]
-      return kx[0] - ky[0] || kx[1] - ky[1] || kx[2] - ky[2]
+    // Another face can lie on the surface of a support (the far side of a slot), so
+    // the edges of the supports themselves come first.
+    const touches = (edge: OccSubShape, support: string): boolean => adjacency.get(edge).some((f) => {
+      const name = names.faceNames.get(f as OccSubShape)
+      return name !== undefined && (name === support || isPieceOf(name, support))
     })
+    const ofSupports = alongBoth.filter((edge) => touches(edge, ua) && touches(edge, ub))
+    const found = ofSupports.length > 0 ? ofSupports : alongBoth
+    if (found.length === 0) continue
+    for (const edge of found) claimed.add(edge)
+    // The edges are named as if the supports were whole again, so a piece of one
+    // reads as the support itself.
+    const whole = new SubShapeMap<string>()
+    for (const [face, name] of names.faceNames.entries()) {
+      whole.set(face, [ua, ub].find((support) => isPieceOf(name, support)) ?? name)
+    }
+    const uuids = edgeGroupUuids(oc, scope, table, whole, found, [ua, ub])
+    const tokens = [...new Set([...(old.faceAncestry[ua] ?? []), ...(old.faceAncestry[ub] ?? [])])]
     found.forEach((edge, index) => {
-      const uuid = deriveEdgeUuid(ua, ub, index)
+      const uuid = uuids[index]
+      if (uuid === null) return
       names.edgeNames.set(edge, uuid)
-      names.edgeAncestry[uuid] = [
-        ...new Set([...(old.faceAncestry[ua] ?? []), ...(old.faceAncestry[ub] ?? [])]),
-      ]
+      names.edgeAncestry[uuid] = found.length > 1 || isPieceUuid(ua) || isPieceUuid(ub) ? splitCapSides(tokens) : [...tokens]
       const owner = old.edgeOwner?.[uuid] ?? old.faceOwner?.[ua] ?? old.faceOwner?.[ub]
       if (owner !== undefined) {
         names.edgeOwner ??= {}

@@ -458,10 +458,10 @@
       "label": "chamfer 2",
       "chamfer": {
         "edges": [
-          "?15,19,1e,2a,7,7,7,21;@u|e_10c88abfd4823476@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@cls_xn@cls_yp@cls_zn@DJLCviLHWoYen_heqz06T_AM/cap|end:straightedge",
-          "?15,19,1e,2a,7,7,7,21;@u|e_b1e0fccce751f6dc@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@cls_xp@cls_yp@cls_zn@DJLCviLHWoYen_heqz06T_AM/cap|end:straightedge",
-          "?15,19,1e,2a,7,7,7,21;@u|e_258c0cc1c2ad3140@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yp@cls_zp@DJLCviLHWoYen_heqz06T_AM/cap|end:straightedge",
-          "?15,19,1e,2a,7,7,7,21;@u|e_b52ca259c4f64dcb@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xn@cls_yp@cls_zp@DJLCviLHWoYen_heqz06T_AM/cap|end:straightedge"
+          "?15,19,1e,2a,27,7,7,7;@u|e_658ee12fbb6c4ba9@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@DJLCviLHWoYen_heqz06T_AM/cap|end|split@cls_xn@cls_yp@cls_zn:straightedge",
+          "?15,19,1e,2a,27,7,7,7;@u|e_3a9e497a6955e62e@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/1x_qT9Z6_7C9vgTq@DJLCviLHWoYen_heqz06T_AM/cap|end|split@cls_xp@cls_yp@cls_zn:straightedge",
+          "?15,19,1e,2a,27,7,7,7;@u|e_687449e79016e648@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@DJLCviLHWoYen_heqz06T_AM/cap|end|split@cls_xp@cls_yp@cls_zp:straightedge",
+          "?15,19,1e,2a,27,7,7,7;@u|e_d6c98138d9e50a1f@DJLCviLHWoYen_heqz06T_AM@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@DJLCviLHWoYen_heqz06T_AM/cap|end|split@cls_xn@cls_yp@cls_zp:straightedge"
         ],
         "distance": 7.3,
         "kind": "distance",
@@ -476,7 +476,7 @@
       "label": "move_face 2",
       "move_face": {
         "faces": [
-          "?15,19,1e,2a,7,7,7;@u|u_c1f8a02690ea6c84@2a-M1eulSTTJs_Ic_1c4OqZV@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yp@cls_zp:flatface"
+          "?15,19,1e,2a,7,7,7;@u|u_a466b958353b1286@2a-M1eulSTTJs_Ic_1c4OqZV@body_DJLCviLHWoYen_heqz06T_AM@ZBNaee7JHHPKM_uidYh_3G9K/pj3RYEnGn2zgL0li@cls_xp@cls_yp@cls_zp:flatface"
         ],
         "distance": -5
       }

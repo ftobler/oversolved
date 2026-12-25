@@ -13,7 +13,8 @@
 //                                     second area as well.
 //   copy.<scope>...                   a copy whose uuids were re-minted, by the
 //                                     same scope that went into the uuids.
-//   split.<n>                         one piece of a face a step cut apart.
+//   split                             one piece of a face or an edge a step cut
+//                                     apart.
 //   moved.<feature>                   the face left its feature's own cap plane.
 //
 // Tags are lineage: symbolic names only, never a position. A copy is another
@@ -25,7 +26,7 @@ import { isCapSideToken } from './queryWire'
 
 const AREA = 'area.'
 const COPY = 'copy.'
-const SPLIT = 'split.'
+const SPLIT = 'split'
 const MOVED = 'moved.'
 
 /** `tokens` with `tag` on each cap side; every other token is kept as it is. */
@@ -39,9 +40,9 @@ export function copiedCapSides(tokens: readonly string[], ...scope: (string | nu
   return tagged(tokens, COPY + scope.join('.'))
 }
 
-/** The ancestry of piece `index` of a face that was cut apart. */
-export function splitCapSides(tokens: readonly string[], index: number): string[] {
-  return tagged(tokens, `${SPLIT}${index}`)
+/** The ancestry of one piece of a face or an edge that was cut apart. */
+export function splitCapSides(tokens: readonly string[]): string[] {
+  return tokens.map((t) => (isCapSideToken(t) && !t.split('|').includes(SPLIT) ? `${t}|${SPLIT}` : t))
 }
 
 /** The ancestry of a face `featureId` carried out of its plane. */
@@ -90,7 +91,7 @@ export interface CapSideRead {
   face: string
   // The features that moved the face, in order; '' for none.
   moved: string
-  // Whether the face is a piece of a cap that was cut apart.
+  // Whether the element is a piece of a cap or a rim that was cut apart.
   split: boolean
   area: CapArea | null
 }
@@ -104,7 +105,7 @@ export function readCapSide(token: string): CapSideRead {
       const [area, ...shared] = part.slice(AREA.length).split('.')
       const [outer, region = outer] = area.split('-')
       read.area = { outer, region, shared: new Set(shared) }
-    } else if (part.startsWith(SPLIT)) read.split = true
+    } else if (part === SPLIT) read.split = true
     else if (part.startsWith(MOVED)) moved.push(part)
     else face.push(part)
   }

@@ -29,12 +29,12 @@ import {
   faceSurfaceType,
   edgeToGeom,
 } from '../occ/primitives'
+import { siblingKeys } from '../constructionName'
 import { buildIncidence } from '../occ/incidence'
 import { booleanWithHistoryMany, splitWithHistory } from '../occ/booleans'
 import { canonicalFaces, canonicalEdges } from '../occ/partNames'
 import { SubShapeMap, SubShapeIndexMap } from '../occ/subshapeIdentity'
 import { drainList } from '../occ/disposeScope'
-import { splitFacePath } from '../constructionName'
 import type { RecognizedSheetState } from './sheetState'
 import type { FlatCurve, FlatLoop, Vec2, Vec3 } from './sheetTypes'
 
@@ -962,9 +962,8 @@ function imprintForms(
 
 /** Make every face's role path unique. A fuse or form-split can hand one
  *  source path to several result faces, and an unnamed element can repeat its
- *  fallback; the split siblings are ordered by their centroids in world space
- *  (stable for a rebuild of the same shape) and the later ones get
- *  `splitFacePath` children. No canonical face index enters a path. */
+ *  fallback; each of the split siblings is named by its place and their number
+ *  (`siblingKeys`), so none is taken for another when one is added. */
 function uniqueFacePaths(
   oc: OccModule,
   scope: DisposeScope,
@@ -982,17 +981,12 @@ function uniqueFacePaths(
   const out = [...paths]
   for (const [path, indices] of groups) {
     if (path !== '' && indices.length === 1) continue
-    const ordered = [...indices].sort((a, b) => {
-      const ca = faceCentroid(oc, scope, faces[a])
-      const cb = faceCentroid(oc, scope, faces[b])
-      for (let axis = 0; axis < 3; axis++) {
-        if (ca[axis] !== cb[axis]) return ca[axis] - cb[axis]
-      }
-      return 0
-    })
-    ordered.forEach((index, rank) => {
+    const keys = siblingKeys(indices, () => '', (index) => [...faceCentroid(oc, scope, faces[index])])
+    indices.forEach((index, i) => {
       const base = path !== '' ? path : `flat|${faceSurfaceType(oc, scope, faces[index])}`
-      out[index] = rank === 0 ? base : splitFacePath(base, rank - 1)
+      // Two pieces in one place still need two names; `tied` never answers for a place.
+      const key = keys[i] ?? `tied${i}/${indices.length}`
+      out[index] = indices.length === 1 ? base : `${base}|piece|${key}`
     })
   }
   return out

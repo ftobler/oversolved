@@ -19,6 +19,7 @@ import type { ViewFrame, Vec3 } from '../drawing/types'
 
 /** What the helper returned, copied into JS-owned arrays. */
 export interface HlrRaw {
+  algo: HlrOptions['algo']
   // Bits: visible / sharp / smooth / sewn / outline (kernel/drawing/types.ts).
   segClass: Uint8Array
   // Ordinal of the input shape the segment came from (0-based, list order).
@@ -96,6 +97,7 @@ export function projectShapes(
   // The helper hands back typed arrays it owns; copy them so the scope can die
   // before a caller reads a byte.
   return {
+    algo: opts.algo,
     segClass: new Uint8Array(raw.segClass),
     segShape: new Int32Array(raw.segShape),
     segSourceKind: new Uint8Array(raw.segSourceKind),

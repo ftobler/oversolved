@@ -20,7 +20,7 @@ import { volumeOf } from '../../occ/volume'
 import { canonicalFaces } from '../../occ/partNames'
 import { makeBoxAt, shapeBndBox } from '../../occ/primitives'
 import { stepShapeToBytes } from '../../occ/stepIo'
-import { mintFaceUuid, splitFacePath, splitPlaneFacePath } from '../../constructionName'
+import { isPieceOf, mintFaceUuid, splitPlaneFacePath } from '../../constructionName'
 import { resolvePartIds } from '../shared/partResolution'
 import { buildFaceIndex, resolveFacesByQuery } from '../shared/faceResolution'
 import type { OccModule, OccShape } from '../../occ/occTypes'
@@ -98,8 +98,6 @@ const uuidTokenOf = (q: string): string | undefined =>
 
 const capUuid = (featureId: string, partSlot: string, side: 'above' | 'below'): string =>
   mintFaceUuid(splitPlaneFacePath(featureId, partSlot, side))
-
-const splitChildUuid = (parent: string, index: number): string => mintFaceUuid(splitFacePath(parent, index))
 
 describe.skipIf(!oc || !solveBytes)('solveSplit through the builder (real OCC + Rust solver)', () => {
   const h = new SharedHarness(oc!)
@@ -265,9 +263,10 @@ describe.skipIf(!oc || !solveBytes)('solveSplit through the builder (real OCC + 
       capIndexes.push(i)
     })
     expect(capIndexes).toHaveLength(2)
-    const capUuids = capIndexes.map((i) => uuidTokenOf(mesh.face_queries?.[i] ?? '')).sort()
+    const capUuids = capIndexes.map((i) => uuidTokenOf(mesh.face_queries?.[i] ?? '')!)
     const parent = capUuid('sp1', 'body_ex1', 'above')
-    expect(capUuids).toEqual([splitChildUuid(parent, 0), splitChildUuid(parent, 1)].sort())
+    expect(capUuids.every((uuid) => isPieceOf(uuid, parent))).toBe(true)
+    expect(new Set(capUuids).size).toBe(2)
     expectUniqueFaceUuids(r, 'sp1')
   })
 
@@ -283,13 +282,9 @@ describe.skipIf(!oc || !solveBytes)('solveSplit through the builder (real OCC + 
     // The top face is wholly above, the bottom wholly below.
     expect(liveFaceUuids(r, 'body_ex1')).toContain(topBefore)
     expect(liveFaceUuids(r, 'body_ex1_1')).toContain(bottomBefore)
-    // The side face is crossed: one child per half, and never the parent twice.
-    const sideChildren = [
-      splitChildUuid(sideBefore as string, 0),
-      splitChildUuid(sideBefore as string, 1),
-    ].sort()
-    const aboveSide = liveFaceUuids(r, 'body_ex1').filter((u) => sideChildren.includes(u))
-    const belowSide = liveFaceUuids(r, 'body_ex1_1').filter((u) => sideChildren.includes(u))
+    // The side face is crossed: one piece per half, and never the parent twice.
+    const aboveSide = liveFaceUuids(r, 'body_ex1').filter((u) => isPieceOf(u, sideBefore as string))
+    const belowSide = liveFaceUuids(r, 'body_ex1_1').filter((u) => isPieceOf(u, sideBefore as string))
     expect(aboveSide).toHaveLength(1)
     expect(belowSide).toHaveLength(1)
     expect(aboveSide[0]).not.toBe(belowSide[0])

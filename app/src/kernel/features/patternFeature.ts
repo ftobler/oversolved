@@ -46,7 +46,7 @@ import { featureDisplayName, featureKindWord, featureRows, type NamingRow } from
 import { extractErrorMessage, NeedsPickError, swallowUnlessTrap } from '../errors'
 import { stripRefSigil } from '@/utils/refSigil'
 import { solidCentroid, type Vec3 } from '../occ/primitives'
-import { arrayInstancePath, mintFaceUuid } from '../constructionName'
+import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import { carryThreadSites, threadResult, transformedPoint } from './threadCarry'
 import type { ThreadDisplayData } from '@/types/cad'
 import type { Dict, PatternCopy } from './pattern'
@@ -902,7 +902,7 @@ export function solveFeaturePattern(
     // result, and a skipped or missed copy left no bore.
     Object.assign(result, threadResult(appliedInstances.flatMap((copy) => carryThreadSites(
       oc, scope, copy.thread?.sites ?? [], copy.trsf,
-      (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, copy.nameKey)),
+      (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, copy.nameKey)),
     ))))
     if (failures.length > 0) {
       result.exception =

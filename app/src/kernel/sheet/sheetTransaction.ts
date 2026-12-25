@@ -95,9 +95,9 @@ function trackedParts(store: Record<string, PartSolid>): boolean {
 
 /** Replace the body's shape with the flat solid an End with `result: flat`
  *  leaves behind, registering faces and edges by construction. Faces keep
- *  their folded UUID where a flat face carries one, while a split piece whose
- *  folded UUID is already taken (and a face with no source) mints an End-scoped
- *  role UUID. Edge names still derive from the folded face identities so a
+ *  their folded UUID where one flat face carries it, while each piece of a face
+ *  that came out in several (and a face with no source) mints an End-scoped role
+ *  UUID. Edge names still derive from the folded face identities so a
  *  former folded edge keeps its UUID. */
 function installFlatEnd(
   ctx: SheetTxContext,
@@ -127,11 +127,12 @@ function installFlatEnd(
   const faceOwner: Record<string, string> = {}
   const used = new Set<string>()
   const prefer = new Set<string>()
+  const whole = (source: string): boolean => flat.faceSource.indexOf(source) === flat.faceSource.lastIndexOf(source)
   faces.forEach((face, index) => {
     const source = flat.faceSource[index] ?? ''
     const path = flat.facePath[index] ?? ''
     let uuid: string
-    if (source !== '' && !used.has(source)) {
+    if (source !== '' && whole(source)) {
       uuid = source
     } else {
       const rolePath = path !== '' ? path : source !== '' ? `split|${source}` : 'flat'
@@ -148,7 +149,7 @@ function installFlatEnd(
     const sourceName = source !== '' ? source : uuid
     sourceNames.set(face, sourceName)
     if (source !== '' && oldFaceAncestry[source] !== undefined) {
-      // A second piece of a folded face is another face than the first one.
+      // A piece of a folded face is another face than the folded one.
       faceAncestry[uuid] = prefer.has(uuid)
         ? copiedCapSides(oldFaceAncestry[source], featureId, uuid)
         : [...oldFaceAncestry[source]]

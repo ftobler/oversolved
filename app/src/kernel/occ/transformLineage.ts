@@ -8,7 +8,7 @@
 import { type DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape, OccTrsf, OccTransformBuilder } from './occTypes'
 import { deriveEdgeNames, FaceEdgeTable } from './constructionLineage'
-import { mintFaceUuid, arrayInstancePath } from '../constructionName'
+import { mintCopyUuid, arrayInstancePath } from '../constructionName'
 import { copiedCapSides, movedCapSides } from '../capSideTags'
 import { drainList } from './disposeScope'
 import { unplacer, SubShapeIndexMap } from './primitives'
@@ -135,7 +135,7 @@ export function remapFaceNamesForInstance(
       const j = unplaced.borrow(tFace, (bare) => instanceIdx.get(bare))
       if (j < 0) throw new Error('transformed source face has no shell-oriented partner')
       const match = instanceFaces[j]
-      const newUuid = mintFaceUuid(facePath(row.uuid, featureId, index))
+      const newUuid = mintCopyUuid(row.uuid, (uuid) => facePath(uuid, featureId, index))
       faceNames.set(match, newUuid)
       faceAncestry[newUuid] = copiedCapSides(row.ancestry, featureId, index)
       faceOwner[newUuid] = featureId
