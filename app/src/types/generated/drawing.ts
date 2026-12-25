@@ -126,6 +126,14 @@ export type SectionLine = { "type": "through", orientation: LineOrientation, anc
 position: number, };
 
 /**
+ * Where a section stops: places along its cut line, in model units from the
+ * parent's projected model origin (y up, x to the right). `start` is the lower
+ * or left end. Everything beyond an end is left out of the section, and an
+ * absent one leaves that side complete.
+ */
+export type SectionEnds = { start?: number, end?: number, };
+
+/**
  * A section view: a parent view, a cut line in it, where the viewer stands to
  * look at the cut, and its offset from the parent. Scale, source, tangent and
  * algorithm are inherited; the plane contains the line and the parent's view
@@ -152,6 +160,17 @@ hidden_lines?: boolean,
  * A path the source no longer has is ignored.
  */
 uncut?: Array<string>, 
+/**
+ * Where the section stops along its line. Absent means it runs across the
+ * whole parent.
+ */
+ends?: SectionEnds, 
+/**
+ * A free place on the parent's sheet, sheet millimetres: the centre of the
+ * section as it is without `ends`. Absent means in line with the parent, at
+ * `offset`.
+ */
+at?: [number, number], 
 /**
  * Where a `through` line last ran, written when the drawing is saved: the
  * parent's view coordinate in model units, so a line that lost its target
@@ -449,9 +468,9 @@ export type ViewFieldValue = Ratio | boolean | ViewOrientation | SourceRef | Nam
  * The fields a section view owns. Its scale, source, tangent and algorithm
  * are inherited from the parent, so they are not fields here.
  */
-export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut";
+export type SectionField = "line" | "from" | "letter" | "hidden_lines" | "uncut" | "ends" | "at";
 
-export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | boolean | Clear;
+export type SectionFieldValue = SectionLine | { from: Side, } | { letter: string, } | { uncut: Array<string>, } | { ends: SectionEnds, } | { at: [number, number], } | boolean | Clear;
 
 /**
  * The fields a detail view owns. Its source is its parent's.

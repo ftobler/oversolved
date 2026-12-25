@@ -39,7 +39,7 @@ import {
   type InnerEdge,
 } from './sourceTables'
 import { drawnOnce } from './breakLines'
-import { borderTolerance, cutLocally } from './localCut'
+import { breakTolerance, cutLocally } from './localCut'
 import { cutSection, type SectionPart } from './sectionCut'
 import { canonicalArcParams } from './canonicalArc'
 import {
@@ -202,12 +202,13 @@ function runFrame(
   index: number,
   unitScale: number,
 ): HlrRaw {
+  const chordTol = breakTolerance(frame, unitScale)
   const opts = {
     hidden: true,
     smooth: true,
     sewn: true,
     outline: true,
-    ...(frame.cuts?.length && { chordTol: borderTolerance(frame.cuts, unitScale) }),
+    ...(chordTol !== undefined && { chordTol }),
   }
   if (frame.algo === 'poly') {
     return projectShapes(built.oc, built.scope, shapes, frame, { ...opts, algo: 'poly' })
@@ -330,7 +331,8 @@ function isPureTangent(cls: number): boolean {
  * bodies and their tables; a section frame first cuts each body to its plane
  * (the OCC half-space cut) and encodes against the cut tables and region
  * table, so the section view's HLR sees only the material it keeps. A frame
- * with local cuts does the same inside their borders. All have one row per
+ * with local cuts does the same inside their borders, and a section with ends
+ * is made of such cuts. All have one row per
  * source body, so a site set belongs to the same body in each.
  */
 function projectFrame(
@@ -352,8 +354,9 @@ function projectFrame(
     let regions: DvpRegion[] = []
     let failed: readonly number[] = []
     if (frame.section !== undefined || frame.cuts !== undefined) {
-      const make = frame.section !== undefined ? cutSection : cutLocally
-      const cut = make(built.oc, built.scope, tables, solids, frame, parts)
+      const cut = frame.section !== undefined && frame.section.ends === undefined
+        ? cutSection(built.oc, built.scope, tables, solids, frame, parts)
+        : cutLocally(built.oc, built.scope, tables, solids, frame, parts, unitScale)
       frameTables = cut.tables
       frameShapes = cut.shapes
       shapeParts = cut.shapeParts
@@ -586,7 +589,7 @@ function encodeFrame(
       params: canonicalArcParams(curve, Array.from(raw.params.subarray(start, end))),
     })
   }
-  if (breakLines.length > 0) segments.push(...drawnOnce(breakLines, borderTolerance(frame.cuts ?? [], unitScale)))
+  if (breakLines.length > 0) segments.push(...drawnOnce(breakLines, breakTolerance(frame, unitScale) ?? 0))
   const seamNote = seamSilhouetteNote(frameIndex, silhouette, otherVisible)
   if (seamNote !== null) addNote(notes, seamNote)
   else {
@@ -676,6 +679,15 @@ export function validateProjectionRequest(frames: readonly ViewFrame[], unitScal
       const normalLength = length(normal)
       if (!normal.every(Number.isFinite) || Math.abs(normalLength - 1) > 1e-9) {
         throw new Error(`projection: frame ${index} section normal is not a unit vector (${normalLength})`)
+      }
+      const { ends } = frame.section
+      if (ends !== undefined) {
+        if (![ends.start ?? 0, ends.end ?? 0, ...ends.wave.flat(2)].every(Number.isFinite)) {
+          throw new Error(`projection: frame ${index} has a section end that is not finite`)
+        }
+        if (ends.wave.length === 0 || ends.wave.some(piece => piece.length !== 4 || !(piece[3][0] > piece[0][0]))) {
+          throw new Error(`projection: frame ${index} has a section end without a course`)
+        }
       }
     }
     for (const { origin, normal, boundary } of frame.cuts ?? []) {

@@ -410,7 +410,9 @@
         "from",
         "letter",
         "hidden_lines",
-        "uncut"
+        "uncut",
+        "ends",
+        "at"
       ]
     },
     "SectionFieldValue": {
@@ -455,12 +457,55 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "ends": {
+              "$ref": "#/$defs/SectionEnds"
+            }
+          },
+          "required": [
+            "ends"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "at": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "at"
+          ]
+        },
+        {
           "type": "boolean"
         },
         {
           "$ref": "#/$defs/Clear"
         }
       ]
+    },
+    "SectionEnds": {
+      "description": "Where a section stops: places along its cut line, in model units from the\nparent's projected model origin (y up, x to the right). `start` is the lower\nor left end. Everything beyond an end is left out of the section, and an\nabsent one leaves that side complete.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "number",
+          "format": "double"
+        },
+        "end": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
     },
     "Clear": {
       "description": "The unit struct an untagged payload uses to mean `null`: clear the optional\nfield back to its derived default. It carries no data, so a written `null`\nin a mutation is the only spelling. It never appears in a document, which\nwrites no null at all.",
@@ -1451,7 +1496,7 @@
     },
     {
       "type": "set_section_field",
-      "description": "Set one section field: its line, viewer side, letter or hidden lines.",
+      "description": "Set one section field: its line, viewer side, letter, hidden lines, the\nparts it leaves whole, the `ends` it stops at along its line or `at`, a\nfree place on its sheet. `null` clears the last five.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1705,7 +1750,7 @@
     },
     {
       "type": "move_view",
-      "description": "Move a view. A section view and an axis projected view keep to their\nderived sheet side; every other view, a diagonal one included, moves\nfreely.",
+      "description": "Move a view. A section view and an axis projected view keep to their\nderived sheet side; every other view, a diagonal one included, moves\nfreely. A section at a free place comes back in line with its parent; to\nplace one freely set its `at` with `set_section_field`.",
       "schema": {
         "type": "object",
         "properties": {

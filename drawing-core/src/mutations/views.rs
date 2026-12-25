@@ -256,6 +256,8 @@ pub(crate) fn add_section_view(
             letter: Some(letter),
             hidden_lines: None,
             uncut: None,
+            ends: None,
+            at: None,
             last: None,
         },
     });
@@ -298,6 +300,18 @@ pub(crate) fn set_section_field(
             next.uncut = (!uncut.is_empty()).then(|| uncut.clone())
         }
         (SectionField::Uncut, SectionFieldValue::Clear(_)) => next.uncut = None,
+        (SectionField::Ends, SectionFieldValue::Ends { ends }) => {
+            if let Some(problem) = ends.problem() {
+                return Err(Refusal::refused(problem));
+            }
+            next.ends = ends.stored();
+        }
+        (SectionField::Ends, SectionFieldValue::Clear(_)) => next.ends = None,
+        (SectionField::At, SectionFieldValue::At { at }) => {
+            finite_point(*at, "view position")?;
+            next.at = Some(*at);
+        }
+        (SectionField::At, SectionFieldValue::Clear(_)) => next.at = None,
         _ => return Err(value_does_not_fit()),
     }
     section_line_usable(&next.line, next.from)?;
@@ -528,6 +542,7 @@ pub(crate) fn move_view(
         }
         (Some(DrawingFeature::SectionView { section_view, .. }), MovePlan::Offset(offset)) => {
             section_view.offset = offset;
+            section_view.at = None;
         }
         (Some(DrawingFeature::DetailView { detail_view, .. }), MovePlan::Free) => {
             detail_view.at = to;

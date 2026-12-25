@@ -1,18 +1,30 @@
-// Dragging a section's cut line across its parent. While it runs only the line
-// moves, drawn by the engine without touching the document; the release stores
-// it as one undo entry and the section is cut again then. The page owns
-// selection, the edit card and the canvas wiring.
+// Dragging a section's cut line across its parent, and the two ends of the
+// selected section's line along it. While a drag runs only the line moves, drawn
+// by the engine without touching the document; the release stores it as one undo
+// entry and the section is cut again then. The page owns selection, the edit
+// card and the canvas wiring.
 
-import { useCallback, useMemo, useRef, useState } from 'react'
-import type { Anchor, LineOrientation, SectionLine, Side } from '@/types/generated/drawing'
-import type { DrawingSnapOptions } from '@/drawing/engine'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Anchor, LineOrientation, SectionEnds, SectionLine, Side } from '@/types/generated/drawing'
+import type { DrawingSectionEndDrag, DrawingSnapOptions } from '@/drawing/engine'
 import type { DrawingSession } from '@/drawing/session'
+import type { DrawingSheetDrag } from '@/drawing/sheetDrag'
 import type { DrawingSectionOverlay } from '@/drawing/sectionPlacement'
 import { bareRef, featureById } from '@/drawing/viewModel'
 import { SECTION_VIEW_NOT_DRAWN } from './useSectionTool'
 
+/** How near an end a press has to be to hold it, in screen pixels. */
+const GRAB_PX = 8
+
+type LineEnd = keyof SectionEnds
+
 export interface SectionLineDragOptions {
   session: DrawingSession | null
+  // The selected section whose ends can be dragged, or null while a tool owns
+  // the clicks.
+  sectionId: string | null
+  // Changes whenever the engine's picture does, so the ends are read again.
+  revision: unknown
   seedAnchors: (view: string, anchor: Anchor) => void
   closeEdit: (commit: boolean) => void
   select: (id: string) => void
@@ -21,6 +33,8 @@ export interface SectionLineDragOptions {
 
 export interface SectionLineDrag {
   overlay: DrawingSectionOverlay | null
+  // The ends of the selected section's line.
+  sheetDrag: DrawingSheetDrag | null
   onDragStart(sectionId: string, at: [number, number]): void
   onDragMove(at: [number, number], options: DrawingSnapOptions): void
   onDragEnd(moved: boolean): void
@@ -37,40 +51,61 @@ interface Drag {
   line: SectionLine | null
 }
 
+interface EndDrag {
+  section: string
+  which: LineEnd
+  // From the pointer to the end.
+  grab: [number, number]
+  now: DrawingSectionEndDrag | null
+}
+
 /** Where a line of this orientation reads the pointer: a vertical one by x. */
 function acrossAxis(orientation: LineOrientation): 0 | 1 {
   return orientation === 'vertical' ? 0 : 1
 }
 
 export function useSectionLineDrag(options: SectionLineDragOptions): SectionLineDrag {
-  const { session, seedAnchors, closeEdit, select, reject } = options
-  const [overlay, setOverlay] = useState<DrawingSectionOverlay | null>(null)
+  const { session, sectionId, revision, seedAnchors, closeEdit, select, reject } = options
+  const [lineOverlay, setLineOverlay] = useState<DrawingSectionOverlay | null>(null)
   const dragRef = useRef<Drag | null>(null)
+  const [draggedEnd, setDraggedEnd] = useState<DrawingSectionEndDrag | null>(null)
+  const endRef = useRef<EndDrag | null>(null)
+
+  // A deleted section, another selection or a tool takes the ends away while the
+  // pointer is still down. The drag ends there and stores nothing.
+  const [shownSection, setShownSection] = useState(sectionId)
+  if (shownSection !== sectionId) {
+    setShownSection(sectionId)
+    setDraggedEnd(null)
+  }
+  useEffect(() => () => { endRef.current = null }, [sectionId])
 
   const cancel = useCallback((): boolean => {
-    const wasActive = dragRef.current !== null
+    const wasActive = dragRef.current !== null || endRef.current !== null
     dragRef.current = null
-    setOverlay(null)
+    endRef.current = null
+    setLineOverlay(null)
+    setDraggedEnd(null)
     return wasActive
   }, [])
 
-  const onDragStart = useCallback((sectionId: string, at: [number, number]) => {
+  const onDragStart = useCallback((draggedId: string, at: [number, number]) => {
     if (!session) return
     closeEdit(true)
-    const feature = featureById(session.doc(), sectionId)
-    const on = session.handle.pickInfo(`cl:${sectionId}`)?.at
+    const feature = featureById(session.doc(), draggedId)
+    const on = session.handle.pickInfo(`cl:${draggedId}`)?.at
     if (feature?.kind !== 'section_view' || on === undefined) return
     const { parent, line, from } = feature.section_view
     const axis = acrossAxis(line.orientation)
     dragRef.current = {
-      section: sectionId,
+      section: draggedId,
       parent: bareRef(parent),
       orientation: line.orientation,
       from,
       grab: on[axis] - at[axis],
       line: null,
     }
-    select(sectionId)
+    select(draggedId)
   }, [session, closeEdit, select])
 
   const onDragMove = useCallback((at: [number, number], snap: DrawingSnapOptions) => {
@@ -82,7 +117,7 @@ export function useSectionLineDrag(options: SectionLineDragOptions): SectionLine
     if (lines === null) return
     const option = lines[drag.orientation]
     drag.line = option.line
-    setOverlay({
+    setLineOverlay({
       lineSvg: session.handle.sectionLinePreview(
         drag.parent, drag.section, drag.orientation, option.coordinate, drag.from,
       ),
@@ -108,8 +143,89 @@ export function useSectionLineDrag(options: SectionLineDragOptions): SectionLine
     if (!result.ok) reject(result.message)
   }, [session, cancel, seedAnchors, reject])
 
+  // ─── The ends ───
+
+  const grips = useMemo(
+    () => session === null || sectionId === null ? null : session.handle.sectionGrips(sectionId),
+    // `revision` stands for the engine state the call reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [session, sectionId, revision],
+  )
+
+  const storeEnds = useCallback((section: string, ends: SectionEnds | null) => {
+    const result = session?.execute({
+      type: 'set_section_field', target: `@${section}`, field: 'ends', value: ends === null ? null : { ends },
+    })
+    if (result && !result.ok) reject(result.message)
+  }, [session, reject])
+
+  const onEndRelease = useCallback((moved: boolean) => {
+    const drag = endRef.current
+    cancel()
+    if (drag === null || !moved) return
+    if (drag.now === null) {
+      reject(SECTION_VIEW_NOT_DRAWN)
+      return
+    }
+    if (drag.now.problem !== undefined) {
+      reject(drag.now.problem)
+      return
+    }
+    storeEnds(drag.section, drag.now.ends ?? null)
+  }, [cancel, reject, storeEnds])
+
+  const sheetDrag = useMemo<DrawingSheetDrag | null>(() => {
+    if (session === null || sectionId === null || grips === null) return null
+    const held = (at: [number, number], mmPerPx: number): LineEnd | null => {
+      const [start, end] = grips.map(([x, y]) => Math.hypot(at[0] - x, at[1] - y))
+      if (Math.min(start, end) > GRAB_PX * mmPerPx) return null
+      return start < end ? 'start' : 'end'
+    }
+    return {
+      takes: (at, { mmPerPx }) => held(at, mmPerPx) !== null,
+      onStart: (at, _pick, { mmPerPx }) => {
+        const which = held(at, mmPerPx)
+        if (which === null) return
+        const [x, y] = grips[which === 'start' ? 0 : 1]
+        endRef.current = { section: sectionId, which, grab: [x - at[0], y - at[1]], now: null }
+      },
+      onMove: (at, snap) => {
+        const drag = endRef.current
+        if (drag === null) return
+        drag.now = session.handle.sectionEndDrag(
+          drag.section, drag.which, at[0] + drag.grab[0], at[1] + drag.grab[1], snap,
+        )
+        setDraggedEnd(drag.now)
+      },
+      onEnd: onEndRelease,
+      onDoubleClick: (at, { mmPerPx }) => {
+        const which = held(at, mmPerPx)
+        const feature = featureById(session.doc(), sectionId)
+        if (which === null || feature?.kind !== 'section_view') return false
+        const { [which]: stored, ...rest } = feature.section_view.ends ?? {}
+        // A side that is complete already leaves the click to the line.
+        if (stored === undefined) return false
+        storeEnds(sectionId, Object.keys(rest).length === 0 ? null : rest)
+        return true
+      },
+    }
+  }, [session, sectionId, grips, onEndRelease, storeEnds])
+
+  const endOverlay = useMemo<DrawingSectionOverlay | null>(() => {
+    if (draggedEnd !== null && sectionId !== null) {
+      return {
+        lineSvg: draggedEnd.svg,
+        marks: [...draggedEnd.grips, ...(draggedEnd.snapped === undefined ? [] : [draggedEnd.snapped])],
+        replaces: sectionId,
+        tone: draggedEnd.problem === undefined ? 'picked' : 'refused',
+      }
+    }
+    return grips === null ? null : { marks: [...grips], tone: 'picked' }
+  }, [draggedEnd, grips, sectionId])
+
+  const overlay = lineOverlay ?? endOverlay
   return useMemo<SectionLineDrag>(
-    () => ({ overlay, onDragStart, onDragMove, onDragEnd, cancel }),
-    [overlay, onDragStart, onDragMove, onDragEnd, cancel],
+    () => ({ overlay, sheetDrag, onDragStart, onDragMove, onDragEnd, cancel }),
+    [overlay, sheetDrag, onDragStart, onDragMove, onDragEnd, cancel],
   )
 }

@@ -1245,6 +1245,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         // no travel never commits a drag), so the double-click only opens the
         // card. A tool owns its clicks, and empty paper has nothing to open.
         if (toolActiveRef.current) return
+        if (sheetDrag?.onDoubleClick?.(clientToSheet(event.clientX, event.clientY), snapOptions(event))) return
         const pick = pointerPick(event)
         if (pick !== null) onEditPick?.(pick, pickInfo(pick))
       }}

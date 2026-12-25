@@ -408,14 +408,16 @@ export function isFeatureOrDescendant(doc: DrawingDoc, id: string, ancestor: str
   return false
 }
 
-/** A view's placement centre in sheet millimetres. A projected view derives
- *  from its parent and the effective angle; a base view stores it. */
+/** A view's placement centre in sheet millimetres. A projected view and a
+ *  section in line derive from their parent and the effective angle; a base
+ *  view, a detail and a section placed freely store it. */
 export function viewPlacement(doc: DrawingDoc, viewId: string, depth = 0): [number, number] | null {
   if (depth > 64) return null
   const feature = featureById(doc, viewId)
   if (!feature) return null
   if (feature.kind === 'base_view') return feature.base_view.at
   if (feature.kind === 'detail_view') return feature.detail_view.at
+  if (feature.kind === 'section_view' && feature.section_view.at) return feature.section_view.at
   const view = feature.kind === 'projected_view'
     ? feature.projected_view
     : feature.kind === 'section_view' ? feature.section_view : null

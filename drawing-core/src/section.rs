@@ -9,11 +9,12 @@
 use export_2d::{Primitive, Style};
 use serde::Serialize;
 
-use crate::doc::features::{DrawingFeature, LineOrientation, SectionLine, Side};
+use crate::doc::features::{DrawingFeature, LineOrientation, SectionEnds, SectionLine, Side};
 use crate::doc::DrawingDoc;
 use crate::layout::{view_ratio, Placement};
 use crate::projection::{Curve2d, Projection, Region, RegionCurve};
 use crate::render::derive::sentence;
+use crate::section_ends::inside_picture;
 use crate::sheet::scale_text;
 use crate::style;
 
@@ -428,37 +429,49 @@ pub fn line_coordinate(
 /// How far a cut line reaches past its parent's picture, sheet millimetres.
 const LINE_OVERSHOOT_MM: f64 = 5.0;
 
-/// The two sheet ends of a cut line, the lower or left one first. The line runs
-/// across the whole parent picture, so its extent is the parent's own box.
-pub(crate) fn line_segment(
-    parent: &Placement,
-    orientation: LineOrientation,
-    coordinate: f64,
-) -> [[f64; 2]; 2] {
-    let axis = orientation.position_axis();
-    let across = 1 - axis;
-    let half = parent.box_size[across] * parent.scale * 0.5 + LINE_OVERSHOOT_MM;
-    let centre = parent.scale * parent.box_centre[across];
-    [centre - half, centre + half].map(|along| {
-        let mut local = [0.0, 0.0];
-        local[axis] = coordinate;
-        local[across] = along;
-        parent.to_sheet(local)
-    })
+/// A cut line as its parent shows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnLine {
+    pub orientation: LineOrientation,
+    /// Sheet millimetres from the parent's annotation origin, across the line.
+    pub coordinate: f64,
+    pub ends: Option<SectionEnds>,
+}
+
+impl DrawnLine {
+    /// The two sheet ends, the lower or left one first. A complete side runs
+    /// past the parent's picture, so a short line always means a shortened
+    /// section.
+    pub fn segment(self, parent: &Placement) -> [[f64; 2]; 2] {
+        let axis = self.orientation.position_axis();
+        let across = 1 - axis;
+        let half = parent.box_size[across] * parent.scale * 0.5 + LINE_OVERSHOOT_MM;
+        let centre = parent.scale * parent.box_centre[across];
+        let (low, high) = (centre - half, centre + half);
+        let ends = inside_picture(self.ends.unwrap_or_default(), parent, across);
+        let place = |end: Option<f64>, open: f64| {
+            end.map_or(open, |end| (end * parent.scale).clamp(low, high))
+        };
+        [place(ends.start, low), place(ends.end, high)].map(|along| {
+            let mut local = [0.0, 0.0];
+            local[axis] = self.coordinate;
+            local[across] = along;
+            parent.to_sheet(local)
+        })
+    }
 }
 
 /// The parent's section line for one section: thick end strokes, a chain-thin
 /// middle, arrows at both ends in the viewing direction, and the letter at
-/// each arrow. The line spans the parent's box plus the ISO overshoot.
+/// each arrow.
 pub fn section_line_primitives(
     letter: &str,
-    orientation: LineOrientation,
-    coordinate: f64,
+    line: DrawnLine,
     from: Side,
     parent: &Placement,
 ) -> Vec<Primitive> {
-    let [a, b] = line_segment(parent, orientation, coordinate);
-    let across = 1 - orientation.position_axis();
+    let [a, b] = line.segment(parent);
+    let across = 1 - line.orientation.position_axis();
     let thick = Style::new(style::VISIBLE, style::LAYERS[style::VISIBLE as usize]);
     let thin = Style::new(style::CENTER, style::LAYERS[style::CENTER as usize]);
     let mut out = vec![Primitive::Line { a, b, style: thin }];
@@ -997,8 +1010,12 @@ mod tests {
     #[test]
     fn the_parent_line_spans_the_box_and_carries_arrows_and_letters() {
         let placement = placement();
-        let out =
-            section_line_primitives("A", LineOrientation::Vertical, 5.0, Side::Right, &placement);
+        let line = DrawnLine {
+            orientation: LineOrientation::Vertical,
+            coordinate: 5.0,
+            ends: None,
+        };
+        let out = section_line_primitives("A", line, Side::Right, &placement);
         let lines: Vec<([f64; 2], [f64; 2])> = out
             .iter()
             .filter_map(|primitive| match primitive {

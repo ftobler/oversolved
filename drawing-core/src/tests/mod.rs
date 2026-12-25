@@ -18,6 +18,7 @@ mod note;
 mod outline;
 mod section;
 mod section_edge;
+mod section_ends;
 mod section_line;
 mod section_tool;
 mod thread;
@@ -38,6 +39,10 @@ type DrawingSession = Session<DrawingDoc, DrawingMutation>;
 
 fn session() -> DrawingSession {
     Session::new(DrawingDoc::new_default(), DrawingContext::standard(), 7)
+}
+
+fn session_from(doc: DrawingDoc) -> DrawingSession {
+    Session::new(doc, DrawingContext::standard(), 7)
 }
 
 fn exec(session: &mut DrawingSession, mutation: Value) -> Result<Applied, Refusal> {

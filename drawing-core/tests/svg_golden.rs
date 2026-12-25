@@ -129,6 +129,8 @@ fn section_view(
             letter: None,
             hidden_lines: None,
             uncut: None,
+            ends: None,
+            at: None,
             last: None,
         },
     }

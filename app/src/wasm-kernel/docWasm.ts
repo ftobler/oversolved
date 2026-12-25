@@ -53,6 +53,10 @@ export interface DrawingWasmEngine {
   detail_spot_at(view: string, sheetX: number, sheetY: number): string
   section_line_at(view: string, sheetX: number, sheetY: number, mmPerPixel: number, free: boolean): string
   section_line_preview(parent: string, section: string, orientation: string, coordinate: number, from: string): string
+  section_grips(section: string): string
+  section_end_drag(section: string, which: string, sheetX: number, sheetY: number, mmPerPixel: number, free: boolean): string
+  section_place(section: string): string
+  section_move(section: string, sheetX: number, sheetY: number): string
   section_bodies(section: string): string
   section_body_at(section: string, pick: string): string
   local_cut_border(view: string, boundaryJson: string): string

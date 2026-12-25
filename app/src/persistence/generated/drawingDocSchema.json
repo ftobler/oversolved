@@ -718,6 +718,20 @@
             "type": "string"
           }
         },
+        "ends": {
+          "description": "Where the section stops along its line. Absent means it runs across the\nwhole parent.",
+          "$ref": "#/$defs/SectionEnds"
+        },
+        "at": {
+          "description": "A free place on the parent's sheet, sheet millimetres: the centre of the\nsection as it is without `ends`. Absent means in line with the parent, at\n`offset`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
         "last": {
           "description": "Where a `through` line last ran, written when the drawing is saved: the\nparent's view coordinate in model units, so a line that lost its target\nstays there. Derived, never authored.",
           "type": "number",
@@ -924,6 +938,21 @@
         "above",
         "below"
       ]
+    },
+    "SectionEnds": {
+      "description": "Where a section stops: places along its cut line, in model units from the\nparent's projected model origin (y up, x to the right). `start` is the lower\nor left end. Everything beyond an end is left out of the section, and an\nabsent one leaves that side complete.",
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "number",
+          "format": "double"
+        },
+        "end": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
     },
     "DetailViewDef": {
       "description": "A detail view: a circle on its parent, drawn again enlarged and placed\nfreely. It has no projection of its own, so scale and position are the\nwhole of its placement.",

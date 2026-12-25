@@ -14,11 +14,13 @@ import type {
   CutDepth,
   DimKind,
   DrawingDoc,
+  DrawingMutation,
   Extreme,
   LeaderStyle,
   LineOrientation,
   MeasureSpace,
   Ratio,
+  SectionEnds,
   SectionLine,
   Side,
   TangentEdges,
@@ -119,7 +121,8 @@ export interface DrawingProjectionRequest {
   // The view's local cuts, as resolved as a section's plane.
   cuts?: DrawingCutRequest[]
   // The view without its local cuts, which their depths and the view's place
-  // are read from. The engine wants the bytes; the view never shows them.
+  // are read from, or a section without its ends. The engine wants the bytes;
+  // the view never shows them.
   measure_only?: boolean
   options: { hidden: boolean; smooth: boolean; algo: 'exact' | 'poly' }
   anchors: import('@/kernel/drawing/types').RequestAnchor[]
@@ -289,6 +292,36 @@ export interface DrawingSectionLineAt {
   vertical: DrawingSectionLineOption
   horizontal: DrawingSectionLineOption
   picture: [[number, number], [number, number]]
+}
+
+/** A section's cut line while one of its ends is dragged. */
+export interface DrawingSectionEndDrag {
+  // The ends as the document would store them; absent when both sides are
+  // complete.
+  ends?: SectionEnds
+  // The line as SVG in the paper's coordinates.
+  svg: string
+  // Its two ends on the sheet.
+  grips: DrawingSnapSegment
+  // The sheet point the dragged end holds on to; absent on a free one.
+  snapped?: [number, number]
+  // Why it cannot be stored as it is.
+  problem?: string
+}
+
+/** Where a section stands on its sheet. */
+export interface DrawingSectionPlace {
+  // The centre of its picture as it is without ends, what the document places.
+  at: [number, number]
+  // The axis it shares with its parent, 0 for x, and its place there in line.
+  shared_axis: 0 | 1
+  in_line: number
+}
+
+/** Where a dragged section stands, and the edit that puts it there. */
+export interface DrawingSectionMove {
+  at: [number, number]
+  mutation: DrawingMutation
 }
 
 /** The border of a local cut while it is drawn or reshaped. */
@@ -488,6 +521,23 @@ export interface DrawingHandle {
     coordinate: number,
     from: Side,
   ): string
+  // The two ends of a section's cut line on the sheet, the lower or left one
+  // first, or null while its parent shows no line for it.
+  sectionGrips(section: string): DrawingSnapSegment | null
+  // The cut line with one end at a sheet point, without touching the document.
+  // Null when there is no line to drag.
+  sectionEndDrag(
+    section: string,
+    which: keyof SectionEnds,
+    sheetX: number,
+    sheetY: number,
+    options: DrawingSnapOptions,
+  ): DrawingSectionEndDrag | null
+  // Where a section stands, or null for a view that is no section on the sheet.
+  sectionPlace(section: string): DrawingSectionPlace | null
+  // Where a section dragged to a sheet point stands: back in line with its
+  // parent near that line, else free.
+  sectionMove(section: string, sheetX: number, sheetY: number): DrawingSectionMove | null
   // The paths of the parts a section can leave whole, in source order, or null
   // while its parent is not drawn.
   sectionParts(section: string): string[] | null
@@ -777,6 +827,14 @@ function wrap(
       ) as DrawingSectionLineAt | null,
     sectionLinePreview: (parent, section, orientation, coordinate, from) =>
       engine.section_line_preview(parent, section ?? '', orientation, coordinate, from),
+    sectionGrips: section => JSON.parse(engine.section_grips(section)) as DrawingSnapSegment | null,
+    sectionEndDrag: (section, which, sheetX, sheetY, options) =>
+      JSON.parse(
+        engine.section_end_drag(section, which, sheetX, sheetY, options.mmPerPx, options.alt),
+      ) as DrawingSectionEndDrag | null,
+    sectionPlace: section => JSON.parse(engine.section_place(section)) as DrawingSectionPlace | null,
+    sectionMove: (section, sheetX, sheetY) =>
+      JSON.parse(engine.section_move(section, sheetX, sheetY)) as DrawingSectionMove | null,
     sectionParts: section => JSON.parse(engine.section_bodies(section)) as string[] | null,
     sectionPartAt: (section, pick) => engine.section_body_at(section, pick) || null,
     localCutBorder: (view, boundary) =>

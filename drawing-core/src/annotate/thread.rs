@@ -22,6 +22,7 @@ use crate::frames::ViewFrame;
 use crate::layout::Placement;
 use crate::projection::{Curve2d, EdgeGeom, Projection, ThreadRow};
 use crate::render::PickTarget;
+use crate::section_ends::EndsRequest;
 use crate::style::{self, LineOptions};
 
 use super::anchor::project;
@@ -79,10 +80,12 @@ pub(crate) fn thread_style(
 }
 
 /// A view's derived thread representation, every line with what its pick means:
-/// one set of lines per tapped bore in the projection's thread table.
+/// one set of lines per tapped bore in the projection's thread table. `ends` is
+/// where the picture stops, for a section that has ends.
 pub(crate) fn thread_marks(
     placement: &Placement,
     projection: &Projection,
+    ends: Option<&EndsRequest>,
 ) -> Vec<(Primitive, PickTarget)> {
     let mut marks = Vec::new();
     for row in &projection.threads {
@@ -106,7 +109,13 @@ pub(crate) fn thread_marks(
             .bodies
             .get(face.body as usize)
             .and_then(|body| projection.body_instance_path(body));
-        let pieces = match thread.opened(projection) {
+        // A section is cut over its whole picture, so its bores are open or not
+        // over their whole length; what lies past an end is not there at all.
+        let opened = match ends {
+            Some(_) => None,
+            None => thread.opened(projection),
+        };
+        let mut pieces: Vec<(ThreadPart, Curve2d, ThreadStyle)> = match opened {
             Some(open) => thread.opened_pieces(&open, placement.options),
             None => thread
                 .parts()
@@ -114,6 +123,16 @@ pub(crate) fn thread_marks(
                 .filter_map(|part| Some((*part, thread.curve(*part)?, look)))
                 .collect(),
         };
+        if let Some(ends) = ends {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(part, curve, look)| {
+                    ends.clip(&curve, projection.unit_to_mm)
+                        .into_iter()
+                        .map(move |kept| (part, kept, look))
+                })
+                .collect();
+        }
         for (part, curve, look) in pieces {
             let id = match part {
                 ThreadPart::Major | ThreadPart::MajorB => look.major,
@@ -207,7 +226,8 @@ impl<'a> SeenThread<'a> {
             .iter()
             .flat_map(|region| &region.loops)
             // Only a border leaves a region curve without a face, so the
-            // regions of a full section never come here.
+            // regions of a complete section never come here. One with ends has
+            // such curves too, and is not asked.
             .filter(|loop_| loop_.curves.iter().any(|curve| curve.face.is_none()))
             .flat_map(|loop_| &loop_.curves)
             .filter(|curve| curve.face == Some(self.row.face))
@@ -583,7 +603,7 @@ mod tests {
 
     /// The drawn lines alone, which most of these tests read.
     fn thread_marks(placement: &Placement, projection: &Projection) -> Vec<Primitive> {
-        super::thread_marks(placement, projection)
+        super::thread_marks(placement, projection, None)
             .into_iter()
             .map(|(primitive, _)| primitive)
             .collect()
@@ -769,7 +789,7 @@ mod tests {
         let mut second = row(ACROSS);
         second.face = 1;
         projection.threads.push(second);
-        let marks = super::thread_marks(&placement(true), &projection);
+        let marks = super::thread_marks(&placement(true), &projection, None);
         let lines: Vec<Primitive> = marks.iter().map(|(line, _)| line.clone()).collect();
         assert_eq!(
             picks(&lines),

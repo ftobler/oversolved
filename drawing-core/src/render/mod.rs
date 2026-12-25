@@ -35,6 +35,7 @@ use crate::local_cut::{self, CutRequest, DepthNow, ViewCut};
 use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection};
 use crate::resolutions::ResolutionStore;
 use crate::section_cut::{self, CutLine, CutParent};
+use crate::section_ends::{self, EndsRequest};
 use crate::sheet::{self, SheetLayout};
 use crate::style;
 
@@ -69,10 +70,14 @@ pub struct ProjectionRequest {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cuts: Vec<CutRequest>,
     /// The view as it is without its local cuts, which their depths and the
-    /// view's place are read from. The engine needs it, the sheet never shows
-    /// it.
+    /// view's place are read from, or a section without its ends. The engine
+    /// needs it, the sheet never shows it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub measure_only: bool,
+    /// The key of the same section without its ends, which it is placed by. The
+    /// host has no use for it.
+    #[serde(skip)]
+    pub whole_key: Option<String>,
     /// Opaque anchor queries plus the assembly instance each names.
     pub anchors: Vec<RequestAnchor>,
 }
@@ -96,6 +101,10 @@ pub struct SectionRequest {
     /// key of a plain section says nothing about them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uncut: Vec<String>,
+    /// Where the section stops along its line. Left out when it is complete,
+    /// for the same reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<EndsRequest>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -158,8 +167,9 @@ fn cuts_of<'a>(
 
 /// Place every view around what it shows, and one with local cuts around what
 /// it shows without them: a cut that takes a corner of the silhouette away must
-/// not move the view against its children, its notes and its own border.
-fn place_views(
+/// not move the view against its children, its notes and its own border. So is a
+/// section without its ends, or what it still shows would jump at every drag.
+pub(crate) fn place_views(
     doc: &DrawingDoc,
     shown: &HashMap<String, &Projection>,
     store: &ProjectionStore,
@@ -171,6 +181,11 @@ fn place_views(
         }
         if let Some(plain) = store.stored(&view_key(&placement, None, false, &[])) {
             uncut.insert(placement.id, &plain.projection);
+        }
+    }
+    for view in store.whole_keys.keys() {
+        if let Some(whole) = store.whole_section(view) {
+            uncut.insert(view.clone(), whole);
         }
     }
     plan_views_around(doc, shown, &uncut)
@@ -288,7 +303,12 @@ pub fn projection_requests_recalling(
             );
             let waiting = is_section && section.is_none();
             let cuts = cuts[placement.id.as_str()].clone();
+            let whole_key = section
+                .as_ref()
+                .and_then(SectionRequest::without_ends)
+                .map(|whole| view_key(placement, Some(&whole), false, &cuts));
             ProjectionRequest {
+                whole_key,
                 key: view_key(placement, section.as_ref(), waiting, &cuts),
                 view: placement.id.clone(),
                 source: placement.source.clone(),
@@ -322,10 +342,42 @@ pub fn projection_requests_recalling(
             section: None,
             cuts: Vec::new(),
             measure_only: true,
+            whole_key: None,
             anchors: Vec::new(),
         });
     }
+    for index in 0..requests.len() {
+        let Some(key) = requests[index].whole_key.clone() else {
+            continue;
+        };
+        if requests.iter().any(|request| request.key == key) {
+            continue;
+        }
+        let whole = ProjectionRequest {
+            key,
+            section: requests[index]
+                .section
+                .as_ref()
+                .and_then(SectionRequest::without_ends),
+            measure_only: true,
+            whole_key: None,
+            anchors: Vec::new(),
+            ..requests[index].clone()
+        };
+        requests.push(whole);
+    }
     requests
+}
+
+impl SectionRequest {
+    /// The same section over its whole line; `None` when it already is.
+    fn without_ends(&self) -> Option<Self> {
+        self.ends.as_ref()?;
+        Some(Self {
+            ends: None,
+            ..self.clone()
+        })
+    }
 }
 
 /// A section view's cut plane, or `None` for a normal view and for a section
@@ -389,6 +441,7 @@ fn section_request(
         origin,
         normal: placement.frame.n,
         uncut: section_view.uncut.clone().unwrap_or_default(),
+        ends: section_ends::request(doc, &placement.id, section_view, &parent_placement),
     })
 }
 
@@ -426,7 +479,7 @@ fn cut_depths(requests: &[ProjectionRequest]) -> HashMap<String, f64> {
 }
 
 /// The key of what each view shows, by view id.
-fn shown_keys(requests: Vec<ProjectionRequest>) -> HashMap<String, String> {
+pub(crate) fn shown_keys(requests: Vec<ProjectionRequest>) -> HashMap<String, String> {
     requests
         .into_iter()
         .filter(|request| !request.measure_only)
@@ -744,6 +797,19 @@ pub struct ProjectionSlot {
     pub generation: String,
     pub content_rev: u64,
     pub projection: Projection,
+    /// Where the picture stops, for a section asked for with ends. A view can
+    /// still show it after its document moved on to other ends.
+    pub ends: Option<EndsRequest>,
+}
+
+impl ProjectionSlot {
+    /// A section whose ends took everything away. There is nothing to look at,
+    /// so the view keeps the picture it had.
+    fn shows_nothing(&self) -> bool {
+        self.ends.is_some()
+            && self.projection.segments.is_empty()
+            && self.projection.regions.is_empty()
+    }
 }
 
 /// The projections the engine holds. A view may keep drawing its last
@@ -757,13 +823,24 @@ pub struct ProjectionStore {
     /// The keys asked for only to measure an uncut view: never a view's latest
     /// picture, which a view falls back to while its new one is on its way.
     measure_only: HashSet<String>,
+    /// The key of each section's picture without its ends, by view id.
+    whole_keys: HashMap<String, String>,
+    /// The ends each key was asked for with.
+    key_ends: HashMap<String, EndsRequest>,
 }
 
 impl ProjectionStore {
     /// Record the key of every request, so `set_projection` can name the view.
     pub fn note_requests(&mut self, requests: &[ProjectionRequest]) {
         self.measure_only.clear();
+        self.whole_keys.clear();
         for request in requests {
+            if let Some(whole) = &request.whole_key {
+                self.whole_keys.insert(request.view.clone(), whole.clone());
+            }
+            if let Some(ends) = request.section.as_ref().and_then(|cut| cut.ends.as_ref()) {
+                self.key_ends.insert(request.key.clone(), ends.clone());
+            }
             self.key_view
                 .insert(request.key.clone(), request.view.clone());
             if request.measure_only {
@@ -775,6 +852,12 @@ impl ProjectionStore {
     /// The projection stored under exactly this key.
     fn stored(&self, key: &str) -> Option<&ProjectionSlot> {
         self.slots.iter().find(|slot| slot.key == key)
+    }
+
+    /// The picture without its ends of a section that has some.
+    pub(crate) fn whole_section(&self, view: &str) -> Option<&Projection> {
+        let slot = self.stored(self.whole_keys.get(view)?)?;
+        Some(&slot.projection)
     }
 
     /// Store bytes under a request key. A decode failure stores nothing.
@@ -789,7 +872,9 @@ impl ProjectionStore {
             generation: generation.to_string(),
             content_rev: content_rev(bytes),
             projection,
+            ends: self.key_ends.get(key).cloned(),
         };
+        let shows_nothing = slot.shows_nothing();
         let index = match self.slots.iter().position(|s| s.key == key) {
             Some(index) => {
                 self.slots[index] = slot;
@@ -800,7 +885,7 @@ impl ProjectionStore {
                 self.slots.len() - 1
             }
         };
-        if !self.measure_only.contains(key) {
+        if !self.measure_only.contains(key) && !shows_nothing {
             self.latest.insert(view, index);
         }
         Ok(())
@@ -811,21 +896,21 @@ impl ProjectionStore {
             self.slots.remove(index);
             self.latest.clear();
             for (slot_index, slot) in self.slots.iter().enumerate() {
-                if !self.measure_only.contains(&slot.key) {
+                if !self.measure_only.contains(&slot.key) && !slot.shows_nothing() {
                     self.latest.insert(slot.view.clone(), slot_index);
                 }
             }
         }
     }
 
-    /// The view's current-key projection, else the last one it had.
+    /// The view's current-key projection, else the last one it had. A section
+    /// with nothing left between its ends shows its last one too.
     pub fn for_view(&self, view: &str, current_key: &str) -> Option<&ProjectionSlot> {
-        if let Some(slot) = self.stored(current_key) {
-            return Some(slot);
+        let current = self.stored(current_key);
+        if current.is_some_and(|slot| !slot.shows_nothing()) {
+            return current;
         }
-        self.latest
-            .get(view)
-            .and_then(|index| self.slots.get(*index))
+        self.latest(view).or(current)
     }
 
     /// The last projection a view stored, whatever its key. A section's
@@ -853,10 +938,14 @@ impl ProjectionStore {
             generation: generation.to_string(),
             content_rev: content_rev(format!("{projection:?}").as_bytes()),
             projection,
+            ends: self.key_ends.get(key).cloned(),
         };
+        let shows_nothing = slot.shows_nothing();
         self.slots.push(slot);
         let index = self.slots.len() - 1;
-        self.latest.insert(view.to_string(), index);
+        if !self.measure_only.contains(key) && !shows_nothing {
+            self.latest.insert(view.to_string(), index);
+        }
         self.key_view.insert(key.to_string(), view.to_string());
     }
 }
@@ -1592,6 +1681,8 @@ impl Deriver {
         let mut live_views: HashSet<String> = HashSet::new();
         let mut live_sheets: HashSet<String> = HashSet::new();
         let mut lost_sections: HashMap<String, &'static str> = HashMap::new();
+        // The sections with nothing left between their ends, and their details.
+        let mut emptied: HashSet<String> = HashSet::new();
 
         for placement in &placements {
             let key = key_by_view
@@ -1600,6 +1691,12 @@ impl Deriver {
                 .unwrap_or_default();
             let slot = store.for_view(&placement.projection_view, &key);
             let used_fallback = slot.map(|s| s.key != key).unwrap_or(false);
+            if store
+                .stored(&key)
+                .is_some_and(ProjectionSlot::shows_nothing)
+            {
+                emptied.insert(placement.id.clone());
+            }
             let generation = if used_fallback {
                 None
             } else {
@@ -1631,9 +1728,10 @@ impl Deriver {
                 Some(cached) if cached.rev == geometry_rev => cached.value.clone(),
                 _ => {
                     let projection = slot.map(|slot| &slot.projection);
+                    let ends = slot.and_then(|slot| slot.ends.as_ref());
                     let derived = Arc::new(detail::clipped(
                         placement,
-                        derive::geometry(placement, projection, used_fallback),
+                        derive::geometry(placement, projection, ends, used_fallback),
                     ));
                     self.geometry.insert(
                         placement.id.clone(),
@@ -1995,7 +2093,10 @@ impl Deriver {
                         .find(|view| view.id == *id)
                         .map(|view| view.geometry.drops)
                         .unwrap_or_default();
-                    let lost = lost_sections.get(id).copied();
+                    let lost = lost_sections
+                        .get(id)
+                        .copied()
+                        .or(emptied.contains(id).then_some(section_ends::NOTHING_LEFT));
                     let messages: Vec<String> = lost
                         .or(view_status.message())
                         .map(|message| message.to_string())
@@ -2408,6 +2509,8 @@ mod tests {
                 letter: Some("A".to_string()),
                 hidden_lines: None,
                 uncut: None,
+                ends: None,
+                at: None,
                 last: None,
             },
         });

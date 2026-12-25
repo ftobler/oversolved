@@ -127,6 +127,8 @@ pub enum SectionField {
     Letter,
     HiddenLines,
     Uncut,
+    Ends,
+    At,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,9 +137,21 @@ pub enum SectionField {
 #[cfg_attr(test, ts(untagged))]
 pub enum SectionFieldValue {
     Line(crate::doc::features::SectionLine),
-    From { from: crate::doc::features::Side },
-    Letter { letter: String },
-    Uncut { uncut: Vec<String> },
+    From {
+        from: crate::doc::features::Side,
+    },
+    Letter {
+        letter: String,
+    },
+    Uncut {
+        uncut: Vec<String>,
+    },
+    Ends {
+        ends: crate::doc::features::SectionEnds,
+    },
+    At {
+        at: [f64; 2],
+    },
     Toggle(bool),
     Clear(Clear),
 }

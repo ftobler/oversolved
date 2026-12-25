@@ -310,6 +310,9 @@ impl DrawingDoc {
                     current = projected_view.parent.clone();
                 }
                 DrawingFeature::SectionView { section_view, .. } => {
+                    if let Some(at) = section_view.at {
+                        return Some([at[0] + offset[0], at[1] + offset[1]]);
+                    }
                     let [dx, dy] = self.side_sheet_direction(section_view.from);
                     offset[0] += dx * section_view.offset;
                     offset[1] += dy * section_view.offset;

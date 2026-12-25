@@ -31,7 +31,9 @@ import {
 interface ViewDragState {
   viewId: string
   startAt: [number, number]
-  roots: Array<{ id: string; at: [number, number] }>
+  // A section snaps back in line with its parent near that line, or is only
+  // carried along.
+  roots: Array<{ id: string; at: [number, number]; section?: 'snaps' | 'free' }>
   texts: TextItemFeature[]
   label: string
 }
@@ -73,8 +75,20 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
     const current = selectionRef.current.includes(viewId)
       ? selectionRef.current
       : replace(viewId)
-    const roots: Array<{ id: string; at: [number, number] }> = []
-    for (const id of viewMoveRoots(doc, current)) {
+    const roots: ViewDragState['roots'] = []
+    const rootIds = viewMoveRoots(doc, current)
+    for (const id of rootIds) {
+      const feature = featureById(doc, id)
+      if (feature?.kind === 'section_view') {
+        const place = session.handle.sectionPlace(id)
+        if (place === null) continue
+        // A section that moves together with its parent was pulled out of line
+        // before, and keeps its place beside it.
+        const parent = bareRef(feature.section_view.parent)
+        const together = viewsMovedByRoots(doc, rootIds.filter(other => other !== id)).has(parent)
+        roots.push({ id, at: place.at, section: together ? 'free' : 'snaps' })
+        continue
+      }
       const at = viewPlacement(doc, id)
       if (at !== null) roots.push({ id, at })
     }
@@ -116,14 +130,18 @@ export function useViewDrag(options: ViewDragOptions): ViewDrag {
     if (!session || txn === null || drag === null) return
     const dx = to[0] - drag.startAt[0]
     const dy = to[1] - drag.startAt[1]
-    for (const root of drag.roots) {
-      session.preview({
-        type: 'move_view',
-        target: `@${root.id}`,
-        to: [root.at[0] + dx, root.at[1] + dy],
-      })
-    }
     const shifted = (at: readonly [number, number]): [number, number] => [at[0] + dx, at[1] + dy]
+    for (const root of drag.roots) {
+      const [x, y] = shifted(root.at)
+      if (root.section === 'snaps') {
+        const move = session.handle.sectionMove(root.id, x, y)
+        if (move !== null) session.preview(move.mutation)
+      } else if (root.section === 'free') {
+        session.preview({ type: 'set_section_field', target: `@${root.id}`, field: 'at', value: { at: [x, y] } })
+      } else {
+        session.preview({ type: 'move_view', target: `@${root.id}`, to: [x, y] })
+      }
+    }
     for (const item of drag.texts) {
       session.preview(setTextItemField(item, { field: 'at', value: shifted(textItemDef(item).at) }))
       // A free tip moves with its note; an anchored one stays on its element.

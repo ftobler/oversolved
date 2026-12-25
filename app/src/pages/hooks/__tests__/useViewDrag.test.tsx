@@ -138,6 +138,62 @@ describe('useViewDrag', () => {
     expect(placed('side')).toEqual({ parent: '@v1', from: 'left', offset: 80 })
   })
 
+  // A drag of `viewId` by a distance on the sheet, in two moves.
+  function drag(session: DrawingSession, viewId: string, by: [number, number], selected: DrawingSelection = []) {
+    const { result, viewCenter } = mount(session, selected)
+    viewCenter.mockImplementation(() => [100, 100])
+    act(() => result.current.onDragStart(viewId))
+    act(() => result.current.onDragMove([100 + by[0] / 2, 100 + by[1] / 2]))
+    act(() => result.current.onDragMove([100 + by[0], 100 + by[1]]))
+    act(() => result.current.onDragEnd(true))
+  }
+
+  function withSection(): DrawingSession {
+    const session = newSession()
+    session.execute({
+      type: 'add_section_view', id: 'cut', parent: '@v1',
+      line: { type: 'at', orientation: 'vertical', position: 0 }, from: 'left', offset: 80,
+    })
+    return session
+  }
+
+  const section = (session: DrawingSession) => {
+    const feature = session.doc().features.find(candidate => candidate.id === 'cut')
+    return feature?.kind === 'section_view' ? feature.section_view : null
+  }
+
+  it('leaves a section where it is dropped and snaps it back in line, one undo step each', () => {
+    const session = withSection()
+    const undo = () => session.history().undo.length
+    const before = undo()
+    // First angle: the section sits right of its parent, at (240, 180).
+    drag(session, 'cut', [10, -40])
+    expect(section(session)).toMatchObject({ at: [250, 140], offset: 80, from: 'left' })
+    expect(undo()).toBe(before + 1)
+    expect(session.history().undo.at(-1)).toBe('move view')
+
+    drag(session, 'cut', [5, 38])
+    expect(section(session)?.at).toBeUndefined()
+    expect(section(session)?.offset).toBeCloseTo(95, 9)
+    expect(undo()).toBe(before + 2)
+
+    // Along its line it stays in it.
+    drag(session, 'cut', [-20, 1])
+    expect(section(session)?.at).toBeUndefined()
+    expect(section(session)?.offset).toBeCloseTo(75, 9)
+  })
+
+  it('carries a free section only when it is selected with its parent', () => {
+    const session = withSection()
+    drag(session, 'cut', [0, -40])
+    drag(session, 'v1', [30, 10])
+    expect(section(session)?.at).toEqual([240, 140])
+    expect(viewAt(session)).toEqual([190, 190])
+    drag(session, 'v1', [10, 10], ['v1', 'cut'])
+    expect(section(session)?.at).toEqual([250, 150])
+    expect(session.history().undo.at(-1)).toBe('move views')
+  })
+
   it('moves a selected standalone note with its view and labels the entry move views', () => {
     const session = newSession()
     const undoBefore = session.history().undo.length
