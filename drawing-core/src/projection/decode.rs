@@ -272,7 +272,8 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     let version = r.u8()?;
     // Version 1 is the section-less layout; version 2 appends the region table
     // and version 3 the thread table before `hlr_ms`; version 5 names each
-    // thread. All decode, so an older cached projection keeps drawing.
+    // thread; version 6 allows break segments and region curves of no face. All
+    // decode, so an older cached projection keeps drawing.
     if !(1..=DVP_VERSION).contains(&version) {
         return Err(DecodeError::UnknownVersion(version));
     }
@@ -350,11 +351,11 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
     let mut segments = Vec::with_capacity(r.capacity_for(segment_count, 11));
     for index in 0..segment_count {
         let class = r.u8()?;
-        if class & !0x1F != 0 {
+        if class & !0x3F != 0 {
             return Err(DecodeError::BadSegmentClass(class));
         }
         let source_kind = r.u8()?;
-        if source_kind > 1 {
+        if source_kind > 2 {
             return Err(DecodeError::BadSourceKind(source_kind));
         }
         let source = r.u32()?;
@@ -384,7 +385,10 @@ pub fn decode(bytes: &[u8]) -> Result<Projection, DecodeError> {
                 let curve = read_curve(&mut r, curve_index, curve_kind)?;
                 curve_index += 1;
                 let face = r.u32()?;
-                curves.push(RegionCurve { curve, face });
+                curves.push(RegionCurve {
+                    curve,
+                    face: (face != u32::MAX).then_some(face),
+                });
             }
             loops.push(RegionLoop { outer, curves });
         }
@@ -493,11 +497,12 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
     let edges = p.edges.len() as u32;
     let faces = p.faces.len() as u32;
     for (row, segment) in p.segments.iter().enumerate() {
-        let ok = if segment.source_kind == 0 {
-            segment.source < edges
-        } else {
-            segment.source < faces
+        let rows = match segment.source_kind {
+            0 => edges,
+            1 => faces,
+            _ => bodies,
         };
+        let ok = segment.source < rows;
         if !ok {
             return Err(DecodeError::BadRowRef {
                 row,
@@ -525,11 +530,8 @@ fn validate(p: &Projection) -> Result<(), DecodeError> {
         }
         for loop_ in &region.loops {
             for curve in &loop_.curves {
-                if curve.face >= faces {
-                    return Err(DecodeError::BadRowRef {
-                        row,
-                        index: curve.face,
-                    });
+                if let Some(index) = curve.face.filter(|face| *face >= faces) {
+                    return Err(DecodeError::BadRowRef { row, index });
                 }
             }
         }

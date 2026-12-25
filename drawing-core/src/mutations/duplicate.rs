@@ -1,10 +1,10 @@
 //! Duplicating a base view, a note or a text.
 //!
 //! The copy clones the stored def rather than replaying an `add_*` payload, so
-//! a field added to a def later is copied without touching this reducer. Only
-//! the feature itself is copied: a base view's projected, section and detail
-//! children and every annotation on it stay with the original, the same rule as
-//! an assembly instance copied without its mates.
+//! a field added to a def later is copied without touching this reducer. A base
+//! view brings its local cuts, which are part of its picture. Its projected,
+//! section and detail children and every annotation on it stay with the
+//! original, the same rule as an assembly instance copied without its mates.
 
 use doc_core::document::Applied;
 use doc_core::ids::IdSource;
@@ -12,6 +12,7 @@ use doc_core::refusal::Refusal;
 
 use crate::context::DrawingContext;
 use crate::doc::features::{DrawingFeature, NoteAttach};
+use crate::doc::refs::Ref;
 use crate::doc::{split_numbered_name, DrawingDoc};
 use crate::mutations::{finite_point, pick_id};
 use crate::sheet;
@@ -28,6 +29,7 @@ pub(crate) fn duplicate_feature(
         return Err(Refusal::refused("that feature is not in the drawing"));
     };
     finite_point(offset, "duplicate offset")?;
+    let original_id = original.id().to_string();
     let mut copy = original.clone();
     match &mut copy {
         DrawingFeature::BaseView { base_view, .. } => {
@@ -96,11 +98,32 @@ pub(crate) fn duplicate_feature(
         *label = copy_name;
         *visible = None;
     }
+    // A local cut is part of what its view shows, not an annotation on it, so
+    // the copy looks like the original only with its cuts.
+    let cuts: Vec<DrawingFeature> = doc
+        .local_cuts_of(&[original_id])
+        .iter()
+        .filter_map(|cut| doc.feature(cut).cloned())
+        .collect();
     doc.features.push(copy);
+    let mut created = vec![id.clone()];
+    for mut cut in cuts {
+        if let DrawingFeature::LocalCut {
+            id: cut_id,
+            local_cut,
+            ..
+        } = &mut cut
+        {
+            *cut_id = pick_id(doc, ids, None)?;
+            local_cut.view = Ref::new(&id);
+            created.push(cut_id.clone());
+        }
+        doc.features.push(cut);
+    }
     Ok(Applied {
-        created: vec![id.clone()],
+        created: created.clone(),
         scaled: None,
-        touched: vec![id],
+        touched: created,
     })
 }
 

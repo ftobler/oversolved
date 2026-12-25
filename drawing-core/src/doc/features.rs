@@ -9,6 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::local_cut::LocalCutDef;
 use super::refs::Ref;
 use crate::annotate::Measurement;
 
@@ -537,9 +538,10 @@ pub struct SectionViewDef {
 #[serde(deny_unknown_fields)]
 pub struct DetailViewDef {
     pub parent: Ref,
-    /// View-local sheet millimetres from the parent's projected model origin.
+    /// The circle's middle in model units of the parent's view, from its
+    /// projected model origin, so the circle keeps its spot at every parent scale.
     pub center: [f64; 2],
-    /// Sheet millimetres in the parent, greater than zero.
+    /// Model units, greater than zero.
     pub radius: f64,
     pub scale: Ratio,
     pub sheet: Ref,
@@ -1067,6 +1069,18 @@ pub enum DrawingFeature {
         visible: Option<bool>,
         detail_view: DetailViewDef,
     },
+    LocalCut {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "String"))]
+        label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "bool"))]
+        visible: Option<bool>,
+        local_cut: LocalCutDef,
+    },
     Note {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1125,6 +1139,7 @@ impl DrawingFeature {
             | Self::ProjectedView { id, .. }
             | Self::SectionView { id, .. }
             | Self::DetailView { id, .. }
+            | Self::LocalCut { id, .. }
             | Self::Note { id, .. }
             | Self::Text { id, .. }
             | Self::Dimension { id, .. }
@@ -1139,6 +1154,7 @@ impl DrawingFeature {
             | Self::ProjectedView { label, .. }
             | Self::SectionView { label, .. }
             | Self::DetailView { label, .. }
+            | Self::LocalCut { label, .. }
             | Self::Note { label, .. }
             | Self::Text { label, .. }
             | Self::Dimension { label, .. }
@@ -1154,6 +1170,7 @@ impl DrawingFeature {
             Self::ProjectedView { .. } => "projected_view",
             Self::SectionView { .. } => "section_view",
             Self::DetailView { .. } => "detail_view",
+            Self::LocalCut { .. } => "local_cut",
             Self::Note { .. } => "note",
             Self::Text { .. } => "text",
             Self::Dimension { .. } => "dimension",
@@ -1169,6 +1186,7 @@ impl DrawingFeature {
             Self::ProjectedView { .. } => "projected view",
             Self::SectionView { .. } => "section view",
             Self::DetailView { .. } => "detail view",
+            Self::LocalCut { .. } => "local cut",
             Self::Note { .. } => "note",
             Self::Text { .. } => "text",
             Self::Dimension { .. } => "dimension",
@@ -1184,6 +1202,7 @@ impl DrawingFeature {
             | Self::ProjectedView { visible, .. }
             | Self::SectionView { visible, .. }
             | Self::DetailView { visible, .. }
+            | Self::LocalCut { visible, .. }
             | Self::Note { visible, .. }
             | Self::Text { visible, .. }
             | Self::Dimension { visible, .. }
@@ -1265,6 +1284,18 @@ impl DrawingFeature {
     pub fn dimension_view(&self) -> Option<&Ref> {
         match self {
             Self::Dimension { dimension, .. } => Some(&dimension.view),
+            _ => None,
+        }
+    }
+
+    pub fn is_local_cut(&self) -> bool {
+        matches!(self, Self::LocalCut { .. })
+    }
+
+    /// The view a local cut opens, if this feature is one.
+    pub fn local_cut_view(&self) -> Option<&Ref> {
+        match self {
+            Self::LocalCut { local_cut, .. } => Some(&local_cut.view),
             _ => None,
         }
     }

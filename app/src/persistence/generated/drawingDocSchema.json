@@ -197,6 +197,33 @@
           "properties": {
             "kind": {
               "type": "string",
+              "const": "local_cut"
+            },
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "visible": {
+              "type": "boolean"
+            },
+            "local_cut": {
+              "$ref": "#/$defs/LocalCutDef"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "local_cut"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
               "const": "note"
             },
             "id": {
@@ -906,7 +933,7 @@
           "$ref": "#/$defs/Ref"
         },
         "center": {
-          "description": "View-local sheet millimetres from the parent's projected model origin.",
+          "description": "The circle's middle in model units of the parent's view, from its\nprojected model origin, so the circle keeps its spot at every parent scale.",
           "type": "array",
           "items": {
             "type": "number",
@@ -916,7 +943,7 @@
           "maxItems": 2
         },
         "radius": {
-          "description": "Sheet millimetres in the parent, greater than zero.",
+          "description": "Model units, greater than zero.",
           "type": "number",
           "format": "double"
         },
@@ -949,6 +976,130 @@
         "scale",
         "sheet",
         "at"
+      ]
+    },
+    "LocalCutDef": {
+      "description": "A local cut: an area of a base or projected view that is cut open down to a\ndepth, while the rest of the view stays the normal projection.",
+      "type": "object",
+      "properties": {
+        "view": {
+          "$ref": "#/$defs/Ref"
+        },
+        "boundary": {
+          "$ref": "#/$defs/CutBoundary"
+        },
+        "depth": {
+          "$ref": "#/$defs/CutDepth"
+        },
+        "uncut": {
+          "description": "The bodies left whole where the cut passes through them, as in a section\nview: body ids of a part source, instance paths of an assembly's.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "last": {
+          "description": "Where a `through` depth last was, written when the drawing is saved, so a\ncut that lost its target stays there. Derived, never authored.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "view",
+        "boundary",
+        "depth"
+      ]
+    },
+    "CutBoundary": {
+      "description": "The area a local cut opens, in the view's own axes: model units, x right and\ny up, from the projected model origin. A change of scale leaves it alone.",
+      "oneOf": [
+        {
+          "description": "A smooth closed line through these points; the first is not repeated.",
+          "type": "object",
+          "properties": {
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "required": [
+            "points"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Two opposite corners.",
+          "type": "object",
+          "properties": {
+            "rect": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "rect"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CutDepth": {
+      "description": "How deep a local cut goes. `Through` keeps a query identity and follows what\nit names; `At` is a fixed place along the view's normal, in model units from\nthe model origin, larger towards the viewer.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "through"
+            },
+            "anchor": {
+              "$ref": "#/$defs/Anchor"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "anchor"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "at"
+            },
+            "depth": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "depth"
+          ]
+        }
       ]
     },
     "NoteDef": {

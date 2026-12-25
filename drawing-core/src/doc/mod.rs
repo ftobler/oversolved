@@ -1,6 +1,7 @@
 //! The drawing document itself and the read-only queries reducers share.
 
 pub mod features;
+pub mod local_cut;
 pub mod refs;
 pub mod validate;
 
@@ -383,6 +384,18 @@ impl DrawingDoc {
         self.features
             .iter()
             .filter(|feature| match feature.centre_mark_view() {
+                Some(view) => ids.iter().any(|id| id == view.target()),
+                None => false,
+            })
+            .map(|feature| feature.id().to_string())
+            .collect()
+    }
+
+    /// The local cuts made in any of `ids`, in document order.
+    pub fn local_cuts_of(&self, ids: &[String]) -> Vec<String> {
+        self.features
+            .iter()
+            .filter(|feature| match feature.local_cut_view() {
                 Some(view) => ids.iter().any(|id| id == view.target()),
                 None => false,
             })

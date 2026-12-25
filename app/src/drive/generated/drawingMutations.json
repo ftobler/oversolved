@@ -577,6 +577,130 @@
         }
       ]
     },
+    "CutBoundary": {
+      "description": "The area a local cut opens, in the view's own axes: model units, x right and\ny up, from the projected model origin. A change of scale leaves it alone.",
+      "oneOf": [
+        {
+          "description": "A smooth closed line through these points; the first is not repeated.",
+          "type": "object",
+          "properties": {
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          },
+          "required": [
+            "points"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Two opposite corners.",
+          "type": "object",
+          "properties": {
+            "rect": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "rect"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "CutDepth": {
+      "description": "How deep a local cut goes. `Through` keeps a query identity and follows what\nit names; `At` is a fixed place along the view's normal, in model units from\nthe model origin, larger towards the viewer.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "through"
+            },
+            "anchor": {
+              "$ref": "#/$defs/Anchor"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "anchor"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "at"
+            },
+            "depth": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "depth"
+          ]
+        }
+      ]
+    },
+    "LocalCutField": {
+      "description": "The fields a local cut owns. Its view is fixed: a border has no meaning in\nanother one.",
+      "type": "string",
+      "enum": [
+        "boundary",
+        "depth",
+        "uncut"
+      ]
+    },
+    "LocalCutFieldValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CutBoundary"
+        },
+        {
+          "$ref": "#/$defs/CutDepth"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "uncut": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "uncut"
+          ]
+        }
+      ]
+    },
     "ViewField": {
       "type": "string",
       "enum": [
@@ -1357,7 +1481,7 @@
     },
     {
       "type": "add_detail_view",
-      "description": "Add a detail view: a circle on its parent, enlarged and placed freely.",
+      "description": "Add a detail view: a circle on its parent, enlarged and placed freely.\n`center` and `radius` are in the source's model units, `center` from the\nparent view's projected model origin.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1437,7 +1561,7 @@
     },
     {
       "type": "set_detail_field",
-      "description": "Set one detail field: its parent, circle, scale, sheet, position or\nletter.",
+      "description": "Set one detail field: its parent, circle (model units, see\n`add_detail_view`), scale, sheet, position or letter.",
       "schema": {
         "type": "object",
         "properties": {
@@ -1466,6 +1590,115 @@
           "scale": [
             2,
             1
+          ]
+        }
+      }
+    },
+    {
+      "type": "add_local_cut",
+      "description": "Cut an area of a base or projected view open down to a depth, while the\nrest of the view stays the normal projection.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "view": {
+            "type": "string"
+          },
+          "boundary": {
+            "$ref": "#/$defs/CutBoundary"
+          },
+          "depth": {
+            "$ref": "#/$defs/CutDepth"
+          },
+          "uncut": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "boundary",
+          "depth"
+        ]
+      },
+      "example": {
+        "type": "add_local_cut",
+        "id": "c1",
+        "view": "@v1",
+        "boundary": {
+          "points": [
+            [
+              -12,
+              -8
+            ],
+            [
+              14,
+              -10
+            ],
+            [
+              16,
+              9
+            ],
+            [
+              -10,
+              11
+            ]
+          ]
+        },
+        "depth": {
+          "type": "at",
+          "depth": 0
+        }
+      }
+    },
+    {
+      "type": "set_local_cut_field",
+      "description": "Set one field of a local cut: its border, depth or the parts it leaves\nwhole.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "field": {
+            "$ref": "#/$defs/LocalCutField"
+          },
+          "value": {
+            "$ref": "#/$defs/LocalCutFieldValue"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "field",
+          "value"
+        ]
+      },
+      "example": {
+        "type": "set_local_cut_field",
+        "target": "@c1",
+        "field": "boundary",
+        "value": {
+          "rect": [
+            [
+              -12,
+              -8
+            ],
+            [
+              16,
+              11
+            ]
           ]
         }
       }

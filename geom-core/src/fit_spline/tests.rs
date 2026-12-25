@@ -379,6 +379,71 @@ fn the_param_layout_refuses_every_malformed_wire_shape() {
     assert_eq!(ParamLayout::from_wire(4, 0).unwrap().points, 2);
 }
 
+/// The second derivative at one end of a piece, per unit of its chord span.
+fn bend(ctrl: &[[f64; 2]; 4], h: f64, start: bool) -> [f64; 2] {
+    let [a, b, c] = if start {
+        [ctrl[0], ctrl[1], ctrl[2]]
+    } else {
+        [ctrl[3], ctrl[2], ctrl[1]]
+    };
+    [0, 1].map(|axis| 6.0 * (a[axis] - 2.0 * b[axis] + c[axis]) / (h * h))
+}
+
+#[test]
+fn a_closed_curve_is_smooth_at_every_point_the_joint_included() {
+    for points in [
+        vec![[0.0, 0.0], [10.0, 0.0], [4.0, 7.0]],
+        vec![
+            [0.0, 0.0],
+            [12.0, -1.0],
+            [15.0, 6.0],
+            [7.0, 9.0],
+            [-2.0, 5.0],
+        ],
+    ] {
+        let curve = FitSpline::closed(&points).expect("the loop closes");
+        let count = curve.piece_count();
+        assert_eq!(count, points.len(), "one piece per point");
+        let span = |i: usize| curve.knots()[i + 1] - curve.knots()[i];
+        for (i, point) in points.iter().enumerate() {
+            let before = (i + count - 1) % count;
+            let (a, b) = (curve.piece(before), curve.piece(i));
+            assert_eq!(b[0], *point);
+            assert_points_close(&[a[3]], &[b[0]], "the pieces meet");
+            let slope_a = [0, 1].map(|c| (a[3][c] - a[2][c]) / span(before));
+            let slope_b = [0, 1].map(|c| (b[1][c] - b[0][c]) / span(i));
+            assert_points_close(&[slope_a], &[slope_b], "the slope");
+            assert_points_close(
+                &[bend(&a, span(before), false)],
+                &[bend(&b, span(i), true)],
+                "the bend",
+            );
+        }
+    }
+}
+
+#[test]
+fn a_closed_curve_does_not_depend_on_which_point_is_first() {
+    let points = [[0.0, 0.0], [12.0, -1.0], [15.0, 6.0], [7.0, 9.0]];
+    let turned = [points[1], points[2], points[3], points[0]];
+    let a = FitSpline::closed(&points).unwrap();
+    let b = FitSpline::closed(&turned).unwrap();
+    for i in 0..4 {
+        assert_points_close(&a.piece((i + 1) % 4), &b.piece(i), "the piece");
+    }
+}
+
+#[test]
+fn a_closed_curve_refuses_what_it_cannot_close() {
+    let two = [[0.0, 0.0], [1.0, 0.0]];
+    assert_eq!(FitSpline::closed(&two), Err(FitSplineError::TooFewPoints));
+    let repeated = [[0.0, 0.0], [1.0, 0.0], [0.0, 0.0]];
+    assert_eq!(
+        FitSpline::closed(&repeated),
+        Err(FitSplineError::CoincidentPoints(2, 0))
+    );
+}
+
 #[test]
 fn split_params_reads_points_then_handles() {
     let layout = ParamLayout {

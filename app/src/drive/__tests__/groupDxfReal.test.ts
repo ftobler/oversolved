@@ -46,7 +46,39 @@ function squareWithHole(): string {
   return groups.join('\n') + '\n'
 }
 
+/** `count` separate short lines on a grid. */
+function manyLines(count: number): string {
+  const groups = ['0', 'SECTION', '2', 'ENTITIES']
+  for (let i = 0; i < count; i++) {
+    const [x, y] = [(i % 50) * 4, Math.floor(i / 50) * 4]
+    groups.push('0', 'LINE', '10', String(x), '20', String(y), '11', String(x + 3), '21', String(y + 1))
+  }
+  groups.push('0', 'ENDSEC', '0', 'EOF')
+  return groups.join('\n') + '\n'
+}
+
 describe.skipIf(!ready)('grouped DXF import, pin and extrude (real OCC + Rust solver)', () => {
+  // A Group solved as rows needs a matrix over every coordinate: this import
+  // ran for minutes. The counts say it is one rigid body; finishing says the
+  // rest.
+  it('finishes a 2500 line import as one Group with 3 DOF', async () => {
+    const imported = await runHeadless({
+      doc: emptyDriveDoc(),
+      steps: [
+        m({ type: 'add_sketch', featureId: 'sk', label: 'Drawing', plane: '@builtin_plane_front' }),
+        m({ type: 'import_dxf', featureId: 'sk', content: manyLines(2500) }),
+      ],
+      docId: 'group-dxf-large',
+    })
+    expect(imported.ok).toBe(true)
+    expect(imported.outcome.steps[1].createdCount).toBe(2500)
+    expect(imported.features.find(f => f.id === 'sk')?.message)
+      .toContain('Underconstrained: 3 degrees of freedom')
+    const sketch = featureById(imported.doc as PartDoc, 'sk', 'sketch')
+    expect((sketch.constraints ?? []).map(c => c.kind)).toEqual(['group'])
+    expect(sketch.initial?.[sketch.entities![2499].id]).toEqual([196, 196, 199, 197])
+  }, 180_000)
+
   it('keeps the imported profile through the solve and extrudes its authored volume', async () => {
     const imported = await runHeadless({
       doc: emptyDriveDoc(),

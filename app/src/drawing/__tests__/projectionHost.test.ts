@@ -332,6 +332,28 @@ describe('projection host', () => {
     expect(engine.projections).toEqual([])
   })
 
+  it('hands the cuts of a view on, and shows nothing of its uncut helper', async () => {
+    const engine = new FakeEngine([
+      { ...request('v1'), cuts: [{ depth_origin: [0, 0, 4], normal: [0, 0, 1], boundary: [], uncut: ['b1'] }] },
+      { ...request('v2'), key: 'helper', measure_only: true },
+    ])
+    for (const pass of ['kernel', 'cache']) {
+      const project = projector()
+      const host = createProjectionHost({ engine, workspace: new FakeWorkspace(), projector: project, fingerprint: FINGERPRINT, occPinTag: PIN })
+      engine.projections.length = 0
+      await host.refresh()
+      expect(project).toHaveBeenCalledTimes(pass === 'kernel' ? 1 : 0)
+      if (pass === 'kernel') {
+        expect(project.mock.calls[0][0].frames[0].cuts).toEqual([
+          { origin: [0, 0, 4], normal: [0, 0, 1], boundary: [], uncut: ['b1'] },
+        ])
+      }
+      expect(engine.projections.map(call => call.key)).toContain('helper')
+      expect([...host.viewProjections().keys()]).toEqual(['v1'])
+      host.dispose()
+    }
+  })
+
   it('keeps a 40-source working set warm across refreshes and rebuilds only an edited source', async () => {
     const entries: EntryMeta[] = Array.from({ length: 40 }, (_, index) => ({
       id: `source-${index}`,

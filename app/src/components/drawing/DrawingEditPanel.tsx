@@ -17,7 +17,6 @@ import { annotationStatusRefs, rollUpViewStatus, statusMark, type DrawingViewSta
 import {
   anchorElementLabel,
   featureById,
-  featureKindName,
   featureLabel,
   setTextItemField,
   textItemDef,
@@ -39,7 +38,9 @@ import type { SelectFieldDef } from '@/components/editors/widgets/fieldTypes'
 import drawingIcon from '@/assets/icons/drawing.svg'
 import drawingBaseViewIcon from '@/assets/icons/drawing-base-view.svg'
 import drawingProjectedViewIcon from '@/assets/icons/drawing-projected-view.svg'
+import drawingDetailViewIcon from '@/assets/icons/drawing-detail-view.svg'
 import drawingSectionViewIcon from '@/assets/icons/drawing-section-view.svg'
+import drawingLocalCutIcon from '@/assets/icons/drawing-local-cut.svg'
 import drawingNoteIcon from '@/assets/icons/drawing-note.svg'
 import drawingTextIcon from '@/assets/icons/drawing-text.svg'
 import drawingDimensionIcon from '@/assets/icons/drawing-dimension.svg'
@@ -63,16 +64,20 @@ export interface DrawingEditPanelProps {
   // or double-clicked), or a title-block field named by a double-clicked
   // title cell. `seq` changes on every request, so a repeat still refocuses.
   focus?: { field: string; seq: number } | null
-  // The page's half of a section's Not cut field; without it the field is absent.
+  // The page's half of the Not cut field of a section or a local cut; without it
+  // the field is absent.
   uncutParts?: UncutParts
+  // The page's half of a local cut's Depth chip: whether the next click on the
+  // sheet sets the depth.
+  localCutDepth?: { picking: boolean; onTogglePick: () => void }
 }
 
 export interface UncutParts {
-  // Whether a click on the sheet picks a part for the open section.
+  // Whether a click on the sheet picks a part for the open section or cut.
   picking: boolean
   onTogglePick: () => void
-  // The name of one part of the section's source, undefined for a lost one.
-  nameOf: (sectionId: string, path: string, paths: readonly string[]) => string | undefined
+  // The name of one part of the cut's source, undefined for a lost one.
+  nameOf: (cutId: string, path: string, paths: readonly string[]) => string | undefined
 }
 
 // The two ways to look at a cut. A choice stores the viewer's side and reads as
@@ -83,9 +88,8 @@ const SECTION_DIRECTIONS: Record<LineOrientation, readonly SelectMenuOption[]> =
 }
 const SHEET_SIZES = ['A0', 'A1', 'A2', 'A3', 'A4', 'AnsiA', 'AnsiB', 'AnsiC', 'AnsiD', 'AnsiE'] as const satisfies readonly SheetSize[]
 const NAMED_VIEWS: NamedView[] = ['front', 'back', 'top', 'bottom', 'left', 'right', 'iso']
-const RATIOS: Array<[number, number]> = [[1, 1], [1, 2], [1, 5], [1, 10], [2, 1], [5, 1], [10, 1]]
+const RATIOS: Array<[number, number]> = [[1, 1], [1, 2], [1, 5], [1, 10], [2, 1], [5, 1], [10, 1], [20, 1]]
 const VECTOR_AXES = ['X', 'Y', 'Z'] as const
-const PLANE_AXES = ['X', 'Y'] as const
 
 const ORIENTATION_OPTIONS: SelectMenuOption[] = [
   { value: 'landscape', label: 'Landscape' },
@@ -120,7 +124,8 @@ function iconFor(feature: DrawingFeature): string {
     case 'base_view': return drawingBaseViewIcon
     case 'projected_view': return drawingProjectedViewIcon
     case 'section_view': return drawingSectionViewIcon
-    case 'detail_view': return drawingProjectedViewIcon
+    case 'detail_view': return drawingDetailViewIcon
+    case 'local_cut': return drawingLocalCutIcon
     case 'note': return drawingNoteIcon
     case 'text': return drawingTextIcon
     case 'dimension': return drawingDimensionIcon
@@ -363,6 +368,7 @@ export function DrawingEditPanel({
   onCancel,
   focus,
   uncutParts,
+  localCutDepth,
 }: DrawingEditPanelProps) {
   if (!doc || !editingId || !session) return null
   const feature = featureById(doc, editingId)
@@ -626,32 +632,47 @@ export function DrawingEditPanel({
     )
   }
 
+  if (feature.kind === 'local_cut') {
+    const cut = feature.local_cut
+    const depth = cut.depth.type === 'through' ? anchorElementLabel(cut.depth.anchor) : 'Fixed'
+    return header(
+      <div className="plane-editor">
+        <div className="feature-field-row feature-field-row--stacked">
+          <span className="feature-field-label">Depth</span>
+          <PickChipView
+            values={[depth]}
+            labels={null}
+            isPicking={localCutDepth?.picking ?? false}
+            removable={false}
+            // The one thing a local cut loses is what sets its depth.
+            unresolvedValues={new Set(mark.level === 'error' ? [depth] : [])}
+            onActivate={localCutDepth?.onTogglePick ?? noRemove}
+            onRemove={noRemove}
+          />
+        </div>
+        {uncutParts && (
+          <UncutField
+            uncut={cut.uncut ?? []}
+            paths={session.handle.sectionParts(feature.id)}
+            nameOf={(path, paths) => uncutParts.nameOf(feature.id, path, paths)}
+            picking={uncutParts.picking}
+            onToggle={uncutParts.onTogglePick}
+            onChange={uncut => execute({ type: 'set_local_cut_field', target, field: 'uncut', value: { uncut } })}
+          />
+        )}
+      </div>,
+    )
+  }
+
   if (feature.kind === 'detail_view') {
     const view = feature.detail_view
     return header(
       <div className="plane-editor">
-        <ReadOnlyRow label="Parent" value={featureKindNameById(doc, view.parent)} />
-        <NumberField
-          label="Radius"
-          value={view.radius}
-          onChange={value => execute({ type: 'set_detail_field', target, field: 'radius', value: { radius: value } })}
-        />
         <ScaleFields
           label="Scale"
           value={view.scale}
           allowSheet={false}
           onChange={value => value && execute({ type: 'set_detail_field', target, field: 'scale', value: { scale: value } })}
-        />
-        <VectorRows
-          label="Position"
-          axes={PLANE_AXES}
-          values={view.at}
-          onChange={(index, value) => execute({
-            type: 'set_detail_field',
-            target,
-            field: 'at',
-            value: { at: [index === 0 ? value : view.at[0], index === 1 ? value : view.at[1]] },
-          })}
         />
         <TextField
           label="Letter"
@@ -662,6 +683,11 @@ export function DrawingEditPanel({
             field: 'letter',
             value: value === '' ? null : { letter: value },
           })}
+        />
+        <NumberField
+          label="Radius"
+          value={view.radius}
+          onChange={value => execute({ type: 'set_detail_field', target, field: 'radius', value: { radius: value } })}
         />
       </div>,
     )
@@ -775,12 +801,7 @@ export function DrawingEditPanel({
   )
 }
 
-function featureKindNameById(doc: DrawingDoc, id: string): string {
-  const feature = featureById(doc, id)
-  return feature ? featureKindName(feature) : 'a missing row'
-}
-
-/** The parts a section leaves whole. A source with one part has nothing to
+/** The parts a section or a local cut leaves whole. A source with one part has nothing to
  *  choose from, so the field only shows for more, or while parts are listed. */
 function UncutField({ uncut, paths, nameOf, picking, onToggle, onChange }: {
   uncut: string[]

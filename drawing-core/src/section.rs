@@ -30,9 +30,14 @@ pub const HATCH_PATTERNS: [(f64, f64); 6] = [
     (135.0, 1.5),
 ];
 
-/// How far apart two curves of a loop may end and start, in sheet millimetres,
-/// and still meet. Below what a print shows, above the sampling of a spline.
+/// How far apart two curves of a loop may end and start in a 1:1 view, in sheet
+/// millimetres, and still meet. Below what a print shows, above the sampling of a
+/// spline.
 const LOOP_GAP_MM: f64 = 0.05;
+
+/// How far a hatch line may end off a curve, in sheet millimetres: less than the
+/// thinnest line, so the outline covers it at every scale.
+const CHORD_ERROR_MM: f64 = 0.15;
 
 /// The interval a hatch line is drawn over: its two sheet endpoints.
 type Span = [[f64; 2]; 2];
@@ -47,7 +52,7 @@ fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
 /// The curves come in walking order. A line or polyline is written the way it is
 /// walked; an arc or ellipse is always counter-clockwise, so one walked clockwise
 /// is met at its end and turned here.
-fn loop_polygon(curves: &[RegionCurve], placement: &Placement) -> Option<Vec<[f64; 2]>> {
+fn loop_polygon(curves: &[RegionCurve], placement: &Placement, gap: f64) -> Option<Vec<[f64; 2]>> {
     let pieces: Vec<(Vec<[f64; 2]>, bool)> = curves
         .iter()
         .map(|curve| {
@@ -57,19 +62,23 @@ fn loop_polygon(curves: &[RegionCurve], placement: &Placement) -> Option<Vec<[f6
         .collect();
     let ((first, turnable), rest) = pieces.split_first()?;
     // Only the curves after it tell which way a leading arc is walked.
-    chain(first.clone(), rest).or_else(|| {
+    chain(first.clone(), rest, gap).or_else(|| {
         turnable
-            .then(|| chain(first.iter().rev().copied().collect(), rest))
+            .then(|| chain(first.iter().rev().copied().collect(), rest, gap))
             .flatten()
     })
 }
 
-fn chain(mut points: Vec<[f64; 2]>, rest: &[(Vec<[f64; 2]>, bool)]) -> Option<Vec<[f64; 2]>> {
+fn chain(
+    mut points: Vec<[f64; 2]>,
+    rest: &[(Vec<[f64; 2]>, bool)],
+    gap: f64,
+) -> Option<Vec<[f64; 2]>> {
     for (piece, turnable) in rest {
         let last = *points.last()?;
         let (start, end) = (*piece.first()?, *piece.last()?);
         let turned = *turnable && distance(last, end) < distance(last, start);
-        if distance(last, if turned { end } else { start }) > LOOP_GAP_MM {
+        if distance(last, if turned { end } else { start }) > gap {
             return None;
         }
         if turned {
@@ -80,11 +89,18 @@ fn chain(mut points: Vec<[f64; 2]>, rest: &[(Vec<[f64; 2]>, bool)]) -> Option<Ve
     }
     let first = *points.first()?;
     let last = points.last_mut()?;
-    if distance(first, *last) > LOOP_GAP_MM {
+    if distance(first, *last) > gap {
         return None;
     }
     *last = first;
     Some(points)
+}
+
+/// The chords that replace an arc of this sheet radius for the hatcher.
+fn arc_samples(sweep: f64, radius: f64) -> usize {
+    let fine = 2.0 * (1.0 - CHORD_ERROR_MM / radius.max(CHORD_ERROR_MM)).acos();
+    let step = fine.min(std::f64::consts::PI / 16.0);
+    ((sweep.abs() / step).ceil() as usize).max(2)
 }
 
 fn curve_points(curve: &Curve2d, placement: &Placement) -> Vec<[f64; 2]> {
@@ -99,9 +115,9 @@ fn curve_points(curve: &Curve2d, placement: &Placement) -> Vec<[f64; 2]> {
             angle_end,
         } => {
             let sweep = sweep_of(*angle_start, *angle_end);
-            let samples = ((sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).max(2);
             let centre = placement.model_to_sheet(*center);
             let r = radius * placement.scale;
+            let samples = arc_samples(sweep, r);
             (0..=samples)
                 .map(|step| {
                     let angle = angle_start + sweep * step as f64 / samples as f64;
@@ -118,7 +134,7 @@ fn curve_points(curve: &Curve2d, placement: &Placement) -> Vec<[f64; 2]> {
             t1,
         } => {
             let sweep = sweep_of(*t0, *t1);
-            let samples = ((sweep.abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).max(2);
+            let samples = arc_samples(sweep, a.max(*b) * placement.scale);
             let centre = placement.model_to_sheet(*center);
             let (sin_r, cos_r) = rotation.sin_cos();
             (0..=samples)
@@ -151,8 +167,15 @@ fn sweep_of(start: f64, end: f64) -> f64 {
 }
 
 /// The hatch line spans of one region: even-odd crossings of every loop edge at
-/// one offset, so a hole leaves its interior empty without a second rule.
-fn region_spans(loops: &[Vec<[f64; 2]>], angle_deg: f64, spacing: f64) -> Vec<Span> {
+/// one offset, so a hole leaves its interior empty without a second rule. With a
+/// `circle`, in sheet millimetres, only the lines that reach it are made, each at
+/// its full length: a detail shows a few of a large section's many lines.
+fn region_spans(
+    loops: &[Vec<[f64; 2]>],
+    angle_deg: f64,
+    spacing: f64,
+    circle: Option<([f64; 2], f64)>,
+) -> Vec<Span> {
     if loops.is_empty() || !spacing.is_finite() || spacing <= 0.0 {
         return Vec::new();
     }
@@ -174,13 +197,24 @@ fn region_spans(loops: &[Vec<[f64; 2]>], angle_deg: f64, spacing: f64) -> Vec<Sp
     // pairing, so a hatch line exactly on a horizontal edge is harmless.
     let first = (min_y / spacing).ceil() * spacing;
     let count = ((max_y + 1e-9 - first) / spacing).floor() as i64 + 1;
-    let mut spans: Vec<Span> = (0..count)
-        .flat_map(|step| line_spans(loops, sin_a, cos_a, first + step as f64 * spacing))
-        .collect();
+    let line = |step: i64| line_spans(loops, sin_a, cos_a, first + step as f64 * spacing);
+    let (from, to) = match circle {
+        None => (0, count),
+        Some((centre, radius)) => {
+            let middle = -centre[0] * sin_a + centre[1] * cos_a;
+            let step_at = |y: f64| (y - first) / spacing;
+            (
+                (step_at(middle - radius) - 1e-9).ceil().max(0.0) as i64,
+                ((step_at(middle + radius) + 1e-9).floor() as i64 + 1).min(count),
+            )
+        }
+    };
+    let spans: Vec<Span> = (from..to).flat_map(line).collect();
     // A piece narrower than the spacing can fall between two lines. It is cut
-    // material too, so it gets one line through its middle.
-    if spans.is_empty() {
-        spans = line_spans(loops, sin_a, cos_a, (min_y + max_y) * 0.5);
+    // material too, so it gets one line through its middle. A piece whose lines
+    // only miss the circle has them elsewhere and gets no extra one.
+    if spans.is_empty() && (0..count).all(|step| line(step).is_empty()) {
+        return line_spans(loops, sin_a, cos_a, (min_y + max_y) * 0.5);
     }
     spans
 }
@@ -218,14 +252,25 @@ fn line_spans(loops: &[Vec<[f64; 2]>], sin_a: f64, cos_a: f64, y: f64) -> Vec<Sp
 /// The hatch primitives of every region, styled `HATCH`, and how many regions
 /// have an open outline and so stay without one. The pattern is keyed by the
 /// source body's row, so a body keeps it in every section of its model.
-pub fn hatch(regions: &[Region], placement: &Placement) -> (Vec<Primitive>, usize) {
+pub fn hatch(
+    regions: &[Region],
+    placement: &Placement,
+    unit_to_mm: f64,
+) -> (Vec<Primitive>, usize) {
+    // An enlarged view spreads the gaps of its outlines too, so an outline that
+    // closes at 1:1 closes at every larger scale. Below 1:1 the limit stays a size
+    // on the sheet: a gap that a 1:10 section closes can stay open in its detail.
+    let gap = LOOP_GAP_MM * (placement.scale / unit_to_mm).max(1.0);
+    let circle = placement
+        .detail_circle()
+        .map(|(_, radius)| (placement.at, radius * placement.scale));
     let mut out = Vec::new();
     let mut open = 0;
     for region in regions {
         let loops: Option<Vec<Vec<[f64; 2]>>> = region
             .loops
             .iter()
-            .map(|loop_| loop_polygon(&loop_.curves, placement))
+            .map(|loop_| loop_polygon(&loop_.curves, placement, gap))
             .collect();
         let Some(loops) = loops else {
             open += 1;
@@ -233,7 +278,7 @@ pub fn hatch(regions: &[Region], placement: &Placement) -> (Vec<Primitive>, usiz
         };
         let (angle, spacing) = HATCH_PATTERNS[region.body as usize % HATCH_PATTERNS.len()];
         let style = Style::new(style::HATCH, style::LAYERS[style::HATCH as usize]);
-        for [a, b] in region_spans(&loops, angle, spacing) {
+        for [a, b] in region_spans(&loops, angle, spacing, circle) {
             out.push(Primitive::Line {
                 a,
                 b,
@@ -257,8 +302,12 @@ pub fn region_outlines(
     for region in regions {
         for loop_ in &region.loops {
             for curve in &loop_.curves {
-                let face = projection.faces.get(curve.face as usize);
-                let Some(face) = face else {
+                // The border of a local cut only bounds the hatch: it is drawn
+                // as a break line and nothing can be attached to it.
+                let Some(face) = curve
+                    .face
+                    .and_then(|face| projection.faces.get(face as usize))
+                else {
                     continue;
                 };
                 let Some(query) = projection.face_query(face) else {
@@ -463,14 +512,15 @@ pub fn section_line_primitives(
 }
 
 /// The parent's detail circle and letter: a thin circle at the authored centre
-/// and radius, and the detail's letter just outside it.
+/// and radius, both in model units, and the detail's letter just outside it.
 pub fn detail_mark_primitives(
     letter: &str,
     center: [f64; 2],
     radius: f64,
     parent: &Placement,
 ) -> Vec<Primitive> {
-    let centre = parent.to_sheet(center);
+    let centre = parent.model_to_sheet(center);
+    let radius = radius * parent.scale;
     vec![
         Primitive::Circle {
             centre,
@@ -600,7 +650,7 @@ mod tests {
                     p0: corners[index],
                     p1: corners[(index + 1) % 4],
                 },
-                face: 0,
+                face: Some(0),
             })
             .collect();
         RegionLoop {
@@ -642,7 +692,7 @@ mod tests {
 
     /// The hatch of regions whose outlines are all closed.
     fn hatched(regions: &[Region]) -> Vec<Primitive> {
-        let (out, open) = hatch(regions, &placement());
+        let (out, open) = hatch(regions, &placement(), 1.0);
         assert_eq!(open, 0, "every outline closes");
         out
     }
@@ -731,11 +781,11 @@ mod tests {
                     angle_start: 0.0,
                     angle_end: std::f64::consts::PI,
                 },
-                face: 0,
+                face: Some(0),
             };
             let line = RegionCurve {
                 curve: Curve2d::Line { p0, p1 },
-                face: 0,
+                face: Some(0),
             };
             [vec![arc.clone(), line.clone()], vec![line, arc]]
         };
@@ -761,7 +811,7 @@ mod tests {
         let mut open = rectangle(0.0, 0.0, 10.0, 20.0);
         open.curves.remove(2);
         let closed = region(1, vec![rectangle(20.0, 0.0, 30.0, 20.0)]);
-        let (lines, count) = hatch(&[region(0, vec![open]), closed.clone()], &placement());
+        let (lines, count) = hatch(&[region(0, vec![open]), closed.clone()], &placement(), 1.0);
         assert_eq!(count, 1);
         assert_eq!(lines.len(), hatched(&[closed]).len(), "the other one fills");
         // An open hole leaves the whole region open: its outer loop alone would
@@ -771,9 +821,95 @@ mod tests {
         let (lines, count) = hatch(
             &[region(0, vec![rectangle(0.0, 0.0, 10.0, 20.0), open_hole])],
             &placement(),
+            1.0,
         );
         assert!(lines.is_empty());
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn an_enlarged_outline_still_closes_and_the_hatch_still_reaches_it() {
+        let mut gapped = rectangle(0.0, 0.0, 10.0, 20.0);
+        if let Curve2d::Line { p1, .. } = &mut gapped.curves[0].curve {
+            p1[0] -= 0.03;
+        }
+        let mut enlarged = placement();
+        enlarged.scale = 20.0;
+        let (_, open) = hatch(&[region(0, vec![gapped])], &enlarged, 1.0);
+        assert_eq!(open, 0);
+
+        let disc = RegionLoop {
+            outer: true,
+            curves: vec![RegionCurve {
+                curve: Curve2d::Arc {
+                    center: [0.0, 0.0],
+                    radius: 25.0,
+                    angle_start: 0.0,
+                    angle_end: std::f64::consts::TAU,
+                },
+                face: Some(0),
+            }],
+        };
+        let (lines, _) = hatch(&[region(0, vec![disc])], &enlarged, 1.0);
+        let centre = enlarged.model_to_sheet([0.0, 0.0]);
+        for line in &lines {
+            let (a, b) = line_of(line);
+            for end in [a, b] {
+                let short = 500.0 - distance(end, centre);
+                assert!(short <= CHORD_ERROR_MM, "{short} mm short of the edge");
+            }
+        }
+    }
+
+    #[test]
+    fn a_detail_makes_only_the_hatch_lines_that_reach_its_circle() {
+        let regions = [
+            region(
+                0,
+                vec![
+                    rectangle(-500.0, -300.0, 500.0, 300.0),
+                    hole(2.0, 5.0, 4.0, 7.0),
+                ],
+            ),
+            // Away from the circle: its lines are not missing, they are elsewhere.
+            region(1, vec![rectangle(600.0, 0.0, 640.0, 40.0)]),
+            // Between two lines, so it has only the one through its middle.
+            region(3, vec![rectangle(4.0, 11.0, 4.02, 11.01)]),
+        ];
+        let mut whole = placement();
+        whole.scale = 20.0;
+        let mut detail = whole.clone();
+        detail.id = "d1".to_string();
+        detail.box_size = [8.0, 8.0];
+        let (centre, radius) = (detail.at, 4.0 * detail.scale);
+
+        // How far the line a hatch piece lies on passes from the circle's middle.
+        let off = |line: &Primitive| {
+            let (a, b) = line_of(line);
+            let across = (b[0] - a[0]) * (centre[1] - a[1]) - (b[1] - a[1]) * (centre[0] - a[0]);
+            across.abs() / distance(a, b)
+        };
+        let (all, _) = hatch(&regions, &whole, 1.0);
+        let (made, open) = hatch(&regions, &detail, 1.0);
+        let wanted: Vec<Primitive> = all.iter().filter(|l| off(l) <= radius).cloned().collect();
+        assert_eq!(open, 0);
+        assert_eq!(made, wanted);
+        assert!(
+            made.len() < all.len() / 10,
+            "{} of {}",
+            made.len(),
+            all.len()
+        );
+        // Body 3's lines fall to the right, body 0's rise.
+        let falls = |line: &&Primitive| {
+            let (a, b) = line_of(line);
+            (b[0] - a[0]) * (b[1] - a[1]) < 0.0
+        };
+        assert_eq!(
+            made.iter().filter(falls).count(),
+            1,
+            "the thin piece's line"
+        );
     }
 
     #[test]

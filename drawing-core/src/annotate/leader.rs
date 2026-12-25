@@ -132,7 +132,7 @@ fn drawn_curves<'a>(
             .iter()
             .flat_map(|region| &region.loops)
             .flat_map(|loop_| &loop_.curves)
-            .filter(|cut| is_face(cut.face))
+            .filter(|cut| cut.face.is_some_and(is_face))
             .map(|cut| &cut.curve)
             .collect(),
         AnchorRole::Start

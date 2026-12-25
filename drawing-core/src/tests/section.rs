@@ -211,7 +211,7 @@ fn the_cut_faces_count_into_a_sections_box() {
             outer: true,
             curves: vec![RegionCurve {
                 curve: line([-5.0, 2.0], [4.0, 25.0]),
-                face: 0,
+                face: Some(0),
             }],
         }],
     }];
@@ -390,7 +390,7 @@ fn a_section_edge_is_ambiguous_until_an_extreme_names_the_curve() {
                             p0: [0.0, 0.0],
                             p1: [10.0, 0.0],
                         },
-                        face: 0,
+                        face: Some(0),
                     }],
                 },
                 RegionLoop {
@@ -400,7 +400,7 @@ fn a_section_edge_is_ambiguous_until_an_extreme_names_the_curve() {
                             p0: [0.0, 10.0],
                             p1: [10.0, 10.0],
                         },
-                        face: 0,
+                        face: Some(0),
                     }],
                 },
             ],

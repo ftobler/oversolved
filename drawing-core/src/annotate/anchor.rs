@@ -671,9 +671,9 @@ pub(super) fn cut_pieces<'a>(
         .flat_map(|region| &region.loops)
         .flat_map(|loop_| &loop_.curves)
         .filter(|curve| {
-            projection
-                .faces
-                .get(curve.face as usize)
+            curve
+                .face
+                .and_then(|face| projection.faces.get(face as usize))
                 .is_some_and(|row| {
                     projection.body_matches_instance(row.body, instance)
                         && projection.face_query(row) == Some(minted)
@@ -741,7 +741,9 @@ pub(crate) fn section_edge(
             tied[0]
         }
     };
-    let face_index = chosen.face as usize;
+    let Some(face_index) = chosen.face.map(|face| face as usize) else {
+        return AnchorAnswer::unresolved("its face is not cut in this section");
+    };
     let face_body = projection.faces[face_index].body;
     let chosen: &Curve2d = &chosen.curve;
     let point = match extreme {

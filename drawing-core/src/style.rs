@@ -168,8 +168,15 @@ pub fn default_decimals(unit: LengthUnit, value: f64) -> u8 {
 /// governs only a pure tangent piece, whose treatment is the view's tangent-edge
 /// option; a hidden tangent is always dropped. A hidden sharp edge is HIDDEN
 /// when hidden lines are on.
+///
+/// Bit 32 is a break line, the border of a local cut where it runs across
+/// material. It is no line of the part, so it is thin whatever the view's
+/// options say, and a piece behind the part is not drawn at all.
 pub fn segment_style(class: u8, options: LineOptions) -> Option<u32> {
     let visible = class & 0x01 != 0;
+    if is_break(class) {
+        return visible.then_some(THIN);
+    }
     if class & (0x08 | 0x10) != 0 {
         if visible {
             return Some(VISIBLE);
@@ -198,6 +205,11 @@ pub fn segment_style(class: u8, options: LineOptions) -> Option<u32> {
     } else {
         None
     }
+}
+
+/// Whether a piece is the border of a local cut rather than a line of the part.
+pub fn is_break(class: u8) -> bool {
+    class & 0x20 != 0
 }
 
 /// Whether a piece is a pure tangent edge: smooth with neither the outline nor

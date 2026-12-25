@@ -11,7 +11,7 @@ use crate::doc::features::{
 };
 use crate::doc::DrawingDoc;
 use crate::last_good::{LastGood, ViewStates};
-use crate::layout::{sweep_of, Bbox, Placement};
+use crate::layout::{curve_bbox, sweep_of, Bbox, Placement};
 use crate::precedence::{self, Shape, StyledShape};
 use crate::projection::{Curve2d, Projection, Segment};
 use crate::resolutions::ResolutionStore;
@@ -31,7 +31,8 @@ pub(super) fn geometry(
     let mut shapes: Vec<StyledShape> = Vec::new();
     // A section's regions fill before the projected lines draw over them, so
     // the outline is never buried under its own hatch.
-    let (mut section_primitives, unhatched) = crate::section::hatch(&projection.regions, placement);
+    let (mut section_primitives, unhatched) =
+        crate::section::hatch(&projection.regions, placement, projection.unit_to_mm);
     let mut drops = super::RenderDrops {
         unhatched,
         ..Default::default()
@@ -39,6 +40,12 @@ pub(super) fn geometry(
     let (outline_primitives, outline_picks) =
         crate::section::region_outlines(&projection.regions, placement, projection);
     section_primitives.extend(outline_primitives);
+    let mut picks: HashMap<String, super::PickTarget> = HashMap::new();
+    for (pick, target) in outline_picks {
+        picks.insert(pick, target);
+    }
+    let extreme_of = |segment| annotate::piece_extreme(projection, placement.frame, segment);
+    let circle = placement.detail_circle();
     let mut outline_index: HashMap<String, u32> = HashMap::new();
     for (order, segment) in projection.segments.iter().enumerate() {
         let visible = segment.class & 0x01 != 0;
@@ -61,17 +68,36 @@ pub(super) fn geometry(
             }
             continue;
         }
-        let Some((pick, _, _)) = segment_pick(placement, projection, segment, &mut outline_index)
-        else {
-            drops.pick += 1;
-            continue;
+        // A break line is no part of the model, so nothing can hold on to it.
+        let pick = if style::is_break(segment.class) {
+            None
+        } else {
+            let Some((pick, _, _)) =
+                segment_pick(placement, projection, segment, &mut outline_index)
+            else {
+                drops.pick += 1;
+                continue;
+            };
+            Some(pick)
         };
         let shape = transform_curve(&segment.curve, placement);
+        // A detail draws nothing outside its circle, but an outline's extreme is
+        // still read off all of the face's pieces.
+        if circle
+            .is_some_and(|(centre, radius)| !curve_bbox(&segment.curve).near_circle(centre, radius))
+        {
+            if let Some(pick) = pick {
+                if let Some(target) = pick_target(&pick, bbox_of(&shape), extreme_of(segment)) {
+                    merge(&mut picks, pick, target);
+                }
+            }
+            continue;
+        }
         shapes.push(StyledShape {
             shape,
             style: style_id,
             layer: style::LAYERS[style_id as usize].to_string(),
-            pick: Some(pick),
+            pick,
             order,
             visible: segment.class & 0x01 != 0,
         });
@@ -84,20 +110,12 @@ pub(super) fn geometry(
     all.sort_by_key(|shape| shape.order);
 
     let mut primitives = section_primitives;
-    let mut picks: HashMap<String, super::PickTarget> = HashMap::new();
-    for (pick, target) in outline_picks {
-        picks.insert(pick, target);
-    }
     for item in all {
         if let Some(primitive) = primitive_for(&item) {
             primitives.push(primitive);
         }
         if let Some(pick) = &item.pick {
-            let extreme = annotate::piece_extreme(
-                projection,
-                placement.frame,
-                &projection.segments[item.order],
-            );
+            let extreme = extreme_of(&projection.segments[item.order]);
             let target = pick_target(pick, bbox_of(&item.shape), extreme);
             if let Some(target) = target {
                 merge(&mut picks, pick.clone(), target);
@@ -106,7 +124,7 @@ pub(super) fn geometry(
     }
     // A cosmetic thread is no geometry, so HLR never draws its major diameter
     // or its end. It is derived last: over the hatch and the outlines, and
-    // clipped with them when a detail view takes this geometry.
+    // clipped with them in a detail view.
     for (primitive, target) in annotate::thread::thread_marks(placement, projection) {
         if let Some(pick) = &primitive.style().pick {
             picks.insert(pick.clone(), target);
@@ -195,16 +213,11 @@ fn body_allowed(
     if bodies.is_none() && instances.is_none() {
         return true;
     }
-    let body_index = if segment.source_kind == 0 {
-        projection
-            .edges
-            .get(segment.source as usize)
-            .map(|edge| edge.body)
-    } else {
-        projection
-            .faces
-            .get(segment.source as usize)
-            .map(|face| face.body)
+    let row = segment.source as usize;
+    let body_index = match segment.source_kind {
+        0 => projection.edges.get(row).map(|edge| edge.body),
+        1 => projection.faces.get(row).map(|face| face.body),
+        _ => Some(segment.source),
     };
     let Some(body_index) = body_index else {
         return false;
@@ -901,12 +914,25 @@ pub(super) fn view_marks(
                 id, detail_view, ..
             } if detail_view.parent.target() == placement.id.as_str() => {
                 let letter = doc.view_letter(id).unwrap_or_else(|| "?".to_string());
-                primitives.extend(crate::section::detail_mark_primitives(
+                let mut mark = crate::section::detail_mark_primitives(
                     &letter,
                     detail_view.center,
                     detail_view.radius,
                     placement,
+                );
+                let pick = format!("dc:{id}");
+                for primitive in &mut mark {
+                    primitive.style_mut().pick = Some(pick.clone());
+                }
+                picks.push((
+                    pick,
+                    super::PickTarget::DetailCircle {
+                        view: id.clone(),
+                        at: placement.model_to_sheet(detail_view.center),
+                        radius: detail_view.radius * placement.scale,
+                    },
                 ));
+                primitives.extend(mark);
                 marks.push(MarkInput {
                     id: id.clone(),
                     kind: "detail",

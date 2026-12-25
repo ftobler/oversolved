@@ -59,6 +59,8 @@ export interface DrawingCommandContext extends CommandContext {
   // card they open.
   startProjectedView: () => void
   startSectionView: () => void
+  startDetailView: () => void
+  startLocalCut: () => void
   startNote: () => void
   startText: () => void
   // The dimension tool: two anchor picks (or one on a circle), then the text
@@ -585,6 +587,36 @@ const FIXED_SPECS: DrawingCommandSpec[] = [
     undoable: false,
     run: ctx => {
       ctx.startSectionView()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_detail_view',
+    label: 'Detail view',
+    params: noParams(),
+    enabled: ctx => {
+      if (!ctx.session) return 'no drawing is open'
+      if (!activeSheetHasView(ctx)) return 'add a base view first'
+      return true
+    },
+    undoable: false,
+    run: ctx => {
+      ctx.startDetailView()
+      return okResult()
+    },
+  }),
+  spec({
+    id: 'start_local_cut',
+    label: 'Local cut',
+    params: noParams(),
+    enabled: ctx => {
+      if (!ctx.session) return 'no drawing is open'
+      if (!activeSheetHasView(ctx)) return 'add a base view first'
+      return true
+    },
+    undoable: false,
+    run: ctx => {
+      ctx.startLocalCut()
       return okResult()
     },
   }),

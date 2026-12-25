@@ -54,11 +54,11 @@ export interface DvpFace {
 }
 
 export interface DvpSegment {
-  // Bits: visible / sharp / smooth / sewn / outline (types.ts).
+  // Bits: visible / sharp / smooth / sewn / outline / break (types.ts).
   cls: number
-  // 0 = edge row, 1 = face row.
-  sourceKind: 0 | 1
-  // Index into `edges` or `faces`.
+  // 0 = edge row, 1 = face row, 2 = body row (a break line).
+  sourceKind: 0 | 1 | 2
+  // Index into `edges`, `faces` or `bodies`.
   source: number
   // 0 line, 1 circle arc, 2 ellipse arc, 3 polyline. Circle and ellipse
   // pieces run counter-clockwise from the first angle to the second (a1 >= a0,
@@ -72,8 +72,9 @@ export interface DvpRegionCurve {
   // 0 line, 1 arc, 2 ellipse, 3 polyline, the segment curve namespace.
   curve: number
   params: number[]
-  // The face row whose intersection with the cut plane made this curve.
-  face: number
+  // The face row whose intersection with the cut plane made this curve, or null
+  // where the border of a local cut ends the material.
+  face: number | null
 }
 
 /**
@@ -313,7 +314,7 @@ export function encodeDvp(projection: DvpProjection): Uint8Array {
         w.u8(curve.curve)
         w.u32(curve.params.length)
         for (const value of curve.params) w.f64(value)
-        w.u32(curve.face)
+        w.u32(curve.face ?? 0xFFFFFFFF)
       }
     }
   }
@@ -414,8 +415,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
   if (magic !== DVP_MAGIC) throw new Error(`DVP1: bad magic ${JSON.stringify(magic)}`)
   const version = reader.u8()
   // Version 1 is the section-less layout; version 2 adds the region table and
-  // version 3 the thread table. Version 4 has the layout of 3 and version 5
-  // names each thread.
+  // version 3 the thread table. Version 4 has the layout of 3, version 5 names
+  // each thread and version 6 has the layout of 5.
   if (version < 1 || version > DVP_VERSION) throw new Error(`DVP1: unknown version ${version}`)
   for (let i = 0; i < 3; i++) reader.u8()
   const unitToMm = reader.f64()
@@ -472,7 +473,7 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
     const count = reader.u32()
     const params: number[] = []
     for (let k = 0; k < count; k++) params.push(reader.f64())
-    segments.push({ cls, sourceKind: sourceKind === 1 ? 1 : 0, source, curve, params })
+    segments.push({ cls, sourceKind: sourceKind === 1 || sourceKind === 2 ? sourceKind : 0, source, curve, params })
   }
 
   const regions: DvpRegion[] = []
@@ -488,7 +489,8 @@ export function decodeDvp(bytes: Uint8Array): DvpProjection {
           const count = reader.u32()
           const params: number[] = []
           for (let at = 0; at < count; at++) params.push(reader.f64())
-          curves.push({ curve, params, face: reader.u32() })
+          const face = reader.u32()
+          curves.push({ curve, params, face: face === 0xFFFFFFFF ? null : face })
         }
         loops.push({ outer, curves })
       }

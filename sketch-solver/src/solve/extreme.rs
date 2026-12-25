@@ -23,7 +23,7 @@
 use super::*;
 use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref};
 use crate::test_util::*;
-use crate::Entity;
+use crate::{Entity, Kind};
 
 /// The report's seed tilt: 0.044038 deg, i.e. 7.7e-4 rad.
 const REPORT_TILT: f64 = 7.686e-4;

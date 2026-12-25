@@ -234,6 +234,65 @@ impl FitSpline {
         })
     }
 
+    /// The closed curve through the points and back to the first one, which the
+    /// caller does not repeat. It is C2 everywhere, the joint included, so no
+    /// point of the loop looks like its start.
+    pub fn closed(points: &[[f64; 2]]) -> Result<Self, FitSplineError> {
+        if points.len() < 3 {
+            return Err(FitSplineError::TooFewPoints);
+        }
+        if points.len() > MAX_FIT_POINTS {
+            return Err(FitSplineError::TooManyPoints);
+        }
+        if points.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(FitSplineError::NonFinite);
+        }
+        let mut loop_points = points.to_vec();
+        loop_points.push(points[0]);
+        let last = points.len();
+        let mut knots = Vec::with_capacity(loop_points.len());
+        knots.push(0.0);
+        for i in 1..=last {
+            let chord = (loop_points[i][0] - loop_points[i - 1][0])
+                .hypot(loop_points[i][1] - loop_points[i - 1][1]);
+            if chord <= 0.0 {
+                return Err(FitSplineError::CoincidentPoints(i - 1, i % last));
+            }
+            knots.push(knots[i - 1] + chord);
+        }
+
+        // The interior derivatives are affine in the joint's derivative D:
+        // `free + unit * D`. The C2 row of the joint, written with its
+        // neighbours across the wrap, then gives D directly.
+        let mut free = vec![[0.0; 2]; last + 1];
+        solve_interior(&loop_points, &knots, &mut free);
+        let mut unit = vec![[0.0; 2]; last + 1];
+        unit[0] = [1.0, 1.0];
+        unit[last] = [1.0, 1.0];
+        solve_interior(&vec![[0.0; 2]; last + 1], &knots, &mut unit);
+        let h_prev = knots[last] - knots[last - 1];
+        let h_next = knots[1] - knots[0];
+        let joint = [0, 1].map(|c| {
+            let rhs = 3.0
+                * (h_next * (loop_points[last][c] - loop_points[last - 1][c]) / h_prev
+                    + h_prev * (loop_points[1][c] - loop_points[0][c]) / h_next);
+            let known = h_next * free[last - 1][c] + h_prev * free[1][c];
+            let factor = 2.0 * (h_prev + h_next) + h_next * unit[last - 1][c] + h_prev * unit[1][c];
+            (rhs - known) / factor
+        });
+        let derivatives = free
+            .iter()
+            .zip(&unit)
+            .map(|(free, unit)| [free[0] + unit[0] * joint[0], free[1] + unit[1] * joint[1]])
+            .collect();
+
+        Ok(FitSpline {
+            points: loop_points,
+            knots,
+            derivatives,
+        })
+    }
+
     /// The chord parameter values, one per fit point.
     pub fn knots(&self) -> &[f64] {
         &self.knots

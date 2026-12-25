@@ -130,8 +130,23 @@ export function makeHalfSpaceBox(
   const edges = loop.map((corner, i) => scope.track(makeLineEdge(oc, scope, corner, loop[(i + 1) % loop.length])))
   const wire = scope.track(makeWire(oc, scope, edges, { requireClosed: true }))
   const profile = scope.track(makeFaceFromWire(oc, scope, wire))
+  return prismWithBase(oc, scope, profile, n, reach)
+}
 
-  const vec = scope.track(new oc.gp_Vec_4(n[0] * reach, n[1] * reach, n[2] * reach))
+/**
+ * The prism over a planar face, with its start face told apart from its walls:
+ * the cap a cut with it leaves is that face's, and nothing else is a cap.
+ *
+ * The returned shapes are owned by the caller's scope.
+ */
+export function prismWithBase(
+  oc: OccModule,
+  scope: DisposeScope,
+  profile: OccShape,
+  direction: Vec3,
+  length: number,
+): HalfSpaceBox {
+  const vec = scope.track(new oc.gp_Vec_4(direction[0] * length, direction[1] * length, direction[2] * length))
   const builder = scope.track(new oc.BRepPrimAPI_MakePrism_1(profile, vec, true, true))
   const shape = scope.track(builder.Shape())
   const base = prismBaseFace(oc, scope, builder, shape, profile)

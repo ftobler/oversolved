@@ -99,6 +99,19 @@ export function isView(feature: DrawingFeature): feature is DrawingViewFeature {
     || feature.kind === 'detail_view'
 }
 
+export type LocalCutFeature = Extract<DrawingFeature, { kind: 'local_cut' }>
+
+export function localCutsOf(doc: DrawingDoc): LocalCutFeature[] {
+  return doc.features.filter((feature): feature is LocalCutFeature => feature.kind === 'local_cut')
+}
+
+/** Whether a section or a local cut can cut this view: a section shows a cut
+ *  already, and a detail only repeats its parent. */
+export function takesCut(doc: DrawingDoc, viewId: string): boolean {
+  const kind = featureById(doc, viewId)?.kind
+  return kind === 'base_view' || kind === 'projected_view'
+}
+
 export function viewFeatures(doc: DrawingDoc): DrawingViewFeature[] {
   return doc.features.filter(isView)
 }
@@ -128,6 +141,7 @@ export const DRAWING_FEATURE_KIND_NAMES: Record<DrawingFeature['kind'], string> 
   projected_view: 'Projected view',
   section_view: 'Section view',
   detail_view: 'Detail view',
+  local_cut: 'Local cut',
   note: 'Note',
   text: 'Text',
   dimension: 'Dimension',
@@ -197,6 +211,7 @@ export function sheetOfFeature(doc: DrawingDoc, featureId: string): string | nul
     }
     case 'dimension': return sheetOfView(doc, dimensionView(feature))
     case 'centre_mark': return sheetOfView(doc, centreMarkView(feature))
+    case 'local_cut': return sheetOfView(doc, feature.local_cut.view)
     default: return sheetOfView(doc, feature.id)
   }
 }
@@ -371,7 +386,10 @@ export function projectionParent(
   return { ok: true, parent: base.id }
 }
 
-export function sourceOfView(doc: DrawingDoc, viewId: string): string | null {
+/** The document a view draws, or a local cut opens. */
+export function sourceOfView(doc: DrawingDoc, id: string): string | null {
+  const feature = featureById(doc, id)
+  const viewId = feature?.kind === 'local_cut' ? feature.local_cut.view : id
   return rootBaseView(doc, viewId)?.base_view.source.doc_id ?? null
 }
 

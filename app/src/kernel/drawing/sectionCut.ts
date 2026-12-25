@@ -60,9 +60,13 @@ export interface SectionCut {
 
 // How far a body may reach past the plane and still only touch it, in model
 // units: above the gap OCC adds to a bounding box, below any real material.
-const TOUCH = 1e-6
+export const TOUCH = 1e-6
 
-function explore(oc: OccModule, scope: DisposeScope, shape: OccShape, kind: unknown): OccShape[] {
+/** Stands for a face in the edge-to-face map of a cut face where the border of
+ *  a local cut ends the material, not a face of the body. */
+export const BORDER = Number.MAX_SAFE_INTEGER
+
+export function explore(oc: OccModule, scope: DisposeScope, shape: OccShape, kind: unknown): OccShape[] {
   const exp = scope.track(new oc.TopExp_Explorer_2(shape, kind as never, oc.TopAbs_ShapeEnum.TopAbs_SHAPE))
   const out: OccShape[] = []
   for (; exp.More(); exp.Next()) out.push(scope.track(exp.Current()))
@@ -164,7 +168,7 @@ function sourceTableForCutShape(
 }
 
 /** The row of a body the cut removed: it still counts, and has nothing to draw. */
-function emptyTable(original: BodySourceTable): BodySourceTable {
+export function emptyTable(original: BodySourceTable): BodySourceTable {
   return {
     bodyId: original.bodyId,
     bodyIndex: original.bodyIndex,
@@ -200,8 +204,13 @@ function negate(v: readonly number[]): Vec3 {
   return [-v[0], -v[1], -v[2]]
 }
 
+export interface ViewAxes {
+  x: Vec3
+  y: Vec3
+}
+
 /** The 2D view frame of a request: x is `x_dir`, y is `toViewer x x_dir`. */
-function frameAxes(frame: ViewFrame): { x: Vec3; y: Vec3 } {
+export function frameAxes(frame: ViewFrame): ViewAxes {
   const toViewer = negate(frame.dir)
   return { x: frame.x_dir, y: cross(toViewer, frame.x_dir) }
 }
@@ -343,7 +352,11 @@ function walkWire(
     walked.push({
       curve: faceCanon < 0
         ? null
-        : { curve, params: turned && !conic ? reversedParams(curve, params) : params, face: faceCanon },
+        : {
+            curve,
+            params: turned && !conic ? reversedParams(curve, params) : params,
+            face: faceCanon === BORDER ? null : faceCanon,
+          },
       points,
     })
   }
@@ -450,7 +463,7 @@ function pointInPolygon(point: Point2, polygon: Point2[]): boolean {
  * number of others bounds material and starts its own region, one inside an odd
  * number is a hole of the loop directly around it.
  */
-function readCapFaces(
+export function readCapFaces(
   oc: OccModule,
   scope: DisposeScope,
   faces: readonly OccSubShape[],
@@ -481,11 +494,11 @@ function readCapFaces(
 
 /** How far a body reaches past the plane toward the viewer: its nearest and its
  *  farthest point, off its bounding box (negative is behind the plane). */
-function reachPastPlane(
+export function reachPastPlane(
   oc: OccModule,
   scope: DisposeScope,
   solid: OccShape,
-  section: SectionFrame,
+  section: Pick<SectionFrame, 'origin' | 'normal'>,
 ): { near: number; far: number } {
   const { min, max } = shapeBndBox(oc, scope, solid)
   let near = 0
@@ -622,7 +635,7 @@ export function cutSection(
     for (const loops of cut.loops) {
       out.regions.push({ body, loops })
       for (const curve of loops.flatMap((loop) => loop.curves)) {
-        const render = cut.table.faceByCanon[curve.face]
+        const render = curve.face === null ? -1 : cut.table.faceByCanon[curve.face]
         if (render !== undefined && render >= 0) required.add(render)
       }
     }

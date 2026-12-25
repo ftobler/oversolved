@@ -30,7 +30,8 @@ use crate::doc::features::{
 use crate::doc::DrawingDoc;
 use crate::frames::ViewFrame;
 use crate::last_good::LastGood;
-use crate::layout::{plan_views, Placement};
+use crate::layout::{plan_views, plan_views_around, Placement};
+use crate::local_cut::{self, CutRequest, DepthNow, ViewCut};
 use crate::projection::{decode, DecodeError, Frame as DvpFrame, Projection};
 use crate::resolutions::ResolutionStore;
 use crate::section_cut::{self, CutLine, CutParent};
@@ -64,6 +65,14 @@ pub struct ProjectionRequest {
     /// answer, but projecting it would draw the whole part under its name.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub waiting: bool,
+    /// The local cuts of a view, each made on what the one before it left.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<CutRequest>,
+    /// The view as it is without its local cuts, which their depths and the
+    /// view's place are read from. The engine needs it, the sheet never shows
+    /// it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub measure_only: bool,
     /// Opaque anchor queries plus the assembly instance each names.
     pub anchors: Vec<RequestAnchor>,
 }
@@ -114,16 +123,57 @@ struct KeyInput<'a> {
     /// same way, whose picture it would show otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     waiting: bool,
+    #[serde(skip_serializing_if = "<[CutRequest]>::is_empty")]
+    cuts: &'a [CutRequest],
 }
 
-fn view_key(placement: &Placement, section: Option<&SectionRequest>, waiting: bool) -> String {
+fn view_key(
+    placement: &Placement,
+    section: Option<&SectionRequest>,
+    waiting: bool,
+    cuts: &[CutRequest],
+) -> String {
     doc_core::hash::doc_hash_of(&KeyInput {
         source: &placement.source,
         frame: request_frame(placement.frame),
         options: request_options(placement),
         section,
         waiting,
+        cuts,
     })
+}
+
+/// A view's shown local cuts with how deep each goes now. They are read from
+/// the view's own projection without cuts, never from the picture they make.
+fn cuts_of<'a>(
+    doc: &'a DrawingDoc,
+    placement: &Placement,
+    store: &ProjectionStore,
+    resolutions: &ResolutionStore,
+    last_good: &LastGood,
+) -> Vec<ViewCut<'a>> {
+    let plain = store.stored(&view_key(placement, None, false, &[]));
+    local_cut::view_cuts(doc, placement, plain, resolutions, last_good)
+}
+
+/// Place every view around what it shows, and one with local cuts around what
+/// it shows without them: a cut that takes a corner of the silhouette away must
+/// not move the view against its children, its notes and its own border.
+fn place_views(
+    doc: &DrawingDoc,
+    shown: &HashMap<String, &Projection>,
+    store: &ProjectionStore,
+) -> Vec<Placement> {
+    let mut uncut: HashMap<String, &Projection> = HashMap::new();
+    for placement in plan_views(doc, &HashMap::new()) {
+        if !local_cut::has_cuts(doc, &placement.id) {
+            continue;
+        }
+        if let Some(plain) = store.stored(&view_key(&placement, None, false, &[])) {
+            uncut.insert(placement.id, &plain.projection);
+        }
+    }
+    plan_views_around(doc, shown, &uncut)
 }
 
 fn request_options(placement: &Placement) -> RequestOptions {
@@ -179,7 +229,15 @@ pub fn projection_requests_recalling(
 ) -> Vec<ProjectionRequest> {
     let empty: HashMap<String, &Projection> = HashMap::new();
     let placements = plan_views(doc, &empty);
-    placements
+    let cuts: HashMap<&str, Vec<CutRequest>> = placements
+        .iter()
+        .map(|placement| {
+            let cuts = cuts_of(doc, placement, store, resolutions, last_good);
+            let cuts = local_cut::requests_of(&cuts, placement);
+            (placement.id.as_str(), cuts)
+        })
+        .collect();
+    let mut requests: Vec<ProjectionRequest> = placements
         .iter()
         .filter(|placement| {
             !doc.feature(&placement.id)
@@ -210,21 +268,64 @@ pub fn projection_requests_recalling(
                     }
                 }
             }
-            let section =
-                section_request(doc, placement, &placements, store, resolutions, last_good);
+            for anchor in local_cut::depth_anchors(doc, &placement.id) {
+                let wanted = RequestAnchor {
+                    query: anchor.r#ref.clone(),
+                    instance: anchor.instance.clone(),
+                };
+                if !anchors.contains(&wanted) {
+                    anchors.push(wanted);
+                }
+            }
+            let section = section_request(
+                doc,
+                placement,
+                &placements,
+                &cuts,
+                store,
+                resolutions,
+                last_good,
+            );
             let waiting = is_section && section.is_none();
+            let cuts = cuts[placement.id.as_str()].clone();
             ProjectionRequest {
-                key: view_key(placement, section.as_ref(), waiting),
+                key: view_key(placement, section.as_ref(), waiting, &cuts),
                 view: placement.id.clone(),
                 source: placement.source.clone(),
                 frame,
                 options,
                 waiting,
                 section,
+                cuts,
+                measure_only: false,
                 anchors,
             }
         })
-        .collect()
+        .collect();
+    // A view that already shows itself uncut is measured by what it shows, and
+    // so is one with an equal uncut view beside it.
+    for placement in &placements {
+        if !local_cut::has_cuts(doc, &placement.id) {
+            continue;
+        }
+        let key = view_key(placement, None, false, &[]);
+        if requests.iter().any(|request| request.key == key) {
+            continue;
+        }
+        requests.push(ProjectionRequest {
+            key,
+            view: placement.id.clone(),
+            source: placement.source.clone(),
+            frame: request_frame(placement.frame),
+            options: request_options(placement),
+            waiting: false,
+            section: None,
+            cuts: Vec::new(),
+            measure_only: true,
+            anchors: Vec::new(),
+        });
+    }
+    requests
 }
 
 /// A section view's cut plane, or `None` for a normal view and for a section
@@ -233,6 +334,7 @@ fn section_request(
     doc: &DrawingDoc,
     placement: &Placement,
     placements: &[Placement],
+    cuts: &HashMap<&str, Vec<CutRequest>>,
     store: &ProjectionStore,
     resolutions: &ResolutionStore,
     last_good: &LastGood,
@@ -250,12 +352,13 @@ fn section_request(
     // Two equal views share one projection, stored under either of them, so the
     // parent's is found by its key.
     let unprojected = placements.iter().find(|other| other.id == parent)?;
-    let slot = store.for_view(&parent, &view_key(unprojected, None, false));
+    let shown = view_key(unprojected, None, false, &cuts[parent.as_str()]);
+    let slot = store.for_view(&parent, &shown);
     let cached = slot
         .map(|slot| (parent.clone(), &slot.projection))
         .into_iter()
         .collect();
-    let parent_placement = plan_views(doc, &cached)
+    let parent_placement = place_views(doc, &cached, store)
         .into_iter()
         .find(|other| other.id == parent)?;
     let cut_parent = CutParent {
@@ -289,22 +392,45 @@ fn section_request(
     })
 }
 
-/// A section's cut plane offset along its normal, which is the section view's
-/// own view normal: the depth every cut curve of that view lies at.
-fn cut_depth(section: &SectionRequest) -> f64 {
-    section
-        .origin
+/// A cut plane's offset along its normal, which is the view's own normal: the
+/// depth the cut curves on that plane lie at.
+fn cut_depth(origin: [f64; 3], normal: [f64; 3]) -> f64 {
+    origin
         .iter()
-        .zip(section.normal.iter())
+        .zip(normal.iter())
         .map(|(origin, normal)| origin * normal)
         .sum()
 }
 
-/// The cut depth of every section that has one, by view id.
+/// The depth of every cut curve in a view, by view id. A view whose local cuts
+/// go to different depths has none: a cut curve does not say which cut it is of.
 fn cut_depths(requests: &[ProjectionRequest]) -> HashMap<String, f64> {
     requests
         .iter()
-        .filter_map(|request| Some((request.view.clone(), cut_depth(request.section.as_ref()?))))
+        .filter(|request| !request.measure_only)
+        .filter_map(|request| {
+            let depth = match &request.section {
+                Some(section) => cut_depth(section.origin, section.normal),
+                None => {
+                    let mut depths = request
+                        .cuts
+                        .iter()
+                        .map(|cut| cut_depth(cut.depth_origin, cut.normal));
+                    let first = depths.next()?;
+                    depths.all(|depth| depth == first).then_some(first)?
+                }
+            };
+            Some((request.view.clone(), depth))
+        })
+        .collect()
+}
+
+/// The key of what each view shows, by view id.
+fn shown_keys(requests: Vec<ProjectionRequest>) -> HashMap<String, String> {
+    requests
+        .into_iter()
+        .filter(|request| !request.measure_only)
+        .map(|request| (request.view, request.key))
         .collect()
 }
 
@@ -442,17 +568,14 @@ fn build_snap_layout(
 ) -> SnapLayout {
     let requests = projection_requests_recalling(doc, store, resolutions, last_good);
     let cut_depth_by_view = cut_depths(&requests);
-    let key_by_view: HashMap<String, String> = requests
-        .into_iter()
-        .map(|request| (request.view, request.key))
-        .collect();
+    let key_by_view = shown_keys(requests);
     let mut projection_map: HashMap<String, &Projection> = HashMap::new();
     for (view, key) in &key_by_view {
         if let Some(slot) = store.for_view(view, key) {
             projection_map.insert(view.clone(), &slot.projection);
         }
     }
-    let placements = plan_views(doc, &projection_map)
+    let placements = place_views(doc, &projection_map, store)
         .into_iter()
         .map(|placement| (placement.id.clone(), placement))
         .collect();
@@ -631,15 +754,27 @@ pub struct ProjectionStore {
     slots: Vec<ProjectionSlot>,
     key_view: HashMap<String, String>,
     latest: HashMap<String, usize>,
+    /// The keys asked for only to measure an uncut view: never a view's latest
+    /// picture, which a view falls back to while its new one is on its way.
+    measure_only: HashSet<String>,
 }
 
 impl ProjectionStore {
     /// Record the key of every request, so `set_projection` can name the view.
     pub fn note_requests(&mut self, requests: &[ProjectionRequest]) {
+        self.measure_only.clear();
         for request in requests {
             self.key_view
                 .insert(request.key.clone(), request.view.clone());
+            if request.measure_only {
+                self.measure_only.insert(request.key.clone());
+            }
         }
+    }
+
+    /// The projection stored under exactly this key.
+    fn stored(&self, key: &str) -> Option<&ProjectionSlot> {
+        self.slots.iter().find(|slot| slot.key == key)
     }
 
     /// Store bytes under a request key. A decode failure stores nothing.
@@ -655,16 +790,18 @@ impl ProjectionStore {
             content_rev: content_rev(bytes),
             projection,
         };
-        match self.slots.iter().position(|s| s.key == key) {
+        let index = match self.slots.iter().position(|s| s.key == key) {
             Some(index) => {
                 self.slots[index] = slot;
-                self.latest.insert(view, index);
+                index
             }
             None => {
                 self.slots.push(slot);
-                let index = self.slots.len() - 1;
-                self.latest.insert(view, index);
+                self.slots.len() - 1
             }
+        };
+        if !self.measure_only.contains(key) {
+            self.latest.insert(view, index);
         }
         Ok(())
     }
@@ -674,14 +811,16 @@ impl ProjectionStore {
             self.slots.remove(index);
             self.latest.clear();
             for (slot_index, slot) in self.slots.iter().enumerate() {
-                self.latest.insert(slot.view.clone(), slot_index);
+                if !self.measure_only.contains(&slot.key) {
+                    self.latest.insert(slot.view.clone(), slot_index);
+                }
             }
         }
     }
 
     /// The view's current-key projection, else the last one it had.
     pub fn for_view(&self, view: &str, current_key: &str) -> Option<&ProjectionSlot> {
-        if let Some(slot) = self.slots.iter().find(|s| s.key == current_key) {
+        if let Some(slot) = self.stored(current_key) {
             return Some(slot);
         }
         self.latest
@@ -769,6 +908,14 @@ pub enum PickTarget {
     SectionLine {
         view: String,
         at: [f64; 2],
+    },
+    /// A detail's circle and letter, drawn on the view it enlarges. `view` is the
+    /// detail; the middle and radius are where a drag measures from, in sheet
+    /// millimetres.
+    DetailCircle {
+        view: String,
+        at: [f64; 2],
+        radius: f64,
     },
     Note {
         feature: String,
@@ -1038,6 +1185,10 @@ impl DrawingModel {
             PickTarget::SectionLine { view, at } => {
                 PickInfo::new("section_line").view(view.clone()).at(*at)
             }
+            PickTarget::DetailCircle { view, at, radius } => PickInfo::new("detail_circle")
+                .view(view.clone())
+                .at(*at)
+                .radius(*radius),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
             PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
@@ -1105,6 +1256,8 @@ struct PickInfo {
     instance: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     at: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    radius: Option<f64>,
 }
 
 impl PickInfo {
@@ -1119,11 +1272,17 @@ impl PickInfo {
             field: None,
             instance: None,
             at: None,
+            radius: None,
         }
     }
 
     fn at(mut self, value: [f64; 2]) -> Self {
         self.at = Some(value);
+        self
+    }
+
+    fn radius(mut self, value: f64) -> Self {
+        self.radius = Some(value);
         self
     }
 
@@ -1195,6 +1354,9 @@ pub struct Deriver {
     groups: HashMap<String, CachedText>,
     last: DrawingModel,
     last_good: LastGood,
+    /// The view whose hidden lines are drawn although its options leave them
+    /// out, while a tool needs them to be clicked. It is no edit.
+    revealed: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1216,10 +1378,8 @@ struct GeometryInput<'a> {
     algo: &'static str,
     bodies: Option<Vec<String>>,
     instances: Option<Vec<String>>,
-    /// A detail draws its parent's primitives, so the parent's own geometry
-    /// revision is part of the detail's input.
-    parent_view: Option<&'a str>,
-    parent_geometry_rev: Option<u64>,
+    /// What a detail cuts out of its parent.
+    circle: Option<([f64; 2], f64)>,
 }
 
 #[derive(Serialize)]
@@ -1380,6 +1540,12 @@ impl Deriver {
         &self.last_good
     }
 
+    /// Draw the hidden lines of one view from the next update on, whatever its
+    /// options say; `None` ends it. Answers the view that was revealed so far.
+    pub fn reveal_hidden(&mut self, view: Option<String>) -> Option<String> {
+        std::mem::replace(&mut self.revealed, view)
+    }
+
     /// Rebuild the model, reusing a view's geometry and notes when their inputs
     /// did not move.
     pub fn update(
@@ -1392,10 +1558,7 @@ impl Deriver {
         let requests = projection_requests_recalling(doc, store, resolutions, &self.last_good);
         store.note_requests(&requests);
         let cut_depth_by_view = cut_depths(&requests);
-        let key_by_view: HashMap<String, String> = requests
-            .into_iter()
-            .map(|request| (request.view, request.key))
-            .collect();
+        let key_by_view = shown_keys(requests);
 
         let mut projection_map: HashMap<String, &Projection> = HashMap::new();
         for (view, key) in &key_by_view {
@@ -1403,7 +1566,25 @@ impl Deriver {
                 projection_map.insert(view.clone(), &slot.projection);
             }
         }
-        let placements = plan_views(doc, &projection_map);
+        let mut placements = place_views(doc, &projection_map, store);
+        let mut lost_cuts: HashMap<String, &'static str> = HashMap::new();
+        for placement in &placements {
+            for cut in cuts_of(doc, placement, store, resolutions, &self.last_good) {
+                if let DepthNow::At(depth) = cut.depth {
+                    self.last_good.record_local_cut(doc, cut.id, depth);
+                }
+                if let Some(why) = cut.depth.lost_message() {
+                    lost_cuts.insert(cut.id.to_string(), why);
+                }
+            }
+        }
+        // Only what is drawn changes: the requests above still follow the
+        // view's own options.
+        for placement in &mut placements {
+            if self.revealed.as_ref() == Some(&placement.id) {
+                placement.options.hidden_lines = true;
+            }
+        }
 
         let mut views = Vec::with_capacity(placements.len());
         let mut groups = Vec::new();
@@ -1425,16 +1606,6 @@ impl Deriver {
                 slot.map(|slot| slot.generation.as_str())
             };
             let paper_height = sheet_paper_height(doc, &placement.sheet).unwrap_or(0.0);
-            let is_detail = doc
-                .feature(&placement.id)
-                .is_some_and(|feature| feature.is_detail_view());
-            let (parent_view, parent_geometry_rev) = if !is_detail {
-                (None, None)
-            } else {
-                let parent_id = placement.projection_view.clone();
-                let parent_rev = self.geometry.get(&parent_id).map(|cached| cached.rev);
-                (Some(placement.projection_view.clone()), parent_rev)
-            };
             let input = GeometryInput {
                 version: RENDER_VERSION,
                 id: &placement.id,
@@ -1453,34 +1624,17 @@ impl Deriver {
                 algo: request_options(placement).algo,
                 bodies: placement.bodies.clone(),
                 instances: placement.instances.clone(),
-                parent_view: parent_view.as_deref(),
-                parent_geometry_rev,
+                circle: placement.detail_circle(),
             };
             let geometry_rev = rev_of(&input);
             let geometry = match self.geometry.get(&placement.id) {
                 Some(cached) if cached.rev == geometry_rev => cached.value.clone(),
                 _ => {
-                    let derived = Arc::new(if is_detail {
-                        let parent_geometry = self.geometry.get(&placement.projection_view);
-                        match parent_geometry {
-                            Some(parent_geometry) => {
-                                let parent_placement = placements
-                                    .iter()
-                                    .find(|other| other.id == placement.projection_view);
-                                match parent_placement {
-                                    Some(parent_placement) => detail::detail_geometry(
-                                        placement,
-                                        parent_placement,
-                                        &parent_geometry.value,
-                                    ),
-                                    None => derive::geometry(placement, None, false),
-                                }
-                            }
-                            None => derive::geometry(placement, None, false),
-                        }
-                    } else {
-                        derive::geometry(placement, slot.map(|s| &s.projection), used_fallback)
-                    });
+                    let projection = slot.map(|slot| &slot.projection);
+                    let derived = Arc::new(detail::clipped(
+                        placement,
+                        derive::geometry(placement, projection, used_fallback),
+                    ));
                     self.geometry.insert(
                         placement.id.clone(),
                         Cached {
@@ -1764,6 +1918,7 @@ impl Deriver {
                 DrawingFeature::Note { .. }
                 | DrawingFeature::Text { .. }
                 | DrawingFeature::Dimension { .. }
+                | DrawingFeature::LocalCut { .. }
                 | DrawingFeature::CentreMark { .. } => {}
             }
         }
@@ -1856,6 +2011,15 @@ impl Deriver {
                             view_status.status_str()
                         },
                         message: (!messages.is_empty()).then(|| messages.join("; ")),
+                    }
+                }
+                DrawingFeature::LocalCut { id, .. } => {
+                    let lost = lost_cuts.get(id);
+                    FeatureStatus {
+                        id: id.clone(),
+                        kind: "local_cut",
+                        status: if lost.is_some() { "error" } else { "ok" },
+                        message: lost.map(|why| why.to_string()),
                     }
                 }
                 DrawingFeature::Note { id, .. } => {
