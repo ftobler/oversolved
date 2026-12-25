@@ -11,7 +11,7 @@ import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { recognizeSheet, setSheetCodesBytes, setSheetRecognizeBytes } from '@/kernel/sheet/sheetCore'
 import { loadSheetCodes, loadSheetRecognize } from '@/wasm-kernel/loadSheet'
 import { sheetFactsOf } from '@/kernel/sheet/recognizeBody'
-import { mintFaceUuid, splitFacePath } from '@/kernel/constructionName'
+import { mintPieceUuid } from '@/kernel/constructionName'
 import { SHEET_FIXTURES } from '@/kernel/sheet/__fixtures__/sheetParts'
 import { bodyOf, buildFixture } from '@/kernel/sheet/__fixtures__/harness'
 
@@ -35,7 +35,7 @@ describe.skipIf(!oc)('id inheritance (real OCC)', () => {
       const built = buildFixture(oc!, scope, fixture('plate'))
       const facts = sheetFactsOf(oc!, scope, bodyOf(built), built.seed)
       const parent = facts.uuids[built.fixedIndex]!
-      const child = mintFaceUuid(splitFacePath(parent, 0))
+      const child = mintPieceUuid(mintPieceUuid(parent, 'u_a'), 'u_b')
       const names = {
         face_uuids: built.faceUuids.map((u, i) => (i === built.fixedIndex ? child : u)),
         edge_uuids: built.edgeUuids,
@@ -68,7 +68,7 @@ describe.skipIf(!oc)('id inheritance (real OCC)', () => {
       if (!firstReply.ok) throw new Error('the L must recognize')
       const innerIndex = firstReply.model.bends[0].inner_faces[0]
       const innerUuid = first.uuids[innerIndex]!
-      const child = mintFaceUuid(splitFacePath(innerUuid, 2))
+      const child = mintPieceUuid(innerUuid, 'u_a')
       const moved = {
         ...first,
         uuids: first.uuids.map((u, i) => (i === innerIndex ? child : u)),

@@ -19,6 +19,10 @@ import {
   deriveEdgeUuid,
   deriveVertexUuid,
   deriveCornerFaceUuid,
+  mintPieceUuid,
+  mintCopyUuid,
+  isPieceOf,
+  siblingKeys,
   orderSplitChildren,
   type SplitChild,
 } from '../constructionName'
@@ -164,14 +168,105 @@ describe('edge/vertex derivation', () => {
     // Same ingredients as a vertex, different namespace: the |corner marker
     // keeps a corner patch from colliding with the vertex its blends meet at.
     expect(c1.slice(FACE_UUID_PREFIX.length)).not.toBe(deriveVertexUuid(f).slice(VERTEX_UUID_PREFIX.length))
-    expect(deriveCornerFaceUuid(f, 1)).not.toBe(c1)
+    // One of several, and a face that finds the name taken, are other faces.
+    expect(new Set([c1, deriveCornerFaceUuid(f, '|0/2'), deriveCornerFaceUuid(f, null, 1)]).size).toBe(3)
   })
 
-  it('multiplicity suffix keeps edge 0 stable but separates edge 1', () => {
-    const fa = mintFaceUuid('a')
-    const fb = mintFaceUuid('b')
-    expect(deriveEdgeUuid(fa, fb, 0)).toBe(deriveEdgeUuid(fa, fb))
-    expect(deriveEdgeUuid(fa, fb, 1)).not.toBe(deriveEdgeUuid(fa, fb, 0))
+  it('never gives one of several edges the name of a lone one', () => {
+    const [fa, fb] = [mintFaceUuid('a'), mintFaceUuid('b')]
+    // Also when nothing named meets the edge's ends.
+    const names = [null, '', 'u_c', 'u_c|0/2'].map((key) => deriveEdgeUuid(fa, fb, key))
+    expect(new Set(names).size).toBe(4)
+  })
+})
+
+describe('mintPieceUuid', () => {
+  const parent = mintFaceUuid('p')
+
+  it('is found from the face it was cut from, over several cuts', () => {
+    const piece = mintPieceUuid(parent, 'u_a,u_b')
+    const again = mintPieceUuid(piece, 'u_a,u_c')
+    for (const uuid of [piece, again]) {
+      expect(isPieceOf(uuid, parent)).toBe(true)
+      expect(uuid.startsWith(FACE_UUID_PREFIX)).toBe(true)
+    }
+    expect(isPieceOf(again, piece)).toBe(true)
+    expect(isPieceOf(piece, again)).toBe(false)
+    expect(isPieceOf(parent, parent)).toBe(false)
+    expect(isPieceOf(piece, mintFaceUuid('q'))).toBe(false)
+  })
+
+  it('differs from its siblings in the leading digits, which ids are spelled from', () => {
+    const [a, b] = ['u_a', 'u_b'].map((key) => mintPieceUuid(parent, key))
+    expect(a.slice(0, 10)).not.toBe(b.slice(0, 10))
+  })
+})
+
+describe('mintCopyUuid', () => {
+  const copy = (uuid: string): string => mintCopyUuid(uuid, (source) => `${source}|copy`)
+
+  it('keeps the copy of a piece a piece of the copied face, at any depth', () => {
+    const parent = mintFaceUuid('ex1|side|l1')
+    const piece = mintPieceUuid(parent, 'a')
+    const inner = mintPieceUuid(piece, 'b')
+    expect(copy(parent)).toBe(mintFaceUuid(`${parent}|copy`))
+    expect(isPieceOf(copy(piece), copy(parent))).toBe(true)
+    expect(isPieceOf(copy(inner), copy(piece))).toBe(true)
+    expect(isPieceOf(copy(piece), parent)).toBe(false)
+  })
+})
+
+describe('siblingKeys', () => {
+  type Piece = { name: string; at: number }
+  const keys = (...pieces: Piece[]): (string | null)[] => siblingKeys(pieces, (p) => p.name, (p) => [p.at])
+
+  it('uses the name alone where it is unique, whatever the place', () => {
+    expect(keys({ name: 'l', at: 5 }, { name: 'r', at: 1 })).toEqual(['l', 'r'])
+    // Too close to rank, but nobody asks.
+    expect(keys({ name: 'l', at: 1 }, { name: 'r', at: 1 })).toEqual(['l', 'r'])
+  })
+
+  it('a further sibling changes no name that is still unique', () => {
+    expect(keys({ name: 'l', at: 5 }, { name: 'r', at: 1 }, { name: 'm', at: 0 }).slice(0, 2)).toEqual(['l', 'r'])
+  })
+
+  it('ranks the same name by place, and says out of how many', () => {
+    expect(keys({ name: 'x', at: 5 }, { name: 'x', at: 1 }, { name: 'l', at: 3 })).toEqual(['x|2|x1/2', 'x|2|x0/2', 'l'])
+    const three = keys({ name: 'x', at: 5 }, { name: 'x', at: 1 }, { name: 'x', at: 9 })
+    expect(three).toEqual(['x|3|x1/3', 'x|3|x0/3', 'x|3|x2/3'])
+  })
+
+  describe('by place', () => {
+    const places = (...at: number[][]): (string | null)[] =>
+      siblingKeys(at, () => '', (p) => p).map((key) => key && key.split('|')[2])
+
+    it('goes by the axis they are furthest apart on, not by a small difference on another', () => {
+      const halves = places([0, 0.5], [0, -0.5])
+      expect(halves).toEqual(['y1/2', 'y0/2'])
+      // A hole drilled into one of them moves its centre sideways a little.
+      expect(places([0.006, 0.5], [0, -0.5])).toEqual(halves)
+      expect(places([-0.006, 0.5], [0, -0.5])).toEqual(halves)
+    })
+
+    it('says which axis it went by, so another axis never answers', () => {
+      const before = places([0, 0], [0.5, 0.3])
+      const after = places([0, 0.5], [0.3, 0])
+      expect(before.filter((key) => after.includes(key))).toEqual([])
+    })
+
+    it('takes a second axis where the first leaves some together', () => {
+      expect(places([0, 0], [0, 0.5], [0.5, 0], [0.5, 0.5])).toEqual(['x0/2.y0/2', 'x0/2.y1/2', 'x1/2.y0/2', 'x1/2.y1/2'])
+      expect(places([0, 0], [0, 0.5], [0.5 - 1e-12, 0], [0.5, 0.5])).toEqual(['x0/2.y0/2', 'x0/2.y1/2', 'x1/2.y0/2', 'x1/2.y1/2'])
+    })
+
+    it('names only those that lie clearly apart', () => {
+      expect(places([0, 0], [0.004, 0.003], [0.5, 0])).toEqual([null, null, 'x1/2'])
+      expect(places([NaN, 0], [0.5, 0])).toEqual([null, null])
+    })
+  })
+
+  it('gives no key to the ones neither name nor place tells apart', () => {
+    expect(keys({ name: 'x', at: 1 }, { name: 'x', at: 1 }, { name: 'l', at: 1 })).toEqual([null, null, 'l'])
   })
 })
 
@@ -186,8 +281,8 @@ describe('orderSplitChildren', () => {
 
   it('keys must already be normalized: a raw-scale shrink turns a clear order into a near-tie', () => {
     // The old "resize invariance" test fed byte-identical keys before/after and
-    // asserted nothing. The real contract is that CALLERS normalize (faceSplitKey /
-    // normalizedWorldKey divide by the parent's characteristic length), so a uniform
+    // asserted nothing. The real contract is that CALLERS normalize (normalizedWorldKey
+    // divides by the parent's characteristic length), so a uniform
     // parent resize leaves the key unchanged. This test pins the boundary: raw world
     // keys are NOT resize-invariant, and `orderSplitChildren` correctly turns the
     // shrunk, ambiguous pair into a refusal. Both siblings 5 units apart in a 10-unit

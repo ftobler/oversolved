@@ -279,7 +279,7 @@ describe.skipIf(!oc || !solveBytes)('delete-face extension ladder on the kiste p
     expect(deleteFace.kind).toBe('delete_face')
     // A face query names its face's UUID right after `@u|`.
     const pickUuids = ((deleteFace.delete_face as { faces: string[] }).faces)
-      .map((query) => /@u\|(u_[0-9a-f]+)@/.exec(query)?.[1])
+      .map((query) => /@u\|(u_[0-9a-f.]+)@/.exec(query)?.[1])
     expect(pickUuids.every((uuid) => uuid !== undefined)).toBe(true)
 
     const before = await buildAndMeasureLocally({ ...doc, features: features.slice(0, -1) })

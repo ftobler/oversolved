@@ -21,21 +21,15 @@ import { shapeIsValid } from './cleanup/guard'
 import { healShape } from './cleanup/heal'
 import { passRejected, runCleanup } from './cleanup/pipeline'
 import { modifierPlan } from './cleanup/presets'
-import { faceCentroid, SubShapeIndexMap } from './primitives'
+import { SubShapeIndexMap } from './primitives'
 import { SubShapeDedup, SubShapeMap } from './subshapeIdentity'
 import { canonicalEdges, canonicalVertices, type ShapeNames } from './partNames'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { mergeBrepDiff } from '../features/shared/brepDiff'
 import { withoutCapSides } from '../queryWire'
 import { splitCapSides } from '../capSideTags'
-import { mintFaceUuid, filletFacePath, splitFacePath, orderSplitChildren, type SplitChild } from '../constructionName'
-import {
-  nameNeighboursAndDeriveEdges,
-  faceSplitKey,
-  shapeNormalFrame,
-  normalizedWorldKey,
-  type NormalFrame,
-} from './constructionLineage'
+import { mintFaceUuid, filletFacePath } from '../constructionName'
+import { nameNeighboursAndDeriveEdges, type FaceSplit } from './constructionLineage'
 import { swallowUnlessTrap } from '../errors'
 import { noProgress } from './defaultArgs'
 
@@ -84,10 +78,6 @@ export interface EdgeModifierResult {
   /** Indices into the `edges` argument a fallback built after the maker refused
    *  them. Informational: the leaf names them in its note. */
   prismEdgeIndices: number[]
-}
-
-function asFace(oc: OccModule, s: OccShape): OccSubShape {
-  return oc.TopoDS.Face_1(s) as OccSubShape
 }
 
 // Walk a shape's sub-shapes of one kind, downcasting each to its concrete type.
@@ -149,10 +139,11 @@ interface NameBuildContext {
 /**
  * Rebuilt construction-name maps after a fillet/chamfer (query-naming-by-
  * construction). Inherited faces carry their source UUID across the op by
- * `maker.Modified()` subshape identity (a split orders its children); the fillet
+ * `maker.Modified()` subshape identity (a split names its pieces); the fillet
  * faces generated from a modified edge are minted `role=fillet` UUIDs slotted by
  * the filleted edge's UUID. Edge names are derived from the output face
- * adjacency. Geometry never enters an identity, only the split ordering.
+ * adjacency. Geometry never enters an identity, only the order of siblings no
+ * name tells apart.
  */
 export function extractNames(
   oc: OccModule,
@@ -178,16 +169,17 @@ export function extractNames(
   }
 
   // Step 1: old named faces -> output faces via Modified() (subshape identity).
-  inheritOldFaceNames(
-    oc, scope, maker, old, ctx.builtFace, faceNames, faceAncestry, oldFaces, oldFaceIdx, oldFaceModified, capAncestry,
+  const splits = inheritOldFaceNames(
+    maker, old, ctx.builtFace, faceNames, faceAncestry, oldFaces, oldFaceIdx, oldFaceModified, capAncestry,
   )
 
   // Step 2: modified edges -> generated fillet faces, minted role=fillet.
-  mintGeneratedFilletFaces(ctx, newShape, modifiedEdges)
+  mintGeneratedFilletFaces(ctx, modifiedEdges, splits)
 
-  // Step 3: the corner patches steps 1-2 cannot reach (generated from a vertex
-  // where blends meet), named off their neighbours so their edges stay pickable.
-  const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, newShape, faceNames, faceAncestry)
+  // Step 3: the pieces of split faces, then the corner patches steps 1-2 cannot
+  // reach (generated from a vertex where blends meet), named off their neighbours
+  // so their edges stay pickable.
+  const { edgeNames, edgeAncestry } = nameNeighboursAndDeriveEdges(oc, scope, newShape, faceNames, faceAncestry, splits)
   // A face the fillet carried keeps the creator its UUID already had; the
   // fillet's own new UUIDs have no entry and get the last-modifier stamp.
   return {
@@ -201,12 +193,11 @@ export function extractNames(
  * Exported and typed on the minimal [[OccModifierHistory]] so a non-fillet
  * modifier (the shell's thick-solid maker) reuses the identical carry-forward
  * rather than copying it: a face the maker reports neither deleted nor modified
- * keeps its UUID verbatim, a face that split into an ordered set of children
- * mints `split` UUIDs, and a merge collision drops both names for the neighbour
- * pass to recover. `builtFace` maps any image to the built solid's own face. */
+ * keeps its UUID verbatim, and a merge collision drops both names for the
+ * neighbour pass to recover. A face that came out in several pieces is returned
+ * for `nameNeighboursAndDeriveEdges`, because its pieces are named by the faces
+ * around them. `builtFace` maps any image to the built solid's own face. */
 export function inheritOldFaceNames(
-  oc: OccModule,
-  scope: DisposeScope,
   maker: OccModifierHistory,
   old: OldNames,
   builtFace: (f: OccShape) => OccSubShape,
@@ -218,7 +209,8 @@ export function inheritOldFaceNames(
   // A cap's identification net follows its UUID like the ancestry does (see
   // ShapeNames); a fillet that reshapes the body must not drop it.
   capAncestry: Lineage = {},
-): void {
+): FaceSplit[] {
+  const splits: FaceSplit[] = []
   // Faces a merge collision already cancelled: the two faces that merged into
   // one dropped their names, so the face is up for grabs. A third face
   // modifying to the same output must not re-claim it -- topology order would
@@ -261,30 +253,23 @@ export function inheritOldFaceNames(
       faceAncestry[uuid] = [...ancestry]
       if (capNet) capAncestry[uuid] = [...capNet]
     } else {
-      const ordered = orderSplitChildren(
-        mods.map<SplitChild<OccShape>>((m) => ({ item: m, key: faceSplitKey(oc, scope, oldF, asFace(oc, m)) })),
-      )
-      if (ordered === null) continue  // ambiguous -> ancestral fallback
-      ordered.forEach((m, i) => {
-        const childUuid = mintFaceUuid(splitFacePath(uuid, i))
-        faceNames.set(builtFace(m), childUuid)
-        faceAncestry[childUuid] = splitCapSides(ancestry, i)
-        if (capNet) capAncestry[childUuid] = [...capNet]
+      splits.push({
+        base: uuid,
+        pieces: mods.map(builtFace),
+        named: (piece) => {
+          faceAncestry[piece] = splitCapSides(ancestry)
+          if (capNet) capAncestry[piece] = [...capNet]
+        },
       })
     }
   }
+  return splits
 }
 
-/** Mint the fillet faces a modified edge generated, slotted by that edge's UUID. */
-function mintGeneratedFilletFaces(
-  ctx: NameBuildContext,
-  newShape: OccShape,
-  modifiedEdges: OccShape[],
-): void {
+/** Mint the fillet faces a modified edge generated, slotted by that edge's UUID.
+ *  An edge that generated several adds them to `splits`. */
+function mintGeneratedFilletFaces(ctx: NameBuildContext, modifiedEdges: OccShape[], splits: FaceSplit[]): void {
   const { oc, scope, maker, old, builtFace, faceNames, faceAncestry } = ctx
-  // Generated-face centroids are world coordinates: normalize them by the new
-  // solid's span so the split-sibling refusal is relative, not unit-dependent.
-  let frame: NormalFrame | null = null
 
   for (const edge of modifiedEdges) {
     const edgeUuid = old.edgeNames.get(edge as OccSubShape)
@@ -300,24 +285,12 @@ function mintGeneratedFilletFaces(
     const genFaces: OccShape[] = []
     for (const g of generated) for (const gf of exploreFaces(oc, scope, g)) genFaces.push(gf)
     const base = mintFaceUuid(filletFacePath(old.createdBy, edgeUuid))
-    const assign = (face: OccShape, uuid: string): void => {
-      const key = builtFace(face)
-      if (faceNames.has(key)) return
-      faceNames.set(key, uuid)
-      faceAncestry[uuid] = [...edgeAncestry]
-    }
-    if (genFaces.length === 1) {
-      assign(genFaces[0], base)
-    } else if (genFaces.length > 1) {
-      frame ??= shapeNormalFrame(oc, scope, newShape)
-      const f0 = frame
-      const ordered = orderSplitChildren(
-        genFaces.map<SplitChild<OccShape>>((f) => ({
-          item: f,
-          key: normalizedWorldKey(f0, faceCentroid(oc, scope, asFace(oc, f))),
-        })),
-      )
-      if (ordered !== null) ordered.forEach((f, i) => assign(f, mintFaceUuid(splitFacePath(base, i))))
+    const named = (uuid: string): void => { faceAncestry[uuid] = [...edgeAncestry] }
+    const pieces = genFaces.map(builtFace)
+    if (pieces.length > 1) splits.push({ base, pieces, named })
+    else if (pieces.length === 1 && !faceNames.has(pieces[0])) {
+      faceNames.set(pieces[0], base)
+      named(base)
     }
   }
 }

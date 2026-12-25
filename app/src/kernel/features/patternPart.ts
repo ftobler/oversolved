@@ -11,7 +11,7 @@ import type { PartSolid, BrepDiff } from '../types3d'
 import type { PatternCopy } from './pattern'
 import type { FeatureHandle } from './featureHandles'
 import { carryThreadSites, threadResult } from './threadCarry'
-import { arrayInstancePath, mintFaceUuid } from '../constructionName'
+import { arrayInstancePath, mintCopyUuid } from '../constructionName'
 import type { ThreadDisplayData, ThreadSiteData } from '@/types/cad'
 import { resolvePart, AmbiguousPartRefError } from './shared/partResolution'
 import { booleanWithDiffMany } from '../occ/booleans'
@@ -97,7 +97,7 @@ export function applyPartPattern(
   const resultPartId = 'body_' + featureId
   const thread = threadResult(copies.flatMap((copy) => carryThreadSites(
     oc, scope, threadSites, copy.trsf,
-    (uuid) => mintFaceUuid(arrayInstancePath(uuid, featureId, copy.key)),
+    (uuid) => mintCopyUuid(uuid, (source) => arrayInstancePath(source, featureId, copy.key)),
   )))
 
   if (operation === 'new') {

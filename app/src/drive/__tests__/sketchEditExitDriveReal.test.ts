@@ -87,7 +87,13 @@ describe.skipIf(!ready)('sketch edit exit through drive edit-session steps (real
       ['mutation', 'set_constraint_value', true],
       ['edit', 'close_edit', true],
     ])
-    expect(exit.features).toEqual([])
+    // At 19 mm the pattern copy's wall lands exactly on the body's outer wall
+    // (21 - 9.5 = 11.5), the two merge under one name, and the wall piece beside
+    // them is named anew. The last chamfer picked an edge of that piece, so it goes
+    // red: a cut piece answers for its pick only while its surroundings hold.
+    expect(exit.features).toMatchObject([
+      { id: 'DnQT5h29HpBIJAwl3iEN8GSg', status: 'exception', message: 'chamfer: no edges resolved' },
+    ])
     expect(exit.validation).toMatchObject({ passed: true, diffs: {} })
   }, 240_000)
 })

@@ -14,7 +14,7 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccPntValue, OccTrsf } from '../occ/occTypes'
 import type { PartSolid } from '../types3d'
 import type { Repository } from '../query'
-import { mintFaceUuid, splitFacePath } from '../constructionName'
+import { isPieceOf } from '../constructionName'
 import { foldThreadSites } from '../threadSites'
 
 const THREAD_SITES_KEY = '_thread_sites'
@@ -130,41 +130,11 @@ export function settleThreadSites(
 
 /**
  * The uuids the bore named `bore` carries on a shape whose face uuids are
- * `present`: itself if it survived whole, else its split children, and theirs
- * if a later cut split a piece again. Pure identity (the split names are
- * derived from the parent uuid and the child index), never a geometry match.
- *
- * A present uuid is a leaf: a split replaces the parent's name with its
- * children's, so the common whole bore costs one lookup. An absent one was
- * split; its children are numbered from 0, and each is present, split again
- * (absent with children of its own), or consumed outright by a later cut,
- * which leaves a gap in the numbering. So the scan tolerates a few
- * consecutive misses before it concludes the children ended. Both bounds keep
- * a bore that vanished entirely to a few dozen hashes.
+ * `present`: itself if it survived whole, else its pieces, and theirs if a later
+ * cut split a piece again. Pure identity (a piece's name ends in its parent's),
+ * never a geometry match. A split replaces the parent's name with its pieces', so
+ * the common whole bore costs one lookup.
  */
-const BORE_SPLIT_DEPTH = 3
-const BORE_SPLIT_GAP = 3
-
 export function boreFamily(bore: string, present: ReadonlySet<string>): string[] {
-  const out: string[] = []
-  const visit = (uuid: string, depth: number): boolean => {
-    if (present.has(uuid)) {
-      out.push(uuid)
-      return true
-    }
-    if (depth >= BORE_SPLIT_DEPTH) return false
-    let found = false
-    let misses = 0
-    for (let i = 0; i < present.size && misses < BORE_SPLIT_GAP; i++) {
-      if (visit(mintFaceUuid(splitFacePath(uuid, i)), depth + 1)) {
-        found = true
-        misses = 0
-      } else {
-        misses++
-      }
-    }
-    return found
-  }
-  visit(bore, 0)
-  return out
+  return present.has(bore) ? [bore] : [...present].filter((uuid) => isPieceOf(uuid, bore))
 }

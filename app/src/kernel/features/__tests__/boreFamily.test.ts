@@ -1,13 +1,13 @@
 // The bore uuids a threaded hole reports for the viewport to shade: the bore
 // itself, or the split pieces the cut left, found by name derivation alone.
 // The real-kernel slot case lives in holeThreadReal.test.ts; this pins the
-// naming walk, including a piece that a later site split again.
+// naming, including a piece that a later site split again.
 import { describe, it, expect } from 'vitest'
-import { mintFaceUuid, splitFacePath } from '../../constructionName'
+import { mintFaceUuid, mintPieceUuid } from '../../constructionName'
 import { boreFamily } from '../threadCarry'
 
-const child = (parent: string, i: number) => mintFaceUuid(splitFacePath(parent, i))
-const BORE = 'u_bore'
+const child = (parent: string, i: number) => mintPieceUuid(parent, `u_${i}`)
+const BORE = mintFaceUuid('bore')
 const OTHERS = ['u_top', 'u_floor', 'u_side']
 
 describe('boreFamily', () => {
@@ -29,10 +29,11 @@ describe('boreFamily', () => {
     expect(boreFamily(BORE, present).sort()).toEqual([c1, ...grandchildren].sort())
   })
 
-  it('skips a piece a later cut consumed outright and keeps the pieces after it', () => {
-    // Child 1 is gone with no descendants: a gap in the numbering, not the end.
-    const kept = [child(BORE, 0), child(BORE, 2)]
-    expect(boreFamily(BORE, new Set([...kept, ...OTHERS])).sort()).toEqual([...kept].sort())
+  it('finds every piece however many there are and however often they were cut', () => {
+    const many = Array.from({ length: 40 }, (_, i) => child(BORE, i))
+    expect(boreFamily(BORE, new Set([...many, ...OTHERS]))).toEqual(many)
+    const deep = [1, 2, 3, 4, 5].reduce(child, BORE)
+    expect(boreFamily(BORE, new Set([deep, ...OTHERS]))).toEqual([deep])
   })
 
   it('is empty when no piece of the bore survived', () => {

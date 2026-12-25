@@ -9,15 +9,9 @@ import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import { SubShapeIndexMap } from '../occ/primitives'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import type { ShapeNames } from '../occ/partNames'
-import {
-  mintFaceUuid,
-  splitFacePath,
-  toolCopyFacePath,
-  orderSplitChildren,
-  type SplitChild,
-} from '../constructionName'
+import { mintCopyUuid, toolCopyFacePath } from '../constructionName'
 import { copiedCapSides, splitCapSides } from '../capSideTags'
-import { nameNeighboursAndDeriveEdges, faceSplitKey } from '../occ/constructionLineage'
+import { nameNeighboursAndDeriveEdges, type FaceSplit } from '../occ/constructionLineage'
 import type { FaceOrigin } from '../occ/booleans'
 
 // ─── construction-name transfer (query-naming-by-construction) ───
@@ -56,10 +50,9 @@ interface TransferNamesInput {
 /**
  * Rebuilt construction-name maps for a body after a boolean, carrying each
  * source face's UUID onto its output face(s) by subshape identity (faceOrigin),
- * NOT geometry. A source that maps to several outputs is a genuine split: those
- * children are ordered by their relative position in the parent frame and get
- * `:split:i` UUIDs; a near-tie refuses (fail-safe, ancestral fallback). Edge
- * names are then derived from the output face adjacency.
+ * NOT geometry. A source that maps to several outputs is a genuine split: its
+ * pieces are named by the faces around each (`nameSplitPieces`). Edge names are
+ * then derived from the output face adjacency.
  *
  * `toolUuidScope` is the exception to the verbatim carry: when something else
  * live still holds those UUIDs (a kept tool body, a sibling target of the same
@@ -93,9 +86,8 @@ export function transferBooleanNames(
     return face
   }
 
-  // source uuid -> [{output, source}], collecting the outputs each source face
-  // produced (>1 is a split).
-  const bySource = new Map<string, { output: OccSubShape; source: OccSubShape }[]>()
+  // source uuid -> the outputs that source face produced (>1 is a split).
+  const bySource = new Map<string, OccSubShape[]>()
   const ancestryOf: Record<string, string[]> = {}  // source uuid -> ancestral tokens
   const capAncestryOf: Record<string, string[]> = {}  // source uuid -> a cap's profile net
   const ownerOfUuid: Record<string, string> = {}  // source uuid -> the feature that minted it
@@ -112,7 +104,7 @@ export function transferBooleanNames(
     // Something else live keeps `sourceUuid`, so this copy takes a scoped one
     // instead of laying a second claim on the same id.
     const copyScope = o.fromTool ? toolUuidScope : null
-    const uuid = copyScope !== null ? mintFaceUuid(toolCopyFacePath(sourceUuid, copyScope)) : sourceUuid
+    const uuid = copyScope !== null ? mintCopyUuid(sourceUuid, (source) => toolCopyFacePath(source, copyScope)) : sourceUuid
     const owner = o.fromTool
       ? toolFaceOwner?.[sourceUuid] ?? toolCreatedBy ?? null
       : targetFaceOwner?.[sourceUuid] ?? null
@@ -122,8 +114,8 @@ export function transferBooleanNames(
     if (seenOutput.has(output)) continue
     seenOutput.set(output, true)
     const children = bySource.get(uuid)
-    if (children === undefined) bySource.set(uuid, [{ output, source }])
-    else children.push({ output, source })
+    if (children === undefined) bySource.set(uuid, [output])
+    else children.push(output)
     if (!(uuid in ancestryOf)) {
       const own = ancestry?.[sourceUuid] ?? []
       ancestryOf[uuid] = copyScope !== null ? copiedCapSides(own, copyScope) : [...own]
@@ -138,39 +130,32 @@ export function transferBooleanNames(
   const faceAncestry: Record<string, string[]> = {}
   const capAncestry: Record<string, string[]> = {}
   const faceOwner: Record<string, string> = {}
-  for (const [uuid, children] of bySource) {
-    if (children.length === 1) {
-      faceNames.set(children[0].output, uuid)
-      faceAncestry[uuid] = ancestryOf[uuid]
-      if (capAncestryOf[uuid]) capAncestry[uuid] = capAncestryOf[uuid]
-      if (ownerOfUuid[uuid]) faceOwner[uuid] = ownerOfUuid[uuid]
-      continue
+  const splits: FaceSplit[] = []
+  // What `sourceUuid` was, for the face now named `uuid`: itself or a piece of it.
+  const carry = (sourceUuid: string, uuid: string, tokens: string[]): void => {
+    faceAncestry[uuid] = tokens
+    if (capAncestryOf[sourceUuid]) capAncestry[uuid] = capAncestryOf[sourceUuid]
+    if (ownerOfUuid[sourceUuid]) faceOwner[uuid] = ownerOfUuid[sourceUuid]
+    if (toolUuids.has(sourceUuid)) toolUuids.add(uuid)
+  }
+  for (const [uuid, outputs] of bySource) {
+    if (outputs.length === 1) {
+      faceNames.set(outputs[0], uuid)
+      carry(uuid, uuid, ancestryOf[uuid])
+    } else {
+      splits.push({
+        base: uuid,
+        pieces: outputs,
+        named: (piece) => carry(uuid, piece, splitCapSides(ancestryOf[uuid])),
+      })
     }
-    // Genuine split: order the children in the parent frame; refuse on near-tie.
-    const parent = children[0].source
-    const ordered = orderSplitChildren(
-      children.map<SplitChild<OccSubShape>>((c) => ({
-        item: c.output,
-        key: faceSplitKey(oc, scope, parent, c.output),
-      })),
-    )
-    if (ordered === null) continue  // ambiguous -> ancestral fallback
-    ordered.forEach((out, i) => {
-      const childUuid = mintFaceUuid(splitFacePath(uuid, i))
-      faceNames.set(out, childUuid)
-      faceAncestry[childUuid] = splitCapSides(ancestryOf[uuid], i)
-      if (capAncestryOf[uuid]) capAncestry[childUuid] = capAncestryOf[uuid]
-      if (ownerOfUuid[uuid]) faceOwner[childUuid] = ownerOfUuid[uuid]
-    })
   }
 
-  // A face with no named source (a tool that carried no names, or a near-tie
-  // split refusal above) is named off its named neighbours, so the edges around
-  // it do not all collapse onto the body-wide ancestral fallback.
+  // A face with no named source (a tool that carried no names, or pieces nothing
+  // tells apart) is named off its named neighbours, so the edges around it do not
+  // all collapse onto the body-wide ancestral fallback.
   const { edgeNames, edgeAncestry, edgeOwner: derivedEdgeOwner } = nameNeighboursAndDeriveEdges(
-    oc, scope, bodyShape, faceNames, faceAncestry,
-    undefined,
-    { faceOwner, prefer: toolUuids },
+    oc, scope, bodyShape, faceNames, faceAncestry, splits, { faceOwner, prefer: toolUuids },
   )
   // A carried target or tool edge UUID keeps the owner it had; an edge this
   // operation created (or one whose faces the transfer renamed) takes the

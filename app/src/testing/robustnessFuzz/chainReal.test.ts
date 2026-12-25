@@ -135,6 +135,11 @@ const KNOWN_HANGS: readonly { seed: number; phase: ChainPhase; step: number; kin
 // tie-break did not. The stable-ancestry resolver now takes an exact UUID match
 // as identity (14302db3f), so those picks resolve; disabling that line brings
 // all six back with their pinned messages.
+// Then on 2026-12-25 pieces of a cut face or edge got names from their
+// surroundings instead of a rank. Seed 156 step 2, seed 682 step 3, seed 1065
+// step 4, seed 1378 step 4 and seed 1476 step 3 left the table: each pick now
+// lands on the element it was drawn from, checked by position. Seeds 672, 1049
+// and 1100 came in: their surroundings change with the growth.
 // Two kinds share the pin: a re-mint (the reference goes dead under the +2.5 mm
 // growth) and an unreached pick (a stale pick at an earlier step stopped the
 // perturbed chain, so the reference cannot even be tested). The rate holds at
@@ -154,7 +159,6 @@ const KNOWN_STALE_PICKS: readonly PickPin[] = [
     note: 'revolve-start edge @u|e_9310... re-mints under a +2.5 mm growth; the built step reference goes dead while the chain later refuses',
   },
   { seed: 145, step: 4, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
-  { seed: 156, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
   {
     seed: 186,
     step: 4,
@@ -186,25 +190,34 @@ const KNOWN_STALE_PICKS: readonly PickPin[] = [
   { seed: 578, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
   { seed: 578, step: 5, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
   { seed: 639, step: 5, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth (the mirror step at 2 no longer hangs on OCCT 8)' },
-  { seed: 682, step: 3, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
+  {
+    seed: 672,
+    step: 4,
+    match: PICK_REMINT_FACE,
+    note: 'four walls alike by name are told by place, and the growth makes x the deciding axis instead of y',
+  },
   { seed: 710, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
   { seed: 753, step: 2, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
   { seed: 893, step: 3, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
   { seed: 893, step: 4, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
   { seed: 951, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
+  {
+    seed: 1049,
+    step: 3,
+    match: PICK_REMINT_FACE,
+    note: 'the growth changes which faces the two cut pieces of the end cap meet, so their names change',
+  },
   { seed: 1054, step: 3, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
   { seed: 1054, step: 4, match: PICK_UNREACHED, note: 'unreached: a stale pick at an earlier step stopped the chain' },
-  { seed: 1065, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
+  {
+    seed: 1100,
+    step: 2,
+    match: PICK_REMINT_EDGE,
+    note: 'the arms of the array cross differently after the growth (234 edges become 222), so the piece has other neighbours',
+  },
   { seed: 1323, step: 2, match: PICK_REMINT_FACE, note: 'face re-mints under the +2.5 mm growth' },
   { seed: 1350, step: 2, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
-  { seed: 1378, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth' },
   { seed: 1469, step: 4, match: PICK_REMINT_EDGE, note: 'edge re-mints under the +2.5 mm growth (the mirror step at 2 no longer hangs on OCCT 8)' },
-  {
-    seed: 1476,
-    step: 3,
-    match: PICK_REMINT_EDGE,
-    note: 'the start body edge @u|e_e5d7... re-mints under the +2.5 mm growth after the short-array per-copy fuse; the reference is now tested and goes dead, so the unreached note no longer applies',
-  },
 ]
 
 // The pin for a violation, or null. The message has to name the pinned class
@@ -382,15 +395,13 @@ describe.skipIf(!occAvailable || !stripTypes)('the seeded geometry fuzz (real ke
 
   // The 2026-11-09 re-triage: a perturbed chain that stops on a feature
   // refusal must not report the later picks as dead references. Seed 1131's
-  // perturbed fuse is unsound and seed 1100's perturbed fillet fails its
-  // radius pre-check, both deterministic geometry refusals after a completed
+  // perturbed fuse is unsound, a deterministic geometry refusal after a completed
   // base run. Seed 145's perturbed edge re-mints, which is a real stale pick,
   // so its later hole pick still reports as unreached. The shell knife edge
   // that exposed the difference (seed 990) follows the allocation layout and
   // cannot pin the rule itself.
   it('reports an unreached pick only when a stale pick stopped the chain', { timeout: 600_000 }, async () => {
     const cases: readonly { seed: number; steps: number[] }[] = [
-      { seed: 1100, steps: [] },
       { seed: 1131, steps: [] },
       { seed: 145, steps: [3, 4] },
     ]
