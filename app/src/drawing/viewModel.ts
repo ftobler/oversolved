@@ -386,11 +386,15 @@ export function projectionParent(
   return { ok: true, parent: base.id }
 }
 
+/** The base view whose document a view draws, or a local cut opens. */
+export function sourceBaseView(doc: DrawingDoc, id: string): ReturnType<typeof rootBaseView> {
+  const feature = featureById(doc, id)
+  return rootBaseView(doc, feature?.kind === 'local_cut' ? feature.local_cut.view : id)
+}
+
 /** The document a view draws, or a local cut opens. */
 export function sourceOfView(doc: DrawingDoc, id: string): string | null {
-  const feature = featureById(doc, id)
-  const viewId = feature?.kind === 'local_cut' ? feature.local_cut.view : id
-  return rootBaseView(doc, viewId)?.base_view.source.doc_id ?? null
+  return sourceBaseView(doc, id)?.base_view.source.doc_id ?? null
 }
 
 /** True when `id` is `ancestor` or one of its projected descendants. */
