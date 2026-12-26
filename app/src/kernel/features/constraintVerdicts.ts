@@ -22,7 +22,9 @@ export interface ConstraintVerdict {
   atExtreme: boolean
   // The wire rows the solver had to ignore.
   droppedRows: number[]
-  // True when the solver ignored some of its rows and used the others.
+  // True when the solver ignored some of its rows and used the others. A guard:
+  // no real solve is known to produce it, because the lowering already drops a
+  // whole group for one member it cannot resolve.
   partial: boolean
 }
 

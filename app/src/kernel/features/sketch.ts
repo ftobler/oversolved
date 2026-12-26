@@ -1037,15 +1037,12 @@ export function droppedConstraintRecords(
  * together with its rows: a row on real geometry must not be called redundant
  * because of one of those.
  */
-function constraintsNamingLast(
-  constraints: Array<Record<string, unknown>>,
-  ids: ReadonlySet<string>,
-): Array<Record<string, unknown>> {
+function constraintsNamingLast<T extends object>(constraints: T[], ids: ReadonlySet<string>): T[] {
   if (ids.size === 0) return constraints
   const names = (ref: unknown) =>
     typeof ref === 'object' && ref !== null && ids.has((ref as { entity?: string }).entity ?? '')
-  const naming = (row: Record<string, unknown>) =>
-    Object.values(row).some(value => (Array.isArray(value) ? value.some(names) : names(value)))
+  const naming = (row: T) =>
+    Object.values(row).some((value: unknown) => (Array.isArray(value) ? value.some(names) : names(value)))
   return [...constraints.filter(row => !naming(row)), ...constraints.filter(naming)]
 }
 
@@ -1328,8 +1325,9 @@ export function solveSketch(
   }
   // Both drop routes in one list: the lowering drops (unresolvable refs, bad
   // shapes) and the solver's survivors filter. The editor draws a tile per record
-  // and the cleanup command removes them, so this list is the single answer to
-  // "which authored constraints does the solve not use".
+  // and the cleanup command removes those that do nothing at all (a `partial` one
+  // stays), so this list is the single answer to "which authored constraints does
+  // the solve not use, at least in part".
   const droppedList: DroppedConstraint[] = [
     ...resolvedValues.dropped,
     ...droppedConstraints,
