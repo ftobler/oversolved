@@ -107,6 +107,7 @@ function expectColourOnly(css: string): void {
 const HOVER = 'var(--hover-ink)'
 const PICK = 'var(--pick)'
 const ERROR = '#ff6b61'
+const PENDING = '#9aa0a6'
 
 // Classes and attribute tests weigh the same, and the rules use nothing else.
 function specificity(selector: string): number {
@@ -215,26 +216,113 @@ describe('drawing canvas selection style', () => {
     expect(paint(container, 'text[data-pick="d:d1"]').fill).toBe(PICK)
   })
 
-  it('keeps error marks and missing views red while hovered', () => {
-    const marked = renderCanvas({ hovered: 'd:d1', dimensionMarks: new Map([['d1', 'error']]) })
-    expect(paint(marked.container, 'line[data-pick="d:d1"]').stroke).toBe(ERROR)
-    expect(paint(marked.container, 'text[data-pick="d:d1"]').fill).toBe(ERROR)
-    marked.unmount()
-
-    const missing = renderCanvas({ hovered: 'v:v1', failedViews: new Set(['v1']) })
-    expect(paint(missing.container, 'line[data-pick="v:v1"]').stroke).toBe(ERROR)
-    expect(paint(missing.container, 'text[data-pick="v:v1"]').fill).toBe(ERROR)
+  // Selected wins over hovered, hovered wins over the mark, and a selected view
+  // alone leaves the mark standing among its orange dimensions.
+  describe.each([
+    ['error', ERROR],
+    ['pending', PENDING],
+  ] as const)('of a dimension marked %s', (level, markColour) => {
+    it.each([
+      ['its mark colour at rest', {}, markColour],
+      ['its mark colour while only its view is selected', { selection: ['v1'] }, markColour],
+      ['the hover colour while hovered', { hovered: 'd:d1' }, HOVER],
+      ['the selection colour while selected', { selection: ['d1'] }, PICK],
+      ['the selection colour while selected and hovered', { selection: ['d1'], hovered: 'd:d1' }, PICK],
+      ['the selection colour while selected with its view', { selection: ['v1', 'd1'] }, PICK],
+      ['the selection colour while hovered in a selected view', { selection: ['v1'], hovered: 'd:d1' }, PICK],
+    ])('shows %s', (_name, overrides, colour) => {
+      const { container } = renderCanvas({ ...overrides, dimensionMarks: new Map([['d1', level]]) })
+      expect(paint(container, 'line[data-pick="d:d1"]')).toEqual({ stroke: colour, fill: null })
+      expect(paint(container, 'text[data-pick="d:d1"]')).toEqual({ stroke: null, fill: colour })
+    })
   })
 
-  it('keeps an error mark red while it is selected and hovered', () => {
-    const { container } = renderCanvas({ hovered: 'd:d1', selection: ['v1', 'd1'], dimensionMarks: new Map([['d1', 'error']]) })
-    expect(paint(container, 'line[data-pick="d:d1"]').stroke).toBe(ERROR)
-    expect(paint(container, 'text[data-pick="d:d1"]').fill).toBe(ERROR)
+  it('keeps a red dimension red while another red one is selected or hovered', () => {
+    const groups = [...GROUPS, {
+      key: 'dimensions:v2',
+      rev: '1',
+      svg: '<g data-group="dimensions:v2"><line data-pick="d:d2" fill="none" stroke="currentColor" /></g>',
+    }]
+    const dimensionMarks = new Map([['d1', 'error'], ['d2', 'error']] as const)
+    const selected = renderCanvas({ groups, dimensionMarks, selection: ['d1'] })
+    expect(paint(selected.container, 'line[data-pick="d:d1"]').stroke).toBe(PICK)
+    expect(paint(selected.container, 'line[data-pick="d:d2"]').stroke).toBe(ERROR)
+    selected.unmount()
+
+    const hovered = renderCanvas({ groups, dimensionMarks, hovered: 'd:d1' })
+    expect(paint(hovered.container, 'line[data-pick="d:d1"]').stroke).toBe(HOVER)
+    expect(paint(hovered.container, 'line[data-pick="d:d2"]').stroke).toBe(ERROR)
   })
 
-  it('keeps a pending dimension grey while hovered', () => {
-    const { container } = renderCanvas({ hovered: 'd:d1', dimensionMarks: new Map([['d1', 'pending']]) })
-    expect(paint(container, 'line[data-pick="d:d1"]').stroke).toBe('#9aa0a6')
+  it('shows a lost centre mark in the hover and selection colours', () => {
+    const groups = [{
+      key: 'dimensions:v1',
+      rev: '1',
+      svg: '<g data-group="dimensions:v1"><line data-pick="m:m1" fill="none" stroke="currentColor" /></g>',
+    }]
+    const colourWith = (overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) => {
+      const { container, unmount } = renderCanvas({ groups, dimensionMarks: new Map([['m1', 'error']]), ...overrides })
+      const { stroke } = paint(container, 'line[data-pick="m:m1"]')
+      unmount()
+      return stroke
+    }
+    expect(colourWith({})).toBe(ERROR)
+    expect(colourWith({ hovered: 'm:m1' })).toBe(HOVER)
+    expect(colourWith({ selection: ['m1'] })).toBe(PICK)
+  })
+
+  it('keeps a missing view red while hovered and shows it selected', () => {
+    const failedViews = new Set(['v1'])
+    // The outline marks a hovered view, so its ink stays red.
+    const hovered = renderCanvas({ hovered: 'v:v1', failedViews })
+    expect(paint(hovered.container, 'line[data-pick="v:v1"]').stroke).toBe(ERROR)
+    expect(paint(hovered.container, 'text[data-pick="v:v1"]').fill).toBe(ERROR)
+    hovered.unmount()
+
+    const selected = renderCanvas({ selection: ['v1'], failedViews })
+    expect(paint(selected.container, 'line[data-pick="v:v1"]').stroke).toBe(PICK)
+    expect(paint(selected.container, 'text[data-pick="v:v1"]').fill).toBe(PICK)
+  })
+
+  it('shows a red cut line in the hover and selection colours', () => {
+    const groups = [
+      {
+        key: 'annotations:v1',
+        rev: '1',
+        svg: '<g data-group="annotations:v1"><line data-pick="cl:v3" fill="none" stroke="currentColor" /><text data-pick="cl:v3" fill="currentColor">A</text></g>',
+      },
+      {
+        key: 'view:v3',
+        rev: '1',
+        svg: '<g data-group="view:v3"><line data-pick="e:v3:1" fill="none" stroke="currentColor" /></g>',
+      },
+    ]
+    const info: Record<string, DrawingPickInfo> = {
+      'cl:v3': { kind: 'view', view: 'v3' },
+      'e:v3:1': { kind: 'view', view: 'v3' },
+    }
+    const coloursWith = (overrides: Partial<Parameters<typeof DrawingCanvas>[0]>) => {
+      const { container, unmount } = renderCanvas({
+        groups,
+        pickInfo: pick => info[pick] ?? null,
+        failedViews: new Set(['v3']),
+        ...overrides,
+      })
+      const colours = {
+        line: paint(container, 'line[data-pick="cl:v3"]').stroke,
+        letter: paint(container, 'text[data-pick="cl:v3"]').fill,
+        view: paint(container, 'line[data-pick="e:v3:1"]').stroke,
+      }
+      unmount()
+      return colours
+    }
+    expect(coloursWith({})).toEqual({ line: ERROR, letter: ERROR, view: ERROR })
+    expect(coloursWith({ selection: ['v1'] })).toEqual({ line: ERROR, letter: ERROR, view: ERROR })
+    expect(coloursWith({ hovered: 'cl:v3' })).toEqual({ line: HOVER, letter: HOVER, view: ERROR })
+    // The section and its cut line light together, whichever is pointed at.
+    expect(coloursWith({ hovered: 'e:v3:1' })).toMatchObject({ line: HOVER, letter: HOVER })
+    expect(coloursWith({ selection: ['v3'] })).toEqual({ line: PICK, letter: PICK, view: PICK })
+    expect(coloursWith({ selection: ['v3'], hovered: 'cl:v3' })).toEqual({ line: PICK, letter: PICK, view: PICK })
   })
 
   // Nothing but the rule order keeps these orange: a direct pick selector
@@ -271,7 +359,8 @@ describe('drawing canvas selection style', () => {
 
   it('keeps missing-view and dimension-mark overlays colour-only', () => {
     const css = renderStyle({
-      selection: ['v1', 'd1'],
+      // Neither marked feature: a selected one has no red rule to check.
+      selection: ['v2'],
       failedViews: new Set(['v1']),
       dimensionMarks: new Map([['d1', 'error']]),
     })
