@@ -8,6 +8,7 @@
 import type { EdgeData, Mutation, PartDoc, PartResult, SketchFeature } from '@/types/cad'
 import type { PlaneFrame } from '@/kernel/features/projectionLowering'
 import { projectedEdgeFacts } from '@/kernel/features/projectionLowering'
+import { edgeQueryIndex } from '@/kernel/query'
 import {
   classifyBrepOperand, planProjectedOperand, projectedKindForEdge,
   type PlannedProjection, type PlannedProjectionMutation, type RecordedProjection,
@@ -28,7 +29,7 @@ function sketchOf(doc: PartDoc | null, featureId: string): SketchFeature | undef
 /** The edge geometry a solved body published for `query`, or null. */
 function edgeForQuery(parts: Record<string, PartResult> | null, query: string): EdgeData | null {
   for (const part of Object.values(parts ?? {})) {
-    const index = part.edge_queries?.indexOf(query) ?? -1
+    const index = edgeQueryIndex(part.edge_queries ?? [], query)
     if (index >= 0) return part.edges?.[index] ?? null
   }
   return null

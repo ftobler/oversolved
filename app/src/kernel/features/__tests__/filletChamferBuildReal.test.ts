@@ -506,7 +506,7 @@ describe.skipIf(!oc || !solveBytes)('fillet chamfer build-level (real OCC + Rust
     const eq = (h.part(h.run(slotted()), 'body_ex1').edge_queries as string[]) ?? []
     const sigNoCls = (q: string): string => {
       const [ids, tr] = parseAncestry(q)
-      const own = ids.filter((i) => !i.startsWith('@cls_') && !i.startsWith('@u|'))
+      const own = ids.filter((i) => !i.startsWith('@cls_') && !i.startsWith('@u|') && !i.startsWith('end|'))
       return makeAncestryQuery(own.map((i) => i.replace(/\|split\.\d+$/, '')), tr)
     }
     const target = eq.find(

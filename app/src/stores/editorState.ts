@@ -19,6 +19,7 @@ import { tangentKindProblem } from '@/utils/constraintApplicability'
 import { computeNaturalDimensionValue, computeAnchorRelativePos, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
 import { placedDimensionStyle } from '@/utils/geometry/dimensionPlacementRegion'
 import { deriveSelectionDomain, devOnly, testMode, failLoud, isPlaneSelectionId } from './stateInvariants'
+import { withoutEdgeEnds } from '@/kernel/query'
 import { isDrawingTool } from '@/registry/toolRegistry'
 import { getToolPickConfig } from '@/registry/toolPickConfig'
 import {
@@ -192,6 +193,15 @@ function hoverReset() {
   }
 }
 
+/** The member of `selection` that means the clicked element: the id itself, or an
+ *  edge pick that differs only in what the edge ended at when it was stored. */
+function selectedAs(id: string, selection: ReadonlySet<string>): string {
+  if (selection.has(id)) return id
+  const element = withoutEdgeEnds(id)
+  for (const held of selection) if (held.startsWith('?') && withoutEdgeEnds(held) === element) return held
+  return id
+}
+
 export const editorState = createStore<EditorState>((set, get) => ({
   // Part-side FSM
   ...DEFAULT_EDITOR_STATE,
@@ -334,8 +344,11 @@ export const editorState = createStore<EditorState>((set, get) => ({
   // primitives that share an ancestral query hold independent selection state
   // instead of evicting each other. The query stays in normalSelection until its
   // last claiming primitive is deselected.
-  toggleNormalSelection: (id, pickKey) =>
+  toggleNormalSelection: (clicked, pickKey) =>
     set(s => {
+      // A stored edge pick can hold other ends than the edge has now; the click
+      // on that edge is a click on the pick.
+      const id = selectedAs(clicked, s.normalSelection)
       const next = new Set(s.normalSelection)
       const nextPicks = new Map(s.selectedPicks)
       const claims = nextPicks.get(id)

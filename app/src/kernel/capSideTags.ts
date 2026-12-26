@@ -21,8 +21,8 @@
 // face, so its tag must match. The other tags qualify how sure a match can be;
 // `queryCapHandoff` weighs them.
 
-import { capRegionKey, digestName } from './constructionName'
-import { isCapSideToken } from './queryWire'
+import { capRegionKey, digestName, mintCopyUuid, wholeFaceUuid } from './constructionName'
+import { isCapSideToken, isInternalToken, parseStandIn, standInToken } from './queryWire'
 
 const AREA = 'area.'
 const COPY = 'copy.'
@@ -38,6 +38,40 @@ function tagged(tokens: readonly string[], tag: string): string[] {
  *  under. */
 export function copiedCapSides(tokens: readonly string[], ...scope: (string | number)[]): string[] {
   return tagged(tokens, COPY + scope.join('.'))
+}
+
+// ─── what a face stands for ───
+
+/**
+ * The faces `uuid` takes the place of where an edge ends at it, as labels. A blend
+ * stands for the two faces it rounds off and a shell's rim for the face it
+ * replaced (their stand-in tokens); any other face for itself, a cap by its side
+ * so that its areas can come and go, a piece by the face it was cut from.
+ */
+export function standsFor(uuid: string, tokens: readonly string[] = []): string[] {
+  const replaced = tokens.map(parseStandIn).filter((label) => label !== null)
+  if (replaced.length > 0) return [...new Set(replaced)]
+  const caps = tokens.filter(isCapSideToken).map((t) => readCapSide(t).face)
+  return caps.length > 0 ? [...new Set(caps)].sort() : [wholeFaceUuid(uuid)]
+}
+
+/** `tokens` with the stand-ins of `labels` in place of the internal ones they had. */
+export function withStandIns(tokens: readonly string[], labels: Iterable<string>): string[] {
+  return [...tokens.filter((t) => !isInternalToken(t)), ...[...new Set(labels)].map(standInToken)]
+}
+
+/** The ancestry of a copied face: `copiedCapSides`, and what a stand-in replaced
+ *  is the copy of that face, named by the same `pathOf` as the copy itself. */
+export function copiedLineage(
+  tokens: readonly string[],
+  pathOf: (sourceUuid: string) => string,
+  ...scope: (string | number)[]
+): string[] {
+  return copiedCapSides(tokens, ...scope).map((token) => {
+    const label = parseStandIn(token)
+    if (label === null) return token
+    return standInToken(isCapSideToken(label) ? copiedCapSides([label], ...scope)[0] : mintCopyUuid(label, pathOf))
+  })
 }
 
 /** The ancestry of one piece of a face or an edge that was cut apart. */

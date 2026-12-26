@@ -123,6 +123,7 @@ export class SharedHarness {
               edgeAncestry: body.edge_ancestry ?? null,
               edgeUuids: body.edge_uuids ?? null,
               edgeOwner: body.edge_owner ?? null,
+              faceNames: body,
               newElements: newIndexSets(body.brep_new, body.shape),
               modifiedBy: body.modified_by,
             })
@@ -150,6 +151,7 @@ export class SharedHarness {
               edge_vertices: edgeResult.edge_vertices,
               edge_uuids: edgeResult.edge_uuids,
               edge_created_by: edgeResult.edge_created_by,
+              ...(edgeResult.edge_ends && { edge_ends: edgeResult.edge_ends }),
               vertices: vertexResult.vertices,
               vertex_queries: vertexResult.vertex_queries,
               vertex_uuids: vertexResult.vertex_uuids,

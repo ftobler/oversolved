@@ -251,3 +251,13 @@ describe('resetTransientState', () => {
     expect(after.modeStack).toEqual([])
   })
 })
+
+describe('editorState toggling a stored edge pick', () => {
+  it('takes the pick out when its edge is clicked, though it ends elsewhere now', () => {
+    const stored = '?5,4;@u|e1@ex1'
+    const store = editorState.getState()
+    store.setNormalSelection(new Set([stored]))
+    store.toggleNormalSelection('?5,4,8;@u|e1@ex1end|0|aa', 'ex1/body#edge#0')
+    expect([...editorState.getState().normalSelection]).toEqual([])
+  })
+})

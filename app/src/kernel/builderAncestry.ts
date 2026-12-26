@@ -142,6 +142,7 @@ function _registerBrepEdgeAncestry(
   edgeQueries: string[],
   edgeUuids: Array<string | null>,
   edgeCreators: string[],
+  edgeEnds: string[][],
 ): void {
   if (!part.created_by || !edgeQueries.length) return
   for (let idx = 0; idx < edges.length && idx < edgeQueries.length; idx++) {
@@ -157,6 +158,7 @@ function _registerBrepEdgeAncestry(
     const classifiers = classifiersOfQuery(edgeQueries[idx])
     const payload = {
       ...edgeAncestryPayload(edge, part.id, edgeCreatedBy, idx, classifiers),
+      ...(edgeEnds[idx]?.length ? { ends: edgeEnds[idx] } : {}),
       ...(uuid !== null ? { uuid } : {}),
     }
     const indexTag = emitWire(absolute(part.id, `edge${idx}`))
@@ -336,7 +338,8 @@ export function registerPartBrepFromMeta(
   const edgeQueries = arrayOr<string>(meta['edge_queries'], edges.map(() => ''))
   const edgeUuids = arrayOr<string | null>(meta['edge_uuids'])
   const edgeCreators = arrayOr<string>(meta['edge_created_by'])
-  if (edges.length) _registerBrepEdgeAncestry(repo, part, edges, edgeQueries, edgeUuids, edgeCreators)
+  const edgeEnds = arrayOr<string[]>(meta['edge_ends'])
+  if (edges.length) _registerBrepEdgeAncestry(repo, part, edges, edgeQueries, edgeUuids, edgeCreators, edgeEnds)
   const verts = arrayOr<number[]>(meta['vertices'])
   const vertQueries = arrayOr<string>(meta['vertex_queries'], verts.map(() => ''))
   const vertUuids = arrayOr<string | null>(meta['vertex_uuids'])

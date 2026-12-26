@@ -113,7 +113,7 @@ export function applyPartPattern(
     // above the instance loop instead of re-explored and re-hashed per copy
     // (M37 Change 2a).
     const rows = readSourceFaceRows(
-      oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry, sourceNames().capAncestry,
+      oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry, sourceNames().capAncestry, sourceNames().faceOwner,
     )
     for (const copy of copies) {
       const { shape: instShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, copy.trsf)
@@ -143,7 +143,7 @@ export function applyPartPattern(
   // Same one-read-per-instance-loop hoist as the new branch: the source rows
   // are identical for every instance (M37 Change 2a).
   const rows = readSourceFaceRows(
-    oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry, sourceNames().capAncestry,
+    oc, scope, sourceShape, sourceNames().faceNames, sourceNames().faceAncestry, sourceNames().capAncestry, sourceNames().faceOwner,
   )
   const buildCopy = (copy: PatternCopy): { shape: OccShape; names: NameMaps } => {
     const { shape: instShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, copy.trsf)

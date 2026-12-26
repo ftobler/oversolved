@@ -82,10 +82,11 @@ describe("geometric classifier predicates", () => {
     expect(isClassifierId("@sk1/left")).toBe(false)
   })
 
-  it("partitions an id list into uuids, classifiers and lineage", () => {
-    expect(partitionAncestryIds(["@u|a", "@ex1", "@cls_zp", "@u|a", "@body1"])).toEqual({
+  it("partitions an id list into uuids, classifiers, edge ends and lineage", () => {
+    expect(partitionAncestryIds(["@u|a", "@ex1", "@cls_zp", "@u|a", "@body1", "end|0|ab"])).toEqual({
       uuids: ["a"],
       classifiers: ["@cls_zp"],
+      ends: ["end|0|ab"],
       lineage: ["@ex1", "@body1"],
     })
   })

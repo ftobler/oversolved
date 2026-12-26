@@ -46,6 +46,7 @@ export function faceBoundaryLookup(
       edgeAncestry: part.edge_ancestry ?? null,
       edgeUuids: part.edge_uuids ?? null,
       edgeOwner: part.edge_owner ?? null,
+      faceNames: part,
       newElements: newIndexSets(part.brep_new, part.shape),
       modifiedBy: part.modified_by ?? [],
     })

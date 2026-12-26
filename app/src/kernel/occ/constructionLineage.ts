@@ -8,7 +8,7 @@
 // only where no name can (`siblingKeys`).
 
 import { DisposeScope } from './disposeScope'
-import type { OccModule, OccShape, OccSubShape } from './occTypes'
+import type { OccModule, OccOrientedShape, OccShape, OccSubShape } from './occTypes'
 import {
   edgeToGeom,
   faceCentroid,
@@ -30,8 +30,8 @@ import {
   mintPieceUuid,
   siblingKeys,
 } from '../constructionName'
-import { splitCapSides } from '../capSideTags'
-import { withoutCapSides } from '../queryWire'
+import { splitCapSides, standsFor, withStandIns } from '../capSideTags'
+import { isInternalToken, isMadeByToken, withoutCapSides } from '../queryWire'
 import { swallowUnlessTrap } from '../errors'
 
 // ─── shared parent-frame normalization (the confined world-geometry) ───
@@ -321,6 +321,20 @@ export class FaceEdgeTable {
     return this.verticesOf(edge).map((v) => vertexFaces.get(v) ?? [])
   }
 
+  /**
+   * The faces around the vertex where `edge` starts and the one where it stops,
+   * `edge` being a row's own: its orientation there runs with the face on its
+   * left, which no rebuild changes (a mirror in place does). Null for a closed edge.
+   */
+  facesAtOrientedEnds(edge: OccSubShape): [OccSubShape[], OccSubShape[]] | null {
+    const vertices = this.verticesOf(edge)
+    if (vertices.length !== 2) return null
+    const vertexFaces = (this.lazyVertexFaces ??= this.readVertexFaces())
+    const reversed = this.oc.TopAbs_Orientation.TopAbs_REVERSED.value
+    const [first, second] = vertices.map((v) => vertexFaces.get(v) ?? [])
+    return (vertices[0] as OccOrientedShape).Orientation_1().value === reversed ? [second, first] : [first, second]
+  }
+
   private verticesOf(edge: OccSubShape): OccSubShape[] {
     const E = this.oc.TopAbs_ShapeEnum
     const seen = new SubShapeDedup()
@@ -572,7 +586,8 @@ export function nameFacesFromNeighbours(
       faceNames.set(face, uuid)
       const tokens: string[] = []
       for (const nu of neighbours) for (const t of faceAncestry[nu] ?? []) if (!tokens.includes(t)) tokens.push(t)
-      faceAncestry[uuid] = withoutCapSides(tokens)  // a neighbour of a cap is not a cap
+      // A neighbour of a cap is not a cap, nor made by what made the neighbour.
+      faceAncestry[uuid] = withoutCapSides(tokens).filter((t) => !isMadeByToken(t))
     }
   }
 }
@@ -619,7 +634,7 @@ export function deriveEdgeNames(
     if (distinct.length === 2) pushGroup(byPair, [...distinct].sort().join('|'), edge)
     else if (distinct.length === 1) pushGroup(bySingle, distinct[0], edge)
   }
-  return nameEdgeGroups(oc, scope, t, faceNames, byPair, bySingle, (uuids) => {
+  return nameEdgeGroups(oc, scope, t, faceNames, faceAncestry, byPair, bySingle, (uuids) => {
     const tokens: string[] = []
     for (const fu of uuids) for (const tk of faceAncestry[fu] ?? []) if (!tokens.includes(tk)) tokens.push(tk)
     return tokens
@@ -661,6 +676,7 @@ export function nameEdgeGroups(
   scope: DisposeScope,
   table: FaceEdgeTable,
   faceNames: SubShapeMap<string>,
+  faceAncestry: Record<string, string[]>,
   byPair: ReadonlyMap<string, OccSubShape[]>,
   bySingle: ReadonlyMap<string, OccSubShape[]>,
   ancestryOf: (faceUuids: string[], edge: OccSubShape) => string[],
@@ -673,7 +689,8 @@ export function nameEdgeGroups(
     edgeNames.set(edge, uuid)
     // An edge of a wall's piece is a piece of the rim the whole wall had, also when
     // a later cut left no other.
-    const tokens = ancestryOf(namedBy, edge)
+    // Its stand-ins are the faces beside it: what a blend on it will replace.
+    const tokens = withStandIns(ancestryOf(namedBy, edge), namedBy.flatMap((fu) => standsFor(fu, faceAncestry[fu])))
     edgeAncestry[uuid] = namedBy.some(isPieceUuid) ? splitCapSides(tokens) : tokens
     if (owners === undefined) return
     const candidates = namedBy.filter((fu) => owners.faceOwner[fu] !== undefined)
@@ -705,7 +722,9 @@ export function nameEdgeGroups(
  */
 function tagRimPieces(edgeAncestry: Record<string, string[]>): void {
   const alike = new Map<string, string[]>()  // lineage -> edge uuids
-  for (const [uuid, tokens] of Object.entries(edgeAncestry)) pushGroup(alike, [...tokens].sort().join(' '), uuid)
+  for (const [uuid, tokens] of Object.entries(edgeAncestry)) {
+    pushGroup(alike, tokens.filter((t) => !isInternalToken(t)).sort().join(' '), uuid)
+  }
   for (const uuids of alike.values()) {
     if (uuids.length > 1) for (const uuid of uuids) edgeAncestry[uuid] = splitCapSides(edgeAncestry[uuid])
   }

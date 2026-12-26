@@ -31,6 +31,7 @@ import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { booleanWithDiff } from './booleans'
 import { offsetResultSolid } from './offsetShape'
 import { withoutCapSides } from '../queryWire'
+import { standsFor, withStandIns } from '../capSideTags'
 import { mintFaceUuid, shellFacePath, siblingKeys, type ShellFaceRole } from '../constructionName'
 import {
   builtFaceOf,
@@ -155,7 +156,12 @@ function mintRoleFaces(
     if (images.length === 0) continue
     // An offset wall, rim, blend or corner grows from a cap or its rim edge and
     // is none itself.
-    const ancestry = withoutCapSides(ancestryOf(srcUuid))
+    const source = ancestryOf(srcUuid)
+    // A rim is where the removed face was. Everything else lies on the offset
+    // side, where the replaced faces are the offsets of the source's.
+    const replaced = standsFor(srcUuid, source)
+    const ancestry = withStandIns(withoutCapSides(source),
+      role === 'rim' ? replaced : replaced.map((label) => shellFacePath(createdBy, 'offset', label)))
     const base = mintFaceUuid(shellFacePath(createdBy, role, srcUuid))
     const named = (uuid: string): void => { faceAncestry[uuid] = [...ancestry] }
     const pieces = images.map(builtFace)

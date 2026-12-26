@@ -10,6 +10,7 @@ import {
   constructionUuidToken,
   makeAncestryQuery,
   partitionAncestryIds,
+  sharesAnEnd,
   parseAncestry,
   parseAbsolute,
   localFromString,
@@ -606,7 +607,15 @@ export class Repository {
         named.push({ eid, element: this.elements.get(eid), tokens: entry.set })
       }
     }
-    return chooseCapCandidate(pick, typeRestriction, named, need)?.eid ?? null
+    const eid = chooseCapCandidate(pick, typeRestriction, named, need)?.eid ?? null
+    return eid !== null && this.keepsAnEnd(partitionAncestryIds(ids).ends, eid) ? eid : null
+  }
+
+  // Whether the element can be the edge picked with these end tokens.
+  private keepsAnEnd(picked: readonly string[], eid: string): boolean {
+    const element = this.elements.get(eid)
+    const live = isDict(element) ? element["ends"] : null
+    return !Array.isArray(live) || sharesAnEnd(picked, live as string[])
   }
 
   private resolveAncestryIds(
@@ -618,7 +627,7 @@ export class Repository {
   ): unknown {
     this._lastTier = "miss"
     const orderFilter = this.orderFilter(currentFeatureId)
-    const { uuids: uuidTokens, classifiers: classifierIds, lineage } = partitionAncestryIds(ids)
+    const { uuids: uuidTokens, classifiers: classifierIds, ends, lineage } = partitionAncestryIds(ids)
 
     // Primary tier: construction UUID exact match.
     //
@@ -661,6 +670,9 @@ export class Repository {
           continue
         }
       }
+      // Another piece of the picked edge has its name now. A miss, and no weaker
+      // tier may answer: they would find this very element.
+      if (!this.keepsAnEnd(ends, eid)) return null
       uuidResolution = element ?? null
     }
     if (uuidResolution !== null) {
@@ -857,7 +869,7 @@ export class Repository {
     orderFilter: (eids: string[]) => string[],
     partStore: Record<string, unknown> | null,
   ): unknown[] {
-    const { uuids: uuidTokens, classifiers: classifierIds, lineage } = partitionAncestryIds(ids)
+    const { uuids: uuidTokens, classifiers: classifierIds, ends, lineage } = partitionAncestryIds(ids)
     if (uuidTokens.length) {
       const liveBucket: string[] = []
       const seen = new Set<string>()
@@ -881,6 +893,7 @@ export class Repository {
           }
           // A type-excluded live uuid returns [] (no weaker-tier fallback), so the
           // caller never sees a different element enumerated in the uuid's place.
+          filtered = filtered.filter(eid => this.keepsAnEnd(ends, eid))
           this._lastTier = "uuid"
           return filtered.map(eid => this.elements.get(eid))
         }

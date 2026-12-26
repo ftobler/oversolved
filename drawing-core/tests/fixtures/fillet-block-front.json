@@ -20,21 +20,21 @@
   },
   "strings": [
     "body_ex1",
-    "?15,3,9,9,b,7,7;@u|e_123bb9fb09964321@f1@body_ex1@sk1/left@sk1/bottom@cls_xn@cls_yn:straightedge",
-    "?15,4,9,9,e,7,7;@u|e_f9b2d8d0c27580a1@ex1@body_ex1@sk1/left@ex1/cap|start@cls_xn@cls_zn:straightedge",
+    "?15,3,9,9,b,16,16,7,7;@u|e_123bb9fb09964321@f1@body_ex1@sk1/left@sk1/bottomend|0|f9f3baa7903d294fend|1|e576595443e73bec@cls_xn@cls_yn:straightedge",
+    "?15,4,9,9,e,16,16,7,7;@u|e_f9b2d8d0c27580a1@ex1@body_ex1@sk1/left@ex1/cap|startend|0|8f6379472b7a8afcend|1|56a8984577a0a4e5@cls_xn@cls_zn:straightedge",
     "?15,4,9,9,8,7,7;@u|e_2a45636be3f3c69d@ex1@body_ex1@sk1/left@sk1/top@cls_xn@cls_yp:straightedge",
-    "?15,4,9,9,c,7,7;@u|e_fb4a03e9d9409eb2@ex1@body_ex1@sk1/left@ex1/cap|end@cls_xn@cls_zp:straightedge",
-    "?15,3,9,b,9,7,7;@u|e_46e5254280a38273@f1@body_ex1@sk1/bottom@sk1/left@cls_xn@cls_yn:straightedge",
-    "?15,4,9,b,e,7,7;@u|e_f153490a3410e893@ex1@body_ex1@sk1/bottom@ex1/cap|start@cls_yn@cls_zn:straightedge",
-    "?15,4,9,b,c,7,7;@u|e_6ad6abc6cf72ca1d@ex1@body_ex1@sk1/bottom@ex1/cap|end@cls_yn@cls_zp:straightedge",
+    "?15,4,9,9,c,16,16,7,7;@u|e_fb4a03e9d9409eb2@ex1@body_ex1@sk1/left@ex1/cap|endend|0|56a8984577a0a4e5end|1|8f6379472b7a8afc@cls_xn@cls_zp:straightedge",
+    "?15,3,9,b,9,16,16,7,7;@u|e_46e5254280a38273@f1@body_ex1@sk1/bottom@sk1/leftend|0|f9f3baa7903d294fend|1|e576595443e73bec@cls_xn@cls_yn:straightedge",
+    "?15,4,9,b,e,16,16,7,7;@u|e_f153490a3410e893@ex1@body_ex1@sk1/bottom@ex1/cap|startend|0|677129a7813b9a41end|1|696f695070cb7f95@cls_yn@cls_zn:straightedge",
+    "?15,4,9,b,c,16,16,7,7;@u|e_6ad6abc6cf72ca1d@ex1@body_ex1@sk1/bottom@ex1/cap|endend|0|696f695070cb7f95end|1|677129a7813b9a41@cls_yn@cls_zp:straightedge",
     "?15,4,9,b,a,7,7;@u|e_de451d9580d77ce3@ex1@body_ex1@sk1/bottom@sk1/right@cls_xp@cls_yn:straightedge",
     "?15,4,9,a,e,7,7;@u|e_dee538ece92b3eb2@ex1@body_ex1@sk1/right@ex1/cap|start@cls_xp@cls_zn:straightedge",
     "?15,4,9,a,c,7,7;@u|e_e7f92426cc3aa698@ex1@body_ex1@sk1/right@ex1/cap|end@cls_xp@cls_zp:straightedge",
     "?15,4,9,8,e,7,7;@u|e_f7089ca4c7229b50@ex1@body_ex1@sk1/top@ex1/cap|start@cls_yp@cls_zn:straightedge",
     "?15,4,9,a,8,7,7;@u|e_581912f80769e2fd@ex1@body_ex1@sk1/right@sk1/top@cls_xp@cls_yp:straightedge",
     "?15,4,9,8,c,7,7;@u|e_0d02e2f4bb3eaed0@ex1@body_ex1@sk1/top@ex1/cap|end@cls_yp@cls_zp:straightedge",
-    "?15,3,9,b,9,e,7,7,7;@u|e_52c5827fb8395798@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|start@cls_xn@cls_yn@cls_zn:edge",
-    "?15,3,9,b,9,c,7,7,7;@u|e_22051b09eb8b2646@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|end@cls_xn@cls_yn@cls_zp:edge",
+    "?15,3,9,b,9,e,16,16,7,7,7;@u|e_52c5827fb8395798@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|startend|0|8f6379472b7a8afcend|1|696f695070cb7f95@cls_xn@cls_yn@cls_zn:edge",
+    "?15,3,9,b,9,c,16,16,7,7,7;@u|e_22051b09eb8b2646@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|endend|0|696f695070cb7f95end|1|8f6379472b7a8afc@cls_xn@cls_yn@cls_zp:edge",
     "?15,4,9,b,9,a,8;@u|v_901195414b0e4474@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top:vertex",
     "?15,4,9,b,9,a,8;@u|v_797625a8ab3e8a65@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top:vertex",
     "?15,4,9,b,9,a,8;@u|v_03a7a901f31d2464@ex1@body_ex1@sk1/bottom@sk1/left@sk1/right@sk1/top:vertex",
@@ -62,7 +62,7 @@
   "edges": [
     {
       "body": 0,
-      "query": "?15,3,9,9,b,7,7;@u|e_123bb9fb09964321@f1@body_ex1@sk1/left@sk1/bottom@cls_xn@cls_yn:straightedge",
+      "query": "?15,3,9,9,b,16,16,7,7;@u|e_123bb9fb09964321@f1@body_ex1@sk1/left@sk1/bottomend|0|f9f3baa7903d294fend|1|e576595443e73bec@cls_xn@cls_yn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -79,7 +79,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,9,e,7,7;@u|e_f9b2d8d0c27580a1@ex1@body_ex1@sk1/left@ex1/cap|start@cls_xn@cls_zn:straightedge",
+      "query": "?15,4,9,9,e,16,16,7,7;@u|e_f9b2d8d0c27580a1@ex1@body_ex1@sk1/left@ex1/cap|startend|0|8f6379472b7a8afcend|1|56a8984577a0a4e5@cls_xn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -113,7 +113,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,9,c,7,7;@u|e_fb4a03e9d9409eb2@ex1@body_ex1@sk1/left@ex1/cap|end@cls_xn@cls_zp:straightedge",
+      "query": "?15,4,9,9,c,16,16,7,7;@u|e_fb4a03e9d9409eb2@ex1@body_ex1@sk1/left@ex1/cap|endend|0|56a8984577a0a4e5end|1|8f6379472b7a8afc@cls_xn@cls_zp:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -130,7 +130,7 @@
     },
     {
       "body": 0,
-      "query": "?15,3,9,b,9,7,7;@u|e_46e5254280a38273@f1@body_ex1@sk1/bottom@sk1/left@cls_xn@cls_yn:straightedge",
+      "query": "?15,3,9,b,9,16,16,7,7;@u|e_46e5254280a38273@f1@body_ex1@sk1/bottom@sk1/leftend|0|f9f3baa7903d294fend|1|e576595443e73bec@cls_xn@cls_yn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -147,7 +147,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,b,e,7,7;@u|e_f153490a3410e893@ex1@body_ex1@sk1/bottom@ex1/cap|start@cls_yn@cls_zn:straightedge",
+      "query": "?15,4,9,b,e,16,16,7,7;@u|e_f153490a3410e893@ex1@body_ex1@sk1/bottom@ex1/cap|startend|0|677129a7813b9a41end|1|696f695070cb7f95@cls_yn@cls_zn:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -164,7 +164,7 @@
     },
     {
       "body": 0,
-      "query": "?15,4,9,b,c,7,7;@u|e_6ad6abc6cf72ca1d@ex1@body_ex1@sk1/bottom@ex1/cap|end@cls_yn@cls_zp:straightedge",
+      "query": "?15,4,9,b,c,16,16,7,7;@u|e_6ad6abc6cf72ca1d@ex1@body_ex1@sk1/bottom@ex1/cap|endend|0|696f695070cb7f95end|1|677129a7813b9a41@cls_yn@cls_zp:straightedge",
       "geom": {
         "kind": "line",
         "start": [
@@ -283,7 +283,7 @@
     },
     {
       "body": 0,
-      "query": "?15,3,9,b,9,e,7,7,7;@u|e_52c5827fb8395798@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|start@cls_xn@cls_yn@cls_zn:edge",
+      "query": "?15,3,9,b,9,e,16,16,7,7,7;@u|e_52c5827fb8395798@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|startend|0|8f6379472b7a8afcend|1|696f695070cb7f95@cls_xn@cls_yn@cls_zn:edge",
       "geom": {
         "kind": "arc",
         "center": [
@@ -308,7 +308,7 @@
     },
     {
       "body": 0,
-      "query": "?15,3,9,b,9,c,7,7,7;@u|e_22051b09eb8b2646@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|end@cls_xn@cls_yn@cls_zp:edge",
+      "query": "?15,3,9,b,9,c,16,16,7,7,7;@u|e_22051b09eb8b2646@f1@body_ex1@sk1/bottom@sk1/left@ex1/cap|endend|0|696f695070cb7f95end|1|8f6379472b7a8afc@cls_xn@cls_yn@cls_zp:edge",
       "geom": {
         "kind": "arc",
         "center": [

@@ -9,7 +9,8 @@ import { type DisposeScope } from './disposeScope'
 import type { OccModule, OccShape, OccSubShape, OccTrsf, OccTransformBuilder } from './occTypes'
 import { deriveEdgeNames, FaceEdgeTable } from './constructionLineage'
 import { mintCopyUuid, arrayInstancePath } from '../constructionName'
-import { copiedCapSides, movedCapSides } from '../capSideTags'
+import { copiedLineage, movedCapSides } from '../capSideTags'
+import { isMadeByToken, madeByToken } from '../queryWire'
 import { drainList } from './disposeScope'
 import { unplacer, SubShapeIndexMap } from './primitives'
 import { SubShapeMap } from './subshapeIdentity'
@@ -35,6 +36,8 @@ export interface SourceFaceRow {
   ancestry: string[]
   // A cap's own profile net, carried apart from `ancestry` (see ShapeNames).
   capAncestry: string[] | null
+  // The feature that made the face, '' for the body's own creator.
+  owner: string
 }
 
 /**
@@ -47,6 +50,7 @@ export function readSourceFaceRows(
   oc: OccModule, scope: DisposeScope, sourceShape: OccShape,
   sourceFaceNames: SubShapeMap<string>, sourceFaceAncestry: Record<string, string[]>,
   sourceCapAncestry: Record<string, string[]> = {},
+  sourceFaceOwner: Record<string, string> = {},
 ): SourceFaceRow[] {
   const E = oc.TopAbs_ShapeEnum
   const sourceExp = scope.track(new oc.TopExp_Explorer_2(sourceShape, E.TopAbs_FACE, E.TopAbs_SHAPE))
@@ -61,6 +65,7 @@ export function readSourceFaceRows(
       uuid: sourceUuid,
       ancestry: sourceFaceAncestry[sourceUuid] ?? [],
       capAncestry: sourceCapAncestry[sourceUuid] ?? null,
+      owner: sourceFaceOwner[sourceUuid] ?? '',
     })
   }
   return rows
@@ -135,9 +140,12 @@ export function remapFaceNamesForInstance(
       const j = unplaced.borrow(tFace, (bare) => instanceIdx.get(bare))
       if (j < 0) throw new Error('transformed source face has no shell-oriented partner')
       const match = instanceFaces[j]
-      const newUuid = mintCopyUuid(row.uuid, (uuid) => facePath(uuid, featureId, index))
+      const pathOf = (uuid: string): string => facePath(uuid, featureId, index)
+      const newUuid = mintCopyUuid(row.uuid, pathOf)
       faceNames.set(match, newUuid)
-      faceAncestry[newUuid] = copiedCapSides(row.ancestry, featureId, index)
+      const ancestry = copiedLineage(row.ancestry, pathOf, featureId, index)
+      // The copy of a copy still names what made the first one.
+      faceAncestry[newUuid] = ancestry.some(isMadeByToken) ? ancestry : [...ancestry, madeByToken(row.owner)]
       faceOwner[newUuid] = featureId
       if (row.capAncestry) capAncestry[newUuid] = [...row.capAncestry]
     }

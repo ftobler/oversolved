@@ -257,7 +257,7 @@ export function solveTransform(
     // One transform copy per source body, so there is nothing per-instance to
     // hoist: the source rows are read once here, per body (M37 Change 2a).
     const rows = readSourceFaceRows(
-      oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry,
+      oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry, sourceNames.faceOwner,
     )
     const { shape: newShape, builder } = transformCopyWithMapping(oc, scope, sourceShape, combined)
     carryThreads(sourceBody, operation === 'replace'
@@ -423,7 +423,7 @@ export function solveMirror(
   // One mirror copy of one source body: no per-instance repetition, so the rows
   // are simply read once here (M37 Change 2a).
   const rows = readSourceFaceRows(
-    oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry,
+    oc, scope, sourceShape, sourceNames.faceNames, sourceNames.faceAncestry, sourceNames.capAncestry, sourceNames.faceOwner,
   )
   const trsf = makeMirrorTrsf(oc, scope, origin, normal)
   const { shape: mirroredRaw, builder } = transformCopyWithMapping(oc, scope, sourceShape, trsf)

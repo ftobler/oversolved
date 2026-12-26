@@ -1,6 +1,7 @@
 import type { PartResult } from '@/types/cad'
 import { partIdsOfPick } from './partIdOfPick'
 import { stripSelectionWrapper } from './selectionId'
+import { withoutEdgeEnds } from '@/kernel/query'
 
 /**
  * A pick field holds IDENTITIES, not selection strings. A part field wants the
@@ -43,7 +44,7 @@ const NO_PART_REASON = 'pick a face, edge or part'
  * out instead of re-adding it.
  */
 export function identityWantKey(transform?: (selectionId: string) => string): WantKeyOf {
-  return (selectionId) => ({ keys: [transform ? transform(selectionId) : selectionId] })
+  return (selectionId) => ({ keys: [withoutEdgeEnds(transform ? transform(selectionId) : selectionId)] })
 }
 
 /** The body reference a pick names, before store lookup. */

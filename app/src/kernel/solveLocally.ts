@@ -355,6 +355,7 @@ export function tessellateParts(
         edgeAncestry: body.edge_ancestry ?? null,
         edgeUuids: body.edge_uuids ?? null,
         edgeOwner: body.edge_owner ?? null,
+        faceNames: body,
         newElements: newIndexSets(body.brep_new, shape),
         modifiedBy: body.modified_by,
         // The final render pass owns the class; the mesh-free metadata pass
@@ -389,6 +390,7 @@ export function tessellateParts(
         edge_vertices: edgeResult.edge_vertices,
         edge_uuids: edgeResult.edge_uuids,
         edge_created_by: edgeResult.edge_created_by,
+        ...(edgeResult.edge_ends && { edge_ends: edgeResult.edge_ends }),
         vertices: vertexResult.vertices,
         vertex_queries: vertexResult.vertex_queries,
         vertex_uuids: vertexResult.vertex_uuids,
@@ -469,6 +471,7 @@ export function extractBrepMetadata(
         edgeAncestry: body.edge_ancestry ?? null,
         edgeUuids: body.edge_uuids ?? null,
         edgeOwner: body.edge_owner ?? null,
+        faceNames: body,
         newElements: newIndexSets(body.brep_new, shape),
         modifiedBy: body.modified_by,
       }))
@@ -488,6 +491,7 @@ export function extractBrepMetadata(
         edge_vertices: edgeResult.edge_vertices,
         edge_uuids: edgeResult.edge_uuids,
         edge_created_by: edgeResult.edge_created_by,
+        ...(edgeResult.edge_ends && { edge_ends: edgeResult.edge_ends }),
         vertices: vertexResult.vertices,
         vertex_queries: vertexResult.vertex_queries,
         vertex_uuids: vertexResult.vertex_uuids,

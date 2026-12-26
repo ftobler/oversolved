@@ -1,4 +1,17 @@
+import { withoutEdgeEnds } from '@/kernel/query'
 import { pickedIndicesForPart } from './pickKey'
+
+/** The active set with every query reduced to the element it means, so that a
+ *  stored edge pick still lights its edge after a cut changed one of its ends. */
+function byElement(active: ActiveHighlight): ActiveHighlight {
+  if ([...active.queries].every((q) => withoutEdgeEnds(q) === q)) return active
+  const pickKeys = new Map<string, ReadonlySet<string>>()
+  for (const [query, keys] of active.pickKeys) {
+    const element = withoutEdgeEnds(query)
+    pickKeys.set(element, new Set([...(pickKeys.get(element) ?? []), ...keys]))
+  }
+  return { pickKeys, queries: new Set([...active.queries].map(withoutEdgeEnds)) }
+}
 
 /**
  * An active highlight request. This is the ONE shape every highlight decision
@@ -144,12 +157,13 @@ export class HighlightIndex {
   constructor(partKey: string, layer: string, queries: ReadonlyArray<string>) {
     this.partKey = partKey
     this.layer = layer
-    this.queries = queries
-    this.querySet = new Set(queries)
+    this.queries = queries.map(withoutEdgeEnds)
+    this.querySet = new Set(this.queries)
     this.none = new Array<boolean>(queries.length).fill(false)
   }
 
-  compute(active: ActiveHighlight): readonly boolean[] {
+  compute(asked: ActiveHighlight): readonly boolean[] {
+    const active = byElement(asked)
     if (!this.intersects(active.queries)) return this.none
     return computeHighlight(this.partKey, this.layer, this.queries, active)
   }

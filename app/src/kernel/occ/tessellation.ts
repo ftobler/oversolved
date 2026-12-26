@@ -29,6 +29,7 @@ import { deriveVertexUuid, siblingKeys } from '../constructionName'
 import { shapeNormalFrame, normalizedWorldKey, type NormalFrame } from './constructionLineage'
 import { buildFaceQuery } from '../faceQuery'
 import { isKernelTrap } from '../errors'
+import { readEdgeEnds, type FaceNamesOfPart } from './edgeEnds'
 import { classifyFaceEdges } from './moveFace'
 import { emitWithTiesTagged, type QueryParts } from '../tiedQuery'
 import { ref, makeAncestryQuery, constructionUuidToken, lineageTokens } from '../query'
@@ -537,6 +538,8 @@ interface SolidEdgesOptions {
   edgeUuids?: (string | null)[] | null
   // UUID -> the feature that minted it (Part.edge_owner).
   edgeOwner?: Record<string, string> | null
+  // The body, for the names of the faces its edges end at.
+  faceNames?: FaceNamesOfPart | null
   newElements?: NewIndexSets | null
   modifiedBy?: string[]
   // Fill EdgeData.convexity from one BRepOffset_Analyse over the solid. Opt-in
@@ -560,6 +563,9 @@ interface SolidEdgesResult {
   edge_uuids: (string | null)[]
   // The feature edge_queries[i] names (empty without a `createdBy`).
   edge_created_by: string[]
+  // The end tokens of each edge (`edgeEnds.ts`), for the registrar. Absent when no
+  // edge has any.
+  edge_ends?: string[][]
 }
 
 interface SolidVerticesOptions {
@@ -803,6 +809,8 @@ export function solidToEdges(
     const edgeVertices = raw.map((r) =>
       edgeEndVertexIndices(oc, scope, canon[r.canon] as OccShape, vertexIndex))
     const edge_uuids = raw.map((r) => opts.edgeUuids?.[r.canon] ?? null)
+    const endsOf = readEdgeEnds(oc, scope, solid, opts.faceNames)
+    const ends = raw.map((r) => endsOf(canon[r.canon]))
     const edge_queries: string[] = []
     const edge_created_by: string[] = []
     if (opts.computeConvexity) {
@@ -842,6 +850,7 @@ export function solidToEdges(
           if (uuid) ids.push(constructionUuidToken(uuid))
           ids.push(ref(edgeCreatedBy), ref(bodyId))
           ids.push(...lineageTokens(uuid ? opts.edgeAncestry?.[uuid] : null, null, opts.profileQueries))
+          if (uuid) ids.push(...ends[i])
           if (classifiers.length) ids.push(...classifiers.map(ref))
           parts.push({ ids, type: edgeType, named: uuid !== null })
         } else {
@@ -861,7 +870,10 @@ export function solidToEdges(
     // placeholder: it carries no descriptor and no ancestry, so an edge with no
     // query is skipped rather than silently taking a neighbour's identity.
     while (edge_queries.length < edges.length) edge_queries.push('')
-    return { edges, edge_queries, edge_vertices: edgeVertices, edge_uuids, edge_created_by }
+    return {
+      edges, edge_queries, edge_vertices: edgeVertices, edge_uuids, edge_created_by,
+      ...(ends.some((e) => e.length > 0) ? { edge_ends: ends } : {}),
+    }
   } finally {
     scope.dispose()
   }
