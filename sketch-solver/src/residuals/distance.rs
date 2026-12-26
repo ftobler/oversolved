@@ -1,7 +1,23 @@
 use super::geom::is_curve;
 use super::{Problem, P2};
-use crate::constraints::{Constraint, Ref, RefRole};
+use crate::constraints::{Constraint, PointSelector, Ref, RefRole};
 use crate::Kind;
+
+/// One operand of a distance row. A whole circle or arc is measured at its rim,
+/// an arc as its full circle, so it reads as its centre plus the slot of its
+/// radius. Every other operand is a point, which is a rim of radius 0: the one
+/// rule for a point, a line and a circle against a rim.
+#[derive(Clone, Copy)]
+pub(super) struct Rim {
+    pub at: Ref,
+    pub radius_slot: Option<usize>,
+}
+
+impl Rim {
+    pub(super) fn radius(&self, x: &[f64]) -> f64 {
+        self.radius_slot.map_or(0.0, |slot| x[slot])
+    }
+}
 
 impl Problem<'_> {
     pub(super) fn r_length(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
@@ -17,7 +33,8 @@ impl Problem<'_> {
     /// Distance from line A to B. Two whole lines take the parallel row first:
     /// the distance row alone reads one point of B, which left the other end
     /// free to swing away while the dimension still read satisfied. Anything
-    /// that is a point (a line's end, a centre) has no direction to hold.
+    /// that is a point (a line's end, a centre) has no direction to hold. A
+    /// whole circle or arc is measured at its near rim, on the side `sign` names.
     pub(super) fn r_line_distance(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
         let (Some(a), Some(b), Some(value)) =
             (c.ref_for(RefRole::A), c.ref_for(RefRole::B), c.value)
@@ -31,7 +48,8 @@ impl Problem<'_> {
             r.push(self.parallel_row(x, a_line, b_line));
         }
         let ep_a = self.params(x, a_idx);
-        let pb = self.point(x, b);
+        let rim = self.rim(b);
+        let pb = self.point(x, rim.at);
         let (dx, dy) = (ep_a[2] - ep_a[0], ep_a[3] - ep_a[1]);
         let n = (dx * dx + dy * dy).sqrt();
         let (nx, ny) = if n > 0.0 {
@@ -45,7 +63,7 @@ impl Problem<'_> {
         // a side). The orientation sign selects which side `value` targets;
         // absent, it defaults to +1, reproducing the legacy signed residual.
         let proj = vx * nx + vy * ny;
-        r.push(proj - c.sign.unwrap_or(1.0) * value);
+        r.push(proj - c.sign.unwrap_or(1.0) * (value + rim.radius(x)));
     }
 
     pub(super) fn r_radius(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
@@ -109,19 +127,65 @@ impl Problem<'_> {
         // it; see the equal_length entityKindGroups guard).
     }
 
-    /// Resolve the A/B point pair and target value shared by the point-distance
+    pub(super) fn rim(&self, r: Ref) -> Rim {
+        if let Ref::Entity { index, point } = r {
+            if !point.is_present() && is_curve(self.kind_of(index)) {
+                return Rim {
+                    at: Ref::Entity {
+                        index,
+                        point: PointSelector::Center,
+                    },
+                    radius_slot: Some(self.offset_of(index) + 2),
+                };
+            }
+        }
+        Rim {
+            at: r,
+            radius_slot: None,
+        }
+    }
+
+    /// Whether a rim distance is measured with the operands beside each other
+    /// rather than one inside the other. The stored sign says so; without one
+    /// the reference geometry does, so the side never changes during a solve.
+    pub(super) fn rims_beside(&self, c: &Constraint, a: Rim, b: Rim) -> bool {
+        c.sign.map_or_else(
+            || {
+                let (pa, pb) = (self.point(&self.x0, a.at), self.point(&self.x0, b.at));
+                let d = (pb[0] - pa[0]).hypot(pb[1] - pa[1]);
+                d >= a.radius(&self.x0).max(b.radius(&self.x0))
+            },
+            |sign| sign > 0.0,
+        )
+    }
+
+    /// Resolve the A/B point pair and target value shared by the axis distance
     /// constraints. `None` when any ref or the value is absent.
     fn point_pair_value(&self, c: &Constraint, x: &[f64]) -> Option<(P2, P2, f64)> {
         let (a, b, value) = (c.ref_for(RefRole::A)?, c.ref_for(RefRole::B)?, c.value?);
         Some((self.point(x, a), self.point(x, b), value))
     }
 
+    /// The gap between two points or rims, along the line through their centres:
+    /// `d - ra - rb` beside each other, `|ra - rb| - d` one inside the other. Two
+    /// points are the plain distance. The Jacobian is `jac_point_distance`.
     pub(super) fn r_point_distance(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
-        let Some((pa, pb, value)) = self.point_pair_value(c, x) else {
+        let (Some(a), Some(b), Some(value)) =
+            (c.ref_for(RefRole::A), c.ref_for(RefRole::B), c.value)
+        else {
             return;
         };
-        let dist = ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt();
-        r.push(dist - value);
+        let (a, b) = (self.rim(a), self.rim(b));
+        let (pa, pb) = (self.point(x, a.at), self.point(x, b.at));
+        let d = ((pb[0] - pa[0]).powi(2) + (pb[1] - pa[1]).powi(2)).sqrt();
+        let (ra, rb) = (a.radius(x), b.radius(x));
+        let plain = a.radius_slot.is_none() && b.radius_slot.is_none();
+        let gap = if plain || self.rims_beside(c, a, b) {
+            d - ra - rb
+        } else {
+            (ra - rb).abs() - d
+        };
+        r.push(gap - value);
     }
 
     pub(super) fn r_point_distance_axis(

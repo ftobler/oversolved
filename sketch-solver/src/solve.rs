@@ -630,4 +630,7 @@ mod line_distance;
 #[path = "solve/precision.rs"]
 mod precision;
 #[cfg(test)]
+#[path = "solve/rim_distance.rs"]
+mod rim_distance;
+#[cfg(test)]
 mod tests;
