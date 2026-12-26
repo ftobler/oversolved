@@ -123,7 +123,10 @@ describe.skipIf(!solveBytes)('fillet_corners keeps a constrained sketch constrai
 
   it('the overall sizes it writes name a point and stay normal dimensions', () => {
     // Line to line they would also hold the sides parallel, on top of the
-    // directions the fillet states itself.
+    // directions the fillet states itself. This checks the sizes only: one
+    // `vertical` and one `horizontal` the fillet appends ARE flagged
+    // superfluous here, and also when the rectangle was dimensioned line to
+    // line. The plan bug-fillet-superfluous-directions covers those two rows.
     const { doc, ids } = dimensionedRect()
     applyFilletCorners(doc, 'sk', 3, rectCorners(ids))
     const verdicts = solve(doc).constraints ?? {}
