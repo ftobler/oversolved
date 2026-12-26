@@ -143,6 +143,27 @@ fn a_point_first_line_distance_swaps_to_line_first() {
 }
 
 #[test]
+fn a_line_distance_without_a_whole_line_is_refused() {
+    for pair in [
+        ["vertex:sk:l1:end", "entity:sk:c1"],
+        ["entity:sk:c1", "vertex:sk:l1:end"],
+        ["$l1end", "$p1xy"],
+        ["@builtin_origin", "entity:sk:c1"],
+    ] {
+        let mut doc = sample();
+        let mut add = ConstraintAdd::plain("line_distance", targets(&pair));
+        add.value = Some(ConstraintValue::Number(5.0));
+        let (outcome, warnings) = run(&mut doc, add);
+        assert_eq!(outcome, Outcome::Refused, "{pair:?}");
+        assert_eq!(
+            warnings,
+            vec!["applyAddConstraint: line distance needs a whole line; use a point distance instead"]
+        );
+        assert!(rows(&doc).is_empty());
+    }
+}
+
+#[test]
 fn a_non_finite_value_is_dropped_but_a_nan_radius_is_refused() {
     let mut doc = sample();
     let mut add = ConstraintAdd::plain("length", targets(&["entity:sk:l1"]));

@@ -631,6 +631,17 @@ fn colinear_shape_problem(facts: &SketchFacts, a: &str, b: &str) -> Option<Strin
     None
 }
 
+const LINE_DISTANCE_SHAPE_REASON: &str =
+    "line distance needs a whole line; use a point distance instead";
+
+/// `lineDistanceShapeProblem`: one operand must name a whole line. An operand
+/// this sketch does not hold is the stale-ref path's concern.
+fn line_distance_shape_problem(facts: &SketchFacts, a: &str, b: &str) -> Option<String> {
+    let sides = [facts.side(a), facts.side(b)];
+    (!sides.contains(&Side::Line) && !sides.contains(&Side::Unresolved))
+        .then(|| LINE_DISTANCE_SHAPE_REASON.to_string())
+}
+
 /// `operandSubject`: one operand as a sentence subject, never the raw ref.
 fn operand_subject(target: &str, facts: &SketchFacts) -> String {
     if target == "@builtin_origin" {
@@ -739,6 +750,9 @@ pub(crate) fn constraint_shape_problem(
     }
     if let Some(problem) = constraint_operand_problem(kind, targets.len()) {
         return Some(problem);
+    }
+    if kind == "line_distance" {
+        return line_distance_shape_problem(facts, &targets[0], &targets[1]);
     }
     if kind == "tangent" {
         if let Some(kinds) = tangent_pick_kinds(facts, targets) {

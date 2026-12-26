@@ -15,7 +15,7 @@ import {
 import { CONSTRAINT_BY_KIND, CONSTRAINTS, constraintOperandProblem } from '@/registry'
 import { applyAddConstraint } from '@/utils/yamlMutations'
 import { sketchAt } from '@/testing/featureAccess'
-import { COLINEAR_SHAPE_REASON } from '@/utils/constraintOperands'
+import { COLINEAR_SHAPE_REASON, LINE_DISTANCE_SHAPE_REASON } from '@/utils/constraintOperands'
 
 function shapeDoc(): PartDoc {
   return {
@@ -320,6 +320,8 @@ function pairTargets(kind: string): string[] {
   // Tangent has a pair table rather than a group; a line and a circle is one
   // legal pair the two-element checks can use.
   if (kind === 'tangent') return ['entity:sk1:ax', 'entity:sk1:c1']
+  // A line distance has no group either, but one operand is a whole line.
+  if (kind === 'line_distance') return ['entity:sk1:ax', 'vertex:sk1:bx:start']
   const group = CONSTRAINT_BY_KIND.get(kind)?.entityKindGroups?.[0]
   const ids = (group ?? []).flatMap(entityKind => IDS_BY_KIND[entityKind] ?? []).slice(0, 2)
   return ids.length === 2
@@ -375,6 +377,37 @@ describe('constraint operand arity', () => {
 
 // Every insert path refuses an exact duplicate row, whatever the operand order
 // (the user's rule in bugreports/20261120_1925_twist_state.md).
+describe('a line distance needs a whole line', () => {
+  it.each([
+    ['two points', ['vertex:sk1:ax:end', 'vertex:sk1:bx:start']],
+    ['a line end and a circle', ['vertex:sk1:ax:end', 'entity:sk1:c1']],
+    ['a circle and a line end, stored refs', ['$c1', '$axend']],
+    ['the origin and an ellipse', ['@builtin_origin', 'entity:sk1:e1']],
+    ['two curves', ['entity:sk1:e1', 'entity:sk1:a1']],
+  ])('refuses %s', (_name, targets) => {
+    expect(addConstraintProblem(sketchAt(shapeDoc()), 'line_distance', targets, 5)).toBe(LINE_DISTANCE_SHAPE_REASON)
+    // The applier refuses the same pick and stores nothing.
+    const doc = shapeDoc()
+    expect(applyAddConstraint(doc, 'sk1', 'line_distance', targets, 5)).toBe('refused')
+    expect(sketchAt(doc).constraints).toEqual([])
+  })
+
+  it.each([
+    ['a line and a point', ['entity:sk1:ax', 'entity:sk1:o']],
+    ['a line end and another line', ['vertex:sk1:ax:end', 'entity:sk1:bx']],
+    ['a circle and a line', ['entity:sk1:c1', 'entity:sk1:ax']],
+    ['a line and an ellipse', ['$ax', '$e1']],
+    ['two lines', ['$ax', '$bx']],
+  ])('keeps %s', (_name, targets) => {
+    expect(addConstraintProblem(sketchAt(shapeDoc()), 'line_distance', targets, 5)).toBeNull()
+    expect(applyAddConstraint(shapeDoc(), 'sk1', 'line_distance', targets, 5)).toBe('added')
+  })
+
+  it('leaves an operand the sketch does not hold to the stale-ref path', () => {
+    expect(addConstraintProblem(sketchAt(shapeDoc()), 'line_distance', ['$gone', '$oxy'], 5)).toBeNull()
+  })
+})
+
 describe('duplicate constraint rows', () => {
   const withRows = (...rows: PartConstraint[]): PartDoc => {
     const doc = shapeDoc()

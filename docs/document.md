@@ -1404,6 +1404,11 @@ reported in `dropped_constraints`, with the key and the kind named, rather than
 bound to an arbitrary point. The row stays in the document, so a kind that
 returns to one with that key re-enables it.
 
+A `line_distance` needs one operand that names a whole line (`$l0`, not
+`$l0end`). A row without one is dropped and reported the same way: the distance
+between two points, or from a point to the center of a circle, arc or ellipse,
+is a `point_distance`.
+
 ## Query Syntax
 
 | Prefix | Kind | Example |

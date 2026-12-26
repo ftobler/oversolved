@@ -292,6 +292,55 @@ describe.skipIf(solveBytes === null)('sketch constraint warning (real solver)', 
     )
   })
 
+  // The dimension tool used to store these for a point and a circle, and the
+  // solver measured to the line that owned the point.
+  it.each([
+    ['point first', '$l1end', '$c1', undefined],
+    ['curve first', '$c1', '$l1end', undefined],
+    ['two points', '$l1end', '$c1center', undefined],
+    ['the origin', '@builtin_origin', '$c1', undefined],
+    ['driven', '$l1end', '$c1', true],
+  ])('reports a line distance without a whole line and solves without it: %s', (_name, a, b, driven) => {
+    const feature = emptySketch('Distance')
+    const doc = docOf(feature)
+    applyAddEntity(doc, 'sk1', 'line', [0, 0, 10, 0], 'l1')
+    applyAddEntity(doc, 'sk1', 'circle', [13, 4, 2], 'c1')
+    applyAddConstraint(doc, 'sk1', 'fixed', ['entity:sk1:l1'])
+    const free = solve(feature)
+    feature.constraints!.push({
+      id: 'c_line_distance_old', kind: 'line_distance', a, b, value: 9, ...(driven && { driven }),
+    })
+
+    const out = solve(feature)
+    const reason = 'line distance needs a whole line; use a point distance instead'
+    expect(out.dropped_constraints).toEqual([{ id: 'c_line_distance_old', kind: 'line_distance', reason }])
+    expect(out.solver_warning).toContain(
+      `line distance 1 names geometry it cannot use (${reason}) and was ignored.`,
+    )
+    expect(out.solver_warning).not.toContain('c_line_distance_old')
+    // The dropped tile is its only mark: no second tile or label beside it.
+    expect(out.constraints?.c_line_distance_old).toBeUndefined()
+    expect(out.geometry).toEqual(free.geometry)
+    expect(out.dof).toBe(free.dof)
+  })
+
+  it('keeps every line distance with a whole line', () => {
+    for (const b of ['$p1', '$p1xy', '$c1', '$c1center', '$a1center', '$e1', '$l2end', '$l2', '@builtin_origin']) {
+      const feature = emptySketch('Distance')
+      const doc = docOf(feature)
+      applyAddEntity(doc, 'sk1', 'line', [0, 0, 10, 0], 'l1')
+      applyAddEntity(doc, 'sk1', 'line', [0, 5, 10, 5], 'l2')
+      applyAddEntity(doc, 'sk1', 'point', [3, 5], 'p1')
+      applyAddEntity(doc, 'sk1', 'circle', [3, 5, 1], 'c1')
+      applyAddEntity(doc, 'sk1', 'arc', [3, 5, 1, 0, 90], 'a1')
+      applyAddEntity(doc, 'sk1', 'ellipse', [3, 5, 2, 1, 0], 'e1')
+      feature.constraints!.push({ id: 'd1', kind: 'line_distance', a: '$l1', b, value: 5 })
+      const out = solve(feature)
+      expect(out.dropped_constraints ?? [], b).toEqual([])
+      expect((out.constraints?.d1.render as { dimKind?: string }).dimKind, b).toBe('line_distance')
+    }
+  })
+
   it('names the shared endpoint for a spline tangent the solve ignored', () => {
     // The pair is legal, so both the applier and the lowering keep the row; the
     // solver has no free spline tangent, so it drops it with a reason that names

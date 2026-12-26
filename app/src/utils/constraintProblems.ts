@@ -31,6 +31,7 @@ import {
   COLINEAR_SHAPE_REASON,
   colinearShapeProblem,
   constraintOperandSide,
+  lineDistanceShapeProblem,
   type ConstraintOperandSide,
 } from './constraintOperands'
 
@@ -832,6 +833,10 @@ function constraintShapeProblem(
   // lowering.
   const operandProblem = constraintOperandProblem(kind, targets.length)
   if (operandProblem !== null) return operandProblem
+
+  if (kind === 'line_distance') {
+    return lineDistanceShapeProblem(targets[0], targets[1], target => sideOf(String(target)))
+  }
 
   // A tangent's accepted kinds are a pair table, not a common group, and the
   // generic operand list below holds whole entities only: a point pick (a

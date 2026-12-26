@@ -470,7 +470,15 @@ impl<'a> Problem<'a> {
             // just the count.
             ConstraintKind::Length => kind_ok(RefRole::Target, is_line),
             ConstraintKind::Radius | ConstraintKind::Diameter => kind_ok(RefRole::Target, is_curve),
-            ConstraintKind::LineDistance => kind_ok(RefRole::A, is_line),
+            // A named point of a line is not the line: the builder reads the
+            // whole entity and would measure to the line that owns the point.
+            ConstraintKind::LineDistance => {
+                kind_ok(RefRole::A, is_line)
+                    && !matches!(
+                        c.ref_for(RefRole::A),
+                        Some(Ref::Entity { point, .. }) if point.is_present()
+                    )
+            }
             ConstraintKind::Angle => kind_ok(RefRole::A, is_line) && kind_ok(RefRole::B, is_line),
             ConstraintKind::Midpoint => kind_ok(RefRole::Line, is_line),
             ConstraintKind::Tangent => {

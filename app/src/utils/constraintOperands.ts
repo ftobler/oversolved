@@ -66,3 +66,23 @@ export function colinearShapeProblem(
   if (sideA === 'point' && sideB === 'point') return COLINEAR_SHAPE_REASON
   return null
 }
+
+/** Why a `line_distance` pair has no solver row, or null when it can have one.
+ *  The reason is the add-time refusal and the dropped-row sentence. */
+export const LINE_DISTANCE_SHAPE_REASON = 'line distance needs a whole line; use a point distance instead'
+
+/**
+ * The reason a `line_distance` pair cannot become a solver row: it measures from
+ * a line, so one operand must name a whole line rather than a point of one. A
+ * missing operand is the count rule's concern and an `unresolved` one the
+ * stale-ref path's, so both pass here.
+ */
+export function lineDistanceShapeProblem(
+  a: unknown,
+  b: unknown,
+  sideOf: (operand: unknown) => ConstraintOperandSide,
+): string | null {
+  if (a == null || b == null) return null
+  const sides = [sideOf(a), sideOf(b)]
+  return sides.includes('line') || sides.includes('unresolved') ? null : LINE_DISTANCE_SHAPE_REASON
+}

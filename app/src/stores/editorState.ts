@@ -32,7 +32,7 @@ import { commitDrawGesture } from '@/tools/commitDrawGesture'
 import { computeDrawFinish } from '@/utils/geometry/drawFinish'
 import { randomId, canonicalLineDistanceTargets, isPointLikeEntityKind, pointDistanceZeroProblem, uniqueConstraintId } from '@/utils/yamlMutations/helpers'
 import { groupMembersFromSelection } from '@/utils/groupMembers'
-import { COLINEAR_SHAPE_REASON, colinearShapeProblem } from '@/utils/constraintOperands'
+import { COLINEAR_SHAPE_REASON, colinearShapeProblem, lineDistanceShapeProblem } from '@/utils/constraintOperands'
 import { brepOperandProblem, isConstraintOperandRef, type ConstraintBrepOperand } from '@/utils/constraintProblems'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { dimensionPromptLabel } from '@/registry/constraintRegistry'
@@ -917,10 +917,11 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
 
     // A colinear has no row as anything but two lines or a point and a line
-    // (partDocToSketches lowers it to the solver's coincident). Refusing the
-    // pick here answers the command with the reason instead of the applier's
-    // dev-only warn, which the user would never see.
-    if (kind === 'colinear') {
+    // (partDocToSketches lowers it to the solver's coincident), and a line
+    // distance none without a whole line. Refusing the pick here answers the
+    // command with the reason instead of the applier's dev-only warn, which the
+    // user would never see.
+    if (kind === 'colinear' || kind === 'line_distance') {
       const operandSide = (ref: unknown) => {
         if (typeof ref !== 'string') return 'unresolved'
         if (ref === '@builtin_origin' || ref.startsWith('vertex:')) return 'point'
@@ -933,10 +934,15 @@ export const editorState = createStore<EditorState>((set, get) => ({
         if (ek === 'point') return 'point'
         return 'curve'
       }
-      const problem = targets.length === 2
-        ? colinearShapeProblem(targets[0], targets[1], operandSide)
-        : COLINEAR_SHAPE_REASON
-      if (problem !== null) return `${label} needs two lines or a point and a line.`
+      if (kind === 'line_distance' && lineDistanceShapeProblem(targets[0], targets[1], operandSide) !== null) {
+        return `${label} needs a whole line; use Point Distance instead.`
+      }
+      if (kind === 'colinear') {
+        const problem = targets.length === 2
+          ? colinearShapeProblem(targets[0], targets[1], operandSide)
+          : COLINEAR_SHAPE_REASON
+        if (problem !== null) return `${label} needs two lines or a point and a line.`
+      }
     }
 
     // Refuse a constraint that would make the set redundant, the "this would

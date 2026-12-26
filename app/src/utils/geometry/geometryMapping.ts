@@ -625,35 +625,19 @@ function computeConstraintRenderCore(
   }
 
   if (kind === 'line_distance') {
-    // The solver reads `a` as the line, but documents authored before the
-    // operand-order fix (and hand-written ones) may carry the point first. The
-    // renderer accepts either, so an old dimension keeps drawing instead of
-    // vanishing until the loader migration has run.
-    //
-    // A ref that names a point of a line is the point side: the whole line in
-    // the other slot is the measured one. The solver ignores the point key on
-    // `a`, so a row without a whole line anywhere is still solved against the
-    // line that owns `a`; it keeps drawing the same way.
-    const isWholeLine = (ref: ResolvedRef): boolean => {
+    // The measured line is the operand that names a whole line, `a` first: a
+    // stored point-first row draws like the line-first form. A ref to a point of
+    // a line is the point side, so a row without a whole line has nothing to
+    // measure from; the solve drops it and it keeps only its glyph.
+    const wholeLine = (ref: ResolvedRef): LineSegment | null => {
       const entity = ref && !ref.point ? sketch[ref.entity] : undefined
-      return !!entity && getEntityKind(entity) === 'line'
+      return entity && getEntityKind(entity) === 'line' ? entity as LineSegment : null
     }
-    const lineOf = (ref: ResolvedRef) => {
-      if (!ref) return null
-      const entity = sketch[ref.entity]
-      if (!entity) return null
-      const ek = getEntityKind(entity)
-      return ek === 'line' || ek === 'arc' ? entity as LineSegment | Arc : null
-    }
-    let lineRef = resolved.a
-    let otherRef = resolved.b
-    let ea = lineOf(lineRef)
-    if (!ea || (!isWholeLine(lineRef) && isWholeLine(otherRef))) {
-      lineRef = resolved.b
-      otherRef = resolved.a
-      ea = lineOf(lineRef)
-    }
-    if (!ea || !lineRef?.entity || !otherRef) return { kind: 'unknown' }
+    const aIsLine = wholeLine(resolved.a) !== null
+    const lineRef = aIsLine ? resolved.a : resolved.b
+    const otherRef = aIsLine ? resolved.b : resolved.a
+    const ea = wholeLine(lineRef)
+    if (!ea || !lineRef || !otherRef) return { kind: 'unknown' }
     const eid = lineRef.entity
     const pb = operandPoint(sketch, otherRef, ctx)
     if (!pb) return { kind: 'unknown' }
@@ -671,11 +655,10 @@ function computeConstraintRenderCore(
     // a whole line has one on the far side: a point of a line is measured at
     // that point, so its extension line starts there.
     const ext1Line: [number, number, number, number] = [ea.start[0], ea.start[1], ea.end[0], ea.end[1]]
-    let ext2Line: [number, number, number, number] | undefined
-    if (isWholeLine(otherRef)) {
-      const eb = sketch[otherRef.entity] as LineSegment
-      ext2Line = [eb.start[0], eb.start[1], eb.end[0], eb.end[1]]
-    }
+    const eb = wholeLine(otherRef)
+    const ext2Line: [number, number, number, number] | undefined = eb
+      ? [eb.start[0], eb.start[1], eb.end[0], eb.end[1]]
+      : undefined
     return {
       kind: 'dim_linear',
       dimKind: 'line_distance',
