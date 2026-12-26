@@ -78,6 +78,16 @@ impl DrawnSide {
     }
 }
 
+/// Whether a drawn dimension has sides to drag. Only the length of a single
+/// element may not: just an edge has roles for its ends, so the end of an
+/// outline, a cut edge or a thread line cannot be stored and stay in place.
+pub(super) fn has_sides(def: &DimensionDef) -> bool {
+    def.b.is_some()
+        || matches!(def.kind, DimKind::Radius | DimKind::Diameter)
+        || def.a.role == AnchorRole::Whole
+        || def.a.role.names_point()
+}
+
 /// The points of a dimension drawn with `sides`, in the order its measurement
 /// names them. `swapped` says that order starts with the stored `b`.
 pub(super) fn dimension_points(
@@ -85,6 +95,9 @@ pub(super) fn dimension_points(
     swapped: bool,
     sides: &[DrawnSide],
 ) -> Vec<GrabPoint> {
+    if !has_sides(def) {
+        return Vec::new();
+    }
     let point = |at, slot, keeps| GrabPoint { at, slot, keeps };
     let (first, second) = match sides {
         [] => return Vec::new(),
@@ -107,11 +120,6 @@ pub(super) fn dimension_points(
     if matches!(def.kind, DimKind::Radius | DimKind::Diameter) {
         // Both sides are on the one circle.
         return at.map(|at| point(at, GrabSlot::A, None)).to_vec();
-    }
-    // Only an edge has roles for its ends. An outline's, a cut edge's or a
-    // thread line's end cannot be stored, so nothing could stay in place.
-    if !(def.a.role == AnchorRole::Whole || def.a.role.names_point()) {
-        return Vec::new();
     }
     let end = |role| {
         Some(Anchor {

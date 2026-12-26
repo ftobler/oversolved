@@ -339,6 +339,41 @@ fn a_dimension_that_never_measured_can_only_be_moved() {
 }
 
 #[test]
+fn a_lost_length_without_sides_does_not_ask_to_drag_one() {
+    // The ends of an outline have no name to store, so nothing can be dragged.
+    let pin = fixture("cylinder-front");
+    let side = pin
+        .faces
+        .iter()
+        .find_map(|face| {
+            let query = pin.face_query(face)?;
+            let doc = drawing(
+                dimension(json!({
+                    "kind": "aligned",
+                    "a": {"ref": query, "role": {"outline": {"extreme": "x_min"}}},
+                })),
+                "front",
+            );
+            let mut deriver = Deriver::new();
+            good(&mut deriver, &doc, &pin);
+            (deriver.model().dimension_reports[0].status == "ok").then_some((doc, deriver))
+        })
+        .expect("the cylinder's side has a length");
+    let (doc, mut deriver) = side;
+    assert!(shapes(&deriver).points.is_empty());
+    lose(&mut deriver, &doc, &pin);
+    assert!(shapes(&deriver).points.is_empty());
+    let message = deriver.model().dimension_reports[0].message.clone();
+    assert!(
+        message
+            .as_deref()
+            .expect("a sentence")
+            .ends_with("lost its reference. Delete it and insert a new one."),
+        "{message:?}"
+    );
+}
+
+#[test]
 fn a_dimension_with_two_lost_sides_is_repaired_one_side_at_a_time() {
     let front = fixture("box-hole-front");
     let doc = drawing(

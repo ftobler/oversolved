@@ -20,6 +20,7 @@ use crate::style;
 
 use super::anchor::{self, project, AnchorGeometry, AnchorState, Line2};
 use super::extension::Element;
+use super::grab::has_sides;
 use super::model::{
     add3, cross, dot, length3, midpoint3, normalised, projected_direction, scale3, sub3, Circle3,
     Line3, Model3,
@@ -553,10 +554,10 @@ pub(crate) fn lost_message(label: &str, view: &str, detail: Option<&str>, remedy
     format!("{label} in {view} lost its reference{detail}. {remedy}")
 }
 
-/// A dimension drawn from its last state can be repaired by hand. One that
-/// never measured shows only a mark.
+/// A dimension drawn from its last state can be repaired by hand if it has
+/// sides to drag. One that never measured shows only a mark.
 fn remedy(context: &DimensionContext<'_>) -> &'static str {
-    if context.last.is_some() {
+    if context.last.is_some() && has_sides(context.def) {
         "Drag its lost side to a new place, or delete it."
     } else {
         INSERT_AGAIN
