@@ -375,8 +375,6 @@ describe('constraint operand arity', () => {
   })
 })
 
-// Every insert path refuses an exact duplicate row, whatever the operand order
-// (the user's rule in bugreports/20261120_1925_twist_state.md).
 describe('a line distance needs a whole line', () => {
   it.each([
     ['two points', ['vertex:sk1:ax:end', 'vertex:sk1:bx:start']],
@@ -408,6 +406,8 @@ describe('a line distance needs a whole line', () => {
   })
 })
 
+// Every insert path refuses an exact duplicate row, whatever the operand order
+// (the user's rule in bugreports/20261120_1925_twist_state.md).
 describe('duplicate constraint rows', () => {
   const withRows = (...rows: PartConstraint[]): PartDoc => {
     const doc = shapeDoc()
