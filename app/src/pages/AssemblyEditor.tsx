@@ -803,8 +803,8 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     })
   }, [closeOpenEditor, docRef, refreshPartList, rebindTargets])
 
-  // The failed row's menu action goes straight to the picker: no edit card
-  // opens, so a confirmed rebind owns its own undo step. Any session still open
+  // The menu's Replace goes straight to the picker: no edit card opens, so a
+  // confirmed replacement owns its own undo step. Any session still open
   // is committed first, so its edits and this write cannot interleave.
   const handleRebindInstance = useCallback((handle: string) => {
     const doc = docRef.current
@@ -1011,7 +1011,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
     // handlers, never during this render. The doc refs they read are read on
     // that event path, which is what the rule cannot see through a value.
     ? assemblyMenuItems(contextMenu.subject, {
-        instances, mates, status: solveStatus, flatAvailable, flatInstances,
+        instances, mates, flatAvailable, flatInstances,
         selectedHandles: [...readRowSelection(rowSelection, 'part')],
         docKindOf: knownKind,
       },
@@ -1032,7 +1032,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
         onDeleteMate: id => runCommand('delete_mate', id),
       })
     : null), [
-    contextMenu, instances, mates, solveStatus, flatAvailable, flatInstances,
+    contextMenu, instances, mates, flatAvailable, flatInstances,
     rowSelection, handleRebindInstance, handleEditInstance, handleOpenPartNewTab,
     requestRenameMate, runCommand, handleSetVisible, knownKind,
   ])
@@ -1075,6 +1075,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       instance={inst}
       pose={(poseBasis?.handle === inst.handle ? poseBasis.pose : undefined) ?? inst.transform}
       partName={docNames[inst.doc_id] ?? inst.doc_id}
+      docKind={knownKind(inst.doc_id)}
       partMissing={rebindTargets.landed && !rebindTargets.ids.has(inst.doc_id)}
       // The card only opens the shared picker. The picked doc is committed by
       // handlePick, the same command path the insert mode uses.
@@ -1086,7 +1087,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       onSetPosition={pos => runCommand('set_part_position', { handle: inst.handle, pos })}
       onSetRotation={euler => runCommand('set_part_rotation', { handle: inst.handle, euler })}
     />
-  ), [poseBasis, docNames, rebindTargets, runCommand])
+  ), [poseBasis, docNames, rebindTargets, knownKind, runCommand])
 
   const renderMateEditor = useCallback((mate: { id: string; mate: MateFeatureDef }) => (
     <MateEditor
@@ -1328,6 +1329,7 @@ export default function AssemblyEditor({ uuid, workspaceId }: { uuid: string; wo
       <AssemblyPartPicker
         isOpen={pickerOpen}
         mode={picker ?? undefined}
+        replacedKind={picker?.kind === 'rebind' ? knownKind(picker.currentDocId) : undefined}
         selfUuid={uuid}
         session={session}
         entries={partList?.entries ?? null}

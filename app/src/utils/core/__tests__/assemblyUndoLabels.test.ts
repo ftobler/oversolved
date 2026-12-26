@@ -21,7 +21,7 @@ const ALL_ASSEMBLY_UNDO_LABELS = [
   'Rename mate',
   'Reorder mate',
   'Reorder part',
-  'Set part document',
+  'Replace part',
   'Set position',
   'Set rotation',
   'Set view option',

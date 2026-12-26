@@ -158,20 +158,21 @@ describe('AssemblyTree solve-status marks', () => {
     expect(name.getAttribute('title')).toBe('Pick both references.')
   })
 
-  it('offers the rebind repair on a failed row and opens the picker directly', () => {
+  it('offers Replace part on a failed and on a healthy row and opens the picker directly', () => {
     const onRebindInstance = vi.fn()
     const failed = renderTree(
       status({ parts: { hBad: { failed: true, error: 'part doc not found: hBad' } } }),
       onRebindInstance,
     )
     fireEvent.click(rowByName(failed.container, 'doc-hBad').querySelector('[aria-label="Part options"]')!)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Rebind part' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
     expect(onRebindInstance).toHaveBeenCalledWith('hBad')
     failed.unmount()
 
     const healthy = renderTree(status(), onRebindInstance)
     fireEvent.click(rowByName(healthy.container, 'doc-hGood').querySelector('[aria-label="Part options"]')!)
-    expect(screen.queryByRole('menuitem', { name: 'Rebind part' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Replace part' }))
+    expect(onRebindInstance).toHaveBeenLastCalledWith('hGood')
   })
 
   it('names a failed referenced part rather than telling the user to re-pick', () => {
@@ -205,7 +206,7 @@ describe('AssemblyTree solve-status marks', () => {
     expect(healthOf(container, 'doc-hBad')).toBe('Error')
   })
 
-  it('badges an instance with no solid body and keeps its rebind repair', () => {
+  it('badges an instance with no solid body and keeps its Replace part repair', () => {
     const { container } = renderTree(status({
       parts: { hEmpty: { failed: false, empty: true, error: 'The part has no solid body.' } },
     }))
@@ -218,7 +219,7 @@ describe('AssemblyTree solve-status marks', () => {
     expect(row.getAttribute('title')).toBeNull()
 
     fireEvent.click(row.querySelector('[aria-label="Part options"]')!)
-    expect(screen.getByRole('menuitem', { name: 'Rebind part' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Replace part' })).toBeInTheDocument()
   })
 
   it('marks every mate named by an overconstrained verdict and renders no banner', () => {

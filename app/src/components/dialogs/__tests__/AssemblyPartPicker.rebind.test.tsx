@@ -91,6 +91,11 @@ describe('AssemblyPartPicker rebind mode', () => {
     expect(props.onPick).toHaveBeenCalledWith('free', 1)
   })
 
+  it('titles itself Replace assembly when the replaced document is one', () => {
+    renderRebind({ replacedKind: 'assembly' })
+    expect(screen.getByRole('heading', { name: 'Replace assembly' })).toBeTruthy()
+  })
+
   it('keeps the insert mode wording unchanged', () => {
     render(<AssemblyPartPicker
       isOpen

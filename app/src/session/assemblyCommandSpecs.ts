@@ -387,11 +387,11 @@ export const ASSEMBLY_COMMAND_SPECS: readonly AssemblyCommandSpec[] = [
   }),
   spec({
     id: 'set_part_doc',
-    label: 'Set part document',
+    label: 'Replace part',
     params: objectParams({ handle: Field.string(), docId: Field.string() }),
     run: (ctx, params) => guardedOperation(
       () => ctx.runOperation('set_part_doc', params),
-      'Failed to rebind part',
+      'Failed to replace part',
     ),
   }),
   spec({
