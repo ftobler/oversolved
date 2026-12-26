@@ -423,7 +423,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
   {
     kind: 'line_distance',
     label: 'Line Distance',
-    description: 'Sets the perpendicular distance from a point to a line to a specific value.',
+    description: 'Sets the perpendicular distance from a point to a line to a specific value. Between two lines it also keeps them parallel.',
     category: 'dimensional',
     hasValue: true,
     drivable: true,

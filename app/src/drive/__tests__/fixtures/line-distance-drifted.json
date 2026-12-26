@@ -1,0 +1,93 @@
+{
+  "version": 12,
+  "features": [
+    { "id": "Origin", "kind": "origin" },
+    { "id": "Top", "kind": "plane", "visible": false },
+    { "id": "Front", "kind": "plane", "visible": false },
+    { "id": "Right", "kind": "plane", "visible": false },
+    {
+      "id": "dVBYMj9NN6c4N5CGg8ZFmug3",
+      "kind": "sketch",
+      "label": "sketch 1",
+      "plane": "@builtin_plane_front",
+      "initial": {
+        "0PxZuRXR5_SumgdE": [-13.916677, 14.378206, 13.31652, 14.378206],
+        "0UoNhsQb6BNuUpnc": [13.31652, 14.378206, 13.31652, -8.593575],
+        "LSiqsA7b38DQOdqC": [13.31652, -8.593575, -13.916677, -8.593575],
+        "IDPKFxsq_RDKSW_S": [-13.916677, -8.593575, -13.916677, 14.378206]
+      },
+      "edit_frame": { "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1], "origin": [0, 0, 0] },
+      "entities": [
+        { "id": "0PxZuRXR5_SumgdE", "kind": "line" },
+        { "id": "0UoNhsQb6BNuUpnc", "kind": "line" },
+        { "id": "LSiqsA7b38DQOdqC", "kind": "line" },
+        { "id": "IDPKFxsq_RDKSW_S", "kind": "line" }
+      ],
+      "constraints": [
+        { "id": "c_coincident_8sP7v_13", "kind": "coincident", "a": "$0PxZuRXR5_SumgdEend", "b": "$0UoNhsQb6BNuUpncstart" },
+        { "id": "c_coincident_ilIijyjO", "kind": "coincident", "a": "$0UoNhsQb6BNuUpncend", "b": "$LSiqsA7b38DQOdqCstart" },
+        { "id": "c_coincident_sOcWPFev", "kind": "coincident", "a": "$LSiqsA7b38DQOdqCend", "b": "$IDPKFxsq_RDKSW_Sstart" },
+        { "id": "c_coincident_rhwaWDK5", "kind": "coincident", "a": "$IDPKFxsq_RDKSW_Send", "b": "$0PxZuRXR5_SumgdEstart" },
+        { "id": "c_equal_length_8SeKHGoa", "kind": "equal_length", "a": "$0PxZuRXR5_SumgdE", "b": "$LSiqsA7b38DQOdqC" },
+        { "id": "c_equal_length_pRf3CQvK", "kind": "equal_length", "a": "$0UoNhsQb6BNuUpnc", "b": "$IDPKFxsq_RDKSW_S" },
+        { "id": "c_horizontal_mVJEMY0p", "kind": "horizontal", "target": "$0PxZuRXR5_SumgdE" },
+        { "id": "c_vertical_N5kukb-H", "kind": "vertical", "target": "$0UoNhsQb6BNuUpnc" }
+      ]
+    },
+    {
+      "id": "uyD6bJDV_sv-YZlYwLfp7239",
+      "kind": "extrude",
+      "label": "extrude 1",
+      "extrude": {
+        "sketch": [
+          "?2a,2a,2a,2a,9,19;@dVBYMj9NN6c4N5CGg8ZFmug3/0PxZuRXR5_SumgdE@dVBYMj9NN6c4N5CGg8ZFmug3/0UoNhsQb6BNuUpnc@dVBYMj9NN6c4N5CGg8ZFmug3/IDPKFxsq_RDKSW_S@dVBYMj9NN6c4N5CGg8ZFmug3/LSiqsA7b38DQOdqCsurface:0@dVBYMj9NN6c4N5CGg8ZFmug3:flatface"
+        ],
+        "distance": 10,
+        "direction": "normal",
+        "operation": "new"
+      }
+    },
+    {
+      "id": "Nnq_sRPFnip6-batwU4w92xB",
+      "kind": "sketch",
+      "label": "sketch 2",
+      "plane": "?15,19,1e,2a,2a,2a,2a,21,7;@u|u_35f13faa63034803@uyD6bJDV_sv-YZlYwLfp7239@body_uyD6bJDV_sv-YZlYwLfp7239@dVBYMj9NN6c4N5CGg8ZFmug3/0PxZuRXR5_SumgdE@dVBYMj9NN6c4N5CGg8ZFmug3/0UoNhsQb6BNuUpnc@dVBYMj9NN6c4N5CGg8ZFmug3/IDPKFxsq_RDKSW_S@dVBYMj9NN6c4N5CGg8ZFmug3/LSiqsA7b38DQOdqC@uyD6bJDV_sv-YZlYwLfp7239/cap|end@cls_zp:flatface",
+      "initial": {
+        "Vy6T0Lkug47zTQeO": [-15.802678, 4.945574, 23.400381, 8.737791],
+        "IzI9zERNn2604RUb": [13.616599, 11.485891, -13.616598, 11.48589]
+      },
+      "edit_frame": {
+        "rotation": [1, 0, 0, 0, 1, 0, 0, 0, 1],
+        "origin": [-0.3000784999999993, 2.892315500000002, 10]
+      },
+      "entities": [
+        { "id": "Vy6T0Lkug47zTQeO", "kind": "line" },
+        { "id": "IzI9zERNn2604RUb", "kind": "line" }
+      ],
+      "constraints": [
+        {
+          "id": "proj_IzI9zERNn2604RUb",
+          "kind": "projection",
+          "target": "$IzI9zERNn2604RUb",
+          "source": "?15,19,1e,2a,21,7,7;@u|e_f2a7a64bd3538a2f@uyD6bJDV_sv-YZlYwLfp7239@body_uyD6bJDV_sv-YZlYwLfp7239@dVBYMj9NN6c4N5CGg8ZFmug3/0PxZuRXR5_SumgdE@uyD6bJDV_sv-YZlYwLfp7239/cap|end@cls_yp@cls_zp:straightedge"
+        },
+        {
+          "id": "c_line_distance_AMFQ5Hey",
+          "kind": "line_distance",
+          "a": "$IzI9zERNn2604RUb",
+          "b": "$Vy6T0Lkug47zTQeO",
+          "value": 6.540316,
+          "pos": [23.33209, 0.039677],
+          "sign": 1
+        }
+      ]
+    }
+  ],
+  "part_style": {
+    "body_uyD6bJDV_sv-YZlYwLfp7239": {
+      "name": "part 1",
+      "color": "#6AB59B",
+      "created_by": "uyD6bJDV_sv-YZlYwLfp7239"
+    }
+  }
+}
