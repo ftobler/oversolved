@@ -237,7 +237,8 @@ impl<'a> Pen<'a> {
     /// close for two arrowheads, turns the arrows outside, pointing in at the
     /// extension lines: the line then continues past each arrow by a tail
     /// and, on the text's side, on under the label. The stretch between the
-    /// extension lines stays drawn throughout.
+    /// extension lines stays drawn throughout. A diameter runs between its two
+    /// rim points the same way, the rim standing in for the extension lines.
     fn linear_run(&mut self, da: [f64; 2], db: [f64; 2], line_dir: [f64; 2], label_box: &LabelBox) {
         // Stations along the line from `da`; `db` sits at `length` because
         // `line_dir` runs from `da` toward `db` whenever they differ.

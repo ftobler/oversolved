@@ -43,30 +43,30 @@ impl Pen<'_> {
     }
 
     /// A radius or diameter leader on a circle or ellipse: one straight line
-    /// through the centre toward the text, never bent. The text stands above
-    /// it, clear of either arrow, so only the room inside the rim decides the
-    /// arrows: a circle too small for them turns them outside, as a narrow
-    /// linear dimension does. The line runs on under text outside the rim,
-    /// and under any that a turned arrow's line passes. A radius on an arc
-    /// whose leader leaves the drawn sweep overreaches the arc with an
-    /// extension from its nearer end, so the arrow never lands on empty paper.
+    /// through the centre toward the text, never bent. A diameter is a linear
+    /// dimension between its two rim points, so it turns its arrows and runs
+    /// on under its label by the same rule. A radius starts at the centre and
+    /// turns its one arrow only when the circle has no room for it, wherever
+    /// the text stands; its line runs on under text outside the rim, and under
+    /// any that a turned arrow's line passes. A radius on an arc whose leader
+    /// leaves the drawn sweep overreaches the arc with an extension from its
+    /// nearer end, so the arrow never lands on empty paper.
     fn radial(&mut self, label: &Label, rim: Rim, diameter: bool, span: Option<(f64, f64)>) {
         let c = rim.centre;
         let text = self.text_point();
         let toward = unit([text[0] - c[0], text[1] - c[1]]).unwrap_or([1.0, 0.0]);
-        let back = [-toward[0], -toward[1]];
         let reach = rim.reach(toward);
         let label_box = LabelBox::new(text, label, self.readable_angle(toward), Lift::Above);
-
-        // Two arrows share a diameter, one sits on a radius.
-        let turned = if diameter {
-            !self.arrows_fit(2, 2.0 * reach)
-        } else {
-            !self.arrows_fit(1, reach)
-        };
-        let past_rim = reach + if turned { self.outside_tail() } else { 0.0 };
         // Stations along the leader are sheet millimetres from the centre.
-        let start = if diameter { -past_rim } else { 0.0 };
+        let at = |station: f64| [c[0] + toward[0] * station, c[1] + toward[1] * station];
+        if diameter {
+            self.linear_run(at(-reach), at(reach), toward, &label_box);
+            self.label(&label_box);
+            return;
+        }
+
+        let turned = !self.arrows_fit(1, reach);
+        let past_rim = reach + if turned { self.outside_tail() } else { 0.0 };
         let (_, far) = label_box.span_along(c, toward);
         let under_text = distance(c, text) > reach || (turned && far > reach);
         let end = if under_text {
@@ -74,19 +74,14 @@ impl Pen<'_> {
         } else {
             past_rim
         };
-        let at = |station: f64| [c[0] + toward[0] * station, c[1] + toward[1] * station];
-        self.line(at(start), at(end));
-
-        let (near_arrow, far_arrow) = if turned {
-            (toward, back)
+        self.line(c, at(end));
+        let arrow = if turned {
+            [-toward[0], -toward[1]]
         } else {
-            (back, toward)
+            toward
         };
-        if diameter {
-            self.arrow(at(-reach), near_arrow);
-        }
-        self.arrow(at(reach), far_arrow);
-        if let Some((from, to)) = span.filter(|_| !diameter).and_then(|span| {
+        self.arrow(at(reach), arrow);
+        if let Some((from, to)) = span.and_then(|span| {
             rim.extension(
                 span,
                 toward,
