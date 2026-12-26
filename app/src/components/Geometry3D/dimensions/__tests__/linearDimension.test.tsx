@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 import { useSketchEditorStore, setSketchCallback, useSketchUiStore } from '@/stores/sketchEditorStore'
 import type { DragState } from '@/stores/sketchEditorStore'
+import type { Sketch } from '@/types/cad'
+import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 
 /**
  * LinearDimension's branch decisions: which arrow/leader arrangement is drawn
@@ -221,6 +223,38 @@ describe('LinearDimension extension lines', () => {
     expect(spies.ExtensionLine.mock.calls.map(c => c[0])).toEqual([
       { start: [0, 5], end: [0, 10], color: expect.any(String) },
     ])
+  })
+})
+
+describe('LinearDimension from a line to the tip of a diagonal', () => {
+  // The reported dimension: the left side of the square to the tip, which is
+  // the end of a diagonal running away from it.
+  function tipDim(pos: [number, number]): Dim {
+    const sketch = {
+      LEFT: { start: [-9, -9], end: [-9, 9] },
+      DIAG: { start: [-0.5, -5.5], end: [-6, 0] },
+    } as Sketch
+    return computeConstraintRender(
+      { id: 'c1', kind: 'line_distance', a: '$LEFT', b: '$DIAGend', value: 3, pos }, sketch,
+    ) as Dim
+  }
+
+  it('the witness line runs from the tip, parallel to the measured line', () => {
+    renderDim(tipDim([0, -4]))
+
+    // The left arrow touches the side itself, so the tip has the only one.
+    expect(spies.ExtensionLine.mock.calls.map(c => c[0])).toEqual([
+      { start: [-6, 0], end: [-6, -4], color: expect.any(String) },
+    ])
+  })
+
+  it('with the label level with the tip nothing leaves the tip', () => {
+    renderDim(tipDim([0, 0]))
+
+    for (const [props] of spies.ExtensionLine.mock.calls) {
+      expect(props.start).toEqual([-6, 0])
+      expect(props.end).toEqual([-6, 0])
+    }
   })
 })
 

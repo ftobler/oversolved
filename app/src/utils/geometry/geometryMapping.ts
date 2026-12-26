@@ -629,6 +629,15 @@ function computeConstraintRenderCore(
     // operand-order fix (and hand-written ones) may carry the point first. The
     // renderer accepts either, so an old dimension keeps drawing instead of
     // vanishing until the loader migration has run.
+    //
+    // A ref that names a point of a line is the point side: the whole line in
+    // the other slot is the measured one. The solver ignores the point key on
+    // `a`, so a row without a whole line anywhere is still solved against the
+    // line that owns `a`; it keeps drawing the same way.
+    const isWholeLine = (ref: ResolvedRef): boolean => {
+      const entity = ref && !ref.point ? sketch[ref.entity] : undefined
+      return !!entity && getEntityKind(entity) === 'line'
+    }
     const lineOf = (ref: ResolvedRef) => {
       if (!ref) return null
       const entity = sketch[ref.entity]
@@ -639,7 +648,7 @@ function computeConstraintRenderCore(
     let lineRef = resolved.a
     let otherRef = resolved.b
     let ea = lineOf(lineRef)
-    if (!ea) {
+    if (!ea || (!isWholeLine(lineRef) && isWholeLine(otherRef))) {
       lineRef = resolved.b
       otherRef = resolved.a
       ea = lineOf(lineRef)
@@ -658,15 +667,14 @@ function computeConstraintRenderCore(
     const t = (pb[0] - ea.start[0]) * perpDir[0] + (pb[1] - ea.start[1]) * perpDir[1]
     const foot: Point = [pb[0] - t * perpDir[0], pb[1] - t * perpDir[1]]
     // Extension-line evaluation segments so LinearDimension can decide
-    // whether to draw each extension line and where it touches the entity.
+    // whether to draw each extension line and where it touches the entity. Only
+    // a whole line has one on the far side: a point of a line is measured at
+    // that point, so its extension line starts there.
     const ext1Line: [number, number, number, number] = [ea.start[0], ea.start[1], ea.end[0], ea.end[1]]
     let ext2Line: [number, number, number, number] | undefined
-    const ebEid = otherRef.entity
-    if (ebEid) {
-      const eb = sketch[ebEid] as LineSegment | Arc | undefined
-      if (eb && 'start' in eb && 'end' in eb) {
-        ext2Line = [eb.start[0], eb.start[1], eb.end[0], eb.end[1]]
-      }
+    if (isWholeLine(otherRef)) {
+      const eb = sketch[otherRef.entity] as LineSegment
+      ext2Line = [eb.start[0], eb.start[1], eb.end[0], eb.end[1]]
     }
     return {
       kind: 'dim_linear',
