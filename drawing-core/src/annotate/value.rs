@@ -179,12 +179,22 @@ pub enum Measurement {
         #[cfg_attr(test, schemars(with = "(f64, f64)"))]
         span: Option<(f64, f64)>,
     },
-    /// Two lines meeting at a vertex, with the drawn sweep in radians.
+    /// Two lines meeting at a vertex, with the drawn sweep in radians. A span
+    /// is the drawn ends of the edge its ray lies on, which may lie on either
+    /// side of the vertex.
     Angle {
         vertex: [f64; 2],
         r1: [f64; 2],
         r2: [f64; 2],
         sweep: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "[[f64; 2]; 2]"))]
+        r1_span: Option<[[f64; 2]; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        #[cfg_attr(test, schemars(with = "[[f64; 2]; 2]"))]
+        r2_span: Option<[[f64; 2]; 2]>,
     },
 }
 
@@ -254,11 +264,15 @@ impl Measurement {
                 r1,
                 r2,
                 sweep,
+                r1_span,
+                r2_span,
             } => Self::Angle {
                 vertex: point(vertex),
                 r1,
                 r2,
                 sweep,
+                r1_span: r1_span.map(ends),
+                r2_span: r2_span.map(ends),
             },
         }
     }
@@ -859,10 +873,12 @@ fn angle(
     let (r1, r2, sweep) = (sector.from, sector.to, sector.sweep);
     let sign = |ray: [f64; 2], line: [f64; 2]| if dot2(ray, line) < 0.0 { -1.0 } else { 1.0 };
     // Each ray lies on its own line: the sector may start on either anchor.
-    let ((from_line, from3), (to_line, to3)) = if sector.from_second {
-        ((second, second3), (first, first3))
+    let from_first = (first, first3, a.view.span);
+    let from_second = (second, second3, b.view.span);
+    let ((from_line, from3, r1_span), (to_line, to3, r2_span)) = if sector.from_second {
+        (from_second, from_first)
     } else {
-        ((first, first3), (second, second3))
+        (from_first, from_second)
     };
     let d1 = scale3(from3.dir, sign(r1, from_line.dir));
     let d2 = scale3(to3.dir, sign(r2, to_line.dir));
@@ -876,6 +892,8 @@ fn angle(
             r1,
             r2,
             sweep,
+            r1_span,
+            r2_span,
         },
         across.atan2(dot(d1, d2)),
     ))

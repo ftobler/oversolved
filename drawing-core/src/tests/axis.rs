@@ -224,6 +224,41 @@ fn two_crossing_axes_measure_their_angle() {
 }
 
 #[test]
+fn an_angle_past_the_centre_lines_starts_its_legs_at_their_drawn_ends() {
+    let projection = pins();
+    let placement = named(&projection, NamedView::Front);
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let origin = placement.model_to_sheet([0.0, 0.0]);
+    let end = 10.0 * placement.scale + CENTRE_LINE_OVERSHOOT_MM;
+    let radius = end + 20.0;
+    // On the bisector of the two upper halves.
+    let (sin, cos) = 67.5_f64.to_radians().sin_cos();
+    for [a, b] in [["left", "lean"], ["lean", "left"]] {
+        let mut def = def(DimKind::Angle, axis(a), Some(axis(b)));
+        def.text_at = [cos * radius, sin * radius];
+        let out = measure(&projection, &placement, &def);
+        assert_eq!(out.status, DimensionStatus::Ok, "{:?}", out.message);
+        let legs: Vec<[f64; 2]> = out
+            .primitives
+            .iter()
+            .filter_map(|primitive| match primitive {
+                Primitive::Line { a, .. } => Some(*a),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(legs.len(), 2, "{legs:?}");
+        for (start, ray) in legs.iter().zip([[half, half], [0.0, 1.0]]) {
+            for axis in 0..2 {
+                close(
+                    start[axis] - origin[axis],
+                    ray[axis] * (end + EXTENSION_GAP_MM),
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_lone_axis_has_no_length_to_measure() {
     let projection = pins();
     let placement = named(&projection, NamedView::Front);
