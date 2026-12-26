@@ -38,7 +38,8 @@ export interface PartMenuContext {
   // Handles whose instance is hidden, for the Show all item's greying.
   hiddenHandles?: readonly string[]
   // The placed document's kind, for the icon of the item that opens it and the
-  // wording of the one that replaces it. Absent while the workspace list has not landed, which reads as a part.
+  // wording of the one that replaces it. Absent while the workspace list has
+  // not landed, which reads as a part.
   docKind?: DocumentKind
 }
 
