@@ -195,9 +195,13 @@ describe.skipIf(!bytes)('a distance to a whole circle or arc', () => {
       expect(kept.placed[end][1]).toBeCloseTo(ghost![end][1], 5)
     }
 
-    for (const typed of [gap * 0.6, gap * 1.2]) {
+    // Moving answers every one of these, so the radius stays. Inside a circle a
+    // three times larger gap has no room.
+    const inside = insert!.kind === 'point_distance' && insert!.sign === -1
+    for (const typed of [gap * 0.6, gap * 1.2, ...(inside ? [] : [gap * 3])]) {
       const { solved, placed } = solveWith(insert!, typed, held)
       expect(measure(solved)).toBeCloseTo(typed, 5)
+      expect(solved[moves][2]).toBeCloseTo(r, 9)
       expect(Math.hypot(placed.p2[0] - placed.p1[0], placed.p2[1] - placed.p1[1])).toBeCloseTo(typed, 5)
     }
 

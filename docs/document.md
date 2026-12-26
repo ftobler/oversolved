@@ -1412,7 +1412,9 @@ In a distance a whole circle or arc (`$c0`) means its rim, an arc as its full
 circle; `$c0center` means the center. A `line_distance` runs from the line,
 extended, to the near rim. A `point_distance` measures the gap along the line
 through the centers, and its `sign` says how the two lie: +1 beside each other,
--1 one inside the other (absent: as the geometry has it). `point_distance_x` and
+-1 one inside the other (absent: as the geometry has it). A distance to a rim
+moves things before it resizes them: the radius changes only when moving is not
+enough or another constraint asks for it. `point_distance_x` and
 `point_distance_y` take points only, and no distance takes a whole ellipse or
 spline; such a row is dropped and reported.
 
