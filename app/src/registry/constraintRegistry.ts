@@ -472,6 +472,7 @@ export interface DimensionRule {
     | { type: 'two_curves' }
     | { type: 'two_entities' }
     | { type: 'mixed' }
+    | { type: 'point_and_curve' }
 
   // The constraint kind to create.
   constraintKind: string
@@ -514,12 +515,17 @@ export const DIMENSION_RULES: readonly DimensionRule[] = [
   {
     trigger: { type: 'two_entities' },
     constraintKind: 'line_distance',
-    description: 'Click two entities to set the perpendicular distance between them.',
+    description: 'Click a line and another entity to set the perpendicular distance between them.',
   },
   {
     trigger: { type: 'mixed' },
     constraintKind: 'line_distance',
-    description: 'Click a point and an entity to set the perpendicular distance.',
+    description: 'Click a point and a line to set the perpendicular distance.',
+  },
+  {
+    trigger: { type: 'point_and_curve' },
+    constraintKind: 'point_distance',
+    description: 'Click a point and a circle, arc or ellipse to set the distance to its center.',
   },
 ] as const
 
@@ -790,10 +796,16 @@ export function dimensionTargets(picks: readonly DimensionPick[]): string[] {
   return picks.map(p => p.target)
 }
 
+/** The curves a dimension measures to by their centre. */
+export function hasCentre(entityKind: string | null | undefined): boolean {
+  return entityKind === 'circle' || entityKind === 'arc' || entityKind === 'ellipse'
+}
+
 /** Which `DIMENSION_RULES` trigger a pick set names, before any geometry:
  *  the classification both the part sketcher and the drawing dimension tool
- *  share. A lone vertex, a lone entity of no known kind, and any count other
- *  than one or two name none. */
+ *  share. A lone vertex, a lone entity of no known kind, a pair with neither a
+ *  line nor a centre to measure to (a point and a spline, a circle and an
+ *  ellipse), and any count other than one or two name none. */
 export type DimensionTrigger = DimensionRule['trigger']
 
 export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrigger | null {
@@ -820,12 +832,20 @@ export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrig
     }
 
     const isCurve = (k?: string | null) => k === 'circle' || k === 'arc'
-    if (a.isVertex && b.isVertex) return { type: 'two_vertices' }
-    if (a.isVertex || b.isVertex) return { type: 'mixed' }
+    // An unknown kind may still turn out to be a line; the applier judges it.
+    const maybeLine = (p: DimensionPick) => p.entityKind == null || p.entityKind === 'line'
+    const pointA = a.isVertex || a.entityKind === 'point'
+    const pointB = b.isVertex || b.entityKind === 'point'
+    if (pointA && pointB) return { type: 'two_vertices' }
+    if (pointA || pointB) {
+      const other = pointA ? b : a
+      if (hasCentre(other.entityKind)) return { type: 'point_and_curve' }
+      return maybeLine(other) ? { type: 'mixed' } : null
+    }
     if (a.entityKind === 'line' && b.entityKind === 'line') return { type: 'two_lines' }
     // Two circles/arcs -> dimension the radial gap between them.
     if (isCurve(a.entityKind) && isCurve(b.entityKind)) return { type: 'two_curves' }
-    return { type: 'two_entities' }
+    return maybeLine(a) || maybeLine(b) ? { type: 'two_entities' } : null
   }
 
   return null

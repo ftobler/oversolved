@@ -253,6 +253,7 @@ export function inferDrawingDimension(
       && samePoint(first.point, second.point))
   switch (trigger.type) {
     case 'two_vertices':
+    case 'point_and_curve':
       if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
       return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
     case 'two_lines':
@@ -265,14 +266,8 @@ export function inferDrawingDimension(
         return { status: 'refuse', message: CONCENTRIC_REJECT }
       }
       return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
-    case 'mixed': {
-      const other = first.shape === 'point' ? second : first
-      if (other.shape === 'line') return hang({ kind: 'aligned' }, second.anchor)
-      if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
-      return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
-    }
     default:
-      // A line and a circle: the circle's centre to the line.
+      // A line and a point, or a line and a circle by its centre.
       return hang({ kind: 'aligned' }, second.anchor)
   }
 }

@@ -801,7 +801,8 @@ const MIRROR_INLINE_NOTE =
 // note named `distance`, a kind the validator refuses (mountPlate F1).
 const CONSTRAINT_KIND_NOTE =
   `The constraint kind, one of: ${[...CONSTRAINT_BY_KIND.keys()].join(', ')}. A line's dimension is ` +
-  '`length`; two points take `point_distance`, and a zero `point_distance` is refused: coincident ' +
+  '`length`; two points take `point_distance`, and so does a point with a circle, arc or ellipse, by its ' +
+  '`center` vertex (a `line_distance` without a whole line is refused). A zero `point_distance` is refused: coincident ' +
   'points are a `coincident` constraint, not a dimension. `line_distance` takes a line and a point in either order ' +
   '(the document stores the line first, the order the solver reads). `colinear` takes two lines (parallel and on ' +
   'one line) or a point and a line (the point on the line\'s infinite extension). `group` takes one or more ' +

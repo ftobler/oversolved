@@ -1,7 +1,7 @@
 // PURE LOGIC -- no Three.js, no React, no R3F hooks.
 
 import type { DimDiameterRender, LinearAxis, PartConstraint, Point, Sketch } from '@/types/cad'
-import { dimensionTargets, type DimensionPick } from '@/registry'
+import { dimensionTargets, hasCentre, type DimensionPick } from '@/registry'
 import { canonicalLineDistanceTargets, isPointLikeEntityKind, parseTarget } from '@/utils/yamlMutations/helpers'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { resolveDimPoints } from '@/utils/geometry/dimensionNaturalValue'
@@ -69,12 +69,19 @@ export function circleDiameterAxisAt(
 /**
  * The operand targets a dimension of `kind` takes from its picks, in the order
  * the document stores them: a `line_distance` is line first whichever pick came
- * first, every other kind keeps the pick order. The live preview and the
- * placement click both read their targets here, so the value, the side and the
- * label position of the ghost are those of the dimension the click inserts.
+ * first, every other kind keeps the pick order. A `point_distance` names the
+ * centre of a picked circle, arc or ellipse, because the solver reads a whole
+ * arc in a point slot as its start. The live preview and the placement click
+ * both read their targets here, so the value, the side and the label position
+ * of the ghost are those of the dimension the click inserts.
  */
 export function placedDimensionTargets(kind: string, picks: readonly DimensionPick[]): string[] {
   const pickKinds = new Map(picks.map(p => [p.target, p.entityKind ?? undefined]))
+  if (kind === 'point_distance') {
+    // `entity:<feature>:<id>` has its centre at `vertex:<feature>:<id>:center`.
+    return dimensionTargets(picks).map(t =>
+      hasCentre(pickKinds.get(t)) ? `${t.replace(/^entity:/, 'vertex:')}:center` : t)
+  }
   return canonicalLineDistanceTargets(kind, dimensionTargets(picks), t => {
     if (t.startsWith('vertex:') || t === '@builtin_origin') return 'point'
     const ek = pickKinds.get(t)
