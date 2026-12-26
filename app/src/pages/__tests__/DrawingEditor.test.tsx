@@ -589,9 +589,7 @@ function pressEscapeOnce(): number {
 function distinctPickCount(container: HTMLElement, prefix: 'd:' | 'n:' | 'm:'): number {
   return new Set(
     [...container.querySelectorAll(`.drawing-visible [data-pick^="${prefix}"]`)]
-      .map(element => element.getAttribute('data-pick'))
-      // A note's leader tip is a handle of the note, not a second note.
-      .filter(pick => !pick?.endsWith(':tip')),
+      .map(element => element.getAttribute('data-pick')),
   ).size
 }
 
@@ -1936,30 +1934,32 @@ describe('drawing editor page', () => {
       return { container, svg }
     }
 
-    it('outlines a view from an empty spot inside it, not from empty paper or the title block', async () => {
+    it('outlines a view from its drawing only, as an empty spot inside it lassos', async () => {
       const { container, svg } = await mount()
       const move = (target: Element, at: [number, number]) => {
         const [clientX, clientY] = clientForSheet(svg, ...at)
         fireEvent(target, mouse('pointermove', { clientX, clientY }))
       }
-      move(svg, [160, 180])
+      move(visibleEdges(container, 'v1')[0]!, [160, 180])
       expect(views(container)).toEqual(['v1'])
-      move(svg, [30, 30])
+      move(svg, [160, 180])
       expect(views(container)).toEqual([])
-      // Even over a view's box a title cell belongs to the sheet.
       move(container.querySelector('.drawing-visible [data-pick^="t:"]')!, [160, 180])
       expect(views(container)).toEqual([])
-      fireEvent.keyDown(window, { key: 'd' })
-      move(svg, [160, 180])
-      expect(views(container)).toEqual(['v1'])
     })
 
-    it('outlines the view the projected-view pick step would take', async () => {
+    it.each([
+      ['the dimension tool', 'd', null],
+      ['the projected-view pick step', 'p', 'Click a view to project from'],
+    ])('outlines nothing during %s', async (_name, key, prompt) => {
       const { container } = await mount()
-      fireEvent.keyDown(window, { key: 'p' })
-      expect(screen.getByText('Click a view to project from')).toBeInTheDocument()
       fireEvent.pointerMove(visibleEdges(container, 'v2')[0]!)
       expect(views(container)).toEqual(['v2'])
+      fireEvent.keyDown(window, { key })
+      if (prompt !== null) expect(screen.getByText(prompt)).toBeInTheDocument()
+      expect(views(container)).toEqual([])
+      fireEvent.pointerMove(visibleEdges(container, 'v2')[0]!)
+      expect(views(container)).toEqual([])
     })
 
     it('outlines the dragged view alone while it is dragged, until release or Escape', async () => {
@@ -2242,6 +2242,7 @@ describe('drawing editor page', () => {
       if (feature?.kind !== 'note') throw new Error('the note is gone')
       return feature.note
     }
+    const tipOf = () => anchorStub.opened!.handle.grabShapes('n1')!.points[0]!.at
 
     // The element under the pointer, which a real browser finds by hit test.
     function overElement(target: Element): void {
@@ -2259,14 +2260,14 @@ describe('drawing editor page', () => {
       const edge = visibleEdges(container, 'v1')[0]!
       const ends = ['x1', 'y1', 'x2', 'y2'].map(name => Number(edge.getAttribute(name)))
       const middle: [number, number] = [(ends[0]! + ends[2]!) / 2, (ends[1]! + ends[3]!) / 2]
-      const press = () => fireEvent(
-        container.querySelector('.drawing-visible [data-pick="n:n1:tip"]')!,
-        mouse('pointerdown', { button: 0, clientX: 300, clientY: 300, buttons: 1 }),
-      )
       const point = (type: string, at: [number, number], init: MouseEventInit = {}) => {
         const [clientX, clientY] = clientForSheet(svg, at[0], at[1])
         fireEvent(svg, mouse(type, { clientX, clientY, buttons: 1, ...init }))
       }
+      // The selected note offers its tip even with nothing drawn there, which
+      // is how a lost one is repaired.
+      fireEvent.click(rowFor('Note 1'))
+      const press = () => point('pointerdown', tipOf(), { button: 0 })
       return { container, svg, edge, ends, middle, press, point }
     }
 
@@ -2279,7 +2280,7 @@ describe('drawing editor page', () => {
       point('pointermove', middle)
       const style = container.querySelector('svg style')?.textContent ?? ''
       expect(style).toContain(hoverStroke(edge.getAttribute('data-pick')!))
-      expect(style).toContain('.drawing-hit [data-pick="n:n1:tip"][data-pick]')
+      expect(style).toContain('.drawing-hit [data-pick="n:n1"][data-pick]')
       point('pointerup', middle)
 
       await waitFor(() => expect(container.querySelector('.row-badge--error')).toBeNull())
@@ -2298,6 +2299,8 @@ describe('drawing editor page', () => {
       const drop: [number, number] = [x1 + (x2 - x1) / length, y1 + (y2 - y1) / length]
       overElement(edge)
       press()
+      // The tip starts on the edge's end, too near the drop to count as travel.
+      point('pointermove', [30, 270])
       point('pointermove', drop)
       const dot = container.querySelector('.drawing-anchor-dot')
       expect(Number(dot?.getAttribute('cx'))).toBeCloseTo(drop[0], 6)
@@ -2305,9 +2308,8 @@ describe('drawing editor page', () => {
       point('pointerup', drop)
 
       expect(noteOf().leader.anchor?.role).toBe('whole')
-      const tip = () => container.querySelector('.drawing-visible circle[data-pick="n:n1:tip"]')
-      await waitFor(() => expect(Number(tip()?.getAttribute('cx'))).toBeCloseTo(drop[0], 3))
-      expect(Number(tip()?.getAttribute('cy'))).toBeCloseTo(drop[1], 3)
+      await waitFor(() => expect(tipOf()[0]).toBeCloseTo(drop[0], 3))
+      expect(tipOf()[1]).toBeCloseTo(drop[1], 3)
     })
 
     it('leaves the tip free on empty paper, and over an edge while Alt is held', async () => {
@@ -2367,6 +2369,98 @@ describe('drawing editor page', () => {
       expect(pressEscapeOnce()).toBe(1)
       point('pointerup', middle)
       expect(noteOf()).toEqual(before)
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+    })
+  })
+
+  describe('dimension side drag', () => {
+    const dimensionOf = () => {
+      const feature = anchorStub.opened!.doc().features.find(candidate => candidate.id === 'd1')
+      if (feature?.kind !== 'dimension') throw new Error('the dimension is gone')
+      return feature.dimension
+    }
+    const measured = () => anchorStub.opened!.handle.dimensions()[0]!.value
+    // A dimension has no row; its selection marks its view's row related.
+    const selected = () => rowFor('Base view 1').classList.contains('related')
+    const outlines = (container: HTMLElement) =>
+      [...container.querySelectorAll('.drawing-grab-outline')].map(rect => rect.getAttribute('data-grab'))
+    afterEach(() => { Reflect.deleteProperty(document, 'elementFromPoint') })
+
+    async function setup() {
+      backend.content = drawingYamlWithDimension()
+      const { container } = renderEditor()
+      await screen.findByText('Base view 1')
+      await waitFor(() => expect(measured()).toBeGreaterThan(0))
+      const svg = screen.getByRole('application')
+      canvasRect(svg)
+      // The middle of a level edge halves the width the dimension measures.
+      const level = visibleEdges(container, 'v1').find(edge => {
+        const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(name => Number(edge.getAttribute(name)))
+        return Math.abs(y1! - y2!) < 1e-6 && Math.abs(x1! - x2!) > 30
+      })!
+      const [x1, y1, x2] = ['x1', 'y1', 'x2'].map(name => Number(level.getAttribute(name)))
+      const middle: [number, number] = [(x1! + x2!) / 2, y1!]
+      Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => level })
+      const point = (type: string, at: [number, number], target: Element = svg) => {
+        const [clientX, clientY] = clientForSheet(svg, at[0], at[1])
+        fireEvent(target, mouse(type, { button: 0, clientX, clientY, buttons: 1 }))
+      }
+      const side = anchorStub.opened!.handle.grabShapes('d1')!.points[1]!
+      return { container, middle, point, side }
+    }
+
+    it('re-picks the side in one undo step and stays the dimension it was', async () => {
+      const { container, middle, point, side } = await setup()
+      const before = dimensionOf()
+      const width = measured()!
+      point('pointermove', side.at, dimensionPick(container)!)
+      expect(outlines(container)).toEqual(['d1:1'])
+      point('pointerdown', side.at, dimensionPick(container)!)
+      point('pointermove', middle)
+      expect(outlines(container)).toEqual(['d1:1'])
+      expect(measured()).toBeCloseTo(width / 2, 6)
+      expect(container.querySelector('.drawing-anchor-dot')).not.toBeNull()
+      point('pointerup', middle)
+
+      expect(outlines(container)).toEqual([])
+      expect(measured()).toBeCloseTo(width / 2, 6)
+      expect(dimensionOf()).toMatchObject({ kind: before.kind, along: before.along, text_at: before.text_at })
+      expect(selected()).toBe(true)
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+      await waitFor(() => expect(screen.getByLabelText('Undo')).toBeDisabled())
+      expect(measured()).toBeCloseTo(width, 6)
+    })
+
+    it('exports the same files with and without the outline on screen', async () => {
+      const { container, point, side } = await setup()
+      const { handle } = anchorStub.opened!
+      const files = () => [handle.exportSvg('s1'), handle.exportPdf(), handle.exportDxf('s1')]
+      const plain = files()
+      expect(plain.every(file => file.length > 0)).toBe(true)
+      point('pointermove', side.at, dimensionPick(container)!)
+      expect(outlines(container)).toEqual(['d1:1'])
+      expect(files()).toEqual(plain)
+      expect(plain[0]).not.toContain('drawing-grab-outline')
+    })
+
+    it('springs back without a trace when Escape ends it', async () => {
+      const { container, middle, point, side } = await setup()
+      const before = dimensionOf()
+      point('pointerdown', side.at, dimensionPick(container)!)
+      point('pointermove', middle)
+      expect(pressEscapeOnce()).toBe(1)
+      expect(outlines(container)).toEqual([])
+      point('pointerup', middle)
+      expect(dimensionOf()).toEqual(before)
+      expect(screen.getByLabelText('Undo')).toBeDisabled()
+    })
+
+    it('selects the dimension on a press without travel', async () => {
+      const { container, point, side } = await setup()
+      expect(selected()).toBe(false)
+      point('pointerdown', side.at, dimensionPick(container)!)
+      point('pointerup', side.at, dimensionPick(container)!)
+      expect(selected()).toBe(true)
       expect(screen.getByLabelText('Undo')).toBeDisabled()
     })
   })

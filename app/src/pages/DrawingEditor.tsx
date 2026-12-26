@@ -75,6 +75,7 @@ import {
   type DrawingPartChoice,
 } from '@/session/drawingCommandSpecs'
 import { useDrawingCommands } from '@/pages/DrawingKeyboardShortcuts'
+import { useDimensionEndDrag } from '@/pages/hooks/useDimensionEndDrag'
 import { useNoteDrag } from '@/pages/hooks/useNoteDrag'
 import { useNoteTool } from '@/pages/hooks/useNoteTool'
 import { useCentreMarkTool } from '@/pages/hooks/useCentreMarkTool'
@@ -882,6 +883,20 @@ export default function DrawingEditor({
     reject,
   })
 
+  const dimensionEndDrag = useDimensionEndDrag({
+    session,
+    doc,
+    seedAnchors: seedNoteAnchor,
+    closeEdit,
+    select: selectOnly,
+    reject,
+  })
+  // The selection can hold a feature of another sheet, whose points mean
+  // nothing on this one.
+  const grabShapes = useCallback((id: string) => (
+    session && doc && sheetOfFeature(doc, id) === sheetId ? session.handle.grabShapes(id) : null
+  ), [session, doc, sheetId])
+
   const viewLabelDrag = useViewLabelDrag({ session, closeEdit, select: selectOnly, reject })
 
   const dimensionMarks = useMemo(() => {
@@ -1430,7 +1445,7 @@ export default function DrawingEditor({
     : undefined
   const passThroughPicks = dimensionTool.previewPick !== null
     ? [dimensionTool.previewPick]
-    : noteDrag.ownPicks
+    : dimensionEndDrag.ownPicks.length > 0 ? dimensionEndDrag.ownPicks : noteDrag.ownPicks
   const toolPrompt = noteTool.prompt ?? centreMarkTool.prompt ?? dimensionTool.prompt
     ?? sectionTool.prompt ?? detailTool.prompt ?? localCutTool.prompt ?? uncutPick.prompt
     ?? (placement?.kind === 'projected_pick' ? PROJECTED_VIEW_PICK_PROMPT : null)
@@ -1480,7 +1495,7 @@ export default function DrawingEditor({
                 groups={visibleGroups}
                 paper={paper}
                 hovered={anchorMode ? uncutPick.hovered ?? localCutTool.hovered : hoveredPick}
-                anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : noteDrag.anchorHover}
+                anchorHover={anchorMode ? activeAnchorTool?.anchorHover ?? null : noteDrag.anchorHover ?? dimensionEndDrag.anchorHover}
                 armedPicks={dimensionTool.armedPicks}
                 passThroughPicks={passThroughPicks}
                 selection={selection}
@@ -1488,8 +1503,7 @@ export default function DrawingEditor({
                 pickInfo={pick => session.handle.pickInfo(pick)}
                 viewAt={id => doc ? viewPlacement(doc, id) : null}
                 onHover={onCanvasHover}
-                // The view a hanging detail is over is the detail itself.
-                viewUnder={detailTool.placing ? undefined : viewUnder}
+                grabShapes={grabShapes}
                 onPick={onPick}
                 onEditPick={onEditPick}
                 onContextPick={onContextPick}
@@ -1517,6 +1531,9 @@ export default function DrawingEditor({
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}
                 onDimensionDragEnd={dimensionTool.onDragEnd}
+                onDimensionEndDragStart={dimensionEndDrag.onDragStart}
+                onDimensionEndDragMove={dimensionEndDrag.onDragMove}
+                onDimensionEndDragEnd={dimensionEndDrag.onDragEnd}
                 onNoteDragStart={noteDrag.onDragStart}
                 onNoteDragMove={noteDrag.onDragMove}
                 onNoteDragEnd={noteDrag.onDragEnd}

@@ -66,7 +66,12 @@ function stubScreenCTM(svg: SVGSVGElement): void {
 
 const INFO: Record<string, DrawingPickInfo> = {
   'n:n1': { kind: 'note', feature: 'n1' },
-  'n:n1:tip': { kind: 'note_tip', feature: 'n1' },
+}
+
+/** The sheet point under a client position of the untouched canvas. */
+function sheetAt(svg: Element, clientX: number, clientY: number): [number, number] {
+  const vb = viewBoxOf(svg)
+  return [vb.x + clientX * vb.w / RECT.width, 297 - vb.y - clientY * vb.h / RECT.height]
 }
 
 function renderCanvas(hovered: string | null = null, extra: Partial<DrawingCanvasProps> = {}) {
@@ -80,15 +85,18 @@ function renderCanvas(hovered: string | null = null, extra: Partial<DrawingCanva
     onPick: vi.fn(),
   }
   const ref = createRef<DrawingCanvasHandle>()
+  // The leader ends under the client point 400, 300.
+  const tip = { at: [0, 0] as [number, number], slot: 'tip' as const }
   const utils = render(
     <DrawingCanvas
       ref={ref}
-      groups={[{ key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">N</text><circle data-pick="n:n1:tip" pointer-events="all"/><line data-pick="e:v1:q"/></g>' }]}
+      groups={[{ key: 'annotations:v1', rev: '1', svg: '<g data-group="annotations:v1"><text data-pick="n:n1">N</text><line data-pick="e:v1:q"/></g>' }]}
       paper={[420, 297]}
       hovered={hovered}
       selection={[]}
       pickInfo={pick => INFO[pick] ?? null}
       viewAt={() => null}
+      grabShapes={() => ({ text: { centre: [0, 0], size: [4, 2], angle: 0 }, points: [tip] })}
       onHover={() => {}}
       {...handlers}
       {...extra}
@@ -96,6 +104,7 @@ function renderCanvas(hovered: string | null = null, extra: Partial<DrawingCanva
   )
   const svg = utils.container.querySelector<SVGSVGElement>('svg')!
   stubScreenCTM(svg)
+  tip.at = sheetAt(svg, 400, 300)
   const note = utils.container.querySelector<SVGElement>('[data-pick="n:n1"]')!
   return { ...handlers, svg, note, ref }
 }
@@ -130,9 +139,8 @@ describe('drawing canvas note drag', () => {
 
   it('drags a leader tip on its own, reporting the element under the pointer and Alt', () => {
     const h = renderCanvas()
-    const tip = h.svg.querySelector<SVGElement>('[data-pick="n:n1:tip"]')!
     const edge = h.svg.querySelector<SVGElement>('[data-pick="e:v1:q"]')!
-    fireEvent(tip, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(h.note, pointer('pointerdown', { button: 0, clientX: 410, clientY: 300, buttons: 1 }))
     // The captured move is retargeted to the svg; the hit test still sees the edge.
     const hitTest = vi.fn(() => edge)
     Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: hitTest })
@@ -149,26 +157,9 @@ describe('drawing canvas note drag', () => {
     expect(h.onViewDragStart).not.toHaveBeenCalled()
   })
 
-  it('lights the note while its unpainted tip is hovered', () => {
-    const { svg } = renderCanvas('n:n1:tip')
-    expect(svg.querySelector('style')?.textContent)
-      .toContain('.drawing-visible [data-pick="n:n1"][fill="currentColor"] { fill: var(--hover-ink) !important; }')
-  })
-
-  it.each([
-    ['a tool collects picks', { onAnchorPick: () => {} }, true],
-    ['another note tip is dragged', { passThroughPicks: ['n:n2', 'n:n2:tip'] }, true],
-    ['nothing looks for an element', {}, false],
-  ])('steps every tip aside only while an element is looked for: %s', (_name, extra, aside) => {
-    const { svg } = renderCanvas(null, extra)
-    const style = svg.querySelector('style')?.textContent ?? ''
-    expect(style.includes('.drawing-hit [data-pick^="n:"][data-pick$=":tip"]')).toBe(aside)
-  })
-
   it('reads Alt at the release of a tip drag', () => {
     const h = renderCanvas()
-    const tip = h.svg.querySelector<SVGElement>('[data-pick="n:n1:tip"]')!
-    fireEvent(tip, pointer('pointerdown', { button: 0, clientX: 100, clientY: 100, buttons: 1 }))
+    fireEvent(h.note, pointer('pointerdown', { button: 0, clientX: 400, clientY: 300, buttons: 1 }))
     fireEvent(h.svg, pointer('pointermove', { clientX: 160, clientY: 100, buttons: 1 }))
     expect(h.onNoteDragMove).toHaveBeenLastCalledWith(expect.objectContaining({ alt: false }))
     fireEvent(h.svg, pointer('pointerup', { clientX: 160, clientY: 100, altKey: true }))

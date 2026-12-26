@@ -1010,10 +1010,6 @@ pub enum PickTarget {
     Note {
         feature: String,
     },
-    /// The free end of a note's leader, dragged on its own.
-    NoteTip {
-        feature: String,
-    },
     Text {
         feature: String,
     },
@@ -1284,7 +1280,6 @@ impl DrawingModel {
                 .at(*at)
                 .radius(*radius),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
-            PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
                 .feature(sheet.clone())

@@ -207,16 +207,15 @@ export function prune(doc: DrawingDoc, selection: DrawingSelection): DrawingSele
   return kept.length === selection.length ? selection : kept
 }
 
-/** A pick on a note's or a text's words, or on a note's leader tip. */
+/** A pick on a note's or a text's words. */
 export function isTextPick(info: DrawingPickInfo): boolean {
-  return info.kind === 'note' || info.kind === 'text' || info.kind === 'note_tip'
+  return info.kind === 'note' || info.kind === 'text'
 }
 
 /**
  * The feature a pick stands for: a view primitive names its view, a note, text
- * or dimension names itself (a note's leader tip names the note), and the title
- * block names its sheet. Every click, menu and lasso resolves through this;
- * hover lights the picked element itself.
+ * or dimension names itself, and the title block names its sheet. Every click,
+ * menu and lasso resolves through this; hover lights the picked element itself.
  */
 export function targetOfPick(info: DrawingPickInfo | null | undefined): string | null {
   if (!info) return null

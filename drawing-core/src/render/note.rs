@@ -59,15 +59,11 @@ pub(super) fn view_items(
         let (status, message) = match tip {
             Ok(tip) => {
                 let leader_style = leader.styles.leader_style;
-                push_leader(primitives, picks, item, leader_style, at, tip);
+                push_leader(primitives, item, leader_style, at, tip);
                 ("ok", None)
             }
-            Err((status, message)) => {
-                // No line may claim a target that is gone, but the tip stays
-                // grabbable where it was, since dragging it is the repair.
-                push_tip(primitives, picks, item, stored);
-                (status, Some(message.to_string()))
-            }
+            // No line may claim a target that is gone.
+            Err((status, message)) => (status, Some(message.to_string())),
         };
         reports.push(NoteReport {
             id: item.id.to_string(),
@@ -93,7 +89,7 @@ pub(super) fn sheet_items(
         grabs.push(grab(item, item.at, item.leader.map(|leader| leader.at)));
         if let Some(leader) = item.leader {
             let leader_style = leader.styles.leader_style;
-            push_leader(primitives, picks, item, leader_style, item.at, leader.at);
+            push_leader(primitives, item, leader_style, item.at, leader.at);
         }
     }
 }
@@ -179,7 +175,6 @@ fn push_text(
 /// of it that faces the tip.
 fn push_leader(
     primitives: &mut Vec<Primitive>,
-    picks: &mut Vec<(String, PickTarget)>,
     item: &TextItem<'_>,
     leader_style: LeaderStyle,
     text_at: [f64; 2],
@@ -206,7 +201,6 @@ fn push_leader(
         });
     }
     primitives.extend(symbol(leader_style, tip, near, pen));
-    push_tip(primitives, picks, item, tip);
 }
 
 /// The symbol at the tip of a leader that comes from `from`. A leader shorter
@@ -238,28 +232,4 @@ fn symbol(
             style: pen,
         }),
     }
-}
-
-/// The unpainted disc that makes the tip its own drag target. It comes after
-/// the leader and its symbol so it wins the pick where they meet; no export
-/// draws it.
-fn push_tip(
-    primitives: &mut Vec<Primitive>,
-    picks: &mut Vec<(String, PickTarget)>,
-    item: &TextItem<'_>,
-    tip: [f64; 2],
-) {
-    let pick = format!("{}:tip", item_pick(item));
-    primitives.push(Primitive::Circle {
-        centre: tip,
-        radius: style::NOTE_TIP_HIT_RADIUS_MM,
-        style: Style::new(style::HIT, style::LAYERS[style::TITLE as usize])
-            .with_pick(Some(pick.clone())),
-    });
-    picks.push((
-        pick,
-        PickTarget::NoteTip {
-            feature: item.id.to_string(),
-        },
-    ));
 }

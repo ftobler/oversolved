@@ -67,12 +67,11 @@ describe('drawing selection operations', () => {
 })
 
 describe('targetOfPick', () => {
-  it('maps a view line, a note, its tip, a text, a dimension and the title block to features', () => {
+  it('maps a view line, a note, a text, a dimension and the title block to features', () => {
     expect(targetOfPick({ kind: 'edge', view: 'v1', minted: 'q' })).toBe('v1')
     expect(targetOfPick({ kind: 'outline', view: 'v2', face: 'f' })).toBe('v2')
     expect(targetOfPick({ kind: 'view', view: 'v1' })).toBe('v1')
     expect(targetOfPick({ kind: 'note', feature: 'n1' })).toBe('n1')
-    expect(targetOfPick({ kind: 'note_tip', feature: 'n1' })).toBe('n1')
     expect(targetOfPick({ kind: 'text', feature: 't1' })).toBe('t1')
     expect(targetOfPick({ kind: 'dimension', feature: 'd1', view: 'v1' })).toBe('d1')
     expect(targetOfPick({ kind: 'title', feature: 's1', field: 'title' })).toBe('s1')
