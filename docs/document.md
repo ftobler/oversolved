@@ -1364,7 +1364,7 @@ entity) and `{"external_xy": [x, y]}`. The app writes the string form.
 | `length` | Distance minus value |
 | `radius` | Radius minus value |
 | `diameter` | 2*radius minus value |
-| `line_distance` | Perpendicular distance minus value |
+| `line_distance` | Perpendicular distance minus value; between two lines also parallel |
 | `normal` | Dot product of directions |
 | `parallel` | Cross product of directions |
 | `angle` | Angle between lines (deg) |

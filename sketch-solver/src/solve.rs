@@ -624,6 +624,9 @@ mod extreme;
 #[path = "solve/group_verdicts.rs"]
 mod group_verdicts;
 #[cfg(test)]
+#[path = "solve/line_distance.rs"]
+mod line_distance;
+#[cfg(test)]
 #[path = "solve/precision.rs"]
 mod precision;
 #[cfg(test)]

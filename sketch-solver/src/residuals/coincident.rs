@@ -61,22 +61,13 @@ impl Problem<'_> {
             _ => None,
         };
 
-        if !self.ref_is_point(&a_ref)
-            && !self.ref_is_point(&b_ref)
-            && matches!(a_entity, Some((_, Kind::Line)))
-            && matches!(b_entity, Some((_, Kind::Line)))
-        {
-            let (Some((a_idx, _)), Some((b_idx, _))) = (a_entity, b_entity) else {
-                return;
-            };
+        if let Some((a_idx, b_idx)) = self.whole_line_pair(&a_ref, &b_ref) {
             let ea = self.params(x, a_idx);
             let eb = self.params(x, b_idx);
             let da = [ea[2] - ea[0], ea[3] - ea[1]];
-            let db = [eb[2] - eb[0], eb[3] - eb[1]];
-            // Collinear: parallel (sin times a seed length, as `r_parallel`)
-            // and B's start on A's line (a plain distance, below).
-            let (nn, _) = self.norm_product(da, db);
-            r.push(self.line_pair_len0(a_idx, b_idx) * (da[0] * db[1] - da[1] * db[0]) / nn);
+            // Collinear: parallel, and B's start on A's line (a plain
+            // distance, below).
+            r.push(self.parallel_row(x, a_idx, b_idx));
             let n = (da[0] * da[0] + da[1] * da[1]).sqrt();
             let (nx, ny) = if n > 0.0 {
                 (-da[1] / n, da[0] / n)
