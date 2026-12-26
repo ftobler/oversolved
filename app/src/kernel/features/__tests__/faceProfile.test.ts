@@ -184,4 +184,131 @@ describe('resolveFaceProfile ? surface-query branch', () => {
     expect(() => resolveFaceProfile(oc, null as never, table, q, repo, {}))
       .toThrow(/the picked area is not on a sketch/)
   })
+
+  function areaQuery(
+    sketch: string,
+    curves: string[],
+    rank: number,
+    classifiers: string[] = [],
+  ): string {
+    return makeAncestryQuery(
+      [...curves.map((eid) => `@${sketch}/${eid}`), `surface:${rank}`, `@${sketch}`, ...classifiers.map((c) => `@${c}`)],
+      'flatface',
+    )
+  }
+
+  function areaIds(sketch: string, curves: string[], rank: number, classifiers: string[] = []): string[] {
+    return [...curves.map((eid) => `@${sketch}/${eid}`), `surface:${rank}`, `@${sketch}`, ...classifiers.map((c) => `@${c}`)]
+  }
+
+  it('goes red when a picked area lost a boundary curve, without taking other areas', () => {
+    const picked = areaQuery('skA', ['a1', 'a2'], 0)
+    const other = areaQuery('skA', ['b1', 'b2'], 1)
+    const repo = repoForQuery(areaIds('skA', ['a1', 'a2'], 0), [
+      { query: other, boundary: square(2, 50, 50) },
+    ])
+    expect(() => resolveFaceProfile(oc, null as never, table, picked, repo, {}))
+      .toThrow('the picked area no longer exists; pick the area again')
+  })
+
+  it('ignores token order and the surface rank when matching the boundary curves', () => {
+    const picked = areaQuery('skA', ['a1', 'a2'], 0)
+    const shuffled = makeAncestryQuery(['@skA', 'surface:9', '@skA/a2', '@skA/a1'], 'flatface')
+    const repo = repoForQuery(areaIds('skA', ['a1', 'a2'], 0), [
+      { query: areaQuery('skA', ['b1', 'b2'], 0), boundary: square(2, 50, 50) },
+      { query: areaQuery('skA', ['a1', 'a2'], 1), boundary: square(10) },
+    ])
+    const { loops } = resolveFaceProfile(oc, null as never, table, shuffled, repo, {})
+    expect(loops).toHaveLength(1)
+    for (const edge of loops[0]) expect((edge.start as number[])[0]).toBeLessThan(50)
+    // The same result when the stored area keeps the picked query's rank.
+    const repo2 = repoForQuery(areaIds('skA', ['a1', 'a2'], 0), [
+      { query: areaQuery('skA', ['b1', 'b2'], 0), boundary: square(2, 50, 50) },
+      { query: areaQuery('skA', ['a1', 'a2'], 0), boundary: square(10) },
+    ])
+    const result = resolveFaceProfile(oc, null as never, table, picked, repo2, {})
+    expect(result.loops).toHaveLength(1)
+    for (const edge of result.loops[0]) expect((edge.start as number[])[0]).toBeLessThan(50)
+  })
+
+  it('stays on its area when another area is added elsewhere in the sketch', () => {
+    // The new area shifts the picked area's rank; the curve set still names it.
+    const picked = areaQuery('skA', ['a1', 'a2'], 0)
+    const repo = repoForQuery(areaIds('skA', ['a1', 'a2'], 0), [
+      { query: areaQuery('skA', ['new1', 'new2'], 0), boundary: square(2, 90, 90) },
+      { query: areaQuery('skA', ['a1', 'a2'], 1), boundary: square(10) },
+      { query: areaQuery('skA', ['b1', 'b2'], 2), boundary: square(2, 50, 50) },
+    ])
+    const { loops } = resolveFaceProfile(oc, null as never, table, picked, repo, {})
+    expect(loops).toHaveLength(1)
+    for (const edge of loops[0]) expect((edge.start as number[])[0]).toBeLessThan(50)
+  })
+
+  it('uses line-division classifiers to tell same-curve areas apart', () => {
+    const picked = areaQuery('skA', ['c', 'cut'], 0, ['cls_ld_cut_p'])
+    const repo = repoForQuery(
+      areaIds('skA', ['c', 'cut'], 0, ['cls_ld_cut_p']),
+      [
+        { query: areaQuery('skA', ['c', 'cut'], 0, ['cls_ld_cut_n']), boundary: square(2, 50, 50) },
+        { query: areaQuery('skA', ['c', 'cut'], 1, ['cls_ld_cut_p']), boundary: square(10) },
+      ],
+    )
+    const { loops } = resolveFaceProfile(oc, null as never, table, picked, repo, {})
+    expect(loops).toHaveLength(1)
+    for (const edge of loops[0]) expect((edge.start as number[])[0]).toBeLessThan(50)
+  })
+
+  it('keeps a line-classifier pick on its area when the surface also carries membership classifiers', () => {
+    const picked = areaQuery('skA', ['c', 'cut'], 0, ['cls_ld_cut_p'])
+    const repo = repoForQuery(
+      areaIds('skA', ['c', 'cut'], 0, ['cls_ld_cut_p']),
+      [
+        {
+          query: areaQuery('skA', ['c', 'cut'], 0, ['cls_ld_cut_n', 'cls_ar_c_in']),
+          boundary: square(2, 50, 50),
+        },
+        {
+          query: areaQuery('skA', ['c', 'cut'], 1, ['cls_ld_cut_p', 'cls_ar_c_out']),
+          boundary: square(10),
+        },
+      ],
+    )
+    const { loops } = resolveFaceProfile(oc, null as never, table, picked, repo, {})
+    expect(loops).toHaveLength(1)
+    for (const edge of loops[0]) expect((edge.start as number[])[0]).toBeLessThan(50)
+  })
+
+  it('goes red when a single matching area contradicts the pick classifiers', () => {
+    const picked = areaQuery('skA', ['c1'], 0, ['cls_ar_c1_in'])
+    const repo = repoForQuery(
+      areaIds('skA', ['c1'], 0, ['cls_ar_c1_in']),
+      [{ query: areaQuery('skA', ['c1'], 0, ['cls_ar_c1_out']), boundary: square(10) }],
+    )
+    expect(() => resolveFaceProfile(oc, null as never, table, picked, repo, {}))
+      .toThrow('the picked area no longer exists; pick the area again')
+  })
+
+  it('refuses a tie between areas sharing the picked boundary curves when no classifier tells them apart', () => {
+    const picked = areaQuery('skA', ['c1', 'c2'], 0)
+    const repo = repoForQuery(areaIds('skA', ['c1', 'c2'], 0), [
+      { query: areaQuery('skA', ['c1', 'c2'], 0), boundary: square(2, 50, 50) },
+      { query: areaQuery('skA', ['c1', 'c2'], 1), boundary: square(10) },
+    ])
+    expect(() => resolveFaceProfile(oc, null as never, table, picked, repo, {}))
+      .toThrow('the picked area can no longer be told apart; pick the area again')
+  })
+
+  it('whole-sketch refs still take every area', () => {
+    const surfaces = [
+      { query: areaQuery('skA', ['a1', 'a2'], 0), boundary: square(10) },
+      { query: areaQuery('skA', ['b1', 'b2'], 1), boundary: square(2, 50, 50) },
+    ]
+    for (const ref of ['@skA', '$skA']) {
+      const repo = new Repository()
+      repo.register('_pt_skA', { ...PLANE })
+      repo.register('_topo_skA', { surfaces })
+      const { loops } = collectExtrudeLoops(oc, null as never, table, ref, repo, {})
+      expect(loops).toHaveLength(2)
+    }
+  })
 })

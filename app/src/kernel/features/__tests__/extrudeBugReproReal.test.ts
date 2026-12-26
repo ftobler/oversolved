@@ -24,8 +24,11 @@ const SK = '6pRTd41W5i8Ux58DLe2HoXwA'
 // Flatface selection of the half-lens bounded by the right circle's left arc and
 // the chord line (the exact token from the bug report).
 const HALF_LENS = `?2a,2a,9,19;@${SK}/4Az9tprfTrOkMYl7@${SK}/jSAuMvz_p3ieIewgsurface:1@${SK}:flatface`
-// The crescent bounded by both circle arcs (arc+arc joint, exercised for parity).
-const CRESCENT = `?2a,2a,9,19;@${SK}/4Az9tprfTrOkMYl7@${SK}/tAIT7LO2t-mfyDjZsurface:2@${SK}:flatface`
+// The flatface selection of the crescent bounded by both arcs, with the
+// membership classifiers that tell the two same-curve crescents apart.
+const CRESCENT =
+  `?2a,2a,9,19,1b,1c;@${SK}/4Az9tprfTrOkMYl7@${SK}/tAIT7LO2t-mfyDjZsurface:2@${SK}` +
+  `@cls_ar_4Az9tprfTrOkMYl7_in@cls_ar_tAIT7LO2t-mfyDjZ_out:flatface`
 
 function bugSpec(selection: string) {
   return {

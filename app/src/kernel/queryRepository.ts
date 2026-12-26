@@ -91,6 +91,16 @@ function isSubset(small: ReadonlySet<string>, big: ReadonlySet<string>): boolean
   return true
 }
 
+// A sketch-area query carries its surface rank as `surface:<N>`. Its identity is
+// the exact boundary curves, so a subset entry (an area that lost curve tokens)
+// is a DIFFERENT area, never a recovery of the pick.
+const SKETCH_AREA_TOKEN = /^surface:\d+$/
+
+function isSketchAreaLineage(lineage: readonly string[]): boolean {
+  return lineage.some((id) => SKETCH_AREA_TOKEN.test(id))
+    && lineage.some((id) => id.startsWith('@') && id.includes('/'))
+}
+
 let _idCounter = 0
 function genId(): string {
   return "el_" + (_idCounter++).toString(36)
@@ -682,8 +692,13 @@ export class Repository {
     // (the empty set is a subset of every entry).
     if (!lineage.length) return null
     const querySet = new Set(lineage)
+    // A sketch-area query names its boundaries exactly: an area that gained a
+    // curve is a different area, so its entry (a strict superset) must not
+    // answer for the old pick.
+    const exactAreaSet = isSketchAreaLineage(lineage)
     let candidateIds: string[] = []
     for (const entry of this.entriesContainingAll(querySet)) {
+      if (exactAreaSet && entry.set.size !== querySet.size) continue
       candidateIds.push(...this.liveEntryEids(entry))
     }
     candidateIds = visible(candidateIds)
@@ -738,7 +753,7 @@ export class Repository {
       }
     }
 
-    if (!candidateIds.length) {
+    if (!candidateIds.length && !isSketchAreaLineage(lineage)) {
       let partialCandidates = this.partialEntryEids(querySet)
       partialCandidates = visible([...new Set(partialCandidates)])
       if (typeRestriction !== null) {
@@ -898,8 +913,13 @@ export class Repository {
 
     const visible = this.weakerTierFilter(orderFilter, uuidTokens)
     const querySet = new Set(lineage)
+    // Sketch-area entries must match the query's boundary set exactly, for the
+    // same reason the resolver refuses a superset entry: a split area is not
+    // the picked area.
+    const exactAreaSet = isSketchAreaLineage(lineage)
     let candidateIds: string[] = []
     for (const entry of this.entriesContainingAll(querySet)) {
+      if (exactAreaSet && entry.set.size !== querySet.size) continue
       candidateIds.push(...this.liveEntryEids(entry))
     }
     candidateIds = visible(candidateIds)

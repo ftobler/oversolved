@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { decorateTopology, stampAreaBuildability } from "../topologyDecorate"
+import topologyFixture from "../occ/__fixtures__/topology.json"
 
 // A unit square traced CCW out of four line edges, centroid at (cx, cy).
 // `divId` labels the bottom edge so two stacked squares can share the same
@@ -153,5 +154,22 @@ describe("stampAreaBuildability", () => {
     expect(out.surfaces[0].normal).toEqual([0, 0, 1])
     expect(out.surfaces[0].query).toBe("?a")
     expect(out.edges).toBe(input.edges)
+  })
+
+  it("names same-curve areas by membership classifiers, and stamping again changes nothing", () => {
+    const fx = (topologyFixture as unknown as Record<string, {
+      expected: { surfaces: { boundary: Record<string, unknown>[]; query: string }[] }
+    }>).two_circles_intersecting.expected
+    const input = {
+      ...base,
+      surfaces: fx.surfaces.map((s) => ({ ...s, boundary: s.boundary.map((e) => ({ ...e })) })),
+    }
+    const out = stampAreaBuildability(input)
+    const queries = out.surfaces.map((s) => s.query as string)
+    expect(new Set(queries).size).toBe(queries.length)
+    for (const q of queries) expect(q).toContain("cls_ar_")
+    for (let i = 0; i < fx.surfaces.length; i++) expect(input.surfaces[i].query).toBe(fx.surfaces[i].query)
+    const again = stampAreaBuildability(out)
+    expect(again.surfaces.map((s) => s.query)).toEqual(queries)
   })
 })

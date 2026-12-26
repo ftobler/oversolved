@@ -20,7 +20,7 @@ import { parseAncestry, featureRefId } from '../query'
 import { collectExtrudeLoops } from './faceProfile'
 import { samePlane, sketchToWorld2d, type PlaneLike } from './shared/planes'
 import { extractProfileLoops, profileAreaReport, loopDiagReasons, type ProfileLoopDiag } from './shared/profileLoops'
-import { parseSketchEntityRef, surfaceEntityIds } from './shared/partRef'
+import { parseSketchEntityRef, sketchIdFromQuery, surfaceEntityIds, matchSketchAreaSurface } from './shared/partRef'
 import { entityDisplayName, featureDisplayName, featureRows, sketchDisplayName, type SketchNamingSource } from '@/utils/core/displayNames'
 import { applyPartOperation, type PartOperation } from './partOps'
 import { sweepProfileWithLineage, type LineageResult } from '../occ/prismLineage'
@@ -226,12 +226,33 @@ function pathRefWorldEdges(
   }
   const topo = (globalRepo.elements.get('_topo_' + sketchId) as Dict | undefined) ?? {}
   const rawEdges = (topo.edges as Dict[]) ?? []
-  let selected = eid === null ? rawEdges : rawEdges.filter((e) => e.entity_id === eid)
-  // A whole-sketch pick of a lone closed curve (or one of its curves) has no
-  // split edges of its own: the geometry lives on the surface boundary.
-  if (selected.length === 0 && options.closedCurve === true) {
-    const boundary = boundaryEdges(topo)
-    selected = eid === null ? boundary : boundary.filter((e) => (e.id ?? e.entity_id) === eid)
+  // A `?` area pick names one sketch area, not the whole sketch: take that
+  // area's outer boundary and let a dead pick go red. Without this branch the
+  // pick would widen to every edge of the sketch (and a dead one would still
+  // resolve).
+  const areaPicked = ref.startsWith('?') && sketchIdFromQuery(ref, globalRepo) !== null
+  let selected: Dict[]
+  if (areaPicked) {
+    const surface = matchSketchAreaSurface(ref, (topo.surfaces as Dict[]) ?? [])
+    const boundary = (surface.boundary as Dict[]) ?? []
+    // Prefer the split-edge record when the same edge exists there: it carries
+    // the edge_index that dedupes a path mixing an area pick with an entity or
+    // whole-sketch pick of the same curve.
+    selected = boundary.map((edge) => {
+      const id = edge.id ?? edge.entity_id
+      const match = rawEdges.find((candidate) =>
+        candidate.entity_id === id && candidate.kind === edge.kind
+        && JSON.stringify([candidate.start, candidate.end]) === JSON.stringify([edge.start, edge.end]))
+      return match ?? edge
+    })
+  } else {
+    selected = eid === null ? rawEdges : rawEdges.filter((e) => e.entity_id === eid)
+    // A whole-sketch pick of a lone closed curve (or one of its curves) has no
+    // split edges of its own: the geometry lives on the surface boundary.
+    if (selected.length === 0 && options.closedCurve === true) {
+      const boundary = boundaryEdges(topo)
+      selected = eid === null ? boundary : boundary.filter((e) => (e.id ?? e.entity_id) === eid)
+    }
   }
 
   const worldEdges: Dict[] = []
@@ -241,7 +262,8 @@ function pathRefWorldEdges(
       // pattern walks it as the 360 degree ellipse-arc span its builder takes;
       // a sweep path must be an open chain.
       if (options.closedCurve !== true) {
-        const name = entityDisplayName(featuresById[sketchId], e.entity_id as string) ?? 'the picked entity'
+        const entityId = (e.entity_id ?? e.id) as string
+        const name = entityDisplayName(featuresById[sketchId], entityId) ?? 'the picked entity'
         throw new Error(
           `sweep: ${name} is a closed ellipse; a sweep path must be an open chain`,
         )

@@ -4,10 +4,96 @@
 // all name an entity the same way; this module re-exports the entity ones for
 // the callers that already read them beside a pick.
 
-import { parseAncestry, type Repository } from '../../query'
+import { isClassifierId, parseAncestry, type Repository } from '../../query'
 import { profileRefFamily } from '../profileRefFamily'
 
 type Dict = Record<string, unknown>
+
+interface AreaIdentity {
+  // The boundary curve tokens of the area (`@<sketch>/<entity>`), sorted.
+  // Order carries no meaning; multiplicity does (one entity can supply two arcs
+  // of a boundary). This plus the classifiers is the identity.
+  curves: string[]
+  // Region classifiers (`cls_*`): line-division and circle/ellipse membership.
+  classifiers: string[]
+}
+
+/**
+ * The identity-bearing pieces of a `?` sketch-area query: its boundary curves
+ * and classifiers. The `surface:N` rank, the sketch token and token order are
+ * ignored; a malformed query yields null rather than throwing.
+ */
+function areaIdentity(query: string): AreaIdentity | null {
+  let ids: string[]
+  let tailClassifier: string | null
+  try {
+    ;[ids, , tailClassifier] = parseAncestry(query)
+  } catch {
+    return null
+  }
+  const curves: string[] = []
+  const classifiers = new Set<string>()
+  for (const id of ids) {
+    if (isClassifierId(id)) classifiers.add(id.slice(1))
+    else if (id.startsWith('@') && id.includes('/')) curves.push(id)
+  }
+  if (tailClassifier !== null && tailClassifier !== '') classifiers.add(tailClassifier)
+  return { curves: curves.sort(), classifiers: [...classifiers].sort() }
+}
+
+function sameAreaTokens(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((token, index) => token === b[index])
+}
+
+/**
+ * Pick the one stored sketch area a `?` area query names.
+ *
+ * Boundary curves are the identity, compared as an order-independent multiset:
+ * the `surface:N` rank carries no meaning, so an area added or removed elsewhere
+ * in the sketch cannot move the pick. Areas that share their boundary curves are
+ * narrowed by their classifiers (`cls_ld_*` line sides and `cls_ar_*` region
+ * membership), and a remaining tie refuses rather than guessing by the rank. A
+ * pick that matches no area throws: it resolves to the picked area or goes red,
+ * never to another one.
+ */
+export function matchSketchAreaSurface(ref: string, surfaces: readonly Dict[]): Dict {
+  const target = areaIdentity(ref)
+  if (target === null || target.curves.length === 0) {
+    throw new Error('the picked area no longer exists; pick the area again')
+  }
+  const candidates = surfaces.filter((surface) => {
+    const query = surface.query
+    if (typeof query !== 'string' || !query.startsWith('?')) return false
+    const identity = areaIdentity(query)
+    return identity !== null && sameAreaTokens(identity.curves, target.curves)
+  })
+  if (candidates.length === 0) {
+    throw new Error('the picked area no longer exists; pick the area again')
+  }
+  let matched = candidates
+  if (target.classifiers.length > 0) {
+    // Every accepted candidate must carry every wanted classifier: the stored
+    // surface may carry newer classifier kinds the old pick did not know (an
+    // old line-split query matching a circle-area surface). A candidate that
+    // misses or contradicts a wanted classifier is a different area, so no
+    // covering candidate means the pick is dead.
+    const identities = candidates.map((surface) => ({
+      surface,
+      classifiers: areaIdentity(String(surface.query))?.classifiers ?? [],
+    }))
+    const covering = identities.filter((entry) =>
+      target.classifiers.every((token) => entry.classifiers.includes(token)))
+    if (covering.length === 0) {
+      throw new Error('the picked area no longer exists; pick the area again')
+    }
+    const exact = covering.filter((entry) => entry.classifiers.length === target.classifiers.length)
+    matched = (exact.length > 0 ? exact : covering).map((entry) => entry.surface)
+  }
+  if (matched.length > 1) {
+    throw new Error('the picked area can no longer be told apart; pick the area again')
+  }
+  return matched[0]
+}
 
 /**
  * Sorted, deduped entity ids referenced by a surface's ancestry query, or `[]`

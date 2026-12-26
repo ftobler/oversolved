@@ -59,6 +59,39 @@ describe("dead construction uuid: no swap to a differently-named sibling", () =>
     expect(repo._lastTier).toBe("miss")
   })
 
+  it("the ancestral-partial tier never recovers a dead sketch area pick", () => {
+    // A sketch area's identity is its exact boundary curve set. If one curve is
+    // gone, an area whose registered set is a subset is a different area and
+    // must not answer the pick through the partial tier.
+    const repo = new Repository()
+    const current = ["@skA/a", "@skA/b", "surface:0", "@skA"]
+    repo.registerAncestor(current, {
+      type: "flatface", origin: [0, 0, 0], normal: [0, 0, 1], sketch_id: "skA",
+    })
+    const dead = makeAncestryQuery([...current, "@skA/c"], "flatface")
+    expect(repo.query(dead)).toBeNull()
+    expect(repo._lastTier).toBe("miss")
+    expect(repo.queryPlane(dead)).toBeNull()
+    // The exact pick still resolves.
+    const live = makeAncestryQuery(current, "flatface")
+    expect(repo.query(live)).not.toBeNull()
+    expect(repo._lastTier).toBe("ancestral")
+  })
+
+  it("the ancestral tier refuses a dead sketch area pick against a superset entry", () => {
+    // The area gained a curve (a split): the old pick's boundary tokens are a
+    // subset of the new area's entry, which must not answer for it either.
+    const repo = new Repository()
+    repo.registerAncestor(["@skA/a", "@skA/b", "@skA/c", "surface:0", "@skA"], {
+      type: "flatface", origin: [0, 0, 0], normal: [0, 0, 1], sketch_id: "skA",
+    })
+    const dead = makeAncestryQuery(["@skA/a", "@skA/b", "surface:0", "@skA"], "flatface")
+    expect(repo.query(dead)).toBeNull()
+    expect(repo._lastTier).toBe("miss")
+    expect(repo.queryPlane(dead)).toBeNull()
+    expect(repo.queryAll(dead)).toEqual([])
+  })
+
   it("the coerce sibling scan cannot return a differently-named element", () => {
     function build(edgeUuid: string | null): Repository {
       const repo = new Repository()
