@@ -20,10 +20,11 @@ import { applyPortedMutation } from '@/session/partMutationBridge'
 import {
   applyGeometryToFeature, danglingCleanupPlan, hasDanglingContentInDoc, shouldBakeSketchGeometry,
 } from '@/utils/yamlMutations/solveResult'
+import { round } from '@/utils/yamlMutations/helpers'
 import { makePrng } from '@/utils/core/prng'
 import { partSpecFromText } from '@/utils/partExport'
 import { featureById } from '@/testing/featureAccess'
-import type { PartConstraint, PartDoc } from '@/types/cad'
+import type { PartConstraint, PartDoc, Topology } from '@/types/cad'
 
 const solveBytes = loadSolver()
 
@@ -32,7 +33,7 @@ type Row = Record<string, unknown> & { id: string; kind: string }
 const GONE = '?edge;gone'
 
 function sketchDoc(
-  entities: Array<{ id: string; kind: string }>,
+  entities: Array<{ id: string; kind: string; construction?: true }>,
   initial: Record<string, number[]>,
   constraints: Row[],
 ): PartDoc {
@@ -89,6 +90,9 @@ function cleanUp(source: PartDoc): Cleaned {
     offeredAgain: hasDanglingContentInDoc(doc, { sk1: danglingCleanupPlan(after) }),
   }
 }
+
+/** How many areas the sketch bounds. */
+const areas = (solved: SketchResult): number => (solved.topology as Topology | undefined)?.surfaces.length ?? 0
 
 /** The largest coordinate change of the named entities. */
 function drift(a: Record<string, number[]>, b: Record<string, number[]>, ids: string[]): number {
@@ -295,7 +299,7 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
 
     it('stays when it is the tangent a docked point sits on', () => {
       keeps(sketchDoc(
-        [...lines('l'), { id: 'c', kind: 'circle' }, { id: 'p', kind: 'point' }],
+        [{ id: 'l', kind: 'line', construction: true }, { id: 'c', kind: 'circle' }, { id: 'p', kind: 'point' }],
         { l: [0, 0, 10, 0], c: [5, 4, 4], p: [5, 0] },
         [
           { id: 'c_l', kind: 'fixed', target: '$l' },
@@ -325,11 +329,130 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
       ), 'c_ls')
     })
 
+    // A tilted square and a circle that touches its first side only because the
+    // numbers say so. The solve meets that approximately, so the area builder
+    // needs the tangent to know that the two touch and do not cross.
+    const squareDoc = (size: number, tilt: number, along: number, radius: number, extra: Row[], drawn = () => 0) => {
+      const [ux, uy] = [Math.cos(tilt), Math.sin(tilt)]
+      const at = (u: number, v: number): [number, number] => [u * ux - v * uy, u * uy + v * ux]
+      const corners = [at(0, 0), at(size, 0), at(size, size), at(0, size)]
+      const centre = at(along, radius)
+      return sketchDoc(
+        [...lines('s0', 's1', 's2', 's3'), { id: 'c', kind: 'circle' }],
+        {
+          ...Object.fromEntries([0, 1, 2, 3].map(i => [`s${i}`, [...corners[i], ...corners[(i + 1) % 4]].map(v => v + drawn())])),
+          c: [...centre, radius].map(v => v + drawn()),
+        },
+        [
+          { id: 'origin', kind: 'coincident', a: '$s0start', b: '@builtin_origin' },
+          ...[0, 1, 2, 3].map(i => ({ id: `j${i}`, kind: 'coincident', a: `$s${i}end`, b: `$s${(i + 1) % 4}start` })),
+          { id: 'x', kind: 'point_distance_x', a: '$s0start', b: '$s0end', value: round(corners[1][0]), sign: 1 },
+          { id: 'y', kind: 'point_distance_y', a: '$s0start', b: '$s0end', value: round(corners[1][1]), sign: 1 },
+          ...[1, 2, 3].map(i => ({ id: `e${i}`, kind: 'equal_length', a: '$s0', b: `$s${i}` })),
+          { id: 'n', kind: 'normal', a: '$s0', b: '$s1' },
+          { id: 'c_r', kind: 'radius', target: '$c', value: round(radius) },
+          { id: 'c_a', kind: 'point_distance', a: '$s0start', b: '$ccenter', value: round(Math.hypot(along, radius)) },
+          { id: 'c_b', kind: 'point_distance', a: '$s0end', b: '$ccenter', value: round(Math.hypot(size - along, radius)) },
+          ...extra,
+        ],
+      )
+    }
+    const touch = { id: 't', kind: 'tangent', a: '$s0', b: '$c' }
+
+    it('stays when it is a tangent between two profile curves, which bounds the areas', () => {
+      const lost: string[] = []
+      let redundant = 0
+      for (let seed = 1; seed <= 400; seed++) {
+        const random = makePrng(seed)
+        const size = 10 + random() * 90
+        const radius = size * (0.05 + random() * 0.2)
+        const run = cleanUp(squareDoc(size, random(), size * (0.35 + random() * 0.3), radius, [touch],
+          // Drawn by hand, a little off what the numbers say.
+          () => (random() - 0.5) * size * 0.02))
+        if (run.before.constraints?.t?.superfluous) redundant++
+        const [before, after] = [areas(run.before), areas(run.after)]
+        if (before !== 2 || after !== 2) lost.push(`${seed}: ${before} -> ${after}`)
+      }
+      expect(redundant).toBe(400)
+      expect(lost).toEqual([])
+    })
+
+    // A tilted triangle whose corner at `p1` is closed by distances alone, or by
+    // a third side that ends on the first one instead of at its end.
+    const triangleDoc = (seed: number, onSide: boolean) => {
+      const random = makePrng(seed)
+      const size = 10 + random() * 90
+      const tilt = random()
+      const [ux, uy] = [Math.cos(tilt) * size, Math.sin(tilt) * size]
+      const [p1, p2] = [[ux, uy], [ux - uy, uy + ux]]
+      const foot = onSide ? [ux * 0.6, uy * 0.6] : p1
+      const m = [3 + random() * 5, -7]
+      const far = (q: number[], r: number[]) => round(Math.hypot(q[0] - r[0], q[1] - r[1]))
+      return sketchDoc(
+        [...lines('a', 'b', 'c'), { id: 'm', kind: 'point' }],
+        { a: [0, 0, ...p1], b: [...foot, ...p2], c: [...p2, 0, 0], m },
+        [
+          { id: 'o', kind: 'coincident', a: '$astart', b: '@builtin_origin' },
+          { id: 'mx', kind: 'point_distance_x', a: '@builtin_origin', b: '$mxy', value: round(m[0]), sign: 1 },
+          { id: 'my', kind: 'point_distance_y', a: '$mxy', b: '@builtin_origin', value: 7, sign: 1 },
+          { id: 'ax', kind: 'point_distance_x', a: '$astart', b: '$aend', value: round(p1[0]), sign: 1 },
+          { id: 'ay', kind: 'point_distance_y', a: '$astart', b: '$aend', value: round(p1[1]), sign: 1 },
+          { id: 'b_m', kind: 'point_distance', a: '$bstart', b: '$mxy', value: far(foot, m) },
+          { id: 'b_o', kind: 'point_distance', a: '$bstart', b: '$astart', value: far(foot, [0, 0]) },
+          { id: 'bc', kind: 'coincident', a: '$bend', b: '$cstart' },
+          { id: 'ca', kind: 'coincident', a: '$cend', b: '$astart' },
+          { id: 'c_m', kind: 'point_distance', a: '$cstart', b: '$mxy', value: far(p2, m) },
+          { id: 'c_o', kind: 'point_distance', a: '$cstart', b: '$astart', value: far(p2, [0, 0]) },
+          { id: 'touch', kind: 'coincident', a: onSide ? '$a' : '$aend', b: '$bstart' },
+        ],
+      )
+    }
+
+    it.each([
+      ['joins two profile curves', false],
+      ['ends one profile curve on another', true],
+    ])('stays when it %s, which bounds the areas', (_what, onSide) => {
+      const lost: string[] = []
+      let redundant = 0
+      for (let seed = 1; seed <= 400; seed++) {
+        const run = cleanUp(triangleDoc(seed, onSide))
+        if (run.before.constraints?.touch?.superfluous) redundant++
+        const [before, after] = [areas(run.before), areas(run.after)]
+        if (before !== 1 || after !== 1) lost.push(`${seed}: ${before} -> ${after}`)
+      }
+      expect(redundant).toBe(400)
+      expect(lost).toEqual([])
+    })
+
+    it('goes when the two ends stay joined through a point', () => {
+      const source = triangleDoc(1, false)
+      sketchOf(source).entities!.push({ id: 'q', kind: 'point' })
+      sketchOf(source).initial!.q = sketchOf(source).initial!.a.slice(2)
+      sketchOf(source).constraints!.push(
+        ...[['q_a', '$aend'], ['q_b', '$bstart']].map(([id, b]) => ({ id, kind: 'coincident', a: '$qxy', b })),
+      )
+      const run = cleanUp(source)
+      const joins = rowIds(run.doc).filter(id => ['touch', 'q_a', 'q_b'].includes(id))
+      expect(joins).toEqual(['touch', 'q_a'])
+      expect([areas(run.before), areas(run.after)]).toEqual([1, 1])
+      expect(run.offeredAgain).toBe(false)
+    })
+
+    it('goes when it is a copy of such a tangent, or touches construction geometry', () => {
+      const copy = cleanUp(squareDoc(20, 0.3, 9, 3, [touch, { id: 't_copy', kind: 'tangent', a: '$c', b: '$s0' }]))
+      expect(rowIds(copy.doc)).toContain('t')
+      expect(rowIds(copy.doc)).not.toContain('t_copy')
+      expect(copy.offeredAgain).toBe(false)
+      const source = squareDoc(20, 0.3, 9, 3, [touch])
+      sketchOf(source).entities!.find(e => e.id === 'c')!.construction = true
+      expect(rowIds(cleanUp(source).doc)).not.toContain('t')
+    })
+
     it('goes when the constraint that read it goes too, or reads an equal one', () => {
       // The tangent repeats the level line, so nothing needs its contact; the
       // second contact is a copy of the first.
       const run = cleanUp(sketchDoc(
-        [...lines('l', 'm'), { id: 's', kind: 'spline' }],
+        [{ id: 'l', kind: 'line', construction: true }, ...lines('m'), { id: 's', kind: 'spline' }],
         { l: [0, 0, 10, 0], m: [10, 0, 20, 0], s: [10, 0, 12, 0, 14, 1, 15, 3] },
         [
           { id: 'c_l', kind: 'fixed', target: '$l' },
@@ -424,6 +547,7 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
       // little short of the exact answer (at most 5e-5 off over 1500 seeds, and
       // 4e-6 over these); the solve after the cleanup goes the rest of the way.
       expect(drift(run.stored, run.after.geometry ?? {}, real), name).toBeLessThan(empties.length === 0 ? 1e-6 : 1e-5)
+      if (solved) expect(areas(run.after), name).toBe(areas(run.before))
       if (solved) {
         // A failed solve measures no redundancy, so only the next one can offer
         // the redundant rows.

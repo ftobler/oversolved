@@ -111,7 +111,7 @@ describe('hasDanglingContentInDoc', () => {
 
   it('does not offer a constraint another one reads, unless both go', () => {
     const d = doc()
-    sketchOf(d).entities!.push({ id: 'a1', kind: 'arc' }, { id: 'p1', kind: 'point' })
+    sketchOf(d).entities!.push({ id: 'a1', kind: 'arc', construction: true }, { id: 'p1', kind: 'point' })
     sketchOf(d).constraints!.push(
       { id: 't', kind: 'tangent', a: '$l1', b: '$a1' },
       { id: 'k', kind: 'dock', point: '$p1xy', host: 't' },
@@ -122,6 +122,39 @@ describe('hasDanglingContentInDoc', () => {
     for (const id of ['t', 'c_contact', 'c_radius']) expect(offers(d, [], [id]), id).toBe(false)
     expect(offers(d, [], ['t', 'k'])).toBe(true)
     expect(offers(d, [], ['c_radius', 'd'])).toBe(true)
+  })
+
+  it('does not offer a tangent between two profile curves, unless a copy stays', () => {
+    const d = doc()
+    sketchOf(d).entities!.push({ id: 'c1', kind: 'circle' })
+    sketchOf(d).constraints!.push({ id: 't', kind: 'tangent', a: '$l1', b: '$c1' })
+    expect(offers(d, [], ['t'])).toBe(false)
+    sketchOf(d).constraints!.push({ id: 't_copy', kind: 'tangent', a: '$c1', b: '$l1' })
+    expect(offers(d, [], ['t', 't_copy'])).toBe(true)
+  })
+
+  it('answers quickly on a sketch with many constraints', () => {
+    // Every redundant row is one that has to stay, so none ends the search
+    // early. This takes milliseconds; a check of every row against every other
+    // grows with the cube of the count. The limit is wide only so that a busy
+    // machine cannot fail it.
+    const d = doc()
+    const sketch = sketchOf(d)
+    const unused: string[] = []
+    for (let i = 0; i < 200; i++) {
+      sketch.entities!.push({ id: `line${i}`, kind: 'line' }, { id: `arc${i}`, kind: 'arc' })
+      sketch.constraints!.push(
+        { id: `c${i}`, kind: 'coincident', a: `$line${i}end`, b: `$arc${i}start` },
+        { id: `t${i}`, kind: 'tangent', a: `$line${i}`, b: `$arc${i}` },
+        { id: `r${i}`, kind: 'radius', target: `$arc${i}`, value: 5 },
+        { id: `d${i}`, kind: 'point_distance_x', a: `$arc${i}center`, b: `$line${i}end`, value: 5 },
+        { id: `h${i}`, kind: 'horizontal', target: `$line${i}` },
+      )
+      unused.push(`c${i}`, `t${i}`, `r${i}`)
+    }
+    const start = performance.now()
+    expect(offers(d, [], unused)).toBe(false)
+    expect(performance.now() - start).toBeLessThan(4000)
   })
 
   it('does not offer a projected point at the sketch origin', () => {

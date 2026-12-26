@@ -1,7 +1,7 @@
 import type { PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
 import { hasUsableCastRow, isProjectionPosition } from '@/kernel/features/projectionMembers'
 import { round } from './helpers'
-import { removableRows } from './cleanupDependencies'
+import { hasRemovableRow } from './cleanupDependencies'
 
 // The write-back has to keep the authored geometry recognisable to every
 // consumer that compares doc content. The solver decides what it moved (its
@@ -379,7 +379,7 @@ function sketchHasDanglingContent(
   }
   // Nothing else goes from here on, so every constraint is one that may read an
   // unused one.
-  return unused.size > 0 && removableRows(feature, feature.constraints ?? [], unused).size > 0
+  return unused.size > 0 && hasRemovableRow(feature, unused)
 }
 
 // Whether a cleanup plan would actually remove anything from the doc. The

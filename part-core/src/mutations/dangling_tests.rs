@@ -295,11 +295,12 @@ fn a_named_dimension_stays() {
 }
 
 /// The ids left of `rows` when the solve calls `unused` redundant, on a line, an
-/// arc, a spline and two points.
+/// arc, a spline and a point. `l1` is construction geometry and bounds no area.
 fn left_after(rows: &Value, unused: &[&str]) -> Vec<String> {
     let mut doc = sketch_doc(rows.clone());
     doc["features"][0]["entities"] = json!([
-        { "id": "l1", "kind": "line" },
+        { "id": "l1", "kind": "line", "construction": true },
+        { "id": "l2", "kind": "line" },
         { "id": "a1", "kind": "arc" },
         { "id": "s1", "kind": "spline" },
         { "id": "p1", "kind": "point" },
@@ -355,6 +356,93 @@ fn what_a_distance_to_an_arc_extreme_reads_stays() {
         );
     }
     assert_eq!(left_after(&rows(json!(3)), &unused), ["c_join", "d"]);
+}
+
+#[test]
+fn a_tangent_between_profile_curves_stays_and_its_copy_goes() {
+    let tangent =
+        |id: &str, a: &str, b: &str| json!({ "id": id, "kind": "tangent", "a": a, "b": b });
+    let rows = json!([
+        tangent("t", "$l2", "$a1"),
+        tangent("t_copy", "$a1", "$l2"),
+        tangent("t_construction", "$l1", "$a1"),
+    ]);
+    assert_eq!(left_after(&rows, &["t", "t_copy", "t_construction"]), ["t"]);
+}
+
+#[test]
+fn a_coincident_that_closes_a_profile_corner_stays_while_nothing_else_does() {
+    let join =
+        |id: &str, a: &str, b: &str| json!({ "id": id, "kind": "coincident", "a": a, "b": b });
+    let (direct, copy) = (
+        join("c", "$l2end", "$s1start"),
+        join("copy", "$s1start", "$l2end"),
+    );
+    let (one, two) = (
+        join("p_l", "$p1xy", "$l2end"),
+        join("p_s", "$p1xy", "$s1start"),
+    );
+    let all = ["c", "copy", "p_l", "p_s", "o_l", "o_s", "on", "on_copy"];
+    assert_eq!(left_after(&json!([direct, copy]), &all), ["c"]);
+    // Through a point, or through the origin.
+    assert_eq!(left_after(&json!([one, two]), &all), ["p_l", "p_s"]);
+    let origin = json!([
+        join("o_l", "$l2end", "@builtin_origin"),
+        join("o_s", "@builtin_origin", "$s1start"),
+    ]);
+    assert_eq!(left_after(&origin, &all), ["o_l", "o_s"]);
+    // The builder only knows the direct one, so the way round the point goes.
+    assert_eq!(left_after(&json!([one, two, direct]), &all), ["c"]);
+    // An end on a curve, and the same on construction geometry.
+    let on = json!([
+        join("on", "$s1end", "$l2"),
+        join("on_copy", "$l2", "$s1end")
+    ]);
+    assert_eq!(left_after(&on, &all), ["on"]);
+    assert!(left_after(&json!([join("on", "$s1end", "$l1")]), &all).is_empty());
+}
+
+#[test]
+fn a_sketch_with_many_constraints_is_cleaned_up_quickly() {
+    // A chain of arcs and lines, each with a contact, a tangent, a radius and a
+    // distance to the arc's extreme, and most of them redundant. This takes well under a
+    // second; a check of every row against every other grows with the cube of the
+    // count. The limit is wide only so that a busy machine cannot fail it.
+    let links = 200;
+    let mut entities = Vec::new();
+    let mut rows = Vec::new();
+    let mut unused = Vec::new();
+    for i in 0..links {
+        let (line, arc) = (format!("$line{i}"), format!("$arc{i}"));
+        entities.push(json!({ "id": format!("line{i}"), "kind": "line" }));
+        entities.push(json!({ "id": format!("arc{i}"), "kind": "arc" }));
+        for (id, a, b) in [("c", &line, &arc), ("copy", &arc, &line)] {
+            let end = |curve: &String| {
+                let key = if *curve == line { "end" } else { "start" };
+                format!("{curve}{key}")
+            };
+            rows.push(
+                json!({ "id": format!("{id}{i}"), "kind": "coincident", "a": end(a), "b": end(b) }),
+            );
+            unused.push(format!("{id}{i}"));
+        }
+        rows.push(json!({ "id": format!("t{i}"), "kind": "tangent", "a": line, "b": arc }));
+        rows.push(json!({ "id": format!("r{i}"), "kind": "radius", "target": arc, "value": 5 }));
+        rows.push(json!({
+            "id": format!("d{i}"), "kind": "point_distance_x",
+            "a": format!("{arc}center"), "b": format!("{line}end"), "value": 5
+        }));
+        unused.push(format!("t{i}"));
+        unused.push(format!("r{i}"));
+    }
+    let mut doc = sketch_doc(json!(rows));
+    doc["features"][0]["entities"] = json!(entities);
+    let unused: Vec<&str> = unused.iter().map(String::as_str).collect();
+    let start = std::time::Instant::now();
+    remove_dangling_content(&mut doc, &plan("sk1", &[], &unused));
+    let took = start.elapsed();
+    assert_eq!(constraint_ids(&doc).len(), 4 * links);
+    assert!(took.as_secs() < 20, "took {took:?}");
 }
 
 #[test]
