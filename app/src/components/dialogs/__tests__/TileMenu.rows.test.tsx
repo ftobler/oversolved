@@ -58,7 +58,7 @@ describe('TileMenu rows', () => {
   it('pads a shorter non-danger row at the end', () => {
     render(
       <TileMenu
-        rows={[topRow(), bottomRow([tile('Rebind part')])]}
+        rows={[topRow(), bottomRow([tile('Replace part')])]}
         position={[0, 0]}
         onClose={() => {}}
       />,

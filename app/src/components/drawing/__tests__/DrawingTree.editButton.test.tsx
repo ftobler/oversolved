@@ -61,6 +61,7 @@ function renderTree(overrides: Partial<DrawingTreeProps> = {}) {
     onSelectRange: vi.fn(),
     onEdit: vi.fn(),
     onOpenSourceNewTab: vi.fn(),
+    onReplaceSource: vi.fn(),
     onDuplicate: vi.fn(),
     onRename: vi.fn(),
     onToggleVisible: vi.fn(),
@@ -140,6 +141,14 @@ describe('DrawingTree edit button', () => {
     fireEvent.click(within(rowOf('Projected view 1')).getByRole('button', { name: 'Projected view 1 options' }))
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Open in new tab' }))
     expect(props.onOpenSourceNewTab).toHaveBeenCalledWith('part-1')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('replaces the root source from a projected view row and closes the menu', () => {
+    const { props } = renderTree()
+    fireEvent.click(within(rowOf('Projected view 1')).getByRole('button', { name: 'Projected view 1 options' }))
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Replace part' }))
+    expect(props.onReplaceSource).toHaveBeenCalledWith('v1', 'part-1')
     expect(screen.queryByRole('menu')).toBeNull()
   })
 

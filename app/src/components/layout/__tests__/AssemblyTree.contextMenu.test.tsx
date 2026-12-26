@@ -80,7 +80,7 @@ describe('AssemblyTree right-click menus', () => {
   it('opens the same items as the part row tridot and suppresses the browser menu', () => {
     const { container } = renderTree()
     const fromDots = dotsLabels(container, 'Part options')
-    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
+    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete'])
 
     const row = rowByName(container, 'doc-h1')
     expect(fireEvent.contextMenu(row)).toBe(false)  // preventDefault, no browser menu
@@ -101,7 +101,7 @@ describe('AssemblyTree right-click menus', () => {
     const onOpenPartNewTab = vi.fn()
     const { container } = renderTree({ instances: [instance('sub', 'asm-sub')], onOpenPartNewTab })
     const fromDots = dotsLabels(container, 'Part options')
-    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete'])
+    expect(fromDots).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Replace assembly', 'Duplicate', 'Fix', 'Delete'])
 
     expect(fireEvent.contextMenu(rowByName(container, 'Gripper'))).toBe(false)
     expect(openLabels()).toEqual(fromDots)

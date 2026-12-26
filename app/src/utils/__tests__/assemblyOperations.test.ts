@@ -33,7 +33,7 @@ const EXPECTED: Array<Pick<
   { id: 'set_part_fixed_oneshot', label: 'Fix/unfix part', bake: true, undo: 'one-shot', solve: 'release' },
   { id: 'set_part_position', label: 'Set position', bake: true, undo: 'fold', solve: 'solve' },
   { id: 'set_part_rotation', label: 'Set rotation', bake: true, undo: 'fold', solve: 'solve' },
-  { id: 'set_part_doc', label: 'Set part document', bake: true, undo: 'fold', solve: 'solve' },
+  { id: 'set_part_doc', label: 'Replace part', bake: true, undo: 'fold', solve: 'solve' },
   { id: 'add_mate', label: 'Add mate', bake: false, undo: 'one-shot', solve: 'skip' },
   { id: 'set_mate_ref', label: 'Pick mate reference', bake: false, undo: 'fold', solve: 'defer' },
   { id: 'clear_mate_ref', label: 'Clear mate reference', bake: false, undo: 'one-shot', solve: 'solve' },

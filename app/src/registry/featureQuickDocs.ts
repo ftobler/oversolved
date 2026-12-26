@@ -599,7 +599,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
     category: 'assembly',
     summary: 'Places a part document in the assembly with fixed, position and rotation settings.',
     steps: [
-      'Use Part to replace or rebind the document; a missing document is marked and can be re-picked.',
+      'Use Part, or Replace part in the right-click menu, to pick another document; a missing one is marked.',
       'Toggle Fixed to stop the triad gizmo from moving the part.',
       'Edit Position X/Y/Z and Rotation X/Y/Z; rotation is extrinsic XYZ degrees.',
     ],

@@ -6,7 +6,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { ContextMenuItem } from '@/utils/contextMenuItem'
 import type { MateFeature, PartInstance } from '@/types/cad'
-import type { AssemblySolveStatus } from '@/kernel/solveAssembly'
 import { IDENTITY_TRANSFORM } from '@/utils/transform3d'
 import {
   assemblyMenuItems,
@@ -68,51 +67,39 @@ function item(layout: ContextMenuItem[] | ContextMenuItem[][], label: string): C
   return found
 }
 
-function failedPartStatus(handle: string): AssemblySolveStatus {
-  return {
-    verdict: 'none',
-    residualNorm: 0,
-    rank: 0,
-    dof: 0,
-    iters: 0,
-    mates: {},
-    parts: { [handle]: { failed: true, error: 'bundle missing' } },
-  }
-}
-
 describe('partMenuRows', () => {
   it('lays a plain part out as two rows: view over change', () => {
-    const rows = partMenuRows(instance('h1'), { visible: true, failed: false }, noopCallbacks())
+    const rows = partMenuRows(instance('h1'), { visible: true }, noopCallbacks())
     expect(rowLabels(rows)).toEqual([
       ['Open in new tab', 'Hide', 'Show all parts'],
-      ['Duplicate', 'Fix', 'Delete'],
+      ['Replace part', 'Duplicate', 'Fix', 'Delete'],
     ])
   })
 
-  it('leads the change row with Rebind on a failed part', () => {
-    const rows = partMenuRows(instance('h1'), { visible: true, failed: true }, noopCallbacks())
-    expect(rowLabels(rows)).toEqual([
-      ['Open in new tab', 'Hide', 'Show all parts'],
-      ['Rebind part', 'Duplicate', 'Fix', 'Delete'],
-    ])
+  it('names the kind of the document it replaces', () => {
+    for (const [docKind, label] of [['part', 'Replace part'], ['assembly', 'Replace assembly']] as const) {
+      const rows = partMenuRows(instance('h1'), { visible: true, docKind }, noopCallbacks())
+      expect(rows[1][0].label).toBe(label)
+      expect(labels(rows).filter(entry => entry.startsWith('Replace'))).toEqual([label])
+    }
   })
 
   it('puts Show flat at the end of the view row for a folded sheet part', () => {
     const rows = partMenuRows(
       instance('h1'),
-      { visible: true, failed: false, flatAvailable: true, flat: false },
+      { visible: true, flatAvailable: true, flat: false },
       noopCallbacks(),
     )
     expect(rowLabels(rows)).toEqual([
       ['Open in new tab', 'Hide', 'Show all parts', 'Show flat'],
-      ['Duplicate', 'Fix', 'Delete'],
+      ['Replace part', 'Duplicate', 'Fix', 'Delete'],
     ])
   })
 
   it('reads Show folded when the sheet part is shown flat', () => {
     const rows = partMenuRows(
       instance('h1'),
-      { visible: true, failed: false, flatAvailable: true, flat: true },
+      { visible: true, flatAvailable: true, flat: true },
       noopCallbacks(),
     )
     expect(rowLabels(rows)[0]).toEqual(['Open in new tab', 'Hide', 'Show all parts', 'Show folded'])
@@ -120,10 +107,9 @@ describe('partMenuRows', () => {
 
   it('always ends the change row with Delete', () => {
     const variants = [
-      { visible: true, failed: false },
-      { visible: true, failed: true },
-      { visible: true, failed: false, flatAvailable: true, flat: false },
-      { visible: true, failed: true, flatAvailable: true, flat: true },
+      { visible: true },
+      { visible: true, flatAvailable: true, flat: false },
+      { visible: true, flatAvailable: true, flat: true },
     ]
     for (const ctx of variants) {
       const rows = partMenuRows(instance('h1'), ctx, noopCallbacks())
@@ -134,7 +120,7 @@ describe('partMenuRows', () => {
   it('reads Unfix for a fixed instance and Show for a hidden one', () => {
     const rows = partMenuRows(
       instance('h1', { fixed: true, visible: false }),
-      { visible: false, failed: false },
+      { visible: false },
       noopCallbacks(),
     )
     expect(labels(rows)).toContain('Show')
@@ -146,7 +132,7 @@ describe('partMenuRows', () => {
   it('routes every item to its callback with the row handle', () => {
     const callbacks = noopCallbacks()
     const inst = instance('h1', { fixed: true })
-    const rows = partMenuRows(inst, { visible: false, failed: false }, callbacks)
+    const rows = partMenuRows(inst, { visible: false }, callbacks)
 
     item(rows, 'Open in new tab').onClick()
     expect(callbacks.onOpenPartNewTab).toHaveBeenCalledWith('h1')
@@ -162,13 +148,13 @@ describe('partMenuRows', () => {
     expect(callbacks.onDeleteInstance).toHaveBeenCalledWith('h1')
   })
 
-  it('sends Rebind to the picker, or to the editor when the owner has no picker', () => {
+  it('sends Replace part to the picker, or to the editor when the owner has no picker', () => {
     const callbacks = noopCallbacks()
-    item(partMenuRows(instance('h1'), { visible: true, failed: true }, callbacks), 'Rebind part').onClick()
+    item(partMenuRows(instance('h1'), { visible: true }, callbacks), 'Replace part').onClick()
     expect(callbacks.onRebindInstance).toHaveBeenCalledWith('h1')
 
     const withoutPicker = { ...noopCallbacks(), onRebindInstance: undefined }
-    item(partMenuRows(instance('h1'), { visible: true, failed: true }, withoutPicker), 'Rebind part').onClick()
+    item(partMenuRows(instance('h1'), { visible: true }, withoutPicker), 'Replace part').onClick()
     expect(withoutPicker.onEditInstance).toHaveBeenCalledWith('h1')
   })
 })
@@ -191,7 +177,7 @@ describe('assemblyMenuItems', () => {
   it('resolves a part subject against the live instance list', () => {
     const items = assemblyMenuItems({ kind: 'part', handle: 'h1' }, data, noopCallbacks())
     expect(items && labels(items)).toEqual([
-      'Open in new tab', 'Hide', 'Show all parts', 'Duplicate', 'Fix', 'Delete',
+      'Open in new tab', 'Hide', 'Show all parts', 'Replace part', 'Duplicate', 'Fix', 'Delete',
     ])
   })
 
@@ -217,13 +203,14 @@ describe('assemblyMenuItems', () => {
     expect(after && labels(after)).toContain('Unfix')
   })
 
-  it('marks a part failed from the solve status, not from a stored flag', () => {
-    const items = assemblyMenuItems(
-      { kind: 'part', handle: 'h1' },
-      { ...data, status: failedPartStatus('h1') },
-      noopCallbacks(),
-    )
-    expect(items && rowLabels(items)[1][0]).toBe('Rebind part')
+  it('words Replace after the placed document, a part while its kind is unknown', () => {
+    const first = (docKindOf?: () => 'assembly' | undefined) => {
+      const rows = assemblyMenuItems({ kind: 'part', handle: 'h1' }, { ...data, docKindOf }, noopCallbacks())
+      return rows && rowLabels(rows)[1][0]
+    }
+    expect(first(() => 'assembly')).toBe('Replace assembly')
+    expect(first(() => undefined)).toBe('Replace part')
+    expect(first()).toBe('Replace part')
   })
 
   it('falls back to the bare kind label for a legacy mate with no name', () => {
@@ -282,7 +269,6 @@ describe('the instance menu visibility item', () => {
   it('names the count for several resolved targets', () => {
     const items = partMenuRows(instance('h1'), {
       visible: true,
-      failed: false,
       visibility: { handles: ['h1', 'h2', 'h3'], clickedVisible: true },
     }, noopCallbacks())
     expect(labels(items)).toContain('Hide 3 items')
@@ -292,7 +278,6 @@ describe('the instance menu visibility item', () => {
   it('is disabled when nothing resolves', () => {
     const items = partMenuRows(instance('h1'), {
       visible: true,
-      failed: false,
       visibility: { handles: [], clickedVisible: true },
     }, noopCallbacks())
     expect(item(items, 'Hide').disabled).toBe(true)
@@ -302,7 +287,6 @@ describe('the instance menu visibility item', () => {
     const callbacks = noopCallbacks()
     const items = partMenuRows(instance('h1'), {
       visible: true,
-      failed: false,
       visibility: { handles: ['h1', 'h2'], clickedVisible: true },
     }, callbacks)
     item(items, 'Hide 2 items').onClick()
@@ -313,12 +297,12 @@ describe('the instance menu visibility item', () => {
 
 describe('the Show all parts slot', () => {
   it('is greyed with no hidden instance and enabled once one is hidden', () => {
-    const none = partMenuRows(instance('h1'), { visible: true, failed: false }, noopCallbacks())
+    const none = partMenuRows(instance('h1'), { visible: true }, noopCallbacks())
     expect(item(none, 'Show all parts').disabled).toBe(true)
 
     const withHidden = partMenuRows(
       instance('h1'),
-      { visible: true, failed: false, hiddenHandles: ['h2', 'h3'] },
+      { visible: true, hiddenHandles: ['h2', 'h3'] },
       noopCallbacks(),
     )
     expect(item(withHidden, 'Show all parts').disabled).toBeFalsy()
@@ -328,7 +312,7 @@ describe('the Show all parts slot', () => {
     const callbacks = noopCallbacks()
     const items = partMenuRows(
       instance('h1'),
-      { visible: true, failed: false, hiddenHandles: ['h2', 'h3'] },
+      { visible: true, hiddenHandles: ['h2', 'h3'] },
       callbacks,
     )
     item(items, 'Show all parts').onClick()

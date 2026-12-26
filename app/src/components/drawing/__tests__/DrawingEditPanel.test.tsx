@@ -222,6 +222,7 @@ describe('DrawingEditPanel property rows', () => {
     expect(chip).not.toBeNull()
     expect(chip).toHaveTextContent('Bracket')
     expect(chip.querySelector('.feature-pick-chip-item-remove')).toBeNull()
+    expect(within(chip).getByTitle('Replace part')).toHaveTextContent('Bracket')
     fireEvent.click(within(chip).getByText('Bracket'))
     expect(onPickPart).toHaveBeenCalledWith('v1', 'part-1')
 

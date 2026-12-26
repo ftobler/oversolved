@@ -1161,6 +1161,14 @@ export default function DrawingEditor({
     setPicker(mode)
   }, [dimensionCancel, noteTool, centreMarkTool, cancelSectionTools])
 
+  // The menu's Replace belongs to no card, so an open one commits first and the
+  // replacement is an undo step of its own. The card's Part field opens the same
+  // picker without this: there the pick is part of the card's edit.
+  const replaceSource = useCallback((viewId: string, currentDocId: string) => {
+    pickPart({ kind: 'rebind', viewId, currentDocId })
+    closeEdit(true)
+  }, [pickPart, closeEdit])
+
   const onPickerPick = useCallback((docId: string) => {
     const current = picker
     setPicker(null)
@@ -1170,7 +1178,9 @@ export default function DrawingEditor({
       setPlacement({ kind: 'base', source: { doc_id: docId, kind } })
       return
     }
-    if (!session) return
+    // Confirming the document the view already draws is a plain close, not an
+    // undo step that changes nothing.
+    if (!session || docId === current.currentDocId) return
     const view = featureById(session.doc(), current.viewId)
     const oldName = view?.kind === 'base_view' ? nameOf(view.base_view.source.doc_id) : undefined
     const newName = nameOf(docId)
@@ -1419,6 +1429,7 @@ export default function DrawingEditor({
     : picker.kind === 'base'
       ? { kind: 'insert' }
       : { kind: 'rebind', handle: picker.viewId, currentDocId: picker.currentDocId }
+  const replacedView = doc !== null && picker?.kind === 'rebind' ? featureById(doc, picker.viewId) : undefined
   // The card and its row highlight show only while the edited feature is the
   // sole selection; a multi-selection hides the card and dropping back to the
   // edited row shows it again.
@@ -1554,6 +1565,7 @@ export default function DrawingEditor({
                     onSelectRange={selectRange}
                     onEdit={editFeature}
                     onOpenSourceNewTab={openEntryInNewTab}
+                    onReplaceSource={replaceSource}
                     onDuplicate={duplicateFeature}
                     onRename={openRename}
                     onToggleVisible={toggleFeatureVisible}
@@ -1606,6 +1618,7 @@ export default function DrawingEditor({
         <AssemblyPartPicker
           isOpen={picker !== null}
           {...(pickerMode ? { mode: pickerMode } : {})}
+          {...(replacedView?.kind === 'base_view' ? { replacedKind: replacedView.base_view.source.kind } : {})}
           selfUuid={uuid}
           session={ws as WorkspaceSession | null}
           entries={entries}
@@ -1643,6 +1656,7 @@ export default function DrawingEditor({
             items={drawingContextMenuItems(doc, sheetMenu.id, {
               onEdit: id => { setSheetMenu(null); editFeature(id) },
               onOpenSourceNewTab: docId => { setSheetMenu(null); openEntryInNewTab(docId) },
+              onReplaceSource: (viewId, docId) => { setSheetMenu(null); replaceSource(viewId, docId) },
               onDuplicate: id => { setSheetMenu(null); duplicateFeature(id) },
               onRename: (id, name) => { setSheetMenu(null); openRename(id, name) },
               onToggleVisible: (id, visible) => { setSheetMenu(null); toggleFeatureVisible(id, visible) },

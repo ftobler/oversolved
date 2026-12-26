@@ -73,6 +73,7 @@ describe('sheet icon', () => {
         onSelectRange={vi.fn()}
         onEdit={vi.fn()}
         onOpenSourceNewTab={vi.fn()}
+        onReplaceSource={vi.fn()}
         onDuplicate={vi.fn()}
         onRename={vi.fn()}
         onToggleVisible={vi.fn()}
