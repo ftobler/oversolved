@@ -15,7 +15,8 @@ use crate::projection::{Curve2d, Projection, SurfaceFacts};
 use crate::style;
 
 use super::anchor::{project, Line2};
-use super::extension::{extension_line, Element};
+use super::extension::{extension_line, leaves, Element};
+use super::grab::{DrawnSide, TextBox};
 use super::label::{wrap_half_turn, LabelBox, Lift, LABEL_GAP_MM};
 use super::model::projected_direction;
 use super::value::Measurement;
@@ -27,12 +28,23 @@ mod tests;
 
 const HALF_PI: f64 = std::f64::consts::FRAC_PI_2;
 
-pub(crate) fn dimension(
+/// A drawn dimension, and what of it a drag can take hold of.
+#[derive(Default)]
+pub(super) struct Drawn {
+    pub primitives: Vec<Primitive>,
+    /// Absent only when nothing is drawn.
+    pub text: Option<TextBox>,
+    /// The sides in the order the measurement names them; a radial dimension
+    /// has one.
+    pub sides: Vec<DrawnSide>,
+}
+
+pub(super) fn dimension(
     context: &DimensionContext<'_>,
     label: &Label,
     measurement: &Measurement,
     elements: [Element; 2],
-) -> Vec<Primitive> {
+) -> Drawn {
     let mut pen = Pen::new(context);
     match measurement {
         Measurement::TwoPoints {
@@ -70,13 +82,19 @@ pub(crate) fn dimension(
             r2_span,
         } => pen.angle(label, *vertex, *r1, *r2, *sweep, [*r1_span, *r2_span]),
     }
-    pen.primitives
+    Drawn {
+        primitives: pen.primitives,
+        text: pen.text,
+        sides: pen.sides,
+    }
 }
 
 struct Pen<'a> {
     placement: &'a Placement,
     text_at: [f64; 2],
     primitives: Vec<Primitive>,
+    text: Option<TextBox>,
+    sides: Vec<DrawnSide>,
     arrows: style::ArrowHead,
     pick: String,
 }
@@ -87,6 +105,8 @@ impl<'a> Pen<'a> {
             placement: context.placement,
             text_at: context.def.text_at,
             primitives: Vec::new(),
+            text: None,
+            sides: Vec::new(),
             arrows: style::arrow_head(),
             pick: format!("d:{}", context.id),
         }
@@ -135,23 +155,28 @@ impl<'a> Pen<'a> {
 
     /// The extension line along `dir` from the sheet point `object` of
     /// `element`, given in view model coordinates, past the dimension line at
-    /// `dimension`.
+    /// `dimension`, where the side's arrow has its tip.
     fn extension(
         &mut self,
         object: [f64; 2],
         element: Element,
         dimension: [f64; 2],
         dir: [f64; 2],
-    ) {
+    ) -> DrawnSide {
         let element = element.on_sheet(self.placement);
         if let Some([start, end]) = extension_line(object, element, dimension, dir) {
             self.line(start, end);
+        }
+        DrawnSide {
+            leaves: leaves(object, element, dimension, dir),
+            tip: dimension,
         }
     }
 
     /// Every line of a laid-out label: the main value, then any tolerance or
     /// limit text after it.
     fn label(&mut self, label_box: &LabelBox) {
+        self.text = Some(label_box.text_box());
         for part in &label_box.texts {
             self.primitives.push(Primitive::Text {
                 at: part.at,
@@ -208,8 +233,10 @@ impl<'a> Pen<'a> {
         };
         let da = offset(pa);
         let db = offset(pb);
-        self.extension(pa, elements[0], da, normal);
-        self.extension(pb, elements[1], db, normal);
+        self.sides = vec![
+            self.extension(pa, elements[0], da, normal),
+            self.extension(pb, elements[1], db, normal),
+        ];
         // Arrows point along the dimension line itself, not along the diagonal
         // between the anchors: a linear dimension's picks may be offset across
         // its axis. A zero-length dimension falls back to the perpendicular of
@@ -289,8 +316,9 @@ impl<'a> Pen<'a> {
         let shift = station(foot, centre);
         let da = [foot[0] + dir[0] * shift, foot[1] + dir[1] * shift];
         let db = [p[0] + dir[0] * shift, p[1] + dir[1] * shift];
-        self.extension(foot, elements[1], da, dir);
-        self.extension(p, elements[0], db, dir);
+        let line_side = self.extension(foot, elements[1], da, dir);
+        let point_side = self.extension(p, elements[0], db, dir);
+        self.sides = vec![point_side, line_side];
         // A point on the line measures zero; its dimension line still reads
         // across the line.
         let line_dir = unit([db[0] - da[0], db[1] - da[1]]).unwrap_or(normal);
@@ -329,11 +357,13 @@ impl<'a> Pen<'a> {
         self.linear_run(first_foot, second_foot, line_dir, &label_box);
         // The feet are already on the dimension line, so only an edge's own
         // ends leave something to bridge.
-        for (foot, span) in [(first_foot, first_span), (second_foot, second_span)] {
-            if let Some(span) = span {
-                self.extension(foot, Element::Line(span), foot, dir);
-            }
-        }
+        self.sides = [(first_foot, first_span), (second_foot, second_span)]
+            .into_iter()
+            .map(|(foot, span)| match span {
+                Some(span) => self.extension(foot, Element::Line(span), foot, dir),
+                None => DrawnSide::at_arrow(foot),
+            })
+            .collect();
         self.label(&label_box);
     }
 
@@ -409,10 +439,19 @@ impl<'a> Pen<'a> {
             ccw: true,
             style: self.pen_style(),
         });
-        for ((tip, ray), span) in [(arc_a, r1), (arc_b, r2)].into_iter().zip(spans) {
-            // Without its edge's ends a leg can only start at the vertex.
-            self.extension(c, span.map_or(Element::Point, Element::Line), tip, ray);
-        }
+        self.sides = [(arc_a, r1), (arc_b, r2)]
+            .into_iter()
+            .zip(spans)
+            .map(|((tip, ray), span)| match span {
+                Some(span) => self.extension(c, Element::Line(span), tip, ray),
+                None => {
+                    // Without its edge's ends a leg can only start at the
+                    // vertex, which is not on this edge more than on the other.
+                    self.extension(c, Element::Point, tip, ray);
+                    DrawnSide::at_arrow(tip)
+                }
+            })
+            .collect();
         for (tip, direction) in arrows {
             self.arrow(tip, direction);
         }
@@ -540,7 +579,7 @@ pub(crate) fn outermost_anchor(
 
 /// A dimension that never measured has no last state to draw. Its text point
 /// still carries a mark, so it can be selected and deleted.
-pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
+pub(super) fn placeholder(context: &DimensionContext<'_>) -> Drawn {
     let text = context
         .def
         .text
@@ -549,14 +588,19 @@ pub(crate) fn placeholder(context: &DimensionContext<'_>) -> Vec<Primitive> {
         .unwrap_or_else(|| "?".to_string());
     let at = context.placement.to_sheet(context.def.text_at);
     let width = text::width(&text, style::TEXT_NORMAL_MM);
-    vec![Primitive::Text {
-        at: [at[0] - width * 0.5, at[1]],
-        height: style::TEXT_NORMAL_MM,
-        text,
-        angle: 0.0,
-        style: Style::new(style::TEXT, style::layer(style::TEXT))
-            .with_pick(Some(format!("d:{}", context.id))),
-    }]
+    let at = [at[0] - width * 0.5, at[1]];
+    Drawn {
+        text: Some(TextBox::level(at, &text, style::TEXT_NORMAL_MM)),
+        primitives: vec![Primitive::Text {
+            at,
+            height: style::TEXT_NORMAL_MM,
+            text,
+            angle: 0.0,
+            style: Style::new(style::TEXT, style::layer(style::TEXT))
+                .with_pick(Some(format!("d:{}", context.id))),
+        }],
+        sides: Vec::new(),
+    }
 }
 
 /// The dashes of one chain line arm as `[from, to]` in sheet millimetres from

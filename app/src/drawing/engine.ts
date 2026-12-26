@@ -242,6 +242,30 @@ export interface DrawingLeaderResult extends DrawingAnchorResult {
   tip: [number, number]
 }
 
+/** The box around an annotation's words, in sheet millimetres: its size along
+ *  and across the reading direction, turned by `angle` radians. */
+export interface DrawingTextBox {
+  centre: [number, number]
+  size: [number, number]
+  angle: number
+}
+
+/** A point of an annotation that can be dragged to another element: one side
+ *  of a dimension under the slot it is stored in, or a note's leader tip. */
+export interface DrawingGrabPoint {
+  at: [number, number]
+  slot: 'a' | 'b' | 'tip'
+  // Only on the length of one line, which stores a single anchor: the end that
+  // stays, for the other slot to take when this one is re-picked.
+  keeps?: Anchor
+}
+
+/** What a drag can take hold of on one annotation. */
+export interface DrawingGrabShapes {
+  text: DrawingTextBox
+  points: DrawingGrabPoint[]
+}
+
 /** The anchor a hovered pick would commit, so an anchor tool and the canvas
  *  preview exactly what a click would pick. */
 export interface DrawingAnchorHover {
@@ -574,6 +598,9 @@ export interface DrawingHandle {
   selectAnchors(view: string, predicate: DrawingAnchorPredicate): DrawingAnchorSelection
   // A view's annotation origin in sheet millimetres, or null when it is not placed.
   viewOrigin(view: string): [number, number] | null
+  // What a drag can take hold of on a dimension, a note, a text or, by the
+  // view's id, a view name. Null for any other feature and one that is not drawn.
+  grabShapes(id: string): DrawingGrabShapes | null
   subscribe(listener: () => void): () => void
   dispose(): void
 }
@@ -858,6 +885,7 @@ function wrap(
     selectAnchors: (view, predicate) =>
       JSON.parse(engine.select_anchors(view, JSON.stringify(predicate))) as DrawingAnchorSelection,
     viewOrigin: view => JSON.parse(engine.view_origin(view)) as [number, number] | null,
+    grabShapes: id => JSON.parse(engine.grab_shapes(id)) as DrawingGrabShapes | null,
     subscribe: listener => {
       listeners.add(listener)
       return () => listeners.delete(listener)

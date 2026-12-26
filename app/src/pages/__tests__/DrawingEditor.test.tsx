@@ -2890,7 +2890,7 @@ describe('drawing dimension tool and card', () => {
     // The fixture answers a reference the view does not draw, so the sentence
     // carries that reason.
     expect(status.textContent).toBe(
-      'Dimension 1 in Base view 1 lost its reference: its reference is not in this view. Delete it and insert a new one.',
+      'Dimension 1 in Base view 1 lost its reference: its reference is not in this view. Drag its lost side to a new place, or delete it.',
     )
     expect(container.querySelector('.drawing-edit-panel')?.textContent).not.toContain('lost its reference')
 

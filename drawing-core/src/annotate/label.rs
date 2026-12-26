@@ -11,6 +11,7 @@ use export_2d::{Primitive, Style};
 use crate::style;
 
 use super::extension::visible_gap;
+use super::grab::TextBox;
 use super::Label;
 
 /// The share of a text height kept below the baseline for descenders; the
@@ -123,6 +124,15 @@ impl LabelBox {
             bottom,
             top,
             texts,
+        }
+    }
+
+    pub(super) fn text_box(&self) -> TextBox {
+        let [low, _, high, _] = self.corners();
+        TextBox {
+            centre: [(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5],
+            size: [self.width, self.top - self.bottom],
+            angle: self.angle,
         }
     }
 

@@ -6,7 +6,7 @@
 use export_2d::text;
 use export_2d::{Primitive, Style};
 
-use crate::annotate::{self, AnchorState};
+use crate::annotate::{self, AnchorState, GrabPoint, GrabShapes, GrabSlot};
 use crate::doc::features::{LeaderStyle, TextItem};
 use crate::doc::DrawingDoc;
 use crate::layout::Placement;
@@ -30,11 +30,13 @@ pub(super) fn view_items(
         primitives,
         picks,
         reports,
+        grabs,
     } = &mut derived;
     for item in items {
         let at = placement.to_sheet(item.at);
         push_text(primitives, picks, item, at);
         let Some(leader) = item.leader else {
+            grabs.push(grab(item, at, None));
             continue;
         };
         let stored = placement.to_sheet(leader.at);
@@ -53,6 +55,7 @@ pub(super) fn view_items(
                 _ => ("error", "Leader target lost"),
             }),
         };
+        grabs.push(grab(item, at, Some(tip.unwrap_or(stored))));
         let (status, message) = match tip {
             Ok(tip) => {
                 let leader_style = leader.styles.leader_style;
@@ -82,10 +85,12 @@ pub(super) fn view_items(
 pub(super) fn sheet_items(
     primitives: &mut Vec<Primitive>,
     picks: &mut Vec<(String, PickTarget)>,
+    grabs: &mut Vec<(String, GrabShapes)>,
     items: &[TextItem<'_>],
 ) {
     for item in items {
         push_text(primitives, picks, item, item.at);
+        grabs.push(grab(item, item.at, item.leader.map(|leader| leader.at)));
         if let Some(leader) = item.leader {
             let leader_style = leader.styles.leader_style;
             push_leader(primitives, picks, item, leader_style, item.at, leader.at);
@@ -109,10 +114,33 @@ pub(super) fn push_view_label(
     if let Some(pick) = pick {
         let view = placement.id.clone();
         let at = label.centre;
+        let shapes = GrabShapes {
+            text: label.text_box(),
+            points: Vec::new(),
+        };
+        derived.grabs.push((view.clone(), shapes));
         derived
             .picks
             .push((pick, PickTarget::ViewLabel { view, at }));
     }
+}
+
+/// What a drag can take hold of on a note or a text: its words, and the tip of
+/// its leader. A lost target leaves the tip where it was stored, since
+/// dragging it is the repair.
+fn grab(item: &TextItem<'_>, at: [f64; 2], tip: Option<[f64; 2]>) -> (String, GrabShapes) {
+    let shapes = GrabShapes {
+        text: annotate::note_box(at, item.text),
+        points: tip
+            .map(|at| GrabPoint {
+                at,
+                slot: GrabSlot::Tip,
+                keeps: None,
+            })
+            .into_iter()
+            .collect(),
+    };
+    (item.id.to_string(), shapes)
 }
 
 /// The pick of a note's or a text's own shapes.

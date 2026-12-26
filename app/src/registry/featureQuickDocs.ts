@@ -754,7 +754,7 @@ export const QUICK_DOCS: Record<string, FeatureQuickDoc> = {
       'A full circle defaults to diameter and an arc to radius.',
       'Click a thread\'s three-quarter arc or one of its outer lines to print the thread, such as M6x1. The thread end line to the entry edge gives the tapped depth.',
       'Text overrides the measured value when set, and <> in it stands for that value; Decimals sets how many decimals print, and empty means automatic, shown as auto.',
-      'A dimension that lost its reference stays drawn in red with its last value; delete it and insert a new one.',
+      'A dimension that lost its reference stays drawn in red with its last value; drag its lost side to a new place, or delete it.',
       'Dimension rename and per-dimension hide stay on MCP only.',
     ],
   },

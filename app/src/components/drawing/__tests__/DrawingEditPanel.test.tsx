@@ -545,7 +545,7 @@ describe('DrawingEditPanel property rows', () => {
   })
 
   it.each([
-    [DIMENSION, 'Dimension 1 in Base view 1 lost its reference. Delete it and insert a new one.'],
+    [DIMENSION, 'Dimension 1 in Base view 1 lost its reference. Drag its lost side to a new place, or delete it.'],
     [CENTRE_MARK, 'Centre mark 1 in Base view 1 lost its reference. Delete it and insert a new one.'],
   ])('says once that a $kind lost its reference and offers no re-pick', (feature, message) => {
     const rows: DrawingDimensionRow[] = feature.kind === 'dimension'

@@ -22,7 +22,7 @@ use super::anchor::{self, project, AnchorGeometry, AnchorState, Line2};
 use super::extension::Element;
 use super::model::{
     add3, cross, dot, length3, midpoint3, normalised, projected_direction, scale3, sub3, Circle3,
-    Model3,
+    Line3, Model3,
 };
 use super::{DimensionContext, DimensionStatus};
 
@@ -55,6 +55,8 @@ pub struct DimensionValue {
     /// `TwoPoints` and `PointLine` name their ends. Every other measurement
     /// ignores them.
     pub(super) elements: [Element; 2],
+    /// The measurement names the side of the stored `b` first.
+    pub(super) swapped: bool,
     /// The value before the drawing's unit: millimetres, or degrees for an
     /// angle.
     pub quantity: Option<f64>,
@@ -73,6 +75,7 @@ impl DimensionValue {
             lost: false,
             measurement: None,
             elements: Default::default(),
+            swapped: false,
             quantity: None,
             designation: None,
         }
@@ -284,11 +287,14 @@ struct Side<'a> {
     view: &'a AnchorGeometry,
     raw: Model3,
     model: Model3,
+    /// The anchor names one point of its element, such as an edge's end.
+    is_point: bool,
 }
 
 impl<'a> Side<'a> {
     fn new(
         view: &'a AnchorGeometry,
+        role: &AnchorRole,
         frame: ViewFrame,
         space: MeasureSpace,
         cut_depth: Option<f64>,
@@ -301,7 +307,21 @@ impl<'a> Side<'a> {
             MeasureSpace::ViewPlane => raw.flatten(frame.n),
             MeasureSpace::Model => raw,
         };
-        Side { view, raw, model }
+        Side {
+            view,
+            raw,
+            model,
+            is_point: role.names_point(),
+        }
+    }
+
+    /// The line a distance is measured to, on the sheet and in the model. An
+    /// edge's end still knows its edge, but is measured as the point it is.
+    fn distance_line(&self) -> Option<(Line2, Line3)> {
+        self.view
+            .line
+            .zip(self.model.line)
+            .filter(|_| !self.is_point)
     }
 }
 
@@ -358,16 +378,15 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         return DimensionValue::unanchored(status, message);
     }
     let Some(geometry_a) = &a.geometry else {
-        return DimensionValue::unanchored(
-            DimensionStatus::Error,
-            lost_message(&context.dimension_label, &context.view_label, None),
-        );
+        return DimensionValue::unanchored(DimensionStatus::Error, lost_reference(context, None));
     };
     let geometry_b = b.as_ref().and_then(|b| b.geometry.as_ref());
     let frame = context.placement.frame;
     let space = effective_space(def, frame);
-    let side_a = Side::new(geometry_a, frame, space, context.cut_depth);
-    let side_b = geometry_b.map(|view| Side::new(view, frame, space, context.cut_depth));
+    let side_a = Side::new(geometry_a, &def.a.role, frame, space, context.cut_depth);
+    let side_b = geometry_b
+        .zip(def.b.as_ref())
+        .map(|(view, anchor)| Side::new(view, &anchor.role, frame, space, context.cut_depth));
     if space == MeasureSpace::Model
         && (!side_a.model.has_depth() || side_b.as_ref().is_some_and(|b| !b.model.has_depth()))
     {
@@ -400,6 +419,9 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         model_value * unit_to_mm(context)
     };
     let designation = designation_of(def, geometry_a);
+    let swapped = side_b
+        .as_ref()
+        .is_some_and(|side_b| names_b_first(&measurement, &side_a, side_b));
     let (value, label) = printed(context, quantity, designation.as_deref());
     DimensionValue {
         value: Some(value),
@@ -408,27 +430,56 @@ pub(crate) fn measure(context: &DimensionContext<'_>) -> DimensionValue {
         status: DimensionStatus::Ok,
         message: None,
         lost: false,
-        elements: elements_of(&measurement, geometry_a, geometry_b, context.projection),
+        elements: elements_of(geometry_a, geometry_b, swapped, context.projection),
+        swapped,
         measurement: Some(measurement),
         quantity: Some(quantity),
         designation,
     }
 }
 
-/// The element behind each end of a measurement. A single anchor is measured
-/// from end to end, so both ends lie on it.
+/// Whether a measurement of two anchors names the stored `b` first.
+fn names_b_first(measurement: &Measurement, a: &Side<'_>, b: &Side<'_>) -> bool {
+    match measurement {
+        // `aligned` takes the line from whichever anchor is one.
+        Measurement::PointLine { .. } => a.distance_line().is_some(),
+        // The sector starts on the line its first ray runs along.
+        Measurement::Angle { r1, .. } => {
+            let off = |side: &Side<'_>| {
+                side.view
+                    .line
+                    .map_or(f64::INFINITY, |line| cross2(*r1, line.dir).abs())
+            };
+            off(a) > off(b)
+        }
+        // A thread's two lines come in the thread's own order.
+        Measurement::ParallelLines { first, .. } => {
+            let off = |side: &Side<'_>| {
+                let [x, y] = side.view.point;
+                cross2([x - first.point[0], y - first.point[1]], first.dir).abs()
+            };
+            off(a) > off(b) + 1e-9
+        }
+        _ => false,
+    }
+}
+
+/// The element behind each end of a measurement, in the order the measurement
+/// names them. A single anchor is measured from end to end, so both ends lie on
+/// it.
 fn elements_of(
-    measurement: &Measurement,
     a: &AnchorGeometry,
     b: Option<&AnchorGeometry>,
+    swapped: bool,
     projection: Option<&Projection>,
 ) -> [Element; 2] {
     let b = b.unwrap_or(a);
-    let ends = [(a, b), (b, a)].map(|(view, other)| Element::beside(view, other, projection));
-    match measurement {
-        // `aligned` takes the line from whichever anchor is one.
-        Measurement::PointLine { .. } if a.line.zip(a.model.line).is_some() => [ends[1], ends[0]],
-        _ => ends,
+    let [of_a, of_b] =
+        [(a, b), (b, a)].map(|(view, other)| Element::beside(view, other, projection));
+    if swapped {
+        [of_b, of_a]
+    } else {
+        [of_a, of_b]
     }
 }
 
@@ -481,6 +532,7 @@ pub(crate) fn remember(
     Some(LastDimension {
         quantity,
         measurement: value.measurement.as_ref()?.scaled(unit_to_mm(context)),
+        swapped: value.swapped,
         designation: value.designation.clone(),
     })
 }
@@ -491,11 +543,33 @@ pub(crate) fn recall(context: &DimensionContext<'_>, last: &LastDimension) -> (L
     (label, last.measurement.scaled(1.0 / unit_to_mm(context)))
 }
 
+/// What is left to do about an annotation that shows no side to drag.
+pub(crate) const INSERT_AGAIN: &str = "Delete it and insert a new one.";
+
 /// The sentence a dimension or centre mark with a lost reference shows, with
-/// the reason when the view knows one.
-pub(crate) fn lost_message(label: &str, view: &str, detail: Option<&str>) -> String {
+/// the reason when the view knows one, and what the user can do about it.
+pub(crate) fn lost_message(label: &str, view: &str, detail: Option<&str>, remedy: &str) -> String {
     let detail = detail.map_or_else(String::new, |detail| format!(": {detail}"));
-    format!("{label} in {view} lost its reference{detail}. Delete it and insert a new one.")
+    format!("{label} in {view} lost its reference{detail}. {remedy}")
+}
+
+/// A dimension drawn from its last state can be repaired by hand. One that
+/// never measured shows only a mark.
+fn remedy(context: &DimensionContext<'_>) -> &'static str {
+    if context.last.is_some() {
+        "Drag its lost side to a new place, or delete it."
+    } else {
+        INSERT_AGAIN
+    }
+}
+
+fn lost_reference(context: &DimensionContext<'_>, detail: Option<&str>) -> String {
+    lost_message(
+        &context.dimension_label,
+        &context.view_label,
+        detail,
+        remedy(context),
+    )
 }
 
 /// The dimension-level state: any ambiguous or unresolved anchor is red, any
@@ -509,8 +583,10 @@ fn state_failure(
     let states = [Some(a.state), b.map(|b| b.state)];
     if states.contains(&Some(AnchorState::Ambiguous)) {
         return Some(format!(
-            "{} in {} matches more than one element. Delete it and insert a new one.",
-            context.dimension_label, context.view_label
+            "{} in {} matches more than one element. {}",
+            context.dimension_label,
+            context.view_label,
+            remedy(context)
         ));
     }
     if states.contains(&Some(AnchorState::Unresolved)) {
@@ -518,11 +594,7 @@ fn state_failure(
             .into_iter()
             .flatten()
             .find_map(|detail| detail);
-        return Some(lost_message(
-            &context.dimension_label,
-            &context.view_label,
-            detail,
-        ));
+        return Some(lost_reference(context, detail));
     }
     if states.contains(&Some(AnchorState::Pending)) {
         return Some(format!(
@@ -590,9 +662,7 @@ fn aligned(
         }
         return Err("needs two anchors or one line".to_string());
     };
-    let first = a.view.line.zip(a.model.line);
-    let second = b.view.line.zip(b.model.line);
-    match (first, second) {
+    match (a.distance_line(), b.distance_line()) {
         (Some((first, first3)), Some((second, second3))) => {
             let across = length3(cross(first3.dir, second3.dir));
             if across <= PARALLEL_TOL_RAD {

@@ -1,6 +1,7 @@
 //! Radius and diameter dimensions, on a face-on circle or its projected
 //! ellipse: where the straight leader runs and which way its arrows point.
 
+use crate::annotate::grab::DrawnSide;
 use crate::annotate::label::{LabelBox, Lift, Rim, LABEL_GAP_MM};
 use crate::annotate::Label;
 use crate::style;
@@ -86,6 +87,7 @@ impl Pen<'_> {
             self.arrow(at(-reach), near_arrow);
         }
         self.arrow(at(reach), far_arrow);
+        self.sides = vec![DrawnSide::at_arrow(at(reach))];
         if let Some((from, to)) = span.filter(|_| !diameter).and_then(|span| {
             rim.extension(
                 span,
