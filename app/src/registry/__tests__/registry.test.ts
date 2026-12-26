@@ -279,15 +279,15 @@ describe('dimension rules', () => {
     )).toEqual({ constraintKind: 'line_distance' })
   })
 
-  it('resolveDimension two picks: two circles/arcs → radius_difference', () => {
+  it('resolveDimension two picks: two circles/arcs → point_distance between the rims', () => {
     expect(resolveDimension([
       { isVertex: false, target: 'A1', entityKind: 'arc' },
       { isVertex: false, target: 'C1', entityKind: 'circle' },
-    ])).toEqual({ constraintKind: 'radius_difference' })
+    ])).toEqual({ constraintKind: 'point_distance' })
     expect(resolveDimension([
       { isVertex: false, target: 'C1', entityKind: 'circle' },
       { isVertex: false, target: 'C2', entityKind: 'circle' },
-    ])).toEqual({ constraintKind: 'radius_difference' })
+    ])).toEqual({ constraintKind: 'point_distance' })
   })
 
   it('resolveDimension two picks: a line and a curve → line_distance', () => {
@@ -297,7 +297,7 @@ describe('dimension rules', () => {
     ])).toEqual({ constraintKind: 'line_distance' })
   })
 
-  it.each(['circle', 'arc', 'ellipse'])('resolveDimension two picks: a point and a %s → point_distance', entityKind => {
+  it.each(['circle', 'arc'])('resolveDimension two picks: a point and a %s → point_distance', entityKind => {
     const round = { isVertex: false, target: 'C1', entityKind }
     // An edge seen end-on is projected to a point entity, not a vertex.
     for (const point of [{ isVertex: true, target: 'V1' }, { isVertex: false, target: 'P1', entityKind: 'point' }]) {
@@ -316,6 +316,8 @@ describe('dimension rules', () => {
   it.each([
     ['a point and a spline', { isVertex: true, target: 'V1' }, 'spline'],
     ['a point and a fit spline', { isVertex: true, target: 'V1' }, 'fit_spline'],
+    ['a point and an ellipse', { isVertex: true, target: 'V1' }, 'ellipse'],
+    ['a line and an ellipse', { isVertex: false, target: 'L1', entityKind: 'line' }, 'ellipse'],
     ['a circle and an ellipse', { isVertex: false, target: 'C1', entityKind: 'circle' }, 'ellipse'],
   ])('resolveDimension two picks: %s have no dimension', (_name, first, entityKind) => {
     const second = { isVertex: false, target: 'X1', entityKind }

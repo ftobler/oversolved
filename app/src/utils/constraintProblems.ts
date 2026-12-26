@@ -31,7 +31,7 @@ import {
   COLINEAR_SHAPE_REASON,
   colinearShapeProblem,
   constraintOperandSide,
-  lineDistanceShapeProblem,
+  distanceShapeProblem,
   type ConstraintOperandSide,
 } from './constraintOperands'
 
@@ -42,7 +42,7 @@ import {
  *  not an expressible pick). `unresolved` is a ref this sketch does not hold, or
  *  an inferred (`dock:`/`isect:`) handle that only materializes in the applier;
  *  the shape rules pass it so the applier, which can materialize, decides. */
-export type ConstraintTargetSide = ConstraintOperandSide  // 'line' | 'point' | 'curve' | 'unresolved'
+export type ConstraintTargetSide = ConstraintOperandSide  // 'line' | 'point' | 'rim' | 'curve' | 'unresolved'
 
 /**
  * Classify one constraint target by what it names rather than by its prefix.
@@ -834,9 +834,8 @@ function constraintShapeProblem(
   const operandProblem = constraintOperandProblem(kind, targets.length)
   if (operandProblem !== null) return operandProblem
 
-  if (kind === 'line_distance') {
-    return lineDistanceShapeProblem(targets[0], targets[1], target => sideOf(String(target)))
-  }
+  const distanceProblem = distanceShapeProblem(kind, targets[0], targets[1], target => sideOf(String(target)))
+  if (distanceProblem !== null) return distanceProblem
 
   // A tangent's accepted kinds are a pair table, not a common group, and the
   // generic operand list below holds whole entities only: a point pick (a

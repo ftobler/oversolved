@@ -10,18 +10,25 @@ import { resolveVertexRef } from '@/types/vertexRef'
  *  The reason is the sentence the sketch warning and the drive refusal carry. */
 export const COLINEAR_SHAPE_REASON = 'colinear needs two lines or a point and a line'
 
-export type ConstraintOperandSide = 'line' | 'point' | 'curve' | 'unresolved'
+export type ConstraintOperandSide = 'line' | 'point' | 'rim' | 'curve' | 'unresolved'
+
+/** The side a whole entity of `kind` names. */
+export function wholeEntitySide(kind: string | undefined): ConstraintOperandSide {
+  if (kind === 'line' || kind === 'point') return kind
+  return kind === 'circle' || kind === 'arc' ? 'rim' : 'curve'
+}
 
 /**
- * Which side one `colinear` operand names.
+ * Which side one operand of a `colinear` or a distance names.
  *
  * - `line`: a bare line ref. The solver's collinear arm reads two of these as
  *   parallel plus one start on the other's line.
  * - `point`: a vertex of any entity, a bare point entity, the projected origin,
  *   or an `{external_xy}` ref. The solver reads it through `point()`.
- * - `curve`: a bare circle, arc, ellipse or spline. The solver would silently
- *   read its centre as a point (its coincident fallback), which is not what a
- *   colinear between a curve and a line means, so the pair is refused.
+ * - `rim`: a bare circle or arc, which a distance measures at its rim.
+ * - `curve`: a bare ellipse or spline. A colinear refuses both kinds of curve:
+ *   the solver would silently read the centre as a point (its coincident
+ *   fallback), which is not what a colinear between a curve and a line means.
  * - `unresolved`: not a ref this sketch holds. The lowering reports it as a
  *   stale reference; it is not a shape error.
  */
@@ -37,10 +44,7 @@ export function constraintOperandSide(
   const resolved = resolveVertexRef(entityIds, ref)
   if (!resolved) return 'unresolved'
   if (resolved.point !== undefined) return 'point'
-  const kind = kindById.get(resolved.entity)
-  if (kind === 'line') return 'line'
-  if (kind === 'point') return 'point'
-  return 'curve'
+  return wholeEntitySide(kindById.get(resolved.entity))
 }
 
 /**
@@ -62,27 +66,39 @@ export function colinearShapeProblem(
   const sideA = sideOf(a)
   const sideB = sideOf(b)
   if (sideA === 'unresolved' || sideB === 'unresolved') return null
-  if (sideA === 'curve' || sideB === 'curve') return COLINEAR_SHAPE_REASON
+  if ([sideA, sideB].some(side => side === 'curve' || side === 'rim')) return COLINEAR_SHAPE_REASON
   if (sideA === 'point' && sideB === 'point') return COLINEAR_SHAPE_REASON
   return null
 }
 
-/** Why a `line_distance` pair has no solver row, or null when it can have one.
- *  The reason is the add-time refusal and the dropped-row sentence. */
+/** Why a distance pair has no solver row. Each is the add-time refusal and the
+ *  dropped-row sentence. */
 export const LINE_DISTANCE_SHAPE_REASON = 'line distance needs a whole line; use a point distance instead'
+export const CURVE_DISTANCE_REASON = 'a distance cannot be measured to a whole ellipse or spline; use one of its points'
+export const AXIS_DISTANCE_REASON =
+  'a horizontal or vertical distance needs two points; use the center of a circle or arc'
 
 /**
- * The reason a `line_distance` pair cannot become a solver row: it measures from
- * a line, so one operand must name a whole line rather than a point of one. A
- * missing operand is the count rule's concern and an `unresolved` one the
- * stale-ref path's, so both pass here.
+ * The reason a distance pair cannot become a solver row, or null when it can
+ * (or `kind` is no pair distance). A whole circle or arc means its rim, which
+ * the euclidean and the line distance measure; the axis distances run between
+ * points only, and no distance leads to a whole ellipse or spline. A line
+ * distance measures from a line, so one operand must name a whole line rather
+ * than a point of one. A missing operand is the count rule's concern and an
+ * `unresolved` one the stale-ref path's, so both pass here.
  */
-export function lineDistanceShapeProblem(
+export function distanceShapeProblem(
+  kind: string,
   a: unknown,
   b: unknown,
   sideOf: (operand: unknown) => ConstraintOperandSide,
 ): string | null {
+  const axis = kind === 'point_distance_x' || kind === 'point_distance_y'
+  if (!axis && kind !== 'point_distance' && kind !== 'line_distance') return null
   if (a == null || b == null) return null
   const sides = [sideOf(a), sideOf(b)]
-  return sides.includes('line') || sides.includes('unresolved') ? null : LINE_DISTANCE_SHAPE_REASON
+  if (sides.includes('unresolved')) return null
+  if (kind === 'line_distance' && !sides.includes('line')) return LINE_DISTANCE_SHAPE_REASON
+  if (sides.includes('curve')) return CURVE_DISTANCE_REASON
+  return axis && sides.includes('rim') ? AXIS_DISTANCE_REASON : null
 }

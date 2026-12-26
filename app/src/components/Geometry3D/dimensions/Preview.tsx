@@ -45,9 +45,10 @@ export function DimensionPreview({
     // The targets, kind and style the click would insert here, through the
     // helpers finalizeDimensionPlacement uses, so the ghost never shows another one.
     const targets = placedDimensionTargets(resolved.constraintKind, dimensionPicks)
-    const { kind, linearAxis } = placedDimensionStyle(
+    const { kind, linearAxis, problem } = placedDimensionStyle(
       resolved.constraintKind, targets, sketch, featureId, cursorWorld, originLocal,
     )
+    if (problem !== undefined) return null
 
     const value = computeNaturalDimensionValue(kind, targets, sketch, featureId, originLocal) ?? 0
 

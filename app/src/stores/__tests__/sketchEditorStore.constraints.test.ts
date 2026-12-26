@@ -1613,7 +1613,7 @@ describe('sketchEditorStore', () => {
         ['vertex:S1:L1:start', PART_VERTEX],
       ]) {
         const { reason, group } = run('line_distance', picks)
-        expect(reason).toBe('Line Distance needs a whole line; use Point Distance instead.')
+        expect(reason).toBe('Line distance needs a whole line; use a point distance instead.')
         expect(group).toBeUndefined()
       }
     })

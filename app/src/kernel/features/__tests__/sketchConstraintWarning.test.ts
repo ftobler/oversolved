@@ -324,8 +324,37 @@ describe.skipIf(solveBytes === null)('sketch constraint warning (real solver)', 
     expect(out.dof).toBe(free.dof)
   })
 
+  it.each([
+    ['line_distance', '$l1', '$e1', 'a distance cannot be measured to a whole ellipse or spline; use one of its points'],
+    ['point_distance', '$e1', '$l1end', 'a distance cannot be measured to a whole ellipse or spline; use one of its points'],
+    ['point_distance_x', '$l1end', '$c1', 'a horizontal or vertical distance needs two points; use the center of a circle or arc'],
+  ])('reports a stored %s from %s to %s and solves without it', (kind, a, b, reason) => {
+    const feature = emptySketch('Distance')
+    const doc = docOf(feature)
+    applyAddEntity(doc, 'sk1', 'line', [0, 0, 10, 0], 'l1')
+    applyAddEntity(doc, 'sk1', 'circle', [13, 4, 2], 'c1')
+    applyAddEntity(doc, 'sk1', 'ellipse', [3, 9, 2, 1, 0], 'e1')
+    const free = solve(feature)
+    feature.constraints!.push({ id: 'old', kind, a, b, value: 9 })
+    const out = solve(feature)
+    expect(out.dropped_constraints).toEqual([{ id: 'old', kind, reason }])
+    expect(out.geometry).toEqual(free.geometry)
+  })
+
+  it('a stored line and circle row reads the rim, driven or driving', () => {
+    for (const driven of [false, true]) {
+      const feature = emptySketch('Distance')
+      const doc = docOf(feature)
+      applyAddEntity(doc, 'sk1', 'line', [0, 0, 10, 0], 'l1')
+      applyAddEntity(doc, 'sk1', 'circle', [3, 7, 2], 'c1')
+      feature.constraints!.push({ id: 'd1', kind: 'line_distance', a: '$l1', b: '$c1', value: 5, ...(driven && { driven }) })
+      const out = solve(feature)
+      expect(out.constraints?.d1.render).toMatchObject({ p1: [3, 0], p2: [3, 5], value: 5 })
+    }
+  })
+
   it('keeps every line distance with a whole line', () => {
-    for (const b of ['$p1', '$p1xy', '$c1', '$c1center', '$a1center', '$e1', '$l2end', '$l2', '@builtin_origin']) {
+    for (const b of ['$p1', '$p1xy', '$c1', '$c1center', '$a1', '$a1center', '$e1center', '$l2end', '$l2', '@builtin_origin']) {
       const feature = emptySketch('Distance')
       const doc = docOf(feature)
       applyAddEntity(doc, 'sk1', 'line', [0, 0, 10, 0], 'l1')

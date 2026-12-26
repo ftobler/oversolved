@@ -28,10 +28,10 @@ const spies = vi.hoisted(() => ({
 vi.mock('@/registry', () => ({
   resolveDimension: (...a: unknown[]) => spies.resolveDimension(...a),
   dimensionTargets: (...a: unknown[]) => spies.dimensionTargets(...a),
-  centreDistanceTargets: (_kind: string, targets: string[]) => targets,  // no test here picks a curve
 }))
 vi.mock('@/utils/geometry/geometryMapping', () => ({
   computeConstraintRender: (...a: unknown[]) => spies.computeConstraintRender(...a),
+  constraintRimGap: () => null,  // no test here picks a circle or an arc
 }))
 vi.mock('@/utils/geometry/dimensionNaturalValue', () => ({
   computeNaturalDimensionValue: (...a: unknown[]) => spies.computeNaturalDimensionValue(...a),

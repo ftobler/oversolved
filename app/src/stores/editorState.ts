@@ -14,7 +14,7 @@
 import { createStore } from 'zustand/vanilla'
 import type { LinearAxis, Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types/cad'
 import type { DimensionPick } from '@/registry'
-import { centreDistanceTargets, resolveDimension, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
+import { resolveDimension, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
 import { tangentKindProblem } from '@/utils/constraintApplicability'
 import { computeNaturalDimensionValue, computeAnchorRelativePos, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
 import { placedDimensionStyle, placedDimensionTargets } from '@/utils/geometry/dimensionPlacementRegion'
@@ -32,7 +32,7 @@ import { commitDrawGesture } from '@/tools/commitDrawGesture'
 import { computeDrawFinish } from '@/utils/geometry/drawFinish'
 import { randomId, canonicalLineDistanceTargets, isPointLikeEntityKind, pointDistanceZeroProblem, uniqueConstraintId } from '@/utils/yamlMutations/helpers'
 import { groupMembersFromSelection } from '@/utils/groupMembers'
-import { COLINEAR_SHAPE_REASON, colinearShapeProblem, lineDistanceShapeProblem } from '@/utils/constraintOperands'
+import { COLINEAR_SHAPE_REASON, colinearShapeProblem, distanceShapeProblem, wholeEntitySide } from '@/utils/constraintOperands'
 import { brepOperandProblem, isConstraintOperandRef, type ConstraintBrepOperand } from '@/utils/constraintProblems'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { dimensionPromptLabel } from '@/registry/constraintRegistry'
@@ -847,9 +847,8 @@ export const editorState = createStore<EditorState>((set, get) => ({
       entityKindMap[target] ?? kindByTarget.get(target)
 
     // The redundancy probe and the mutation both see the canonical order, so a
-    // point-first line_distance is tested (and stored) as line-first and a
-    // point distance names the centre of a curve, as the dimension tool does.
-    const targets = groupTargets ?? canonicalLineDistanceTargets(kind, centreDistanceTargets(kind, resolved, kindOf), t => {
+    // point-first line_distance is tested (and stored) as line-first.
+    const targets = groupTargets ?? canonicalLineDistanceTargets(kind, resolved, t => {
       if (t.startsWith('vertex:')) return 'point'
       if (!t.startsWith('entity:')) return undefined
       const ek = kindOf(t)
@@ -918,32 +917,26 @@ export const editorState = createStore<EditorState>((set, get) => ({
     }
 
     // A colinear has no row as anything but two lines or a point and a line
-    // (partDocToSketches lowers it to the solver's coincident), and a line
-    // distance none without a whole line. Refusing the pick here answers the
-    // command with the reason instead of the applier's dev-only warn, which the
-    // user would never see.
-    if (kind === 'colinear' || kind === 'line_distance') {
-      const operandSide = (ref: unknown) => {
-        if (typeof ref !== 'string') return 'unresolved'
-        if (ref === '@builtin_origin' || ref.startsWith('vertex:')) return 'point'
-        // A projected pick's kind rides in kindByTarget; before that lands it is
-        // unknown, and an unresolved operand is left to the applier.
-        if (!ref.startsWith('entity:')) return 'unresolved'
-        const ek = kindOf(ref)
-        if (ek === undefined) return 'unresolved'
-        if (ek === 'line') return 'line'
-        if (ek === 'point') return 'point'
-        return 'curve'
-      }
-      if (kind === 'line_distance' && lineDistanceShapeProblem(targets[0], targets[1], operandSide) !== null) {
-        return `${label} needs a whole line; use Point Distance instead.`
-      }
-      if (kind === 'colinear') {
-        const problem = targets.length === 2
-          ? colinearShapeProblem(targets[0], targets[1], operandSide)
-          : COLINEAR_SHAPE_REASON
-        if (problem !== null) return `${label} needs two lines or a point and a line.`
-      }
+    // (partDocToSketches lowers it to the solver's coincident), and a distance
+    // none between operands it cannot measure. Refusing the pick here answers
+    // the command with the reason instead of the applier's dev-only warn, which
+    // the user would never see.
+    const operandSide = (ref: unknown) => {
+      if (typeof ref !== 'string') return 'unresolved'
+      if (ref === '@builtin_origin' || ref.startsWith('vertex:')) return 'point'
+      // A projected pick's kind rides in kindByTarget; before that lands it is
+      // unknown, and an unresolved operand is left to the applier.
+      if (!ref.startsWith('entity:')) return 'unresolved'
+      const ek = kindOf(ref)
+      return ek === undefined ? 'unresolved' : wholeEntitySide(ek)
+    }
+    const distanceProblem = distanceShapeProblem(kind, targets[0], targets[1], operandSide)
+    if (distanceProblem !== null) return `${distanceProblem[0].toUpperCase()}${distanceProblem.slice(1)}.`
+    if (kind === 'colinear') {
+      const problem = targets.length === 2
+        ? colinearShapeProblem(targets[0], targets[1], operandSide)
+        : COLINEAR_SHAPE_REASON
+      if (problem !== null) return `${label} needs two lines or a point and a line.`
     }
 
     // Refuse a constraint that would make the set redundant, the "this would
@@ -1344,13 +1337,19 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // point_distance_y (vertical), inside or in a diagonal corner the direct
     // point_distance. A circle's diameter reads the same regions off the
     // circle's box: beside it the diameter is drawn linearly along that axis,
-    // over it or in a corner radially. The preview goes through the same
-    // helper. Once placed the style stays (later label drags only move `pos`).
+    // over it or in a corner radially. A whole circle or arc is measured at its
+    // rim, and picks without a gap to it are refused with the reason. The
+    // preview goes through the same helper. Once placed the style stays (later label drags only move `pos`).
     let linearAxis: LinearAxis | undefined
     if (sketch) {
       const style = placedDimensionStyle(
         constraintKind, targets, sketch, featureId, placementWorld, activeOriginLocal,
       )
+      if (style.problem !== undefined) {
+        sketchCallbacks.showMessage?.({ title: CANNOT_APPLY_TITLE, message: style.problem, variant: 'error' })
+        get().cancelPlacementGesture()
+        return
+      }
       constraintKind = style.kind
       linearAxis = style.linearAxis
     }

@@ -15,7 +15,9 @@ import {
 import { CONSTRAINT_BY_KIND, CONSTRAINTS, constraintOperandProblem } from '@/registry'
 import { applyAddConstraint } from '@/utils/yamlMutations'
 import { sketchAt } from '@/testing/featureAccess'
-import { COLINEAR_SHAPE_REASON, LINE_DISTANCE_SHAPE_REASON } from '@/utils/constraintOperands'
+import {
+  AXIS_DISTANCE_REASON, COLINEAR_SHAPE_REASON, CURVE_DISTANCE_REASON, LINE_DISTANCE_SHAPE_REASON,
+} from '@/utils/constraintOperands'
 
 function shapeDoc(): PartDoc {
   return {
@@ -375,6 +377,29 @@ describe('constraint operand arity', () => {
   })
 })
 
+describe('a distance needs operands it can measure', () => {
+  it.each([
+    ['point_distance_x', ['vertex:sk1:ax:end', 'entity:sk1:c1'], AXIS_DISTANCE_REASON],
+    ['point_distance_y', ['$a1', '$axend'], AXIS_DISTANCE_REASON],
+    ['point_distance_x', ['$axend', '$e1'], CURVE_DISTANCE_REASON],
+    ['point_distance', ['entity:sk1:e1', 'vertex:sk1:ax:end'], CURVE_DISTANCE_REASON],
+    ['line_distance', ['$ax', '$e1'], CURVE_DISTANCE_REASON],
+  ])('refuses a %s between %j', (kind, targets, reason) => {
+    expect(addConstraintProblem(sketchAt(shapeDoc()), kind, targets, 5)).toBe(reason)
+    const doc = shapeDoc()
+    expect(applyAddConstraint(doc, 'sk1', kind, targets, 5)).toBe('refused')
+    expect(sketchAt(doc).constraints).toEqual([])
+  })
+
+  it.each([
+    ['a point and a circle', ['vertex:sk1:ax:end', 'entity:sk1:c1']],
+    ['two rims', ['$a1', '$c1']],
+    ['a center', ['$axend', '$e1center']],
+  ])('keeps a point distance between %s', (_name, targets) => {
+    expect(addConstraintProblem(sketchAt(shapeDoc()), 'point_distance', targets, 5)).toBeNull()
+  })
+})
+
 describe('a line distance needs a whole line', () => {
   it.each([
     ['two points', ['vertex:sk1:ax:end', 'vertex:sk1:bx:start']],
@@ -394,7 +419,7 @@ describe('a line distance needs a whole line', () => {
     ['a line and a point', ['entity:sk1:ax', 'entity:sk1:o']],
     ['a line end and another line', ['vertex:sk1:ax:end', 'entity:sk1:bx']],
     ['a circle and a line', ['entity:sk1:c1', 'entity:sk1:ax']],
-    ['a line and an ellipse', ['$ax', '$e1']],
+    ['a line and an ellipse center', ['$ax', '$e1center']],
     ['two lines', ['$ax', '$bx']],
   ])('keeps %s', (_name, targets) => {
     expect(addConstraintProblem(sketchAt(shapeDoc()), 'line_distance', targets, 5)).toBeNull()

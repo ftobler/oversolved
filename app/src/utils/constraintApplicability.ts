@@ -157,7 +157,7 @@ export function constraintEntityKindGroups(
  * An empty list or a constraint without groups is not a refusal: a coincident on
  * two vertices still lowers, and the heterogeneous and role-dependent
  * constraints (tangent, normal, midpoint) gate their own kinds in the solver;
- * a line_distance is judged by `lineDistanceShapeProblem`.
+ * the pair distances are judged by `distanceShapeProblem`.
  */
 export function constraintEntityKindProblem(
   kind: string,

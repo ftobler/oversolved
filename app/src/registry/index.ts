@@ -7,7 +7,6 @@ export {
   DIMENSION_RULES,
   resolveDimension,
   dimensionTargets,
-  centreDistanceTargets,
   constraintOperandArity,
   constraintOperandProblem,
   isDimensionKind,

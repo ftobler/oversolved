@@ -134,12 +134,10 @@ describe('placedDimensionTargets', () => {
     }
   })
 
-  it.each(['circle', 'arc', 'ellipse'])('names the centre of a %s in a point distance, in pick order', entityKind => {
+  it.each(['circle', 'arc'])('names a picked %s whole, in pick order', entityKind => {
     const round = { isVertex: false, target: 'entity:S1:C1', entityKind }
-    const centre = 'vertex:S1:C1:center'
-    expect(placedDimensionTargets('point_distance', [corner, round])).toEqual([corner.target, centre])
-    expect(placedDimensionTargets('point_distance', [round, corner])).toEqual([centre, corner.target])
-    // Beside a line the row names the whole curve, as it always has.
+    expect(placedDimensionTargets('point_distance', [corner, round])).toEqual([corner.target, round.target])
+    expect(placedDimensionTargets('point_distance', [round, corner])).toEqual([round.target, corner.target])
     expect(placedDimensionTargets('line_distance', [round, line])).toEqual([line.target, round.target])
   })
 

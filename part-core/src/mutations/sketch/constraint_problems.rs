@@ -101,6 +101,8 @@ pub(crate) fn position_word(index: usize) -> String {
 pub(crate) enum Side {
     Line,
     Point,
+    // A whole circle or arc, which a distance measures at its rim.
+    Rim,
     Curve,
     Unresolved,
 }
@@ -159,6 +161,7 @@ impl<'a> SketchFacts<'a> {
         match self.kind_of(&resolved.entity) {
             Some("line") => Side::Line,
             Some("point") => Side::Point,
+            Some("circle" | "arc") => Side::Rim,
             _ => Side::Curve,
         }
     }
@@ -622,8 +625,9 @@ fn colinear_shape_problem(facts: &SketchFacts, a: &str, b: &str) -> Option<Strin
     if side_a == Side::Unresolved || side_b == Side::Unresolved {
         return None;
     }
-    if side_a == Side::Curve
-        || side_b == Side::Curve
+    if [side_a, side_b]
+        .iter()
+        .any(|side| matches!(side, Side::Curve | Side::Rim))
         || (side_a == Side::Point && side_b == Side::Point)
     {
         return Some(COLINEAR_SHAPE_REASON.to_string());
@@ -634,12 +638,33 @@ fn colinear_shape_problem(facts: &SketchFacts, a: &str, b: &str) -> Option<Strin
 const LINE_DISTANCE_SHAPE_REASON: &str =
     "line distance needs a whole line; use a point distance instead";
 
-/// `lineDistanceShapeProblem`: one operand must name a whole line. An operand
-/// this sketch does not hold is the stale-ref path's concern.
-fn line_distance_shape_problem(facts: &SketchFacts, a: &str, b: &str) -> Option<String> {
-    let sides = [facts.side(a), facts.side(b)];
-    (!sides.contains(&Side::Line) && !sides.contains(&Side::Unresolved))
-        .then(|| LINE_DISTANCE_SHAPE_REASON.to_string())
+const CURVE_DISTANCE_REASON: &str =
+    "a distance cannot be measured to a whole ellipse or spline; use one of its points";
+const AXIS_DISTANCE_REASON: &str =
+    "a horizontal or vertical distance needs two points; use the center of a circle or arc";
+
+/// `distanceShapeProblem`: which operands a pair distance can measure. An
+/// operand this sketch does not hold is the stale-ref path's concern.
+fn distance_shape_problem(
+    facts: &SketchFacts,
+    kind: &str,
+    targets: &[String],
+) -> Option<&'static str> {
+    let axis = matches!(kind, "point_distance_x" | "point_distance_y");
+    if !axis && !matches!(kind, "point_distance" | "line_distance") {
+        return None;
+    }
+    let sides = [facts.side(targets.first()?), facts.side(targets.get(1)?)];
+    if sides.contains(&Side::Unresolved) {
+        return None;
+    }
+    if kind == "line_distance" && !sides.contains(&Side::Line) {
+        return Some(LINE_DISTANCE_SHAPE_REASON);
+    }
+    if sides.contains(&Side::Curve) {
+        return Some(CURVE_DISTANCE_REASON);
+    }
+    (axis && sides.contains(&Side::Rim)).then_some(AXIS_DISTANCE_REASON)
 }
 
 /// `operandSubject`: one operand as a sentence subject, never the raw ref.
@@ -751,8 +776,8 @@ pub(crate) fn constraint_shape_problem(
     if let Some(problem) = constraint_operand_problem(kind, targets.len()) {
         return Some(problem);
     }
-    if kind == "line_distance" {
-        return line_distance_shape_problem(facts, &targets[0], &targets[1]);
+    if let Some(problem) = distance_shape_problem(facts, kind, targets) {
+        return Some(problem.to_string());
     }
     if kind == "tangent" {
         if let Some(kinds) = tangent_pick_kinds(facts, targets) {

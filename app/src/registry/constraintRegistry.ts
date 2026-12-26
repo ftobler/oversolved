@@ -387,7 +387,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
   {
     kind: 'point_distance',
     label: 'Point Distance',
-    description: 'Sets the distance between two points to a specific value.',
+    description: 'Sets the distance between two points to a specific value. A whole circle or arc is measured at its rim, an arc as its full circle.',
     category: 'dimensional',
     hasValue: true,
     drivable: true,
@@ -423,7 +423,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
   {
     kind: 'line_distance',
     label: 'Line Distance',
-    description: 'Sets the perpendicular distance from a point to a line to a specific value. Between two lines it also keeps them parallel.',
+    description: 'Sets the perpendicular distance from a line to a point, or to the rim of a circle or arc, to a specific value. Between two lines it also keeps them parallel.',
     category: 'dimensional',
     hasValue: true,
     drivable: true,
@@ -455,7 +455,7 @@ export const CONSTRAINTS: readonly ConstraintDef[] = [
     refPattern: 'a_b',
     operands: 'pair',
     renderKind: 'dim_linear',  // drawn as a radial linear gap dimension
-    showInToolbar: false,  // accessed via the Dimension tool on two circles/arcs
+    showInToolbar: false,  // accessed via the Dimension tool on two circles/arcs with one center
   },
 ] as const
 
@@ -509,13 +509,13 @@ export const DIMENSION_RULES: readonly DimensionRule[] = [
   },
   {
     trigger: { type: 'two_curves' },
-    constraintKind: 'radius_difference',
-    description: 'Click two circles or arcs to set the difference between their radii.',
+    constraintKind: 'point_distance',
+    description: 'Click two circles or arcs to set the gap between them, or the difference of their radii when they share a center.',
   },
   {
     trigger: { type: 'two_entities' },
     constraintKind: 'line_distance',
-    description: 'Click a line and another entity to set the perpendicular distance between them.',
+    description: 'Click a line and a circle or arc, or two parallel lines, to set the perpendicular distance between them.',
   },
   {
     trigger: { type: 'mixed' },
@@ -525,7 +525,7 @@ export const DIMENSION_RULES: readonly DimensionRule[] = [
   {
     trigger: { type: 'point_and_curve' },
     constraintKind: 'point_distance',
-    description: 'Click a point and a circle, arc or ellipse to set the distance to its center.',
+    description: 'Click a point and a circle or arc to set the shortest distance to it. Click its center point to measure to the center.',
   },
 ] as const
 
@@ -796,34 +796,14 @@ export function dimensionTargets(picks: readonly DimensionPick[]): string[] {
   return picks.map(p => p.target)
 }
 
-/** The curves a dimension measures to by their centre. */
-function hasCentre(entityKind: string | null | undefined): boolean {
-  return entityKind === 'circle' || entityKind === 'arc' || entityKind === 'ellipse'
-}
-
-/**
- * The targets of a point-to-point distance, with every whole circle, arc or
- * ellipse replaced by its centre vertex: the solver reads a whole arc in a point
- * slot as its start. Any other kind keeps its targets. The dimension tool and
- * the `apply_point_distance` commands both author through this.
- */
-export function centreDistanceTargets(
-  kind: string,
-  targets: readonly string[],
-  kindOf: (target: string) => string | null | undefined,
-): string[] {
-  if (kind !== 'point_distance' && kind !== 'point_distance_x' && kind !== 'point_distance_y') return [...targets]
-  // `entity:<feature>:<id>` has its centre at `vertex:<feature>:<id>:center`.
-  return targets.map(t =>
-    t.startsWith('entity:') && hasCentre(kindOf(t)) ? `${t.replace(/^entity:/, 'vertex:')}:center` : t)
-}
-
 /** Which `DIMENSION_RULES` trigger a pick set names, before any geometry:
  *  the classification both the part sketcher and the drawing dimension tool
- *  share. A lone vertex, a lone entity of no known kind, a pair with neither a
- *  line nor a centre to measure to (a point and a spline, a circle and an
- *  ellipse), and any count other than one or two name none. */
+ *  share. A lone vertex, a lone entity of no known kind, a pair with a whole
+ *  ellipse or spline (no simple distance leads to either), and any count other
+ *  than one or two name none. */
 export type DimensionTrigger = DimensionRule['trigger']
+
+const UNMEASURED_CURVES: ReadonlySet<string> = new Set(['ellipse', 'spline', 'fit_spline'])
 
 export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrigger | null {
   if (picks.length === 1) {
@@ -849,20 +829,17 @@ export function dimensionTrigger(picks: readonly DimensionPick[]): DimensionTrig
     }
 
     const isCurve = (k?: string | null) => k === 'circle' || k === 'arc'
-    // An unknown kind may still turn out to be a line; the applier judges it.
-    const maybeLine = (p: DimensionPick) => p.entityKind == null || p.entityKind === 'line'
+    if ([a, b].some(p => !p.isVertex && UNMEASURED_CURVES.has(p.entityKind ?? ''))) return null
     const pointA = a.isVertex || a.entityKind === 'point'
     const pointB = b.isVertex || b.entityKind === 'point'
     if (pointA && pointB) return { type: 'two_vertices' }
     if (pointA || pointB) {
       const other = pointA ? b : a
-      if (hasCentre(other.entityKind)) return { type: 'point_and_curve' }
-      return maybeLine(other) ? { type: 'mixed' } : null
+      return { type: isCurve(other.entityKind) ? 'point_and_curve' : 'mixed' }
     }
     if (a.entityKind === 'line' && b.entityKind === 'line') return { type: 'two_lines' }
-    // Two circles/arcs -> dimension the radial gap between them.
     if (isCurve(a.entityKind) && isCurve(b.entityKind)) return { type: 'two_curves' }
-    return maybeLine(a) || maybeLine(b) ? { type: 'two_entities' } : null
+    return { type: 'two_entities' }
   }
 
   return null
