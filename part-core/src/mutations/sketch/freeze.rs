@@ -75,7 +75,9 @@ fn fit_handle_count(handles: Option<&Value>) -> usize {
 }
 
 /// `isProjectionPosition`: a stored block in the declared kind's own layout
-/// that is not the registry default a never-resolved projection displays.
+/// that is not the registry default a never-resolved projection displays. A
+/// point is the exception: its default is the sketch origin, a real place, so
+/// any stored block of a point is a position.
 pub(super) fn is_projection_position(
     stored: Option<&Value>,
     kind: &str,
@@ -89,7 +91,8 @@ pub(super) fn is_projection_position(
     };
     let handle_count = fit_handle_count(handles);
     defaults.extend(std::iter::repeat_n(0.0, 2 * handle_count));
-    let is_default = stored.len() == defaults.len()
+    let is_default = kind != "point"
+        && stored.len() == defaults.len()
         && stored
             .iter()
             .zip(&defaults)

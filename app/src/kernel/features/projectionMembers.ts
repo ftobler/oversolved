@@ -46,10 +46,11 @@ export function defaultProjectionBlock(kind: string, handles?: unknown): number[
  * reported bug is an all-zero spline at the sketch origin. No genuine projection
  * produces the block: the defaults are a zero-length line/circle/arc/spline, or
  * a two-point fit spline, which a resolved source would have to collapse onto
- * itself to match.
+ * itself to match. A point is the exception: its default is the sketch origin, a
+ * real place, so the block says nothing and a point always answers false.
  */
 export function isDefaultProjectionBlock(params: unknown, kind: string, handles?: unknown): boolean {
-  if (!Array.isArray(params)) return false
+  if (kind === 'point' || !Array.isArray(params)) return false
   const defaults = defaultProjectionBlock(kind, handles)
   if (!defaults.length || params.length !== defaults.length) return false
   return params.every((v, i) => v === defaults[i])
