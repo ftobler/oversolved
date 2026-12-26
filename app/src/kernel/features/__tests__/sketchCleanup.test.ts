@@ -17,7 +17,9 @@ import { solveSketch, setSketchSolver, resetSketchSolver, type SketchResult } fr
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { initGlobalRepo } from '../../query'
 import { applyPortedMutation } from '@/session/partMutationBridge'
-import { applyGeometryToFeature, danglingCleanupPlan, hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
+import {
+  applyGeometryToFeature, danglingCleanupPlan, hasDanglingContentInDoc, shouldBakeSketchGeometry,
+} from '@/utils/yamlMutations/solveResult'
 import { makePrng } from '@/utils/core/prng'
 import { partSpecFromText } from '@/utils/partExport'
 import { featureById } from '@/testing/featureAccess'
@@ -52,35 +54,48 @@ const solve = (doc: PartDoc): SketchResult =>
 
 interface Cleaned {
   before: SketchResult
+  // The positions the document held before the cleanup.
+  stored: Record<string, number[]>
   offered: boolean
   doc: PartDoc
   after: SketchResult
   offeredAgain: boolean
 }
 
-/** Solve, clean up what the menu would, and solve the result. The first solve
- *  is written back as the app does before the menu can open, so the second one
- *  starts from the geometry the user sees. */
+/** The app's own write-back (`useSolver`), which runs before the menu can open. */
+function writeBack(doc: PartDoc, solved: SketchResult): void {
+  applyGeometryToFeature(doc, 'sk1', solved.geometry ?? {}, new Set(solved.entity_moved), {
+    resolvedKinds: solved.resolved_kinds,
+    projectionMembers: solved.projection_members,
+    dormant: solved.projection_dormant ?? [],
+  }, shouldBakeSketchGeometry(solved))
+}
+
+/** Solve, clean up what the menu would, and solve the result. */
 function cleanUp(source: PartDoc): Cleaned {
   const doc = structuredClone(source)
   const before = solve(doc)
-  applyGeometryToFeature(doc, 'sk1', before.geometry ?? {}, new Set(before.entity_moved))
+  writeBack(doc, before)
+  const stored = structuredClone(sketchOf(doc).initial ?? {})
   const plan = { sk1: danglingCleanupPlan(before) }
   const offered = hasDanglingContentInDoc(doc, plan)
+  const uncleaned = structuredClone(doc)
   applyPortedMutation(doc, { type: 'remove_dangling_content', features: plan })
+  // The menu check and the reducer hold the same rules in two languages.
+  expect(offered).toBe(JSON.stringify(doc) !== JSON.stringify(uncleaned))
   const after = solve(doc)
   return {
-    before, offered, doc, after,
+    before, stored, offered, doc, after,
     offeredAgain: hasDanglingContentInDoc(doc, { sk1: danglingCleanupPlan(after) }),
   }
 }
 
 /** The largest coordinate change of the named entities. */
-function drift(a: SketchResult, b: SketchResult, ids: string[]): number {
+function drift(a: Record<string, number[]>, b: Record<string, number[]>, ids: string[]): number {
   let worst = 0
   for (const id of ids) {
-    const p = a.geometry?.[id] ?? []
-    const q = b.geometry?.[id] ?? []
+    const p = a[id] ?? []
+    const q = b[id] ?? []
     if (p.length === 0 || p.length !== q.length) return Infinity
     p.forEach((v, i) => { worst = Math.max(worst, Math.abs(v - q[i])) })
   }
@@ -192,6 +207,27 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
       expect(run.offeredAgain).toBe(false)
     })
 
+    it('of a point at the sketch origin has geometry too', () => {
+      const source = sketchDoc(
+        [...lines('l1'), { id: 'p', kind: 'point' }],
+        { l1: [0, 0, 5, 0], p: [0, 0] },
+        [
+          { id: 'proj_p', kind: 'projection', target: '$p', source: GONE, dormant: true },
+          { id: 'c_origin', kind: 'coincident', a: '$l1start', b: '@builtin_origin' },
+          { id: 'c_level', kind: 'horizontal', target: '$l1' },
+          { id: 'c_length', kind: 'length', target: '$l1', value: 5 },
+          { id: 'c_p', kind: 'coincident', a: '$pxy', b: '$l1start' },
+        ],
+      )
+      const run = cleanUp(source)
+      expect(run.before.projection_errors).toEqual(['proj_p'])
+      expect(run.before.projection_unpositioned ?? []).toEqual([])
+      expect(run.before.geometry?.p).toBeDefined()
+      expect(run.offered).toBe(false)
+      expect(run.doc).toEqual(source)
+      expect(run.after.status).toBe('fully_constrained')
+    })
+
     it('without geometry goes with its element and the rows naming it', () => {
       const source = heldDoc()
       const sketch = sketchOf(source)
@@ -231,6 +267,123 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
     })
   })
 
+  describe('a redundant constraint another one depends on', () => {
+    const keeps = (source: PartDoc, id: string) => {
+      const run = cleanUp(source)
+      expect(run.before.constraints?.[id]?.superfluous).toBe(true)
+      expect([run.after.status, run.after.dof]).toEqual([run.before.status, run.before.dof])
+      expect(run.after.dropped_constraints ?? []).toEqual([])
+      expect(rowIds(run.doc)).toContain(id)
+      expect(run.offered).toBe(false)
+      return run
+    }
+
+    it('stays when it is a named dimension, whose name an expression reads', () => {
+      const run = keeps(sketchDoc(
+        lines('l1', 'l2'),
+        { l1: [0, 0, 5, 0], l2: [0, 3, 5, 3] },
+        [
+          { id: 'c_origin', kind: 'coincident', a: '$l1start', b: '@builtin_origin' },
+          { id: 'c_level', kind: 'horizontal', target: '$l1' },
+          { id: 'd1', kind: 'length', target: '$l1', value: 5 },
+          { id: 'd2', kind: 'length', target: '$l1', value: 5, name: 'w' },
+          { id: 'd3', kind: 'length', target: '$l2', value: 'w' },
+        ],
+      ), 'd2')
+      expect(run.after.dropped_constraints ?? []).toEqual([])
+    })
+
+    it('stays when it is the tangent a docked point sits on', () => {
+      keeps(sketchDoc(
+        [...lines('l'), { id: 'c', kind: 'circle' }, { id: 'p', kind: 'point' }],
+        { l: [0, 0, 10, 0], c: [5, 4, 4], p: [5, 0] },
+        [
+          { id: 'c_l', kind: 'fixed', target: '$l' },
+          { id: 'c_c', kind: 'fixed', target: '$c' },
+          { id: 't', kind: 'tangent', a: '$l', b: '$c' },
+          { id: 'k', kind: 'dock', point: '$pxy', host: 't' },
+        ],
+      ), 't')
+    })
+
+    // The join of the two curves is stated twice through q, so the direct
+    // coincident is redundant, but it is what tells the tangent where they meet.
+    it.each([
+      ['spline', [10, 0, 12, 0, 14, 1, 15, 3]],
+      ['arc', [10, 5, 5, 270, 360]],
+    ])('stays when it is the contact of a tangent between a line and a %s', (kind, params) => {
+      keeps(sketchDoc(
+        [...lines('l'), { id: 's', kind }, { id: 'q', kind: 'point' }],
+        { l: [0, 0, 10, 0], s: params, q: [10, 0] },
+        [
+          { id: 'c_origin', kind: 'coincident', a: '$lstart', b: '@builtin_origin' },
+          { id: 'c_lq', kind: 'coincident', a: '$lend', b: '$qxy' },
+          { id: 'c_sq', kind: 'coincident', a: '$sstart', b: '$qxy' },
+          { id: 'c_ls', kind: 'coincident', a: '$lend', b: '$sstart' },
+          { id: 't', kind: 'tangent', a: '$l', b: '$s' },
+        ],
+      ), 'c_ls')
+    })
+
+    it('goes when the constraint that read it goes too, or reads an equal one', () => {
+      // The tangent repeats the level line, so nothing needs its contact; the
+      // second contact is a copy of the first.
+      const run = cleanUp(sketchDoc(
+        [...lines('l', 'm'), { id: 's', kind: 'spline' }],
+        { l: [0, 0, 10, 0], m: [10, 0, 20, 0], s: [10, 0, 12, 0, 14, 1, 15, 3] },
+        [
+          { id: 'c_l', kind: 'fixed', target: '$l' },
+          { id: 'c_s', kind: 'fixed', target: '$s' },
+          { id: 'c_ls', kind: 'coincident', a: '$lend', b: '$sstart' },
+          { id: 't', kind: 'tangent', a: '$l', b: '$s' },
+          { id: 'c_ms', kind: 'coincident', a: '$mstart', b: '$sstart' },
+          { id: 'c_again', kind: 'coincident', a: '$sstart', b: '$mstart' },
+          { id: 't_m', kind: 'tangent', a: '$m', b: '$s' },
+        ],
+      ))
+      expect(rowIds(run.doc)).toEqual(['c_l', 'c_s', 'c_ms', 't_m'])
+      expect([run.after.status, run.after.dof]).toEqual([run.before.status, run.before.dof])
+      expect(run.offeredAgain).toBe(false)
+    })
+
+    const extremeDoc = (extra: Row[]) => sketchDoc(
+      [{ id: 'k', kind: 'circle' }, { id: 'a', kind: 'arc' }, { id: 'm', kind: 'point' }, { id: 'e', kind: 'point' }],
+      { k: [20, 20, 5], a: [0, 0, 5, 0, 90], m: [0, 0], e: [5, 0] },
+      [
+        { id: 'c_centre', kind: 'coincident', a: '$acenter', b: '@builtin_origin' },
+        { id: 'c_k', kind: 'radius', target: '$k', value: 5 },
+        ...extra,
+      ],
+    )
+    // An axis distance from an arc's centre to its end that equals the radius is
+    // held as an angle. The solver finds that out by reading other rows.
+    it('stays when it is the radius a distance to the arc extreme reads', () => {
+      keeps(extremeDoc([
+        { id: 'c_equal', kind: 'equal_length', a: '$k', b: '$a' },
+        { id: 'c_radius', kind: 'radius', target: '$a', value: 5 },
+        { id: 'd', kind: 'point_distance_x', a: '$acenter', b: '$astart', value: 5, sign: 1 },
+      ]), 'c_radius')
+    })
+    it('stays when it joins the measured point to the arc end', () => {
+      keeps(extremeDoc([
+        { id: 'c_radius', kind: 'radius', target: '$a', value: 5 },
+        { id: 'v', kind: 'vertical', a: '$exy', b: '$astart' },
+        { id: 'h', kind: 'horizontal', a: '$exy', b: '$astart' },
+        { id: 'c_join', kind: 'coincident', a: '$exy', b: '$astart' },
+        { id: 'd', kind: 'point_distance_x', a: '$acenter', b: '$exy', value: 5, sign: 1 },
+      ]), 'c_join')
+    })
+    it('stays when it shares the measured centre with the arc', () => {
+      keeps(extremeDoc([
+        { id: 'c_radius', kind: 'radius', target: '$a', value: 5 },
+        { id: 'v', kind: 'vertical', a: '$kcenter', b: '$acenter' },
+        { id: 'h', kind: 'horizontal', a: '$kcenter', b: '$acenter' },
+        { id: 'c_join', kind: 'concentric', a: '$k', b: '$a' },
+        { id: 'd', kind: 'point_distance_x', a: '$kcenter', b: '$astart', value: 5, sign: 1 },
+      ]), 'c_join')
+    })
+  })
+
   it('leaves a dimension at an arc extreme, whose warning explains it', () => {
     const doc = partSpecFromText(readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), '../../../../regressions/arc-extreme-x-dimension/recipe.yaml'),
@@ -243,24 +396,41 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
     expect(rowIds(run.doc)).toContain(extreme)
   })
 
-  it('keeps status, degrees of freedom and geometry on random solved sketches', () => {
+  // Seeds whose first solve fails, because an element without geometry starts
+  // from its default place and pulls the real ones. The app never stores such a
+  // solve, so the cleanup finds the geometry of the last good one.
+  const failingFirst = [382, 415, 481, 483, 567, 593, 603, 717, 1038, 1162, 1172, 1379, 1425]
+  const seeds = [...Array.from({ length: 150 }, (_, i) => i + 1), ...failingFirst]
+
+  it.each([
+    ['chains of lines', randomSketch],
+    ['chains with constraints that read others', randomDependentSketch],
+  ])('keeps status, degrees of freedom and geometry on random %s', (_what, generate) => {
     const removed = { rows: 0, repeats: 0, empties: 0 }
-    let keptGroups = 0
-    for (let seed = 1; seed <= 150; seed++) {
-      const source = randomSketch(seed)
+    const kept = { groups: 0, read: 0 }
+    let failed = 0
+    for (const seed of seeds) {
+      const source = generate(seed)
       const empties = (sketchOf(source).entities ?? []).filter(e => e.id.startsWith('x')).map(e => e.id)
       const real = (sketchOf(source).entities ?? []).map(e => e.id).filter(id => !empties.includes(id))
       const run = cleanUp(source)
       const name = `seed ${seed}`
-      expect(run.before.status, name).not.toBe('overconstrained')
-      expect(run.offeredAgain, name).toBe(false)
-      // With an element that has no geometry the first solve stops a little short
-      // of the exact answer, and the next solve finishes the way (at most 5e-5
-      // over 1500 seeds; solving again without a cleanup moves these by whole
-      // units, because the element starts from its default place each time).
-      expect(drift(run.before, run.after, real), name).toBeLessThan(empties.length === 0 ? 1e-6 : 1e-4)
-      for (const id of real) {
-        expect(run.after.features?.[id]?.status, `${name} ${id}`).toBe(run.before.features?.[id]?.status)
+      const solved = run.before.status !== 'overconstrained'
+      if (!solved) failed++
+      expect(solved || empties.length > 0, name).toBe(true)
+      expect(run.after.status, name).not.toBe('overconstrained')
+      expect(run.after.dropped_constraints ?? [], name).toEqual([])
+      // While an element without geometry takes part, the first solve stops a
+      // little short of the exact answer (at most 5e-5 off over 1500 seeds, and
+      // 4e-6 over these); the solve after the cleanup goes the rest of the way.
+      expect(drift(run.stored, run.after.geometry ?? {}, real), name).toBeLessThan(empties.length === 0 ? 1e-6 : 1e-5)
+      if (solved) {
+        // A failed solve measures no redundancy, so only the next one can offer
+        // the redundant rows.
+        expect(run.offeredAgain, name).toBe(false)
+        for (const id of real) {
+          expect(run.after.features?.[id]?.status, `${name} ${id}`).toBe(run.before.features?.[id]?.status)
+        }
       }
       if (empties.length === 0) {
         expect(run.after.status, name).toBe(run.before.status)
@@ -271,7 +441,8 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
       const left = new Set(rowIds(run.doc))
       for (const id of rowIds(source)) {
         if (left.has(id)) {
-          if (id.startsWith('g')) keptGroups++
+          if (id.startsWith('g')) kept.groups++
+          if (id.startsWith('read_') && run.before.constraints?.[id]?.superfluous) kept.read++
           // A broken projection with geometry is the user's to end.
           continue
         }
@@ -285,9 +456,55 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
     expect(removed.rows).toBeGreaterThan(50)
     expect(removed.repeats).toBeGreaterThan(10)
     expect(removed.empties).toBeGreaterThan(10)
-    expect(keptGroups).toBeGreaterThan(10)
+    expect(kept.groups).toBeGreaterThan(10)
+    if (generate === randomSketch) expect(failed).toBe(failingFirst.length)
+    else expect(kept.read).toBeGreaterThan(50)
   })
 })
+
+/** `randomSketch` with rows that others read added at random places: a named
+ *  repeat of a length with a line dimensioned by that name, a docked tangent and
+ *  a spline tangent whose contact is stated twice. */
+function randomDependentSketch(seed: number): PartDoc {
+  const doc = randomSketch(seed)
+  const sketch = sketchOf(doc)
+  const random = makePrng(seed + 100_000)
+  const chance = (p: number) => random() < p
+  const insert = (row: Row) => {
+    sketch.constraints!.splice(Math.floor(random() * (sketch.constraints!.length + 1)), 0, row as unknown as PartConstraint)
+  }
+  const add = (id: string, kind: string, params: number[]) => {
+    sketch.entities!.push({ id, kind })
+    sketch.initial![id] = params
+  }
+  const [x0, y0, x1, y1] = sketch.initial!.l0_
+  if (chance(0.5)) {
+    const length = Math.hypot(x1 - x0, y1 - y0)
+    insert({ id: 'w_d', kind: 'length', target: '$l0_', value: length })
+    insert({ id: 'read_w', kind: 'length', target: '$l0_', value: length, name: 'w' })
+    add('n', 'line', [0, -5, length, -5])
+    insert({ id: 'w_reader', kind: 'length', target: '$n', value: 'w' })
+  }
+  if (chance(0.5)) {
+    add('b', 'line', [30, 0, 40, 0])
+    add('c', 'circle', [35, 4, 4])
+    add('p', 'point', [35, 0])
+    insert({ id: 'b_fixed', kind: 'fixed', target: '$b' })
+    insert({ id: 'c_fixed', kind: 'fixed', target: '$c' })
+    insert({ id: 'read_host', kind: 'tangent', a: '$b', b: '$c' })
+    insert({ id: 'dock', kind: 'dock', point: '$pxy', host: 'read_host' })
+  }
+  if (chance(0.5)) {
+    add('q', 'point', [40, 20])
+    add('r', 'line', [30, 20, 40, 20])
+    add('s', 'spline', [40, 20, 42, 20, 44, 21, 45, 23])
+    insert({ id: 'r_q', kind: 'coincident', a: '$rend', b: '$qxy' })
+    insert({ id: 's_q', kind: 'coincident', a: '$sstart', b: '$qxy' })
+    insert({ id: 'read_join', kind: 'coincident', a: '$rend', b: '$sstart' })
+    insert({ id: 'smooth', kind: 'tangent', a: '$r', b: '$s' })
+  }
+  return doc
+}
 
 /** A chain of lines from the origin whose rows all agree with its stored
  *  geometry, some left out (a free sketch is a case too), with repeats of true

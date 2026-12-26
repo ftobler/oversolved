@@ -1,6 +1,7 @@
 import type { PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
 import { hasUsableCastRow, isProjectionPosition } from '@/kernel/features/projectionMembers'
 import { round } from './helpers'
+import { removableRows } from './cleanupDependencies'
 
 // The write-back has to keep the authored geometry recognisable to every
 // consumer that compares doc content. The solver decides what it moved (its
@@ -317,9 +318,10 @@ export interface SketchDanglingFacts {
  *  and the constraints that do nothing for it (the redundant ones and the ones
  *  it could not use at all). Two flagged constraints still work and are left
  *  out: one the solve used in part, and a dimension at an arc's extreme, which
- *  the user typed and whose own warning explains it. Part.tsx derives the
- *  board's Clean up action from this, so the enabled check and the mutation
- *  always name the same plan. */
+ *  the user typed and whose own warning explains it. What the document adds (a
+ *  name, a constraint that reads another) is judged by `hasDanglingContentInDoc`
+ *  and the reducer. Part.tsx derives the board's Clean up action from this, so
+ *  the enabled check and the mutation always name the same plan. */
 export function danglingCleanupPlan(
   data: SketchDanglingFacts | null | undefined,
 ): { projections: string[]; constraints: string[] } {
@@ -357,13 +359,16 @@ function sketchHasDanglingContent(
   plan: { projections: string[]; constraints: string[] },
 ): boolean {
   const flagged = new Set(plan.projections)
-  const unused = new Set(plan.constraints)
+  const named = new Set(plan.constraints)
+  const unused = new Set<string>()
   const seenTargets = new Set<string>()
   for (const constraint of feature.constraints ?? []) {
     if (constraint.kind !== 'projection') {
-      // A driven row is a measurement and a held one keeps a branch: neither is
-      // dead weight, even when a plan names it.
-      if (unused.has(constraint.id) && constraint.driven !== true && constraint.hold !== true) return true
+      // A driven row is a measurement, a held one keeps a branch and a name feeds
+      // expressions, in this sketch and in later features: none is dead weight,
+      // even when a plan names it.
+      if (named.has(constraint.id) && constraint.driven !== true && constraint.hold !== true
+        && !constraint.name?.trim()) unused.add(constraint.id)
       continue
     }
     const target = typeof constraint.target === 'string' ? constraint.target.replace(/^\$/, '') : ''
@@ -372,7 +377,9 @@ function sketchHasDanglingContent(
     if (!flagged.has(constraint.id)) continue
     if (target === '' ? isDeadFaceProjection(constraint) : repeated || !elementHasPosition(feature, target)) return true
   }
-  return false
+  // Nothing else goes from here on, so every constraint is one that may read an
+  // unused one.
+  return unused.size > 0 && removableRows(feature, feature.constraints ?? [], unused).size > 0
 }
 
 // Whether a cleanup plan would actually remove anything from the doc. The

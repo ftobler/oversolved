@@ -5,7 +5,8 @@
 //! decides what of it may go:
 //!
 //! - a constraint the solve called redundant or could not use, unless it is
-//!   driven or held;
+//!   driven or held, has a name an expression may read, or is read by another
+//!   constraint that stays (`dependencies`);
 //! - a second projection on an already projected element, the row alone;
 //! - a projection that never got geometry, with its element;
 //! - a face projection whose source is gone and that cast nothing.
@@ -21,7 +22,8 @@ use serde_json::{Map, Value};
 
 use crate::mutations::DanglingContent;
 
-use super::delete::{remove_rows, Doomed};
+use super::delete::{refs_deleted_entity, remove_rows, Doomed};
+use super::dependencies::removable_rows;
 use super::freeze::{held_entity_id, is_projection, is_projection_position, member_ids};
 use super::projection::face_projection_has_usable_cast;
 
@@ -46,6 +48,11 @@ fn element_has_position(feature: &Map<String, Value>, entity_id: &str) -> bool {
     })
 }
 
+fn has_name(constraint: &Value) -> bool {
+    let name = constraint.get("name").and_then(Value::as_str);
+    name.is_some_and(|name| !name.trim().is_empty())
+}
+
 /// The rows and elements of one sketch the plan may remove. The menu asks the
 /// same question through `hasDanglingContentInDoc` in
 /// `app/src/utils/yamlMutations/solveResult.ts`.
@@ -53,6 +60,7 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
     let flagged = |list: &[String], id: &str| list.iter().any(|held| held == id);
     let is_true = |row: &Value, key: &str| row.get(key).and_then(Value::as_bool) == Some(true);
     let mut doomed = Doomed::default();
+    let mut unused: BTreeSet<&str> = BTreeSet::new();
     let mut seen_targets: BTreeSet<String> = BTreeSet::new();
     let rows = feature.get("constraints").and_then(Value::as_array);
     for constraint in rows.into_iter().flatten() {
@@ -60,13 +68,15 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             continue;
         };
         if !is_projection(constraint) {
-            // A driven row is a measurement and a held one keeps a branch:
-            // neither is dead weight, even when a plan names it.
+            // A driven row is a measurement, a held one keeps a branch and a
+            // name feeds expressions, in this sketch and in later features:
+            // none is dead weight, even when a plan names it.
             if flagged(&plan.constraints, id)
                 && !is_true(constraint, "driven")
                 && !is_true(constraint, "hold")
+                && !has_name(constraint)
             {
-                doomed.constraints.insert(id);
+                unused.insert(id);
             }
             continue;
         }
@@ -96,6 +106,21 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
                     }
                 }
             }
+        }
+    }
+    if !unused.is_empty() {
+        // A row on an element that goes leaves with it and reads nothing more.
+        let staying: Vec<&Map<String, Value>> = rows
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object)
+            .filter(|row| {
+                row.get("kind").and_then(Value::as_str) == Some("group")
+                    || !refs_deleted_entity(row, &doomed.entities)
+            })
+            .collect();
+        for id in removable_rows(feature, &staying, &unused) {
+            doomed.constraints.insert(&id);
         }
     }
     doomed

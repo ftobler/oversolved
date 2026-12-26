@@ -71,7 +71,7 @@ fn ref_matches_any(reference: Option<&Value>, ids: &OrderedSet) -> bool {
     ids.0.iter().any(|id| ref_matches_entity(reference, id))
 }
 
-fn refs_deleted_entity(constraint: &Map<String, Value>, ids: &OrderedSet) -> bool {
+pub(super) fn refs_deleted_entity(constraint: &Map<String, Value>, ids: &OrderedSet) -> bool {
     if CONSTRAINT_REF_FIELDS
         .iter()
         .any(|field| ref_matches_any(constraint.get(*field), ids))

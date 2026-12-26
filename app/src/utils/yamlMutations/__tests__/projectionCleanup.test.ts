@@ -99,6 +99,39 @@ describe('hasDanglingContentInDoc', () => {
     expect(offers(d, [], ['c_held', 'c_spare'])).toBe(true)
   })
 
+  it('does not offer a named dimension', () => {
+    const d = doc()
+    sketchOf(d).constraints!.push(
+      { id: 'c_named', kind: 'length', target: '$l1', value: 5, name: 'w' },
+      { id: 'c_blank', kind: 'length', target: '$l1', value: 5, name: ' ' },
+    )
+    expect(offers(d, [], ['c_named'])).toBe(false)
+    expect(offers(d, [], ['c_blank'])).toBe(true)
+  })
+
+  it('does not offer a constraint another one reads, unless both go', () => {
+    const d = doc()
+    sketchOf(d).entities!.push({ id: 'a1', kind: 'arc' }, { id: 'p1', kind: 'point' })
+    sketchOf(d).constraints!.push(
+      { id: 't', kind: 'tangent', a: '$l1', b: '$a1' },
+      { id: 'k', kind: 'dock', point: '$p1xy', host: 't' },
+      { id: 'c_contact', kind: 'coincident', a: '$l1end', b: '$a1start' },
+      { id: 'c_radius', kind: 'radius', target: '$a1', value: 5 },
+      { id: 'd', kind: 'point_distance_y', a: '$a1center', b: '$a1end', value: 5 },
+    )
+    for (const id of ['t', 'c_contact', 'c_radius']) expect(offers(d, [], [id]), id).toBe(false)
+    expect(offers(d, [], ['t', 'k'])).toBe(true)
+    expect(offers(d, [], ['c_radius', 'd'])).toBe(true)
+  })
+
+  it('does not offer a projected point at the sketch origin', () => {
+    const d = doc()
+    const sketch = sketchOf(d)
+    sketch.entities = [{ id: 'l1', kind: 'point' }]
+    sketch.initial = { l1: [0, 0] }
+    expect(offers(d, [EDGE])).toBe(false)
+  })
+
   it('does not offer what is no longer in the document', () => {
     expect(offers(doc(), ['proj_gone'], ['c_gone'])).toBe(false)
   })

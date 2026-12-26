@@ -272,3 +272,98 @@ fn a_nary_refs_array_is_swept_too() {
     remove_dangling_content(&mut doc, &plan("sk1", &["proj_face"], &[]));
     assert_eq!(constraint_ids(&doc), ["c_keep"]);
 }
+
+#[test]
+fn a_projected_point_at_the_origin_has_geometry() {
+    // A point's default block is a real place, so a stored one is a position.
+    let mut doc = sketch_doc(json!([projection("proj_p", "$p1")]));
+    doc["features"][0]["entities"] = json!([{ "id": "p1", "kind": "point" }]);
+    doc["features"][0]["initial"] = json!({ "p1": [0, 0] });
+    let before = doc.clone();
+    remove_dangling_content(&mut doc, &plan("sk1", &["proj_p"], &[]));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn a_named_dimension_stays() {
+    let mut doc = sketch_doc(json!([
+        { "id": "c_blank", "kind": "length", "target": "$l1", "value": 10, "name": " " },
+        { "id": "c_named", "kind": "length", "target": "$l1", "value": 10, "name": "w" },
+    ]));
+    remove_dangling_content(&mut doc, &plan("sk1", &[], &["c_blank", "c_named"]));
+    assert_eq!(constraint_ids(&doc), ["c_named"]);
+}
+
+/// The ids left of `rows` when the solve calls `unused` redundant, on a line, an
+/// arc, a spline and two points.
+fn left_after(rows: &Value, unused: &[&str]) -> Vec<String> {
+    let mut doc = sketch_doc(rows.clone());
+    doc["features"][0]["entities"] = json!([
+        { "id": "l1", "kind": "line" },
+        { "id": "a1", "kind": "arc" },
+        { "id": "s1", "kind": "spline" },
+        { "id": "p1", "kind": "point" },
+        { "id": "x1", "kind": "line" },
+    ]);
+    remove_dangling_content(&mut doc, &plan("sk1", &["proj_x1"], unused));
+    constraint_ids(&doc)
+}
+
+#[test]
+fn a_dock_host_stays_while_its_dock_does() {
+    let host = json!({ "id": "t", "kind": "tangent", "a": "$l1", "b": "$a1" });
+    let dock = json!({ "id": "k", "kind": "dock", "point": "$p1xy", "host": "t" });
+    assert_eq!(left_after(&json!([host, dock]), &["t"]), ["t", "k"]);
+    assert!(left_after(&json!([host, dock]), &["t", "k"]).is_empty());
+}
+
+#[test]
+fn the_contact_of_a_tangent_stays_and_its_copy_goes() {
+    for curve in ["s1", "a1"] {
+        let join =
+            |id: &str, a: &str, b: &str| json!({ "id": id, "kind": "coincident", "a": a, "b": b });
+        let start = format!("${curve}start");
+        let rows = json!([
+            join("c_point", "$p1xy", "$l1end"),
+            join("c_contact", "$l1end", &start),
+            join("c_copy", &start, "$l1end"),
+            { "id": "t", "kind": "tangent", "a": format!("${curve}"), "b": "$l1" },
+        ]);
+        assert_eq!(
+            left_after(&rows, &["c_point", "c_contact", "c_copy"]),
+            ["c_contact", "t"],
+        );
+        assert!(left_after(&rows, &["c_point", "c_contact", "c_copy", "t"]).is_empty());
+    }
+}
+
+#[test]
+fn what_a_distance_to_an_arc_extreme_reads_stays() {
+    let rows = |value: Value| {
+        json!([
+            { "id": "c_radius", "kind": "diameter", "target": "$a1", "value": 10 },
+            { "id": "c_join", "kind": "coincident", "a": "$p1xy", "b": "$a1start" },
+            { "id": "d", "kind": "point_distance_x", "a": "$a1center", "b": "$p1xy", "value": value },
+        ])
+    };
+    let unused = ["c_radius", "c_join"];
+    // An expression may well be the same length, so it is read as one.
+    for value in [json!(-5), json!("w")] {
+        assert_eq!(
+            left_after(&rows(value), &unused),
+            ["c_radius", "c_join", "d"]
+        );
+    }
+    assert_eq!(left_after(&rows(json!(3)), &unused), ["c_join", "d"]);
+}
+
+#[test]
+fn a_constraint_that_goes_with_an_empty_element_reads_nothing() {
+    let rows = json!([
+        projection("proj_x1", "$x1"),
+        { "id": "c_contact", "kind": "coincident", "a": "$l1end", "b": "$s1start" },
+        { "id": "t_x", "kind": "tangent", "a": "$x1", "b": "$a1" },
+        { "id": "d_x", "kind": "point_distance_x", "a": "$x1start", "b": "$a1start", "value": 2 },
+    ]);
+    assert!(left_after(&rows, &["c_contact"]).is_empty());
+}
