@@ -898,6 +898,10 @@ export interface DroppedSketchConstraint {
   id: string
   kind: string
   reason: string
+  /** The solve used some of the constraint's solver rows and ignored the
+   *  others (a group with one unusable member). It still holds geometry, so the
+   *  cleanup does not offer it. */
+  partial?: true
 }
 
 export interface ProjectionMemberEntityData {
