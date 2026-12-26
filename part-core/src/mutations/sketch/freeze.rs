@@ -31,7 +31,7 @@ pub enum FreezeMode {
     Free,
 }
 
-fn is_projection(row: &Value) -> bool {
+pub(super) fn is_projection(row: &Value) -> bool {
     row.get("kind").and_then(Value::as_str) == Some("projection")
 }
 
@@ -40,12 +40,12 @@ fn is_face_projection(row: &Value) -> bool {
     is_projection(row) && row.get("target").is_none()
 }
 
-fn held_entity_id(row: &Value) -> Option<String> {
+pub(super) fn held_entity_id(row: &Value) -> Option<String> {
     let target = row.get("target")?.as_str()?;
     Some(target.strip_prefix('$').unwrap_or(target).to_string())
 }
 
-fn member_ids(row: &Value) -> Vec<&str> {
+pub(super) fn member_ids(row: &Value) -> Vec<&str> {
     row.get("members")
         .and_then(Value::as_object)
         .map(|members| members.values().filter_map(Value::as_str).collect())
@@ -76,7 +76,11 @@ fn fit_handle_count(handles: Option<&Value>) -> usize {
 
 /// `isProjectionPosition`: a stored block in the declared kind's own layout
 /// that is not the registry default a never-resolved projection displays.
-fn is_projection_position(stored: Option<&Value>, kind: &str, handles: Option<&Value>) -> bool {
+pub(super) fn is_projection_position(
+    stored: Option<&Value>,
+    kind: &str,
+    handles: Option<&Value>,
+) -> bool {
     let Some(stored) = stored.and_then(Value::as_array) else {
         return false;
     };

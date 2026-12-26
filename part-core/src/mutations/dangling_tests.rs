@@ -1,13 +1,13 @@
-//! The cleanup sweep (`remove_dangling_content`) on the shapes the TypeScript
-//! `applyRemoveDanglingContent` was tested against: a dormant face with nothing
-//! cast is dead and goes, a dormant face with a usable cast row stays, and the
-//! constraints that named a removed projection go with it.
+//! The cleanup (`remove_dangling_content`) case by case: what holds geometry
+//! stays (a broken projection with a position, a dormant face with a usable
+//! cast row), what never had any goes with every constraint naming it.
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use super::{remove_dangling_content, DanglingContent};
+use super::sketch::dangling::remove_dangling_content;
+use super::DanglingContent;
 
 fn plan(
     feature: &str,
@@ -113,31 +113,86 @@ fn a_live_targetless_projection_stays_even_with_an_empty_map() {
     assert_eq!(doc, before);
 }
 
+/// Every row a single projected line can carry, on `l1`.
+fn rows_on_l1() -> Vec<Value> {
+    vec![
+        json!({ "id": "c_join", "kind": "coincident", "a": "$l1end", "b": "$p1xy" }),
+        json!({ "id": "c_driven", "kind": "length", "target": "$l1", "value": 10, "driven": true }),
+        json!({ "id": "c_hold", "kind": "parallel", "a": "$l1", "b": "$l2", "hold": true }),
+        json!({ "id": "c_spare", "kind": "horizontal", "target": "$l2" }),
+    ]
+}
+
+fn projection(id: &str, target: &str) -> Value {
+    json!({ "id": id, "kind": "projection", "target": target, "source": "?edge", "dormant": true })
+}
+
 #[test]
-fn a_flagged_single_entity_projection_is_removed_with_its_constraints() {
-    let mut doc = sketch_doc(json!([
-        { "id": "proj_held", "kind": "projection", "target": "$l1", "source": "?edge" },
-        { "id": "c_on_held", "kind": "coincident", "a": "$l1end", "b": "$p1start" },
-        {
-            "id": "c_driven",
-            "kind": "length",
-            "target": "$l1",
-            "value": 4,
-            "driven": true
-        },
-        {
-            "id": "c_held_row",
-            "kind": "parallel",
-            "a": "$l1",
-            "b": "$p1",
-            "hold": true
-        },
-        { "id": "c_spare", "kind": "horizontal", "target": "$p1" },
-    ]));
-    remove_dangling_content(&mut doc, &plan("sk1", &["proj_held"], &[]));
-    // Every row naming the removed target went, driven and held included; an
-    // unrelated row on another entity is untouched.
-    assert_eq!(constraint_ids(&doc), ["c_spare"]);
+fn a_broken_projection_with_geometry_stays_with_its_constraints() {
+    let mut rows = vec![projection("proj_l1", "$l1")];
+    rows.extend(rows_on_l1());
+    let mut doc = sketch_doc(json!(rows));
+    let before = doc.clone();
+    remove_dangling_content(&mut doc, &plan("sk1", &["proj_l1"], &[]));
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn a_second_projection_on_an_element_goes_alone() {
+    let mut rows = vec![projection("proj_l1", "$l1")];
+    rows.extend(rows_on_l1());
+    let expected = sketch_doc(json!(rows));
+    rows.push(projection("proj_again", "$l1"));
+    // The first may be broken as well; it still has geometry and stays.
+    for flagged in [&["proj_again"][..], &["proj_l1", "proj_again"][..]] {
+        let mut doc = sketch_doc(json!(rows));
+        remove_dangling_content(&mut doc, &plan("sk1", flagged, &[]));
+        assert_eq!(doc, expected);
+    }
+}
+
+#[test]
+fn a_projection_without_geometry_goes_with_its_element_and_constraints() {
+    // No stored block, and the default block the old fallback baked, are the
+    // two spellings of "never had a position".
+    for stored in [None, Some(json!([0, 0, 0, 0]))] {
+        let mut rows = vec![projection("proj_l1", "$l1")];
+        rows.extend(rows_on_l1());
+        rows.push(json!({ "id": "g", "kind": "group", "refs": ["$l2", "$l1", "$l3"] }));
+        let mut doc = sketch_doc(json!(rows));
+        let sketch = &mut doc["features"][0];
+        sketch["entities"] = json!([
+            { "id": "l1", "kind": "line" },
+            { "id": "l2", "kind": "line" },
+            { "id": "l3", "kind": "line" },
+            { "id": "p1", "kind": "point" },
+        ]);
+        sketch["initial"] = json!({ "l2": [0, 1, 5, 1], "l3": [0, 2, 5, 3], "p1": [0, 0] });
+        let mut expected = doc.clone();
+        if let Some(block) = stored {
+            doc["features"][0]["initial"]["l1"] = block;
+        }
+        remove_dangling_content(&mut doc, &plan("sk1", &["proj_l1"], &[]));
+        expected["features"][0]["entities"]
+            .as_array_mut()
+            .expect("entities")
+            .remove(0);
+        // The group keeps holding the members that are left.
+        expected["features"][0]["constraints"] = json!([
+            { "id": "c_spare", "kind": "horizontal", "target": "$l2" },
+            { "id": "g", "kind": "group", "refs": ["$l2", "$l3"] },
+        ]);
+        assert_eq!(doc, expected);
+    }
+}
+
+#[test]
+fn an_unflagged_projection_without_geometry_stays() {
+    // One just added has no position before its first solve.
+    let mut doc = sketch_doc(json!([projection("proj_new", "$l9")]));
+    let before = doc.clone();
+    remove_dangling_content(&mut doc, &plan("sk1", &[], &[]));
+    assert_eq!(doc, before);
 }
 
 #[test]

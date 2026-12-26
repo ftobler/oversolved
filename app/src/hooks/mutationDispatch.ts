@@ -36,7 +36,6 @@ import {
   applySetConstraintDriven,
   applyToggleConstruction,
 } from '@/utils/yamlMutations'
-import { applyRemoveDanglingContent } from '@/utils/yamlMutations/solveResult'
 import { applyFreezeProjection } from '@/utils/yamlMutations/freezeProjection'
 import { MutationRefusal, allFinite, warn } from '@/utils/yamlMutations/helpers'
 import { planAddText, sketchEntityCount } from '@/utils/yamlMutations/sketchText'
@@ -548,8 +547,7 @@ export const mutationHandlers: MutationHandlers = {
   set_feature_suppression: (next, m) => applyPortedMutation(next, m),
   set_length_unit: (next, m) => applyPortedMutation(next, m),
   set_view_option: (next, m) => applyPortedMutation(next, m),
-  remove_dangling_content: (next, m) =>
-    applyRemoveDanglingContent(next, m.features),
+  remove_dangling_content: (next, m) => applyPortedMutation(next, m),
   // doc.rollback is written by the rollback mirror in handleMutation, which is
   // the single writer for it; this mutation exists to carry the undo entry and
   // trigger the re-solve. The position payload is advisory: the store owns the

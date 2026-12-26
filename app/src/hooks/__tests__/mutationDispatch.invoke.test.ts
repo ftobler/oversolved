@@ -732,7 +732,7 @@ describe('mutationHandlers forward doc-level + part-style mutations', () => {
 
   it('remove_dangling_content removes the flagged entities and constraints', () => {
     const doc = sketchDoc()
-    // Only projection constraints are eligible for removal.
+    // The projection never got geometry, so its entity goes with it.
     sketch1(doc).entities!.push({ id: 'proj', kind: 'line' })
     sketch1(doc).constraints!.push({ id: 'proj_p', kind: 'projection', target: '$proj', source: '?edge;x' })
     mutationHandlers.remove_dangling_content(doc, {
@@ -742,7 +742,7 @@ describe('mutationHandlers forward doc-level + part-style mutations', () => {
       },
     })
     const f = sketch1(doc)
-    expect(f.entities!.some(e => e.id === 'proj')).toBe(true)
+    expect(f.entities!.some(e => e.id === 'proj')).toBe(false)
     expect(f.entities!.some(e => e.id === 'l1')).toBe(true)
     expect(f.constraints!.some(c => c.id === 'proj_p')).toBe(false)
     expect(f.constraints!.some(c => c.id === 'k1')).toBe(false)
