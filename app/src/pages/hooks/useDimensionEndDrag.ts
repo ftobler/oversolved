@@ -102,7 +102,7 @@ export function useDimensionEndDrag(options: DimensionEndDragOptions): Dimension
     const drag = dragRef.current
     if (!session || drag === null) return
     const answer = pick === null ? null : session.handle.anchorAt(pick, at[0], at[1])
-    const result = answer === null ? null : wholeCircle(drag.def, answer)
+    const result = answer === null ? null : wholeElement(drag.def, answer)
     const candidate = result === null ? null : dimensionPickOf(result)
     if (pick === null || result === null || candidate === null || result.view !== drag.view) {
       springBack(drag)
@@ -160,13 +160,16 @@ function shown(session: DrawingSession, id: string): Shown {
   }
 }
 
-/** A small circle answers with its centre wherever it is touched. A radius or a
- *  diameter can only mean the circle itself. */
-function wholeCircle({ kind }: DimensionDef, result: DrawingAnchorResult): DrawingAnchorResult {
-  const round = kind === 'radius' || kind === 'diameter'
-  return round && result.anchor.role === 'center'
-    ? { ...result, anchor: { ...result.anchor, role: 'whole' } }
-    : result
+/** The element itself where the dimension can mean nothing else. A small circle
+ *  answers with its centre wherever it is touched, but a radius or a diameter
+ *  measures the circle; a line answers with a point near its ends and middle,
+ *  but an angle measures the line. */
+function wholeElement({ kind }: DimensionDef, result: DrawingAnchorResult): DrawingAnchorResult {
+  const { role } = result.anchor
+  const meant = kind === 'angle'
+    ? role === 'start' || role === 'end' || role === 'mid'
+    : (kind === 'radius' || kind === 'diameter') && role === 'center'
+  return meant ? { ...result, anchor: { ...result.anchor, role: 'whole' } } : result
 }
 
 /** The dragged side's own anchor and the one that stays. The length of one line

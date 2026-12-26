@@ -243,11 +243,11 @@ describe('useDimensionEndDrag', () => {
         kind: 'aligned',
         a: anchorOn(session, sides(session).top, 'mid'), b: anchorOn(session, sides(session).right, 'whole'),
       }), ['hole', 'point', 'line']],
-      // A quarter up the left line is that line, which meets the bottom one.
+      // The left line meets the bottom one, and its middle means the line.
       ['angle', ({ session }) => ({
         kind: 'angle',
         a: anchorOn(session, sides(session).right, 'whole'), b: anchorOn(session, sides(session).bottom, 'whole'),
-      }), ['line']],
+      }), ['point', 'line']],
       ['angle beside a parallel', ({ session }) => ({
         kind: 'angle',
         a: anchorOn(session, sides(session).bottom, 'whole'), b: anchorOn(session, sides(session).right, 'whole'),
@@ -322,6 +322,135 @@ describe('useDimensionEndDrag', () => {
       session.handle.undo()
       expect(def(session).b).toBeUndefined()
     }
+  })
+
+  it('lands an angle\'s side on a line wherever the line is touched', () => {
+    const on = setup()
+    const { session } = on
+    const { left, right, top, bottom } = sides(session)
+    const points = dimension(on, {
+      kind: 'angle', a: anchorOn(session, right, 'whole'), b: anchorOn(session, bottom, 'whole'),
+    })
+    const own = points.find(point => point.slot === 'a')!
+    for (const at of [left.a, middle(left), left.b]) {
+      expect(session.handle.anchorAt(left.pick, ...at)!.anchor.role).not.toBe('whole')
+      const side = drag(on, own)
+      side.over(left.pick, at)
+      expect(side.result.current.anchorHover?.result.anchor.role).toBe('whole')
+      side.end()
+      expect(def(session).a).toEqual(anchorOn(session, left, 'whole'))
+      expect(row(session)).toMatchObject({ status: 'ok', kind: 'angle' })
+      session.handle.undo()
+    }
+    // The top runs along the other side: no angle, wherever it is touched.
+    for (const at of [top.a, middle(top)]) {
+      const side = drag(on, own)
+      side.over(top.pick, at)
+      expect(side.result.current.anchorHover).toBeNull()
+      side.end()
+      expect(def(session).a).toEqual(anchorOn(session, right, 'whole'))
+    }
+  })
+
+  it('takes a radius dropped near a small circle\'s centre as the circle', () => {
+    const on = setup('revolve-cone-top', 'top')
+    const { session } = on
+    const [small, large] = circlesOf(session)
+    const [point] = dimension(on, { kind: 'radius', a: session.handle.anchorAt(large!.pick, ...large!.at)!.anchor })
+    const before = row(session).value!
+    // Drawn small enough, every spot of the circle reads as its centre.
+    const value: [number, number] = [1, Math.ceil(small!.radius)]
+    expect(session.execute({ type: 'set_view_field', target: '@v1', field: 'scale', value }).ok).toBe(true)
+    const [tiny] = circlesOf(session)
+    expect(session.handle.anchorAt(tiny!.pick, ...tiny!.at)!.anchor.role).toBe('center')
+    const side = drag(on, point!)
+    side.over(tiny!.pick, tiny!.at)
+    side.end()
+    expect(def(session).a.role).toBe('whole')
+    expect(row(session).status).toBe('ok')
+    expect(row(session).value).toBeCloseTo(before * small!.radius / large!.radius, 6)
+  })
+
+  it('re-picks one of two outlines a diameter runs across, and only another outline', () => {
+    const on = setup('cylinder-front')
+    const { session } = on
+    const svg = session.handle.render('interactive').find(group => group.key === 'view:v1')!.svg
+    const outlines = [...svg.matchAll(/<line\b[^>]*data-pick="(o:[^"]+)"[^>]*>/g)].flatMap(([tag, pick]) => {
+      const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(key => Number(new RegExp(` ${key}="([^"]*)"`).exec(tag)?.[1]))
+      const at: P = [(x1! + x2!) / 2, (y1! + y2!) / 2]
+      const answer = session.handle.anchorAt(pick!, ...at)
+      return answer === null ? [] : [{ pick: pick!, at, anchor: answer.anchor }]
+    })
+    expect(outlines).toHaveLength(2)
+    const [first, second] = outlines
+    const points = dimension(on, { kind: 'diameter', a: first!.anchor, b: second!.anchor })
+    const before = def(session)
+    expect(points.map(point => point.slot).sort()).toEqual(['a', 'b'])
+    const own = points.find(point => point.slot === 'a')!
+    const targets: Array<[string, P]> = [
+      // Its own outline, the one the other side is on, and an end edge.
+      [first!.pick, first!.at], [second!.pick, second!.at],
+      ...edgesOf(session).map(edge => [edge.pick, middle(edge)] as [string, P]),
+    ]
+    for (const [pick, at] of targets) {
+      const side = drag(on, own)
+      side.over(pick, at)
+      expect(side.result.current.anchorHover).toBeNull()
+      side.end()
+      expect(def(session)).toEqual(before)
+    }
+    // Once the own side is lost, its outline repairs it.
+    expect(session.execute({
+      type: 'reattach_anchor', target: '@d1', which: 'a', anchor: { ...first!.anchor, ref: 'gone' },
+    }).ok).toBe(true)
+    on.answer('gone', false)
+    expect(row(session).lost).toBe(true)
+    const repair = drag(on, session.handle.grabShapes('d1')!.points.find(point => point.slot === 'a')!)
+    repair.over(first!.pick, first!.at)
+    expect(repair.result.current.anchorHover?.pick).toBe(first!.pick)
+    repair.end()
+    expect(def(session)).toEqual(before)
+    expect(row(session)).toMatchObject({ status: 'ok', kind: 'diameter' })
+  })
+
+  it('lands on a centre mark without asking for its reference again', () => {
+    const on = setup()
+    const { session, seedAnchors } = on
+    const { pick, at } = hole(session)
+    const anchor = session.handle.anchorAt(pick, ...at)!.centre_mark!
+    seedAnchors('v1', anchor)
+    expect(session.execute({ type: 'add_centre_mark', id: 'm1', view: '@v1', anchor }).ok).toBe(true)
+    const points = width(on)
+    seedAnchors.mockClear()
+    const side = drag(on, points.find(point => point.slot === 'a')!)
+    side.over('m:m1', at)
+    expect(side.result.current.anchorHover?.pick).toBe('m:m1')
+    side.end()
+    expect(def(session).a).toEqual({ ...anchor, role: 'center' })
+    expect(row(session).status).toBe('ok')
+    expect(seedAnchors).not.toHaveBeenCalled()
+  })
+
+  it('repairs the one lost side and leaves the good one alone', () => {
+    const on = setup()
+    const { session, answer } = on
+    const { left, right } = sides(session)
+    dimension(on, {
+      kind: 'linear', along: 'view_x', a: anchorOn(session, left, 'mid'), b: anchorOn(session, right, 'mid'),
+    })
+    const before = def(session)
+    answer(before.a.ref, false)
+    expect(row(session)).toMatchObject({ status: 'error', lost: true })
+    const own = session.handle.grabShapes('d1')!.points.find(point => point.slot === 'a')!
+    const { pick, at } = hole(session)
+    const side = drag(on, own)
+    side.over(pick, at)
+    expect(side.result.current.anchorHover?.pick).toBe(pick)
+    side.end()
+    expect(row(session).status).toBe('ok')
+    expect(row(session).value).toBeGreaterThan(0)
+    expect(def(session).b).toEqual(before.b)
+    expect(session.history().undo.at(-1)).toBe('move dimension side')
   })
 
   it('repairs a dimension with two lost sides one drag at a time', () => {
