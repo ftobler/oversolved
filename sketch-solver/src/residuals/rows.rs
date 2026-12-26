@@ -95,8 +95,8 @@ impl Problem<'_> {
             ConstraintKind::Length | ConstraintKind::Radius | ConstraintKind::Diameter => {
                 self.class_dimension(c)
             }
-            ConstraintKind::LineDistance
-            | ConstraintKind::PointDistance
+            ConstraintKind::LineDistance => self.class_line_distance(c),
+            ConstraintKind::PointDistance
             | ConstraintKind::PointDistanceX
             | ConstraintKind::PointDistanceY => self.class_pair_dimension(c),
             ConstraintKind::RadiusDifference => self.class_radius_difference(c),
@@ -130,6 +130,21 @@ impl Problem<'_> {
             (Some(_), Some(_), Some(_)) => positional(1),
             _ => Vec::new(),
         }
+    }
+
+    /// Two whole lines are held parallel first, then at the distance; any other
+    /// pair is the distance alone.
+    fn class_line_distance(&self, c: &Constraint) -> Vec<RowClass> {
+        let distance = self.class_pair_dimension(c);
+        let (Some(a), Some(b)) = (c.ref_for(RefRole::A), c.ref_for(RefRole::B)) else {
+            return distance;
+        };
+        if distance.is_empty() || self.whole_line_pair(&a, &b).is_none() {
+            return distance;
+        }
+        let mut classes = self.class_parallel(c);
+        classes.extend(distance);
+        classes
     }
 
     fn class_radius_difference(&self, c: &Constraint) -> Vec<RowClass> {
@@ -181,14 +196,7 @@ impl Problem<'_> {
         let (a_entity, b_entity) = (entity_of(&a_ref), entity_of(&b_ref));
         let a_point = self.ref_is_point(&a_ref);
         let b_point = self.ref_is_point(&b_ref);
-        if !a_point
-            && !b_point
-            && matches!(a_entity, Some((_, Kind::Line)))
-            && matches!(b_entity, Some((_, Kind::Line)))
-        {
-            let (Some((a, _)), Some((b, _))) = (a_entity, b_entity) else {
-                return Vec::new();
-            };
+        if let Some((a, b)) = self.whole_line_pair(&a_ref, &b_ref) {
             let mut classes = angular(1, self.line_pair_len0(a, b));
             classes.push(RowClass::Positional);
             return classes;
@@ -719,8 +727,12 @@ mod tests {
                 },
             ),
         ];
-        // Shapes that must not be lost in the mixed rows: collinear lines are
-        // the one constraint with an angular AND a positional row.
+        // Shapes that must not be lost in the mixed rows: collinear lines and
+        // the distance between two lines have an angular AND a positional row.
+        v.push((
+            ConstraintKind::LineDistance,
+            cons_v(ConstraintKind::LineDistance, ab(line0, line1), 5.0),
+        ));
         v.push((
             ConstraintKind::Tangent,
             cons(ConstraintKind::Tangent, ab(circle, arc)),
@@ -855,6 +867,21 @@ mod tests {
             &cons(ConstraintKind::Coincident, ab(line0, line1)),
             vec![true, false],
         );
+        // A distance between two lines holds the direction the same way; to
+        // anything that names a point it is the distance alone.
+        let distance = |b: Ref| cons_v(ConstraintKind::LineDistance, ab(line0, b), 5.0);
+        expect(&distance(line1), vec![true, false]);
+        for point_like in [
+            e_ref(1, PointSelector::Start),
+            e_ref(1, PointSelector::End),
+            e_ref(2, PointSelector::Absent),
+            e_ref(3, PointSelector::Center),
+            e_ref(4, PointSelector::Absent),
+            e_ref(7, PointSelector::Absent),
+            Ref::External { x: 1.0, y: 5.0 },
+        ] {
+            expect(&distance(point_like), vec![false]);
+        }
         // Point/point, point/curve and curve/curve tangencies are positional
         // unless a coincident pins the contact (the fixtures above have none).
         expect(
