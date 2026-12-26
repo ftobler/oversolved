@@ -593,12 +593,12 @@ fn corner(b_end: f64) -> Projection {
     )
 }
 
-/// The angle between `a` and `b` in both anchor orders, its text `radius` from
+/// The angle between two `edges` in both anchor orders, its text `radius` from
 /// the origin on the bisector of the unit directions `between`.
-fn angles(between: [[f64; 2]; 2], radius: f64) -> [DimensionDef; 2] {
+fn angles(edges: [&str; 2], between: [[f64; 2]; 2], radius: f64) -> [DimensionDef; 2] {
     let middle = [between[0][0] + between[1][0], between[0][1] + between[1][1]];
     let reach = radius / middle[0].hypot(middle[1]);
-    [["a", "b"], ["b", "a"]].map(|[a, b]| {
+    [edges, [edges[1], edges[0]]].map(|[a, b]| {
         let mut def = def(DimKind::Angle, whole(a), Some(whole(b)));
         def.text_at = [middle[0] * reach, middle[1] * reach];
         def
@@ -643,7 +643,7 @@ fn an_angle_draws_a_leg_only_where_its_arc_misses_the_edge() {
     ] {
         let projection = corner(b_end);
         let placement = one_to_one(&projection, NamedView::Front);
-        for def in angles(between, radius) {
+        for def in angles(["a", "b"], between, radius) {
             let got = strokes(&drawn(&projection, &placement, &def));
             println!("{case}, from {}: {got:?}", def.a.r#ref);
             assert_lines(&got, &want);
@@ -662,7 +662,7 @@ fn the_view_scale_grows_the_edges_of_an_angle_and_not_its_gap() {
             .into_iter()
             .flatten()
             .collect();
-        for def in angles([[1.0, 0.0], ALONG_B], radius) {
+        for def in angles(["a", "b"], [[1.0, 0.0], ALONG_B], radius) {
             assert_lines(&strokes(&drawn(&projection, &placement, &def)), &want);
         }
     }
@@ -693,7 +693,7 @@ fn a_lost_or_pending_angle_draws_the_legs_it_had() {
     let projection = corner(20.0);
     let placement = one_to_one(&projection, NamedView::Front);
     for (radius, legs) in [(30.0, 1), (60.0, 2)] {
-        for def in angles([[1.0, 0.0], ALONG_B], radius) {
+        for def in angles(["a", "b"], [[1.0, 0.0], ALONG_B], radius) {
             let live = strokes(&drawn(&projection, &placement, &def));
             assert_eq!(live.len(), legs, "{live:?}");
             assert_lines(&remembered(&projection, &def, strokes), &live);
@@ -717,7 +717,7 @@ fn an_angle_stored_without_its_edges_ends_still_draws() {
         measurement,
         designation: None,
     };
-    let [def, _] = angles([[1.0, 0.0], ALONG_B], 25.0);
+    let [def, _] = angles(["a", "b"], [[1.0, 0.0], ALONG_B], 25.0);
     assert_lines(
         &recalled(&corner(40.0), &def, &last, strokes),
         &[leg([1.0, 0.0], [2.0, 27.0]), leg(ALONG_B, [2.0, 27.0])],
@@ -739,5 +739,24 @@ fn a_unit_change_scales_the_edges_of_an_angle() {
     };
     for spans in [true, false] {
         assert_eq!(angle(1.0, spans).scaled(4.0), angle(4.0, spans));
+    }
+}
+
+#[test]
+fn an_angle_in_the_isometric_measures_its_legs_on_the_projected_edges() {
+    let projection = wedge();
+    let placement = one_to_one(&projection, NamedView::Iso);
+    let point = |p: Vec3| annotate::anchor::project(placement.frame, p);
+    // The bottom edge, 30 long, and the left one, 21.96 long, share a corner.
+    // Both draw foreshortened to sqrt(2/3), about 24.5 and 17.9, so an arc at
+    // 21 meets the bottom edge and passes the end of the left one.
+    let corner = point([0.0, 0.0, 10.0]);
+    let foreshortened = (2.0_f64 / 3.0).sqrt();
+    let [right, up] = [X, Y].map(|dir| point(dir).map(|part| part / foreshortened));
+    let end = 21.96 * foreshortened;
+    let want = leg(up, [end + 2.0, 23.0]).map(|at| [corner[0] + at[0], corner[1] + at[1]]);
+    for mut def in angles(["bottom", "left"], [right, up], 21.0) {
+        def.text_at = [corner[0] + def.text_at[0], corner[1] + def.text_at[1]];
+        assert_lines(&strokes(&drawn(&projection, &placement, &def)), &[want]);
     }
 }
