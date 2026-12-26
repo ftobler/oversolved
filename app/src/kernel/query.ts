@@ -36,6 +36,12 @@ export {
   isCapSideToken,
   withoutCapSides,
   lineageTokens,
+  edgeEndToken,
+  isEdgeEndToken,
+  sharesAnEnd,
+  withoutEdgeEnds,
+  edgeQueryIndex,
+  isInternalToken,
 } from './queryWire'
 
 export {

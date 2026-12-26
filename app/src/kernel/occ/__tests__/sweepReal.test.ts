@@ -16,7 +16,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { loadOcc } from '../loadOcc'
 import { DisposeScope } from '../disposeScope'
-import { withoutCapSides } from '../../query'
+import { isInternalToken, withoutCapSides } from '../../query'
 import { volumeOf } from '../booleans'
 import { sweepProfileWithLineage } from '../prismLineage'
 import { makeLineEdge, makeArcEdge, type Vec3 } from '../primitives'
@@ -70,10 +70,10 @@ type Case = {
 const fx = fixture as unknown as { cases: Case[] }
 
 /** Sorted multiset of the NON-EMPTY sorted profile token-lists (key-independent
- *  view; a cap's side is not a profile token). */
+ *  view; neither a cap's side nor a body-internal token is a profile token). */
 function tokenMultiset(d: Lineage): string[] {
   return Object.values(d)
-    .map(withoutCapSides)
+    .map((v) => withoutCapSides(v).filter((t) => !isInternalToken(t)))
     .filter((v) => v.length > 0)
     .map((v) => JSON.stringify([...v].sort()))
     .sort()

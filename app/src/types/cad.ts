@@ -387,6 +387,9 @@ export interface PartResult {
   // Per-edge creating feature, aligned with `edge_queries`; the wireframe hint
   // reads it and falls back to the query lineage when absent.
   edge_created_by?: string[]
+  // Per-edge end tokens (kernel/occ/edgeEnds.ts), aligned with `edges`, for the
+  // registrar. Absent when no edge has any.
+  edge_ends?: string[][]
   vertices?: [number, number, number][]
   vertex_queries?: string[]
   // Indices into `edges` the viewport neither draws nor picks: a periodic

@@ -313,6 +313,7 @@ function partMetaOpts(part: PartSolid): Dict {
     // that always carries them) cannot match any of them; solveLocally and the
     // shared harness pass the same pair.
     edgeUuids: part.edge_uuids ?? null,
+    faceNames: part,
     profileQueries: part.profile_queries,
     modifiedBy: part.modified_by,
   }

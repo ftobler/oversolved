@@ -6,6 +6,7 @@
 // direction at the face centroid, not the axis, and reading it as a plane turns
 // a hole into a plane at a plausible-looking distance.
 import type { EdgeData, FaceData, Mesh3D, PartResult } from '@/types/cad'
+import { edgeQueryIndex } from '@/kernel/query'
 import { parseTopoFallbackQuery } from '@/utils/query/selectionId'
 import type { MeasurePickRef } from '@/kernel/worker/solverProtocol'
 import { dot, sub } from '@/utils/vec3'
@@ -45,7 +46,7 @@ function findPartElement(id: string, parts: Record<string, PartResult>): PartEle
     if (part) return { partId: parsed.partId, part, kind: parsed.kind, index: parsed.idx }
   }
   for (const [bodyId, body] of Object.entries(parts)) {
-    const edge = body.edge_queries?.indexOf(id) ?? -1
+    const edge = edgeQueryIndex(body.edge_queries ?? [], id)
     if (edge >= 0) return { partId: bodyId, part: body, kind: 'edge', index: edge }
     const face = body.mesh?.face_queries?.indexOf(id) ?? -1
     if (face >= 0) return { partId: bodyId, part: body, kind: 'face', index: face }
@@ -58,7 +59,7 @@ function findPartElement(id: string, parts: Record<string, PartResult>): PartEle
 /** A part edge's index from its ancestry query, or -1 when the query names no
  *  render edge (an unnamed or stale pick). */
 function edgeIndexOf(part: PartResult, query: string): number {
-  const index = query ? (part.edge_queries?.indexOf(query) ?? -1) : -1
+  const index = query ? edgeQueryIndex(part.edge_queries ?? [], query) : -1
   return index >= 0 && index < (part.edges?.length ?? 0) ? index : -1
 }
 
@@ -66,7 +67,7 @@ function edgeIndexOf(part: PartResult, query: string): number {
 function faceOfEdge(part: PartResult, query: string): number {
   const walks = part.mesh?.face_edge_queries
   if (!walks || !query) return -1
-  return walks.findIndex((queries) => queries.includes(query))
+  return walks.findIndex((queries) => edgeQueryIndex(queries, query) >= 0)
 }
 
 /** The part editor's edge record as the shared analytic shape. */

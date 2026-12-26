@@ -304,7 +304,7 @@ function sourceParts(
     const shape = source.table.get<OccShape>(part.shape)
     const names = readPartNames(oc, scope, shape, part)
     const rows = readSourceFaceRows(
-      oc, scope, shape, names.faceNames, names.faceAncestry, names.capAncestry,
+      oc, scope, shape, names.faceNames, names.faceAncestry, names.capAncestry, names.faceOwner,
     )
     parts.push({ partId, part, shape, rows, threads: sitesOnPart(source.threads, part) })
   }

@@ -603,7 +603,7 @@ function buildSourceTools(
         sourceId: source.id,
         operation: source.operation,
         shape,
-        rows: readSourceFaceRows(oc, scope, shape, names.faceNames, names.faceAncestry, names.capAncestry),
+        rows: readSourceFaceRows(oc, scope, shape, names.faceNames, names.faceAncestry, names.capAncestry, names.faceOwner),
         order: order++,
         thread: builtThread,
         throughAxis,

@@ -345,24 +345,29 @@ export function isClassifierId(idStr: string): boolean {
  *  length-framed list; this is the one place that tells them apart.
  *  - `uuids`: construction UUIDs (the bare uuid, deduped), the primary identity;
  *  - `classifiers`: `@cls_*` tokens, a tie-break that only narrows;
+ *  - `ends`: what a trimmed edge ended at (`edgeEndToken`), a check on the element
+ *    the query resolves to, never a way to find it;
  *  - `lineage`: everything else, the ancestral path the subset match runs on. */
 export interface AncestryTokens {
   uuids: string[]
   classifiers: string[]
+  ends: string[]
   lineage: string[]
 }
 
 export function partitionAncestryIds(ids: readonly string[]): AncestryTokens {
   const uuids = new Set<string>()
   const classifiers: string[] = []
+  const ends: string[] = []
   const lineage: string[] = []
   for (const id of ids) {
     const uuid = parseConstructionUuidId(id)
     if (uuid !== null) uuids.add(uuid)
     else if (isClassifierId(id)) classifiers.push(id)
+    else if (isEdgeEndToken(id)) ends.push(id)
     else lineage.push(id)
   }
-  return { uuids: [...uuids], classifiers, lineage }
+  return { uuids: [...uuids], classifiers, ends, lineage }
 }
 
 /** The bare classifier names (`cls_*`) an ancestry query carries, [] for an
@@ -413,16 +418,103 @@ export function withoutCapSides(tokens: readonly string[]): string[] {
  * entities, else a cap's profile entities, else the body's profile. The cap
  * sides are added on top and never count as entities, or a cap would lose the
  * profile net behind its name. Emission and registration both read this, so a
- * query and the entry it must match cannot drift apart.
+ * query and the entry it must match cannot drift apart. Body-internal
+ * tokens are kept back: they say nothing about descent.
  */
 export function lineageTokens(
   own: readonly string[] | null | undefined,
   capNet: readonly string[] | null | undefined,
   profileQueries: readonly string[] | null | undefined,
 ): string[] {
-  const entities = withoutCapSides(own ?? [])
+  const entities = withoutCapSides(own ?? []).filter((t) => !isInternalToken(t))
   const net = entities.length ? entities : capNet?.length ? capNet : profileQueries ?? []
   return [...net, ...(own ?? []).filter(isCapSideToken)]
+}
+
+// ─── body-internal tokens ───
+
+// What a naming step keeps on a face for later steps. `lineageTokens` keeps these
+// out of every query and registration.
+const INTERNAL_PREFIX = "~"
+const STAND_IN_PREFIX = INTERNAL_PREFIX + "for|"
+const MADE_BY_PREFIX = INTERNAL_PREFIX + "by|"
+
+export function isInternalToken(idStr: string): boolean {
+  return idStr.startsWith(INTERNAL_PREFIX)
+}
+
+/** The ancestry token of a copied face: the feature that made its source, since
+ *  the copy itself belongs to the feature that copied it. */
+export function madeByToken(owner: string): string {
+  return MADE_BY_PREFIX + owner
+}
+
+export function isMadeByToken(idStr: string): boolean {
+  return idStr.startsWith(MADE_BY_PREFIX)
+}
+
+/** The ancestry token of a face that took the place of the face `label` names. */
+export function standInToken(label: string): string {
+  return STAND_IN_PREFIX + label
+}
+
+/** The label a stand-in token carries, or null if it is not one. */
+export function parseStandIn(idStr: string): string | null {
+  return idStr.startsWith(STAND_IN_PREFIX) ? idStr.slice(STAND_IN_PREFIX.length) : null
+}
+
+// ─── edge ends ───
+
+/** Which end of an edge: where it starts or stops, walked with its first face on
+ *  the left. A seam has no such side, so both its ends share one slot. */
+export type EdgeEndSlot = '0' | '1' | 's'
+
+// No `@`: every reader of feature refs passes it by.
+const EDGE_END_PREFIX = "end|"
+
+/** The wire token for one face an edge ends at, `digest` naming the face. */
+export function edgeEndToken(slot: EdgeEndSlot, digest: string): string {
+  return `${EDGE_END_PREFIX}${slot}|${digest}`
+}
+
+export function isEdgeEndToken(idStr: string): boolean {
+  return idStr.startsWith(EDGE_END_PREFIX)
+}
+
+/** `query` without its edge ends. The ends change while the edge is still the
+ *  picked one (a notched corner), so whoever asks whether two queries mean the
+ *  same element compares this. */
+export function withoutEdgeEnds(query: string): string {
+  if (!query.startsWith("?") || !query.includes(EDGE_END_PREFIX)) return query
+  try {
+    const [ids, typeRestriction, classifier] = parseAncestry(query)
+    return makeAncestryQuery(ids.filter((id) => !isEdgeEndToken(id)), typeRestriction, classifier)
+  } catch {
+    return query  // malformed: only equal to itself
+  }
+}
+
+/** Where `queries` names the edge `query` means, or -1. */
+export function edgeQueryIndex(queries: readonly string[], query: string): number {
+  const exact = queries.indexOf(query)
+  if (exact >= 0 || !query.startsWith("?")) return exact
+  const element = withoutEdgeEnds(query)
+  return queries.findIndex((q) => withoutEdgeEnds(q) === element)
+}
+
+/**
+ * Whether an edge that ends at `live` can be the one picked with `picked` ends.
+ * Cuts can leave one piece of an edge, and after an edit another one, under the
+ * same name: they lie on the same two faces. It is the same piece while it still
+ * starts or still stops at the same face. A pick without ends was on a whole
+ * edge, and whatever is left of that is part of it; an edge without ends is whole
+ * and holds every piece.
+ */
+export function sharesAnEnd(picked: readonly string[], live: readonly string[]): boolean {
+  const slot = (token: string): string => token.slice(0, token.lastIndexOf('|'))
+  const liveSlots = new Set(live.map(slot))
+  const comparable = picked.filter((token) => liveSlots.has(slot(token)))
+  return comparable.length === 0 || comparable.some((token) => live.includes(token))
 }
 
 // ─── construction-by-name UUID token (query-naming-by-construction) ───

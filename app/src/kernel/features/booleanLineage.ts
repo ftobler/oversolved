@@ -10,7 +10,7 @@ import { SubShapeIndexMap } from '../occ/primitives'
 import { SubShapeMap } from '../occ/subshapeIdentity'
 import type { ShapeNames } from '../occ/partNames'
 import { mintCopyUuid, toolCopyFacePath } from '../constructionName'
-import { copiedCapSides, splitCapSides } from '../capSideTags'
+import { copiedLineage, splitCapSides } from '../capSideTags'
 import { nameNeighboursAndDeriveEdges, type FaceSplit } from '../occ/constructionLineage'
 import type { FaceOrigin } from '../occ/booleans'
 
@@ -118,7 +118,7 @@ export function transferBooleanNames(
     else children.push(output)
     if (!(uuid in ancestryOf)) {
       const own = ancestry?.[sourceUuid] ?? []
-      ancestryOf[uuid] = copyScope !== null ? copiedCapSides(own, copyScope) : [...own]
+      ancestryOf[uuid] = copyScope !== null ? copiedLineage(own, (source) => toolCopyFacePath(source, copyScope), copyScope) : [...own]
     }
     // A cap stays a cap when its UUID is carried: the output face's profile net
     // is the source's. A split child keeps it too (both children bound the same

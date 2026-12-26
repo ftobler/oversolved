@@ -228,13 +228,134 @@ describe.skipIf(!oc || !solveBytes)('a pick on one piece (real OCC + Rust solver
       expect(rounded(onlyLeft, right)).toBe('red')
     }
     it('is red when it was the last piece left and another one is now', lastPieceLeft(through))
-    // Known gap: a blind cut leaves the wall whole, so the last piece has the plain
-    // name of the edge between the two faces, and so has the other one after the
-    // edit. Telling them apart needs the ends of the edge in the pick.
-    it.fails('is red when blind cuts left it as the last piece', lastPieceLeft(pocket))
+    it('is red when blind cuts left it as the last piece', lastPieceLeft(pocket))
 
     it('is not taken over from the whole edge', () => {
       expect(rounded(one, frontEdge(run(...plate()), '0..40'))).toBe('red')
+    })
+  })
+
+  // A blind cut leaves the wall and the top whole, so the last piece of the edge
+  // between them has the plain name of the whole edge, whichever piece it is.
+  describe('of an edge cut by blind pockets', () => {
+    const corner = (id: string, ...at: [number, number][]): Feature => ({
+      id, kind: 'fillet', fillet: { radius: 1, edges: at.map(([x, y]) => uprightAt(run(...plate()), x, y)) },
+    })
+    const uprightAt = (r: BuildResponse, x: number, y: number): string => {
+      for (const part of Object.values(r.bodies as Record<string, Record<string, unknown>>)) {
+        const i = (part.edges as Edge[]).findIndex((e) => e.kind === 'line'
+          && [e.start, e.end].every((p) => Math.abs(p[0] - x) < 1e-6 && Math.abs(p[1] - y) < 1e-6))
+        if (i >= 0) return (part.edge_queries as string[])[i]
+      }
+      throw new Error(`no upright edge at ${x},${y}`)
+    }
+    const onlyLeft = pocket('cu1', notchAt('a', 10, 35))
+    const onlyRight = pocket('cu1', notchAt('a', -5, 19))
+    const pickLeft = (): string => frontEdge(run(...plate(), ...onlyLeft), '0..10')
+
+    it('is red when one moved pocket leaves the other end', () => {
+      expect(rounded([...plate(), ...onlyLeft], pickLeft())).toBe('0..10')
+      expect(rounded([...plate(), ...onlyRight], pickLeft())).toBe('red')
+      expect(rounded([...plate(), ...onlyLeft], frontEdge(run(...plate(), ...onlyRight), '14..40'))).toBe('red')
+    })
+
+    // One round wall bounds the piece on either side of it.
+    it('is red when a round pocket changes sides', () => {
+      const round = (x: number): Feature[] => [...plate(), ...pocket('cu1', { c: [x, 0, 10] })]
+      const [left, right] = [round(38), round(2)]
+      expect(fronts(run(...left)).map((f) => f.span)).toEqual(['0..28'])
+      expect(fronts(run(...right)).map((f) => f.span)).toEqual(['12..40'])
+      expect(rounded(left, frontEdge(run(...left), '0..28'))).toBe('0..28')
+      expect(rounded(right, frontEdge(run(...left), '0..28'))).toBe('red')
+      expect(rounded(left, frontEdge(run(...right), '12..40'))).toBe('red')
+    })
+
+    it('holds while the pocket moves, goes, or takes the other end too', () => {
+      expect(rounded([...plate(), ...pocket('cu1', notchAt('a', 20, 25))], pickLeft())).toBe('0..20')
+      expect(rounded(plate(), pickLeft())).toBe('0..40')
+      expect(rounded([...plate(), ...onlyLeft, ...pocket('cu2', notchAt('b', -5, 8))], pickLeft())).toBe('3..10')
+    })
+
+    it('holds when both pockets go, whatever else was cut', () => {
+      const hole = through('cu9', { h: [20, 20, 3] })
+      const middle = [...plate(), ...pocket('cu1', notchAt('a', -5, 10)), ...pocket('cu2', notchAt('b', 30, 15))]
+      const pick = frontEdge(run(...middle, ...hole), '5..30')
+      expect(rounded([...plate(), ...hole], pick)).toBe('0..40')
+    })
+
+    it('holds for a whole edge over one notched corner and over both', () => {
+      const whole = frontEdge(run(...plate()), '0..40')
+      expect(rounded([...plate(), ...pocket('cu1', notchAt('a', -5, 8))], whole)).toBe('3..40')
+      expect(rounded([...plate(), ...pocket('cu1', { ...notchAt('a', -5, 8), ...notchAt('b', 36, 8) })], whole)).toBe('3..36')
+    })
+
+    it('holds over rounded corners, made or taken away', () => {
+      const whole = frontEdge(run(...plate()), '0..40')
+      const [one, both] = [[...plate(), corner('fi1', [0, 0])], [...plate(), corner('fi1', [0, 0], [40, 0])]]
+      expect(rounded(one, whole)).not.toBe('red')
+      expect(rounded(both, whole)).not.toBe('red')
+      expect(rounded(plate(), frontEdge(run(...both), '1..39'))).toBe('0..40')
+      expect(rounded([...plate(), corner('fi1', [0, 0]), ...onlyLeft], pickLeft())).not.toBe('red')
+      expect(rounded([...plate(), corner('fi1', [0, 0]), ...onlyRight], pickLeft())).toBe('red')
+    })
+
+    it('holds over a shell that opens both ends of the edge, made or taken away', () => {
+      const caps = faces(run(...plate())).filter((f) => Math.abs(f.normal[2]) > 0.999).map((f) => f.query)
+      expect(caps).toHaveLength(2)
+      const hollow = [...plate(), { id: 'sh1', kind: 'shell', shell: { faces: caps, thickness: 2 } }]
+      const [solidPick, hollowPick] = [uprightAt(run(...plate()), 0, 0), uprightAt(run(...hollow), 0, 0)]
+      expect(hollowPick).toContain('end|')
+      expect(ok(run(...plate(), fillet('use', hollowPick)))).toBe(true)
+      expect(ok(run(...hollow, fillet('use', solidPick)))).toBe(true)
+    })
+
+    // A second area renames the top, so the pick goes through the cap hand-off.
+    it('is checked when the top was renamed too', () => {
+      const two = plate({ ...PLATE, ...rect('q', 60, 0, 10, 10) })
+      const top = (r: BuildResponse): string | null => topNear(r, 5, 20).uuid
+      expect(top(run(...two, ...onlyLeft))).not.toBe(top(run(...plate(), ...onlyLeft)))
+      expect(rounded([...two, ...onlyLeft], pickLeft())).toBe('0..10')
+      expect(rounded([...two, ...onlyRight], pickLeft())).toBe('red')
+    })
+
+    it('is red on a moved copy of the plate as well', () => {
+      const copied = (cut: Feature[]): Feature[] => [...plate(), ...cut, {
+        id: 'cp1', kind: 'linear_pattern',
+        linear_pattern: { subject: 'body', source_body: '@ex1', count: 2, pitch: 100, direction: [1, 0, 0] },
+      }]
+      const at = (doc: Feature[], span: string): string => frontEdge(run(...doc), span)
+      const [left, right] = [copied(onlyLeft), copied(onlyRight)]
+      expect(rounded(left, at(left, '100..110'))).toBe('100..110')
+      expect(rounded(right, at(left, '100..110'))).toBe('red')
+    })
+
+    it('is red on a moved copy too when one sketch drew the plate and the pocket', () => {
+      // The pocket is a block drawn beside the plate, moved over its edge and subtracted.
+      const drawn = sketch('sk1', { ...PLATE, ...rect('q', 0, -45, 45, 10) }, '@pl1')
+      const { surfaces } = h.res(run(topPlane, drawn), 'sk1').topology as { surfaces: { query: string }[] }
+      const area = (line: string): string[] => surfaces.map((s) => s.query).filter((q) => q.includes(`@sk1/${line}`))
+      const doc = (blockAt: number): Feature[] => [
+        topPlane, drawn,
+        extrude('ex1', 'sk1', { sketch: area('pt'), direction: 'reverse' }),
+        extrude('ex2', 'sk1', { sketch: area('qt'), direction: 'reverse', distance: 4 }),
+        { id: 'tr1', kind: 'transform', transform: { bodies: ['@body_ex2'], operation: 'replace', translation: [blockAt, 40, 0] } },
+        { id: 'bo1', kind: 'boolean', boolean: { operation: 'subtract', target: '@body_ex1', tools: ['@body_ex2'] } },
+        {
+          id: 'cp1', kind: 'linear_pattern',
+          linear_pattern: {
+            subject: 'body', source_body: '@body_ex1', count: 2, pitch: 100, direction: [1, 0, 0], operation: 'new',
+          },
+        },
+      ]
+      const pick = frontEdge(run(...doc(10)), '100..110')
+      expect(fronts(run(...doc(-31))).map((f) => f.span)).toEqual(['14..40', '114..140'])
+      expect(rounded(doc(10), pick)).toBe('100..110')
+      expect(rounded(doc(-31), pick)).toBe('red')
+    })
+
+    it('records the ends on a trimmed edge only', () => {
+      expect(frontEdge(run(...plate()), '0..40')).not.toContain('end|')
+      expect(pickLeft()).toContain('end|')
     })
   })
 

@@ -70,7 +70,7 @@ import { shapeIsValid } from './booleans'
 import { modifierWedge, RUNG_WEDGE } from './defeatureWedge'
 import { transferBooleanNames } from '../features/booleanLineage'
 import { isPieceOf, isPieceUuid } from '../constructionName'
-import { splitCapSides } from '../capSideTags'
+import { splitCapSides, standsFor, withStandIns } from '../capSideTags'
 import { edgeGroupUuids, FaceEdgeTable } from './constructionLineage'
 import { emptyBrepDiff, type BrepDiff } from '../types3d'
 import { isHeapCorruptionTrap, swallowUnlessTrap } from '../errors'
@@ -256,7 +256,10 @@ function nameRestoredEdges(
       whole.set(face, [ua, ub].find((support) => isPieceOf(name, support)) ?? name)
     }
     const uuids = edgeGroupUuids(oc, scope, table, whole, found, [ua, ub])
-    const tokens = [...new Set([...(old.faceAncestry[ua] ?? []), ...(old.faceAncestry[ub] ?? [])])]
+    const tokens = withStandIns(
+      [...new Set([...(old.faceAncestry[ua] ?? []), ...(old.faceAncestry[ub] ?? [])])],
+      [ua, ub].flatMap((support) => standsFor(support, old.faceAncestry[support])),
+    )
     found.forEach((edge, index) => {
       const uuid = uuids[index]
       if (uuid === null) return

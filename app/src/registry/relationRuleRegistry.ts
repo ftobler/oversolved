@@ -6,6 +6,7 @@
 // registry test, and (if it shows in the viewport) read the new target kind in
 // the one viewport consumer that owns it. Nothing else changes.
 
+import { withoutEdgeEnds } from '@/kernel/query'
 import type { PartResult, MateFeature, PartFeature } from '@/types/cad'
 import { consumedSketchIds } from '@/utils/query/consumedSketches'
 import { featureRefId } from '@/utils/query'
@@ -81,7 +82,7 @@ function pickedPrimitiveQueries(feature: PartFeature): readonly string[] {
 function publishedQueries(parts: Readonly<Record<string, PartResult>>): ReadonlySet<string> {
   const out = new Set<string>()
   for (const part of Object.values(parts)) {
-    for (const q of part.edge_queries ?? []) if (q) out.add(q)
+    for (const q of part.edge_queries ?? []) if (q) out.add(withoutEdgeEnds(q))
     for (const q of part.mesh?.face_queries ?? []) if (q) out.add(q)
   }
   return out
@@ -126,7 +127,7 @@ export function buildPartRelationCtx(
     consumedByFeature,
     consumersBySketch: new Map([...consumersBySketch].map(([id, set]) => [id, [...set]] as const)),
     activeFeatureIds: activeFeatureIds ?? new Set(features.map(f => f.id)),
-    publishesQuery: (query) => published.has(query),
+    publishesQuery: (query) => published.has(withoutEdgeEnds(query)),
     pickedQueriesOf: (featureId) => pickedByFeature.get(featureId) ?? [],
     failedPicks,
   }

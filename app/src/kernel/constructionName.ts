@@ -294,6 +294,11 @@ export function mintCopyUuid(sourceUuid: string, pathOf: (sourceUuid: string) =>
   return copy + pieceSuffix(mintCopyUuid(parent, pathOf))
 }
 
+/** The face `uuid` is a piece of, at any depth; a whole face is itself. */
+export function wholeFaceUuid(uuid: string): string {
+  return isPieceUuid(uuid) ? FACE_UUID_PREFIX + uuid.slice(uuid.lastIndexOf('.') + 1) : uuid
+}
+
 /** Whether `uuid` names a piece of the face `ancestorUuid`, or a piece of one. */
 export function isPieceOf(uuid: string, ancestorUuid: string): boolean {
   return uuid.endsWith(pieceSuffix(ancestorUuid))

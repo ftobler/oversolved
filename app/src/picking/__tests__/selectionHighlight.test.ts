@@ -155,3 +155,15 @@ describe('HighlightIndex', () => {
     expect(bigPart.compute(active(new Set(['nope']), new Map()))).toBe(bigPart.none)
   })
 })
+
+describe('an edge pick whose edge now ends elsewhere', () => {
+  const live = ['?5,4,8;@u|e1@ex1end|0|aa', '?5,4;@u|e2@ex1']
+
+  it('still lights its edge, with and without a claim', () => {
+    const stored = '?5,4,8;@u|e1@ex1end|0|bb'
+    const index = new HighlightIndex(PART, LAYER, live)
+    expect(index.compute(active(new Set([stored]), new Map()))).toEqual([true, false])
+    expect(index.compute(active(new Set([live[0]]), new Map([[live[0], new Set([pk(0)])]])))).toEqual([true, false])
+    expect(index.compute(active(new Set(['?5,4;@u|e1@ex1']), new Map()))).toEqual([true, false])
+  })
+})

@@ -63,7 +63,7 @@ import {
   capFacePath,
   capRegionKey,
 } from '../constructionName'
-import { capSideToken } from '../queryWire'
+import { capSideToken, isInternalToken } from '../queryWire'
 import { areaCapSide, withoutArea } from '../capSideTags'
 import { sketchLoopsToFace, canonicalizeFaceCircles } from './prismProfile'
 import type { DraftPrismBuilder } from './draftPrism'
@@ -484,10 +484,11 @@ export function buildPrismLineageMap(
   return { faceNames, edgeNames, faceAncestry, edgeAncestry, capAncestry }
 }
 
-/** Prefix bare (non-@) tokens in every value list of a token map, in place. */
+/** Prefix bare (non-@) tokens in every value list of a token map, in place. The
+ *  body-internal ones hold complete names and stay as they are. */
 function prefixTokens(lineage: Record<string, string[]>, prefix: string): void {
   for (const key of Object.keys(lineage)) {
-    lineage[key] = lineage[key].map((t) => (t.startsWith('@') ? t : prefix + t))
+    lineage[key] = lineage[key].map((t) => (t.startsWith('@') || isInternalToken(t) ? t : prefix + t))
   }
 }
 

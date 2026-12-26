@@ -25,7 +25,7 @@ import type { PlaneLike } from '../../features/shared/planes'
 import type { LoopEdge } from '../../profileLoops'
 import type { OccModule, OccShape, OccListOfShape } from '../occTypes'
 import { noProgress } from '../defaultArgs'
-import { isCapSideToken, withoutCapSides } from '../../query'
+import { isCapSideToken, isInternalToken, withoutCapSides } from '../../query'
 import fixture from '../__fixtures__/extrude.json'
 
 const oc = await loadOcc()
@@ -57,11 +57,12 @@ const fx = fixture as unknown as { cases: Case[] }
  * (uuid -> tokens), so we compare token attribution key-independently. Empty
  * lists are dropped: caps carry no profile token, and ancestry only holds
  * entries for entities that were minted a UUID (a cylinder seam edge gets none).
- * A cap's side is not a profile token, so it is left out here.
+ * Neither a cap's side nor a body-internal token is a profile token, so both are
+ * left out here.
  */
 function tokenMultiset(d: Lineage): string[] {
   return Object.values(d)
-    .map(withoutCapSides)
+    .map((v) => withoutCapSides(v).filter((t) => !isInternalToken(t)))
     .filter((v) => v.length > 0)
     .map((v) => JSON.stringify([...v].sort()))
     .sort()

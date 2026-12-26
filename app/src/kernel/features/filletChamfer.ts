@@ -37,6 +37,7 @@ import {
   type EdgeModifierResult,
   type OldNames,
 } from '../occ/edgeModifier'
+import { readEdgeEnds } from '../occ/edgeEnds'
 import { NeedsPickError, swallowUnlessTrap } from '../errors'
 
 type Dict = Record<string, unknown>
@@ -76,6 +77,8 @@ export interface EdgeIndex {
 interface AncestryEdgePayload {
   type: string
   classifiers: string[]
+  // What the edge ends at; the repository holds a pick's own ends against it.
+  ends: string[]
   shape: OccShape
 }
 
@@ -145,6 +148,7 @@ function buildEdgeIndex(
   // The same attribution solidToEdges mints into the edge queries.
   const created = newIndexSets(part.brep_new, part.shape)
   const { center, half } = partFrame(oc, scope, shape)
+  const endsOf = readEdgeEnds(oc, scope, shape, part)
 
   // Number the `?body:edge:N` alias by the DISPLAYED geometric sort order
   // (solidToEdges sorts readSolidEdges by compareEdgeSortKeys), not by TopExp
@@ -187,15 +191,17 @@ function buildEdgeIndex(
       if (uuid) ids.push(constructionUuidToken(uuid))
       ids.push(ref(edgeCreatedBy), ref(part.id))
       ids.push(...lineageTokens(uuid ? part.edge_ancestry?.[uuid] : null, null, part.profile_queries))
+      const stableIds = [...ids]
+      const ends = endsOf(te as OccSubShape)
+      if (uuid) ids.push(...ends)
       if (classifiers.length) ids.push(...classifiers.map(ref))
       registerExactEdge(queryToEdge, ambiguousQueries, makeAncestryQuery(ids, edgeType), te)
 
-      const stableIds = ids.filter((t) => !isClassifierId(t))
       if (edgeCreatedBy !== part.created_by) stableIds.push(ref(part.created_by))
       // Projection-facing payloads are built by `edgeAncestryPayload`
       // (builderAncestry.ts). This one is not: `ancestryRepo` is private to this
       // feature solve and carries the OCC handle the blend needs, never geometry.
-      const payload: AncestryEdgePayload = { type: edgeType, classifiers, shape: te }
+      const payload: AncestryEdgePayload = { type: edgeType, classifiers, ends, shape: te }
       ancestryRepo.registerAncestor(stableIds, payload, uuid)
     }
     queryToEdge.set(`?${part.id}:edge:${idx}`, te)
