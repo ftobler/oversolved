@@ -797,8 +797,25 @@ export function dimensionTargets(picks: readonly DimensionPick[]): string[] {
 }
 
 /** The curves a dimension measures to by their centre. */
-export function hasCentre(entityKind: string | null | undefined): boolean {
+function hasCentre(entityKind: string | null | undefined): boolean {
   return entityKind === 'circle' || entityKind === 'arc' || entityKind === 'ellipse'
+}
+
+/**
+ * The targets of a point-to-point distance, with every whole circle, arc or
+ * ellipse replaced by its centre vertex: the solver reads a whole arc in a point
+ * slot as its start. Any other kind keeps its targets. The dimension tool and
+ * the `apply_point_distance` commands both author through this.
+ */
+export function centreDistanceTargets(
+  kind: string,
+  targets: readonly string[],
+  kindOf: (target: string) => string | null | undefined,
+): string[] {
+  if (kind !== 'point_distance' && kind !== 'point_distance_x' && kind !== 'point_distance_y') return [...targets]
+  // `entity:<feature>:<id>` has its centre at `vertex:<feature>:<id>:center`.
+  return targets.map(t =>
+    t.startsWith('entity:') && hasCentre(kindOf(t)) ? `${t.replace(/^entity:/, 'vertex:')}:center` : t)
 }
 
 /** Which `DIMENSION_RULES` trigger a pick set names, before any geometry:

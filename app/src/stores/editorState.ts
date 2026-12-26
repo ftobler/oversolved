@@ -14,7 +14,7 @@
 import { createStore } from 'zustand/vanilla'
 import type { LinearAxis, Mutation, PartDoc, PartStyleEntry, SelectionDomain } from '@/types/cad'
 import type { DimensionPick } from '@/registry'
-import { resolveDimension, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
+import { centreDistanceTargets, resolveDimension, CONSTRAINT_BY_KIND, constraintOperandProblem } from '@/registry'
 import { tangentKindProblem } from '@/utils/constraintApplicability'
 import { computeNaturalDimensionValue, computeAnchorRelativePos, computeDimensionSign, computeAnglePlacementIsSupplement } from '@/utils/geometry/dimensionNaturalValue'
 import { placedDimensionStyle, placedDimensionTargets } from '@/utils/geometry/dimensionPlacementRegion'
@@ -847,8 +847,9 @@ export const editorState = createStore<EditorState>((set, get) => ({
       entityKindMap[target] ?? kindByTarget.get(target)
 
     // The redundancy probe and the mutation both see the canonical order, so a
-    // point-first line_distance is tested (and stored) as line-first.
-    const targets = groupTargets ?? canonicalLineDistanceTargets(kind, resolved, t => {
+    // point-first line_distance is tested (and stored) as line-first and a
+    // point distance names the centre of a curve, as the dimension tool does.
+    const targets = groupTargets ?? canonicalLineDistanceTargets(kind, centreDistanceTargets(kind, resolved, kindOf), t => {
       if (t.startsWith('vertex:')) return 'point'
       if (!t.startsWith('entity:')) return undefined
       const ek = kindOf(t)

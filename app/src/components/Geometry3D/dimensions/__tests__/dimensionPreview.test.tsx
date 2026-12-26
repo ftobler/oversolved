@@ -28,7 +28,7 @@ const spies = vi.hoisted(() => ({
 vi.mock('@/registry', () => ({
   resolveDimension: (...a: unknown[]) => spies.resolveDimension(...a),
   dimensionTargets: (...a: unknown[]) => spies.dimensionTargets(...a),
-  hasCentre: () => false,  // no test here picks a curve
+  centreDistanceTargets: (_kind: string, targets: string[]) => targets,  // no test here picks a curve
 }))
 vi.mock('@/utils/geometry/geometryMapping', () => ({
   computeConstraintRender: (...a: unknown[]) => spies.computeConstraintRender(...a),

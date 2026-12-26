@@ -159,6 +159,32 @@ describe.skipIf(!bytes)('a distance between a point and a round curve', () => {
     expect(solveWith(insert!, 6).solved.C[0]).toBeCloseTo(16, 5)
   })
 
+  // The command authors a row too, from a selection instead of dimension picks.
+  const commands = (['point_distance', 'point_distance_x', 'point_distance_y'] as const).flatMap(kind =>
+    [CIRCLE, ARC, ELLIPSE].flatMap(round => [
+      { kind, round, order: 'point first', picks: [LINE_END, round] },
+      { kind, round, order: 'curve first', picks: [round, LINE_END] },
+    ]))
+
+  it.each(commands)('apply_$kind, $round.entityKind, $order', ({ kind, round, picks }) => {
+    const mutations: Mutation[] = []
+    setSketchCallback('onMutation', m => { mutations.push(m) })
+    setSketchCallback('getSketch', () => unflattenGeometry(INITIAL, ENTITIES))
+    const store = useSketchEditorStore.getState()
+    store.setActiveFeatureId('S1')
+    store.setEntityKindMap(Object.fromEntries(ENTITIES.map(e => [`entity:S1:${e.id}`, e.kind])))
+    store.clearNormalSelection()
+    for (const pick of picks) store.toggleNormalSelection(pick.target)
+    expect(useSketchEditorStore.getState().applyConstraint(kind)).toBeNull()
+
+    const insert = mutations.find((m): m is Insert => m.type === 'add_constraint')!
+    expect(insert.kind).toBe(kind)
+    expect(insert.targets).toEqual(picks.map(p => p === round ? `${p.target.replace('entity:', 'vertex:')}:center` : p.target))
+    const [x, y] = solveWith(insert, 17).solved[round.target.split(':')[2]]
+    const measured = { point_distance: Math.hypot(x - 10, y), point_distance_x: Math.abs(x - 10), point_distance_y: Math.abs(y) }
+    expect(measured[kind]).toBeCloseTo(17, 5)
+  })
+
   it('offers nothing between a point and a spline, which has no centre', () => {
     for (const picks of [[LINE_END, SPLINE], [SPLINE, LINE_END]]) {
       expect(place(picks, [30, 20])).toEqual({ ghost: undefined, insert: undefined })
