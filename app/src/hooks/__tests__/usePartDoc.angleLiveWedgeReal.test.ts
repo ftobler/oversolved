@@ -20,6 +20,7 @@ import { solveSketch, setSketchSolver } from '@/kernel/features/sketch'
 import { initGlobalRepo } from '@/kernel/query'
 import { loadSolver } from '@/wasm-kernel/loadSolver'
 import { loadPartDocText } from '@/persistence/docSchema'
+import { unflattenGeometry } from '@/utils/geometry/geometryMapping'
 
 const solveBytes = loadSolver()
 
@@ -137,5 +138,50 @@ describe.skipIf(!solveBytes)('the live angle box on the repro square', () => {
     act(() => result.current.handleUndo())
     await flush()
     expect(angleRow().value).toBe(15)
+  }, 60_000)
+
+  it('keeps the number and the geometry when the label is dropped outside, then stores a typed value as typed', async () => {
+    const { result } = renderHookStrict(() => usePartDoc('u', { solveOnLoad: true }))
+    await flush()
+    // Deep: a document write may patch the row's `pos` array in place.
+    const before = structuredClone(angleRow())
+    const solved = () => result.current.solveResults[SKETCH] as SolvedSketch
+    // The fixture is saved solved, so its stored geometry is the baseline.
+    const sketch = docRef.current!.features!.find(f => f.id === SKETCH) as SketchFeature
+    const linesBefore = structuredClone(unflattenGeometry(sketch.initial, sketch.entities)) as NonNullable<SolvedSketch['solved']>
+    expect(linesBefore[LINE_B].end).toEqual([15, 6.961524])
+
+    // Straight up from the vertex, between line a and line b's back ray.
+    act(() => result.current.handleMutation({
+      type: 'set_constraint_pos', featureId: SKETCH, constraintId: ANGLE, pos: [0, 10],
+    }))
+    await flush()
+    const dropped = { ...before, pos: [0, 10] }
+    expect(angleRow()).toEqual(dropped)
+    expect(solved().status).not.toBe('overconstrained')
+    for (const [id, line] of Object.entries(linesBefore)) {
+      for (const key of ['start', 'end'] as const) {
+        const point = line[key]
+        if (!point) continue
+        // The stored numbers sit on the document grid, so compare a digit coarser.
+        expect(solved().solved![id][key]![0]).toBeCloseTo(point[0], 5)
+        expect(solved().solved![id][key]![1]).toBeCloseTo(point[1], 5)
+      }
+    }
+
+    act(() => result.current.handleMutation({
+      type: 'set_constraint_value', featureId: SKETCH, constraintId: ANGLE, value: 20,
+    }))
+    await flush()
+    expect(angleRow()).toEqual({ ...dropped, value: 20 })
+    expect(solved().status).not.toBe('overconstrained')
+    expect(solved().solved![LINE_B].end![1]).toBeCloseTo(15 - 30 * Math.tan(20 * Math.PI / 180), 4)
+
+    act(() => result.current.handleUndo())
+    await flush()
+    expect(angleRow()).toEqual(dropped)
+    act(() => result.current.handleUndo())
+    await flush()
+    expect(angleRow()).toEqual(before)
   }, 60_000)
 })

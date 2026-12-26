@@ -3,11 +3,11 @@
 //! The two crossing lines carve the plane into four wedges: two subtend theta
 //! (the angle the solve pins between the direction vectors) and two subtend its
 //! supplement. An angle row stores the number its label shows as `value`, and
-//! `supplement: true` when the label sits in a supplement wedge, so the solve
-//! reads `180 - value`. The wedge is authored, never re-read from `pos` against
-//! moving geometry: placement decides it (a fresh label with no `pos` lets the
-//! typed number pick the pair nearest the drawn corner), and a label drop into
-//! the other pair flips it. Nothing else touches it.
+//! `supplement: true` when it was placed in a supplement wedge, so the solve
+//! reads `180 - value`. Placement alone authors the wedge (a fresh label with
+//! no `pos` lets the typed number pick the pair nearest the drawn corner). It
+//! is never re-read from a stored row's `pos`: a later drag, or an edit that
+//! moves the lines, can leave the label outside its own pair.
 //!
 //! The geometry is read the way `unflattenGeometry` plus the angle branch of
 //! `computeConstraintRender` read it, so the JavaScript arithmetic order is kept
@@ -33,73 +33,6 @@ type Segment = (Point, Point);
 pub(crate) struct AngleStored {
     pub supplement: bool,
     pub pos: Option<Point>,
-}
-
-/// What a label drop into the other wedge pair writes: the new flag, and the
-/// value restated in that pair (None when the value is absent or unreadable).
-pub(crate) struct LabelFlip {
-    pub supplement: bool,
-    pub value: Option<Value>,
-}
-
-/// The flip an angle label dropped at `pos` makes, or None when it stays in its
-/// flagged pair (or the row is not an angle over two crossing segments). A
-/// number restates as `180 - value`; an expression wraps as `180 - (text)`, and
-/// a wrapped one unwraps, so theta never moves.
-pub(crate) fn label_drop_flip(
-    constraint: &Map<String, Value>,
-    feature: &Map<String, Value>,
-    pos: Point,
-) -> Option<LabelFlip> {
-    if constraint.get("kind").and_then(Value::as_str) != Some("angle") {
-        return None;
-    }
-    let a = render_segment(feature, constraint.get("a")?)?;
-    let b = render_segment(feature, constraint.get("b")?)?;
-    if segments_are_parallel(a, b) {
-        return None;
-    }
-    let flagged = constraint.get("supplement") == Some(&Value::Bool(true));
-    let dropped = compute_angle_dimension(a, b, Some(pos)).is_supplement;
-    if dropped == flagged {
-        return None;
-    }
-    let value = match constraint.get("value") {
-        Some(Value::Number(n)) => n.as_f64().map(|value| {
-            crate::mutations::defs::num(crate::mutations::round_stored(180.0 - value))
-        }),
-        Some(Value::String(text)) => Some(Value::String(supplement_text(text))),
-        _ => None,
-    };
-    Some(LabelFlip {
-        supplement: dropped,
-        value,
-    })
-}
-
-/// `180 - (text)`, or the inner text when `text` is already that wrap.
-fn supplement_text(text: &str) -> String {
-    let trimmed = text.trim();
-    if let Some(inner) = trimmed
-        .strip_prefix("180 - (")
-        .and_then(|rest| rest.strip_suffix(')'))
-    {
-        // The wrap's own parentheses must pair with each other, not close an
-        // inner group: `180 - (a) * (b)` is no wrap.
-        let mut depth = 0i32;
-        let balanced = inner.chars().all(|c| {
-            match c {
-                '(' => depth += 1,
-                ')' => depth -= 1,
-                _ => {}
-            }
-            depth >= 0
-        });
-        if balanced && depth == 0 {
-            return inner.to_string();
-        }
-    }
-    format!("180 - ({trimmed})")
 }
 
 /// The wedge a fresh angle label over the row's `a`/`b` operands authors. A
