@@ -249,6 +249,101 @@ fn a_diameter_text_dragged_across_the_rim_stays_clear() {
     }
 }
 
+/// The stations every text of the label covers along `direction`, which runs
+/// along the reading direction or against it.
+fn label_span(primitives: &[Primitive], direction: [f64; 2]) -> (f64, f64) {
+    let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+    for primitive in primitives {
+        if let Primitive::Text {
+            at,
+            height,
+            text: body,
+            angle,
+            ..
+        } = primitive
+        {
+            let width = text::width(body, *height);
+            for along in [0.0, width] {
+                let point = [at[0] + angle.cos() * along, at[1] + angle.sin() * along];
+                let station = point[0] * direction[0] + point[1] * direction[1];
+                low = low.min(station);
+                high = high.max(station);
+            }
+        }
+    }
+    (low, high)
+}
+
+fn stacked_sixteen() -> Label {
+    Label {
+        main: "Ø16".to_string(),
+        suffix: None,
+        above: Some("+0.021".to_string()),
+        below: Some("-0.015".to_string()),
+    }
+}
+
+#[test]
+fn a_toleranced_diameter_label_turns_the_arrows_past_either_rim() {
+    // The tolerance follows the value in reading direction, so a text just on
+    // the reading-start side of the centre runs back past the opposite rim.
+    let stacked = stacked_sixteen();
+    let inline = Label {
+        main: "Ø16".to_string(),
+        suffix: Some("±0.021".to_string()),
+        above: None,
+        below: None,
+    };
+    // Both sides of the leader, and a circle with room for the arrows or none.
+    let (mut toward_text, mut behind) = (0, 0);
+    for (body, name) in [(&stacked, "stacked"), (&inline, "inline")] {
+        for radius in [2.0, 8.0, 25.0] {
+            for degrees in [0.0, 180.0, 40.0, 220.0, 90.0, 270.0, 135.0, 315.0] {
+                for station in [0.5, 3.0, 6.0] {
+                    let primitives = radial(polar(degrees, station), body, radius, true, None);
+                    let case = format!("{name} r {radius}, {station} out at {degrees}");
+                    assert_clear(&primitives, &case);
+                    let direction = polar(degrees, 1.0);
+                    let (low, high) = label_span(&primitives, direction);
+                    let (past_low, past_high) = (low < -radius, high > radius);
+                    let turned = 2.0 * radius < TWO_ARROWS || past_low || past_high;
+                    assert_eq!(all_point_in(&primitives, 2, &case), turned, "{case}");
+
+                    // A label past both rims reads from its centre's side.
+                    let text_high = past_high && (!past_low || low + high >= 0.0);
+                    let text_low = past_low && !text_high;
+                    let rim = radius + if turned { TAIL } else { 0.0 };
+                    let (mut start, mut end) = (-rim, rim);
+                    if text_high {
+                        end = end.max(high + LABEL_GAP_MM);
+                        toward_text += 1;
+                    }
+                    if text_low {
+                        start = start.min(low - LABEL_GAP_MM);
+                        behind += 1;
+                    }
+                    let drawn = extent(&primitives, direction);
+                    assert!(
+                        (drawn.0 - start).abs() <= 1e-9 && (drawn.1 - end).abs() <= 1e-9,
+                        "{case}: drawn {drawn:?}, expected {start} to {end}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(toward_text > 0 && behind > 0, "both overhangs are covered");
+}
+
+#[test]
+fn a_tolerance_running_back_past_the_far_rim_turns_the_arrows() {
+    for x in [-3.0, 0.5] {
+        let primitives = radial([x, 0.0], &stacked_sixteen(), 8.0, true, None);
+        let case = format!("Ø16 with limits at x = {x}");
+        assert_clear(&primitives, &case);
+        assert!(all_point_in(&primitives, 2, &case), "{case}");
+    }
+}
+
 #[test]
 fn turned_angle_arrows_stay_off_a_label_that_fits_between_the_legs() {
     let placement = sheet_placement();
