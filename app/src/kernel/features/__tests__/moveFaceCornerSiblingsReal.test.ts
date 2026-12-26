@@ -27,8 +27,9 @@ const SK = 'ej5yKuzkrjyx1bIum42EJLki'
 const EX = 'UU4SAjHG0AQZAsU8C2j5JKjo'
 const PART = `body_${EX}`
 const PROFILE =
-  `?2a,2a,2a,2a,9,19;@${SK}/0IPnfibogdJZCeul@${SK}/0IPnfibogdJZCeul` +
-  `@${SK}/43NO99KuPeLF1spx@${SK}/_yxEcYDVIUOLVgBHsurface:2@${SK}:flatface`
+  `?2a,2a,2a,2a,9,19,1c,1b,1b;@${SK}/0IPnfibogdJZCeul@${SK}/0IPnfibogdJZCeul` +
+  `@${SK}/43NO99KuPeLF1spx@${SK}/_yxEcYDVIUOLVgBHsurface:2@${SK}` +
+  `@cls_ar_0IPnfibogdJZCeul_out@cls_ar_43NO99KuPeLF1spx_in@cls_ar__yxEcYDVIUOLVgBH_in:flatface`
 
 const BASE_FEATURES: Array<Record<string, unknown>> = [
   { id: 'Origin', kind: 'origin' },

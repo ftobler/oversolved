@@ -158,6 +158,97 @@ export function decorateTopology(structural: StructuralTopology, featureId: stri
   }
 }
 
+// ─── area-region classifiers ───
+
+/** Boundary curve tokens (`@<sketch>/<entity>`) of a surface query, sorted,
+ *  multiplicity preserved: one entity can supply two arcs of one boundary. */
+function surfaceCurveTokens(surface: Geom): string[] {
+  const q = (surface["query"] as string) ?? ""
+  if (!q.startsWith("?")) return []
+  try {
+    const [ids] = parseAncestry(q)
+    return ids.filter((id) => id.startsWith("@") && id.includes("/")).sort()
+  } catch {
+    return []
+  }
+}
+
+function surfaceClassifierTokens(surface: Geom): string[] {
+  const q = (surface["query"] as string) ?? ""
+  if (!q.startsWith("?")) return []
+  try {
+    const [ids] = parseAncestry(q)
+    return ids.filter((id) => id.startsWith("@cls_")).map((id) => id.slice(1)).sort()
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Which side of each boundary arc/circle/ellipse the region sits on: inside
+ * (`in`) or outside (`out`) its supporting conic. Together with the line-side
+ * classifiers this names areas that share their boundary curves (crossing
+ * circles), by what differs between them, independently of their order or the
+ * `surface:N` rank.
+ */
+function areaMembershipTokens(surface: Geom): string[] {
+  const boundary = (surface["boundary"] as Geom[]) ?? []
+  if (boundary.length === 0) return []
+  const centroid = loopCentroid(boundary)
+  const tokens = new Set<string>()
+  for (const e of boundary) {
+    const id = e["id"] as string | null | undefined
+    if (!id) continue
+    const kind = e["kind"]
+    const center = e["center"]
+    if (!Array.isArray(center)) continue
+    const dx = centroid[0] - Number(center[0])
+    const dy = centroid[1] - Number(center[1])
+    if (kind === "arc" && typeof e["radius"] === "number") {
+      const r = e["radius"] as number
+      tokens.add(`cls_ar_${id}_${dx * dx + dy * dy <= r * r ? "in" : "out"}`)
+    } else if ((kind === "ellipse" || kind === "ellipse_arc")
+      && typeof e["a"] === "number" && typeof e["b"] === "number") {
+      const a = e["a"] as number
+      const b = e["b"] as number
+      if (!(a > 0) || !(b > 0)) continue
+      const theta = (Number(e["theta"] ?? 0) * Math.PI) / 180
+      const cs = Math.cos(theta)
+      const sn = Math.sin(theta)
+      const u = dx * cs + dy * sn
+      const v = -dx * sn + dy * cs
+      tokens.add(`cls_ar_${id}_${(u * u) / (a * a) + (v * v) / (b * b) <= 1 ? "in" : "out"}`)
+    }
+  }
+  return [...tokens].sort()
+}
+
+function attachAreaMembershipClassifiers(surfaces: Geom[]): void {
+  const groups = new Map<string, Geom[]>()
+  for (const s of surfaces) {
+    const curves = surfaceCurveTokens(s)
+    if (curves.length === 0) continue
+    const key = [...curves, ...surfaceClassifierTokens(s)].join(" ")
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(s)
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const tokens = group.map((s) => areaMembershipTokens(s))
+    if (new Set(tokens.map((t) => t.join(" "))).size < 2) continue
+    for (let i = 0; i < group.length; i++) {
+      const s = group[i]
+      const existing = surfaceClassifierTokens(s)
+      const added = tokens[i].filter((tok) => !existing.includes(tok))
+      if (added.length === 0) continue
+      const q = s["query"] as string
+      const [ids, t] = parseAncestry(q)
+      s["query"] = makeAncestryQuery([...ids, ...added.map((tok) => "@" + tok)], t)
+      s["classifiers"] = [...existing, ...added].sort()
+    }
+  }
+}
+
 /**
  * Stamp each surface with whether it can actually become a profile, before
  * anything advertises it. The viewport fills every surface and the picker offers
@@ -174,19 +265,18 @@ export function decorateTopology(structural: StructuralTopology, featureId: stri
  * Pure: returns a new dict, surfaces copied.
  */
 export function stampAreaBuildability(topology: TopologyDict): TopologyDict {
-  return {
-    ...topology,
-    surfaces: topology.surfaces.map((s) => {
-      const validation = validateSketchArea(s)
-      const out: Geom = { ...s, buildable: validation.buildable }
-      // Both are stamped: the prose is what a human reads in the feature error,
-      // the code is what survives being persisted in `_topo_<fid>` and reworded
-      // prose later.
-      if (validation.reason !== undefined) out["reason"] = validation.reason
-      if (validation.reasonCode !== undefined) out["reason_code"] = validation.reasonCode
-      return out
-    }),
-  }
+  const surfaces = topology.surfaces.map((s) => {
+    const validation = validateSketchArea(s)
+    const out: Geom = { ...s, buildable: validation.buildable }
+    // Both are stamped: the prose is what a human reads in the feature error,
+    // the code is what survives being persisted in `_topo_<fid>` and reworded
+    // prose later.
+    if (validation.reason !== undefined) out["reason"] = validation.reason
+    if (validation.reasonCode !== undefined) out["reason_code"] = validation.reasonCode
+    return out
+  })
+  attachAreaMembershipClassifiers(surfaces)
+  return { ...topology, surfaces }
 }
 
 /**

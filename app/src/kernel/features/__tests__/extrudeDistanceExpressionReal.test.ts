@@ -55,9 +55,9 @@ describe.skipIf(!oc || !solveBytes)('extrude feature (real OCC + Rust solver): d
     const sketch = vennBisectSpec().features[0]
     const refs = [
       '?7,7,9,4;@sk1/cR@sk1/lnsurface:1@sk1:flatface',
-      '?7,7,9,4;@sk1/cL@sk1/cRsurface:3@sk1:flatface',
+      '?7,7,9,4,d,e;@sk1/cL@sk1/cRsurface:3@sk1@cls_ar_cL_in@cls_ar_cR_out:flatface',
       '?7,7,9,4;@sk1/cL@sk1/lnsurface:0@sk1:flatface',
-      '?7,7,9,4;@sk1/cL@sk1/cRsurface:2@sk1:flatface',
+      '?7,7,9,4,e,d;@sk1/cL@sk1/cRsurface:2@sk1@cls_ar_cL_out@cls_ar_cR_in:flatface',
     ]
     const result = h.run({
       features: [sketch, { id: 'ex1', kind: 'extrude', sketch: refs, distance: 10, direction: 'normal', operation: 'new' }],

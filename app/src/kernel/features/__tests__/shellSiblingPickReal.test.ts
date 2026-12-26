@@ -78,7 +78,7 @@ const EXTRUDE = {
   label: 'extrude 1',
   extrude: {
     operation: 'new',
-    sketch: ['?2a,2a,2a,2a,9,19;@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/43NO99KuPeLF1spx@ej5yKuzkrjyx1bIum42EJLki/_yxEcYDVIUOLVgBHsurface:2@ej5yKuzkrjyx1bIum42EJLki:flatface'],
+    sketch: ['?2a,2a,2a,2a,9,19,1c,1b,1b;@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/0IPnfibogdJZCeul@ej5yKuzkrjyx1bIum42EJLki/43NO99KuPeLF1spx@ej5yKuzkrjyx1bIum42EJLki/_yxEcYDVIUOLVgBHsurface:2@ej5yKuzkrjyx1bIum42EJLki@cls_ar_0IPnfibogdJZCeul_out@cls_ar_43NO99KuPeLF1spx_in@cls_ar__yxEcYDVIUOLVgBH_in:flatface'],
     distance: 10,
     direction: 'normal',
   },

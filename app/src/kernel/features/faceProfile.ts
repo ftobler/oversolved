@@ -11,11 +11,11 @@ import type { DisposeScope } from '../occ/disposeScope'
 import type { OccModule, OccShape, OccSubShape } from '../occ/occTypes'
 import type { HandleTable, OccHandle } from '../occ/handleTable'
 import type { PartSolid, Frame3D, FrameRule } from '../types3d'
-import { Repository, parseAncestry, makeAncestryQuery, ref, constructionUuidToken, featureRefId } from '../query'
+import { Repository, makeAncestryQuery, ref, constructionUuidToken, featureRefId } from '../query'
 import { canonicalFaces, canonicalIndex, assertAligned } from '../occ/partNames'
 import { extractOccFace, extractFaceLoops, sortedFacesOf, faceLoopsOfFace, computeFaceDatumFrame } from '../occ/faceLoops'
 import { extractProfileLoops, type ProfileLoopDiag } from './shared/profileLoops'
-import { parseSketchEntityRef, sketchIdFromQuery, surfaceEntityIds, entityDisplayName, noAreaReason } from './shared/partRef'
+import { parseSketchEntityRef, sketchIdFromQuery, surfaceEntityIds, matchSketchAreaSurface, entityDisplayName, noAreaReason } from './shared/partRef'
 import type { PlaneLike } from './shared/planes'
 import { stripRefSigil } from '@/utils/refSigil'
 import { swallowUnlessTrap } from '../errors'
@@ -178,6 +178,36 @@ export function remapFaceIndex(
 }
 
 /**
+ * Resolve a `?` sketch-area pick against the sketch's stored topology.
+ * `matchSketchAreaSurface` ignores the `surface:N` rank, so an area added
+ * elsewhere cannot move the pick, and it refuses a missing or ambiguous pick.
+ */
+function resolveSketchAreaProfile(
+  sketchRef: string,
+  sketchId: string,
+  globalRepo: Repository,
+): FaceProfile {
+  const surfacePt = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
+  if (surfacePt === undefined) {
+    throw new Error('the sketch this pick was drawn on no longer exists; pick the profile again')
+  }
+  const topo = (globalRepo.elements.get('_topo_' + sketchId) as Dict | undefined) ?? {}
+  const matched = matchSketchAreaSurface(sketchRef, (topo.surfaces as Dict[]) ?? [])
+  const diags: ProfileLoopDiag[] = []
+  const built: number[] = []
+  const referenced = [matched]
+  const loops = extractProfileLoops(referenced, diags, built)
+  return {
+    loops,
+    plane: surfacePt,
+    face: null,
+    loopDiags: diags,
+    profileSurfaces: referenced,
+    builtSurfaces: built,
+  }
+}
+
+/**
  * Resolve a profile reference to (loops, plane, face) (mirrors
  * `_resolve_face_profile`). Handles the body-face slash form `@body/face/N`,
  * repo entries carrying body_id+face_index, `@feat`/`?...` topo-surface forms.
@@ -205,6 +235,17 @@ export function resolveFaceProfile(
     faceIndex = remapFaceIndex(oc, scope, shape, faceIndex, globalRepo, partStore, part, faces, sketchRef)
     if (faceIndex >= faces.length) throw new Error('the picked face no longer exists; pick it again')
     return faceLoopsOfFace(oc, scope, faces[faceIndex])
+  }
+
+  // An area query names its sketch with a bare `@<sketchId>` token. Resolve it
+  // against the sketch topology before the repo: an area added elsewhere can
+  // change the `surface:N` rank, which the repo lookup keys on, while the
+  // boundary curves still identify the picked area.
+  if (sketchRef.startsWith('?')) {
+    const areaSketchId = sketchIdFromQuery(sketchRef, globalRepo)
+    if (areaSketchId !== null) {
+      return resolveSketchAreaProfile(sketchRef, areaSketchId, globalRepo)
+    }
   }
 
   const faceEntry = globalRepo.query(sketchRef, null, partStore) as Dict | null
@@ -244,38 +285,7 @@ export function resolveFaceProfile(
   }
 
   if (sketchRef.startsWith('?')) {
-    const [targetIds] = parseAncestry(sketchRef)
-    const sketchId = sketchIdFromQuery(sketchRef, globalRepo)
-    if (sketchId === null) {
-      throw new Error('the picked area is not on a sketch; pick the area again')
-    }
-    const surfacePt = globalRepo.elements.get('_pt_' + sketchId) as PlaneLike | undefined
-    if (surfacePt === undefined) throw new Error('the sketch this pick was drawn on no longer exists; pick the profile again')
-    const topo = (globalRepo.elements.get('_topo_' + sketchId) as Dict | undefined) ?? {}
-    const allSurfaces = (topo.surfaces as Dict[]) ?? []
-    const matched = allSurfaces.filter((s) => {
-      const q = (s.query as string) ?? ''
-      if (!q.startsWith('?')) return false
-      try {
-        const [ids] = parseAncestry(q)
-        return ids.length === targetIds.length && ids.every((v, i) => v === targetIds[i])
-      } catch (e) {
-        swallowUnlessTrap(e)
-        return false
-      }
-    })
-    const diags: ProfileLoopDiag[] = []
-    const built: number[] = []
-    const referenced = matched.length ? matched : allSurfaces
-    const loops = extractProfileLoops(referenced, diags, built)
-    return {
-      loops,
-      plane: surfacePt,
-      face: null,
-      loopDiags: diags,
-      profileSurfaces: referenced,
-      builtSurfaces: built,
-    }
+    throw new Error('the picked area is not on a sketch; pick the area again')
   }
 
   throw new Error('this profile pick cannot be resolved; pick the profile again')

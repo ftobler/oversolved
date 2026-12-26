@@ -107,9 +107,9 @@ function starSketch(): Lines {
 describe.skipIf(!oc || !solveBytes)('sketch area fill (real OCC + Rust solver)', () => {
   const h = extrudeTestHarness()
 
-  function partIds(result: BuildResponse): string[] {
-    const store = result._build_state!.checkpoints['ex1'].body_store_snapshot
-    return Object.keys(store).filter((id) => id === 'body_ex1' || id.startsWith('body_ex1_'))
+  function partIds(result: BuildResponse, featureId = 'ex1'): string[] {
+    const store = result._build_state!.checkpoints[featureId].body_store_snapshot
+    return Object.keys(store).filter((id) => id === `body_${featureId}` || id.startsWith(`body_${featureId}_`))
   }
 
   // The area picks of a sketch, in published order.
@@ -121,12 +121,12 @@ describe.skipIf(!oc || !solveBytes)('sketch area fill (real OCC + Rust solver)',
     return state.checkpoints['sk1'].repo_snapshot.elements['_topo_sk1'].surfaces.map((s) => s.query)
   }
 
-  function volume(result: BuildResponse): number {
-    const store = result._build_state!.checkpoints['ex1'].body_store_snapshot
+  function volume(result: BuildResponse, featureId = 'ex1'): number {
+    const store = result._build_state!.checkpoints[featureId].body_store_snapshot
     const scope = new DisposeScope()
     try {
       let total = 0
-      for (const id of partIds(result)) {
+      for (const id of Object.keys(store)) {
         total += volumeOf(oc!, scope, h.table.get<OccShape>(store[id].shape!))
       }
       return total
@@ -239,5 +239,59 @@ describe.skipIf(!oc || !solveBytes)('sketch area fill (real OCC + Rust solver)',
     expect(ex.exception).toBeUndefined()
     expect(volume(result)).toBeCloseTo(91, 3)
     expect(partIds(result)).toHaveLength(1)
+  })
+
+  it('names same-curve circle areas by membership so each pick resolves', () => {
+    const circles = {
+      entities: [{ id: 'c1', kind: 'circle' }, { id: 'c2', kind: 'circle' }],
+      initial: { c1: [-2, 0, 4], c2: [2, 0, 4] },
+    }
+    const sketch = sketchOf(circles.entities, circles.initial)
+    const same = areaQueries(sketch).filter((q) => q.includes('@sk1/c1') && q.includes('@sk1/c2'))
+    expect(same.length).toBeGreaterThan(1)
+    expect(new Set(same).size).toBe(same.length)
+    for (const q of same) {
+      expect(q).toContain('cls_ar_')
+      const result = h.run({
+        features: [
+          sketch,
+          { id: 'ex1', kind: 'extrude' as const, extrude: { sketch: [q], distance: 1, operation: 'new' } },
+        ],
+      })
+      expect(h.res(result, 'ex1').status).toBe('ok')
+    }
+  })
+
+  it('a dead area pick goes red and leaves the existing body unchanged', () => {
+    const two = merge(rectLines('a', 0, 0, 2, 2), rectLines('b', 5, 0, 7, 2))
+    const sketch = sketchOf(two.entities, two.initial)
+    const picked = areaQueries(sketch).find((q) => q.includes('@sk1/ab'))
+    expect(picked).toBeDefined()
+    const spec = (s: ReturnType<typeof sketchOf>) => ({
+      features: [
+        s,
+        { id: 'ex1', kind: 'extrude' as const, extrude: { sketch: '@sk1', distance: 1, operation: 'new' } },
+        { id: 'ex2', kind: 'extrude' as const, extrude: { sketch: [picked!], distance: 1, operation: 'cut' } },
+      ],
+    })
+    // Alive pick: cuts area A (4 mm2 x 1 mm) out of the 8 mm3 plate.
+    const alive = h.run(spec(sketch))
+    expect(h.res(alive, 'ex2').status).toBe('ok')
+    expect(volume(alive, 'ex2')).toBeCloseTo(4, 3)
+
+    // Delete one boundary curve of the picked area: the pick is dead, and the
+    // feature must go red without widening to area B or touching the body.
+    const surviving = two.entities.filter((e) => !e.id.startsWith('a'))
+    const initial = Object.fromEntries(
+      Object.entries(two.initial).filter(([id]) => !id.startsWith('a')),
+    )
+    const dead = h.run(spec(sketchOf(surviving, initial)))
+    const row = h.res(dead, 'ex2')
+    expect(row.status).toBe('exception')
+    expect(String(row.exception)).toContain('the picked area no longer exists; pick the area again')
+    // The failed feature built nothing, so the body is the one ex1 left (area B
+    // alone) and nothing was cut from it.
+    expect(volume(dead, 'ex1')).toBeCloseTo(4, 3)
+    expect(volume(dead, 'ex2')).toBeCloseTo(volume(dead, 'ex1'), 6)
   })
 })
