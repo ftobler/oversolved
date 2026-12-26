@@ -39,10 +39,10 @@ pub struct MaterializedMember {
 /// An insertion-ordered set: the TypeScript `Set` iteration order is the order
 /// the exclusion tokens are appended in.
 #[derive(Default)]
-struct OrderedSet(Vec<String>);
+pub(super) struct OrderedSet(Vec<String>);
 
 impl OrderedSet {
-    fn insert(&mut self, id: &str) {
+    pub(super) fn insert(&mut self, id: &str) {
         if !self.contains(id) {
             self.0.push(id.to_string());
         }
@@ -62,16 +62,16 @@ impl OrderedSet {
 }
 
 #[derive(Default)]
-struct Doomed {
-    entities: OrderedSet,
-    constraints: OrderedSet,
+pub(super) struct Doomed {
+    pub(super) entities: OrderedSet,
+    pub(super) constraints: OrderedSet,
 }
 
 fn ref_matches_any(reference: Option<&Value>, ids: &OrderedSet) -> bool {
     ids.0.iter().any(|id| ref_matches_entity(reference, id))
 }
 
-fn refs_deleted_entity(constraint: &Map<String, Value>, ids: &OrderedSet) -> bool {
+pub(super) fn refs_deleted_entity(constraint: &Map<String, Value>, ids: &OrderedSet) -> bool {
     if CONSTRAINT_REF_FIELDS
         .iter()
         .any(|field| ref_matches_any(constraint.get(*field), ids))
@@ -322,7 +322,7 @@ fn constraint_key(constraint: &Map<String, Value>) -> String {
 /// Remove the doomed rows, then garbage-collect the constraints that named
 /// them. A group shrinks instead: only losing its last member, or being left
 /// with one lone point, removes it.
-fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
+pub(super) fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
     if !doomed.entities.is_empty() {
         if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
             entities.retain(|row| {

@@ -28,9 +28,11 @@ mod construction_tests;
 pub(crate) mod copy_math;
 #[cfg(test)]
 mod copy_tests;
+pub(crate) mod dangling;
 pub(crate) mod delete;
 #[cfg(test)]
 mod delete_tests;
+mod dependencies;
 pub(crate) mod fit_spline;
 pub(crate) mod freeze;
 pub(crate) mod geometry;
