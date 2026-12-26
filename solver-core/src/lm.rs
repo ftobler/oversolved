@@ -510,7 +510,7 @@ pub fn solve_lm_sparse_anchored(
     jac_sparse: &impl Fn(&[f64]) -> Vec<SparseRow>,
     anchor: &[f64],
 ) -> SpLmResult {
-    sparse_lm(x0, f, jac_sparse, anchor, false)
+    sparse_lm(x0, f, jac_sparse, anchor, false, false)
 }
 
 /// As `solve_lm_sparse_anchored`, but the anchor follows the iterate: it is
@@ -525,7 +525,20 @@ pub fn solve_lm_sparse_proximal(
     jac_sparse: &impl Fn(&[f64]) -> Vec<SparseRow>,
     anchor: &[f64],
 ) -> SpLmResult {
-    sparse_lm(x0, f, jac_sparse, anchor, true)
+    sparse_lm(x0, f, jac_sparse, anchor, true, false)
+}
+
+/// The sparse solves above, with each column damped by the largest curvature it
+/// has shown: `solve_lm_blocks_held` for the drag path. `proximal` picks between
+/// the anchored and the proximal form.
+pub fn solve_lm_sparse_held(
+    x0: &[f64],
+    f: &impl Fn(&[f64]) -> Vec<f64>,
+    jac_sparse: &impl Fn(&[f64]) -> Vec<SparseRow>,
+    anchor: &[f64],
+    proximal: bool,
+) -> SpLmResult {
+    sparse_lm(x0, f, jac_sparse, anchor, proximal, true)
 }
 
 fn sparse_lm(
@@ -534,6 +547,7 @@ fn sparse_lm(
     jac_sparse: &impl Fn(&[f64]) -> Vec<SparseRow>,
     anchor: &[f64],
     proximal: bool,
+    hold_curvature: bool,
 ) -> SpLmResult {
     let n = x0.len();
     let mut x = x0.to_vec();
@@ -567,12 +581,8 @@ fn sparse_lm(
     let mut cost = 0.5 * r.iter().map(|&e| e * e).sum::<f64>() + anchor_cost(anchor, &target, &x);
 
     // Initial damping from the scale of JᵀJ's diagonal.
-    let mut lambda = 1e-3
-        * sparse::jtj_diag(&jac, n)
-            .iter()
-            .copied()
-            .fold(0.0_f64, f64::max)
-            .max(1e-12);
+    let mut curvature = sparse::jtj_diag(&jac, n);
+    let mut lambda = 1e-3 * curvature.iter().copied().fold(0.0_f64, f64::max).max(1e-12);
 
     // Reused across retries: `g` is fixed for the whole retry loop, so the
     // negated right-hand side is refilled in place instead of allocated per
@@ -601,7 +611,8 @@ fn sparse_lm(
 
         let mut accepted = false;
         for _ in 0..MAX_RETRIES {
-            let (delta, truncated) = sparse::damped_solve_anchored(&jac, lambda, &neg_g, anchor, n);
+            let (delta, truncated) =
+                sparse::damped_solve_scaled(&jac, lambda, &curvature, &neg_g, anchor);
             if truncated {
                 // Same posture as the dense path's `LU.solve -> None`: CG met
                 // an indefinite direction, so this delta cannot be trusted.
@@ -623,8 +634,9 @@ fn sparse_lm(
                 r = r_new;
                 jac = jac_sparse(&x);
                 jacobian_finite = rows_finite(&jac);
-                // diag is recomputed inside damped_solve each iteration;
-                // only recompute here for the convergence-check heuristics.
+                for (held, now) in curvature.iter_mut().zip(sparse::jtj_diag(&jac, n)) {
+                    *held = if hold_curvature { held.max(now) } else { now };
+                }
                 lambda = (lambda * LAMBDA_DOWN).max(1e-12);
                 accepted = true;
 

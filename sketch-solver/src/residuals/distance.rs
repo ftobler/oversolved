@@ -1,6 +1,6 @@
 use super::geom::is_curve;
 use super::{Problem, P2};
-use crate::constraints::{Constraint, PointSelector, Ref, RefRole};
+use crate::constraints::{Constraint, ConstraintKind, PointSelector, Ref, RefRole};
 use crate::Kind;
 
 /// One operand of a distance row. A whole circle or arc is measured at its rim,
@@ -143,6 +143,20 @@ impl Problem<'_> {
             at: r,
             radius_slot: None,
         }
+    }
+
+    /// The radius slots a distance row measures to. A radius difference is not
+    /// one: only a radius can answer it.
+    pub fn rim_radii(&self, ci: usize) -> impl Iterator<Item = usize> + '_ {
+        let c = self.constraints[ci];
+        let measures = matches!(
+            c.kind(),
+            Some(ConstraintKind::PointDistance | ConstraintKind::LineDistance)
+        );
+        [RefRole::A, RefRole::B]
+            .into_iter()
+            .filter(move |_| measures)
+            .filter_map(|role| self.rim(c.ref_for(role)?).radius_slot)
     }
 
     /// Whether a rim distance is measured with the operands beside each other
