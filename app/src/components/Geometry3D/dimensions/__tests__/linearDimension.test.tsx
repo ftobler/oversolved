@@ -251,10 +251,9 @@ describe('LinearDimension from a line to the tip of a diagonal', () => {
   it('with the label level with the tip nothing leaves the tip', () => {
     renderDim(tipDim([0, 0]))
 
-    for (const [props] of spies.ExtensionLine.mock.calls) {
-      expect(props.start).toEqual([-6, 0])
-      expect(props.end).toEqual([-6, 0])
-    }
+    expect(spies.ExtensionLine.mock.calls.map(c => c[0])).toEqual([
+      { start: [-6, 0], end: [-6, 0], color: expect.any(String) },
+    ])
   })
 })
 
