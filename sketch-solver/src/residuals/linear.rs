@@ -43,6 +43,13 @@ impl Problem<'_> {
         if self.kind_of(a_idx) != Kind::Line || self.kind_of(b_idx) != Kind::Line {
             return;
         }
+        r.push(self.parallel_row(x, a_idx, b_idx));
+    }
+
+    /// The one row that holds two lines parallel, for every constraint that
+    /// does: `parallel`, a collinear `coincident` and a line to line distance.
+    /// Its derivative is `parallel_jac_row`.
+    pub(super) fn parallel_row(&self, x: &[f64], a_idx: u32, b_idx: u32) -> f64 {
         let ea = self.params(x, a_idx);
         let eb = self.params(x, b_idx);
         let da = [ea[2] - ea[0], ea[3] - ea[1]];
@@ -51,7 +58,7 @@ impl Problem<'_> {
         // product scaled with length squared, and shrinking either line was a
         // way to satisfy it.
         let (nn, _) = self.norm_product(da, db);
-        r.push(self.line_pair_len0(a_idx, b_idx) * (da[0] * db[1] - da[1] * db[0]) / nn);
+        self.line_pair_len0(a_idx, b_idx) * (da[0] * db[1] - da[1] * db[0]) / nn
     }
 
     pub(super) fn r_normal(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {

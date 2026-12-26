@@ -916,4 +916,19 @@ impl<'a> Problem<'a> {
             }
         }
     }
+
+    /// The indices of both operands when each is a whole line, no point named.
+    /// Only such a pair has two directions to hold parallel, so the residual,
+    /// the Jacobian and the row classes all ask here.
+    fn whole_line_pair(&self, a: &Ref, b: &Ref) -> Option<(u32, u32)> {
+        let whole_line = |r: &Ref| match r {
+            Ref::Entity { index, point }
+                if !point.is_present() && self.kind_of(*index) == Kind::Line =>
+            {
+                Some(*index)
+            }
+            _ => None,
+        };
+        Some((whole_line(a)?, whole_line(b)?))
+    }
 }

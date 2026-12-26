@@ -14,6 +14,10 @@ impl Problem<'_> {
         r.push((dx * dx + dy * dy).sqrt() - value);
     }
 
+    /// Distance from line A to B. Two whole lines take the parallel row first:
+    /// the distance row alone reads one point of B, which left the other end
+    /// free to swing away while the dimension still read satisfied. Anything
+    /// that is a point (a line's end, a centre) has no direction to hold.
     pub(super) fn r_line_distance(&self, c: &Constraint, x: &[f64], r: &mut Vec<f64>) {
         let (Some(a), Some(b), Some(value)) =
             (c.ref_for(RefRole::A), c.ref_for(RefRole::B), c.value)
@@ -23,6 +27,9 @@ impl Problem<'_> {
         let Ref::Entity { index: a_idx, .. } = a else {
             return;
         };
+        if let Some((a_line, b_line)) = self.whole_line_pair(&a, &b) {
+            r.push(self.parallel_row(x, a_line, b_line));
+        }
         let ep_a = self.params(x, a_idx);
         let pb = self.point(x, b);
         let (dx, dy) = (ep_a[2] - ep_a[0], ep_a[3] - ep_a[1]);

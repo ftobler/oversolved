@@ -588,6 +588,12 @@ fn analytic_jacobian_matches_finite_difference() {
             vec![(A, e_ref(0, Absent)), (B, e_ref(5, Xy))],
             1.0,
         ),
+        // line to line: the analytic parallel row over the fallback distance
+        cons_v(
+            ConstraintKind::LineDistance,
+            ab(e_ref(0, Absent), e_ref(1, Absent)),
+            1.0,
+        ),
         // radius-difference dimension between C1 and C2
         cons_v(
             ConstraintKind::RadiusDifference,
