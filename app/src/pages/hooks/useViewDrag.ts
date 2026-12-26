@@ -52,7 +52,7 @@ export interface ViewDragOptions {
 }
 
 export interface ViewDrag {
-  /** The selected views the running drag moves; null while no drag runs. */
+  // The selected views the running drag moves; null while no drag runs.
   views: readonly string[] | null
   onDragStart(viewId: string): void
   onDragMove(to: [number, number]): void
