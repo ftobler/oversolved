@@ -141,13 +141,13 @@ describe('computeAngleDimension with an authored wedge pair', () => {
     expect(computeAngleDimension(a.p1, a.p2, b.p3, b.p4, pos).isSupplement).toBe(true)
   })
 
-  it('keeps an unflagged label on theta, on the nearer theta bisector at its radius', () => {
+  it('keeps an unflagged label on theta and where it was dropped when the lines swing past it', () => {
     const g = computeAngleDimension(a.p1, a.p2, b.p3, b.p4, pos, false)
     expect(g.isSupplement).toBe(false)
     expect(Math.abs(g.arcSpan)).toBeCloseTo(2, 6)
-    expect(g.labelAngleDeg).toBeCloseTo(-1, 6)
+    expect(g.labelAngleDeg).toBeCloseTo(Math.atan2(pos[1], pos[0]) * 180 / Math.PI, 6)
     expect(g.arcR).toBeCloseTo(radius, 6)
-    expect(g.isInside).toBe(true)
+    expect(g.isInside).toBe(false)
   })
 
   it('keeps a flagged label where pos points when it already lies in the supplement pair', () => {
@@ -165,5 +165,94 @@ describe('computeAngleDimension with an authored wedge pair', () => {
     expect(g.isSupplement).toBe(true)
     expect(Math.abs(g.arcSpan)).toBeCloseTo(178, 6)
     expect(g.isInside).toBe(true)
+  })
+})
+
+describe('computeAngleDimension with the label outside its pair', () => {
+  const ray = (deg: number, r: number): [number, number] =>
+    [r * Math.cos(deg * Math.PI / 180), r * Math.sin(deg * Math.PI / 180)]
+  // Lines at 0 and `dirB` degrees crossing at the origin, label at `deg`.
+  const measure = (dirB: number, deg: number, supplement: boolean) =>
+    computeAngleDimension([0, 0], [10, 0], [0, 0], ray(dirB, 10), ray(deg, 5), supplement)
+  const norm = (deg: number) => ((deg % 360) + 360) % 360
+  // The unsigned turn between two directions, blind to full turns.
+  const apart = (a: number, b: number) => Math.min(norm(a - b), norm(b - a))
+
+  // Per case: line B's direction, the label, the pair, then the wedge's leg on
+  // each line and the far leg, where the drawn arc starts.
+  it.each([
+    // The theta pair of a 30 degree angle switches wedge at 105.
+    [30, 40, false, 0, 30, 'a'],
+    [30, 100, false, 0, 30, 'a'],
+    [30, 110, false, 180, 210, 'b'],
+    [30, -10, false, 0, 30, 'b'],
+    // Its supplement pair, wedges 30..180 and 210..360, switches at 15.
+    [30, 10, true, 0, 210, 'b'],
+    [30, 20, true, 180, 30, 'a'],
+    // Clockwise from line A to line B.
+    [-30, -40, false, 0, 330, 'a'],
+    [-30, -100, false, 0, 330, 'a'],
+    [-30, -110, false, 180, 150, 'b'],
+  ] as const)('line B at %d, label at %d, supplement %s', (dirB, deg, supplement, legA, legB, farLeg) => {
+    const g = measure(dirB, deg, supplement)
+    expect(g.isInside).toBe(false)
+    expect(g.isSupplement).toBe(supplement)
+    expect(apart(g.a0deg, legA)).toBeCloseTo(0, 6)
+    expect(apart(g.a1deg, legB)).toBeCloseTo(0, 6)
+    expect(Math.abs(g.arcSpan)).toBeCloseTo(supplement ? 150 : 30, 6)
+    const [x, y] = ray(deg, 5)
+    expect(g.labelX).toBeCloseTo(x, 6)
+    expect(g.labelY).toBeCloseTo(y, 6)
+    expect(g.farLeg).toBe(farLeg)
+    expect(apart(g.drawnA0deg, farLeg === 'a' ? legA : legB)).toBeCloseTo(0, 6)
+    expect(apart(g.drawnA0deg + g.drawnSpan, deg)).toBeCloseTo(0, 6)
+  })
+
+  it('draws just the wedge while the label is inside it', () => {
+    const g = measure(30, 15, false)
+    expect(g.isInside).toBe(true)
+    expect(g.farLeg).toBeNull()
+    expect(g.drawnA0deg).toBe(g.a0deg)
+    expect(g.drawnSpan).toBe(g.arcSpan)
+  })
+
+  it('counts a label exactly on either leg as inside', () => {
+    for (const deg of [0, 30, 180, 210]) {
+      const g = measure(30, deg, false)
+      expect(g.isInside).toBe(true)
+      expect(Math.abs(g.drawnSpan)).toBeCloseTo(30, 6)
+    }
+  })
+
+  it('always spans the wedge and the label, short of a half turn', () => {
+    let outside = 0
+    for (const dirB of [2, 30, 53.1, 90, 140, 178, -2, -30, -90, -140, -178]) {
+      const theta = Math.abs(dirB)
+      for (const supplement of [false, true]) {
+        const wedge = supplement ? 180 - theta : theta
+        for (let deg = 0.5; deg < 360; deg += 3) {
+          const g = measure(dirB, deg, supplement)
+          expect(Math.abs(g.arcSpan)).toBeCloseTo(wedge, 6)
+          expect(g.isSupplement).toBe(supplement)
+          expect(apart(g.labelAngleDeg, deg)).toBeCloseTo(0, 6)
+          const span = Math.abs(g.drawnSpan)
+          expect(span).toBeLessThan(180)
+          // A direction is on the drawn arc when the turns to both its ends
+          // add up to the span.
+          for (const on of [g.a0deg, g.a1deg, deg]) {
+            const turns = apart(on, g.drawnA0deg) + apart(on, g.drawnA0deg + g.drawnSpan)
+            expect(turns).toBeCloseTo(span, 6)
+          }
+          if (g.isInside) {
+            expect(span).toBeCloseTo(wedge, 6)
+          } else {
+            outside++
+            expect(span).toBeGreaterThan(wedge)
+            expect(span).toBeLessThanOrEqual(90 + wedge / 2 + 1e-6)
+          }
+        }
+      }
+    }
+    expect(outside).toBeGreaterThan(0)
   })
 })

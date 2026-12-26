@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import type { PartDoc, PartConstraint } from '@/types/cad'
+import type { PartDoc, PartConstraint, Sketch } from '@/types/cad'
 import { applyAddConstraint, applySetConstraintValue, applySetConstraintPos } from '@/utils/yamlMutations'
 import { computeAngleDimension } from '@/utils/geometry/angleDimensionLogic'
+import { computeAnglePlacementIsSupplement, computeNaturalDimensionValue } from '@/utils/geometry/dimensionNaturalValue'
 import { featureAt } from '@/testing/featureAccess'
 import { healedPartDoc } from '@/testing/healedPartDoc'
 import { sketchAt } from '@/testing/featureAccess'
@@ -857,14 +858,41 @@ describe('angle value is the number the label shows', () => {
     expect(angleOf(flagged).supplement).toBe(true)
   })
 
-  it('set_constraint_pos into the other wedge pair flips the flag and restates the number', () => {
-    const doc = trapezoidDoc([{ id: 'c_angle', kind: 'angle', a: '$l1', b: '$l2', value: 135, pos: [2, 1] }])
+  it('set_constraint_pos only moves the label, whatever wedge it lands in', () => {
+    const row: PartConstraint = { id: 'c_angle', kind: 'angle', a: '$l1', b: '$l2', value: 135, pos: [2, 1] }
+    const doc = trapezoidDoc([{ ...row }])
     applySetConstraintPos(doc, 'Sketch1', 'c_angle', [-2, 1])
-    expect(angleOf(doc).value).toBe(45)
-    expect(angleOf(doc).supplement).toBe(true)
+    expect(angleOf(doc)).toEqual({ ...row, pos: [-2, 1] })
     applySetConstraintPos(doc, 'Sketch1', 'c_angle', [2, 1])
-    expect(angleOf(doc).value).toBe(135)
-    expect(angleOf(doc).supplement).toBeUndefined()
+    expect(angleOf(doc)).toEqual(row)
+  })
+
+  it.each([
+    [15, 30, undefined],
+    [105, 150, true],
+    [195, 30, undefined],
+    [285, 150, true],
+  ])('a placement click at %d degrees authors the number and flag of that wedge', (deg, shown, supplement) => {
+    // Lines at 0 and 30 degrees crossing at the origin. The insert carries the
+    // number the preview shows, as finalizeDimensionPlacement sends it.
+    const end: [number, number] = [10 * Math.cos(Math.PI / 6), 10 * Math.sin(Math.PI / 6)]
+    const doc: PartDoc = {
+      features: [{
+        id: 'Sketch1', kind: 'sketch',
+        initial: { a: [0, 0, 10, 0], b: [0, 0, ...end] },
+        entities: [{ id: 'a', kind: 'line' }, { id: 'b', kind: 'line' }],
+        constraints: [],
+      }],
+    }
+    const sketch = { a: { start: [0, 0], end: [10, 0] }, b: { start: [0, 0], end } } as unknown as Sketch
+    const targets = ['entity:Sketch1:a', 'entity:Sketch1:b']
+    const rad = deg * Math.PI / 180
+    const click: [number, number] = [5 * Math.cos(rad), 5 * Math.sin(rad)]
+    const theta = computeNaturalDimensionValue('angle', targets, sketch, 'Sketch1')!
+    const value = computeAnglePlacementIsSupplement(targets, sketch, 'Sketch1', click) ? 180 - theta : theta
+    applyAddConstraint(doc, 'Sketch1', 'angle', targets, value, click)
+    expect(angleOf(doc).value).toBeCloseTo(shown, 6)
+    expect(angleOf(doc).supplement).toBe(supplement)
   })
 
   it('set_constraint_value on a theta-wedge label stores the typed value unchanged', () => {

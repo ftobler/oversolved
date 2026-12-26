@@ -2,7 +2,7 @@
 // Computes the geometry for an angular dimension: arc vertex, radius, the two
 // rays bounding the arc, the label position, and whether the label sits inside
 // the angle wedge (arrows point outward) or outside it (arrows point inward and
-// a dashed extension reaches the label).
+// the arc runs on past the near leg to the label).
 
 export interface AngleDimGeometry {
   vx: number
@@ -14,9 +14,17 @@ export interface AngleDimGeometry {
   labelAngleDeg: number
   labelX: number
   labelY: number
-  // Always true now that the wedge is chosen to contain the label; kept as an
-  // invariant the tests assert (the label never falls outside its own wedge).
+  // False only for a `pos` outside both wedges of an authored pair: a label
+  // dragged out, or left behind by lines that moved.
   isInside: boolean
+  // The leg away from an outside label, where the drawn arc starts; null inside.
+  farLeg: 'a' | 'b' | null
+  // The arc to draw: the wedge itself, or for an outside label the wedge from
+  // its far leg, extended past the near one to the label. Signed like arcSpan
+  // and always short of a half turn when extended: the nearer wedge's bisector
+  // is at most 90 degrees from the label, and half a wedge is under 90.
+  drawnA0deg: number
+  drawnSpan: number
   // True when the chosen wedge subtends the supplement (180 - theta) rather than
   // theta itself. The two lines' four rays carve the plane into four quadrants:
   // two subtend theta (what the lines pin) and two subtend 180 - theta. Given an
@@ -87,10 +95,10 @@ function nearestPairBisector(dirA: number, dirB: number, target: number, supplem
 /** Compute angular dimension geometry.
  *  p1,p2 = line A endpoints; p3,p4 = line B endpoints.
  *  pos (if present) is the label offset relative to the arc vertex.
- *  supplement (if given) is the row's authored wedge pair: the label is drawn
- *  in that pair whatever the geometry, in the wedge `pos` points into when it
- *  lies in the pair and otherwise on the bisector of the nearer one. Left out,
- *  the wedge follows `pos` freely (a placement preview, a label drag). */
+ *  supplement (if given) is the row's authored wedge pair: the arc is drawn in
+ *  that pair whatever the geometry, in the wedge `pos` points into when it lies
+ *  in the pair and otherwise in the nearer one, extended to the label. Left
+ *  out, the wedge follows `pos` freely (a placement preview). */
 export function computeAngleDimension(
   p1: [number, number],
   p2: [number, number],
@@ -133,8 +141,8 @@ export function computeAngleDimension(
 
   let a0deg: number, a1deg: number, arcR: number, labelAngleDeg: number, isSupplement: boolean
   if (pos) {
-    // User-placed label: snap to whichever of the four wedges the label points
-    // at, so it can be dragged into any quadrant around the crossing.
+    // User-placed label: take whichever of the four wedges it points at. An
+    // authored pair overrides that below.
     const labelAngle = Math.atan2(pos[1], pos[0]) / RAD
     const w = chooseWedge(dirA, dirB, labelAngle)
     a0deg = w.a0
@@ -155,15 +163,25 @@ export function computeAngleDimension(
     arcR = Math.min(dA, dB) || 1e-6
     labelAngleDeg = a0deg + shorterSpan(a0deg, a1deg) / 2
   }
-  // The geometry moved the lines past the label's direction: the authored pair
-  // still holds, so the label moves to the nearer wedge of that pair rather
-  // than the label reading the other pair's number.
+  // The label points out of the authored pair. The pair still holds, so the arc
+  // takes its nearer wedge. A placed label stays where the user put it; only
+  // the default one, which nobody placed, moves into that wedge.
+  let isInside = true
+  let toLabel = 0
   if (supplement !== undefined && isSupplement !== supplement) {
-    labelAngleDeg = nearestPairBisector(dirA, dirB, labelAngleDeg, supplement)
-    const w = chooseWedge(dirA, dirB, labelAngleDeg)
+    const bisector = nearestPairBisector(dirA, dirB, labelAngleDeg, supplement)
+    const w = chooseWedge(dirA, dirB, bisector)
     a0deg = w.a0
     a1deg = w.a1
     isSupplement = supplement
+    if (pos) {
+      toLabel = shorterSpan(bisector, labelAngleDeg)
+      // chooseWedge gives a ray to the wedge past it, so a label exactly on
+      // this wedge's leg arrives here; both legs count as inside.
+      isInside = Math.abs(toLabel) <= Math.abs(shorterSpan(a0deg, a1deg)) / 2 + 1e-9
+    } else {
+      labelAngleDeg = bisector
+    }
   }
 
   const arcSpan = shorterSpan(a0deg, a1deg)
@@ -171,9 +189,19 @@ export function computeAngleDimension(
   const labelX = vx + arcR * Math.cos(labelRad)
   const labelY = vy + arcR * Math.sin(labelRad)
 
-  // Inside = label angle lies within the wedge [a0, a0+arcSpan].
-  const rel = (((labelAngleDeg - a0deg) % 360) + 360) % 360
-  const isInside = arcSpan >= 0 ? rel <= arcSpan : rel >= 360 + arcSpan
+  let farLeg: 'a' | 'b' | null = null
+  let drawnA0deg = a0deg
+  let drawnSpan = arcSpan
+  if (!isInside) {
+    // Sweeping toward the label starts at line A's leg exactly when that is the
+    // way the wedge itself turns from A to B.
+    farLeg = (toLabel >= 0) === (arcSpan >= 0) ? 'a' : 'b'
+    drawnA0deg = farLeg === 'a' ? a0deg : a1deg
+    drawnSpan = Math.sign(toLabel) * (Math.abs(arcSpan) / 2 + Math.abs(toLabel))
+  }
 
-  return { vx, vy, arcR, a0deg, a1deg, arcSpan, labelAngleDeg, labelX, labelY, isInside, isSupplement }
+  return {
+    vx, vy, arcR, a0deg, a1deg, arcSpan, labelAngleDeg, labelX, labelY,
+    isInside, farLeg, drawnA0deg, drawnSpan, isSupplement,
+  }
 }

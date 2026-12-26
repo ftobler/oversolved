@@ -708,8 +708,8 @@ export interface DimAngleRender extends DimOperands {
   entity?: string
   // Label offset in sketch space relative to the shared vertex.
   pos?: Point
-  // The label's authored wedge pair: set when it sits in a supplement wedge and
-  // shows 180 - theta. Geometry never re-derives it.
+  // The authored wedge pair: set when the dimension was placed in a supplement
+  // wedge and shows 180 - theta. Neither geometry nor `pos` re-derives it.
   supplement?: true
 }
 

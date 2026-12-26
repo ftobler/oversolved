@@ -340,9 +340,9 @@ construction?: boolean,
  */
 driven?: true,
 /**
- * An angular dimension whose label sits in a supplement wedge: `value` is
- * the number (or expression) the label shows and the solve reads
- * `180 - value` as theta. Authored by placement and label drags only.
+ * An angular dimension placed in a supplement wedge: `value` is the number
+ * (or expression) the label shows and the solve reads `180 - value` as
+ * theta. Authored by placement only; a label drag keeps it.
  */
 supplement?: true,
 /**
