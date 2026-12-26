@@ -1513,7 +1513,7 @@ export default function DrawingEditor({
                 onDetailCircleDragEnd={detailCircleDrag.onDragEnd}
                 detailOverlay={detailTool.overlay}
                 detailMiddles={detailCircleDrag.middles}
-                dragFamily={viewDrag.family}
+                draggedViews={viewDrag.views}
                 onDimensionDragStart={dimensionTool.onDragStart}
                 onDimensionDragMove={dimensionTool.onDragMove}
                 onDimensionDragEnd={dimensionTool.onDragEnd}

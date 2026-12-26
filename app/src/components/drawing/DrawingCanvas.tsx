@@ -158,8 +158,8 @@ export interface DrawingCanvasProps {
   detailOverlay?: { at: [number, number]; radius: number } | null
   // The selected details' circles, whose middle is a grab point.
   detailMiddles?: ReadonlyArray<{ id: string; at: [number, number]; radius: number }>
-  // While a view drag runs, the views whose association it shows.
-  dragFamily?: readonly string[] | null
+  // The views the running view drag moves; null while none runs.
+  draggedViews?: readonly string[] | null
   // A placement gesture: the ghost follows the pointer and a click commits.
   ghost?: DrawingGhost | null
   onPlace?: (at: [number, number], options: DrawingSnapOptions) => void
@@ -380,7 +380,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onDetailCircleDragEnd,
     detailOverlay,
     detailMiddles,
-    dragFamily,
+    draggedViews,
     ghost,
     onPlace,
     onAnchorPick,
@@ -1202,10 +1202,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     return rules.join('\n')
   }, [hovered, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, tipsStepAside, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
-  // A view drag's family replaces the hover outline.
   const outlinedViews = useMemo(
-    () => dragFamily ?? (hoverView === null ? [] : [hoverView]),
-    [dragFamily, hoverView],
+    () => draggedViews ?? (hoverView === null ? [] : [hoverView]),
+    [draggedViews, hoverView],
   )
 
   const ghostBox = useMemo(() => {
@@ -1217,10 +1216,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     return { x: at[0] - w / 2, y: at[1] - h / 2, w, h }
   }, [ghost, cursor])
 
+  // The scale the overlay's screen-pixel sizes are drawn at.
+  const mmPerPx = size && size.width > 0 ? viewBox.w / size.width : 0.375
   // A point anchor (start, end, mid or centre) shows a small screen-pixel dot
   // at its resolved sheet point so it reads apart from a whole-edge hover. A
   // leader shows it where the tip will land, whatever it lands on.
-  const dotRadius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
+  const dotRadius = 4 * mmPerPx
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
     const role = result?.anchor.role
@@ -1281,9 +1282,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       </g>
       <ViewOutlines
         ids={outlinedViews}
-        dashed={dragFamily != null}
         groups={groups}
         paperHeight={paper[1]}
+        mmPerPx={mmPerPx}
       />
       {lassoRegion && (
         <rect

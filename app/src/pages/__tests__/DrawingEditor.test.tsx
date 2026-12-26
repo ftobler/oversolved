@@ -1921,8 +1921,8 @@ describe('drawing editor page', () => {
       if (original) Object.defineProperty(proto, 'getBBox', original)
       else delete proto.getBBox
     })
-    const rects = (container: HTMLElement) => [...container.querySelectorAll('.drawing-view-outline')]
-    const views = (container: HTMLElement) => rects(container).map(rect => rect.getAttribute('data-view'))
+    const rects = (container: HTMLElement) => [...container.querySelectorAll('.drawing-grab-outline')]
+    const views = (container: HTMLElement) => rects(container).map(rect => rect.getAttribute('data-grab'))
     const mount = async () => {
       backend.content = drawingYaml(true)
       const { container } = renderEditor()
@@ -1962,7 +1962,7 @@ describe('drawing editor page', () => {
       expect(views(container)).toEqual(['v2'])
     })
 
-    it('shows the dashed family while a projected view is dragged, and drops it on release and Escape', async () => {
+    it('outlines the dragged view alone while it is dragged, until release or Escape', async () => {
       const { container, svg } = await mount()
       const [x, y] = clientForSheet(svg, 160, 100)
       const press = () => fireEvent(
@@ -1972,21 +1972,30 @@ describe('drawing editor page', () => {
       const drag = (dy: number) => fireEvent(svg, mouse('pointermove', { clientX: x, clientY: y + dy, buttons: 1 }))
       press()
       drag(20)
-      await waitFor(() => expect(views(container)).toEqual(['v1', 'v2']))
-      expect(rects(container).every(rect => rect.hasAttribute('stroke-dasharray'))).toBe(true)
-      const yOf = () => rects(container).map(rect => Number(rect.getAttribute('y')))
-      const [baseBefore, movedBefore] = yOf()
+      await waitFor(() => expect(views(container)).toEqual(['v2']))
+      const yOf = () => Number(rects(container)[0]!.getAttribute('y'))
+      const before = yOf()
       drag(60)
-      await waitFor(() => expect(yOf()[1]).not.toBe(movedBefore))
-      expect(yOf()[0]).toBe(baseBefore)
+      await waitFor(() => expect(yOf()).not.toBe(before))
       fireEvent(svg, mouse('pointerup', { clientX: x, clientY: y + 60 }))
       expect(views(container)).toEqual([])
 
       press()
       drag(30)
-      await waitFor(() => expect(views(container)).toHaveLength(2))
+      await waitFor(() => expect(views(container)).toHaveLength(1))
       fireEvent.keyDown(window, { key: 'Escape' })
       expect(views(container)).toEqual([])
+    })
+
+    it('outlines each of several dragged views', async () => {
+      const { container, svg } = await mount()
+      fireEvent.click(screen.getByText('Base view 1'))
+      fireEvent.click(container.querySelectorAll('.drawing-row')[2]!, { ctrlKey: true })
+      const [x, y] = clientForSheet(svg, 160, 100)
+      fireEvent(visibleEdges(container, 'v2')[0]!, mouse('pointerdown', { button: 0, clientX: x, clientY: y, buttons: 1 }))
+      fireEvent(svg, mouse('pointermove', { clientX: x, clientY: y + 20, buttons: 1 }))
+      await waitFor(() => expect(views(container)).toEqual(['v1', 'v2']))
+      fireEvent.keyDown(window, { key: 'Escape' })
     })
   })
 

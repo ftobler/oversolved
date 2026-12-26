@@ -14,7 +14,6 @@ import {
   isTextItem,
   isView,
   localCutsOf,
-  rootBaseView,
   textItemTarget,
   viewFeatures,
   viewParent,
@@ -199,18 +198,6 @@ export function viewsMovedByRoots(doc: DrawingDoc, roots: readonly string[]): Re
     }
   }
   return moved
-}
-
-/** The views a drag of `viewId` outlines to show their association: the base
- *  view it descends from with everything projected, cut or detailed from it,
- *  plus the other moving roots. Riding is not the question here, so a freely
- *  placed detail view belongs to its family too. */
-export function viewDragFamily(doc: DrawingDoc, viewId: string, roots: readonly string[]): string[] {
-  const base = rootBaseView(doc, viewId)?.id ?? bareRef(viewId)
-  const others = new Set(roots.map(bareRef))
-  return viewFeatures(doc)
-    .filter(view => others.has(view.id) || isFeatureOrDescendant(doc, view.id, base))
-    .map(view => view.id)
 }
 
 /** Drop ids a delete or undo removed from the document. */

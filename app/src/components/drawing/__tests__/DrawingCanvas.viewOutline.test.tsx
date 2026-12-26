@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
-// The boxes around whole views: one solid outline 5 mm off the hovered view,
-// dashed ones around a dragged view's family. They are canvas overlay, so the
-// exported drawing content never holds one.
+// The grab outline around whole views: one around the hovered view, one around
+// each dragged view. They are canvas overlay, so the exported drawing content
+// never holds one.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render } from '@testing-library/react'
@@ -42,12 +42,15 @@ const props: Parameters<typeof DrawingCanvas>[0] = {
   viewUnder: () => 'v1',
 }
 
+// What each outline surrounds: its rectangle without the 5 pixels it stands off.
 function outlines(container: HTMLElement) {
-  return [...container.querySelectorAll('.drawing-view-outline')].map(rect => ({
-    view: rect.getAttribute('data-view'),
-    box: ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name))),
-    dashed: rect.hasAttribute('stroke-dasharray'),
-  }))
+  const [, , width] = container.querySelector('svg')!.getAttribute('viewBox')!.split(' ').map(Number)
+  const pad = 5 * width! / RECT.width
+  return [...container.querySelectorAll('.drawing-grab-outline')].map(rect => {
+    const [x, y, w, h] = ['x', 'y', 'width', 'height'].map(name => Number(rect.getAttribute(name)))
+    const box = [x! + pad, y! + pad, w! - 2 * pad, h! - 2 * pad]
+    return { view: rect.getAttribute('data-grab'), box: box.map(value => Math.round(value * 1e6) / 1e6) }
+  })
 }
 
 function pointer(type: string, init: MouseEventInit = {}): MouseEvent {
@@ -77,15 +80,14 @@ afterEach(() => {
 })
 
 describe('drawing canvas view outline', () => {
-  it('draws one solid box 5 mm off the hovered view, outside the drawing content', () => {
+  it('draws one box 5 pixels off the hovered view, outside the drawing content', () => {
     const { container } = render(<DrawingCanvas {...props} />)
     const svg = container.querySelector('svg')!
     expect(outlines(container)).toEqual([])
 
     fireEvent(svg, pointer('pointermove', { clientX: 10, clientY: 10 }))
-    expect(outlines(container)).toEqual([{ view: 'v1', box: [95, 45, 50, 40], dashed: false }])
-    expect(container.querySelector('.drawing-visible .drawing-view-outline')).toBeNull()
-    expect(container.querySelector('.drawing-view-outline')?.getAttribute('pointer-events')).toBe('none')
+    expect(outlines(container)).toEqual([{ view: 'v1', box: [100, 50, 40, 30] }])
+    expect(container.querySelector('.drawing-visible .drawing-grab-outline')).toBeNull()
 
     fireEvent.pointerLeave(svg)
     expect(outlines(container)).toEqual([])
@@ -116,22 +118,19 @@ describe('drawing canvas view outline', () => {
     expect(outlines(container).map(outline => outline.view)).toEqual(['v1'])
   })
 
-  it('replaces the hover box with dashed family boxes that follow each preview', () => {
-    const { container, rerender } = render(<DrawingCanvas {...props} />)
-    fireEvent(container.querySelector('svg')!, pointer('pointermove', { clientX: 10, clientY: 10 }))
-
-    rerender(<DrawingCanvas {...props} dragFamily={['v1', 'v2']} />)
+  it('boxes every dragged view and follows each preview', () => {
+    const { container, rerender } = render(<DrawingCanvas {...props} draggedViews={['v1', 'v2']} />)
     expect(outlines(container)).toEqual([
-      { view: 'v1', box: [95, 45, 50, 40], dashed: true },
-      { view: 'v2', box: [195, 45, 30, 40], dashed: true },
+      { view: 'v1', box: [100, 50, 40, 30] },
+      { view: 'v2', box: [200, 50, 20, 30] },
     ])
 
     const moved = [GROUPS[0]!, viewGroup('v2', '2', { ...V2, x: 230 })]
-    rerender(<DrawingCanvas {...props} groups={moved} dragFamily={['v1', 'v2']} />)
-    expect(outlines(container).map(outline => outline.box[0])).toEqual([95, 225])
+    rerender(<DrawingCanvas {...props} groups={moved} draggedViews={['v1', 'v2']} />)
+    expect(outlines(container).map(outline => outline.box[0])).toEqual([100, 230])
 
-    rerender(<DrawingCanvas {...props} groups={moved} dragFamily={null} />)
-    expect(outlines(container).some(outline => outline.dashed)).toBe(false)
+    rerender(<DrawingCanvas {...props} groups={moved} draggedViews={null} />)
+    expect(outlines(container)).toEqual([])
   })
 
   it('drops the hover box when a press leaves the sheet before it travels', () => {
