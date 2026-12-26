@@ -164,6 +164,7 @@ fn turned_angle_arrows_stay_off_a_label_that_fits_between_the_legs() {
         polar(-15.0, 1.0),
         polar(15.0, 1.0),
         30.0_f64.to_radians(),
+        [None, None],
     );
     assert_clear(&pen.primitives, "30 degrees about +x");
     let axes = arrow_axes(&pen.primitives);
