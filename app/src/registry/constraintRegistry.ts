@@ -779,8 +779,10 @@ function linesAreParallel(
 
 // Map picks to the constraint `targets` array. Two picks on the same entity
 // collapse to a single target (the same-line/arc/circle dim path); everything
-// else maps one target per pick. Shared so the live preview and the committed
-// constraint can never disagree about target identity.
+// else maps one target per pick, in pick order. The live preview and the
+// placement click do not call this directly: both go through
+// `placedDimensionTargets`, which adds the stored operand order, so they can
+// never disagree about the targets.
 export function dimensionTargets(picks: readonly DimensionPick[]): string[] {
   if (picks.length === 2 && picks[0].target === picks[1].target) {
     return [picks[0].target]

@@ -114,6 +114,48 @@ describe('computeConstraintRender (line_distance extension-line segments)', () =
       .toEqual(computeConstraintRender(lineFirst, sketch))
   })
 
+  // A slanted line and an arc whose named points are measured, never the
+  // entity that owns them.
+  function makeOwnedPointSketch(): Sketch {
+    return {
+      BASE: { start: [0, 0], end: [10, 0] },
+      SLANT: { start: [2, 3], end: [6, 8] },
+      ARC: { start: [9, 4], end: [7, 6], center: [7, 4], radius: 2 },
+    } as Sketch
+  }
+  const ownedPoints: [string, [number, number]][] = [
+    ['$SLANTstart', [2, 3]],
+    ['$SLANTend', [6, 8]],
+    ['$ARCend', [7, 6]],
+    ['$ARCcenter', [7, 4]],
+  ]
+
+  it.each(ownedPoints)('line_distance to %s measures that point and has no ext2_line', (ref, at) => {
+    const c: PartConstraint = { id: 'D1', kind: 'line_distance', a: '$BASE', b: ref, value: at[1] }
+    const dim = computeConstraintRender(c, makeOwnedPointSketch()) as DimLinearRender
+    expect(dim.p1).toEqual([at[0], 0])
+    expect(dim.p2).toEqual(at)
+    expect(dim.ext1_line).toEqual([0, 0, 10, 0])
+    expect(dim.ext2_line).toBeUndefined()
+  })
+
+  it.each(ownedPoints)('line_distance with %s first renders like the line-first form', (ref, at) => {
+    const sketch = makeOwnedPointSketch()
+    const lineFirst: PartConstraint = { id: 'D1', kind: 'line_distance', a: '$BASE', b: ref, value: at[1] }
+    const pointFirst: PartConstraint = { id: 'D2', kind: 'line_distance', a: ref, b: '$BASE', value: at[1] }
+    expect(computeConstraintRender(pointFirst, sketch)).toEqual(computeConstraintRender(lineFirst, sketch))
+  })
+
+  it('a row without a whole line still draws against the line that owns `a`, as it is solved', () => {
+    // The solver reads the entity of `a` and ignores its point key.
+    const c: PartConstraint = { id: 'D1', kind: 'line_distance', a: '$BASEend', b: '$SLANTstart', value: 3 }
+    const dim = computeConstraintRender(c, makeOwnedPointSketch()) as DimLinearRender
+    expect(dim.kind).toBe('dim_linear')
+    expect(dim.p1).toEqual([2, 0])
+    expect(dim.p2).toEqual([2, 3])
+    expect(dim.ext1_line).toEqual([0, 0, 10, 0])
+  })
+
   it('length does not emit ext1_line / ext2_line', () => {
     const sketch = makeSketch()
     const c: PartConstraint = {
