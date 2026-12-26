@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
 import { useSketchEditorStore } from '@/stores/sketchEditorStore'
-import { resolveDimension, dimensionTargets } from '@/registry'
+import { resolveDimension } from '@/registry'
 import { parseTarget } from '@/utils/yamlMutations/helpers'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import { computeNaturalDimensionValue, computeAnchorRelativePos } from '@/utils/geometry/dimensionNaturalValue'
-import { placedDimensionStyle } from '@/utils/geometry/dimensionPlacementRegion'
+import { placedDimensionStyle, placedDimensionTargets } from '@/utils/geometry/dimensionPlacementRegion'
 import type {
   PartConstraint, PlaneTransform, Sketch,
 } from '@/types/cad'
@@ -42,9 +42,9 @@ export function DimensionPreview({
     if (dimensionPicks.length === 0) return null
     const resolved = resolveDimension(dimensionPicks, sketch, featureId)
     if (!resolved) return null
-    const targets = dimensionTargets(dimensionPicks)
-    // The kind and style the click would insert here, through the helper
-    // finalizeDimensionPlacement uses, so the ghost never shows another one.
+    // The targets, kind and style the click would insert here, through the
+    // helpers finalizeDimensionPlacement uses, so the ghost never shows another one.
+    const targets = placedDimensionTargets(resolved.constraintKind, dimensionPicks)
     const { kind, linearAxis } = placedDimensionStyle(
       resolved.constraintKind, targets, sketch, featureId, cursorWorld, originLocal,
     )
