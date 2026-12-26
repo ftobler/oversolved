@@ -156,6 +156,49 @@ describe('drawing canvas grab outline', () => {
     expect(names(container)).toEqual([])
   })
 
+  // The pointer rests while what it means changes under it.
+  it.each<[string, DrawingCanvasProps['selection'], DrawingCanvasProps['selection'], string]>([
+    ['a view instead of the dimension', ['d1'], ['v1'], 'v1'],
+    ['nothing any more', ['d1'], [], 'v1'],
+    ['the dimension', [], ['d1'], 'd1:0'],
+  ])('follows a selection that becomes %s, as the press does', (_name, before, after, name) => {
+    const onViewDragStart = vi.fn()
+    const onDimensionEndDragStart = vi.fn()
+    const drags = { onViewDragStart, onDimensionEndDragStart }
+    const { container, rerender } = render(<DrawingCanvas {...props} {...drags} selection={before} />)
+    const edge = pickOf(container, 'e:v1:a')
+    fireEvent(edge, at(container, 'pointermove', [41, 91]))
+    expect(names(container)).toEqual([before.length > 0 ? 'd1:0' : 'v1'])
+    rerender(<DrawingCanvas {...props} {...drags} selection={after} />)
+    expect(names(container)).toEqual([name])
+
+    fireEvent(edge, at(container, 'pointerdown', [41, 91], { button: 0, buttons: 1 }))
+    fireEvent(container.querySelector('svg')!, at(container, 'pointermove', [90, 91], { buttons: 1 }))
+    expect(names(container)).toEqual([name])
+    expect(onViewDragStart).toHaveBeenCalledTimes(name === 'v1' ? 1 : 0)
+    expect(onDimensionEndDragStart).toHaveBeenCalledTimes(name === 'v1' ? 0 : 1)
+  })
+
+  it('follows a wheel zoom that brings a side out of reach', () => {
+    const { container } = render(<DrawingCanvas {...props} selection={['d1']} />)
+    const svg = container.querySelector('svg')!
+    const point: [number, number] = [43, 90]
+    fireEvent(svg, at(container, 'pointermove', point))
+    expect(names(container)).toEqual(['d1:0'])
+    const { clientX, clientY } = at(container, 'wheel', point)
+    fireEvent(svg, new WheelEvent('wheel', { bubbles: true, clientX, clientY, deltaY: -2000 }))
+    expect(15 * mmPerPx(container)).toBeLessThan(3)
+    expect(names(container)).toEqual([])
+  })
+
+  it('forgets where the pointer was when the sheet is fitted anew', () => {
+    const { container, rerender } = render(<DrawingCanvas {...props} />)
+    fireEvent(pickOf(container, 'e:v1:a'), at(container, 'pointermove', [120, 220]))
+    expect(names(container)).toEqual(['v1'])
+    rerender(<DrawingCanvas {...props} paper={[297, 210]} />)
+    expect(names(container)).toEqual([])
+  })
+
   it('shows nothing the page cannot drag', () => {
     const { container } = render(<DrawingCanvas {...props} onViewDragStart={undefined} onDimensionDragStart={undefined} />)
     for (const pick of ['e:v1:a', 'd:d1']) {
@@ -263,6 +306,59 @@ describe('drawing canvas side drag', () => {
     expect(spies.onDimensionEndDragEnd).toHaveBeenCalledExactlyOnceWith(true)
     expect(spies.onDimensionDragStart).not.toHaveBeenCalled()
     expect(outlines(container)).toEqual([])
+  })
+
+  it.each([['a side', 'd:d1', [81, 90]], ['a tip', 'n:n1', [251, 151]]] as Array<[string, string, [number, number]]>)(
+    'sees through cut lines and detail circles while %s looks for its element', (_name, pick, from) => {
+      const { container, svg } = sideCanvas()
+      const style = () => container.querySelector('svg style')!.textContent!
+      const aside = (mark: string) =>
+        style().includes(`.drawing-hit [data-pick^="${mark}:"][data-pick], .drawing-visible [data-pick^="${mark}:"] { pointer-events: none !important; }`)
+      expect([aside('cl'), aside('dc')]).toEqual([false, false])
+      fireEvent(pickOf(container, pick), at(container, 'pointerdown', from, { button: 0, buttons: 1 }))
+      fireEvent(svg, at(container, 'pointermove', [210, 230], { buttons: 1 }))
+      expect([aside('cl'), aside('dc')]).toEqual([true, true])
+      fireEvent(svg, at(container, 'pointerup', [210, 230]))
+      expect([aside('cl'), aside('dc')]).toEqual([false, false])
+    })
+
+  it.each([['a side', 'd:d1', [81, 90]], ['a tip', 'n:n1', [251, 151]]] as Array<[string, string, [number, number]]>)(
+    'lights only the element %s would land on, not the one it was pressed on', (_name, pick, from) => {
+      const { container, svg } = sideCanvas({ hovered: 'e:v1:a', selection: [pick.slice(2)] })
+      const style = () => container.querySelector('svg style')!.textContent!
+      expect(style()).toContain('[data-pick="e:v1:a"]')
+      fireEvent(pickOf(container, 'e:v1:a'), at(container, 'pointerdown', from, { button: 0, buttons: 1 }))
+      fireEvent(svg, at(container, 'pointermove', [210, 230], { buttons: 1 }))
+      expect(style()).not.toContain('[data-pick="e:v1:a"]')
+      expect(style()).not.toContain('var(--hover-ink)')
+    })
+
+  it('is abandoned by a second finger, without a commit', () => {
+    const { container, svg, spies } = sideCanvas()
+    const touch = (type: string, point: [number, number], pointerId: number) => {
+      const event = at(container, type, point, { button: 0, buttons: 1 })
+      Object.defineProperty(event, 'pointerId', { value: pointerId })
+      return event
+    }
+    fireEvent(pickOf(container, 'd:d1'), touch('pointerdown', [81, 90], 1))
+    fireEvent(svg, touch('pointermove', [210, 230], 1))
+    expect(names(container)).toEqual(['d1:1'])
+    fireEvent(svg, touch('pointerdown', [150, 100], 2))
+    expect(spies.onDimensionEndDragEnd).toHaveBeenCalledExactlyOnceWith(false)
+    expect(names(container)).toEqual([])
+    fireEvent(svg, touch('pointerup', [210, 230], 1))
+    fireEvent(svg, touch('pointerup', [150, 100], 2))
+    expect(spies.onDimensionEndDragEnd).toHaveBeenCalledTimes(1)
+    expect(spies.onPick).not.toHaveBeenCalled()
+  })
+
+  it('adds to the selection on a ctrl-click without travel', () => {
+    const { container, spies } = sideCanvas({ selection: ['v2'] })
+    const target = pickOf(container, 'd:d1')
+    fireEvent(target, at(container, 'pointerdown', [81, 90], { button: 0, buttons: 1, ctrlKey: true }))
+    fireEvent(target, at(container, 'pointerup', [81, 90], { ctrlKey: true }))
+    expect(spies.onPick).toHaveBeenCalledExactlyOnceWith('d:d1', INFO['d:d1'], true)
+    expect(spies.onDimensionEndDragStart).not.toHaveBeenCalled()
   })
 
   it('stays an ordinary click without travel', () => {

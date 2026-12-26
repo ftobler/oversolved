@@ -263,17 +263,18 @@ const CHILD_MARKS = ['cl', 'dc'] as const
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
 const NO_VIEWS: readonly string[] = []
 
+/** Where the free pointer rests: the pick under it and its point on the sheet,
+ *  which a pan or a wheel zoom keeps under it. */
+interface Pointed {
+  pick: string | null
+  at: [number, number]
+}
+
 /** What the outline marks: what a press here would drag, or what a drag holds. */
 interface Held {
   grab: Grab
   // The pointer, which a dragged side follows.
   at?: [number, number]
-}
-
-function sameHeld(a: Held | null, b: Held | null): boolean {
-  if (a === null || b === null) return a === b
-  return a.grab.kind === b.grab.kind && a.grab.id === b.grab.id && a.grab.point === b.grab.point
-    && a.at?.[0] === b.at?.[0] && a.at?.[1] === b.at?.[1]
 }
 
 /** The words or the point to outline. A view is measured from its drawing
@@ -455,6 +456,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const paperRef = useRef(paper)
   const dragRef = useRef<DragState | null>(null)
   const lassoRef = useRef<LassoState | null>(null)
+  const [pointed, setPointed] = useState<Pointed | null>(null)
+  // Set while a drag runs; the free pointer's answer is derived on render.
   const [held, setHeld] = useState<Held | null>(null)
   const [lassoRegion, setLassoRegion] = useState<SelectRegion | null>(null)
   const panRef = useRef<PanState | null>(null)
@@ -549,6 +552,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     viewBoxRef.current = next
     setViewBox(next)
   }, [])
+  // A fit or a resize moves the sheet under a resting pointer, so what it
+  // pointed at is unknown until it moves again.
+  const commitRefit = useCallback((next: ViewBox) => {
+    commitViewBox(next)
+    setPointed(null)
+  }, [commitViewBox])
 
   const obstructionAtFit = useCallback((): FitObstruction | null | undefined => {
     const stage = svgRef.current?.parentElement
@@ -572,9 +581,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const next = { width, height }
     sizeRef.current = next
     setSize(next)
-    if (previous) commitViewBox(resizeViewBox(viewBoxRef.current, previous, next))
-    else commitViewBox(fitViewBox(paperRef.current, next, obstructionAtFit()))
-  }, [commitViewBox, obstructionAtFit])
+    if (previous) commitRefit(resizeViewBox(viewBoxRef.current, previous, next))
+    else commitRefit(fitViewBox(paperRef.current, next, obstructionAtFit()))
+  }, [commitRefit, obstructionAtFit])
 
   useLayoutEffect(() => {
     const svg = svgRef.current
@@ -598,12 +607,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   }, [applySize])
 
   const fit = useCallback(() => {
-    commitViewBox(fitViewBox(paperRef.current, elementSize(), obstructionAtFit()))
-  }, [commitViewBox, elementSize, obstructionAtFit])
+    commitRefit(fitViewBox(paperRef.current, elementSize(), obstructionAtFit()))
+  }, [commitRefit, elementSize, obstructionAtFit])
 
   useEffect(() => {
-    commitViewBox(fitViewBox(paper, sizeRef.current, obstructionAtFit()))
-  }, [paper, commitViewBox, obstructionAtFit])
+    commitRefit(fitViewBox(paper, sizeRef.current, obstructionAtFit()))
+  }, [paper, commitRefit, obstructionAtFit])
 
   const viewCenterOf = useCallback((viewId: string): [number, number] | null => {
     const svg = svgRef.current
@@ -760,18 +769,27 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     detail_circle: onDetailCircleDragStart !== undefined,
   }
 
+  // The scale the overlay's screen-pixel sizes are drawn and grabbed at.
+  const mmPerPx = size && size.width > 0 ? viewBox.w / size.width : 0.375
+
   // What a press at a sheet point would drag. The hover outline and the press
   // itself both come from here.
   const grabUnder = (pick: string | null, at: [number, number]): Grab | null => {
-    const size = elementSize()
     const grab = grabAt({
       at,
-      mmPerPx: size ? viewBoxRef.current.w / size.width : 0,
+      mmPerPx,
       info: pick === null ? null : pickInfo(pick),
       selection,
       shapesOf: id => grabShapes?.(id) ?? null,
     })
     return grab !== null && draggable[grab.kind] ? grab : null
+  }
+  // The same for the resting pointer, asked again on every render: a selection,
+  // a tool or a zoom that changes under it changes the answer.
+  const heldUnder = (): Held | null => {
+    if (pointed === null || sheetDrag?.takes(pointed.at, { alt: false, mmPerPx })) return null
+    const grab = grabUnder(pointed.pick, pointed.at)
+    return grab === null ? null : { grab }
   }
 
   const emitPick = (
@@ -875,6 +893,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     } else if (pointers.current.size === 2) {
       // A second finger turns the gesture into a pinch; a view drag or lasso in
       // progress is abandoned, never committed.
+      setPointed(null)
       abandonDrag()
       dragRef.current = null
       if (lassoRef.current) {
@@ -944,7 +963,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!lasso.active) {
         if (Math.hypot(dx, dy) < 4) return
         lasso.active = true
-        setHeld(null)
+        setPointed(null)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
         }
@@ -960,6 +979,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
         // A drag reports no hover: from here on the outline marks what it holds.
+        setPointed(null)
         setHeld(drag.grab === null ? null : { grab: drag.grab })
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
         else if (drag.kind === 'side') {
@@ -1009,10 +1029,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
     const at = clientToSheet(event.clientX, event.clientY)
     const pick = pointerPick(event)
-    const free = !toolActiveRef.current && !sheetDrag?.takes(at, snapOptions(event))
-    const grab = free ? grabUnder(pick, at) : null
-    const next = grab === null ? null : { grab }
-    setHeld(previous => sameHeld(previous, next) ? previous : next)
+    setPointed({ pick, at })
     if (anchorPickRef.current) {
       onHover(pick, at, snapOptions(event))
       // A dimension can hang at the cursor while the tool still takes a
@@ -1106,20 +1123,24 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
+  // A dragged side or tip looks for an element to land on. Only that one lights,
+  // not what lay under the press, which `hovered` still names.
+  const landing = held?.grab.kind === 'side' || held?.grab.kind === 'tip'
+  const lit = landing ? null : hovered
   // A child view and its mark on the parent are one thing in two places, so
   // hovering either lights both. The engine names the child for a pick on the
   // mark.
-  const hoveredInfo = hovered === null ? null : pickInfo(hovered)
+  const hoveredInfo = lit === null ? null : pickInfo(lit)
   const hoveredView = hoveredInfo?.view !== undefined && targetOfPick(hoveredInfo) === hoveredInfo.view
     ? hoveredInfo.view
     : null
   const hoveredMark = hoveredView === null
     ? null
     : CHILD_MARKS.map(kind => `${kind}:${hoveredView}`).find(mark => pickInfo(mark) !== null) ?? null
-  // A tool that collects elements looks for what lies under a cut line, which
-  // is where a cut runs: through a centre. A detail's circle is as much in the
-  // way of the part it frames.
-  const marksStepAside = onAnchorPick !== undefined
+  // A tool or a drag that looks for an element means what lies under a cut line,
+  // which is where a cut runs: through a centre. A detail's circle is as much in
+  // the way of the part it frames.
+  const marksStepAside = onAnchorPick !== undefined || landing
   const draggedLine = sectionOverlay?.replaces ?? null
   const style = useMemo(() => {
     const rules = [
@@ -1140,13 +1161,13 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // It comes first and no rule below is less specific, so a hovered element
     // keeps its selection or armed colour. The error and pending marks leave
     // out what is hovered or selected.
-    const litPick = anchorHover?.pick ?? hovered
+    const litPick = anchorHover?.pick ?? lit
     if (litPick !== null) {
       rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
     }
     if (hoveredView !== null && hoveredMark !== null) {
       rules.push(...inkRules(
-        hovered === hoveredMark
+        lit === hoveredMark
           ? visibleSelectors(hoveredView)
           : [`.drawing-visible [data-pick="${cssString(hoveredMark)}"]`],
         'var(--hover-ink)',
@@ -1200,11 +1221,11 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(...inkRules(selectors, colour))
     }
     return rules.join('\n')
-  }, [hovered, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
+  }, [lit, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
   // One thing at a time is outlined, and nothing while a tool owns the clicks.
   // Only a view drag can hold several.
-  const outlined = toolActive === true ? null : held
+  const outlined = toolActive === true ? null : held ?? heldUnder()
   const hoverView = outlined?.grab.kind === 'view' ? outlined.grab.id : null
   const outlinedViews = useMemo(
     () => draggedViews ?? (hoverView === null ? NO_VIEWS : [hoverView]),
@@ -1221,8 +1242,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     return { x: at[0] - w / 2, y: at[1] - h / 2, w, h }
   }, [ghost, cursor])
 
-  // The scale the overlay's screen-pixel sizes are drawn at.
-  const mmPerPx = size && size.width > 0 ? viewBox.w / size.width : 0.375
   // A point anchor (start, end, mid or centre) shows a small screen-pixel dot
   // at its resolved sheet point so it reads apart from a whole-edge hover. A
   // leader shows it where the tip will land, whatever it lands on.
@@ -1251,7 +1270,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerLeave={() => {
         // Even mid-press: a press that leaves before it travels is not captured,
         // so no later move would clear the outline.
-        if (dragRef.current?.active !== true) setHeld(null)
+        setPointed(null)
         if (dragRef.current || pinchRef.current) return
         onHover(null)
       }}
