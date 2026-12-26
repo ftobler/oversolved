@@ -319,8 +319,9 @@ describe('drawing canvas selection style', () => {
     expect(coloursWith({})).toEqual({ line: ERROR, letter: ERROR, view: ERROR })
     expect(coloursWith({ selection: ['v1'] })).toEqual({ line: ERROR, letter: ERROR, view: ERROR })
     expect(coloursWith({ hovered: 'cl:v3' })).toEqual({ line: HOVER, letter: HOVER, view: ERROR })
-    // The section and its cut line light together, whichever is pointed at.
-    expect(coloursWith({ hovered: 'e:v3:1' })).toMatchObject({ line: HOVER, letter: HOVER })
+    // Pointing at the section lights its cut line too; the failed section's own
+    // ink stays red either way.
+    expect(coloursWith({ hovered: 'e:v3:1' })).toEqual({ line: HOVER, letter: HOVER, view: ERROR })
     expect(coloursWith({ selection: ['v3'] })).toEqual({ line: PICK, letter: PICK, view: PICK })
     expect(coloursWith({ selection: ['v3'], hovered: 'cl:v3' })).toEqual({ line: PICK, letter: PICK, view: PICK })
   })
