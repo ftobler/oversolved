@@ -73,9 +73,9 @@
 <polygon points="160,135 160.803848,138 159.196152,138" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="160,165 159.196152,162 160.803848,162" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(158.25 147.289694) rotate(90) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">30</text>
-<line x1="196.054424" y1="149.342404" x2="234.193548" y2="155.698925" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<polygon points="196.054424,149.342404 199.145758,149.042691 198.881454,150.628511" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-<polygon points="203.945576,150.657596 200.854242,150.957309 201.118546,149.371489" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="192.108849" y1="148.684808" x2="234.193548" y2="155.698925" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="196.054424,149.342404 192.963091,149.642117 193.227394,148.056297" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<polygon points="203.945576,150.657596 207.036909,150.357883 206.772606,151.943703" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="0" y="0" transform="translate(226.505148 156.191664) rotate(9.462322) scale(1 -1)" font-family="Helvetica, Arial, 'Liberation Sans', sans-serif" font-size="4.874652" fill="#000000">Ø8</text>
 <line x1="200" y1="150" x2="161.043423" y2="161.130451" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
 <polygon points="196.153904,151.098885 198.817642,149.501802 199.25931,151.04764" fill="#000000" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>

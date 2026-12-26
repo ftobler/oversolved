@@ -43,13 +43,14 @@ impl Pen<'_> {
     }
 
     /// A radius or diameter leader on a circle or ellipse: one straight line
-    /// through the centre toward the text, never bent. The text stands above
-    /// it, clear of either arrow, so only the room inside the rim decides the
-    /// arrows: a circle too small for them turns them outside, as a narrow
-    /// linear dimension does. The line runs on under text outside the rim,
-    /// and under any that a turned arrow's line passes. A radius on an arc
-    /// whose leader leaves the drawn sweep overreaches the arc with an
-    /// extension from its nearer end, so the arrow never lands on empty paper.
+    /// through the centre toward the text, never bent. A circle too small for
+    /// the arrows turns them outside, as a narrow linear dimension does, and
+    /// so does a diameter label reaching past the rim. A radius keeps its one
+    /// arrow inside then, because its line starts at the centre. The line runs
+    /// on under text outside the rim, and under any that a turned arrow's line
+    /// passes. A radius on an arc whose leader leaves the drawn sweep
+    /// overreaches the arc with an extension from its nearer end, so the arrow
+    /// never lands on empty paper.
     fn radial(&mut self, label: &Label, rim: Rim, diameter: bool, span: Option<(f64, f64)>) {
         let c = rim.centre;
         let text = self.text_point();
@@ -58,16 +59,16 @@ impl Pen<'_> {
         let reach = rim.reach(toward);
         let label_box = LabelBox::new(text, label, self.readable_angle(toward), Lift::Above);
 
+        // Stations along the leader are sheet millimetres from the centre.
+        let (_, far) = label_box.span_along(c, toward);
         // Two arrows share a diameter, one sits on a radius.
         let turned = if diameter {
-            !self.arrows_fit(2, 2.0 * reach)
+            !self.arrows_fit(2, 2.0 * reach) || far > reach + 1e-9
         } else {
             !self.arrows_fit(1, reach)
         };
         let past_rim = reach + if turned { self.outside_tail() } else { 0.0 };
-        // Stations along the leader are sheet millimetres from the centre.
         let start = if diameter { -past_rim } else { 0.0 };
-        let (_, far) = label_box.span_along(c, toward);
         let under_text = distance(c, text) > reach || (turned && far > reach);
         let end = if under_text {
             past_rim.max(far + LABEL_GAP_MM)
