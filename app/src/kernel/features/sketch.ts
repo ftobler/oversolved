@@ -1284,9 +1284,10 @@ export function solveSketch(
     // A driven reference has no wire row, so it has no verdict to carry. Its
     // render is still published (measured from the solved geometry), and it is
     // never marked redundant or conflicting: neither fact applies to a row the
-    // solver never saw.
+    // solver never saw. One the lowering dropped measures nothing and shows as
+    // its dropped tile alone.
     if (verdict === undefined) {
-      if (authoredById.get(cid)?.driven === true) {
+      if (authoredById.get(cid)?.driven === true && !droppedConstraints.some(d => d.id === cid)) {
         constraintResults[cid] = { ...c, residual: 0, driven: true }
       }
       continue

@@ -12,6 +12,8 @@ import {
 import type {
   DrawingAnchorHover,
   DrawingEngineGroup,
+  DrawingGrabPoint,
+  DrawingGrabShapes,
   DrawingPickInfo,
   DrawingSnapOptions,
   DrawingSnapResult,
@@ -25,7 +27,6 @@ import { projectedPlacement } from '@/session/drawingCommandSpecs'
 import { isLongPressPointer, useLongPress } from '@/hooks/useLongPress'
 import { CLICK_THRESHOLD_PX } from '@/utils/pointerAbstraction'
 import {
-  isTextPick,
   targetOfPick,
   type DrawingSelection,
   type SelectBox,
@@ -46,6 +47,8 @@ import { nearestPick, type PickedLine } from './nearestLine'
 import { detailGrabOf, type DetailGrab } from './detailGrab'
 import { DetailCircleOverlay, DetailMiddles } from './DetailOverlay'
 import { SectionOverlay } from './SectionOverlay'
+import { grabAt, type Grab, type GrabKind } from './grab'
+import { GrabOutline, type GrabShape } from './GrabOutline'
 import { ViewOutlines } from './ViewOutlines'
 
 export interface DrawingCanvasHandle {
@@ -111,9 +114,8 @@ export interface DrawingCanvasProps {
   // Anchor mode reports the pointer point and the snap options with the pick so
   // the armed tool can resolve it; outside anchor mode only the pick is reported.
   onHover: (pick: string | null, at?: [number, number], options?: DrawingSnapOptions) => void
-  // The view the pointer is over, asked on every free move in every mode; its
-  // outline marks which view a click or a pick lands in.
-  viewUnder?: (pick: string | null, at: [number, number]) => string | null
+  // The words and points of a feature on this sheet that a drag can take hold of.
+  grabShapes?: (id: string) => DrawingGrabShapes | null
   onPick: (pick: string, info: DrawingPickInfo | null, additive?: boolean) => void
   // A double-click on a sheet element: the page opens the picked feature's
   // card. Empty paper reports nothing.
@@ -158,8 +160,8 @@ export interface DrawingCanvasProps {
   detailOverlay?: { at: [number, number]; radius: number } | null
   // The selected details' circles, whose middle is a grab point.
   detailMiddles?: ReadonlyArray<{ id: string; at: [number, number]; radius: number }>
-  // While a view drag runs, the views whose association it shows.
-  dragFamily?: readonly string[] | null
+  // The views the running view drag moves; null while none runs.
+  draggedViews?: readonly string[] | null
   // A placement gesture: the ghost follows the pointer and a click commits.
   ghost?: DrawingGhost | null
   onPlace?: (at: [number, number], options: DrawingSnapOptions) => void
@@ -180,6 +182,11 @@ export interface DrawingCanvasProps {
   onDimensionDragStart?: (dimensionId: string, at: [number, number]) => void
   onDimensionDragMove?: (at: [number, number], options: DrawingSnapOptions) => void
   onDimensionDragEnd?: (moved: boolean) => void
+  // A drag of one side of a dimension to another element. The move reports the
+  // pick under the pointer and the pointer itself.
+  onDimensionEndDragStart?: (dimensionId: string, point: DrawingGrabPoint) => void
+  onDimensionEndDragMove?: (pick: string | null, at: [number, number]) => void
+  onDimensionEndDragEnd?: (moved: boolean) => void
   // A drag of a note's or text's words, or of a note's leader tip.
   onNoteDragStart?: (id: string, part: NoteDragPart) => void
   onNoteDragMove?: (move: NoteDragMove) => void
@@ -199,11 +206,8 @@ export interface DrawingCanvasProps {
 }
 
 interface DragState {
-  // `label` is a base view's name and scale, `note` a note's or text's words,
-  // `tip` a note's leader tip, `section_line` a section's cut line,
-  // `detail_circle` a detail's circle on its parent, `sheet` the page's own
-  // drag.
-  kind: 'view' | 'label' | 'dimension' | 'note' | 'tip' | 'section_line' | 'detail_circle' | 'sheet'
+  // `sheet` is the page's own drag.
+  kind: GrabKind | 'sheet'
   // The dragged feature's id: a view, a dimension, a note, a text, the section
   // or detail a mark belongs to or the pick a `sheet` drag began on, by kind.
   viewId: string
@@ -212,7 +216,11 @@ interface DragState {
   // The start centre of a dragged view or label.
   viewAt: [number, number]
   // What a press on a detail's circle took hold of.
-  grab?: DetailGrab
+  circle?: DetailGrab
+  // What the press took hold of; null for a `sheet` drag.
+  grab: Grab | null
+  // The dragged side of a dimension.
+  point?: DrawingGrabPoint
   active: boolean
   pointerId: number
 }
@@ -253,9 +261,33 @@ const VIEW_LINE_PICK = /^[eosh]:/
  *  circle: each is one thing with its child in two places. */
 const CHILD_MARKS = ['cl', 'dc'] as const
 const NO_CHILD_MARK = CHILD_MARKS.map(kind => `:not([data-pick^="${kind}:"])`).join('')
-// A note's leader tip, `n:<note>:tip`, is an unpainted handle of the note's own
-// pick `n:<note>`.
-const TIP_PICK = /^(n:.+):tip$/
+const NO_VIEWS: readonly string[] = []
+
+/** Where the free pointer rests: the pick under it and its point on the sheet,
+ *  which a pan or a wheel zoom keeps under it. */
+interface Pointed {
+  pick: string | null
+  at: [number, number]
+}
+
+/** What the outline marks: what a press here would drag, or what a drag holds. */
+interface Held {
+  grab: Grab
+  // The pointer, which a dragged side follows.
+  at?: [number, number]
+}
+
+/** The words or the point to outline. A view is measured from its drawing
+ *  instead, and the marks of a section or a detail have a look of their own. */
+function shapeOf({ grab, at }: Held, shapesOf: DrawingCanvasProps['grabShapes']): GrabShape | null {
+  if (grab.kind === 'view' || grab.kind === 'section_line' || grab.kind === 'detail_circle') return null
+  if (at !== undefined) return { at }
+  const shapes = shapesOf?.(grab.id)
+  if (!shapes) return null
+  if (grab.point === undefined) return shapes.text
+  const point = shapes.points[grab.point]
+  return point === undefined ? null : { at: point.at }
+}
 
 // React rewrites dangerouslySetInnerHTML when the prop object is fresh, which
 // drops the status titles DrawingCanvas stamps onto its nodes. A group's HTML
@@ -357,7 +389,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     pickInfo,
     viewAt,
     onHover,
-    viewUnder,
+    grabShapes,
     onPick,
     onEditPick,
     onContextPick,
@@ -380,7 +412,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onDetailCircleDragEnd,
     detailOverlay,
     detailMiddles,
-    dragFamily,
+    draggedViews,
     ghost,
     onPlace,
     onAnchorPick,
@@ -390,6 +422,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     onDimensionDragStart,
     onDimensionDragMove,
     onDimensionDragEnd,
+    onDimensionEndDragStart,
+    onDimensionEndDragMove,
+    onDimensionEndDragEnd,
     onNoteDragStart,
     onNoteDragMove,
     onNoteDragEnd,
@@ -421,7 +456,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   const paperRef = useRef(paper)
   const dragRef = useRef<DragState | null>(null)
   const lassoRef = useRef<LassoState | null>(null)
-  const [hoverView, setHoverView] = useState<string | null>(null)
+  const [pointed, setPointed] = useState<Pointed | null>(null)
+  // Set while a drag runs; the free pointer's answer is derived on render.
+  const [held, setHeld] = useState<Held | null>(null)
   const [lassoRegion, setLassoRegion] = useState<SelectRegion | null>(null)
   const panRef = useRef<PanState | null>(null)
   const pointers = useRef(new Map<number, [number, number]>())
@@ -444,14 +481,16 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
 
   // Ends the gesture in progress without banking it, by the kind it started as.
   const endDrag = useCallback((drag: DragState, moved: boolean) => {
+    setHeld(null)
     if (drag.kind === 'dimension') onDimensionDragEnd?.(moved)
+    else if (drag.kind === 'side') onDimensionEndDragEnd?.(moved)
     else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragEnd?.(moved)
     else if (drag.kind === 'label') onViewLabelDragEnd?.(moved)
     else if (drag.kind === 'section_line') onSectionLineDragEnd?.(moved)
     else if (drag.kind === 'detail_circle') onDetailCircleDragEnd?.(moved)
     else if (drag.kind === 'sheet') sheetDrag?.onEnd(moved)
     else onViewDragEnd?.(moved)
-  }, [onDimensionDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, sheetDrag, onViewDragEnd])
+  }, [onDimensionDragEnd, onDimensionEndDragEnd, onNoteDragEnd, onViewLabelDragEnd, onSectionLineDragEnd, onDetailCircleDragEnd, sheetDrag, onViewDragEnd])
   const abandonDrag = useCallback(() => {
     const drag = dragRef.current
     if (drag?.active) endDrag(drag, false)
@@ -500,7 +539,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     if (!svg || groups.length === 0) return
     for (const node of svg.querySelectorAll<Element>('[data-pick^="d:"], [data-pick^="m:"], [data-pick^="n:"]')) {
       const pick = node.getAttribute('data-pick') ?? ''
-      const id = pick.replace(TIP_PICK, '$1').slice(2)
+      const id = pick.slice(2)
       const tip = pick.startsWith('n:') ? noteTips?.get(id) : dimensionTips?.get(id)
       if (tip !== undefined) node.setAttribute('title', tip)
       else node.removeAttribute('title')
@@ -513,6 +552,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     viewBoxRef.current = next
     setViewBox(next)
   }, [])
+  // A fit or a resize moves the sheet under a resting pointer, so what it
+  // pointed at is unknown until it moves again.
+  const commitRefit = useCallback((next: ViewBox) => {
+    commitViewBox(next)
+    setPointed(null)
+  }, [commitViewBox])
 
   const obstructionAtFit = useCallback((): FitObstruction | null | undefined => {
     const stage = svgRef.current?.parentElement
@@ -536,9 +581,9 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     const next = { width, height }
     sizeRef.current = next
     setSize(next)
-    if (previous) commitViewBox(resizeViewBox(viewBoxRef.current, previous, next))
-    else commitViewBox(fitViewBox(paperRef.current, next, obstructionAtFit()))
-  }, [commitViewBox, obstructionAtFit])
+    if (previous) commitRefit(resizeViewBox(viewBoxRef.current, previous, next))
+    else commitRefit(fitViewBox(paperRef.current, next, obstructionAtFit()))
+  }, [commitRefit, obstructionAtFit])
 
   useLayoutEffect(() => {
     const svg = svgRef.current
@@ -562,12 +607,12 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   }, [applySize])
 
   const fit = useCallback(() => {
-    commitViewBox(fitViewBox(paperRef.current, elementSize(), obstructionAtFit()))
-  }, [commitViewBox, elementSize, obstructionAtFit])
+    commitRefit(fitViewBox(paperRef.current, elementSize(), obstructionAtFit()))
+  }, [commitRefit, elementSize, obstructionAtFit])
 
   useEffect(() => {
-    commitViewBox(fitViewBox(paper, sizeRef.current, obstructionAtFit()))
-  }, [paper, commitViewBox, obstructionAtFit])
+    commitRefit(fitViewBox(paper, sizeRef.current, obstructionAtFit()))
+  }, [paper, commitRefit, obstructionAtFit])
 
   const viewCenterOf = useCallback((viewId: string): [number, number] | null => {
     const svg = svgRef.current
@@ -600,8 +645,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         if (!key.startsWith('annotations:') && !key.startsWith('dimensions:') && !key.startsWith('sheet:')) continue
         for (const element of group.querySelectorAll<SVGGraphicsElement>('[data-pick]')) {
           const pick = element.getAttribute('data-pick')
-          // A tip is an unpainted handle, not part of what the note draws.
-          if (!pick || pick.startsWith('t:') || TIP_PICK.test(pick)) continue
+          if (!pick || pick.startsWith('t:')) continue
           const info = pickInfo(pick)
           // A label can be dragged anywhere; a view is where its picture is.
           // A cut line and a detail's circle lie in the parent, not where
@@ -707,6 +751,47 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     })
   }
 
+  const reportSideMove = (drag: DragState, event: ReactPointerEvent<SVGSVGElement>) => {
+    const at = clientToSheet(event.clientX, event.clientY)
+    if (drag.grab !== null) setHeld({ grab: drag.grab, at })
+    onDimensionEndDragMove?.(pickUnder(event), at)
+  }
+
+  // What the page can drag at all; a press on anything else only clicks.
+  const draggable: Record<GrabKind, boolean> = {
+    view: onViewDragStart !== undefined || onViewDragMove !== undefined,
+    label: onViewLabelDragStart !== undefined,
+    dimension: onDimensionDragStart !== undefined,
+    side: onDimensionEndDragStart !== undefined,
+    note: onNoteDragStart !== undefined,
+    tip: onNoteDragStart !== undefined,
+    section_line: onSectionLineDragStart !== undefined,
+    detail_circle: onDetailCircleDragStart !== undefined,
+  }
+
+  // The scale the overlay's screen-pixel sizes are drawn and grabbed at.
+  const mmPerPx = size && size.width > 0 ? viewBox.w / size.width : 0.375
+
+  // What a press at a sheet point would drag. The hover outline and the press
+  // itself both come from here.
+  const grabUnder = (pick: string | null, at: [number, number]): Grab | null => {
+    const grab = grabAt({
+      at,
+      mmPerPx,
+      info: pick === null ? null : pickInfo(pick),
+      selection,
+      shapesOf: id => grabShapes?.(id) ?? null,
+    })
+    return grab !== null && draggable[grab.kind] ? grab : null
+  }
+  // The same for the resting pointer, asked again on every render: a selection,
+  // a tool or a zoom that changes under it changes the answer.
+  const heldUnder = (): Held | null => {
+    if (pointed === null || sheetDrag?.takes(pointed.at, { alt: false, mmPerPx })) return null
+    const grab = grabUnder(pointed.pick, pointed.at)
+    return grab === null ? null : { grab }
+  }
+
   const emitPick = (
     pick: string,
     info: DrawingPickInfo | null,
@@ -752,6 +837,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
           startClient: [event.clientX, event.clientY],
           startSheet: pressedAt,
           viewAt: [0, 0],
+          grab: null,
           active: false,
           pointerId: event.pointerId,
         }
@@ -770,118 +856,44 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
         return
       }
       const pick = pointerPick(event)
-      if (!pick) {
-        // A press on empty paper starts a window-select candidate; a release
-        // without travel clears the selection instead.
-        lassoRef.current = {
-          pointerId: event.pointerId,
+      const info = pick === null ? null : pickInfo(pick)
+      const grab = grabUnder(pick, pressedAt)
+      // Only a view and its label are dragged by their middle.
+      const middle = grab?.kind === 'view'
+        ? viewCenterOf(grab.id)
+        : grab?.kind === 'label' ? info?.at : [0, 0] as [number, number]
+      if (grab !== null && middle) {
+        dragRef.current = {
+          kind: grab.kind,
+          viewId: grab.id,
           startClient: [event.clientX, event.clientY],
-          startSheet: clientToSheet(event.clientX, event.clientY),
+          startSheet: pressedAt,
+          viewAt: middle,
+          grab,
+          ...(grab.kind === 'detail_circle' && { circle: detailGrabOf(event.target) }),
+          ...(grab.point !== undefined && { point: grabShapes?.(grab.id)?.points[grab.point] }),
           active: false,
-          additive: event.ctrlKey || event.metaKey,
+          pointerId: event.pointerId,
         }
         return
       }
-      const info = pickInfo(pick)
-      if (info?.kind === 'dimension') {
-        // A dimension text is never a view drag, even when no drag handler is
-        // wired: it selects its own feature instead.
-        if (info.feature && onDimensionDragStart) {
-          dragRef.current = {
-            kind: 'dimension',
-            viewId: info.feature,
-            startClient: [event.clientX, event.clientY],
-            startSheet: clientToSheet(event.clientX, event.clientY),
-            viewAt: [0, 0],
-            active: false,
-            pointerId: event.pointerId,
-          }
-        } else {
-          emitPick(pick, info, event)
-        }
-        return
-      }
-      if (info !== null && isTextPick(info)) {
-        // A note or text press never becomes a view drag: it drags the words or
-        // the tip, or selects.
-        if (info.feature && onNoteDragStart) {
-          dragRef.current = {
-            kind: info.kind === 'note_tip' ? 'tip' : 'note',
-            viewId: info.feature,
-            startClient: [event.clientX, event.clientY],
-            startSheet: clientToSheet(event.clientX, event.clientY),
-            viewAt: [0, 0],
-            active: false,
-            pointerId: event.pointerId,
-          }
-        } else {
-          emitPick(pick, info, event)
-        }
-        return
-      }
-      if (info?.kind === 'centre_mark') {
+      if (pick !== null) {
         emitPick(pick, info, event)
         return
       }
-      if (info?.kind === 'section_line') {
-        // The line names its section, but a press on it moves the cut, never
-        // the section view.
-        if (info.view && onSectionLineDragStart) {
-          dragRef.current = {
-            kind: 'section_line',
-            viewId: info.view,
-            startClient: [event.clientX, event.clientY],
-            startSheet: clientToSheet(event.clientX, event.clientY),
-            viewAt: [0, 0],
-            active: false,
-            pointerId: event.pointerId,
-          }
-        } else {
-          emitPick(pick, info, event)
-        }
-        return
-      }
-      if (info?.kind === 'detail_circle') {
-        if (info.view && onDetailCircleDragStart) {
-          dragRef.current = {
-            kind: 'detail_circle',
-            viewId: info.view,
-            startClient: [event.clientX, event.clientY],
-            startSheet: clientToSheet(event.clientX, event.clientY),
-            viewAt: [0, 0],
-            grab: detailGrabOf(event.target),
-            active: false,
-            pointerId: event.pointerId,
-          }
-        } else {
-          emitPick(pick, info, event)
-        }
-        return
-      }
-      const view = info?.view
-      if (!view || (!onViewDragStart && !onViewDragMove)) {
-        emitPick(pick, info, event)
-        return
-      }
-      // A label press never becomes a view drag: it drags the label or selects.
-      const isLabel = info.kind === 'view_label'
-      const at = isLabel ? onViewLabelDragStart && info.at : viewCenterOf(view)
-      if (!at) {
-        emitPick(pick, info, event)
-        return
-      }
-      dragRef.current = {
-        kind: isLabel ? 'label' : 'view',
-        viewId: view,
-        startClient: [event.clientX, event.clientY],
-        startSheet: clientToSheet(event.clientX, event.clientY),
-        viewAt: at,
-        active: false,
+      // A press on empty paper starts a window-select candidate; a release
+      // without travel clears the selection instead.
+      lassoRef.current = {
         pointerId: event.pointerId,
+        startClient: [event.clientX, event.clientY],
+        startSheet: pressedAt,
+        active: false,
+        additive: event.ctrlKey || event.metaKey,
       }
     } else if (pointers.current.size === 2) {
       // A second finger turns the gesture into a pinch; a view drag or lasso in
       // progress is abandoned, never committed.
+      setPointed(null)
       abandonDrag()
       dragRef.current = null
       if (lassoRef.current) {
@@ -951,7 +963,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!lasso.active) {
         if (Math.hypot(dx, dy) < 4) return
         lasso.active = true
-        setHoverView(null)
+        setPointed(null)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
           svgRef.current.setPointerCapture(event.pointerId)
         }
@@ -966,13 +978,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (!drag.active) {
         if (Math.hypot(dx, dy) < 4) return
         drag.active = true
-        // A drag reports no hover, so the outline would freeze where it began.
-        setHoverView(null)
+        // A drag reports no hover: from here on the outline marks what it holds.
+        setPointed(null)
+        setHeld(drag.grab === null ? null : { grab: drag.grab })
         if (drag.kind === 'dimension') onDimensionDragStart?.(drag.viewId, drag.startSheet)
+        else if (drag.kind === 'side') {
+          if (drag.point !== undefined) onDimensionEndDragStart?.(drag.viewId, drag.point)
+        }
         else if (drag.kind === 'note' || drag.kind === 'tip') onNoteDragStart?.(drag.viewId, drag.kind === 'tip' ? 'tip' : 'text')
         else if (drag.kind === 'label') onViewLabelDragStart?.(drag.viewId)
         else if (drag.kind === 'section_line') onSectionLineDragStart?.(drag.viewId, drag.startSheet)
-        else if (drag.kind === 'detail_circle') onDetailCircleDragStart?.(drag.viewId, drag.grab ?? 'resize', drag.startSheet)
+        else if (drag.kind === 'detail_circle') onDetailCircleDragStart?.(drag.viewId, drag.circle ?? 'resize', drag.startSheet)
         else if (drag.kind === 'sheet') sheetDrag?.onStart(drag.startSheet, drag.viewId || null, snapOptions(event))
         else onViewDragStart?.(drag.viewId)
         if (svgRef.current && typeof svgRef.current.setPointerCapture === 'function') {
@@ -982,6 +998,10 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       const sheet = clientToSheet(event.clientX, event.clientY)
       if (drag.kind === 'dimension') {
         onDimensionDragMove?.(sheet, snapOptions(event))
+        return
+      }
+      if (drag.kind === 'side') {
+        reportSideMove(drag, event)
         return
       }
       if (drag.kind === 'section_line') {
@@ -1009,7 +1029,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
     const at = clientToSheet(event.clientX, event.clientY)
     const pick = pointerPick(event)
-    setHoverView(viewUnder?.(pick, at) ?? null)
+    setPointed({ pick, at })
     if (anchorPickRef.current) {
       onHover(pick, at, snapOptions(event))
       // A dimension can hang at the cursor while the tool still takes a
@@ -1062,6 +1082,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       if (drag.active) {
         // Alt may have changed since the last move, and it decides the landing.
         if (drag.kind === 'tip') reportNoteMove(drag, event)
+        else if (drag.kind === 'side') reportSideMove(drag, event)
         else if (drag.kind === 'section_line') {
           onSectionLineDragMove?.(clientToSheet(event.clientX, event.clientY), snapOptions(event))
         } else if (drag.kind === 'sheet') {
@@ -1080,7 +1101,8 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       }
       const pick = pointerPick(event)
       if (pick) emitPick(pick, pickInfo(pick), event)
-      else if (drag.kind === 'sheet') onBackgroundPick?.()
+      // Those three can be pressed beside everything drawn.
+      else if (drag.kind === 'sheet' || drag.kind === 'side' || drag.kind === 'tip') onBackgroundPick?.()
     }
   }
 
@@ -1101,24 +1123,24 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     }
   }
 
-  // Note tips lie right on elements, so they step aside while a pick is being
-  // looked for: a tool's click, or the landing of another note's dragged tip.
-  const tipsStepAside = onAnchorPick !== undefined
-    || (passThroughPicks ?? []).some(pick => TIP_PICK.test(pick))
+  // A dragged side or tip looks for an element to land on. Only that one lights,
+  // not what lay under the press, which `hovered` still names.
+  const landing = held?.grab.kind === 'side' || held?.grab.kind === 'tip'
+  const lit = landing ? null : hovered
   // A child view and its mark on the parent are one thing in two places, so
   // hovering either lights both. The engine names the child for a pick on the
   // mark.
-  const hoveredInfo = hovered === null ? null : pickInfo(hovered)
+  const hoveredInfo = lit === null ? null : pickInfo(lit)
   const hoveredView = hoveredInfo?.view !== undefined && targetOfPick(hoveredInfo) === hoveredInfo.view
     ? hoveredInfo.view
     : null
   const hoveredMark = hoveredView === null
     ? null
     : CHILD_MARKS.map(kind => `${kind}:${hoveredView}`).find(mark => pickInfo(mark) !== null) ?? null
-  // A tool that collects elements looks for what lies under a cut line, which
-  // is where a cut runs: through a centre. A detail's circle is as much in the
-  // way of the part it frames.
-  const marksStepAside = onAnchorPick !== undefined
+  // A tool or a drag that looks for an element means what lies under a cut line,
+  // which is where a cut runs: through a centre. A detail's circle is as much in
+  // the way of the part it frames.
+  const marksStepAside = onAnchorPick !== undefined || landing
   const draggedLine = sectionOverlay?.replaces ?? null
   const style = useMemo(() => {
     const rules = [
@@ -1135,17 +1157,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     ]
     // Hover lights exactly the element under the pointer, whichever way it was
     // found; a click may still act on the whole view it belongs to, which the
-    // view outline shows. A leader tip paints nothing, so its note lights.
+    // view outline shows.
     // It comes first and no rule below is less specific, so a hovered element
     // keeps its selection or armed colour. The error and pending marks leave
     // out what is hovered or selected.
-    const litPick = anchorHover?.pick ?? hovered?.replace(TIP_PICK, '$1') ?? null
+    const litPick = anchorHover?.pick ?? lit
     if (litPick !== null) {
       rules.push(...inkRules([`.drawing-visible [data-pick="${cssString(litPick)}"]`], 'var(--hover-ink)'))
     }
     if (hoveredView !== null && hoveredMark !== null) {
       rules.push(...inkRules(
-        hovered === hoveredMark
+        lit === hoveredMark
           ? visibleSelectors(hoveredView)
           : [`.drawing-visible [data-pick="${cssString(hoveredMark)}"]`],
         'var(--hover-ink)',
@@ -1163,7 +1185,6 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
     // must see the geometry beneath it. The extra attribute keeps the rule above
     // the hit areas' own.
     const passThrough = (passThroughPicks ?? []).map(pick => `[data-pick="${cssString(pick)}"]`)
-    if (tipsStepAside) passThrough.push('[data-pick^="n:"][data-pick$=":tip"]')
     if (marksStepAside) passThrough.push(...CHILD_MARKS.map(kind => `[data-pick^="${kind}:"]`))
     if (draggedLine !== null) {
       rules.push(`.drawing-visible [data-pick="cl:${cssString(draggedLine)}"] { visibility: hidden; }`)
@@ -1200,13 +1221,17 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       rules.push(...inkRules(selectors, colour))
     }
     return rules.join('\n')
-  }, [hovered, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, tipsStepAside, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
+  }, [lit, hoveredView, hoveredMark, anchorHover, armedPicks, passThroughPicks, marksStepAside, draggedLine, selection, failedViews, dimensionMarks])
 
-  // A view drag's family replaces the hover outline.
+  // One thing at a time is outlined, and nothing while a tool owns the clicks.
+  // Only a view drag can hold several.
+  const outlined = toolActive === true ? null : held ?? heldUnder()
+  const hoverView = outlined?.grab.kind === 'view' ? outlined.grab.id : null
   const outlinedViews = useMemo(
-    () => dragFamily ?? (hoverView === null ? [] : [hoverView]),
-    [dragFamily, hoverView],
+    () => draggedViews ?? (hoverView === null ? NO_VIEWS : [hoverView]),
+    [draggedViews, hoverView],
   )
+  const outlinedShape = outlined === null ? null : shapeOf(outlined, grabShapes)
 
   const ghostBox = useMemo(() => {
     if (!ghost || cursor === null) return null
@@ -1220,7 +1245,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
   // A point anchor (start, end, mid or centre) shows a small screen-pixel dot
   // at its resolved sheet point so it reads apart from a whole-edge hover. A
   // leader shows it where the tip will land, whatever it lands on.
-  const dotRadius = size && size.width > 0 ? (4 * viewBox.w) / size.width : 1.5
+  const dotRadius = 4 * mmPerPx
   const anchorDot = useMemo(() => {
     const result = anchorHover?.result
     const role = result?.anchor.role
@@ -1245,7 +1270,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       onPointerLeave={() => {
         // Even mid-press: a press that leaves before it travels is not captured,
         // so no later move would clear the outline.
-        setHoverView(null)
+        setPointed(null)
         if (dragRef.current || pinchRef.current) return
         onHover(null)
       }}
@@ -1281,10 +1306,18 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
       </g>
       <ViewOutlines
         ids={outlinedViews}
-        dashed={dragFamily != null}
         groups={groups}
         paperHeight={paper[1]}
+        mmPerPx={mmPerPx}
       />
+      {outlined !== null && outlinedShape !== null && (
+        <GrabOutline
+          of={outlinedShape}
+          name={outlined.grab.point === undefined ? outlined.grab.id : `${outlined.grab.id}:${outlined.grab.point}`}
+          paperHeight={paper[1]}
+          mmPerPx={mmPerPx}
+        />
+      )}
       {lassoRegion && (
         <rect
           className="drawing-lasso"

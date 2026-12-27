@@ -93,6 +93,25 @@ export function dimensionPickOf(result: DrawingAnchorResult): DrawingDimensionPi
   }
 }
 
+/** Whether one side of a dimension that already has its kind can land on an
+ *  element. The kind never follows the pick here, unlike on insertion: a
+ *  linear, an aligned and an angle dimension each measure what they measure.
+ *  What only the other side can tell, such as two lines that meet, is for the
+ *  engine to refuse. `paired` is a diameter across two outlines. */
+export function sideTakes(kind: DimKind, paired: boolean, pick: DrawingDimensionPick): boolean {
+  switch (kind) {
+    case 'linear':
+      return pick.shape !== 'line'
+    case 'aligned':
+      return true
+    case 'angle':
+      return pick.shape === 'line'
+    case 'radius':
+    case 'diameter':
+      return paired ? pick.revolved === true : pick.shape === 'circle' || pick.shape === 'arc'
+  }
+}
+
 /** The refusal shown when the user picks an oblique circle or arc for a radial
  *  dimension in a view whose default measures in 2D. */
 export function obliqueRadialReject(shape: DrawingAnchorShape | undefined): string | null {
@@ -253,6 +272,7 @@ export function inferDrawingDimension(
       && samePoint(first.point, second.point))
   switch (trigger.type) {
     case 'two_vertices':
+    case 'point_and_curve':
       if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
       return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
     case 'two_lines':
@@ -265,14 +285,8 @@ export function inferDrawingDimension(
         return { status: 'refuse', message: CONCENTRIC_REJECT }
       }
       return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
-    case 'mixed': {
-      const other = first.shape === 'point' ? second : first
-      if (other.shape === 'line') return hang({ kind: 'aligned' }, second.anchor)
-      if (coincident) return { status: 'refuse', message: COINCIDENT_REJECT }
-      return hang(pair(first.point, second.point, first.anchor, second.anchor), second.anchor)
-    }
     default:
-      // A line and a circle: the circle's centre to the line.
+      // A line and a point, or a line and a circle by its centre.
       return hang({ kind: 'aligned' }, second.anchor)
   }
 }

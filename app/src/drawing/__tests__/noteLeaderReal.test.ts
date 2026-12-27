@@ -148,10 +148,10 @@ function expectTipAt(session: DrawingSession, pick: string, click: Point): void 
   if (!added.ok) throw new Error(added.message)
   const id = added.createdIds[0]!
   expect(session.handle.notes().find(note => note.id === id)?.status).toBe('ok')
-  const disc = [...svgOf(session).matchAll(/<circle\b[^>]*>/g)].map(([tag]) => tag)
-    .find(tag => tag.includes(`data-pick="n:${id}:tip"`)) ?? ''
-  expect(Number(disc.match(/ cx="([^"]*)"/)?.[1])).toBeCloseTo(click[0], 3)
-  expect(Number(disc.match(/ cy="([^"]*)"/)?.[1])).toBeCloseTo(click[1], 3)
+  const tip = session.handle.grabShapes(id)!.points[0]!
+  expect(tip.slot).toBe('tip')
+  expect(tip.at[0]).toBeCloseTo(click[0], 3)
+  expect(tip.at[1]).toBeCloseTo(click[1], 3)
 }
 
 describeReal('note leader on a round face (real OCC + doc-wasm)', () => {

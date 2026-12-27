@@ -279,6 +279,10 @@ pub struct Constraint {
     /// `point_distance_x`/`_y` and `angle`; `line_distance` is the exception and
     /// keeps its legacy signed residual with the factor defaulting to +1, so an
     /// absent sign there means the left side of the line as drawn.
+    ///
+    /// A `point_distance` that names a whole circle or arc measures to its rim
+    /// and reads the sign as which way: `+1.0` beside each other, `-1.0` one
+    /// inside the other, absent as the reference geometry has it.
     pub sign: Option<f64>,
 }
 

@@ -31,6 +31,7 @@ vi.mock('@/registry', () => ({
 }))
 vi.mock('@/utils/geometry/geometryMapping', () => ({
   computeConstraintRender: (...a: unknown[]) => spies.computeConstraintRender(...a),
+  constraintRimGap: () => null,  // no test here picks a circle or an arc
 }))
 vi.mock('@/utils/geometry/dimensionNaturalValue', () => ({
   computeNaturalDimensionValue: (...a: unknown[]) => spies.computeNaturalDimensionValue(...a),

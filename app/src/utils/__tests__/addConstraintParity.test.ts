@@ -10,7 +10,7 @@ import type { PartDoc } from '@/types/cad'
 import { CONSTRAINTS } from '@/registry/constraintRegistry'
 import { addConstraintProblem, duplicateConstraintProblem } from '@/utils/constraintProblems'
 import { applyAddConstraint, applyAddEntity } from '@/utils/yamlMutations/sketch'
-import { findSketchFeature, pointDistanceZeroProblem } from '@/utils/yamlMutations/helpers'
+import { findSketchFeature } from '@/utils/yamlMutations/helpers'
 
 function fixture(): PartDoc {
   return {
@@ -92,9 +92,7 @@ describe('add_constraint refuses what addConstraintProblem refuses', () => {
   it.each(cases)('$kind $targets value $value', ({ kind, targets, value }) => {
     const doc = fixture()
     const feature = findSketchFeature(doc, 'sk')
-    // The zero point distance is judged first, before any target is read.
-    const expected = (kind === 'point_distance' ? pointDistanceZeroProblem(kind, value) : null)
-      ?? addConstraintProblem(feature, kind, targets, value, undefined, doc.features)
+    const expected = addConstraintProblem(feature, kind, targets, value, undefined, doc.features)
     warnSpy.mockClear()
     let outcome: string
     try {

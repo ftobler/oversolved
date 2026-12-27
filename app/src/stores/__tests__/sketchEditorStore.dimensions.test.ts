@@ -1301,7 +1301,7 @@ describe('sketchEditorStore', () => {
 
     it('the placement validate accepts zero for the zero-legal dimension kinds', () => {
       // The axis distances are authored here (a vertical or horizontal drag
-      // switches the kind) and the radial gap comes from two curve picks. Their
+      // switches the kind) and the radial gap comes from two picks that share a center. Their
       // analytic rows make 0 a real constraint, so the dialog must not refuse it.
       setSketchCallback('onMutation', vi.fn())
       setSketchCallback('getSketch', () => ({
@@ -1320,6 +1320,10 @@ describe('sketchEditorStore', () => {
       expect(dialog.validate!('-1')).toBe('Value refused: must be 0 or more')
       useSketchUiStore.setState({ pendingDialog: null })
 
+      setSketchCallback('getSketch', () => ({
+        C1: { center: [1, 2], radius: 5 },
+        C2: { center: [1, 2], radius: 3 },
+      } as never))
       useEditorState.setState({
     dimensionPicks: [
           { isVertex: false, target: 'entity:S1:C1', entityKind: 'circle' },

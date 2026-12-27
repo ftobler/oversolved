@@ -47,6 +47,7 @@ import { ConstraintOverlays } from '@/components/Geometry3D/Constraints'
 import { useEditorState } from '@/hooks/useEditorState'
 import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
 import type { PartConstraint } from '@/types/cad'
+import { LINE_DISTANCE_SHAPE_REASON } from '@/utils/constraintOperands'
 
 beforeEach(() => {
   // Tiles now appear only on hover. Every test that is not about the clock
@@ -429,6 +430,32 @@ describe('a dropped constraint is a red, selectable tile', () => {
     )
     fireEvent.mouseEnter(container.querySelector('.icon')!.parentElement!)
     expect(useSketchEditorStore.getState().hoveredConstraintEntityIds).toEqual(new Set(['l1', 'l2']))
+  })
+
+  it('a line distance without a whole line is one red tile at its point that Delete can take', () => {
+    useEditorState.setState({ normalSelection: new Set() })
+    const { container } = render(
+      <ConstraintOverlays
+        constraints={{}}
+        sketch={{
+          l1: { start: [0, 0], end: [10, 0] } as Sketch[string],
+          c1: { center: [13, 4], radius: 2 } as Sketch[string],
+        }}
+        extent={10}
+        featureId="feat1"
+        droppedConstraints={[{ id: 'd_old', kind: 'line_distance', reason: LINE_DISTANCE_SHAPE_REASON }]}
+        authoredConstraints={[{ id: 'd_old', kind: 'line_distance', a: '$l1end', b: '$c1', value: 5 }]}
+      />
+    )
+    expect(container.querySelectorAll('.icon')).toHaveLength(1)
+    const tile = container.querySelector('.icon')!.parentElement!
+    expect(tile.style.outline).toContain(COLOR_ERROR_DEEP)
+    expect(tile.title).toBe(
+      'line distance 1 names geometry it cannot use '
+      + '(line distance needs a whole line; use a point distance instead) and was ignored.',
+    )
+    fireEvent.click(tile)
+    expect(useSketchEditorStore.getState().normalSelection.has('constraint:feat1:d_old')).toBe(true)
   })
 
   it('draws no tile for a dropped id the document no longer holds', () => {

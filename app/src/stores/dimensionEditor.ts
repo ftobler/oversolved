@@ -8,6 +8,7 @@ import type { Quantity } from '@/utils/fieldUnit'
 import { refusalText } from '@/utils/core/statusMark'
 import { expressionRefusal, positive, type ValueRule } from '@/utils/core/valueRules'
 import { dimensionValueRule } from '@/utils/core/dimensionValueRules'
+import { storedRimCount } from '@/utils/constraintOperands'
 import { isConstraintKindName } from '@/wasm-kernel/codec'
 import { CONSTRAINT_BY_KIND, DIMENSION_TOOL_ICON } from '@/registry/constraintRegistry'
 import { iconUrl } from '@/utils/core/iconUrl'
@@ -108,6 +109,14 @@ function draftRefusal(featureId: string, cid: string, input: string, rule: Value
   return reason ?? (value === undefined ? null : rule?.(value) ?? null)
 }
 
+/** How many operands of row `cid` are measured at a rim. */
+function rimsOf(featureId: string, cid: string): number {
+  const sketch = getSketchCallback('getDoc')?.()?.features?.find(f => f.id === featureId)
+  if (sketch?.kind !== 'sketch') return 0
+  const row = sketch.constraints?.find(c => c.id === cid)
+  return row === undefined ? 0 : storedRimCount(sketch, row)
+}
+
 /** Whether the shared dialog port is live. The placement checks this before it
  *  inserts anything, so a headless abort cannot leave a committed dimension
  *  behind an open placement transaction. */
@@ -150,7 +159,7 @@ export function openDimensionEditor(opts: DimensionEditorOptions): void {
   const rule = opts.validatePositive === false
     ? undefined
     : kind !== undefined && isConstraintKindName(kind)
-      ? dimensionValueRule(kind)
+      ? dimensionValueRule(kind, rimsOf(opts.featureId, opts.cid))
       : positive
   const defaultValue = typeof opts.storedValue === 'string'
     ? opts.storedValue

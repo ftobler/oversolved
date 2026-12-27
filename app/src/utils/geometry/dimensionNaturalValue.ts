@@ -6,7 +6,7 @@ import type {
   DimLinearRender, DimRadiusRender, DimDiameterRender, DimAngleRender,
 } from '@/types/cad'
 import { parseTarget } from '@/utils/yamlMutations/helpers'
-import { computeConstraintRender } from '@/utils/geometry/geometryMapping'
+import { computeConstraintRender, constraintRimGap } from '@/utils/geometry/geometryMapping'
 import type { ConstraintRenderContext } from '@/utils/geometry/geometryMapping'
 import { computeAngleDimension } from '@/utils/geometry/angleDimensionLogic'
 import { dimensionValueFromRender } from '@/utils/geometry/dimensionMeasure'
@@ -85,11 +85,12 @@ export function computeNaturalDimensionValue(
  * Orientation sign (+1 / -1) for a directional dimension, derived from the
  * current geometry so that the constraint authored at +value already holds at
  * the side the user drew (creation never mirrors the sketch). Returns null for
- * non-directional kinds (length / radius / diameter / euclidean
- * point_distance), which have no side.
+ * non-directional kinds (length / radius / diameter / point_distance between
+ * two points), which have no side.
  *
  *   point_distance_x -> sign of (b.x - a.x)
  *   point_distance_y -> sign of (b.y - a.y)
+ *   point_distance   -> with a whole circle or arc, +1 beside it and -1 inside
  *   angle            -> sign of the directed cross product dirA x dirB, matching
  *                       the Rust residual's signed `atan2(cross, dot)`.
  *
@@ -125,6 +126,9 @@ export function dimensionSignFromConstraint(
     if (render.kind !== 'dim_linear') return null
     const r = render as DimLinearRender
     return linearDimensionSign(c.kind, r.p1, r.p2)
+  }
+  if (c.kind === 'point_distance') {
+    return constraintRimGap(c, sketch, renderCtx(originLocal))?.side ?? null
   }
   if (c.kind === 'line_distance') {
     const render = computeConstraintRender(c, sketch, renderCtx(originLocal)) as DimLinearRender | { kind: string }

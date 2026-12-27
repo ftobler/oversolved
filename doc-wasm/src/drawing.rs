@@ -9,7 +9,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use doc_core::document::Diagnostic;
+use doc_core::document::{Applied, Diagnostic};
 use doc_core::load;
 use doc_core::refusal::{Refusal, RefusalCode};
 use doc_core::session::{BeginOptions, Session, TransactionKind};
@@ -203,8 +203,31 @@ impl DrawingEngine {
         // An ordinary execute is the escape hatch: `Session::execute` commits
         // an open preview first, exactly as `DocSession` does. A gesture uses
         // `preview` instead.
-        match self.session.execute(&mutation) {
-            Ok(applied) => applied_json(&applied.created, &applied.touched),
+        self.apply(std::slice::from_ref(&mutation), |session| {
+            session.execute(&mutation)
+        })
+    }
+
+    /// Run one change of the session. A dimension that gets a new anchor keeps
+    /// the state it was last drawn from.
+    fn apply(
+        &mut self,
+        mutations: &[DrawingMutation],
+        change: impl FnOnce(&mut DrawingSession) -> Result<Applied, Refusal>,
+    ) -> String {
+        let mut repicked: Vec<&str> = mutations.iter().filter_map(repicked_target).collect();
+        repicked.sort_unstable();
+        repicked.dedup();
+        let before = (!repicked.is_empty()).then(|| self.session.doc().clone());
+        match change(&mut self.session) {
+            Ok(applied) => {
+                for id in repicked {
+                    if let Some(before) = &before {
+                        self.deriver.carry_last_good(before, self.session.doc(), id);
+                    }
+                }
+                applied_json(&applied.created, &applied.touched)
+            }
             Err(refusal) => refusal_json(&refusal),
         }
     }
@@ -220,10 +243,9 @@ impl DrawingEngine {
         if !keeps_snap_cache(&mutation) {
             self.snap_cache.clear();
         }
-        match self.session.apply_preview(&mutation) {
-            Ok(applied) => applied_json(&applied.created, &applied.touched),
-            Err(refusal) => refusal_json(&refusal),
-        }
+        self.apply(std::slice::from_ref(&mutation), |session| {
+            session.apply_preview(&mutation)
+        })
     }
 
     pub fn execute_group(&mut self, mutations_json: &str) -> String {
@@ -237,10 +259,7 @@ impl DrawingEngine {
             }
         };
         self.snap_cache.clear();
-        match self.session.execute_group(&mutations) {
-            Ok(applied) => applied_json(&applied.created, &applied.touched),
-            Err(refusal) => refusal_json(&refusal),
-        }
+        self.apply(&mutations, |session| session.execute_group(&mutations))
     }
 
     pub fn undo(&mut self) -> bool {
@@ -778,6 +797,15 @@ impl DrawingEngine {
         }
     }
 
+    /// The box around the words of a dimension, note, text or view name, and
+    /// its draggable points with the slot each one re-picks, in sheet
+    /// millimetres. `null` for anything else.
+    pub fn grab_shapes(&mut self, id: &str) -> String {
+        self.update_deriver();
+        serde_json::to_string(&self.deriver.model().grab_shapes(id))
+            .expect("the grab shapes serialise")
+    }
+
     /// The anchors a predicate matches in one view, ready for `add_dimension`.
     /// An array is the match (possibly empty); null means the view is not
     /// placed or has no current projection; an `{"error"}` object means the
@@ -914,6 +942,16 @@ fn keeps_snap_cache(mutation: &DrawingMutation) -> bool {
             | DrawingMutation::AddDimension { .. }
             | DrawingMutation::SetDimensionField { .. }
     )
+}
+
+/// The feature a mutation gives a new anchor.
+fn repicked_target(mutation: &DrawingMutation) -> Option<&str> {
+    match mutation {
+        DrawingMutation::ReattachAnchor { target, .. } => {
+            Some(target.strip_prefix('@').unwrap_or(target))
+        }
+        _ => None,
+    }
 }
 
 /// Parse one mutation, or return the failure JSON the caller sends back.

@@ -5992,7 +5992,7 @@
     ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_group","refused","Group needs at least two points, or one whole entity."],
     ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_horizontal","ok",null],
     ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_length","refused","Length needs one operand, got two"],
-    ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_line_distance","ok",null],
+    ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_line_distance","refused","Line distance needs a whole line; use a point distance instead."],
     ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_midpoint","refused","Midpoint needs a line and a point, or three points."],
     ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_normal","ok",null],
     ["box_with_hole","@builtin_origin+vertex:sk1:bottom:start","apply_offset","refused","no entities selected"],

@@ -14,6 +14,7 @@ import {
   obliqueRadialReject,
   SAME_AXIS_REJECT,
   samePlacementKind,
+  sideTakes,
   type DrawingDimensionPick,
   type InferenceView,
 } from '../dimensionPlacement'
@@ -51,6 +52,28 @@ function kindOf(picks: DrawingDimensionPick[], cursor: [number, number], view = 
   if (inferred.status !== 'hang') return inferred.status === 'refuse' ? inferred.message : inferred.status
   return inferred.kind
 }
+
+describe('sideTakes', () => {
+  const picks = {
+    point: point('p', [0, 0]),
+    line: line('l', [0, 0], [10, 0]),
+    outline: { ...line('o', [0, 0], [10, 0]), revolved: true },
+    circle: circle('c', [0, 0], 5),
+    arc: arc('a', [0, 0], 5),
+  }
+
+  it.each([
+    ['linear', false, ['point', 'circle', 'arc']],
+    ['aligned', false, ['point', 'line', 'outline', 'circle', 'arc']],
+    ['angle', false, ['line', 'outline']],
+    ['radius', false, ['circle', 'arc']],
+    ['diameter', false, ['circle', 'arc']],
+    ['diameter', true, ['outline']],
+  ] as const)('lands a side of a %s dimension (paired: %s) on %j', (kind, paired, taken) => {
+    const answer = Object.entries(picks).filter(([, pick]) => sideTakes(kind, paired, pick)).map(([name]) => name)
+    expect(answer).toEqual(taken)
+  })
+})
 
 describe('inferDrawingDimension', () => {
   it('measures one line by the box rule over its ends', () => {

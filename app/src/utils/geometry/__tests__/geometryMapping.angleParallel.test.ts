@@ -146,14 +146,13 @@ describe('computeConstraintRender (line_distance extension-line segments)', () =
     expect(computeConstraintRender(pointFirst, sketch)).toEqual(computeConstraintRender(lineFirst, sketch))
   })
 
-  it('a row without a whole line still draws against the line that owns `a`, as it is solved', () => {
-    // The solver reads the entity of `a` and ignores its point key.
-    const c: PartConstraint = { id: 'D1', kind: 'line_distance', a: '$BASEend', b: '$SLANTstart', value: 3 }
-    const dim = computeConstraintRender(c, makeOwnedPointSketch()) as DimLinearRender
-    expect(dim.kind).toBe('dim_linear')
-    expect(dim.p1).toEqual([2, 0])
-    expect(dim.p2).toEqual([2, 3])
-    expect(dim.ext1_line).toEqual([0, 0, 10, 0])
+  it.each([
+    ['two line ends', '$BASEend', '$SLANTstart'],
+    ['a line end and an arc', '$BASEend', '$ARC'],
+    ['an arc and a point of another line', '$ARC', '$SLANTend'],
+  ])('a row between %s has no line to measure from and draws only its glyph', (_name, a, b) => {
+    const c: PartConstraint = { id: 'D1', kind: 'line_distance', a, b, value: 3 }
+    expect(computeConstraintRender(c, makeOwnedPointSketch()).kind).toBe('symbol_unknown')
   })
 
   it('length does not emit ext1_line / ext2_line', () => {

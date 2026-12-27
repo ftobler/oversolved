@@ -250,13 +250,9 @@ fn a_lost_target_and_a_text_draw_no_symbol() {
         let deriver = rendered(&doc, case.projection.clone(), resolutions);
         let notes = &deriver.model().views[0].notes;
         assert_eq!(notes.reports[0].status, "error");
-        // The two texts, the view's label and the tip that repairs the note.
+        // The two texts and the view's label.
         for primitive in &notes.primitives {
-            assert!(
-                matches!(primitive, Primitive::Text { .. })
-                    || primitive.style().pick.as_deref() == Some("n:n1:tip"),
-                "{primitive:?}"
-            );
+            assert!(matches!(primitive, Primitive::Text { .. }), "{primitive:?}");
         }
     }
 }
@@ -283,21 +279,6 @@ fn a_leader_shorter_than_an_arrowhead_has_none() {
         let deriver = sheet_note(text_at, tip, Some(LeaderStyle::Arrow));
         let symbols = Symbols::of(&deriver.model().sheets[0].primitives);
         assert_eq!(symbols.arrows.len(), arrows, "a leader of {length} mm");
-    }
-}
-
-#[test]
-fn the_tip_disc_stays_on_top_of_the_symbol() {
-    for style in [LeaderStyle::Arrow, LeaderStyle::Dot] {
-        let deriver = sheet_note([60.0, 50.0], [40.0, 30.0], Some(style));
-        let picks: Vec<&str> = deriver.model().sheets[0]
-            .primitives
-            .iter()
-            .filter_map(|primitive| primitive.style().pick.as_deref())
-            .filter(|pick| pick.starts_with("n:n1"))
-            .collect();
-        // The text, the leader, the underline and the symbol, then the tip.
-        assert_eq!(picks, ["n:n1", "n:n1", "n:n1", "n:n1", "n:n1:tip"]);
     }
 }
 

@@ -108,10 +108,12 @@ export function sketchForRender(
     ? solveResult.solved
     : unflattenGeometry(featureDef.initial || {}, featureDef.entities)
   const originLocal = solveResult?.originLocal ?? rememberedOriginLocal
-  const constraints = solveResult?.constraints
-    ? solveResult.constraints
-    : deriveConstraints(featureDef, sketch, { originLocal, variables })
-  return { sketch, constraints }
+  if (solveResult?.constraints) return { sketch, constraints: solveResult.constraints }
+  // A solve that dropped every row publishes no `constraints`. The overlay draws
+  // a dropped row's own red tile, so it gets no second one here.
+  const dropped = new Set((solveResult?.dropped_constraints ?? []).map(d => d.id))
+  const derived = deriveConstraints(featureDef, sketch, { originLocal, variables })
+  return { sketch, constraints: Object.fromEntries(Object.entries(derived).filter(([id]) => !dropped.has(id))) }
 }
 
 /**

@@ -168,14 +168,26 @@ pub fn damped_solve_anchored(
     anchor: &[f64],
     n: usize,
 ) -> (Vec<f64>, bool) {
-    let diag = jtj_diag(jac, n);
+    damped_solve_scaled(jac, lambda, &jtj_diag(jac, n), b, anchor)
+}
+
+/// As `damped_solve_anchored`, damping each param by the caller's `diag`
+/// instead of by its curvature here.
+pub fn damped_solve_scaled(
+    jac: &[SparseRow],
+    lambda: f64,
+    diag: &[f64],
+    b: &[f64],
+    anchor: &[f64],
+) -> (Vec<f64>, bool) {
+    let n = diag.len();
     // For small systems, more CG iterations are affordable.
     let max_iters = n * 2;
     // Relative to the right-hand side: an absolute 1e-12 sits below the
     // round-off floor of any gradient much larger than 1, so CG never met it
     // and every LM step paid the full 2n iterations.
     let tol = 1e-10 * dot(b, b).sqrt();
-    cg_solve(jac, lambda, &diag, anchor, b, n, max_iters, tol)
+    cg_solve(jac, lambda, diag, anchor, b, n, max_iters, tol)
 }
 
 /// Build the gradient Jᵀr given the sparse Jacobian and residual vector.

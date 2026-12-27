@@ -124,6 +124,27 @@ describe('partDocToSketches', () => {
     expect(sketches[0].sketch.constraints.map(c => c.id)).toEqual(['circle', 'arc', 'ellipse'])
   })
 
+  it('judges the whole line of a line_distance by the kind the solve resolved', () => {
+    // A projected circle seen edge-on is a line this solve, before any
+    // write-back has told the document; the reverse row loses its line.
+    const features: PartFeature[] = [{
+      id: 'sk1',
+      kind: 'sketch',
+      plane: '@builtin_plane_front',
+      entities: [
+        { id: 'C1', kind: 'circle' }, { id: 'L1', kind: 'line' }, { id: 'P1', kind: 'point' },
+      ],
+      initial: { C1: [0, 0, 5, 0], L1: [0, 0], P1: [1, 1] },
+      constraints: [
+        { id: 'live', kind: 'line_distance', a: '$C1', b: '$P1xy', value: 1 },
+        { id: 'dead', kind: 'line_distance', a: '$L1', b: '$P1xy', value: 1 },
+      ],
+    }]
+    const { sketches } = partDocToSketches(features, [0, 0], [], { resolvedKinds: { C1: 'line', L1: 'point' } })
+    expect(sketches[0].sketch.constraints.map(c => c.id)).toEqual(['live'])
+    expect(sketches[0].droppedConstraints.map(d => d.id)).toEqual(['dead'])
+  })
+
   it('keeps a fit spline interior point and rejects a key its block does not carry', () => {
     const features: PartFeature[] = [
       {
