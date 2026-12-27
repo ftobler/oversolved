@@ -1339,7 +1339,8 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // circle's box: beside it the diameter is drawn linearly along that axis,
     // over it or in a corner radially. A whole circle or arc is measured at its
     // rim, and picks without a gap to it are refused with the reason. The
-    // preview goes through the same helper. Once placed the style stays (later label drags only move `pos`).
+    // preview goes through the same helper. Once placed the style stays (later
+    // label drags only move `pos`).
     let linearAxis: LinearAxis | undefined
     if (sketch) {
       const style = placedDimensionStyle(
@@ -1405,9 +1406,10 @@ export const editorState = createStore<EditorState>((set, get) => ({
     // A zero euclidean distance asks for two coincident points: the one row has
     // no direction there and would remove no degree of freedom. The editor's
     // validate refuses it with the coincident hint, but the insert happens
-    // before the editor opens, so the gate answers here too.
+    // before the editor opens, so the gate answers here too. Two points are the
+    // only pair left: a rim that touches has no gap, which was refused above.
     const zeroProblem = displayedNatural !== null && isConstraintKindName(constraintKind)
-      ? pointDistanceZeroProblem(constraintKind, displayedNatural)
+      ? pointDistanceZeroProblem(constraintKind, displayedNatural, 0)
       : null
     if (zeroProblem !== null) {
       sketchCallbacks.showMessage?.({

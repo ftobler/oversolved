@@ -102,3 +102,19 @@ export function distanceShapeProblem(
   if (sides.includes('curve')) return CURVE_DISTANCE_REASON
   return axis && sides.includes('rim') ? AXIS_DISTANCE_REASON : null
 }
+
+/** How many of a distance's two operands are measured at a rim. */
+export function rimCount(a: unknown, b: unknown, sideOf: (operand: unknown) => ConstraintOperandSide): number {
+  return [a, b].filter(operand => sideOf(operand) === 'rim').length
+}
+
+/** `rimCount` of a row as the document stores it. */
+export function storedRimCount(
+  sketch: { entities?: readonly { id: string; kind: string }[] } | undefined,
+  row: { a?: unknown; b?: unknown },
+): number {
+  const entities = sketch?.entities ?? []
+  const ids = new Set(entities.map(e => e.id))
+  const kindById = new Map(entities.map(e => [e.id, e.kind]))
+  return rimCount(row.a, row.b, ref => constraintOperandSide(ref, ids, kindById))
+}

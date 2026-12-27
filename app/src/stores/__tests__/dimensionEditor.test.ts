@@ -380,3 +380,41 @@ describe('live preview writes', () => {
     expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ value: 30 }))
   })
 })
+
+describe('typing 0 for a distance', () => {
+  function refusal(kind: string, a: string, b: string, value: string) {
+    const captured: { current: DialogState | null } = { current: null }
+    setSketchCallback('openDialog', (state) => { captured.current = state })
+    setSketchCallback('getDoc', () => ({
+      version: 1, kind: 'part',
+      features: [{
+        id: 'sk1', kind: 'sketch',
+        entities: [
+          { id: 'l', kind: 'line' }, { id: 'm', kind: 'line' }, { id: 'p', kind: 'point' },
+          { id: 'c', kind: 'circle' }, { id: 'r', kind: 'arc' },
+        ],
+        constraints: [{ id: 'd', kind, a, b, value: 5 }],
+      }],
+    }) as unknown as PartDoc)
+    openDimensionEditor({
+      featureId: 'sk1', cid: 'd', clientPos: [0, 0], value: 5, kind, label: 'Distance', quantity: 'length',
+    })
+    return captured.current!.validate!(value)
+  }
+
+  it.each([
+    ['point_distance', '$p', '$lend', /coincident constraint between the two points/],
+    ['point_distance', '$p', '$c', /coincident constraint between the point and the circle or arc/],
+    ['point_distance', '$r', '$p', /coincident constraint between the point and the circle or arc/],
+    ['point_distance', '$c', '$r', /tangent constraint between the two circles or arcs/],
+    ['line_distance', '$l', '$c', /tangent constraint between the line and the circle or arc/],
+  ])('%s of %s and %s names the constraint that touches', (kind, a, b, hint) => {
+    expect(refusal(kind, a, b, '0')).toMatch(hint)
+    expect(refusal(kind, a, b, '2')).toBeNull()
+    expect(refusal(kind, a, b, '-2')).not.toMatch(hint)
+  })
+
+  it('keeps the plain bound between two lines', () => {
+    expect(refusal('line_distance', '$l', '$m', '0')).not.toMatch(/tangent|coincident/)
+  })
+})

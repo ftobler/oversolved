@@ -153,6 +153,13 @@ const cases: Case[] = [
   },
   { name: 'zero point_distance', kind: 'point_distance', targets: ['$oxy', '$pxy'], value: 0,
     problem: 'point_distance value 0 is a coincident, not a dimension; use the coincident constraint between the two points' },
+  // A gap of zero to a rim is a touch, which its own constraint asks for.
+  { name: 'zero point_distance to a circle', kind: 'point_distance', targets: ['$oxy', '$c1'], value: 0,
+    problem: 'point_distance value 0 is a coincident, not a dimension; use the coincident constraint between the point and the circle or arc' },
+  { name: 'zero point_distance to a circle center', kind: 'point_distance', targets: ['$c1center', '$oxy'], value: 0,
+    problem: 'point_distance value 0 is a coincident, not a dimension; use the coincident constraint between the two points' },
+  { name: 'zero point_distance between two rims', kind: 'point_distance', targets: ['entity:sk1:c1', 'entity:sk1:a1'], value: 0,
+    problem: 'point_distance value 0 is a tangent, not a dimension; use the tangent constraint between the two circles or arcs' },
   { name: 'zero point_distance_x', kind: 'point_distance_x', targets: ['$oxy', '$pxy'], value: 0, problem: null },
   // The kind-applicability half: a well-formed pick whose entity kind the
   // constraint cannot represent is refused with the sentence the solve-time

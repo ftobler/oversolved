@@ -77,11 +77,18 @@ export function isPointLikeEntityKind(kind: string | undefined): boolean {
  *  one euclidean row cannot express, since the row has no direction at a zero
  *  distance and would remove no degree of freedom. Refused where the value is
  *  authored (applier, drive rule, dimension dialog) rather than persisted as a
- *  kink; the coincident constraint is the authorable form of the same intent. */
-export function pointDistanceZeroProblem(kind: ConstraintKindName, value: number | undefined): string | null {
+ *  kink; the coincident constraint is the authorable form of the same intent.
+ *  `rims` is how many operands are measured at a rim: a gap of zero to one is a
+ *  point on the curve, and between two of them a tangent. */
+export function pointDistanceZeroProblem(
+  kind: ConstraintKindName, value: number | undefined, rims: number,
+): string | null {
   if (kind !== 'point_distance' || value === undefined) return null
   if (!Number.isFinite(value) || round(value) !== 0) return null
-  return 'point_distance value 0 is a coincident, not a dimension; use the coincident constraint between the two points'
+  const [constraint, operands] = rims === 2
+    ? ['tangent', 'the two circles or arcs']
+    : ['coincident', rims === 1 ? 'the point and the circle or arc' : 'the two points']
+  return `point_distance value 0 is a ${constraint}, not a dimension; use the ${constraint} constraint between ${operands}`
 }
 
 export function findFeature(doc: PartDoc, featureId: string): PartFeature | undefined {

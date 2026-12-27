@@ -34,6 +34,7 @@ import { MAX_FIT_POINTS } from '@/utils/geometry/fitSpline'
 import { DxfImportError, parseDxfProfile } from '@/utils/dxfImport'
 import { textFieldsProblem } from '@/utils/geometry/textExpand'
 import { planAddText, type AddTextFields } from '@/utils/yamlMutations/sketchText'
+import { storedRimCount } from '@/utils/constraintOperands'
 import { pointDistanceZeroProblem } from '@/utils/yamlMutations/helpers'
 import { PICK_FIELD_NAMES } from '@/utils/yamlMutations/featureAdmin'
 import { addConstraintProblem, constraintOperandRefProblem, isLegacyQueryWrapper } from '@/utils/constraintProblems'
@@ -792,13 +793,13 @@ function setConstraintValue(raw: RawStep, ctx: ValueContext): ValueViolation | n
   if (typeof raw.featureId !== 'string' || typeof raw.constraintId !== 'string') return null
   const authored = authoredConstraintValue(raw.value, raw.featureId, { id: raw.constraintId }, ctx)
   if (authored.problem !== null) return invalid(authored.problem)
-  const constraint = sketchOf(ctx.doc, raw.featureId)?.constraints
-    ?.find(c => c.id === raw.constraintId)
+  const sketch = sketchOf(ctx.doc, raw.featureId)
+  const constraint = sketch?.constraints?.find(c => c.id === raw.constraintId)
   if (constraint === undefined || !isConstraintKindName(constraint.kind)) return null
   if (authored.value === undefined) return null
   const negative = lengthNegativeProblem(constraint.kind, authored.value)
   if (negative !== null) return invalid(negative)
-  const zero = pointDistanceZeroProblem(constraint.kind, authored.value)
+  const zero = pointDistanceZeroProblem(constraint.kind, authored.value, storedRimCount(sketch, constraint))
   if (zero !== null) return invalid(zero)
   // A radius or diameter dimension is also a size: zero drives the circle to a
   // point, which the sketch would then have to leave out of every profile. The

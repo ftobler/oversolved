@@ -37,16 +37,28 @@ pub(crate) fn js_num_text(value: f64) -> String {
     }
 }
 
-/// `pointDistanceZeroProblem`: a `point_distance` of 0 is a coincident.
-pub(crate) fn point_distance_zero_message(kind: &str, value: Option<f64>) -> Option<String> {
+/// `pointDistanceZeroProblem`: a `point_distance` of 0 is a coincident, or a
+/// tangent where both operands are measured at a rim.
+pub(crate) fn point_distance_zero_message(
+    facts: &SketchFacts,
+    kind: &str,
+    targets: &[String],
+    value: Option<f64>,
+) -> Option<String> {
     let value = value?;
     if kind != "point_distance" || !value.is_finite() || round_stored(value) != 0.0 {
         return None;
     }
-    Some(
-        "point_distance value 0 is a coincident, not a dimension; use the coincident constraint between the two points"
-            .to_string(),
-    )
+    let operands = targets.iter().take(2);
+    let rims = operands.filter(|t| facts.side(t) == Side::Rim).count();
+    let (constraint, between) = match rims {
+        0 => ("coincident", "the two points"),
+        1 => ("coincident", "the point and the circle or arc"),
+        _ => ("tangent", "the two circles or arcs"),
+    };
+    Some(format!(
+        "point_distance value 0 is a {constraint}, not a dimension; use the {constraint} constraint between {between}"
+    ))
 }
 
 /// `dimensionSizeProblem`: a radius or diameter at or below the size floor.
@@ -709,7 +721,7 @@ pub(crate) fn constraint_shape_problem(
     brep: &[String],
 ) -> Option<String> {
     let numeric = value.and_then(ConstraintValue::evaluated);
-    if let Some(zero) = point_distance_zero_message(kind, numeric) {
+    if let Some(zero) = point_distance_zero_message(facts, kind, targets, numeric) {
         return Some(zero);
     }
     if let Some(size) = numeric.and_then(|value| dimension_size_message(kind, value)) {

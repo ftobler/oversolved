@@ -32,6 +32,7 @@ import {
   colinearShapeProblem,
   constraintOperandSide,
   distanceShapeProblem,
+  rimCount,
   type ConstraintOperandSide,
 } from './constraintOperands'
 
@@ -744,8 +745,13 @@ function constraintShapeProblem(
   value: number | undefined,
   features: readonly NamingRow[] = [],
 ): string | null {
+  const featureId = feature?.id ?? ''
+  const entityIds = new Set((feature?.entities ?? []).map(e => e.id))
+  const kindById = new Map((feature?.entities ?? []).map(e => [e.id, e.kind]))
+  const sideOf = (target: string) => constraintTargetSide(target, featureId, entityIds, kindById)
+
   if (isConstraintKindName(kind)) {
-    const zero = pointDistanceZeroProblem(kind, value)
+    const zero = pointDistanceZeroProblem(kind, value, rimCount(targets[0], targets[1], target => sideOf(String(target))))
     if (zero !== null) return zero
     if (kind === 'length' && value !== undefined && value < 0) {
       return 'length must be greater than 0'
@@ -758,11 +764,6 @@ function constraintShapeProblem(
       if (size !== null) return size
     }
   }
-  const featureId = feature?.id ?? ''
-  const entityIds = new Set((feature?.entities ?? []).map(e => e.id))
-  const kindById = new Map((feature?.entities ?? []).map(e => [e.id, e.kind]))
-  const sideOf = (target: string) => constraintTargetSide(target, featureId, entityIds, kindById)
-
   // A target naming another sketch is dead on the wire: the solver resolves
   // sketch-local refs only. The UI snap and constraint paths project the picked
   // element first (applyAddConstraint does it in the applier); a drive or MCP
