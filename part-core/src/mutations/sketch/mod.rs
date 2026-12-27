@@ -29,6 +29,9 @@ pub(crate) mod copy_math;
 #[cfg(test)]
 mod copy_tests;
 pub(crate) mod dangling;
+pub(crate) mod dedupe;
+#[cfg(test)]
+mod dedupe_tests;
 pub(crate) mod delete;
 #[cfg(test)]
 mod delete_tests;

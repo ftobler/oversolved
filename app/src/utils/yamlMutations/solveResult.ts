@@ -1,4 +1,4 @@
-import type { PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
+import type { DanglingContentPlan, PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
 import { hasUsableCastRow, isProjectionPosition } from '@/kernel/features/projectionMembers'
 import { round } from './helpers'
 import { hasRemovableRow } from './cleanupDependencies'
@@ -351,13 +351,23 @@ function elementHasPosition(feature: SketchFeature, entityId: string): boolean {
     && isProjectionPosition(feature.initial?.[entityId], entity.kind, entity.handles)
 }
 
+/** Whether the sketch has an element, as a row or as a member of a projected
+ *  face. An excluded member is gone. */
+export function sketchHasElement(feature: SketchFeature, elementId: string): boolean {
+  return (feature.entities ?? []).some(entity => entity.id === elementId)
+    || (feature.constraints ?? []).some(constraint => Object.entries(constraint.members ?? {})
+      .some(([token, member]) => member === elementId && !constraint.excluded?.includes(token)))
+}
+
 /** Whether the cleanup reducer would remove anything from one sketch. The rules
  *  are the ones of `doomed_by_plan` in part-core `mutations/sketch/dangling.rs`,
  *  which does the removing: a broken projection with geometry stays. */
 function sketchHasDanglingContent(
   feature: SketchFeature,
-  plan: { projections: string[]; constraints: string[] },
+  plan: DanglingContentPlan,
 ): boolean {
+  if (plan.duplicates?.some(pair => sketchHasElement(feature, pair.remove)
+    && sketchHasElement(feature, pair.keep))) return true
   const flagged = new Set(plan.projections)
   const named = new Set(plan.constraints)
   const unused = new Set<string>()
@@ -387,7 +397,7 @@ function sketchHasDanglingContent(
 // since, and a plan that removes nothing must not push a dead undo entry.
 export function hasDanglingContentInDoc(
   doc: PartDoc,
-  perFeature: Record<string, { projections: string[]; constraints: string[] }>,
+  perFeature: Record<string, DanglingContentPlan>,
 ): boolean {
   return Object.entries(perFeature).some(([featureId, plan]) => {
     const feature = (doc.features ?? []).find(f => f.id === featureId)

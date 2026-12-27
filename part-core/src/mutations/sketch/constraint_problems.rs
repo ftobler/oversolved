@@ -867,23 +867,8 @@ fn duplicate_constraint_of<'a>(
         if c.get("kind").and_then(Value::as_str) != Some(kind) {
             continue;
         }
-        let held_value = c.get("value");
-        if value.is_some() || held_value.is_some() {
-            let same = match (held_value, value) {
-                (Some(held), Some(wanted)) => match supplement {
-                    Some(flag) => angle_value_matches(
-                        held,
-                        c.get("supplement") == Some(&Value::Bool(true)),
-                        wanted,
-                        flag,
-                    ),
-                    None => stored_value_matches(held, wanted),
-                },
-                _ => false,
-            };
-            if !same {
-                continue;
-            }
+        if !row_value_matches(c, value, supplement) {
+            continue;
         }
         if stored_sign(c.get("sign")) != wanted_sign {
             continue;
@@ -900,6 +885,61 @@ fn duplicate_constraint_of<'a>(
         }
     }
     None
+}
+
+/// Whether two rows of one sketch ask for the same thing, so that one of them
+/// adds nothing: the rule of `duplicate_constraint_of`, where the fields a pick
+/// cannot author have to agree as well.
+pub(super) fn is_copy_of(held: &Map<String, Value>, row: &Map<String, Value>) -> bool {
+    let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+    let unpicked = ["arc", "host", "axis", "x", "y", "circle", "driven"];
+    if held.get("kind").and_then(Value::as_str) != Some(kind)
+        || unpicked.iter().any(|key| held.get(*key) != row.get(*key))
+    {
+        return false;
+    }
+    let value = match row.get("value") {
+        None => None,
+        Some(Value::String(text)) => Some(ConstraintValue::Expr(text.clone())),
+        Some(number) => match number.as_f64() {
+            Some(number) => Some(ConstraintValue::Number(number)),
+            None => return false,
+        },
+    };
+    let supplement = (kind == "angle").then(|| row.get("supplement") == Some(&Value::Bool(true)));
+    // A distance from a line that names no side measures on the positive one.
+    let default_sign = (kind == "line_distance").then_some(1);
+    let sign = |c: &Map<String, Value>| stored_sign(c.get("sign")).or(default_sign);
+    let (mut theirs, mut ours) = (stored_operands(held), stored_operands(row));
+    if SYMMETRIC_CONSTRAINT_KINDS.contains(&kind) || kind == "group" {
+        js_sort(&mut theirs);
+        js_sort(&mut ours);
+    }
+    !ours.is_empty()
+        && theirs == ours
+        && sign(held) == sign(row)
+        && row_value_matches(held, value.as_ref(), supplement)
+}
+
+/// Whether a stored row holds this value; no value matches no value.
+fn row_value_matches(
+    row: &Map<String, Value>,
+    value: Option<&ConstraintValue>,
+    supplement: Option<bool>,
+) -> bool {
+    match (row.get("value"), value) {
+        (None, None) => true,
+        (Some(held), Some(wanted)) => match supplement {
+            Some(flag) => angle_value_matches(
+                held,
+                row.get("supplement") == Some(&Value::Bool(true)),
+                wanted,
+                flag,
+            ),
+            None => stored_value_matches(held, wanted),
+        },
+        _ => false,
+    }
 }
 
 /// Whether a stored value is the same authored dimension. A number compares on

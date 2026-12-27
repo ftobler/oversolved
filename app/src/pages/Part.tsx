@@ -111,7 +111,8 @@ import { builtinPlaneTransform, planeTransformNormal } from '@/utils/geometry/pa
 import { sketchFrame } from '@/utils/geometry/sketchFrame'
 import { builtinSelectionId } from '@/components/Geometry3D/utils'
 import { BUILTIN_FEATURE_DEFAULTS } from '@/hooks/usePartDoc'
-import { danglingCleanupPlan, hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
+import { sketchCleanupPlan } from '@/kernel/features/sketchCleanup'
+import { hasDanglingContentInDoc } from '@/utils/yamlMutations/solveResult'
 
 const BUILT_IN_IDS = new Set(BUILTIN_FEATURE_DEFAULTS.map(f => f.id))
 
@@ -549,9 +550,7 @@ export default function Part() {
     const data = solveResults[sketchId]
     const doc = docRef.current
     if (!data || !doc) return false
-    const plan = danglingCleanupPlan(data)
-    if (plan.projections.length === 0 && plan.constraints.length === 0) return false
-    return hasDanglingContentInDoc(doc, { [sketchId]: plan })
+    return hasDanglingContentInDoc(doc, { [sketchId]: sketchCleanupPlan(doc, sketchId, solveResults) })
   }, [docRef, solveResults])
 
   // The one write-back that is undoable by construction: it is a plain
@@ -566,9 +565,7 @@ export default function Part() {
     // The cleanup's `constraints` list is every constraint id to remove: the
     // solve's redundant rows and the ones it had to ignore (a cross-sketch
     // ref, an unreadable operand). Both are dead weight, both are undoable.
-    const plan = danglingCleanupPlan(data)
-    if (plan.projections.length === 0 && plan.constraints.length === 0) return
-    const perFeature = { [sketchId]: plan }
+    const perFeature = { [sketchId]: sketchCleanupPlan(docRef.current, sketchId, solveResults) }
     // The plan derives from the last solve; the doc may have changed since.
     // Skip the mutation (and its undo entry) when nothing it targets exists.
     if (!hasDanglingContentInDoc(docRef.current, perFeature)) return

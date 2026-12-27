@@ -587,6 +587,48 @@ describe('Part page actions', () => {
     }
   })
 
+  it.skipIf(!solveBytes)('the board cleanup is live for duplicates alone, and grey without any', () => {
+    const sketch1 = F.doc.features![2] as unknown as Record<string, unknown>
+    const original = { ...sketch1 }
+    const originalSolve = F.solve.sketch1
+    const line = [0, 0, 10, 0]
+    Object.assign(sketch1, {
+      constraints: [], initial: { a_: line, b_: line },
+      entities: [{ id: 'a_', kind: 'line' }, { id: 'b_', kind: 'line' }],
+    })
+    const solved = { solved: {}, constraints: {} }
+    F.solve.sketch1 = {
+      ...solved, duplicate_entities: [[{ id: 'a_', turn: 0 }, { id: 'b_', turn: 0 }]],
+    } as unknown as typeof originalSolve
+    const openSketch = () => {
+      useEditorState.setState({ editingFeatureId: 'sketch1', rollbackPosition: F.doc.features!.length })
+      return renderPart()
+    }
+    setSketchSolver(solveBytes!)
+    try {
+      const { unmount } = openSketch()
+      fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
+      expect(menuItem(/Remove dangling/)).not.toBeDisabled()
+      fireEvent.click(menuItem(/Remove dangling/))
+      expect(h.handleMutation).toHaveBeenCalledWith({
+        type: 'remove_dangling_content',
+        features: { sketch1: {
+          projections: [], constraints: [], duplicates: [{ remove: 'b_', keep: 'a_', turn: 0 }],
+        } },
+      })
+      unmount()
+      F.solve.sketch1 = solved as unknown as typeof originalSolve
+      openSketch()
+      fireEvent.click(screen.getByTestId('feature-ctx-sketch1'))
+      expect(menuItem(/Remove dangling/)).toBeDisabled()
+    } finally {
+      resetSketchSolver()
+      for (const key of Object.keys(sketch1)) delete sketch1[key]
+      Object.assign(sketch1, original)
+      F.solve.sketch1 = originalSolve
+    }
+  })
+
   it('the board cleanup is enabled for a dormant face with nothing cast', () => {
     // The reported state: the face projection is flagged unresolved, dormant,
     // and holds no cast row, so there is no member to click and Clean up is the

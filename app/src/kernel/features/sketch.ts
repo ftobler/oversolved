@@ -64,6 +64,7 @@ import { resolveDragMode, resolveGroupDragMode, PROBE_STEP_REL, type CircleDragM
 import { resolve3dGeometry, projectTo2d, projectCenter, type PlaneFrame } from './projectionLowering'
 import { reconcileFaceProjection, classifyProjectionSource, isProjectionPosition, defaultProjectionBlock, isDefaultProjectionBlock, pinnedProjectionIds, projectionCastRows, hasUsableCastRow, type ProjectionMemberEntity, type ProjectionMemberReport } from './projectionMembers'
 import { constraintVerdicts, type ConstraintVerdict } from './constraintVerdicts'
+import { duplicateEntities, type DuplicateEntity, type SolvedEntity } from './duplicateEntities'
 import { resolveSketchConstraintValues } from '../featureExpressions'
 import type { FaceBoundaryLookup } from './faceBoundary'
 import type { PlaneLike } from './shared/planes'
@@ -142,6 +143,10 @@ export interface SketchResult {
    *  still has one free rotation (status underconstrained). The warning names
    *  them by kind and value; this list keeps the ids for machines. */
   extreme_constraints?: string[]
+  /** The elements lying on an equal one, in groups. Only a satisfied cold solve
+   *  reports them: a compromise says nothing about what lies where. The cleanup
+   *  command merges each group into one element. */
+  duplicate_entities?: DuplicateEntity[][]
 }
 
 // The solver's realised positional contract `sketch-solver/src/tolerance.rs`
@@ -1078,6 +1083,30 @@ function degenerateSolvedEntities(
   return reasons
 }
 
+/** The solved elements by layout order, without the origin and `skipped`. */
+function solvedEntities(
+  layout: readonly EntityLayout[],
+  out: SolverOutput,
+  skipped: ReadonlySet<string>,
+): SolvedEntity[] {
+  return layout.filter(ent => ent.id !== ORIGIN_ID && !skipped.has(ent.id)).map(ent => ({
+    id: ent.id,
+    kind: ent.kind,
+    params: snappedEntityParams(out, ent),
+    ...(ent.construction ? { construction: true } : {}),
+    ...(ent.kind === 'fit_spline' ? { handles: fitSplineHandlesFromFlags(ent.flags) } : {}),
+  }))
+}
+
+/** The elements of the projections that did not resolve. Where they lie is only
+ *  remembered, so they are not compared with anything. */
+function dormantElements(feature: SketchFeature, dormantIds: readonly string[]): string[] {
+  return (feature.constraints ?? []).filter(c => dormantIds.includes(c.id)).flatMap(c => [
+    ...(typeof c.target === 'string' ? [c.target.replace(/^\$/, '')] : []),
+    ...Object.values(c.members ?? {}),
+  ])
+}
+
 export function solveSketch(
   feature: Dict,
   globalRepo: Repository,
@@ -1265,6 +1294,11 @@ export function solveSketch(
   const culprits = satisfiedSolve
     ? new Set<number>()
     : culpritConstraintIndices(out.constraintMiss)
+  const duplicates = satisfiedSolve
+    ? duplicateEntities(solvedEntities(
+        layout, out, new Set([...unpositioned, ...dormantElements(pf, projectionDormant)]),
+      ))
+    : []
   const verdicts = constraintVerdicts(out, input, layout, constraintIds, satisfiedSolve, culprits)
   const constraintResults: Constraints = {}
   for (const [cid, c] of Object.entries(rendered)) {
@@ -1371,6 +1405,7 @@ export function solveSketch(
     ...(degenerateList.length ? { degenerate_entities: degenerateList } : {}),
     ...(droppedList.length ? { dropped_constraints: droppedList } : {}),
     ...(extremeReports.length ? { extreme_constraints: extremeReports.map(r => r.constraintId) } : {}),
+    ...(duplicates.length ? { duplicate_entities: duplicates } : {}),
     solve_ms: 0,
   }
 }
@@ -1570,6 +1605,67 @@ export function probeRedundantConstraint(
 ): boolean | null {
   const detail = probeRedundantConstraintDetail(feature, draftId, resolvedKinds, derivedMembers, solveContext)
   return detail === null || detail.conflict ? null : detail.redundant
+}
+
+// ─── Cleanup probe ───
+
+/** What the cleanup reads from a cold solve of a sketch it is about to change. */
+export interface SketchProbe {
+  fullyConstrained: boolean
+  // Entity ids the solve left free.
+  free: Set<string>
+  entities: Map<string, SolvedEntity>
+  // The constraints that state nothing new, without those at an arc's extreme.
+  superfluous: string[]
+  // The constraints the solve could not use, at least in part.
+  dropped: Set<string>
+}
+
+/** The facts of the last full solve a probe needs to see the sketch the same way. */
+export interface SketchProbeFacts {
+  resolvedKinds: Readonly<Record<string, string>>
+  derivedMembers: readonly ProjectionMemberEntity[]
+  originLocal: [number, number]
+  // Elements without a position, whose constraints a solve reads last.
+  unpositioned: ReadonlySet<string>
+  variables: Record<string, number>
+  laterVariables: Record<string, number>
+}
+
+/** Solve a sketch as it stands, projections held where the last solve left
+ *  them. Null without a solver, for a sketch that cannot be lowered and for one
+ *  that cannot be satisfied. */
+export function probeSketch(feature: SketchFeature, facts: SketchProbeFacts): SketchProbe | null {
+  if (!solverBytes) return null
+  try {
+    const values = resolveSketchConstraintValues(feature, facts.variables, facts.laterVariables)
+    const { loweredFeature, pinnedIds } = pinProjectionTargets(
+      values.feature, facts.resolvedKinds, facts.derivedMembers,
+    )
+    const extract = partDocToSketches([loweredFeature], facts.originLocal, pinnedIds)
+    if (extract.skipped.length || !extract.sketches.length) return null
+    const { sketch, droppedConstraints } = extract.sketches[0]
+    sketch.constraints = constraintsNamingLast(sketch.constraints, facts.unpositioned)
+    const { input, layout, constraintIds } = lowerSketch(sketch)
+    const out = runSolverBytes(solverBytes, input)
+    assertConstraintVerdictsMatchInput(out, input.constraints.length, false, featureDisplayName(feature))
+    if (out.overallStatus === Status.overconstrained) return null
+    const verdicts = [...constraintVerdicts(out, input, layout, constraintIds, true, new Set())]
+    return {
+      fullyConstrained: out.overallStatus === Status.fully_constrained,
+      free: new Set(layout.filter((_, i) => out.entityStatus[i] === Status.underconstrained).map(ent => ent.id)),
+      entities: new Map(solvedEntities(layout, out, facts.unpositioned).map(entity => [entity.id, entity])),
+      superfluous: verdicts.filter(([, v]) => v.redundant && !v.atExtreme).map(([id]) => id),
+      dropped: new Set([
+        ...values.dropped.map(row => row.id),
+        ...droppedConstraints.map(row => row.id),
+        ...verdicts.filter(([, v]) => v.droppedRows.length > 0).map(([id]) => id),
+      ]),
+    }
+  } catch (e) {
+    swallowUnlessTrap(e)
+    return null
+  }
 }
 
 // ─── Drag-solve infrastructure ───

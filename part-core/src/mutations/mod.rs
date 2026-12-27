@@ -458,14 +458,17 @@ impl PartContext {
 }
 
 /// One feature's cleanup plan: the projection constraint ids and the
-/// superfluous constraint ids the last solve flagged. Both lists are matched by
-/// id inside that sketch.
+/// superfluous constraint ids the last solve flagged, and the elements that lie
+/// on an equal one. Everything is matched by id inside that sketch. With
+/// duplicates, `constraints` is what is superfluous once all of them are merged.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DanglingContent {
     pub projections: Vec<String>,
     pub constraints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duplicates: Option<Vec<sketch::dedupe::DuplicateElement>>,
 }
 
 /// One replayable part change, tagged by `type`.
@@ -597,7 +600,8 @@ pub enum PartMutation {
     /// session's mirror owns the document write.
     SetRollback { position: NullableNumber },
     /// Remove the projections and superfluous constraints a solve flagged as
-    /// dangling, per the cleanup plan the caller derived from its last solve.
+    /// dangling and merge the elements it found lying on each other, per the
+    /// cleanup plan the caller derived from its last solve.
     RemoveDanglingContent {
         features: std::collections::BTreeMap<String, DanglingContent>,
     },

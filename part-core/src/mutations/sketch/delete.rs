@@ -194,7 +194,7 @@ fn classify(doc: &Value, targets: &[String]) -> (Vec<(String, Doomed)>, Vec<FitD
 
 /// A derived member has no row: deleting it records the exclusion on its
 /// projection instead, so undo restores it under the same derived id.
-fn exclude_derived_members(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
+pub(super) fn exclude_derived_members(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
     let Some(constraints) = feature.get_mut("constraints").and_then(Value::as_array_mut) else {
         return;
     };

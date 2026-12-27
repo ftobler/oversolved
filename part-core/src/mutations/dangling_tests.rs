@@ -20,6 +20,7 @@ fn plan(
         DanglingContent {
             projections: projections.iter().map(|id| (*id).to_string()).collect(),
             constraints: constraints.iter().map(|id| (*id).to_string()).collect(),
+            duplicates: None,
         },
     );
     plans
