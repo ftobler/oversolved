@@ -65,16 +65,32 @@ impl OrderedSet {
 pub(super) struct Doomed {
     pub(super) entities: OrderedSet,
     pub(super) constraints: OrderedSet,
+    /// Face projections that go with every member they derive. A member is
+    /// known by its id alone, `<projection id>.<hash>`: the stored member map is
+    /// a solve fact and may still be missing.
+    pub(super) faces: OrderedSet,
 }
 
-fn ref_matches_any(reference: Option<&Value>, ids: &OrderedSet) -> bool {
-    ids.0.iter().any(|id| ref_matches_entity(reference, id))
+impl Doomed {
+    /// Whether a stored `$` ref names an element that goes, or a point of it.
+    fn takes_ref(&self, reference: Option<&Value>) -> bool {
+        self.entities
+            .0
+            .iter()
+            .any(|id| ref_matches_entity(reference, id))
+            || self.faces.0.iter().any(|id| {
+                reference
+                    .and_then(Value::as_str)
+                    .and_then(|text| text.strip_prefix('$')?.strip_prefix(id.as_str()))
+                    .is_some_and(|rest| rest.starts_with('.'))
+            })
+    }
 }
 
-pub(super) fn refs_deleted_entity(constraint: &Map<String, Value>, ids: &OrderedSet) -> bool {
+pub(super) fn refs_deleted_entity(constraint: &Map<String, Value>, doomed: &Doomed) -> bool {
     if CONSTRAINT_REF_FIELDS
         .iter()
-        .any(|field| ref_matches_any(constraint.get(*field), ids))
+        .any(|field| doomed.takes_ref(constraint.get(*field)))
     {
         return true;
     }
@@ -83,7 +99,7 @@ pub(super) fn refs_deleted_entity(constraint: &Map<String, Value>, ids: &Ordered
     constraint
         .get("refs")
         .and_then(Value::as_array)
-        .is_some_and(|refs| refs.iter().any(|r| ref_matches_any(Some(r), ids)))
+        .is_some_and(|refs| refs.iter().any(|r| doomed.takes_ref(Some(r))))
 }
 
 const VERTEX_KEYS: [&str; 10] = [
@@ -323,7 +339,7 @@ fn constraint_key(constraint: &Map<String, Value>) -> String {
 /// them. A group shrinks instead: only losing its last member, or being left
 /// with one lone point, removes it.
 pub(super) fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed) {
-    if !doomed.entities.is_empty() {
+    if !doomed.entities.is_empty() || !doomed.faces.is_empty() {
         if let Some(entities) = feature.get_mut("entities").and_then(Value::as_array_mut) {
             entities.retain(|row| {
                 !row.get("id")
@@ -357,7 +373,7 @@ pub(super) fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed)
                     if let Some(refs) = constraint.get("refs").and_then(Value::as_array) {
                         let kept: Vec<Value> = refs
                             .iter()
-                            .filter(|r| !ref_matches_any(Some(r), &doomed.entities))
+                            .filter(|r| !doomed.takes_ref(Some(r)))
                             .cloned()
                             .collect();
                         if kept.is_empty() {
@@ -372,10 +388,10 @@ pub(super) fn remove_rows(feature: &mut Map<String, Value>, doomed: &mut Doomed)
                         continue;
                     }
                 }
-                if refs_deleted_entity(constraint, &doomed.entities) {
+                if refs_deleted_entity(constraint, doomed) {
                     doomed.constraints.insert(&id);
                 } else if constraint.contains_key("circle")
-                    && ref_matches_any(constraint.get("circle"), &doomed.entities)
+                    && doomed.takes_ref(constraint.get("circle"))
                 {
                     // An n-gon survives losing its circumcircle: it stays regular
                     // and only loses its centre.

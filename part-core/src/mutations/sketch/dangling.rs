@@ -9,7 +9,10 @@
 //!   constraint that stays (`dependencies`);
 //! - a second projection on an already projected element, the row alone;
 //! - a projection that never got geometry, with its element;
-//! - a face projection whose source is gone and that cast nothing.
+//! - a face projection whose source is gone and that cast nothing;
+//! - a projection the plan lists as `empty`: the solver write-back found its
+//!   source gone and no geometry, so nothing stored is asked again. The row goes
+//!   alone while another projection holds its element.
 //!
 //! A broken projection that still has geometry stays, dimensions included: it
 //! is the user's to end (`freeze_projection`). The constraints naming a removed
@@ -24,7 +27,7 @@ use crate::mutations::DanglingContent;
 
 use super::delete::{refs_deleted_entity, remove_rows, Doomed};
 use super::dependencies::removable_rows;
-use super::freeze::{held_entity_id, is_projection, is_projection_position, member_ids};
+use super::freeze::{held_entity_id, is_projection, is_projection_position};
 use super::projection::face_projection_has_usable_cast;
 
 /// Whether the sketch stores a position for a projection's element.
@@ -51,6 +54,18 @@ fn element_has_position(feature: &Map<String, Value>, entity_id: &str) -> bool {
 fn has_name(constraint: &Value) -> bool {
     let name = constraint.get("name").and_then(Value::as_str);
     name.is_some_and(|name| !name.trim().is_empty())
+}
+
+/// Whether a projection that is not itself `going` holds this element.
+fn held_by_another(rows: Option<&Vec<Value>>, target: &str, going: &[String]) -> bool {
+    rows.into_iter().flatten().any(|row| {
+        is_projection(row)
+            && held_entity_id(row).as_deref() == Some(target)
+            && row
+                .get("id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| !going.iter().any(|gone| gone == id))
+    })
 }
 
 /// The rows and elements of one sketch the plan may remove. The menu asks the
@@ -84,13 +99,19 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
         let repeated = target
             .as_ref()
             .is_some_and(|target| !seen_targets.insert(target.clone()));
-        if !flagged(&plan.projections, id) {
+        let empty = flagged(&plan.empty, id);
+        if !empty && !flagged(&plan.projections, id) {
             continue;
         }
         match target {
-            Some(_) if repeated => doomed.constraints.insert(id),
+            // Nobody can undo an `empty` removal, so the element stays for any
+            // other projection on it, which takes over: only the solve after
+            // this one looks at its source.
+            Some(target) if repeated || empty && held_by_another(rows, &target, &plan.empty) => {
+                doomed.constraints.insert(id)
+            }
             Some(target) => {
-                if !element_has_position(feature, &target) {
+                if empty || !element_has_position(feature, &target) {
                     doomed.constraints.insert(id);
                     doomed.entities.insert(&target);
                 }
@@ -99,11 +120,9 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
                 let cast = constraint
                     .as_object()
                     .is_some_and(face_projection_has_usable_cast);
-                if is_true(constraint, "dormant") && !cast {
+                if empty || is_true(constraint, "dormant") && !cast {
                     doomed.constraints.insert(id);
-                    for member in member_ids(constraint) {
-                        doomed.entities.insert(member);
-                    }
+                    doomed.faces.insert(id);
                 }
             }
         }
@@ -116,7 +135,7 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             .filter_map(Value::as_object)
             .filter(|row| {
                 row.get("kind").and_then(Value::as_str) == Some("group")
-                    || !refs_deleted_entity(row, &doomed.entities)
+                    || !refs_deleted_entity(row, &doomed)
             })
             .collect();
         for id in removable_rows(feature, &staying, &unused) {

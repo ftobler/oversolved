@@ -72,6 +72,9 @@ export interface ReplaySession {
   executeGroup(mutations: Mutation[]): Result
   docHash?(): string | null
   authoredHash?(): string | null
+  /** Stops the settle's write-back from removing empty projections on its own:
+   *  the journal holds an entry for each removal the recording made. */
+  holdDerivedRemovals?(held: boolean): void
 }
 
 /** The drawing engine operations a replay needs. Structural, so the wasm
@@ -388,6 +391,7 @@ export async function replayJournal(
   let activeStepSeed: number | null = null
   let source = fallbackSource
   setIdSource(source)
+  session.holdDerivedRemovals?.(true)
   try {
     const baselineHash = hashDoc()
     const steps: ReplayStepResult[] = []
@@ -553,6 +557,7 @@ export async function replayJournal(
       finalHash: hashDoc(),
     }
   } finally {
+    session.holdDerivedRemovals?.(false)
     setIdSource(previousSource)
   }
 }

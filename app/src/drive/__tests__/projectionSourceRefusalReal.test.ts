@@ -232,9 +232,11 @@ describe.skipIf(!ready)('projection source refusal (real OCC + Rust solver)', ()
     expect(projectionRows(result.doc!, 'sk3')).toHaveLength(0)
   }, 180_000)
 
-  it('reports a hand-built dangling projection as unpositioned', async () => {
+  it('reports a dangling projection it cannot draw as unpositioned', async () => {
     const base = await builtBox()
-    const dangling = sketch('sk2', [{ id: 'held', kind: 'point' }], {})
+    // A line's block on a point: it once resolved, so the row stays and is
+    // reported. With no block it would remove itself.
+    const dangling = sketch('sk2', [{ id: 'held', kind: 'point' }], { held: [0, 0, 5, 5] })
     dangling.constraints = [{
       id: 'proj_held', kind: 'projection', target: '$held', source: '@sk9/nope',
     }]

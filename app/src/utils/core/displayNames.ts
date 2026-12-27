@@ -99,6 +99,11 @@ export function constraintDisplayName(sketch: SketchNamingSource | undefined, ci
   return `${word} ${ordinal}`
 }
 
+/** A display name at the start of a sentence: `Projection 3`. */
+export function capitalized(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
 /** Kind words whose stored spelling differs from the words the UI uses. */
 const FEATURE_KIND_WORDS: Readonly<Record<string, string>> = {
   // The UI says part; "body" is the stored key, never the word a person reads.

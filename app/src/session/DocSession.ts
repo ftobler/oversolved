@@ -8,6 +8,7 @@ import {
 } from '@/hooks/mutationDispatch'
 import type { FaceBoundaryLookup } from '@/kernel/features/faceBoundary'
 import { describeMutation } from '@/utils/core/mutationDescriptions'
+import type { EmptyProjectionPolicy } from '@/utils/yamlMutations/emptyProjections'
 import { pruneSolveResults } from '@/utils/yamlMutations/solveResults'
 import { threePointArcVertexKeys } from '@/utils/yamlMutations/sketchSugar'
 import { getIdSource } from '@/utils/yamlMutations'
@@ -468,6 +469,9 @@ export class DocSession {
   private restoreStash: Record<string, SketchData> = {}
   private dirtyOverride: boolean | null = null
   private versionCounter = 0
+  // A journal replay is running: its entries say what was removed and when, so
+  // the write-back must not decide it a second time (see holdDerivedRemovals).
+  private derivedRemovalsHeld = false
 
   constructor(deps: DocSessionDeps) {
     this.deps = deps
@@ -1152,18 +1156,58 @@ export class DocSession {
    * version, bumps its version and records no history entry. `pruneStyle`
    * records which part_style reconciliation the host ran (the headless path
    * prunes consumed bodies, the editor reconciles additively).
+   *
+   * `removal` is the one authored change such a document may already contain
+   * (the empty projections, see emptyProjections.ts). It gets a journal entry
+   * and still no undo entry: a replay solves at other moments than the
+   * recording did, so only the entry can put the removal in the same place.
    */
-  applyDerived(doc: PartDoc, baseVersion: number, pruneStyle = false): boolean {
+  applyDerived(
+    doc: PartDoc, baseVersion: number, pruneStyle = false, removal: Mutation | null = null,
+  ): boolean {
     const engine = this.ensureEngine()
     const current = this.deps.doc.get()
     if (!engine || !current) return false
     const versionBefore = engine.version()
+    const journal = removal === null ? undefined : this.deps.journal
+    const before = journal === undefined ? null : {
+      doc: this.cloneDoc(current),
+      hashes: { beforeAuthoredHash: engine.authoredHash(), beforeHash: engine.hash() },
+    }
     const reply = engine.applyDerived(doc, baseVersion, pruneStyle)
     if (!reply.ok) return false
     if (engine.version() === versionBefore) return true
-    this.reconcileEngineDoc(engine, current)
+    const next = this.reconcileEngineDoc(engine, current)
+    if (removal !== null && before !== null) {
+      journal?.onBeforeApply(this.deps.docId ?? null)
+      this.reportDocChange([removal], before.doc, next, false, {
+        ...before.hashes, afterAuthoredHash: engine.authoredHash(), afterHash: engine.hash(),
+      })
+    }
     this.emit({ type: 'changed' })
     return true
+  }
+
+  /** What a solve of the document as it stands does with the empty projections.
+   *  They go only when the whole stack is built and no work is open: a
+   *  transaction compares authored content to decide whether it changed
+   *  anything, and an open edit is still being typed. The host asks when it
+   *  requests the solve and again when the answer lands. */
+  emptyProjectionPolicy(): EmptyProjectionPolicy {
+    if (this.transactions().length > 0) return 'leave'
+    const facts = this.deps.editorFacts()
+    if (facts.editingFeatureId !== null) return 'leave'
+    const doc = this.deps.doc.get()
+    // A bar parked behind the last feature (an undo leaves it there) rolls
+    // nothing back.
+    const bar = facts.rollbackPosition ?? doc?.rollback ?? null
+    if (bar !== null && bar < (doc?.features ?? []).length) return 'leave'
+    return this.derivedRemovalsHeld ? 'hold' : 'remove'
+  }
+
+  // A journal replay holds the removals: the recorded entries carry them.
+  holdDerivedRemovals(held: boolean): void {
+    this.derivedRemovalsHeld = held
   }
 
   // ─── Solve-result retention ───

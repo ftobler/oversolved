@@ -226,11 +226,12 @@ describe('applySolveToDoc report', () => {
       features: [{
         id: 'sk8',
         kind: 'sketch',
-        entities: [{ id: 'l1', kind: 'line' }],
-        initial: { l1: [0, 0, 1, 0] },
+        entities: ['l1', 'held', 'gone'].map(id => ({ id, kind: 'line' })),
+        initial: { l1: [0, 0, 1, 0], gone: [7, 7, 8, 8] },
         constraints: [
           { id: 'proj_face', kind: 'projection', source: '?face', members: { 'u|e_a': 'proj_face.eaaaaaaa' } },
-          { id: 'proj_held', kind: 'projection', target: '$l1', source: '?edge' },
+          { id: 'proj_held', kind: 'projection', target: '$held', source: '?edge' },
+          { id: 'proj_gone', kind: 'projection', target: '$gone', source: '?gone' },
         ],
       }],
     } as unknown as PartDoc
@@ -238,7 +239,7 @@ describe('applySolveToDoc report', () => {
       result: {
         sk8: {
           status: 'overconstrained',
-          geometry: { l1: [0, 0, 9, 0] },
+          geometry: { l1: [0, 0, 9, 0], held: [2, 3, 4, 5.00000001], gone: [1, 1, 9, 9] },
           projection_members: {
             proj_face: {
               members: { 'u|e_a': 'proj_face.eaaaaaaa' },
@@ -246,7 +247,7 @@ describe('applySolveToDoc report', () => {
               orphans: [],
             },
           },
-          projection_dormant: [],
+          projection_dormant: ['proj_gone'],
         },
       },
     }
@@ -259,8 +260,10 @@ describe('applySolveToDoc report', () => {
     expect(sketch.constraints?.find(c => c.id === 'proj_face')?.cast).toEqual({
       'u|e_a': { kind: 'line', params: [0, 0, 4, 0] },
     })
-    // The compromise is not baked, and the installed edit is a real doc move.
-    expect(sketch.initial).toEqual({ l1: [0, 0, 1, 0] })
+    // The compromise is not baked, neither for a drawn line nor for a projection
+    // that lost its source. A resolved projection's params are source geometry
+    // too and are stored. The installed edit is a real doc move.
+    expect(sketch.initial).toEqual({ l1: [0, 0, 1, 0], held: [2, 3, 4, 5], gone: [7, 7, 8, 8] })
     expect(first.geometryMoved).toBe(true)
     expect(first.movedFeatureIds).toEqual(['sk8'])
 

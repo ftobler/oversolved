@@ -224,12 +224,15 @@ describe.skipIf(!ready)('frozen projections (real OCC + Rust solver)', () => {
     expect(refused.outcome.steps[0].error?.message).toContain('names no projection')
   }, 180_000)
 
-  it('fails a freeze of a projection that never had a position', async () => {
+  // The stored block is a point's, so the line has no position to freeze at. A
+  // row with no block at all would remove itself before the step runs.
+  it('fails a freeze of a projection that has no position', async () => {
     const doc = seedBuiltins({
       version: 1, kind: 'part',
       features: [{
         id: 'sk1', kind: 'sketch', plane: '@builtin_plane_front',
         entities: [{ id: 'e1', kind: 'line' }],
+        initial: { e1: [3, 4] },
         constraints: [{ id: 'proj_e1', kind: 'projection', target: '$e1', source: '@missing/e1' }],
       }],
     } as PartDoc)

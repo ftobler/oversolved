@@ -29,13 +29,19 @@ export function sketchStatusColor(solveStatus: string | undefined, isEditing: bo
  * The colour of one entity: its own status when the solve reported one, else
  * the sketch's overall answer. An entity only carries a status while the sketch
  * is the active edit target.
+ *
+ * `sourceMissing` marks geometry whose projection lost its source. It wins over
+ * the entity's own status: the geometry is only where it last was, however well
+ * the constraints on it hold.
  */
 export function entityStatusColor(
   entityStatus: ConstraintStatus | undefined,
   solveStatus: string | undefined,
   isEditing: boolean,
+  sourceMissing = false,
 ): string {
   if (!isEditing) return COLOR_INACTIVE
+  if (sourceMissing) return COLOR_ERROR
   switch (entityStatus) {
     case 'fully_constrained': return COLOR_FULLY_CONSTRAINED
     case 'underconstrained': return COLOR_SOLVED

@@ -85,6 +85,29 @@ export function isProjectionPosition(stored: unknown, kind: string, handles?: un
   return stored.length === def.paramCount
 }
 
+/**
+ * True when the document shows that a single-entity projection never had
+ * geometry: no stored block, or the default block the old fallback baked.
+ * Narrower than `!isProjectionPosition` on purpose. A block of another kind's
+ * length cannot be drawn, but it proves the projection once resolved, so the
+ * write-back must not remove that row.
+ */
+export function neverHadPosition(stored: unknown, kind: string, handles?: unknown): boolean {
+  return !Array.isArray(stored) || stored.length === 0 || isDefaultProjectionBlock(stored, kind, handles)
+}
+
+/**
+ * The face twin of `neverHadPosition`: no cast row at all, no member and nothing
+ * excluded. A cast row that cannot be drawn and a member were both derived from
+ * a boundary that was there, in documents older than the cast the member alone,
+ * and only a user who saw the boundary can have excluded an edge of it.
+ */
+export function neverHadCast(constraint: { cast?: unknown; members?: unknown; excluded?: unknown }): boolean {
+  const { cast, members, excluded } = constraint
+  const hasRows = (map: unknown) => typeof map === 'object' && map !== null && Object.keys(map).length > 0
+  return !hasRows(cast) && !hasRows(members) && !(Array.isArray(excluded) && excluded.length > 0)
+}
+
 /** One stored cast row of a face projection: the geometry a member last
  *  projected to, keyed by its construction token in the constraint's `cast`. */
 export interface ProjectionCastRow {

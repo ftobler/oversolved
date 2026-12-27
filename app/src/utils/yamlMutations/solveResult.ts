@@ -1,5 +1,5 @@
 import type { PartConstraint, PartDoc, PlaneTransform, SketchFeature } from '@/types/cad'
-import { hasUsableCastRow, isProjectionPosition } from '@/kernel/features/projectionMembers'
+import { hasUsableCastRow, isProjectionPosition, neverHadPosition } from '@/kernel/features/projectionMembers'
 import { round } from './helpers'
 import { hasRemovableRow } from './cleanupDependencies'
 
@@ -183,24 +183,81 @@ function applyProjectionEdits(
   return installed
 }
 
+/** Store the solved params of every projected element whose source resolved,
+ *  leaving all other entries of `initial` alone. Only the first projection on
+ *  an element drives it; a second one is refused by the solve. Without a
+ *  dormancy report nothing says which sources resolved, so nothing is stored. */
+function installResolvedProjectionParams(
+  featureDef: SketchFeature,
+  geometry: Record<string, number[]>,
+  dormantIds: readonly string[] | undefined,
+): boolean {
+  if (dormantIds === undefined) return false
+  const dormant = new Set(dormantIds)
+  const seen = new Set<string>()
+  let next: Record<string, number[]> | null = null
+  for (const constraint of featureDef.constraints ?? []) {
+    if (constraint.kind !== 'projection' || typeof constraint.target !== 'string') continue
+    const target = constraint.target.replace(/^\$/, '')
+    if (seen.has(target)) continue
+    seen.add(target)
+    const solved = geometry[target]
+    if (solved === undefined || dormant.has(constraint.id)) continue
+    const stored = featureDef.initial?.[target]
+    if (stored !== undefined && stored.length === solved.length
+      && solved.every((v, i) => round(v) === stored[i] || v === stored[i])) continue
+    next ??= { ...featureDef.initial }
+    next[target] = solved.map(v => round(v))
+  }
+  if (next === null) return false
+  featureDef.initial = next
+  return true
+}
+
+/** The stored blocks of projected elements the solve left out of its geometry
+ *  although they once resolved: a block of another kind's length cannot be
+ *  drawn. It stays stored, because dropping it would turn a projection that
+ *  once worked into one that never did, and the next solve would remove it. */
+function undrawableProjectionBlocks(
+  featureDef: SketchFeature,
+  geometry: Record<string, number[]>,
+): Record<string, number[]> {
+  const kept: Record<string, number[]> = {}
+  for (const constraint of featureDef.constraints ?? []) {
+    if (constraint.kind !== 'projection' || typeof constraint.target !== 'string') continue
+    const target = constraint.target.replace(/^\$/, '')
+    const stored = featureDef.initial?.[target]
+    if (stored === undefined || geometry[target] !== undefined) continue
+    const entity = featureDef.entities?.find(candidate => candidate.id === target)
+    if (entity !== undefined && !neverHadPosition(stored, entity.kind, entity.handles)) kept[target] = stored
+  }
+  return kept
+}
+
 export function applyGeometryToFeature(
   doc: PartDoc,
   featureId: string,
-  geometry: Record<string, number[]>,
+  solvedGeometry: Record<string, number[]>,
   moved?: ReadonlySet<string>,
   edits: SolveProjectionEdits = {},
   bakeSolvedGeometry = true,
 ): boolean {
   const featureDef = (doc.features ?? []).find(f => f.id === featureId)
   if (featureDef?.kind !== 'sketch') return false
+  const geometry = { ...solvedGeometry, ...undrawableProjectionBlocks(featureDef, solvedGeometry) }
   const editsInstalled = applyProjectionEdits(featureDef, edits, geometry)
   // A failed (overconstrained) solve is a least-squares compromise, so its
   // geometry must not move `initial`. The projection facts are different: the
   // kind, the member map, the cast and the dormancy are all derived from the
   // source, and installing a resolving face's cast on the failed solve is what
   // stops a sketch that once failed from ending up dormant with nothing cast.
-  // Only the geometry bake is gated.
-  if (!bakeSolvedGeometry) return editsInstalled
+  // Only the geometry bake is gated, and the params of a resolved single-entity
+  // projection are a source-derived fact like the cast: they are pinned, so the
+  // compromise cannot have moved them, and storing them is what records that
+  // the projection once had geometry.
+  if (!bakeSolvedGeometry) {
+    return installResolvedProjectionParams(featureDef, geometry, edits.dormant) || editsInstalled
+  }
   const existing = featureDef.initial
   // Member ids are solve-time derived, never stored rows; their geometry must
   // not make the id-set comparison (or the install) think the document grew.

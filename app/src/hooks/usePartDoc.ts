@@ -8,6 +8,7 @@ import { faceBoundaryLookup } from '@/picking/partDispatchCallbacks'
 import type { Result, SessionFailure } from '@/session/result'
 import type { SolveOptions, SolveOutcome } from '@/session/SolveScheduler'
 import { cloneDocForUndo } from '@/utils/yamlMutations/undoSnapshot'
+import { removedProjectionsNotice, type EmptyProjectionRemoval, type RemovedProjection } from '@/utils/yamlMutations/emptyProjections'
 import { MutationRefusal } from '@/utils/yamlMutations/helpers'
 import { createWorkerSolveScheduler, type ReSolveFn } from '@/session/workerSolveScheduler'
 import { failLoud } from '@/stores/stateInvariants'
@@ -39,7 +40,7 @@ type StackEntry = { doc: PartDoc; mutation: Mutation }
 // re-solve is the one solve for that press.
 const sessionExecuteOptions = () => (editExitOwnsSolve() ? { suppressSolve: true } : undefined)
 
-export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFirstSolve, workspace, journal, onRefusal, precheckMutation }: { solveOnLoad?: boolean; onFirstSolve?: () => void; workspace?: string; journal?: SessionJournalSink; onRefusal?: (message: string) => void; precheckMutation?: (mutation: Mutation, doc: PartDoc | null) => string | null } = {}) {
+export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFirstSolve, workspace, journal, onRefusal, onProjectionsRemoved, precheckMutation }: { solveOnLoad?: boolean; onFirstSolve?: () => void; workspace?: string; journal?: SessionJournalSink; onRefusal?: (message: string) => void; onProjectionsRemoved?: (notice: string) => void; precheckMutation?: (mutation: Mutation, doc: PartDoc | null) => string | null } = {}) {
   const reSolveRef = useRef<ReSolveFn | null>(null)
   // Set by the page: the transient editor state that does not live in the
   // session (forced visibility, sketch-editor selection/pick, popovers, panel
@@ -114,9 +115,17 @@ export function usePartDoc(uuid: string | undefined, { solveOnLoad = true, onFir
 
   // The solver write-back port: the session's one non-recording doc write.
   const solveWriteBack = useMemo(() => ({
-    applyDerived: (derived: PartDoc, baseVersion: number) => session.applyDerived(derived, baseVersion),
+    applyDerived: (derived: PartDoc, baseVersion: number, removal: EmptyProjectionRemoval['mutation'] | null) =>
+      session.applyDerived(derived, baseVersion, false, removal),
     docVersion: () => session.docVersion(),
-  }), [session])
+    emptyProjectionPolicy: () => session.emptyProjectionPolicy(),
+    // The solve that found the empty rows still describes them, so the shorter
+    // document is solved again before a warning can name a row that is gone.
+    onProjectionsRemoved: (removed: readonly RemovedProjection[]) => {
+      onProjectionsRemoved?.(removedProjectionsNotice(removed))
+      void session.requestSolve()
+    },
+  }), [session, onProjectionsRemoved])
 
   // The session-bound solve every non-mutation path uses (load, edit enter and
   // exit, Rebuild, Clear cache). useSolver's own reSolve stays behind the

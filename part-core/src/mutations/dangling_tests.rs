@@ -20,6 +20,7 @@ fn plan(
         DanglingContent {
             projections: projections.iter().map(|id| (*id).to_string()).collect(),
             constraints: constraints.iter().map(|id| (*id).to_string()).collect(),
+            ..Default::default()
         },
     );
     plans
@@ -184,6 +185,106 @@ fn a_projection_without_geometry_goes_with_its_element_and_constraints() {
         ]);
         assert_eq!(doc, expected);
     }
+}
+
+#[test]
+fn a_projection_named_empty_goes_whatever_the_document_stores() {
+    // A replay settles after every step, so it can hold a position or a cast
+    // the recording never had when its write-back removed the row.
+    let mut rows = vec![projection("proj_l1", "$l1")];
+    rows.extend(rows_on_l1());
+    rows.push(json!({
+        "id": "proj_face",
+        "kind": "projection",
+        "source": "?face",
+        "members": { "u|e_aaaa": "proj_face.aaaaaaaa" },
+        "cast": { "u|e_aaaa": { "kind": "line", "params": [0, 0, 1, 1] } },
+    }));
+    rows.push(json!({ "id": "c_member", "kind": "horizontal", "target": "$proj_face.aaaaaaaa" }));
+    let mut doc = sketch_doc(json!(rows));
+    let plans = BTreeMap::from([(
+        "sk1".to_string(),
+        DanglingContent {
+            empty: vec!["proj_l1".to_string(), "proj_face".to_string()],
+            ..Default::default()
+        },
+    )]);
+    remove_dangling_content(&mut doc, &plans);
+    assert_eq!(constraint_ids(&doc), ["c_spare"]);
+    assert_eq!(doc["features"][0]["entities"], json!([]));
+    assert_eq!(doc["features"][0]["initial"], json!({}));
+}
+
+#[test]
+fn an_empty_face_takes_every_constraint_on_its_members_with_or_without_a_map() {
+    // The recording never solved the face, so it holds no member map; a replay
+    // that solved it once does. Both must lose the same rows.
+    let rows = |face: Value| {
+        json!([
+            face,
+            { "id": "c_parallel", "kind": "parallel", "a": "$l1", "b": "$proj_face.aaaaaaaa" },
+            { "id": "c_point", "kind": "coincident", "a": "$l1end", "b": "$proj_face.bbbbbbbbstart" },
+            { "id": "c_group", "kind": "group", "refs": ["$l1", "$proj_face.aaaaaaaa"] },
+            { "id": "c_other", "kind": "horizontal", "target": "$proj_face2.aaaaaaaa" },
+            { "id": "c_spare", "kind": "horizontal", "target": "$l1" },
+        ])
+    };
+    let face = json!({ "id": "proj_face", "kind": "projection", "source": "?face" });
+    let mut solved = face.clone();
+    solved["members"] = json!({ "u|e_aaaa": "proj_face.aaaaaaaa" });
+    for face in [face, solved] {
+        let mut doc = sketch_doc(rows(face));
+        let plans = BTreeMap::from([(
+            "sk1".to_string(),
+            DanglingContent {
+                empty: vec!["proj_face".to_string()],
+                ..Default::default()
+            },
+        )]);
+        remove_dangling_content(&mut doc, &plans);
+        assert_eq!(constraint_ids(&doc), ["c_group", "c_other", "c_spare"]);
+        assert_eq!(doc["features"][0]["constraints"][0]["refs"], json!(["$l1"]));
+    }
+}
+
+#[test]
+fn an_empty_projection_leaves_an_element_another_projection_holds() {
+    let mut rows = vec![
+        projection("proj_gone", "$l1"),
+        projection("proj_live", "$l1"),
+    ];
+    rows.extend(rows_on_l1());
+    let before = sketch_doc(json!(rows));
+    let empty = |ids: &[&str]| {
+        BTreeMap::from([(
+            "sk1".to_string(),
+            DanglingContent {
+                empty: ids.iter().map(|id| id.to_string()).collect(),
+                ..Default::default()
+            },
+        )])
+    };
+
+    // The row alone goes: the other projection drives the element from now on.
+    let mut doc = before.clone();
+    remove_dangling_content(&mut doc, &empty(&["proj_gone"]));
+    let mut kept = constraint_ids(&before);
+    kept.retain(|id| id != "proj_gone");
+    assert_eq!(constraint_ids(&doc), kept);
+    assert_eq!(
+        doc["features"][0]["entities"],
+        before["features"][0]["entities"]
+    );
+    assert_eq!(
+        doc["features"][0]["initial"],
+        before["features"][0]["initial"]
+    );
+
+    // Both named: nothing holds the element any more.
+    let mut doc = before;
+    remove_dangling_content(&mut doc, &empty(&["proj_gone", "proj_live"]));
+    assert_eq!(constraint_ids(&doc), ["c_spare"]);
+    assert_eq!(doc["features"][0]["entities"], json!([]));
 }
 
 #[test]

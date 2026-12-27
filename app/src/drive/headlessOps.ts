@@ -254,6 +254,7 @@ export async function runHeadless(opts: HeadlessRunOptions): Promise<HeadlessRun
   const notes = doc !== null && solved
     ? featureNotes(doc, part.solveOutcomes(), [
         ...(settleNote === null ? [] : [settleNote]),
+        ...part.removalNotes(),
         ...stepNotes,
         ...(allFrames === null ? [] : frameConflicts(doc, allFrames)),
       ])

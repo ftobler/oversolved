@@ -490,6 +490,9 @@ export interface SketchData {
   // that never had a position, or a face projection with no usable cast row.
   // The solve leaves them out of the geometry and the profile.
   projection_unpositioned?: string[]
+  // The subset of `projection_unpositioned` the document shows never had
+  // geometry: what a full solve's write-back removes once its source is gone.
+  projection_empty?: string[]
   // The projection constraints whose source did not resolve this solve: the
   // write-back marks them `dormant`, so their geometry is free. Narrower than
   // `projection_errors`, which also carries non-resolution failures.
@@ -935,6 +938,9 @@ export interface SketchData {
   // that never had a position, or a face projection with no usable cast row.
   // The solve leaves them out of the geometry and the profile.
   projection_unpositioned?: string[]
+  // The subset of `projection_unpositioned` the document shows never had
+  // geometry: what a full solve's write-back removes once its source is gone.
+  projection_empty?: string[]
   // The projection constraints whose source did not resolve this solve: the
   // write-back marks them `dormant`, so their geometry is free. Narrower than
   // `projection_errors`, which also carries non-resolution failures.
@@ -1071,6 +1077,15 @@ export type PlaneDefInput = Omit<PlaneDef, 'face' | 'edge' | 'line' | 'point' | 
   p2?: PickInput
   p3?: PickInput
   origin?: PickInput | [number, number, number]
+}
+
+/** What one sketch loses to a cleanup. `empty` names the projections the solver
+ *  write-back found to be gone and without geometry; the reducer removes those
+ *  without asking the document again. */
+export interface DanglingContentPlan {
+  projections: string[]
+  constraints: string[]
+  empty?: string[]
 }
 
 export type Mutation =
@@ -1336,4 +1351,4 @@ export type Mutation =
   // User-invoked cleanup: removes dangling projected entities and superfluous
   // constraints flagged by the last solve. The payload is a per-feature plan
   // derived from solveResults at command time, so the handler stays pure.
-  | { type: 'remove_dangling_content'; features: Record<string, { projections: string[]; constraints: string[] }> }
+  | { type: 'remove_dangling_content'; features: Record<string, DanglingContentPlan> }

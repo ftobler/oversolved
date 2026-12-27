@@ -515,6 +515,7 @@ fn set_rollback_writes_the_bar_and_remove_dangling_content_cleans_a_sketch() {
         crate::mutations::DanglingContent {
             projections: vec!["proj".to_string()],
             constraints: vec!["super".to_string()],
+            ..Default::default()
         },
     );
     session

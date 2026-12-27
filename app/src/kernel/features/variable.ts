@@ -163,6 +163,22 @@ function featureReferencesName(
   return fields.some(field => expressionValueReferences(fieldValue(bag, field), name))
 }
 
+/** The dimension names `before` has and `after` lost that an expression in
+ *  `after` still reads: what a removal would break. */
+export function lostNamesStillRead(
+  before: { features?: readonly PartFeature[] },
+  after: { features?: readonly PartFeature[] },
+): string[] {
+  const names = (doc: { features?: readonly PartFeature[] }): Set<string> => new Set(
+    (doc.features ?? []).flatMap(feature => feature.kind === 'sketch'
+      ? (feature.constraints ?? []).flatMap(row => row.name?.trim() ? [row.name.trim()] : [])
+      : []),
+  )
+  const kept = names(after)
+  return [...names(before)].filter(name =>
+    !kept.has(name) && (after.features ?? []).some(feature => featureReferencesName(feature, name, null)))
+}
+
 /** Why `name` cannot be given to `owner`, or null when it can. Expressions and
  *  named dimensions share one namespace: each side collides with the other,
  *  and clearing a dimension name still referenced by an expression is refused
@@ -281,11 +297,13 @@ export function solveVariable(
   return { status: 'ok', value, expression: exprStr }
 }
 
-/** What a solve result needs to publish a sketch's named dimensions. */
+/** What a solve result needs to publish a sketch's named dimensions, and to say
+ *  which of its projections never had geometry. */
 export interface SketchSolveResultLike {
   status?: unknown
   constraints?: unknown
   dropped_constraints?: unknown
+  projection_empty?: unknown
 }
 
 /** Solve results keyed by feature id, as the editor store publishes them. */
