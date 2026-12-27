@@ -76,6 +76,23 @@ describe('planEmptyProjectionRemoval', () => {
     // The name alone does not hold it: nothing reads it here.
     expect(plan(doc({ dimension: { name: 'width' } }))?.removed).toHaveLength(1)
   })
+
+  it('keeps a face while a dimension name on one of its members is still read', () => {
+    const faceDoc = (...features: unknown[]) => {
+      const made = doc({ features })
+      sketchOf(made).constraints = [
+        // No member map: this face was never solved.
+        { id: 'p_gone', kind: 'projection', source: '@sk_gone/l9' },
+        { id: 'd_m', kind: 'length', target: '$p_gone.aaaaaaaa', value: 5, name: 'width' },
+      ] as SketchFeature['constraints']
+      return made
+    }
+    const reader = { id: 'v1', kind: 'variable', label: 'twice', variable: { expression: 'width * 2' } }
+    expect(plan(faceDoc(reader))).toBeNull()
+    const free = faceDoc()
+    applyPortedMutation(free, plan(free)!.mutation)
+    expect(sketchOf(free).constraints).toEqual([])
+  })
 })
 
 describe('the notice', () => {

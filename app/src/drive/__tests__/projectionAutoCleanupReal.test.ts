@@ -451,4 +451,33 @@ describe.skipIf(!oc || !solveBytes)('a projection that never had geometry goes',
     // The hold ends with the replay.
     expect(fresh.session.emptyProjectionPolicy()).toBe('remove')
   }, 180_000)
+
+  it('a face goes with the constraints on its members, also in a replay that knows the members', async () => {
+    const { geometry } = base()
+    const faceDoc = (...rows: unknown[]) => docWith({
+      entities: [{ id: 'l0', kind: 'line' }],
+      initial: { l0: [0, 0, 5, 0] },
+      constraints: [{ id: 'p1', kind: 'projection', source: geometry.frontFace }, ...rows],
+    })
+    // Member ids follow from the face, so a solve of the same row tells them.
+    const probe = part(faceDoc())
+    await probe.run([])
+    const [member] = Object.values(sketchIn(probe.getDoc()).constraints![0].members!)
+
+    const start = faceDoc({ id: 'c1', kind: 'parallel', a: '$l0', b: `$${member}` })
+    const journal = createDriveJournal(start)
+    const recorded = part(start, journal)
+    expect((await recorded.run([
+      { mutation: { type: 'rename_feature', featureId: 'skP', label: 'Renamed' } as Mutation },
+      DELETE_BOX,
+    ])).ok).toBe(true)
+    expect(sketchIn(recorded.getDoc()).constraints).toEqual([])
+
+    const repro = journal.repro()!
+    const fresh = part(repro.doc as PartDoc)
+    const replay = await replayJournal(repro, fresh.session, () => fresh.solve.flush().then(() => undefined))
+    expect(replay.steps.filter(step => !step.ok)).toEqual([])
+    expect(replay.ok).toBe(true)
+    expect(authoredHashOf(fresh.getDoc()!)).toBe(authoredHashOf(recorded.getDoc()!))
+  }, 180_000)
 })

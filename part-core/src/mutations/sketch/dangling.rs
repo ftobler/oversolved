@@ -27,7 +27,7 @@ use crate::mutations::DanglingContent;
 
 use super::delete::{refs_deleted_entity, remove_rows, Doomed};
 use super::dependencies::removable_rows;
-use super::freeze::{held_entity_id, is_projection, is_projection_position, member_ids};
+use super::freeze::{held_entity_id, is_projection, is_projection_position};
 use super::projection::face_projection_has_usable_cast;
 
 /// Whether the sketch stores a position for a projection's element.
@@ -122,9 +122,7 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
                     .is_some_and(face_projection_has_usable_cast);
                 if empty || is_true(constraint, "dormant") && !cast {
                     doomed.constraints.insert(id);
-                    for member in member_ids(constraint) {
-                        doomed.entities.insert(member);
-                    }
+                    doomed.faces.insert(id);
                 }
             }
         }
@@ -137,7 +135,7 @@ fn doomed_by_plan(feature: &Map<String, Value>, plan: &DanglingContent) -> Doome
             .filter_map(Value::as_object)
             .filter(|row| {
                 row.get("kind").and_then(Value::as_str) == Some("group")
-                    || !refs_deleted_entity(row, &doomed.entities)
+                    || !refs_deleted_entity(row, &doomed)
             })
             .collect();
         for id in removable_rows(feature, &staying, &unused) {

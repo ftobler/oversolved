@@ -216,6 +216,38 @@ fn a_projection_named_empty_goes_whatever_the_document_stores() {
 }
 
 #[test]
+fn an_empty_face_takes_every_constraint_on_its_members_with_or_without_a_map() {
+    // The recording never solved the face, so it holds no member map; a replay
+    // that solved it once does. Both must lose the same rows.
+    let rows = |face: Value| {
+        json!([
+            face,
+            { "id": "c_parallel", "kind": "parallel", "a": "$l1", "b": "$proj_face.aaaaaaaa" },
+            { "id": "c_point", "kind": "coincident", "a": "$l1end", "b": "$proj_face.bbbbbbbbstart" },
+            { "id": "c_group", "kind": "group", "refs": ["$l1", "$proj_face.aaaaaaaa"] },
+            { "id": "c_other", "kind": "horizontal", "target": "$proj_face2.aaaaaaaa" },
+            { "id": "c_spare", "kind": "horizontal", "target": "$l1" },
+        ])
+    };
+    let face = json!({ "id": "proj_face", "kind": "projection", "source": "?face" });
+    let mut solved = face.clone();
+    solved["members"] = json!({ "u|e_aaaa": "proj_face.aaaaaaaa" });
+    for face in [face, solved] {
+        let mut doc = sketch_doc(rows(face));
+        let plans = BTreeMap::from([(
+            "sk1".to_string(),
+            DanglingContent {
+                empty: vec!["proj_face".to_string()],
+                ..Default::default()
+            },
+        )]);
+        remove_dangling_content(&mut doc, &plans);
+        assert_eq!(constraint_ids(&doc), ["c_group", "c_other", "c_spare"]);
+        assert_eq!(doc["features"][0]["constraints"][0]["refs"], json!(["$l1"]));
+    }
+}
+
+#[test]
 fn an_empty_projection_leaves_an_element_another_projection_holds() {
     let mut rows = vec![
         projection("proj_gone", "$l1"),
