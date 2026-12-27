@@ -8,6 +8,7 @@ use super::super::{
 };
 use super::contacts::{ContactPlan, End, TangentMode};
 use super::intersect::{collinear_overlap, intersect, Classified};
+use super::tangent_contact::exact_closest;
 use super::{
     angle_in_arc, arc_tangent, dedup, degrees, has_param, norm_arc_param, Split, TopoEntity, Verts,
 };
@@ -365,7 +366,9 @@ pub(super) fn find_all_intersections(
             if let Some(rule) = contact_plan.tangent(eid_a, eid_b) {
                 let rule = rule.clone();
                 match rule.mode {
-                    TangentMode::Free => match closest_hit(&to_curve(ea), &to_curve(eb)) {
+                    TangentMode::Free => match exact_closest(ea, eb)
+                        .or_else(|| closest_hit(&to_curve(ea), &to_curve(eb)))
+                    {
                         Some((hit, gap)) if gap <= contact_plan.cap => {
                             results = vec![(
                                 circle_param(ea, hit.t_a),

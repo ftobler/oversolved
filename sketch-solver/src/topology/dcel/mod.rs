@@ -34,6 +34,7 @@ use crate::fit_spline::FitSpline;
 mod build;
 mod contacts;
 mod intersect;
+mod tangent_contact;
 mod trace;
 
 #[cfg(test)]

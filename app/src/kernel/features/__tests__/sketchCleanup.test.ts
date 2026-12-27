@@ -361,6 +361,7 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
 
     it('stays when it is a tangent between two profile curves, which bounds the areas', () => {
       const lost: string[] = []
+      const unmet: string[] = []
       let redundant = 0
       for (let seed = 1; seed <= 400; seed++) {
         const random = makePrng(seed)
@@ -370,10 +371,13 @@ describe.skipIf(!solveBytes)('sketch cleanup keeps the sketch as it is (real sol
           // Drawn by hand, a little off what the numbers say.
           () => (random() - 0.5) * size * 0.02))
         if (run.before.constraints?.t?.superfluous) redundant++
+        const topo = run.before.topology as { unmet_contacts?: unknown[] } | undefined
+        if ((topo?.unmet_contacts ?? []).length > 0) unmet.push(`${seed}: ${JSON.stringify(topo?.unmet_contacts)}`)
         const [before, after] = [areas(run.before), areas(run.after)]
         if (before !== 2 || after !== 2) lost.push(`${seed}: ${before} -> ${after}`)
       }
       expect(redundant).toBe(400)
+      expect(unmet).toEqual([])
       expect(lost).toEqual([])
     })
 
