@@ -281,6 +281,34 @@ impl LastGood {
         }
     }
 
+    /// Let the last state of a dimension stand for the anchors it has after a
+    /// re-pick too. With two lost sides the first repair leaves the other one
+    /// lost, and the dimension must not vanish in between. A good measurement
+    /// replaces it at once.
+    pub(crate) fn carry_dimension(&mut self, before: &DrawingDoc, after: &DrawingDoc, id: &str) {
+        let identity = |doc: &DrawingDoc| match doc.feature(id) {
+            Some(DrawingFeature::Dimension { dimension, .. }) => {
+                DimensionIdentity::of(doc, dimension)
+            }
+            _ => None,
+        };
+        let (Some(asked), Some(asks)) = (identity(before), identity(after)) else {
+            return;
+        };
+        let Some(answers) = self.dimensions.get_mut(id) else {
+            return;
+        };
+        let Some(last) = answer(answers, &asked).cloned() else {
+            return;
+        };
+        // The old question moves up as well: a drag tries many places and may
+        // still be cancelled, so the state it returns to must not age out.
+        remember(answers, asked, last.clone());
+        if answer(answers, &asks).is_none() {
+            remember(answers, asks, last);
+        }
+    }
+
     pub(crate) fn dimension(
         &self,
         doc: &DrawingDoc,

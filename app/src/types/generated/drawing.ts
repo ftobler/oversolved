@@ -352,6 +352,11 @@ quantity: number,
  */
 measurement: Measurement, 
 /**
+ * The measurement names the side of `b` first: it was taken from the line
+ * `a` to a point, or an angle that sweeps from its second line.
+ */
+swapped?: boolean, 
+/**
  * The thread a diameter named, which it prints in place of its number.
  */
 designation?: string, };

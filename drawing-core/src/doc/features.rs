@@ -711,6 +711,16 @@ pub enum AnchorRole {
     },
 }
 
+impl AnchorRole {
+    /// Whether the role names one point of its element and not the element.
+    pub(crate) fn names_point(&self) -> bool {
+        matches!(
+            self,
+            Self::Start | Self::End | Self::Mid | Self::Center | Self::Vertex
+        )
+    }
+}
+
 /// Which line of a thread's representation an anchor names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS, schemars::JsonSchema))]
@@ -874,6 +884,11 @@ pub struct LastDimension {
     /// The view geometry it was drawn from, in the view's model frame in
     /// millimetres.
     pub measurement: Measurement,
+    /// The measurement names the side of `b` first: it was taken from the line
+    /// `a` to a point, or an angle that sweeps from its second line.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub swapped: bool,
     /// The thread a diameter named, which it prints in place of its number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

@@ -715,6 +715,7 @@ fn an_angle_stored_without_its_edges_ends_still_draws() {
     let last = LastDimension {
         quantity: 0.8_f64.atan2(0.6).to_degrees(),
         measurement,
+        swapped: false,
         designation: None,
     };
     let [def, _] = angles(["a", "b"], [[1.0, 0.0], ALONG_B], 25.0);

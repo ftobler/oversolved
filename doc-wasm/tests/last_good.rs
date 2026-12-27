@@ -146,7 +146,53 @@ fn a_lost_dimension_says_so_once_and_names_what_to_do() {
     assert!(rows[0].get("value").is_none() && rows[0].get("text").is_none());
     assert_eq!(
         rows[0]["message"],
-        "Dimension 1 in Base view 1 lost its reference. Delete it and insert a new one."
+        "Dimension 1 in Base view 1 lost its reference. \
+         Drag its lost side to a new place, or delete it."
+    );
+}
+
+fn drawn(engine: &mut DrawingEngine) -> String {
+    read(&engine.render("interactive").expect("the render"))
+        .as_array()
+        .expect("groups")
+        .iter()
+        .find(|group| group["key"] == "dimensions:v1")
+        .expect("the dimensions group")["svg"]
+        .to_string()
+}
+
+#[test]
+fn a_first_repair_keeps_the_picture_and_stays_out_of_the_history() {
+    let (mut engine, lost) = drawing();
+    answer(&mut engine, &lost, "unresolved");
+    let picture = drawn(&mut engine);
+    let shapes = read(&engine.grab_shapes("d1"));
+    assert_eq!(shapes["points"][0]["slot"], "a", "{shapes}");
+    let kept = shapes["points"][0]["keeps"].clone();
+    assert_eq!(kept, json!({"ref": lost, "role": "end"}));
+    assert_eq!(engine.grab_shapes("s1"), "null");
+
+    // The upright edge that d2 measures is still good.
+    let upright = feature(&read(&engine.doc_json()), "d2")["dimension"]["a"]["ref"].clone();
+    let before = (engine.version(), engine.doc_hash(), engine.history_json());
+    let drag = engine.begin("preview").expect("a preview");
+    for (which, anchor) in [("b", kept), ("a", json!({"ref": upright, "role": "start"}))] {
+        let mutation = json!({
+            "type": "reattach_anchor", "target": "@d1", "which": which, "anchor": anchor,
+        });
+        let result = read(&engine.preview(&mutation.to_string()));
+        assert_eq!(result["ok"], true, "{result}");
+    }
+    assert_eq!(drawn(&mut engine), picture, "the other side is still lost");
+    assert!(!engine.doc_json().contains("\"last\""));
+    let points = read(&engine.grab_shapes("d1"))["points"].clone();
+    assert_eq!(points.as_array().map(Vec::len), Some(2), "{points}");
+
+    engine.cancel(&drag);
+    assert_eq!(drawn(&mut engine), picture);
+    assert_eq!(
+        (engine.doc_hash(), engine.history_json()),
+        (before.1, before.2)
     );
 }
 

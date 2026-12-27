@@ -23,6 +23,7 @@ use export_2d::{dxf, pdf, svg, Drawing, Primitive, Unit};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::annotate::GrabShapes;
 use crate::doc::features::{
     DrawingFeature, Extreme, LeaderStyles, ProjectionAngle, SourceRef, TangentEdges, TextItem,
     ThreadPart,
@@ -1009,10 +1010,6 @@ pub enum PickTarget {
     Note {
         feature: String,
     },
-    /// The free end of a note's leader, dragged on its own.
-    NoteTip {
-        feature: String,
-    },
     Text {
         feature: String,
     },
@@ -1161,6 +1158,9 @@ pub struct DerivedNotes {
     pub primitives: Vec<Primitive>,
     pub picks: Vec<(String, PickTarget)>,
     pub reports: Vec<NoteReport>,
+    /// What a drag can take hold of on each note and text, and on the view's
+    /// own name under the view's id.
+    pub grabs: Vec<(String, GrabShapes)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1170,6 +1170,7 @@ pub struct SheetModel {
     pub paper: [f64; 2],
     pub primitives: Vec<Primitive>,
     pub picks: Vec<(String, PickTarget)>,
+    pub grabs: Vec<(String, GrabShapes)>,
     pub rev: u64,
 }
 
@@ -1279,7 +1280,6 @@ impl DrawingModel {
                 .at(*at)
                 .radius(*radius),
             PickTarget::Note { feature } => PickInfo::new("note").feature(feature.clone()),
-            PickTarget::NoteTip { feature } => PickInfo::new("note_tip").feature(feature.clone()),
             PickTarget::Text { feature } => PickInfo::new("text").feature(feature.clone()),
             PickTarget::Title { sheet, field } => PickInfo::new("title")
                 .feature(sheet.clone())
@@ -1292,6 +1292,21 @@ impl DrawingModel {
                 .view(view.clone()),
         };
         serde_json::to_value(info).ok()
+    }
+
+    /// What a drag can take hold of on the dimension, note, text or base view
+    /// name `id`, a view name going by its view. `None` for anything else, and
+    /// for what is not drawn.
+    pub fn grab_shapes(&self, id: &str) -> Option<&GrabShapes> {
+        let of_views = self
+            .views
+            .iter()
+            .flat_map(|view| view.dimensions.grabs.iter().chain(&view.notes.grabs));
+        let of_sheets = self.sheets.iter().flat_map(|sheet| &sheet.grabs);
+        of_views
+            .chain(of_sheets)
+            .find(|(grabbed, _)| grabbed == id)
+            .map(|(_, shapes)| shapes)
     }
 
     /// The sheet box of every drawn outline piece of one face in one view.
@@ -1627,6 +1642,12 @@ impl Deriver {
 
     pub fn last_good(&self) -> &LastGood {
         &self.last_good
+    }
+
+    /// Dimension `id` got a new anchor between the two documents. As long as it
+    /// cannot be measured, it stays drawn as it was before.
+    pub fn carry_last_good(&mut self, before: &DrawingDoc, after: &DrawingDoc, id: &str) {
+        self.last_good.carry_dimension(before, after, id);
     }
 
     /// Draw the hidden lines of one view from the next update on, whatever its

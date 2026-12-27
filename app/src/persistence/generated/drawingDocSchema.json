@@ -1431,6 +1431,10 @@
           "description": "The view geometry it was drawn from, in the view's model frame in\nmillimetres.",
           "$ref": "#/$defs/Measurement"
         },
+        "swapped": {
+          "description": "The measurement names the side of `b` first: it was taken from the line\n`a` to a point, or an angle that sweeps from its second line.",
+          "type": "boolean"
+        },
         "designation": {
           "description": "The thread a diameter named, which it prints in place of its number.",
           "type": "string"

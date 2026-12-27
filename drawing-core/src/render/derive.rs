@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use export_2d::{Primitive, Style};
 
-use crate::annotate::{self, AnchorState, DimensionContext};
+use crate::annotate::{self, AnchorState, DimensionContext, GrabShapes};
 use crate::doc::features::{
     AnchorRole, CentreMarkDef, DrawingFeature, Extreme, LastCentreMark, LengthUnit,
     ProjectionAngle, SheetDef, TextItem,
@@ -542,6 +542,8 @@ pub struct CentreMarkReport {
 pub struct DerivedDimensions {
     pub primitives: Vec<Primitive>,
     pub picks: Vec<(String, super::PickTarget)>,
+    /// What a drag can take hold of on each dimension.
+    pub grabs: Vec<(String, GrabShapes)>,
     pub reports: Vec<DimensionReport>,
     pub centre_mark_reports: Vec<CentreMarkReport>,
     /// The states measured now, for the last-good table.
@@ -606,6 +608,7 @@ pub(super) fn view_dimensions(
 ) -> DerivedDimensions {
     let mut primitives = Vec::new();
     let mut picks = Vec::new();
+    let mut grabs = Vec::new();
     let mut reports = Vec::new();
     let mut centre_mark_reports = Vec::new();
     let mut measured = ViewStates::default();
@@ -651,6 +654,7 @@ pub(super) fn view_dimensions(
                     (None, None) => {}
                 }
                 primitives.extend(out.primitives);
+                grabs.extend(out.grab.map(|shapes| (id.clone(), shapes)));
                 picks.push((
                     format!("d:{id}"),
                     super::PickTarget::Dimension {
@@ -705,7 +709,8 @@ pub(super) fn view_dimensions(
                                 format!("{label} in {view_label} waits for the projection");
                             (mark, "pending", Some(message))
                         } else {
-                            let message = annotate::lost_message(&label, &view_label, None);
+                            let remedy = annotate::INSERT_AGAIN;
+                            let message = annotate::lost_message(&label, &view_label, None, remedy);
                             (mark, "error", Some(message))
                         }
                     }
@@ -744,6 +749,7 @@ pub(super) fn view_dimensions(
     DerivedDimensions {
         primitives,
         picks,
+        grabs,
         reports,
         centre_mark_reports,
         measured,
@@ -995,13 +1001,15 @@ pub(super) fn sheet_model(context: &SheetContext<'_>) -> super::SheetModel {
             },
         ));
     }
-    super::note::sheet_items(&mut primitives, &mut picks, context.items);
+    let mut grabs = Vec::new();
+    super::note::sheet_items(&mut primitives, &mut picks, &mut grabs, context.items);
     super::SheetModel {
         id: id.to_string(),
         layout,
         paper,
         primitives,
         picks,
+        grabs,
         rev: context.rev,
     }
 }

@@ -1,6 +1,7 @@
 //! Radius and diameter dimensions, on a face-on circle or its projected
 //! ellipse: where the straight leader runs and which way its arrows point.
 
+use crate::annotate::grab::DrawnSide;
 use crate::annotate::label::{LabelBox, Lift, Rim, LABEL_GAP_MM};
 use crate::annotate::Label;
 use crate::style;
@@ -59,6 +60,8 @@ impl Pen<'_> {
         let label_box = LabelBox::new(text, label, self.readable_angle(toward), Lift::Above);
         // Stations along the leader are sheet millimetres from the centre.
         let at = |station: f64| [c[0] + toward[0] * station, c[1] + toward[1] * station];
+        // Either kind is grabbed on the rim, whichever way its arrows point.
+        self.sides = vec![DrawnSide::at_arrow(at(reach))];
         if diameter {
             self.linear_run(at(-reach), at(reach), toward, &label_box);
             self.label(&label_box);
